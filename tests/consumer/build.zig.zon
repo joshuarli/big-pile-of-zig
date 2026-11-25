@@ -1,0 +1,17 @@
+.{
+    .name = .consumer,
+    .version = "0.0.0",
+    .fingerprint = 0x705b37273fa2c0d0,
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{
+        .aho_corasick = .{ .path = "../packages/aho-corasick" },
+        .bencode = .{ .path = "../packages/bencode" },
+        .fastmem = .{ .path = "../packages/fastmem" },
+        .pg = .{ .path = "../packages/pg" },
+        .quic = .{ .path = "../packages/quic" },
+        .stdx = .{ .path = "../packages/stdx" },
+        .tls = .{ .path = "../packages/tls" },
+        .tracy = .{ .path = "../packages/tracy" },
+    },
+    .paths = .{ "build.zig", "build.zig.zon", "src" },
+}
