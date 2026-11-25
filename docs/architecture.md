@@ -91,7 +91,7 @@ The developer checkout is not the external distribution unit. `scripts/export.py
 copies each package's real `build.zig` and production inputs under
 `zig-out/export/<name>/`, then rewrites only local dependency paths in
 `build.zig.zon`. Name, version, fingerprint, and lazy markers come from the
-source manifest, and `.paths` names only copied files. Compiler archives, the
+source manifest, and `.paths` names only copied paths. Compiler archives, the
 root launcher, unrelated libraries, tests, benchmarks, caches, and development
 payloads are excluded; configure-time lazy packages such as `testingx` remain
 available as sibling exports because the real build scripts resolve them.

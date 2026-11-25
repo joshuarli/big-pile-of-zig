@@ -82,4 +82,4 @@ itself does not preserve its sibling dependency paths.
 ./zig build export-check
 ```
 
-Both are part of `./zig build verify`.
+`export-check` is part of `./zig build verify`.
