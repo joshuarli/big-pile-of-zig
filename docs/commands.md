@@ -27,7 +27,8 @@ child process.
 `check` is the fast offline gate: compiler pin, local path dependencies, excluded
 brand assets, and graph generation. Formatting is deliberately not a required gate.
 `-Dmodule=<name>` restricts a leaf step. Unknown names and selections with no
-compatible work fail. Cross-module test lanes require the unfiltered build.
+compatible work fail. The unfiltered build includes the root cross-module
+tests. HTTP also provides filtered integration and end-to-end lanes.
 `verify` checks unsupported selections and prints the build summary for each
 required lane.
 
@@ -48,7 +49,9 @@ macOS arm64 (Darwin 27.2.0), Zig 0.17.1 from the bundled `zig-aarch64-macos` arc
 - `./zig build graph` → 29 catalog rows with dependency edges.
 - `./zig build check` → pass.
 - `./zig build test-unit` → pass (all registered library, tool and vendor test roots).
-- `./zig build test-component`, `test-integration`, `test-e2e` → pass (one test each).
+- `./zig build test-component` → one cross-module test.
+- `./zig build test-integration` and `test-e2e` include both root tests and
+  HTTP protocol tests.
 - `./zig build lint` → pass with the curated rule baseline; `lint-proof` → pass.
 - `./zig build docs` → four `api.json` files installed under `zig-out/docs/`.
 - `./zig build fuzz -Dmodule=http` → pass.

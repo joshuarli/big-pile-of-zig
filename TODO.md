@@ -57,15 +57,6 @@ Next: 21
 - **Fix with:** architect
 - **Effort:** M
 
-### BPOZ-10 · P2 · Inherited HTTP protocol tests are not classified in the test pyramid
-
-- **Area:** Test pyramid
-- **Where:** libs/http/build.zig:126; tests/e2e.zig:1-24; docs/testing.md:3-13
-- **Problem:** tests/e2e.zig only references types from seven modules and performs no operation through four of them. The real TLS and HTTP/3-QUIC integration paths live in the HTTP build and are reached through test-unit aggregation. The claimed seven-module pipeline is compilation coverage, not a behavioral workflow.
-- **Recommendation:** Classify and expose the inherited protocol tests as integration and end-to-end lanes before adding more test scaffolding, and correct the tier descriptions in docs/testing.md.
-- **Fix with:** test-audit
-- **Effort:** M
-
 ### BPOZ-11 · P2 · Default crypto selection is host-dependent with no pinned production backend
 
 - **Area:** Crypto and CI

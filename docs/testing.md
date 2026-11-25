@@ -7,13 +7,17 @@
 | Static | `scripts/check.sh`, `./zig build graph`, `lint` | pin, local deps, no brand assets, module graph, source rules |
 | Unit | each `libs/*/test/*`, `src/**` tests, `tools/*` tests | algorithms, parsers, malformed inputs, fixture replay, lint rules |
 | Component | `tests/component.zig` | gzip roundtrip feeding an Aho-Corasick search in one buffer |
-| Integration | `tests/integration.zig` | zstd decode, UTF-8 validation and Unicode classification across three modules |
-| End-to-end | `tests/e2e.zig`, `export-check`, `offline-check` | seven-module offline pipeline; external consumer; relocated checkout |
+| Integration | `tests/integration.zig`, HTTP `test-integration` | zstd and Unicode handling, HTTP/1 and HTTP/2 engines on loopback, and the HTTP TLS adapter |
+| End-to-end | `tests/e2e.zig`, HTTP `test-e2e`, `export-check`, `offline-check` | compression and search smoke test, HTTP/3 requests over loopback QUIC/TLS, external consumer, relocated checkout |
 | Named extra lanes | `fuzz`, `bench`, `test-native-tools`, `lint-proof` | fuzz targets, benchmarks, Linux-only checks, dogfood wiring |
 
 Each module keeps its own test executable. `testingx` supplies the plain-text
 runner; the built-in runner remains available for fuzz mode. Fixture-relative tests
 in `tls` and `docgen` set their run cwd to their package root.
+
+`./zig build test-integration -Dmodule=http` and
+`./zig build test-e2e -Dmodule=http` run the protocol tests without the root
+cross-module suites. HTTP's standalone `test` step runs all three HTTP tiers.
 
 ## Inherited guards and dispositions
 

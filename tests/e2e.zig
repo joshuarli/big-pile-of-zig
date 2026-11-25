@@ -7,7 +7,7 @@ const stdx = @import("stdx");
 const text = @import("text");
 const utf = @import("utf");
 
-test "offline pipeline across six independently exported modules" {
+test "offline compression and search smoke test" {
     const input = "hello world";
     var compressed: [128]u8 = undefined;
     var plain: [128]u8 = undefined;

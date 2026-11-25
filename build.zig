@@ -75,9 +75,12 @@ pub fn build(b: *std.Build) void {
         const dep = openDependency(&ctx, pkg);
         ctx.dependencies.put(pkg.name, dep) catch @panic("OOM");
 
-        if (pkg.has_test) {
-            const step = requireDepStep(dep, "test", pkg.name);
-            unit.dependOn(step);
+        if (std.mem.eql(u8, pkg.name, "http")) {
+            unit.dependOn(requireDepStep(dep, "test-unit", pkg.name));
+            integration.dependOn(requireDepStep(dep, "test-integration", pkg.name));
+            e2e.dependOn(requireDepStep(dep, "test-e2e", pkg.name));
+        } else if (pkg.has_test) {
+            unit.dependOn(requireDepStep(dep, "test", pkg.name));
         }
         if (pkg.bench == .portable or (pkg.bench == .linux and target.result.os.tag == .linux)) {
             attachPackageStep(b, bench, dep, pkg.name);
