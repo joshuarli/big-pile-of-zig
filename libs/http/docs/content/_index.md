@@ -22,7 +22,7 @@ storage you own, and never allocate.
 - [The client contract](#the-client-contract): `client.Request` and `client.Body` are protocol-neutral, and `client.Client` dispatches to an h1 or an h2 adapter.
 - [Running a server](#running-a-server): `engine.Handler(Exchange)` is the one vtable every engine calls, and `http.tls` adds TLS; the h1 and h2 engines import no TLS.
 - [Performance](#performance): head-parser time on four heads, measured over the corpus in `bench/h1_bench.zig`, with the table as the only place the numbers live.
-- [Limits](#limits): no streaming request bodies, no connection reuse, and the rest of what is not here.
+- [Limits](#limits): no streaming request bodies on the h1 server, no connection pool, no multiplexing over TLS, and the rest of what is not here.
 
 The library is pre-1.0 and the API is not frozen; a consumer pins a version.
 The [API reference](api/) documents every public symbol.
@@ -1273,12 +1273,11 @@ against this table.
 
 Not implemented:
 
-- Streaming request bodies on h1. `h1.ServerConn` has no incremental body delivery, and `h1.client.streaming` sends `Request.body` in one call. The h2 client and server do stream: `h2.client.Client.begin` and `body_mode = .stream`.
-- A streaming request body through `client.Client`. The protocol-neutral facade has no `begin`; use the h2 adapter when the body does not exist up front.
+- Streaming request bodies on the h1 server. `h1.ServerConn` has no incremental body delivery. Clients stream: `client.RequestOptions.body_reader` and `requestStream` send chunked on h1 and DATA on h2, and the h2 server streams with `body_mode = .stream`.
 - Chunked request bodies on the server. `h1.ServerConn` answers 501 with `RejectReason.chunked_unsupported`; `h1.chunked.Decoder` is there for a caller that drives the body itself.
 - Response trailers on the shared client. `h1.ClientConn` parses them into `Config.trailers`, and `client.Response` has no trailer list, so `h1.client` and `h2.client` drop the fields. Use `h2.client.Connection` to receive complete h2 trailers; snapshots live in the stream arena.
 - Connection pooling. `Client` keeps one connection alive and reuses it for the next request to the same origin; there is no pool of several, and `h1.client.buffered.fetch` still does not reuse the connection it was given.
-- HTTP/2 multiplexing. One request is in flight per connection, even on h2. Concurrent streams need the sans-I/O `h2.Session` and a pump of your own.
+- HTTP/2 multiplexing over TLS. `h2.client.Connection` and `h2.client.Driver` run concurrent streams on one connection (see [Multiplexed h2 connections](#multiplexed-h2-connections)), and `h2.client.mux` drives them over h2c only, because `tls_nonblocking.SocketClient` needs serial access. `client.Client` sends one request at a time.
 - Content decoding. `Accept-Encoding` is not sent and a `Content-Encoding` body arrives in its encoded bytes; `baskingspot/compress` has the decoders, and the client does not depend on it.
 - Cookies. `Headers` never combines `Set-Cookie`, h2 `cookie` lines stay separate, and there is no jar.
 - Routing. `h1.targetForm` classifies the target and stops. There is no router, no path parameter, and no method dispatch.
