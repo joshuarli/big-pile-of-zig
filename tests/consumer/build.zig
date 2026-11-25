@@ -100,5 +100,5 @@ pub fn build(b: *std.Build) void {
         }),
     });
     const zio_run = b.addRunArtifact(zio_exe);
-    b.step("zio-cancel", "Run a cancelled zio task group in the external consumer").dependOn(&zio_run.step);
+    b.step("zio-cancel", "Run a cancelled zio task in the external consumer").dependOn(&zio_run.step);
 }
