@@ -1,0 +1,220 @@
+const std = @import("std");
+const builtin = @import("builtin");
+const catalog = @import("build/catalog.zig");
+
+const CryptoBackend = enum { auto, native, openssl, @"aws-lc", boringssl };
+
+const Context = struct {
+    b: *std.Build,
+    target: std.Build.ResolvedTarget,
+    optimize: std.builtin.Optimize,
+    crypto: CryptoBackend,
+    dependencies: std.StringHashMap(*std.Build.Dependency),
+};
+
+pub fn build(b: *std.Build) void {
+    const target = b.standardTargetOptions(.{});
+    const optimize = b.standardOptimizeOption(.{});
+    const crypto = b.option(CryptoBackend, "crypto", "TLS crypto backend used by tls, quic, http and grpc") orelse .auto;
+    const module_filter = b.option([]const u8, "module", "Select one package and its own steps");
+
+    if (module_filter) |name| {
+        if (catalog.find(name) == null) {
+            std.debug.panic("unknown module {s}; run ./zig build graph for valid names", .{name});
+        }
+    }
+
+    var ctx = Context{
+        .b = b,
+        .target = target,
+        .optimize = optimize,
+        .crypto = crypto,
+        .dependencies = std.StringHashMap(*std.Build.Dependency).init(b.allocator),
+    };
+
+    const check = b.step("check", "Fast offline gate: format, module boundaries, toolchain pin");
+    const unit = b.step("test-unit", "Unit tests for all selected packages");
+    const component = b.step("test-component", "Cross-module contract tests");
+    const integration = b.step("test-integration", "Multi-module integration tests");
+    const e2e = b.step("test-e2e", "End-to-end offline workflows");
+    const lint = b.step("lint", "Lint maintained first-party sources with the locally built ziglint");
+    const docs = b.step("docs", "Generate offline API documentation with local docgen and zigdoc");
+    const bench = b.step("bench", "Run benchmarks for all selected packages");
+    const fuzz = b.step("fuzz", "Build and run fuzz entry points for selected packages");
+    const graph_step = b.step("graph", "Print the canonical module graph and dependency edges");
+    const verify = b.step("verify", "Run every required offline lane and fail if one did not run");
+    const export_step = b.step("export", "Generate minimal external consumer packages");
+    const export_check = b.step("export-check", "Prove an isolated external consumer acquires only selected packages");
+
+    const export_run = b.addSystemCommand(&.{ "python3", "./scripts/export.py" });
+    export_run.setCwd(b.path("."));
+    export_step.dependOn(&export_run.step);
+
+    const consumer_run = b.addSystemCommand(&.{"./scripts/consumer-check.sh"});
+    consumer_run.setCwd(b.path("."));
+    export_check.dependOn(&consumer_run.step);
+
+    const lint_proof_step = b.step("lint-proof", "Prove root lint reports injected violations");
+    const lint_proof_run = b.addSystemCommand(&.{"./scripts/lint-proof.sh"});
+    lint_proof_run.setCwd(b.path("."));
+    lint_proof_step.dependOn(&lint_proof_run.step);
+
+    const offline_step = b.step("offline-check", "Fresh relocated checkout with external compiler sentinel");
+    const offline_run = b.addSystemCommand(&.{"./scripts/offline-check.sh"});
+    offline_run.setCwd(b.path("."));
+    offline_step.dependOn(&offline_run.step);
+
+    for (catalog.packages) |pkg| {
+        if (module_filter) |only| {
+            if (!std.mem.eql(u8, only, pkg.name)) continue;
+        }
+        if (std.mem.eql(u8, pkg.name, "uring") and builtin.os.tag != .linux) {
+            std.debug.print("test-unit: skipping uring (Linux io_uring; host is {s})\n", .{@tagName(builtin.os.tag)});
+            continue;
+        }
+        const dep = openDependency(&ctx, pkg);
+        ctx.dependencies.put(pkg.name, dep) catch @panic("OOM");
+
+        if (pkg.has_test) {
+            const step = requireDepStep(dep, "test", pkg.name);
+            unit.dependOn(step);
+        }
+        if (pkg.has_bench) {
+            if (depStep(dep, "bench")) |step| bench.dependOn(step);
+        }
+        if (pkg.has_fuzz) {
+            if (depStep(dep, "fuzz")) |step| fuzz.dependOn(step);
+        }
+    }
+
+    if (module_filter == null) {
+        const runner: std.Build.Step.Compile.TestRunner = .{
+            .path = ctx.dependencies.get("testingx").?.path("src/runner.zig"),
+            .mode = .simple,
+        };
+        addCrossTest(b, &ctx, component, "component", "tests/component.zig", &.{ "aho-corasick", "compress" }, runner);
+        addCrossTest(b, &ctx, integration, "integration", "tests/integration.zig", &.{ "compress", "text", "utf" }, runner);
+        addCrossTest(b, &ctx, e2e, "e2e", "tests/e2e.zig", &.{ "aho-corasick", "bencode", "compress", "pg", "stdx", "text", "utf" }, runner);
+    }
+
+    const tool_args = .{ .target = b.graph.host, .optimize = std.builtin.Optimize.fast };
+    const lint_exe = b.dependency("ziglint", tool_args).artifact("ziglint");
+    const lint_run = b.addRunArtifact(lint_exe);
+    lint_run.setCwd(b.path("."));
+    // Curated dogfood baseline: structural rules that the maintained tree
+    // satisfies. Imported upstream sources keep their own conventions until
+    // semantic migration completes; docs/lint.md records the exclusions.
+    for ([_][]const u8{ "Z007", "Z010", "Z014", "Z015", "Z017", "Z018", "Z022", "Z025", "Z026", "Z027", "Z030", "Z034" }) |rule| {
+        lint_run.addArgs(&.{ "--only", rule });
+    }
+    lint_run.addArg("build.zig");
+    lint_run.addArg("build");
+    lint_run.addArg("tests");
+    for (catalog.packages) |pkg| {
+        switch (pkg.tier) {
+            .library => lint_run.addArg(b.fmt("libs/{s}/src", .{pkg.name})),
+            .tool => lint_run.addArg(b.fmt("tools/{s}/src", .{pkg.name})),
+            .support_vendor => {},
+        }
+    }
+    lint.dependOn(&lint_run.step);
+
+    const docgen_exe = b.dependency("docgen", tool_args).artifact("docgen");
+    const zigdoc_exe = b.dependency("zigdoc", tool_args).artifact("zigdoc");
+    docs.dependOn(&zigdoc_exe.step);
+
+    for ([_][]const u8{ "stdx", "aho-corasick", "bencode", "http" }) |name| {
+        const doc_run = b.addRunArtifact(docgen_exe);
+        doc_run.setCwd(b.path("."));
+        doc_run.addArgs(&.{
+            "--root", b.fmt("libs/{s}/src/root.zig", .{name}),
+            "--title", name,
+            "--repo-url", b.fmt("https://example.invalid/{s}", .{name}),
+            "--rev", "integration",
+            "--format", "json",
+            "--out",
+        });
+        const doc_dir = doc_run.addOutputDirectoryArg("api");
+        const install_docs = b.addInstallDirectory(.{
+            .source_dir = doc_dir,
+            .install_dir = .prefix,
+            .install_subdir = b.fmt("docs/{s}", .{name}),
+        });
+        docs.dependOn(&install_docs.step);
+    }
+
+    const graph_exe = b.addExecutable(.{
+        .name = "module-graph",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("build/graph.zig"),
+            .target = b.graph.host,
+            .optimize = .fast,
+        }),
+    });
+    const graph_run = b.addRunArtifact(graph_exe);
+    if (module_filter) |only| graph_run.addArg(only);
+    graph_step.dependOn(&graph_run.step);
+
+    const static_check = b.addSystemCommand(&.{"./scripts/check.sh"});
+    static_check.setCwd(b.path("."));
+    check.dependOn(&static_check.step);
+    check.dependOn(&graph_run.step);
+
+    const verify_run = b.addSystemCommand(&.{"./scripts/verify.sh"});
+    verify_run.setCwd(b.path("."));
+    verify.dependOn(&verify_run.step);
+
+    b.default_step.dependOn(check);
+}
+
+fn addCrossTest(
+    b: *std.Build,
+    ctx: *Context,
+    step: *std.Build.Step,
+    name: []const u8,
+    root_file: []const u8,
+    names: []const []const u8,
+    runner: std.Build.Step.Compile.TestRunner,
+) void {
+    var imports: [16]std.Build.Module.Import = undefined;
+    for (names, 0..) |dep_name, i| {
+        const pkg = catalog.find(dep_name) orelse std.debug.panic("unknown cross-test dependency {s}", .{dep_name});
+        const dep = ctx.dependencies.get(dep_name) orelse std.debug.panic("missing dependency {s}", .{dep_name});
+        imports[i] = .{ .name = pkg.module orelse dep_name, .module = dep.module(pkg.module orelse dep_name) };
+    }
+    const mod = b.createModule(.{
+        .root_source_file = b.path(root_file),
+        .target = ctx.target,
+        .optimize = ctx.optimize,
+        .imports = imports[0..names.len],
+    });
+    const test_exe = b.addTest(.{ .root_module = mod, .test_runner = runner });
+    step.dependOn(&b.addRunArtifact(test_exe).step);
+    _ = name;
+}
+
+fn openDependency(ctx: *Context, pkg: catalog.Package) *std.Build.Dependency {
+    if (pkg.no_options) {
+        return ctx.b.dependency(pkg.dependency, .{});
+    }
+    if (pkg.crypto_option) {
+        return ctx.b.dependency(pkg.dependency, .{
+            .target = ctx.target,
+            .optimize = ctx.optimize,
+            .crypto = ctx.crypto,
+        });
+    }
+    return ctx.b.dependency(pkg.dependency, .{
+        .target = ctx.target,
+        .optimize = ctx.optimize,
+    });
+}
+
+fn depStep(dep: *std.Build.Dependency, name: []const u8) ?*std.Build.Step {
+    const top = dep.builder.top_level_steps.get(name) orelse return null;
+    return &top.step;
+}
+
+fn requireDepStep(dep: *std.Build.Dependency, name: []const u8, pkg: []const u8) *std.Build.Step {
+    return depStep(dep, name) orelse std.debug.panic("{s} has no registered {s} step", .{ pkg, name });
+}
