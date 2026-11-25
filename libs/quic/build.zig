@@ -1,9 +1,9 @@
 const std = @import("std");
 
-fn developmentMode(b: *std.Build) bool {
+fn developmentMode(b: *std.Build) !bool {
     b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
         error.FileNotFound => return false,
-        else => std.debug.panic("cannot inspect development marker: {t}", .{err}),
+        else => return err,
     };
     return true;
 }
@@ -14,7 +14,7 @@ fn developmentMode(b: *std.Build) bool {
 /// consumer that also depends on tls must pass the same backend.
 const CryptoBackend = enum { auto, native, openssl, @"aws-lc", boringssl };
 
-pub fn build(b: *std.Build) void {
+pub fn build(b: *std.Build) !void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
@@ -92,7 +92,7 @@ pub fn build(b: *std.Build) void {
     } else null;
 
 
-    if (!developmentMode(b)) return;
+    if (!(try developmentMode(b))) return;
 
     const test_step = b.step("test", "Run the unit tests");
 

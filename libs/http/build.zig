@@ -1,9 +1,9 @@
 const std = @import("std");
 
-fn developmentMode(b: *std.Build) bool {
+fn developmentMode(b: *std.Build) !bool {
     b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
         error.FileNotFound => return false,
-        else => std.debug.panic("cannot inspect development marker: {t}", .{err}),
+        else => return err,
     };
     return true;
 }
@@ -44,7 +44,7 @@ fn addBench(b: *std.Build, testingx_dep: *std.Build.Dependency, options: BenchOp
     return b.addRunArtifact(exe);
 }
 
-pub fn build(b: *std.Build) void {
+pub fn build(b: *std.Build) !void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
@@ -118,7 +118,7 @@ pub fn build(b: *std.Build) void {
     // Everything below is developer-only. Returning before CLI, the test
     // runner, and benchmarks keeps them out of every consumer's fetch path.
 
-    if (!developmentMode(b)) return;
+    if (!(try developmentMode(b))) return;
 
     const cli_dep = b.lazyDependency("cli", .{
         .target = target,

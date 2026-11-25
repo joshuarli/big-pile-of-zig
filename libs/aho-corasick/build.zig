@@ -1,9 +1,9 @@
 const std = @import("std");
 
-fn developmentMode(b: *std.Build) bool {
+fn developmentMode(b: *std.Build) !bool {
     b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
         error.FileNotFound => return false,
-        else => std.debug.panic("cannot inspect development marker: {t}", .{err}),
+        else => return err,
     };
     return true;
 }
@@ -55,7 +55,7 @@ pub fn build(b: *std.Build) !void {
     // build uses it; a consumer never fetches it. If it is not fetched yet,
     // `dependencyLazy` returns an error, the build runner fetches it, and this
     // script runs again.
-    if (!developmentMode(b)) return;
+    if (!(try developmentMode(b))) return;
 
     const testingx_dep = try b.dependencyLazy("testingx", .{ .target = target });
     const test_runner: std.Build.Step.Compile.TestRunner = .{

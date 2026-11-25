@@ -1,9 +1,9 @@
 const std = @import("std");
 
-fn developmentMode(b: *std.Build) bool {
+fn developmentMode(b: *std.Build) !bool {
     b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
         error.FileNotFound => return false,
-        else => std.debug.panic("cannot inspect development marker: {t}", .{err}),
+        else => return err,
     };
     return true;
 }
@@ -63,7 +63,7 @@ pub fn addBench(b: *std.Build, options: BenchOptions) *std.Build.Step.Run {
     return b.addRunArtifact(addBenchExe(b, options));
 }
 
-pub fn build(b: *std.Build) void {
+pub fn build(b: *std.Build) !void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
@@ -73,7 +73,7 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
     });
 
-    if (!developmentMode(b)) return;
+    if (!(try developmentMode(b))) return;
 
     // Self-host: the library's own tests run through our own runner.
     const tests = b.addTest(.{

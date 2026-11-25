@@ -1,9 +1,9 @@
 const std = @import("std");
 
-fn developmentMode(b: *std.Build) bool {
+fn developmentMode(b: *std.Build) !bool {
     b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
         error.FileNotFound => return false,
-        else => std.debug.panic("cannot inspect development marker: {t}", .{err}),
+        else => return err,
     };
     return true;
 }
@@ -218,7 +218,7 @@ fn instanceId(b: *Build) []const u8 {
     return b.fmt("{x:0>16}", .{hasher.final()});
 }
 
-pub fn build(b: *Build) void {
+pub fn build(b: *Build) !void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
     _ = b.option(bool, "link-libc", "Compatibility option: benchmarks always link libc");
@@ -256,7 +256,7 @@ pub fn build(b: *Build) void {
     ) orelse .auto;
     const fm: *Fastmem = .create(b, readTuning(b, x86_variant, x86_experiment), x86_dispatch);
     fm.configure(mod, .public);
-    if (!developmentMode(b)) return;
+    if (!(try developmentMode(b))) return;
 
     const x86_options = fm.plain();
 

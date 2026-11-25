@@ -1,9 +1,9 @@
 const std = @import("std");
 
-fn developmentMode(b: *std.Build) bool {
+fn developmentMode(b: *std.Build) !bool {
     b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
         error.FileNotFound => return false,
-        else => std.debug.panic("cannot inspect development marker: {t}", .{err}),
+        else => return err,
     };
     return true;
 }
@@ -29,7 +29,7 @@ pub const Options = struct {
     only_localhost: bool = false,
 };
 
-pub fn build(b: *std.Build) void {
+pub fn build(b: *std.Build) !void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
@@ -57,7 +57,7 @@ pub fn build(b: *std.Build) void {
     // build uses it. On the first configure pass it is not fetched yet,
     // `dependencyLazy` reports that it is needed, and the build runner
     // fetches it and reruns this script.
-    if (!developmentMode(b)) return;
+    if (!(try developmentMode(b))) return;
 
     const testingx_dep = b.dependencyLazy("testingx", .{ .target = target }) catch null;
     const test_runner: ?std.Build.Step.Compile.TestRunner = if (testingx_dep) |dep|

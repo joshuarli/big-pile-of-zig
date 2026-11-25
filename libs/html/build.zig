@@ -1,14 +1,14 @@
 const std = @import("std");
 
-fn developmentMode(b: *std.Build) bool {
+fn developmentMode(b: *std.Build) !bool {
     b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
         error.FileNotFound => return false,
-        else => std.debug.panic("cannot inspect development marker: {t}", .{err}),
+        else => return err,
     };
     return true;
 }
 
-pub fn build(b: *std.Build) void {
+pub fn build(b: *std.Build) !void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
@@ -24,7 +24,7 @@ pub fn build(b: *std.Build) void {
     // Every step below needs testingx, which is lazy so a consumer never
     // fetches it. On the first configure pass it is not fetched yet, and the
     // build runner fetches it and reruns this script.
-    if (!developmentMode(b)) return;
+    if (!(try developmentMode(b))) return;
 
     const testingx = b.lazyDependency("testingx", .{ .target = target }) orelse return;
     const runner: std.Build.Step.Compile.TestRunner = .{
