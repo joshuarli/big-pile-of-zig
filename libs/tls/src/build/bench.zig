@@ -3,6 +3,37 @@ const Build = std.Build;
 const crypto_libs = @import("crypto_libs.zig");
 const passthru = @import("args.zig");
 
+
+const BenchOptions = struct {
+    name: []const u8 = "bench",
+    module: *Build.Module,
+    root_source_file: Build.LazyPath,
+    imports: []const Build.Module.Import = &.{},
+    target: ?Build.ResolvedTarget = null,
+};
+
+fn addBenchExe(b: *Build, testingx_dep: *Build.Dependency, options: BenchOptions) *Build.Step.Compile {
+    const target = options.target orelse b.graph.host;
+    const suite_module = b.createModule(.{
+        .root_source_file = options.root_source_file,
+        .target = target,
+        .optimize = .fast,
+        .imports = options.imports,
+    });
+    suite_module.addImport("testingx", options.module);
+    const exe = b.addExecutable(.{
+        .name = options.name,
+        .root_module = b.createModule(.{
+            .root_source_file = testingx_dep.path("src/bench_main.zig"),
+            .target = target,
+            .optimize = .fast,
+        }),
+    });
+    exe.root_module.addImport("testingx", options.module);
+    exe.root_module.addImport("bench_root", suite_module);
+    return exe;
+}
+
 pub const Options = struct {
     target: Build.ResolvedTarget,
     tls_mod: *Build.Module,
@@ -21,8 +52,7 @@ pub const Options = struct {
 
 /// `root` is the build.zig struct of this package. `b.lazyImport` needs it to
 /// find the dependency's build.zig, which owns `addBenchExe`.
-pub fn addSteps(b: *Build, comptime root: type, opts: Options) void {
-    const testingx = b.lazyImport(root, "testingx") orelse return;
+pub fn addSteps(b: *Build, opts: Options) void {
     const dep = b.lazyDependency("testingx", .{
         // testingx declares no `optimize` option; the suite executable sets
         // ReleaseFast through `addBenchExe`.
@@ -30,9 +60,9 @@ pub fn addSteps(b: *Build, comptime root: type, opts: Options) void {
     }) orelse return;
     const testingx_mod = dep.module("testingx");
 
-    addTlsBenchmarks(b, opts, testingx, testingx_mod);
-    addEvpBenchmarks(b, opts, testingx, testingx_mod);
-    addLibsslBenchmarks(b, opts, testingx, testingx_mod);
+    addTlsBenchmarks(b, opts, dep, testingx_mod);
+    addEvpBenchmarks(b, opts, dep, testingx_mod);
+    addLibsslBenchmarks(b, opts, dep, testingx_mod);
     addReplayFixtureGenerator(b, opts);
 }
 
@@ -54,10 +84,10 @@ fn addRunStep(
 fn addTlsBenchmarks(
     b: *Build,
     opts: Options,
-    comptime testingx: type,
+    testingx_dep: *Build.Dependency,
     testingx_mod: *Build.Module,
 ) void {
-    const exe = testingx.addBenchExe(b, .{
+    const exe = addBenchExe(b, testingx_dep, .{
         .name = "benchmark",
         .module = testingx_mod,
         .root_source_file = b.path("src/bench.zig"),
@@ -105,10 +135,10 @@ fn addReplayFixtureGenerator(b: *Build, opts: Options) void {
 fn addEvpBenchmarks(
     b: *Build,
     opts: Options,
-    comptime testingx: type,
+    testingx_dep: *Build.Dependency,
     testingx_mod: *Build.Module,
 ) void {
-    const exe = testingx.addBenchExe(b, .{
+    const exe = addBenchExe(b, testingx_dep, .{
         .name = "evp_bench",
         .module = testingx_mod,
         .root_source_file = b.path("bench/evp.zig"),
@@ -132,10 +162,10 @@ fn addEvpBenchmarks(
 fn addLibsslBenchmarks(
     b: *Build,
     opts: Options,
-    comptime testingx: type,
+    testingx_dep: *Build.Dependency,
     testingx_mod: *Build.Module,
 ) void {
-    const exe = testingx.addBenchExe(b, .{
+    const exe = addBenchExe(b, testingx_dep, .{
         .name = "bio_bench",
         .module = testingx_mod,
         .root_source_file = b.path("bench/bio.zig"),

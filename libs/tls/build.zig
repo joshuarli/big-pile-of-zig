@@ -274,7 +274,7 @@ pub fn build(b: *Build) void {
         .libs = libs,
     });
 
-    bench_mod.addSteps(b, @This(), .{
+    bench_mod.addSteps(b, .{
         .target = target,
         .tls_mod = mod,
         .c_mod = c_mod,

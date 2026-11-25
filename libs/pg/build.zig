@@ -8,6 +8,36 @@ fn developmentMode(b: *std.Build) bool {
     return true;
 }
 
+const BenchOptions = struct {
+    name: []const u8 = "bench",
+    module: *std.Build.Module,
+    root_source_file: std.Build.LazyPath,
+    imports: []const std.Build.Module.Import = &.{},
+    target: ?std.Build.ResolvedTarget = null,
+};
+
+fn addBench(b: *std.Build, testingx_dep: *std.Build.Dependency, options: BenchOptions) *std.Build.Step.Run {
+    const target = options.target orelse b.graph.host;
+    const suite_module = b.createModule(.{
+        .root_source_file = options.root_source_file,
+        .target = target,
+        .optimize = .fast,
+        .imports = options.imports,
+    });
+    suite_module.addImport("testingx", options.module);
+    const exe = b.addExecutable(.{
+        .name = options.name,
+        .root_module = b.createModule(.{
+            .root_source_file = testingx_dep.path("src/bench_main.zig"),
+            .target = target,
+            .optimize = .fast,
+        }),
+    });
+    exe.root_module.addImport("testingx", options.module);
+    exe.root_module.addImport("bench_root", suite_module);
+    return b.addRunArtifact(exe);
+}
+
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
@@ -52,8 +82,7 @@ pub fn build(b: *std.Build) void {
     fuzz_step.dependOn(&run_fuzz.step);
 
     // The benchmark suite. testingx's engine builds it ReleaseFast by default.
-    if (b.lazyImport(@This(), "testingx")) |testingx| {
-        const testingx_module = testingx_dep orelse unreachable;
+    if (testingx_dep) |testingx_module| {
         const bench_dep = testingx_module.module("testingx");
 
         // The library at the optimization level the suite runs at. A Debug
@@ -65,7 +94,7 @@ pub fn build(b: *std.Build) void {
             .imports = &.{.{ .name = "stdx", .module = stdx_dep.module("stdx") }},
         });
 
-        const run_bench = testingx.addBench(b, .{
+        const run_bench = addBench(b, testingx_module, .{
             .module = bench_dep,
             .root_source_file = b.path("bench/bench.zig"),
             .target = target,
