@@ -1,0 +1,49 @@
+#!/bin/sh
+set -eu
+
+die() {
+    printf 'verify-linux-container: %s\n' "$*" >&2
+    exit 1
+}
+
+[ $# -eq 4 ] || die "usage: $0 <arm64|amd64> <native|emulated> <source-checkout> <output-dir>"
+arch=$1
+execution=$2
+source=$3
+outdir=$4
+
+case "$arch" in
+    arm64|amd64) ;;
+    *) die "unsupported arch $arch (want arm64 or amd64)" ;;
+esac
+case "$execution" in
+    native|emulated) ;;
+    *) die "execution must be native or emulated; the caller attests how the container runtime executes linux/$arch" ;;
+esac
+
+if command -v docker >/dev/null 2>&1; then
+    docker=docker
+elif [ -x /Applications/OrbStack.app/Contents/MacOS/xbin/docker ]; then
+    docker=/Applications/OrbStack.app/Contents/MacOS/xbin/docker
+else
+    die "docker CLI not found on PATH or in the OrbStack xbin directory"
+fi
+
+[ -f "$source/scripts/verify.sh" ] || die "$source is not a checkout of this repository"
+[ -d "$source/.git" ] || [ -f "$source/.git" ] || die "$source must be a git checkout; verify archives and worktrees need the committed tree"
+mkdir -p "$outdir" || die "cannot create $outdir"
+outdir=$(CDPATH='' cd -- "$outdir" && pwd -P)
+source=$(CDPATH='' cd -- "$source" && pwd -P)
+
+"$docker" run --rm --platform "linux/$arch" --security-opt seccomp=unconfined \
+    -e "VERIFY_EXECUTION=$execution" \
+    -v "$source:/src-ro:ro" -v "$outdir:/out" \
+    alpine:3.23 sh -c '
+        set -eu
+        apk add --no-cache git python3 jaq ripgrep openssl openssl-dev pkgconf xz tar minisign >/dev/null
+        cp -a /src-ro /src
+        cd /src
+        sh scripts/verify.sh auto
+        cp -r zig-out/verify/. /out/
+    '
+printf 'verify-linux-container: results copied to %s\n' "$outdir"
