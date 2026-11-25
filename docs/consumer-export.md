@@ -71,11 +71,9 @@ acquired set.
 
 The exported packages use relative path dependencies, which is the vendoring
 route for a public consumer of a private development repository. Publishing
-immutable archives for external consumers requires a public artifact host.
-Locally, `python3 -B scripts/archive-diamond-check.py` serves three archives
-over loopback and uses URL and hash dependencies with a fresh cache. It passes a
-`stdx.Uuid` from one branch to the other and verifies that the consumer acquired
-exactly one `stdx` package alongside the two branches.
+immutable archives for external consumers requires a public artifact host and a
+separate URL/hash manifest transformation; archiving one exported directory by
+itself does not preserve its sibling dependency paths.
 
 ## Re-running
 
