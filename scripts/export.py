@@ -4,6 +4,10 @@
 import json
 import os
 import shutil
+import signal
+import sys
+import tempfile
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TypedDict
@@ -25,6 +29,15 @@ EXTRA_INPUTS = {
 
 NOTICE_FILES = {'README.md', 'THIRD_PARTY.md'}
 CACHE_NAMES = {'.zig-cache', 'zig-cache', 'zig-out', '.zig-out', '__pycache__'}
+
+class ExportInterrupted(Exception):
+    def __init__(self, signum: int):
+        super().__init__(signum)
+        self.signum = signum
+
+
+def raise_interrupted(signum: int, _frame: object) -> None:
+    raise ExportInterrupted(signum)
 
 @dataclass(frozen=True)
 class Token:
@@ -243,7 +256,18 @@ def rewritten_path(pkg: Path, raw_path: str, lazy: bool, zon_path: Path) -> str:
 def zon_string(value: str) -> str:
     return '"' + value.replace('\\', '\\\\').replace('"', '\\"') + '"'
 
+def reject_symlinks(source: Path) -> None:
+    if source.is_symlink():
+        raise ValueError(f'package input is a symlink: {source}')
+    if not source.is_dir():
+        return
+    for path in source.rglob('*'):
+        if path.is_symlink():
+            raise ValueError(f'package input is a symlink: {path}')
+
+
 def copy_input(source: Path, destination: Path) -> None:
+    reject_symlinks(source)
     if source.is_dir():
         shutil.copytree(
             source,
@@ -320,34 +344,42 @@ def validate_export_tree(out: Path, packages: list[Path]) -> None:
         raise RuntimeError(f'incomplete export manifest: {out / "manifest.json"}')
 
 
+def report_cleanup_failure(path: Path, error: OSError) -> None:
+    print(f'export: could not remove {path}: {error}', file=sys.stderr)
+
+
+def cleanup_tree(path: Path) -> None:
+    try:
+        shutil.rmtree(path)
+    except OSError as error:
+        report_cleanup_failure(path, error)
+
+
 def publish_export(out: Path, packages: list[Path]) -> None:
     out.parent.mkdir(parents=True, exist_ok=True)
-    temp = out.with_name(f'.{out.name}.tmp')
-    backup = out.with_name(f'.{out.name}.backup')
-    if temp.exists():
-        shutil.rmtree(temp)
-    if backup.exists():
-        shutil.rmtree(backup)
-
+    temp = Path(tempfile.mkdtemp(prefix=f'.{out.name}.tmp-', dir=out.parent))
+    backup: Path | None = None
+    published = False
     try:
-        temp.mkdir()
-        build_export_tree(temp, packages)
-        if out.exists():
-            os.replace(out, backup)
         try:
+            build_export_tree(temp, packages)
+            if out.exists():
+                backup = out.with_name(f'.{out.name}.backup-{uuid.uuid4().hex}')
+                os.replace(out, backup)
             os.replace(temp, out)
+            published = True
         except BaseException:
-            if backup.exists() and not out.exists():
-                os.replace(backup, out)
+            if backup is not None and backup.exists() and not out.exists():
+                try:
+                    os.replace(backup, out)
+                except OSError as error:
+                    print(f'export: could not restore {backup} to {out}: {error}', file=sys.stderr)
             raise
-        if backup.exists():
-            shutil.rmtree(backup)
-    except BaseException:
+    finally:
         if temp.exists():
-            shutil.rmtree(temp)
-        if backup.exists() and out.exists():
-            shutil.rmtree(backup)
-        raise
+            cleanup_tree(temp)
+        if published and backup is not None and backup.exists():
+            cleanup_tree(backup)
 
 
 def main(out: Path = OUT) -> None:
@@ -355,5 +387,25 @@ def main(out: Path = OUT) -> None:
     publish_export(out, packages)
     print(f'exported {len(packages)} packages to {out.relative_to(ROOT)}')
 
+def cli() -> None:
+    signums = (signal.SIGINT, signal.SIGTERM)
+    previous = {signum: signal.getsignal(signum) for signum in signums}
+    for signum in signums:
+        signal.signal(signum, raise_interrupted)
+    try:
+        try:
+            main()
+        except ExportInterrupted as interruption:
+            name = signal.Signals(interruption.signum).name
+            print(f'export: interrupted by {name}', file=sys.stderr)
+            signal.signal(interruption.signum, signal.SIG_DFL)
+            os.kill(os.getpid(), interruption.signum)
+            raise SystemExit(128 + interruption.signum)
+    finally:
+        for signum, handler in previous.items():
+            if signal.getsignal(signum) is raise_interrupted:
+                signal.signal(signum, handler)
+
+
 if __name__ == '__main__':
-    main()
+    cli()

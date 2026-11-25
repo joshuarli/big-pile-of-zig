@@ -69,7 +69,7 @@ def write_package(
 
 def stdx_archive_package(export_root: Path, work: Path) -> Path:
     archive_root = work / "archive-input" / "stdx"
-    shutil.copytree(export_root / "stdx", archive_root)
+    shutil.copytree(export_root / "stdx", archive_root, symlinks=False)
     zon = archive_root / "build.zig.zon"
     text = zon.read_text(encoding="utf-8")
     start = text.index("    .dependencies = .{\n")
