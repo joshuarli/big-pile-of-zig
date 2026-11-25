@@ -2,6 +2,7 @@
 """Export consumer packages with their production build logic intact."""
 
 import json
+import os
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
@@ -302,15 +303,56 @@ def export_package(pkg: Path, out: Path) -> ExportResult:
         'bytes': sum(path.stat().st_size for path in files),
     }
 
-def main(out: Path = OUT) -> None:
-    if out.exists():
-        shutil.rmtree(out)
-    out.mkdir(parents=True)
-    packages = sorted(path for path in (ROOT / 'libs').iterdir() if (path / 'build.zig.zon').is_file())
+def build_export_tree(out: Path, packages: list[Path]) -> None:
     manifest: dict[str, ExportResult] = {}
     for pkg in packages:
         manifest[pkg.name] = export_package(pkg, out)
     (out / 'manifest.json').write_text(json.dumps(manifest, indent=2, sort_keys=True) + '\n', encoding='utf-8')
+    validate_export_tree(out, packages)
+
+
+def validate_export_tree(out: Path, packages: list[Path]) -> None:
+    for pkg in packages:
+        for name in ('build.zig', 'build.zig.zon'):
+            if not (out / pkg.name / name).is_file():
+                raise RuntimeError(f'incomplete export package: {out / pkg.name / name}')
+    if not (out / 'manifest.json').is_file():
+        raise RuntimeError(f'incomplete export manifest: {out / "manifest.json"}')
+
+
+def publish_export(out: Path, packages: list[Path]) -> None:
+    out.parent.mkdir(parents=True, exist_ok=True)
+    temp = out.with_name(f'.{out.name}.tmp')
+    backup = out.with_name(f'.{out.name}.backup')
+    if temp.exists():
+        shutil.rmtree(temp)
+    if backup.exists():
+        shutil.rmtree(backup)
+
+    try:
+        temp.mkdir()
+        build_export_tree(temp, packages)
+        if out.exists():
+            os.replace(out, backup)
+        try:
+            os.replace(temp, out)
+        except BaseException:
+            if backup.exists() and not out.exists():
+                os.replace(backup, out)
+            raise
+        if backup.exists():
+            shutil.rmtree(backup)
+    except BaseException:
+        if temp.exists():
+            shutil.rmtree(temp)
+        if backup.exists() and out.exists():
+            shutil.rmtree(backup)
+        raise
+
+
+def main(out: Path = OUT) -> None:
+    packages = sorted(path for path in (ROOT / 'libs').iterdir() if (path / 'build.zig.zon').is_file())
+    publish_export(out, packages)
     print(f'exported {len(packages)} packages to {out.relative_to(ROOT)}')
 
 if __name__ == '__main__':
