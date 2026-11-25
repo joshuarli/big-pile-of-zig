@@ -19,7 +19,7 @@ esac
 
 snapshot="$work/snapshot"
 if git -C "$repo" rev-parse --verify HEAD >/dev/null 2>&1; then
-    set -- libs scripts/export.py tests/consumer zig \
+    set -- libs vendor/zio scripts/export.py tests/consumer zig \
         toolchain/manifest.json toolchain/SHA256SUMS toolchain/zig.minisign.pub \
         "toolchain/$archive" "toolchain/$archive.minisig"
     git -C "$repo" archive --format=tar HEAD "$@" | tar -x -C "$snapshot"
@@ -34,6 +34,7 @@ snapshot = Path(sys.argv[2])
 archive = sys.argv[3]
 ignore = shutil.ignore_patterns('.zig-cache', 'zig-cache', 'zig-out', '.zig-out', '__pycache__')
 shutil.copytree(repo / 'libs', snapshot / 'libs', ignore=ignore)
+shutil.copytree(repo / 'vendor' / 'zio', snapshot / 'vendor' / 'zio', ignore=ignore)
 shutil.copytree(repo / 'tests' / 'consumer', snapshot / 'tests' / 'consumer')
 (snapshot / 'scripts').mkdir()
 shutil.copy2(repo / 'scripts' / 'export.py', snapshot / 'scripts' / 'export.py')

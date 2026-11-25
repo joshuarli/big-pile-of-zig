@@ -46,6 +46,8 @@ pub fn build(b: *std.Build) void {
             .optimize = optimize,
             .imports = &.{
                 .{ .name = "tls", .module = tls_dep.module("tls") },
+                .{ .name = "tls_nonblocking", .module = tls_dep.module("tls_nonblocking") },
+                .{ .name = "tls_std", .module = tls_dep.module("tls_std") },
             },
         }),
     });
