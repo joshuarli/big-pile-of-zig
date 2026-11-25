@@ -30,15 +30,6 @@ Next: 21
 - **Fix with:** none
 - **Effort:** M
 
-### BPOZ-7 · P2 · Extracted compiler payload is trusted after the archive hash check
-
-- **Area:** Toolchain integrity
-- **Where:** zig:75-84,137-163; scripts/offline-check.sh:94-111
-- **Problem:** The launcher hashes the archive once, then trusts the extracted zig executable and stdlib using existence checks and a marker it writes itself. A modification to the extracted payload after extraction is not detected. Unproven exploitation; source verified.
-- **Recommendation:** Verify a fresh extraction against the archive, for example by hashing the extracted payload or re-extracting into a temporary directory and comparing. Add a corruption case that alters the extracted binary or stdlib and expects rejection.
-- **Fix with:** security
-- **Effort:** M
-
 ### BPOZ-8 · P2 · verify does not produce commit-bound structured evidence
 
 - **Area:** Evidence

@@ -8,7 +8,8 @@ rm -rf "$work"
 mkdir -p "$work/sentinel" "$work/checkout" "$work/relocated" "$work/corrupt" \
     "$work/cache/checkout" "$work/cache/relocated"
 
-tools_bin=$(dirname "$(command -v rg)")
+rg_exe=$(command -v rg)
+tools_bin=$(dirname "$rg_exe")
 sentinel="$work/sentinel"
 for tool in zig curl wget ssh nc; do
     cat > "$sentinel/$tool" <<EOF
@@ -41,7 +42,7 @@ run_checkout() {
     echo "== offline gate ($label) in $dir =="
     (
         cd "$dir"
-        PATH="$sentinel:$tools_bin:/usr/bin:/bin"
+        PATH="$sentinel:$tools_bin:/usr/bin:/bin:/usr/sbin:/sbin"
         export PATH
         ZIG_GLOBAL_CACHE_DIR="$cache/global"
         ZIG_LOCAL_CACHE_DIR="$cache/local"
@@ -75,7 +76,8 @@ run_checkout() {
         fi
     )
 
-    if [ -z "$(find "$cache" -type f -print -quit)" ]; then
+    cached_file=$(find "$cache" -type f -print -quit)
+    if [ -z "$cached_file" ]; then
         echo "offline-check: $label run did not populate its fresh compiler cache" >&2
         exit 1
     fi
@@ -92,20 +94,29 @@ if [ -f "$SENTINEL_LOG" ]; then
 fi
 
 echo "== corrupted payload rejection =="
-case "$(uname -s):$(uname -m)" in
-    Darwin:arm64) host_archive=zig-aarch64-macos-0.17.1.tar.xz ;;
-    Linux:x86_64) host_archive=zig-x86_64-linux-0.17.1.tar.xz ;;
-    Linux:aarch64) host_archive=zig-aarch64-linux-0.17.1.tar.xz ;;
+os=$(uname -s)
+arch=$(uname -m)
+case "$os:$arch" in
+    Darwin:arm64|Darwin:aarch64) host=darwin-arm64; host_archive=zig-aarch64-macos ;;
+    Linux:x86_64|Linux:amd64) host=linux-x86_64; host_archive=zig-x86_64-linux ;;
+    Linux:aarch64|Linux:arm64) host=linux-aarch64; host_archive=zig-aarch64-linux ;;
     *) echo "offline-check: unsupported host" >&2; exit 1 ;;
 esac
-archive="$work/corrupt/toolchain/$host_archive"
-printf 'corrupt' > "$archive"
 (
     cd "$work/corrupt"
-    PATH="$sentinel:$tools_bin:/usr/bin:/bin"
+    PATH="$sentinel:$tools_bin:/usr/bin:/bin:/usr/sbin:/sbin"
     export PATH
-    if ./zig version > /dev/null 2>&1; then
-        echo "offline-check: corrupt archive was accepted" >&2
+    version=$(./zig version)
+    printf '\n// offline-check payload modification\n' >> ".work/toolchain/$host-$version/lib/std/std.zig"
+    if ./zig version > "$work/corrupt.log" 2>&1 || ! rg -Fq 'does not match' "$work/corrupt.log"; then
+        echo "offline-check: expected rejection of a modified extracted payload" >&2
+        cat "$work/corrupt.log" >&2
+        exit 1
+    fi
+    printf 'corrupt' > "toolchain/$host_archive-$version.tar.xz"
+    if ./zig version > "$work/corrupt.log" 2>&1 || ! rg -Fq 'sha256 mismatch' "$work/corrupt.log"; then
+        echo "offline-check: expected rejection of a corrupt archive" >&2
+        cat "$work/corrupt.log" >&2
         exit 1
     fi
 )
