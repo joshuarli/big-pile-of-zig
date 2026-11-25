@@ -60,7 +60,9 @@ A failed lane or zero executed work makes `verify` fail.
 
 `scripts/verify-linux-container.sh` reproduces the Linux gates on a macOS
 host with OrbStack Docker: linux/arm64 classified native and linux/amd64
-classified emulated (Rosetta). It copies the given checkout into a
+classified emulated (Rosetta). It uses `docker` from `PATH`; set `DOCKER` to
+the OrbStack CLI path when it is not installed there. It copies the given
+checkout into a
 disposable container created from the digest-pinned `alpine:3.23` image,
 installs only the lane prerequisites
 (`git`, `python3`, `jaq`, `ripgrep`, OpenSSL, pkgconf) — the compiler stays

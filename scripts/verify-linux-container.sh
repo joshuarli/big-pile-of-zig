@@ -21,20 +21,18 @@ case "$execution" in
     *) die "execution must be native or emulated; the caller attests how the container runtime executes linux/$arch" ;;
 esac
 
-if command -v docker >/dev/null 2>&1; then
-    docker=docker
-elif [ -x /Applications/OrbStack.app/Contents/MacOS/xbin/docker ]; then
-    docker=/Applications/OrbStack.app/Contents/MacOS/xbin/docker
-else
-    die "docker CLI not found on PATH or in the OrbStack xbin directory"
-fi
+docker=${DOCKER:-docker}
+command -v "$docker" >/dev/null 2>&1 || die "docker CLI not found; set DOCKER to its path"
 
 [ -f "$source/scripts/verify.sh" ] || die "$source is not a checkout of this repository"
 if [ ! -d "$source/.git" ]; then
     die "$source must be a full git checkout with a .git directory; a worktree .git file is invalid inside the container"
 fi
 git -C "$source" rev-parse --verify HEAD >/dev/null 2>&1 || die "$source has no committed HEAD"
-if [ -n "$(git -C "$source" status --porcelain 2>/dev/null)" ]; then
+if ! dirty=$(git -C "$source" status --porcelain 2>/dev/null); then
+    die "$source is not a readable git checkout"
+fi
+if [ -n "$dirty" ]; then
     die "$source is not clean; verify records HEAD, so the checkout must be fully committed with no untracked files"
 fi
 mkdir -p "$outdir" || die "cannot create $outdir"
@@ -44,20 +42,6 @@ source=$(CDPATH='' cd -- "$source" && pwd -P)
 "$docker" run --rm --platform "linux/$arch" --security-opt seccomp=unconfined \
     -e "VERIFY_EXECUTION=$execution" \
     -v "$source:/src-ro:ro" -v "$outdir:/out" \
-    alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2 sh -c '
-        set -eu
-        apk add --no-cache git python3 ripgrep openssl openssl-dev pkgconf xz tar minisign >/dev/null
-        apk add --no-cache jaq --repository=https://dl-cdn.alpinelinux.org/alpine/edge/testing >/dev/null
-        cp -R /src-ro /src
-        cd /src
-        status=0
-        sh scripts/verify.sh auto || status=$?
-        if [ ! -d zig-out/verify ]; then
-            echo "verify-linux-container: verify produced no output directory" >&2
-            exit 1
-        fi
-        mkdir -p /out/verify
-        cp -R zig-out/verify/. /out/verify/
-        exit "$status"
-    '
+    alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2 \
+    sh /src-ro/scripts/verify-linux-container-inner.sh
 printf 'verify-linux-container: results copied to %s\n' "$outdir"

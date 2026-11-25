@@ -1,0 +1,17 @@
+#!/bin/sh
+set -eu
+
+apk add --no-cache git python3 ripgrep openssl openssl-dev pkgconf xz tar minisign >/dev/null
+apk add --no-cache jaq --repository=https://dl-cdn.alpinelinux.org/alpine/edge/testing >/dev/null
+cp -R /src-ro /src
+cd /src
+status=0
+sh scripts/verify.sh auto || status=$?
+if [ ! -d zig-out/verify ]; then
+    echo "verify-linux-container: verify produced no output directory" >&2
+    if [ "$status" -ne 0 ]; then exit "$status"; fi
+    exit 1
+fi
+mkdir -p /out/verify
+cp -R zig-out/verify/. /out/verify/
+exit "$status"
