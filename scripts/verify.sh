@@ -4,6 +4,15 @@ script_dir=$(dirname "$0")
 cd "$script_dir/.."
 repo=$PWD
 crypto=${1:-auto}
+execution=${2:-${VERIFY_EXECUTION:-}}
+case "$execution" in
+    native|emulated) ;;
+    *)
+        echo "verify: execution classification required: pass native or emulated as the second argument or in VERIFY_EXECUTION" >&2
+        echo "verify: a containerized compiler cannot reliably self-classify emulated execution, so the caller must attest it" >&2
+        exit 2
+        ;;
+esac
 revision=$(git rev-parse HEAD)
 host=$(uname -sm)
 
@@ -114,8 +123,9 @@ for lane in $lanes; do
 done
 
 jaq -s --arg revision "$revision" --arg host "$host" --arg target "$target" \
-    --arg crypto "$crypto" --arg compiler "$compiler" --argjson exit_code "$result" \
-    "{revision: \$revision, host: \$host, target: \$target, crypto: \$crypto, compiler: \$compiler, exit_code: \$exit_code, lanes: .}" \
+    --arg crypto "$crypto" --arg compiler "$compiler" --arg execution "$execution" \
+    --argjson exit_code "$result" \
+    "{revision: \$revision, host: \$host, target: \$target, crypto: \$crypto, compiler: \$compiler, execution: \$execution, exit_code: \$exit_code, lanes: .}" \
     "$records" > "$output/results.json.tmp"
 mv "$output/results.json.tmp" "$output/results.json"
 printf 'verify: results at %s/results.json\n' "$output"

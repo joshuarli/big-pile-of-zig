@@ -76,11 +76,20 @@ The generated root build passes one `crypto` backend to `tls`, `quic`, `http` an
 
 | Capability | macOS arm64 | Linux x86_64 | Linux aarch64 |
 | --- | --- | --- | --- |
-| Bundled compiler execution | verified | archive pinned; native gate not run | archive pinned; native gate not run |
-| Native unit/component/e2e | verified | not run here | not run here |
-| io_uring (`uring`) | skipped, Linux-only | declared Linux lane | declared Linux lane |
-| fastmem C bench/export checks | skipped, Linux + llvm-objdump | host prerequisites declared | host prerequisites declared |
+| Bundled compiler execution | verified | Rosetta cannot run `zig build` (see below); native gate needs a real host | verified native in an OrbStack alpine container |
+| Native unit/component/e2e | verified | not run; needs a real x86_64 host | container gate run: unit/component/integration/e2e lanes executed |
+| io_uring (`uring`) | skipped, Linux-only | declared Linux lane | 31 tests passed in the native aarch64 container |
+| fastmem C bench/export checks | skipped, Linux + llvm-objdump | host prerequisites declared | libc resolution case fails (tracked in BPOZ-22) |
 | TLS crypto | auto-detected host OpenSSL used in tests | OpenSSL/AWS-LC prerequisite | OpenSSL/AWS-LC prerequisite |
+
+Under OrbStack Rosetta the vendored x86_64 compiler reports its version and
+`zig build-exe` compiles and its output runs, but every `zig build` invocation
+dies with `rosetta error: bss_size overflow` (SIGTRAP), even for an empty
+`build.zig`. Rosetta therefore cannot host the x86_64 gate; native x86_64
+coverage still needs a real host. The Linux container gates also exposed two
+environment-bound failures recorded in the run evidence: the `testingx` PMU
+counter test panics where the container exposes no performance counters, and
+`offline-check` is macOS-only because it sandboxes through `sandbox-exec`.
 
 Native crypto remains a development backend. A production-intended backend needs a
 pinned local OpenSSL or AWS-LC package; this checkout does not vendor one.

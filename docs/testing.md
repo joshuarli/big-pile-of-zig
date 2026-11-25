@@ -44,13 +44,37 @@ cross-module suites. HTTP's standalone `test` step runs all three HTTP tiers.
 
 ## Evidence
 
-`./zig build verify` requires `jaq` and runs the required lanes in a temporary
-checkout of HEAD. It writes one `zig-out/verify/run.*/results.json` and the
-corresponding lane logs per run. The record includes the commit, host, the
-compiler's native target and version, and the selected `-Dcrypto` option
-(`auto` allows header detection). Each lane records its exit status and the
-executed test count from runner output or the executed subprocess count from
-the build summary. A failed lane or zero executed work makes `verify` fail.
+`VERIFY_EXECUTION=native ./zig build verify` requires `jaq` and runs the required
+lanes in a temporary checkout of HEAD. It writes one
+`zig-out/verify/run.*/results.json` and the corresponding lane logs per run.
+The record includes the commit, host, the compiler's native target and
+version, the selected `-Dcrypto` option (`auto` allows header detection),
+and whether the run executed `native`ly or `emulated`. The execution
+classification is a required caller attestation — the second argument to
+`scripts/verify.sh` or the `VERIFY_EXECUTION` environment variable — because
+a containerized x86_64 compiler cannot reliably self-classify Rosetta
+emulation; verify refuses to run without a valid value. Each lane records
+its exit status and the executed test count from runner output or the
+executed subprocess count from the build summary.
+A failed lane or zero executed work makes `verify` fail.
+
+`scripts/verify-linux-container.sh` reproduces the Linux gates on a macOS
+host with OrbStack Docker: linux/arm64 classified native and linux/amd64
+classified emulated (Rosetta). It uses `docker` from `PATH`; set `DOCKER` to
+the OrbStack CLI path when it is not installed there. It copies the given
+checkout into a
+disposable container created from the digest-pinned `alpine:3.23` image,
+installs only the lane prerequisites
+(`git`, `python3`, `jaq`, `ripgrep`, OpenSSL, pkgconf) — the compiler stays
+the vendored toolchain — and copies the `zig-out/verify` records back to a
+caller-chosen output directory. The source must be a clean, fully committed
+git checkout with a real `.git` directory (no uncommitted or untracked files;
+a linked worktree's `.git` file is invalid inside the container), because
+`verify` records HEAD and runs the lanes from a worktree of the committed
+tree; the helper refuses anything else. On the linux/amd64 lane, Rosetta kills every
+`zig build` invocation with `rosetta error: bss_size overflow` (SIGTRAP), so
+the emulated record exists but no lane executes; a real x86_64 host is still
+required for x86_64 coverage.
 
 `lint-proof` checks duplicate imports and malformed source and then checks
 that lint passes after removing the fixtures. `offline-check` proves the
