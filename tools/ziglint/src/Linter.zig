@@ -1,4 +1,5 @@
 //! Core linter that parses Zig source and runs lint rules.
+const build_options = @import("build_options");
 
 const std = @import("std");
 const Ast = std.zig.Ast;
@@ -5412,7 +5413,7 @@ test "Z011: detect deprecated stdlib function (ArrayListUnmanaged)" {
     // Detect zig lib path by running zig env
     const zig_lib_path = blk: {
         const result = std.process.run(std.testing.allocator, std.testing.io, .{
-            .argv = &.{ @import("build_options").zig_exe, "env" },
+            .argv = &.{ build_options.zig_exe, "env" },
             .stdout_limit = .limited(64 * 1024),
             .stderr_limit = .limited(4 * 1024),
         }) catch break :blk null;

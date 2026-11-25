@@ -1,21 +1,19 @@
 #!/usr/bin/env python3
-"""Generate minimal consumer packages from the canonical monorepo sources.
+"""Generate minimal consumer packages from the canonical monorepo sources."""
 
-This is the vendoring route from plan.md §3A: one copy of each production
-package, no compiler bundle, no root archive, no development-only dependency.
-"""
-
-import json, os, re, shutil, sys, zlib
+import json, os, re, shutil, zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / 'zig-out' / 'export'
 
-def parse_dependencies(zon_path):
-    text = zon_path.read_text()
+def parse_dependencies(zon_path: Path) -> dict[str, Path]:
+    text = zon_path.read_text(encoding="utf-8")
     block = re.search(r'\.dependencies\s*=\s*\.\{(.*?)\n    \},', text, re.S)
-    if not block:
+    if '.dependencies = .{' not in text:
         return {}
+    if not block:
+        raise ValueError(f'cannot parse dependency block: {zon_path}')
     result = {}
     for match in re.finditer(r'\.([a-zA-Z_][\w_]*)\s*=\s*\.\{(.*?)\n        \},', block.group(1), re.S):
         key, body = match.group(1), match.group(2)
@@ -23,20 +21,20 @@ def parse_dependencies(zon_path):
             continue
         path = re.search(r'\.path\s*=\s*"([^"]+)"', body)
         if not path:
-            continue
+            raise ValueError(f'dependency {key} is not a local path: {zon_path}')
         result[key] = Path(path.group(1)).resolve()
     return result
 
-def module_names(build_path):
+def module_names(build_path: Path) -> list[str]:
     text = build_path.read_text() if build_path.exists() else ''
     return re.findall(r'addModule\("([^"]+)"', text)
 
-def exports_of(dep_root):
+def exports_of(dep_root: Path) -> list[str]:
     names = module_names(dep_root / 'build.zig')
     return names or [dep_root.name.replace('-', '_')]
 
-def module_imports(pkg_root, deps):
-    sources = '\n'.join(p.read_text(errors='ignore') for p in (pkg_root / 'src').rglob('*.zig'))
+def module_imports(pkg_root: Path, deps: dict[str, Path]) -> list[tuple[str, str, str]]:
+    sources = '\n'.join(p.read_text(encoding='utf-8') for p in (pkg_root / 'src').rglob('*.zig'))
     imports = []
     for key, dep_path in deps.items():
         candidates = {key, key.replace('_', '-')}
@@ -84,7 +82,7 @@ ZON = '''.{{
 }}
 '''
 
-def main():
+def main() -> None:
     if OUT.exists():
         shutil.rmtree(OUT)
     OUT.mkdir(parents=True)

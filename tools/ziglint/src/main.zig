@@ -236,7 +236,7 @@ fn applyOnlyRules(config: *Config) void {
 }
 
 fn detectZigLibPath(allocator: std.mem.Allocator, io: std.Io, writer: *std.Io.Writer) !?[]const u8 {
-    const zig_exe = @import("build_options").zig_exe;
+    const zig_exe = build_options.zig_exe;
     const result = std.process.run(allocator, io, .{
         .argv = &.{ zig_exe, "env" },
         .stdout_limit = .limited(64 * 1024),

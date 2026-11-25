@@ -5,6 +5,7 @@
 //!
 //! Code blocks with `// expect: Z001` comments should trigger that rule.
 //! Code blocks without expect comments should produce no diagnostics.
+const build_options = @import("build_options");
 
 const std = @import("std");
 const meta_compat = @import("meta_compat.zig");
@@ -175,7 +176,7 @@ fn runDocTest(allocator: std.mem.Allocator, doc_path: []const u8, doc_test: DocT
         defer allocator.free(cache_path);
 
         const result = try std.process.run(allocator, std.testing.io, .{
-            .argv = &.{ @import("build_options").zig_exe, "test", path, "--cache-dir", cache_path },
+            .argv = &.{ build_options.zig_exe, "test", path, "--cache-dir", cache_path },
             .stderr_limit = .limited(1024 * 1024),
             .stdout_limit = .limited(1024 * 1024),
         });

@@ -1,5 +1,4 @@
 #!/bin/sh
-# External consumer proof for plan.md §3A: acquire only generated packages.
 set -eu
 cd "$(dirname "$0")/.."
 repo="$PWD"
@@ -64,8 +63,6 @@ const pg = @import("pg");
 const stdx = @import("stdx");
 
 pub fn main() void {
-    // A dependency-free leaf, a leaf with a production dependency, and two
-    // branches that share stdx must all compile in one consumer graph.
     const automaton = ac.Automaton;
     const reader = bencode.Reader;
     const frame = pg.frame.Decoder;

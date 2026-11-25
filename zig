@@ -1,4 +1,5 @@
 #!/bin/sh
+set -eu
 
 version=0.17.1
 

@@ -1,3 +1,4 @@
+const build_options = @import("build_options");
 const std = @import("std");
 const Walk = @import("Walk.zig");
 const log = std.log.scoped(.zigdoc);
@@ -343,7 +344,7 @@ fn getStdDir(io: std.Io, arena: *std.heap.ArenaAllocator) ![]const u8 {
     const is_pre_0_15 = version.order(.{ .major = 0, .minor = 15, .patch = 0 }) == .lt;
 
     const result = try std.process.run(arena.allocator(), io, .{
-        .argv = &[_][]const u8{ @import("build_options").zig_exe, "env" },
+        .argv = &[_][]const u8{ build_options.zig_exe, "env" },
     });
 
     if (!childExitedSuccessfully(result.term)) {

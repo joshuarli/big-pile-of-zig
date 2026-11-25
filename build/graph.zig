@@ -2,24 +2,27 @@ const std = @import("std");
 const catalog = @import("catalog.zig");
 const graph = @import("graph_data.zig");
 
-pub fn main(init: std.process.Init.Minimal) !void {
-    const gpa = std.heap.page_allocator;
-    var args = try std.process.Args.Iterator.initAllocator(init.args, gpa);
+pub fn main(init: std.process.Init) !void {
+    const gpa = init.gpa;
+    var args = try std.process.Args.Iterator.initAllocator(init.minimal.args, gpa);
     defer args.deinit();
     _ = args.skip();
     const filter: ?[]const u8 = args.next();
 
-    std.debug.print("package\ttier\tmodule\tdependencies\n", .{});
+    const stdout = std.Io.File.stdout();
+    try stdout.writeStreamingAll(init.io, "package\ttier\tmodule\tdependencies\n");
     for (catalog.packages) |pkg| {
         if (filter) |only| {
             if (!std.mem.eql(u8, only, pkg.name)) continue;
         }
-        std.debug.print("{s}\t{s}\t{s}\t{s}\n", .{
+        var buf: [8192]u8 = undefined;
+        const line = try std.fmt.bufPrint(&buf, "{s}\t{s}\t{s}\t{s}\n", .{
             pkg.name,
             @tagName(pkg.tier),
             pkg.module orelse "-",
             edgesFor(pkg.name),
         });
+        try stdout.writeStreamingAll(init.io, line);
     }
 }
 

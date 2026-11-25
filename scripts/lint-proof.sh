@@ -1,6 +1,4 @@
 #!/bin/sh
-# Dogfood wiring proof: inject known violations, require root lint to report
-# them, then restore the clean tree.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -8,7 +6,13 @@ lib=libs/aho-corasick/src/root.zig
 tool=tools/ziglint/src/main.zig
 cp "$lib" .work/tmp/lint-proof-lib.zig
 cp "$tool" .work/tmp/lint-proof-tool.zig
-trap 'cp .work/tmp/lint-proof-lib.zig "$lib"; cp .work/tmp/lint-proof-tool.zig "$tool"' EXIT
+restore() {
+    cp .work/tmp/lint-proof-lib.zig "$lib"
+    cp .work/tmp/lint-proof-tool.zig "$tool"
+}
+trap restore EXIT
+trap 'restore; exit 130' INT
+trap 'restore; exit 143' TERM
 
 printf '\nconst lint_proof_a = @import("std");\nconst lint_proof_b = @import("std");\n' >> "$lib"
 printf '\nconst lint_proof_a = @import("std");\nconst lint_proof_b = @import("std");\n' >> "$tool"

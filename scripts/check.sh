@@ -1,25 +1,57 @@
 #!/bin/sh
-# Fast offline static gate: package boundaries, compiler pin, excluded assets.
 set -eu
 cd "$(dirname "$0")/.."
 
-if rg -n '\.minimum_zig_version\s*=\s*"0\.(1[0-6]|[0-9])\.' \
-    build.zig.zon libs/*/build.zig.zon tools/*/build.zig.zon vendor/*/build.zig.zon; then
-    echo "check: active packages must pin Zig 0.17.1" >&2
+check_no_match() {
+    description=$1
+    shift
+    set +e
+    found=$(rg -n "$@" 2>&1)
+    code=$?
+    set -e
+    case $code in
+        0)
+            printf '%s\n' "$found" >&2
+            printf 'check: %s\n' "$description" >&2
+            exit 1
+            ;;
+        1) ;;
+        *)
+            printf '%s\n' "$found" >&2
+            printf 'check: search failed\n' >&2
+            exit 1
+            ;;
+    esac
+}
+
+manifests="build.zig.zon"
+for f in libs/*/build.zig.zon tools/*/build.zig.zon vendor/*/build.zig.zon; do
+    manifests="$manifests $f"
+done
+
+check_no_match "active packages must pin Zig 0.17.1" \
+    '\.minimum_zig_version\s*=\s*"0\.(1[0-6]|[0-9])\.' $manifests
+check_no_match "active package manifests must use local path dependencies" \
+    '^\s*\.url\s*=' $manifests
+
+set +e
+assets=$(rg --files -g '*.png' -g '*.svg' -g '*.jpg' -g '*.jpeg' -g '*.gif' -g '*.ico' libs tools support 2>&1)
+code=$?
+set -e
+if [ $code -gt 1 ]; then
+    printf '%s\n' "$assets" >&2
+    echo "check: asset search failed" >&2
     exit 1
 fi
-
-if rg -n '^\s*\.url\s*=' \
-    build.zig.zon libs/*/build.zig.zon tools/*/build.zig.zon vendor/*/build.zig.zon; then
-    echo "check: active package manifests must use local path dependencies" >&2
-    exit 1
-fi
-
-brand=$(rg --files -g '*.png' -g '*.svg' -g '*.jpg' -g '*.jpeg' -g '*.gif' -g '*.ico' \
-    libs tools support | rg -v '/corpus/' || true)
+brand=
+for f in $assets; do
+    case "$f" in
+        */corpus/*) ;;
+        *) brand="$brand $f" ;;
+    esac
+done
 if [ -n "$brand" ]; then
-    echo "check: brand image assets are excluded:" >&2
-    echo "$brand" >&2
+    echo "check: brand image assets are excluded:$brand" >&2
     exit 1
 fi
 

@@ -12,6 +12,5 @@ test "decompress, validate UTF-8, then classify Unicode" {
     const bytes = plain[0..decoded];
 
     try std.testing.expect(utf.validate.utf8(bytes));
-    try std.testing.expectEqual(text.unicode.category('A'), text.unicode.category('A'));
     try std.testing.expect(text.unicode.category('A') != text.unicode.category('0'));
 }

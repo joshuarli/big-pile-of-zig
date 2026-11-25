@@ -1,5 +1,4 @@
 #!/bin/sh
-# Checkout-level self-containment proof for plan.md §11.
 set -eu
 cd "$(dirname "$0")/.."
 repo="$PWD"
@@ -20,9 +19,9 @@ EOF
 chmod +x "$sentinel/zig"
 export SENTINEL_LOG="$sentinel/touched.log"
 
-# Fresh checkout: tracked-style content only, no caches, no extracted toolchain.
-(cd "$repo" && tar -cf - --exclude=.git --exclude=.work --exclude=.zig-cache --exclude=zig-out .) |
-    (cd "$checkout" && tar -xf -)
+snapshot="$repo/.work/tmp/offline-checkout.tar"
+(cd "$repo" && tar -cf "$snapshot" --exclude=.git --exclude=.work --exclude=.zig-cache --exclude=zig-out .)
+(cd "$checkout" && tar -xf "$snapshot")
 
 run_checkout() {
     dir="$1"

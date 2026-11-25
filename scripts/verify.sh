@@ -1,5 +1,4 @@
 #!/bin/sh
-# Required offline campaign: every lane must run; any failure stops the run.
 set -eu
 cd "$(dirname "$0")/.."
 
