@@ -75,7 +75,8 @@ def stdx_archive_package(export_root: Path, work: Path) -> Path:
     start = text.index("    .dependencies = .{\n")
     close = text.index("\n    },\n", start) + 1 + len("    },\n")
     dependency_block = text[start:close]
-    if ".testingx" not in dependency_block or ".lazy = true" not in dependency_block:
+    dependency_keys = [line for line in dependency_block.splitlines() if line.startswith("        .")]
+    if dependency_keys != ["        .testingx = .{"] or ".lazy = true" not in dependency_block:
         raise RuntimeError("stdx development dependency shape changed")
     zon.write_text(text[:start] + "    .dependencies = .{},\n" + text[close:], encoding="utf-8")
     return archive_root
