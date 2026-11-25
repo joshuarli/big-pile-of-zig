@@ -1,0 +1,55 @@
+# Commands
+
+All commands run through the repository launcher. It extracts the pinned compiler
+into `.work/toolchain/` and passes the matching `ZIG_LIB_DIR` and `ZIG_EXE` to every
+child process.
+
+```
+./zig version
+./zig build check
+./zig build test-unit
+./zig build test-unit -Dmodule=stdx
+./zig build test-component
+./zig build test-integration
+./zig build test-e2e
+./zig build lint
+./zig build lint-proof
+./zig build docs
+./zig build bench -Dmodule=fastmem
+./zig build fuzz -Dmodule=http
+./zig build graph
+./zig build export
+./zig build export-check
+./zig build offline-check
+./zig build verify
+```
+
+`check` is the fast offline gate: compiler pin, local path dependencies, excluded
+brand assets, and graph generation. Formatting is deliberately not a required gate.
+`-Dmodule=<name>` restricts a leaf step; an unknown name fails. `verify` enumerates
+every required lane and fails if one did not run.
+
+`./zig build export` writes generated consumer packages to `zig-out/export/`.
+`./zig build export-check` builds an external consumer from a copied closure.
+`./zig build offline-check` repeats key gates in a fresh, relocated checkout with a
+failing `zig` sentinel first on `PATH`, empty caches, and a corrupted-payload check.
+
+`test-unit` skips `uring` on non-Linux hosts with an explicit message. `fastmem`'s
+Linux-and-llvm-objdump export/dispatch checks live in `libs/fastmem`'s
+`test-native-tools` lane rather than the offline unit gate.
+
+## Verified on this host
+
+macOS arm64 (Darwin 27.2.0), Zig 0.17.1 from the bundled `zig-aarch64-macos` archive:
+
+- `./zig version` → `0.17.1`; `./zig env` reports `zig_exe` and `lib_dir` under `.work/toolchain/`.
+- `./zig build graph` → 29 catalog rows with dependency edges.
+- `./zig build check` → pass.
+- `./zig build test-unit` → pass (all registered library, tool and vendor test roots).
+- `./zig build test-component`, `test-integration`, `test-e2e` → pass (one test each).
+- `./zig build lint` → pass with the curated rule baseline; `lint-proof` → pass.
+- `./zig build docs` → four `api.json` files installed under `zig-out/docs/`.
+- `./zig build bench -Dmodule=fastmem` → no-op on macOS (Linux-only bench).
+- `./zig build fuzz -Dmodule=http` → pass.
+- `./zig build export-check` → external consumer compiled; 1.8 MiB acquired closure.
+- `./zig build offline-check` → pass in fresh and relocated checkouts; no sentinel call.

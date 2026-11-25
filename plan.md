@@ -25,7 +25,7 @@ The initial review found 36 repositories:
 | Data codecs | `compress`, `image`, `protobuf` |
 | Protocols | `tls`, `http`, `quic`, `websocket`, `grpc`, `pg` |
 | Developer tools | `ziglint`, `zigdoc`, `docgen` |
-| Experimental compiler | `bs` |
+| Experimental compiler | `bs` (out of scope; excluded) |
 | Supporting material | `skills`, `nix`, `gh-actions`, `zig-docker`, `homebrew-tap`, `site`, `infra`, `.github` |
 
 For every repository, record:
@@ -42,20 +42,20 @@ Create one machine-readable provenance manifest and a concise migration plan. Pr
 
 Converge consumers onto one local implementation of each shared dependency. Keeping several active versions of `testingx`, `stdx`, TLS, or compression does not count as consolidation.
 
-Retain licenses and data notices. Use a neutral fork identity. Exclude or replace proprietary Baskingspot logos and brand assets while preserving factual upstream attribution. Record exclusions.
+Retain licenses and data notices. Use a neutral fork identity. Delete proprietary Baskingspot logos and other brand image assets from the tree; keep factual upstream attribution in text. Record exclusions. Codec test fixtures are data, not branding, and stay.
 
 Review imported workflows, agent guidance, packaging, and deployment configurations before adapting them. Preserve useful operations material separately without applying infrastructure.
 
 ### 3. Establish a simple maintained layout
 
-Prefer one root Zig package with named modules and small build helpers.
+Prefer one root Zig package with named modules and small build helpers. The root package is the developer checkout, not the external distribution unit: supported libraries are exported as minimal consumer packages (§3A).
 
 | Path | Purpose |
 | --- | --- |
 | `build.zig`, `build.zig.zon` | Authoritative package and build entry points |
 | `build/` | Small helpers for modules, tools, tests, and packaging |
 | `libs/<name>/` | Maintained library sources, public root, tests, fixtures, documentation |
-| `tools/<name>/` | `ziglint`, `zigdoc`, `docgen`, and `bs` |
+| `tools/<name>/` | `ziglint`, `zigdoc`, and `docgen` |
 | `tests/` | Cross-module, end-to-end, and offline-closure tests |
 | `bench/` | Benchmark entry points and evidence |
 | `toolchain/` | Locked compiler archives, signatures, licenses, extraction metadata |
@@ -67,7 +67,21 @@ Adapt names to established destination conventions when appropriate.
 
 Imported Baskingspot libraries become maintained fork code. Do not put everything under an exempt vendor directory and preserve the distributed release machinery unchanged.
 
-Use one monorepo revision as the integration version. Keep upstream versions in provenance. Independently publishing every module is not a prerequisite.
+Use one monorepo revision as the integration version. Keep upstream versions in provenance. Independently publishing every module is not a prerequisite; independently acquiring supported packages is (§3A).
+
+### 3A. External consumer packages
+
+The complete developer checkout and external library packages have separate distribution requirements. A consumer of a supported public library must acquire only that package and its required dependency set. Named modules and `-Dmodule` selection control compilation, not acquisition: Zig applies manifest `.paths` filtering after fetching a package archive, and a remotely fetched package cannot reach a sibling outside its package root with an escaping `.path`.
+
+Keep one development monorepo, one canonical dependency graph, and one integration release. Generate minimal consumer source archives from that graph for every library supported externally. Each archive contains the package's production sources, required resources and generated data, a generated build wrapper and manifest, license and provenance material, and pinned references to its direct production dependencies. Exclude compiler bundles, the root launcher, unrelated libraries, benchmarks, test fixtures, and development-only tooling.
+
+Independent release management is unnecessary; independent consumption of supported public packages is required. Closely coupled modules may share an archive; the package boundary follows what consumers acquire together. Exported packages use the consumer's compatible pinned Zig compiler and explicit target, optimization, and feature configuration, and never invoke the monorepo launcher.
+
+Preserve shared dependency identity across exports. Export a shared dependency such as `stdx` once per integration release and have all dependent packages reference the same immutable artifact and hash, with consistent option propagation. Do not embed a private copy of every dependency into each leaf. Verify diamonds from an external consumer of generated artifacts, not only inside the monorepo. Heavyweight optional backends need their own package boundary if disabling them must avoid their payload.
+
+Support two acquisition routes: immutable small archives with URL and hash where artifacts are accessible to all builders, and vendoring the selected generated dependency set with one copy of each required package and local paths. A public consumer must not need authenticated access to a private development monorepo. Prove offline operation after declared acquisition and after relocation.
+
+Before broad migration, export one dependency-free leaf and one leaf with a production dependency, build consumers outside the monorepo with the development checkout unavailable, start from empty caches, record requested URLs, transferred bytes, and retained contents, and reject compiler bundles, root archives, unrelated packages, and development-only dependencies. Then repeat with a shared-dependency diamond and offline/relocated builds. Record the evidence as a named verification lane.
 
 ### 4. Make the toolchain self-contained
 
@@ -94,11 +108,11 @@ Document the small host baseline needed to launch and extract the compiler. Decl
 
 Thread the exact compiler and standard-library paths through child processes, linter probes, documentation generation, compiler-oracle tests, C/C++ compilation, and nested example builds. Eliminate dependence on the original checkout’s absolute location.
 
-Use bundled official Zig as the authoritative build/release compiler. Include `bs` as an experimental tool, with its upstream compiler/stdlib requirements routed to the same distribution.
+Use bundled official Zig as the authoritative build/release compiler for the development checkout. Generated consumer packages use the consumer's own compatible compiler (§3A).
 
 Make 0.17.1 the sole active language/toolchain baseline. Retire active 0.16 provisioning and tests with documented dispositions rather than silently acquiring another Zig.
 
-Do not make source-building upstream Zig or finishing `bs` a prerequisite. Include matching upstream source/test material where existing conformance lanes require it.
+Do not make source-building upstream Zig a prerequisite. Include matching upstream source/test material where existing conformance lanes require it. An experimental compiler lane is out of scope.
 
 Use the pinned compiler’s documentation, standard library, and help output for APIs and options. Audit 0.17 changes to C translation, package storage, build configuration, and optimization-mode spelling. Vendor compatible extracted tool packages such as `translate-c` when needed.
 
@@ -154,11 +168,10 @@ Fix hidden compiler discovery. Audit calls such as `zig env` in the CLI and `zig
 
 Provide named-module context to lint and docs tools from the build graph. Add a genuine cross-package regression case and invalidate results when dependencies change. Preserve honest AST and semantic-analysis limitations.
 
-Consolidate `ziglint` and `bs` rule identifiers, explanations, configuration vocabulary, and test fixtures where their meanings match. Share syntax logic when interfaces support it.
+Consolidate `ziglint` rule identifiers, explanations, configuration vocabulary, and test fixtures where their meanings match. Share syntax logic when interfaces support it.
 
 Keep explicit semantic adapters and documented differences. A shared compiler AST or merged analyzer is not required. Standalone whole-tree lint remains necessary for code the compiler never analyzes.
 
-In `bs` dogfood, conformance, and performance lanes, distinguish its own backend work from work delegated to upstream Zig. Delegated compilation does not establish `bs` backend conformance.
 
 Use `testingx` for suitable module tests, fixtures, failure artifacts, and benchmarks. Preserve an independent built-in-runner suite for its runner. Use Zig’s built-in mutation-fuzzing runner where required.
 
@@ -172,7 +185,7 @@ Keep most checks local, deterministic, fast, and independently runnable. Organiz
 
 | Tier | Coverage |
 | --- | --- |
-| Static checks | Formatting, local lint, boundaries, toolchain pin, generated-file freshness |
+| Static checks | Local lint, boundaries, toolchain pin, generated-file freshness |
 | Unit | Algorithms, parsers, containers, state machines, allocation failures, malformed inputs, corpus replay, lint fixtures |
 | Component/contract | Neighboring public APIs, golden wire/data fixtures, CLI behavior, generators, runner failure propagation |
 | Integration/dogfood | Selected multi-module paths over memory or loopback, plus local lint/docs/tool workflows |
@@ -252,6 +265,8 @@ Implement and document an equivalent compact interface:
     ./zig build bench -Dmodule=fastmem
     ./zig build fuzz -Dmodule=http
     ./zig build graph
+    ./zig build export
+    ./zig build export-check
 
 These are desired interfaces, not assumptions about existing targets.
 
@@ -259,7 +274,7 @@ Keep the default check a fast offline gate. Make longer and capability-specific 
 
 Provide a full campaign verification command that enumerates required lanes and fails when one did not run.
 
-Document how a fresh external consumer imports one named module without inheriting the development graph.
+Document how a fresh external consumer imports one named module from a generated minimal package without inheriting the development graph (§3A).
 
 ### 11. Prove checkout-level self-containment
 
@@ -275,6 +290,8 @@ Run the final proof in a disposable fresh checkout, then repeat relevant checks 
 8. Verify missing or corrupted toolchain payloads fail without downloading or falling back.
 9. Verify packaged artifacts contain their declared dependency closure, including inputs omitted by old package path lists.
 10. Verify isolated leaf consumption succeeds without building unrelated development targets.
+11. From empty caches, verify an external consumer acquires only generated package archives and their pinned production dependencies. Record requested URLs, transferred bytes, and retained contents; reject compiler bundles, root archives, unrelated libraries, and development-only dependencies.
+12. Exercise a shared-dependency diamond from the generated artifacts and repeat acquisition offline and after relocation. For private development repositories, prove the vendored selected-package route with one copy of each required package.
 
 Execute native gates on Linux x86_64 and macOS arm64 before certifying both. Run Linux arm64 where available.
 
@@ -288,15 +305,16 @@ Proceed in reviewable checkpoints:
 
 1. Freeze inventory, provenance, licenses, and baseline test inventory.
 2. Bundle the compiler and prove a trivial offline build.
-3. Establish the graph and migrate foundations plus test/lint tooling.
-4. Migrate remaining modules and consumers in dependency order.
-5. Unify dogfooding, documentation, fixtures, and cross-module paths.
-6. Close dependency edges and backend profiles; run native and offline gates.
-7. Remove obsolete active coordination machinery and independently review the result.
+3. Export one dependency-free leaf and one leaf with a production dependency; prove external acquisition from generated packages (§3A) before broad migration.
+4. Establish the graph and migrate foundations plus test/lint tooling.
+5. Migrate remaining modules and consumers in dependency order.
+6. Unify dogfooding, documentation, fixtures, and cross-module paths.
+7. Close dependency edges and backend profiles; run native and offline gates.
+8. Remove obsolete active coordination machinery and independently review the result.
 
 Keep `plan.md` as the concise execution record. Commit completed increments. Continue through routine decisions without unnecessary approval pauses.
 
-Before completion, take a second look for hidden downloads, system Zig calls, duplicate module identity, unregistered tests, swallowed failures, broad suppressions, disabled gates, stale guidance, and unsupported performance or production claims.
+Before completion, take a second look for hidden downloads, system Zig calls, duplicate module identity, unregistered tests, swallowed failures, broad suppressions, disabled gates, stale guidance, unsupported performance or production claims, and consumer acquisition payloads that include unrelated code.
 
 Deliver the working repository plus:
 
@@ -307,4 +325,16 @@ Deliver the working repository plus:
 - Representative measurements with appropriate qualifications.
 - Consolidation decisions and any genuine remaining blockers.
 
-Do not report success based on imported directories, green formatting, empty test selections, or builds that depend on a developer’s warm cache.
+Do not report success based on imported directories, formatting-only changes, empty test selections, or builds that depend on a developer’s warm cache.
+
+### Execution record
+
+Current status on macOS arm64 with bundled Zig 0.17.1:
+
+- Imported 35 in-scope repositories at pinned commits; `bs` excluded. Provenance is in `provenance.json` and `docs/provenance.md`. Brand images were deleted and ignored; codec corpus fixtures were retained.
+- Vendored three official compiler archives with signatures and SHA256 manifest; `./zig` extracts atomically into `.work/toolchain/` with no PATH fallback.
+- One local path-dependency graph, 24 libraries plus tools and pinned third-party inputs; all active manifests pin 0.17.1 and use local paths.
+- Ported the 0.16 baselines to 0.17.1 (removed `**`, `std.meta.fields`, old AST/ZON/allocator APIs, `pkg_hash` test guards). All registered unit roots pass; cross-module component, integration and e2e tests pass.
+- Dogfooding uses the locally built ziglint with bundled compiler context; the violation-proof lane passes. Locally built docgen emits offline API JSON.
+- External consumer packages are generated from the same graph; an isolated consumer builds from a 1.8 MiB acquired closure. Fresh/relocated offline gates pass with an external-compiler sentinel and a corrupted-payload rejection check.
+- Native Linux x86_64 and arm64 gates, a pinned production TLS backend, minisign verification and archive-host acquisition remain open; see `TODO.md`. Do not call the work fully certified until those are closed.

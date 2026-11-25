@@ -1,0 +1,19 @@
+# Zig build output and local caches
+.zig-cache/
+zig-out/
+*.o
+*.a
+*.so
+*.dylib
+
+# Scratch and extracted toolchain working directories
+.work/
+
+# Artifacts written by vendored test suites into the build root
+/test-file
+
+# Excluded upstream branding and generated site assets
+**/brand/
+**/docs/static/
+**/docs/**/static/
+**/router/static/

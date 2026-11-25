@@ -1,0 +1,42 @@
+# Lint dogfooding
+
+`./zig build lint` builds `ziglint` from `tools/ziglint/src` in this tree and uses
+that binary to check maintained first-party source. The linter's build does not
+depend on a successful lint run, so there is no bootstrap cycle.
+
+## Scope
+
+Maintained production source is linted: `build.zig`, `build/`, `tests/`, every
+`libs/<name>/src`, and every `tools/<name>/src`. Excluded by policy:
+
+- `vendor/` (immutable third-party code),
+- generated docs and `zig-out/`,
+- benchmark, test-fixture and site subtrees that contain deliberately invalid
+  Zig snippets used by docgen/ziglint tests,
+- upstream brand assets (deleted, see `docs/provenance.md`).
+
+## Rule baseline
+
+The imported upstream sources carry conventions that the house style flags
+(524 line-length findings, plus deprecation and test-idiom findings). The required
+gate uses a curated rule set that the maintained tree satisfies today:
+
+`Z007 Z010 Z014 Z015 Z017 Z018 Z022 Z025 Z026 Z027 Z030 Z034`
+
+These cover duplicate imports, malformed declarations and structural mistakes.
+The remaining rules stay available through `ziglint --only Z0xx` for incremental
+cleanup; disabling them in the gate is a documented migration exception, not a
+claim that the code follows every rule. Formatting is deliberately not a gate.
+
+## Compiler discovery
+
+`ziglint` no longer searches `PATH` for `zig`. Its build passes `b.graph.zig_exe`
+as a `build_options` value, and discovery runs that exact executable with the
+matching standard library. `zigdoc` uses the same mechanism. This is exercised by
+`offline-check`, which puts a failing `zig` sentinel first on `PATH`.
+
+## Wiring proof
+
+`./zig build lint-proof` appends the same duplicate-import violation to an ordinary
+library root and to the linter's own `main.zig`, requires root lint to fail with
+Z007 findings in both paths, then restores the clean tree. It passes.
