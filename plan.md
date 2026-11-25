@@ -261,12 +261,14 @@ Implement and document an equivalent compact interface:
     ./zig build test-integration
     ./zig build test-e2e
     ./zig build lint
+    ./zig build lint-proof
     ./zig build docs
     ./zig build bench -Dmodule=fastmem
     ./zig build fuzz -Dmodule=http
     ./zig build graph
     ./zig build export
     ./zig build export-check
+    ./zig build offline-check
 
 These are desired interfaces, not assumptions about existing targets.
 
