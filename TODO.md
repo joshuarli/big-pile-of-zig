@@ -30,15 +30,6 @@ Next: 21
 - **Fix with:** none
 - **Effort:** M
 
-### BPOZ-8 · P2 · verify does not produce commit-bound structured evidence
-
-- **Area:** Evidence
-- **Where:** scripts/verify.sh:1-11; docs/testing.md:41-49
-- **Problem:** docs/testing.md says verify reports a current aggregate of executed tests, but the driver only loops over lanes and checks exit codes. No per-lane job or test count, host, target, backend, compiler, status or log location is recorded, so broad completion claims cannot be checked.
-- **Recommendation:** Have verify write a small structured result record bound to git HEAD containing the executable or job, host, target, backend, compiler, executed count, status and artifact or log location. Update docs/testing.md to describe the record and remove the unsupported aggregate claim.
-- **Fix with:** none
-- **Effort:** S
-
 ### BPOZ-11 · P2 · Default crypto selection is host-dependent with no pinned production backend
 
 - **Area:** Crypto and CI

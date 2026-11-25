@@ -174,6 +174,7 @@ pub fn build(b: *std.Build) void {
 
     const verify_run = b.addSystemCommand(&.{"./scripts/verify.sh"});
     verify_run.setCwd(b.path("."));
+    verify_run.addArg(@tagName(crypto));
     verify.dependOn(&verify_run.step);
 
     b.default_step.dependOn(check);

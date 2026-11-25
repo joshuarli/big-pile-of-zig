@@ -44,10 +44,15 @@ cross-module suites. HTTP's standalone `test` step runs all three HTTP tiers.
 
 ## Evidence
 
-The full unit run passes with nonzero executed tests in every registered root.
-Test counts were captured from `testingx` summaries in the per-module logs kept
-during migration; the current aggregate is reported by `./zig build verify`.
-`lint-proof` injects two duplicate-import violations (one in a library, one in the
-linter), confirms that root lint reports Z007 in both files, then restores the clean
-tree. `offline-check` proves the checkout works with an external `zig` sentinel,
-empty caches, a relocated path, and a deliberately corrupted toolchain archive.
+`./zig build verify` requires `jaq` and runs the required lanes in a temporary
+checkout of HEAD. It writes one `zig-out/verify/run.*/results.json` and the
+corresponding lane logs per run. The record includes the commit, host, the
+compiler's native target and version, and the selected `-Dcrypto` option
+(`auto` allows header detection). Each lane records its exit status and the
+executed test count from runner output or the executed subprocess count from
+the build summary. A failed lane or zero executed work makes `verify` fail.
+
+`lint-proof` checks duplicate imports and malformed source and then checks
+that lint passes after removing the fixtures. `offline-check` proves the
+committed checkout works with empty caches, an external `zig` sentinel, and a
+relocated path. It also checks rejection of a corrupted toolchain archive.
