@@ -2,24 +2,6 @@ Prefix: BPOZ
 Next: 73
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
-### BPOZ-1 · P1 · Exported packages drop production build behavior, so tf cannot consume fastmem or multi-module packages
-
-- **Area:** Consumer exports
-- **Where:** scripts/export.py:10-45,85-122; libs/fastmem/build.zig:58-170,213-251; libs/tracy/build.zig:98-142; libs/tls/build.zig:69-148; libs/quic/build.zig:16-84; scripts/consumer-check.sh:13-74
-- **Problem:** The exporter writes a uniform wrapper around src/root.zig from regex-inferred dependencies and module names. It omits fastmem_options and the target-specific dispatch objects, tracy_options and the vendored C client, tls build_options and its crypto wiring and extra modules, and exports only quic instead of quic, quic-tls and quic-io. Dependency paths resolve against the process cwd at scripts/export.py:25 instead of the manifest parent. Unproven in this session beyond source reading and the review's isolated reproduction: no external fastmem operation has been built or run.
-- **Recommendation:** Share each package's real production build logic between the development checkout and exported consumption: copy the actual build inputs and rewrite only the local dependency paths. Preserve module names, source roots, options, resources, foreign sources, linkage and feature propagation. Acceptance: an external consumer outside the development checkout imports and exercises fastmem on macOS arm64, cross-compiles for Linux x86_64, consumes quic-io, and builds configurable tracy and tls modules, with the original target and dispatch settings visible in the exported build.
-- **Fix with:** architect
-- **Effort:** L
-- **Design:** docs/rfc/BPOZ-1-consumer-export-build-semantics.md
-
-### BPOZ-5 · P2 · External consumer proof runs inside the development checkout with its compiler
-
-- **Area:** Consumer exports and verification
-- **Where:** scripts/consumer-check.sh:1-94; build.zig:46-55
-- **Problem:** The consumer is created under the original repository's .work and invokes the original repository's launcher. The four selected packages also avoid fastmem options, generated option modules, configurable backends and multi-module packages. The small measured payload proves that closure only, not that the 24 generated packages are usable.
-- **Recommendation:** Build the consumer from a committed-tree snapshot outside the development graph, using a compiler path owned by the consumer, and cover the fastmem, multi-module and configurable cases. Keep the acquisition checks that reject escapes and compiler payloads.
-- **Fix with:** isolate-effects
-- **Effort:** M
 
 ### BPOZ-11 · P2 · The native crypto backend is not qualified for production, and the root still defaults to host libcrypto
 
@@ -28,15 +10,6 @@ Next: 73
 - **Problem:** The owner chose the pure-Zig native backend as the only production crypto backend; no libcrypto ships. The root defaults to crypto=.auto and links host libcrypto, and native is marked development-only: no performance measurement, no independent review, no Ed25519 CertificateVerify, and no differential evidence against a reference outside OpenSSL.
 - **Recommendation:** Make native the root default and remove libcrypto from every production profile; keep OpenSSL, AWS-LC and BoringSSL only as test-lane oracles. Qualify native with: Wycheproof for every primitive the client uses (X25519, ML-KEM-768 hybrid, P-256, P-384, ECDSA, Ed25519, RSA PKCS#1 and PSS verify, AES-GCM, ChaCha20-Poly1305, HKDF, SHA-2); a differential fuzz lane against laputa-systems/graviola built at the pinned commit; dudect-style timing tests for secret-dependent operations; Ed25519 CertificateVerify; and measured throughput and handshake cost against graviola. Record evidence in PRODUCTION_READINESS.md. Stop point: the production label needs the owner's sign-off once the evidence is recorded.
 - **Fix with:** architect
-- **Effort:** L
-
-### BPOZ-12 · P2 · Native gates ran only on macOS arm64
-
-- **Area:** Crypto and CI
-- **Where:** docs/architecture.md host matrix; TODO.md (previous open work)
-- **Problem:** The bundled Linux aarch64 compiler ran natively in an Alpine 3.23.8 VM. ./zig build test-unit -Dmodule=uring --summary all passed all 31 tests. The fastmem lane failed the libc resolution case tracked in BPOZ-22. The x86_64 launcher and signature path ran under emulation, and native x86_64 coverage still needs a host.
-- **Recommendation:** Run the native gates on Linux aarch64 in an OrbStack Docker container on the macOS host and on Linux x86_64 under its Rosetta emulation, then on a real x86_64 host when one is available. Record each result in the structured evidence file with host, target, backend, compiler and whether the run was native or emulated.
-- **Fix with:** none
 - **Effort:** L
 
 ### BPOZ-14 · P2 · The repository has no active root CI workflow
