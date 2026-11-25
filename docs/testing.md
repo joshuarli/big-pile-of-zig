@@ -47,10 +47,24 @@ cross-module suites. HTTP's standalone `test` step runs all three HTTP tiers.
 `./zig build verify` requires `jaq` and runs the required lanes in a temporary
 checkout of HEAD. It writes one `zig-out/verify/run.*/results.json` and the
 corresponding lane logs per run. The record includes the commit, host, the
-compiler's native target and version, and the selected `-Dcrypto` option
-(`auto` allows header detection). Each lane records its exit status and the
-executed test count from runner output or the executed subprocess count from
-the build summary. A failed lane or zero executed work makes `verify` fail.
+compiler's native target and version, the selected `-Dcrypto` option
+(`auto` allows header detection), and whether the run executed `native`ly or
+`emulated`. The execution classification is a required caller attestation —
+the second argument to `scripts/verify.sh` or the `VERIFY_EXECUTION`
+environment variable — because a containerized x86_64 compiler cannot
+reliably self-classify Rosetta emulation; verify refuses to run without a
+valid value. Each lane records its exit status and the executed test count
+from runner output or the executed subprocess count from the build summary.
+A failed lane or zero executed work makes `verify` fail.
+
+`scripts/verify-linux-container.sh` reproduces the Linux gates on a macOS
+host with OrbStack Docker: linux/arm64 classified native and linux/amd64
+classified emulated (Rosetta). It copies the committed checkout into a
+disposable `alpine:3.23` container, installs only the lane prerequisites
+(`git`, `python3`, `jaq`, `ripgrep`, OpenSSL, pkgconf) — the compiler stays
+the vendored toolchain — and copies the `zig-out/verify` records back to a
+caller-chosen output directory. A real x86_64 host is still required for
+native x86_64 coverage.
 
 `lint-proof` checks duplicate imports and malformed source and then checks
 that lint passes after removing the fixtures. `offline-check` proves the

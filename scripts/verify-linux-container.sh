@@ -40,10 +40,14 @@ source=$(CDPATH='' cd -- "$source" && pwd -P)
     -v "$source:/src-ro:ro" -v "$outdir:/out" \
     alpine:3.23 sh -c '
         set -eu
-        apk add --no-cache git python3 jaq ripgrep openssl openssl-dev pkgconf xz tar minisign >/dev/null
+        apk add --no-cache git python3 ripgrep openssl openssl-dev pkgconf xz tar minisign >/dev/null
+        apk add --no-cache jaq --repository=https://dl-cdn.alpinelinux.org/alpine/edge/testing >/dev/null
         cp -a /src-ro /src
         cd /src
-        sh scripts/verify.sh auto
-        cp -r zig-out/verify/. /out/
+        status=0
+        sh scripts/verify.sh auto || status=$?
+        mkdir -p /out/verify
+        cp -r zig-out/verify/. /out/verify/ 2>/dev/null || true
+        exit "$status"
     '
 printf 'verify-linux-container: results copied to %s\n' "$outdir"
