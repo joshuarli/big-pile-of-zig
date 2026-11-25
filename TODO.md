@@ -12,15 +12,6 @@ Next: 21
 - **Effort:** L
 - **Design:** docs/rfc/BPOZ-1-consumer-export-build-semantics.md
 
-### BPOZ-2 · P1 · Module-filtered and fuzz selections can succeed while attaching no tests
-
-- **Area:** Build graph and verification
-- **Where:** build.zig:67-99,210-216; build/catalog.zig:34-50; tools/ziglint/build.zig:1-68; scripts/verify.sh:1-11
-- **Problem:** Cross-module tests are registered only when module_filter is null, so `./zig build test-component -Dmodule=http` exits zero with no component test attached. Missing bench and fuzz steps are silently ignored by `if (depStep(...))`, so `./zig build fuzz -Dmodule=ziglint` has no work although the catalog advertises fuzz for ziglint. verify.sh only checks exit status. Proven by source reading.
-- **Recommendation:** Fail, or return a distinct unsupported result, when an explicitly requested step has no compatible work. Require every advertised bench and fuzz capability to have a registered step. Make supported lanes report the jobs and tests they executed, and add a regression asserting that an unsupported selection fails.
-- **Fix with:** test-audit
-- **Effort:** M
-
 ### BPOZ-3 · P1 · Root lint filters parse errors and stops analyzing the malformed file
 
 - **Area:** Lint gate

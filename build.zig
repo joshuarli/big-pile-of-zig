@@ -79,11 +79,11 @@ pub fn build(b: *std.Build) void {
             const step = requireDepStep(dep, "test", pkg.name);
             unit.dependOn(step);
         }
-        if (pkg.has_bench) {
-            if (depStep(dep, "bench")) |step| bench.dependOn(step);
+        if (pkg.bench == .portable or (pkg.bench == .linux and target.result.os.tag == .linux)) {
+            attachPackageStep(b, bench, dep, pkg.name);
         }
         if (pkg.has_fuzz) {
-            if (depStep(dep, "fuzz")) |step| fuzz.dependOn(step);
+            attachPackageStep(b, fuzz, dep, pkg.name);
         }
     }
 
@@ -95,6 +95,12 @@ pub fn build(b: *std.Build) void {
         addCrossTest(b, &ctx, component, "component", "tests/component.zig", &.{ "aho-corasick", "compress" }, runner);
         addCrossTest(b, &ctx, integration, "integration", "tests/integration.zig", &.{ "compress", "text", "utf" }, runner);
         addCrossTest(b, &ctx, e2e, "e2e", "tests/e2e.zig", &.{ "aho-corasick", "bencode", "compress", "pg", "stdx", "text", "utf" }, runner);
+    }
+
+    for ([_]*std.Build.Step{ unit, component, integration, e2e, bench, fuzz }) |step| {
+        if (step.dependencies.items.len != 0) continue;
+        const selection = module_filter orelse "all packages";
+        step.dependOn(&b.addFail(b.fmt("{s}: no compatible work for {s}", .{ step.name, selection })).step);
     }
 
     const tool_args = .{ .target = b.graph.host, .optimize = std.builtin.Optimize.fast };
@@ -214,4 +220,10 @@ fn depStep(dep: *std.Build.Dependency, name: []const u8) ?*std.Build.Step {
 
 fn requireDepStep(dep: *std.Build.Dependency, name: []const u8, pkg: []const u8) *std.Build.Step {
     return depStep(dep, name) orelse std.debug.panic("{s} has no registered {s} step", .{ pkg, name });
+}
+
+fn attachPackageStep(b: *std.Build, lane: *std.Build.Step, dep: *std.Build.Dependency, pkg: []const u8) void {
+    const step = depStep(dep, lane.name) orelse
+        &b.addFail(b.fmt("{s} advertises {s} but has no registered step", .{ pkg, lane.name })).step;
+    lane.dependOn(step);
 }

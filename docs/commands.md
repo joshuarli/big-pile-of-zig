@@ -26,8 +26,10 @@ child process.
 
 `check` is the fast offline gate: compiler pin, local path dependencies, excluded
 brand assets, and graph generation. Formatting is deliberately not a required gate.
-`-Dmodule=<name>` restricts a leaf step; an unknown name fails. `verify` enumerates
-every required lane and fails if one did not run.
+`-Dmodule=<name>` restricts a leaf step. Unknown names and selections with no
+compatible work fail. Cross-module test lanes require the unfiltered build.
+`verify` checks unsupported selections and prints the build summary for each
+required lane.
 
 `./zig build export` writes generated consumer packages to `zig-out/export/`.
 `./zig build export-check` builds an external consumer from a copied closure.
@@ -49,7 +51,6 @@ macOS arm64 (Darwin 27.2.0), Zig 0.17.1 from the bundled `zig-aarch64-macos` arc
 - `./zig build test-component`, `test-integration`, `test-e2e` → pass (one test each).
 - `./zig build lint` → pass with the curated rule baseline; `lint-proof` → pass.
 - `./zig build docs` → four `api.json` files installed under `zig-out/docs/`.
-- `./zig build bench -Dmodule=fastmem` → no-op on macOS (Linux-only bench).
 - `./zig build fuzz -Dmodule=http` → pass.
 - `./zig build export-check` → external consumer compiled; 1.8 MiB acquired closure.
 - `./zig build offline-check` → pass in fresh and relocated checkouts; no sentinel call.
