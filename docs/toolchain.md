@@ -45,6 +45,12 @@ Extraction uses an atomic `mkdir` lock, a unique temp directory, and a final `mv
 
 The signing key is the Zig Software Foundation release key published on `https://ziglang.org/download/`, key id `863aad8d55e700d9`. Official signatures use the `.minisig` suffix, not `.sig`. Neither `https://ziglang.org/key/zig.minisign.pub` nor `https://ziglang.org/download/zig.minisign.pub` exists (both return HTTP 404), so the key was imported from the official download page.
 
+Minisign 0.12 verified all three archive signatures and signed comments on
+2026-11-25. With `minisign` on PATH, `./zig version` returned `0.17.1` on
+Darwin arm64, an arm64 Linux VM, and an emulated Linux x86_64 container.
+The result is recorded in `toolchain/manifest.json` under
+`minisign.verification`. [Minisign 0.12 release](https://github.com/jedisct1/minisign/releases/tag/0.12)
+
 ## Adding a host archive
 
 1. Confirm the host appears in `https://ziglang.org/download/index.json` and note its `shasum` and `size`.

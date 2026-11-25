@@ -66,15 +66,6 @@ Next: 21
 - **Fix with:** none
 - **Effort:** L
 
-### BPOZ-13 · P2 · Toolchain minisign signatures have never been verified
-
-- **Area:** Toolchain integrity
-- **Where:** zig:68-73; toolchain/zig.minisign.pub; docs/toolchain.md; TODO.md (previous open work)
-- **Problem:** The launcher verifies signatures only when minisign is installed. The public key and detached signatures are committed, but minisign was absent on the host used for the recorded run, so the signature path is unexercised.
-- **Recommendation:** Run the launcher with minisign present for each bundled archive and record the outcome in docs/toolchain.md and the structured results file.
-- **Fix with:** none
-- **Effort:** S
-
 ### BPOZ-14 · P2 · The repository has no active root CI workflow
 
 - **Area:** Crypto and CI
