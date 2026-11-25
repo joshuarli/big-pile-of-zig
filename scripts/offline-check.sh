@@ -7,6 +7,7 @@ checkout="$repo/.work/checkout/fresh"
 relocated="$repo/.work/checkout/relocated"
 cache="$repo/.work/tmp/offline-cache"
 sentinel="$repo/.work/tmp/sentinel"
+tools_bin=$(dirname "$(command -v rg)")
 rm -rf "$checkout" "$relocated" "$cache" "$sentinel"
 mkdir -p "$checkout" "$relocated" "$cache/bin" "$sentinel"
 
@@ -28,7 +29,7 @@ run_checkout() {
     echo "== offline gate in $dir =="
     (
         cd "$dir"
-        PATH="$sentinel:/usr/bin:/bin"
+        PATH="$sentinel:$tools_bin:/usr/bin:/bin"
         export PATH
         ZIG_GLOBAL_CACHE_DIR="$cache/global"
         ZIG_LOCAL_CACHE_DIR="$cache/local"
@@ -67,7 +68,7 @@ archive="$repo/.work/checkout/corrupt/toolchain/$host_archive"
 printf 'corrupt' > "$archive"
 (
     cd "$repo/.work/checkout/corrupt"
-    PATH="$sentinel:/usr/bin:/bin"
+    PATH="$sentinel:$tools_bin:/usr/bin:/bin"
     export PATH
     if ./zig version > /dev/null 2>&1; then
         echo "offline-check: corrupt archive was accepted" >&2
