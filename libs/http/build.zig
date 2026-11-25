@@ -1,5 +1,13 @@
 const std = @import("std");
 
+fn developmentMode(b: *std.Build) bool {
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+        error.FileNotFound => return false,
+        else => std.debug.panic("cannot inspect development marker: {t}", .{err}),
+    };
+    return true;
+}
+
 /// The crypto backend `baskingspot/tls` builds with. The names match its own
 /// `-Dcrypto` option. Setting this value passes `crypto` to the tls dependency
 /// and makes it a separate package from a consumer's own tls dependency; a
@@ -79,6 +87,8 @@ pub fn build(b: *std.Build) void {
 
     // Everything below is developer-only. Returning before CLI, the test
     // runner, and benchmarks keeps them out of every consumer's fetch path.
+
+    if (!developmentMode(b)) return;
 
     const cli_dep = b.lazyDependency("cli", .{
         .target = target,

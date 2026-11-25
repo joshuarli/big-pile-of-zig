@@ -1,5 +1,13 @@
 const std = @import("std");
 const Build = std.Build;
+
+fn developmentMode(b: *std.Build) bool {
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+        error.FileNotFound => return false,
+        else => std.debug.panic("cannot inspect development marker: {t}", .{err}),
+    };
+    return true;
+}
 const comptimePrint = std.fmt.comptimePrint;
 
 /// The codecs with an example CLI (examples/<codec>.zig). brotli's is
@@ -127,6 +135,8 @@ pub fn build(b: *Build) void {
 
     // Dependency consumers need only the exported module. Stopping here also
     // keeps the test runner and benchmark package out of a consumer's cache.
+
+    if (!developmentMode(b)) return;
 
     // `--fuzz` test runs need the default test runner (the server protocol
     // that testingx's `.mode = .simple` skips), so testingx is only used for

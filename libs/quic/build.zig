@@ -1,5 +1,13 @@
 const std = @import("std");
 
+fn developmentMode(b: *std.Build) bool {
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+        error.FileNotFound => return false,
+        else => std.debug.panic("cannot inspect development marker: {t}", .{err}),
+    };
+    return true;
+}
+
 /// The crypto backend `baskingspot/tls` builds with. The names match its own
 /// `-Dcrypto` option. Setting this value passes `crypto` to tls and makes the
 /// tls dependency a separate package from a consumer's own tls dependency; a
@@ -83,6 +91,8 @@ pub fn build(b: *std.Build) void {
         break :blk .{ .driver = driver, .io = io };
     } else null;
 
+
+    if (!developmentMode(b)) return;
 
     const test_step = b.step("test", "Run the unit tests");
 

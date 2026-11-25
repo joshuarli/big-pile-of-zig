@@ -1,5 +1,13 @@
 const std = @import("std");
 
+fn developmentMode(b: *std.Build) bool {
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+        error.FileNotFound => return false,
+        else => std.debug.panic("cannot inspect development marker: {t}", .{err}),
+    };
+    return true;
+}
+
 pub fn build(b: *std.Build) !void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
@@ -17,6 +25,8 @@ pub fn build(b: *std.Build) !void {
     // build uses it; a consumer never fetches it. If it is not fetched yet,
     // `dependencyLazy` returns an error, the build runner fetches it, and this
     // script runs again.
+    if (!developmentMode(b)) return;
+
     const testingx_dep = try b.dependencyLazy("testingx", .{ .target = target });
     const test_runner: std.Build.Step.Compile.TestRunner = .{
         .path = testingx_dep.path("src/runner.zig"),

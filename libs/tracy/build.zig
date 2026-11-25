@@ -1,5 +1,13 @@
 const std = @import("std");
 
+fn developmentMode(b: *std.Build) bool {
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+        error.FileNotFound => return false,
+        else => std.debug.panic("cannot inspect development marker: {t}", .{err}),
+    };
+    return true;
+}
+
 /// What a consumer sets with `b.dependency("tracy", .{ ... })`, or on the
 /// command line as `-Denable`, `-Denable_allocation`, and so on. The field
 /// name is the option name in both places.
@@ -49,6 +57,8 @@ pub fn build(b: *std.Build) void {
     // build uses it. On the first configure pass it is not fetched yet,
     // `dependencyLazy` reports that it is needed, and the build runner
     // fetches it and reruns this script.
+    if (!developmentMode(b)) return;
+
     const testingx_dep = b.dependencyLazy("testingx", .{ .target = target }) catch null;
     const test_runner: ?std.Build.Step.Compile.TestRunner = if (testingx_dep) |dep|
         .{ .path = dep.path("src/runner.zig"), .mode = .simple }

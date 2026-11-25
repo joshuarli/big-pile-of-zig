@@ -1,5 +1,13 @@
 const std = @import("std");
 
+fn developmentMode(b: *std.Build) bool {
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+        error.FileNotFound => return false,
+        else => std.debug.panic("cannot inspect development marker: {t}", .{err}),
+    };
+    return true;
+}
+
 const CryptoBackend = enum { auto, native, openssl, @"aws-lc", boringssl };
 
 pub fn build(b: *std.Build) void {
@@ -61,6 +69,8 @@ pub fn build(b: *std.Build) void {
         break :tls module;
     } else null;
 
+
+    if (!developmentMode(b)) return;
 
     const testingx_dep = (b.dependencyLazy("testingx", .{ .target = target }) catch null);
     const test_runner: ?std.Build.Step.Compile.TestRunner = if (testingx_dep) |dep|

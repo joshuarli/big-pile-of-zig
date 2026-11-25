@@ -1,5 +1,13 @@
 const std = @import("std");
 
+fn developmentMode(b: *std.Build) bool {
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+        error.FileNotFound => return false,
+        else => std.debug.panic("cannot inspect development marker: {t}", .{err}),
+    };
+    return true;
+}
+
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
@@ -13,6 +21,7 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
     });
 
+    if (!developmentMode(b)) return;
 
     // testingx provides the test runner and the bench engine. It is lazy
     // because only the root build uses it; a consumer never fetches it. On the

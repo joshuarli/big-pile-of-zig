@@ -1,4 +1,12 @@
 const std = @import("std");
+
+fn developmentMode(b: *std.Build) bool {
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+        error.FileNotFound => return false,
+        else => std.debug.panic("cannot inspect development marker: {t}", .{err}),
+    };
+    return true;
+}
 const Build = std.Build;
 const mem = std.mem;
 const assert = std.debug.assert;
@@ -248,6 +256,8 @@ pub fn build(b: *Build) void {
     ) orelse .auto;
     const fm: *Fastmem = .create(b, readTuning(b, x86_variant, x86_experiment), x86_dispatch);
     fm.configure(mod, .public);
+    if (!developmentMode(b)) return;
+
     const x86_options = fm.plain();
 
     // Benchmark executable — always built ReleaseFast.

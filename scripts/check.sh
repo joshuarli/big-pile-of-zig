@@ -29,6 +29,13 @@ for f in libs/*/build.zig.zon tools/*/build.zig.zon vendor/*/build.zig.zon; do
     manifests="$manifests $f"
 done
 
+for f in libs/*/build.zig.zon; do
+    if [ ! -f "${f%/*}/.development" ]; then
+        echo "check: ${f%/*} is missing its development marker" >&2
+        exit 1
+    fi
+done
+
 check_no_match "active packages must pin Zig 0.17.1" \
     '\.minimum_zig_version\s*=\s*"0\.(1[0-6]|[0-9])\.' $manifests
 check_no_match "active package manifests must use local path dependencies" \

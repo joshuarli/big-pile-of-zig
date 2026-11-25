@@ -1,4 +1,12 @@
 const std = @import("std");
+
+fn developmentMode(b: *std.Build) bool {
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+        error.FileNotFound => return false,
+        else => std.debug.panic("cannot inspect development marker: {t}", .{err}),
+    };
+    return true;
+}
 const Build = std.Build;
 const Target = std.Target;
 const builtin = @import("builtin");
@@ -150,6 +158,8 @@ pub fn build(b: *Build) void {
     // Dependency consumers need only the exported modules. Keeping the
     // development graph root-only also keeps benchmark and test-runner packages
     // out of a core consumer's cache.
+
+    if (!developmentMode(b)) return;
 
     if (native_crypto) {
         const testingx_dep = b.lazyDependency("testingx", .{ .target = target });
