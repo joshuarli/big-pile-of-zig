@@ -12,6 +12,7 @@
         .stdx = .{ .path = "../packages/stdx" },
         .tls = .{ .path = "../packages/tls" },
         .tracy = .{ .path = "../packages/tracy" },
+        .zio = .{ .path = "../packages/zio" },
     },
     .paths = .{ "build.zig", "build.zig.zon", "src" },
 }

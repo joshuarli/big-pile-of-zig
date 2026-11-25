@@ -72,7 +72,7 @@ if ! git -C "$repo" rev-parse --verify HEAD >/dev/null 2>&1; then
     echo "consumer-check: requires a Git checkout with a valid HEAD" >&2
     exit 1
 fi
-set -- libs scripts/export.py tests/consumer zig \
+set -- libs vendor/zio scripts/export.py tests/consumer zig \
     toolchain/manifest.json toolchain/SHA256SUMS toolchain/zig.minisign.pub \
     "toolchain/$archive" "toolchain/$archive.minisig"
 snapshot_archive="$work/snapshot.tar"
@@ -92,9 +92,11 @@ run_child python3 "$snapshot/scripts/export.py"
 diff -r "$work/first-export" "$snapshot/zig-out/export"
 rm -rf "$work/first-export"
 
-for pkg in aho-corasick bencode fastmem pg quic stdx tls tracy; do
+for pkg in aho-corasick bencode fastmem pg quic stdx tls tracy zio; do
+    source_dir="$snapshot/libs/$pkg"
+    [ -d "$source_dir" ] || source_dir="$snapshot/vendor/$pkg"
     cp -R "$snapshot/zig-out/export/$pkg" "$work/packages/$pkg"
-    cmp "$snapshot/libs/$pkg/build.zig" "$work/packages/$pkg/build.zig"
+    cmp "$source_dir/build.zig" "$work/packages/$pkg/build.zig"
 done
 cp -R "$snapshot/tests/consumer" "$work/consumer"
 
@@ -159,6 +161,19 @@ esac
 
 echo "== fastmem cross-compile: x86_64-linux-musl =="
 run_zig build cross-fastmem
+
+echo "== zio cancellation =="
+if run_zig build zio-cancel > "$work/zio-cancel.log" 2>&1; then
+    cat "$work/zio-cancel.log"
+else
+    cat "$work/zio-cancel.log" >&2
+    echo "consumer-check: zio cancellation consumer failed" >&2
+    exit 1
+fi
+if ! rg -Fq 'zio cancel: Canceled' "$work/zio-cancel.log"; then
+    echo "consumer-check: zio cancellation output mismatch" >&2
+    exit 1
+fi
 
 echo "== acquisition checks =="
 set +e

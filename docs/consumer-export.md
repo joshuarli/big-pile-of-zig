@@ -35,7 +35,8 @@ development wiring, so its rewritten `../ucd` path is never resolved by an
 ordinary consumer. grpc's `zio` integration benchmark dependency is likewise
 development-only and is not exported merely to satisfy configure.
 
-24 packages are generated, about 26 MiB on disk on this host. A consumer selects
+25 packages are generated, including `vendor/zio`, about 29 MiB on disk on this
+host. A consumer selects
 only the packages it needs for production modules. Lazy markers remain in the
 manifest because development checkouts use the same real build scripts.
 
@@ -49,7 +50,7 @@ launcher extracts and verifies its own payload; the consumer does not execute
 the development checkout's compiler path.
 
 The check copies `aho-corasick`, `bencode`, `fastmem`, `pg`, `quic`, `stdx`,
-`tls`, and `tracy` into an isolated closure outside the development checkout,
+`tls`, `tracy`, and `zio` into an isolated closure outside the development checkout,
 deliberately omits `testingx`, and builds the fixture under `tests/consumer`
 with empty Zig caches. It proves:
 
@@ -61,11 +62,13 @@ with empty Zig caches. It proves:
 - importing the `quic-io` module,
 - `tracy` with its client enabled through package options,
 - `tls` with the OpenSSL backend and approved-algorithm policy selected through
-  package options.
+  package options,
+- `zio` from its exported package, where a cancelled task finishes with
+  `error.Canceled`.
 
 The TLS lane needs the same host libcrypto and pkg-config installation as the
-development TLS OpenSSL lane. On this host the selected closure builds with 439
-files, **8760 KiB** acquired. Checks reject any `../..` escape in exported
+development TLS OpenSSL lane. On this host the selected closure builds with 555
+files, **11980 KiB** acquired. Checks reject any `../..` escape in exported
 manifests, any top-level `toolchain/`, `libs/`, `tests/`, `bench/`, or
 `benchmarks/` directory in a package, and any compiler archive or `zig`
 executable in the acquired set. The top-level check does not reject

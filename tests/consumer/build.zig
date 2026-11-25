@@ -87,4 +87,18 @@ pub fn build(b: *std.Build) void {
         }),
     });
     b.step("cross-fastmem", "Compile fastmem for x86_64 Linux").dependOn(&cross_exe.step);
+
+    const zio_exe = b.addExecutable(.{
+        .name = "consumer-zio-cancel",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/zio_cancel.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{
+                .{ .name = "zio", .module = b.dependency("zio", args).module("zio") },
+            },
+        }),
+    });
+    const zio_run = b.addRunArtifact(zio_exe);
+    b.step("zio-cancel", "Run a cancelled zio task group in the external consumer").dependOn(&zio_run.step);
 }
