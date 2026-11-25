@@ -106,9 +106,6 @@ pub fn build(b: *std.Build) void {
     // as one txtar. It is a development program, not an installed one.
     addTool(b, mod, target, optimize, "corpus", "tools/corpus.zig");
 
-    // testingx's addBench builds the suite as a ReleaseFast executable. While
-    // the lazy dependency is unfetched `lazyImport` returns null and no bench
-    // step is defined; the build runner fetches it and reruns this script.
     if (testingx_dep) |bench_dep| {
         const bench_step = b.step("bench", "Run the benchmarks (ReleaseFast)");
         const run_bench = addBench(b, bench_dep, .{

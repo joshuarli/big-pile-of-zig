@@ -50,8 +50,6 @@ pub const Options = struct {
     libs: crypto_libs.Libraries,
 };
 
-/// `root` is the build.zig struct of this package. `b.lazyImport` needs it to
-/// find the dependency's build.zig, which owns `addBenchExe`.
 pub fn addSteps(b: *Build, opts: Options) void {
     const dep = b.lazyDependency("testingx", .{
         // testingx declares no `optimize` option; the suite executable sets

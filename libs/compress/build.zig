@@ -478,17 +478,7 @@ pub fn build(b: *Build) void {
         "app.js",
     ).step);
 
-    // Benchmarks. testingx's addBench builds each codec suite as a ReleaseFast
-    // executable. The dependency is lazy in the zon: while it is unfetched,
-    // b.lazyImport returns null and no bench step is defined. The call itself
-    // still marks the dependency needed, and the build runner fetches every
-    // marked lazy dependency on any invocation, so a cold cache's first
-    // `zig build`, whatever the step, fetches testingx before this block runs
-    // again.
     if (testingx_dep) |bench_dep| {
-        // The dependency is lazy in the zon, so it must come through
-        // dependencyLazy. lazyImport already confirmed it is fetched, so
-        // this call returns non-null.
         const testingx_mod = bench_dep.module("testingx");
 
         const bench_step = b.step("bench", "Run codec benchmarks (ReleaseFast)");
