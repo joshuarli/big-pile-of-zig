@@ -6,7 +6,10 @@ repo="$PWD"
 work=$(mktemp -d "${TMPDIR:-/tmp}/bpoz-consumer.XXXXXX")
 child_pid=
 run_child() {
-    "$@" &
+    (
+        trap - INT TERM HUP QUIT
+        exec "$@"
+    ) &
     child_pid=$!
     if wait "$child_pid"; then
         status=0
@@ -24,7 +27,7 @@ remove_work() {
 }
 cleanup() {
     status=$?
-    trap - EXIT INT TERM
+    trap - EXIT INT TERM HUP QUIT
     if ! remove_work; then
         if [ "$status" -eq 0 ]; then
             status=1
@@ -35,7 +38,7 @@ cleanup() {
 signal_cleanup() {
     signal=$1
     echo "consumer-check: interrupted by $signal" >&2
-    trap - EXIT INT TERM
+    trap - EXIT INT TERM HUP QUIT
     if [ -n "$child_pid" ]; then
         kill -s "$signal" "$child_pid" 2>/dev/null || :
         wait "$child_pid" 2>/dev/null || :
@@ -48,8 +51,10 @@ signal_cleanup() {
     kill -s "$signal" "$$"
 }
 trap cleanup EXIT
+trap 'signal_cleanup HUP' HUP
 trap 'signal_cleanup INT' INT
 trap 'signal_cleanup TERM' TERM
+trap 'signal_cleanup QUIT' QUIT
 mkdir -p "$work/snapshot" "$work/packages"
 
 version=$(awk -F= '$1 == "version" { print $2; exit }' zig)
@@ -103,6 +108,7 @@ done
 unset ZIG_LIB_DIR ZIG_EXE || true
 run_zig() {
     (
+        trap - INT TERM HUP QUIT
         cd "$work/consumer" || exit 1
         ZIG_GLOBAL_CACHE_DIR="$work/cache/global" \
         ZIG_LOCAL_CACHE_DIR="$work/cache/local" \
