@@ -88,10 +88,17 @@ pinned local OpenSSL or AWS-LC package; this checkout does not vendor one.
 ## Consumer packages
 
 The developer checkout is not the external distribution unit. `scripts/export.py`
-generates minimal source packages under `zig-out/export/<name>/` from the same
-manifests: production `src/`, generated data, license text, plus a generated wrapper
-`build.zig`/`build.zig.zon`. Compiler archives, the root launcher, unrelated
-libraries, tests, benchmarks and development-only dependencies are excluded.
+copies each package's real `build.zig` and production inputs under
+`zig-out/export/<name>/`, then rewrites only local dependency paths in
+`build.zig.zon`. Name, version, fingerprint, and lazy markers come from the
+source manifest, and `.paths` names only copied paths. Compiler archives, the
+root launcher, unrelated libraries, tests, benchmarks, caches, and development
+payloads are excluded. Library checkouts carry a `.development` marker; the
+real build scripts resolve test, benchmark, example, and other development-only
+lazy packages only when that marker exists, so exported consumers never acquire
+them.
 
-`scripts/consumer-check.sh` copies a selected closure outside the development graph
-and builds an external consumer with an empty cache. See `docs/consumer-export.md`.
+`scripts/consumer-check.sh` exports a committed-tree snapshot outside the
+development checkout and builds a selected external closure with a compiler
+copied into the consumer workspace and an empty cache. See
+`docs/consumer-export.md`.

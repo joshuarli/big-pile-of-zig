@@ -1,12 +1,50 @@
 const std = @import("std");
 
+fn developmentMode(b: *std.Build) !bool {
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+        error.FileNotFound => return false,
+        else => return err,
+    };
+    return true;
+}
+
 /// The crypto backend `baskingspot/tls` builds with. The names match its own
 /// `-Dcrypto` option. Setting this value passes `crypto` to the tls dependency
 /// and makes it a separate package from a consumer's own tls dependency; a
 /// consumer that also depends on tls must pass the same backend.
 const CryptoBackend = enum { auto, native, openssl, @"aws-lc", boringssl };
 
-pub fn build(b: *std.Build) void {
+const BenchOptions = struct {
+    name: []const u8 = "bench",
+    module: *std.Build.Module,
+    root_source_file: std.Build.LazyPath,
+    imports: []const std.Build.Module.Import = &.{},
+    target: ?std.Build.ResolvedTarget = null,
+};
+
+fn addBench(b: *std.Build, testingx_dep: *std.Build.Dependency, options: BenchOptions) *std.Build.Step.Run {
+    const target = options.target orelse b.graph.host;
+    const suite_module = b.createModule(.{
+        .root_source_file = options.root_source_file,
+        .target = target,
+        .optimize = .fast,
+        .imports = options.imports,
+    });
+    suite_module.addImport("testingx", options.module);
+    const exe = b.addExecutable(.{
+        .name = options.name,
+        .root_module = b.createModule(.{
+            .root_source_file = testingx_dep.path("src/bench_main.zig"),
+            .target = target,
+            .optimize = .fast,
+        }),
+    });
+    exe.root_module.addImport("testingx", options.module);
+    exe.root_module.addImport("bench_root", suite_module);
+    return b.addRunArtifact(exe);
+}
+
+pub fn build(b: *std.Build) !void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
@@ -79,6 +117,8 @@ pub fn build(b: *std.Build) void {
 
     // Everything below is developer-only. Returning before CLI, the test
     // runner, and benchmarks keeps them out of every consumer's fetch path.
+
+    if (!(try developmentMode(b))) return;
 
     const cli_dep = b.lazyDependency("cli", .{
         .target = target,
@@ -928,9 +968,8 @@ pub fn build(b: *std.Build) void {
         uring_run.dependOn(&run_uring.step);
     }
 
-    if (b.lazyImport(@This(), "testingx")) |testingx| {
-        const dep = testingx_dep orelse unreachable;
-        const run_bench = testingx.addBench(b, .{
+    if (testingx_dep) |dep| {
+        const run_bench = addBench(b, dep, .{
             .module = dep.module("testingx"),
             .root_source_file = b.path("bench/bench.zig"),
             .imports = &.{.{ .name = "http", .module = bench_mod }},

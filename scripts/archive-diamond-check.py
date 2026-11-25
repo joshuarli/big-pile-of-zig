@@ -1,4 +1,5 @@
 import os
+import shutil
 import subprocess
 import tarfile
 from functools import partial
@@ -66,6 +67,21 @@ def write_package(
     (root / "src.zig").write_text(source, encoding="utf-8")
 
 
+def stdx_archive_package(export_root: Path, work: Path) -> Path:
+    archive_root = work / "archive-input" / "stdx"
+    shutil.copytree(export_root / "stdx", archive_root, symlinks=False)
+    zon = archive_root / "build.zig.zon"
+    text = zon.read_text(encoding="utf-8")
+    start = text.index("    .dependencies = .{\n")
+    close = text.index("\n    },\n", start) + 1 + len("    },\n")
+    dependency_block = text[start:close]
+    dependency_keys = [line for line in dependency_block.splitlines() if line.startswith("        .")]
+    if dependency_keys != ["        .testingx = .{"] or ".lazy = true" not in dependency_block:
+        raise RuntimeError("stdx development dependency shape changed")
+    zon.write_text(text[:start] + "    .dependencies = .{},\n" + text[close:], encoding="utf-8")
+    return archive_root
+
+
 def archive_package(root: Path, assets: Path, origin: str, hashes: Path) -> tuple[str, str]:
     archive = assets / f"{root.name}.tar.gz"
     with tarfile.open(archive, "w:gz") as output:
@@ -85,7 +101,7 @@ def run_diamond(work: Path, assets: Path, origin: str) -> None:
     export.main(export_root)
     hash_packages = work / "hash-packages"
     hash_packages.mkdir()
-    common = archive_package(export_root / "stdx", assets, origin, hash_packages)
+    common = archive_package(stdx_archive_package(export_root, work), assets, origin, hash_packages)
     branches = {
         "left": 'const Uuid = @import("stdx").Uuid;\npub fn make() Uuid { return Uuid.nil; }\n',
         "right": 'const Uuid = @import("stdx").Uuid;\npub fn accepts(value: Uuid) bool { return value.eql(Uuid.nil); }\n',

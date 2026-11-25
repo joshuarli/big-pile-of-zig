@@ -1,5 +1,13 @@
 const std = @import("std");
 const Build = std.Build;
+
+fn developmentMode(b: *std.Build) !bool {
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+        error.FileNotFound => return false,
+        else => return err,
+    };
+    return true;
+}
 const comptimePrint = std.fmt.comptimePrint;
 
 /// The codecs with an example CLI (examples/<codec>.zig). brotli's is
@@ -98,7 +106,37 @@ fn addFixtures(b: *Build) *Build.Module {
     });
 }
 
-pub fn build(b: *Build) void {
+const BenchOptions = struct {
+    name: []const u8 = "bench",
+    module: *std.Build.Module,
+    root_source_file: std.Build.LazyPath,
+    imports: []const std.Build.Module.Import = &.{},
+    target: ?std.Build.ResolvedTarget = null,
+};
+
+fn addBench(b: *std.Build, testingx_dep: *std.Build.Dependency, options: BenchOptions) *std.Build.Step.Run {
+    const target = options.target orelse b.graph.host;
+    const suite_module = b.createModule(.{
+        .root_source_file = options.root_source_file,
+        .target = target,
+        .optimize = .fast,
+        .imports = options.imports,
+    });
+    suite_module.addImport("testingx", options.module);
+    const exe = b.addExecutable(.{
+        .name = options.name,
+        .root_module = b.createModule(.{
+            .root_source_file = testingx_dep.path("src/bench_main.zig"),
+            .target = target,
+            .optimize = .fast,
+        }),
+    });
+    exe.root_module.addImport("testingx", options.module);
+    exe.root_module.addImport("bench_root", suite_module);
+    return b.addRunArtifact(exe);
+}
+
+pub fn build(b: *Build) !void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
@@ -127,6 +165,8 @@ pub fn build(b: *Build) void {
 
     // Dependency consumers need only the exported module. Stopping here also
     // keeps the test runner and benchmark package out of a consumer's cache.
+
+    if (!(try developmentMode(b))) return;
 
     // `--fuzz` test runs need the default test runner (the server protocol
     // that testingx's `.mode = .simple` skips), so testingx is only used for
@@ -438,20 +478,7 @@ pub fn build(b: *Build) void {
         "app.js",
     ).step);
 
-    // Benchmarks. testingx's addBench builds each codec suite as a ReleaseFast
-    // executable. The dependency is lazy in the zon: while it is unfetched,
-    // b.lazyImport returns null and no bench step is defined. The call itself
-    // still marks the dependency needed, and the build runner fetches every
-    // marked lazy dependency on any invocation, so a cold cache's first
-    // `zig build`, whatever the step, fetches testingx before this block runs
-    // again.
-    if (b.lazyImport(@This(), "testingx")) |testingx| {
-        // The dependency is lazy in the zon, so it must come through
-        // dependencyLazy. lazyImport already confirmed it is fetched, so
-        // this call returns non-null.
-        const bench_dep = (b.dependencyLazy("testingx", .{
-            .target = target,
-        }) catch null).?;
+    if (testingx_dep) |bench_dep| {
         const testingx_mod = bench_dep.module("testingx");
 
         const bench_step = b.step("bench", "Run codec benchmarks (ReleaseFast)");
@@ -461,7 +488,7 @@ pub fn build(b: *Build) void {
         // fastmem. The brotli bench is decode-only (over the generated corpus
         // streams); see src/brotli/bench.zig.
         inline for (bench_codecs) |name| {
-            const run_bench = testingx.addBench(b, .{
+            const run_bench = addBench(b, bench_dep, .{
                 .name = comptimePrint("bench-{s}", .{name}),
                 .module = testingx_mod,
                 .root_source_file = b.path(comptimePrint("src/{s}/bench.zig", .{name})),

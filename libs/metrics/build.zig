@@ -1,6 +1,44 @@
 const std = @import("std");
 
-pub fn build(b: *std.Build) void {
+fn developmentMode(b: *std.Build) !bool {
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+        error.FileNotFound => return false,
+        else => return err,
+    };
+    return true;
+}
+
+const BenchOptions = struct {
+    name: []const u8 = "bench",
+    module: *std.Build.Module,
+    root_source_file: std.Build.LazyPath,
+    imports: []const std.Build.Module.Import = &.{},
+    target: ?std.Build.ResolvedTarget = null,
+};
+
+fn addBench(b: *std.Build, testingx_dep: *std.Build.Dependency, options: BenchOptions) *std.Build.Step.Run {
+    const target = options.target orelse b.graph.host;
+    const suite_module = b.createModule(.{
+        .root_source_file = options.root_source_file,
+        .target = target,
+        .optimize = .fast,
+        .imports = options.imports,
+    });
+    suite_module.addImport("testingx", options.module);
+    const exe = b.addExecutable(.{
+        .name = options.name,
+        .root_module = b.createModule(.{
+            .root_source_file = testingx_dep.path("src/bench_main.zig"),
+            .target = target,
+            .optimize = .fast,
+        }),
+    });
+    exe.root_module.addImport("testingx", options.module);
+    exe.root_module.addImport("bench_root", suite_module);
+    return b.addRunArtifact(exe);
+}
+
+pub fn build(b: *std.Build) !void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
@@ -17,6 +55,8 @@ pub fn build(b: *std.Build) void {
     // build uses it; a consumer never fetches it. On the first configure pass
     // it is not fetched yet, `dependencyLazy` reports that it is needed, and
     // the build runner fetches it and reruns this script.
+    if (!(try developmentMode(b))) return;
+
     const testingx_dep = b.dependencyLazy("testingx", .{ .target = target }) catch null;
     const test_runner: ?std.Build.Step.Compile.TestRunner = if (testingx_dep) |dep|
         .{ .path = dep.path("src/runner.zig"), .mode = .simple }
@@ -66,13 +106,9 @@ pub fn build(b: *std.Build) void {
     // as one txtar. It is a development program, not an installed one.
     addTool(b, mod, target, optimize, "corpus", "tools/corpus.zig");
 
-    // testingx's addBench builds the suite as a ReleaseFast executable. While
-    // the lazy dependency is unfetched `lazyImport` returns null and no bench
-    // step is defined; the build runner fetches it and reruns this script.
-    if (b.lazyImport(@This(), "testingx")) |testingx| {
-        const bench_dep = (b.dependencyLazy("testingx", .{ .target = target }) catch null).?;
+    if (testingx_dep) |bench_dep| {
         const bench_step = b.step("bench", "Run the benchmarks (ReleaseFast)");
-        const run_bench = testingx.addBench(b, .{
+        const run_bench = addBench(b, bench_dep, .{
             .name = "bench",
             .module = bench_dep.module("testingx"),
             .root_source_file = b.path("bench/root.zig"),

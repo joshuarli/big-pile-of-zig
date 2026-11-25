@@ -1,5 +1,13 @@
 const std = @import("std");
 
+fn developmentMode(b: *std.Build) !bool {
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+        error.FileNotFound => return false,
+        else => return err,
+    };
+    return true;
+}
+
 pub const BenchOptions = struct {
     name: []const u8 = "bench",
     module: *std.Build.Module,
@@ -55,7 +63,7 @@ pub fn addBench(b: *std.Build, options: BenchOptions) *std.Build.Step.Run {
     return b.addRunArtifact(addBenchExe(b, options));
 }
 
-pub fn build(b: *std.Build) void {
+pub fn build(b: *std.Build) !void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
@@ -64,6 +72,8 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = optimize,
     });
+
+    if (!(try developmentMode(b))) return;
 
     // Self-host: the library's own tests run through our own runner.
     const tests = b.addTest(.{

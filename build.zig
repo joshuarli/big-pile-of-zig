@@ -44,7 +44,7 @@ pub fn build(b: *std.Build) void {
     const fuzz = b.step("fuzz", "Build and run fuzz entry points for selected packages");
     const graph_step = b.step("graph", "Print the canonical module graph and dependency edges");
     const verify = b.step("verify", "Run every required offline lane and fail if one did not run");
-    const export_step = b.step("export", "Generate minimal external consumer packages");
+    const export_step = b.step("export", "Copy production external consumer packages");
     const export_check = b.step("export-check", "Prove an isolated external consumer acquires only selected packages");
 
     const export_run = b.addSystemCommand(&.{ "python3", "./scripts/export.py" });

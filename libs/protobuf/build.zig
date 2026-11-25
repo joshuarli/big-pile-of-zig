@@ -1,6 +1,44 @@
 const std = @import("std");
 
-pub fn build(b: *std.Build) void {
+fn developmentMode(b: *std.Build) !bool {
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+        error.FileNotFound => return false,
+        else => return err,
+    };
+    return true;
+}
+
+const BenchOptions = struct {
+    name: []const u8 = "bench",
+    module: *std.Build.Module,
+    root_source_file: std.Build.LazyPath,
+    imports: []const std.Build.Module.Import = &.{},
+    target: ?std.Build.ResolvedTarget = null,
+};
+
+fn addBench(b: *std.Build, testingx_dep: *std.Build.Dependency, options: BenchOptions) *std.Build.Step.Run {
+    const target = options.target orelse b.graph.host;
+    const suite_module = b.createModule(.{
+        .root_source_file = options.root_source_file,
+        .target = target,
+        .optimize = .fast,
+        .imports = options.imports,
+    });
+    suite_module.addImport("testingx", options.module);
+    const exe = b.addExecutable(.{
+        .name = options.name,
+        .root_module = b.createModule(.{
+            .root_source_file = testingx_dep.path("src/bench_main.zig"),
+            .target = target,
+            .optimize = .fast,
+        }),
+    });
+    exe.root_module.addImport("testingx", options.module);
+    exe.root_module.addImport("bench_root", suite_module);
+    return b.addRunArtifact(exe);
+}
+
+pub fn build(b: *std.Build) !void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
@@ -16,6 +54,8 @@ pub fn build(b: *std.Build) void {
     // testingx provides the test runner and the benchmark harness. It is lazy
     // because only the root build uses it, and the early return above means a
     // consumer never fetches it.
+    if (!(try developmentMode(b))) return;
+
     const testingx_dep = b.lazyDependency("testingx", .{ .target = target }) orelse return;
     const runner: std.Build.Step.Compile.TestRunner = .{
         .path = testingx_dep.path("src/runner.zig"),
@@ -85,8 +125,8 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(&run_example_tests.step);
 
     // Benchmarks. testingx's addBench builds the suite as ReleaseFast.
-    if (b.lazyImport(@This(), "testingx")) |testingx_build| {
-        const run_bench = testingx_build.addBench(b, .{
+    {
+        const run_bench = addBench(b, testingx_dep, .{
             .name = "bench-protobuf",
             .module = testingx_dep.module("testingx"),
             .root_source_file = b.path("bench/bench.zig"),

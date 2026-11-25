@@ -32,7 +32,7 @@ tests. HTTP also provides filtered integration and end-to-end lanes.
 `verify` checks unsupported selections and prints the build summary for each
 required lane.
 
-`./zig build export` writes generated consumer packages to `zig-out/export/`.
+`./zig build export` copies production consumer packages to `zig-out/export/`.
 `./zig build export-check` builds an external consumer from a copied closure.
 `./zig build offline-check` runs the documented build, test, lint, docs,
 graph, HTTP corpus replay and export lanes from a committed checkout under
@@ -67,7 +67,7 @@ macOS arm64 (Darwin 27.2.0), Zig 0.17.1 from the bundled `zig-aarch64-macos` arc
 - `./zig build lint` → pass with the curated rule baseline; `lint-proof` → pass.
 - `./zig build docs` → four `api.json` files installed under `zig-out/docs/`.
 - HTTP corpus replay passed 600 tests with `./zig build fuzz -Dmodule=http --summary all`.
-- `./zig build export-check` → external consumer compiled; 1.8 MiB acquired closure.
+- `./zig build export-check` → external consumer compiled; 439 files, 8760 KiB acquired closure.
 - `./zig build offline-check` → pass in fresh and relocated checkouts; no sentinel call.
 
 ## HTTP fuzz evidence

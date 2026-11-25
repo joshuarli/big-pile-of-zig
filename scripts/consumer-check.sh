@@ -3,99 +3,224 @@ set -eu
 cd "$(dirname "$0")/.."
 repo="$PWD"
 
-export_root="$PWD/zig-out/export"
-work="$PWD/.work/tmp/consumer-isolated"
-rm -rf "$work"
-mkdir -p "$work/packages" "$work/consumer/src"
+work=$(mktemp -d "${TMPDIR:-/tmp}/bpoz-consumer.XXXXXX")
+child_pid=
+run_child() {
+    (
+        trap - INT TERM HUP QUIT
+        exec "$@"
+    ) &
+    child_pid=$!
+    if wait "$child_pid"; then
+        status=0
+    else
+        status=$?
+    fi
+    child_pid=
+    return "$status"
+}
+remove_work() {
+    if ! rm -rf "$work"; then
+        echo "consumer-check: could not remove $work" >&2
+        return 1
+    fi
+}
+cleanup() {
+    status=$?
+    trap - EXIT INT TERM HUP QUIT
+    if ! remove_work; then
+        if [ "$status" -eq 0 ]; then
+            status=1
+        fi
+    fi
+    exit "$status"
+}
+signal_cleanup() {
+    signal=$1
+    echo "consumer-check: interrupted by $signal" >&2
+    trap - EXIT INT TERM HUP QUIT
+    if [ -n "$child_pid" ]; then
+        kill -s "$signal" "$child_pid" 2>/dev/null || :
+        wait "$child_pid" 2>/dev/null || :
+        child_pid=
+    fi
+    if ! remove_work; then
+        :
+    fi
+    trap - "$signal"
+    kill -s "$signal" "$$"
+}
+trap cleanup EXIT
+trap 'signal_cleanup HUP' HUP
+trap 'signal_cleanup INT' INT
+trap 'signal_cleanup TERM' TERM
+trap 'signal_cleanup QUIT' QUIT
+mkdir -p "$work/snapshot" "$work/packages"
 
-python3 scripts/export.py
-cp -R "$export_root" "$work/first-export"
-python3 scripts/export.py
-diff -r "$work/first-export" "$export_root"
+version=$(awk -F= '$1 == "version" { print $2; exit }' zig)
+os=$(uname -s)
+arch=$(uname -m)
+case "$os:$arch" in
+    Darwin:arm64|Darwin:aarch64) archive="zig-aarch64-macos-$version.tar.xz" ;;
+    Linux:x86_64|Linux:amd64) archive="zig-x86_64-linux-$version.tar.xz" ;;
+    Linux:aarch64|Linux:arm64) archive="zig-aarch64-linux-$version.tar.xz" ;;
+    *) echo "consumer-check: unsupported host: $os $arch" >&2; exit 1 ;;
+esac
+
+snapshot="$work/snapshot"
+if ! git -C "$repo" rev-parse --verify HEAD >/dev/null 2>&1; then
+    echo "consumer-check: requires a Git checkout with a valid HEAD" >&2
+    exit 1
+fi
+set -- libs scripts/export.py tests/consumer zig \
+    toolchain/manifest.json toolchain/SHA256SUMS toolchain/zig.minisign.pub \
+    "toolchain/$archive" "toolchain/$archive.minisig"
+snapshot_archive="$work/snapshot.tar"
+if ! run_child git -C "$repo" archive --format=tar -o "$snapshot_archive" HEAD -- "$@"; then
+    echo "consumer-check: git archive failed" >&2
+    exit 1
+fi
+if ! run_child tar -xf "$snapshot_archive" -C "$snapshot"; then
+    echo "consumer-check: snapshot extraction failed" >&2
+    exit 1
+fi
+rm "$snapshot_archive"
+
+run_child python3 "$snapshot/scripts/export.py"
+cp -R "$snapshot/zig-out/export" "$work/first-export"
+run_child python3 "$snapshot/scripts/export.py"
+diff -r "$work/first-export" "$snapshot/zig-out/export"
 rm -rf "$work/first-export"
 
-for pkg in aho-corasick stdx bencode pg; do
-    cp -R "$export_root/$pkg" "$work/packages/$pkg"
+for pkg in aho-corasick bencode fastmem pg quic stdx tls tracy; do
+    cp -R "$snapshot/zig-out/export/$pkg" "$work/packages/$pkg"
+    cmp "$snapshot/libs/$pkg/build.zig" "$work/packages/$pkg/build.zig"
+done
+cp -R "$snapshot/tests/consumer" "$work/consumer"
+
+mkdir -p "$work/compiler/toolchain"
+cp "$snapshot/zig" "$work/compiler/zig"
+chmod +x "$work/compiler/zig"
+for file in manifest.json SHA256SUMS zig.minisign.pub "$archive" "$archive.minisig"; do
+    cp "$snapshot/toolchain/$file" "$work/compiler/toolchain/$file"
 done
 
-cat > "$work/consumer/build.zig.zon" <<'EOF'
-.{
-    .name = .consumer,
-    .version = "0.0.0",
-    .fingerprint = 0x705b37273fa2c0d0,
-    .minimum_zig_version = "0.17.1",
-    .dependencies = .{
-        .aho_corasick = .{ .path = "../packages/aho-corasick" },
-        .bencode = .{ .path = "../packages/bencode" },
-        .pg = .{ .path = "../packages/pg" },
-        .stdx = .{ .path = "../packages/stdx" },
-    },
-    .paths = .{ "build.zig", "build.zig.zon", "src" },
+unset ZIG_LIB_DIR ZIG_EXE || true
+run_zig() {
+    (
+        trap - INT TERM HUP QUIT
+        cd "$work/consumer" || exit 1
+        ZIG_GLOBAL_CACHE_DIR="$work/cache/global" \
+        ZIG_LOCAL_CACHE_DIR="$work/cache/local" \
+            exec "$work/compiler/zig" "$@"
+    ) &
+    child_pid=$!
+    if wait "$child_pid"; then
+        status=0
+    else
+        status=$?
+    fi
+    child_pid=
+    return "$status"
 }
-EOF
 
-cat > "$work/consumer/build.zig" <<'EOF'
-const std = @import("std");
+echo "== stdx configure without testingx =="
+if [ -e "$work/packages/testingx" ]; then
+    echo "consumer-check: testingx entered the acquired closure" >&2
+    exit 1
+fi
+run_zig build stdx-probe
 
-pub fn build(b: *std.Build) void {
-    const target = b.standardTargetOptions(.{});
-    const optimize = b.standardOptimizeOption(.{});
-    const args = .{ .target = target, .optimize = optimize };
-    const exe = b.addExecutable(.{
-        .name = "consumer",
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("src/main.zig"),
-            .target = target,
-            .optimize = optimize,
-            .imports = &.{
-                .{ .name = "aho-corasick", .module = b.dependency("aho_corasick", args).module("aho-corasick") },
-                .{ .name = "bencode", .module = b.dependency("bencode", args).module("bencode") },
-                .{ .name = "pg", .module = b.dependency("pg", args).module("pg") },
-                .{ .name = "stdx", .module = b.dependency("stdx", args).module("stdx") },
-            },
-        }),
-    });
-    b.installArtifact(exe);
-}
-EOF
+echo "== external consumer build: leaf, diamond, quic-io, configured tracy =="
+run_zig build
 
-cat > "$work/consumer/src/main.zig" <<'EOF'
-const std = @import("std");
-const ac = @import("aho-corasick");
-const bencode = @import("bencode");
-const pg = @import("pg");
-const stdx = @import("stdx");
+echo "== external consumer build: configured tls =="
+run_zig build tls-config
 
-pub fn main() void {
-    const automaton = ac.Automaton;
-    const reader = bencode.Reader;
-    const frame = pg.frame.Decoder;
-    _ = stdx.base32.encode;
-    std.debug.print("{s} {s} {s} {s}\n", .{
-        @typeName(automaton), @typeName(reader), @typeName(frame), "stdx",
-    });
-}
-EOF
+echo "== fastmem execution =="
+case "$os:$arch" in
+    Darwin:arm64|Darwin:aarch64)
+        if run_zig build run > "$work/fastmem-run.log" 2>&1; then
+            cat "$work/fastmem-run.log"
+        else
+            cat "$work/fastmem-run.log" >&2
+            echo "consumer-check: native fastmem consumer failed" >&2
+            exit 1
+        fi
+        if ! rg -Fq 'fastmem copy/set: abcxxx' "$work/fastmem-run.log"; then
+            echo "consumer-check: native fastmem output mismatch" >&2
+            exit 1
+        fi
+        ;;
+    *)
+        echo "consumer-check: native fastmem execution is macOS arm64-only; compiling host consumer only"
+        ;;
+esac
 
-echo "== external consumer build =="
-(cd "$work/consumer" && "$repo/zig" build)
+echo "== fastmem cross-compile: x86_64-linux-musl =="
+run_zig build cross-fastmem
 
 echo "== acquisition checks =="
-if rg -n '\.\./\.\.' "$work/packages" --glob 'build.zig.zon'; then
-    echo "consumer-check: generated packages escape their own root" >&2
+set +e
+rg -n '\.\./\.\.' "$work/packages" --glob 'build.zig.zon'
+rg_status=$?
+set -e
+case "$rg_status" in
+    0)
+        echo "consumer-check: generated packages escape their own root" >&2
+        exit 1
+        ;;
+    1) ;;
+    *)
+        echo "consumer-check: could not scan generated package paths" >&2
+        exit 1
+        ;;
+esac
+for package_dir in "$work"/packages/*; do
+    [ -d "$package_dir" ] || continue
+    for payload in toolchain libs tests bench benchmarks; do
+        if [ -d "$package_dir/$payload" ]; then
+            echo "consumer-check: development payload present in export: $package_dir/$payload" >&2
+            exit 1
+        fi
+    done
+done
+files_list="$work/acquired-files"
+if ! rg --files --hidden --no-ignore "$work/packages" > "$files_list"; then
+    echo "consumer-check: could not enumerate acquired closure" >&2
     exit 1
 fi
-if find "$work/packages" -type d \( -name toolchain -o -name libs -o -name tests -o -name bench \) | rg .; then
-    echo "consumer-check: development payload present in export" >&2
-    exit 1
-fi
-if find "$work/packages" -type f \( -name '*.tar.xz' -o -name 'zig' \) | rg .; then
-    echo "consumer-check: compiler payload present in export" >&2
-    exit 1
-fi
+set +e
+rg -q '(^|/)(zig|[^/]+\.tar\.xz)$' "$files_list"
+rg_status=$?
+set -e
+case "$rg_status" in
+    0)
+        echo "consumer-check: compiler payload present in export" >&2
+        exit 1
+        ;;
+    1) ;;
+    *)
+        echo "consumer-check: could not scan acquired files for compiler payload" >&2
+        exit 1
+        ;;
+esac
 
-size=$(du -sk "$work/packages")
-total=$(printf '%s\n' "$size" | cut -f1)
-files=$(rg --files --hidden --no-ignore "$work/packages")
-count=$(printf '%s\n' "$files" | wc -l)
+if ! count=$(awk 'END { print NR }' "$files_list"); then
+    echo "consumer-check: could not count acquired files" >&2
+    exit 1
+fi
+[ "$count" -gt 0 ] || {
+    echo "consumer-check: acquired closure is empty" >&2
+    exit 1
+}
+du_output="$work/du-output"
+if ! du -sk "$work/packages" > "$du_output"; then
+    echo "consumer-check: could not measure acquired closure" >&2
+    exit 1
+fi
+if ! total=$(awk '{ print $1 }' "$du_output"); then
+    echo "consumer-check: could not parse acquired closure size" >&2
+    exit 1
+fi
 printf 'consumer-check: PASS; acquired %d files, %s KiB\n' "$count" "$total"
