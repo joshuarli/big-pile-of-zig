@@ -5,6 +5,7 @@ import json
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TypedDict
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / 'zig-out' / 'export'
@@ -30,6 +31,35 @@ class Token:
     value: str
     start: int
     end: int
+
+@dataclass(frozen=True)
+class DependencySpan:
+    key: str
+    open: int
+    close: int
+
+@dataclass(frozen=True)
+class DependencyFields:
+    path: Token | None
+    lazy: bool
+
+@dataclass(frozen=True)
+class DependencyEntry:
+    key: str
+    open: int
+    close: int
+    path: Token
+    lazy: bool
+
+class DependencyManifest(TypedDict):
+    path: str
+    lazy: bool
+
+class ExportResult(TypedDict):
+    dependencies: dict[str, DependencyManifest]
+    paths: list[str]
+    files: int
+    bytes: int
 
 def tokenize(text: str, zon_path: Path) -> list[Token]:
     tokens = []
@@ -83,7 +113,7 @@ def tokenize(text: str, zon_path: Path) -> list[Token]:
 
 def brace_pairs(tokens: list[Token]) -> dict[int, int]:
     stack = []
-    pairs = {}
+    pairs: dict[int, int] = {}
     for index, token in enumerate(tokens):
         if token.kind == '{':
             stack.append(index)
@@ -125,9 +155,9 @@ def top_level_object(tokens: list[Token], pairs: dict[int, int], field: str) -> 
         index += 1
     return None
 
-def dependency_entries(tokens: list[Token], pairs: dict[int, int], open_index: int) -> list[dict]:
+def dependency_entries(tokens: list[Token], pairs: dict[int, int], open_index: int) -> list[DependencySpan]:
     close_index = pairs[open_index]
-    entries = []
+    entries: list[DependencySpan] = []
     depth = 0
     index = open_index + 1
     while index < close_index:
@@ -137,11 +167,11 @@ def dependency_entries(tokens: list[Token], pairs: dict[int, int], open_index: i
                 raise ValueError(f'expected dependency assignment after {token.value}')
             _, entry_open = value_object(tokens, index + 1)
             entry_close = pairs[entry_open]
-            entries.append({
-                'key': token.value[1:],
-                'open': entry_open,
-                'close': entry_close,
-            })
+            entries.append(DependencySpan(
+                key=token.value[1:],
+                open=entry_open,
+                close=entry_close,
+            ))
             index = entry_close + 1
             continue
         if token.kind == '{':
@@ -151,11 +181,12 @@ def dependency_entries(tokens: list[Token], pairs: dict[int, int], open_index: i
         index += 1
     return entries
 
-def entry_fields(tokens: list[Token], pairs: dict[int, int], entry: dict) -> dict:
-    result = {'lazy': False}
+def entry_fields(tokens: list[Token], pairs: dict[int, int], entry: DependencySpan) -> DependencyFields:
+    path_token = None
+    lazy = False
     depth = 0
-    index = entry['open'] + 1
-    close_index = entry['close']
+    index = entry.open + 1
+    close_index = entry.close
     while index < close_index:
         token = tokens[index]
         if depth == 0 and token.kind == 'atom' and token.value in {'.path', '.lazy'}:
@@ -165,17 +196,17 @@ def entry_fields(tokens: list[Token], pairs: dict[int, int], entry: dict) -> dic
             if token.value == '.path':
                 if value.kind != 'string':
                     raise ValueError('dependency path is not a string')
-                result['path'] = value
+                path_token = value
             elif value.kind == 'atom' and value.value == 'true':
-                result['lazy'] = True
+                lazy = True
         if token.kind == '{':
             depth += 1
         elif token.kind == '}':
             depth -= 1
         index += 1
-    return result
+    return DependencyFields(path=path_token, lazy=lazy)
 
-def parse_manifest(zon_path: Path) -> tuple[str, list[Token], dict[int, int], list[dict], tuple[int, int, int]]:
+def parse_manifest(zon_path: Path) -> tuple[str, list[Token], dict[int, int], list[DependencyEntry], tuple[int, int, int]]:
     text = zon_path.read_text(encoding='utf-8')
     tokens = tokenize(text, zon_path)
     pairs = brace_pairs(tokens)
@@ -185,12 +216,18 @@ def parse_manifest(zon_path: Path) -> tuple[str, list[Token], dict[int, int], li
         raise ValueError(f'missing dependencies object: {zon_path}')
     if paths_location is None:
         raise ValueError(f'missing paths object: {zon_path}')
-    entries = []
+    entries: list[DependencyEntry] = []
     for entry in dependency_entries(tokens, pairs, dependencies_location[1]):
         fields = entry_fields(tokens, pairs, entry)
-        if 'path' not in fields:
-            raise ValueError(f'dependency {entry["key"]} is not a local path: {zon_path}')
-        entries.append({**entry, **fields})
+        if fields.path is None:
+            raise ValueError(f'dependency {entry.key} is not a local path: {zon_path}')
+        entries.append(DependencyEntry(
+            key=entry.key,
+            open=entry.open,
+            close=entry.close,
+            path=fields.path,
+            lazy=fields.lazy,
+        ))
     return text, tokens, pairs, entries, paths_location
 
 def rewritten_path(pkg: Path, raw_path: str, lazy: bool, zon_path: Path) -> str:
@@ -227,7 +264,7 @@ def notice_names(pkg: Path) -> list[str]:
             names.append(source.name)
     return sorted(names)
 
-def export_package(pkg: Path, out: Path) -> dict:
+def export_package(pkg: Path, out: Path) -> ExportResult:
     zon_path = pkg / 'build.zig.zon'
     text, tokens, _, entries, paths_location = parse_manifest(zon_path)
     copied = {'build.zig', 'build.zig.zon', 'src'}
@@ -239,15 +276,15 @@ def export_package(pkg: Path, out: Path) -> dict:
     for relative in sorted(copied - {'build.zig.zon'}):
         copy_input(pkg / relative, dest / relative)
 
-    replacements = []
-    dependency_manifest = {}
+    replacements: list[tuple[int, int, str]] = []
+    dependency_manifest: dict[str, DependencyManifest] = {}
     for entry in entries:
-        path_token = entry['path']
-        rewritten = rewritten_path(pkg, path_token.value, entry['lazy'], zon_path)
+        path_token = entry.path
+        rewritten = rewritten_path(pkg, path_token.value, entry.lazy, zon_path)
         replacements.append((path_token.start, path_token.end, zon_string(rewritten)))
-        dependency_manifest[entry['key']] = {
+        dependency_manifest[entry.key] = {
             'path': rewritten,
-            'lazy': entry['lazy'],
+            'lazy': entry.lazy,
         }
 
     paths_start, paths_open, paths_close = paths_location
@@ -270,7 +307,7 @@ def main(out: Path = OUT) -> None:
         shutil.rmtree(out)
     out.mkdir(parents=True)
     packages = sorted(path for path in (ROOT / 'libs').iterdir() if (path / 'build.zig.zon').is_file())
-    manifest = {}
+    manifest: dict[str, ExportResult] = {}
     for pkg in packages:
         manifest[pkg.name] = export_package(pkg, out)
     (out / 'manifest.json').write_text(json.dumps(manifest, indent=2, sort_keys=True) + '\n', encoding='utf-8')
