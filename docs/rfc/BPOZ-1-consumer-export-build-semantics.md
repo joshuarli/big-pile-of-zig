@@ -1,6 +1,6 @@
 # BPOZ-1: Share production build logic with exported packages
 
-Status: draft
+Status: accepted
 
 ## Summary
 
@@ -49,4 +49,4 @@ A consumer imports a module by the name the real `build.zig` registers, for exam
 
 ## Decision
 
-The design is not yet accepted. The owner should decide the fingerprint identity question and confirm that copying production inputs is preferable to shipping a second, generated build implementation for each package.
+Accepted on 2026-11-25. Exported packages copy each library's real `build.zig` and production inputs and rewrite only local dependency paths; the exporter no longer generates a second build. An exported package keeps its source package's `build.zig.zon` fingerprint, because it is the same package without development files. The remaining open questions are implementation checks for the ticket, not owner decisions.
