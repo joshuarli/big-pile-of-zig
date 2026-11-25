@@ -3,30 +3,42 @@ set -eu
 cd "$(dirname "$0")/.."
 repo="$PWD"
 
-checkout="$repo/.work/checkout/fresh"
-relocated="$repo/.work/checkout/relocated"
-cache="$repo/.work/tmp/offline-cache"
-sentinel="$repo/.work/tmp/sentinel"
-tools_bin=$(dirname "$(command -v rg)")
-rm -rf "$checkout" "$relocated" "$cache" "$sentinel"
-mkdir -p "$checkout" "$relocated" "$cache/bin" "$sentinel"
+work="$repo/.work/tmp/offline"
+rm -rf "$work"
+mkdir -p "$work/sentinel" "$work/checkout" "$work/relocated" "$work/corrupt" \
+    "$work/cache/checkout" "$work/cache/relocated"
 
-cat > "$sentinel/zig" <<'EOF'
+tools_bin=$(dirname "$(command -v rg)")
+sentinel="$work/sentinel"
+for tool in zig curl wget ssh nc; do
+    cat > "$sentinel/$tool" <<EOF
 #!/bin/sh
-echo "SENTINEL REACHED: $*" >> "$SENTINEL_LOG"
-echo "offline-check: external zig was invoked" >&2
+echo "SENTINEL REACHED: $tool \$*" >> "\$SENTINEL_LOG"
+echo "offline-check: external $tool was invoked" >&2
 exit 42
 EOF
-chmod +x "$sentinel/zig"
-export SENTINEL_LOG="$sentinel/touched.log"
+    chmod +x "$sentinel/$tool"
+done
+export SENTINEL_LOG="$work/sentinel.log"
 
-snapshot="$repo/.work/tmp/offline-checkout.tar"
-(cd "$repo" && tar -cf "$snapshot" --exclude=.git --exclude=.work --exclude=.zig-cache --exclude=zig-out .)
-(cd "$checkout" && tar -xf "$snapshot")
+if ! command -v sandbox-exec >/dev/null 2>&1; then
+    echo "offline-check: sandbox-exec is unavailable; refusing to claim an offline gate" >&2
+    exit 1
+fi
+
+# The checkouts come from the committed tree, not the working directory, so an
+# ignored or untracked file on the author's machine cannot satisfy the gate.
+snapshot="$work/checkout.tar"
+git -C "$repo" archive --format=tar HEAD -o "$snapshot"
+tar -xf "$snapshot" -C "$work/checkout"
+tar -xf "$snapshot" -C "$work/relocated"
+tar -xf "$snapshot" -C "$work/corrupt"
 
 run_checkout() {
     dir="$1"
-    echo "== offline gate in $dir =="
+    cache="$2"
+    label="$3"
+    echo "== offline gate ($label) in $dir =="
     (
         cd "$dir"
         PATH="$sentinel:$tools_bin:/usr/bin:/bin"
@@ -35,39 +47,61 @@ run_checkout() {
         ZIG_LOCAL_CACHE_DIR="$cache/local"
         export ZIG_GLOBAL_CACHE_DIR ZIG_LOCAL_CACHE_DIR
         unset ZIG_LIB_DIR ZIG_EXE || true
-        ./zig version
-        ./zig build check
-        ./zig build test-unit -Dmodule=stdx
-        ./zig build test-component
-        ./zig build graph
+
+        # Loopback stays open: stdx's socket decltests bind 127.0.0.1.
+        profile='(version 1)(allow network-inbound (local ip "localhost:*"))(deny network-inbound)(allow network-outbound (remote ip "localhost:*"))(deny network-outbound)'
+        if [ "$label" = relocated ]; then
+            # A relocated build must not reach the original checkout by
+            # absolute path. Deny reads of its source, build and toolchain
+            # trees while leaving the relocated copy readable.
+            for path in libs toolchain scripts tests build build.zig build.zig.zon plan.md provenance.json zig; do
+                profile="$profile(deny file-read* (subpath \"$repo/$path\"))"
+            done
+        fi
+        profile="$profile(allow default)"
+        run() { sandbox-exec -p "$profile" "$@"; }
+
+        run ./zig version
+        run ./zig build check
+        run ./zig build test-unit -Dmodule=stdx
+        run ./zig build test-component
+        run ./zig build graph
+
+        if [ "$label" = relocated ]; then
+            if run cat "$repo/libs/stdx/src/root.zig" >/dev/null 2>&1; then
+                echo "offline-check: relocated build can still read the original checkout" >&2
+                exit 1
+            fi
+        fi
     )
+
+    if [ -z "$(find "$cache" -type f -print -quit)" ]; then
+        echo "offline-check: $label run did not populate its fresh compiler cache" >&2
+        exit 1
+    fi
+    echo "offline-check: $label used an independent fresh cache"
 }
 
-run_checkout "$checkout"
-
-echo "== relocated checkout =="
-rm -rf "$relocated"
-cp -R "$checkout" "$relocated"
-run_checkout "$relocated"
+run_checkout "$work/checkout" "$work/cache/checkout" checkout
+run_checkout "$work/relocated" "$work/cache/relocated" relocated
 
 if [ -f "$SENTINEL_LOG" ]; then
-    echo "offline-check: FAIL; external compiler was reached" >&2
+    echo "offline-check: FAIL; an external tool was reached" >&2
     cat "$SENTINEL_LOG" >&2
     exit 1
 fi
 
 echo "== corrupted payload rejection =="
-cp -R "$checkout" "$repo/.work/checkout/corrupt"
 case "$(uname -s):$(uname -m)" in
     Darwin:arm64) host_archive=zig-aarch64-macos-0.17.1.tar.xz ;;
     Linux:x86_64) host_archive=zig-x86_64-linux-0.17.1.tar.xz ;;
     Linux:aarch64) host_archive=zig-aarch64-linux-0.17.1.tar.xz ;;
     *) echo "offline-check: unsupported host" >&2; exit 1 ;;
 esac
-archive="$repo/.work/checkout/corrupt/toolchain/$host_archive"
+archive="$work/corrupt/toolchain/$host_archive"
 printf 'corrupt' > "$archive"
 (
-    cd "$repo/.work/checkout/corrupt"
+    cd "$work/corrupt"
     PATH="$sentinel:$tools_bin:/usr/bin:/bin"
     export PATH
     if ./zig version > /dev/null 2>&1; then
@@ -76,4 +110,4 @@ printf 'corrupt' > "$archive"
     fi
 )
 
-echo "offline-check: PASS; no external compiler reached, relocation works, corrupt payload rejected"
+echo "offline-check: PASS; committed tree, egress denied, independent caches, relocation isolated, corrupt payload rejected"
