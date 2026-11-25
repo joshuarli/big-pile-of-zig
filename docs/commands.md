@@ -64,3 +64,17 @@ macOS arm64 (Darwin 27.2.0), Zig 0.17.1 from the bundled `zig-aarch64-macos` arc
 | --- | --- | --- | --- |
 | Corpus replay | `./zig build fuzz -Dmodule=http --summary all` | None | 600 tests passed |
 | Mutation | `./zig build fuzz -Dmodule=http -Doptimize=ReleaseSafe --fuzz=10K --summary all` | 10,000 iterations | Corpus passed. Mutation found an HTTP/3 frame model mismatch (expected 54, found 42). The build summary still printed success. |
+
+## Auxiliary checks
+
+`./scripts/aux-check.sh --allow-fetch <lane>` fetches and hash-checks the
+selected build root's pinned prerequisites, then runs that root's check.
+These lanes can require network access and run outside the offline gate.
+
+| Lane | What it checks |
+| --- | --- |
+| `compress-competitors` | Materializes the five pinned competitor source trees. |
+| `encoding-bench`, `utf-bench` | Builds the standalone benchmark executables. |
+| `encoding-comptime` | Tests the standalone decoder prototype in Debug and ReleaseSafe. |
+| `tls-nonblocking`, `tls-std` | Runs the adapter tests with OpenSSL on PATH and the host crypto development libraries. |
+| `tls-ktls` | Runs the kernel-backed adapter tests on Linux with kTLS support. |
