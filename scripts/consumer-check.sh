@@ -4,6 +4,18 @@ cd "$(dirname "$0")/.."
 repo="$PWD"
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/bpoz-consumer.XXXXXX")
+child_pid=
+run_child() {
+    "$@" &
+    child_pid=$!
+    if wait "$child_pid"; then
+        status=0
+    else
+        status=$?
+    fi
+    child_pid=
+    return "$status"
+}
 remove_work() {
     if ! rm -rf "$work"; then
         echo "consumer-check: could not remove $work" >&2
@@ -22,7 +34,13 @@ cleanup() {
 }
 signal_cleanup() {
     signal=$1
+    echo "consumer-check: interrupted by $signal" >&2
     trap - EXIT INT TERM
+    if [ -n "$child_pid" ]; then
+        kill -s "$signal" "$child_pid" 2>/dev/null || :
+        wait "$child_pid" 2>/dev/null || :
+        child_pid=
+    fi
     if ! remove_work; then
         :
     fi
@@ -53,19 +71,19 @@ set -- libs scripts/export.py tests/consumer zig \
     toolchain/manifest.json toolchain/SHA256SUMS toolchain/zig.minisign.pub \
     "toolchain/$archive" "toolchain/$archive.minisig"
 snapshot_archive="$work/snapshot.tar"
-if ! git -C "$repo" archive --format=tar -o "$snapshot_archive" HEAD -- "$@"; then
+if ! run_child git -C "$repo" archive --format=tar -o "$snapshot_archive" HEAD -- "$@"; then
     echo "consumer-check: git archive failed" >&2
     exit 1
 fi
-if ! tar -xf "$snapshot_archive" -C "$snapshot"; then
+if ! run_child tar -xf "$snapshot_archive" -C "$snapshot"; then
     echo "consumer-check: snapshot extraction failed" >&2
     exit 1
 fi
 rm "$snapshot_archive"
 
-python3 "$snapshot/scripts/export.py"
+run_child python3 "$snapshot/scripts/export.py"
 cp -R "$snapshot/zig-out/export" "$work/first-export"
-python3 "$snapshot/scripts/export.py"
+run_child python3 "$snapshot/scripts/export.py"
 diff -r "$work/first-export" "$snapshot/zig-out/export"
 rm -rf "$work/first-export"
 
@@ -85,11 +103,19 @@ done
 unset ZIG_LIB_DIR ZIG_EXE || true
 run_zig() {
     (
-        cd "$work/consumer"
+        cd "$work/consumer" || exit 1
         ZIG_GLOBAL_CACHE_DIR="$work/cache/global" \
         ZIG_LOCAL_CACHE_DIR="$work/cache/local" \
-            "$work/compiler/zig" "$@"
-    )
+            exec "$work/compiler/zig" "$@"
+    ) &
+    child_pid=$!
+    if wait "$child_pid"; then
+        status=0
+    else
+        status=$?
+    fi
+    child_pid=
+    return "$status"
 }
 
 echo "== stdx configure without testingx =="
@@ -129,10 +155,21 @@ echo "== fastmem cross-compile: x86_64-linux-musl =="
 run_zig build cross-fastmem
 
 echo "== acquisition checks =="
-if rg -n '\.\./\.\.' "$work/packages" --glob 'build.zig.zon'; then
-    echo "consumer-check: generated packages escape their own root" >&2
-    exit 1
-fi
+set +e
+rg -n '\.\./\.\.' "$work/packages" --glob 'build.zig.zon'
+rg_status=$?
+set -e
+case "$rg_status" in
+    0)
+        echo "consumer-check: generated packages escape their own root" >&2
+        exit 1
+        ;;
+    1) ;;
+    *)
+        echo "consumer-check: could not scan generated package paths" >&2
+        exit 1
+        ;;
+esac
 for package_dir in "$work"/packages/*; do
     [ -d "$package_dir" ] || continue
     for payload in toolchain libs tests bench benchmarks; do
@@ -147,10 +184,21 @@ if ! rg --files --hidden --no-ignore "$work/packages" > "$files_list"; then
     echo "consumer-check: could not enumerate acquired closure" >&2
     exit 1
 fi
-if rg -q '(^|/)(zig|[^/]+\.tar\.xz)$' "$files_list"; then
-    echo "consumer-check: compiler payload present in export" >&2
-    exit 1
-fi
+set +e
+rg -q '(^|/)(zig|[^/]+\.tar\.xz)$' "$files_list"
+rg_status=$?
+set -e
+case "$rg_status" in
+    0)
+        echo "consumer-check: compiler payload present in export" >&2
+        exit 1
+        ;;
+    1) ;;
+    *)
+        echo "consumer-check: could not scan acquired files for compiler payload" >&2
+        exit 1
+        ;;
+esac
 
 if ! count=$(awk 'END { print NR }' "$files_list"); then
     echo "consumer-check: could not count acquired files" >&2
