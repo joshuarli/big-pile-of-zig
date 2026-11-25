@@ -6,8 +6,9 @@
 //! `head` validates the decoded request, response, and trailer field sections.
 //! `Session` runs one connection over the numbered-stream seam.
 
+const options = @import("h3_options");
 pub const control = @import("control.zig");
-pub const engine = @import("engine/root.zig");
+pub const engine = if (options.enabled) @import("engine/root.zig") else struct {};
 pub const error_code = @import("error_code.zig");
 pub const frame = @import("frame.zig");
 pub const head = @import("head.zig");

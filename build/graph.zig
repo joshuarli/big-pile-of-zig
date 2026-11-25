@@ -28,24 +28,31 @@ pub fn main(init: std.process.Init) !void {
 
 fn edgesFor(name: []const u8) []const u8 {
     for (graph.edges) |edge| {
-        if (std.mem.eql(u8, edge.name, name)) return joined(edge.deps);
+        if (std.mem.eql(u8, edge.name, name)) return renderEdges(edge);
     }
     return "-";
 }
 
 var joined_buf: [4096]u8 = undefined;
 
-fn joined(deps: []const []const u8) []const u8 {
+fn renderEdges(edge: graph.Edge) []const u8 {
+    const total = edge.deps.len + edge.optional_deps.len;
     var n: usize = 0;
-    for (deps, 0..) |dep, i| {
+    for (0..total) |i| {
+        const optional = i >= edge.deps.len;
+        const dep = if (optional) edge.optional_deps[i - edge.deps.len] else edge.deps[i];
         if (i != 0) {
             if (n == joined_buf.len) return "";
             joined_buf[n] = ',';
             n += 1;
         }
-        if (n + dep.len > joined_buf.len) return "";
+        if (n + dep.len + @intFromBool(optional) > joined_buf.len) return "";
         @memcpy(joined_buf[n .. n + dep.len], dep);
         n += dep.len;
+        if (optional) {
+            joined_buf[n] = '?';
+            n += 1;
+        }
     }
     return joined_buf[0..n];
 }

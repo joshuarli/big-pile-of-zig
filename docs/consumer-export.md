@@ -64,7 +64,9 @@ with empty Zig caches. It proves:
 - `tls` with the OpenSSL backend and approved-algorithm policy selected through
   package options,
 - `zio` from its exported package, where a cancelled task finishes with
-  `error.Canceled`.
+  `error.Canceled`,
+- an exported `http` consumer built without `quic` in its closure; its optional
+  h3 edge is off by default and enabled only for the development `-Dh3` lane.
 
 The TLS lane needs the same host libcrypto and pkg-config installation as the
 development TLS OpenSSL lane. On this host the selected closure builds with 555

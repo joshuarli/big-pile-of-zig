@@ -1,4 +1,8 @@
-pub const Edge = struct { name: []const u8, deps: []const []const u8 };
+pub const Edge = struct {
+    name: []const u8,
+    deps: []const []const u8,
+    optional_deps: []const []const u8 = &.{},
+};
 
 pub const edges = [_]Edge{
     .{ .name = "aho-corasick", .deps = &.{"testingx"} },
@@ -9,7 +13,11 @@ pub const edges = [_]Edge{
     .{ .name = "fastmem", .deps = &.{} },
     .{ .name = "grpc", .deps = &.{"http", "protobuf", "compress", "tls", "testingx", "stdx", "zio"} },
     .{ .name = "html", .deps = &.{"testingx"} },
-    .{ .name = "http", .deps = &.{"testingx", "tls", "quic", "cli", "stdx"} },
+    .{
+        .name = "http",
+        .deps = &.{"testingx", "tls", "cli", "stdx"},
+        .optional_deps = &.{"quic"},
+    },
     .{ .name = "image", .deps = &.{"testingx", "compress"} },
     .{ .name = "json5", .deps = &.{"testingx"} },
     .{ .name = "metrics", .deps = &.{"testingx"} },
