@@ -84,11 +84,38 @@ immutable archives for external consumers requires a public artifact host and a
 separate URL/hash manifest transformation; archiving one exported directory by
 itself does not preserve its sibling dependency paths.
 
+## Milestone gate
+
+`./scripts/gate.sh M0` is the M0 acceptance proof. It reuses `export-check`'s
+snapshot isolation: committed `HEAD` is archived into a temporary workspace
+outside the checkout, the snapshot's `scripts/export.py` runs twice and the two
+exports are compared, and only the exported `http`, `stdx`, `tls` and `zio`
+packages plus a consumer-owned compiler copy enter the consumer workspace.
+
+The consumer under `tests/gates/M0/h2-tls` imports all four packages with the
+native crypto backend. It runs a loopback h2-over-TLS server on one zio
+executor and a client using `http.tls.Client` on the other. Both peers use
+`rt.io()`, so zio is the runtime, not a decorative import. The request must
+negotiate ALPN `h2`, match the response body and print exactly one line:
+
+```
+gate M0: PASS; h2 over TLS via exported tls, http and zio
+```
+
+The gate runs the consumer with empty Zig caches, first in place and then
+after relocating the entire workspace; each run has its own cache. A macOS
+network sandbox denies egress except loopback, and a sentinel `PATH` fails
+`curl`, `wget`, `ssh` and `nc`. The relocated run additionally denies reads of
+the original checkout. Acceptance evidence is the fresh and relocated success
+lines and the final PASS summary; any other success-line count, failed run or
+sentinel hit fails the gate. Unknown milestone arguments exit 2.
+
 ## Re-running
 
 ```
 ./zig build export
 ./zig build export-check
+./scripts/gate.sh M0
 ```
 
-`export-check` is part of `./zig build verify`.
+`export-check` and `gate` are both part of `./zig build verify`.
