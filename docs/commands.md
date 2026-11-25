@@ -67,7 +67,7 @@ macOS arm64 (Darwin 27.2.0), Zig 0.17.1 from the bundled `zig-aarch64-macos` arc
 - `./zig build lint` → pass with the curated rule baseline; `lint-proof` → pass.
 - `./zig build docs` → four `api.json` files installed under `zig-out/docs/`.
 - HTTP corpus replay passed 600 tests with `./zig build fuzz -Dmodule=http --summary all`.
-- `./zig build export-check` → external consumer compiled; 439 files, 8760 KiB acquired closure.
+- `./zig build export-check` → external consumer compiled; 555 files, 11980 KiB acquired closure.
 - `./zig build offline-check` → pass in fresh and relocated checkouts; no sentinel call.
 
 ## HTTP fuzz evidence
