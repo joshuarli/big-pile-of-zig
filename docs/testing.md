@@ -66,9 +66,10 @@ installs only the lane prerequisites
 (`git`, `python3`, `jaq`, `ripgrep`, OpenSSL, pkgconf) — the compiler stays
 the vendored toolchain — and copies the `zig-out/verify` records back to a
 caller-chosen output directory. The source must be a clean, fully committed
-git checkout (no uncommitted or untracked files), because `verify` records
-HEAD and runs the lanes from a worktree of the committed tree; the helper
-refuses anything else. On the linux/amd64 lane, Rosetta kills every
+git checkout with a real `.git` directory (no uncommitted or untracked files;
+a linked worktree's `.git` file is invalid inside the container), because
+`verify` records HEAD and runs the lanes from a worktree of the committed
+tree; the helper refuses anything else. On the linux/amd64 lane, Rosetta kills every
 `zig build` invocation with `rosetta error: bss_size overflow` (SIGTRAP), so
 the emulated record exists but no lane executes; a real x86_64 host is still
 required for x86_64 coverage.

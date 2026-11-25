@@ -30,7 +30,9 @@ else
 fi
 
 [ -f "$source/scripts/verify.sh" ] || die "$source is not a checkout of this repository"
-[ -d "$source/.git" ] || [ -f "$source/.git" ] || die "$source must be a git checkout; verify archives and worktrees need the committed tree"
+if [ ! -d "$source/.git" ]; then
+    die "$source must be a full git checkout with a .git directory; a worktree .git file is invalid inside the container"
+fi
 git -C "$source" rev-parse --verify HEAD >/dev/null 2>&1 || die "$source has no committed HEAD"
 if [ -n "$(git -C "$source" status --porcelain 2>/dev/null)" ]; then
     die "$source is not clean; verify records HEAD, so the checkout must be fully committed with no untracked files"
