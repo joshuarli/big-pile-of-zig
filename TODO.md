@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 21
+Next: 25
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 ### BPOZ-1 · P1 · Exported packages drop production build behavior, so tf cannot consume fastmem or multi-module packages
@@ -25,7 +25,7 @@ Next: 21
 
 - **Area:** Crypto and CI
 - **Where:** build.zig:5,18; libs/tls/build.zig:48-54,85-121; docs/architecture.md
-- **Problem:** The root defaults to crypto=.auto and TLS's non-native path resolves, links and translates headers for the host's libcrypto. The recorded macOS results used host OpenSSL. Native crypto is a development backend with no production validation, and no pinned libcrypto backend is vendored.
+- **Problem:** The root defaults to crypto=.auto, so TLS translates headers and links libcrypto from the host. A macOS arm64 probe built AWS-LC 5.15.0 with the ztls recipe pinned at 4acfdd9f4669d81bce21a6928ce47049fbab15d0, selected it through PKG_CONFIG_LIBDIR, and passed the TLS lane with 1066 tests and eight skips. The repository still lacks vendored build inputs and native Linux qualification.
 - **Recommendation:** Make backend selection deterministic at the root, then finish one pinned production backend, OpenSSL or AWS-LC, with its build inputs vendored and its selection recorded in the results file.
 - **Fix with:** architect
 - **Effort:** L
@@ -34,7 +34,7 @@ Next: 21
 
 - **Area:** Crypto and CI
 - **Where:** docs/architecture.md host matrix; TODO.md (previous open work)
-- **Problem:** Linux x86_64 and Linux aarch64 compiler archives are pinned and sha256-verified but never executed natively. Linux-specific gates, including fastmem dispatch and io_uring, have no recorded execution.
+- **Problem:** The bundled Linux aarch64 compiler ran natively in an Alpine 3.23.8 VM. ./zig build test-unit -Dmodule=uring --summary all passed all 31 tests. The fastmem lane failed the libc resolution case tracked in BPOZ-22. The x86_64 launcher and signature path ran under emulation, and native x86_64 coverage still needs a host.
 - **Recommendation:** Run the native gates on Linux x86_64 and Linux aarch64 hosts and record the results in the structured evidence file with host, target, backend and compiler.
 - **Fix with:** none
 - **Effort:** L
@@ -46,6 +46,33 @@ Next: 21
 - **Problem:** Imported workflows under library directories do not provide repository-level CI. A passing local run is not checked on a clean Linux host, and no lane result is bound to a push.
 - **Recommendation:** Add a root workflow that runs the committed-tree offline gate and, once Linux hosts are available, the native lanes, recording the structured results file as an artifact. This is filed for a later owner-directed change; no workflow was edited in the current pass.
 - **Fix with:** none
+- **Effort:** M
+
+### BPOZ-21 · P2 · HTTP/3 frame mutation failure is reported as a successful build
+
+- **Area:** HTTP fuzzing
+- **Where:** libs/http/src/h3/frame.zig:431; libs/http/build.zig:403; docs/commands.md
+- **Problem:** On macOS arm64 with Zig 0.17.1, ./zig build fuzz -Dmodule=http -Doptimize=ReleaseSafe --fuzz=10K --summary all reported expected 54, found 42 in h3.frame.test.fuzz parse against a bounded model, saved a crash input, then exited zero and reported 600/600 corpus tests passed. The test used seed 0x1d4ef92a. The model mismatch and its production significance still need diagnosis.
+- **Recommendation:** Isolate the frame-model disagreement and retain a deterministic regression. Make the mutation lane report a nonzero outcome when a target fails, and verify that corpus replay continues to report its own result.
+- **Fix with:** root-cause
+- **Effort:** M
+
+### BPOZ-22 · P2 · Fastmem libc resolution test fails on Linux aarch64 with musl
+
+- **Area:** Native verification
+- **Where:** libs/fastmem/src/bench_fastmem.zig:193; docs/architecture.md
+- **Problem:** In an Alpine 3.23.8 aarch64 VM on an arm64 host, ./zig build test-unit -Dmodule=fastmem --summary all failed bench_fastmem.test.resolution rejects executable glibc and libc builtins. The affected artifact passed eight tests and skipped one. The same compiler bundle ran the uring unit lane successfully.
+- **Recommendation:** Reproduce on Linux aarch64 with the bundled Zig. Identify whether the resolver or its fixture depends on glibc, correct the contract and retain coverage for both musl and glibc.
+- **Fix with:** root-cause
+- **Effort:** M
+
+### BPOZ-24 · P2 · QUIC loss-recovery test failed during the fresh offline aggregate
+
+- **Area:** QUIC verification
+- **Where:** libs/quic/examples/hq.zig:626-658; scripts/offline-check.sh
+- **Problem:** A macOS arm64 offline aggregate using Zig 0.17.1 failed the hq loopback case that drops two datagrams out of every five in each direction, with build seed 0xd7be2da6. The failure was in exchangeThrough reading the response. Running the QUIC package alone with the same sandbox and caches passed all 18 hq tests. Timing or another shared input is suspected, but the cause is unproven.
+- **Recommendation:** Reproduce the failure with the aggregate under a controlled load, retain the failing relay trace, and repair the test or protocol behavior without removing the packet-loss scenario.
+- **Fix with:** root-cause
 - **Effort:** M
 
 ### BPOZ-15 · P3 · Archive-based consumer route with URL and hash is unverified
@@ -74,3 +101,12 @@ Next: 21
 - **Recommendation:** Register the exported packages with stable repository URLs and rev labels, update the measured acquisition figures after the export correctness work, and keep docs/consumer-export.md aligned with the generated set.
 - **Fix with:** none
 - **Effort:** M
+
+### BPOZ-23 · P3 · Standalone encoding benchmark still uses the old Zig optimize enum
+
+- **Area:** Auxiliary verification
+- **Where:** libs/encoding/bench/build.zig:11-15; scripts/aux-check.sh
+- **Problem:** ./scripts/aux-check.sh --allow-fetch encoding-bench acquires its pinned dependencies but fails to compile build.zig with Zig 0.17.1. There is no field named ReleaseFast in lang.Optimize. The separate encoding-comptime check passed 120 tests.
+- **Recommendation:** Port the standalone benchmark to the repository compiler pin while preserving its optimize option and prove that the auxiliary lane installs the benchmark driver.
+- **Fix with:** none
+- **Effort:** S
