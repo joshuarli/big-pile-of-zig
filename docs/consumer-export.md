@@ -64,8 +64,8 @@ with empty Zig caches. It proves:
   package options.
 
 The TLS lane needs the same host libcrypto and pkg-config installation as the
-development TLS OpenSSL lane. On this host the selected closure builds with 458
-files, **9028 KiB** acquired. Checks reject any `../..` escape in exported
+development TLS OpenSSL lane. On this host the selected closure builds with 439
+files, **8748 KiB** acquired. Checks reject any `../..` escape in exported
 manifests, any top-level `toolchain/`, `libs/`, `tests/`, `bench/`, or
 `benchmarks/` directory in a package, and any compiler archive or `zig`
 executable in the acquired set. The top-level check does not reject

@@ -93,8 +93,10 @@ copies each package's real `build.zig` and production inputs under
 `build.zig.zon`. Name, version, fingerprint, and lazy markers come from the
 source manifest, and `.paths` names only copied paths. Compiler archives, the
 root launcher, unrelated libraries, tests, benchmarks, caches, and development
-payloads are excluded; configure-time lazy packages such as `testingx` remain
-available as sibling exports because the real build scripts resolve them.
+payloads are excluded. Library checkouts carry a `.development` marker; the
+real build scripts resolve test, benchmark, example, and other development-only
+lazy packages only when that marker exists, so exported consumers never acquire
+them.
 
 `scripts/consumer-check.sh` exports a committed-tree snapshot outside the
 development checkout and builds a selected external closure with a compiler
