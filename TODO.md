@@ -48,15 +48,6 @@ Next: 73
 - **Fix with:** root-cause
 - **Effort:** M
 
-### BPOZ-26 · P2 · http always acquires quic although h1 and h2 consumers never use it
-
-- **Area:** XSH campaign M0
-- **Where:** libs/http/build.zig:37-61,125; libs/http/build.zig.zon:44-45; libs/http/src/h3/engine/quic.zig; build/graph_data.zig
-- **Problem:** http declares quic as a production dependency for its HTTP/3 engine, so every consumer of the exported http package acquires quic and its TLS wiring even when it only needs HTTP/1.1 and HTTP/2.
-- **Recommendation:** Make the h3 QUIC engine an optional, lazily resolved edge behind a build option that defaults off for consumers. Acceptance: an exported http consumer without the option acquires no quic package; with the option the h3 engine and its tests still build and pass; ./zig build graph shows the edge as optional.
-- **Fix with:** architect
-- **Effort:** M
-
 ### BPOZ-27 · P2 · No milestone gate harness builds standalone consumers from exported packages
 
 - **Area:** XSH campaign M0
