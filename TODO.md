@@ -48,15 +48,6 @@ Next: 73
 - **Fix with:** root-cause
 - **Effort:** M
 
-### BPOZ-25 · P2 · zio is not exported as a consumer package
-
-- **Area:** XSH campaign M0
-- **Where:** scripts/export.py; build/catalog.zig (zio support_vendor entry); vendor/zio; docs/consumer-export.md
-- **Problem:** Every XSH prerequisite library that does I/O runs on zio, but the exporter only emits libs/ packages, so an external consumer cannot acquire zio from the generated set.
-- **Recommendation:** Export vendor/zio as its own generated package with its license and provenance, using the BPOZ-1 build-semantics route. Acceptance: export-check builds an external consumer that imports zio from the exported package and runs a task group whose cancelled member finishes with error.Canceled.
-- **Fix with:** none
-- **Effort:** M
-
 ### BPOZ-26 · P2 · http always acquires quic although h1 and h2 consumers never use it
 
 - **Area:** XSH campaign M0
