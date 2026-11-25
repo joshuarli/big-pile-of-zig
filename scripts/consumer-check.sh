@@ -108,7 +108,7 @@ if rg -n '\.\./\.\.' "$work/packages" --glob 'build.zig.zon'; then
     echo "consumer-check: generated packages escape their own root" >&2
     exit 1
 fi
-if fd --hidden --no-ignore --type d '^(toolchain|libs|tests|bench)$' "$work/packages" | rg .; then
+if fd --hidden --no-ignore --type d . "$work/packages" | rg '/packages/[^/]+/(toolchain|libs|tests|bench|benchmarks)$'; then
     echo "consumer-check: development payload present in export" >&2
     exit 1
 fi

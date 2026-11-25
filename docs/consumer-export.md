@@ -65,8 +65,9 @@ under `tests/consumer` with empty Zig caches. It proves:
 The TLS lane needs the same host libcrypto and pkg-config installation as the
 development TLS OpenSSL lane. On this host the selected closure builds with 458
 files, **9028 KiB** acquired. Checks reject any `../..` escape in exported
-manifests, any `toolchain/`, `libs/`, `tests/`, or `bench/` directory, and any
-compiler archive or `zig` executable in the acquired set.
+manifests, any top-level `toolchain/`, `libs/`, `tests/`, `bench/`, or `benchmarks/`
+directory in a package, and any compiler archive or `zig` executable in the
+acquired set.
 
 The exported packages use relative path dependencies, which is the vendoring
 route for a public consumer of a private development repository. Publishing
