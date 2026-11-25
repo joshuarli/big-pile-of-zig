@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Generate minimal consumer packages from the canonical monorepo sources."""
 
-import json, os, re, shutil, zlib
+import json
+import re
+import shutil
+import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -25,6 +28,17 @@ def parse_dependencies(zon_path: Path) -> dict[str, Path]:
         result[key] = Path(path.group(1)).resolve()
     return result
 
+def export_fingerprint(zon_path: Path, name: str) -> int:
+    match = re.search(
+        r'^\s*\.fingerprint\s*=\s*(0x[0-9a-fA-F]+)\s*,',
+        zon_path.read_text(encoding="utf-8"),
+        re.MULTILINE,
+    )
+    if not match:
+        raise ValueError(f'missing package fingerprint: {zon_path}')
+    source_fingerprint = int(match.group(1), 16)
+    return (zlib.crc32(name.encode()) << 32) | (source_fingerprint & 0xffffffff)
+
 def module_names(build_path: Path) -> list[str]:
     text = build_path.read_text() if build_path.exists() else ''
     return re.findall(r'addModule\("([^"]+)"', text)
@@ -39,7 +53,7 @@ def module_imports(pkg_root: Path, deps: dict[str, Path]) -> list[tuple[str, str
     for key, dep_path in deps.items():
         candidates = {key, key.replace('_', '-')}
         candidates.update(exports_of(dep_path))
-        found = next((c for c in candidates if f'@import("{c}")' in sources), None)
+        found = next((c for c in sorted(candidates) if f'@import("{c}")' in sources), None)
         if found:
             imports.append((found, dep_path.name, exports_of(dep_path)[0]))
     return imports
@@ -107,8 +121,7 @@ def main() -> None:
         module = exports_of(pkg)[0]
         (dest / 'build.zig').write_text(WRAPPER.format(module=module, imports=import_lines, discard="" if imports else "    _ = dep_args;\n"))
         name_key = pkg.name.replace('-', '_')
-        checksum = zlib.crc32(name_key.encode())
-        fingerprint = (checksum << 32) | (int.from_bytes(os.urandom(4), 'big') & 0xfffffffe | 1)
+        fingerprint = export_fingerprint(pkg / 'build.zig.zon', name_key)
         dep_lines = ''.join(
             '        .{key} = .{{ .path = "../{dep}" }},\n'.format(key=key.replace('-', '_'), dep=dep.name)
             for key, dep in sorted(deps.items()))

@@ -12,15 +12,6 @@ Next: 21
 - **Effort:** L
 - **Design:** docs/rfc/BPOZ-1-consumer-export-build-semantics.md
 
-### BPOZ-4 · P2 · Exported package fingerprints change on every export
-
-- **Area:** Consumer exports
-- **Where:** scripts/export.py:109-116; docs/consumer-export.md:17-22
-- **Problem:** The low 32 bits of each package fingerprint come from os.urandom, so repeating an export on unchanged input gives every package a different identity. The review reproduced this; source reading confirms it.
-- **Recommendation:** Derive the low bits deterministically from the source manifest fingerprint while keeping Zig's name CRC32 contract. Add a repeat-export byte comparison to export-check so unstable output fails.
-- **Fix with:** single-source-of-truth
-- **Effort:** S
-
 ### BPOZ-5 · P2 · External consumer proof runs inside the development checkout with its compiler
 
 - **Area:** Consumer exports and verification

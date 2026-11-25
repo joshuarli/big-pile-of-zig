@@ -3,12 +3,16 @@ set -eu
 cd "$(dirname "$0")/.."
 repo="$PWD"
 
-python3 scripts/export.py
-
 export_root="$PWD/zig-out/export"
 work="$PWD/.work/tmp/consumer-isolated"
 rm -rf "$work"
 mkdir -p "$work/packages" "$work/consumer/src"
+
+python3 scripts/export.py
+cp -R "$export_root" "$work/first-export"
+python3 scripts/export.py
+diff -r "$work/first-export" "$export_root"
+rm -rf "$work/first-export"
 
 for pkg in aho-corasick stdx bencode pg; do
     cp -R "$export_root/$pkg" "$work/packages/$pkg"
@@ -90,5 +94,8 @@ if find "$work/packages" -type f \( -name '*.tar.xz' -o -name 'zig' \) | rg .; t
     exit 1
 fi
 
-total=$(du -sk "$work/packages" | cut -f1)
-echo "consumer-check: PASS; acquired $(find "$work/packages" -type f | wc -l) files, ${total} KiB"
+size=$(du -sk "$work/packages")
+total=$(printf '%s\n' "$size" | cut -f1)
+files=$(rg --files --hidden --no-ignore "$work/packages")
+count=$(printf '%s\n' "$files" | wc -l)
+printf 'consumer-check: PASS; acquired %d files, %s KiB\n' "$count" "$total"

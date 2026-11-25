@@ -15,8 +15,10 @@ library under `zig-out/export/<name>/`. Each contains:
 - pinned local references to its direct **production** dependencies only.
 
 Test-only dependencies (marked `.lazy` in the source manifests), benches, test
-fixtures, tools, the toolchain and unrelated libraries are absent. Fingerprints are
-generated with the package-name CRC32 checksum that Zig 0.17.1 validates.
+fixtures, tools, the toolchain and unrelated libraries are absent. Export
+fingerprints combine the package-name CRC32 that Zig 0.17.1 validates with the
+low 32 bits of the source manifest's fingerprint. `export-check` compares the
+files from two exports byte for byte before building the consumer.
 
 24 packages are generated, totalling about 23 MiB on disk. A consumer selects only
 the packages it needs.
