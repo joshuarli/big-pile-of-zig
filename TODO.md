@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 21
+Next: 25
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 ### BPOZ-1 · P1 · Exported packages drop production build behavior, so tf cannot consume fastmem or multi-module packages
@@ -12,33 +12,6 @@ Next: 21
 - **Effort:** L
 - **Design:** docs/rfc/BPOZ-1-consumer-export-build-semantics.md
 
-### BPOZ-2 · P1 · Module-filtered and fuzz selections can succeed while attaching no tests
-
-- **Area:** Build graph and verification
-- **Where:** build.zig:67-99,210-216; build/catalog.zig:34-50; tools/ziglint/build.zig:1-68; scripts/verify.sh:1-11
-- **Problem:** Cross-module tests are registered only when module_filter is null, so `./zig build test-component -Dmodule=http` exits zero with no component test attached. Missing bench and fuzz steps are silently ignored by `if (depStep(...))`, so `./zig build fuzz -Dmodule=ziglint` has no work although the catalog advertises fuzz for ziglint. verify.sh only checks exit status. Proven by source reading.
-- **Recommendation:** Fail, or return a distinct unsupported result, when an explicitly requested step has no compatible work. Require every advertised bench and fuzz capability to have a registered step. Make supported lanes report the jobs and tests they executed, and add a regression asserting that an unsupported selection fails.
-- **Fix with:** test-audit
-- **Effort:** M
-
-### BPOZ-3 · P1 · Root lint filters parse errors and stops analyzing the malformed file
-
-- **Area:** Lint gate
-- **Where:** build.zig:104-117; tools/ziglint/src/Linter.zig:169-170; tools/ziglint/src/main.zig:526-543; tools/ziglint/src/rules.zig:10
-- **Problem:** Z003, the parse-error rule, is absent from the root --only list. Linter.lint returns after a parse failure and writeDiagnostics drops diagnostics whose rule is disabled, so a malformed source file that no compiled root references can be scanned with no active finding. Proven by source reading.
-- **Recommendation:** Report parse and source-loading failures unconditionally regardless of the enabled style rules. Add a malformed-file regression to scripts/lint-proof.sh and keep it passing after a restore. Track named-package resolution separately from this gate.
-- **Fix with:** test-audit
-- **Effort:** S
-
-### BPOZ-4 · P2 · Exported package fingerprints change on every export
-
-- **Area:** Consumer exports
-- **Where:** scripts/export.py:109-116; docs/consumer-export.md:17-22
-- **Problem:** The low 32 bits of each package fingerprint come from os.urandom, so repeating an export on unchanged input gives every package a different identity. The review reproduced this; source reading confirms it.
-- **Recommendation:** Derive the low bits deterministically from the source manifest fingerprint while keeping Zig's name CRC32 contract. Add a repeat-export byte comparison to export-check so unstable output fails.
-- **Fix with:** single-source-of-truth
-- **Effort:** S
-
 ### BPOZ-5 · P2 · External consumer proof runs inside the development checkout with its compiler
 
 - **Area:** Consumer exports and verification
@@ -48,56 +21,11 @@ Next: 21
 - **Fix with:** isolate-effects
 - **Effort:** M
 
-### BPOZ-6 · P2 · Offline gate still exercises only a small workflow subset
-
-- **Area:** Verification
-- **Where:** scripts/offline-check.sh:60-90; docs/commands.md
-- **Problem:** The gate now builds from the committed Git tree, denies non-loopback egress with sandbox-exec, uses independent caches and makes the original checkout unreadable in the relocated run. It still runs only the compiler version, static check, stdx unit tests, component tests and graph reporting, so other declared offline workflows remain untested in that environment.
-- **Recommendation:** Enumerate the declared offline workflows, run each in the sandboxed committed-tree checkout, and keep the sentinel, fresh-cache and relocation checks. Report which workflows ran and which were unavailable.
-- **Fix with:** none
-- **Effort:** M
-
-### BPOZ-7 · P2 · Extracted compiler payload is trusted after the archive hash check
-
-- **Area:** Toolchain integrity
-- **Where:** zig:75-84,137-163; scripts/offline-check.sh:94-111
-- **Problem:** The launcher hashes the archive once, then trusts the extracted zig executable and stdlib using existence checks and a marker it writes itself. A modification to the extracted payload after extraction is not detected. Unproven exploitation; source verified.
-- **Recommendation:** Verify a fresh extraction against the archive, for example by hashing the extracted payload or re-extracting into a temporary directory and comparing. Add a corruption case that alters the extracted binary or stdlib and expects rejection.
-- **Fix with:** security
-- **Effort:** M
-
-### BPOZ-8 · P2 · verify does not produce commit-bound structured evidence
-
-- **Area:** Evidence
-- **Where:** scripts/verify.sh:1-11; docs/testing.md:41-49
-- **Problem:** docs/testing.md says verify reports a current aggregate of executed tests, but the driver only loops over lanes and checks exit codes. No per-lane job or test count, host, target, backend, compiler, status or log location is recorded, so broad completion claims cannot be checked.
-- **Recommendation:** Have verify write a small structured result record bound to git HEAD containing the executable or job, host, target, backend, compiler, executed count, status and artifact or log location. Update docs/testing.md to describe the record and remove the unsupported aggregate claim.
-- **Fix with:** none
-- **Effort:** S
-
-### BPOZ-9 · P2 · ziglint cannot resolve named package imports
-
-- **Area:** Lint gate
-- **Where:** tools/ziglint/src/ModuleGraph.zig:202-232; build.zig:110-117
-- **Problem:** ModuleGraph resolves std and relative source imports, then returns null for ordinary named-package imports. Putting all packages in one checkout has not given the linter the cross-package context the campaign wanted. The effect on findings is unproven; the missing resolution is source verified.
-- **Recommendation:** Feed named-module mappings from the build graph into ModuleGraph and add a cross-package regression that resolves an import of one exported module from another.
-- **Fix with:** architect
-- **Effort:** M
-
-### BPOZ-10 · P2 · Inherited HTTP protocol tests are not classified in the test pyramid
-
-- **Area:** Test pyramid
-- **Where:** libs/http/build.zig:126; tests/e2e.zig:1-24; docs/testing.md:3-13
-- **Problem:** tests/e2e.zig only references types from seven modules and performs no operation through four of them. The real TLS and HTTP/3-QUIC integration paths live in the HTTP build and are reached through test-unit aggregation. The claimed seven-module pipeline is compilation coverage, not a behavioral workflow.
-- **Recommendation:** Classify and expose the inherited protocol tests as integration and end-to-end lanes before adding more test scaffolding, and correct the tier descriptions in docs/testing.md.
-- **Fix with:** test-audit
-- **Effort:** M
-
 ### BPOZ-11 · P2 · Default crypto selection is host-dependent with no pinned production backend
 
 - **Area:** Crypto and CI
 - **Where:** build.zig:5,18; libs/tls/build.zig:48-54,85-121; docs/architecture.md
-- **Problem:** The root defaults to crypto=.auto and TLS's non-native path resolves, links and translates headers for the host's libcrypto. The recorded macOS results used host OpenSSL. Native crypto is a development backend with no production validation, and no pinned libcrypto backend is vendored.
+- **Problem:** The root defaults to crypto=.auto, so TLS translates headers and links libcrypto from the host. A macOS arm64 probe built AWS-LC 5.15.0 with the ztls recipe pinned at 4acfdd9f4669d81bce21a6928ce47049fbab15d0, selected it through PKG_CONFIG_LIBDIR, and passed the TLS lane with 1066 tests and eight skips. The repository still lacks vendored build inputs and native Linux qualification.
 - **Recommendation:** Make backend selection deterministic at the root, then finish one pinned production backend, OpenSSL or AWS-LC, with its build inputs vendored and its selection recorded in the results file.
 - **Fix with:** architect
 - **Effort:** L
@@ -106,19 +34,10 @@ Next: 21
 
 - **Area:** Crypto and CI
 - **Where:** docs/architecture.md host matrix; TODO.md (previous open work)
-- **Problem:** Linux x86_64 and Linux aarch64 compiler archives are pinned and sha256-verified but never executed natively. Linux-specific gates, including fastmem dispatch and io_uring, have no recorded execution.
+- **Problem:** The bundled Linux aarch64 compiler ran natively in an Alpine 3.23.8 VM. ./zig build test-unit -Dmodule=uring --summary all passed all 31 tests. The fastmem lane failed the libc resolution case tracked in BPOZ-22. The x86_64 launcher and signature path ran under emulation, and native x86_64 coverage still needs a host.
 - **Recommendation:** Run the native gates on Linux x86_64 and Linux aarch64 hosts and record the results in the structured evidence file with host, target, backend and compiler.
 - **Fix with:** none
 - **Effort:** L
-
-### BPOZ-13 · P2 · Toolchain minisign signatures have never been verified
-
-- **Area:** Toolchain integrity
-- **Where:** zig:68-73; toolchain/zig.minisign.pub; docs/toolchain.md; TODO.md (previous open work)
-- **Problem:** The launcher verifies signatures only when minisign is installed. The public key and detached signatures are committed, but minisign was absent on the host used for the recorded run, so the signature path is unexercised.
-- **Recommendation:** Run the launcher with minisign present for each bundled archive and record the outcome in docs/toolchain.md and the structured results file.
-- **Fix with:** none
-- **Effort:** S
 
 ### BPOZ-14 · P2 · The repository has no active root CI workflow
 
@@ -129,21 +48,39 @@ Next: 21
 - **Fix with:** none
 - **Effort:** M
 
+### BPOZ-21 · P2 · HTTP/3 frame mutation failure is reported as a successful build
+
+- **Area:** HTTP fuzzing
+- **Where:** libs/http/src/h3/frame.zig:431; libs/http/build.zig:403; docs/commands.md
+- **Problem:** On macOS arm64 with Zig 0.17.1, ./zig build fuzz -Dmodule=http -Doptimize=ReleaseSafe --fuzz=10K --summary all reported expected 54, found 42 in h3.frame.test.fuzz parse against a bounded model, saved a crash input, then exited zero and reported 600/600 corpus tests passed. The test used seed 0x1d4ef92a. The model mismatch and its production significance still need diagnosis.
+- **Recommendation:** Isolate the frame-model disagreement and retain a deterministic regression. Make the mutation lane report a nonzero outcome when a target fails, and verify that corpus replay continues to report its own result.
+- **Fix with:** root-cause
+- **Effort:** M
+
+### BPOZ-22 · P2 · Fastmem libc resolution test fails on Linux aarch64 with musl
+
+- **Area:** Native verification
+- **Where:** libs/fastmem/src/bench_fastmem.zig:193; docs/architecture.md
+- **Problem:** In an Alpine 3.23.8 aarch64 VM on an arm64 host, ./zig build test-unit -Dmodule=fastmem --summary all failed bench_fastmem.test.resolution rejects executable glibc and libc builtins. The affected artifact passed eight tests and skipped one. The same compiler bundle ran the uring unit lane successfully.
+- **Recommendation:** Reproduce on Linux aarch64 with the bundled Zig. Identify whether the resolver or its fixture depends on glibc, correct the contract and retain coverage for both musl and glibc.
+- **Fix with:** root-cause
+- **Effort:** M
+
+### BPOZ-24 · P2 · QUIC loss-recovery test failed during the fresh offline aggregate
+
+- **Area:** QUIC verification
+- **Where:** libs/quic/examples/hq.zig:626-658; scripts/offline-check.sh
+- **Problem:** A macOS arm64 offline aggregate using Zig 0.17.1 failed the hq loopback case that drops two datagrams out of every five in each direction, with build seed 0xd7be2da6. The failure was in exchangeThrough reading the response. Running the QUIC package alone with the same sandbox and caches passed all 18 hq tests. Timing or another shared input is suspected, but the cause is unproven.
+- **Recommendation:** Reproduce the failure with the aggregate under a controlled load, retain the failing relay trace, and repair the test or protocol behavior without removing the packet-loss scenario.
+- **Fix with:** root-cause
+- **Effort:** M
+
 ### BPOZ-15 · P3 · Archive-based consumer route with URL and hash is unverified
 
 - **Area:** Consumer exports
 - **Where:** docs/consumer-export.md:39-44; TODO.md (previous open work)
 - **Problem:** Exports use relative path dependencies, which suits a vendored consumer of a private development repository. Fetching immutable archives with URL plus hash needs a public artifact host and has not been exercised.
 - **Recommendation:** Once a public artifact host exists, publish one exported package, fetch it by URL and hash from a separate consumer, and document the route in docs/consumer-export.md.
-- **Fix with:** none
-- **Effort:** M
-
-### BPOZ-16 · P3 · Cross-branch module and type identity from archive artifacts is unproven
-
-- **Area:** Consumer exports
-- **Where:** scripts/consumer-check.sh:17-74; docs/consumer-export.md:42-44; TODO.md (previous open work)
-- **Problem:** The vendored diamond compiles with one stdx copy and both branches, but it does not prove that consumers of separate archives resolve one shared dependency type.
-- **Recommendation:** Add an archive-based diamond consumer that exercises a value of a shared type across both branches and assert that the dependency resolves to one package.
 - **Fix with:** none
 - **Effort:** M
 
@@ -165,20 +102,11 @@ Next: 21
 - **Fix with:** none
 - **Effort:** M
 
-### BPOZ-19 · P3 · Fuzz evidence does not distinguish corpus replay from mutation fuzzing
+### BPOZ-23 · P3 · Standalone encoding benchmark still uses the old Zig optimize enum
 
-- **Area:** Evidence
-- **Where:** docs/commands.md; build/catalog.zig:24,34-45
-- **Problem:** The recorded HTTP fuzz command supplies no mutation budget. A successful replay-capable invocation is reported as fuzz evidence even though no mutation run occurred.
-- **Recommendation:** Record corpus replay and mutation runs as separate lanes with the budget used, and keep mutation results out of claims about replay-only commands.
+- **Area:** Auxiliary verification
+- **Where:** libs/encoding/bench/build.zig:11-15; scripts/aux-check.sh
+- **Problem:** ./scripts/aux-check.sh --allow-fetch encoding-bench acquires its pinned dependencies but fails to compile build.zig with Zig 0.17.1. There is no field named ReleaseFast in lang.Optimize. The separate encoding-comptime check passed 120 tests.
+- **Recommendation:** Port the standalone benchmark to the repository compiler pin while preserving its optimize option and prove that the auxiliary lane installs the benchmark driver.
 - **Fix with:** none
 - **Effort:** S
-
-### BPOZ-20 · P4 · Auxiliary downstream build roots with remote inputs are not gated
-
-- **Area:** Verification
-- **Where:** TODO.md (previous open work); libs/*/bench; libs/tls/integrations
-- **Problem:** Restored auxiliary build roots still declare remote competitor or oracle inputs. They are not part of the offline gate and have no prerequisite-gated lane.
-- **Recommendation:** Add named lanes that require their remote prerequisites explicitly, keep them out of the offline gate, and document why each lane is opted into.
-- **Fix with:** none
-- **Effort:** L

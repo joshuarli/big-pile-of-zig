@@ -115,8 +115,14 @@ pub fn build(b: *std.Build) void {
     const run_tests = b.addRunArtifact(tests);
     run_tests.addPassthruArgs();
 
-    const test_step = b.step("test", "Run the unit tests");
-    test_step.dependOn(&run_tests.step);
+    const unit_step = b.step("test-unit", "Run the parser and corpus tests");
+    const integration_step = b.step("test-integration", "Run HTTP engine and TLS integration tests");
+    const e2e_step = b.step("test-e2e", "Run the HTTP/3 loopback test over QUIC and TLS");
+    const test_step = b.step("test", "Run all HTTP tests");
+    test_step.dependOn(unit_step);
+    test_step.dependOn(integration_step);
+    test_step.dependOn(e2e_step);
+    unit_step.dependOn(&run_tests.step);
 
     // The QUIC driver's own test: a real loopback connection with more requests
     // than the server's stream table holds. It needs the network and the native
@@ -142,7 +148,7 @@ pub fn build(b: *std.Build) void {
             .test_runner = test_runner,
         });
         const run_h3_quic = b.addRunArtifact(h3_quic_tests);
-        test_step.dependOn(&run_h3_quic.step);
+        e2e_step.dependOn(&run_h3_quic.step);
     }
 
     {
@@ -166,7 +172,7 @@ pub fn build(b: *std.Build) void {
         });
         const run_tls_consumer = b.addRunArtifact(tls_consumer_tests);
         run_tls_consumer.addPassthruArgs();
-        test_step.dependOn(&run_tls_consumer.step);
+        integration_step.dependOn(&run_tls_consumer.step);
 
         // The blocking TLS connection owns a socket, so its test needs a listener
         // and a server transport on the other end.
@@ -188,7 +194,7 @@ pub fn build(b: *std.Build) void {
         });
         const run_tls_conn = b.addRunArtifact(tls_conn_tests);
         run_tls_conn.addPassthruArgs();
-        test_step.dependOn(&run_tls_conn.step);
+        integration_step.dependOn(&run_tls_conn.step);
     }
 
     // The interop fixture reads a txtar archive with testingx at compile time,
@@ -210,7 +216,7 @@ pub fn build(b: *std.Build) void {
         });
         const run_interop = b.addRunArtifact(interop_tests);
         run_interop.addPassthruArgs();
-        test_step.dependOn(&run_interop.step);
+        unit_step.dependOn(&run_interop.step);
     }
 
     // The picohttpparser case table. It lives outside the package for the same
@@ -227,7 +233,7 @@ pub fn build(b: *std.Build) void {
     });
     const run_corpus = b.addRunArtifact(corpus_tests);
     run_corpus.addPassthruArgs();
-    test_step.dependOn(&run_corpus.step);
+    unit_step.dependOn(&run_corpus.step);
 
     // The blocking engine over real loopback sockets. The tests live outside
     // the package like the corpus and the interop fixture.
@@ -243,7 +249,7 @@ pub fn build(b: *std.Build) void {
     });
     const run_engine_tests = b.addRunArtifact(engine_tests);
     run_engine_tests.addPassthruArgs();
-    test_step.dependOn(&run_engine_tests.step);
+    integration_step.dependOn(&run_engine_tests.step);
 
     // The blocking HTTP/2 engine over a real loopback socket.
     const h2_engine_tests_mod = b.createModule(.{
@@ -258,7 +264,7 @@ pub fn build(b: *std.Build) void {
     });
     const run_h2_engine_tests = b.addRunArtifact(h2_engine_tests);
     run_h2_engine_tests.addPassthruArgs();
-    test_step.dependOn(&run_h2_engine_tests.step);
+    integration_step.dependOn(&run_h2_engine_tests.step);
 
     // Full-duplex HTTP/2 request-body streaming over a real loopback socket.
     const h2_streaming_tests_mod = b.createModule(.{
@@ -276,7 +282,7 @@ pub fn build(b: *std.Build) void {
     });
     const run_h2_streaming_tests = b.addRunArtifact(h2_streaming_tests);
     run_h2_streaming_tests.addPassthruArgs();
-    test_step.dependOn(&run_h2_streaming_tests.step);
+    integration_step.dependOn(&run_h2_streaming_tests.step);
 
     // The readiness HTTP/2 engine runs the same socket test on poll, epoll,
     // and kqueue. It is Linux and macOS only.
@@ -299,7 +305,7 @@ pub fn build(b: *std.Build) void {
         });
         const run_readiness_tests = b.addRunArtifact(readiness_tests);
         run_readiness_tests.addPassthruArgs();
-        test_step.dependOn(&run_readiness_tests.step);
+        integration_step.dependOn(&run_readiness_tests.step);
 
         if (target.result.os.tag == .linux) {
             const epoll_options = b.addOptions();
@@ -320,7 +326,7 @@ pub fn build(b: *std.Build) void {
             });
             const run_epoll_tests = b.addRunArtifact(epoll_tests);
             run_epoll_tests.addPassthruArgs();
-            test_step.dependOn(&run_epoll_tests.step);
+            integration_step.dependOn(&run_epoll_tests.step);
         }
     }
 
@@ -345,7 +351,7 @@ pub fn build(b: *std.Build) void {
         });
         const run_poll_tests = b.addRunArtifact(poll_tests);
         run_poll_tests.addPassthruArgs();
-        test_step.dependOn(&run_poll_tests.step);
+        integration_step.dependOn(&run_poll_tests.step);
 
         const epoll_options = b.addOptions();
         epoll_options.addOption(bool, "epoll", true);
@@ -365,7 +371,7 @@ pub fn build(b: *std.Build) void {
         });
         const run_epoll_tests = b.addRunArtifact(epoll_tests);
         run_epoll_tests.addPassthruArgs();
-        test_step.dependOn(&run_epoll_tests.step);
+        integration_step.dependOn(&run_epoll_tests.step);
     }
 
     // kqueue is the readiness backend on macOS. The same integration suite
@@ -389,7 +395,7 @@ pub fn build(b: *std.Build) void {
         });
         const run_kqueue_tests = b.addRunArtifact(kqueue_tests);
         run_kqueue_tests.addPassthruArgs();
-        test_step.dependOn(&run_kqueue_tests.step);
+        integration_step.dependOn(&run_kqueue_tests.step);
     }
 
     // Fuzzing needs the built-in runner: testingx's main rejects fuzz mode

@@ -15,6 +15,13 @@ io: std.Io,
 zig_lib_path: ?[]const u8,
 root_dir: []const u8,
 modules: std.StringHashMapUnmanaged(Module),
+named_imports: []const NamedImport,
+
+pub const NamedImport = struct {
+    source_dir: []const u8,
+    name: []const u8,
+    root: []const u8,
+};
 
 pub const Module = struct {
     path: [:0]const u8,
@@ -24,6 +31,10 @@ pub const Module = struct {
 };
 
 pub fn init(allocator: std.mem.Allocator, io: std.Io, root_source: []const u8, zig_lib_path: ?[]const u8) !ModuleGraph {
+    return initWithNamedImports(allocator, io, root_source, zig_lib_path, &.{});
+}
+
+pub fn initWithNamedImports(allocator: std.mem.Allocator, io: std.Io, root_source: []const u8, zig_lib_path: ?[]const u8, named_imports: []const NamedImport) !ModuleGraph {
     const root_dir = std.Io.Dir.path.dirname(root_source) orelse ".";
 
     var graph: ModuleGraph = .{
@@ -32,6 +43,7 @@ pub fn init(allocator: std.mem.Allocator, io: std.Io, root_source: []const u8, z
         .zig_lib_path = zig_lib_path,
         .root_dir = root_dir,
         .modules = .empty,
+        .named_imports = named_imports,
     };
 
     try graph.addModule(root_source);
@@ -228,7 +240,29 @@ fn resolveImportPath(self: *ModuleGraph, import_str: []const u8, module_path: []
         return path;
     }
 
-    return null;
+    const named_root = self.findNamedImport(import_str, module_path) orelse return null;
+    const owned_path = try self.allocator.dupe(u8, named_root);
+    return owned_path;
+}
+
+pub fn findNamedImport(self: *const ModuleGraph, name: []const u8, module_path: []const u8) ?[]const u8 {
+    var root: ?[]const u8 = null;
+    var longest: usize = 0;
+    var ambiguous = false;
+    for (self.named_imports) |mapping| {
+        const scope = mapping.source_dir;
+        if (!std.mem.eql(u8, mapping.name, name)) continue;
+        if (scope.len < longest or scope.len >= module_path.len) continue;
+        if (!std.mem.startsWith(u8, module_path, scope) or module_path[scope.len] != std.Io.Dir.path.sep) continue;
+        if (scope.len > longest) {
+            root = mapping.root;
+            longest = scope.len;
+            ambiguous = false;
+        } else if (root) |selected| {
+            if (!std.mem.eql(u8, selected, mapping.root)) ambiguous = true;
+        }
+    }
+    return if (ambiguous) null else root;
 }
 
 pub fn moduleCount(self: *const ModuleGraph) usize {

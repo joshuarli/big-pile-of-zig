@@ -517,6 +517,10 @@ fn findDeclInModule(self: *TypeResolver, tree: *const Ast, name: []const u8, mod
                             self.allocator.free(resolved);
                             return .{ .import_path = canonical_copy };
                         }
+                        if (self.graph.findNamedImport(import_str, module_path)) |root| {
+                            const mod = self.graph.getModule(root) orelse continue;
+                            return .{ .import_path = self.allocator.dupe(u8, mod.path) catch continue };
+                        }
                     }
                 }
 
@@ -1079,6 +1083,11 @@ fn resolveBuiltinCall(self: *TypeResolver, tree: *const Ast, node: Ast.Node.Inde
                 return .{ .user_type = .{ .module_path = mod.path, .name = import_str } };
             }
             return .unknown;
+        }
+        if (self.graph.findNamedImport(import_str, module_path)) |root| {
+            if (self.graph.getModule(root)) |mod| {
+                return .{ .user_type = .{ .module_path = mod.path, .name = mod.path } };
+            }
         }
     }
 
@@ -1812,6 +1821,42 @@ test "resolve function call return type" {
     const type_info = resolver.typeOf(path, root_decls[1]);
     try std.testing.expect(type_info == .primitive);
     try std.testing.expectEqual(TypeInfo.Primitive.u32, type_info.primitive);
+}
+
+test "resolve a named import from another package" {
+    const allocator = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp_dir = std.testing.tmpDir(.{});
+    defer tmp_dir.cleanup();
+
+    try tmp_dir.dir.createDirPath(io, "consumer");
+    try tmp_dir.dir.createDirPath(io, "dependency");
+    try tmp_dir.dir.writeFile(io, .{ .sub_path = "consumer/root.zig", .data =
+        \\const dep = @import("dependency");
+        \\const enabled = dep.isEnabled();
+    });
+    try tmp_dir.dir.writeFile(io, .{
+        .sub_path = "dependency/root.zig",
+        .data = "pub fn isEnabled() bool { return true; }",
+    });
+    const importer = try tmp_dir.dir.realPathFileAlloc(io, "consumer/root.zig", allocator);
+    defer allocator.free(importer);
+    const imported = try tmp_dir.dir.realPathFileAlloc(io, "dependency/root.zig", allocator);
+    defer allocator.free(imported);
+
+    const imports: []const ModuleGraph.NamedImport = &.{
+        .{ .source_dir = std.Io.Dir.path.dirname(importer).?, .name = "dependency", .root = imported },
+    };
+    var graph = try ModuleGraph.initWithNamedImports(allocator, io, importer, null, imports);
+    defer graph.deinit();
+    try std.testing.expectEqual(2, graph.moduleCount());
+    var resolver: TypeResolver = .init(allocator, &graph);
+    defer resolver.deinit();
+    const declarations = graph.getModule(importer).?.tree.rootDecls();
+    const resolved = resolver.typeOf(importer, declarations[1]);
+    try std.testing.expect(resolved == .primitive);
+    try std.testing.expectEqual(TypeInfo.Primitive.bool, resolved.primitive);
+    try std.testing.expectEqual(null, graph.findNamedImport("dependency", imported));
 }
 
 test "resolve function call returning bool" {

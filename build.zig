@@ -34,6 +34,7 @@ pub fn build(b: *std.Build) void {
 
     const check = b.step("check", "Fast offline gate: format, module boundaries, toolchain pin");
     const unit = b.step("test-unit", "Unit tests for all selected packages");
+    const offline_unit = b.step("test-unit-offline", "Unit tests excluding the vendor suite that requires public DNS");
     const component = b.step("test-component", "Cross-module contract tests");
     const integration = b.step("test-integration", "Multi-module integration tests");
     const e2e = b.step("test-e2e", "End-to-end offline workflows");
@@ -75,15 +76,22 @@ pub fn build(b: *std.Build) void {
         const dep = openDependency(&ctx, pkg);
         ctx.dependencies.put(pkg.name, dep) catch @panic("OOM");
 
-        if (pkg.has_test) {
+        if (std.mem.eql(u8, pkg.name, "http")) {
+            const step = requireDepStep(dep, "test-unit", pkg.name);
+            unit.dependOn(step);
+            offline_unit.dependOn(step);
+            integration.dependOn(requireDepStep(dep, "test-integration", pkg.name));
+            e2e.dependOn(requireDepStep(dep, "test-e2e", pkg.name));
+        } else if (pkg.has_test) {
             const step = requireDepStep(dep, "test", pkg.name);
             unit.dependOn(step);
+            if (!std.mem.eql(u8, pkg.name, "zio")) offline_unit.dependOn(step);
         }
-        if (pkg.has_bench) {
-            if (depStep(dep, "bench")) |step| bench.dependOn(step);
+        if (pkg.bench == .portable or (pkg.bench == .linux and target.result.os.tag == .linux)) {
+            attachPackageStep(b, bench, dep, pkg.name);
         }
         if (pkg.has_fuzz) {
-            if (depStep(dep, "fuzz")) |step| fuzz.dependOn(step);
+            attachPackageStep(b, fuzz, dep, pkg.name);
         }
     }
 
@@ -97,10 +105,22 @@ pub fn build(b: *std.Build) void {
         addCrossTest(b, &ctx, e2e, "e2e", "tests/e2e.zig", &.{ "aho-corasick", "bencode", "compress", "pg", "stdx", "text", "utf" }, runner);
     }
 
+    for ([_]*std.Build.Step{ unit, offline_unit, component, integration, e2e, bench, fuzz }) |step| {
+        if (step.dependencies.items.len != 0) continue;
+        const selection = module_filter orelse "all packages";
+        step.dependOn(&b.addFail(b.fmt("{s}: no compatible work for {s}", .{ step.name, selection })).step);
+    }
+
     const tool_args = .{ .target = b.graph.host, .optimize = std.builtin.Optimize.fast };
     const lint_exe = b.dependency("ziglint", tool_args).artifact("ziglint");
     const lint_run = b.addRunArtifact(lint_exe);
+    lint_run.expectExitCode(0);
+    lint_run.has_side_effects = true;
     lint_run.setCwd(b.path("."));
+    var lint_dependencies = ctx.dependencies.valueIterator();
+    while (lint_dependencies.next()) |dependency| {
+        addLintImports(lint_run, dependency.*);
+    }
     for ([_][]const u8{ "Z007", "Z010", "Z014", "Z015", "Z017", "Z018", "Z022", "Z025", "Z026", "Z027", "Z030", "Z034" }) |rule| {
         lint_run.addArgs(&.{ "--only", rule });
     }
@@ -159,6 +179,7 @@ pub fn build(b: *std.Build) void {
 
     const verify_run = b.addSystemCommand(&.{"./scripts/verify.sh"});
     verify_run.setCwd(b.path("."));
+    verify_run.addArg(@tagName(crypto));
     verify.dependOn(&verify_run.step);
 
     b.default_step.dependOn(check);
@@ -214,4 +235,25 @@ fn depStep(dep: *std.Build.Dependency, name: []const u8) ?*std.Build.Step {
 
 fn requireDepStep(dep: *std.Build.Dependency, name: []const u8, pkg: []const u8) *std.Build.Step {
     return depStep(dep, name) orelse std.debug.panic("{s} has no registered {s} step", .{ pkg, name });
+}
+
+fn attachPackageStep(b: *std.Build, lane: *std.Build.Step, dep: *std.Build.Dependency, pkg: []const u8) void {
+    const step = depStep(dep, lane.name) orelse
+        &b.addFail(b.fmt("{s} advertises {s} but has no registered step", .{ pkg, lane.name })).step;
+    lane.dependOn(step);
+}
+
+fn addLintImports(run: *std.Build.Step.Run, dependency: *std.Build.Dependency) void {
+    for (dependency.builder.modules.values()) |module| {
+        const source = module.root_source_file orelse continue;
+        if (source != .src_path) continue;
+        for (module.import_table.keys(), module.import_table.values()) |name, imported| {
+            const root = imported.root_source_file orelse continue;
+            if (root != .src_path) continue;
+            run.addArg("--module-import");
+            run.addDirectoryArg(source.dirname());
+            run.addArg(name);
+            run.addFileArg(root);
+        }
+    }
 }

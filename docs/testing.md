@@ -7,13 +7,17 @@
 | Static | `scripts/check.sh`, `./zig build graph`, `lint` | pin, local deps, no brand assets, module graph, source rules |
 | Unit | each `libs/*/test/*`, `src/**` tests, `tools/*` tests | algorithms, parsers, malformed inputs, fixture replay, lint rules |
 | Component | `tests/component.zig` | gzip roundtrip feeding an Aho-Corasick search in one buffer |
-| Integration | `tests/integration.zig` | zstd decode, UTF-8 validation and Unicode classification across three modules |
-| End-to-end | `tests/e2e.zig`, `export-check`, `offline-check` | seven-module offline pipeline; external consumer; relocated checkout |
+| Integration | `tests/integration.zig`, HTTP `test-integration` | zstd and Unicode handling, HTTP/1 and HTTP/2 engines on loopback, and the HTTP TLS adapter |
+| End-to-end | `tests/e2e.zig`, HTTP `test-e2e`, `export-check`, `offline-check` | compression and search smoke test, HTTP/3 requests over loopback QUIC/TLS, external consumer, relocated checkout |
 | Named extra lanes | `fuzz`, `bench`, `test-native-tools`, `lint-proof` | fuzz targets, benchmarks, Linux-only checks, dogfood wiring |
 
 Each module keeps its own test executable. `testingx` supplies the plain-text
 runner; the built-in runner remains available for fuzz mode. Fixture-relative tests
 in `tls` and `docgen` set their run cwd to their package root.
+
+`./zig build test-integration -Dmodule=http` and
+`./zig build test-e2e -Dmodule=http` run the protocol tests without the root
+cross-module suites. HTTP's standalone `test` step runs all three HTTP tiers.
 
 ## Inherited guards and dispositions
 
@@ -40,10 +44,15 @@ in `tls` and `docgen` set their run cwd to their package root.
 
 ## Evidence
 
-The full unit run passes with nonzero executed tests in every registered root.
-Test counts were captured from `testingx` summaries in the per-module logs kept
-during migration; the current aggregate is reported by `./zig build verify`.
-`lint-proof` injects two duplicate-import violations (one in a library, one in the
-linter), confirms that root lint reports Z007 in both files, then restores the clean
-tree. `offline-check` proves the checkout works with an external `zig` sentinel,
-empty caches, a relocated path, and a deliberately corrupted toolchain archive.
+`./zig build verify` requires `jaq` and runs the required lanes in a temporary
+checkout of HEAD. It writes one `zig-out/verify/run.*/results.json` and the
+corresponding lane logs per run. The record includes the commit, host, the
+compiler's native target and version, and the selected `-Dcrypto` option
+(`auto` allows header detection). Each lane records its exit status and the
+executed test count from runner output or the executed subprocess count from
+the build summary. A failed lane or zero executed work makes `verify` fail.
+
+`lint-proof` checks duplicate imports and malformed source and then checks
+that lint passes after removing the fixtures. `offline-check` proves the
+committed checkout works with empty caches, an external `zig` sentinel, and a
+relocated path. It also checks rejection of a corrupted toolchain archive.

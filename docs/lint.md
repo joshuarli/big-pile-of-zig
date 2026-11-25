@@ -27,6 +27,8 @@ These cover duplicate imports, malformed declarations and structural mistakes.
 The remaining rules stay available through `ziglint --only Z0xx` for incremental
 cleanup; disabling them in the gate is a documented migration exception, not a
 claim that the code follows every rule. Formatting is deliberately not a gate.
+Parse errors (Z003) and source-loading failures fail lint regardless of rule
+selection or suppression.
 
 ## Compiler discovery
 
@@ -35,8 +37,13 @@ as a `build_options` value, and discovery runs that exact executable with the
 matching standard library. `zigdoc` uses the same mechanism. This is exercised by
 `offline-check`, which puts a failing `zig` sentinel first on `PATH`.
 
+Root lint passes named imports from the configured build graph to ziglint.
+A mapping applies inside the importing module's source directory. If modules
+with the same source scope use an alias for different roots, ziglint leaves
+that alias unresolved.
+
 ## Wiring proof
 
-`./zig build lint-proof` appends the same duplicate-import violation to an ordinary
-library root and to the linter's own `main.zig`, requires root lint to fail with
-Z007 findings in both paths, then restores the clean tree. It passes.
+`./zig build lint-proof` places duplicate-import fixtures under a library and
+the linter, then requires Z007 in both and Z003 in a standalone malformed file.
+It removes the fixtures and checks that root lint passes again.

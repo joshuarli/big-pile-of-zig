@@ -8,7 +8,18 @@ rm -rf "$work"
 mkdir -p "$work/sentinel" "$work/checkout" "$work/relocated" "$work/corrupt" \
     "$work/cache/checkout" "$work/cache/relocated"
 
-tools_bin=$(dirname "$(command -v rg)")
+rg_exe=$(command -v rg)
+tools_bin=$(dirname "$rg_exe")
+pkg_config=$(command -v pkg-config || :)
+if [ -n "$pkg_config" ]; then
+    pkg_config_bin=$(dirname "$pkg_config")
+    tools_bin="$tools_bin:$pkg_config_bin"
+fi
+openssl=$(command -v openssl || :)
+if [ -n "$openssl" ]; then
+    openssl_bin=$(dirname "$openssl")
+    tools_bin="$tools_bin:$openssl_bin"
+fi
 sentinel="$work/sentinel"
 for tool in zig curl wget ssh nc; do
     cat > "$sentinel/$tool" <<EOF
@@ -41,31 +52,57 @@ run_checkout() {
     echo "== offline gate ($label) in $dir =="
     (
         cd "$dir"
-        PATH="$sentinel:$tools_bin:/usr/bin:/bin"
+        PATH="$sentinel:$tools_bin:/usr/bin:/bin:/usr/sbin:/sbin"
         export PATH
         ZIG_GLOBAL_CACHE_DIR="$cache/global"
         ZIG_LOCAL_CACHE_DIR="$cache/local"
         export ZIG_GLOBAL_CACHE_DIR ZIG_LOCAL_CACHE_DIR
         unset ZIG_LIB_DIR ZIG_EXE || true
 
-        # Loopback stays open: stdx's socket decltests bind 127.0.0.1.
         profile='(version 1)(allow network-inbound (local ip "localhost:*"))(deny network-inbound)(allow network-outbound (remote ip "localhost:*"))(deny network-outbound)'
+        profile="$profile"'(allow system-socket (socket-domain AF_UNIX))'
+        profile="$profile"'(allow network-bind network-inbound (local unix-socket (subpath (param "CHECKOUT"))))'
+        profile="$profile"'(allow network-outbound (remote unix-socket (subpath (param "CHECKOUT"))))'
         if [ "$label" = relocated ]; then
             # A relocated build must not reach the original checkout by
             # absolute path. Deny reads of its source, build and toolchain
             # trees while leaving the relocated copy readable.
-            for path in libs toolchain scripts tests build build.zig build.zig.zon plan.md provenance.json zig; do
+            for path in libs tools vendor support toolchain scripts tests build build.zig build.zig.zon plan.md provenance.json zig .work/toolchain .zig-cache zig-out; do
                 profile="$profile(deny file-read* (subpath \"$repo/$path\"))"
             done
         fi
         profile="$profile(allow default)"
-        run() { sandbox-exec -p "$profile" "$@"; }
+        run() { sandbox-exec -D "CHECKOUT=$dir" -p "$profile" "$@"; }
+        lane() {
+            printf 'offline-check (%s): running %s\n' "$label" "$*"
+            if run "$@"; then
+                printf 'offline-check (%s): passed %s\n' "$label" "$*"
+            else
+                code=$?
+                printf 'offline-check (%s): failed (%s) %s\n' "$label" "$code" "$*" >&2
+                : > "$work/$label.failed"
+            fi
+        }
 
-        run ./zig version
-        run ./zig build check
-        run ./zig build test-unit -Dmodule=stdx
-        run ./zig build test-component
-        run ./zig build graph
+        lane ./zig version
+        lane ./zig build check
+        lane ./zig build test-unit -Dmodule=stdx
+        lane ./zig build test-component
+        lane ./zig build graph
+
+        if [ "$label" = checkout ]; then
+            printf 'offline-check: unavailable test-unit -Dmodule=zio (vendor suite requires public DNS)\n'
+            lane ./zig build test-unit-offline
+            lane ./zig build test-integration
+            lane ./zig build test-e2e
+            lane ./zig build lint
+            lane ./zig build lint-proof
+            lane ./zig build docs
+            lane ./zig build fuzz -Dmodule=http
+            lane ./zig build export
+            lane ./zig build export-check
+            printf 'offline-check: unavailable bench -Dmodule=fastmem (requires a Linux host)\n'
+        fi
 
         if [ "$label" = relocated ]; then
             if run cat "$repo/libs/stdx/src/root.zig" >/dev/null 2>&1; then
@@ -75,7 +112,8 @@ run_checkout() {
         fi
     )
 
-    if [ -z "$(find "$cache" -type f -print -quit)" ]; then
+    cached_file=$(find "$cache" -type f -print -quit)
+    if [ -z "$cached_file" ]; then
         echo "offline-check: $label run did not populate its fresh compiler cache" >&2
         exit 1
     fi
@@ -92,22 +130,36 @@ if [ -f "$SENTINEL_LOG" ]; then
 fi
 
 echo "== corrupted payload rejection =="
-case "$(uname -s):$(uname -m)" in
-    Darwin:arm64) host_archive=zig-aarch64-macos-0.17.1.tar.xz ;;
-    Linux:x86_64) host_archive=zig-x86_64-linux-0.17.1.tar.xz ;;
-    Linux:aarch64) host_archive=zig-aarch64-linux-0.17.1.tar.xz ;;
+os=$(uname -s)
+arch=$(uname -m)
+case "$os:$arch" in
+    Darwin:arm64|Darwin:aarch64) host=darwin-arm64; host_archive=zig-aarch64-macos ;;
+    Linux:x86_64|Linux:amd64) host=linux-x86_64; host_archive=zig-x86_64-linux ;;
+    Linux:aarch64|Linux:arm64) host=linux-aarch64; host_archive=zig-aarch64-linux ;;
     *) echo "offline-check: unsupported host" >&2; exit 1 ;;
 esac
-archive="$work/corrupt/toolchain/$host_archive"
-printf 'corrupt' > "$archive"
 (
     cd "$work/corrupt"
-    PATH="$sentinel:$tools_bin:/usr/bin:/bin"
+    PATH="$sentinel:$tools_bin:/usr/bin:/bin:/usr/sbin:/sbin"
     export PATH
-    if ./zig version > /dev/null 2>&1; then
-        echo "offline-check: corrupt archive was accepted" >&2
+    version=$(./zig version)
+    printf '\n// offline-check payload modification\n' >> ".work/toolchain/$host-$version/lib/std/std.zig"
+    if ./zig version > "$work/corrupt.log" 2>&1 || ! rg -Fq 'does not match' "$work/corrupt.log"; then
+        echo "offline-check: expected rejection of a modified extracted payload" >&2
+        cat "$work/corrupt.log" >&2
+        exit 1
+    fi
+    printf 'corrupt' > "toolchain/$host_archive-$version.tar.xz"
+    if ./zig version > "$work/corrupt.log" 2>&1 || ! rg -Fq 'sha256 mismatch' "$work/corrupt.log"; then
+        echo "offline-check: expected rejection of a corrupt archive" >&2
+        cat "$work/corrupt.log" >&2
         exit 1
     fi
 )
+
+if [ -f "$work/checkout.failed" ] || [ -f "$work/relocated.failed" ]; then
+    echo "offline-check: one or more sandboxed lanes failed" >&2
+    exit 1
+fi
 
 echo "offline-check: PASS; committed tree, egress denied, independent caches, relocation isolated, corrupt payload rejected"

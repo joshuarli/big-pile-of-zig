@@ -15,7 +15,17 @@
     "key_id": "863aad8d55e700d9",
     "file": "zig.minisign.pub",
     "origin": "https://ziglang.org/download/",
-    "origin_note": "The key is published on the official download page; https://ziglang.org/key/zig.minisign.pub and https://ziglang.org/download/zig.minisign.pub both return HTTP 404."
+    "origin_note": "The key is published on the official download page; https://ziglang.org/key/zig.minisign.pub and https://ziglang.org/download/zig.minisign.pub both return HTTP 404.",
+    "verification": {
+      "date": "2026-11-25",
+      "verifier": "minisign 0.12",
+      "launcher_revision": "0e7838ec56ddc3967c117a5ad77f906d145f633f",
+      "hosts": {
+        "darwin-arm64": { "signature": "passed", "launcher_version": "0.17.1", "execution": "native" },
+        "linux-aarch64": { "signature": "passed", "launcher_version": "0.17.1", "execution": "arm64 Linux VM" },
+        "linux-x86_64": { "signature": "passed", "launcher_version": "0.17.1", "execution": "emulated" }
+      }
+    }
   },
   "hosts": {
     "darwin-arm64": {

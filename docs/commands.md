@@ -26,13 +26,28 @@ child process.
 
 `check` is the fast offline gate: compiler pin, local path dependencies, excluded
 brand assets, and graph generation. Formatting is deliberately not a required gate.
-`-Dmodule=<name>` restricts a leaf step; an unknown name fails. `verify` enumerates
-every required lane and fails if one did not run.
+`-Dmodule=<name>` restricts a leaf step. Unknown names and selections with no
+compatible work fail. The unfiltered build includes the root cross-module
+tests. HTTP also provides filtered integration and end-to-end lanes.
+`verify` checks unsupported selections and prints the build summary for each
+required lane.
 
 `./zig build export` writes generated consumer packages to `zig-out/export/`.
 `./zig build export-check` builds an external consumer from a copied closure.
-`./zig build offline-check` repeats key gates in a fresh, relocated checkout with a
-failing `zig` sentinel first on `PATH`, empty caches, and a corrupted-payload check.
+`./zig build offline-check` runs the documented build, test, lint, docs,
+graph, HTTP corpus replay and export lanes from a committed checkout under
+the macOS network sandbox. Tests can use loopback and Unix sockets scoped
+to the disposable checkout. A second relocated checkout runs compiler
+selection, static checks, the stdx and component tests, and graph reporting
+with independent caches and original-checkout reads denied. The gate records
+each lane, reports the Linux-only fastmem benchmark as unavailable, and
+checks rejection of both a modified extracted tree and a corrupted archive.
+`test-unit-offline` excludes the zio vendor suite, which uses public DNS.
+`test-unit` includes it.
+`verify` invokes this gate as part of the full run.
+The TLS interop tests require an OpenSSL executable supporting the tested
+TLS 1.3 suites and groups on `PATH`, alongside the development libraries
+located by `pkg-config`.
 
 `test-unit` skips `uring` on non-Linux hosts with an explicit message. `fastmem`'s
 Linux-and-llvm-objdump export/dispatch checks live in `libs/fastmem`'s
@@ -46,10 +61,32 @@ macOS arm64 (Darwin 27.2.0), Zig 0.17.1 from the bundled `zig-aarch64-macos` arc
 - `./zig build graph` → 29 catalog rows with dependency edges.
 - `./zig build check` → pass.
 - `./zig build test-unit` → pass (all registered library, tool and vendor test roots).
-- `./zig build test-component`, `test-integration`, `test-e2e` → pass (one test each).
+- `./zig build test-component` → one cross-module test.
+- `./zig build test-integration` and `test-e2e` include both root tests and
+  HTTP protocol tests.
 - `./zig build lint` → pass with the curated rule baseline; `lint-proof` → pass.
 - `./zig build docs` → four `api.json` files installed under `zig-out/docs/`.
-- `./zig build bench -Dmodule=fastmem` → no-op on macOS (Linux-only bench).
-- `./zig build fuzz -Dmodule=http` → pass.
+- HTTP corpus replay passed 600 tests with `./zig build fuzz -Dmodule=http --summary all`.
 - `./zig build export-check` → external consumer compiled; 1.8 MiB acquired closure.
 - `./zig build offline-check` → pass in fresh and relocated checkouts; no sentinel call.
+
+## HTTP fuzz evidence
+
+| Lane | Command | Requested mutation budget | Result on macOS arm64 |
+| --- | --- | --- | --- |
+| Corpus replay | `./zig build fuzz -Dmodule=http --summary all` | None | 600 tests passed |
+| Mutation | `./zig build fuzz -Dmodule=http -Doptimize=ReleaseSafe --fuzz=10K --summary all` | 10,000 iterations | Corpus passed. Mutation found an HTTP/3 frame model mismatch (expected 54, found 42). The build summary still printed success. |
+
+## Auxiliary checks
+
+`./scripts/aux-check.sh --allow-fetch <lane>` fetches and hash-checks the
+selected build root's pinned prerequisites, then runs that root's check.
+These lanes can require network access and run outside the offline gate.
+
+| Lane | What it checks |
+| --- | --- |
+| `compress-competitors` | Materializes the five pinned competitor source trees. |
+| `encoding-bench`, `utf-bench` | Builds the standalone benchmark executables. |
+| `encoding-comptime` | Tests the standalone decoder prototype in Debug and ReleaseSafe. |
+| `tls-nonblocking`, `tls-std` | Runs the adapter tests with OpenSSL on PATH and the host crypto development libraries. |
+| `tls-ktls` | Runs the kernel-backed adapter tests on Linux with kTLS support. |

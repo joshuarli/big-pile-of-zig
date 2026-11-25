@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Generate minimal consumer packages from the canonical monorepo sources."""
 
-import json, os, re, shutil, zlib
+import json
+import re
+import shutil
+import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -25,6 +28,17 @@ def parse_dependencies(zon_path: Path) -> dict[str, Path]:
         result[key] = Path(path.group(1)).resolve()
     return result
 
+def export_fingerprint(zon_path: Path, name: str) -> int:
+    match = re.search(
+        r'^\s*\.fingerprint\s*=\s*(0x[0-9a-fA-F]+)\s*,',
+        zon_path.read_text(encoding="utf-8"),
+        re.MULTILINE,
+    )
+    if not match:
+        raise ValueError(f'missing package fingerprint: {zon_path}')
+    source_fingerprint = int(match.group(1), 16)
+    return (zlib.crc32(name.encode()) << 32) | (source_fingerprint & 0xffffffff)
+
 def module_names(build_path: Path) -> list[str]:
     text = build_path.read_text() if build_path.exists() else ''
     return re.findall(r'addModule\("([^"]+)"', text)
@@ -39,7 +53,7 @@ def module_imports(pkg_root: Path, deps: dict[str, Path]) -> list[tuple[str, str
     for key, dep_path in deps.items():
         candidates = {key, key.replace('_', '-')}
         candidates.update(exports_of(dep_path))
-        found = next((c for c in candidates if f'@import("{c}")' in sources), None)
+        found = next((c for c in sorted(candidates) if f'@import("{c}")' in sources), None)
         if found:
             imports.append((found, dep_path.name, exports_of(dep_path)[0]))
     return imports
@@ -82,15 +96,15 @@ ZON = '''.{{
 }}
 '''
 
-def main() -> None:
-    if OUT.exists():
-        shutil.rmtree(OUT)
-    OUT.mkdir(parents=True)
+def main(out: Path = OUT) -> None:
+    if out.exists():
+        shutil.rmtree(out)
+    out.mkdir(parents=True)
     packages = sorted(p for p in (ROOT / 'libs').iterdir() if (p / 'build.zig.zon').is_file())
     manifest = {}
     for pkg in packages:
         deps = parse_dependencies(pkg / 'build.zig.zon')
-        dest = OUT / pkg.name
+        dest = out / pkg.name
         dest.mkdir()
         shutil.copytree(pkg / 'src', dest / 'src')
         for name in ('gen', 'LICENSE', 'LICENSE-APACHE', 'LICENSE-ZIG', 'LICENSE-UNICODE', 'THIRD_PARTY.md', 'README.md'):
@@ -107,8 +121,7 @@ def main() -> None:
         module = exports_of(pkg)[0]
         (dest / 'build.zig').write_text(WRAPPER.format(module=module, imports=import_lines, discard="" if imports else "    _ = dep_args;\n"))
         name_key = pkg.name.replace('-', '_')
-        checksum = zlib.crc32(name_key.encode())
-        fingerprint = (checksum << 32) | (int.from_bytes(os.urandom(4), 'big') & 0xfffffffe | 1)
+        fingerprint = export_fingerprint(pkg / 'build.zig.zon', name_key)
         dep_lines = ''.join(
             '        .{key} = .{{ .path = "../{dep}" }},\n'.format(key=key.replace('-', '_'), dep=dep.name)
             for key, dep in sorted(deps.items()))
@@ -119,8 +132,8 @@ def main() -> None:
             'dependencies': sorted(dep.name for dep in deps.values()),
             'bytes': sum(f.stat().st_size for f in dest.rglob('*') if f.is_file()),
         }
-    (OUT / 'manifest.json').write_text(json.dumps(manifest, indent=2, sort_keys=True) + '\n')
-    print(f'exported {len(packages)} packages to {OUT.relative_to(ROOT)}')
+    (out / 'manifest.json').write_text(json.dumps(manifest, indent=2, sort_keys=True) + '\n')
+    print(f'exported {len(packages)} packages to {out.relative_to(ROOT)}')
 
 if __name__ == '__main__':
     main()

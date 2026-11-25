@@ -8,7 +8,8 @@ die() {
     exit 1
 }
 
-script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" 2>/dev/null && pwd -P) || die "cannot resolve launcher directory"
+script_parent=$(dirname "$0") || die "cannot resolve launcher directory"
+script_dir=$(CDPATH='' cd -- "$script_parent" 2>/dev/null && pwd -P) || die "cannot resolve launcher directory"
 repo_root=$script_dir
 [ -f "$repo_root/toolchain/manifest.json" ] || die "launcher must be run by path from its repository (no toolchain/manifest.json next to $0)"
 
@@ -23,33 +24,40 @@ case "$os:$arch" in
         host=darwin-arm64
         archive=zig-aarch64-macos-$version.tar.xz
         archive_root=zig-aarch64-macos-$version
+        payload_digest=03f0aff2ec9f668d6e21c9c607b9707b9842679ceb1c69e0f61a106770c124f4
         ;;
     Linux:x86_64|Linux:amd64)
         host=linux-x86_64
         archive=zig-x86_64-linux-$version.tar.xz
         archive_root=zig-x86_64-linux-$version
+        payload_digest=b440eaf1e6e6192be2c5e500f008921c020bc5f2b35ab9f3550202b5b19a3a00
         ;;
     Linux:aarch64|Linux:arm64)
         host=linux-aarch64
         archive=zig-aarch64-linux-$version.tar.xz
         archive_root=zig-aarch64-linux-$version
+        payload_digest=23104ab77b7f84437c2a1e234e884684237d30d4974b8db88e31680b1f55e078
         ;;
     *)
         die "unsupported host: $os $arch (supported: Darwin arm64, Linux x86_64, Linux aarch64)"
         ;;
 esac
 
-for tool in mkdir mv rm sleep tar awk; do
+for tool in mkdir mktemp mv rm sleep tar awk find sort; do
     command -v "$tool" >/dev/null 2>&1 || die "missing required tool: $tool"
 done
 
-if command -v shasum >/dev/null 2>&1; then
-    sha256_file() { shasum -a 256 "$1"; }
-elif command -v sha256sum >/dev/null 2>&1; then
-    sha256_file() { sha256sum "$1"; }
+if command -v sha256sum >/dev/null 2>&1; then
+    sha256_tool=sha256sum
+elif command -v shasum >/dev/null 2>&1; then
+    sha256_tool=shasum
 else
     die "need shasum -a 256 or sha256sum to verify the bundled archive"
 fi
+
+sha256_file() {
+    if [ "$sha256_tool" = sha256sum ]; then sha256sum "$@"; else shasum -a 256 "$@"; fi
+}
 
 sums_file="$toolchain_dir/SHA256SUMS"
 [ -f "$sums_file" ] || die "missing $sums_file"
@@ -73,20 +81,41 @@ if command -v minisign >/dev/null 2>&1; then
 fi
 
 has_payload() {
-    [ -x "$1/zig" ] && [ -f "$1/lib/std/std.zig" ]
+    [ ! -L "$1" ] && [ -x "$1/zig" ] && [ -f "$1/lib/std/std.zig" ]
+}
+
+verify_payload() {
+    payload_checks=$(mktemp -d "$work_dir/.payload.XXXXXX") || return 1
+    (
+        cd "$1" || exit 1
+        special=$(find . ! -type f ! -type d -print) || exit 1
+        [ -z "$special" ] || exit 1
+        if [ "$sha256_tool" = sha256sum ]; then
+            find . -type f ! -path './.zig-toolchain' -exec sha256sum {} + > "$payload_checks/files" || exit 1
+        else
+            find . -type f ! -path './.zig-toolchain' -exec shasum -a 256 {} + > "$payload_checks/files" || exit 1
+        fi
+    ) || return 1
+    LC_ALL=C sort "$payload_checks/files" > "$payload_checks/sorted" || return 1
+    sums=$(sha256_file "$payload_checks/sorted") || return 1
+    [ "${sums%% *}" = "$payload_digest" ] || return 1
+    rm -r "$payload_checks" || return 1
+    payload_checks=
 }
 
 verify_tree() {
     has_payload "$1" || return 1
     [ -f "$1/.zig-toolchain" ] || return 1
     IFS=' ' read -r marker_version marker_hash < "$1/.zig-toolchain" || return 1
-    [ "$marker_version" = "$version" ] && [ "$marker_hash" = "$expected" ]
+    [ "$marker_version" = "$version" ] && [ "$marker_hash" = "$expected" ] &&
+        verify_payload "$1"
 }
 
 target="$work_dir/$host-$version"
 lock_dir="$work_dir/$host-$version.lock"
 lock_held=0
 tmp_dir=
+payload_checks=
 
 release_lock() {
     [ "$lock_held" = 1 ] || return 0
@@ -97,12 +126,22 @@ release_lock() {
 
 cleanup() {
     status=$?
+    signal=${1:-}
     trap - 0 1 2 3 15
     release_lock
     [ -z "$tmp_dir" ] || rm -rf "$tmp_dir" 2>/dev/null || :
+    [ -z "$payload_checks" ] || rm -rf "$payload_checks" 2>/dev/null || :
+    if [ -n "$signal" ]; then
+        printf 'zig: interrupted\n' >&2
+        kill -s "$signal" "$$"
+    fi
     exit "$status"
 }
-trap cleanup 0 1 2 3 15
+trap cleanup 0
+trap 'cleanup HUP' 1
+trap 'cleanup INT' 2
+trap 'cleanup QUIT' 3
+trap 'cleanup TERM' 15
 
 acquire_lock() {
     waits=0
@@ -154,6 +193,7 @@ else
         tar -xJf "$archive_path" -C "$tmp_dir" || die "cannot extract $archive_path"
         extracted="$tmp_dir/$archive_root"
         has_payload "$extracted" || die "$archive does not contain zig and lib/std/std.zig"
+        verify_payload "$extracted" || die "extracted payload does not match $archive"
         printf '%s %s\n' "$version" "$expected" > "$extracted/.zig-toolchain" || die "cannot write extraction marker"
         [ -e "$target" ] && die "$target appeared during extraction; remove it and retry"
         mv "$extracted" "$target" || die "cannot move extracted toolchain into place"

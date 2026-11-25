@@ -1,32 +1,59 @@
 #!/bin/sh
 set -eu
-cd "$(dirname "$0")/.."
+script_dir=$(dirname "$0")
+cd "$script_dir/.."
 
-lib=libs/aho-corasick/src/root.zig
-tool=tools/ziglint/src/main.zig
-cp "$lib" .work/tmp/lint-proof-lib.zig
-cp "$tool" .work/tmp/lint-proof-tool.zig
-restore() {
-    cp .work/tmp/lint-proof-lib.zig "$lib"
-    cp .work/tmp/lint-proof-tool.zig "$tool"
+mkdir -p .work/tmp
+work=
+lib_fixture=
+tool_fixture=
+bad_fixture=
+cleanup() {
+    if [ -n "$work" ]; then rm -rf "$work"; fi
+    if [ -n "$lib_fixture" ]; then rm -rf "$lib_fixture"; fi
+    if [ -n "$tool_fixture" ]; then rm -rf "$tool_fixture"; fi
+    if [ -n "$bad_fixture" ]; then rm -rf "$bad_fixture"; fi
 }
-trap restore EXIT
-trap 'restore; exit 130' INT
-trap 'restore; exit 143' TERM
+interrupt() {
+    signal=$1
+    trap - EXIT
+    cleanup
+    printf 'lint-proof: interrupted\n' >&2
+    trap - "$signal"
+    kill -s "$signal" "$$"
+}
+trap cleanup EXIT
+trap 'interrupt INT' INT
+trap 'interrupt TERM' TERM
 
-printf '\nconst lint_proof_a = @import("std");\nconst lint_proof_b = @import("std");\n' >> "$lib"
-printf '\nconst lint_proof_a = @import("std");\nconst lint_proof_b = @import("std");\n' >> "$tool"
+work=$(mktemp -d .work/tmp/lint-proof.XXXXXX)
+lib_fixture=$(mktemp -d libs/aho-corasick/src/lint-proof.XXXXXX)
+tool_fixture=$(mktemp -d tools/ziglint/src/lint-proof.XXXXXX)
+bad_fixture=$(mktemp -d tests/lint-proof.XXXXXX)
 
-if ./zig build lint --verbose > .work/tmp/lint-proof.log 2>&1; then
-    echo "lint-proof: root lint did not report the injected violations" >&2
+for dir in "$lib_fixture" "$tool_fixture"; do
+    printf 'const a = @import("std");\nconst b = @import("std");\n' > "$dir/duplicate.zig"
+done
+printf 'const malformed = ; // ziglint-ignore: Z003\n' > "$bad_fixture/malformed.zig"
+
+log="$work/lint.log"
+if ./zig build lint > "$log" 2>&1; then
+    echo "lint-proof: root lint accepted the injected violations" >&2
     exit 1
 fi
-count=$(rg -c 'Z007:' .work/tmp/lint-proof.log || true)
-if [ "${count:-0}" -lt 4 ]; then
-    echo "lint-proof: expected at least four Z007 findings, got ${count:-0}" >&2
-    cat .work/tmp/lint-proof.log >&2
-    exit 1
-fi
-rg -q 'src/root.zig' .work/tmp/lint-proof.log
-rg -q 'src/main.zig' .work/tmp/lint-proof.log
+
+expect_finding() {
+    if ! findings=$(rg -F "$1:" "$log") || ! printf '%s\n' "$findings" | rg -Fq "$2:"; then
+        printf 'lint-proof: expected %s for %s\n' "$2" "$1" >&2
+        cat "$log" >&2
+        return 1
+    fi
+}
+
+expect_finding "src/${lib_fixture##*/}/duplicate.zig" Z007
+expect_finding "src/${tool_fixture##*/}/duplicate.zig" Z007
+expect_finding "$bad_fixture/malformed.zig" Z003
+cleanup
+trap - EXIT INT TERM
+./zig build lint
 echo "lint-proof: PASS"

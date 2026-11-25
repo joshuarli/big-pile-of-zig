@@ -4198,7 +4198,7 @@ fn trackContext(self: *Linter, context: []const u8) void {
 }
 
 fn report(self: *Linter, loc: Ast.Location, rule: rules.Rule, context: []const u8) void {
-    if (self.isIgnored(loc.line, rule)) return;
+    if (rule != .Z003 and self.isIgnored(loc.line, rule)) return;
 
     const line: u32 = @intCast(loc.line + 1);
     const column: u32 = @intCast(loc.column + 1);
