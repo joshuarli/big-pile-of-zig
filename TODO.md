@@ -66,15 +66,6 @@ Next: 21
 - **Fix with:** none
 - **Effort:** M
 
-### BPOZ-16 · P3 · Cross-branch module and type identity from archive artifacts is unproven
-
-- **Area:** Consumer exports
-- **Where:** scripts/consumer-check.sh:17-74; docs/consumer-export.md:42-44; TODO.md (previous open work)
-- **Problem:** The vendored diamond compiles with one stdx copy and both branches, but it does not prove that consumers of separate archives resolve one shared dependency type.
-- **Recommendation:** Add an archive-based diamond consumer that exercises a value of a shared type across both branches and assert that the dependency resolves to one package.
-- **Fix with:** none
-- **Effort:** M
-
 ### BPOZ-17 · P3 · Curated lint-rule backlog for imported sources is unfinished
 
 - **Area:** Lint gate

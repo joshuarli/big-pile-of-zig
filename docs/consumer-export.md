@@ -40,10 +40,11 @@ selected closure. Checks reject any `../..` escape in generated manifests, any
 
 The generated packages use relative path dependencies, which is the vendoring route
 for a public consumer of a private development repository. Publishing immutable
-archives with URL + hash would use the same generated sources; that route requires
-a public artifact host and was not exercised here. The diamond check verifies that
-one `stdx` package copy is acquired and that both branches compile; it does not yet
-prove cross-branch type identity from an archive-based consumer.
+archives for external consumers requires a public artifact host. Locally,
+`python3 -B scripts/archive-diamond-check.py` serves three archives over loopback
+and uses URL and hash dependencies with a fresh cache. It passes a `stdx.Uuid`
+from one branch to the other and verifies that the consumer acquired exactly
+one `stdx` package alongside the two branches.
 
 ## Re-running
 

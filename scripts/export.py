@@ -96,15 +96,15 @@ ZON = '''.{{
 }}
 '''
 
-def main() -> None:
-    if OUT.exists():
-        shutil.rmtree(OUT)
-    OUT.mkdir(parents=True)
+def main(out: Path = OUT) -> None:
+    if out.exists():
+        shutil.rmtree(out)
+    out.mkdir(parents=True)
     packages = sorted(p for p in (ROOT / 'libs').iterdir() if (p / 'build.zig.zon').is_file())
     manifest = {}
     for pkg in packages:
         deps = parse_dependencies(pkg / 'build.zig.zon')
-        dest = OUT / pkg.name
+        dest = out / pkg.name
         dest.mkdir()
         shutil.copytree(pkg / 'src', dest / 'src')
         for name in ('gen', 'LICENSE', 'LICENSE-APACHE', 'LICENSE-ZIG', 'LICENSE-UNICODE', 'THIRD_PARTY.md', 'README.md'):
@@ -132,8 +132,8 @@ def main() -> None:
             'dependencies': sorted(dep.name for dep in deps.values()),
             'bytes': sum(f.stat().st_size for f in dest.rglob('*') if f.is_file()),
         }
-    (OUT / 'manifest.json').write_text(json.dumps(manifest, indent=2, sort_keys=True) + '\n')
-    print(f'exported {len(packages)} packages to {OUT.relative_to(ROOT)}')
+    (out / 'manifest.json').write_text(json.dumps(manifest, indent=2, sort_keys=True) + '\n')
+    print(f'exported {len(packages)} packages to {out.relative_to(ROOT)}')
 
 if __name__ == '__main__':
     main()
