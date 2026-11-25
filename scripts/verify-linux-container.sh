@@ -31,6 +31,10 @@ fi
 
 [ -f "$source/scripts/verify.sh" ] || die "$source is not a checkout of this repository"
 [ -d "$source/.git" ] || [ -f "$source/.git" ] || die "$source must be a git checkout; verify archives and worktrees need the committed tree"
+git -C "$source" rev-parse --verify HEAD >/dev/null 2>&1 || die "$source has no committed HEAD"
+if [ -n "$(git -C "$source" status --porcelain 2>/dev/null)" ]; then
+    die "$source is not clean; verify records HEAD, so the checkout must be fully committed with no untracked files"
+fi
 mkdir -p "$outdir" || die "cannot create $outdir"
 outdir=$(CDPATH='' cd -- "$outdir" && pwd -P)
 source=$(CDPATH='' cd -- "$source" && pwd -P)
@@ -38,7 +42,7 @@ source=$(CDPATH='' cd -- "$source" && pwd -P)
 "$docker" run --rm --platform "linux/$arch" --security-opt seccomp=unconfined \
     -e "VERIFY_EXECUTION=$execution" \
     -v "$source:/src-ro:ro" -v "$outdir:/out" \
-    alpine:3.23 sh -c '
+    alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2 sh -c '
         set -eu
         apk add --no-cache git python3 ripgrep openssl openssl-dev pkgconf xz tar minisign >/dev/null
         apk add --no-cache jaq --repository=https://dl-cdn.alpinelinux.org/alpine/edge/testing >/dev/null
@@ -46,8 +50,12 @@ source=$(CDPATH='' cd -- "$source" && pwd -P)
         cd /src
         status=0
         sh scripts/verify.sh auto || status=$?
+        if [ ! -d zig-out/verify ]; then
+            echo "verify-linux-container: verify produced no output directory" >&2
+            exit 1
+        fi
         mkdir -p /out/verify
-        cp -r zig-out/verify/. /out/verify/ 2>/dev/null || true
+        cp -r zig-out/verify/. /out/verify/
         exit "$status"
     '
 printf 'verify-linux-container: results copied to %s\n' "$outdir"
