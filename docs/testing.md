@@ -63,8 +63,10 @@ classified emulated (Rosetta). It copies the committed checkout into a
 disposable `alpine:3.23` container, installs only the lane prerequisites
 (`git`, `python3`, `jaq`, `ripgrep`, OpenSSL, pkgconf) — the compiler stays
 the vendored toolchain — and copies the `zig-out/verify` records back to a
-caller-chosen output directory. A real x86_64 host is still required for
-native x86_64 coverage.
+caller-chosen output directory. On the linux/amd64 lane, Rosetta kills every
+`zig build` invocation with `rosetta error: bss_size overflow` (SIGTRAP), so
+the emulated record exists but no lane executes; a real x86_64 host is still
+required for x86_64 coverage.
 
 `lint-proof` checks duplicate imports and malformed source and then checks
 that lint passes after removing the fixtures. `offline-check` proves the
