@@ -129,15 +129,6 @@ Next: 21
 - **Fix with:** none
 - **Effort:** M
 
-### BPOZ-19 · P3 · Fuzz evidence does not distinguish corpus replay from mutation fuzzing
-
-- **Area:** Evidence
-- **Where:** docs/commands.md; build/catalog.zig:24,34-45
-- **Problem:** The recorded HTTP fuzz command supplies no mutation budget. A successful replay-capable invocation is reported as fuzz evidence even though no mutation run occurred.
-- **Recommendation:** Record corpus replay and mutation runs as separate lanes with the budget used, and keep mutation results out of claims about replay-only commands.
-- **Fix with:** none
-- **Effort:** S
-
 ### BPOZ-20 · P4 · Auxiliary downstream build roots with remote inputs are not gated
 
 - **Area:** Verification

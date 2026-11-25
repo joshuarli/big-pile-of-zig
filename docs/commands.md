@@ -54,6 +54,13 @@ macOS arm64 (Darwin 27.2.0), Zig 0.17.1 from the bundled `zig-aarch64-macos` arc
   HTTP protocol tests.
 - `./zig build lint` → pass with the curated rule baseline; `lint-proof` → pass.
 - `./zig build docs` → four `api.json` files installed under `zig-out/docs/`.
-- `./zig build fuzz -Dmodule=http` → pass.
+- HTTP corpus replay passed 600 tests with `./zig build fuzz -Dmodule=http --summary all`.
 - `./zig build export-check` → external consumer compiled; 1.8 MiB acquired closure.
 - `./zig build offline-check` → pass in fresh and relocated checkouts; no sentinel call.
+
+## HTTP fuzz evidence
+
+| Lane | Command | Requested mutation budget | Result on macOS arm64 |
+| --- | --- | --- | --- |
+| Corpus replay | `./zig build fuzz -Dmodule=http --summary all` | None | 600 tests passed |
+| Mutation | `./zig build fuzz -Dmodule=http -Doptimize=ReleaseSafe --fuzz=10K --summary all` | 10,000 iterations | Corpus passed. Mutation found an HTTP/3 frame model mismatch (expected 54, found 42). The build summary still printed success. |
