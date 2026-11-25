@@ -383,7 +383,8 @@ def publish_export(out: Path, packages: list[Path]) -> None:
 
 
 def main(out: Path = OUT) -> None:
-    packages = sorted(path for path in (ROOT / 'libs').iterdir() if (path / 'build.zig.zon').is_file())
+    candidates = (*(ROOT / 'libs').iterdir(), ROOT / 'vendor' / 'zio')
+    packages = sorted(path for path in candidates if (path / 'build.zig.zon').is_file())
     publish_export(out, packages)
     print(f'exported {len(packages)} packages to {out.relative_to(ROOT)}')
 
