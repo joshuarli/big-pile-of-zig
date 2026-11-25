@@ -4,18 +4,34 @@ cd "$(dirname "$0")/.."
 repo="$PWD"
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/bpoz-consumer.XXXXXX")
+remove_work() {
+    if ! rm -rf "$work"; then
+        echo "consumer-check: could not remove $work" >&2
+        return 1
+    fi
+}
 cleanup() {
     status=$?
     trap - EXIT INT TERM
-    if ! rm -rf "$work"; then
-        echo "consumer-check: could not remove $work" >&2
-        status=1
+    if ! remove_work; then
+        if [ "$status" -eq 0 ]; then
+            status=1
+        fi
     fi
     exit "$status"
 }
+signal_cleanup() {
+    signal=$1
+    trap - EXIT INT TERM
+    if ! remove_work; then
+        :
+    fi
+    trap - "$signal"
+    kill -s "$signal" "$$"
+}
 trap cleanup EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
+trap 'signal_cleanup INT' INT
+trap 'signal_cleanup TERM' TERM
 mkdir -p "$work/snapshot" "$work/packages"
 
 version=$(awk -F= '$1 == "version" { print $2; exit }' zig)
@@ -29,31 +45,23 @@ case "$os:$arch" in
 esac
 
 snapshot="$work/snapshot"
-if git -C "$repo" rev-parse --verify HEAD >/dev/null 2>&1; then
-    set -- libs scripts/export.py tests/consumer zig \
-        toolchain/manifest.json toolchain/SHA256SUMS toolchain/zig.minisign.pub \
-        "toolchain/$archive" "toolchain/$archive.minisig"
-    git -C "$repo" archive --format=tar HEAD "$@" | tar -x -C "$snapshot"
-else
-    python3 - "$repo" "$snapshot" "$archive" <<'PY'
-import shutil
-import sys
-from pathlib import Path
-
-repo = Path(sys.argv[1])
-snapshot = Path(sys.argv[2])
-archive = sys.argv[3]
-ignore = shutil.ignore_patterns('.zig-cache', 'zig-cache', 'zig-out', '.zig-out', '__pycache__')
-shutil.copytree(repo / 'libs', snapshot / 'libs', ignore=ignore)
-shutil.copytree(repo / 'tests' / 'consumer', snapshot / 'tests' / 'consumer')
-(snapshot / 'scripts').mkdir()
-shutil.copy2(repo / 'scripts' / 'export.py', snapshot / 'scripts' / 'export.py')
-shutil.copy2(repo / 'zig', snapshot / 'zig')
-(snapshot / 'toolchain').mkdir()
-for name in ('manifest.json', 'SHA256SUMS', 'zig.minisign.pub', archive, archive + '.minisig'):
-    shutil.copy2(repo / 'toolchain' / name, snapshot / 'toolchain' / name)
-PY
+if ! git -C "$repo" rev-parse --verify HEAD >/dev/null 2>&1; then
+    echo "consumer-check: requires a Git checkout with a valid HEAD" >&2
+    exit 1
 fi
+set -- libs scripts/export.py tests/consumer zig \
+    toolchain/manifest.json toolchain/SHA256SUMS toolchain/zig.minisign.pub \
+    "toolchain/$archive" "toolchain/$archive.minisig"
+snapshot_archive="$work/snapshot.tar"
+if ! git -C "$repo" archive --format=tar -o "$snapshot_archive" HEAD -- "$@"; then
+    echo "consumer-check: git archive failed" >&2
+    exit 1
+fi
+if ! tar -xf "$snapshot_archive" -C "$snapshot"; then
+    echo "consumer-check: snapshot extraction failed" >&2
+    exit 1
+fi
+rm "$snapshot_archive"
 
 python3 "$snapshot/scripts/export.py"
 cp -R "$snapshot/zig-out/export" "$work/first-export"
@@ -125,20 +133,40 @@ if rg -n '\.\./\.\.' "$work/packages" --glob 'build.zig.zon'; then
     echo "consumer-check: generated packages escape their own root" >&2
     exit 1
 fi
-if fd --hidden --no-ignore --type d . "$work/packages" | rg '/packages/[^/]+/(toolchain|libs|tests|bench|benchmarks)$'; then
-    echo "consumer-check: development payload present in export" >&2
+for package_dir in "$work"/packages/*; do
+    [ -d "$package_dir" ] || continue
+    for payload in toolchain libs tests bench benchmarks; do
+        if [ -d "$package_dir/$payload" ]; then
+            echo "consumer-check: development payload present in export: $package_dir/$payload" >&2
+            exit 1
+        fi
+    done
+done
+files_list="$work/acquired-files"
+if ! rg --files --hidden --no-ignore "$work/packages" > "$files_list"; then
+    echo "consumer-check: could not enumerate acquired closure" >&2
     exit 1
 fi
-files=$(rg --files --hidden --no-ignore "$work/packages")
-if printf '%s\n' "$files" | rg -q '(^|/)(zig|[^/]+\.tar\.xz)$'; then
+if rg -q '(^|/)(zig|[^/]+\.tar\.xz)$' "$files_list"; then
     echo "consumer-check: compiler payload present in export" >&2
     exit 1
 fi
 
-count=$(printf '%s\n' "$files" | wc -l | tr -d ' ')
+if ! count=$(awk 'END { print NR }' "$files_list"); then
+    echo "consumer-check: could not count acquired files" >&2
+    exit 1
+fi
 [ "$count" -gt 0 ] || {
     echo "consumer-check: acquired closure is empty" >&2
     exit 1
 }
-total=$(du -sk "$work/packages" | awk '{ print $1 }')
+du_output="$work/du-output"
+if ! du -sk "$work/packages" > "$du_output"; then
+    echo "consumer-check: could not measure acquired closure" >&2
+    exit 1
+fi
+if ! total=$(awk '{ print $1 }' "$du_output"); then
+    echo "consumer-check: could not parse acquired closure size" >&2
+    exit 1
+fi
 printf 'consumer-check: PASS; acquired %d files, %s KiB\n' "$count" "$total"
