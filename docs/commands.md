@@ -34,8 +34,20 @@ required lane.
 
 `./zig build export` writes generated consumer packages to `zig-out/export/`.
 `./zig build export-check` builds an external consumer from a copied closure.
-`./zig build offline-check` repeats key gates in a fresh, relocated checkout with a
-failing `zig` sentinel first on `PATH`, empty caches, and a corrupted-payload check.
+`./zig build offline-check` runs the documented build, test, lint, docs,
+graph, HTTP corpus replay and export lanes from a committed checkout under
+the macOS network sandbox. Tests can use loopback and Unix sockets scoped
+to the disposable checkout. A second relocated checkout runs compiler
+selection, static checks, the stdx and component tests, and graph reporting
+with independent caches and original-checkout reads denied. The gate records
+each lane, reports the Linux-only fastmem benchmark as unavailable, and
+checks rejection of both a modified extracted tree and a corrupted archive.
+`test-unit-offline` excludes the zio vendor suite, which uses public DNS.
+`test-unit` includes it.
+`verify` invokes this gate as part of the full run.
+The TLS interop tests require an OpenSSL executable supporting the tested
+TLS 1.3 suites and groups on `PATH`, alongside the development libraries
+located by `pkg-config`.
 
 `test-unit` skips `uring` on non-Linux hosts with an explicit message. `fastmem`'s
 Linux-and-llvm-objdump export/dispatch checks live in `libs/fastmem`'s

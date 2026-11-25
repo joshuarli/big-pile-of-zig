@@ -21,15 +21,6 @@ Next: 21
 - **Fix with:** isolate-effects
 - **Effort:** M
 
-### BPOZ-6 · P2 · Offline gate still exercises only a small workflow subset
-
-- **Area:** Verification
-- **Where:** scripts/offline-check.sh:60-90; docs/commands.md
-- **Problem:** The gate now builds from the committed Git tree, denies non-loopback egress with sandbox-exec, uses independent caches and makes the original checkout unreadable in the relocated run. It still runs only the compiler version, static check, stdx unit tests, component tests and graph reporting, so other declared offline workflows remain untested in that environment.
-- **Recommendation:** Enumerate the declared offline workflows, run each in the sandboxed committed-tree checkout, and keep the sentinel, fresh-cache and relocation checks. Report which workflows ran and which were unavailable.
-- **Fix with:** none
-- **Effort:** M
-
 ### BPOZ-11 · P2 · Default crypto selection is host-dependent with no pinned production backend
 
 - **Area:** Crypto and CI

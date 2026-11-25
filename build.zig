@@ -34,6 +34,7 @@ pub fn build(b: *std.Build) void {
 
     const check = b.step("check", "Fast offline gate: format, module boundaries, toolchain pin");
     const unit = b.step("test-unit", "Unit tests for all selected packages");
+    const offline_unit = b.step("test-unit-offline", "Unit tests excluding the vendor suite that requires public DNS");
     const component = b.step("test-component", "Cross-module contract tests");
     const integration = b.step("test-integration", "Multi-module integration tests");
     const e2e = b.step("test-e2e", "End-to-end offline workflows");
@@ -76,11 +77,15 @@ pub fn build(b: *std.Build) void {
         ctx.dependencies.put(pkg.name, dep) catch @panic("OOM");
 
         if (std.mem.eql(u8, pkg.name, "http")) {
-            unit.dependOn(requireDepStep(dep, "test-unit", pkg.name));
+            const step = requireDepStep(dep, "test-unit", pkg.name);
+            unit.dependOn(step);
+            offline_unit.dependOn(step);
             integration.dependOn(requireDepStep(dep, "test-integration", pkg.name));
             e2e.dependOn(requireDepStep(dep, "test-e2e", pkg.name));
         } else if (pkg.has_test) {
-            unit.dependOn(requireDepStep(dep, "test", pkg.name));
+            const step = requireDepStep(dep, "test", pkg.name);
+            unit.dependOn(step);
+            if (!std.mem.eql(u8, pkg.name, "zio")) offline_unit.dependOn(step);
         }
         if (pkg.bench == .portable or (pkg.bench == .linux and target.result.os.tag == .linux)) {
             attachPackageStep(b, bench, dep, pkg.name);
@@ -100,7 +105,7 @@ pub fn build(b: *std.Build) void {
         addCrossTest(b, &ctx, e2e, "e2e", "tests/e2e.zig", &.{ "aho-corasick", "bencode", "compress", "pg", "stdx", "text", "utf" }, runner);
     }
 
-    for ([_]*std.Build.Step{ unit, component, integration, e2e, bench, fuzz }) |step| {
+    for ([_]*std.Build.Step{ unit, offline_unit, component, integration, e2e, bench, fuzz }) |step| {
         if (step.dependencies.items.len != 0) continue;
         const selection = module_filter orelse "all packages";
         step.dependOn(&b.addFail(b.fmt("{s}: no compatible work for {s}", .{ step.name, selection })).step);

@@ -10,6 +10,16 @@ mkdir -p "$work/sentinel" "$work/checkout" "$work/relocated" "$work/corrupt" \
 
 rg_exe=$(command -v rg)
 tools_bin=$(dirname "$rg_exe")
+pkg_config=$(command -v pkg-config || :)
+if [ -n "$pkg_config" ]; then
+    pkg_config_bin=$(dirname "$pkg_config")
+    tools_bin="$tools_bin:$pkg_config_bin"
+fi
+openssl=$(command -v openssl || :)
+if [ -n "$openssl" ]; then
+    openssl_bin=$(dirname "$openssl")
+    tools_bin="$tools_bin:$openssl_bin"
+fi
 sentinel="$work/sentinel"
 for tool in zig curl wget ssh nc; do
     cat > "$sentinel/$tool" <<EOF
@@ -49,24 +59,50 @@ run_checkout() {
         export ZIG_GLOBAL_CACHE_DIR ZIG_LOCAL_CACHE_DIR
         unset ZIG_LIB_DIR ZIG_EXE || true
 
-        # Loopback stays open: stdx's socket decltests bind 127.0.0.1.
         profile='(version 1)(allow network-inbound (local ip "localhost:*"))(deny network-inbound)(allow network-outbound (remote ip "localhost:*"))(deny network-outbound)'
+        profile="$profile"'(allow system-socket (socket-domain AF_UNIX))'
+        profile="$profile"'(allow network-bind network-inbound (local unix-socket (subpath (param "CHECKOUT"))))'
+        profile="$profile"'(allow network-outbound (remote unix-socket (subpath (param "CHECKOUT"))))'
         if [ "$label" = relocated ]; then
             # A relocated build must not reach the original checkout by
             # absolute path. Deny reads of its source, build and toolchain
             # trees while leaving the relocated copy readable.
-            for path in libs toolchain scripts tests build build.zig build.zig.zon plan.md provenance.json zig; do
+            for path in libs tools vendor support toolchain scripts tests build build.zig build.zig.zon plan.md provenance.json zig .work/toolchain .zig-cache zig-out; do
                 profile="$profile(deny file-read* (subpath \"$repo/$path\"))"
             done
         fi
         profile="$profile(allow default)"
-        run() { sandbox-exec -p "$profile" "$@"; }
+        run() { sandbox-exec -D "CHECKOUT=$dir" -p "$profile" "$@"; }
+        lane() {
+            printf 'offline-check (%s): running %s\n' "$label" "$*"
+            if run "$@"; then
+                printf 'offline-check (%s): passed %s\n' "$label" "$*"
+            else
+                code=$?
+                printf 'offline-check (%s): failed (%s) %s\n' "$label" "$code" "$*" >&2
+                : > "$work/$label.failed"
+            fi
+        }
 
-        run ./zig version
-        run ./zig build check
-        run ./zig build test-unit -Dmodule=stdx
-        run ./zig build test-component
-        run ./zig build graph
+        lane ./zig version
+        lane ./zig build check
+        lane ./zig build test-unit -Dmodule=stdx
+        lane ./zig build test-component
+        lane ./zig build graph
+
+        if [ "$label" = checkout ]; then
+            printf 'offline-check: unavailable test-unit -Dmodule=zio (vendor suite requires public DNS)\n'
+            lane ./zig build test-unit-offline
+            lane ./zig build test-integration
+            lane ./zig build test-e2e
+            lane ./zig build lint
+            lane ./zig build lint-proof
+            lane ./zig build docs
+            lane ./zig build fuzz -Dmodule=http
+            lane ./zig build export
+            lane ./zig build export-check
+            printf 'offline-check: unavailable bench -Dmodule=fastmem (requires a Linux host)\n'
+        fi
 
         if [ "$label" = relocated ]; then
             if run cat "$repo/libs/stdx/src/root.zig" >/dev/null 2>&1; then
@@ -120,5 +156,10 @@ esac
         exit 1
     fi
 )
+
+if [ -f "$work/checkout.failed" ] || [ -f "$work/relocated.failed" ]; then
+    echo "offline-check: one or more sandboxed lanes failed" >&2
+    exit 1
+fi
 
 echo "offline-check: PASS; committed tree, egress denied, independent caches, relocation isolated, corrupt payload rejected"
