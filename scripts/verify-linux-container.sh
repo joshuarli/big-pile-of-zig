@@ -48,7 +48,7 @@ source=$(CDPATH='' cd -- "$source" && pwd -P)
         set -eu
         apk add --no-cache git python3 ripgrep openssl openssl-dev pkgconf xz tar minisign >/dev/null
         apk add --no-cache jaq --repository=https://dl-cdn.alpinelinux.org/alpine/edge/testing >/dev/null
-        cp -a /src-ro /src
+        cp -R /src-ro /src
         cd /src
         status=0
         sh scripts/verify.sh auto || status=$?
@@ -57,7 +57,7 @@ source=$(CDPATH='' cd -- "$source" && pwd -P)
             exit 1
         fi
         mkdir -p /out/verify
-        cp -r zig-out/verify/. /out/verify/
+        cp -R zig-out/verify/. /out/verify/
         exit "$status"
     '
 printf 'verify-linux-container: results copied to %s\n' "$outdir"
