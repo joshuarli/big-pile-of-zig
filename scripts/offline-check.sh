@@ -67,7 +67,7 @@ run_checkout() {
             # A relocated build must not reach the original checkout by
             # absolute path. Deny reads of its source, build and toolchain
             # trees while leaving the relocated copy readable.
-            for path in libs tools vendor support toolchain scripts tests build build.zig build.zig.zon plan.md provenance.json zig .work/toolchain .zig-cache zig-out; do
+            for path in libs tools vendor support toolchain scripts tests build build.zig build.zig.zon provenance.json zig .work/toolchain .zig-cache zig-out; do
                 profile="$profile(deny file-read* (subpath \"$repo/$path\"))"
             done
         fi
