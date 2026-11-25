@@ -9,12 +9,14 @@ Start with:
 ./zig version
 ./zig build check
 ./zig build test-unit
-./zig build verify
+VERIFY_EXECUTION=native ./zig build verify
 ```
 
 `./zig` extracts the bundled compiler into `.work/toolchain/`; it never falls back
-to a system Zig and never downloads at build time. `verify` runs every required
-offline gate, including a fresh relocated checkout with a failing external `zig`
+to a system Zig and never downloads at build time. `verify` requires an explicit
+execution attestation — `VERIFY_EXECUTION=native` on an ordinary native host,
+`emulated` under Rosetta or another translator — and runs every required offline
+gate, including a fresh relocated checkout with a failing external `zig`
 sentinel and an isolated external-consumer build.
 
 Key references:

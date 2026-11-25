@@ -21,7 +21,7 @@ child process.
 ./zig build export
 ./zig build export-check
 ./zig build offline-check
-./zig build verify
+VERIFY_EXECUTION=native ./zig build verify
 ```
 
 `check` is the fast offline gate: compiler pin, local path dependencies, excluded
@@ -30,7 +30,10 @@ brand assets, and graph generation. Formatting is deliberately not a required ga
 compatible work fail. The unfiltered build includes the root cross-module
 tests. HTTP also provides filtered integration and end-to-end lanes.
 `verify` checks unsupported selections and prints the build summary for each
-required lane.
+required lane. It refuses to run without an execution attestation:
+`VERIFY_EXECUTION=native` on an ordinary native host, `VERIFY_EXECUTION=emulated`
+when the compiler runs under a translator such as Rosetta. The attestation is
+recorded in the run's `results.json`.
 
 `./zig build export` writes generated consumer packages to `zig-out/export/`.
 `./zig build export-check` builds an external consumer from a copied closure.
