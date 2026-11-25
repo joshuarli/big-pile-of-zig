@@ -112,6 +112,10 @@ pub fn build(b: *std.Build) void {
     lint_run.expectExitCode(0);
     lint_run.has_side_effects = true;
     lint_run.setCwd(b.path("."));
+    var lint_dependencies = ctx.dependencies.valueIterator();
+    while (lint_dependencies.next()) |dependency| {
+        addLintImports(lint_run, dependency.*);
+    }
     for ([_][]const u8{ "Z007", "Z010", "Z014", "Z015", "Z017", "Z018", "Z022", "Z025", "Z026", "Z027", "Z030", "Z034" }) |rule| {
         lint_run.addArgs(&.{ "--only", rule });
     }
@@ -231,4 +235,19 @@ fn attachPackageStep(b: *std.Build, lane: *std.Build.Step, dep: *std.Build.Depen
     const step = depStep(dep, lane.name) orelse
         &b.addFail(b.fmt("{s} advertises {s} but has no registered step", .{ pkg, lane.name })).step;
     lane.dependOn(step);
+}
+
+fn addLintImports(run: *std.Build.Step.Run, dependency: *std.Build.Dependency) void {
+    for (dependency.builder.modules.values()) |module| {
+        const source = module.root_source_file orelse continue;
+        if (source != .src_path) continue;
+        for (module.import_table.keys(), module.import_table.values()) |name, imported| {
+            const root = imported.root_source_file orelse continue;
+            if (root != .src_path) continue;
+            run.addArg("--module-import");
+            run.addDirectoryArg(source.dirname());
+            run.addArg(name);
+            run.addFileArg(root);
+        }
+    }
 }

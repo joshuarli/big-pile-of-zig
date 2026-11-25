@@ -18,6 +18,7 @@ pub const Config = struct {
     paths: []const []const u8 = &.{},
     only_rules: []const rules.Rule = &.{},
     ignored_rules: []const rules.Rule = &.{},
+    named_imports: []ModuleGraph.NamedImport = &.{},
     file_config: FileConfig = .{},
     verbose: bool = false,
     explain_rule: ?rules.Rule = null,
@@ -53,6 +54,12 @@ pub fn main(init: std.process.Init) !u8 {
     }
 
     applyOnlyRules(&config);
+    for (config.named_imports) |*mapping| {
+        mapping.source_dir = std.Io.Dir.cwd().realPathFileAlloc(io, mapping.source_dir, allocator) catch |err| {
+            try stderr.print("error: cannot resolve module scope '{s}': {}\n", .{ mapping.source_dir, err });
+            return 1;
+        };
+    }
 
     // Use CLI paths, then config file paths, then default to "."
     if (config.paths.len == 0) {
@@ -139,6 +146,7 @@ fn parseArgs(allocator: std.mem.Allocator, args: []const []const u8, writer: *st
     var paths: std.ArrayList([]const u8) = .empty;
     var only_rules: std.ArrayList(rules.Rule) = .empty;
     var ignored_rules: std.ArrayList(rules.Rule) = .empty;
+    var named_imports: std.ArrayList(ModuleGraph.NamedImport) = .empty;
 
     var i: usize = 1;
     while (i < args.len) : (i += 1) {
@@ -150,6 +158,13 @@ fn parseArgs(allocator: std.mem.Allocator, args: []const []const u8, writer: *st
                 return error.InvalidArgs;
             }
             config.zig_lib_path = args[i];
+        } else if (std.mem.eql(u8, arg, "--module-import")) {
+            if (args.len - i < 4) {
+                try writer.writeAll("error: --module-import requires a source directory, import name, and module root\n");
+                return error.InvalidArgs;
+            }
+            try named_imports.append(allocator, .{ .source_dir = args[i + 1], .name = args[i + 2], .root = args[i + 3] });
+            i += 3;
         } else if (std.mem.eql(u8, arg, "--only")) {
             i += 1;
             if (i >= args.len) {
@@ -205,6 +220,7 @@ fn parseArgs(allocator: std.mem.Allocator, args: []const []const u8, writer: *st
     config.paths = paths.items;
     config.only_rules = only_rules.items;
     config.ignored_rules = ignored_rules.items;
+    config.named_imports = named_imports.items;
     return config;
 }
 
@@ -329,7 +345,7 @@ fn lintDirectory(allocator: std.mem.Allocator, io: std.Io, path: []const u8, zig
 
     // Build module graph once using first file as root, then add all others
     const graph_start = if (timer) |t| timerRead(io, t) else 0;
-    var graph = ModuleGraph.init(allocator, io, files.items[0], zig_lib_path) catch {
+    var graph = ModuleGraph.initWithNamedImports(allocator, io, files.items[0], zig_lib_path, config.named_imports) catch {
         // Fall back to per-file linting without semantics
         if (config.verbose) {
             try writer.print("{s}│ module graph failed, using simple linting{s}\n", .{ dim, reset });
@@ -434,7 +450,7 @@ fn lintFile(allocator: std.mem.Allocator, io: std.Io, path: []const u8, zig_lib_
     }
 
     const graph_start = if (timer) |t| timerRead(io, t) else 0;
-    var graph = ModuleGraph.init(allocator, io, path, zig_lib_path) catch {
+    var graph = ModuleGraph.initWithNamedImports(allocator, io, path, zig_lib_path, config.named_imports) catch {
         return lintFileSimple(allocator, io, path, config, use_color, project_root, writer);
     };
     defer graph.deinit();
@@ -580,6 +596,8 @@ fn printUsage(writer: *std.Io.Writer) !void {
         \\  --only <rule>         Lint only this rule (e.g., Z001). Can be repeated.
         \\  --ignore <rule>       Ignore a rule (e.g., Z001). Can be repeated.
         \\  --zig-lib-path <path> Override the path to the Zig standard library.
+        \\  --module-import <source-dir> <name> <root-file>
+        \\                       Resolve a named import for sources under a directory. Can be repeated.
         \\                        Auto-detected from 'zig env' if not specified.
         \\  --verbose             Show detailed timing and progress information.
         \\  -h, --help            Show this help message.

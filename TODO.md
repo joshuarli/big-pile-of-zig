@@ -39,15 +39,6 @@ Next: 21
 - **Fix with:** none
 - **Effort:** S
 
-### BPOZ-9 · P2 · ziglint cannot resolve named package imports
-
-- **Area:** Lint gate
-- **Where:** tools/ziglint/src/ModuleGraph.zig:202-232; build.zig:110-117
-- **Problem:** ModuleGraph resolves std and relative source imports, then returns null for ordinary named-package imports. Putting all packages in one checkout has not given the linter the cross-package context the campaign wanted. The effect on findings is unproven; the missing resolution is source verified.
-- **Recommendation:** Feed named-module mappings from the build graph into ModuleGraph and add a cross-package regression that resolves an import of one exported module from another.
-- **Fix with:** architect
-- **Effort:** M
-
 ### BPOZ-11 · P2 · Default crypto selection is host-dependent with no pinned production backend
 
 - **Area:** Crypto and CI

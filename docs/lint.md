@@ -37,6 +37,11 @@ as a `build_options` value, and discovery runs that exact executable with the
 matching standard library. `zigdoc` uses the same mechanism. This is exercised by
 `offline-check`, which puts a failing `zig` sentinel first on `PATH`.
 
+Root lint passes named imports from the configured build graph to ziglint.
+A mapping applies inside the importing module's source directory. If modules
+with the same source scope use an alias for different roots, ziglint leaves
+that alias unresolved.
+
 ## Wiring proof
 
 `./zig build lint-proof` places duplicate-import fixtures under a library and
