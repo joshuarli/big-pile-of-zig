@@ -106,6 +106,8 @@ pub fn build(b: *std.Build) void {
     const tool_args = .{ .target = b.graph.host, .optimize = std.builtin.Optimize.fast };
     const lint_exe = b.dependency("ziglint", tool_args).artifact("ziglint");
     const lint_run = b.addRunArtifact(lint_exe);
+    lint_run.expectExitCode(0);
+    lint_run.has_side_effects = true;
     lint_run.setCwd(b.path("."));
     for ([_][]const u8{ "Z007", "Z010", "Z014", "Z015", "Z017", "Z018", "Z022", "Z025", "Z026", "Z027", "Z030", "Z034" }) |rule| {
         lint_run.addArgs(&.{ "--only", rule });

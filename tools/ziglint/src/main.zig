@@ -267,7 +267,7 @@ fn parseLibDirFromZigEnv(allocator: std.mem.Allocator, output: []const u8) ?[]co
 fn lintPath(allocator: std.mem.Allocator, io: std.Io, path: []const u8, zig_lib_path: ?[]const u8, config: *const Config, use_color: bool, project_root: ?[]const u8, writer: *std.Io.Writer) !usize {
     const stat = std.Io.Dir.cwd().statFile(io, path, .{}) catch |err| {
         try writer.print("error: cannot access '{s}': {}\n", .{ path, err });
-        return 0;
+        return 1;
     };
 
     if (stat.kind == .directory) {
@@ -280,7 +280,7 @@ fn lintPath(allocator: std.mem.Allocator, io: std.Io, path: []const u8, zig_lib_
 fn lintDirectory(allocator: std.mem.Allocator, io: std.Io, path: []const u8, zig_lib_path: ?[]const u8, config: *const Config, use_color: bool, project_root: ?[]const u8, writer: *std.Io.Writer) !usize {
     var dir = std.Io.Dir.cwd().openDir(io, path, .{ .iterate = true }) catch |err| {
         try writer.print("error: cannot open directory '{s}': {}\n", .{ path, err });
-        return 0;
+        return 1;
     };
     defer dir.close(io);
 
@@ -296,11 +296,14 @@ fn lintDirectory(allocator: std.mem.Allocator, io: std.Io, path: []const u8, zig
 
     var walker = dir.walk(allocator) catch |err| {
         try writer.print("error: cannot walk directory '{s}': {}\n", .{ path, err });
-        return 0;
+        return 1;
     };
     defer walker.deinit();
 
-    while (walker.next(io) catch null) |entry| {
+    while (walker.next(io) catch |err| {
+        try writer.print("error: cannot walk directory '{s}': {}\n", .{ path, err });
+        return 1;
+    }) |entry| {
         if (shouldSkip(entry.path, gitignore)) continue;
         if (entry.kind != .file) continue;
         if (!std.mem.endsWith(u8, entry.basename, ".zig")) continue;
@@ -470,7 +473,7 @@ fn lintFileSimple(allocator: std.mem.Allocator, io: std.Io, path: []const u8, co
         0,
     ) catch |err| {
         try writer.print("error: cannot read '{s}': {}\n", .{ path, err });
-        return 0;
+        return 1;
     };
     defer allocator.free(source);
 
@@ -514,32 +517,20 @@ fn writeDiagnostics(diagnostics: []const Linter.Diagnostic, config: *const Confi
     defer rule_counts.deinit();
 
     for (diagnostics) |diag| {
-        // Track rule counts for verbose output
         if (config.verbose) {
-            const entry = rule_counts.getOrPut(diag.rule) catch continue;
-            if (!entry.found_existing) {
-                entry.value_ptr.* = 0;
+            if (rule_counts.getOrPut(diag.rule) catch null) |entry| {
+                if (!entry.found_existing) entry.value_ptr.* = 0;
+                entry.value_ptr.* += 1;
             }
-            entry.value_ptr.* += 1;
         }
 
-        // Check CLI ignore list
-        var ignored = false;
-        for (config.ignored_rules) |ignored_rule| {
-            if (diag.rule == ignored_rule) {
-                ignored = true;
-                break;
-            }
+        if (diag.rule != .Z003) {
+            if (std.mem.findScalar(rules.Rule, config.ignored_rules, diag.rule) != null) continue;
+            if (!config.file_config.isRuleEnabled(diag.rule)) continue;
         }
-        // Check config file rule enabled state
-        if (!ignored and !config.file_config.isRuleEnabled(diag.rule)) {
-            ignored = true;
-        }
-        if (!ignored) {
-            const display_path = makeRelativePath(diag.path, project_root);
-            try diag.write(writer, use_color, display_path);
-            count += 1;
-        }
+        const display_path = makeRelativePath(diag.path, project_root);
+        try diag.write(writer, use_color, display_path);
+        count += 1;
     }
 
     // Print rule summary if verbose

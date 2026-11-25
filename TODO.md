@@ -12,15 +12,6 @@ Next: 21
 - **Effort:** L
 - **Design:** docs/rfc/BPOZ-1-consumer-export-build-semantics.md
 
-### BPOZ-3 · P1 · Root lint filters parse errors and stops analyzing the malformed file
-
-- **Area:** Lint gate
-- **Where:** build.zig:104-117; tools/ziglint/src/Linter.zig:169-170; tools/ziglint/src/main.zig:526-543; tools/ziglint/src/rules.zig:10
-- **Problem:** Z003, the parse-error rule, is absent from the root --only list. Linter.lint returns after a parse failure and writeDiagnostics drops diagnostics whose rule is disabled, so a malformed source file that no compiled root references can be scanned with no active finding. Proven by source reading.
-- **Recommendation:** Report parse and source-loading failures unconditionally regardless of the enabled style rules. Add a malformed-file regression to scripts/lint-proof.sh and keep it passing after a restore. Track named-package resolution separately from this gate.
-- **Fix with:** test-audit
-- **Effort:** S
-
 ### BPOZ-4 · P2 · Exported package fingerprints change on every export
 
 - **Area:** Consumer exports
