@@ -113,3 +113,28 @@ The exact `if (b.pkg_hash.len != 0) return;` guard appears in 21 library root bu
 - Nine repos have no `build.zig.zon`; their compiler baseline is "not recorded".
 - No license file contains an explicit `SPDX-License-Identifier` header; SPDX IDs above come from license titles/text only.
 - `vendor/ucd` has no LICENSE file in the tree; Unicode-3.0 is observed only in `libs/text/LICENSE-UNICODE`.
+
+## Upstream tracking
+
+The Baskingspot libraries are the foundation of this tree, so they are tracked
+upstream closely. The commit table above is the base for each one. Two practices
+follow from it.
+
+Each Baskingspot library is periodically compared with its upstream default
+branch. An upstream change worth having is taken as its own commit that names
+the upstream commit. The library's row and `provenance.json` entry then move to
+that commit. A local change that diverges from upstream on purpose is recorded
+in the library's own documentation.
+
+When work here improves a Baskingspot library in a way that is worth upstream's
+review, it is prepared as a focused upstream draft. Examples are a real defect fix
+with its reproduction, or a capability such as a TLS 1.2 client. Style, lint and
+mechanical churn never qualify. A draft lives on a branch of a `laputa-systems`
+fork of the upstream repository. It is one self-contained change on the upstream
+base, carries its own tests, and its description follows the `bug-report` skill.
+Opening the pull request on `github.com/baskingspot` needs the owner's explicit
+approval for that pull request.
+
+Donor code imported for the XSH campaign (`docs/roadmap.md`) is different. It is
+a snapshot that becomes code maintained here and is modified freely. An upstream
+draft for a donor is prepared only when the fix is clearly valuable upstream.

@@ -48,7 +48,6 @@
         "toolchain",
         "scripts",
         "zig",
-        "plan.md",
         "provenance.json",
     },
 }

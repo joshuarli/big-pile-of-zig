@@ -13,7 +13,35 @@
 - `tests/` — cross-module component, integration and end-to-end tests.
 - `scripts/` — static gate, export generation, consumer, lint-proof and offline proof scripts.
 
-`baskingspot/bs` is excluded from the plan and the tree.
+`baskingspot/bs` is excluded from the tree.
+
+## Rules
+
+These rules came from the consolidation and still govern changes:
+
+- **One implementation per shared dependency.** Consumers converge on the single
+  local copy of `stdx`, `testingx`, TLS and compression. A second active version
+  of any of them is a regression.
+- **Imported libraries are maintained fork code, not exempt vendor code.** Only
+  third-party inputs outside the ecosystem live under `vendor/`. Upstream bases and
+  tracking are in `docs/provenance.md`.
+- **One Zig version.** Every active manifest, tool and test uses Zig 0.17.1
+  through `./zig`. Changing versions replaces the toolchain, manifests and launcher
+  together (`docs/toolchain.md`).
+- **Explicit module edges.** A library imports siblings only through named public
+  modules declared as direct dependencies. There is no umbrella module and no
+  import of a sibling's private file. Production, test, host-tool, benchmark and
+  optional backend edges stay separate. Selecting a leaf must not build unrelated
+  packages.
+- **One module instance per complete build configuration.** Identical target,
+  optimization, backend and feature options share an instance. Distinct
+  configurations never merge.
+- **The checkout is not the distribution unit.** External consumers acquire only
+  generated packages and their production dependencies (`docs/consumer-export.md`).
+- **Honest backend status.** Native crypto stays a development backend until
+  evidence qualifies it. A missing prerequisite reports not-run, never pass.
+- **Independent oracles stay independent.** An encoder or decoder oracle is never
+  replaced by a roundtrip through this repository.
 
 ## Dependency graph
 
