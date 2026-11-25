@@ -27,3 +27,4 @@ Key references:
 - [Lint dogfooding](docs/lint.md)
 - [Provenance and immutable commits](docs/provenance.md)
 - [Remaining blockers](TODO.md)
+- [Roadmap: XSH prerequisite campaign](docs/roadmap.md)
