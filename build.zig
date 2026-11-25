@@ -215,6 +215,14 @@ fn openDependency(ctx: *Context, pkg: catalog.Package) *std.Build.Dependency {
     if (pkg.no_options) {
         return ctx.b.dependency(pkg.dependency, .{});
     }
+    if (std.mem.eql(u8, pkg.name, "http")) {
+        return ctx.b.dependency(pkg.dependency, .{
+            .target = ctx.target,
+            .optimize = ctx.optimize,
+            .crypto = ctx.crypto,
+            .h3 = true,
+        });
+    }
     if (pkg.crypto_option) {
         return ctx.b.dependency(pkg.dependency, .{
             .target = ctx.target,

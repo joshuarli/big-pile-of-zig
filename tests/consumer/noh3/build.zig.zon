@@ -1,0 +1,10 @@
+.{
+    .name = .consumer_http,
+    .version = "0.0.0",
+    .fingerprint = 0x9b96f6021d2cdd25,
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{
+        .http = .{ .path = "../../packages-http/http" },
+    },
+    .paths = .{ "build.zig", "build.zig.zon", "src" },
+}

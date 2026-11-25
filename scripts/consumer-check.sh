@@ -100,6 +100,11 @@ for pkg in aho-corasick bencode fastmem pg quic stdx tls tracy zio; do
 done
 cp -R "$snapshot/tests/consumer" "$work/consumer"
 
+mkdir -p "$work/packages-http"
+for pkg in http stdx tls; do
+    cp -R "$snapshot/zig-out/export/$pkg" "$work/packages-http/$pkg"
+done
+
 mkdir -p "$work/compiler/toolchain"
 cp "$snapshot/zig" "$work/compiler/zig"
 chmod +x "$work/compiler/zig"
@@ -109,9 +114,14 @@ done
 
 unset ZIG_LIB_DIR ZIG_EXE || true
 run_zig() {
+    run_zig_in "$work/consumer" "$@"
+}
+run_zig_in() {
+    dir=$1
+    shift
     (
         trap - INT TERM HUP QUIT
-        cd "$work/consumer" || exit 1
+        cd "$dir" || exit 1
         ZIG_GLOBAL_CACHE_DIR="$work/cache/global" \
         ZIG_LOCAL_CACHE_DIR="$work/cache/local" \
             exec "$work/compiler/zig" "$@"
@@ -138,6 +148,19 @@ run_zig build
 
 echo "== external consumer build: configured tls =="
 run_zig build tls-config
+
+echo "== external http consumer without h3 =="
+if run_zig_in "$work/consumer/noh3" build run > "$work/http-noh3.log" 2>&1; then
+    cat "$work/http-noh3.log"
+else
+    cat "$work/http-noh3.log" >&2
+    echo "consumer-check: http consumer without h3 failed" >&2
+    exit 1
+fi
+if ! rg -Fq 'http consumer: no h3 dependency' "$work/http-noh3.log"; then
+    echo "consumer-check: http consumer output mismatch" >&2
+    exit 1
+fi
 
 echo "== fastmem execution =="
 case "$os:$arch" in

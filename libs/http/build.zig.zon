@@ -43,6 +43,7 @@
         },
         .quic = .{
             .path = "../quic",
+            .lazy = true,
         },
         .cli = .{
             .path = "../cli",

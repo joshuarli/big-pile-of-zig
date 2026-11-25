@@ -72,32 +72,48 @@ pub fn build(b: *std.Build) !void {
         })
     else
         b.dependency("tls", .{ .target = target, .optimize = optimize });
-    // The same backend, and the same package identity, reaches quic. Unset
-    // forwards nothing, so http, quic, and a consumer's tls are one package.
-    const quic_dep = if (crypto_backend) |backend|
-        b.dependency("quic", .{
+    const h3 = b.option(bool, "h3", "Build the HTTP/3 QUIC engine and its tests") orelse false;
+    // The same backend, and the same package identity, reaches quic when h3 is
+    // enabled. Unset forwards nothing, so http, quic, and a consumer's tls are
+    // one package. Without h3 the lazy edge is not acquired at all.
+    const quic_dep: ?*std.Build.Dependency = if (!h3)
+        null
+    else if (crypto_backend) |backend|
+        b.lazyDependency("quic", .{
             .target = target,
             .optimize = optimize,
             .crypto = backend,
         })
     else
-        b.dependency("quic", .{ .target = target, .optimize = optimize });
+        b.lazyDependency("quic", .{ .target = target, .optimize = optimize });
 
-    // The only exported module. The TLS engines live under `http.tls`, and the
-    // HTTP/3 QUIC driver under `http.h3.engine.quic`; both dependencies are part
-    // of the module graph. Everything below is developer-only: returning early
-    // for a consumer keeps testingx and the bench graph out of its fetch path.
+    const h3_options = b.addOptions();
+    h3_options.addOption(bool, "enabled", quic_dep != null);
+    const h3_module = h3_options.createModule();
+    const mod_imports = if (quic_dep) |quic| &[_]std.Build.Module.Import{
+        .{ .name = "stdx", .module = stdx.module("stdx") },
+        .{ .name = "tls", .module = tls_dep.module("tls") },
+        .{ .name = "tls_nonblocking", .module = tls_dep.module("tls_nonblocking") },
+        .{ .name = "tls_std", .module = tls_dep.module("tls_std") },
+        .{ .name = "quic-io", .module = quic.module("quic-io") },
+        .{ .name = "h3_options", .module = h3_module },
+    } else &[_]std.Build.Module.Import{
+        .{ .name = "stdx", .module = stdx.module("stdx") },
+        .{ .name = "tls", .module = tls_dep.module("tls") },
+        .{ .name = "tls_nonblocking", .module = tls_dep.module("tls_nonblocking") },
+        .{ .name = "tls_std", .module = tls_dep.module("tls_std") },
+        .{ .name = "h3_options", .module = h3_module },
+    };
+
+    // The only exported module. The TLS engines live under `http.tls`; the
+    // HTTP/3 QUIC engine is opt-in through `h3_options`. Everything below is
+    // developer-only: returning early for a consumer keeps testingx and the
+    // bench graph out of its fetch path.
     const mod = b.addModule("http", .{
         .root_source_file = b.path("src/root.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{
-            .{ .name = "stdx", .module = stdx.module("stdx") },
-            .{ .name = "tls", .module = tls_dep.module("tls") },
-            .{ .name = "tls_nonblocking", .module = tls_dep.module("tls_nonblocking") },
-            .{ .name = "tls_std", .module = tls_dep.module("tls_std") },
-            .{ .name = "quic-io", .module = quic_dep.module("quic-io") },
-        },
+        .imports = mod_imports,
     });
 
     // The TLS namespace is also published as its own module so consumers that
@@ -167,14 +183,14 @@ pub fn build(b: *std.Build) !void {
     // The QUIC driver's own test: a real loopback connection with more requests
     // than the server's stream table holds. It needs the network and the native
     // TLS backend, so it is separate from the pure suite.
-    {
+    if (quic_dep) |quic| {
         const h3_quic_mod = b.createModule(.{
             .root_source_file = b.path("tests/h3_quic.zig"),
             .target = target,
             .optimize = optimize,
             .imports = &.{
                 .{ .name = "http", .module = mod },
-                .{ .name = "quic-io", .module = quic_dep.module("quic-io") },
+                .{ .name = "quic-io", .module = quic.module("quic-io") },
             },
         });
         h3_quic_mod.addAnonymousImport("tls_server_crt", .{
@@ -639,6 +655,7 @@ pub fn build(b: *std.Build) !void {
 
     // HTTP/3 over QUIC. `quic-io` terminates TLS and QUIC; the example names
     // the backend it was built with and serves one loopback UDP port.
+    if (quic_dep) |quic| {
     const http3_example_bin = b.step(
         "example-http3-bin",
         "Build the HTTP/3 QUIC server example",
@@ -660,7 +677,7 @@ pub fn build(b: *std.Build) !void {
             .optimize = optimize,
             .imports = &.{
                 .{ .name = "http", .module = mod },
-                .{ .name = "quic-io", .module = quic_dep.module("quic-io") },
+                .{ .name = "quic-io", .module = quic.module("quic-io") },
                 .{ .name = "build_options", .module = http3_options.createModule() },
             },
         });
@@ -679,6 +696,7 @@ pub fn build(b: *std.Build) !void {
         const run_http3 = b.addRunArtifact(http3);
         run_http3.addPassthruArgs();
         http3_example_run.dependOn(&run_http3.step);
+    }
     }
 
     // The TLS h2 example is Linux and macOS only. It imports tls and the

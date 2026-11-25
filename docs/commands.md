@@ -24,8 +24,9 @@ child process.
 VERIFY_EXECUTION=native ./zig build verify
 ```
 
-`check` is the fast offline gate: compiler pin, local path dependencies, excluded
-brand assets, and graph generation. Formatting is deliberately not a required gate.
+`./zig build graph` marks an optional dependency edge with a trailing `?`, as
+in `http`'s `quic?`. `check` is the fast offline gate: compiler pin, local path
+dependencies, excluded brand assets, and graph generation. Formatting is deliberately not a required gate.
 `-Dmodule=<name>` restricts a leaf step. Unknown names and selections with no
 compatible work fail. The unfiltered build includes the root cross-module
 tests. HTTP also provides filtered integration and end-to-end lanes.
