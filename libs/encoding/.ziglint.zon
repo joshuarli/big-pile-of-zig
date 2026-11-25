@@ -1,0 +1,3 @@
+.{
+    .paths = .{ "build.zig", "src", "gen", "test", "bench/build.zig", "bench/zig", "bench/io/build.zig", "bench/io/main.zig", "bench/io/size.zig" },
+}

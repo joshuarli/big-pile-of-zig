@@ -1,0 +1,4 @@
+# The full gate runs on the current stable Zig, the one version this repo
+# supports.
+jobs:
+  - recipe: ci

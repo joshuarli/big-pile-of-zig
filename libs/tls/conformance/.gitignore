@@ -1,0 +1,12 @@
+.venv/
+.pytest_cache/
+__pycache__/
+cache/
+*.pyc
+logs/
+Results_*/
+keyfile.log
+report.normalized.json
+report.normalized.audit.json
+summary.json
+summary.txt

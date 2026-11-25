@@ -1,0 +1,13 @@
+.direnv/
+.envrc.local
+.zig-cache/
+zig-out/
+zig-pkg/
+
+# The link baskingspot-docs makes to the theme.
+docs/themes/
+.wrangler/
+
+# The API JSON `just doc` generates, read by the theme's api.html template.
+docs/data/
+docs/content/changelog.md

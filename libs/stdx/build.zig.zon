@@ -1,0 +1,24 @@
+.{
+    .name = .stdx,
+    .version = "0.6.0",
+    .fingerprint = 0x5479474fc4bf971d, // Changing this has security and trust implications.
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{
+        // The test runner and the bench engine. Lazy: only the root build
+        // uses it, and build.zig returns early for a consumer.
+        .testingx = .{
+            .path = "../testingx",
+            .lazy = true,
+        },
+    },
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+        "LICENSE",
+        "LICENSE-ZIG",
+        "LICENSE-APACHE",
+        "README.md",
+        "THIRD_PARTY.md",
+    },
+}

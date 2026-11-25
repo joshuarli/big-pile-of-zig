@@ -1,0 +1,3 @@
+# The full gate: the test suite, lint, and the docs build on Zig 0.17.
+jobs:
+  - recipe: ci

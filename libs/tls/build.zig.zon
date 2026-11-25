@@ -1,0 +1,30 @@
+.{
+    .name = .tls,
+    .version = "0.4.6",
+    .fingerprint = 0xacfd1db357db00db,
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{
+        // Production: fixed-capacity containers and memory scans shared with
+        // the rest of the baskingspot tree. Not lazy — the library imports it.
+        .stdx = .{
+            .path = "../stdx",
+        },
+        // Development-only: the test runner, benchmarks, and comptime txtar
+        // fixtures. Lazy so consumers of the library never fetch it.
+        .testingx = .{
+            .path = "../testingx",
+            .lazy = true,
+        },
+    },
+    .paths = .{
+        "LICENSE",
+        "LICENSE-ZIG",
+        "build.zig",
+        "build.zig.zon",
+        "src",
+        "tests/fixtures",
+        "integrations/tls-nonblocking/src",
+        "integrations/tls-std/src",
+        "integrations/tls-ktls/src",
+    },
+}

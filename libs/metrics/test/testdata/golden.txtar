@@ -1,0 +1,151 @@
+Prometheus golden documents. Each section is the exact bytes one family or one line writes, trailing newline included.
+
+An input is Zig code, not text, so the sections hold expected output only; the call that produces each one is the test beside it in test/golden.zig.
+-- labeled.expected --
+# HELP requests_total Requests served, by method and status.
+# TYPE requests_total counter
+requests_total{method="GET",status="200"} 1841
+requests_total{method="POST",status="500"} 3
+-- unlabeled.expected --
+# HELP up One per scrape.
+# TYPE up gauge
+up 1
+-- line_only.expected --
+up 1
+-- integer_label.expected --
+# HELP listener_port
+# TYPE listener_port gauge
+listener_port{port="5432"} 1
+-- escape_label.expected --
+# HELP worker_log
+# TYPE worker_log counter
+worker_log{message="say \"hi\"\nthen\\leave"} 1
+-- escape_help.expected --
+# HELP escaped a\\b"c\nd
+# TYPE escaped gauge
+escaped 1
+-- empty_help.expected --
+# HELP bare
+# TYPE bare counter
+bare 0
+-- three_families.expected --
+# HELP first_total First family.
+# TYPE first_total counter
+first_total{k="a"} 1
+first_total{k="b"} 2
+# HELP second
+# TYPE second gauge
+second 3
+# HELP third_bytes
+# TYPE third_bytes untyped
+third_bytes 4
+-- histogram_one_bucket.expected --
+# HELP latency_seconds
+# TYPE latency_seconds histogram
+latency_seconds_bucket{le="10"} 3
+latency_seconds_bucket{le="+Inf"} 3
+latency_seconds_sum 5.5
+latency_seconds_count 3
+-- histogram_inf_only.expected --
+# HELP latency_seconds
+# TYPE latency_seconds histogram
+latency_seconds_bucket{le="+Inf"} 7
+latency_seconds_sum 1.25
+latency_seconds_count 7
+-- histogram_tail.expected --
+# HELP latency_seconds
+# TYPE latency_seconds histogram
+latency_seconds_bucket{le="10"} 1
+latency_seconds_bucket{le="20"} 2
+latency_seconds_bucket{le="+Inf"} 3
+latency_seconds_sum 45
+latency_seconds_count 3
+-- histogram_le_format.expected --
+# HELP latency_seconds
+# TYPE latency_seconds histogram
+latency_seconds_bucket{method="GET",le="1e-07"} 0
+latency_seconds_bucket{method="GET",le="0.001"} 1
+latency_seconds_bucket{method="GET",le="1000000"} 1
+latency_seconds_bucket{method="GET",le="+Inf"} 1
+latency_seconds_sum{method="GET"} 0.001
+latency_seconds_count{method="GET"} 1
+-- histogram_thirty.expected --
+# HELP latency_seconds
+# TYPE latency_seconds histogram
+latency_seconds_bucket{le="1"} 1
+latency_seconds_bucket{le="2"} 2
+latency_seconds_bucket{le="3"} 3
+latency_seconds_bucket{le="4"} 4
+latency_seconds_bucket{le="5"} 5
+latency_seconds_bucket{le="6"} 6
+latency_seconds_bucket{le="7"} 7
+latency_seconds_bucket{le="8"} 8
+latency_seconds_bucket{le="9"} 9
+latency_seconds_bucket{le="10"} 10
+latency_seconds_bucket{le="11"} 11
+latency_seconds_bucket{le="12"} 12
+latency_seconds_bucket{le="13"} 13
+latency_seconds_bucket{le="14"} 14
+latency_seconds_bucket{le="15"} 15
+latency_seconds_bucket{le="16"} 16
+latency_seconds_bucket{le="17"} 17
+latency_seconds_bucket{le="18"} 18
+latency_seconds_bucket{le="19"} 19
+latency_seconds_bucket{le="20"} 20
+latency_seconds_bucket{le="21"} 21
+latency_seconds_bucket{le="22"} 22
+latency_seconds_bucket{le="23"} 23
+latency_seconds_bucket{le="24"} 24
+latency_seconds_bucket{le="25"} 25
+latency_seconds_bucket{le="26"} 26
+latency_seconds_bucket{le="27"} 27
+latency_seconds_bucket{le="28"} 28
+latency_seconds_bucket{le="29"} 29
+latency_seconds_bucket{le="30"} 30
+latency_seconds_bucket{le="+Inf"} 30
+latency_seconds_sum 465
+latency_seconds_count 30
+-- histogram_two_series.expected --
+# HELP message_size
+# TYPE message_size histogram
+message_size_bucket{direction="inbound",le="1024"} 1
+message_size_bucket{direction="inbound",le="+Inf"} 1
+message_size_sum{direction="inbound"} 1024
+message_size_count{direction="inbound"} 1
+message_size_bucket{direction="outbound",le="1024"} 0
+message_size_bucket{direction="outbound",le="+Inf"} 2
+message_size_sum{direction="outbound"} 3072
+message_size_count{direction="outbound"} 2
+-- histogram_integer_sum.expected --
+# HELP message_size
+# TYPE message_size histogram
+message_size_bucket{le="1024"} 3
+message_size_bucket{le="+Inf"} 3
+message_size_sum 9007199254740993
+message_size_count 3
+-- values.expected --
+# HELP values
+# TYPE values untyped
+values{case="one_tenth"} 0.1
+values{case="ten_thousandth"} 0.0001
+values{case="small"} 1e-07
+values{case="nines"} 999999
+values{case="million"} 1000000
+values{case="million_and_change"} 1234567
+values{case="large"} 1e+21
+values{case="huge"} 1e+300
+values{case="three"} 3
+values{case="third"} 0.3333333333333333
+values{case="two_to_53"} 9007199254740992
+values{case="min_normal"} 2.2250738585072014e-308
+values{case="negative_zero"} 0
+values{case="zero"} 0
+values{case="nan"} NaN
+values{case="inf"} +Inf
+values{case="negative_inf"} -Inf
+values{case="subnormal"} 5e-324
+-- integers.expected --
+# HELP counters
+# TYPE counters untyped
+counters{case="u64_max"} 18446744073709551615
+counters{case="above_2_53"} 9007199254740993

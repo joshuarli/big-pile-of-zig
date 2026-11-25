@@ -1,0 +1,9 @@
+# Copy this file to .envrc.local, which git ignores, and fill in your values.
+# CI never applies this: it runs from a workstation, by hand or by an agent,
+# with the tokens below in the environment.
+
+# A Cloudflare token that can create account tokens and Workers, and read the baskingspot.dev zone.
+export CLOUDFLARE_API_TOKEN=
+
+# A GitHub token that can write Actions secrets and variables in the baskingspot repos.
+export GITHUB_TOKEN=$(gh auth token)

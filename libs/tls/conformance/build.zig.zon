@@ -1,0 +1,27 @@
+.{
+    .name = .tls_conformance,
+    .version = "0.0.0",
+    .fingerprint = 0x3798d310a047b0e3,
+    .minimum_zig_version = "0.17.0",
+    .dependencies = .{
+        .tls = .{
+            .path = "../",
+        },
+        // Development-only: comptime txtar fixtures. Lazy so consumers of this
+        // package never fetch it.
+        .testingx = .{
+            .url = "https://baskingspot.dev/testingx/v0.6.0.tar.gz",
+            .hash = "testingx-0.6.0-ib95-yaGAwC1_nvSTOk8ktbCgVfBtDAVTCjNKgXRxBeo",
+            .lazy = true,
+        },
+        .tlsanvil = .{
+            .url = "https://github.com/tls-attacker/TLS-Anvil/releases/download/v1.5.3/TLS-Anvil-v1.5.3.zip",
+            .hash = "N-V-__8AACw-uAW_q-8V3uKsbmBDtDxMZuAd7ea0tDv0uhE_",
+        },
+    },
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+    },
+}

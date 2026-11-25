@@ -1,0 +1,98 @@
+name: deploy-docs
+
+# Deploys a repo's docs site to its Cloudflare Worker. The repo's `doc-deploy`
+# recipe builds the site and runs `wrangler deploy`. The token is scoped to
+# that one Worker, and Terraform in baskingspot/site put it in the repo's
+# secrets.
+#
+# It deploys only while the run's ref still points at the run's commit. A slow
+# CI run for an older push can reach this workflow after a newer push has
+# already deployed; without the check it would put the older site back.
+#
+# A caller gates the job on its `CLOUDFLARE_ACCOUNT_ID` variable, which
+# Terraform also sets, so the job is skipped until the site is registered:
+#
+#   deploy:
+#     needs: ci
+#     if: github.ref == 'refs/heads/main' && vars.CLOUDFLARE_ACCOUNT_ID != ''
+#     permissions:
+#       contents: read
+#     uses: baskingspot/gh-actions/.github/workflows/deploy-docs.yml@COMMIT # vX.Y.Z
+#     with:
+#       account-id: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+#     secrets:
+#       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+on:
+  workflow_call:
+    inputs:
+      recipe:
+        description: The just recipe that builds the site and deploys it.
+        type: string
+        default: doc-deploy
+      account-id:
+        description: The Cloudflare account ID, from the repo's CLOUDFLARE_ACCOUNT_ID variable.
+        type: string
+        required: true
+    secrets:
+      CLOUDFLARE_API_TOKEN:
+        description: A token that can deploy this repo's Worker only.
+        required: true
+
+permissions: {}
+
+jobs:
+  head:
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    outputs:
+      current: ${{ steps.head.outputs.current }}
+    steps:
+      - name: Check that the ref still points at this commit
+        id: head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REF: ${{ github.ref }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          ref="${REF#refs/}"
+          head="$(gh api "repos/${REPO}/git/ref/${ref}" --jq .object.sha)"
+          if [ "${head}" = "${SHA}" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::${SHA} is not ${REF} (${head}); skip the deploy"
+            echo "current=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  deploy:
+    needs: head
+    if: needs.head.outputs.current == 'true'
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    # One deploy at a time per recipe, so an older run cannot put back an
+    # older site. Different recipes are different targets: the router and the
+    # Zig mirror in one repo must not cancel each other.
+    concurrency:
+      group: deploy-docs-${{ github.repository }}-${{ inputs.recipe }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b # v31.11.3
+        with:
+          install_url: https://releases.nixos.org/nix/nix-2.35.3/install
+      - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
+        with:
+          name: baskingspot
+          extraPullNames: mattrobenolt
+          skipPush: true
+      - name: Build and deploy the site
+        run: nix develop --command just "$RECIPE"
+        env:
+          RECIPE: ${{ inputs.recipe }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ inputs.account-id }}

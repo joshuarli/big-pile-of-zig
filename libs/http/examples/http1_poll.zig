@@ -1,0 +1,77 @@
+//! A poll(2)-based HTTP/1.1 server.
+//!
+//! Linux only for now. The engine owns a fixed set of nonblocking slots, an
+//! accept loop, connection deadlines, and a stop eventfd.
+
+const std = @import("std");
+const Io = std.Io;
+const print = std.debug.print;
+
+const http = @import("http");
+const engine = http.h1.engine.poll;
+
+const PollServer = engine.Server;
+const address_text = "127.0.0.1:8080";
+const max_target = 256;
+
+pub fn main(init: std.process.Init) !void {
+    const io = init.io;
+    const address: Io.net.IpAddress = try .parseLiteral(address_text);
+
+    var app: App = .{};
+    var server = try PollServer.init(io, address, app.handler(), .{
+        .allocator = init.gpa,
+        .max_connections = 64,
+        .common = .{ .body_bytes = 8 * 1024 },
+    });
+    defer server.deinit();
+
+    print("http1-poll: listening on {s}\n", .{address_text});
+    try server.run();
+}
+
+const Handler = http.h1.engine.Handler;
+
+const App = struct {
+    fn handler(_: *App) engine.Handler {
+        return .{ .ptr = undefined, .vtable = &.{
+            .handle = handle,
+            .complete = engine.Handler.noopComplete,
+            .report_error = reportError,
+            .policy_response = Handler.defaultPolicyResponse,
+        } };
+    }
+
+    fn handle(_: *anyopaque, exchange: *engine.Exchange) anyerror!void {
+        const head = exchange.request.head;
+        const target = head.target;
+
+        if (target.len > max_target) {
+            try exchange.respond(.{ .status = .uri_too_long }, "request target too long\n");
+            return;
+        }
+        if (http.h1.targetForm(head.method, target) != .origin) {
+            try exchange.respond(.{ .status = .bad_request }, "unsupported request-target form\n");
+            return;
+        }
+
+        const is_root = std.mem.eql(u8, target, "/");
+        const method_name = head.method.token();
+        const body = if (is_root)
+            try exchange.arena.print(
+                "{s} {s} ({d}-byte body)\n",
+                .{ method_name, target, exchange.request.body.len },
+            )
+        else
+            "not found\n";
+
+        try exchange.respond(.{
+            .status = if (is_root) .ok else .not_found,
+            .content_type = "text/plain; charset=utf-8",
+        }, body);
+    }
+
+    fn reportError(_: *anyopaque, err: anyerror) void {
+        print("http1-poll: {s}\n", .{@errorName(err)});
+    }
+};

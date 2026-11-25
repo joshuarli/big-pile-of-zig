@@ -1,0 +1,51 @@
+.{
+    .name = .grpc,
+    .version = "0.3.3",
+    .fingerprint = 0x2b44e58c3cc6139a, // Changing this has security and trust implications.
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{
+        .http = .{
+            .path = "../http",
+        },
+        // The typed message codec the etcd example uses. Lazy: grpc itself does
+        // not depend on it, and a consumer never fetches it.
+        .protobuf = .{
+            .path = "../protobuf",
+            .lazy = true,
+        },
+        // The gRPC compression registry's codecs. A consumer of grpc gets
+        // compression out of the box; the wire registry is closed and this
+        // is the org's implementation of it.
+        .compress = .{
+            .path = "../compress",
+        },
+        // PEM credentials for the conformance server, at http's TLS revision.
+        // Lazy: neither public grpc module needs this direct dependency.
+        .tls = .{
+            .path = "../tls",
+            .lazy = true,
+        },
+        // The test runner and the bench engine. Lazy: only the root build uses
+        // them, and build.zig returns early for a consumer.
+        .testingx = .{
+            .path = "../testingx",
+            .lazy = true,
+        },
+        .stdx = .{
+            .path = "../stdx",
+        },
+        // The evented Io for the integration race's evented arm, pinned to
+        // the default branch head. Lazy: only the root build uses it.
+        .zio = .{
+            .path = "../../vendor/zio",
+            .lazy = true,
+        },
+    },
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+        "LICENSE",
+        "README.md",
+    },
+}

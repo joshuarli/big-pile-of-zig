@@ -1,0 +1,15 @@
+.{
+    // src/Stringify.zig is adapted from std/json/Stringify.zig and is exempt
+    // from the house rules, like other vendored code. zig fmt still checks it.
+    .paths = .{
+        "build.zig",
+        "src/root.zig",
+        "src/Diagnostics.zig",
+        "src/Parser.zig",
+        "docs/examples",
+        "test/corpus.zig",
+    },
+    .rules = .{
+        .Z024 = .{ .max_length = 100 },
+    },
+}

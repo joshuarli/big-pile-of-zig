@@ -1,0 +1,29 @@
+.{
+    .name = .text,
+    .version = "0.0.0",
+    .fingerprint = 0x3b8ba7c74f1e2b5f, // Changing this has security and trust implications.
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{
+        // The test runner. Lazy: only the root build uses it, and build.zig
+        // returns early for a consumer.
+        // The Unicode Character Database, 18.0.0. Only `zig build regen
+        // -Dregen` uses it; a consumer never fetches it.
+        .ucd = .{
+            .path = "../../vendor/ucd",
+            .lazy = true,
+        },
+        .testingx = .{
+            .path = "../testingx",
+            .lazy = true,
+        },
+    },
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+        "LICENSE",
+        "LICENSE-UNICODE",
+        "README.md",
+        "THIRD_PARTY.md",
+    },
+}

@@ -1,0 +1,25 @@
+.{
+    .name = .pg,
+    .version = "0.1.0",
+    .fingerprint = 0xbd309ff237b1779d, // Changing this has security and trust implications.
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{
+        // The test runner and the benchmark engine. Lazy: only this repo's own
+        // build uses it, and build.zig returns before it is fetched for a
+        // consumer.
+        .testingx = .{
+            .path = "../testingx",
+            .lazy = true,
+        },
+        // The org's primitives. `fmt.atoi` is strict where `std.fmt.parseInt`
+        // takes a sign and a base; the wire has no such freedom.
+        .stdx = .{
+            .path = "../stdx",
+        },
+    },
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+    },
+}

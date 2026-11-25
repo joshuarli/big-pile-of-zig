@@ -1,0 +1,10 @@
+.{
+    .name = .ucd,
+    .version = "18.0.0",
+    .fingerprint = 0xa974ee8c9f5a48d8,
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{},
+    .paths = .{
+        "",
+    },
+}

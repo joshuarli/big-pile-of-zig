@@ -1,0 +1,24 @@
+.{
+    .name = .compress,
+    .version = "0.4.0",
+    .fingerprint = 0x4934d3193eb03279, // Changing this has security and trust implications.
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{
+        .fastmem = .{
+            .path = "../fastmem",
+        },
+        // Development-only: the test runner, benchmarks, and comptime
+        // fixtures. Lazy so consumers of the library never fetch it.
+        .testingx = .{
+            .path = "../testingx",
+            .lazy = true,
+        },
+    },
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+        "LICENSE",
+        "THIRD_PARTY.md",
+    },
+}

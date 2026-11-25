@@ -1,0 +1,73 @@
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/static/logo-dark.svg">
+    <img src="docs/static/logo.svg" alt="stdx" height="48">
+  </picture>
+</h1>
+
+Extensions to the Zig 0.17 standard library: fixed-capacity containers, strict parsers, IPv4 types, and the primitives std lacks.
+
+The same helpers kept showing up copy-pasted across projects: strict number parsing, IPv4 and CIDR handling, fixed-capacity buffers, a bounded writer, a slab allocator. stdx is where they live. Each module is tested on its own, and the library imports only `std`.
+
+## What is in it
+
+- [Modules](https://baskingspot.dev/stdx/#modules): every export of `src/root.zig`, one row each, with the reason to reach for it.
+- [Choosing a container](https://baskingspot.dev/stdx/#choosing-a-container): which fixed-capacity type fits a need, and when to use std or `swiss` instead.
+- [Fixed-capacity containers](https://baskingspot.dev/stdx/#fixed-capacity-containers): lists, queues, bitsets, maps, sets, and comptime lookup tables. No allocator and no `deinit`; `Array` owns its storage, and `Slice` and `Queue` borrow it.
+- [Probabilistic data structures](https://baskingspot.dev/stdx/#probabilistic-data-structures): `bloom`, `cuckoo`, `count_min`, and `ultraloglog` answer membership, frequency, and distinct-count questions in fixed memory with bounded error.
+- [Ordered maps](https://baskingspot.dev/stdx/#ordered-maps): `btree.Auto` and `btree.String` keep the keys sorted for iteration and lookups by key.
+- [Strict parsing](https://baskingspot.dev/stdx/#strict-parsing): `fmt.atoi` accepts one grammar for machine-written integers and rejects the rest. `fmt.parseBool` accepts Go's boolean spellings.
+- [Configuration files](https://baskingspot.dev/stdx/#configuration-files): `dotenv.parse` reads a `.env` file against one documented grammar, returns borrowed slices, and reports the line that does not fit.
+- [JSON with comments](https://baskingspot.dev/stdx/#json-with-comments): `jsonc.parseFromSlice` reads a config file with `//` and `/* */` comments and trailing commas, and keeps every byte offset so `std.json` errors point at the right line and column in the source.
+- [String dispatch](https://baskingspot.dev/stdx/#string-dispatch): `enums.Open` and `enums.Closed` turn a byte-string list into an enum for a `switch`. `stringToEnum` matches an existing enum with fixed-length compares.
+- [Prefix matching](https://baskingspot.dev/stdx/#match-a-prefix): `prefix_map.Map` is a compressed radix tree over byte strings. It builds at comptime or runtime and returns the longest stored prefix.
+- [Initialize once](https://baskingspot.dev/stdx/#initialize-once): `once.Cell` and `once.Lazy` set a value at most once. The `Sync` variants share it across threads with a lock-free read.
+- [Sort](https://baskingspot.dev/stdx/#sort): `sort.radix` is a stable integer radix sort. `sort.nth` and `sort.select` find the k-th element without sorting the rest.
+- [Cache the recent](https://baskingspot.dev/stdx/#cache-the-recent): `lru.String` and `lru.Auto` keep a fixed number of entries. `get` moves a hit to the front; `put` evicts the tail.
+- [Binary encoding](https://baskingspot.dev/stdx/#binary-encoding): `wire.Writer` writes integers, enums, and slices into caller-owned bytes, in big or little endian selected at comptime, with a reserved slot for a length or checksum written later.
+- [Base64](https://baskingspot.dev/stdx/#base64): `base64` encodes and decodes RFC 4648 with `standard`, `standard_no_pad`, `url_safe`, and `url_safe_no_pad`, using NEON or AVX2/AVX-512 when the build target has it.
+- [Base32](https://baskingspot.dev/stdx/#base32): a Crockford base32 codec for fixed-shape machine tokens. The decode itself is the validation, and every spelling outside the lowercase alphabet fails.
+- [IP addresses](https://baskingspot.dev/stdx/#ip-addresses): `net.Ip4` and `net.Prefix4`, following Go's `net/netip`: classification, ordering, canonical prefixes, and overlap checks. `HostPort` splits `host:port` config text.
+- [UUIDs](https://baskingspot.dev/stdx/#uuids): `Uuid` generates version 4 and version 7 values, formats them, and parses the canonical text form.
+- [Timekeeping](https://baskingspot.dev/stdx/#timekeeping): clock reads with no `Io` value, a per-tick cached clock, wall time for log lines, RFC 3339 formatting, and a log rate limiter.
+- [Timers](https://baskingspot.dev/stdx/#timers): a caller-driven set of deadlines over `Io.Timestamp`, with callbacks, removal by handle, and period re-arm without drift.
+- [Logging transport](https://baskingspot.dev/stdx/#logging-transport): `slot_ring.Mpsc` moves log lines from worker threads to one consumer. Producers never block, and a refused claim drops the new message.
+- [Small modules](https://baskingspot.dev/stdx/#small-modules): a bounded writer, rapidhash, the heap pools and bump arena, fixed-size byte values, secure random, and buffered stdio.
+
+## Install
+
+```sh
+zig fetch --save https://baskingspot.dev/stdx/v0.6.0.tar.gz
+```
+
+Add the module to your build:
+
+```zig
+const stdx = b.dependency("stdx", .{ .target = target, .optimize = optimize });
+exe.root_module.addImport("stdx", stdx.module("stdx"));
+```
+
+stdx builds with Zig 0.17.
+
+## Documentation
+
+- The [guide](https://baskingspot.dev/stdx/) says which piece to use for a task, with examples that compile.
+- The [API reference](https://baskingspot.dev/stdx/api/) documents every symbol.
+
+## Work on it
+
+```sh
+just ci
+```
+
+`nix develop` provides the toolchain and the site tools. `just` lists the recipes, and `just ci` runs what CI runs. `just guide` serves the guide with live reload, and `just doc` builds the whole site into `zig-out/site/stdx/`.
+
+## License
+
+MIT. See `LICENSE`. Parts are adapted from other code; `THIRD_PARTY.md` says which, and under what terms. The logo files in `docs/static/` are baskingspot marks and are not covered by it. See `docs/static/LICENSE`.
+
+## How it's made
+
+Built with LLM assistance. [How, in detail](https://github.com/baskingspot/.github/blob/main/docs/AI.md).
+
+<a href="https://github.com/baskingspot"><img src="https://raw.githubusercontent.com/baskingspot/.github/main/brand/assets/badge.svg" alt="baskingspot" height="24"></a>

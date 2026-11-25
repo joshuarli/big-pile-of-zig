@@ -1,0 +1,8 @@
+# The full gate runs on the default shell, the current stable Zig.
+jobs:
+  - recipe: ci
+  # macOS on aarch64 works for some projects and not others. It runs, shows,
+  # and never fails CI.
+  - recipe: check
+    runners: [macos-26]
+    blocking: false

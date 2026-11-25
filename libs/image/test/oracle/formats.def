@@ -1,0 +1,22 @@
+// One line per format with oracles: FORMAT(name) for name_ops in name.c,
+// then what its oracles link, which `just oracle-build` reads from this
+// comment: pkg-config packages (libpng, spng, libjpeg, libwebp, libtiff-4,
+// libjxl, libuhdr, MagickWand) or -l flags (-lgif), and `-` for none.
+FORMAT(png) // link: libpng spng
+FORMAT(jpeg) // link: libjpeg libuhdr
+FORMAT(jpeg_encode) // link: libjpeg
+FORMAT(qoi) // link: -
+FORMAT(qoi_encode) // link: -
+FORMAT(bmp) // link: MagickWand
+FORMAT(ico) // link: -
+FORMAT(tga) // link: MagickWand
+FORMAT(netpbm) // link: MagickWand
+FORMAT(gif) // link: -lgif
+FORMAT(wbmp) // link: MagickWand
+FORMAT(webp) // link: libwebp libwebpdemux
+FORMAT(tiff) // link: libtiff-4 zlib libjpeg
+FORMAT(jxl) // link: libjxl
+FORMAT(tiff_encode) // link: libtiff-4
+FORMAT(jxl_jbrd) // link: libjxl
+FORMAT(resize) // link: -
+FORMAT(resize_stb097) // link: -

@@ -1,0 +1,976 @@
+//! The zstd encoder's block layer (`§3.1.1.2`): one block's emission — the
+//! ladder that picks Raw, RLE, or Compressed, the 3-byte Block_Header, and
+//! the checksum fold — over the match finder and the two entropy writers.
+//!
+//! The ladder is the C's `ZSTD_compressBlock_internal` /
+//! `ZSTD_entropyCompressSeqStore` (`zstd_compress.c:2888-3060,4383-4444`):
+//! a block under 7 bytes is stored raw without an attempt; the entropy
+//! writers' output is kept only when it beats `minGain = (size >> 6) + 2`;
+//! a block whose bytes are all one value becomes an RLE block once its
+//! compressed form is under 25 bytes — except the frame's first block, which
+//! is never RLE (the zstd ≤ 1.4.3 CLI convention); and an all-literals
+//! block carries a `nbSeq == 0` sequences section. Raw and RLE blocks do not
+//! contribute to the frame's cross-block state: the entropy tables and the
+//! repeat offsets revert to what the previous block left
+//! (`zstd_compress.c:4424-4433`, `§3.1.1.5`).
+//!
+//! The checksum rides the same funnel the decoder's `frame.State` uses: a
+//! Raw block's fold rides its copy, chunk by chunk while the bytes are
+//! cache-hot; Compressed and RLE blocks fold through `State.recordBlock`,
+//! handed exactly the block's decoded bytes. Either way each byte reaches
+//! XXH64 once, in order.
+//!
+//! Format: docs/specs/rfc8878-zstd.txt §3.1.1.2 (blocks), §3.1.1.5
+//! (the repeat offsets), §3.1.1 (the checksum).
+//! Lineage: facebook/zstd v1.5.7 `zstd_compress.c` (the block emission ladder,
+//! `ZSTD_compressBlock_internal` / `ZSTD_entropyCompressSeqStore`); attribution
+//! in THIRD_PARTY.md.
+
+const std = @import("std");
+const assert = std.debug.assert;
+const testing = std.testing;
+
+const fastmem = @import("fastmem");
+
+const internal = @import("../internal/root.zig");
+const block = @import("block.zig");
+const dfast_compress = @import("dfast_compress.zig");
+const Dictionary = @import("Dictionary.zig");
+/// `§3.1.1.2.4` — Block_Maximum_Size's 128 KiB ceiling: the encoder's block
+/// size, and the bound its scratch sizes from.
+pub const max_block_size = block.max_block_size;
+const common = @import("common.zig");
+const literals = @import("literals.zig");
+const literals_compress = @import("literals_compress.zig");
+const match_compress = @import("match_compress.zig");
+const sequences = @import("sequences.zig");
+const sequences_compress = @import("sequences_compress.zig");
+const xxh64 = @import("xxh64.zig");
+
+/// The largest sequence count one block can carry: every match is at least
+/// `min_match_length` bytes, so `max_block_size / 3 + 1` sequences cover the
+/// worst case.
+pub const max_sequences = max_block_size / match_compress.min_match_length + 1;
+
+/// The match finder's table cap: `hashLog = min(class hashLog, windowLog + 1)`
+/// with the ladder's largest class hashLog 15. The level-3 finder's own caps
+/// are `dfast_compress.long_table_entries_max` (17) and
+/// `dfast_compress.small_table_entries_max` (16).
+pub const hash_table_max = 1 << 15;
+
+/// The finder's position tables, as the block layer threads them: the long
+/// table is the level-1 finder's single table and dfast's 8-byte-hash one;
+/// `small` is dfast's minMatch-hash table and stays empty at level 1.
+pub const Tables = dfast_compress.Tables;
+
+/// `MIN_CBLOCK_SIZE + 3 + 1 + 1` (`zstd_compress.c:3267-3273`): below this
+/// the C does not even attempt compression.
+pub const min_compressible_size = 2 + block.block_header_len + 1 + 1;
+
+/// `rleMaxLength` (`zstd_compress.c:4112`): a block whose compressed form is
+/// under 25 bytes and whose bytes are all one value becomes an RLE block.
+const rle_max_length = 25;
+
+/// The copy-and-fold chunk for a Raw block, mirroring the decoder's
+/// (`block.zig`'s `raw_fold_chunk`): small enough that the source bytes are
+/// still cache-resident when the fold reads them, large enough to amortize
+/// the per-chunk call.
+const raw_fold_chunk = 4 * 1024;
+
+/// The per-block scratch the finder and the writers need, sized by the
+/// caller: `literals` for the token stream's literals (a block's literals
+/// are at most its size) and `sequences` for its sequence list (at most
+/// `max_sequences` entries).
+pub const Scratch = struct {
+    literals: []u8,
+    sequences: []sequences_compress.Sequence,
+};
+
+/// The block size the ladder's window implies (`zstd_compress.c:1816`):
+/// `min(128 KiB, 1 << windowLog)`, so a small window's frame never carries a
+/// block past its own Window_Size (`§3.1.1.2.4`).
+pub fn blockSize(params: match_compress.Params) usize {
+    return @min(max_block_size, @as(usize, 1) << @intCast(params.window_log));
+}
+
+/// Rebase the finder's tables on a window slide: every entry that still
+/// points into the window drops by `slide`, and every entry that pointed at
+/// a dropped byte becomes zero — the tables' "no candidate" value, which the
+/// finders' candidate floors never read as a position. `slide` is at most one
+/// block, because both callers slide right after an emission (the Writer's
+/// `compact`, the one-shot's per-block base), so it fits the entries' `u32`
+/// positions.
+pub fn rebaseTable(tables: Tables, slide: usize) void {
+    assert(slide > 0);
+    assert(slide <= max_block_size);
+    const drop: u32 = @intCast(slide);
+    for (tables.long) |*entry| {
+        entry.* = if (entry.* >= drop) entry.* - drop else 0;
+    }
+    for (tables.small) |*entry| {
+        entry.* = if (entry.* >= drop) entry.* - drop else 0;
+    }
+}
+
+/// One frame's encoding state, threaded through its blocks: the entropy
+/// layers' cross-block tables, the repeat offsets, and the checksum.
+pub const State = struct {
+    /// The Huffman tree a Treeless_Literals_Block reuses (`§3.1.1.3.1`), one
+    /// per frame.
+    literals: literals_compress.State,
+    /// The three sequence tables a Repeat_Mode reuses (`§3.1.1.3.2.1`), one
+    /// per frame.
+    sequences: sequences_compress.State,
+    /// `§3.1.1.5` — the repeat offsets, seeded {1, 4, 8}.
+    rep: [3]u32,
+    /// `§3.1.1` — the decoded bytes' XXH64, folded per block exactly as the
+    /// decoder's `frame.State` folds it: Raw blocks inside their copy
+    /// (`writeRaw`), Compressed and RLE blocks through `recordBlock`.
+    checksum: xxh64.State,
+    /// `§3.1.1.2.1` — the frame's first block is never RLE (the zstd ≤
+    /// 1.4.3 CLI compatibility rule).
+    first_block: bool,
+
+    /// A frame's encoding state before its first block: empty entropy tables,
+    /// the §3.1.1.5 repcode seed, and the first-block rule armed.
+    pub const init: State = .{
+        .literals = .empty,
+        .sequences = .empty,
+        .rep = sequences.repeat_offsets_start,
+        .checksum = .init,
+        .first_block = true,
+    };
+
+    /// Fold one Compressed or RLE block's decoded bytes — the block's source
+    /// region — into the checksum. The decoder's `frame.State.recordBlock`
+    /// is the same fold on the same bytes; a Raw block folds through its own
+    /// copy instead (`writeRaw`), the decoder's `recordRawBlock` discipline.
+    pub fn recordBlock(state: *State, block_source: []const u8) void {
+        state.checksum.update(block_source);
+    }
+};
+
+/// Seed the frame's cross-block state from a dictionary
+/// (`ZSTD_resetCCtx_byAttachingCDict`'s `ZSTD_memcpy(prevCBlock,
+/// &cdict->cBlockState, ...)`, `zstd_compress.c:2378-2381`): the literals
+/// tree and the three sequence tables, each with its `ZSTD_loadCEntropy`
+/// promotion (`repeat_valid`), and the repcodes from the dictionary's 12
+/// bytes in place of the {1,4,8} seed. A raw dictionary has no entropy: only
+/// the repcodes are its own (they are the default anyway).
+pub fn seedFromDict(state: *State, dict: *const Dictionary) void {
+    if (!dict.has_entropy) return;
+    state.literals = .{
+        .table = dict.literals_table_compress,
+        .repeat = if (dict.literals_repeat_valid) .valid else .check,
+    };
+    inline for ([_]sequences.Alphabet{
+        .offsets,
+        .match_lengths,
+        .literals_lengths,
+    }) |alphabet| {
+        const index = @backingInt(alphabet);
+        state.sequences.tables.set(alphabet, .{ .fse = &dict.sequence_tables_compress[index] });
+        if (dict.sequence_repeat_valid.contains(alphabet)) {
+            state.sequences.repeat_valid.insert(alphabet);
+        }
+    }
+    state.rep = dict.repeat_offsets;
+}
+
+/// A frame's dictionary, as its blocks see it: the content (virtual past),
+/// the CDict tables the attach scan looks up (one at level 1, the long+small
+/// pair at level 3), and the window arithmetic the copy path updates per block
+/// (`ZSTD_checkDictValidity` and `ZSTD_window_enforceMaxDist`,
+/// `zstd_compress.c:4629-4630`). The zero value is a frame with no dictionary.
+pub const Dict = struct {
+    /// The dictionary content; empty when the frame has none.
+    content: []const u8,
+    /// The CDict match table for the level-1 attach path; `null` when the
+    /// frame's own table was pre-filled instead (the copy path).
+    table: ?*const match_compress.DictTable,
+    /// The CDict match tables for the level-3 attach path; `null` on the copy
+    /// path, as above.
+    dfast: ?*const dfast_compress.DictTables,
+    /// The frame's declared Window_Size (`§3.1.1.1.2`): past it the content
+    /// stops being addressable (`§5`).
+    window_size: usize,
+    /// The frame position of `source[0]`: 0 for the one-shot, the writer's
+    /// retained-history origin otherwise.
+    frame_start: usize,
+    /// The C's `window.lowLimit` and `window.dictLimit`, in virtual indices
+    /// (the content starts at 0, the frame's output follows it).
+    low_limit: usize,
+    dict_limit: usize,
+    /// The C's `loadedDictEnd != 0`: whether the content is still
+    /// addressable.
+    valid: bool,
+
+    /// The zero value: a frame with no dictionary.
+    pub const empty: Dict = .{
+        .content = &.{},
+        .table = null,
+        .dfast = null,
+        .window_size = 0,
+        .frame_start = 0,
+        .low_limit = 0,
+        .dict_limit = 0,
+        .valid = false,
+    };
+
+    /// The C's per-block window arithmetic, run before every block.
+    fn advance(dict: *Dict, block_start: usize, block_end: usize) void {
+        const content_len = dict.content.len;
+        // `ZSTD_checkDictValidity`: "For simplification, if window size is
+        // reached anywhere within next block, the dictionary is invalidated
+        // for the entire block."
+        if (dict.valid and dict.frame_start + block_end > dict.window_size) dict.valid = false;
+        // `ZSTD_window_enforceMaxDist`: the candidate floor rises with the
+        // window, and the dictionary is dropped once it falls out.
+        const loaded = if (dict.valid) content_len else 0;
+        const block_start_index = content_len + dict.frame_start + block_start;
+        if (block_start_index > dict.window_size + loaded) {
+            const new_low_limit = block_start_index - dict.window_size;
+            if (dict.low_limit < new_low_limit) dict.low_limit = new_low_limit;
+            if (dict.dict_limit < dict.low_limit) dict.dict_limit = dict.low_limit;
+            dict.valid = false;
+        }
+    }
+
+    /// The C's `ZSTD_getLowestMatchIndex` for the copy path: the lowest table
+    /// entry that may be a candidate for a block ending at `block_end`.
+    fn candidateFloor(dict: *const Dict, block_end: usize) usize {
+        if (dict.valid) return dict.low_limit;
+        const end_index = dict.content.len + dict.frame_start + block_end;
+        if (end_index - dict.low_limit > dict.window_size) return end_index - dict.window_size;
+        return dict.low_limit;
+    }
+};
+
+/// Scan one block's token stream into `store`: the level's finder — the
+/// plain, attach, or copy scan, after the per-block window arithmetic above.
+fn scanBlock(
+    dict: *Dict,
+    state: *State,
+    params: match_compress.Params,
+    tables: Tables,
+    source: []const u8,
+    block_start: usize,
+    block_size: usize,
+    store: *match_compress.Store,
+) void {
+    switch (params.level) {
+        1 => scanBlockFast(dict, state, params, tables, source, block_start, block_size, store),
+        3 => scanBlockDfast(dict, state, params, tables, source, block_start, block_size, store),
+        else => unreachable,
+    }
+}
+
+/// The level-1 finder's dispatch (`match_compress.find` and its two
+/// dictionary variants).
+fn scanBlockFast(
+    dict: *Dict,
+    state: *State,
+    params: match_compress.Params,
+    tables: Tables,
+    source: []const u8,
+    block_start: usize,
+    block_size: usize,
+    store: *match_compress.Store,
+) void {
+    const hash_table = tables.long;
+    if (dict.content.len == 0) {
+        match_compress.find(source, block_start, block_size, params, hash_table, &state.rep, store);
+        return;
+    }
+    dict.advance(block_start, block_start + block_size);
+    if (dict.table) |table| {
+        // The attach path; once the content expires, the C's own dispatch
+        // falls back to the plain scan (`ZSTD_matchState_dictMode`).
+        if (dict.valid) {
+            match_compress.findDict(
+                source,
+                block_start,
+                block_size,
+                params,
+                hash_table,
+                .{ .content = dict.content, .table = table },
+                dict.frame_start,
+                &state.rep,
+                store,
+            );
+        } else {
+            match_compress.find(
+                source,
+                block_start,
+                block_size,
+                params,
+                hash_table,
+                &state.rep,
+                store,
+            );
+        }
+        return;
+    }
+    // The copy path: the frame's table already holds the dictionary's
+    // entries, and the scan's floor decides which of them are still
+    // addressable.
+    match_compress.findExtDict(
+        source,
+        block_start,
+        block_size,
+        params,
+        hash_table,
+        dict.content,
+        dict.dict_limit,
+        dict.candidateFloor(block_start + block_size),
+        &state.rep,
+        store,
+    );
+}
+
+/// The level-3 finder's dispatch (`dfast_compress.find` and its two
+/// dictionary variants).
+fn scanBlockDfast(
+    dict: *Dict,
+    state: *State,
+    params: match_compress.Params,
+    tables: Tables,
+    source: []const u8,
+    block_start: usize,
+    block_size: usize,
+    store: *match_compress.Store,
+) void {
+    if (dict.content.len == 0) {
+        dfast_compress.find(
+            source,
+            block_start,
+            block_size,
+            params,
+            tables.long,
+            tables.small,
+            &state.rep,
+            store,
+        );
+        return;
+    }
+    dict.advance(block_start, block_start + block_size);
+    if (dict.dfast) |dict_tables| {
+        // The attach path; once the content expires, the C's own dispatch
+        // falls back to the plain scan (`ZSTD_matchState_dictMode`).
+        if (dict.valid) {
+            dfast_compress.findDict(
+                source,
+                block_start,
+                block_size,
+                params,
+                tables.long,
+                tables.small,
+                .{ .content = dict.content, .tables = dict_tables },
+                dict.frame_start,
+                &state.rep,
+                store,
+            );
+        } else {
+            dfast_compress.find(
+                source,
+                block_start,
+                block_size,
+                params,
+                tables.long,
+                tables.small,
+                &state.rep,
+                store,
+            );
+        }
+        return;
+    }
+    // The copy path: the frame's tables already hold the dictionary's
+    // entries (tags stripped), and the scan's floor decides which of them are
+    // still addressable.
+    dfast_compress.findExtDict(
+        source,
+        block_start,
+        block_size,
+        params,
+        tables.long,
+        tables.small,
+        dict.content,
+        dict.dict_limit,
+        dict.candidateFloor(block_start + block_size),
+        &state.rep,
+        store,
+    );
+}
+
+/// Write one block — its 3-byte Block_Header and Block_Content — for
+/// `source[block_start..][0..block_size]` into `target`, folding the block's
+/// source bytes into the frame checksum. Returns the bytes written, which
+/// `last_block` marks as the frame's last.
+///
+/// The block is Raw, RLE, or Compressed by the ladder above. `target` must
+/// hold whatever the block turns out to need; the raw form —
+/// `block_size + block_header_len` — always fits when the caller's bound is
+/// `encode.maxCompressedLength`. A smaller target can still work when the
+/// block compresses, and fails `error.BufferTooSmall` before any write that
+/// would pass its end.
+///
+/// `tables` are the finder's position tables (`1 << params.hash_log` long
+/// entries, `1 << params.chain_log` small ones at level 3; both zeroed) and
+/// belong to the frame: their entries are frame offsets, so the caller keeps
+/// them across the frame's blocks.
+pub fn writeBlock(
+    state: *State,
+    dict: *Dict,
+    scratch: *Scratch,
+    params: match_compress.Params,
+    tables: Tables,
+    source: []const u8,
+    block_start: usize,
+    block_size: usize,
+    target: []u8,
+    last_block: bool,
+) error{BufferTooSmall}!usize {
+    assert(block_size > 0);
+    assert(block_start + block_size <= source.len);
+    assert(block_size <= max_block_size);
+    assert(scratch.literals.len >= block_size);
+    // Every sequence carries a match of at least `min_match_length` bytes,
+    // so `block_size / min_match_length + 1` entries cover the block; the
+    // one-shot's `max_sequences` is that bound at `max_block_size`.
+    assert(scratch.sequences.len >= block_size / match_compress.min_match_length + 1);
+    if (target.len < block.block_header_len) return error.BufferTooSmall;
+    const written = try if (block_size < min_compressible_size)
+        writeRaw(state, target, source[block_start..][0..block_size], last_block)
+    else
+        writeCompressible(
+            state,
+            dict,
+            scratch,
+            params,
+            tables,
+            source,
+            block_start,
+            block_size,
+            target,
+            last_block,
+        );
+    // `ZSTD_compressBlock_internal`'s tail (`zstd_compress.c:4168-4171`):
+    // "We check that dictionaries have offset codes available for the first
+    // block. After the first block, the offcode table might not have large
+    // enough codes to represent the offsets in the data." The offsets
+    // alphabet's dictionary promotion (`FSE_repeat_valid`) lasts exactly one
+    // block; from the second on the ladder sees `FSE_repeat_check` and never
+    // selects Repeat for it.
+    state.sequences.repeat_valid.remove(.offsets);
+    state.first_block = false;
+    return written;
+}
+
+/// The compressible block's path: scan the token stream, attempt the entropy
+/// sections, and pick the block form the ladder keeps.
+fn writeCompressible(
+    state: *State,
+    dict: *Dict,
+    scratch: *Scratch,
+    params: match_compress.Params,
+    tables: Tables,
+    source: []const u8,
+    block_start: usize,
+    block_size: usize,
+    target: []u8,
+    last_block: bool,
+) error{BufferTooSmall}!usize {
+    const block_source = source[block_start..][0..block_size];
+    var store: match_compress.Store = .init(scratch.literals, scratch.sequences);
+    // The find and the entropy attempt both mutate the cross-block state; a
+    // block that is not kept reverts it below. The reps must be captured
+    // BEFORE the find: `find` updates them in place as it emits matches,
+    // and RFC 8878 §3.1.1.5 skips non-Compressed blocks for offset history
+    // — a Raw/RLE revert that restores the post-find values is a no-op and
+    // leaves the history advanced (the C restores `dRepOriginal`, captured
+    // before its find: zstd_compress.c:4155-4160). The sequences state is
+    // snapshotted by header: the attempt builds tables only into slots the
+    // header does not name, so the 12 KiB of table storage never needs
+    // copying either way.
+    const literals_before = state.literals;
+    const sequences_before = state.sequences.header();
+    const rep_before = state.rep;
+    scanBlock(dict, state, params, tables, source, block_start, block_size, &store);
+    const compressed_size = writeEntropy(
+        state,
+        &store,
+        block_size,
+        target[block.block_header_len..],
+    );
+    // A block whose compressed form is under 25 bytes and whose bytes are
+    // all one value is an RLE block — including when the entropy path
+    // bailed to raw (`zstd_compress.c:4424-4433`).
+    const keep_rle = !state.first_block and
+        (compressed_size orelse 0) < rle_max_length and
+        isRle(block_source);
+    if (keep_rle or compressed_size == null) {
+        state.literals = literals_before;
+        state.sequences.restore(&sequences_before);
+        state.rep = rep_before;
+        if (keep_rle) return writeRle(state, target, block_source, last_block);
+        return writeRaw(state, target, block_source, last_block);
+    }
+    const size = compressed_size.?;
+    writeBlockHeader(target[0..block.block_header_len], last_block, .compressed, size);
+    state.recordBlock(block_source);
+    return block.block_header_len + size;
+}
+
+/// The entropy attempt (`ZSTD_entropyCompressSeqStore`): the literals
+/// section, then the sequences section, kept only when the total beats the
+/// minGain margin (`zstd_compress.c:3033`). Null when the block should be
+/// stored instead — either writer bailing out (the C's `cSize == 0`), or
+/// the margin.
+fn writeEntropy(
+    state: *State,
+    store: *const match_compress.Store,
+    block_size: usize,
+    target: []u8,
+) ?usize {
+    // `SUSPECT_UNCOMPRESSIBLE_LITERAL_RATIO` (`zstd_compress.c:2886,2924`):
+    // a block with no sequences, or at least 20 literals per sequence, is
+    // suspect — the literals writer's two-sample fast path then decides
+    // before the full histogram's price is paid. This is what keeps an
+    // incompressible block's entropy attempt at two 4-KiB sample histograms
+    // instead of the full ladder.
+    const suspect_uncompressible = store.sequence_count == 0 or
+        store.literals_len / store.sequence_count >= 20;
+    const literals_len = literals_compress.write(
+        store.literals[0..store.literals_len],
+        target,
+        &state.literals,
+        suspect_uncompressible,
+    ) catch return null;
+    const sequences_len = sequences_compress.write(
+        target[literals_len..],
+        store.sequences[0..store.sequence_count],
+        &state.sequences,
+    ) catch return null;
+    const compressed_size = literals_len + sequences_len;
+    if (compressed_size >= block_size - minGain(block_size)) return null;
+    return compressed_size;
+}
+
+/// `ZSTD_minGain` (`zstd_compress_internal.h:677-683`) at the fast levels:
+/// `(srcSize >> 6) + 2`. The margin is also the safety that keeps a
+/// Compressed block's size under a single-segment frame's Block_Maximum_Size.
+fn minGain(source_len: usize) usize {
+    return (source_len >> 6) + 2;
+}
+
+/// `ZSTD_noCompressBlock` (`zstd_compress.c:4778-4790`): the 3-byte header
+/// and the bytes verbatim. The checksum fold rides the copy, chunk by chunk,
+/// the decoder's Raw-block discipline (`block.decodeRaw`).
+fn writeRaw(
+    state: *State,
+    target: []u8,
+    block_source: []const u8,
+    last_block: bool,
+) error{BufferTooSmall}!usize {
+    if (target.len < block.block_header_len + block_source.len) return error.BufferTooSmall;
+    writeBlockHeader(target[0..block.block_header_len], last_block, .raw, block_source.len);
+    const out = target[block.block_header_len..][0..block_source.len];
+    var done: usize = 0;
+    while (done < block_source.len) {
+        const chunk = @min(block_source.len - done, raw_fold_chunk);
+        fastmem.copy(u8, out[done..][0..chunk], block_source[done..][0..chunk]);
+        state.checksum.update(block_source[done..][0..chunk]);
+        done += chunk;
+    }
+    return block.block_header_len + block_source.len;
+}
+
+/// `ZSTD_rleCompressBlock` (`zstd_compress_internal.h:660-670`): a header
+/// whose Block_Size is the repeat count, and the one content byte. The
+/// checksum folds through `recordBlock` (the decoder's RLE path).
+fn writeRle(
+    state: *State,
+    target: []u8,
+    block_source: []const u8,
+    last_block: bool,
+) error{BufferTooSmall}!usize {
+    assert(block_source.len > 0);
+    if (target.len < block.block_header_len + 1) return error.BufferTooSmall;
+    writeBlockHeader(target[0..block.block_header_len], last_block, .rle, block_source.len);
+    target[block.block_header_len] = block_source[0];
+    state.recordBlock(block_source);
+    return block.block_header_len + 1;
+}
+
+/// `§3.1.1.2` — the 3-byte Block_Header: Last_Block in bit 0, Block_Type in
+/// bits 1-2, Block_Size in bits 3-23, little-endian. `target` must be
+/// exactly `block.block_header_len` bytes.
+pub fn writeBlockHeader(
+    target: []u8,
+    last_block: bool,
+    block_type: block.BlockType,
+    block_size: usize,
+) void {
+    assert(target.len == block.block_header_len);
+    assert(block_size <= 0x1fffff);
+    const header: u24 = @intFromBool(last_block) +
+        (@as(u24, @backingInt(block_type)) << 1) +
+        (@as(u24, @intCast(block_size)) << 3);
+    common.writeInt(u24, target[0..block.block_header_len], header);
+}
+
+/// `ZSTD_isRLE` (`zstd_compress.c:3572-3589`): whether every byte of the
+/// block is the same value.
+fn isRle(block_source: []const u8) bool {
+    assert(block_source.len > 0);
+    const value: u64 = @as(u64, block_source[0]) * 0x0101_0101_0101_0101;
+    var index: usize = 0;
+    while (index + 8 <= block_source.len) : (index += 8) {
+        if (common.readInt(u64, block_source[index..][0..8]) != value) return false;
+    }
+    while (index < block_source.len) : (index += 1) {
+        if (block_source[index] != block_source[0]) return false;
+    }
+    return true;
+}
+
+// ---------------------------------------------------------------------------
+// Tests. Spec: docs/specs/rfc8878-zstd.txt §3.1.1.2 (the block
+// header and the three types), §3.1.1.2.3 (RLE), §3.1.1.2.4 (Block_Size and
+// the minGain margin), §3.1.1 (the checksum). Every block the layer emits is
+// decoded back through the landed decoder (`block.decode`) and its bytes
+// past the write checked.
+// ---------------------------------------------------------------------------
+
+/// Fill `buf` with repetitions of `phrase`.
+fn fill(buf: []u8, phrase: []const u8) void {
+    var index: usize = 0;
+    while (index < buf.len) {
+        const length = @min(phrase.len, buf.len - index);
+        fastmem.copy(u8, buf[index..][0..length], phrase[0..length]);
+        index += length;
+    }
+}
+
+/// The block-layer test rig: a frame state, the scratch, and the tables.
+const Rig = struct {
+    state: State,
+    literals: [max_block_size]u8 = undefined,
+    sequence_buffer: [max_sequences]sequences_compress.Sequence = undefined,
+    long_table: [dfast_compress.long_table_entries_max]u32 = @splat(0),
+    small_table: [dfast_compress.small_table_entries_max]u32 = @splat(0),
+    params: match_compress.Params,
+
+    fn scratch(rig: *Rig) Scratch {
+        return .{ .literals = &rig.literals, .sequences = &rig.sequence_buffer };
+    }
+
+    /// The finder's tables, sliced to the parameters' widths as the callers
+    /// slice them.
+    fn tables(rig: *Rig) Tables {
+        return .{
+            .long = rig.long_table[0 .. @as(usize, 1) << @intCast(rig.params.hash_log)],
+            .small = rig.small_table[0 .. @as(usize, 1) << @intCast(rig.params.chain_log)],
+        };
+    }
+};
+
+/// Emit the frame's first block from `source` and decode it back through
+/// `block.decode`, checking the output against the source and the bytes past
+/// it. The block layer's own round trip, one layer below the one-shot.
+fn expectBlockRoundTrip(rig: *Rig, source: []const u8, block_size: usize) !void {
+    var target: [max_block_size + 64]u8 = undefined;
+    internal.sentinel.fill(&target);
+    var scratch = rig.scratch();
+    var dict: Dict = .empty;
+    const written = try writeBlock(
+        &rig.state,
+        &dict,
+        &scratch,
+        rig.params,
+        rig.tables(),
+        source,
+        0,
+        block_size,
+        &target,
+        true,
+    );
+    try testing.expect(written <= target.len);
+    var decoded: [max_block_size]u8 = undefined;
+    internal.sentinel.fill(&decoded);
+    var literals_state: literals.State = .empty;
+    var sequences_state: sequences.State = .empty;
+    const section = try block.decode(
+        target[0..written],
+        &decoded,
+        0,
+        @as(u64, 1) << rig.params.window_log,
+        0,
+        &.{},
+        &literals_state,
+        &sequences_state,
+        null,
+    );
+    try testing.expect(section.last_block);
+    try testing.expectEqual(written, section.bytes_consumed);
+    try testing.expectEqual(block_size, section.bytes_written);
+    try testing.expectEqualSlices(u8, source[0..block_size], decoded[0..section.bytes_written]);
+    try internal.sentinel.expect(&decoded, section.bytes_written);
+}
+
+test "the reps do not advance across a raw or rle block" {
+    // RFC 8878 §3.1.1.5 — blocks that are not Compressed_Blocks are
+    // skipped; they do not contribute to offset history. The find mutates
+    // the reps in place as it emits matches, so a Raw or RLE revert must
+    // restore the values captured BEFORE the find (the C's dRepOriginal,
+    // zstd_compress.c:4155-4160); a capture after the find restores the
+    // advanced values and the revert is a no-op. Found by the encode-side
+    // fuzz wave: the next block's repcodes decoded to the wrong distances.
+    var rig: Rig = .{ .state = .init, .params = .init(10, 11, 6) };
+    var scratch = rig.scratch();
+    var dict: Dict = .empty;
+    var target: [max_block_size + 64]u8 = undefined;
+
+    // Block one, compressible: the find advances the reps past their
+    // start values.
+    const phrase = "advance the reps, then bail to raw. ";
+    var block_one: [128]u8 = undefined;
+    for (&block_one, 0..) |*byte, index| byte.* = phrase[index % phrase.len];
+    _ = try writeBlock(
+        &rig.state,
+        &dict,
+        &scratch,
+        rig.params,
+        rig.tables(),
+        &block_one,
+        0,
+        block_one.len,
+        &target,
+        false,
+    );
+    const reps_after_block_one = rig.state.rep;
+
+    // Block two: noise with one planted 6-byte match. The match makes the
+    // find emit (and advance the reps), but one match in 256 bytes of noise
+    // saves under the minGain margin (256>>6 + 2 = 6), so the entropy
+    // attempt bails to Raw.
+    var noise: [256]u8 = undefined;
+    var rng: std.Random.DefaultPrng = .init(0xBADC0DE);
+    rng.random().bytes(&noise);
+    fastmem.copy(u8, noise[10..16], "abcdef");
+    fastmem.copy(u8, noise[110..116], "abcdef");
+    var second: [max_block_size + 64]u8 = undefined;
+    internal.sentinel.fill(&second);
+    var scratch_two = rig.scratch();
+    const written = try writeBlock(
+        &rig.state,
+        &dict,
+        &scratch_two,
+        rig.params,
+        rig.tables(),
+        &noise,
+        0,
+        noise.len,
+        &second,
+        true,
+    );
+    // A Raw block: the header's type bits are 0 (last_block alone), and
+    // the bytes are the source verbatim.
+    try testing.expectEqual(@as(u8, 1), second[0] & 0b111);
+    try testing.expectEqual(noise.len, written - block.block_header_len);
+
+    // The revert: the reps are block one's exit values, not advanced by
+    // the match the abandoned attempt emitted. With the capture after the
+    // find, the planted match leaves its offset in the history here.
+    try testing.expectEqual(reps_after_block_one, rig.state.rep);
+}
+
+test "the ladder stores tiny and incompressible blocks raw" {
+    // RFC 8878 §3.1.1.2.2 — a Raw_Block holds the bytes verbatim. The C
+    // refuses to attempt compression below 7 bytes (`zstd_compress.c:3267`)
+    // and keeps the compressed form only past the minGain margin.
+    var rig: Rig = .{ .state = .init, .params = .init(10, 11, 6) };
+    var tiny: [6]u8 = undefined;
+    for (&tiny, 0..) |*byte, index| byte.* = @intCast(index);
+    try expectBlockRoundTrip(&rig, &tiny, tiny.len);
+    // The block header's type is Raw.
+    var target: [64]u8 = undefined;
+    var scratch = rig.scratch();
+    var dict: Dict = .empty;
+    const written = try writeBlock(
+        &rig.state,
+        &dict,
+        &scratch,
+        rig.params,
+        rig.tables(),
+        &tiny,
+        0,
+        tiny.len,
+        &target,
+        true,
+    );
+    try testing.expectEqual(block.BlockType.raw, (try block.parseHeader(&target)).block_type);
+    try testing.expectEqual(@as(usize, 3 + 6), written);
+}
+
+test "the ladder picks RLE after the first block and Raw for noise" {
+    // RFC 8878 §3.1.1.2.3 — "Block_Content ... consists of a single byte,
+    // repeated Block_Size times". The first block of a frame is never RLE
+    // (the compatibility rule above); a later all-one-value block is, and an
+    // incompressible one is
+    // Raw.
+    var rig: Rig = .{ .state = .init, .params = .init(13, 13, 6) };
+    var source: [6 * 1024]u8 = undefined;
+    // Block 0: text, so the first block is Compressed and its table entries
+    // cannot match the run that follows.
+    fill(source[0..512], "the quick brown fox jumps over the lazy dog. ");
+    // Block 1: a one-byte run.
+    fastmem.set(u8, source[512..1024], 0x41);
+    // Block 2: noise.
+    var rng: std.Random.DefaultPrng = .init(0xBEEF);
+    for (source[1024..5120]) |*byte| byte.* = rng.random().int(u8);
+    var scratch = rig.scratch();
+    var dict: Dict = .empty;
+    var target: [max_block_size + 64]u8 = undefined;
+    const first_written = try writeBlock(
+        &rig.state,
+        &dict,
+        &scratch,
+        rig.params,
+        rig.tables(),
+        &source,
+        0,
+        512,
+        &target,
+        false,
+    );
+    const first_header = try block.parseHeader(&target);
+    try testing.expectEqual(block.BlockType.compressed, first_header.block_type);
+    try testing.expect(first_written < 512);
+    // The run: RLE, and the header's Block_Size is the repeat count.
+    var second: [max_block_size + 64]u8 = undefined;
+    const written = try writeBlock(
+        &rig.state,
+        &dict,
+        &scratch,
+        rig.params,
+        rig.tables(),
+        &source,
+        512,
+        512,
+        &second,
+        false,
+    );
+    const header = try block.parseHeader(&second);
+    try testing.expectEqual(block.BlockType.rle, header.block_type);
+    try testing.expectEqual(@as(usize, 512), header.block_size);
+    try testing.expectEqual(@as(usize, 4), written);
+    try testing.expectEqual(@as(u8, 0x41), second[3]);
+    // Noise: a Raw block whose size is the block's.
+    var noise_target: [max_block_size + 64]u8 = undefined;
+    const noise_written = try writeBlock(
+        &rig.state,
+        &dict,
+        &scratch,
+        rig.params,
+        rig.tables(),
+        &source,
+        1024,
+        4096,
+        &noise_target,
+        false,
+    );
+    try testing.expectEqual(block.BlockType.raw, (try block.parseHeader(&noise_target)).block_type);
+    try testing.expectEqual(@as(usize, 3 + 4096), noise_written);
+}
+
+test "a compressible block is Compressed and decodes back" {
+    // RFC 8878 §3.1.1.3 — the Compressed_Block path: literals then
+    // sequences, the block header's size the compressed length.
+    var rig: Rig = .{ .state = .init, .params = .init(15, 13, 6) };
+    var source: [16 * 1024]u8 = undefined;
+    const phrase = "the quick brown fox jumps over the lazy dog. ";
+    var index: usize = 0;
+    while (index < source.len) {
+        const chunk = @min(phrase.len, source.len - index);
+        fastmem.copy(u8, source[index..][0..chunk], phrase[0..chunk]);
+        index += chunk;
+    }
+    try expectBlockRoundTrip(&rig, &source, source.len);
+    // The same block again with a fresh table: the finder's table is
+    // per-frame state, and a second scan of the same region is not a shape
+    // the one-shot produces.
+    var fresh: Rig = .{
+        .state = .init,
+        .params = rig.params,
+    };
+    var target: [max_block_size + 64]u8 = undefined;
+    var scratch = fresh.scratch();
+    var dict: Dict = .empty;
+    const written = try writeBlock(
+        &fresh.state,
+        &dict,
+        &scratch,
+        fresh.params,
+        fresh.tables(),
+        &source,
+        0,
+        source.len,
+        &target,
+        true,
+    );
+    const header = try block.parseHeader(&target);
+    try testing.expectEqual(block.BlockType.compressed, header.block_type);
+    try testing.expect(written < source.len);
+}
+
+test "an all-literals block carries the nbSeq == 0 section" {
+    // RFC 8878 §3.1.1.3.2.1 — "there are no sequences. The sequence section
+    // stops here" (the one-byte section), for a block the finder cannot
+    // match: a skew the finder's 4-byte hash misses but the literals'
+    // Huffman coding wins on.
+    var rig: Rig = .{ .state = .init, .params = .init(15, 13, 6) };
+    var source: [4096]u8 = undefined;
+    var rng: std.Random.DefaultPrng = .init(0x5CEBE1);
+    for (&source) |*byte| {
+        const x: u16 = rng.random().int(u8);
+        byte.* = @truncate(x * x >> 10);
+    }
+    try expectBlockRoundTrip(&rig, &source, source.len);
+}
+
+test "the checksum funnel folds every block exactly once" {
+    // RFC 8878 §3.1.1 — the Content_Checksum is the XXH64 of the decoded
+    // bytes, in order. The block layer's fold must agree with the one-shot
+    // fold of the whole source, whatever mix of Raw, RLE, and Compressed
+    // blocks it emits.
+    var rig: Rig = .{ .state = .init, .params = .init(15, 13, 6) };
+    var source: [24 * 1024]u8 = undefined;
+    for (source[0..8192], 0..) |*byte, index| byte.* = @truncate((index * 7) % 41);
+    fastmem.set(u8, source[8192..16384], 0x5a);
+    var rng: std.Random.DefaultPrng = .init(0x1234);
+    for (source[16384..]) |*byte| byte.* = rng.random().int(u8);
+    var target: [max_block_size + 64]u8 = undefined;
+    var scratch = rig.scratch();
+    var dict: Dict = .empty;
+    var offset: usize = 0;
+    while (offset < source.len) {
+        const size = @min(@as(usize, 8192), source.len - offset);
+        _ = try writeBlock(
+            &rig.state,
+            &dict,
+            &scratch,
+            rig.params,
+            rig.tables(),
+            &source,
+            offset,
+            size,
+            &target,
+            offset + size == source.len,
+        );
+        offset += size;
+    }
+    var expected: xxh64.State = .init;
+    expected.update(&source);
+    try testing.expectEqual(expected.final(), rig.state.checksum.final());
+}

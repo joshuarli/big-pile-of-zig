@@ -1,0 +1,16 @@
+.{
+    .name = .{{name}},
+    .version = "0.0.0",
+    .minimum_zig_version = "0.16.0",
+    .dependencies = .{
+        .ziglint = .{
+            .url = "https://github.com/rockorager/ziglint/archive/refs/tags/v0.5.3.tar.gz",
+            .hash = "ziglint-0.5.3-t0bwLwHRBQC5VCdOCq3C7P-y81sE5PaDYJwnapDuPdWC",
+        },
+    },
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+    },
+}

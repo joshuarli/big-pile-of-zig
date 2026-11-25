@@ -1,0 +1,21 @@
+.{
+    .name = .encoding_comptime,
+    .version = "0.0.0",
+    .fingerprint = 0x195ccfd10352991f,
+    .minimum_zig_version = "0.16.0",
+    .dependencies = .{
+        // The package, from this checkout.
+        .encoding = .{ .path = "../.." },
+        // The arms' benchmark loop; the release bench/build.zig.zon pins.
+        .testingx = .{
+            .url = "https://baskingspot.dev/testingx/v0.4.0.tar.gz",
+            .hash = "testingx-0.4.0-ib95-2JkAwDVM639ma-akYafT4bdewLfpFaAEnLBzQXG",
+        },
+    },
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "arm.zig",
+        "size.zig",
+    },
+}

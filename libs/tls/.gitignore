@@ -1,0 +1,29 @@
+.direnv/
+.envrc.local
+.tmp/
+.zig-cache/
+zig-pkg/
+zig-out/
+.bench-cache/
+.terraform/
+*.tfstate
+*.tfstate.backup
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.ty_cache/
+*.py[cod]
+*.o
+*.asm
+.DS_Store
+
+# Generated docs site output
+docs/data/
+docs/themes/
+.wrangler/
+.dev.vars*
+
+# Local macOS probe scratch (binaries, per-run captures)
+.macprobe/
+docs/content/changelog.md
