@@ -3,8 +3,19 @@ set -eu
 cd "$(dirname "$0")/.."
 repo="$PWD"
 
-work="$repo/.work/tmp/consumer-isolated"
-rm -rf "$work"
+work=$(mktemp -d "${TMPDIR:-/tmp}/bpoz-consumer.XXXXXX")
+cleanup() {
+    status=$?
+    trap - EXIT INT TERM
+    if ! rm -rf "$work"; then
+        echo "consumer-check: could not remove $work" >&2
+        status=1
+    fi
+    exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 mkdir -p "$work/snapshot" "$work/packages"
 
 version=$(awk -F= '$1 == "version" { print $2; exit }' zig)
@@ -19,7 +30,7 @@ esac
 
 snapshot="$work/snapshot"
 if git -C "$repo" rev-parse --verify HEAD >/dev/null 2>&1; then
-    set -- libs vendor/zio scripts/export.py tests/consumer zig \
+    set -- libs scripts/export.py tests/consumer zig \
         toolchain/manifest.json toolchain/SHA256SUMS toolchain/zig.minisign.pub \
         "toolchain/$archive" "toolchain/$archive.minisig"
     git -C "$repo" archive --format=tar HEAD "$@" | tar -x -C "$snapshot"
@@ -34,7 +45,6 @@ snapshot = Path(sys.argv[2])
 archive = sys.argv[3]
 ignore = shutil.ignore_patterns('.zig-cache', 'zig-cache', 'zig-out', '.zig-out', '__pycache__')
 shutil.copytree(repo / 'libs', snapshot / 'libs', ignore=ignore)
-shutil.copytree(repo / 'vendor' / 'zio', snapshot / 'vendor' / 'zio', ignore=ignore)
 shutil.copytree(repo / 'tests' / 'consumer', snapshot / 'tests' / 'consumer')
 (snapshot / 'scripts').mkdir()
 shutil.copy2(repo / 'scripts' / 'export.py', snapshot / 'scripts' / 'export.py')
@@ -51,7 +61,7 @@ python3 "$snapshot/scripts/export.py"
 diff -r "$work/first-export" "$snapshot/zig-out/export"
 rm -rf "$work/first-export"
 
-for pkg in aho-corasick bencode fastmem pg quic stdx testingx tls tracy; do
+for pkg in aho-corasick bencode fastmem pg quic stdx tls tracy; do
     cp -R "$snapshot/zig-out/export/$pkg" "$work/packages/$pkg"
     cmp "$snapshot/libs/$pkg/build.zig" "$work/packages/$pkg/build.zig"
 done
@@ -73,6 +83,13 @@ run_zig() {
             "$work/compiler/zig" "$@"
     )
 }
+
+echo "== stdx configure without testingx =="
+if [ -e "$work/packages/testingx" ]; then
+    echo "consumer-check: testingx entered the acquired closure" >&2
+    exit 1
+fi
+run_zig build stdx-probe
 
 echo "== external consumer build: leaf, diamond, quic-io, configured tracy =="
 run_zig build

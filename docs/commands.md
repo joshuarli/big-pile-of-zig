@@ -32,7 +32,7 @@ tests. HTTP also provides filtered integration and end-to-end lanes.
 `verify` checks unsupported selections and prints the build summary for each
 required lane.
 
-`./zig build export` writes generated consumer packages to `zig-out/export/`.
+`./zig build export` copies production consumer packages to `zig-out/export/`.
 `./zig build export-check` builds an external consumer from a copied closure.
 `./zig build offline-check` runs the documented build, test, lint, docs,
 graph, HTTP corpus replay and export lanes from a committed checkout under

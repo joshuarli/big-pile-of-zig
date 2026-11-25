@@ -34,6 +34,19 @@ pub fn build(b: *std.Build) void {
             },
         }),
     });
+    const stdx_probe = b.addExecutable(.{
+        .name = "consumer-stdx-probe",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/stdx_probe.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{
+                .{ .name = "stdx", .module = b.dependency("stdx", args).module("stdx") },
+            },
+        }),
+    });
+    b.step("stdx-probe", "Compile stdx without its development dependency").dependOn(&stdx_probe.step);
+
     b.installArtifact(exe);
     const run = b.addRunArtifact(exe);
     b.step("run", "Run the native consumer proof").dependOn(&run.step);

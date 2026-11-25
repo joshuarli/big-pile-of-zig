@@ -7,9 +7,7 @@ monorepo.
 ## Exported packages
 
 `python3 scripts/export.py` (or `./zig build export`) writes one directory per
-library under `zig-out/export/<name>/`, plus the `zio` package that `grpc`'s
-real build script resolves while configuring its development benchmark wiring.
-Each package contains:
+library under `zig-out/export/<name>/`. Each package contains:
 
 - the source package's real `build.zig`, copied byte for byte,
 - its production `src/` tree,
@@ -26,19 +24,20 @@ only paths copied into the export. Test fixtures, benchmarks, examples,
 documentation, toolchain archives, caches, the root launcher, and unrelated
 libraries are absent.
 
-Most library build scripts continue into development wiring after registering
-their production modules. Because Zig resolves a local lazy dependency when the
-build script calls `lazyDependency` or `dependencyLazy`, a consumer closure can
-need configure-time dependencies such as `testingx` even though no consumer
-artifact compiles them. `text` is the exception for the Unicode database: its
-`ucd` dependency is only resolved under the regeneration and conformance
-options, so its rewritten `../ucd` path is deliberately dangling in a consumer
-closure. Exporting `zio` is the same configure-time accommodation for `grpc`;
-it does not make zio part of the `grpc` module's production compile graph.
+Every library checkout carries an empty `.development` marker at its package
+root. Its real build script registers production modules, production options,
+and production compile-time inputs first, then inspects that marker. Development
+test, benchmark, fuzz, example, demo, probe, corpus, and conformance wiring runs
+only when the marker exists. The exporter never copies it, so an exported build
+returns before resolving `testingx` or any other development-only lazy package.
+`text`'s Unicode database dependency is behind regeneration and conformance
+development wiring, so its rewritten `../ucd` path is never resolved by an
+ordinary consumer. grpc's `zio` integration benchmark dependency is likewise
+development-only and is not exported merely to satisfy configure.
 
-25 packages are generated, about 29 MiB on disk on this host. A consumer selects
-only the packages it needs, including configure-time lazy dependencies that the
-selected real build scripts resolve.
+24 packages are generated, about 26 MiB on disk on this host. A consumer selects
+only the packages it needs for production modules. Lazy markers remain in the
+manifest because development checkouts use the same real build scripts.
 
 ## Measured acquisition
 
@@ -50,11 +49,13 @@ launcher extracts and verifies its own payload; the consumer does not execute
 the development checkout's compiler path.
 
 The check copies `aho-corasick`, `bencode`, `fastmem`, `pg`, `quic`, `stdx`,
-`testingx`, `tls`, and `tracy` into an isolated closure and builds the fixture
-under `tests/consumer` with empty Zig caches. It proves:
+`tls`, and `tracy` into an isolated closure outside the development checkout,
+deliberately omits `testingx`, and builds the fixture under `tests/consumer`
+with empty Zig caches. It proves:
 
 - a dependency-free production leaf (`aho-corasick`),
 - a shared-dependency diamond (`bencode` and `pg` both use `stdx`),
+- exported `stdx` compilation with its `../testingx` package absent,
 - `fastmem.copy` and `fastmem.set` execution on macOS arm64,
 - a `fastmem` cross-compile for x86_64 Linux, including its dispatch objects,
 - importing the `quic-io` module,
@@ -65,9 +66,12 @@ under `tests/consumer` with empty Zig caches. It proves:
 The TLS lane needs the same host libcrypto and pkg-config installation as the
 development TLS OpenSSL lane. On this host the selected closure builds with 458
 files, **9028 KiB** acquired. Checks reject any `../..` escape in exported
-manifests, any top-level `toolchain/`, `libs/`, `tests/`, `bench/`, or `benchmarks/`
-directory in a package, and any compiler archive or `zig` executable in the
-acquired set.
+manifests, any top-level `toolchain/`, `libs/`, `tests/`, `bench/`, or
+`benchmarks/` directory in a package, and any compiler archive or `zig`
+executable in the acquired set. The top-level check does not reject
+implementation-adjacent files inside a copied production `src/` tree, such as
+`fastmem/src/tests/` or `tls/src/bench/`; those are part of the package's real
+source tree, not monorepo development payload.
 
 The exported packages use relative path dependencies, which is the vendoring
 route for a public consumer of a private development repository. Publishing

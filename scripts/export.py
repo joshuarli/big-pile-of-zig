@@ -270,9 +270,6 @@ def main(out: Path = OUT) -> None:
         shutil.rmtree(out)
     out.mkdir(parents=True)
     packages = sorted(path for path in (ROOT / 'libs').iterdir() if (path / 'build.zig.zon').is_file())
-    zio = ROOT / 'vendor' / 'zio'
-    if (zio / 'build.zig.zon').is_file():
-        packages.append(zio)
     manifest = {}
     for pkg in packages:
         manifest[pkg.name] = export_package(pkg, out)
