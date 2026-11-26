@@ -5,12 +5,37 @@
 //! document that breaks TOML 1.1.0. The writer emits TOML 1.0.0, so a 1.0
 //! parser reads its output, and the parser reads that output back to an equal
 //! tree.
+//!
+//! `parseToEvents` offers the same read as a flat event sequence, with the
+//! `Event`, `Sink`, `EventList` and `Diagnostics` shape `libs/json` uses.
+//! `checkXshPolicy` then applies the two representation differences XSH has
+//! from TOML: calendar values are not representable, and a non-finite float
+//! is an overflow.
 
 const std = @import("std");
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const testing = std.testing;
 const ArenaAllocator = std.heap.ArenaAllocator;
+
+/// An event reader with the same shape as `libs/json`'s reader.
+pub const events = @import("events.zig");
+/// One token in a TOML event sequence.
+pub const Event = events.Event;
+/// A sink that receives events in document order.
+pub const Sink = events.Sink;
+/// An owned, flat sequence of events.
+pub const EventList = events.EventList;
+/// Budgets for one event read.
+pub const EventOptions = events.Options;
+/// What an event read can fail with.
+pub const EventError = events.Error;
+/// The stable classification of a read failure.
+pub const Kind = Diagnostics.Kind;
+/// Read one document into an owned event sequence.
+pub const parseToEvents = events.parseToEvents;
+/// Apply XSH's calendar and non-finite-float policy to an event sequence.
+pub const checkXshPolicy = events.checkXshPolicy;
 
 /// An array, with its elements in document order.
 pub const Array = @import("value.zig").Array;
@@ -377,6 +402,10 @@ test "writer round-trips a document" {
     defer second.deinit();
 
     try testing.expect(Value.eql(first.root, second.root));
+}
+
+test {
+    _ = @import("events.zig");
 }
 
 /// `s` repeated `n` times. Zig 0.17 removed the `**` array-repeat operator.

@@ -24,11 +24,19 @@ defer document.deinit();
 
 The API is pre-1.0: pin a version, and expect it to move.
 
+The event reader is checked against the TOML cases XSH accepts at
+`88c37ad65c5261e6b0ca11ace62347496119a425`. Multiline inline tables, `\e` and
+`\xHH` escapes, times without seconds and arrays of tables reach the sink as
+events. XSH differs from the TOML grammar in two ways: it has no calendar value,
+and a non-finite float is an overflow. `checkXshPolicy` is where those two
+differences live; the tree parser stays spec-compliant.
+
 ## What is in it
 
 - [Reading a document](https://baskingspot.dev/toml/#reading-a-document): `parseFromSlice` returns a `Document`; a broken document is `error.SyntaxError`, and `Diagnostics` says where.
 - [The value tree](https://baskingspot.dev/toml/#the-value-tree): `Value`, `Table`, and `Array`, with tables in document order and all four datetime forms.
 - [Writing a document](https://baskingspot.dev/toml/#writing-a-document): `stringify` emits TOML 1.0.0 that parses back to an equal tree, quoting keys only when the bare form cannot carry them.
+- Reading events: `parseToEvents(allocator, source, .{}, &diagnostics)` returns an `EventList` with the same shape as `libs/json`'s reader. `Event` adds a `datetime` arm; tables are `object_begin`/`object_end`. `checkXshPolicy(source, events, &diagnostics)` applies XSH's representation policy and returns `error.UnsupportedValue` for a calendar value or `error.Overflow` for a non-finite float. Duplicate keys, integer overflow and nesting limits are classified in `Diagnostics.kind` as `duplicate_key`, `overflow` and `limit`.
 - [Conformance](https://baskingspot.dev/toml/#conformance): 218 valid and 502 invalid documents from the `toml-test` 1.1.0 list, run by `just test`.
 - [Limits](https://baskingspot.dev/toml/#limits): a writer that drops comments and extra whitespace, and stays inside TOML 1.0.0.
 

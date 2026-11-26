@@ -1,0 +1,8 @@
+.{
+    .origin = "tests/xsh/schema-validation-boundaries.xsh::test_decoded_tables_and_objects_require_as_string_keyed_maps",
+    .status = 0,
+    .stdout_hex = "7b2261223a7b2273697a65223a317d2c2262223a7b2273697a65223a327d7d0a71756f74656420706f727420736368656d61206572726f720a",
+    .stderr_hex = "",
+    .effects = .{
+    },
+}

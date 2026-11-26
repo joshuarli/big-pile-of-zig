@@ -5,6 +5,14 @@ All notable changes to toml are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `parseToEvents`, `Event`, `Sink`, `EventList`, `EventOptions` and
+  `checkXshPolicy` give TOML the event interface `libs/json` has, including the
+  `datetime` arm and XSH's calendar and non-finite-float policy.
+- `Diagnostics.kind` classifies duplicate keys, overflow and limit failures for
+  callers that map a parse error to a stable variant.
+
 ## [0.3.0] - 2026-11-16
 
 ### Changed
