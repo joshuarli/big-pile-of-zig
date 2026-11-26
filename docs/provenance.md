@@ -138,3 +138,46 @@ approval for that pull request.
 Donor code imported for the XSH campaign (`docs/roadmap.md`) is different. It is
 a snapshot that becomes code maintained here and is modified freely. An upstream
 draft for a donor is prepared only when the fix is clearly valuable upstream.
+
+## Campaign donor imports
+
+Donors are recorded in the `donors` array of `provenance.json`. Each entry has
+`name`, `url`, `commit`, `license`, `notices`, `destination`, `included_paths`,
+`excluded_paths` and `fixture_budget`. `license` names the upstream license file,
+its SPDX identifier and the SHA-256 of the pinned file, so the import can verify
+the exact bytes it copied. `notices` lists further upstream notice files that
+must exist at the pinned commit. `included_paths` are copied verbatim;
+`excluded_paths` are documented and must not overlap them. `fixture_budget`
+records the byte cap and the included paths counted against it; the default cap
+is 5 MiB per donor, and a larger cap must name the ticket that permits it.
+
+The import procedure is:
+
+1. Add the donor entry to `provenance.json` with every field above.
+2. Run `python3 ./scripts/import-donor.py <name>`. The script fetches the pinned
+   commit into `.work/imports/<repo>`, checks out that commit, verifies the
+   license hash, notices and fixture budget, then replaces the destination with
+   only the included paths. Re-running it is idempotent: it restores the clone
+   to the pinned commit and writes the same bytes. It refuses to overwrite
+   unmanaged files already in the destination, so port work cannot be silently
+   clobbered.
+3. Verify the imported tree, then commit it as
+   `chore(import): snapshot <donor> at <short-sha>`.
+4. Run the donor's own tests, then port and register the library in later
+   commits as described in `docs/roadmap.md`.
+
+The import writes a `.donor` marker at the destination root holding one line,
+`<name> <commit>`. `scripts/check.sh` uses it to catch a donor tree with no
+provenance entry, and checks each declared donor for its destination, marker,
+license file and every included path. Removing a license or deleting a donor
+entry therefore fails `./zig build check`.
+
+`deatil/zig-sm3` is the worked example: pinned at
+`2d7ae4cfcc608eeac99436d3605e07af12495533`, it keeps `LICENSE`, `README.md` and
+`src/sm3.zig` under `libs/digest`, excludes the upstream build files and CI
+configuration, and carries no fixtures.
+
+```
+python3 ./scripts/import-donor.py deatil/zig-sm3
+./zig build check
+```
