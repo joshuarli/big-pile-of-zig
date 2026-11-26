@@ -57,15 +57,6 @@ Next: 73
 - **Fix with:** none
 - **Effort:** M
 
-### BPOZ-28 · P2 · No executable record of XSH behavior exists for libraries to qualify against
-
-- **Area:** XSH campaign M1
-- **Where:** xsh@88c37ad:tests/xsh/stdlib/; xsh@88c37ad:tests/runtime/; xsh@88c37ad:tests/fs_transfer/; xsh@88c37ad:docs/SPEC.md; ~/repos/laputa-systems/xsh
-- **Problem:** Campaign tickets name XSH requirements in prose. Without fixtures captured from XSH itself, an agent cannot tell whether a library matches XSH, and qualification drifts to whatever the agent believes.
-- **Recommendation:** Add scripts/xsh-oracle.sh: build Rust XSH at the roadmap baseline in a scratch worktree of ~/repos/laputa-systems/xsh, run a probe .xsh script and record stdout, stderr, exit status and listed filesystem effects. Store cases as tests/xsh-contract/<lib>/<case>/ with probe.xsh, inputs, expected.zon and an origin field naming the XSH test or spec section. Add a testingx helper that loads cases. Acceptance: rerunning the oracle reproduces committed cases byte for byte, and a pilot set of digest cases (fixed inputs through each hash) loads and passes in a BPZ test.
-- **Fix with:** architect
-- **Effort:** M
-
 ### BPOZ-30 · P2 · Fault injection and deterministic test utilities are missing for failure-path qualification
 
 - **Area:** XSH campaign M1
