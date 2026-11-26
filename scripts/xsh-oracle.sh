@@ -145,18 +145,21 @@ for argument in "$@"; do
     ''|*[!0-9]*) die "bad exit status recorded for $lib/$name" ;;
   esac
 
+  stdout_hex=$(hex_file "$run_dir/stdout")
+  stderr_hex=$(hex_file "$run_dir/stderr")
   {
     printf '.{\n'
     printf '    .origin = "%s",\n' "$origin"
     printf '    .status = %s,\n' "$status"
-    printf '    .stdout_hex = "%s",\n' "$(hex_file "$run_dir/stdout")"
-    printf '    .stderr_hex = "%s",\n' "$(hex_file "$run_dir/stderr")"
+    printf '    .stdout_hex = "%s",\n' "$stdout_hex"
+    printf '    .stderr_hex = "%s",\n' "$stderr_hex"
     printf '    .effects = .{\n'
     for effect in $effects; do
       [ -f "$run_dir/$effect" ] ||
         die "listed effect was not created: $lib/$name/$effect"
+      effect_hex=$(hex_file "$run_dir/$effect")
       printf '        .{ .path = "%s", .content_hex = "%s" },\n' \
-        "$effect" "$(hex_file "$run_dir/$effect")"
+        "$effect" "$effect_hex"
     done
     printf '    },\n'
     printf '}\n'

@@ -80,7 +80,8 @@ fn casePath(alloc: std.mem.Allocator, root: []const u8, lib: []const u8, name: [
 }
 
 /// Load one case. `root` is the repository root; pass "." when the test runs
-/// from that root. The returned strings and slices are owned by `alloc`.
+/// from that root. Allocated content is owned by `alloc`; `Case.lib` and
+/// `Case.name` alias the `lib` and `name` arguments and must outlive the case.
 pub fn load(
     alloc: std.mem.Allocator,
     io: std.Io,
