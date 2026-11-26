@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 84
+Next: 85
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -101,6 +101,15 @@ Next: 84
 - **Recommendation:** Make M1 exercise real reader-backed incremental behavior with no consumption at construction, bounded lookahead, first record before EOF, late malformed failure, backpressure and cleanup after early drop. Make M3 feed DNS into the connection, apply trust admission to the actual peer chain, carry one absolute deadline, run overlapping h2 streams and cancel one mid-body while a sibling continues, and verify changed peer identity and partial extraction cleanup. Audit success text against observable assertions and separate disconnected component checks from composed-transfer evidence.
 - **Fix with:** code
 - **Effort:** L
+
+### BPOZ-84 · P2 · Linux walk unit lane crashes on null value in the invalid-UTF-8 names case
+
+- **Area:** XSH foundation repair
+- **Where:** libs/walk/tests/test_walk.zig:123
+- **Problem:** On native linux/arm64 the full test-unit -Dmodule=walk lane fails at test_walk.zig:123 with 'attempt to use null value' in the pre-existing unicode and invalid-UTF-8 names case. Observed on both 36227dae and the BPOZ-74 fix; the xsh_contract root still passes. This is an unrelated existing failure that must remain visible and cannot be removed from coverage to obtain a green result.
+- **Recommendation:** Find the null dereference, fix it without weakening the case, and prove the full walk lane passes on native Linux and macOS. Keep the failing case in coverage and record its disposition.
+- **Fix with:** code
+- **Effort:** S
 
 ### BPOZ-15 · P3 · Archive-based consumer route with URL and hash is unverified
 
