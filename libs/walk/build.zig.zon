@@ -1,0 +1,22 @@
+.{
+    .name = .walk,
+    .version = "0.1.0",
+    .fingerprint = 0x8d917a5521019cf4,
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{
+        .rootfs = .{ .path = "../rootfs" },
+        .zio = .{ .path = "../../vendor/zio" },
+    },
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+        "tests",
+        "test",
+        "donor",
+        "rust",
+        "include",
+        "LICENSE",
+        "README.md",
+    },
+}

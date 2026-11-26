@@ -9,6 +9,7 @@ child process.
 ./zig build check
 ./zig build test-unit
 ./zig build test-unit -Dmodule=stdx
+./zig build test-unit -Dmodule=walk
 ./zig build test-unit -Dmodule=posix-regex
 ./zig build test-unit -Dmodule=process
 ./zig build test-unit -Dmodule=dirs
@@ -194,6 +195,18 @@ metadata, and platform long-double parse and format observations. The DST gap
 probe normalizes either host resolution to one token; the long-double probe
 avoids precision-dependent output, and the target-specific facts are asserted
 in `libs/datetime/tests/platform_tests.zig`.
+
+The `walk` cases under `tests/xsh-contract/walk` are replayed against the
+descriptor-backed walker and glob engine by
+`./zig build test-unit -Dmodule=walk`. That lane also runs the 78-pattern
+Git differential corpus ported from zlob and the raw-byte API checks.
+Use `./scripts/xsh-oracle.sh check tests/xsh-contract/walk` to verify only
+those four recordings; the unfiltered oracle also visits pre-existing cases.
+The nested `tests/xsh-contract/walk/linux-fixture/non-utf8-byte-name` case is recorded
+from the Linux Alpine lane with genuinely ill-formed UTF-8 filenames; its
+replay runs on Linux and skips loudly on macOS. On Linux, create the names
+from `inputs/names.hex` before `xsh-oracle.sh check`; the walk unit lane
+creates them itself.
 
 The `rootfs` unit lane runs `libs/rootfs/tests/root_test.zig` (symlink
 planting and a concurrent swap race), `publication_test.zig` (a shakedown

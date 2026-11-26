@@ -1,0 +1,4 @@
+.{
+    .origin = "tests/xsh/stdlib/path_glob.xsh::test_path_glob_matches_below_the_receiver++test_path_rglob_matches_at_any_depth_in_byte_order++test_path_glob_rejects_patterns_that_are_not_relative",
+    .effects = .{},
+}

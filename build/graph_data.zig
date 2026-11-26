@@ -49,6 +49,7 @@ pub const edges = [_]Edge{
     .{ .name = "trust", .deps = &.{"tls"} },
     .{ .name = "uring", .deps = &.{"testingx"} },
     .{ .name = "utf", .deps = &.{"testingx"} },
+    .{ .name = "walk", .deps = &.{"rootfs", "zio"} },
     .{ .name = "websocket", .deps = &.{"http", "testingx"} },
     .{ .name = "yaml", .deps = &.{} },
     .{ .name = "ziglint", .deps = &.{} },

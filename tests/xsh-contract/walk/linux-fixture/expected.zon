@@ -1,0 +1,8 @@
+.{
+    .origin = "tests/xsh/stdlib/path_glob.xsh::test_path_rglob_matches_at_any_depth_in_byte_order+xsh@88c37ad+src/runtime/eval.rs::glob_pattern_components",
+    .status = 0,
+    .stdout_hex = "3730366336313639366532653734373837340a363236313634326466663264666532653734373837340a0a",
+    .stderr_hex = "",
+    .effects = .{
+    },
+}
