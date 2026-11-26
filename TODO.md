@@ -75,15 +75,6 @@ Next: 73
 - **Fix with:** reference-parity
 - **Effort:** M
 
-### BPOZ-44 · P2 · Diff and patch with git headers and rooted application are missing
-
-- **Area:** XSH campaign M1
-- **Where:** xsh@88c37ad:src/modules/diff.rs; xsh@88c37ad:src/modules/patch.rs; xsh@88c37ad:tests/xsh/stdlib/diff.xsh; xsh@88c37ad:tests/xsh/stdlib/patch.xsh; pedronaugusto/parallax@6a2e6d1:src
-- **Problem:** XSH computes diffs and applies unified and git patches with modes, renames and rooted publication. No library here does.
-- **Recommendation:** Create libs/patch from parallax's diff, unified output and patch parsing. Add git extended-header policy and application through libs/rootfs publication. Acceptance: parallax's git and GNU patch reference corpora pass, and ported diff and patch cases pass, including a rejected hunk that leaves the target unchanged.
-- **Fix with:** reference-parity
-- **Effort:** M
-
 ### BPOZ-47 · P2 · Calendar, time zone, locale and numeric formatting adapters are missing
 
 - **Area:** XSH campaign M1
