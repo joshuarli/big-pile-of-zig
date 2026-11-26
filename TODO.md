@@ -84,15 +84,6 @@ Next: 73
 - **Fix with:** none
 - **Effort:** S
 
-### BPOZ-53 · P3 · bzip2 encoding and decoding are missing
-
-- **Area:** XSH campaign M2
-- **Where:** xsh@88c37ad:crates/xsh-archive/src/compression.rs; pmarreck/bzip2z@ba7990d:src
-- **Problem:** XSH encodes and decodes bzip2 at levels 1-9 with concatenated streams. libs/compress has no bzip2.
-- **Recommendation:** Import bzip2z's single-threaded core into libs/compress without its CLI, progress or threading code, migrated to Zig 0.17.1. Acceptance: reference bzip2 round trips in both directions at every level; concatenated and randomized-block fixtures decode; ported cases pass.
-- **Fix with:** reference-parity
-- **Effort:** M
-
 ### BPOZ-57 · P3 · Codecs lack independent differential fuzzing
 
 - **Area:** XSH campaign M2
