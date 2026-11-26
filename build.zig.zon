@@ -9,6 +9,7 @@
         .bencode = .{ .path = "libs/bencode" },
         .cli = .{ .path = "libs/cli" },
         .compress = .{ .path = "libs/compress" },
+        .digest = .{ .path = "libs/digest" },
         .encoding = .{ .path = "libs/encoding" },
         .fastmem = .{ .path = "libs/fastmem" },
         .grpc = .{ .path = "libs/grpc" },

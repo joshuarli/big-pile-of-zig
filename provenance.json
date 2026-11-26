@@ -2418,6 +2418,58 @@
           "testdata/zip/python-store.zip.manifest"
         ]
       }
+    },
+    {
+      "name": "jcollie/zig-passlib",
+      "url": "https://git.jcollie.dev/jeff/zig-passlib.git",
+      "commit": "21058855110f88a3b4e5b9fe04cad0a999142cf0",
+      "license": {
+        "file": "LICENSES/MIT.txt",
+        "spdx": "MIT",
+        "sha256": "c7adfd4cdddb9b8794b558679af4c292840300715ba734ed7fbb48d91fb6403f",
+        "spdx_basis": "MIT License title and copyright in LICENSES/MIT.txt"
+      },
+      "notices": [
+        "README.md",
+        "REUSE.toml"
+      ],
+      "destination": "libs/digest/src/passlib",
+      "included_paths": [
+        "LICENSES/MIT.txt",
+        "README.md",
+        "REUSE.toml",
+        "src/encoding.zig",
+        "src/handler.zig",
+        "src/schemes/des_crypt.zig",
+        "src/schemes/md5_crypt.zig",
+        "src/schemes/sha2_crypt.zig",
+        "tests/vectors/known.zon"
+      ],
+      "excluded_paths": [
+        ".forgejo/",
+        ".gitignore",
+        "build.zig",
+        "build.zig.zon",
+        "build.zig.zon.nix",
+        "flake.lock",
+        "flake.nix",
+        "package.nix",
+        "src/python.zig",
+        "src/registry.zig",
+        "src/root.zig",
+        "src/saslprep.zig",
+        "src/unicode_case.zig",
+        "tests/fuzz.zig",
+        "tests/vectors.zig",
+        "tests/vectors/generated.zon",
+        "tools/"
+      ],
+      "fixture_budget": {
+        "max_bytes": 5242880,
+        "paths": [
+          "tests/vectors/known.zon"
+        ]
+      }
     }
   ],
   "brand": {

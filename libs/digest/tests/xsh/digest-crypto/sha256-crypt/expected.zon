@@ -1,0 +1,9 @@
+.{
+    .origin = "tests/xsh/stdlib/auth.xsh::test_applet_auth_helpers_and_sessions",
+    .status = 0,
+    .stdout_hex = "7368613235362d637279707420747275650a",
+    .stderr_hex = "",
+    .effects = .{
+        .{ .path = "effects/crypto.txt", .content_hex = "7368613235362d637279707420747275650a" },
+    },
+}

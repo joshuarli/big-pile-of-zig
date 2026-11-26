@@ -1,0 +1,3 @@
+# The pinned zig-sm3 donor snapshot is verbatim, not maintained source, so
+# the repository lint rules do not apply to it.
+sm3.zig

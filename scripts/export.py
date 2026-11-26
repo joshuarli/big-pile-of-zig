@@ -247,7 +247,7 @@ def parse_manifest(zon_path: Path) -> tuple[str, list[Token], dict[int, int], li
 def rewritten_path(pkg: Path, raw_path: str, lazy: bool, zon_path: Path) -> str:
     source = (pkg / raw_path).resolve()
     libs = (ROOT / 'libs').resolve()
-    if source.parent == libs:
+    if source.parent == libs or source == (ROOT / 'vendor' / 'zio').resolve():
         return f'../{source.name}'
     if not lazy:
         raise ValueError(f'production dependency escapes libs/: {zon_path}: {raw_path}')
