@@ -38,8 +38,11 @@ These rules came from the consolidation and still govern changes:
   configurations never merge.
 - **The checkout is not the distribution unit.** External consumers acquire only
   generated packages and their production dependencies (`docs/consumer-export.md`).
-- **Honest backend status.** Native crypto stays a development backend until
-  evidence qualifies it. A missing prerequisite reports not-run, never pass.
+- **Honest backend status.** Native crypto is the root default and the only
+  production backend; libcrypto-family backends are test oracles and are
+  refused in release profiles. Measured evidence and its limits live in
+  `libs/tls/QUALIFICATION_EVIDENCE.md`. A missing prerequisite reports
+  not-run, never pass.
 - **Independent oracles stay independent.** An encoder or decoder oracle is never
   replaced by a roundtrip through this repository.
 
@@ -70,7 +73,15 @@ docgen -> cli, stdx
 ```
 
 The generated root build passes one `crypto` backend to `tls`, `quic`, `http` and
-`grpc`, keeping those four on the same TLS package identity.
+`grpc`, keeping those four on the same TLS package identity. The default is
+`native`; `-Dcrypto=auto`, `openssl`, `aws-lc` and `boringssl` select test
+oracles and are refused when the root build configures a release profile.
+
+`./zig build qualification-all` runs the native qualification lanes: Wycheproof
+and CAVP replay, a differential against the pinned `graviola` oracle,
+dudect-style timing tests, primitive throughput and in-memory TLS 1.3 handshake
+cost. The Rust oracle is imported at a pinned commit under
+`tools/qualification/graviola` and is never linked into a shipped package.
 
 ## Host and backend matrix
 
@@ -91,8 +102,10 @@ environment-bound failures recorded in the run evidence: the `testingx` PMU
 counter test panics where the container exposes no performance counters, and
 `offline-check` is macOS-only because it sandboxes through `sandbox-exec`.
 
-Native crypto remains a development backend. A production-intended backend needs a
-pinned local OpenSSL or AWS-LC package; this checkout does not vendor one.
+Native crypto is the production backend and the default in every root profile;
+the host matrix rows naming OpenSSL or AWS-LC describe test-oracle
+prerequisites, not production dependencies. The measured primitive, timing and
+handshake evidence is in `libs/tls/QUALIFICATION_EVIDENCE.md`.
 
 ## Consumer packages
 

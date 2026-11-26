@@ -41,10 +41,11 @@ pub const capabilities = struct {
     pub const server_secp256r1_mlkem768 = true;
     pub const server_secp384r1_mlkem1024 = false;
 
-    // CertificateVerify uses in-tree ECDSA and verification-only RSA-PSS.
-    // Chain verification also accepts RSA PKCS#1 v1.5. Ed25519 remains a
-    // chain-signature scheme, not a CertificateVerify scheme.
+    // CertificateVerify uses in-tree ECDSA, verification-only RSA-PSS, and
+    // PureEdDSA over the exact RFC 8446 §4.4.3 signed content. Chain
+    // verification also accepts RSA PKCS#1 v1.5.
     pub const certificate_verify_schemes: []const SignatureScheme = &.{
+        .ed25519,
         .ecdsa_secp256r1_sha256,
         .ecdsa_secp384r1_sha384,
         .rsa_pss_rsae_sha256,
@@ -927,6 +928,13 @@ pub fn signatureSign(
         else => {},
     }
     return switch (key) {
+        .ed25519_private => |*keypair| switch (scheme) {
+            .ed25519 => ed25519.sign(keypair, msg, out) catch |err| switch (err) {
+                error.BufferTooShort => error.BufferTooShort,
+                error.SigningFailed => error.LibcryptoFailed,
+            },
+            else => error.LibcryptoFailed,
+        },
         .p256_private => |*secret| switch (scheme) {
             .ecdsa_secp256r1_sha256 => signatureSignEcdsa(
                 P256,

@@ -583,6 +583,7 @@ fn verifySignedContent(
     const P256 = std.crypto.ecc.P256;
     const P384 = std.crypto.ecc.P384;
     return switch (scheme) {
+        .ed25519 => verifyEd25519(pub_key, signed_content, sig),
         .ecdsa_secp256r1_sha256 => verifyEcdsa(P256, Sha256, pub_key, signed_content, sig),
         .ecdsa_secp384r1_sha384 => verifyEcdsa(P384, Sha384, pub_key, signed_content, sig),
         .rsa_pss_rsae_sha256 => verifyRsaPss(Sha256, pub_key, signed_content, sig),
@@ -590,6 +591,22 @@ fn verifySignedContent(
         .rsa_pss_rsae_sha512 => verifyRsaPss(Sha512, pub_key, signed_content, sig),
         else => error.UnsupportedSignatureScheme,
     };
+}
+
+/// RFC 8446 §4.2.3 and RFC 8032 §5.1.7 — Ed25519 signs the 64-byte context
+/// plus transcript hash directly, with no prehash. The certificate's
+/// SubjectPublicKey bits are the raw 32-byte key.
+fn verifyEd25519(pub_key: []const u8, signed_content: []const u8, sig: []const u8) VerifyError!void {
+    if (pub_key.len != std.crypto.sign.Ed25519.PublicKey.encoded_length or
+        sig.len != std.crypto.sign.Ed25519.Signature.encoded_length)
+        return error.InvalidEncoding;
+    const key = std.crypto.sign.Ed25519.PublicKey.fromBytes(
+        pub_key[0..std.crypto.sign.Ed25519.PublicKey.encoded_length].*,
+    ) catch return error.InvalidEncoding;
+    const parsed = std.crypto.sign.Ed25519.Signature.fromBytes(
+        sig[0..std.crypto.sign.Ed25519.Signature.encoded_length].*,
+    );
+    parsed.verify(signed_content, key) catch return error.SignatureVerificationFailed;
 }
 
 /// RFC 8446 §4.2.3 — ECDSA over the curve the scheme names. The key is the
@@ -859,6 +876,10 @@ fn chainLeafDer() []const u8 {
 fn ed25519CertDer() []const u8 {
     // ziglint-ignore: Z028
     return &@import("fixtures").ed25519_cert_der;
+}
+fn ed25519CvCertDer() []const u8 {
+    // ziglint-ignore: Z028
+    return &@import("fixtures").ed25519_cv_cert_der;
 }
 fn chainIntermediateDer() []const u8 {
     // ziglint-ignore: Z028
@@ -2686,6 +2707,51 @@ test "verifySignature: valid ECDSA P-256 signature" {
     }));
     var cv_buf: [512]u8 = undefined;
     try verifyServerSignature(buildCvMsg(&cv_buf, fixtureCvSig()), pub_key, &test_transcript_hash);
+}
+
+// RFC 8446 §4.4.3 and RFC 8032 §5.1.7 — Ed25519 CertificateVerify signs the
+// context octets plus transcript hash directly. The production native backend
+// advertises the scheme; the libcrypto backends do not, so the case skips
+// there rather than asserting a capability they deliberately omit.
+test "verifySignature: Ed25519 CertificateVerify accepts a genuine signature and rejects a tamper" {
+    if (comptime !@import("crypto/backend.zig").supportsCertificateVerifyScheme(.ed25519))
+        return error.SkipZigTest;
+    const native_sign = @import("crypto/backend_native.zig");
+    var key = try native_sign.privateKeyFromPem(@import("fixtures").ed25519_key_pem);
+    defer native_sign.freeEcKey(&key);
+    try testing.expectEqual(
+        SignatureScheme.ed25519,
+        try native_sign.keyScheme(key),
+    );
+
+    var content: [server_certificate_verify_context.len + 32]u8 = undefined;
+    @memcpy(content[0..server_certificate_verify_context.len], server_certificate_verify_context);
+    @memcpy(content[server_certificate_verify_context.len..], &test_transcript_hash);
+    var signature_buffer: [64]u8 = undefined;
+    const signature = try native_sign.signatureSign(
+        key,
+        .ed25519,
+        &content,
+        &signature_buffer,
+        .random,
+    );
+
+    var cert_buf: [1024]u8 = undefined;
+    const pub_key = try parse(buildCertMsg(&cert_buf, ed25519CvCertDer()), testPolicy(.{
+        .insecure_no_chain_anchor = true,
+        .now_sec = 1_795_686_883,
+        .host_name = "ed25519.server.test",
+    }));
+    var cv_buf: [128]u8 = undefined;
+    const cv = try encodeCertificateVerify(&cv_buf, .ed25519, signature);
+    try verifyServerSignatureWithSchemes(cv, pub_key, &test_transcript_hash, &.{.ed25519});
+
+    const tampered = cv_buf[0..cv.len];
+    tampered[tampered.len - 1] ^= 1;
+    try testing.expectError(
+        error.SignatureVerificationFailed,
+        verifyServerSignatureWithSchemes(tampered, pub_key, &test_transcript_hash, &.{.ed25519}),
+    );
 }
 
 // RFC 8446 §4.2.3 — rsa_pss_rsae_sha256 uses RSASSA-PSS with SHA-256,

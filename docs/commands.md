@@ -46,6 +46,12 @@ child process.
 VERIFY_EXECUTION=native ./zig build verify
 (cd libs/tls/conformance && ../../../zig build tls12-client -Dcrypto=native)
 (cd libs/tls/conformance && ../../../.work/tmp/venv/bin/python -m pytest -v -rs tests/test_tlsfuzzer_client.py)
+./zig build qualification-vectors
+./zig build qualification-differential
+./zig build qualification-timing
+QUALIFY_OPTIMIZE=ReleaseFast ./zig build qualification-bench
+QUALIFY_OPTIMIZE=ReleaseFast ./zig build qualification-handshake
+./zig build qualification-all
 ```
 
 The TLS conformance subproject invokes the same launcher by relative path. Its
@@ -490,6 +496,22 @@ donor corpus replay and the planted-defect proof. The corpus replay checks
 The planted-defect proof first requires a clean campaign to agree, then injects
 a one-byte decoder defect for zstd and gzip and requires the driver to report
 and minimize a reproducing disagreement for each.
+
+## Native crypto qualification
+
+The qualification lanes drive the production native primitives through
+`libs/tls/src/qualification.zig` and compare them with an imported Rust oracle.
+`tools/qualification/convert_vectors.py` converts the committed Wycheproof and
+CAVP files under `tests/qualification/vectors/` into the line protocol. Each
+lane writes its results under `.work/tmp/qualification/`. `qualification-vectors`
+reports pass, fail and skip counts; `qualification-differential` requires exact
+agreement on every record and fails on any disagreement. The timing lane runs a
+dudect-style fixed-versus-random secret test and fails when `|t| > 10`. The
+benchmark and handshake lanes should be run with `QUALIFY_OPTIMIZE=ReleaseFast`;
+their default Debug build is for smoke testing only. The graviola oracle is
+built with `cargo` into `.work/tmp/qualification/cargo-target`, never into the
+donor snapshot. Measured results and their limits are in
+`libs/tls/QUALIFICATION_EVIDENCE.md`.
 
 ## Auxiliary checks
 

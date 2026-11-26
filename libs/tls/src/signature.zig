@@ -384,10 +384,11 @@ test "PrivateKey.fromPemAuto: P-521 is rejected at load by the capability gate" 
     );
 }
 
-// RFC 8446 §4.2.3 — Ed25519 maps to the ed25519 scheme, but no backend
-// advertises it for CertificateVerify (it needs a one-shot EVP_DigestSign
-// flow the sign seam does not have), so the gate rejects at load (#112).
-test "PrivateKey.fromPemAuto: Ed25519 is rejected at load by the capability gate" {
+// RFC 8446 §4.2.3 — Ed25519 maps to the ed25519 scheme. The production native
+// backend advertises it for CertificateVerify and the auto loader must accept
+// the key; libcrypto backends still lack the one-shot EVP_DigestSign flow and
+// must keep rejecting it at load (#112, BPOZ-11).
+test "PrivateKey.fromPemAuto: Ed25519 follows the backend CertificateVerify gate" {
     const ed25519_key_pem = @import("fixtures").ed25519_key_pem;
     var backend_key = try backend.sign.privateKeyFromPem(ed25519_key_pem);
     defer backend.sign.freeKey(&backend_key);
@@ -395,10 +396,16 @@ test "PrivateKey.fromPemAuto: Ed25519 is rejected at load by the capability gate
         SignatureScheme.ed25519,
         try backend.sign.keyScheme(backend_key),
     );
-    try testing.expectError(
-        error.UnsupportedKeyScheme,
-        PrivateKey.fromPemAuto(ed25519_key_pem),
-    );
+    if (comptime backend.supportsCertificateVerifyScheme(.ed25519)) {
+        var key = try PrivateKey.fromPemAuto(ed25519_key_pem);
+        defer key.deinit();
+        try testing.expectEqual(SignatureScheme.ed25519, key.scheme);
+    } else {
+        try testing.expectError(
+            error.UnsupportedKeyScheme,
+            PrivateKey.fromPemAuto(ed25519_key_pem),
+        );
+    }
 }
 
 // RFC 8446 §4.2.3 defines ECDSA schemes only for secp256r1, secp384r1, and
