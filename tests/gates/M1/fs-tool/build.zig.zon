@@ -1,0 +1,11 @@
+.{
+    .name = .m1_fs_tool_gate_consumer,
+    .version = "0.0.0",
+    .fingerprint = 0x390008973cc1c414,
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{
+        .rootfs = .{ .path = "../packages/rootfs" },
+        .zio = .{ .path = "../packages/zio" },
+    },
+    .paths = .{ "build.zig", "build.zig.zon", "src" },
+}

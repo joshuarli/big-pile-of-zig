@@ -1,0 +1,11 @@
+.{
+    .name = .m1_supervisor_gate_consumer,
+    .version = "0.0.0",
+    .fingerprint = 0xcc63c199c02f7dbe,
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{
+        .process = .{ .path = "../packages/process" },
+        .zio = .{ .path = "../packages/zio" },
+    },
+    .paths = .{ "build.zig", "build.zig.zon", "src" },
+}

@@ -1,0 +1,165 @@
+//! M1 gate: a process supervisor built only from exported packages.
+//!
+//! It drains concurrent large stdout and stderr, joins a pipeline, signals a
+//! child and escalates cancellation, races several reapers against one status
+//! owner, and spawns under descriptor pressure. zio is the runtime. The only
+//! line printed on success is the one gate.sh asserts.
+
+const std = @import("std");
+const Io = std.Io;
+
+const process = @import("process");
+const zio = @import("zio");
+
+pub const std_options: std.Options = .{ .log_level = .err };
+
+const success_line = "gate M1: PASS; supervised pipeline with concurrent output signals races and descriptor pressure\n";
+
+fn timeout(ms: u64) Io.Timeout {
+    return .{ .duration = .{ .raw = .fromMilliseconds(@intCast(ms)), .clock = .awake } };
+}
+
+fn expectStrings(want: []const u8, got: []const u8) !void {
+    if (!std.mem.eql(u8, want, got)) return error.Mismatch;
+}
+
+fn concurrentOutput(allocator: std.mem.Allocator, io: Io) !void {
+    const script = "head -c 1048576 /dev/zero | tr '\\0' a & " ++
+        "head -c 1048576 /dev/zero | tr '\\0' b >&2 & wait";
+    var child = try process.Child.spawn(allocator, io, .{
+        .argv = &.{ "/bin/sh", "-c", script },
+        .stdout = .pipe,
+        .stderr = .pipe,
+    });
+    defer child.deinit(io);
+    var result = try child.output(allocator, io, .{ .timeout = timeout(15000) });
+    defer result.deinit(allocator);
+    if (!result.succeeded()) return error.BadTerm;
+    if (result.stdout.len != 1 << 20 or result.stderr.len != 1 << 20) return error.ShortOutput;
+    for (result.stdout) |byte| if (byte != 'a') return error.BadOutput;
+    for (result.stderr) |byte| if (byte != 'b') return error.BadOutput;
+}
+
+fn pipeline(allocator: std.mem.Allocator, io: Io) !void {
+    var producer = try process.Child.spawn(allocator, io, .{
+        .argv = &.{ "/bin/sh", "-c", "head -c 65536 /dev/zero | tr '\\0' p" },
+        .stdout = .pipe,
+        .stderr = .ignore,
+    });
+    defer producer.deinit(io);
+    var pipe_file = producer.takeStdout() orelse return error.NoPipe;
+
+    var consumer = try process.Child.spawn(allocator, io, .{
+        .argv = &.{ "/bin/sh", "-c", "wc -c | tr -cd '0-9'" },
+        .stdin = .{ .file = pipe_file },
+        .stdout = .pipe,
+        .stderr = .ignore,
+    });
+    defer consumer.deinit(io);
+    pipe_file.close(io);
+
+    var out = try consumer.output(allocator, io, .{ .timeout = timeout(15000) });
+    defer out.deinit(allocator);
+    if (!out.succeeded()) return error.BadTerm;
+    try expectStrings("65536", out.stdout);
+
+    const producer_term = try producer.wait(io, timeout(15000));
+    if (producer_term == null or !producer_term.?.succeeded()) return error.BadProducer;
+}
+
+fn signals(allocator: std.mem.Allocator, io: Io) !void {
+    var child = try process.Child.spawn(allocator, io, .{
+        .argv = &.{ "sleep", "30" },
+        .stdout = .ignore,
+        .stderr = .ignore,
+    });
+    defer child.deinit(io);
+    if (!child.signal(@intFromEnum(std.posix.SIG.TERM))) return error.SignalFailed;
+    const term = try child.wait(io, timeout(5000)) orelse return error.NoTerm;
+    switch (term) {
+        .signal => |number| if (number != @intFromEnum(std.posix.SIG.TERM)) return error.BadSignal,
+        else => return error.BadTerm,
+    }
+
+    var victim = try process.Child.spawn(allocator, io, .{
+        .argv = &.{ "sleep", "30" },
+        .stdout = .ignore,
+        .stderr = .ignore,
+    });
+    defer victim.deinit(io);
+    const cancelled = try victim.cancel(io, .fromMilliseconds(100)) orelse return error.NoCancelTerm;
+    if (cancelled == .exited) return error.BadCancelTerm;
+}
+
+const Race = struct {
+    io: Io,
+    child: *process.Child,
+    term: ?process.Term = null,
+
+    fn run(self: *Race) void {
+        self.term = self.child.wait(self.io, timeout(5000)) catch null;
+    }
+};
+
+fn childRaces(allocator: std.mem.Allocator, io: Io) !void {
+    var children: [4]process.Child = undefined;
+    var races: [4]Race = undefined;
+    var group: std.Io.Group = .init;
+    for (0..children.len) |index| {
+        const script = try std.fmt.allocPrint(allocator, "exit {d}", .{index});
+        defer allocator.free(script);
+        children[index] = try process.Child.spawn(allocator, io, .{
+            .argv = &.{ "/bin/sh", "-c", script },
+            .stdout = .ignore,
+            .stderr = .ignore,
+        });
+        races[index] = .{ .io = io, .child = &children[index] };
+        group.async(io, Race.run, .{&races[index]});
+    }
+    defer for (&children) |*child| child.deinit(io);
+
+    try group.await(io);
+    for (races, 0..) |race, index| {
+        const want = process.Term{ .exited = @intCast(index) };
+        if (race.term == null or !std.meta.eql(race.term.?, want)) return error.BadRace;
+    }
+    const direct = try children[0].wait(io, timeout(5000));
+    if (direct == null or !std.meta.eql(direct.?, races[0].term.?)) return error.BadRace;
+}
+
+fn descriptorPressure(allocator: std.mem.Allocator, io: Io) !void {
+    var held: [64]Io.File = undefined;
+    var count: usize = 0;
+    defer {
+        for (held[0..count]) |file| file.close(io);
+    }
+    while (count < held.len) : (count += 1) {
+        held[count] = try std.Io.Dir.cwd().openFile(io, "/dev/null", .{ .mode = .read_write });
+    }
+
+    var child = try process.Child.spawn(allocator, io, .{
+        .argv = &.{ "/bin/sh", "-c", "printf pressured" },
+        .stdout = .pipe,
+        .stderr = .ignore,
+    });
+    defer child.deinit(io);
+    var out = try child.output(allocator, io, .{ .timeout = timeout(5000) });
+    defer out.deinit(allocator);
+    if (!out.succeeded()) return error.BadTerm;
+    try expectStrings("pressured", out.stdout);
+}
+
+pub fn main(init: std.process.Init) !void {
+    const allocator = init.gpa;
+    var runtime = try zio.Runtime.init(allocator, .{});
+    defer runtime.deinit();
+    const io = runtime.io();
+
+    try concurrentOutput(allocator, io);
+    try pipeline(allocator, io);
+    try signals(allocator, io);
+    try childRaces(allocator, io);
+    try descriptorPressure(allocator, io);
+
+    std.debug.print("{s}", .{success_line});
+}

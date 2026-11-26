@@ -117,12 +117,38 @@ rather than a silent skip. Acceptance evidence is the fresh and relocated
 success lines and the final PASS summary; any other success-line count, failed
 run or sentinel hit fails the gate. Unknown milestone arguments exit 2.
 
+`./scripts/gate.sh M1` (or `./zig build gate-m1`) uses the same snapshot,
+export comparison, compiler copy, sandbox, sentinel and cache isolation. Its
+workspace holds the exported `csv`, `json`, `process`, `rootfs`, `shakedown`,
+`testingx`, `yaml` and `zio` packages. `shakedown` and `testingx` are present
+because the exported `rootfs` and `process` manifests still name them as local
+dependencies; their exported build scripts exit before resolving them. Three
+consumers under `tests/gates/M1/` import only the production modules:
+
+- `fs-tool` uses `rootfs` on zio's `Io` to copy a confined tree with raw-byte
+  names, a symlink, a hardlink pair, an xattr and a sparse file, then interrupts
+  a staged publication at a journal boundary and recovers a complete
+  destination.
+- `supervisor` uses `process` on zio's `Io` to drain a large stdout and stderr
+  concurrently, join a pipeline, signal and cancel children, race several
+  reapers against one status owner, and spawn under descriptor pressure.
+- `transformer` uses `json`, `csv` and `yaml` with a chunked reader: JSON Lines
+  and YAML deliver earlier values before a later malformed record fails, CSV
+  decodes and re-encodes a document and rejects a malformed one, and each
+  reader closes at the failure.
+
+Each consumer prints exactly one success line, asserted once per fresh and
+relocated run. The relocated run also denies reads of the original checkout,
+and all network egress except loopback is denied. The gate fails on any other
+success-line count, a failed run or a sentinel hit.
+
 ## Re-running
 
 ```
 ./zig build export
 ./zig build export-check
 ./scripts/gate.sh M0
+./scripts/gate.sh M1
 ```
 
-`export-check` and `gate` are both part of `./zig build verify`.
+`export-check`, `gate` and `gate-m1` are all part of `./zig build verify`.

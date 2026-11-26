@@ -1,0 +1,12 @@
+.{
+    .name = .m1_transformer_gate_consumer,
+    .version = "0.0.0",
+    .fingerprint = 0x9d4f61839450b037,
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{
+        .csv = .{ .path = "../packages/csv" },
+        .json = .{ .path = "../packages/json" },
+        .yaml = .{ .path = "../packages/yaml" },
+    },
+    .paths = .{ "build.zig", "build.zig.zon", "src" },
+}
