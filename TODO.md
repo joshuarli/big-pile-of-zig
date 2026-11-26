@@ -129,15 +129,6 @@ Next: 84
 - **Fix with:** root-cause
 - **Effort:** M
 
-### BPOZ-78 · P2 · JSON readSource silently truncates oversized input and the regex adapter diverges from regex-lite
-
-- **Area:** XSH foundation repair
-- **Where:** libs/json/src/lines.zig; libs/regex/src; libs/regex/README.md; tests/xsh-contract
-- **Problem:** readSource given nullfalse with a four-byte limit returned successful input null instead of reporting the budget violation. The regex adapter documents Unicode class and word-boundary differences from XSH regex-lite and asks callers to restrict patterns, which is not an acceptable compatibility policy.
-- **Recommendation:** Reject oversized input instead of returning a valid prefix; regress the reviewed case plus limit-1, exact limit, limit+1, trailing whitespace and meaningful trailing bytes while preserving the documented error distinction. Repair regex-lite character classes and word boundaries in the adapter, add pinned-XSH observations for non-ASCII digits/letters/whitespace, mixed boundaries and case-insensitive behavior, and keep the compatibility policy inside the adapter.
-- **Fix with:** code
-- **Effort:** M
-
 ### BPOZ-82 · P2 · M1 and M3 milestone scenarios do not exercise the contracts their success lines claim
 
 - **Area:** XSH foundation repair
