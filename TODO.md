@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 85
+Next: 86
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -20,6 +20,15 @@ Next: 85
 - **Recommendation:** Implement Linux isolation equivalent to the macOS gate properties, preserving local peers while denying external access and original-source reads. Run declared required profiles on native Linux x86_64, Linux arm64 and macOS arm64; identify libc/ABI and kernel/filesystem capabilities; keep emulated, cross-compiled, skipped and native execution distinct. Add active root automation retaining results and logs tied to the revision and compiler identity, ensure test/fuzz process failures propagate, and keep unrelated failures visible rather than removing them from coverage.
 - **Fix with:** architect
 - **Effort:** L
+
+### BPOZ-85 · P1 · M1 fs-tool uses an unprefixed xattr name that Linux rejects
+
+- **Area:** XSH foundation repair
+- **Where:** tests/gates/M1/fs-tool/src/main.zig:23,70,103
+- **Problem:** Native linux/arm64 M1 gate qualification failed for a real reason: the consumer sets and reads xattr name 'bpoz.gate' without a namespace, which Linux rejects with ENOTSUP. The gate passed on macOS because macOS has no xattr namespaces. BPOZ-83 recorded this as a visible failure rather than hiding it.
+- **Recommendation:** Use a valid Linux xattr namespace (for example user.bpoz.gate) while keeping the gate's contract, verify the attribute is read back with the exact value on macOS and native linux/arm64, and keep the failure visible in evidence until it passes on both. Do not remove the xattr assertion to obtain a green result.
+- **Fix with:** code
+- **Effort:** S
 
 ### BPOZ-11 · P2 · Native crypto technical qualification complete; owner production sign-off pending
 
