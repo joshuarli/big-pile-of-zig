@@ -421,7 +421,11 @@ pub const Pool = struct {
                 if (dead_mux) |mux| mux.destroy();
                 return state;
             }
-            if (dead_mux) |mux| mux.destroy();
+            if (dead_mux) |mux| {
+                self.mutex.unlock(self.io);
+                mux.destroy();
+                self.mutex.lockUncancelable(self.io);
+            }
             std.debug.assert(held);
             const timeout = self.admissionTimeout(deadline);
             origin.cond.waitTimeout(self.io, &self.mutex, timeout) catch |err| switch (err) {
@@ -573,7 +577,7 @@ pub const Pool = struct {
         const client = try self.allocator.create(Client);
         errdefer self.allocator.destroy(client);
         slot.* = .{ .client = client, .connection = connection, .idle_since = nowNs() };
-        client.attached(connection.reader, connection.writer, .{
+        try client.attached(connection.reader, connection.writer, .{
             .protocol = connection.protocol,
             .common = .{
                 .allocator = self.allocator,
@@ -581,11 +585,7 @@ pub const Pool = struct {
                 .max_headers = self.config.max_headers,
                 .read_cause = connection.cause(),
             },
-        }) catch |err| {
-            self.allocator.destroy(client);
-            self.allocator.destroy(slot);
-            return err;
-        };
+        });
         return slot;
     }
 
@@ -646,10 +646,7 @@ pub const Pool = struct {
         const origin = try self.allocator.create(Origin);
         errdefer self.allocator.destroy(origin);
         origin.* = .{ .key = key };
-        self.origins.append(self.allocator, origin) catch {
-            self.allocator.destroy(origin);
-            return error.OutOfMemory;
-        };
+        try self.origins.append(self.allocator, origin);
         return origin;
     }
 

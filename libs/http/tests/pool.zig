@@ -779,6 +779,29 @@ test "cancelling one pooled h2 stream leaves siblings and the pool usable" {
     try testing.expectEqual(@as(usize, 1), pool.stats().shared_muxes);
 }
 
+test "allocation failures during lease setup release each allocation once" {
+    var index: usize = 0;
+    while (index < 12) : (index += 1) {
+        var failing = std.testing.FailingAllocator.init(testing.allocator, .{ .fail_index = index });
+        const allocator = failing.allocator();
+        var fake: Fake = .{ .allocator = allocator };
+        var pool: Pool = undefined;
+        pool.init(.{
+            .allocator = allocator,
+            .io = testing.io,
+            .tls = fake.handle(),
+        }) catch continue;
+        defer pool.deinit();
+        var response = pool.fetch("http://a.test/", .{ .method = .GET }) catch continue;
+        const body = response.body.reader.allocRemaining(allocator, .limited(1024)) catch {
+            response.body.close();
+            continue;
+        };
+        allocator.free(body);
+        response.body.close();
+    }
+}
+
 fn expectH2(pool: *Pool, url: []const u8, want: []const u8, address: Io.net.IpAddress) !void {
     const deadline = try deadlineAfter(10 * std.time.ns_per_s);
     var response = try pool.fetch(url, .{

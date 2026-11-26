@@ -239,5 +239,5 @@ skipping it.
 ./scripts/gate.sh M4
 ```
 
-`export-check`, `gate`, `gate-m1` and `gate-m2` are all part of `./zig build verify`.
-`export-check`, `gate`, `gate-m1` and `gate-m4` are all part of `./zig build verify`.
+`export-check`, `gate`, `gate-m1`, `gate-m2`, `gate-m3` and `gate-m4` are all part of
+`./zig build verify`.
