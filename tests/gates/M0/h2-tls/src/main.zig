@@ -173,7 +173,13 @@ pub fn main(init: std.process.Init) !void {
     var writer: Io.Writer = .fixed(&body_buffer);
     const used = try response.body.reader.streamRemaining(&writer);
     if (!std.mem.eql(u8, body_buffer[0..used], response_body)) return error.BodyMismatch;
-    if (server.outcome) |err| return err;
+
+    server_handle.requestCancel();
+    server_handle.join();
+    if (server.outcome) |err| switch (err) {
+        error.Canceled => {},
+        else => return err,
+    };
 
     std.debug.print("{s}", .{success_line});
 }

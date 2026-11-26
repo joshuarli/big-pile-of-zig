@@ -17,13 +17,49 @@ if [ "$#" -ne 1 ]; then
 fi
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/bpoz-gate-$milestone.XXXXXX")
+child_pid=
+remove_work() {
+    if ! rm -rf "$work"; then
+        echo "gate: could not remove $work" >&2
+        return 1
+    fi
+}
+cleanup() {
+    status=$?
+    trap - EXIT INT TERM HUP QUIT
+    cd "$repo" 2>/dev/null || :
+    if ! remove_work; then
+        if [ "$status" -eq 0 ]; then
+            status=1
+        fi
+    fi
+    exit "$status"
+}
+signal_cleanup() {
+    signal=$1
+    echo "gate: interrupted by $signal" >&2
+    trap - EXIT INT TERM HUP QUIT
+    cd "$repo" 2>/dev/null || :
+    if [ -n "$child_pid" ]; then
+        kill -s "$signal" "$child_pid" 2>/dev/null || :
+        wait "$child_pid" 2>/dev/null || :
+        child_pid=
+    fi
+    remove_work || :
+    trap - "$signal"
+    kill -s "$signal" "$$"
+}
+trap cleanup EXIT
+trap 'signal_cleanup HUP' HUP
+trap 'signal_cleanup INT' INT
+trap 'signal_cleanup TERM' TERM
+trap 'signal_cleanup QUIT' QUIT
 case "$work/" in
     "$repo/"*)
         echo "gate: workspace must live outside the checkout: $work" >&2
         exit 1
         ;;
 esac
-child_pid=
 run_child() {
     (
         trap - INT TERM HUP QUIT
@@ -38,42 +74,6 @@ run_child() {
     child_pid=
     return "$status"
 }
-remove_work() {
-    if ! rm -rf "$work"; then
-        echo "gate: could not remove $work" >&2
-        return 1
-    fi
-}
-cleanup() {
-    status=$?
-    trap - EXIT INT TERM HUP QUIT
-    if ! remove_work; then
-        if [ "$status" -eq 0 ]; then
-            status=1
-        fi
-    fi
-    exit "$status"
-}
-signal_cleanup() {
-    signal=$1
-    echo "gate: interrupted by $signal" >&2
-    trap - EXIT INT TERM HUP QUIT
-    if [ -n "$child_pid" ]; then
-        kill -s "$signal" "$child_pid" 2>/dev/null || :
-        wait "$child_pid" 2>/dev/null || :
-        child_pid=
-    fi
-    if ! remove_work; then
-        :
-    fi
-    trap - "$signal"
-    kill -s "$signal" "$$"
-}
-trap cleanup EXIT
-trap 'signal_cleanup HUP' HUP
-trap 'signal_cleanup INT' INT
-trap 'signal_cleanup TERM' TERM
-trap 'signal_cleanup QUIT' QUIT
 mkdir -p "$work/snapshot"
 
 version=$(awk -F= '$1 == "version" { print $2; exit }' zig)
@@ -153,31 +153,38 @@ run_gate() {
     cache=$2
     label=$3
     log="$work/$label.log"
+    previous_dir=$PWD
+    previous_path=$PATH
     printf '== gate %s (%s) ==\n' "$milestone" "$label"
-    (
-        cd "$dir/gate" || exit 1
-        PATH="$sentinel:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-        export PATH
-        ZIG_GLOBAL_CACHE_DIR="$cache/global"
-        ZIG_LOCAL_CACHE_DIR="$cache/local"
-        export ZIG_GLOBAL_CACHE_DIR ZIG_LOCAL_CACHE_DIR
+    cd "$dir/gate" || exit 1
+    PATH="$sentinel:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+    export PATH
+    ZIG_GLOBAL_CACHE_DIR="$cache/global"
+    ZIG_LOCAL_CACHE_DIR="$cache/local"
+    export ZIG_GLOBAL_CACHE_DIR ZIG_LOCAL_CACHE_DIR
 
-        profile='(version 1)(allow network-inbound (local ip "localhost:*"))(deny network-inbound)(allow network-outbound (remote ip "localhost:*"))(deny network-outbound)'
-        profile="$profile"'(allow system-socket (socket-domain AF_UNIX))'
-        if [ "$label" = relocated ]; then
-            for path in libs vendor scripts tests toolchain build build.zig build.zig.zon provenance.json zig .work/toolchain .zig-cache zig-out; do
-                profile="$profile(deny file-read* (subpath \"$repo/$path\"))"
-            done
-        fi
-        profile="$profile(allow default)"
-        if run_child sandbox-exec -p "$profile" "$dir/compiler/zig" build run > "$log" 2>&1; then
-            cat "$log"
-        else
-            cat "$log" >&2
-            echo "gate: $label consumer failed" >&2
-            exit 1
-        fi
-    )
+    profile='(version 1)(allow network-inbound (local ip "localhost:*"))(deny network-inbound)(allow network-outbound (remote ip "localhost:*"))(deny network-outbound)'
+    profile="$profile"'(allow system-socket (socket-domain AF_UNIX))'
+    if [ "$label" = relocated ]; then
+        for path in libs vendor scripts tests toolchain build build.zig build.zig.zon provenance.json zig .work/toolchain .zig-cache zig-out; do
+            profile="$profile(deny file-read* (subpath \"$repo/$path\"))"
+        done
+    fi
+    profile="$profile(allow default)"
+    if run_child sandbox-exec -p "$profile" "$dir/compiler/zig" build run > "$log" 2>&1; then
+        cd "$previous_dir" || exit 1
+        PATH=$previous_path
+        export PATH
+        cat "$log"
+    else
+        status=$?
+        cd "$previous_dir" || exit 1
+        PATH=$previous_path
+        export PATH
+        cat "$log" >&2
+        echo "gate: $label consumer failed" >&2
+        exit "$status"
+    fi
     hits=$(rg -F -c "$success_line" "$log" || :)
     if [ "$hits" != 1 ]; then
         echo "gate: $label success-line count is '$hits', expected 1" >&2

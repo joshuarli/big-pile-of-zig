@@ -93,7 +93,10 @@ exports are compared, and only the exported `http`, `stdx`, `tls` and `zio`
 packages plus a consumer-owned compiler copy enter the consumer workspace.
 
 The consumer under `tests/gates/M0/h2-tls` imports all four packages with the
-native crypto backend. It runs a loopback h2-over-TLS server on one zio
+native crypto backend. Both the consumer's `tls` dependency and the `http`
+dependency pass `-Dcrypto=native`: that is the campaign's production backend,
+and matching values keep one `tls` package identity, so the gate takes no
+`-Dcrypto` option. It runs a loopback h2-over-TLS server on one zio
 executor and a client using `http.tls.Client` on the other. Both peers use
 `rt.io()`, so zio is the runtime, not a decorative import. The request must
 negotiate ALPN `h2`, match the response body and print exactly one line:
