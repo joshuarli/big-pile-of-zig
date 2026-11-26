@@ -23,7 +23,8 @@ create and keep policies are ported from
   or directory target as XSH's `replace: "regular_or_absent"` does.
 - A fault before the rename leaves the old destination, and one after it
   leaves the new one. `error.PublishedNotDurable` reports a directory sync
-  that failed after a successful rename.
+  that failed after a successful rename; `Options.diagnostics` receives the
+  underlying sync error.
 
 ## Tests
 

@@ -28,11 +28,18 @@ pub const Options = struct {
     temp_prefix: []const u8 = ".tmp-",
     sync_file: bool = true,
     sync_dir: bool = true,
+    diagnostics: ?*Diagnostics = null,
 };
 
 pub const Result = struct {
     published: bool,
     kept_existing: bool = false,
+};
+
+/// The cause hidden behind `error.PublishedNotDurable`: the directory
+/// sync failed after the rename had already published the new bytes.
+pub const Diagnostics = struct {
+    cause: ?anyerror = null,
 };
 
 fn tempName(io: Io, prefix: []const u8, out: []u8) ![]const u8 {
@@ -118,7 +125,10 @@ pub fn writeFile(
 
     if (options.sync_dir) {
         const dir_file: Io.File = .{ .handle = scoped.dir.handle, .flags = .{ .nonblocking = false } };
-        dir_file.sync(io) catch return error.PublishedNotDurable;
+        dir_file.sync(io) catch |err| {
+            if (options.diagnostics) |diagnostics| diagnostics.cause = err;
+            return error.PublishedNotDurable;
+        };
     }
     return .{ .published = true };
 }
