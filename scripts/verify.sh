@@ -123,6 +123,29 @@ for lane in $lanes; do
         >> "$records"
 done
 
+ssh_log="$output/ssh-peers.log"
+printf '== verify: ssh-peers ==\n'
+ssh_status=0
+./scripts/verify-ssh-peers.sh > "$ssh_log" 2>&1 || ssh_status=$?
+ssh_counts=$(awk '/^ssh-peers: PASS [0-9]+ SKIP [0-9]+ FAIL [0-9]+$/ { print $3, $5, $7; exit }' "$ssh_log")
+ssh_pass=${ssh_counts%% *}
+ssh_rest=${ssh_counts#* }
+ssh_skip=${ssh_rest%% *}
+ssh_fail=${ssh_rest##* }
+if [ "$ssh_status" -ne 0 ] || [ "${ssh_pass:-0}" -lt 8 ] || [ "${ssh_fail:-0}" -ne 0 ]; then
+    printf 'verify: ssh-peers failed, see %s\n' "$ssh_log" >&2
+    result=1
+    ssh_outcome=failed
+else
+    printf 'verify: ssh-peers ran %s passing scenarios, %s skipped, see %s\n' "$ssh_pass" "$ssh_skip" "$ssh_log"
+    ssh_outcome=passed
+fi
+jaq -n -c --arg log ssh-peers.log --arg kind scenarios --arg status "$ssh_outcome" \
+    --argjson exit_code "$ssh_status" --argjson count "${ssh_pass:-0}" \
+    --argjson skipped "${ssh_skip:-0}" \
+    "{job: \"ssh-peers\", log: \$log, count_kind: \$kind, executed_count: \$count, skipped_count: \$skipped, status: \$status, exit_code: \$exit_code}" \
+    >> "$records"
+
 jaq -s --arg revision "$revision" --arg host "$host" --arg target "$target" \
     --arg crypto "$crypto" --arg compiler "$compiler" --arg execution "$execution" \
     --argjson exit_code "$result" \
