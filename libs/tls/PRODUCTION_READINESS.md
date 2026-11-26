@@ -46,7 +46,7 @@ verifies Ed25519 chain signatures, but it does not support Ed25519 CertificateVe
 | Caller-driven readiness client | Proven | `tls_nonblocking.Client` has in-memory handshake, ALPN, partial-write, and close_notify tests against `tls_nonblocking.Server`. `SocketClient` retains its loopback coverage. OpenSSL `s_server` tests run in the integration gate. Seven-byte reads and three-byte writes fragment the handshake and application data. The exchange verifies the generated certificate and hostname, negotiates `h2`, and transfers data in both directions. It also transfers data before and after a KeyUpdate. The request arrives while inbound plaintext remains partially consumed. OpenSSL's trace must contain the client's `update_not_requested` response. A disjoint ALPN test requires the exact OpenSSL `no_application_protocol` peer alert. Both directions send authenticated `close_notify`. `zig build footprint` reports the `Client` and `SocketClient` storage. HTTP's consumer evidence remains bound to its recorded dependency revision, not this commit. |
 | kTLS | Proven | Linux only; key export and the kernel data plane |
 | C ABI | Partial | Client lifecycle only; see `include/baskingspot_tls.h` |
-| TLS 1.2 client | Partial, native backend | Narrow ECDHE/AEAD client in `src/tls12/`: extended master secret required, secure renegotiation signalled and post-handshake renegotiation refused, downgrade sentinel rejected, no static RSA suites. OpenSSL `s_server` interop on two suites, a Docker-hosted TLS 1.2-only server, and policy tests pass. TLSfuzzer client-mode conversations: 5 passed, 1 skipped, 0 failed; no BoGo run and no TLS 1.2 server; see below |
+| TLS 1.2 client | Partial, native backend | Narrow ECDHE/AEAD client in `src/tls12/`: extended master secret required, secure renegotiation signalled and post-handshake renegotiation refused, downgrade sentinel rejected, no static RSA suites. OpenSSL `s_server` interop on two suites, a Docker-hosted TLS 1.2-only server, and policy tests pass. RFC 7905 §2 ChaCha20-Poly1305 record protection and pre-dispatch authentication of protected records repaired in this lane. TLSfuzzer client-mode conversations: 6 passed, 0 skipped, 0 failed; no BoGo run and no TLS 1.2 server; see below |
 | DTLS, Windows | Out of scope | Not coming |
 
 The default build selects `native` and links no libcrypto. `-Dcrypto=auto`
@@ -155,12 +155,12 @@ Commands run on this worktree (macOS arm64, Zig 0.17.1, OpenSSL 4.1.0):
 |---|---|---|
 | Offline check | `./zig build check` | exit 0 |
 | Lint | `./zig build lint` | exit 0 (no findings) |
-| Unit tests, native | `./zig build test-unit -Dmodule=tls -Dcrypto=native` | exit 0; 367 passed, 0 failed, 12 skipped |
-| Unit tests, default | `./zig build test-unit -Dmodule=tls` | exit 0; 1077 passed, 0 failed, 7 skipped |
+| Unit tests, native | `./zig build test-unit -Dmodule=tls -Dcrypto=native` | exit 0; 375 passed, 0 failed, 12 skipped |
+| Unit tests, default | `./zig build test-unit -Dmodule=tls` | exit 0; 1085 passed, 0 failed, 7 skipped |
 | OpenSSL interop | the two `s_server -tls1_2` tests in `src/tls12/interop_test.zig` | passed for ECDHE-ECDSA-AES128-GCM-SHA256 and ECDHE-ECDSA-AES256-GCM-SHA384 |
 | Docker interop | Alpine container + `openssl s_server -tls1_2`, driven by `example-tls12_client` | exit 0; handshake, ALPN and HTTP response observed |
 | BoGo client | not run | No Go toolchain (`go: command not found`) and no BoGo shim for this engine; pass 0, skipped all. `docs/research/BOGO_DEFERRED.md` re-open criteria are not met |
-| TLSfuzzer client | 5 passed, 1 skipped, 0 failed | `../../../zig build tls12-client -Dcrypto=native` then `../../../.work/tmp/venv/bin/python -m pytest -v -rs tests/test_tlsfuzzer_client.py` in `libs/tls/conformance`; five named conversations ran and passed, one is honestly skipped; see below |
+| TLSfuzzer client | 6 passed, 0 skipped, 0 failed | `../../../zig build tls12-client -Dcrypto=native` then `../../../.work/tmp/venv/bin/python -m pytest -v -rs tests/test_tlsfuzzer_client.py` in `libs/tls/conformance`; all six named conversations ran and passed against the pinned tlslite-ng/tlsfuzzer peer, including ChaCha20-Poly1305 and authenticated two-way closure; see below |
 
 The TLSfuzzer client-mode harness is in `libs/tls/conformance/src/tlsfuzzer_client.py`
 and drives `libs/tls/examples/tls12_conformance_client.zig` from the server side
@@ -173,19 +173,31 @@ macOS arm64, Zig 0.17.1, Python 3.15.1 was, from `libs/tls/conformance`:
 ../../../.work/tmp/venv/bin/python -m pytest -v -rs tests/test_tlsfuzzer_client.py
 ```
 
-It ended `5 passed, 1 skipped` with `exit 0`. Passing conversations:
+It ended `6 passed` with `exit 0`. Passing conversations:
 `TLS 1.2 ECDHE-ECDSA AES-128-GCM application data`,
 `TLS 1.2 ECDHE-ECDSA AES-256-GCM SHA384 application data`,
+`TLS 1.2 ECDHE-ECDSA ChaCha20-Poly1305 application data`,
 `TLS 1.2 post-handshake HelloRequest refused`,
 `TLS 1.2 downgrade sentinel rejected`, and
 `TLS 1.2 missing extended master secret rejected`.
-The skipped conversation is
-`TLS 1.2 ECDHE-ECDSA ChaCha20-Poly1305 application data`: pinned tlslite-ng
-uses a 12-byte ChaCha20 IV for TLS 1.2 suites, while RFC 7905 requires a
-4-byte fixed IV plus an 8-byte explicit nonce, which the client implements.
-It is a skip, not a pass. BoGo remains pass 0 / skipped all: no Go toolchain is
-installed and the deferral criteria in `docs/research/BOGO_DEFERRED.md` are not
-met.
+
+RFC 7905 §2 requires a 12-byte fixed IV XORed with the left-padded 64-bit
+record sequence number and no explicit nonce. That is what the pinned
+tlslite-ng peer implements; the former skip blamed the peer for following the
+RFC and hid this client's four-byte-IV plus eight-byte-explicit-nonce layout.
+The skip and its rationale are gone. Every application-data conversation now
+ends with `closed=authenticated`: the client sends its own protected
+`close_notify` and reports closure only after the peer's alert record verifies
+under the read key and advances the read sequence. Stopping after application
+data is no longer accepted as closure. The renegotiation conversation sends
+an encrypted HelloRequest through tlsfuzzer's record layer and requires an
+encrypted `no_renegotiation` alert. A deterministic regression in
+`src/tls12/Client.zig` pins the exact ChaCha record bytes against an
+independently computed nonce and tag, and pins AES-GCM's eight-byte explicit
+nonce. Negative control: at the reviewed revision `4626b36e`, the same ChaCha
+conversation fails in `ExpectFinished` with `TLSBadRecordMAC` from tlslite-ng.
+BoGo remains pass 0 / skipped all: no Go toolchain is installed and the
+deferral criteria in `docs/research/BOGO_DEFERRED.md` are not met.
 
 The interop tests use `insecure_no_chain_anchor` for a generated self-signed
 certificate. That is a test-only opt-in; a production caller supplies a trust
@@ -195,30 +207,26 @@ candidate's TLS 1.3 conformance or consumer evidence.
 
 ## What is not proven
 
-- **TLS 1.2 conformance evidence is partial.** Five tlsfuzzer client-mode
-  conversations passed and one was skipped (see the table above); BoGo did
-  not run at all. The only independent peer evidence beyond tlsfuzzer is
-  OpenSSL `s_server`, locally and in Docker. There is no TLS 1.2 server
-  implementation, no RSA-authenticated ECDHE interop row, no passing
-  ChaCha20-Poly1305 row, and no client certificate support. Renegotiation is
-  always refused; it is not implemented for either role. The accepted peer's
-  chain is checked through the existing X.509 policy, but no TLS
-  1.2-specific certificate policy work was done.
-- **An independent review found TLS 1.2 client gaps that this lane did not fix.**
-  Post-ChangeCipherSpec alerts are parsed as plaintext (`src/tls12/Client.zig`
-  record handling): a real encrypted `close_notify` produces an arbitrary
-  description and does not advance the read sequence, so the conformance
-  driver ends the exchange on application data rather than on a verified
-  alert. Renegotiation is detected only in plaintext handshake records; an
-  encrypted post-handshake HelloRequest or ServerHello is delivered to the
-  caller as application data instead of receiving `no_renegotiation`. The
-  conformance renegotiation conversation therefore sends a plaintext
-  HelloRequest. Rejecting `DOWNGRD\x01` on a TLS 1.2 ServerHello is stricter
-  than RFC 8446 §4.1.3 and can refuse TLS 1.3-capable servers that negotiate
-  1.2; that remains a documented choice. Derived secrets in
-  `src/tls12/prf.zig` are not wiped, unlike the other HMAC/HKDF paths in the
-  tree. These are outside the conformance lane's ownership and are recorded,
-  not waived; none is counted as a passing conversation.
+- **TLS 1.2 conformance evidence is partial.** Six tlsfuzzer client-mode
+  conversations passed with no skips (see the table above); BoGo did not run
+  at all. The only independent peer evidence beyond tlsfuzzer is OpenSSL
+  `s_server`, locally and in Docker. There is no TLS 1.2 server
+  implementation, no RSA-authenticated ECDHE interop row, and no client
+  certificate support. Renegotiation is always refused; it is not implemented
+  for either role. The accepted peer's chain is checked through the existing
+  X.509 policy, but no TLS 1.2-specific certificate policy work was done.
+- **Earlier independent TLS 1.2 findings were repaired in this lane.** After
+  ChangeCipherSpec, alerts and handshake records are authenticated and
+  decrypted before their content or payload is interpreted; the read sequence
+  advances only after a verified tag. Protected `close_notify` is required in
+  both directions before a conversation reports authenticated closure, and
+  tampered alerts are rejected without dispatch. A protected HelloRequest or
+  ServerHello gets an encrypted `no_renegotiation` alert, and the conformance
+  conversation no longer sends a plaintext request. The TLS 1.2 PRF wipes its
+  keyed state and per-block values, and the key schedule wipes its scratch
+  buffers. Rejecting `DOWNGRD\x01` on a TLS 1.2 ServerHello is stricter than
+  RFC 8446 §4.1.3 and can refuse TLS 1.3-capable servers that negotiate 1.2;
+  that remains a documented choice.
 - **No FIPS 140-3 claim, and the approved-only build cannot support one.**
   `-Dcrypto-approved-only=true` narrows negotiation to approved algorithms; it
   is an algorithm policy, not a validation. These operations run outside the

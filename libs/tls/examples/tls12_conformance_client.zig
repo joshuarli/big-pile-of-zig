@@ -3,8 +3,10 @@
 //! Usage: tls12_conformance_client <host> <port> <mode> [expectation]
 //!
 //! Modes:
-//!   exchange       handshake, send "ping", read "pong", end on a server alert
-//!   renegotiation  handshake, answer a plaintext HelloRequest with no_renegotiation
+//!   exchange       handshake, send "ping", read "pong", exchange authenticated
+//!                  close_notify in both directions
+//!   renegotiation  handshake, answer an encrypted HelloRequest with an
+//!                  encrypted no_renegotiation
 //!   expect-error   handshake must fail locally with the error named by the expectation
 //!
 //! The peer is an independently implemented TLS 1.2 server. This driver uses
@@ -108,24 +110,35 @@ pub fn main(init: std.process.Init) !void {
             const sealed = try client.sendApplicationData("ping", &out);
             try tls.io.writeAll(io, stream, sealed);
             var seen_pong = false;
+            var authenticated_close = false;
             for (0..1024) |_| {
-                if (seen_pong) break;
+                if (authenticated_close) break;
                 if (try tls.io.fill(io, stream, &rb) == 0) break;
                 while (try rb.next()) |record| {
                     switch (try client.handleRecord(record, &out)) {
                         .application_data => |data| {
+                            const is_pong = std.mem.eql(u8, data, "pong");
                             print("[tls12-conformance] app={s}\n", .{data});
-                            if (std.mem.eql(u8, data, "pong")) seen_pong = true;
+                            if (is_pong and !seen_pong) {
+                                seen_pong = true;
+                                const close = try client.sendCloseNotify(&out);
+                                try tls.io.writeAll(io, stream, close);
+                            }
+                        },
+                        .closed => {
+                            print("[tls12-conformance] closed=authenticated\n", .{});
+                            authenticated_close = true;
                         },
                         .alert => |description| {
                             print("[tls12-conformance] alert={d}\n", .{description});
-                            return;
+                            return error.PeerAlert;
                         },
                         else => {},
                     }
                 }
             }
             if (!seen_pong) return error.NoApplicationData;
+            if (!authenticated_close) return error.NoAuthenticatedClosure;
             return;
         },
         .renegotiation => {
@@ -135,7 +148,7 @@ pub fn main(init: std.process.Init) !void {
                     switch (try client.handleRecord(record, &out)) {
                         .write => |wire| {
                             try tls.io.writeAll(io, stream, wire);
-                            if (std.mem.eql(u8, wire, &.{ 0x15, 3, 3, 0, 2, 1, 100 })) {
+                            if (wire.len >= 5 and std.mem.eql(u8, wire[0..5], &.{ 0x15, 3, 3, 0, 26 })) {
                                 print("[tls12-conformance] renegotiation=no_renegotiation\n", .{});
                                 return;
                             }

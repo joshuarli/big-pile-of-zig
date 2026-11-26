@@ -82,14 +82,28 @@ pub const Suite = enum(u16) {
         };
     }
 
-    /// key_block parts: two AEAD keys and two fixed IVs. AEAD suites have no
-    /// MAC keys and a four-byte fixed IV (RFC 5246 §6.3, RFC 5288 §3).
-    pub fn keyBlockLen(self: Suite) usize {
-        const key_len: usize = switch (self.aeadSuite()) {
-            .aes_128_gcm_sha256 => 16,
-            .aes_256_gcm_sha384, .chacha20_poly1305_sha256 => 32,
+    /// RFC 5246 §6.3, RFC 5288 §3 — AES-GCM uses a four-byte fixed IV and
+    /// an eight-byte explicit nonce on every record. RFC 7905 §2 —
+    /// ChaCha20-Poly1305 uses a twelve-byte fixed IV, no explicit nonce, and
+    /// XORs the padded sequence number into the IV.
+    pub fn fixedIvLen(self: Suite) usize {
+        return switch (self.aeadSuite()) {
+            .aes_128_gcm_sha256, .aes_256_gcm_sha384 => 4,
+            .chacha20_poly1305_sha256 => 12,
         };
-        return 2 * key_len + 2 * 4;
+    }
+
+    pub fn explicitNonceLen(self: Suite) usize {
+        return switch (self.aeadSuite()) {
+            .aes_128_gcm_sha256, .aes_256_gcm_sha384 => 8,
+            .chacha20_poly1305_sha256 => 0,
+        };
+    }
+
+    /// key_block parts: two AEAD keys and two fixed IVs. AEAD suites carry
+    /// no MAC keys (RFC 5246 §6.3, RFC 5288 §3, RFC 7905 §2).
+    pub fn keyBlockLen(self: Suite) usize {
+        return 2 * self.keyLen() + 2 * self.fixedIvLen();
     }
 
     pub fn keyLen(self: Suite) usize {
@@ -123,4 +137,22 @@ test "TLS 1.2 suites map to their wire values and primitives" {
     try testing.expectEqual(Hash.sha384, Suite.ecdhe_rsa_with_aes_256_gcm_sha384.hash());
     try testing.expectEqual(@as(usize, 40), Suite.ecdhe_ecdsa_with_aes_128_gcm_sha256.keyBlockLen());
     try testing.expectEqual(@as(usize, 72), Suite.ecdhe_ecdsa_with_aes_256_gcm_sha384.keyBlockLen());
+    try testing.expectEqual(@as(usize, 88), Suite.ecdhe_ecdsa_with_chacha20_poly1305_sha256.keyBlockLen());
+    try testing.expectEqual(@as(usize, 88), Suite.ecdhe_rsa_with_chacha20_poly1305_sha256.keyBlockLen());
+}
+
+// RFC 5246 §6.3 and RFC 7905 §2 — the key block's IV length determines whether
+// a record carries an explicit nonce or derives it from the sequence number.
+test "TLS 1.2 key block and nonce layout are suite specific" {
+    const aes128 = Suite.ecdhe_ecdsa_with_aes_128_gcm_sha256;
+    const aes256 = Suite.ecdhe_ecdsa_with_aes_256_gcm_sha384;
+    const chacha = Suite.ecdhe_ecdsa_with_chacha20_poly1305_sha256;
+    try testing.expectEqual(@as(usize, 4), aes128.fixedIvLen());
+    try testing.expectEqual(@as(usize, 8), aes128.explicitNonceLen());
+    try testing.expectEqual(@as(usize, 4), aes256.fixedIvLen());
+    try testing.expectEqual(@as(usize, 8), aes256.explicitNonceLen());
+    try testing.expectEqual(@as(usize, 12), chacha.fixedIvLen());
+    try testing.expectEqual(@as(usize, 0), chacha.explicitNonceLen());
+    try testing.expectEqual(2 * aes128.keyLen() + 2 * aes128.fixedIvLen(), aes128.keyBlockLen());
+    try testing.expectEqual(2 * chacha.keyLen() + 2 * chacha.fixedIvLen(), chacha.keyBlockLen());
 }

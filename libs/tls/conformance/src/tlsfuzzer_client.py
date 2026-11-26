@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from tlsfuzzer.expect import (
+    ExpectAlert,
     ExpectApplicationData,
     ExpectChangeCipherSpec,
     ExpectClose,
@@ -90,7 +91,6 @@ class Conversation:
     expect_output: tuple[str, ...] = ()
     omit_ems: bool = False
     downgrade: bool = False
-    skip_reason: str = ""
 
 
 CONVERSATIONS = (
@@ -100,7 +100,10 @@ CONVERSATIONS = (
         GroupName.secp256r1,
         SignatureScheme.ecdsa_secp256r1_sha256,
         "exchange",
-        expect_output=("[tls12-conformance] app=pong",),
+        expect_output=(
+            "[tls12-conformance] app=pong",
+            "[tls12-conformance] closed=authenticated",
+        ),
     ),
     Conversation(
         "TLS 1.2 ECDHE-ECDSA AES-256-GCM SHA384 application data",
@@ -108,7 +111,10 @@ CONVERSATIONS = (
         GroupName.secp384r1,
         SignatureScheme.ecdsa_secp384r1_sha384,
         "exchange",
-        expect_output=("[tls12-conformance] app=pong",),
+        expect_output=(
+            "[tls12-conformance] app=pong",
+            "[tls12-conformance] closed=authenticated",
+        ),
     ),
     Conversation(
         "TLS 1.2 ECDHE-ECDSA ChaCha20-Poly1305 application data",
@@ -116,11 +122,9 @@ CONVERSATIONS = (
         GroupName.secp256r1,
         SignatureScheme.ecdsa_secp256r1_sha256,
         "exchange",
-        expect_output=("[tls12-conformance] app=pong",),
-        skip_reason=(
-            "tlslite-ng 02d1506 uses a 12-byte ChaCha20 IV for TLS 1.2 "
-            "suites; RFC 7905 requires a 4-byte fixed IV plus an 8-byte "
-            "explicit nonce, which the client implements"
+        expect_output=(
+            "[tls12-conformance] app=pong",
+            "[tls12-conformance] closed=authenticated",
         ),
     ),
     Conversation(
@@ -228,24 +232,6 @@ class Listen(Command):
         if self.output_path is not None:
             self.output_path.unlink(missing_ok=True)
             self.output_path = None
-
-
-class ReadPlaintextAlert(Command):
-    """Read the exact plaintext alert record the client sends on refusal."""
-
-    def __init__(self, level: int, description: int):
-        super().__init__()
-        self.expected = bytearray([ContentType.alert, 3, 3, 0, 2, level, description])
-
-    def process(self, state) -> None:
-        data = bytearray()
-        while len(data) < len(self.expected):
-            chunk = state.msg_sock.sock.recv(len(self.expected) - len(data))
-            if not chunk:
-                raise AssertionError(f"client closed before alert: {bytes(data)!r}")
-            data += chunk
-        if data != self.expected:
-            raise AssertionError(f"alert record {bytes(data)!r} != {bytes(self.expected)!r}")
 
 
 class CheckClient(Command):
@@ -513,17 +499,20 @@ def build_conversation(conversation: Conversation, credential: tuple[X509CertCha
     node = node.add_child(FinishedGenerator())
 
     if conversation.mode == "renegotiation":
+        # RawMessageGenerator encrypts with the server write keys. The client
+        # must authenticate and decrypt the HelloRequest before refusing it.
         node = node.add_child(
             RawMessageGenerator(ContentType.handshake, bytearray(b"\x00\x00\x00\x00"))
         )
         node = node.add_child(
-            ReadPlaintextAlert(AlertLevel.warning, AlertDescription.no_renegotiation)
+            ExpectAlert(AlertLevel.warning, AlertDescription.no_renegotiation)
         )
         node = node.add_child(ExpectClose().add_child(check))
         return listener
 
     node = node.add_child(ExpectApplicationData(data=bytearray(b"ping")))
     node = node.add_child(ApplicationDataGenerator(bytearray(b"pong")))
+    node = node.add_child(ExpectAlert(AlertLevel.warning, AlertDescription.close_notify))
     node = node.add_child(AlertGenerator(AlertLevel.warning, AlertDescription.close_notify))
     node = node.add_child(ExpectClose().add_child(check))
     return listener

@@ -47,8 +47,12 @@ Not implemented:
 - Sockets, trust stores, and `connect()` in the core: `tls_std` has those on `std.Io.net`, and `tls_ktls` hands the data plane to the kernel. Every other transport is yours to drive.
 - TLS 1.2 server, DTLS, and Windows: out of scope. `tls.tls12.Client` is a
   client-only TLS 1.2 path: ECDHE with AEAD, extended master secret required,
-  no renegotiation, no static RSA key exchange. See `PRODUCTION_READINESS.md`
-  for what it is and is not proven against.
+  no renegotiation, no static RSA key exchange. ChaCha20-Poly1305 uses the
+  RFC 7905 §2 twelve-byte fixed IV with no explicit nonce. After
+  ChangeCipherSpec every record is authenticated before dispatch; callers
+  close with `sendCloseNotify()` and must receive the peer's authenticated
+  close_notify before treating the connection as closed. See
+  `PRODUCTION_READINESS.md` for what it is and is not proven against.
 - Exporters: not planned until someone asks for one.
 
 ## Install

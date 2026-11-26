@@ -37,10 +37,12 @@ fn pHash(
     defer keyed.secureZero();
 
     var a: [Mac.mac_length]u8 = undefined;
+    defer std.crypto.secureZero(u8, &a);
     keyed.mac(&a, .{ label, seed1, seed2 });
     var written: usize = 0;
     while (written < out.len) {
         var block: [Mac.mac_length]u8 = undefined;
+        defer std.crypto.secureZero(u8, &block);
         keyed.mac(&block, .{ &a, label, seed1, seed2 });
         const take = @min(block.len, out.len - written);
         @memcpy(out[written..][0..take], block[0..take]);
