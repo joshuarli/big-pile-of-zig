@@ -123,6 +123,13 @@ spawns under descriptor pressure; `transformer` reads JSON Lines, CSV and YAML
 through a chunked reader, delivers records before a later malformed one and
 closes early. Each consumer must print its one success line exactly once in
 both the fresh and relocated run. Unknown milestone arguments exit 2.
+
+The `fs-tool` xattr uses the native name `user.bpoz.gate`. Linux requires an
+xattr namespace and rejects an unprefixed name with ENOTSUP; macOS has no
+namespaces and accepts the dotted name directly. The consumer sets it on the
+source file and reads it back from the copied file with the exact value in
+both the fresh and relocated run, so the namespace prefix is part of the gate
+contract rather than a platform-specific skip.
 The supervisor consumer also joins a leader's process group with two spawned
 members, verifies their group membership, signals and escalates the whole group
 from the leader's status owner, and races four synchronized waiters against one
