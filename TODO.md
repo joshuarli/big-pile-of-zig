@@ -183,15 +183,6 @@ Next: 73
 - **Fix with:** reference-parity
 - **Effort:** M
 
-### BPOZ-45 · P2 · The XSH hash and crypt surface is not provided as one library
-
-- **Area:** XSH campaign M1
-- **Where:** xsh@88c37ad:src/modules/hash.rs; xsh@88c37ad:src/modules/crypto.rs; xsh@88c37ad:tests/xsh/stdlib/hash.xsh; xsh@88c37ad:tests/xsh/stdlib/crypto.xsh; deatil/zig-sm3@2d7ae4c; jcollie/zig-passlib@2105885
-- **Problem:** XSH exposes MD5, SHA, BLAKE, SHAKE, SM3, checksum and crypt formats. std.crypto lacks SM3 and crypt schemes.
-- **Recommendation:** Create libs/digest over std.crypto plus zig-sm3 and the SHA-crypt, MD5-crypt and DES schemes XSH uses from zig-passlib. Acceptance: published vectors pass for every algorithm, and ported hash and crypto cases pass.
-- **Fix with:** reference-parity
-- **Effort:** S
-
 ### BPOZ-46 · P2 · Platform directory discovery with Rust directories naming is missing
 
 - **Area:** XSH campaign M1
