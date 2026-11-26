@@ -55,6 +55,8 @@ fn input(alloc: std.mem.Allocator, text: []const u8) NumericError![:0]u8 {
     return alloc.dupeSentinel(u8, text, 0);
 }
 
+/// Returns an order key copied into `alloc`. Call `Parsed.deinit` with the same
+/// allocator. Input bytes are NUL-terminated in a temporary copy.
 pub fn parse(alloc: std.mem.Allocator, text: []const u8) NumericError!Parsed {
     const converted = try input(alloc, text);
     defer alloc.free(converted);
@@ -71,6 +73,9 @@ pub fn parse(alloc: std.mem.Allocator, text: []const u8) NumericError!Parsed {
     };
 }
 
+/// Returns formatted text allocated with `alloc`. Call `Formatted.deinit`
+/// with the same allocator. The conversion is one of `f`, `F`, `e`, `E`, `g`,
+/// `G`, `a` or `A`.
 pub fn format(
     alloc: std.mem.Allocator,
     text: []const u8,

@@ -49,6 +49,8 @@ fn metadata(alloc: std.mem.Allocator, handle: c.locale_t, item: c.nl_item) Local
     return alloc.dupe(u8, std.mem.span(pointer));
 }
 
+/// Returns byte strings copied from the host locale into `alloc`. Call
+/// `NumericInfo.deinit` with the same allocator.
 pub fn numericInfo(alloc: std.mem.Allocator, name: []const u8) LocaleError!NumericInfo {
     const handle = try open(alloc, name, c.LC_NUMERIC_MASK);
     defer _ = c.freelocale(handle);
@@ -58,6 +60,8 @@ pub fn numericInfo(alloc: std.mem.Allocator, name: []const u8) LocaleError!Numer
     };
 }
 
+/// Returns twelve month names copied from the host locale into `alloc`. Call
+/// `TimeInfo.deinit` with the same allocator.
 pub fn timeInfo(alloc: std.mem.Allocator, name: []const u8) LocaleError!TimeInfo {
     const handle = try open(alloc, name, c.LC_TIME_MASK);
     defer _ = c.freelocale(handle);

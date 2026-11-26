@@ -30,6 +30,7 @@ pub fn fromCalendar(
     return host.fromCalendar(year, month, day, hour, minute, second, utc, normalize);
 }
 
+/// Returns formatted text allocated with `alloc`; the caller owns and frees it.
 pub fn format(alloc: std.mem.Allocator, epoch_ns: i64, fmt: []const u8, utc: bool) Error![]u8 {
     return host.format(alloc, epoch_ns, fmt, utc);
 }
@@ -68,6 +69,7 @@ pub fn utcCalendar(epoch_ns: i64) Calendar {
     };
 }
 
+/// Returns an ISO-8601 UTC string allocated with `alloc`; the caller frees it.
 pub fn formatEpochMsUtc(alloc: std.mem.Allocator, epoch_ms: i64) Error![]u8 {
     const epoch_ns = std.math.mul(i64, epoch_ms, std.time.ns_per_ms) catch
         return error.TimestampOutOfRange;
@@ -89,6 +91,7 @@ pub fn formatEpochMsUtc(alloc: std.mem.Allocator, epoch_ms: i64) Error![]u8 {
     return std.fmt.allocPrint(alloc, "{s}-{s}-{s}T{s}:{s}:{s}Z", .{ year, month, day, hour, minute, second });
 }
 
+/// Returns fixed-width duration text allocated with `alloc`; the caller frees it.
 pub fn durationCompact(alloc: std.mem.Allocator, seconds: i64) Error![]u8 {
     var rest = @max(seconds, 0);
     const second = @mod(rest, 60);
