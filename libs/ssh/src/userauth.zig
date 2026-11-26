@@ -99,13 +99,11 @@ pub fn fromKeyFile(
 /// `client_out` must outlive the signer it gives back and must not move.
 pub fn fromAgent(
     io: std.Io,
-    allocator: std.mem.Allocator,
     socket_path: []const u8,
     fingerprint_text: []const u8,
     deadline: agent_client.Deadline,
     client_out: *agent_client.AgentClient,
 ) !void {
-    _ = allocator;
     try agent_client.AgentClient.connect(client_out, io, socket_path, deadline);
     _ = try agent_client.AgentClient.selectIdentity(client_out, fingerprint_text);
 }
@@ -168,6 +166,21 @@ test "the publickey signature covers the session id and the whole request" {
         user,
         &data_storage,
     ));
+}
+
+test "a key file admitted through the seam signs with its own blob" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "key", .data = openssh_key.test_plain_key });
+    const rel = try std.fs.path.join(testing.allocator, &.{ ".zig-cache/tmp", &tmp.sub_path, "key" });
+    defer testing.allocator.free(rel);
+    try std.Io.Dir.cwd().setFilePermissions(testing.io, rel, std.Io.File.Permissions.fromMode(0o600), .{});
+    var key: openssh_key.PrivateKey = undefined;
+    defer key.deinit();
+    const from = try fromKeyFile(testing.io, testing.allocator, rel, &key);
+    var out: [openssh_key.max_signature_bytes]u8 = undefined;
+    const signature = try from.sign(from.ctx, "a request", &out);
+    try agent.validateSignatureBlob(signature);
 }
 
 test "identity options admit exactly one explicit source" {

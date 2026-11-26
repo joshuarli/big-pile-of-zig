@@ -308,9 +308,8 @@ test "a real ssh-agent with two loaded keys signs with the requested fingerprint
     const client = try ssh.AgentClient.create(testing.allocator);
     defer ssh.AgentClient.destroy(client, testing.allocator);
     const deadline = ssh.Deadline.fromNow(testing.io, 10_000);
-    try ssh.AgentClient.connect(client, testing.io, socket_rel, deadline);
-    const chosen = try ssh.AgentClient.selectIdentity(client, printed);
-    try testing.expectEqualSlices(u8, blob_b, chosen.key_blob);
+    try ssh.userauth.fromAgent(testing.io, socket_rel, printed, deadline, client);
+    try testing.expectEqualSlices(u8, blob_b, client.publicBlob().?);
 
     var out: [256]u8 = undefined;
     const message = "one explicit identity";
