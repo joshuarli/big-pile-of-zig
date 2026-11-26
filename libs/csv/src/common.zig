@@ -328,8 +328,8 @@ test "decode" {
 
     for (test_cases) |tc| {
         var b: [64]u8 = undefined;
-        var buff = std.io.fixedBufferStream(&b);
-        try decode(tc.in, buff.writer(), .{});
-        try std.testing.expectEqualStrings(tc.out, buff.getWritten());
+        var buff: std.Io.Writer = .fixed(&b);
+        try decode(tc.in, &buff, .{});
+        try std.testing.expectEqualStrings(tc.out, buff.buffered());
     }
 }

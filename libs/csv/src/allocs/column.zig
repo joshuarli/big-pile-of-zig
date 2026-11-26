@@ -39,12 +39,8 @@ pub const Field = struct {
     pub fn clone(
         self: Field,
         allocator: std.mem.Allocator,
-    ) std.mem.Allocator.Error!std.ArrayList(u8) {
-        var copy = std.ArrayList(u8).init(allocator);
-        errdefer copy.deinit();
-        try copy.resize(self.data().len);
-        std.mem.copyForwards(u8, copy.items, self.data());
-        return copy;
+    ) std.mem.Allocator.Error![]u8 {
+        return allocator.dupe(u8, self.data());
     }
 };
 
@@ -68,14 +64,17 @@ pub const RowIter = struct {
 /// Row.denit() will clean all memory owned by the Row (including field memory)
 pub const Row = struct {
     const OutOfBoundsError = error{IndexOutOfBounds};
-    _fields: std.ArrayList(RowField),
+    _allocator: std.mem.Allocator,
+    _fields: std.ArrayList(RowField) = .empty,
     /// Holds the byte data for all of the fields
-    _bytes: std.ArrayList(u8),
+    _bytes: std.ArrayList(u8) = .empty,
 
     /// Cleans up all memory owned by the row (including field memory)
     pub fn deinit(self: Row) void {
-        defer self._fields.deinit();
-        defer self._bytes.deinit();
+        var fields = self._fields;
+        var bytes = self._bytes;
+        fields.deinit(self._allocator);
+        bytes.deinit(self._allocator);
     }
 
     /// Returns the number of fields/columns in a row
@@ -112,9 +111,22 @@ pub const Row = struct {
 /// Creates a CSV parser over a reader that stores parsed data on the heap
 /// Will parse the reader line-by-line instead of all at once
 /// Memory is owned by returned rows, so call Row.deinit()
+const ArrayListSink = struct {
+    pub const Error = std.mem.Allocator.Error;
+    _allocator: std.mem.Allocator,
+    _bytes: *std.ArrayList(u8),
+
+    pub fn writeAll(self: *@This(), data: []const u8) Error!void {
+        try self._bytes.appendSlice(self._allocator, data);
+    }
+
+    pub fn writeByte(self: *@This(), byte: u8) Error!void {
+        try self._bytes.append(self._allocator, byte);
+    }
+};
+
 pub fn Parser(comptime Reader: type) type {
-    const Writer = std.ArrayList(u8).Writer;
-    const Fs = streamFast.Parser(Reader, Writer);
+    const Fs = streamFast.Parser(Reader, ArrayListSink);
     return struct {
         pub const Rows = Row;
         pub const Error = Fs.Error || std.mem.Allocator.Error || error{
@@ -177,8 +189,7 @@ pub fn Parser(comptime Reader: type) type {
             std.debug.assert(!self._done);
 
             var row = Row{
-                ._fields = std.ArrayList(RowField).init(self._allocator),
-                ._bytes = std.ArrayList(u8).init(self._allocator),
+                ._allocator = self._allocator,
             };
 
             // Doing this defer since so we can track our max field for
@@ -195,9 +206,9 @@ pub fn Parser(comptime Reader: type) type {
             // Cleanup our memory on an error
             errdefer row.deinit();
 
-            try row._fields.ensureTotalCapacity(self._row_field_count);
-            try row._bytes.ensureTotalCapacity(self._row_byte_count);
-            const row_writer = row._bytes.writer();
+            try row._fields.ensureTotalCapacity(self._allocator, self._row_field_count);
+            try row._bytes.ensureTotalCapacity(self._allocator, self._row_byte_count);
+            var row_writer = ArrayListSink{ ._allocator = self._allocator, ._bytes = &row._bytes };
 
             var at_row_end = false;
 
@@ -206,7 +217,7 @@ pub fn Parser(comptime Reader: type) type {
             while (!at_row_end) {
                 const start = row._bytes.items.len;
 
-                try self._buffer.next(row_writer);
+                try self._buffer.next(&row_writer);
 
                 const field = RowField{
                     ._pos = start,
@@ -214,7 +225,7 @@ pub fn Parser(comptime Reader: type) type {
                 };
 
                 // try adding our field to our row
-                try row._fields.append(field);
+                try row._fields.append(self._allocator, field);
                 at_row_end = self._buffer.atRowEnd();
             }
             // Return our row
@@ -234,10 +245,10 @@ pub fn init(
 
 test "csv parser empty fields only" {
     const buffer = ",,,,,,";
-    var input = std.io.fixedBufferStream(buffer);
+    const input = std.Io.Reader.fixed(buffer);
     var parser = Parser(
-        @TypeOf(input.reader()),
-    ).init(std.testing.allocator, input.reader(), .{});
+        @TypeOf(input),
+    ).init(std.testing.allocator, input, .{});
 
     const expected = [_][7][]const u8{
         [_][]const u8{ "", "", "", "", "", "", "" },
@@ -264,10 +275,10 @@ test "csv parser empty fields only" {
 
 test "csv parser empty file" {
     const buffer = "";
-    var input = std.io.fixedBufferStream(buffer);
+    const input = std.Io.Reader.fixed(buffer);
     var parser = Parser(
-        @TypeOf(input.reader()),
-    ).init(std.testing.allocator, input.reader(), .{});
+        @TypeOf(input),
+    ).init(std.testing.allocator, input, .{});
 
     const expected = [_][1][]const u8{
         [_][]const u8{""},
@@ -299,10 +310,10 @@ test "csv parser heap no buffer" {
         \\2,"Smith, Jack",53,no
         \\3,Peter,18,yes
     ;
-    var input = std.io.fixedBufferStream(buffer);
+    const input = std.Io.Reader.fixed(buffer);
     var parser = Parser(
-        @TypeOf(input.reader()),
-    ).init(std.testing.allocator, input.reader(), .{});
+        @TypeOf(input),
+    ).init(std.testing.allocator, input, .{});
 
     const expected = [_][4][]const u8{
         [_][]const u8{ "userid", "name", "age", "active" },
@@ -337,10 +348,10 @@ test "csv parser stack buffer" {
         \\2,"Smith, Jack",53,no
         \\3,Peter,18,yes
     ;
-    var input = std.io.fixedBufferStream(buffer);
+    const input = std.Io.Reader.fixed(buffer);
     var parser = Parser(
-        @TypeOf(input.reader()),
-    ).init(std.testing.allocator, input.reader(), .{});
+        @TypeOf(input),
+    ).init(std.testing.allocator, input, .{});
 
     const expected = [_][4][]const u8{
         [_][]const u8{ "userid", "name", "age", "active" },
@@ -375,10 +386,10 @@ test "csv parser stack" {
         \\2,"Smith, Jack",53,no
         \\3,Peter,18,yes
     ;
-    var input = std.io.fixedBufferStream(buffer);
+    const input = std.Io.Reader.fixed(buffer);
     var parser = Parser(
-        @TypeOf(input.reader()),
-    ).init(std.testing.allocator, input.reader(), .{});
+        @TypeOf(input),
+    ).init(std.testing.allocator, input, .{});
 
     const expected = [_][4][]const u8{
         [_][]const u8{ "userid", "name", "age", "active" },
@@ -417,10 +428,10 @@ test "csv parse into value custom chars" {
 
     const buffer = "userid;name;age;active\\\t1;'John ''Johnny'' Doe';32;yes\t2;'Smith; Jack';53;no\t3;Peter;18;yes\t4;;;no\t";
 
-    var input = std.io.fixedBufferStream(buffer);
+    const input = std.Io.Reader.fixed(buffer);
     var parser = init(
         std.testing.allocator,
-        input.reader(),
+        input,
         .{
             .column_quote = '\'',
             .column_line_end_prefix = '\\',
@@ -480,10 +491,10 @@ test "csv parse into value" {
         \\4,,,no
     ;
 
-    var input = std.io.fixedBufferStream(buffer);
+    const input = std.Io.Reader.fixed(buffer);
     var parser = init(
         std.testing.allocator,
-        input.reader(),
+        input,
         .{},
     );
 

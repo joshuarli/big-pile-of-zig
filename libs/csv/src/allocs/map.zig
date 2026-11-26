@@ -3,6 +3,24 @@ const column = @import("column.zig");
 
 pub const Field = column.Field;
 
+fn repeatUser(comptime user: anytype, comptime times: usize) [times]@TypeOf(user) {
+    @setEvalBranchQuota(5_000);
+    comptime var out: [times]@TypeOf(user) = undefined;
+    comptime var index: usize = 0;
+    inline while (index < times) : (index += 1) out[index] = user;
+    return out;
+}
+
+fn repeatLiteral(comptime text: []const u8, comptime times: usize) [text.len * times]u8 {
+    @setEvalBranchQuota(20_000);
+    comptime var out: [text.len * times]u8 = undefined;
+    comptime var index: usize = 0;
+    inline while (index < times) : (index += 1) {
+        @memcpy(out[index * text.len ..][0..text.len], text);
+    }
+    return out;
+}
+
 pub const CsvOpts = column.CsvOpts;
 
 /// Represents a CSV row
@@ -40,14 +58,15 @@ pub const Row = struct {
 /// Clones a row and its memory
 fn cloneRow(self: column.Row, alloc: std.mem.Allocator) !column.Row {
     var new = column.Row{
-        ._fields = std.ArrayList(column.RowField).init(alloc),
-        ._bytes = std.ArrayList(u8).init(alloc),
+        ._allocator = alloc,
+        ._fields = .empty,
+        ._bytes = .empty,
     };
 
     errdefer new.deinit();
 
-    try new._fields.resize(self._fields.items.len);
-    try new._bytes.resize(self._bytes.items.len);
+    try new._fields.resize(alloc, self._fields.items.len);
+    try new._bytes.resize(alloc, self._bytes.items.len);
 
     std.mem.copyForwards(column.RowField, new._fields.items, self._fields.items);
     std.mem.copyForwards(u8, new._bytes.items, self._bytes.items);
@@ -183,8 +202,8 @@ test "csv parse into map ck" {
         \\4,,,no
     ;
 
-    var input = std.io.fixedBufferStream(buffer);
-    var parser = try init(std.testing.allocator, input.reader(), .{});
+    const input = std.Io.Reader.fixed(buffer);
+    var parser = try init(std.testing.allocator, input, .{});
     defer parser.deinit();
 
     const expected = [_]User{
@@ -245,10 +264,10 @@ test "csv parse into map ck larger" {
         \\2,"Smith, Jack",53,no
         \\3,Peter,18,yes
         \\4,,,no
-    ++ ("\r\n5,\"\"\"Jack\"\"\",99,no" ** growth);
+    ++ repeatLiteral("\r\n5,\"\"\"Jack\"\"\",99,no", growth);
 
-    var input = std.io.fixedBufferStream(buffer);
-    var parser = try init(std.testing.allocator, input.reader(), .{});
+    const input = std.Io.Reader.fixed(buffer);
+    var parser = try init(std.testing.allocator, input, .{});
     defer parser.deinit();
 
     const expected = [_]User{
@@ -261,7 +280,7 @@ test "csv parse into map ck larger" {
         User{ .id = 2, .name = "Smith, Jack", .age = 53, .active = false },
         User{ .id = 3, .name = "Peter", .age = 18, .active = true },
         User{ .id = 4, .name = null, .age = null, .active = false },
-    } ++ ([_]User{User{ .id = 5, .name = "\"Jack\"", .age = 99, .active = false }} ** growth);
+    } ++ repeatUser(User{ .id = 5, .name = "\"Jack\"", .age = 99, .active = false }, growth);
 
     var ei: usize = 0;
     while (parser.next()) |row| {

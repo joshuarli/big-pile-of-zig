@@ -1,4 +1,14 @@
 const common = @import("../common.zig");
+
+fn repeatLiteral(comptime text: []const u8, comptime times: usize) [text.len * times]u8 {
+    @setEvalBranchQuota(20_000);
+    comptime var out: [text.len * times]u8 = undefined;
+    comptime var index: usize = 0;
+    inline while (index < times) : (index += 1) {
+        @memcpy(out[index * text.len ..][0..text.len], text);
+    }
+    return out;
+}
 const CsvReadError = common.CsvReadError;
 const ParseBoolError = common.ParseBoolError;
 const CsvOpts = common.CsvOpts;
@@ -32,11 +42,11 @@ pub const Field = struct {
     pub fn clone(
         self: *const Field,
         allocator: std.mem.Allocator,
-    ) std.mem.Allocator.Error!std.ArrayList(u8) {
-        var copy = std.ArrayList(u8).init(allocator);
-        errdefer copy.deinit();
-        try common.decode(self._data, copy.writer(), self._opts);
-        return copy;
+    ) ![]u8 {
+        var out: std.Io.Writer.Allocating = .init(allocator);
+        errdefer out.deinit();
+        try common.decode(self._data, &out.writer, self._opts);
+        return out.toOwnedSlice();
     }
 };
 
@@ -495,16 +505,16 @@ test "simd array custom chars" {
     };
 
     var decode_buff: [64]u8 = undefined;
-    var fb_stream = std.io.fixedBufferStream(&decode_buff);
+    var fb_stream: std.Io.Writer = .fixed(&decode_buff);
 
     while (parser.next()) |f| {
-        fb_stream.reset();
+        fb_stream.end = 0;
         defer {
             fields += 1;
             if (f.row_end) lines += 1;
         }
-        try f.field.decode(fb_stream.writer());
-        try testing.expectEqualStrings(expected_decoded[fields], fb_stream.getWritten());
+        try f.field.decode(&fb_stream);
+        try testing.expectEqualStrings(expected_decoded[fields], fb_stream.buffered());
     }
 
     if (parser.err) |err| {
@@ -544,16 +554,16 @@ test "simd array" {
     };
 
     var decode_buff: [64]u8 = undefined;
-    var fb_stream = std.io.fixedBufferStream(&decode_buff);
+    var fb_stream: std.Io.Writer = .fixed(&decode_buff);
 
     while (parser.next()) |f| {
-        fb_stream.reset();
+        fb_stream.end = 0;
         defer {
             fields += 1;
             if (f.row_end) lines += 1;
         }
-        try f.field.decode(fb_stream.writer());
-        try testing.expectEqualStrings(expected_decoded[fields], fb_stream.getWritten());
+        try f.field.decode(&fb_stream);
+        try testing.expectEqualStrings(expected_decoded[fields], fb_stream.buffered());
     }
 
     if (parser.err) |err| {
@@ -566,7 +576,7 @@ test "simd array" {
 
 test "array field streamer" {
     // get our writer
-    var buff = std.ArrayList(u8).init(std.testing.allocator);
+    var buff: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer buff.deinit();
 
     const input =
@@ -596,9 +606,9 @@ test "array field streamer" {
             buff.clearRetainingCapacity();
             ei += 1;
         }
-        try f.field.decode(buff.writer());
+        try f.field.decode(&buff.writer);
         const atEnd = ei % 5 == 4;
-        const field = buff.items;
+        const field = buff.written();
         try std.testing.expectEqualStrings(expected[ei], field);
         try std.testing.expectEqual(atEnd, f.row_end);
     }
@@ -612,7 +622,7 @@ test "array field streamer" {
 
 test "slice streamer" {
     // get our writer
-    var buff = std.ArrayList(u8).init(std.testing.allocator);
+    var buff: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer buff.deinit();
 
     const input =
@@ -646,9 +656,9 @@ test "slice streamer" {
             buff.clearRetainingCapacity();
             ei += 1;
         }
-        try f.field.decode(buff.writer());
+        try f.field.decode(&buff.writer);
         const atEnd = ei % 5 == 4;
-        const field = buff.items;
+        const field = buff.written();
         try std.testing.expectEqualStrings(expected[ei], field);
         try std.testing.expectEqual(atEnd, f.row_end);
     }
@@ -767,12 +777,12 @@ test "crlf, at 63" {
 
     var parser = FieldParser.init(input, .{});
     var b: [100]u8 = undefined;
-    var buff = std.io.fixedBufferStream(&b);
+    var buff: std.Io.Writer = .fixed(&b);
     var cnt: usize = 0;
     while (parser.next()) |_| {
-        buff.reset();
+        buff.end = 0;
         cnt += 1;
-        try testing.expectEqual(null, std.mem.indexOf(u8, buff.getWritten(), "\n"));
+        try testing.expectEqual(null, std.mem.indexOf(u8, buff.buffered(), "\n"));
     }
 
     try testing.expectEqual(fieldCount, cnt);
@@ -921,7 +931,10 @@ test "row and field iterator" {
 test "row end empty row" {
     const repeat = 9441;
     const testing = @import("std").testing;
-    const input = "2321234423412345678902322\r\n3\r\n4\r\n5\r\n6\r\n7\r\n8\r\n9\r\n1\r\n2\r\n3124,\r\n" ** repeat;
+    const pattern = "2321234423412345678902322\r\n3\r\n4\r\n5\r\n6\r\n7\r\n8\r\n9\r\n1\r\n2\r\n3124,\r\n";
+    const input = try testing.allocator.alloc(u8, pattern.len * repeat);
+    defer testing.allocator.free(input);
+    for (0..repeat) |i| @memcpy(input[i * pattern.len ..][0..pattern.len], pattern);
     const rows = 11 * repeat;
 
     var parser = Parser.init(input, .{});

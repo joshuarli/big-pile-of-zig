@@ -123,7 +123,7 @@ const Chunk = struct {
 
     pub fn readFrom(self: *@This(), reader: anytype, prev: *const Chunk) !void {
         self.offset = 0;
-        self.len = @truncate(try reader.readAll(&self.bytes));
+        self.len = @truncate(try reader.readSliceShort(&self.bytes));
         self.field_cover = try self.populate(prev);
     }
 
@@ -261,16 +261,16 @@ pub fn Parser(comptime Reader: type, comptime Writer: type) type {
 
             // Don't read from a reader when we're done
             std.debug.assert(!self.done());
-            try self._state.next_chunk.readFrom(self._reader, &self._state.cur_chunk);
+            try self._state.next_chunk.readFrom(&self._reader, &self._state.cur_chunk);
         }
 
         /// Gets the next CSV field
-        pub fn next(self: *@This(), writer: Writer) Error!void {
+        pub fn next(self: *@This(), writer: *Writer) Error!void {
             if (self.done()) {
                 return;
             }
             var d = decode.init(writer, self._opts);
-            self.nextImpl(d.writer()) catch |err| {
+            self.nextImpl(&d) catch |err| {
                 self._state.erred = true;
                 return err;
             };
@@ -426,7 +426,7 @@ pub fn init(
 
 test "simd array custom delims" {
     const testing = @import("std").testing;
-    var csv = std.io.fixedBufferStream(
+    const csv = std.Io.Reader.fixed(
         "c1;c2;c3;c4;c5\\\tr1;'ff1;ff2';;ff3;ff4\tr2;' ';' ';' ';' '\tr3;1  ;2  ;3  ;4\tr4;   ;   ;   ;\tr5;abc;def;geh;''''\tr6;'''';' '' ';hello;'b b b'\t",
     );
     const expected_fields: usize = 35;
@@ -445,7 +445,7 @@ test "simd array custom delims" {
     };
 
     var fb_buff: [64]u8 = undefined;
-    var fb_stream = std.io.fixedBufferStream(&fb_buff);
+    var fb_stream: std.Io.Writer = .fixed(&fb_buff);
 
     const parser_opts: common.CsvOpts = .{
         .column_quote = '\'',
@@ -453,16 +453,16 @@ test "simd array custom delims" {
         .column_line_end = '\t',
         .column_line_end_prefix = '\\',
     };
-    var parser = init(csv.reader(), @TypeOf(fb_stream.writer()), parser_opts);
+    var parser = init(csv, @TypeOf(fb_stream), parser_opts);
 
     while (!parser.done()) {
-        fb_stream.reset();
-        try parser.next(fb_stream.writer());
+        fb_stream.end = 0;
+        try parser.next(&fb_stream);
         defer {
             fields += 1;
             if (parser.atRowEnd()) lines += 1;
         }
-        try testing.expectEqualStrings(expected_decoded[fields], fb_stream.getWritten());
+        try testing.expectEqualStrings(expected_decoded[fields], fb_stream.buffered());
     }
 
     try testing.expectEqual(expected_lines, lines);
@@ -471,7 +471,7 @@ test "simd array custom delims" {
 
 test "simd array" {
     const testing = @import("std").testing;
-    var csv = std.io.fixedBufferStream(
+    const csv = std.Io.Reader.fixed(
         \\c1,c2,c3,c4,c5
         \\r1,"ff1,ff2",,ff3,ff4
         \\r2," "," "," "," "
@@ -496,18 +496,18 @@ test "simd array" {
     };
 
     var fb_buff: [64]u8 = undefined;
-    var fb_stream = std.io.fixedBufferStream(&fb_buff);
+    var fb_stream: std.Io.Writer = .fixed(&fb_buff);
 
-    var parser = init(csv.reader(), @TypeOf(fb_stream.writer()), .{});
+    var parser = init(csv, @TypeOf(fb_stream), .{});
 
     while (!parser.done()) {
-        fb_stream.reset();
-        try parser.next(fb_stream.writer());
+        fb_stream.end = 0;
+        try parser.next(&fb_stream);
         defer {
             fields += 1;
             if (parser.atRowEnd()) lines += 1;
         }
-        try testing.expectEqualStrings(expected_decoded[fields], fb_stream.getWritten());
+        try testing.expectEqualStrings(expected_decoded[fields], fb_stream.buffered());
     }
 
     try testing.expectEqual(expected_lines, lines);
@@ -516,10 +516,10 @@ test "simd array" {
 
 test "array field streamer" {
     // get our writer
-    var buff = std.ArrayList(u8).init(std.testing.allocator);
+    var buff: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer buff.deinit();
 
-    var input = std.io.fixedBufferStream(
+    const input = std.Io.Reader.fixed(
         \\userid,name,"age",active,
         \\1,"John Doe",23,no,
         \\12,"Robert ""Bobby"" Junior",98,yes,
@@ -539,16 +539,16 @@ test "array field streamer" {
     };
 
     var ei: usize = 0;
-    var parser = init(input.reader(), @TypeOf(buff.writer()), .{});
+    var parser = init(input, @TypeOf(buff.writer), .{});
 
     while (!parser.done()) {
         defer {
             buff.clearRetainingCapacity();
             ei += 1;
         }
-        try parser.next(buff.writer());
+        try parser.next(&buff.writer);
         const atEnd = ei % 5 == 4;
-        const field = buff.items;
+        const field = buff.written();
         try std.testing.expectEqualStrings(expected[ei], field);
         try std.testing.expectEqual(atEnd, parser.atRowEnd());
     }
@@ -558,10 +558,10 @@ test "array field streamer" {
 
 test "slice streamer" {
     // get our writer
-    var buff = std.ArrayList(u8).init(std.testing.allocator);
+    var buff: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer buff.deinit();
 
-    var input = std.io.fixedBufferStream(
+    const input = std.Io.Reader.fixed(
         \\userid,name,"age",active,
         \\1,"John Doe",23,no,
         \\12,"Robert ""Bobby"" Junior",98,yes,
@@ -585,16 +585,16 @@ test "slice streamer" {
     };
 
     var ei: usize = 0;
-    var parser = init(input.reader(), @TypeOf(buff.writer()), .{});
+    var parser = init(input, @TypeOf(buff.writer), .{});
 
     while (!parser.done()) {
         defer {
             buff.clearRetainingCapacity();
             ei += 1;
         }
-        try parser.next(buff.writer());
+        try parser.next(&buff.writer);
         const atEnd = ei % 5 == 4;
-        try std.testing.expectEqualStrings(expected[ei], buff.items);
+        try std.testing.expectEqualStrings(expected[ei], buff.written());
         try std.testing.expectEqual(atEnd, parser.atRowEnd());
     }
 
@@ -670,17 +670,17 @@ test "slice iterator" {
 
     for (tests) |testCase| {
         var b: [100]u8 = undefined;
-        var buff = std.io.fixedBufferStream(&b);
+        var buff: std.Io.Writer = .fixed(&b);
 
         var b_r: [100]u8 = undefined;
         std.mem.copyForwards(u8, &b_r, testCase.input);
-        var i_b = std.io.fixedBufferStream(b_r[0..testCase.input.len]);
+        const i_b = std.Io.Reader.fixed(b_r[0..testCase.input.len]);
 
-        var iterator = init(i_b.reader(), @TypeOf(buff.writer()), .{});
+        var iterator = init(i_b, @TypeOf(buff), .{});
         var cnt: usize = 0;
         while (!iterator.done()) {
-            buff.reset();
-            iterator.next(buff.writer()) catch |err| {
+            buff.end = 0;
+            iterator.next(&buff) catch |err| {
                 if (testCase.err == null) {
                     try testing.expectFmt("", "Unexpected error: {}", .{err});
                 } else {
@@ -699,7 +699,7 @@ test "slice iterator" {
 test "row and field iterator" {
     const testing = @import("std").testing;
 
-    var input = std.io.fixedBufferStream(
+    const input = std.Io.Reader.fixed(
         \\userid,name,age
         \\1,"Jonny",23
         \\2,Jack,32
@@ -708,12 +708,12 @@ test "row and field iterator" {
     const fieldCount = 9;
 
     var b: [100]u8 = undefined;
-    var buff = std.io.fixedBufferStream(&b);
-    var parser = init(input.reader(), @TypeOf(buff.writer()), .{});
+    var buff: std.Io.Writer = .fixed(&b);
+    var parser = init(input, @TypeOf(buff), .{});
     var cnt: usize = 0;
     while (!parser.done()) {
-        buff.reset();
-        try parser.next(buff.writer());
+        buff.end = 0;
+        try parser.next(&buff);
         cnt += 1;
     }
 
@@ -723,7 +723,7 @@ test "row and field iterator" {
 test "crlf, at 63" {
     const testing = @import("std").testing;
 
-    var input = std.io.fixedBufferStream(
+    const input = std.Io.Reader.fixed(
         ",012345,,8901234,678901,34567890123456,890123456789012345678,,,\r\n" ++
             ",,012345678901234567890123456789012345678901234567890123456789\r\n" ++
             ",012345678901234567890123456789012345678901234567890123456789\r\n,",
@@ -732,12 +732,12 @@ test "crlf, at 63" {
     const fieldCount = 17;
 
     var b: [150]u8 = undefined;
-    var buff = std.io.fixedBufferStream(&b);
-    var parser = init(input.reader(), @TypeOf(buff.writer()), .{});
+    var buff: std.Io.Writer = .fixed(&b);
+    var parser = init(input, @TypeOf(buff), .{});
     var cnt: usize = 0;
     while (!parser.done()) {
-        buff.reset();
-        try parser.next(buff.writer());
+        buff.end = 0;
+        try parser.next(&buff);
         cnt += 1;
     }
 
@@ -745,7 +745,7 @@ test "crlf, at 63" {
 }
 
 test "crlf\", at 63" {
-    var input = std.io.fixedBufferStream(
+    const input = std.Io.Reader.fixed(
         ",012345,,8901234,678901,34567890123456,890123456789012345678,,,\r\n" ++
             "\"\",,012345678901234567890123456789012345678901234567890123456789\r\n" ++
             ",012345678901234567890123456789012345678901234567890123456789\r\n,",
@@ -754,14 +754,14 @@ test "crlf\", at 63" {
     const fieldCount = 17;
 
     var b: [100]u8 = undefined;
-    var buff = std.io.fixedBufferStream(&b);
-    var parser = init(input.reader(), @TypeOf(buff.writer()), .{});
+    var buff: std.Io.Writer = .fixed(&b);
+    var parser = init(input, @TypeOf(buff), .{});
     var cnt: usize = 0;
     while (!parser.done()) {
-        buff.reset();
-        try parser.next(buff.writer());
+        buff.end = 0;
+        try parser.next(&buff);
         cnt += 1;
-        try std.testing.expectEqual(null, std.mem.indexOf(u8, buff.getWritten(), "\n"));
+        try std.testing.expectEqual(null, std.mem.indexOf(u8, buff.buffered(), "\n"));
     }
 
     try std.testing.expectEqual(fieldCount, cnt);
@@ -770,7 +770,7 @@ test "crlf\", at 63" {
 test "crlfa, at 63" {
     const testing = @import("std").testing;
 
-    var input = std.io.fixedBufferStream(
+    const input = std.Io.Reader.fixed(
         ",012345,,8901234,678901,34567890123456,890123456789012345678,,,\r\n" ++
             "a,,012345678901234567890123456789012345678901234567890123456789\r\n" ++
             ",012345678901234567890123456789012345678901234567890123456789\r\n,",
@@ -779,12 +779,12 @@ test "crlfa, at 63" {
     const fieldCount = 17;
 
     var b: [100]u8 = undefined;
-    var buff = std.io.fixedBufferStream(&b);
-    var parser = init(input.reader(), @TypeOf(buff.writer()), .{});
+    var buff: std.Io.Writer = .fixed(&b);
+    var parser = init(input, @TypeOf(buff), .{});
     var cnt: usize = 0;
     while (!parser.done()) {
-        buff.reset();
-        try parser.next(buff.writer());
+        buff.end = 0;
+        try parser.next(&buff);
         cnt += 1;
     }
 
@@ -793,23 +793,23 @@ test "crlfa, at 63" {
 
 test "End with quote" {
     const testing = @import("std").testing;
-    var buff = std.ArrayList(u8).init(std.testing.allocator);
+    var buff: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer buff.deinit();
 
-    var input = std.io.fixedBufferStream("\"hello, world\"");
+    const input = std.Io.Reader.fixed("\"hello, world\"");
 
     const fieldCount = 1;
 
-    const reader = input.reader();
+    const reader = input;
     var stream = init(
         reader,
-        @TypeOf(buff.writer()),
+        @TypeOf(buff.writer),
         .{},
     );
 
     var cnt: usize = 0;
     while (!stream.done()) {
-        try stream.next(buff.writer());
+        try stream.next(&buff.writer);
         defer {
             buff.clearRetainingCapacity();
         }
@@ -835,17 +835,17 @@ test "End with quote" {
 //
 //     const mb = (1 << 10) << 10;
 //     const csv = try file.readToEndAlloc(allocator, 500 * mb);
-//     var input = std.io.fixedBufferStream(csv);
+//     const input = std.Io.Reader.fixed(csv);
 //     
-//     var buff = std.ArrayList(u8).init(std.testing.allocator);
+//     var buff: std.Io.Writer.Allocating = .init(std.testing.allocator);
 //     defer buff.deinit();
 //
-//     var stream = init(input.reader(), @TypeOf(buff.writer()), .{});
+//     var stream = init(input, @TypeOf(buff.writer), .{});
 //     var count: usize = 0;
 //     var lines: usize = 0;
 //     while (!stream.done()) {
 //         defer { buff.clearRetainingCapacity(); }
-//         try stream.next(buff.writer());
+//         try stream.next(&buff.writer);
 //         count += 1;
 //         if (stream.atRowEnd()) {
 //             lines += 1;
