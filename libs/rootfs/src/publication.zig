@@ -40,6 +40,7 @@ pub const Result = struct {
 /// sync failed after the rename had already published the new bytes.
 pub const Diagnostics = struct {
     cause: ?anyerror = null,
+    cleanup_error: ?anyerror = null,
 };
 
 fn tempName(io: Io, prefix: []const u8, out: []u8) ![]const u8 {
@@ -83,7 +84,9 @@ pub fn writeFile(
     var published = false;
     defer {
         if (open) file.close(io);
-        if (!published) scoped.dir.deleteFile(io, temp) catch {};
+        if (!published) scoped.dir.deleteFile(io, temp) catch |err| {
+            if (options.diagnostics) |diagnostics| diagnostics.cleanup_error = err;
+        };
         scoped.close(io);
     }
 

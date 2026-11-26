@@ -24,7 +24,8 @@ create and keep policies are ported from
 - A fault before the rename leaves the old destination, and one after it
   leaves the new one. `error.PublishedNotDurable` reports a directory sync
   that failed after a successful rename; `Options.diagnostics` receives the
-  underlying sync error.
+  underlying sync error, and `cleanup_error` reports a failed removal of the
+  staged temporary file without masking the caller's error.
 
 ## Tests
 
