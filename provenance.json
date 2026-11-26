@@ -2688,6 +2688,37 @@
       }
     },
     {
+      "name": "LilithSemi/zurl-net",
+      "url": "https://github.com/LilithSemi/zurl.git",
+      "commit": "05e334d0dce80cd3e7ce0ca0a8392b79f746da93",
+      "license": {
+        "file": "LICENSE",
+        "spdx": "Apache-2.0",
+        "sha256": "e270c32a8b231fbc3944efb5430a21a7a6eb93248da9ef5f6e63c9c51bd5ae23",
+        "spdx_basis": "Apache License Version 2.0 title and text in LICENSE; no SPDX header present in the included sources"
+      },
+      "notices": [],
+      "destination": "libs/net/donor/zurl",
+      "included_paths": [
+        "LICENSE",
+        "lib/zurl-net/bounded.zig"
+      ],
+      "excluded_paths": [
+        ".github/",
+        "build.zig",
+        "build.zig.zon",
+        "flake.lock",
+        "flake.nix",
+        "src/",
+        "tools/",
+        "treefmt.nix"
+      ],
+      "fixture_budget": {
+        "max_bytes": 5242880,
+        "paths": []
+      }
+    },
+    {
       "name": "pedronaugusto/warp",
       "url": "https://github.com/pedronaugusto/warp.git",
       "commit": "3e4b0131a15fec2fab7d581db4dc9c135f5d986d",
