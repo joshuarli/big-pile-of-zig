@@ -177,7 +177,9 @@ for module in $modules; do
     log="$output/qualification-$module.log"
     printf '== verify: qualification runner %s ==\n' "$module"
     runner_status=0
-    ./zig build test-unit "-Dmodule=$module" --summary all --color off > "$log" 2>&1 || runner_status=$?
+    module_cache="$scratch/cache-$module"
+    mkdir -p "$module_cache"
+    ./zig build test-unit "-Dmodule=$module" --cache-dir "$module_cache" --summary all --color off > "$log" 2>&1 || runner_status=$?
     cp "$log" "$module_logs/$module.log"
     count=$("$qualification" executed-count "$log")
     notrun=$("$qualification" not-run-count "$log")
