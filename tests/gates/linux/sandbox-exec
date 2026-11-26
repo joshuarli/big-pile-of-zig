@@ -40,6 +40,24 @@ inner() {
             -o "Port=$BPOZ_M4_PEER_PORT" \
             -o ListenAddress=127.0.0.1 &
         sshd_pid=$!
+        nc_bin=
+        for candidate in /usr/bin/nc /bin/nc; do
+            if [ -x "$candidate" ]; then
+                nc_bin=$candidate
+                break
+            fi
+        done
+        if [ -n "$nc_bin" ]; then
+            attempt=0
+            while [ "$attempt" -lt 20 ]; do
+                if "$nc_bin" -z 127.0.0.1 "$BPOZ_M4_PEER_PORT" >/dev/null 2>&1; then break; fi
+                sleep 1
+                attempt=$((attempt + 1))
+            done
+            [ "$attempt" -lt 20 ] || die 'the local OpenSSH peer never became ready'
+        else
+            sleep 1
+        fi
     fi
 
     status=0
