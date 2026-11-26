@@ -29,6 +29,23 @@ cancellation and terminal completion; protocol work lives in callbacks.
 - `bounded` holds the ported zurl read limits: a stall deadline on a fill, a
   maximum line length, and an exact byte count with a short-stream error.
   `tcp.Pipeline` supplies real DNS, connect, handshake and transfer phases.
+- `dns.buildQuery` writes one RD=1 A or AAAA question with no OPT record.
+  `dns.lookup` sends it over UDP to an explicit server, accepts only a reply
+  from that peer with a matching ID, and returns the address records with
+  their owner name, TTL and formatted value. CNAME answers are skipped, so a
+  chain resolves to the owner of its terminal address record. The response is
+  bounded by a caller-owned buffer and by `dns.max_records`.
+- `dns.parseResponse` rejects a short header, an ID mismatch, a non-response,
+  a truncated reply, NXDOMAIN, server failure, other rcodes, malformed names,
+  compression loops and short records. `dns.parseServer` accepts `ip:port`,
+  `[v6]:port`, a bare IP (port 53) or a hostname resolved through the caller's
+  `Io`.
+- `dns.Pipeline` runs a single query as the runtime's DNS phase. It passes
+  `Operation.deadline` to the UDP receive, so the same absolute deadline that
+  covers admission, connect and transfer also bounds DNS. A deadline or an
+  explicit cancellation closes the socket and yields one terminal result.
+- `dns.resolveHost` is the no-server path: it filters `Io` host resolution by
+  the requested family and keeps it separate from explicit UDP queries.
 
 ## Differences from XSH
 
@@ -42,7 +59,15 @@ cancellation and terminal completion; protocol work lives in callbacks.
 - Resources are registered explicitly rather than inferred from a transport
   type; that is what lets a late connection be closed without a second
   completion.
-- Explicit UDP A and AAAA queries are out of scope here (BPOZ-65).
+- XSH derives a query ID from a hash of the name, type, server, process id and
+  clock. Here the caller supplies `id`, or `Pipeline` uses a fixed default, so
+  a replay is deterministic; a fixture echoes the ID just as a real server
+  does.
+- XSH accepts only the first datagram from the configured peer. This resolver
+  does the same: no retries, no TCP fallback, no EDNS0 and no DNSSEC. A
+  truncated datagram is an error, not a reason to reconnect.
+- `resolveHost` returns one `Io`-resolved address rather than XSH's full
+  `getaddrinfo` list, because `Io.net.IpAddress.resolve` exposes one address.
 
 ## Provenance
 

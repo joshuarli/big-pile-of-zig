@@ -296,6 +296,23 @@ counter and loopback TCP cases. Check the committed observations with
 `./scripts/xsh-oracle.sh check tests/xsh-contract/net/*`. `net` has dependency
 edges to `zio` and `testingx`.
 
+The four `tests/xsh-contract/net/dns-*` cases port the XSH baseline `dns.xsh`
+tests. They cover mocked AAAA lookup arguments, invalid arguments, explicit
+UDP queries against a server, and the host resolver. The explicit-server case
+needs the fixture under `tests/xsh-contract/net/dns-explicit-server/inputs/`;
+start it before the oracle runs and point the probe at it:
+
+```
+python3 tests/xsh-contract/net/dns-explicit-server/inputs/dns_fixture.py --port 15353 &
+XSH_DNS_TEST_SERVER=127.0.0.1:15353 ./scripts/xsh-oracle.sh check tests/xsh-contract/net/dns-*
+```
+
+The fixture answers `fixture.test` with direct A and AAAA records, `cname.test`
+with a two-hop CNAME chain ending in an A record, and `truncated.test` with
+the TC bit set. The Zig replay uses an in-process loopback UDP server with the
+same response shapes, so `./zig build test-unit -Dmodule=net` needs no fixture
+process.
+
 ## External conformance drivers
 
 `./scripts/conformance-drivers.sh` is the conformance lane. It builds the

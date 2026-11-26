@@ -1,0 +1,4 @@
+.{
+    .origin = "tests/xsh/stdlib/dns.xsh::test_dns_module_with_mocks",
+    .effects = .{},
+}

@@ -1,0 +1,4 @@
+.{
+    .origin = "tests/xsh/stdlib/dns.xsh::test_dns_resolves_localhost_through_the_host_resolver",
+    .effects = .{},
+}
