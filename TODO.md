@@ -12,15 +12,6 @@ Next: 86
 - **Fix with:** architect
 - **Effort:** L
 
-### BPOZ-83 · P1 · Milestone gates require macOS sandbox-exec with no native Linux equivalent or retained CI evidence
-
-- **Area:** XSH foundation repair
-- **Where:** scripts/gate.sh; scripts/verify.sh; scripts/verify-linux-container.sh; docs/testing.md; .github/workflows
-- **Problem:** gate.sh requires macOS sandbox-exec, so Linux cannot complete the required lanes. Linux amd64 under Rosetta kills every zig invocation, leaving emulated records with no executed lanes. There is no active workflow and no retained structured evidence tied to the exact integrated revision.
-- **Recommendation:** Implement Linux isolation equivalent to the macOS gate properties, preserving local peers while denying external access and original-source reads. Run declared required profiles on native Linux x86_64, Linux arm64 and macOS arm64; identify libc/ABI and kernel/filesystem capabilities; keep emulated, cross-compiled, skipped and native execution distinct. Add active root automation retaining results and logs tied to the revision and compiler identity, ensure test/fuzz process failures propagate, and keep unrelated failures visible rather than removing them from coverage.
-- **Fix with:** architect
-- **Effort:** L
-
 ### BPOZ-85 · P1 · M1 fs-tool uses an unprefixed xattr name that Linux rejects
 
 - **Area:** XSH foundation repair

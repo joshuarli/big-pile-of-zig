@@ -43,7 +43,6 @@ jobs:
         run: ./tests/xsh-contract/negative-controls.sh
 
       - name: Full verify
-        continue-on-error: true
         run: VERIFY_EXECUTION=native ./zig build verify
 
       - name: Check qualification evidence
@@ -55,4 +54,60 @@ jobs:
         with:
           name: qualification-evidence
           path: zig-out/verify/
+          if-no-files-found: error
+
+  linux-amd64:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install qualification tools
+        run: sudo apt-get update && sudo apt-get install -y jaq ripgrep shellcheck tar openssh-server iproute2
+
+      - name: Native x86_64 qualification
+        run: VERIFY_EXECUTION=native ./scripts/gate-linux.sh all
+
+      - name: Check recorded revision and compiler
+        run: ./tests/gates/linux/check-record.sh zig-out/linux-qualification "${{ github.sha }}"
+
+      - name: Upload structured evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: qualification-linux-amd64-${{ github.sha }}
+          path: zig-out/linux-qualification/
+          if-no-files-found: error
+
+  linux-arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install qualification tools
+        run: sudo apt-get update && sudo apt-get install -y jaq ripgrep shellcheck tar openssh-server iproute2 docker.io
+
+      - name: Native arm64 qualification
+        run: ./scripts/verify-linux-container.sh arm64 native "$GITHUB_WORKSPACE" qualification-out qualify
+
+      - name: Check recorded revision and compiler
+        run: ./tests/gates/linux/check-record.sh qualification-out/linux-qualification "${{ github.sha }}"
+
+      - name: Upload structured evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: qualification-linux-arm64-${{ github.sha }}
+          path: qualification-out/linux-qualification/
           if-no-files-found: error
