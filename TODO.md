@@ -75,15 +75,6 @@ Next: 73
 - **Fix with:** reference-parity
 - **Effort:** L
 
-### BPOZ-39 · P2 · INI parsing and emission with XSH policies is missing
-
-- **Area:** XSH campaign M1
-- **Where:** xsh@88c37ad:src/modules/ini.rs; xsh@88c37ad:tests/xsh/stdlib/ini.xsh; ziglibs/ini@d5b8233:src
-- **Problem:** XSH parses and emits INI with its own value policies. No INI library exists here.
-- **Recommendation:** Create libs/ini from ziglibs/ini with a configurable line limit in place of the hardcoded 4096 bytes, XSH value policy and an emitter. Acceptance: ported ini cases pass, including an over-limit line error.
-- **Fix with:** reference-parity
-- **Effort:** S
-
 ### BPOZ-43 · P2 · Ignore-aware lazy directory walking is missing
 
 - **Area:** XSH campaign M1
