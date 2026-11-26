@@ -2168,6 +2168,84 @@
         "max_bytes": 5242880,
         "paths": []
       }
+    },
+    {
+      "name": "zoptia/zoptia0regex",
+      "url": "https://github.com/zoptia/zoptia0regex.git",
+      "commit": "a8127d6cc368f40f5d60a12c9ce1d62506d4f3ae",
+      "license": {
+        "file": "LICENSE",
+        "spdx": "Apache-2.0",
+        "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+        "spdx_basis": "Apache License Version 2.0 title in LICENSE; Go and Unicode attributions in NOTICE"
+      },
+      "notices": [
+        "NOTICE"
+      ],
+      "destination": "libs/regex/zoptia-donor",
+      "included_paths": [
+        "LICENSE",
+        "NOTICE",
+        "README.md",
+        "src",
+        "build.zig",
+        "build.zig.zon"
+      ],
+      "excluded_paths": [
+        ".github/",
+        "test/",
+        "bench/",
+        "docs/",
+        "tools/",
+        "CLAUDE.md",
+        "CONTRIBUTING.md",
+        "CHANGELOG.md",
+        "BENCHMARKS.md"
+      ],
+      "fixture_budget": {
+        "max_bytes": 5242880,
+        "paths": []
+      }
+    },
+    {
+      "name": "pedronaugusto/spectra",
+      "url": "https://github.com/pedronaugusto/spectra.git",
+      "commit": "70a532630a891d5d9e78f999aed03cb16e19da45",
+      "license": {
+        "file": "LICENSE",
+        "spdx": "MIT",
+        "sha256": "f72581460c9f0ce42051629849a96752c0dcd923a728505d343f5b91c96fa9ed",
+        "spdx_basis": "MIT License title in LICENSE; re2, regex and test262 notices in LICENSES/"
+      },
+      "notices": [
+        "LICENSES/re2-BSD.txt",
+        "LICENSES/regex-MIT.txt",
+        "LICENSES/test262-BSD.txt"
+      ],
+      "destination": "libs/regex/spectra-donor",
+      "included_paths": [
+        "LICENSE",
+        "LICENSES",
+        "README.md",
+        "src",
+        "testdata/regex",
+        "build.zig",
+        "build.zig.zon"
+      ],
+      "excluded_paths": [
+        ".github/",
+        "bench/",
+        "ci/",
+        "docs/",
+        "examples/",
+        "tools/",
+        "glint.json",
+        "CHANGELOG.md"
+      ],
+      "fixture_budget": {
+        "max_bytes": 5242880,
+        "paths": []
+      }
     }
   ],
   "brand": {
