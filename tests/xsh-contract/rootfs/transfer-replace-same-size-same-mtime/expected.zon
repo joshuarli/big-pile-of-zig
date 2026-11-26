@@ -1,0 +1,9 @@
+.{
+    .origin = "tests/fs_transfer/publication.rs::replace_transfers_same_size_same_mtime_drift_while_no_clobber_skips_it",
+    .status = 0,
+    .stdout_hex = "747275650a6e65772062797465730a",
+    .stderr_hex = "",
+    .effects = .{
+        .{ .path = "effects/observed.txt", .content_hex = "747275650a6e65772062797465730a" },
+    },
+}

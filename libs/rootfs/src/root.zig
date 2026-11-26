@@ -15,6 +15,7 @@ pub const xattr = @import("xattr.zig");
 pub const acl = @import("acl.zig");
 pub const sparse = @import("sparse.zig");
 pub const preservation = @import("preservation.zig");
+pub const transfer = @import("transfer.zig");
 
 test {
     _ = confine;
@@ -25,4 +26,5 @@ test {
     _ = acl;
     _ = sparse;
     _ = preservation;
+    _ = transfer;
 }

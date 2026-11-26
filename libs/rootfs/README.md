@@ -44,6 +44,21 @@ create and keep policies are ported from
 - Allocating functions (`get`, `list`, `capture`, `encodeLinux`,
   `portableLinux`) return caller-owned memory; `deinit`, `freeXattrs` and
   `NameList.deinit` release it with the same allocator borrowed by the call.
+- `transfer` is the tree engine over those primitives. `copyData` counts
+  logical, streamed and hole bytes, refuses a source shorter than its stated
+  length and polls cancellation between chunks. `transferTree` walks with
+  confined descriptors, keeps repeated `(device, inode)` pairs as hardlinks,
+  recreates symlinks and sparse files, and checks mount identity on every
+  directory. `workerCount` bounds requested workers by the descriptor budget
+  and refuses an explicit request above it. `planExact` and `planInto` decide
+  collision actions before mutation; `decide` implements the error, skip,
+  replace, merge and same-entry matrix. `publishTree` transfers into a private
+  `.fdu-quarantine-v2-` directory, journals the stage and the displaced
+  destination, publishes with an atomic swap, and retires the capture only
+  after its journal records are synced. `recover` restores a capture that was
+  not retired and retains a journal whose header, owner, mount or identity no
+  longer matches the live tree. `discardJournals` deletes journals after
+  inspection. `authorize` offers a boundary callback at every journal step.
 
 ## Tests
 
@@ -51,9 +66,17 @@ create and keep policies are ported from
   swapper against confined opens; no successful open may read outside bytes.
 - `publication_test.zig` sweeps every fault site with `libs/shakedown` over
   zio's `std.Io` and checks that the destination is always old or new.
-- `xsh_contract.zig` replays the ten cases recorded under
-  `tests/xsh-contract/rootfs` against XSH `88c37ad`; five cover xattr and
-  metadata preservation.
+- `xsh_contract.zig` replays the seventeen cases recorded under
+  `tests/xsh-contract/rootfs` against XSH `88c37ad`; seven port the
+  `tests/fs_transfer` copy, tree, publication, preservation, interruption and
+  policy suites, and the rest cover xattr and metadata preservation.
+- `transfer_test.zig` checks short sources, cancellation, sparse accounting,
+  raw-byte names, hardlink groups, nested mounts, worker budgets, collision
+  decisions, quarantine publication and recovery. It walks every
+  `Boundary` with an injected failure and sweeps every staging and journal
+  site with `shakedown.everyFault` (short I/O, cancellation, allocation
+  failure, ordinary errors and lost answers); every run leaves a complete
+  destination or a journal that recovery accepts.
 - `metadata_test.zig` proves that descriptor metadata follows an inode after
   its path is renamed, exercises strict xattr modes and symlink follow
   control, compares Linux ACL bytes with a `setfacl`-shaped fixture, checks a
@@ -87,6 +110,23 @@ create and keep policies are ported from
   or macOS-to-macOS capture can be restored without translation.
 - The symlink race test asserts confinement, not a particular interleaving:
   some opens are refused and the rest see only bytes from inside the root.
+- Supported transfer targets are macOS arm64 and Linux x86_64 or aarch64
+  (glibc or musl). The confined root already decides Linux and Darwin lookups;
+  other operating systems are not supported rather than falling back to
+  unconfined paths.
+- The transfer engine targets the Rust substrate at `88c37ad`, not the
+  script-visible `fs.copy_tree`: the latter does not preserve hardlink groups
+  and can leave a destination behind when a FIFO is refused, while the
+  journaled engine refuses before mutation. The contract cases record only
+  the observations both surfaces share. `std.Io.Dir` has no exchange call, so
+  the swap uses `renameat2(RENAME_EXCHANGE)` or `renameatx_np(RENAME_SWAP)`
+  and falls back to a journaled two-rename sequence. Faults are injected at
+  adjacent `Io` record-write and sync sites, not inside the raw swap syscall.
+  The Rust engine also has sync, delete and incremental sync modes, flag
+  deferral, batch retirement and an inherited-descriptor lock; only the
+  transfer, replacement, merge and recovery paths needed here are ported.
+  Observation timestamps and mount IDs come from `statx`/`fstat`, and a
+  symlink's timestamp and inode-flag finalization is not reproduced.
 
 ## License
 

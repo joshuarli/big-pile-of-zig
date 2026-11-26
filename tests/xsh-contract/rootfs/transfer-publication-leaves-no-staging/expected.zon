@@ -1,0 +1,9 @@
+.{
+    .origin = "tests/fs_transfer/interruption.rs::killing_publication_at_each_journal_step_leaves_a_complete_destination",
+    .status = 0,
+    .stdout_hex = "747275650a6e65772062797465730a300a",
+    .stderr_hex = "",
+    .effects = .{
+        .{ .path = "effects/observed.txt", .content_hex = "747275650a6e65772062797465730a300a" },
+    },
+}
