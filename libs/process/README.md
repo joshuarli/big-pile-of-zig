@@ -33,8 +33,24 @@ consuming the final status.
 task using non-blocking reads, so a full pipe cannot deadlock the other.
 Capture is bounded by `max_bytes`; excess bytes are discarded while the child
 still runs, and truncation is reported in `Output`. `exchange` writes input
-from a separate OS thread and closes stdin when done. A timeout ends capture
-and marks the result as timed out.
+from a separate OS thread through a non-blocking stdin descriptor. The writer
+returns on a broken pipe or when the caller asks it to stop, and closes that
+descriptor itself. A timeout ends capture, marks the result as timed out and
+uses the same absolute deadline for the child-status wait, so the deadline
+bounds the whole exchange rather than only the output loop.
+
+### Cleanup policy
+
+Any completion path — success, deadline, broken pipe, read or setup failure,
+allocation failure, task cancellation — settles the writer, its descriptor,
+the captured output descriptors and the child status before returning. The
+writer checks its stop flag between writes and backs off for one millisecond
+when the pipe is full, so joining it is bounded. Closing the output descriptors
+does not block because they are non-blocking. A timed-out capture takes one
+non-blocking status observation; it never waits for a child that outlives the
+deadline. The documented cleanup budget after the deadline is 100 ms. The
+non-reading-child regression measures the full 100 ms exchange and its cleanup
+on each run.
 
 `post_fork` holds the precomputed `Setup` for the fork child. Its entry point
 takes only a pointer to that immutable structure: no allocator, no mutex and

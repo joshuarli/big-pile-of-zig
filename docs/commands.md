@@ -111,6 +111,10 @@ spawns under descriptor pressure; `transformer` reads JSON Lines, CSV and YAML
 through a chunked reader, delivers records before a later malformed one and
 closes early. Each consumer must print its one success line exactly once in
 both the fresh and relocated run. Unknown milestone arguments exit 2.
+The supervisor consumer also joins a leader's process group with two spawned
+members, verifies their group membership, signals and escalates the whole group
+from the leader's status owner, and races four synchronized waiters against one
+shared child so overlapping reapers must agree on a single status.
 `./scripts/gate.sh M2` (or `./zig build gate-m2`) runs the M2 gate with the same
 snapshot isolation, sandbox, sentinel and fresh/relocated cache proof. It copies
 the exported `archive`, `compress`, `extract`, `fastmem`, `rootfs`, `shakedown`

@@ -114,3 +114,54 @@ test "terminal mask helpers restore the caller mask" {
     try testing.expect(std.posix.sigismember(&before.set, .TTOU));
     try testing.expect(!std.posix.sigismember(&previous.set, .TTOU));
 }
+
+const BlockedExchange = struct {
+    io: std.Io,
+    child: *process.Child,
+    input: []const u8,
+    result: ?process.Output = null,
+    failure: ?anyerror = null,
+
+    fn run(self: *BlockedExchange) void {
+        self.result = self.child.exchange(testing.allocator, self.io, self.input, .{ .timeout = timeout(5000) }) catch |err| {
+            self.failure = err;
+            return;
+        };
+    }
+};
+
+test "cancellation during blocked input settles the exchange on one status owner" {
+    var runtime = try zio.Runtime.init(testing.allocator, .{});
+    defer runtime.deinit();
+    const io = runtime.io();
+
+    const input = try testing.allocator.alloc(u8, 1 << 20);
+    defer testing.allocator.free(input);
+    @memset(input, 'x');
+
+    var child = try process.Child.spawn(testing.allocator, io, .{
+        .argv = &.{ "sleep", "30" },
+        .stdin = .pipe,
+        .stdout = .pipe,
+        .stderr = .ignore,
+    });
+    defer child.deinit(io);
+    const stdin_fd = child.stdin.?.handle;
+
+    var blocked = BlockedExchange{ .io = io, .child = &child, .input = input };
+    var group: std.Io.Group = .init;
+    group.async(io, BlockedExchange.run, .{&blocked});
+
+    try io.sleep(.fromMilliseconds(50), .awake);
+    const cancelled = try child.cancel(io, .fromMilliseconds(100));
+    try testing.expect(cancelled != null);
+    try group.await(io);
+    try testing.expect(blocked.failure == null);
+
+    var output = blocked.result.?;
+    defer output.deinit(testing.allocator);
+    try testing.expect(!output.timed_out);
+    try testing.expect(output.term == .signal);
+    try testing.expectEqual(@as(c_int, -1), c.fcntl(stdin_fd, c.F.GETFD));
+    try testing.expect(child.status.isReaped());
+}

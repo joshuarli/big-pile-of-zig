@@ -127,6 +127,86 @@ fn childRaces(allocator: std.mem.Allocator, io: Io) !void {
     if (direct == null or !std.meta.eql(direct.?, races[0].term.?)) return error.BadRace;
 }
 
+fn sharedProcessGroup(allocator: std.mem.Allocator, io: Io) !void {
+    var leader = try process.Child.spawn(allocator, io, .{
+        .argv = &.{ "sleep", "30" },
+        .stdout = .ignore,
+        .stderr = .ignore,
+    });
+    defer leader.deinit(io);
+    const group_id = leader.status.pid;
+
+    var members: [2]process.Child = undefined;
+    for (&members) |*member| {
+        member.* = try process.Child.spawn(allocator, io, .{
+            .argv = &.{ "sleep", "30" },
+            .stdout = .ignore,
+            .stderr = .ignore,
+            .process_group = .{ .join = group_id },
+        });
+    }
+    defer for (&members) |*member| member.deinit(io);
+
+    for (members) |member| {
+        var observed: ?process.Pid = null;
+        for (0..100) |_| {
+            observed = process.job.processGroup(member.status.pid);
+            if (observed != null) break;
+            try io.sleep(.fromMilliseconds(2), .awake);
+        }
+        if (observed == null or observed.? != group_id) return error.NotSameGroup;
+    }
+
+    if (!leader.signalGroup(@intFromEnum(std.posix.SIG.TERM))) return error.GroupSignalFailed;
+    for (&members) |*member| {
+        const term = try member.wait(io, timeout(5000)) orelse return error.MemberNotStopped;
+        if (term != .signal) return error.BadMemberTerm;
+    }
+    const leader_term = try leader.wait(io, timeout(5000)) orelse return error.NoLeaderTerm;
+    if (leader_term != .signal) return error.BadLeaderTerm;
+    _ = try leader.cancelGroup(io, .fromMilliseconds(100));
+}
+
+const SameChildWaiter = struct {
+    io: Io,
+    child: *process.Child,
+    ready: std.atomic.Value(usize) = .init(0),
+    total: usize,
+    term: ?process.Term = null,
+
+    fn run(self: *SameChildWaiter) void {
+        _ = self.ready.fetchAdd(1, .seq_cst);
+        while (self.ready.load(.seq_cst) < self.total) {
+            self.io.sleep(.fromMilliseconds(1), .awake) catch break;
+        }
+        self.term = self.child.wait(self.io, timeout(5000)) catch null;
+    }
+};
+
+fn sameChildRace(allocator: std.mem.Allocator, io: Io) !void {
+    var child = try process.Child.spawn(allocator, io, .{
+        .argv = &.{ "/bin/sh", "-c", "sleep 0.05; exit 6" },
+        .stdout = .ignore,
+        .stderr = .ignore,
+    });
+    defer child.deinit(io);
+
+    const total = 4;
+    var waiters: [total]SameChildWaiter = undefined;
+    var group: Io.Group = .init;
+    for (&waiters) |*waiter| {
+        waiter.* = .{ .io = io, .child = &child, .total = total };
+        group.async(io, SameChildWaiter.run, .{waiter});
+    }
+    try group.await(io);
+
+    const want = process.Term{ .exited = 6 };
+    for (waiters) |waiter| {
+        if (waiter.term == null or !std.meta.eql(waiter.term.?, want)) return error.BadSameChildRace;
+    }
+    if (!child.status.isReaped()) return error.StatusOwnerIncomplete;
+}
+
 fn descriptorPressure(allocator: std.mem.Allocator, io: Io) !void {
     var held: [64]Io.File = undefined;
     var count: usize = 0;
@@ -159,6 +239,8 @@ pub fn main(init: std.process.Init) !void {
     try pipeline(allocator, io);
     try signals(allocator, io);
     try childRaces(allocator, io);
+    try sharedProcessGroup(allocator, io);
+    try sameChildRace(allocator, io);
     try descriptorPressure(allocator, io);
 
     std.debug.print("{s}", .{success_line});

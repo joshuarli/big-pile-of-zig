@@ -330,28 +330,56 @@ pub const Child = struct {
 const WriteResult = struct {
     fd: fd_t,
     input: []const u8,
+    stop: std.atomic.Value(bool) = .init(false),
+    done: std.atomic.Value(bool) = .init(false),
     err: ?anyerror = null,
-};
+    thread: ?std.Thread = null,
 
-fn writeInput(result: *WriteResult) void {
-    defer _ = c.close(result.fd);
-    var sent: usize = 0;
-    while (sent < result.input.len) {
-        const written = c.write(result.fd, result.input.ptr + sent, result.input.len - sent);
-        if (written > 0) {
-            sent += @intCast(written);
-            continue;
+    fn run(self: *WriteResult) void {
+        defer {
+            _ = c.close(self.fd);
+            self.done.store(true, .release);
         }
-        switch (c.errno(@as(c_int, -1))) {
-            .INTR => continue,
-            .PIPE => return,
-            else => {
-                result.err = error.WriteFailed;
-                return;
-            },
+        var sent: usize = 0;
+        while (sent < self.input.len) {
+            if (self.stop.load(.acquire)) return;
+            const written = c.write(self.fd, self.input.ptr + sent, self.input.len - sent);
+            if (written > 0) {
+                sent += @intCast(written);
+                continue;
+            }
+            switch (c.errno(@as(c_int, -1))) {
+                .INTR => continue,
+                .PIPE => return,
+                .AGAIN => {
+                    var pause: std.posix.timespec = .{ .sec = 0, .nsec = std.time.ns_per_ms };
+                    _ = std.posix.system.nanosleep(&pause, null);
+                },
+                else => {
+                    self.err = error.WriteFailed;
+                    return;
+                },
+            }
         }
     }
-}
+
+    fn finish(self: *WriteResult, io: Io, deadline: Io.Timeout) void {
+        while (!self.done.load(.acquire)) {
+            if (deadline == .deadline and std.Io.Clock.Timestamp.untilNow(deadline.deadline, io).raw.nanoseconds >= 0) break;
+            var pause: std.posix.timespec = .{ .sec = 0, .nsec = std.time.ns_per_ms };
+            _ = std.posix.system.nanosleep(&pause, null);
+        }
+        self.settle();
+    }
+
+    fn settle(self: *WriteResult) void {
+        self.stop.store(true, .release);
+        if (self.thread) |thread| {
+            thread.join();
+            self.thread = null;
+        }
+    }
+};
 
 fn collect(gpa: Allocator, io: Io, child: *Child, options: CollectOptions, input: ?[]const u8) !Output {
     var files: [2]Io.File = undefined;
@@ -373,18 +401,27 @@ fn collect(gpa: Allocator, io: Io, child: *Child, options: CollectOptions, input
         for (files[0..count]) |file| file.close(io);
     }
 
-    var writer_thread: ?std.Thread = null;
-    var write_result: WriteResult = .{ .fd = -1, .input = &.{} };
-    var writing = false;
+    var writer: ?WriteResult = null;
     if (input) |bytes| {
         if (child.stdin) |file| {
             child.stdin = null;
-            write_result = .{ .fd = file.handle, .input = bytes };
-            writer_thread = std.Thread.spawn(.{}, writeInput, .{&write_result}) catch return error.SystemResources;
-            writing = true;
+            const fd = file.handle;
+            const flags = c.fcntl(fd, c.F.GETFL);
+            const nonblocking: c_int = @bitCast(std.posix.O{ .NONBLOCK = true });
+            if (flags < 0 or c.fcntl(fd, c.F.SETFL, flags | nonblocking) < 0) {
+                _ = c.close(fd);
+                return error.SetupFailed;
+            }
+            writer = .{ .fd = fd, .input = bytes };
+            writer.?.thread = std.Thread.spawn(.{}, WriteResult.run, .{&writer.?}) catch {
+                _ = c.close(fd);
+                writer = null;
+                return error.SystemResources;
+            };
         }
     }
-    if (!writing) child.closeStdin(io);
+    defer if (writer) |*pending| pending.settle();
+    if (child.stdin != null) child.closeStdin(io);
 
     var buffers: [2][]u8 = .{ &.{}, &.{} };
     var lengths: [2]usize = .{ 0, 0 };
@@ -434,16 +471,21 @@ fn collect(gpa: Allocator, io: Io, child: *Child, options: CollectOptions, input
         try io.sleep(.fromMilliseconds(1), .awake);
     }
 
-    if (writer_thread) |thread| thread.join();
-    if (writer_thread != null) {
-        if (write_result.err) |err| return err;
+    if (writer) |*pending| {
+        if (timed_out) pending.settle() else pending.finish(io, deadline);
+        if (pending.err) |err| return err;
     }
 
     var term: Term = undefined;
     if (timed_out) {
-        term = child.status.reapedTerm() orelse Term{ .stopped = 0 };
+        term = child.status.tryWait() orelse child.status.reapedTerm() orelse Term{ .stopped = 0 };
     } else {
-        term = (try child.wait(io, options.timeout)) orelse child.status.reapedTerm() orelse Term{ .stopped = 0 };
+        if (try child.wait(io, deadline)) |observed| {
+            term = observed;
+        } else {
+            timed_out = true;
+            term = child.status.reapedTerm() orelse Term{ .stopped = 0 };
+        }
     }
     var stdout_slice: []u8 = &.{};
     var stderr_slice: []u8 = &.{};
