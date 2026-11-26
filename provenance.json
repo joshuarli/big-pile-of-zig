@@ -2168,6 +2168,88 @@
         "max_bytes": 5242880,
         "paths": []
       }
+    },
+    {
+      "name": "pedronaugusto/shakedown",
+      "url": "https://github.com/pedronaugusto/shakedown.git",
+      "commit": "30e11346e853b9b76beb1f659f07cbca2c18040e",
+      "license": {
+        "file": "LICENSE",
+        "spdx": "MIT",
+        "sha256": "f72581460c9f0ce42051629849a96752c0dcd923a728505d343f5b91c96fa9ed",
+        "spdx_basis": "MIT License title in LICENSE; no SPDX header present"
+      },
+      "notices": [],
+      "destination": "libs/shakedown/donor",
+      "included_paths": [
+        "LICENSE",
+        "README.md",
+        "src/FaultIo.zig",
+        "src/every/fault.zig",
+        "src/io_call.zig",
+        "src/plan.zig",
+        "src/match.zig",
+        "src/trace.zig",
+        "src/wide.zig",
+        "src/Source.zig",
+        "src/Steps.zig",
+        "src/ids.zig"
+      ],
+      "excluded_paths": [
+        ".github/",
+        ".gitignore",
+        ".gitattributes",
+        "build.zig",
+        "build.zig.zon",
+        "bench/",
+        "ci/",
+        "crashreplay/",
+        "docs/",
+        "examples/",
+        "glint.json",
+        "CHANGELOG.md",
+        "src/Sim.zig",
+        "src/sim/",
+        "src/shakedown.zig",
+        "src/alloc/",
+        "src/testing/"
+      ],
+      "fixture_budget": {
+        "max_bytes": 5242880,
+        "paths": []
+      }
+    },
+    {
+      "name": "tigerbeetle/tigerbeetle",
+      "url": "https://github.com/tigerbeetle/tigerbeetle.git",
+      "commit": "7d7d78c46bdca3eeeff0ba4e435ed591ca8a397e",
+      "license": {
+        "file": "LICENSE",
+        "spdx": "Apache-2.0",
+        "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
+        "spdx_basis": "Apache License Version 2.0 title in LICENSE; no SPDX header present"
+      },
+      "notices": [],
+      "destination": "libs/testingx/tb-donor",
+      "included_paths": [
+        "LICENSE",
+        "src/testing/exhaustigen.zig",
+        "src/stdx/testing/snaptest.zig",
+        "src/stdx/prng.zig"
+      ],
+      "excluded_paths": [
+        "build.zig",
+        "README.md",
+        "CHANGELOG.md",
+        "docs/",
+        "zig/",
+        "src/main.zig",
+        "src/benchmark/"
+      ],
+      "fixture_budget": {
+        "max_bytes": 5242880,
+        "paths": []
+      }
     }
   ],
   "brand": {

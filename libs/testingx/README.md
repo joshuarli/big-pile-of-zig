@@ -16,6 +16,7 @@ Zig's built-in test runner draws a progress display and speaks a binary protocol
 - [Writing benchmarks](https://baskingspot.dev/testingx/#writing-benchmarks): `b.loop()`, `defer b.keepAlive(sink)`, `b.setBytes`, `b.reportMetric`, and `b.run` for sub-benchmarks. Names use benchfmt parts, so benchstat groups a matrix.
 - [Embedded fixtures](https://baskingspot.dev/testingx/#embedded-fixtures): `testingx.b64` and `testingx.hex` decode one embedded file, and `testingx.fixtures` reads a txtar archive by name at compile time.
 - [Artifacts](https://baskingspot.dev/testingx/#artifacts): `--artifacts=DIR` gives each test a directory of files worth keeping when it fails, and deletes it when the test passes.
+- [Deterministic utilities](https://baskingspot.dev/testingx/#deterministic-utilities): `testingx.exhaustigen` enumerates every bounded choice, `testingx.snaptest` compares and optionally updates inline snapshots, and `testingx.prng` is a frozen draw sequence with tests pinning its distributions.
 - [For library authors](https://baskingspot.dev/testingx/#for-library-authors): `.lazy = true` plus `if (b.pkg_hash.len != 0) return;` keeps the runner and benchmarks out of a consumer's build.
 - [Limits](https://baskingspot.dev/testingx/#limits): what the compiler does not allow, such as parallel tests and subtests.
 

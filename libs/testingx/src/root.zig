@@ -29,6 +29,10 @@ pub const artifactDir = artifacts.artifactDir;
 pub const writeArtifact = artifacts.writeArtifact;
 pub const txtar = @import("txtar.zig");
 
+pub const exhaustigen = @import("exhaustigen.zig");
+pub const snaptest = @import("snaptest.zig");
+pub const prng = @import("prng.zig");
+
 pub const fixtures = @import("fixtures.zig").fixtures;
 pub const b64 = @import("fixtures.zig").b64;
 pub const hex = @import("fixtures.zig").hex;
@@ -140,4 +144,7 @@ test {
     _ = @import("txtar.zig");
     _ = @import("fixtures.zig");
     _ = @import("timer.zig");
+    _ = exhaustigen;
+    _ = snaptest;
+    _ = prng;
 }
