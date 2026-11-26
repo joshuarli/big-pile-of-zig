@@ -2648,6 +2648,94 @@
         "max_bytes": 5242880,
         "paths": []
       }
+    },
+    {
+      "name": "pedronaugusto/conduit",
+      "url": "https://github.com/pedronaugusto/conduit.git",
+      "commit": "17c327065bd2a5b9995654f0c9d6384e89cc9ab8",
+      "license": {
+        "file": "LICENSE",
+        "spdx": "MIT",
+        "sha256": "f72581460c9f0ce42051629849a96752c0dcd923a728505d343f5b91c96fa9ed",
+        "spdx_basis": "MIT License title in LICENSE; no SPDX header present"
+      },
+      "notices": [],
+      "destination": "libs/process/donor/conduit",
+      "included_paths": [
+        "LICENSE",
+        "README.md",
+        "src/child/contract.zig",
+        "src/child/State.zig",
+        "src/child/posix.zig",
+        "src/child/posix/spawn.zig",
+        "src/child/stdio_plan.zig",
+        "src/child/output.zig",
+        "src/child/command_line.zig",
+        "src/child/exchange_test.zig",
+        "src/child/descendants_test.zig",
+        "src/child/simulated.zig",
+        "src/reaper.zig"
+      ],
+      "excluded_paths": [
+        ".github/",
+        ".gitignore",
+        "build.zig",
+        "build.zig.zon",
+        "bench/",
+        "ci/",
+        "crashreplay/",
+        "docs/",
+        "examples/",
+        "glint.json",
+        "CHANGELOG.md",
+        "src/aegis/",
+        "src/testing/"
+      ],
+      "fixture_budget": {
+        "max_bytes": 5242880,
+        "paths": []
+      }
+    },
+    {
+      "name": "rockorager/rush",
+      "url": "https://github.com/rockorager/rush.git",
+      "commit": "1da97fbd47cc032fe53c055aa5b51ccb1daa0546",
+      "license": {
+        "file": "LICENSE",
+        "spdx": "MIT",
+        "sha256": "ea426cf1551287bc67be687653cfcc050fc159b9b2471512c7ef77c754ccf908",
+        "spdx_basis": "MIT License title in LICENSE; no SPDX header present"
+      },
+      "notices": [],
+      "destination": "libs/process/donor/rush",
+      "included_paths": [
+        "LICENSE",
+        "README.md",
+        "src/host/RealHost.zig",
+        "tests/interactive/posix/job_control.zon",
+        "tests/terminal/jobs.zon"
+      ],
+      "excluded_paths": [
+        ".github/",
+        ".gitignore",
+        "build.zig",
+        "build.zig.zon",
+        "aur/",
+        "fuzz/",
+        "include/",
+        "nix/",
+        "website/",
+        "share/",
+        "tests/bash/",
+        "tests/posix/",
+        "tests/system_shell/",
+        "tests/terminal.zig",
+        "tests/harness.zig"
+      ],
+      "fixture_budget": {
+        "max_bytes": 5242880,
+        "paths": []
+      }
     }
   ],
   "brand": {
