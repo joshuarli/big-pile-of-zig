@@ -183,15 +183,6 @@ Next: 73
 - **Fix with:** reference-parity
 - **Effort:** M
 
-### BPOZ-48 · P2 · Gzip and zstd options and metadata do not cover XSH's contract
-
-- **Area:** XSH campaign M1
-- **Where:** xsh@88c37ad:crates/xsh-archive/src/compression.rs; xsh@88c37ad:src/modules/compression.rs; xsh@88c37ad:tests/xsh/stdlib/compression.xsh; libs/compress/src/flate/encode.zig:1407; libs/compress/src/zstd/encode.zig:41; libs/compress/src/gzip/decode.zig; pedronaugusto/warp@3e4b013:src
-- **Problem:** XSH accepts gzip levels 0-9 (default 6) and zstd levels -131072 to 22 (default 6) and reads and writes gzip filename and mtime. The encoders accept only a few levels, and the gzip decoder drops metadata and caps name fields at 512 bytes.
-- **Recommendation:** Extend libs/compress: every gzip level, warp's gzip metadata API and wide-range zstd encoder with default 6, configurable metadata limits that report truncation, and concatenated-member decoding under per-member workspace limits. Acceptance: reference zstd and gzip decode every level's output; ported compression cases pass; no requested level is silently mapped to another.
-- **Fix with:** reference-parity
-- **Effort:** M
-
 ### BPOZ-50 · P2 · No external conformance drivers run the same checks against Rust XSH and Zig consumers
 
 - **Area:** XSH campaign M1
