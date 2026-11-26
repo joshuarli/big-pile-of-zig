@@ -9,6 +9,7 @@ child process.
 ./zig build check
 ./zig build test-unit
 ./zig build test-unit -Dmodule=stdx
+./zig build test-xsh-contract
 ./zig build test-component
 ./zig build test-integration
 ./zig build test-e2e
@@ -80,6 +81,19 @@ macOS arm64 (Darwin 27.2.0), Zig 0.17.1 from the bundled `zig-aarch64-macos` arc
 | --- | --- | --- | --- |
 | Corpus replay | `./zig build fuzz -Dmodule=http --summary all` | None | 600 tests passed |
 | Mutation | `./zig build fuzz -Dmodule=http -Doptimize=ReleaseSafe --fuzz=10K --summary all` | 10,000 iterations | Corpus passed. Mutation found an HTTP/3 frame model mismatch (expected 54, found 42). The build summary still printed success. |
+
+## XSH behavior oracle
+
+`./scripts/xsh-oracle.sh [record|check] [CASE_DIR ...]` builds Rust XSH at the
+roadmap's pinned baseline in a disposable worktree under `.work/tmp`, runs each
+case's `probe.xsh` against its committed `inputs/`, and records stdout, stderr,
+exit status and each listed filesystem effect as hexadecimal bytes in
+`expected.zon`. The default `check` mode reruns the probes and requires the
+committed files to match byte for byte; `record` rewrites them. `CASE_DIR` is a
+`tests/xsh-contract/<lib>/<case>` path; with no argument all cases run. The
+`tests/xsh-contract/contract.zig` loader reads these cases. The new
+`./zig build test-xsh-contract` lane replays the pilot digest set against
+Zig's hash implementations.
 
 ## Auxiliary checks
 
