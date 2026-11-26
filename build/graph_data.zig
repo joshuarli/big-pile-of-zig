@@ -6,6 +6,7 @@ pub const Edge = struct {
 
 pub const edges = [_]Edge{
     .{ .name = "aho-corasick", .deps = &.{"testingx"} },
+    .{ .name = "archive", .deps = &.{"testingx"} },
     .{ .name = "bencode", .deps = &.{"stdx", "testingx"} },
     .{ .name = "cli", .deps = &.{"testingx"} },
     .{ .name = "compress", .deps = &.{"fastmem", "testingx"} },
