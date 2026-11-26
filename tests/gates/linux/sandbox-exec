@@ -129,4 +129,4 @@ printf '%s\n' "$deny_paths" > "$deny_file"
 BPOZ_LINUX_SANDBOX_INNER=1
 BPOZ_LINUX_SANDBOX_DENY_FILE=$deny_file
 export BPOZ_LINUX_SANDBOX_INNER BPOZ_LINUX_SANDBOX_DENY_FILE
-unshare -Urmn "$0" "$@"
+unshare --setgroups allow -Urmn "$0" "$@"
