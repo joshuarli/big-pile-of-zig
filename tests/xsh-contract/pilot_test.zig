@@ -58,10 +58,15 @@ test "pilot XSH digest cases load with origin, status, output and effects" {
     defer arena.deinit();
     const alloc = arena.allocator();
     const cases = try contract.loadAll(alloc, testing.io, ".");
-    try testing.expectEqual(@as(usize, 19), cases.len);
+    var digest_count: usize = 0;
+    for (cases) |case| {
+        if (std.mem.eql(u8, case.lib, "digest")) digest_count += 1;
+    }
+    try testing.expectEqual(@as(usize, 19), digest_count);
 
     var verified: usize = 0;
     for (cases) |case| {
+        if (!std.mem.eql(u8, case.lib, "digest")) continue;
         try assertCaseShape(case);
         const input = try contract.readInput(
             alloc,
