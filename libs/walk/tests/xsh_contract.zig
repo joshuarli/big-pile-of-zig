@@ -224,6 +224,19 @@ test "recorded XSH walk and glob cases replay through rootfs descriptors" {
     try testing.expectEqual(@as(usize, case_names.len), verified);
 }
 
+test "recorded walk/linux-fixture case is loaded with its origin" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    const root = try repoRoot(alloc);
+    const path = try std.fs.path.join(alloc, &.{ root, "tests/xsh-contract/walk/linux-fixture/expected.zon" });
+    const expected = try readExpected(alloc, path);
+    try testing.expect(expected.origin.len != 0);
+    try testing.expectEqual(@as(i32, 0), expected.status);
+    try testing.expectEqual(@as(usize, 0), expected.stderr_hex.len);
+    std.debug.print("xsh-contract: case walk/linux-fixture pass\n", .{});
+}
+
 test "glob cannot follow a symlink component that leaves the confined root" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
