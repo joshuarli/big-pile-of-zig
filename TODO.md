@@ -48,15 +48,6 @@ Next: 73
 - **Fix with:** root-cause
 - **Effort:** M
 
-### BPOZ-34 · P2 · No tree transfer engine provides XSH copy, preservation and recovery semantics
-
-- **Area:** XSH campaign M1
-- **Where:** xsh@88c37ad:crates/xsh-root/src/transfer.rs; xsh@88c37ad:crates/xsh-root/src/transfer/; xsh@88c37ad:tests/fs_transfer/; xsh@88c37ad:docs/ARCHITECTURE.md
-- **Problem:** XSH's transfer layer handles hardlinks, sparse data, mount identity, bounded workers, staging, collision planning, replacement and quarantine and recovery journals. The rooted layer and metadata primitives alone do not provide it.
-- **Recommendation:** Add a transfer module to libs/rootfs built on the rooted layer and metadata ticket. Port the tests/fs_transfer suites (copy, tree, metadata, preservation, publication, interruption, recovery, policy) as contract cases. Acceptance: those ported cases pass on Linux and macOS, and an interruption at every fault site recovers to a state the recovery journal accepts.
-- **Fix with:** reference-parity
-- **Effort:** L
-
 ### BPOZ-51 · P2 · The M1 gate consumers do not exist
 
 - **Area:** XSH campaign M1
