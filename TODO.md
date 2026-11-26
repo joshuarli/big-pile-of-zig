@@ -3,15 +3,6 @@ Next: 88
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
-### BPOZ-86 · P1 · offline-check fails deterministically on rootfs metadata setuid preservation
-
-- **Area:** XSH foundation repair
-- **Where:** libs/rootfs/src/preservation.zig:103-106; libs/rootfs/tests/xsh_contract.zig:292-324; tests/xsh-contract/rootfs/metadata-preserve-attributes; scripts/offline-check.sh
-- **Problem:** Both offline-check runs fail at xsh_contract.test.recorded rootfs cases replay against the confined implementation: metadata-preserve-attributes expects six true lines but observes true,true,false,true,true,true. The third line is (stat.permissions.toMode() & 0o7777) == 0o4750; preservation.apply drops setuid/setgid (0o6000) when policy is .copy and sameOwner is false, which happens in the sandboxed git-archive snapshot but not in the ordinary working-tree test. The failure is pre-existing at 36227dae and must stay visible, not be removed from coverage.
-- **Recommendation:** Diagnose with a deterministic probe why owner comparison differs in the sandboxed snapshot and whether the XSH baseline preserves setuid on a same-owner copy. Fix the root cause so offline-check passes deterministically in both checkout and relocated phases without weakening the metadata case or changing the XSH baseline. Record the exact observation and the capability boundary if a host cannot preserve setuid.
-- **Fix with:** code
-- **Effort:** M
-
 ### BPOZ-11 · P2 · Native crypto technical qualification complete; owner production sign-off pending
 
 - **Area:** XSH campaign M3
