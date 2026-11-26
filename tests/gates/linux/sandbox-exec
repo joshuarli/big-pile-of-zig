@@ -36,9 +36,10 @@ inner() {
         mkdir -p /run/sshd
         sshd=$(command -v sshd || :)
         [ -n "$sshd" ] || sshd=/usr/sbin/sshd
+        sshd_log="$deny_file.sshd.log"
         "$sshd" -D -f "$sshd_config" \
             -o "Port=$BPOZ_M4_PEER_PORT" \
-            -o ListenAddress=127.0.0.1 &
+            -o ListenAddress=127.0.0.1 > "$sshd_log" 2>&1 &
         sshd_pid=$!
         nc_bin=
         for candidate in /usr/bin/nc /bin/nc; do
@@ -62,6 +63,9 @@ inner() {
 
     status=0
     "$@" || status=$?
+    if [ -n "$sshd_pid" ] && [ "$status" -ne 0 ] && [ -s "$sshd_log" ]; then
+        cat "$sshd_log" >&2
+    fi
     if [ -n "$sshd_pid" ]; then
         kill "$sshd_pid" 2>/dev/null || :
         wait "$sshd_pid" 2>/dev/null || :
