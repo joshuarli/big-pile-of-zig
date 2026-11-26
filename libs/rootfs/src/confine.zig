@@ -100,6 +100,7 @@ fn errno(code: posix.E) ConfineError {
         .AGAIN => error.WouldBlock,
         .EXIST => error.PathAlreadyExists,
         .ISDIR => error.IsDir,
+        .XDEV => error.AccessDenied,
         .ROFS => error.ReadOnlyFileSystem,
         .MFILE => error.ProcessFdQuotaExceeded,
         .NFILE => error.SystemFdQuotaExceeded,
@@ -148,10 +149,7 @@ fn openLinux(dirfd: posix.fd_t, path: []const u8, intent: Intent, mode: posix.mo
             flags.EXCL = true;
             flags.TRUNC = true;
         },
-        .stat => {
-            flags.PATH = true;
-            flags.NOFOLLOW = true;
-        },
+        .stat => flags.NONBLOCK = true,
         .dir => flags.DIRECTORY = true,
     }
     if (no_symlinks) flags.NOFOLLOW = true;
@@ -169,9 +167,9 @@ fn openLinux(dirfd: posix.fd_t, path: []const u8, intent: Intent, mode: posix.mo
             @intFromPtr(&how),
             @sizeOf(OpenHow),
         );
-        const code = posix.errno(rc);
+        const code = linux.errno(rc);
         switch (code) {
-            .SUCCESS => return @intCast(@as(u32, @truncate(rc))),
+            .SUCCESS => return @bitCast(@as(u32, @truncate(rc))),
             .AGAIN => {
                 attempts += 1;
                 if (attempts >= 8) return error.WouldBlock;
