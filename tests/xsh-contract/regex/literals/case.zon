@@ -1,0 +1,4 @@
+.{
+    .origin = "tests/xsh/regex-literals.xsh::test_regex_literals_preserve_raw_patterns_and_existing_operations",
+    .effects = .{},
+}
