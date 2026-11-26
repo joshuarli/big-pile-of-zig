@@ -51,6 +51,10 @@ transport phase limits from the same duration. Either source becomes a
 `signer.Signer`, which `SshzClient.setSigner` uses to build the RFC 4252
 publickey request.
 
+The agent socket uses POSIX `AF_UNIX` on macOS and Linux; other targets fail
+at compile time. Agent identities are `SHA256:` fingerprints of the public key
+blob, matching `ssh-keygen -lf`.
+
 ## Differences from XSH
 
 - The agent client uses one absolute deadline for connect and every exchange,

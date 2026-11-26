@@ -32,6 +32,8 @@ const FakeAgent = struct {
     captured: [1024]u8 = undefined,
     captured_len: usize = 0,
     delay_ms: u64 = 0,
+    replies_to_serve: u8 = 2,
+    thread: ?std.Thread = null,
 
     fn run(f: *FakeAgent) void {
         const path = std.mem.sliceTo(f.path[0..f.path.len], 0);
@@ -40,7 +42,7 @@ const FakeAgent = struct {
         defer server.deinit(testing.io);
         var stream = server.accept(testing.io) catch return;
         defer stream.close(testing.io);
-        for (0..2) |_| {
+        for (0..f.replies_to_serve) |_| {
             var header: [4]u8 = undefined;
             readExact(&stream, &header) catch return;
             const len = std.mem.readInt(u32, &header, .big);
@@ -89,8 +91,7 @@ fn startFake(tmp: *std.testing.TmpDir, name: []const u8, fake: *FakeAgent) !void
     defer testing.allocator.free(rel);
     @memcpy(fake.path[0..rel.len], rel);
     fake.path[rel.len] = 0;
-    var thread = try std.Thread.spawn(.{}, FakeAgent.run, .{fake});
-    thread.detach();
+    fake.thread = try std.Thread.spawn(.{}, FakeAgent.run, .{fake});
     for (0..200) |_| {
         std.Io.Dir.cwd().access(testing.io, std.mem.sliceTo(fake.path[0..fake.path.len], 0), .{}) catch {
             testing.io.sleep(.fromMilliseconds(5), .awake) catch {};
@@ -99,6 +100,13 @@ fn startFake(tmp: *std.testing.TmpDir, name: []const u8, fake: *FakeAgent) !void
         return;
     }
     return error.FakeAgentNotListening;
+}
+
+fn joinFake(f: *FakeAgent) void {
+    if (f.thread) |thread| {
+        thread.join();
+        f.thread = null;
+    }
 }
 
 fn makeIdentities(f: *FakeAgent, blobs: []const []const u8) !void {
@@ -136,6 +144,7 @@ test "an agent with two keys signs only with the explicitly requested identity" 
     try makeIdentities(&fake, &.{ first_blob, second_blob });
     try makeSignReply(&fake, "ssh-ed25519", 64);
     try startFake(&tmp, "agent.sock", &fake);
+    defer joinFake(&fake);
 
     var second_fp: [43]u8 = undefined;
     const wanted = agent.fingerprintBlob(second_blob, &second_fp);
@@ -174,6 +183,7 @@ test "a malformed agent signature reply fails through the client" {
     try makeIdentities(&fake, &.{blob});
     try makeSignReply(&fake, "ssh-rsa", 64);
     try startFake(&tmp, "bad-signature.sock", &fake);
+    defer joinFake(&fake);
 
     var encoded: [43]u8 = undefined;
     const printed = try std.fmt.allocPrint(testing.allocator, "{s}{s}", .{
@@ -197,10 +207,11 @@ test "the deadline is carried from connect into a silent exchange" {
     defer tmp.cleanup();
     var blob_storage: [64]u8 = undefined;
     const blob = try ed25519Blob(&blob_storage, 0x34);
-    var fake: FakeAgent = .{ .delay_ms = 500 };
+    var fake: FakeAgent = .{ .delay_ms = 500, .replies_to_serve = 1 };
     try makeIdentities(&fake, &.{blob});
     try makeSignReply(&fake, "ssh-ed25519", 64);
     try startFake(&tmp, "slow.sock", &fake);
+    defer joinFake(&fake);
 
     const client = try ssh.AgentClient.create(testing.allocator);
     defer ssh.AgentClient.destroy(client, testing.allocator);

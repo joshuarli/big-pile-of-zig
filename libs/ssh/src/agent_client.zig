@@ -79,14 +79,21 @@ pub const AgentClient = struct {
 
     pub fn connect(c: *AgentClient, io: std.Io, path: []const u8, deadline: Deadline) Error!void {
         _ = try deadline.remainingMs(io);
-        const address = std.Io.net.UnixAddress.init(path) catch return error.SocketPathTooLong;
-        const stream = address.connect(io) catch return error.SocketIo;
-        _ = deadline.remainingMs(io) catch |err| {
-            stream.close(io);
-            return err;
-        };
+        _ = std.Io.net.UnixAddress.init(path) catch return error.SocketPathTooLong;
+        const fd = openSocket() catch return error.SocketIo;
+        errdefer closeRaw(fd);
+        setNonblocking(fd) catch return error.SocketIo;
+
+        var address: std.posix.sockaddr.un = undefined;
+        @memset(std.mem.asBytes(&address), 0);
+        address.family = std.posix.AF.UNIX;
+        if (comptime builtin.os.tag != .linux) address.len = @sizeOf(std.posix.sockaddr.un);
+        if (path.len >= address.path.len) return error.SocketPathTooLong;
+        @memcpy(address.path[0..path.len], path);
+
+        try connectBounded(fd, &address, deadline, io);
         c.io = io;
-        c.stream = stream;
+        c.stream = .{ .socket = .{ .handle = fd, .address = .{ .ip4 = .loopback(0) } } };
         c.deadline = deadline;
         c.key_blob_len = 0;
         c.algorithm_len = 0;
@@ -183,21 +190,13 @@ pub const AgentClient = struct {
     }
 
     fn wait(fd: std.posix.fd_t, events: i16, deadline: Deadline, io: std.Io) Error!void {
-        const ms = try deadline.remainingMs(io);
-        var descriptors = [_]std.posix.pollfd{.{
-            .fd = fd,
-            .events = events,
-            .revents = 0,
-        }};
-        const ready = std.posix.poll(&descriptors, ms) catch return error.SocketIo;
-        if (ready == 0) return error.DeadlineExceeded;
-        if (descriptors[0].revents & events == 0) return error.SocketIo;
+        return waitReady(fd, events, deadline, io);
     }
 
     fn writeExact(fd: std.posix.fd_t, bytes: []const u8, deadline: Deadline, io: std.Io) Error!void {
         var at: usize = 0;
         while (at < bytes.len) {
-            try wait(fd, @intCast(std.posix.POLL.OUT), deadline, io);
+            try waitReady(fd, @intCast(std.posix.POLL.OUT), deadline, io);
             const count = writeRaw(fd, bytes[at..]) catch return error.SocketIo;
             if (count == 0) return error.SocketClosed;
             at += count;
@@ -214,6 +213,90 @@ pub const AgentClient = struct {
         }
     }
 };
+
+fn waitReady(fd: std.posix.fd_t, events: i16, deadline: Deadline, io: std.Io) Error!void {
+    const ms = try deadline.remainingMs(io);
+    var descriptors = [_]std.posix.pollfd{.{
+        .fd = fd,
+        .events = events,
+        .revents = 0,
+    }};
+    const ready = std.posix.poll(&descriptors, ms) catch return error.SocketIo;
+    if (ready == 0) return error.DeadlineExceeded;
+    if (descriptors[0].revents & events == 0) return error.SocketIo;
+}
+
+fn openSocket() Error!std.posix.fd_t {
+    if (comptime builtin.os.tag != .linux and builtin.os.tag != .macos) {
+        @compileError("the agent client supports macOS and Linux");
+    }
+    const rc = std.posix.system.socket(
+        @intCast(std.posix.AF.UNIX),
+        @intCast(std.posix.SOCK.STREAM),
+        0,
+    );
+    if (std.posix.errno(rc) != .SUCCESS) return error.SocketIo;
+    return @intCast(rc);
+}
+
+/// Best-effort cleanup for a descriptor that never reached the caller.
+fn closeRaw(fd: std.posix.fd_t) void {
+    _ = std.posix.system.close(fd);
+}
+
+fn setNonblocking(fd: std.posix.fd_t) Error!void {
+    const flags: std.posix.O = .{ .NONBLOCK = true, .CLOEXEC = true };
+    if (comptime builtin.os.tag == .linux) {
+        const current = std.os.linux.fcntl(fd, std.posix.F.GETFL, 0);
+        _ = std.os.linux.fcntl(fd, std.posix.F.SETFL, current | @as(usize, @bitCast(flags)));
+    } else {
+        const current = std.posix.system.fcntl(fd, std.posix.F.GETFL);
+        _ = std.posix.system.fcntl(fd, std.posix.F.SETFL, current | @as(c_int, @bitCast(flags)));
+    }
+}
+
+fn connectBounded(
+    fd: std.posix.fd_t,
+    address: *const std.posix.sockaddr.un,
+    deadline: Deadline,
+    io: std.Io,
+) Error!void {
+    var pending = false;
+    if (comptime builtin.os.tag == .linux) {
+        const rc = std.os.linux.connect(
+            fd,
+            @ptrCast(address),
+            @sizeOf(std.posix.sockaddr.un),
+        );
+        switch (std.os.linux.E.init(rc)) {
+            .SUCCESS => {},
+            .INPROGRESS, .AGAIN => pending = true,
+            else => return error.SocketIo,
+        }
+    } else {
+        const rc = std.c.connect(fd, @ptrCast(address), @sizeOf(std.posix.sockaddr.un));
+        if (rc != 0) {
+            switch (std.posix.errno(rc)) {
+                .INPROGRESS, .AGAIN => pending = true,
+                else => return error.SocketIo,
+            }
+        }
+    }
+    if (!pending) return;
+    try waitReady(fd, @intCast(std.posix.POLL.OUT), deadline, io);
+    _ = try deadline.remainingMs(io);
+
+    var so_error: c_int = 0;
+    var length: std.posix.socklen_t = @sizeOf(c_int);
+    const rc = std.posix.system.getsockopt(
+        fd,
+        std.posix.SOL.SOCKET,
+        std.posix.SO.ERROR,
+        @ptrCast(&so_error),
+        &length,
+    );
+    if (std.posix.errno(rc) != .SUCCESS or so_error != 0) return error.SocketIo;
+}
 
 fn writeRaw(fd: std.posix.fd_t, bytes: []const u8) Error!usize {
     if (comptime builtin.os.tag == .linux) {
