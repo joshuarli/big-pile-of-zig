@@ -1,13 +1,12 @@
 //! Reads a tar archive forward from any `std.Io.Reader`, one entry at a
-//! time: v7, ustar, pax (local and global headers) and GNU (long names and
-//! links, base-256 numbers, old sparse files), and sparse files as pax
-//! 0.0, 0.1 and 1.0 describe them. An entry's contents are read through
-//! `contents()`, holes of a sparse file as zeros; `next` passes over what
-//! the caller left unread.
+//! time: v7, ustar, PAX (local and global headers), GNU long names and links
+//! and base-256 numbers. Sparse members are reported as `Kind.other`; their
+//! holes are not expanded. An entry's contents are read through `contents()`;
+//! `next` passes over what the caller left unread.
 //!
-//! Every length a header declares is checked against `Limits` before it
-//! is read; a header that is no header is `error.Invalid`, and an archive
-//! that ends inside an entry `error.Truncated`.
+//! Every length a header declares is checked against `Limits` before it is
+//! read. A bad header or dirty trailer is `error.Invalid`; an archive that
+//! ends inside a header, entry or trailer is `error.Truncated`.
 const Reader = @This();
 
 const std = @import("std");
@@ -406,7 +405,7 @@ fn entry(r: *Reader, at: u64, flag: u8, header_size: u64) NextError!Entry {
         e.link = trimNul(r.long_link);
     } else e.link = header.string(header.linkname.of(&r.block));
 
-    e.mode = @intCast(try r.number(header.mode, at));
+    e.mode = std.math.cast(u32, try r.number(header.mode, at)) orelse return r.fail(at, .header_field, error.Invalid);
     e.uid = try r.paxNumber("uid", at) orelse try r.number(header.uid, at);
     e.gid = try r.paxNumber("gid", at) orelse try r.number(header.gid, at);
     e.uname = r.value("uname") orelse header.string(header.uname.of(&r.block));

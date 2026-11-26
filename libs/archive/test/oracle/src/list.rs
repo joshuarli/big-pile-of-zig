@@ -19,22 +19,22 @@ fn opt<T: std::fmt::Display>(value: Option<T>) -> String {
 
 fn main() {
     let mut args = env::args().skip(1);
-    let format = match args.next().expect("format").as_str() {
+    let format = match args.next().expect("usage: list.rs <tar|zip> <path>").as_str() {
         "tar" => Format::Tar,
         "zip" => Format::Zip,
         other => panic!("unknown format {other}"),
     };
-    let path = args.next().expect("path");
-    let bytes = fs::read(path).unwrap();
+    let path = args.next().expect("usage: list.rs <tar|zip> <path>");
+    let bytes = fs::read(path).expect("fixture is readable");
     let mut archive = Archive::open(
         Source::from_bytes(bytes),
         format,
         Compression::Auto,
         Budget::uncancelable(Limits::default()),
     )
-    .unwrap();
+    .expect("fixture is a supported archive");
     loop {
-        match archive.next_entry().unwrap() {
+        match archive.next_entry().expect("fixture listing succeeds") {
             Some(entry) => {
                 let meta = entry.meta();
                 println!(
@@ -53,7 +53,7 @@ fn main() {
             None => break,
         }
     }
-    let finish = archive.finish(false).unwrap();
+    let finish = archive.finish(false).expect("fixture finish succeeds");
     println!(
         "finish|{}|{}",
         finish.contains(xsh_archive::Completion::STRUCTURE_COMPLETE),

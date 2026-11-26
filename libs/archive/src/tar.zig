@@ -1,5 +1,5 @@
-//! tar: read forward from any reader (v7, ustar, pax, GNU, sparse files),
-//! written as ustar, pax or GNU.
+//! tar: read forward from any reader (v7, ustar, PAX, GNU long names) and
+//! write ustar, PAX or GNU. Sparse members are listed as `Kind.other`.
 
 /// Reads an archive one entry at a time.
 pub const Reader = @import("tar/Reader.zig");
