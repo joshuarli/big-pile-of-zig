@@ -36,6 +36,7 @@ pub const ServerChannelExitStatus = transport.ServerChannelExitStatus;
 pub const KeepaliveToken = transport.KeepaliveToken;
 pub const KeepaliveOutcome = transport.KeepaliveOutcome;
 pub const known_hosts = transport.known_hosts;
+pub const xsh_trust = @import("xsh_trust.zig");
 pub const SignatureAlgorithm = transport.SignatureAlgorithm;
 pub const KexAlgorithm = transport.KexAlgorithm;
 pub const CipherAlgorithm = transport.CipherAlgorithm;

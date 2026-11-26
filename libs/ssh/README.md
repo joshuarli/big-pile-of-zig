@@ -55,7 +55,49 @@ The agent socket uses POSIX `AF_UNIX` on macOS and Linux; other targets fail
 at compile time. Agent identities are `SHA256:` fingerprints of the public key
 blob, matching `ssh-keygen -lf`.
 
+## Strict host trust
+
+`xsh_trust` is the host-key trust boundary. XSH accepts exactly one of an
+explicit `SHA256:` pin or a `known_hosts` file; there is no accept-anything
+mode, no default file, no `~/.ssh` lookup and no write-back, so a first contact
+that names no key is `unknown` and must be refused by the embedder. The module
+is ported from `LilithSemi/zurl` at
+`05e334d0dce80cd3e7ce0ca0a8392b79f746da93` (Apache-2.0; snapshot under
+`donor/zurl`), with XSH's record admission applied at parse time.
+
+`KnownHosts.parse` validates the whole file before any decision: plain names,
+`[host]:port` for ports other than 22, comma lists, `*` and `?` wildcards and
+`!` negation are honored case-insensitively; `@revoked` entries outrank any
+trusting line; hashed `|1|` names, `@cert-authority` markers, unknown markers,
+malformed base64, a declared key type that differs from the blob and empty
+patterns are refused. `judge(host, port, blob)` returns `trusted`, `revoked`,
+`changed` or `unknown`. `KnownHosts.load` reads an explicit path through a
+descriptor with size bounds; `parsePin` and `Trust` provide the fingerprint
+alternative and `decideWithDigest` accepts the transport's raw digest.
+
+The recorded XSH observations under `tests/xsh-contract/ssh` cover entry
+admission, the trust-option choice and fingerprint spelling; the match,
+revocation and wildcard cases are ported from XSH's `known_hosts.rs` tests.
+
 ## Differences from XSH
+
+- `xsh_trust` bounds a file at 1 MiB, a line at 8 KiB, a pattern list at 64
+  entries and a pattern at 16 wildcards, where XSH's reader is unbounded. A
+  file over a bound is refused rather than truncated.
+- XSH declares the key type by comparing a length-prefixed string in the blob;
+  this module does the same and does not reject key types the transport cannot
+  use, so an ECDSA record still marks its endpoint as `changed` for an Ed25519
+  peer.
+- XSH prints fingerprints as unpadded `SHA256:` base64. The transport's
+  `HostKeyInfo.fingerprintStr` uses padded base64; use `xsh_trust.parsePin`
+  with `decideWithDigest` for XSH's spelling.
+- `KnownHosts.load` follows a symlink in the supplied path as XSH's file read
+  does, but reads through the opened descriptor after checking that it is a
+  regular file. `known_hosts` is not a secret, so no ownership or permission
+  check is applied to it; key files still have those checks in `key_file`.
+- All XSH trust failures map to one `TrustMaterial` option error at the module
+  boundary; the Zig error set names the specific refusal so a caller can
+  report it without parsing text.
 
 - The agent client uses one absolute deadline for connect and every exchange,
   and reads a socket path only from its caller. XSH also applies a separate
@@ -63,9 +105,8 @@ blob, matching `ssh-keygen -lf`.
 - The key-file admission check refuses group- or other-readable files
   regardless of owner. XSH applies that rule only when the caller owns the
   file; the stricter rule here cannot read another user's key by accident.
-- `known_hosts` parsing is available as a pure matcher, but file admission,
-  permission checks, hashed records, and `@revoked` handling belong to BPOZ-69.
-  The transport only compares the raw host-key blob the embedder accepted.
+- The transport exposes `CheckHostKey` and compares the raw host-key blob the
+  embedder accepted; it does not open a trust file or decide trust on its own.
 - Password and keyboard-interactive authentication are rejected, as are PTY,
   SFTP, forwarding, X11, and `ProxyCommand`.
 - Command submission, not-submitted versus submitted state, uncertainty
