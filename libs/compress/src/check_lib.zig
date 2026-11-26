@@ -9,6 +9,7 @@ const Io = std.Io;
 
 const compress = @import("compress");
 const brotli = compress.brotli;
+const bzip2 = compress.bzip2;
 const flate = compress.flate;
 const gzip = compress.gzip;
 const snappy = compress.snappy;
@@ -99,6 +100,19 @@ export fn checkZstd() void {
     ) catch 0;
     _ = zstd.Reader.streamFrameAlloc(std.heap.page_allocator, &input, &output, null) catch 0;
     _ = zstd.Reader.streamAllAlloc(std.heap.page_allocator, &input, &output, null) catch 0;
+}
+
+export fn checkBzip2() void {
+    var input: Io.Reader = .fixed(&source);
+    var output: Io.Writer = .fixed(&target);
+
+    const encoded = bzip2.encode.compress(std.heap.page_allocator, &source, .{ .level = 6 }) catch return;
+    defer std.heap.page_allocator.free(encoded);
+    const decoded = bzip2.decode.decompress(std.heap.page_allocator, encoded, .{}) catch return;
+    defer std.heap.page_allocator.free(decoded);
+    _ = bzip2.Writer.streamAll(std.heap.page_allocator, &input, &output, .{}) catch 0;
+    input = .fixed(&source);
+    _ = bzip2.Reader.streamAll(std.heap.page_allocator, &input, &output, .{}) catch 0;
 }
 
 export fn checkBrotli() void {

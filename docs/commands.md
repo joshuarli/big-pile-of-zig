@@ -218,6 +218,15 @@ The process cases under `tests/xsh-contract/process/` are recorded from the
 same baseline and replayed by `./zig build test-unit -Dmodule=process`.
 `process` has dependency edges to `zio` and `testingx`.
 
+`test-unit -Dmodule=compress` also exercises `compress.bzip2`: levels 1–9,
+concatenated streams, decoded reference streams written by the system `bzip2`,
+malformed and truncated input, short and failing reads, output failure and
+allocation failure. It replays the nested `tests/xsh-contract/compress/concat/bzip2-cases`
+cases, which `./scripts/xsh-oracle.sh check` verifies against XSH `88c37ad`.
+`./zig build --build-file libs/compress/build.zig bzip2-oracle-check` builds the
+`bzip2-oracle` harness and cross-checks both directions against the `bzip2` CLI
+and Python `bz2`, including concatenated streams and corruption refusals.
+
 ## Auxiliary checks
 
 `./scripts/aux-check.sh --allow-fetch <lane>` fetches and hash-checks the

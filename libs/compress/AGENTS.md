@@ -114,6 +114,14 @@ it before you change a kernel or make a performance claim.
   case directories directly under `tests/xsh-contract/<lib>` and knows a
   fixed set of compress case names; `scripts/xsh-oracle.sh` records them by
   explicit path and `contract_test.zig` replays them.
+- `src/bzip2/`: bzip2 levels 1–9 with concatenated-stream decoding. `core.zig`
+  is the single-threaded port of pmarreck/bzip2z, `sais.zig` its suffix-array
+  stage; `encode.zig` and `decode.zig` are the one-shot APIs, `Reader.zig` and
+  `Writer.zig` the `Io` pumps, `golden.zig` the reference and failure vectors,
+  `contract_test.zig` the replayed XSH cases, and `oracle.zig` the harness
+  driven by `scripts/bzip2_oracle.py` and the `bzip2-oracle-check` step. The
+  pinned donor snapshot stays in `donor/bzip2z/`. `src/bzip2/README.md` is the
+  user contract.
 - `src/internal/`: the codec-agnostic shares (plan, "Architecture"): the
   sentinel test machinery, the reader lifecycle + generated reader vtable
   entries, the shared writer machinery (the generated `Io.Writer` entries

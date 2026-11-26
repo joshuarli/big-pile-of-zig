@@ -25,6 +25,9 @@ All notable changes to compress are recorded here. The format follows
   `xz.Decompressor.Options.max_workspace` bound the dictionary together
   with the coder and check state; a check id xz reserves is refused in
   every member.
+- `compress.bzip2`: bzip2 levels 1–9, concatenated-stream decoding, block and
+  stream CRC verification, and whole-buffer and `std.Io` entry points. The
+  single-threaded core is ported from `pmarreck/bzip2z`.
 
 ### Changed
 

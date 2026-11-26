@@ -125,6 +125,12 @@ and dependency with a license that is not ours.
   Zig 0.17.1 spelling and the workspace and unknown-check rules described
   in `src/xz/README.md`. Attribution: Copyright 2026 Pedro Augusto,
   https://github.com/pedronaugusto/warp.
+- `src/bzip2/core.zig` and `src/bzip2/sais.zig`: ports of
+  `pmarreck/bzip2z` (MIT) `src/bzip2.zig` and `src/sais.zig` at `ba7990d`,
+  with Zig 0.17.1 spelling, single-threaded block coding, and no progress,
+  FFI or CLI layer. `donor/bzip2z/` holds the pinned source snapshot.
+  Attribution: Copyright 2026 Peter Marreck,
+  https://github.com/pmarreck/bzip2z.
 - `donor/aegis/`: vendored snapshot of `pedronaugusto/aegis` (MIT)
   `4739dcc`, used by the ported codecs for bounded buffers, allocation
   parts, byte units and typestate machines. Attribution: Copyright 2026
