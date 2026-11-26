@@ -1,5 +1,13 @@
 const std = @import("std");
 
+fn developmentMode(b: *std.Build) !bool {
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+        error.FileNotFound => return false,
+        else => return err,
+    };
+    return true;
+}
+
 pub fn build(b: *std.Build) !void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
@@ -11,12 +19,15 @@ pub fn build(b: *std.Build) !void {
         .optimize = optimize,
         .link_libc = true,
     });
-    const testingx = b.dependency("testingx", .{});
+
+    if (!(try developmentMode(b))) return;
+
+    const testingx = b.dependencyLazy("testingx", .{}) catch null;
     const zio = b.dependency("zio", .{ .target = target, .optimize = optimize });
-    const runner: std.Build.Step.Compile.TestRunner = .{
-        .path = testingx.path("src/runner.zig"),
+    const runner: ?std.Build.Step.Compile.TestRunner = if (testingx) |dep| .{
+        .path = dep.path("src/runner.zig"),
         .mode = .simple,
-    };
+    } else null;
     const test_step = b.step("test", "Run the process acceptance tests");
     const check_step = b.step("check", "Compile the process acceptance tests without running them");
 

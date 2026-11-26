@@ -166,6 +166,14 @@ than skipping it.
 `verify` invokes the offline gate and all five milestone gates as part of the
 full run; `gate`, `gate-m1`, `gate-m2`, `gate-m3` and `gate-m4` record their build
 jobs in `results.json` like the other lanes.
+
+The exporter copies each package's complete production inputs, including
+`compress`'s `donor/aegis` source tree and donor license, so the milestone gates
+build unmodified exports without copying anything from the committed snapshot.
+Their workspaces omit the test-only `testingx` and `shakedown` packages, and
+both the fresh and relocated runs deny original-checkout and source-snapshot
+reads.
+
 The TLS interop tests require an OpenSSL executable supporting the tested
 TLS 1.3 suites and groups on `PATH`, alongside the development libraries
 located by `pkg-config`.

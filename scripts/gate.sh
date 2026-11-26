@@ -25,19 +25,19 @@ case "$milestone" in
         ;;
     M1)
         consumers="fs-tool supervisor transformer"
-        packages="csv json process rootfs shakedown testingx yaml zio"
+        packages="csv json process rootfs yaml zio"
         ;;
     M2)
         consumers="unpacker"
-        packages="archive compress extract fastmem rootfs shakedown zio"
+        packages="archive compress extract fastmem rootfs zio"
         ;;
     M3)
         consumers="downloader"
-        packages="archive compress digest extract fastmem http net rootfs shakedown stdx tls trust zio"
+        packages="archive compress digest extract fastmem http net rootfs stdx tls trust zio"
         ;;
     M4)
         consumers="remote-runner"
-        packages="ssh testingx zio"
+        packages="ssh zio"
         ;;
 esac
 
@@ -191,10 +191,30 @@ ws="$work/workspace"
 mkdir -p "$ws/packages" "$ws/compiler/toolchain" "$work/cache/first" "$work/cache/relocated"
 for pkg in $packages; do
     cp -R "$snapshot/zig-out/export/$pkg" "$ws/packages/$pkg"
+    source_dir="$snapshot/libs/$pkg"
+    [ -d "$source_dir" ] || source_dir="$snapshot/vendor/$pkg"
+    if ! cmp -s "$source_dir/build.zig" "$ws/packages/$pkg/build.zig"; then
+        echo "gate: exported $pkg build.zig differs from the committed source" >&2
+        exit 1
+    fi
+    if [ -e "$ws/packages/$pkg/.development" ]; then
+        echo "gate: exported $pkg carries a development marker" >&2
+        exit 1
+    fi
+done
+for absent in shakedown testingx; do
+    if [ -e "$ws/packages/$absent" ]; then
+        echo "gate: development package $absent is present in the consumer workspace" >&2
+        exit 1
+    fi
 done
 if [ "$milestone" = M2 ] || [ "$milestone" = M3 ]; then
-    mkdir -p "$ws/packages/compress/donor"
-    cp -R "$snapshot/libs/compress/donor/aegis" "$ws/packages/compress/donor/aegis"
+    for input in donor/aegis/src/root.zig donor/aegis/LICENSE; do
+        if [ ! -f "$ws/packages/compress/$input" ]; then
+            echo "gate: exported compress is missing production input $input" >&2
+            exit 1
+        fi
+    done
 fi
 for consumer in $consumers; do
     cp -R "$snapshot/tests/gates/$milestone/$consumer" "$ws/$consumer"
@@ -320,11 +340,10 @@ run_gate() {
 
     profile='(version 1)(allow network-inbound (local ip "localhost:*"))(deny network-inbound)(allow network-outbound (remote ip "localhost:*"))(deny network-outbound)'
     profile="$profile"'(allow system-socket (socket-domain AF_UNIX))'
-    if [ "$label" = relocated ]; then
-        for path in libs vendor scripts tests toolchain build build.zig build.zig.zon provenance.json zig .work/toolchain .zig-cache zig-out; do
-            profile="$profile(deny file-read* (subpath \"$repo/$path\"))"
-        done
-    fi
+    for path in libs vendor scripts tests toolchain build build.zig build.zig.zon provenance.json zig .work/toolchain .zig-cache zig-out; do
+        profile="$profile(deny file-read* (subpath \"$repo/$path\"))"
+    done
+    profile="$profile(deny file-read* (subpath \"$snapshot\"))"
     profile="$profile(allow default)"
     for consumer in $consumers; do
         log="$work/$label-$consumer.log"

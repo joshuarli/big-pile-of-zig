@@ -16,7 +16,16 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / 'zig-out' / 'export'
 
 EXTRA_INPUTS = {
+    'compress': ('donor/aegis/src',),
+    'dirs': ('known-folders.zig',),
     'encoding': ('gen',),
+    'patch': ('aegis.zig',),
+    'regex': (
+        'deps/aegis/src',
+        'deps/ladar/src',
+        'deps/xenoglyph/src',
+        'donor/src',
+    ),
     'tls': (
         'include',
         'integrations/tls-nonblocking/src',
@@ -25,9 +34,12 @@ EXTRA_INPUTS = {
     ),
     'tracy': ('vendor/tracy',),
     'utf': ('build/pools.zig',),
+    'walk': ('include',),
 }
 
+DONOR_ROOTS = ('donor', 'deps', 'tb-donor')
 NOTICE_FILES = {'README.md', 'THIRD_PARTY.md'}
+NOTICE_PREFIXES = ('LICENSE', 'NOTICE', 'THIRD_PARTY', 'COPYING')
 CACHE_NAMES = {'.zig-cache', 'zig-cache', 'zig-out', '.zig-out', '__pycache__'}
 
 class ExportInterrupted(Exception):
@@ -289,12 +301,39 @@ def notice_names(pkg: Path) -> list[str]:
             names.append(source.name)
     return sorted(names)
 
+def is_notice(name: str) -> bool:
+    return name.startswith(NOTICE_PREFIXES)
+
+def donor_notices(pkg: Path) -> list[str]:
+    names = []
+    for root in DONOR_ROOTS:
+        base = pkg / root
+        if not base.is_dir():
+            continue
+        for snapshot in base.iterdir():
+            if snapshot.is_file():
+                if is_notice(snapshot.name):
+                    names.append(snapshot.relative_to(pkg).as_posix())
+                continue
+            if not snapshot.is_dir():
+                continue
+            if is_notice(snapshot.name):
+                for notice in snapshot.iterdir():
+                    if notice.is_file():
+                        names.append(notice.relative_to(pkg).as_posix())
+                continue
+            for notice in snapshot.iterdir():
+                if notice.is_file() and is_notice(notice.name):
+                    names.append(notice.relative_to(pkg).as_posix())
+    return sorted(set(names))
+
 def export_package(pkg: Path, out: Path) -> ExportResult:
     zon_path = pkg / 'build.zig.zon'
     text, tokens, _, entries, paths_location = parse_manifest(zon_path)
     copied = {'build.zig', 'build.zig.zon', 'src'}
     copied.update(EXTRA_INPUTS.get(pkg.name, ()))
     copied.update(notice_names(pkg))
+    copied.update(donor_notices(pkg))
 
     dest = out / pkg.name
     dest.mkdir(parents=True)
