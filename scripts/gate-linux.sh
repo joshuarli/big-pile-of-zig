@@ -255,15 +255,24 @@ run_offline() {
 run_test_lanes() {
     printf '== gate-linux: required test and fuzz lanes ==\n'
     status=0
-    for lane in stdx walk component fuzz; do
-        case "$lane" in
-            stdx) set -- build test-unit -Dmodule=stdx ;;
-            walk) set -- build test-unit -Dmodule=walk ;;
-            component) set -- build test-component ;;
-            fuzz) set -- build fuzz -Dmodule=http ;;
-        esac
-        printf 'gate-linux: ./zig %s\n' "$*"
-        ./zig "$@" || status=1
+    ./zig build test-xsh-contract || status=1
+    ./zig build test-component || status=1
+    ./zig build fuzz -Dmodule=http || status=1
+    ./zig build test-unit -Dmodule=stdx || status=1
+    sys_log="$work/sys-unit.log"
+    ./zig build test-unit -Dmodule=sys > "$sys_log" 2>&1 || status=1
+    cat "$sys_log"
+    if ! rg -Fq 'sys netlink live: nlctrl=' "$sys_log" ||
+        ! rg -Fq 'RTM_GETLINK=ran' "$sys_log"; then
+        printf 'gate-linux: the live netlink cases did not execute; linux is unqualified\n' >&2
+        status=1
+    fi
+    registry="$repo/tests/xsh-contract/registry.tsv"
+    modules=$(awk -F '\t' '$6 == "behavior" && $7 == "required" && $3 != "-" && $3 != "sys" { print $3 }' "$registry" | sort -u)
+    [ -n "$modules" ] || die 'no required contract modules found in the registry'
+    for module in $modules; do
+        printf 'gate-linux: ./zig build test-unit -Dmodule=%s\n' "$module"
+        ./zig build test-unit "-Dmodule=$module" || status=1
     done
     return "$status"
 }

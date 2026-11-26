@@ -1,7 +1,43 @@
 Prefix: BPOZ
-Next: 88
+Next: 92
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
+
+### BPOZ-88 · P1 · Process task cancellation cannot release a blocked stdin writer
+
+- **Area:** process
+- **Where:** libs/process/src/root.zig:366-375; libs/process/tests/acceptance.zig
+- **Problem:** WriteResult.finish used raw nanosleep, so cancelling the task that owns an exchange could not observe cancellation without a deadline, or ever without one. The deferred settlement could not run until the wait returned.
+- **Recommendation:** Make the final writer wait cancellable through Io.sleep, retaining unconditional settlement on exit, and regress blocked stdin with no deadline after output EOF and with uncaptured outputs.
+- **Fix with:** root-cause
+- **Effort:** M
+
+### BPOZ-89 · P1 · Netlink can report an acknowledgment it never received
+
+- **Area:** sys
+- **Where:** libs/sys/src/linux/netlink.zig:300-341,415-432
+- **Problem:** collect stopped on budget exhaustion without the required terminal, and routeRequest built errno=0 after a one-datagram collection, so partial reply data could be reported as a kernel acknowledgment.
+- **Recommendation:** Make completion policy explicit for single, ACK and multipart; return Incomplete before the required terminal and regress split datagrams, a later ACK and budget exhaustion.
+- **Fix with:** root-cause
+- **Effort:** M
+
+### BPOZ-90 · P1 · Contract case report does not prove case execution
+
+- **Area:** qualification
+- **Where:** tests/xsh-contract/qualification.sh:66-128; qualification-results.sh:24-38
+- **Problem:** Behavior rows passed on any nonzero module count, so deleting one required case could leave its row green; the results validator did not check exits or complete case and lane sets.
+- **Recommendation:** Emit and require per-case pass markers, add a missing-case negative control, and make validators reject failed exits, lanes and incomplete sets.
+- **Fix with:** root-cause
+- **Effort:** M
+
+### BPOZ-91 · P1 · Final candidate lacks a complete native qualification pass
+
+- **Area:** qualification
+- **Where:** scripts/gate-linux.sh:255-269; docs/qualification.md:267-305; docs/linux-qualification.md
+- **Problem:** The Linux all profile omitted the required contract modules and live netlink cases, and the recorded evidence came from different revisions, so no integrated native pass existed.
+- **Recommendation:** Extend the Linux tests profile from the registry, run the frozen candidate on macOS arm64 and native Linux arm64, retain revision-bound evidence and reconcile the documents. Linux x86_64 is deferred until a Linux host is available.
+- **Fix with:** root-cause
+- **Effort:** L
 
 ### BPOZ-11 · P2 · Native crypto technical qualification complete; owner production sign-off pending
 

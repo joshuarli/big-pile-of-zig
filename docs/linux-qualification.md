@@ -46,13 +46,20 @@ for this revision.
 2. `M0`, `M1`, `M2`, `M3`, `M4` — the committed-tree milestone gates.
 3. `offline` — `check`, `stdx` unit, component and graph lanes in fresh and
    relocated committed-tree checkouts with isolated source reads.
-4. `tests` — `stdx` and `walk` unit lanes, the component lane and the HTTP
-   corpus fuzz lane, checking every process exit.
+4. `tests` — the contract registry lane, `stdx`, the component lane, the HTTP
+   corpus fuzz lane, and the unit lane of every module named as a required
+   behavior runner in `tests/xsh-contract/registry.tsv`. The module set is read
+   from the registry, so adding or removing a required module changes the lane
+   set rather than leaving coverage silently behind. Every process exit is
+   checked.
 
-`walk` is included deliberately: a pre-existing null-value failure there
-(BPOZ-84) must remain visible rather than be removed from coverage. The fuzz
-mutation lane's known zero-exit model mismatch (BPOZ-21) stays a separate open
-finding; the corpus lane's own exit status is recorded here.
+The list includes the Linux-only `sys` and `netlink` unit and live cases: the
+live probe records `not-run` when the kernel denies access, but a required
+module count still has to be positive and every registered case has to emit its
+`xsh-contract: case <case> pass` marker. A pre-existing null-value failure in
+`walk` (BPOZ-84) must remain visible rather than be removed from coverage. The
+fuzz mutation lane's known zero-exit model mismatch (BPOZ-21) stays a separate
+open finding; the corpus lane's own exit status is recorded here.
 
 ## Host capabilities
 
@@ -109,14 +116,6 @@ retain evidence tied to the exact integrated revision has this shape:
 
 ## Known gaps on Linux
 
-- The M1 `fs-tool` consumer sets an extended attribute named `bpoz.gate`. Linux
-  rejects an unprefixed xattr namespace with `ENOTSUP` (`error: Unsupported` at
-  `libs/rootfs/src/xattr.zig:276` via `fsetxattr` at `xattr.zig:157`, called
-  from `tests/gates/M1/fs-tool/src/main.zig:70`); macOS accepts the name. This
-  is a gate-consumer portability defect, not an isolation failure, and M1 is
-  recorded as `fail` rather than hidden or skipped. The fix is tracked in
-  BPOZ-85, which owns `tests/gates/M1/fs-tool/**`, and the M1 gate must be
-  re-qualified on native linux/arm64 after that fix lands.
 - The BPOZ-84 `walk` null-value failure did not reproduce in the digest-pinned
   container at this revision: the lane passed with `--summary all` showing
   executed tests. It remains in the `tests` profile, so a recurrence stays

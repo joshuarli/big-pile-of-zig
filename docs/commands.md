@@ -634,8 +634,10 @@ unit, component and graph lanes in fresh and relocated checkouts with isolated
 source reads and independent caches.
 
 `VERIFY_EXECUTION=native ./scripts/gate-linux.sh all` runs the required
-profiles — `isolation`, `M0` through `M4`, `offline` and the `test`/`fuzz` lanes
-— and retains `zig-out/linux-qualification/results.json` with per-profile
+profiles — `isolation`, `M0` through `M4`, `offline`, the contract registry lane
+and the unit lane of every required contract module (including `sys` and its
+live netlink cases), plus the component and HTTP corpus fuzz lanes — and retains
+`zig-out/linux-qualification/results.json` with per-profile
 status, native/emulated/cross-compiled classification, libc/ABI/kernel and
 filesystem capabilities, and native/pass/fail/skip/unavailable counts. Logs are
 under `zig-out/linux-qualification/logs/`. It exits nonzero when a required
