@@ -179,7 +179,8 @@ test "Zig known_hosts admission agrees with the recorded XSH entry cases" {
     const listed_key =
         "AAAAC3NzaC1lZDI1NTE5AAAAIFzu4/7O/AmZcTgP0RyO7KzAKzQZc8nlc21X4pmVDd2y";
     var decoded: [1024]u8 = undefined;
-    const blob_len = std.base64.standard.Decoder.calcSizeForSlice(listed_key) catch unreachable;
+    const blob_len = std.base64.standard.Decoder.calcSizeForSlice(listed_key) catch
+        return error.MalformedBase64;
     try std.base64.standard.Decoder.decode(decoded[0..blob_len], listed_key);
     try testing.expectEqual(
         strict.Decision.unknown,
