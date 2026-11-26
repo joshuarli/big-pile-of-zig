@@ -268,7 +268,11 @@ run_test_lanes() {
         status=1
     fi
     registry="$repo/tests/xsh-contract/registry.tsv"
-    modules=$(awk -F '\t' '$6 == "behavior" && $7 == "required" && $3 != "-" && $3 != "sys" { print $3 }' "$registry" | sort -u)
+    modules_raw="$work/modules.raw"
+    modules="$work/modules.txt"
+    awk -F '\t' '$6 == "behavior" && $7 == "required" && $3 != "-" && $3 != "sys" { print $3 }' "$registry" > "$modules_raw" || die 'could not read the qualification registry'
+    sort -u "$modules_raw" > "$modules" || die 'could not sort the required modules'
+    modules=$(cat "$modules")
     [ -n "$modules" ] || die 'no required contract modules found in the registry'
     while IFS= read -r module; do
         [ -n "$module" ] || continue

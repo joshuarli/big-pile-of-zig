@@ -608,14 +608,18 @@ const Overlap = struct {
 /// every supported platform. Mark the server stopping, then deliver one
 /// loopback connection so accept returns and the loop observes the flag. The
 /// listener stays open until the server thread has joined.
-fn wakeListener(io: Io, listener: *Io.net.Server, server: *H2Server) void {
+fn wakeListener(io: Io, listener: *Io.net.Server, server: *H2Server) bool {
     server.stopping.store(true, .release);
     var stream: Io.net.Stream = .{
         .socket = .{ .handle = listener.socket.handle, .address = listener.socket.address },
     };
     _ = stream.shutdown(io, .both) catch null;
-    var probe = listener.socket.address.connect(io, .{ .mode = .stream }) catch return;
+    var probe = listener.socket.address.connect(io, .{ .mode = .stream }) catch {
+        listener.deinit(io);
+        return true;
+    };
     probe.close(io);
+    return false;
 }
 
 fn runPooledTransfer(
@@ -646,7 +650,7 @@ fn runPooledTransfer(
     };
     defer {
         if (!cleanup_done) {
-            if (listener_open) wakeListener(io, &listener, &server);
+            if (listener_open and wakeListener(io, &listener, &server)) listener_open = false;
             if (server_thread) |thread| thread.join();
             if (listener_open) listener.deinit(io);
         }
@@ -702,7 +706,7 @@ fn runPooledTransfer(
         pool.deinit();
         pool_open = false;
     }
-    if (listener_open) wakeListener(io, &listener, &server);
+    if (listener_open and wakeListener(io, &listener, &server)) listener_open = false;
     if (server_thread) |thread| {
         thread.join();
         server_thread = null;
