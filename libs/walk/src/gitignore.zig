@@ -222,7 +222,8 @@ pub const GitIgnore = struct {
         errdefer allocator.free(content);
         const sources = try allocator.alloc([]const u8, 1);
         sources[0] = content;
-        return try parseOwnedMulti(allocator, sources);
+        const parsed = try parseOwnedMulti(allocator, sources);
+        return parsed;
     }
 
     /// Load and parse `.gitignore` from a specific directory.
@@ -242,7 +243,8 @@ pub const GitIgnore = struct {
         errdefer allocator.free(content);
         const sources = try allocator.alloc([]const u8, 1);
         sources[0] = content;
-        return try parseOwnedMulti(allocator, sources);
+        const parsed = try parseOwnedMulti(allocator, sources);
+        return parsed;
     }
 
     /// Check if a pattern text contains any glob wildcards (SIMD-accelerated)
@@ -514,7 +516,7 @@ pub const GitIgnore = struct {
             }
         }
 
-        return Self{
+        return .{
             .patterns = patterns,
             .wildcard_patterns = wildcard_patterns,
             .wildcard_gates = wildcard_gates,
@@ -758,7 +760,7 @@ pub const GitIgnore = struct {
             if (!anchored and suffix == null) required_sub = extractRequiredSub(text, pi);
         }
 
-        return Pattern{
+        return .{
             .text = text,
             .literal_prefix = literal_prefix,
             .required_sub = required_sub,
@@ -1183,6 +1185,7 @@ pub const GitIgnore = struct {
         self.allocator.free(self.anchored_literal_dirs);
         for (self.sources) |src| self.allocator.free(src);
         self.allocator.free(self.sources);
+    self.* = undefined;
     }
 
     pub const ScopedRules = struct {

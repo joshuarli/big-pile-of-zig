@@ -23,6 +23,9 @@ pub const hasWildcards = donor.hasWildcards;
 pub const analyzePattern = donor.analyzePattern;
 pub const walk = donor.walk;
 
+pub const xsh = @import("xsh.zig");
+
 test {
     _ = donor;
+    _ = xsh;
 }

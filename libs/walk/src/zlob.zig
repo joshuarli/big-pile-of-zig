@@ -278,6 +278,7 @@ pub const ResultsList = struct {
             self.allocator.free(self.heap_lengths.?[0..self.capacity]);
         }
         self.bytes.deinit(self.allocator);
+    self.* = undefined;
     }
 
     /// Grow the record arrays to at least the given capacity, spilling from
@@ -2736,6 +2737,7 @@ pub const ZlobResults = struct {
                 }
             },
         }
+    self.* = undefined;
     }
 };
 

@@ -322,6 +322,7 @@ pub const Worker = struct {
         w.inos.deinit(allocator);
         if (w.io_buf.len > 0) allocator.free(w.io_buf);
         if (w.scoped_path) |path| allocator.free(path);
+    w.* = undefined;
     }
 };
 

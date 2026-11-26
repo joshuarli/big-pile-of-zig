@@ -80,13 +80,19 @@ pub fn build(b: *std.Build) !void {
         .imports = &.{.{ .name = "zlob", .module = public_mod }},
     });
 
+    const rootfs_dep = b.dependency("rootfs", .{ .target = target, .optimize = optimize });
+    const zio_dep = b.dependency("zio", .{ .target = target, .optimize = optimize });
+
     const mod = b.addModule("walk", .{
         .root_source_file = b.path("src/root.zig"),
         .target = target,
         .optimize = optimize,
         .imports = &.{
             .{ .name = "zlob", .module = public_mod },
+            .{ .name = "zlob_core", .module = core_mod },
             .{ .name = "zlob_flags", .module = flags_mod },
+            .{ .name = "rootfs", .module = rootfs_dep.module("rootfs") },
+            .{ .name = "zio", .module = zio_dep.module("zio") },
         },
     });
 
@@ -106,6 +112,8 @@ pub fn build(b: *std.Build) !void {
         .{ .name = "walker", .module = walker_mod },
         .{ .name = "zlob_flags", .module = flags_mod },
         .{ .name = "dirent", .module = dirent_mod },
+        .{ .name = "rootfs", .module = rootfs_dep.module("rootfs") },
+        .{ .name = "zio", .module = zio_dep.module("zio") },
     };
 
     for ([_][]const u8{
@@ -116,6 +124,9 @@ pub fn build(b: *std.Build) !void {
         "test/test_walker_paths.zig",
         "test/test_path_matcher.zig",
         "test/test_fnmatch.zig",
+        "tests/xsh_contract.zig",
+        "tests/git_compat.zig",
+        "tests/api_test.zig",
         "src/walker.zig",
         "src/gitignore.zig",
         "src/fnmatch.zig",

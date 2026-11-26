@@ -129,6 +129,13 @@ leftmost-longest versus leftmost-first capture divergence case.
 The `rootfs` cases under `tests/xsh-contract/rootfs` are additionally replayed
 against the confined implementation by `./zig build test-unit -Dmodule=rootfs`.
 
+The `walk` cases under `tests/xsh-contract/walk` are replayed against the
+descriptor-backed walker and glob engine by
+`./zig build test-unit -Dmodule=walk`. That lane also runs the 78-pattern
+Git differential corpus ported from zlob and the raw-byte API checks.
+Use `./scripts/xsh-oracle.sh check tests/xsh-contract/walk` to verify only
+those four recordings; the unfiltered oracle also visits pre-existing cases.
+
 The `rootfs` unit lane runs `libs/rootfs/tests/root_test.zig` (symlink
 planting and a concurrent swap race), `publication_test.zig` (a shakedown
 `everyFault` sweep over zio's `std.Io`) and `xsh_contract.zig`. The sweep

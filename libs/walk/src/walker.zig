@@ -98,7 +98,7 @@ pub const HiddenConfig = struct {
     pub fn fromPatternAndFlags(pattern_starts_with_dot: bool, is_dot_or_dotdot: bool, period_flag: bool) HiddenConfig {
         // If ZLOB_PERIOD is set, allow all hidden files
         if (period_flag) {
-            return HiddenConfig.hidden_only;
+            return .hidden_only;
         }
 
         // If pattern is exactly "." or "..", include dot entries
@@ -112,11 +112,11 @@ pub const HiddenConfig = struct {
         // If pattern starts with '.', include dot entries and hidden files
         // POSIX: ".*" matches ".", "..", and hidden files
         if (pattern_starts_with_dot) {
-            return HiddenConfig.include_all;
+            return .include_all;
         }
 
         // Default: skip ".", "..", and hidden files
-        return HiddenConfig.posix_default;
+        return .posix_default;
     }
 };
 
@@ -683,17 +683,17 @@ const RecursiveGetdents64Walker = if (builtin.os.tag != .linux) struct {} else s
         var visited: std.AutoHashMapUnmanaged(InodeKey, void) = .empty;
         var root_key: InodeKey = .{ .dev = 0, .ino = 0 };
         if (config.follow_symlinks) {
-            visited.ensureTotalCapacity(allocator, 256) catch {};
+            try visited.ensureTotalCapacity(allocator, 256);
             // Seed with the start dir so a symlink pointing back to it is rejected.
             if (statFd(start_fd)) |key| {
                 root_key = key;
-                visited.put(allocator, key, {}) catch {};
+                try visited.put(allocator, key, {});
             }
         }
 
         const trust_short = config.trust_short_getdents == .auto and dirent64.trustShortReaddir(start_fd);
 
-        return RecursiveGetdents64Walker{
+        return .{
             .trust_short = trust_short,
             .current_eof = false,
             .root_dev = root_key.dev,
@@ -764,6 +764,7 @@ const RecursiveGetdents64Walker = if (builtin.os.tag != .linux) struct {} else s
         if (self.getdents_buffer.len > 0) {
             self.allocator.free(self.getdents_buffer);
         }
+    self.* = undefined;
     }
 
     pub fn next(self: *RecursiveGetdents64Walker) !?Entry {
@@ -1502,18 +1503,18 @@ const StdFsWalker = struct {
         var dir_stack = std.ArrayList(StackEntry).empty;
         // Only pre-allocate stack if we're doing recursion
         if (config.max_depth > 0) {
-            dir_stack.ensureTotalCapacity(allocator, 64) catch {};
+            try dir_stack.ensureTotalCapacity(allocator, 64);
         }
 
         var visited: std.AutoHashMapUnmanaged(InodeKey, void) = .empty;
         if (config.follow_symlinks) {
-            visited.ensureTotalCapacity(allocator, 256) catch {};
+            try visited.ensureTotalCapacity(allocator, 256);
             if (statFd(dir.handle)) |key| {
-                visited.put(allocator, key, {}) catch {};
+                try visited.put(allocator, key, {});
             }
         }
 
-        return StdFsWalker{
+        return .{
             .allocator = allocator,
             .io = io,
             .config = config,
@@ -1572,6 +1573,7 @@ const StdFsWalker = struct {
         self.dir_stack.deinit(self.allocator);
         self.path_stack.deinit(self.allocator);
         self.visited.deinit(self.allocator);
+    self.* = undefined;
     }
 
     /// Portable counterpart of the getdents backend's walkInto: same sink
@@ -1841,7 +1843,7 @@ pub const SingleDirIterator = struct {
     }
 
     pub fn open(path: []const u8, base_dir: ?std.Io.Dir, hidden_config: HiddenConfig) !SingleDirIterator {
-        return SingleDirIterator{
+        return .{
             .fd = try openDirFd(path, base_dir),
             .buffer = undefined,
             .offset = 0,
@@ -1890,7 +1892,7 @@ pub const SingleDirIterator = struct {
                     else => .unknown,
                 };
 
-                return IterEntry{ .name = name, .kind = kind };
+                return .{ .name = name, .kind = kind };
             }
 
             // Buffer exhausted - read more. Short by 8: see direntNameLen.

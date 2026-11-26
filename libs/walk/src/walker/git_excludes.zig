@@ -531,7 +531,8 @@ const Fixture = struct {
     }
 
     fn deinit(f: *Fixture) void {
-        std.Io.Dir.cwd().deleteTree(f.io, f.root) catch {};
+        std.Io.Dir.cwd().deleteTree(f.io, f.root) catch |err| std.debug.panic("cleanup failed: {s}", .{@errorName(err)});
+    f.* = undefined;
     }
 
     fn path(f: *Fixture, rel: []const u8) []const u8 {

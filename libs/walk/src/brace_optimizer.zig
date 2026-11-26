@@ -137,6 +137,7 @@ pub const BracedPattern = struct {
             }
         }
         self.allocator.free(self.components);
+    self.* = undefined;
     }
 
     pub fn parse(allocator: Allocator, pattern: []const u8) !BracedPattern {
@@ -191,7 +192,7 @@ pub const BracedPattern = struct {
             }
         }
 
-        return BracedPattern{
+        return .{
             .components = try components.toOwnedSlice(allocator),
             .has_recursive = has_recursive,
             .allocator = allocator,
@@ -235,7 +236,8 @@ fn splitBraceContent(allocator: Allocator, content: []const u8) ![][]const u8 {
     const alt = try allocator.dupe(u8, content[start..]);
     try alternatives.append(alt);
 
-    return try alternatives.toOwnedSlice();
+    const owned = try alternatives.toOwnedSlice();
+    return owned;
 }
 
 fn expandBracesAsAlternatives(allocator: Allocator, component: []const u8) !?[][]const u8 {
@@ -274,7 +276,8 @@ fn expandBracesAsAlternatives(allocator: Allocator, component: []const u8) !?[][
         }
     }
 
-    return try alternatives.toOwnedSlice();
+    const owned = try alternatives.toOwnedSlice();
+    return owned;
 }
 
 pub const OptimizationResult = union(enum) {
@@ -286,6 +289,7 @@ pub const OptimizationResult = union(enum) {
             .single_walk => |*parsed| parsed.deinit(),
             .no_braces, .fallback => {},
         }
+    self.* = undefined;
     }
 };
 

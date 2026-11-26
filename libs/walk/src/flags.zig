@@ -86,7 +86,7 @@ pub const ZlobFlags = packed struct(u32) {
     _padding: u2 = 0,
 
     pub fn recommended() ZlobFlags {
-        return ZlobFlags{
+        return .{
             .brace = true,
             .doublestar_recursive = true,
             .nosort = true,

@@ -703,5 +703,6 @@ const WorkerSink = struct {
         ws.chunks.deinit(ws.gpa);
         ws.recs.deinit(ws.gpa);
         ws.metas.deinit(ws.gpa);
+    ws.* = undefined;
     }
 };

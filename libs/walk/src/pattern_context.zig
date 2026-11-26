@@ -74,7 +74,7 @@ pub const PatternContext = struct {
         const required_last_char = extractRequiredLastChar(pattern);
         const template_info = detectPatternTemplate(pattern, has_wildcards);
 
-        return PatternContext{
+        return .{
             .pattern = pattern,
             .has_wildcards = has_wildcards,
             .single_suffix_matcher = single_suffix_matcher,

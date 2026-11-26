@@ -13,6 +13,8 @@
         "src",
         "tests",
         "test",
+        "donor",
+        "rust",
         "include",
         "LICENSE",
         "README.md",

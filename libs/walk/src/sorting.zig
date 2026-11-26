@@ -324,8 +324,6 @@ const Pool = struct {
 fn parallelSort(allocator: Allocator, io: std.Io, keys: Keys, idx: []u32, helpers: u32) void {
     var pool: Pool = .{ .keys = keys, .idx = idx, .allocator = allocator, .io = io };
     defer pool.tasks.deinit(allocator);
-    // Reserve room for tasks before the helpers start.
-    pool.tasks.ensureTotalCapacity(allocator, 256) catch {};
     if (!pool.push(.{ .lo = 0, .hi = @intCast(idx.len), .depth = 0 })) {
         mkqs(keys, idx, 0);
         return;

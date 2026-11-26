@@ -1,0 +1,4 @@
+.{
+    .origin = "tests/xsh/stdlib/fs.xsh::test_fs_walk_honors_gitignore_by_default_and_can_disable_it+xsh@88c37ad+src/modules/fs.rs::walk_filesystem",
+    .effects = .{},
+}

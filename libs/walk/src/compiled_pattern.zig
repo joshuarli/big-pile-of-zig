@@ -80,6 +80,7 @@ pub const PatternSegments = struct {
     pub fn deinit(self: *PatternSegments) void {
         self.allocator.free(self.segments);
         self.allocator.free(self.contexts);
+    self.* = undefined;
     }
 };
 
@@ -91,7 +92,7 @@ pub fn splitPatternByDoublestar(allocator: Allocator, pattern: []const u8, flags
         var contexts = try allocator.alloc(PatternContext, 1);
         contexts[0] = PatternContext.init(pattern);
 
-        return PatternSegments{
+        return .{
             .segments = segments,
             .contexts = contexts,
             .allocator = allocator,
@@ -144,7 +145,7 @@ pub fn splitPatternComponents(allocator: Allocator, pattern: []const u8) !Patter
         contexts = try allocator.realloc(contexts, idx);
     }
 
-    return PatternSegments{
+    return .{
         .segments = segments,
         .contexts = contexts,
         .allocator = allocator,
@@ -774,7 +775,7 @@ pub const CompiledPattern = struct {
             const normalized = utils.normalizeSlashes(stripped, literal_buf);
 
             if (basenameModeFor(raw_pattern, flags)) {
-                return CompiledPattern{
+                return .{
                     .allocator = undefined,
                     .flags = flags,
                     .pattern_storage = normalized,
@@ -782,7 +783,7 @@ pub const CompiledPattern = struct {
                 };
             }
 
-            return CompiledPattern{
+            return .{
                 .allocator = undefined,
                 .flags = flags,
                 .pattern_storage = normalized,
@@ -796,7 +797,7 @@ pub const CompiledPattern = struct {
             if (indexOfCharSIMD(stripped, '/') == null and
                 suffix.len >= 1 and suffix.len <= 4)
             {
-                return CompiledPattern{
+                return .{
                     .allocator = undefined,
                     .flags = flags,
                     .pattern_storage = stripped,
@@ -975,7 +976,7 @@ fn compileImpl(allocator: Allocator, raw_pattern: []const u8, flags: ZlobFlags, 
         if (ms_result.all_simple_suffixes and ms_result.matcher.count > 0) {
             for (expanded) |e| allocator.free(e);
             allocator.free(expanded);
-            return CompiledPattern{
+            return .{
                 .allocator = allocator,
                 .flags = flags,
                 .pattern_storage = pattern_storage,
@@ -995,7 +996,7 @@ fn compileImpl(allocator: Allocator, raw_pattern: []const u8, flags: ZlobFlags, 
                 // an empty alternative (`{a,}`) can't be tested from the end.
                 if (alts[i].is_extglob or alts[i].ctx.template != .literal or exp.len == 0) all_literal = false;
             }
-            return CompiledPattern{
+            return .{
                 .allocator = allocator,
                 .flags = flags,
                 .pattern_storage = pattern_storage,
@@ -1018,7 +1019,7 @@ fn compileImpl(allocator: Allocator, raw_pattern: []const u8, flags: ZlobFlags, 
             if (rms_result.all_recursive_suffix and rms_result.matcher.count > 0) {
                 for (expanded) |e| allocator.free(e);
                 allocator.free(expanded);
-                return CompiledPattern{
+                return .{
                     .allocator = allocator,
                     .flags = flags,
                     .pattern_storage = pattern_storage,
@@ -1039,7 +1040,7 @@ fn compileImpl(allocator: Allocator, raw_pattern: []const u8, flags: ZlobFlags, 
             built = i + 1;
         }
 
-        return CompiledPattern{
+        return .{
             .allocator = allocator,
             .flags = flags,
             .pattern_storage = pattern_storage,
@@ -1070,14 +1071,14 @@ fn compileNonBrace(allocator: Allocator, pattern_storage: []u8, flags: ZlobFlags
         // store the literal as a sub-slice without a second allocation.
         const literal = utils.normalizeSlashes(pattern_storage, pattern_storage);
         if (basename_mode) {
-            return CompiledPattern{
+            return .{
                 .allocator = allocator,
                 .flags = flags,
                 .pattern_storage = pattern_storage,
                 .body = .{ .basename_literal = literal },
             };
         }
-        return CompiledPattern{
+        return .{
             .allocator = allocator,
             .flags = flags,
             .pattern_storage = pattern_storage,
@@ -1099,14 +1100,14 @@ fn compileNonBrace(allocator: Allocator, pattern_storage: []u8, flags: ZlobFlags
     if (is_simple_suffix_only) {
         const suffix = suffix_info.suffix.?;
         if (suffix.len <= 4) {
-            return CompiledPattern{
+            return .{
                 .allocator = allocator,
                 .flags = flags,
                 .pattern_storage = pattern_storage,
                 .body = .{ .single_suffix_fast = suffix_match.SingleSuffixMatcher.init(suffix) },
             };
         }
-        return CompiledPattern{
+        return .{
             .allocator = allocator,
             .flags = flags,
             .pattern_storage = pattern_storage,
@@ -1118,7 +1119,7 @@ fn compileNonBrace(allocator: Allocator, pattern_storage: []u8, flags: ZlobFlags
     // PatternContext replaces segmentation (`*.ext` shapes were already
     // taken above — a suffix match over the full path is the same test).
     if (basename_mode) {
-        return CompiledPattern{
+        return .{
             .allocator = allocator,
             .flags = flags,
             .pattern_storage = pattern_storage,
@@ -1133,7 +1134,7 @@ fn compileNonBrace(allocator: Allocator, pattern_storage: []u8, flags: ZlobFlags
     // General with optional suffix prefilter.
     if (suffix_info.suffix) |suffix| {
         if (suffix.len <= 4) {
-            return CompiledPattern{
+            return .{
                 .allocator = allocator,
                 .flags = flags,
                 .pattern_storage = pattern_storage,
@@ -1143,7 +1144,7 @@ fn compileNonBrace(allocator: Allocator, pattern_storage: []u8, flags: ZlobFlags
                 } },
             };
         }
-        return CompiledPattern{
+        return .{
             .allocator = allocator,
             .flags = flags,
             .pattern_storage = pattern_storage,
@@ -1154,7 +1155,7 @@ fn compileNonBrace(allocator: Allocator, pattern_storage: []u8, flags: ZlobFlags
         };
     }
 
-    return CompiledPattern{
+    return .{
         .allocator = allocator,
         .flags = flags,
         .pattern_storage = pattern_storage,
@@ -1451,13 +1452,13 @@ fn matchPathsImplWithCollector(
         if (flags.nocheck) {
             var result_paths = try allocator.alloc([]const u8, 1);
             result_paths[0] = try allocator.dupe(u8, compiled.pattern_storage);
-            return ZlobResults{
+            return .{
                 .source = .{ .paths = .{ .items = result_paths, .owns_strings = true } },
                 .allocator = allocator,
             };
         }
         const empty: [][]const u8 = &[_][]const u8{};
-        return ZlobResults{
+        return .{
             .source = .{ .paths = .{ .items = empty, .owns_strings = false } },
             .allocator = allocator,
         };
@@ -1476,7 +1477,7 @@ fn matchPathsImplWithCollector(
     if (matches.items.len == 0 and flags.nocheck) {
         var result_paths = try allocator.alloc([]const u8, 1);
         result_paths[0] = try allocator.dupe(u8, compiled.pattern_storage);
-        return ZlobResults{
+        return .{
             .source = .{ .paths = .{ .items = result_paths, .owns_strings = true } },
             .allocator = allocator,
         };
@@ -1484,7 +1485,7 @@ fn matchPathsImplWithCollector(
 
     if (matches.items.len == 0) {
         const empty: [][]const u8 = &[_][]const u8{};
-        return ZlobResults{
+        return .{
             .source = .{ .paths = .{ .items = empty, .owns_strings = false } },
             .allocator = allocator,
         };
@@ -1494,7 +1495,7 @@ fn matchPathsImplWithCollector(
 
     if (!flags.nosort) sortPathSlices(result_paths);
 
-    return ZlobResults{
+    return .{
         .source = .{ .paths = .{ .items = result_paths, .owns_strings = false } },
         .allocator = allocator,
     };

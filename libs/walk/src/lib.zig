@@ -69,7 +69,7 @@ pub fn match(allocator: std.mem.Allocator, io: std.Io, pattern: []const u8, flag
     const opt_result = try zlob.globSlice(allocator, io, pattern, zflags.toInt(), null, &pzlob);
 
     if (opt_result) |_| {
-        return ZlobResults{
+        return .{
             .source = .{ .zlob = pzlob },
             .allocator = allocator,
         };
@@ -77,7 +77,7 @@ pub fn match(allocator: std.mem.Allocator, io: std.Io, pattern: []const u8, flag
         if (zflags.nocheck) {
             var paths = try allocator.alloc([]const u8, 1);
             paths[0] = try allocator.dupe(u8, pattern);
-            return ZlobResults{
+            return .{
                 .source = .{ .paths = .{ .items = paths, .owns_strings = true } },
                 .allocator = allocator,
             };
@@ -229,7 +229,7 @@ pub fn matchAt(allocator: std.mem.Allocator, io: std.Io, base_path: []const u8, 
     const opt_result = try zlob.globAt(allocator, io, base_path, pattern_z.ptr, zflags.toInt(), null, &pzlob);
 
     if (opt_result) |_| {
-        return ZlobResults{
+        return .{
             .source = .{ .zlob = pzlob },
             .allocator = allocator,
         };
@@ -237,7 +237,7 @@ pub fn matchAt(allocator: std.mem.Allocator, io: std.Io, base_path: []const u8, 
         if (zflags.nocheck) {
             var paths = try allocator.alloc([]const u8, 1);
             paths[0] = try allocator.dupe(u8, pattern);
-            return ZlobResults{
+            return .{
                 .source = .{ .paths = .{ .items = paths, .owns_strings = true } },
                 .allocator = allocator,
             };

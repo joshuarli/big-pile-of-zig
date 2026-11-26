@@ -180,6 +180,7 @@ pub const IgnoreRules = struct {
             e.value_ptr.*.release(self.allocator);
         }
         self.by_dir.deinit(self.allocator);
+    self.* = undefined;
     }
 };
 

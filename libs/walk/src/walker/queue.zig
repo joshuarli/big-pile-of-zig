@@ -35,6 +35,7 @@ const LocalQueue = struct {
 
     fn deinit(lq: *LocalQueue, gpa: Allocator) void {
         lq.items.deinit(gpa);
+    lq.* = undefined;
     }
 };
 
@@ -57,6 +58,7 @@ pub const Queue = struct {
     pub fn deinit(q: *Queue, gpa: Allocator) void {
         for (q.locals) |*local| local.deinit(gpa);
         gpa.free(q.locals);
+    q.* = undefined;
     }
 
     /// A successful push transfers ownership of the path and references to the queue.

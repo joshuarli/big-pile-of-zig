@@ -1,0 +1,8 @@
+.{
+    .origin = "tests/xsh/stdlib/path_glob.xsh::test_path_rglob_matches_at_any_depth_in_byte_order++dmtrKovalenko/zlob@50335fe+rust/tests/walk_unicode_paths.rs",
+    .status = 0,
+    .stdout_hex = "636166c3a92e7478740a6e61c3af76652dcebb2e7478740a706c61696e2e7478740a7261770a676c6f62205b22636166c3a92e747874222c226e61c3af76652dcebb2e747874222c22706c61696e2e747874225d0a",
+    .stderr_hex = "",
+    .effects = .{
+    },
+}

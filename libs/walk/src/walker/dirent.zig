@@ -144,6 +144,7 @@ const MountTable = struct {
         gpa.free(t.bad);
         gpa.free(t.work);
         gpa.free(t.raw);
+    t.* = undefined;
     }
 };
 

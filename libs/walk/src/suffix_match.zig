@@ -29,7 +29,7 @@ pub const SuffixMatch = struct {
     suffix_len: u16,
 
     pub fn new(suffix: []const u8) SuffixMatch {
-        return SuffixMatch{
+        return .{
             .suffix = suffix,
             .suffix_len = @intCast(suffix.len),
         };
@@ -121,7 +121,7 @@ pub const MaskedSuffix = struct {
         };
         const mask: u32 = base_mask << shift;
 
-        return MaskedSuffix{ .value = value, .mask = mask };
+        return .{ .value = value, .mask = mask };
     }
 
     /// Create a masked suffix from a precomputed u32 value and length.
@@ -138,7 +138,7 @@ pub const MaskedSuffix = struct {
             else => unreachable,
         };
 
-        return MaskedSuffix{
+        return .{
             .value = raw_value << shift,
             .mask = base_mask << shift,
         };
@@ -296,7 +296,7 @@ pub const SingleSuffixMatcher = struct {
         const suffix_u16: u16 = @truncate(ext_u32);
         const suffix_byte: u8 = if (ext_len >= 3) ext[2] else 0;
 
-        return SingleSuffixMatcher{
+        return .{
             .simple_ext = ext,
             .simple_ext_len = ext_len,
             .suffix_u32 = ext_u32,
