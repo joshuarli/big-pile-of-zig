@@ -796,4 +796,3 @@ fn checkScheme(scheme: SignatureScheme, selected: Suite) Error!void {
         },
     }
 }
-
