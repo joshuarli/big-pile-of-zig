@@ -628,11 +628,9 @@ fn runPooledTransfer(
     var cleanup_done = false;
     defer {
         if (!cleanup_done) {
-            if (listener_open) {
-                wakeListener(io, &listener);
-                listener.deinit(io);
-            }
+            if (listener_open) wakeListener(io, &listener);
             if (server_thread) |thread| thread.join();
+            if (listener_open) listener.deinit(io);
         }
     }
     var bound_address = listen_address;
@@ -695,14 +693,14 @@ fn runPooledTransfer(
         pool.deinit();
         pool_open = false;
     }
-    if (listener_open) {
-        wakeListener(io, &listener);
-        listener.deinit(io);
-        listener_open = false;
-    }
+    if (listener_open) wakeListener(io, &listener);
     if (server_thread) |thread| {
         thread.join();
         server_thread = null;
+    }
+    if (listener_open) {
+        listener.deinit(io);
+        listener_open = false;
     }
     cleanup_done = true;
     const result = try exchange;
