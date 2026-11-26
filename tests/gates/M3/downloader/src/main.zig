@@ -545,8 +545,10 @@ fn runTls12Client(allocator: std.mem.Allocator, io: Io, cert_path: []const u8, k
     // OpenSSL peers in order and require a complete conversation from one.
     const peers = if (builtin.os.tag == .macos)
         @import("peer_darwin.zig").candidates
+    else if (builtin.os.tag == .linux)
+        @import("peer_linux.zig").candidates
     else
-        @import("peer_linux.zig").candidates;
+        @compileError("the M3 gate supports macOS and Linux hosts only");
     var last: anyerror = error.OpenSslUnavailable;
     for (peers) |peer| {
         if (std.fs.path.isAbsolute(peer)) {
