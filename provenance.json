@@ -3033,6 +3033,38 @@
         "max_bytes": 5242880,
         "paths": []
       }
+    },
+    {
+      "name": "rockorager/zeit",
+      "url": "https://github.com/rockorager/zeit.git",
+      "commit": "da336369d4e05f9ea38d86c481f269bc2a435560",
+      "license": {
+        "file": "LICENSE",
+        "spdx": "MIT",
+        "sha256": "23d73b78c2243521ff5d1a35afbe0af52bc9aea396e5bed806ae709560fad8cd",
+        "spdx_basis": "MIT License title and copyright in LICENSE; no SPDX header present"
+      },
+      "notices": [],
+      "destination": "libs/datetime",
+      "included_paths": [
+        "LICENSE",
+        "README.md",
+        "src/location.zig",
+        "src/timezone.zig",
+        "src/zeit.zig"
+      ],
+      "excluded_paths": [
+        ".github/",
+        ".gitignore",
+        "bench/",
+        "build.zig",
+        "build.zig.zon",
+        "gen/"
+      ],
+      "fixture_budget": {
+        "max_bytes": 5242880,
+        "paths": []
+      }
     }
   ],
   "brand": {
