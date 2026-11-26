@@ -6,11 +6,16 @@ die() {
     exit 1
 }
 
-[ $# -eq 4 ] || die "usage: $0 <arm64|amd64> <native|emulated> <source-checkout> <output-dir>"
+[ $# -ge 4 ] && [ $# -le 5 ] || die "usage: $0 <arm64|amd64> <native|emulated> <source-checkout> <output-dir> [verify|qualify]"
 arch=$1
 execution=$2
 source=$3
 outdir=$4
+mode=${5:-verify}
+case "$mode" in
+    verify|qualify) ;;
+    *) die "mode must be verify or qualify" ;;
+esac
 
 case "$arch" in
     arm64|amd64) ;;
@@ -39,9 +44,26 @@ mkdir -p "$outdir" || die "cannot create $outdir"
 outdir=$(CDPATH='' cd -- "$outdir" && pwd -P)
 source=$(CDPATH='' cd -- "$source" && pwd -P)
 
-"$docker" run --rm --platform "linux/$arch" --security-opt seccomp=unconfined \
-    -e "VERIFY_EXECUTION=$execution" \
-    -v "$source:/src-ro:ro" -v "$outdir:/out" \
-    alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2 \
-    sh /src-ro/scripts/verify-linux-container-inner.sh
+if [ "$mode" = qualify ]; then
+    host_arch=$(uname -m)
+    if [ "$arch" = amd64 ] && [ "$execution" = native ] &&
+        [ "$host_arch" != x86_64 ] && [ "$host_arch" != amd64 ]; then
+        printf 'verify-linux-container: linux/amd64 on %s is emulated; recording unavailable rather than native pass\n' "$host_arch" >&2
+        execution=emulated
+    fi
+fi
+
+if [ "$mode" = verify ]; then
+    "$docker" run --rm --platform "linux/$arch" --security-opt seccomp=unconfined \
+        -e "VERIFY_EXECUTION=$execution" \
+        -v "$source:/src-ro:ro" -v "$outdir:/out" \
+        alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2 \
+        sh /src-ro/scripts/verify-linux-container-inner.sh
+else
+    "$docker" run --rm --platform "linux/$arch" --security-opt seccomp=unconfined \
+        -e "VERIFY_EXECUTION=$execution" \
+        -v "$source:/src-ro:ro" -v "$outdir:/out" \
+        alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2 \
+        sh /src-ro/tests/gates/linux/container-inner.sh
+fi
 printf 'verify-linux-container: results copied to %s\n' "$outdir"
