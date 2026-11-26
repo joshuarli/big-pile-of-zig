@@ -1,0 +1,10 @@
+/Users/josh/repos/big-pile-of-zig/.work/wt/BPOZ-28/.work/tmp/xsh-baseline/target/debug/build/untrusted/0b3bea4b91989e48/out/untrusted-0b3bea4b91989e48.d: /Users/josh/.cargo/registry/src/crates.17166969.xyz-4d340d33a2e07bd2/untrusted-0.9.0/src/lib.rs /Users/josh/.cargo/registry/src/crates.17166969.xyz-4d340d33a2e07bd2/untrusted-0.9.0/src/input.rs /Users/josh/.cargo/registry/src/crates.17166969.xyz-4d340d33a2e07bd2/untrusted-0.9.0/src/no_panic.rs /Users/josh/.cargo/registry/src/crates.17166969.xyz-4d340d33a2e07bd2/untrusted-0.9.0/src/reader.rs
+
+/Users/josh/repos/big-pile-of-zig/.work/wt/BPOZ-28/.work/tmp/xsh-baseline/target/debug/build/untrusted/0b3bea4b91989e48/out/libuntrusted-0b3bea4b91989e48.rlib: /Users/josh/.cargo/registry/src/crates.17166969.xyz-4d340d33a2e07bd2/untrusted-0.9.0/src/lib.rs /Users/josh/.cargo/registry/src/crates.17166969.xyz-4d340d33a2e07bd2/untrusted-0.9.0/src/input.rs /Users/josh/.cargo/registry/src/crates.17166969.xyz-4d340d33a2e07bd2/untrusted-0.9.0/src/no_panic.rs /Users/josh/.cargo/registry/src/crates.17166969.xyz-4d340d33a2e07bd2/untrusted-0.9.0/src/reader.rs
+
+/Users/josh/repos/big-pile-of-zig/.work/wt/BPOZ-28/.work/tmp/xsh-baseline/target/debug/build/untrusted/0b3bea4b91989e48/out/libuntrusted-0b3bea4b91989e48.rmeta: /Users/josh/.cargo/registry/src/crates.17166969.xyz-4d340d33a2e07bd2/untrusted-0.9.0/src/lib.rs /Users/josh/.cargo/registry/src/crates.17166969.xyz-4d340d33a2e07bd2/untrusted-0.9.0/src/input.rs /Users/josh/.cargo/registry/src/crates.17166969.xyz-4d340d33a2e07bd2/untrusted-0.9.0/src/no_panic.rs /Users/josh/.cargo/registry/src/crates.17166969.xyz-4d340d33a2e07bd2/untrusted-0.9.0/src/reader.rs
+
+/Users/josh/.cargo/registry/src/crates.17166969.xyz-4d340d33a2e07bd2/untrusted-0.9.0/src/lib.rs:
+/Users/josh/.cargo/registry/src/crates.17166969.xyz-4d340d33a2e07bd2/untrusted-0.9.0/src/input.rs:
+/Users/josh/.cargo/registry/src/crates.17166969.xyz-4d340d33a2e07bd2/untrusted-0.9.0/src/no_panic.rs:
+/Users/josh/.cargo/registry/src/crates.17166969.xyz-4d340d33a2e07bd2/untrusted-0.9.0/src/reader.rs:
