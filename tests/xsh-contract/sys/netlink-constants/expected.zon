@@ -1,0 +1,8 @@
+.{
+    .origin = "xsh@88c37ad:tests/xsh/stdlib/linux_net.xsh::test_net_constants_name_the_kernel_abi",
+    .status = 0,
+    .stdout_hex = "32203130203136203120322033203532343238382032303438203736382032353620353132203335303931203335313432203430203638203120312032360a",
+    .stderr_hex = "",
+    .effects = .{
+    },
+}

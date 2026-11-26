@@ -1,0 +1,4 @@
+.{
+    .origin = "xsh@88c37ad:tests/xsh/stdlib/linux_netlink_route_request.xsh::test_acknowledgement_carries_the_numbers_the_call_assigned",
+    .effects = .{},
+}

@@ -1,0 +1,8 @@
+.{
+    .origin = "xsh@88c37ad:tests/xsh/stdlib/linux_netlink_route_request.xsh::message",
+    .status = 0,
+    .stdout_hex = "32342032302031353336203120343234320a312c322c332c342c352c362c372c380a",
+    .stderr_hex = "",
+    .effects = .{
+    },
+}

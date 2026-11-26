@@ -1,0 +1,4 @@
+.{
+    .origin = "xsh@88c37ad:tests/xsh/stdlib/linux_sampling.xsh::test_linux_sample_decodes_shared_process_cpu_memory_and_disk_counters",
+    .effects = .{},
+}

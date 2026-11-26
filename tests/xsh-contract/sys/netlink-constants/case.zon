@@ -1,0 +1,4 @@
+.{
+    .origin = "xsh@88c37ad:tests/xsh/stdlib/linux_net.xsh::test_net_constants_name_the_kernel_abi",
+    .effects = .{},
+}

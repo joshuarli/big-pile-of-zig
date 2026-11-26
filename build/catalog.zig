@@ -51,6 +51,7 @@ pub const packages = [_]Package{
     .{ .name = "regex", .dependency = "regex", .module = "regex" },
     .{ .name = "ssh", .dependency = "ssh", .module = "ssh" },
     .{ .name = "stdx", .dependency = "stdx", .module = "stdx", .bench = .portable, .has_fuzz = true },
+    .{ .name = "sys", .dependency = "sys", .module = "sys" },
     .{ .name = "testingx", .dependency = "testingx", .module = "testingx", .bench = .portable, .has_fuzz = true },
     .{ .name = "text", .dependency = "text", .module = "text", .bench = .portable },
     .{ .name = "tls", .dependency = "tls", .module = "tls", .crypto_option = true },

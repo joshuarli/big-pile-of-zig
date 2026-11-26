@@ -1,0 +1,4 @@
+.{
+    .origin = "xsh@88c37ad:tests/xsh/stdlib/unix_sessions.xsh::test_read_utmp_decodes_every_field",
+    .effects = .{},
+}
