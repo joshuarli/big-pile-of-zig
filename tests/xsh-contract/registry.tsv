@@ -146,7 +146,7 @@ trust/validate-root-bundle-text-and-markers	crates/xsh-net/src/trust.rs::root_bu
 walk/glob-components	tests/xsh/stdlib/path_glob.xsh::test_path_glob_matches_below_the_receiver++test_path_rglob_matches_at_any_depth_in_byte_order++test_path_glob_rejects_patterns_that_are_not_relative	walk	any	none	behavior	required
 walk/hidden-and-order	tests/xsh/stdlib/fs.xsh::test_fs_files_dynamic_walk_flags_are_evaluated+xsh@88c37ad+src/modules/fs.rs::walk_filesystem	walk	any	none	behavior	required
 walk/ignore-precedence	tests/xsh/stdlib/fs.xsh::test_fs_walk_honors_gitignore_by_default_and_can_disable_it+xsh@88c37ad+src/modules/fs.rs::walk_filesystem	walk	any	none	behavior	required
-walk/linux-fixture	tests/xsh/stdlib/path_glob.xsh::test_path_rglob_matches_at_any_depth_in_byte_order+xsh@88c37ad+src/runtime/eval.rs::glob_pattern_components	walk	any	none	behavior	required
+walk/linux-fixture	tests/xsh/stdlib/path_glob.xsh::test_path_rglob_matches_at_any_depth_in_byte_order+xsh@88c37ad+src/runtime/eval.rs::glob_pattern_components	walk	linux	none	behavior	required
 walk/linux-fixture/non-utf8-byte-name	tests/xsh/stdlib/path_glob.xsh::test_path_rglob_matches_at_any_depth_in_byte_order+xsh@88c37ad+src/modules/fs.rs::walk_filesystem	walk	linux	none	behavior	required
 walk/non-utf8-name	tests/xsh/stdlib/path_glob.xsh::test_path_rglob_matches_at_any_depth_in_byte_order++dmtrKovalenko/zlob@50335fe+rust/tests/walk_unicode_paths.rs	walk	linux	none	behavior	required
 yaml/aliases-merges	tests/xsh/stdlib/config-codecs.xsh::test_yaml_aliases_merges_and_duplicate_keys	yaml	any	none	behavior	required
