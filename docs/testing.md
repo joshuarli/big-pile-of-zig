@@ -35,6 +35,7 @@ cross-module suites. HTTP's standalone `test` step runs all three HTTP tiers.
   `image/src/Decoder.zig` was made public so its trailer hook is still detected.
 - Brand images were deleted. Codec corpus images under `libs/image/corpus/` are
   decoding fixtures, not branding, and remain.
+- The five `sys` cases whose probe prints `not-run: Linux-only observation normalized` are fixture-only in the qualification registry; a fixed not-run comparison is never behavior evidence. Capability-limited tests that print not-run and return success contribute zero executed work.
 - `baskingspot/bs` is excluded; no compiler-conformance or bs dogfood lane exists.
 - TLS tests use the host's OpenSSL through pkg-config. Native crypto remains a
   development backend; a pinned local production backend is an open blocker.
@@ -57,6 +58,30 @@ emulation; verify refuses to run without a valid value. Each lane records
 its exit status and the executed test count from runner output or the
 executed subprocess count from the build summary.
 A failed lane or zero executed work makes `verify` fail.
+
+## Qualification evidence
+
+`docs/qualification.md` is the authoritative map from every contract case to
+its implementation-driving runner, target and capabilities. The committed
+registry is `tests/xsh-contract/registry.tsv`; `./zig build test-xsh-contract`
+checks that it names every case and origin, records aggregate coverage and
+rejects a fixed not-run marker in a required behavior case. Fixture validation
+(`scripts/xsh-oracle.sh`) and behavior execution (the module runners) are
+reported separately. `verify` invokes the required module runners, counts their
+real output, and writes `qualification.json` with a status for every case and
+`results.json` with the revision, host, target, compiler and execution
+attestation. `testingx: N passed, F failed, S skipped` counts `N + F` minus
+printed not-run lines, and build-summary `+- run test N pass (M total)` lines
+count as executed tests. A fake not-run success counts as zero and fails a
+required case.
+
+`tests/xsh-contract/negative-controls.sh` proves the gate rejects a missing
+runner, a fake not-run success and an unavailable required capability while
+accepting legitimate skips and real runner output.
+`BPOZ_QUALIFICATION_SEED=missing-runner VERIFY_EXECUTION=native ./zig build verify`
+seeds the missing-runner case into the aggregate and must fail. The root
+workflow `.github/workflows/qualification.yml` retains the structured results
+and logs for the exact integrated revision.
 
 `scripts/verify-linux-container.sh` reproduces the Linux gates on a macOS
 host with OrbStack Docker: linux/arm64 classified native and linux/amd64

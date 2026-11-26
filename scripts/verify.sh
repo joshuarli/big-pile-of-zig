@@ -3,6 +3,7 @@ set -eu
 script_dir=$(dirname "$0")
 cd "$script_dir/.."
 repo=$PWD
+qualification=./tests/xsh-contract/qualification.sh
 crypto=${1:-auto}
 execution=${2:-${VERIFY_EXECUTION:-}}
 case "$execution" in
@@ -17,6 +18,7 @@ revision=$(git rev-parse HEAD)
 host=$(uname -sm)
 
 mkdir -p "$repo/zig-out/verify" "$repo/.work/tmp"
+rm -f "$repo/zig-out/verify/latest.json"
 output=$(mktemp -d "$repo/zig-out/verify/run.XXXXXX")
 scratch=$(mktemp -d "$repo/.work/tmp/verify.XXXXXX")
 checkout="$scratch/checkout"
@@ -73,23 +75,8 @@ expect_unsupported() {
 
 executed_count() {
     case "$1" in
-        test-*)
-            awk '
-                /^testingx: [0-9]+ passed, [0-9]+ failed,/ { count += $2 + $4 }
-                /^[0-9]+ of [0-9]+ tests? passed/ { count += $3 }
-                /\+- run test / {
-                    sub(/^.*\+- run test /, "")
-                    for (i = 2; i <= NF; i++) {
-                        if ($i ~ /^pass,?$/ && $(i - 1) ~ /^[0-9]+$/) count += $(i - 1)
-                        if ($i ~ /^fail,?$/ && $(i - 1) ~ /^[0-9]+$/) count += $(i - 1)
-                    }
-                }
-                END { print count + 0 }
-            ' "$2"
-            ;;
-        *)
-            awk '/\+- run / && / (success|failure)( |$)/ { count++ } END { print count + 0 }' "$2"
-            ;;
+        test-*) "$qualification" executed-count "$2" ;;
+        *) awk '/\+- run / && / (success|failure)( |$)/ { count++ } END { print count + 0 }' "$2" ;;
     esac
 }
 
@@ -98,13 +85,14 @@ if ! expect_unsupported test-component http; then result=1; fi
 if ! expect_unsupported fuzz ziglint; then result=1; fi
 
 records="$output/lanes.jsonl"
-lanes="check test-unit test-component test-integration test-e2e lint lint-proof docs graph export-check gate gate-m1 gate-m2 gate-m3 gate-m4 offline-check"
+lanes="check test-unit test-component test-integration test-e2e test-xsh-contract lint lint-proof docs graph export-check gate gate-m1 gate-m2 gate-m3 gate-m4 offline-check"
 for lane in $lanes; do
     log="$output/$lane.log"
     printf '== verify: ./zig build %s ==\n' "$lane"
     status=0
     ./zig build "$lane" "-Dcrypto=$crypto" --summary all --color off > "$log" 2>&1 || status=$?
     count=$(executed_count "$lane" "$log")
+    notrun=$("$qualification" not-run-count "$log")
     case "$lane" in
         test-*) kind=tests ;;
         *) kind='jobs' ;;
@@ -114,14 +102,129 @@ for lane in $lanes; do
         result=1
         outcome=failed
     else
-        printf 'verify: %s ran %s %s, see %s\n' "$lane" "$count" "$kind" "$log"
+        printf 'verify: %s ran %s %s (%s not-run), see %s\n' "$lane" "$count" "$kind" "$notrun" "$log"
         outcome=passed
     fi
     jaq -n -c --arg job "$lane" --arg log "$lane.log" --arg kind "$kind" \
         --arg outcome "$outcome" --argjson exit_code "$status" --argjson count "$count" \
-        "{job: \$job, log: \$log, count_kind: \$kind, executed_count: \$count, status: \$outcome, exit_code: \$exit_code}" \
+        --argjson skipped "$notrun" \
+        "{job: \$job, log: \$log, count_kind: \$kind, executed_count: \$count, skipped_count: \$skipped, status: \$outcome, exit_code: \$exit_code}" \
         >> "$records"
 done
+
+fuzz_log="$output/fuzz-http.log"
+printf '== verify: ./zig build fuzz -Dmodule=http ==\n'
+fuzz_status=0
+./zig build fuzz -Dmodule=http --summary all --color off > "$fuzz_log" 2>&1 || fuzz_status=$?
+fuzz_count=$("$qualification" executed-count "$fuzz_log")
+if [ "$fuzz_status" -ne 0 ] || [ "$fuzz_count" -eq 0 ]; then
+    printf 'verify: fuzz-http failed or ran no tests, see %s\n' "$fuzz_log" >&2
+    result=1
+    fuzz_outcome=failed
+else
+    printf 'verify: fuzz-http ran %s tests, see %s\n' "$fuzz_count" "$fuzz_log"
+    fuzz_outcome=passed
+fi
+jaq -n -c --arg job fuzz-http --arg log fuzz-http.log --arg kind tests \
+    --arg outcome "$fuzz_outcome" --argjson exit_code "$fuzz_status" --argjson count "$fuzz_count" \
+    "{job: \$job, log: \$log, count_kind: \$kind, executed_count: \$count, status: \$outcome, exit_code: \$exit_code}" \
+    >> "$records"
+
+qualification_records="$output/qualification.jsonl"
+qualification_registry="$repo/tests/xsh-contract/registry.tsv"
+host_target=$("$qualification" host-target)
+case ${BPOZ_QUALIFICATION_SEED:-} in
+    '')
+        ;;
+    missing-runner)
+        qualification_registry="$scratch/qualification-registry.tsv"
+        cp "$repo/tests/xsh-contract/registry.tsv" "$qualification_registry"
+        printf 'digest/md5\ttests/xsh/stdlib/hash.xsh::test_hash_digests_checksums_and_digest_methods\t-\tany\tnone\tbehavior\trequired\n' >> "$qualification_registry"
+        printf 'verify: seeded required qualification case with no runner\n'
+        ;;
+    *)
+        printf 'verify: unknown qualification seed: %s\n' "$BPOZ_QUALIFICATION_SEED" >&2
+        result=1
+        ;;
+esac
+
+fixture_log="$output/xsh-fixtures.log"
+printf '== verify: xsh fixture validation ==\n'
+fixture_status=0
+set --
+while IFS='	' read -r case_path _origin _module _target _capability _mode _profile; do
+    set -- "$@" "tests/xsh-contract/$case_path"
+done < "$qualification_registry"
+./scripts/xsh-oracle.sh check "$@" > "$fixture_log" 2>&1 || fixture_status=$?
+fixture_ok=$(awk '/^ok / { count++ } END { print count + 0 }' "$fixture_log")
+if [ "$fixture_status" -ne 0 ] || [ "$fixture_ok" -lt 154 ]; then
+    printf 'verify: xsh fixtures failed or validated %s of 154 cases, see %s\n' "$fixture_ok" "$fixture_log" >&2
+    result=1
+    fixture_outcome=failed
+else
+    printf 'verify: xsh fixtures validated %s cases, see %s\n' "$fixture_ok" "$fixture_log"
+    fixture_outcome=passed
+fi
+jaq -n -c --arg job xsh-fixtures --arg log xsh-fixtures.log --arg kind fixtures \
+    --arg outcome "$fixture_outcome" --argjson exit_code "$fixture_status" --argjson count "$fixture_ok" \
+    "{job: \$job, log: \$log, count_kind: \$kind, executed_count: \$count, status: \$outcome, exit_code: \$exit_code}" \
+    >> "$records"
+
+module_logs="$scratch/qualification-logs"
+mkdir -p "$module_logs"
+modules=$(awk -F '\t' '$6 == "behavior" && $7 == "required" && $3 != "-" && !seen[$3]++ { print $3 }' "$qualification_registry")
+for module in $modules; do
+    log="$output/qualification-$module.log"
+    printf '== verify: qualification runner %s ==\n' "$module"
+    runner_status=0
+    ./zig build test-unit "-Dmodule=$module" --summary all --color off > "$log" 2>&1 || runner_status=$?
+    cp "$log" "$module_logs/$module.log"
+    count=$("$qualification" executed-count "$log")
+    notrun=$("$qualification" not-run-count "$log")
+    if [ "$runner_status" -ne 0 ] || [ "$count" -le 0 ]; then
+        printf 'verify: qualification runner %s failed or ran no tests, see %s\n' "$module" "$log" >&2
+        result=1
+        runner_outcome=failed
+    else
+        printf 'verify: qualification runner %s ran %s tests (%s not-run), see %s\n' \
+            "$module" "$count" "$notrun" "$log"
+        runner_outcome=passed
+    fi
+    jaq -n -c --arg job "qualification-$module" --arg log "qualification-$module.log" --arg kind tests \
+        --arg outcome "$runner_outcome" --argjson exit_code "$runner_status" --argjson count "$count" \
+        --argjson skipped "$notrun" \
+        "{job: \$job, log: \$log, count_kind: \$kind, executed_count: \$count, skipped_count: \$skipped, status: \$outcome, exit_code: \$exit_code}" \
+        >> "$records"
+done
+
+case_count=0
+while IFS='	' read -r case_path origin module target capability mode profile; do
+    case_count=$((case_count + 1))
+    if [ "$module" = '-' ]; then
+        log="$fixture_log"
+    else
+        log="$module_logs/$module.log"
+    fi
+    row_spec=$(printf '%s\t%s\t%s\t%s\t%s\t%s\t%s' \
+        "$case_path" "$origin" "$module" "$target" "$capability" "$mode" "$profile")
+    status=$("$qualification" case-status "$row_spec" "$log" "$host_target") && case_rc=0 || case_rc=$?
+    if [ "$case_rc" -ne 0 ]; then
+        printf 'verify: qualification case %s: %s\n' "$case_path" "$status" >&2
+        result=1
+    fi
+    jaq -n -c --arg case "$case_path" --arg origin "$origin" --arg runner "$module" \
+        --arg mode "$mode" --arg profile "$profile" --arg status "$status" \
+        --argjson ok "$case_rc" \
+        "{case: \$case, origin: \$origin, runner: \$runner, mode: \$mode, profile: \$profile, status: \$status, satisfied: (\$ok == 0)}" \
+        >> "$qualification_records"
+done < "$qualification_registry"
+
+jaq -s --arg registry "$qualification_registry" --arg host_target "$host_target" \
+    --argjson fixture_ok "$fixture_ok" --argjson fixture_status "$fixture_status" \
+    "{registry: \$registry, host_target: \$host_target, fixture_validation: {log: \"xsh-fixtures.log\", ok_cases: \$fixture_ok, exit_code: \$fixture_status}, cases: .}" \
+    "$qualification_records" > "$output/qualification.json.tmp"
+mv "$output/qualification.json.tmp" "$output/qualification.json"
+printf 'verify: qualification evidence at %s/qualification.json (%s cases)\n' "$output" "$case_count"
 
 ssh_log="$output/ssh-peers.log"
 printf '== verify: ssh-peers ==\n'
@@ -146,11 +249,13 @@ jaq -n -c --arg log ssh-peers.log --arg kind scenarios --arg status "$ssh_outcom
     "{job: \"ssh-peers\", log: \$log, count_kind: \$kind, executed_count: \$count, skipped_count: \$skipped, status: \$status, exit_code: \$exit_code}" \
     >> "$records"
 
+qualification_json=$(jaq -c . "$output/qualification.json")
 jaq -s --arg revision "$revision" --arg host "$host" --arg target "$target" \
     --arg crypto "$crypto" --arg compiler "$compiler" --arg execution "$execution" \
-    --argjson exit_code "$result" \
-    "{revision: \$revision, host: \$host, target: \$target, crypto: \$crypto, compiler: \$compiler, execution: \$execution, exit_code: \$exit_code, lanes: .}" \
+    --argjson exit_code "$result" --argjson qualification "$qualification_json" \
+    "{revision: \$revision, host: \$host, target: \$target, crypto: \$crypto, compiler: \$compiler, execution: \$execution, exit_code: \$exit_code, lanes: ., qualification: \$qualification}" \
     "$records" > "$output/results.json.tmp"
 mv "$output/results.json.tmp" "$output/results.json"
+cp "$output/results.json" "$repo/zig-out/verify/latest.json"
 printf 'verify: results at %s/results.json\n' "$output"
 finish "$result"

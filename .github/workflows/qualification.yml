@@ -1,0 +1,58 @@
+name: qualification
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  qualification:
+    runs-on: macos-14
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install verification tools
+        run: brew install jaq shellcheck
+
+      - name: Check
+        run: ./zig build check
+
+      - name: Lint
+        run: ./zig build lint
+
+      - name: XSH contract registry
+        run: ./zig build test-xsh-contract
+
+      - name: Unit tests
+        run: ./zig build test-unit
+
+      - name: HTTP fuzz corpus
+        run: ./zig build fuzz -Dmodule=http --summary all
+
+      - name: Negative controls
+        run: ./tests/xsh-contract/negative-controls.sh
+
+      - name: Full verify
+        continue-on-error: true
+        run: VERIFY_EXECUTION=native ./zig build verify
+
+      - name: Check qualification evidence
+        run: ./tests/xsh-contract/qualification-results.sh
+
+      - name: Upload structured evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: qualification-evidence
+          path: zig-out/verify/
+          if-no-files-found: error
