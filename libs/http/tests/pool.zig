@@ -188,6 +188,42 @@ fn expectGet(pool: *Pool, url: []const u8, want: []const u8) !void {
     response.body.close();
 }
 
+test "invalid pool limits are rejected before any dial" {
+    var fake: Fake = .{ .allocator = testing.allocator };
+    var pool: Pool = undefined;
+    try testing.expectError(error.InvalidConfig, pool.init(.{
+        .allocator = testing.allocator,
+        .io = testing.io,
+        .tls = fake.handle(),
+        .max_headers = 0,
+    }));
+    try testing.expectError(error.InvalidConfig, pool.init(.{
+        .allocator = testing.allocator,
+        .io = testing.io,
+        .tls = fake.handle(),
+        .limits = .{ .max_active_per_origin = 0 },
+    }));
+    try testing.expectError(error.InvalidConfig, pool.init(.{
+        .allocator = testing.allocator,
+        .io = testing.io,
+        .tls = fake.handle(),
+        .limits = .{ .idle_timeout_ns = 0 },
+    }));
+    try testing.expectEqual(@as(usize, 0), fake.dials);
+}
+
+test "an expired idle connection is retired before reuse" {
+    var fake: Fake = .{ .allocator = testing.allocator };
+    var pool = try fakePool(&fake, .{ .idle_timeout_ns = 2 * std.time.ns_per_ms }, 5 * std.time.ns_per_ms);
+    defer pool.deinit();
+
+    try expectGet(&pool, "https://a.test/fresh", "A");
+    try Io.sleep(testing.io, .{ .nanoseconds = 10 * std.time.ns_per_ms }, .awake);
+    try expectGet(&pool, "https://a.test/after-idle", "A");
+    try testing.expectEqual(@as(usize, 2), fake.dials);
+    try testing.expectEqual(@as(usize, 1), pool.stats().idle_connections);
+}
+
 test "sequential requests to one origin reuse one connection" {
     var fake: Fake = .{ .allocator = testing.allocator };
     var pool = try fakePool(&fake, .{}, 5 * std.time.ns_per_ms);
