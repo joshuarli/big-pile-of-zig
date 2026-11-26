@@ -185,7 +185,7 @@ close first.
 | BPOZ-50 conformance drivers | BPOZ-28 |
 | BPOZ-51 M1 gate | every M1 ticket, BPOZ-27 |
 
-**M2 — archives and remaining codecs.** Status: open. Gate: BPOZ-58.
+**M2 — archives and remaining codecs.** Status: done. Gate: BPOZ-58.
 
 | Ticket | After |
 | --- | --- |
