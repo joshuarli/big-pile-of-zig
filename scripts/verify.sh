@@ -26,7 +26,7 @@ cleanup() {
     if [ -e "$checkout/.git" ]; then
         git -C "$repo" worktree remove --force "$checkout" || return 1
     fi
-    rmdir "$scratch"
+    rm -rf "$scratch"
 }
 finish() {
     status=$1
