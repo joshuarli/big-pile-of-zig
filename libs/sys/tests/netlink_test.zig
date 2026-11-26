@@ -101,10 +101,88 @@ test "collection crosses datagrams and stops at NLMSG_DONE" {
     try sendDatagram(pair.peer, second.items);
 
     var buffer: [256]u8 = undefined;
-    const messages = try netlink.collect(pair.fd, alloc, 20, 1, 7, 4, 1000, &buffer);
+    const messages = try netlink.collect(pair.fd, alloc, 20, 1, 7, 4, .multipart, 1000, &buffer);
     defer netlink.freeMessages(alloc, messages);
     try testing.expectEqual(@as(usize, 2), messages.len);
     try testing.expectEqualSlices(u8, &.{0x42}, messages[1].payload);
+}
+
+test "an acknowledgment in a later datagram is required for acknowledgment completion" {
+    const alloc = testing.allocator;
+    const pair = try makePair();
+    defer closePair(pair);
+    var data: std.ArrayList(u8) = .empty;
+    defer data.deinit(alloc);
+    try appendMessage(alloc, &data, 20, 1, 7, &.{0x11});
+    try sendDatagram(pair.peer, data.items);
+    const ack = try netlink.buildAcknowledgment(alloc, 0, 20, 1, 7);
+    defer alloc.free(ack);
+    try sendDatagram(pair.peer, ack);
+
+    var buffer: [256]u8 = undefined;
+    const messages = try netlink.collect(pair.fd, alloc, 20, 1, 7, 4, .acknowledgment, 1000, &buffer);
+    defer netlink.freeMessages(alloc, messages);
+    try testing.expectEqual(@as(usize, 1), messages.len);
+    try testing.expectEqualStrings(&.{0x11}, messages[0].payload);
+}
+
+test "budget exhaustion before the required terminal is incomplete" {
+    const alloc = testing.allocator;
+    var buffer: [256]u8 = undefined;
+    for ([_]netlink.Completion{ .acknowledgment, .multipart }) |completion| {
+        const pair = try makePair();
+        defer closePair(pair);
+        var data: std.ArrayList(u8) = .empty;
+        defer data.deinit(alloc);
+        try appendMessage(alloc, &data, 20, 1, 7, &.{0x11});
+        try sendDatagram(pair.peer, data.items);
+        try testing.expectError(error.Incomplete, netlink.collect(pair.fd, alloc, 20, 1, 7, 1, completion, 1000, &buffer));
+    }
+    {
+        const pair = try makePair();
+        defer closePair(pair);
+        var data: std.ArrayList(u8) = .empty;
+        defer data.deinit(alloc);
+        try appendMessage(alloc, &data, 20, 1, 7, &.{0x11});
+        try sendDatagram(pair.peer, data.items);
+        const messages = try netlink.collect(pair.fd, alloc, 20, 1, 7, 1, .single, 1000, &buffer);
+        defer netlink.freeMessages(alloc, messages);
+        try testing.expectEqual(@as(usize, 1), messages.len);
+    }
+}
+
+test "a multipart dump spanning datagrams needs its DONE before success" {
+    const alloc = testing.allocator;
+    var buffer: [256]u8 = undefined;
+    {
+        const pair = try makePair();
+        defer closePair(pair);
+        var first: std.ArrayList(u8) = .empty;
+        defer first.deinit(alloc);
+        var second: std.ArrayList(u8) = .empty;
+        defer second.deinit(alloc);
+        try appendMessage(alloc, &first, 20, 1, 7, &.{0x11});
+        try appendMessage(alloc, &second, 20, 1, 7, &.{0x22});
+        try appendMessage(alloc, &second, nlmsg("NLMSG_DONE"), 1, 7, &.{});
+        try sendDatagram(pair.peer, first.items);
+        try sendDatagram(pair.peer, second.items);
+        const messages = try netlink.collect(pair.fd, alloc, 20, 1, 7, 4, .multipart, 1000, &buffer);
+        defer netlink.freeMessages(alloc, messages);
+        try testing.expectEqual(@as(usize, 2), messages.len);
+    }
+    {
+        const pair = try makePair();
+        defer closePair(pair);
+        var first: std.ArrayList(u8) = .empty;
+        defer first.deinit(alloc);
+        var second: std.ArrayList(u8) = .empty;
+        defer second.deinit(alloc);
+        try appendMessage(alloc, &first, 20, 1, 7, &.{0x11});
+        try appendMessage(alloc, &second, 20, 1, 7, &.{0x22});
+        try sendDatagram(pair.peer, first.items);
+        try sendDatagram(pair.peer, second.items);
+        try testing.expectError(error.Incomplete, netlink.collect(pair.fd, alloc, 20, 1, 7, 2, .multipart, 1000, &buffer));
+    }
 }
 
 test "collection validates sequence and peer on every message" {
@@ -117,7 +195,7 @@ test "collection validates sequence and peer on every message" {
         defer datagram.deinit(alloc);
         try appendMessage(alloc, &datagram, 20, 2, 7, &.{});
         try sendDatagram(pair.peer, datagram.items);
-        try testing.expectError(error.SequenceMismatch, netlink.collect(pair.fd, alloc, 20, 1, 7, 1, 1000, &buffer));
+        try testing.expectError(error.SequenceMismatch, netlink.collect(pair.fd, alloc, 20, 1, 7, 1, .single, 1000, &buffer));
     }
     {
         const pair = try makePair();
@@ -126,7 +204,7 @@ test "collection validates sequence and peer on every message" {
         defer datagram.deinit(alloc);
         try appendMessage(alloc, &datagram, 20, 1, 8, &.{});
         try sendDatagram(pair.peer, datagram.items);
-        try testing.expectError(error.PortMismatch, netlink.collect(pair.fd, alloc, 20, 1, 7, 1, 1000, &buffer));
+        try testing.expectError(error.PortMismatch, netlink.collect(pair.fd, alloc, 20, 1, 7, 1, .single, 1000, &buffer));
     }
 }
 
@@ -140,7 +218,7 @@ test "an oversized datagram is reported as truncated" {
     try appendMessage(alloc, &datagram, 20, 1, 7, &.{});
     try sendDatagram(pair.peer, datagram.items);
     var buffer: [16]u8 = undefined;
-    try testing.expectError(error.TruncatedPayload, netlink.collect(pair.fd, alloc, 20, 1, 7, 1, 1000, &buffer));
+    try testing.expectError(error.TruncatedPayload, netlink.collect(pair.fd, alloc, 20, 1, 7, 1, .single, 1000, &buffer));
 }
 
 test "a deadline bounds a blocking receive" {
@@ -149,7 +227,7 @@ test "a deadline bounds a blocking receive" {
     defer closePair(pair);
     var buffer: [128]u8 = undefined;
     const started = try monotonicNs();
-    try testing.expectError(error.WouldBlock, netlink.collect(pair.fd, alloc, 20, 1, 7, 1, 30, &buffer));
+    try testing.expectError(error.WouldBlock, netlink.collect(pair.fd, alloc, 20, 1, 7, 1, .single, 30, &buffer));
     const elapsed = try monotonicNs() - started;
     try testing.expect(elapsed >= 15 * std.time.ns_per_ms);
     try testing.expect(elapsed < 2 * std.time.ns_per_s);
@@ -164,7 +242,7 @@ test "permission errors are unavailable, never a protocol result" {
         const datagram = try netlink.buildAcknowledgment(alloc, 13, 20, 1, 7);
         defer alloc.free(datagram);
         try sendDatagram(pair.peer, datagram);
-        try testing.expectError(error.PermissionDenied, netlink.collect(pair.fd, alloc, 20, 1, 7, 1, 1000, &buffer));
+        try testing.expectError(error.PermissionDenied, netlink.collect(pair.fd, alloc, 20, 1, 7, 1, .single, 1000, &buffer));
     }
     {
         const pair = try makePair();
@@ -175,7 +253,7 @@ test "permission errors are unavailable, never a protocol result" {
         std.mem.writeInt(i32, &done_payload, -13, .little);
         try appendMessage(alloc, &datagram, nlmsg("NLMSG_DONE"), 1, 7, &done_payload);
         try sendDatagram(pair.peer, datagram.items);
-        try testing.expectError(error.PermissionDenied, netlink.collect(pair.fd, alloc, 20, 1, 7, 1, 1000, &buffer));
+        try testing.expectError(error.PermissionDenied, netlink.collect(pair.fd, alloc, 20, 1, 7, 1, .single, 1000, &buffer));
     }
 }
 
@@ -205,7 +283,7 @@ test "payload copies survive the receive buffer going out of scope" {
     var owned: ?[]sys.linux.netlink.Message = null;
     {
         var buffer: [256]u8 = undefined;
-        owned = try netlink.collect(pair.fd, alloc, 20, 1, 7, 1, 1000, &buffer);
+        owned = try netlink.collect(pair.fd, alloc, 20, 1, 7, 1, .single, 1000, &buffer);
     }
     defer netlink.freeMessages(alloc, owned.?);
     try testing.expectEqual(@as(usize, 1), owned.?.len);

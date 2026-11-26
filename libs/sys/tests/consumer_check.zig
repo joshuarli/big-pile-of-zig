@@ -59,13 +59,13 @@ fn callLive(alloc: std.mem.Allocator, sink: *u8) void {
     var socket = netlink.Socket.open(0, 0) catch return;
     defer socket.close();
     const port = socket.portId() catch return;
-    const requested = socket.request(alloc, 20, 1, "", 1, port, 1) catch return;
+    const requested = socket.request(alloc, 20, 1, "", 1, port, 1, .single) catch return;
     netlink.freeMessages(alloc, requested);
-    const replies = socket.requestWithTimeout(alloc, 20, 1, "", 1, port, 1, 50) catch return;
+    const replies = socket.requestWithTimeout(alloc, 20, 1, "", 1, port, 1, .single, 50) catch return;
     netlink.freeMessages(alloc, replies);
 
     var buffer: [64]u8 = @splat(0);
-    const collected = netlink.collect(socket.fd, alloc, 20, 1, port, 1, 50, &buffer) catch return;
+    const collected = netlink.collect(socket.fd, alloc, 20, 1, port, 1, .single, 50, &buffer) catch return;
     netlink.freeMessages(alloc, collected);
 
     const route = netlink.routeRequest(alloc, 20, 1, "", 50) catch return;

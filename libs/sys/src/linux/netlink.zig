@@ -14,6 +14,7 @@ pub const header_len = 16;
 pub const max_datagram = 1024 * 1024;
 pub const default_timeout_ms: u32 = 1000;
 const max_messages_per_datagram = 256;
+const max_ack_datagrams: usize = 64;
 
 pub const Header = struct {
     len: usize,
@@ -42,6 +43,17 @@ pub const Acknowledgment = struct {
     port: u32,
 };
 
+/// The condition that ends a collection successfully. Exhausting the datagram
+/// budget before it is met is `error.Incomplete`, never a successful result.
+pub const Completion = enum {
+    /// One reply datagram is enough. No terminal message is required.
+    single,
+    /// A successful NLMSG_ERROR acknowledgment or NLMSG_DONE must be observed.
+    acknowledgment,
+    /// NLMSG_DONE must be observed after the reply messages of a dump.
+    multipart,
+};
+
 pub const Error = error{
     TruncatedHeader,
     TruncatedPayload,
@@ -52,6 +64,7 @@ pub const Error = error{
     PortMismatch,
     RequestTypeMismatch,
     TooManyMessages,
+    Incomplete,
 };
 
 pub const EncodeError = error{ TruncatedHeader, InvalidLength };
@@ -280,6 +293,8 @@ fn datagramTruncated(received: usize, capacity: usize) bool {
 /// copy; release the result with `freeMessages`. `timeout_ms` bounds the whole
 /// collection, including blocking receives. The result is all-or-nothing: an
 /// error discards replies already collected, with no partial list returned.
+/// `completion` names the condition that must be observed before the budget is
+/// exhausted; otherwise `error.Incomplete` is returned.
 pub fn collect(
     fd: std.posix.socket_t,
     alloc: std.mem.Allocator,
@@ -287,6 +302,7 @@ pub fn collect(
     seq: u32,
     port: u32,
     max_datagrams: usize,
+    completion: Completion,
     timeout_ms: ?u32,
     buffer: []u8,
 ) RequestError![]Message {
@@ -297,11 +313,12 @@ pub fn collect(
         deadline_ns = std.math.add(u64, try monotonicNs(), span) catch return error.OutOfRange;
     }
 
+    const Terminal = enum { ack, done };
     var replies: std.ArrayList(Message) = .empty;
     errdefer deinitMessageList(alloc, &replies);
     var datagrams: usize = 0;
-    var finished = false;
-    while (datagrams < max_datagrams and !finished) : (datagrams += 1) {
+    var terminal: ?Terminal = null;
+    while (datagrams < max_datagrams and terminal == null) : (datagrams += 1) {
         if (!try waitReadable(fd, deadline_ns)) return error.WouldBlock;
         const flags: u32 = @intCast(std.posix.MSG.DONTWAIT | std.posix.MSG.TRUNC);
         const received = std.posix.system.recvfrom(fd, buffer.ptr, buffer.len, flags, null, null);
@@ -321,18 +338,29 @@ pub fn collect(
                     const positive: i64 = if (raw < 0) -@as(i64, raw) else raw;
                     if (positive != 0) return ackError(positive);
                 }
-                finished = true;
+                terminal = .done;
                 break;
             }
             if (message.header.kind == constants.value("NLMSG_ERROR").?) {
                 const ack = try decodeAckPayload(message.payload, seq, port, kind);
                 if (ack.errno != 0) return ackError(ack.errno);
-                finished = true;
+                terminal = .ack;
                 break;
             }
             try replies.append(alloc, message);
             messages[index].payload = &.{};
         }
+    }
+    switch (completion) {
+        .single => {
+            if (replies.items.len == 0 and terminal == null) return error.Incomplete;
+        },
+        .acknowledgment => {
+            if (terminal == null) return error.Incomplete;
+        },
+        .multipart => {
+            if (terminal != .done) return error.Incomplete;
+        },
     }
     if (replies.items.len == 0) {
         replies.deinit(alloc);
@@ -371,8 +399,8 @@ pub const Socket = struct {
         return address.pid;
     }
 
-    /// Send one request and collect reply datagrams. The returned messages own
-    /// their payloads; release them with `freeMessages`.
+    /// Send one request and collect reply datagrams until `completion` is met.
+    /// The returned messages own their payloads; release with `freeMessages`.
     pub fn request(
         self: Socket,
         alloc: std.mem.Allocator,
@@ -382,9 +410,10 @@ pub const Socket = struct {
         seq: u32,
         port: u32,
         max_datagrams: usize,
+        completion: Completion,
     ) RequestError![]Message {
         if (builtin.os.tag != .linux) return error.UnsupportedPlatform;
-        return self.requestWithTimeout(alloc, kind, flags, payload, seq, port, max_datagrams, null);
+        return self.requestWithTimeout(alloc, kind, flags, payload, seq, port, max_datagrams, completion, null);
     }
 
     /// As `request`, with a whole-exchange deadline in milliseconds.
@@ -397,6 +426,7 @@ pub const Socket = struct {
         seq: u32,
         port: u32,
         max_datagrams: usize,
+        completion: Completion,
         timeout_ms: ?u32,
     ) RequestError![]Message {
         if (builtin.os.tag != .linux) return error.UnsupportedPlatform;
@@ -408,13 +438,15 @@ pub const Socket = struct {
         const sent = std.posix.system.sendto(self.fd, frame.ptr, frame.len, 0, null, 0);
         if (std.posix.errno(sent) != .SUCCESS) return errnoError(sent);
         var buffer: [16 * 1024]u8 = undefined;
-        return collect(self.fd, alloc, kind, seq, port, max_datagrams, timeout_ms, &buffer);
+        return collect(self.fd, alloc, kind, seq, port, max_datagrams, completion, timeout_ms, &buffer);
     }
 };
 
 /// Issue one Linux route request with `NLM_F_ACK` and a whole-exchange
-/// deadline. Reply messages are collected only to reach the acknowledgment and
-/// are then discarded; the result is the kernel's acknowledgment.
+/// deadline. Reply messages are collected only to reach the kernel's successful
+/// terminal message — an `NLMSG_ERROR` acknowledgment or `NLMSG_DONE` — and are
+/// then discarded. Success is reported only after that terminal was observed;
+/// exhausting the datagram budget first is `error.Incomplete`.
 pub fn routeRequest(
     alloc: std.mem.Allocator,
     kind: u16,
@@ -427,7 +459,7 @@ pub fn routeRequest(
     var socket = try Socket.open(@intCast(constants.value("NETLINK_ROUTE").?), 0);
     defer socket.close();
     const port = try socket.portId();
-    const messages = try socket.requestWithTimeout(alloc, kind, flags | @as(u16, @intCast(constants.value("NLM_F_ACK").?)), payload, 1, port, 1, timeout_ms);
+    const messages = try socket.requestWithTimeout(alloc, kind, flags | @as(u16, @intCast(constants.value("NLM_F_ACK").?)), payload, 1, port, max_ack_datagrams, .acknowledgment, timeout_ms);
     defer freeMessages(alloc, messages);
     return .{ .errno = 0, .request_type = kind, .seq = 1, .port = port };
 }
@@ -460,7 +492,7 @@ pub fn genericFamilyId(alloc: std.mem.Allocator, name: []const u8) RequestError!
     @memcpy(family_name[0..name.len], name);
     family_name[name.len] = 0;
     const used = try encodeAttribute(frame[4..], @intCast(constants.value("CTRL_ATTR_FAMILY_NAME").?), family_name[0 .. name.len + 1]);
-    const messages = try socket.requestWithTimeout(alloc, @intCast(constants.value("GENL_ID_CTRL").?), @intCast(constants.value("NLM_F_REQUEST").?), frame[0 .. 4 + used], 1, port, 1, default_timeout_ms);
+    const messages = try socket.requestWithTimeout(alloc, @intCast(constants.value("GENL_ID_CTRL").?), @intCast(constants.value("NLM_F_REQUEST").?), frame[0 .. 4 + used], 1, port, 1, .single, default_timeout_ms);
     defer freeMessages(alloc, messages);
     for (messages) |message| {
         if (try decodeFamilyId(alloc, message.payload, 16)) |id| return id;

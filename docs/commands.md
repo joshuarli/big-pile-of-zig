@@ -415,7 +415,12 @@ not-run outcome is never counted as executed work.
 its socketpair fixtures prove aligned multi-message decoding, collection past
 the first datagram through NLMSG_DONE, sequence and peer validation, truncation,
 receive deadlines, generic-netlink header skipping and permission-error
-classification; its read-only `nlctrl` and `RTM_GETLINK` probes report an
+classification. `collect` takes an explicit completion policy — `.single` for
+one reply datagram, `.acknowledgment` for a successful `NLMSG_ERROR` or
+`NLMSG_DONE`, `.multipart` for `NLMSG_DONE` — and returns `error.Incomplete`
+when the datagram budget is exhausted before that condition is met. Regressions
+cover a reply before a later ACK, a dump split across datagrams, and exhaustion
+before completion. Its read-only `nlctrl` and `RTM_GETLINK` probes report an
 explicit not-run on non-Linux hosts or when the kernel denies access. The same
 unit lane compiles `libs/sys/tests/consumer_check.zig` as an external consumer
 of `sys`; `./zig build check` additionally compiles it for `x86_64-linux` and
