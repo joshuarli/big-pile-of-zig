@@ -102,15 +102,6 @@ Next: 73
 - **Fix with:** none
 - **Effort:** M
 
-### BPOZ-65 · P3 · Explicit DNS A and AAAA queries are missing
-
-- **Area:** XSH campaign M3
-- **Where:** xsh@88c37ad:crates/xsh-net/src/lib.rs; xsh@88c37ad:src/modules/dns.rs; xsh@88c37ad:tests/xsh/stdlib/dns.xsh
-- **Problem:** XSH issues explicit UDP A and AAAA queries in addition to host resolution.
-- **Recommendation:** Add a bounded UDP stub resolver for A and AAAA with deadlines to libs/http or a libs/dns package. Acceptance: ported dns cases pass against a loopback DNS fixture server, including truncation and timeout.
-- **Fix with:** reference-parity
-- **Effort:** M
-
 ### BPOZ-66 · P3 · The M3 gate consumer does not exist
 
 - **Area:** XSH campaign M3
