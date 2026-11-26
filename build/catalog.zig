@@ -21,6 +21,7 @@ pub const packages = [_]Package{
     .{ .name = "bencode", .dependency = "bencode", .module = "bencode" },
     .{ .name = "cli", .dependency = "cli", .module = "cli" },
     .{ .name = "compress", .dependency = "compress", .module = "compress", .bench = .portable },
+    .{ .name = "digest", .dependency = "digest", .module = "digest" },
     .{ .name = "encoding", .dependency = "encoding", .module = "encoding", .has_fuzz = true },
     .{ .name = "fastmem", .dependency = "fastmem", .module = "fastmem", .bench = .linux },
     .{
