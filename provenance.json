@@ -3412,6 +3412,86 @@
         "max_bytes": 5242880,
         "paths": []
       }
+    },
+    {
+      "name": "yottayoshida/sideeye",
+      "url": "https://github.com/yottayoshida/sideeye.git",
+      "commit": "fdc8c9de6c3ce84153f360fcb19c4c94d36c7dca",
+      "license": {
+        "file": "LICENSE-APACHE",
+        "spdx": "Apache-2.0 OR MIT",
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+        "spdx_basis": "Apache License Version 2.0 title and text in LICENSE-APACHE; LICENSE-MIT carries the alternative MIT permission text; both are included unmodified"
+      },
+      "notices": [
+        "LICENSE-MIT",
+        "README.md"
+      ],
+      "destination": "tools/conformance/sideeye",
+      "included_paths": [
+        "LICENSE-APACHE",
+        "LICENSE-MIT",
+        "README.md",
+        "build.zig",
+        "build.zig.zon",
+        "src",
+        "shim",
+        "pin",
+        "spike/check.sh",
+        "spike/toys/toy.c"
+      ],
+      "excluded_paths": [
+        ".github/",
+        "docs/",
+        "skills/",
+        "CHANGELOG.md",
+        "CLAUDE.md",
+        "CONTRIBUTING.md",
+        "DESIGN.md",
+        "PRD.md",
+        "SECURITY.md"
+      ],
+      "fixture_budget": {
+        "max_bytes": 5242880,
+        "paths": []
+      }
+    },
+    {
+      "name": "jcollie/zig-expect",
+      "url": "https://git.jcollie.dev/jeff/zig-expect.git",
+      "commit": "070c6218ebdb37a50f669af5cb532eaddbf685eb",
+      "license": {
+        "file": "LICENSES/MIT.txt",
+        "spdx": "MIT",
+        "sha256": "c7adfd4cdddb9b8794b558679af4c292840300715ba734ed7fbb48d91fb6403f",
+        "spdx_basis": "MIT License text in LICENSES/MIT.txt; REUSE.toml records the copyright holder on every source file"
+      },
+      "notices": [
+        "README.md",
+        "REUSE.toml"
+      ],
+      "destination": "tools/conformance/expect",
+      "included_paths": [
+        "LICENSES/MIT.txt",
+        "README.md",
+        "REUSE.toml",
+        "build.zig",
+        "build.zig.zon",
+        "src"
+      ],
+      "excluded_paths": [
+        ".github/",
+        "examples/",
+        "tools/",
+        "build.zig.zon.nix",
+        "flake.lock",
+        "flake.nix",
+        "package.nix"
+      ],
+      "fixture_budget": {
+        "max_bytes": 5242880,
+        "paths": []
+      }
     }
   ],
   "brand": {

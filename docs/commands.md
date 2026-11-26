@@ -231,6 +231,30 @@ The process cases under `tests/xsh-contract/process/` are recorded from the
 same baseline and replayed by `./zig build test-unit -Dmodule=process`.
 `process` has dependency edges to `zio` and `testingx`.
 
+## External conformance drivers
+
+`./scripts/conformance-drivers.sh` is the conformance lane. It builds the
+ported judge, the ported expect library and the Zig consumers from
+`tools/conformance/build.zig`, builds the pinned sideeye snapshot from
+`tools/conformance/sideeye/build.zig`, and locates or builds Rust XSH at the
+roadmap baseline (`XSH_BIN` or `XSH_REPO` can override discovery). It then runs
+one atomic-write scenario and one seeded-fault variant against both XSH and the
+Zig consumer, captures every crash world independently of sideeye's own judge,
+and applies `conformance-judge` (L0, L1 and the added mode-bits checker) to each
+world. The PTY cases run against both implementations through `pty-cases`, with
+identical patterns, input and whole-call deadlines. A nonzero pass count and the
+rejection of both broken consumers are required; the script exits nonzero if a
+lane is missing or disagrees.
+
+`./zig build --build-file tools/conformance/build.zig conformance` runs the
+ported judge and expect tests and installs `conformance-judge`, `pty-consumer`,
+`atomic-consumer` and `pty-cases` under the chosen `--prefix`. The scenarios and
+their recorded observations live under `tests/conformance/cases/`; see
+`tools/conformance/README.md` for the limits of the port and of the oracle.
+On macOS the lane uses sideeye's `--no-oracle --allow-unverified` mode because
+`fs_usage` needs privileges the lane does not assume; that limitation is
+printed in every sideeye report the lane records.
+
 ## Auxiliary checks
 
 `./scripts/aux-check.sh --allow-fetch <lane>` fetches and hash-checks the

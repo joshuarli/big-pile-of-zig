@@ -1,0 +1,12 @@
+.{
+    .origin = "XSH 88c37ad:tests/core_compat_extra/pty.rs (env_terminal_all_streams, env_terminal_dimensions, cp_update_older_prompt_yes, env_terminal_eot and env_terminal_forwarded_input_eot)",
+    .observed_on = "macOS arm64, Zig 0.17.1, jcollie/zig-expect 070c621",
+    .cases = &.{
+        .{ .name = "tty", .pattern = "tty=true", .terminal_size = .{ .rows = 24, .cols = 80 } },
+        .{ .name = "dimensions", .initial = "24 80", .resized = "40 100" },
+        .{ .name = "prompt", .prompt = "Name: ", .reply = "hello josh", .input = "josh", .eof = true },
+        .{ .name = "eot", .input = "abc", .eof = true, .observed = "read 3" },
+    },
+    .whole_call_timeout = .{ .origin = "XSH 88c37ad:tests/core_compat_extra/pty.rs::terminal_bytes", .milliseconds = 5000 },
+    .passes = .{ .xsh = 4, .zig = 4 },
+}
