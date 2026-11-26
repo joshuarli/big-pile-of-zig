@@ -12,6 +12,18 @@
     "spdx": "identified from license file contents by SPDX header or license title/text; null where no identifier is stated",
     "nested_build_roots": "rg --files -g build.zig under each imported destination"
   },
+  "verified_extraction_reference": {
+    "repository": "laputa-systems/xsh",
+    "commit": "88c37ad65c5261e6b0ca11ace62347496119a425",
+    "role": "behavioral oracle, no source imported",
+    "source_paths": [
+      "crates/xsh-archive/src/extract.rs",
+      "crates/xsh-archive/src/budget.rs",
+      "tests/xsh/stdlib/archive.xsh"
+    ],
+    "destination": "libs/extract",
+    "contract_cases": "tests/xsh-contract/extract"
+  },
   "repositories": [
     {
       "name": ".github",

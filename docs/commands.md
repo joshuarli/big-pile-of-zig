@@ -114,6 +114,13 @@ headers, and a replay of the recorded `tests/xsh-contract/cpio` cases. Those
 cases were recorded from XSH `88c37ad` with `scripts/xsh-oracle.sh`; check them
 with `./scripts/xsh-oracle.sh check tests/xsh-contract/cpio/*`.
 
+`test-unit -Dmodule=extract` runs verified extraction against a private stage:
+entry, output, entry-output and index budget refusals, cancellation at
+checkpoints, a `shakedown.everyFault` sweep over staging and publication, and
+a replay of the recorded `tests/xsh-contract/extract` cases. Those cases were
+recorded from XSH `88c37ad`; check them with
+`./scripts/xsh-oracle.sh check tests/xsh-contract/extract/*`.
+
 `test-unit -Dmodule=ini` runs the donor parser tests, the configured line-limit
 tests (including an over-limit line error) and the recorded
 `tests/xsh-contract/ini` cases against `libs/ini`'s XSH value policy.
@@ -176,6 +183,9 @@ replayed by `./zig build test-unit -Dmodule=posix-regex`, including the
 leftmost-longest versus leftmost-first capture divergence case.
 The `rootfs` cases under `tests/xsh-contract/rootfs` are additionally replayed
 against the confined implementation by `./zig build test-unit -Dmodule=rootfs`.
+The `extract` cases under `tests/xsh-contract/extract` are replayed against
+the staged implementation by `./zig build test-unit -Dmodule=extract`, after
+their observations are checked with `./scripts/xsh-oracle.sh check`.
 The `ssh` cases under `tests/xsh-contract/ssh` are replayed by the same unit
 lane: they record explicit identity-option admission, path types, and agent
 fingerprint parsing at XSH `88c37ad`, while the agent socket and key-file

@@ -1,0 +1,9 @@
+.{
+    .origin = "xsh@88c37ad:tests/xsh/stdlib/archive.xsh::test_archive_strips_tar_hardlink_targets_like_their_names",
+    .status = 0,
+    .stdout_hex = "7368617265647c7368617265647c747275650a",
+    .stderr_hex = "",
+    .effects = .{
+        .{ .path = "effects/observed.txt", .content_hex = "7368617265647c7368617265647c74727565" },
+    },
+}

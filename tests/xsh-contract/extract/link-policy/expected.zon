@@ -1,0 +1,9 @@
+.{
+    .origin = "xsh@88c37ad:tests/xsh/stdlib/archive.xsh::test_archive_extraction_policy_and_budgets",
+    .status = 0,
+    .stdout_hex = "756e736166657c756e736166657c2e2e7c2f6574632f686f73746e616d650a",
+    .stderr_hex = "",
+    .effects = .{
+        .{ .path = "effects/observed.txt", .content_hex = "756e736166657c756e736166657c2e2e7c2f6574632f686f73746e616d65" },
+    },
+}

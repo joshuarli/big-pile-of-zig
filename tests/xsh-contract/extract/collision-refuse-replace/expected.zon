@@ -1,0 +1,9 @@
+.{
+    .origin = "xsh@88c37ad:crates/xsh-archive/tests/extract.rs::destination_collisions_publish_nothing_unless_replace_is_requested",
+    .status = 0,
+    .stdout_hex = "636f6c6c6973696f6e7c7374616c657c616c7068610a",
+    .stderr_hex = "",
+    .effects = .{
+        .{ .path = "effects/observed.txt", .content_hex = "636f6c6c6973696f6e7c7374616c657c616c706861" },
+    },
+}

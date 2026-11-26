@@ -1,0 +1,6 @@
+.{
+    .origin = "xsh@88c37ad:tests/xsh/stdlib/archive.xsh::test_archive_tar_cpio_and_compression",
+    .effects = .{
+        "effects/observed.txt",
+    },
+}

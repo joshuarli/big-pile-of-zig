@@ -15,6 +15,7 @@
         .dirs = .{ .path = "libs/dirs" },
         .digest = .{ .path = "libs/digest" },
         .encoding = .{ .path = "libs/encoding" },
+        .extract = .{ .path = "libs/extract" },
         .fastmem = .{ .path = "libs/fastmem" },
         .grpc = .{ .path = "libs/grpc" },
         .html = .{ .path = "libs/html" },
