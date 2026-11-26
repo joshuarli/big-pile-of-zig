@@ -145,7 +145,7 @@ None yet.
 Tickets run in this order within a milestone. `after` lists tickets that must
 close first.
 
-**M0 — export and qualification.** Status: open. Gate: BPOZ-27.
+**M0 — export and qualification.** Status: done. Gate: BPOZ-27.
 
 | Ticket | After |
 | --- | --- |
