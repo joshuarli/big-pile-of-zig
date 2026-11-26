@@ -1,0 +1,15 @@
+.{
+    .name = .conformance,
+    .version = "0.1.0",
+    .fingerprint = 0xe81515e7db96e7d1,
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{},
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "consumer",
+        "drivers",
+        "expect/port/src",
+        "sideeye/port",
+    },
+}

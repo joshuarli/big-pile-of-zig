@@ -45,6 +45,7 @@ pub const Snapshot = struct {
 
     pub fn finalize(self: *Snapshot) !void {
         std.mem.sort(Entry, self.entries.items, {}, lessThanRel);
+        if (self.entries.items.len < 2) return;
         for (self.entries.items[1..], 0..) |entry, i| {
             switch (std.mem.order(u8, self.entries.items[i].rel, entry.rel)) {
                 .lt => {},
