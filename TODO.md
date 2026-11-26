@@ -75,15 +75,6 @@ Next: 85
 - **Fix with:** code
 - **Effort:** L
 
-### BPOZ-84 · P2 · Linux walk unit lane crashes on null value in the invalid-UTF-8 names case
-
-- **Area:** XSH foundation repair
-- **Where:** libs/walk/tests/test_walk.zig:123
-- **Problem:** On native linux/arm64 the full test-unit -Dmodule=walk lane fails at test_walk.zig:123 with 'attempt to use null value' in the pre-existing unicode and invalid-UTF-8 names case. Observed on both 36227dae and the BPOZ-74 fix; the xsh_contract root still passes. This is an unrelated existing failure that must remain visible and cannot be removed from coverage to obtain a green result.
-- **Recommendation:** Find the null dereference, fix it without weakening the case, and prove the full walk lane passes on native Linux and macOS. Keep the failing case in coverage and record its disposition.
-- **Fix with:** code
-- **Effort:** S
-
 ### BPOZ-15 · P3 · Archive-based consumer route with URL and hash is unverified
 
 - **Area:** Consumer exports
