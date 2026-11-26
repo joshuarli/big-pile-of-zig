@@ -291,15 +291,6 @@ Next: 73
 - **Fix with:** reference-parity
 - **Effort:** M
 
-### BPOZ-54 · P3 · TAR and ZIP readers and writers are missing
-
-- **Area:** XSH campaign M2
-- **Where:** xsh@88c37ad:crates/xsh-archive/src/tar_reader.rs; xsh@88c37ad:crates/xsh-archive/src/zip_reader.rs; xsh@88c37ad:crates/xsh-archive/src/create.rs; xsh@88c37ad:crates/xsh-archive/src/archive.rs; pedronaugusto/hold@a54a7a0:src
-- **Problem:** XSH reads and creates TAR with GNU long names, PAX and raw-byte paths, and reads ZIP with STORE and DEFLATE from seekable input.
-- **Recommendation:** Create libs/archive from hold's low-level TAR reader and writer and ZIP reader, without its extractor. Acceptance: hold's fixtures pass; GNU and bsdtar archives with long names and PAX records list identically to XSH's oracle output; ported archive listing cases pass.
-- **Fix with:** reference-parity
-- **Effort:** L
-
 ### BPOZ-55 · P3 · CPIO newc and CRC-newc reading with payload validation is missing
 
 - **Area:** XSH campaign M2
