@@ -1,0 +1,8 @@
+.{
+    .origin = "xsh@88c37ad:tests/xsh/stdlib/linux_ipc.xsh::test_linux_ipc_name_bytes_reject_embedded_nul_without_truncation",
+    .status = 0,
+    .stdout_hex = "32322032320a32322032322032322032320a",
+    .stderr_hex = "",
+    .effects = .{
+    },
+}

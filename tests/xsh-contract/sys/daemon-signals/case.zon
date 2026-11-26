@@ -1,0 +1,4 @@
+.{
+    .origin = "xsh@88c37ad:tests/xsh/stdlib/unix_daemon.xsh::test_signal_capture_rejects_uncatchable_and_hook_conflicts",
+    .effects = .{},
+}

@@ -1,0 +1,8 @@
+.{
+    .origin = "xsh@88c37ad:tests/xsh/stdlib/unix_poll.xsh::test_unix_poll_fds_validates_requests",
+    .status = 0,
+    .stdout_hex = "2d31202d310a2d31202d310a",
+    .stderr_hex = "",
+    .effects = .{
+    },
+}
