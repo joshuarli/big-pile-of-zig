@@ -138,7 +138,7 @@ fn replayXattrRoundTrip(alloc: std.mem.Allocator, io: Io, h: *Fixture) !Observed
     };
     const first = try xattr.get(alloc, target, "user.xsh-test", .{});
     defer alloc.free(first);
-    const listed_names = try xattr.list(alloc, target, .{});
+    var listed_names = try xattr.list(alloc, target, .{});
     defer listed_names.deinit(alloc);
     try xattr.set(target, "user.xsh-second", "second", .upsert, .{});
     try xattr.set(target, "user.xsh-third", "third", .upsert, .{});
@@ -154,7 +154,7 @@ fn replayXattrRoundTrip(alloc: std.mem.Allocator, io: Io, h: *Fixture) !Observed
     const upserted = try xattr.get(alloc, target, "user.xsh-test", .{});
     defer alloc.free(upserted);
     try xattr.remove(target, "user.xsh-test", .{});
-    const after_names = try xattr.list(alloc, target, .{});
+    var after_names = try xattr.list(alloc, target, .{});
     defer after_names.deinit(alloc);
     const get_missing: []const u8 = if (xattr.get(alloc, target, "user.xsh-test", .{})) |value| blk: {
         alloc.free(value);
@@ -210,7 +210,7 @@ fn replayXattrFollow(alloc: std.mem.Allocator, io: Io, h: *Fixture) !Observed {
     defer scoped.close(io);
     var link_target = try xattr.Target.fromLink(alloc, scoped.dir.handle, "link");
     defer link_target.deinit(alloc);
-    const nofollow_names = try xattr.list(alloc, link_target, .{});
+    var nofollow_names = try xattr.list(alloc, link_target, .{});
     defer nofollow_names.deinit(alloc);
     const nofollow_get = blk: {
         const value = xattr.get(alloc, link_target, "user.xsh-follow", .{}) catch break :blk true;
@@ -302,7 +302,7 @@ fn replayMetadataPreserve(alloc: std.mem.Allocator, io: Io, h: *Fixture) !Observ
     const copied = try preservation.copy(alloc, io, source.handle, dest.handle, .{});
     const captured = try preservation.capture(alloc, io, dest.handle);
     defer preservation.deinit(alloc, captured);
-    const names = try xattr.list(alloc, xattr.Target.fromFd(dest.handle), .{});
+    var names = try xattr.list(alloc, xattr.Target.fromFd(dest.handle), .{});
     defer names.deinit(alloc);
     const stat = try dest.stat(io);
     return own(alloc, try std.fmt.allocPrint(alloc, "{s}\n{s}\n{s}\n{s}\n{s}\n{s}\n", .{

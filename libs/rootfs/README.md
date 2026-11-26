@@ -26,6 +26,24 @@ create and keep policies are ported from
   that failed after a successful rename; `Options.diagnostics` receives the
   underlying sync error, and `cleanup_error` reports a failed removal of the
   staged temporary file without masking the caller's error.
+- `xattr` operates on a descriptor the rooted layer already checked: `fgetxattr`,
+  `fsetxattr`, `flistxattr` and `fremovexattr` on Linux and their `f*` forms on
+  macOS. Symlink operations use that confined parent descriptor plus its leaf
+  name (`/proc/self/fd` on Linux, `F_GETPATH` on macOS). Names use the donor's
+  portable grammar or raw native names; `setWithModeName` accepts XSH's
+  `upsert`, `create` and `replace` and refuses other spellings before a syscall.
+  `getWith` returns the shortened value when it shrinks during retrieval and
+  `error.Changed` when it keeps growing past the bounded retries.
+- `acl` captures and restores native ACLs through the same descriptor: Linux
+  reads and writes `system.posix_acl_access` and `system.posix_acl_default`
+  with the raw-name xattr adapter; macOS uses `acl_get_fd_np` and
+  `acl_set_fd_np`. `sparse` reads extents with SEEK_HOLE/SEEK_DATA and punches
+  holes with `fallocate` or `fcntl(F_PUNCHHOLE)`. `preservation` composes them
+  with mode, owner and timestamp capture; a copy drops setuid/setgid when the
+  destination owner differs, as XSH does.
+- Allocating functions (`get`, `list`, `capture`, `encodeLinux`,
+  `portableLinux`) return caller-owned memory; `deinit`, `freeXattrs` and
+  `NameList.deinit` release it with the same allocator borrowed by the call.
 
 ## Tests
 
@@ -33,8 +51,14 @@ create and keep policies are ported from
   swapper against confined opens; no successful open may read outside bytes.
 - `publication_test.zig` sweeps every fault site with `libs/shakedown` over
   zio's `std.Io` and checks that the destination is always old or new.
-- `xsh_contract.zig` replays the five cases recorded under
-  `tests/xsh-contract/rootfs` against XSH `88c37ad`.
+- `xsh_contract.zig` replays the ten cases recorded under
+  `tests/xsh-contract/rootfs` against XSH `88c37ad`; five cover xattr and
+  metadata preservation.
+- `metadata_test.zig` proves that descriptor metadata follows an inode after
+  its path is renamed, exercises strict xattr modes and symlink follow
+  control, compares Linux ACL bytes with a `setfacl`-shaped fixture, and
+  checks that holes survive a descriptor copy.
+
 
 ## Differences from XSH
 
@@ -48,9 +72,20 @@ create and keep policies are ported from
   detection and Windows support are not imported. Publication uses one
   file sync and one directory sync and reports only success or
   `PublishedNotDurable`.
+- xattr_stream's Windows adapter, FFI and CLI, and difz's Finder info,
+  birth time, hardlink transport and Windows ACL transport are not imported;
+  rootfs targets Linux and macOS. Size-query retries are bounded at four
+  attempts rather than XSH's eight, and a value still changing after the
+  bound reports `error.Changed` where XSH reports `EAGAIN`.
+- Filesystems that do not report SEEK_HOLE/SEEK_DATA return no extents; a
+  copy on such a filesystem preserves bytes but cannot promise physical
+  holes. Native ACL bytes are opaque across origins: only a Linux-to-Linux
+  or macOS-to-macOS capture can be restored without translation.
 - The symlink race test asserts confinement, not a particular interleaving:
   some opens are refused and the rest see only bytes from inside the root.
 
 ## License
 
-MIT; see `LICENSE`. The donor's license and README are in `donor/airlock/`.
+MIT; see `LICENSE`. The airlock donor's license and README are in
+`donor/airlock/`; `donor/xattr_stream/` carries MIT and `donor/difz/`
+carries BSD-3-Clause.

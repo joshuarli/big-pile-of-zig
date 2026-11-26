@@ -100,7 +100,7 @@ test "fs_xattr round trip: binary, empty, strict modes and listings" {
 
     try xattr.set(target, "user.xsh-second", "second", .upsert, .{});
     try xattr.set(target, "user.xsh-third", "third", .upsert, .{});
-    const listed = try xattr.list(alloc, target, .{});
+    var listed = try xattr.list(alloc, target, .{});
     defer listed.deinit(alloc);
     try std.testing.expect(listed.count >= 3);
     var seen_second = false;

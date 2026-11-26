@@ -80,7 +80,7 @@ pub const Target = struct {
 
     pub fn deinit(self: *Target, allocator: std.mem.Allocator) void {
         if (self.parent_fd != null) allocator.free(@constCast(self.leaf));
-        self.* = .{ .fd = -1 };
+        self.* = undefined;
     }
 
     fn leafPath(self: Target, buf: []u8) Error![:0]const u8 {
@@ -337,8 +337,9 @@ pub const NameList = struct {
     bytes: []u8,
     count: usize,
 
-    pub fn deinit(self: *const NameList, allocator: std.mem.Allocator) void {
+    pub fn deinit(self: *NameList, allocator: std.mem.Allocator) void {
         allocator.free(self.bytes);
+        self.* = undefined;
     }
 
     pub fn iterator(self: *const NameList) Iterator {
@@ -477,7 +478,7 @@ pub fn freeXattrs(allocator: std.mem.Allocator, values: []metadata.Xattr) void {
 /// Capture all addressable attributes. Each name and value is a separate
 /// allocation; `freeXattrs` releases the whole result.
 pub fn capture(allocator: std.mem.Allocator, target: Target, opts: Options) Error![]metadata.Xattr {
-    const listed = try list(allocator, target, opts);
+    var listed = try list(allocator, target, opts);
     defer listed.deinit(allocator);
     var result: std.ArrayListUnmanaged(metadata.Xattr) = .empty;
     errdefer {
