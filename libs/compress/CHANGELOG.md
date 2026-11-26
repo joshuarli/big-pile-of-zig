@@ -5,6 +5,26 @@ All notable changes to compress are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `flate.encode.Level` accepts every level 0-9. Level 0 writes stored blocks;
+  levels 2-5 and 8 have distinct lazy-search parameter sets. No requested
+  level is an alias of another; XSH's default level is 6 (pass `.@"6"`).
+- `gzip.metadata`: the full gzip header API (FNAME, FCOMMENT, FEXTRA, MTIME,
+  FHCRC) with caller-owned retention buffers and a `cut` report when a field
+  exceeds its limit. `compressWithHeader`, `decompressWithFields` and
+  `decodeAll` write and read metadata, walk concatenated members and enforce a
+  per-member decoded-output cap.
+- `zstd.encode.WideLevel`, `WideOptions` and `compressWide` cover XSH's
+  -131072..22 scale with default 6. Every level selects a distinct parameter
+  row; the wide encoder uses the fast scan and does not take dictionaries.
+
+### Changed
+
+- `gzip.encode.xflFor` and `zlib.encode.flgFor` now
+  report the level bands for all ten gzip levels rather than rejecting the
+  previously unrepresentable ones.
+
 ## [0.4.0] - 2026-11-16
 
 ### Changed

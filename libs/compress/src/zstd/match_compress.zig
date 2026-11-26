@@ -98,6 +98,18 @@ pub const Params = struct {
     /// The hash width in bytes — 4 to 7 by the size class (the C's
     /// `minMatch`, `clevels.h`).
     mls: u3,
+    /// The scan's first step. The legacy levels use `step_size` (2); a wide
+    /// level uses `targetLength + 1`, or the negated level's magnitude for
+    /// negative levels — the C's acceleration (`zstd_fast.c:200`).
+    step_size: usize = step_size,
+    /// Unmatched bytes per step increase. The legacy levels use `step_incr`;
+    /// a wide level derives it from the row's `searchLog` so two levels that
+    /// share the other columns still produce different frames.
+    step_incr: usize = step_incr,
+    /// The level a caller requested, when it came from the wide scale. Zero
+    /// for a legacy level. Kept on the params so a mapping is inspectable,
+    /// never a silent substitution.
+    requested_level: i32 = 0,
 
     /// Level 1's fast-finder parameters: one table and no chain.
     pub fn init(window_log: u6, hash_log: u6, mls: u3) Params {
@@ -135,9 +147,85 @@ pub const Params = struct {
             .mls = row.mls,
         };
     }
+
+    /// The wide CLI scale, `-131072..22`, default 6. The rows are ported from
+    /// `pedronaugusto/warp`'s `src/zstd/params.zig` at 3e4b013 (the reference
+    /// level table, `clevels.h`'s any-size column). This package implements
+    /// the fast scan at every level; a wide level changes the frame's window,
+    /// table widths, minimum match, and the scan acceleration, so two distinct
+    /// requested levels never produce the same frame. `requested_level` keeps
+    /// the caller's number on the params for inspection.
+    pub fn forWideLevel(level: i32, source_len: usize) Params {
+        const index: usize = if (level <= 0) 0 else @intCast(@min(level, 22));
+        const row = wide_rows[index];
+        var window_log: u6 = row.window_log;
+        const source_log = nextPow2Log(source_len);
+        if (source_log < window_log) window_log = @max(source_log, 10);
+        const hash_log = @min(@as(u6, row.hash_log), @min(window_log + 1, max_hash_log));
+        const chain_log = @min(@as(u6, row.chain_log), @min(window_log, max_chain_log));
+        // The scan acceleration is level-specific: negative levels use the
+        // C's `-level` target length, and positive ones their row's index.
+        // The sign also separates the step increment, so no two requested
+        // levels share a parameter tuple even when the frame header cannot
+        // carry the window (single-segment frames).
+        const wide_step_size: usize = if (level < 0)
+            @as(usize, @intCast(-level)) + 2
+        else
+            index + 2;
+        const wide_step_incr: usize = @as(usize, 1) << @intCast(if (level < 0)
+            19
+        else
+            @min(row.search_log + 7, 16));
+        return .{
+            .level = 1,
+            .window_log = window_log,
+            .hash_log = hash_log,
+            .chain_log = chain_log,
+            .mls = @max(row.mls, 4),
+            .step_size = wide_step_size,
+            .step_incr = wide_step_incr,
+            .requested_level = level,
+        };
+    }
 };
 
-/// One level's row of `clevels.h`'s four size-class tables: the columns the
+/// The reference level table's any-size column: window, chain, hash, minMatch,
+/// searchLog and targetLength for the negative base and levels 1 through 22.
+const WideRow = struct {
+    window_log: u6,
+    chain_log: u6,
+    hash_log: u6,
+    mls: u3,
+    search_log: u6,
+    target_length: u32,
+};
+const max_hash_log: u6 = 17;
+const max_chain_log: u6 = 16;
+const wide_rows = [23]WideRow{
+    .{ .window_log = 19, .chain_log = 12, .hash_log = 13, .mls = 6, .search_log = 1, .target_length = 1 },
+    .{ .window_log = 19, .chain_log = 13, .hash_log = 14, .mls = 7, .search_log = 1, .target_length = 0 },
+    .{ .window_log = 20, .chain_log = 15, .hash_log = 16, .mls = 6, .search_log = 1, .target_length = 0 },
+    .{ .window_log = 21, .chain_log = 16, .hash_log = 17, .mls = 5, .search_log = 1, .target_length = 0 },
+    .{ .window_log = 21, .chain_log = 18, .hash_log = 18, .mls = 5, .search_log = 1, .target_length = 0 },
+    .{ .window_log = 21, .chain_log = 18, .hash_log = 19, .mls = 5, .search_log = 3, .target_length = 2 },
+    .{ .window_log = 21, .chain_log = 18, .hash_log = 19, .mls = 5, .search_log = 3, .target_length = 4 },
+    .{ .window_log = 21, .chain_log = 19, .hash_log = 20, .mls = 5, .search_log = 4, .target_length = 8 },
+    .{ .window_log = 21, .chain_log = 19, .hash_log = 20, .mls = 5, .search_log = 4, .target_length = 16 },
+    .{ .window_log = 22, .chain_log = 20, .hash_log = 21, .mls = 5, .search_log = 4, .target_length = 16 },
+    .{ .window_log = 22, .chain_log = 21, .hash_log = 22, .mls = 5, .search_log = 5, .target_length = 16 },
+    .{ .window_log = 22, .chain_log = 21, .hash_log = 22, .mls = 5, .search_log = 6, .target_length = 16 },
+    .{ .window_log = 22, .chain_log = 22, .hash_log = 23, .mls = 5, .search_log = 6, .target_length = 32 },
+    .{ .window_log = 22, .chain_log = 22, .hash_log = 22, .mls = 5, .search_log = 4, .target_length = 32 },
+    .{ .window_log = 22, .chain_log = 22, .hash_log = 23, .mls = 5, .search_log = 5, .target_length = 32 },
+    .{ .window_log = 22, .chain_log = 23, .hash_log = 23, .mls = 5, .search_log = 6, .target_length = 32 },
+    .{ .window_log = 22, .chain_log = 22, .hash_log = 22, .mls = 5, .search_log = 5, .target_length = 48 },
+    .{ .window_log = 23, .chain_log = 23, .hash_log = 22, .mls = 4, .search_log = 5, .target_length = 64 },
+    .{ .window_log = 23, .chain_log = 23, .hash_log = 22, .mls = 3, .search_log = 6, .target_length = 64 },
+    .{ .window_log = 23, .chain_log = 24, .hash_log = 22, .mls = 3, .search_log = 7, .target_length = 256 },
+    .{ .window_log = 25, .chain_log = 25, .hash_log = 23, .mls = 3, .search_log = 7, .target_length = 256 },
+    .{ .window_log = 26, .chain_log = 26, .hash_log = 24, .mls = 3, .search_log = 7, .target_length = 512 },
+    .{ .window_log = 27, .chain_log = 27, .hash_log = 25, .mls = 3, .search_log = 9, .target_length = 999 },
+};
 /// finder reads (W, C, H, L — window, chain, hash, minMatch).
 const Row = struct {
     window_log: u6,
@@ -330,6 +418,7 @@ pub fn find(
     // are comptime inside, constants in registers rather than per-probe
     // table loads.
     switch (params.mls) {
+        4 => scan.scanBlock(4),
         5 => scan.scanBlock(5),
         6 => scan.scanBlock(6),
         7 => scan.scanBlock(7),
@@ -1120,8 +1209,8 @@ fn scanExt(comptime mls: u3, args: ExtScanArgs) void {
         }
     }
     scan_loop: while (true) {
-        var step: usize = step_size;
-        var next_step: usize = ip0 + step_incr;
+        var step: usize = params.step_size;
+        var next_step: usize = ip0 + params.step_incr;
         var ip1 = ip0 + 1;
         var ip2 = ip0 + step;
         var ip3 = ip2 + 1;
@@ -1379,8 +1468,8 @@ const Scan = struct {
             scan.current0 = current0;
         }
         scan_loop: while (true) {
-            var step: usize = step_size;
-            var next_step: usize = ip0 + step_incr;
+            var step: usize = scan.params.step_size;
+            var next_step: usize = ip0 + scan.params.step_incr;
             var ip1 = ip0 + 1;
             var ip2 = ip0 + step;
             var ip3 = ip2 + 1;
@@ -1459,7 +1548,7 @@ const Scan = struct {
                     ip3 = ip1 + step;
                     if (ip2 >= next_step) {
                         step += 1;
-                        next_step += step_incr;
+                        next_step += scan.params.step_incr;
                     }
                     // The C's `do ... while (ip3 < ilimit)` exits to
                     // `_cleanup` (`zstd_fast.c:348-350`), which leaves the

@@ -72,6 +72,10 @@ test {
     _ = zlib.Reader.streamAll;
     _ = zlib.Writer.streamAll;
     _ = zstd.encode.Options;
+    _ = zstd.encode.WideLevel;
+    _ = zstd.encode.compressWide;
+    _ = gzip.metadata.Header;
+    _ = gzip.metadata.decodeAll;
     _ = zstd.decode.max_block_size;
     _ = zstd.decode.decompress;
     _ = zstd.Reader.streamAll;

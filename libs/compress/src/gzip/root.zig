@@ -14,6 +14,10 @@ const std = @import("std");
 const testing = std.testing;
 pub const encode = @import("encode.zig");
 pub const decode = @import("decode.zig");
+/// The full gzip header metadata API (RFC 1952 §2.3.1): every optional field,
+/// caller-owned retention buffers, configurable limits and truncation reports.
+/// Ported from `pedronaugusto/warp`'s `src/gzip.zig` at 3e4b013.
+pub const metadata = @import("metadata.zig");
 /// A decompressing `Io.Reader` over one gzip member. Read through
 /// `&r.reader`; it returns `error.EndOfStream` once the trailer is verified,
 /// and after a failure `r.err` holds the specific error. It allocates
@@ -27,6 +31,7 @@ pub const Writer = @import("Writer.zig");
 test {
     _ = encode;
     _ = decode;
+    _ = metadata;
     _ = Writer;
     _ = Reader;
     _ = @import("crc32.zig");

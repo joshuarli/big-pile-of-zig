@@ -78,8 +78,8 @@ pub fn writeTrailer(target: *[trailer_len]u8, crc: u32, len: u32) void {
 pub fn xflFor(level: Level) u8 {
     return switch (level) {
         .@"1" => 4,
-        .@"6", .@"7" => 0,
         .@"9" => 2,
+        else => 0,
     };
 }
 

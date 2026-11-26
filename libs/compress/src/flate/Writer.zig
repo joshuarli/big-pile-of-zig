@@ -272,7 +272,9 @@ fn emitBlock(w: *Writer, emit_len: usize) Io.Writer.Error!void {
     // The finder's window is the block's 32-KiB history followed by the
     // block itself, so a match crosses block boundaries exactly as `§3.2.3`
     // allows.
-    if (w.options.level == .@"6") {
+    if (w.options.level == .@"0") {
+        encode.emitStoredBlock(&bw, w.buffer.window[w.block_start..block_end]) catch unreachable;
+    } else if (w.options.level == .@"6") {
         var prime_dict = false;
         if (!w.finder_ready) {
             w.finder = .{ .l6 = undefined };

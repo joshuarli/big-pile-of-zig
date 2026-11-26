@@ -93,9 +93,9 @@ pub fn writeDictId(target: *[dict_id_len]u8, dict: []const u8) void {
 /// is minimal, so the corner only arises when decoding.
 pub fn flgFor(level: Level, fdict: bool) u8 {
     const flevel: u8 = switch (level) {
-        .@"1" => 0,
-        .@"6" => 2,
-        .@"7", .@"9" => 3,
+        .@"0", .@"1", .@"2", .@"3", .@"4" => 0,
+        .@"5", .@"6" => 2,
+        else => 3,
     };
     const fdict_bit: u8 = if (fdict) decode.flg_fdict else 0;
     return flevel << 6 | fdict_bit | fcheck(flevel, fdict);

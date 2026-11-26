@@ -65,14 +65,9 @@ fn implementedLevel(smith: *Smith) encode.Level {
     return levels[rangeAtMost(smith, 0, levels.len - 1)];
 }
 
-/// The level a seed's byte names: 6, 7, or 9, and level 1 for any other.
+/// The level a seed's byte names: a valid level 0-9, or level 1 otherwise.
 fn levelFromByte(byte: u8) encode.Level {
-    return switch (byte) {
-        6 => .@"6",
-        7 => .@"7",
-        9 => .@"9",
-        else => .@"1",
-    };
+    return encode.Level.fromInt(byte) orelse .@"1";
 }
 
 /// Every stream this codec writes ends with the final empty fixed block:
@@ -1151,12 +1146,13 @@ fn fuzzAmplification(_: void, smith: *Smith) anyerror!void {
     const c_len = try encode.compress(source, &compressed, .{ .level = level });
     const bomb = compressed[0..c_len];
     try testing.expect(c_len <= encode.maxCompressedLength(source.len));
-    if (shape == .run and source.len >= 1024) {
+    if (shape == .run and source.len >= 1024 and level != .@"0") {
         // The bomb property, where the shape pins it: a run of at least a
         // KiB is almost all 258-byte matches (`§3.2.5`), so its stream is a
         // small fraction of its output and a cap that ignored the decoded
         // length would be a real overrun. A repeated *random* phrase is not
-        // in this class — its first copy costs eight bits a byte.
+        // in this class — its first copy costs eight bits a byte. Level 0
+        // writes stored blocks only, so its stream is larger than its input.
         try testing.expect(c_len * 8 <= source.len);
     }
 

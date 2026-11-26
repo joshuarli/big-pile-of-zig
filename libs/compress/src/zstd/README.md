@@ -117,8 +117,18 @@ zstd.encode.Buffer // literals 128 KiB + sequences 512 KiB + the long table 512 
     // (1 << 17 entries, level 3's widest hashLog) + the small table 256 KiB
     // (1 << 16 entries, its widest chainLog); 1.375 MiB
 zstd.encode.maxCompressedLength(input_len: usize) usize // 18-byte header cap + 3/block + input_len + 4
-zstd.encode.Level = enum(u8) { @"1" = 1, @"3" = 3 }  // the CLI scale's numbers
+zstd.encode.Level = enum(u8) { @"1" = 1, @"3" = 3 }  // the byte-pinned classes
 zstd.encode.Options = struct { level: Level, dict: ?*const Dictionary } // .{}: level 1, no dictionary
+
+zstd.encode.WideLevel     // { value: i32 }, -131072..22, default 6
+    // WideLevel.fromInt(value) returns null outside that range
+zstd.encode.WideOptions   // struct { level: WideLevel, dict: ?*const Dictionary }
+    // .{}: level 6, no dictionary
+zstd.encode.compressWide(source, target, options) Error!usize
+zstd.encode.compressWideBuffered(source, target, buffer, options) Error!usize
+    // Every requested level selects a parameter row from the reference
+    // table; distinct levels produce distinct frames. Dictionaries are
+    // rejected rather than silently ignored.
     // level: the implemented classes, named by the CLI-scale number:
     //   @"1": the level-1 class — the `zstd -1` byte pin.
     //   @"3": the double-fast (dfast) class — two hash tables (long + small),
@@ -377,12 +387,15 @@ state — so `encode` exposes only the names above.
 
 ## Limitations
 
-- Levels 1 and 3 only: level 1 is the level-1 class and level 3 the dfast
-  class, and `Level` cannot represent another number. Each of the CLI's other
-  levels is a distinct output class this package cannot produce. Level 3's
-  byte pin is the CLI's file form only: a level-3 `Writer`'s frames are the
-  same class (windowLog 21,
-  the dfast tables) but not byte-pinned against the CLI's pipe form.
+- The legacy `Level` enum has the byte-pinned classes 1 and 3 only; the
+  `compressWide` entry point covers XSH's whole -131072..22 scale with default
+  6. The wide encoder uses the fast scan at every level with that level's
+  window, table widths, minimum match and scan acceleration; it is not
+  byte-identical to the reference's lazy/binary-tree strategies at levels
+  above 3, and dictionaries are not supported there. Level 3's byte pin is the
+  CLI's file form only: a level-3 `Writer`'s frames are the same class
+  (windowLog 21, the dfast tables) but not byte-pinned against the CLI's pipe
+  form.
 - No trainer: a dictionary is an input. `zstd --train` (the CLI's fastCover)
   or any other tool produces the file, and `zstd.Dictionary` consumes it; an
   in-repo trainer is out of scope. Content-only dictionaries work through
