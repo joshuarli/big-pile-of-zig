@@ -1,0 +1,14 @@
+.{
+    .name = .ini,
+    .version = "0.1.0",
+    .fingerprint = 0x7757b668e4541bd4,
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{},
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+        "LICENCE",
+        "README.md",
+    },
+}

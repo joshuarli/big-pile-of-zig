@@ -1,0 +1,4 @@
+.{
+    .origin = "tests/xsh/stdlib/ini.xsh::test_ini_encode_quotes_and_continuations_roundtrip",
+    .effects = .{},
+}

@@ -1,0 +1,4 @@
+.{
+    .origin = "tests/xsh/stdlib/ini.xsh::test_ini_duplicate_and_conflicting_names_fail",
+    .effects = .{},
+}

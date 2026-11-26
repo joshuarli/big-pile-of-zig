@@ -1,0 +1,4 @@
+.{
+    .origin = "tests/xsh/stdlib/ini.xsh::test_ini_encode_orders_globals_then_sections_and_preserves_names",
+    .effects = .{},
+}

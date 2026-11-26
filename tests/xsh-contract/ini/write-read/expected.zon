@@ -1,0 +1,9 @@
+.{
+    .origin = "tests/xsh/stdlib/ini.xsh::test_ini_decode_encode_and_files",
+    .status = 0,
+    .stdout_hex = "7b22476c6f62616c223a22726f6f74222c22736572766572223a7b22486f7374223a226578616d706c652e74657374227d7d0a77726974652067756172640a7b22476c6f62616c223a227265706c61636564227d0a",
+    .stderr_hex = "",
+    .effects = .{
+        .{ .path = "effects/app.ini", .content_hex = "476c6f62616c203d207265706c616365640a" },
+    },
+}
