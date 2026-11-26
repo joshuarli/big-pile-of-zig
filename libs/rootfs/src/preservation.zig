@@ -45,12 +45,21 @@ pub fn deinit(allocator: std.mem.Allocator, captured: metadata.Metadata) void {
     if (captured.holes.len != 0) allocator.free(@constCast(captured.holes));
 }
 
-fn statFd(fd: std.posix.fd_t, buf: *std.c.Stat) bool {
+const Owner = struct { mode: u32, uid: u32, gid: u32 };
+
+/// Owner and mode of an already open descriptor. Linux uses statx with
+/// AT_EMPTY_PATH; macOS uses fstat. Neither resolves a pathname.
+fn ownerOf(fd: std.posix.fd_t) ?Owner {
     if (builtin.os.tag == .linux) {
-        const AT_EMPTY_PATH: u32 = 0x1000;
-        return std.c.fstatat(fd, "", buf, AT_EMPTY_PATH) == 0;
+        var info: std.os.linux.Statx = undefined;
+        const mask: std.os.linux.STATX = .{ .MODE = true, .UID = true, .GID = true };
+        const rc = std.c.statx(fd, "", 0x1000, mask, &info);
+        if (rc != 0) return null;
+        return .{ .mode = info.mode, .uid = info.uid, .gid = info.gid };
     }
-    return std.c.fstat(fd, buf) == 0;
+    var info: std.c.Stat = undefined;
+    if (std.c.fstat(fd, &info) != 0) return null;
+    return .{ .mode = info.mode, .uid = info.uid, .gid = info.gid };
 }
 
 /// Captures xattrs, ACL, timestamps, mode, owner and sparse holes from `fd`.
@@ -63,8 +72,7 @@ pub fn capture(allocator: std.mem.Allocator, io: Io, fd: std.posix.fd_t) !metada
     errdefer deinit(allocator, acl_meta);
     const holes = try sparse.capture(allocator, fd, info.size);
     errdefer allocator.free(@constCast(holes));
-    var stat_buf: std.c.Stat = undefined;
-    if (!statFd(fd, &stat_buf)) return error.MetadataUnavailable;
+    const owner = ownerOf(fd) orelse return error.MetadataUnavailable;
     return .{
         .xattrs = xattrs,
         .aces = acl_meta.aces,
@@ -74,16 +82,15 @@ pub fn capture(allocator: std.mem.Allocator, io: Io, fd: std.posix.fd_t) !metada
             .mtime = toTime(info.mtime),
         },
         .holes = holes,
-        .mode = @intCast(stat_buf.mode),
-        .uid = @intCast(stat_buf.uid),
-        .gid = @intCast(stat_buf.gid),
+        .mode = @intCast(owner.mode),
+        .uid = owner.uid,
+        .gid = owner.gid,
     };
 }
 
 fn sameOwner(captured: metadata.Metadata, fd: std.posix.fd_t) bool {
-    var stat_buf: std.c.Stat = undefined;
-    if (!statFd(fd, &stat_buf)) return false;
-    return @as(u32, @intCast(stat_buf.uid)) == captured.uid and @as(u32, @intCast(stat_buf.gid)) == captured.gid;
+    const owner = ownerOf(fd) orelse return false;
+    return owner.uid == captured.uid and owner.gid == captured.gid;
 }
 
 /// Applies captured metadata to `fd`. A copy drops setuid/setgid when the

@@ -229,6 +229,39 @@ test "metadata ACL readback matches the Linux POSIX ACL fixture" {
     try std.testing.expectEqualSlices(u8, native.bytes, restored.bytes);
 }
 
+test "metadata ACL readback matches a macOS native ACE" {
+    if (builtin.os.tag != .macos) return;
+    const alloc = testing.allocator;
+    const io = testing.io;
+    const darwin = struct {
+        extern "c" fn acl_from_text(text: [*:0]const u8) ?*anyopaque;
+        extern "c" fn acl_set_fd_np(fd: std.posix.fd_t, acl: *anyopaque, kind: c_int) c_int;
+        extern "c" fn acl_free(acl: *anyopaque) c_int;
+    };
+    const text = "!#acl 1\nuser:FFFFEEEE-DDDD-CCCC-BBBB-AAAA00000000:root:0:allow:read\n";
+    const native = darwin.acl_from_text(text) orelse return error.InvalidAclFixture;
+    defer _ = darwin.acl_free(native);
+
+    var dir = try fixture(alloc);
+    defer dir.deinit(alloc);
+    var source = try dir.root.createFile("source", true, 0o600);
+    defer source.close(io);
+    if (darwin.acl_set_fd_np(source.handle, native, 0x100) != 0) return;
+    const captured = try acl.capture(alloc, source.handle);
+    defer preservation.deinit(alloc, captured);
+    const recorded = captured.native_acl orelse return error.MissingNativeAcl;
+    try std.testing.expect(recorded.origin == .macos);
+    try std.testing.expect(std.mem.indexOf(u8, recorded.bytes, "allow:read") != null);
+
+    var destination = try dir.root.createFile("destination", true, 0o600);
+    defer destination.close(io);
+    try acl.restore(alloc, destination.handle, captured);
+    const after = try acl.capture(alloc, destination.handle);
+    defer preservation.deinit(alloc, after);
+    const restored = after.native_acl orelse return error.MissingNativeAcl;
+    try std.testing.expectEqualSlices(u8, recorded.bytes, restored.bytes);
+}
+
 test "metadata preservation copies xattrs, ACL, mode and timestamps" {
     const alloc = testing.allocator;
     const io = testing.io;
@@ -284,15 +317,20 @@ test "sparse extent holes survive a descriptor copy on this filesystem" {
     defer dir.deinit(alloc);
     try dir.root.write(io, "source", "", 0o600);
     var writer = try dir.root.createFile("source", true, 0o600);
+    const dense = try alloc.alloc(u8, @intCast(size));
+    defer alloc.free(dense);
+    @memset(dense, 0xa5);
+    try writer.writePositionalAll(io, dense, 0);
     try writer.writePositionalAll(io, "head", 0);
     try writer.writePositionalAll(io, "tail", size - 4);
+    try sparse.punch(writer.handle, &.{.{ .offset = 4096, .length = 16384 }});
     writer.close(io);
     var source = try dir.root.openFile("source");
     defer source.close(io);
 
     const holes = try sparse.capture(alloc, source.handle, size);
     defer alloc.free(@constCast(holes));
-    if (holes.len < 1) return;
+    try std.testing.expect(holes.len >= 1);
 
     var destination = try dir.root.createFile("destination", true, 0o600);
     defer destination.close(io);

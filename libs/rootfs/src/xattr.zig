@@ -204,7 +204,7 @@ pub const Target = struct {
     fn listRawCall(self: Target, buf: [*]u8, len: usize) usize {
         if (self.parent_fd != null) {
             var path_buf: [320]u8 = undefined;
-            const path = self.leafPath(&path_buf) catch return linux.E.INVAL;
+            const path = self.leafPath(&path_buf) catch return @intFromEnum(linux.E.INVAL);
             return linux.llistxattr(path, buf, len);
         }
         return linux.flistxattr(self.fd, buf, len);

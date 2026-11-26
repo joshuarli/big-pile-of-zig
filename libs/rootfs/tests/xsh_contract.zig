@@ -217,15 +217,14 @@ fn replayXattrFollow(alloc: std.mem.Allocator, io: Io, h: *Fixture) !Observed {
         alloc.free(value);
         break :blk false;
     };
-    const changed: []const u8 = if (xattr.set(link_target, "user.xsh-follow", "link", .upsert, .{})) |_| "accepted" else |err| blk: {
-        if (xattrUnsupported(err)) break :blk "unsupported";
-        return err;
-    };
     var link_changed = true;
-    if (std.mem.eql(u8, changed, "accepted")) {
+    if (xattr.set(link_target, "user.xsh-follow", "link", .upsert, .{})) |_| {
         const value = try xattr.get(alloc, link_target, "user.xsh-follow", .{});
         defer alloc.free(value);
         link_changed = std.mem.eql(u8, value, "link");
+    } else |err| {
+        // XSH accepts a nofollow refusal with EPERM/ENOTSUP/EOPNOTSUPP.
+        if (!xattrUnsupported(err)) return err;
     }
     const after_target = try xattr.get(alloc, followed, "user.xsh-follow", .{});
     defer alloc.free(after_target);
@@ -240,7 +239,7 @@ fn replayXattrFollow(alloc: std.mem.Allocator, io: Io, h: *Fixture) !Observed {
         yn(std.mem.eql(u8, link_value, "target")),
         yn(!nameListHas(&nofollow_names, "user.xsh-follow")),
         yn(nofollow_get),
-        changed,
+        yn(link_changed),
         yn(link_changed),
         yn(std.mem.eql(u8, after_target, "target")),
         yn(removed),
