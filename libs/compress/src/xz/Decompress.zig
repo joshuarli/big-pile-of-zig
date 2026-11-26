@@ -29,10 +29,14 @@ const engine = @import("../lzma/decode.zig");
 const Diagnostic = @import("../lzma/Diagnostic.zig");
 const Decompressor = @import("Decompressor.zig");
 const Crc32 = @import("checksum.zig").Crc32;
+const security = @import("security.zig");
 
 pub const Options = struct {
     streams: Decompressor.Streams = .all,
     diagnostic: ?*Diagnostic = null,
+    /// The largest dictionary plus state a member may claim. The window
+    /// the caller supplies is still checked separately.
+    max_workspace: u64 = security.default_max_workspace,
 };
 
 pub const Status = enum {
@@ -60,6 +64,8 @@ pub const Error = error{
     /// A block's dictionary is larger than the caller allows
     /// (`refuseWindow`).
     WindowTooLarge,
+    /// A member claims more than `Options.max_workspace`.
+    WorkspaceExceeded,
 };
 
 /// The window a stream whose blocks' dictionaries are at most `dictionary`
@@ -200,6 +206,7 @@ pub fn decode(z: *Decompress, in: []const u8, out: []u8) Error!Step {
                     .check => |c| c,
                     .fault => |reason| return z.fail(error.InvalidStream, at + ip - format.header_len, reason),
                 };
+                if (!security.supported(z.check)) return z.fail(error.InvalidStream, at + ip - format.header_len + 6, .unsupported_check);
                 z.blocks = .{};
                 z.gathered = 0;
                 z.go(.stream_header, .read);
@@ -311,6 +318,8 @@ fn blockHeader(z: *Decompress, in: []const u8, ip: *usize) Error!bool {
     var fault: format.Fault = undefined;
     z.header = format.blockHeader(format.HeaderContext{ .check = z.check, .fault = &fault }, z.gather[0..len]) catch
         return z.fail(error.InvalidStream, z.block_at + fault.at, fault.reason);
+    if (security.workspace(z.header.dictionary, z.check.size()) > z.options.max_workspace)
+        return z.fail(error.WorkspaceExceeded, z.block_at, .memory_limit);
     z.gathered = 0;
     return true;
 }

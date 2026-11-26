@@ -21,6 +21,7 @@ const Lzma = @import("../lzma/Compressor.zig");
 const LzmaCompress = @import("../lzma/Compress.zig");
 const Whole = @import("Compressor.zig");
 const Crc32 = @import("checksum.zig").Crc32;
+const security = @import("security.zig");
 
 pub const Check = format.Check;
 pub const Filter = filter_.Filter;
@@ -35,6 +36,8 @@ pub const Options = struct {
     block_size: ?u64 = null,
     /// The input's size, checked by `finish`.
     pledged_size: ?aegis.units.Bytes(u64) = null,
+    /// The largest total working memory this encoder may claim.
+    max_workspace: u64 = security.default_max_workspace,
 
     fn pledged(o: Options) ?u64 {
         return if (o.pledged_size) |n| n.raw() else null;
@@ -48,8 +51,10 @@ pub const Options = struct {
 
 pub const Step = struct { in_len: usize, out_len: usize };
 pub const Drain = struct { out_len: usize, done: bool };
-pub const InitError = Allocator.Error || error{InvalidOptions};
+pub const InitError = Allocator.Error || error{ InvalidOptions, WorkspaceExceeded };
 pub const Error = Allocator.Error || error{
+    /// The options claim more than `max_workspace`.
+    WorkspaceExceeded,
     /// `finish` saw another input size than pledged.
     SizeMismatch,
     /// Another block's record would take the stream's index past the 16 GiB its footer can
@@ -123,6 +128,10 @@ const record_max = 2 * 10;
 
 pub fn init(gpa: Allocator, options: Options) InitError!Compress {
     if (!options.valid()) return error.InvalidOptions;
+    var claim: u64 = Lzma.memory(options.lzma, null);
+    if (options.filters.len != 0) claim +|= pipe_len;
+    if (options.block_size) |b| claim +|= Lzma.bound(.lzma2, @intCast(@min(b, std.math.maxInt(usize))));
+    if (claim > options.max_workspace) return error.WorkspaceExceeded;
     var s: Compress = .{
         .options = options,
         .lzma = try .init(gpa, .{ .lzma = options.lzma }),

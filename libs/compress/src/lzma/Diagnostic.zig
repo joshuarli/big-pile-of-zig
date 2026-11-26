@@ -80,6 +80,9 @@ pub const Reason = enum {
     stream_padding,
     /// A dictionary past the memory limit.
     memory_limit,
+    /// A check id xz reserves, which this decoder refuses rather than
+    /// skips.
+    unsupported_check,
 };
 
 /// The byte the refused part starts at.

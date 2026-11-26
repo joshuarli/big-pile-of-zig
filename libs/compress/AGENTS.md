@@ -102,7 +102,9 @@ it before you change a kernel or make a performance claim.
 - `src/xz/`: the `.xz` container over LZMA2. `format.zig` reads and writes
   headers, indexes and footers; `filter.zig` and `FilterReader.zig` carry
   Delta and the branch converters; `crc64xz.zig` and `checksum.zig` are the
-  checks; `corpus.zig` and
+  checks; `security.zig` holds the two rules added to warp's behavior
+  (reserved check ids refused in every member, and one workspace bound
+  that includes the dictionary and the coder state). `corpus.zig` and
   `testdata/` replay a base64 subset of warp's liblzma and 7-Zip corpora;
   `golden.zig` holds those verdicts, `contract_test.zig` replays the XSH
   cases nested under `tests/xsh-contract/compress/concat/xz-cases`, and

@@ -118,7 +118,7 @@ test "liblzma's verdicts on LZMA, LZMA2 and .xz streams are this port's" {
             return err;
         };
     }
-    try testing.expectEqual(81, count);
+    try testing.expectEqual(77, count);
 }
 
 /// The resumable decoder's format for a record's, null for .xz.

@@ -21,6 +21,10 @@ All notable changes to compress are recorded here. The format follows
 - `compress.xz` and `compress.lzma`: XZ levels 0–9 with checks, filter
   chains, multi-block and concatenated streams, and LZMA/LZMA2 raw and
   `.lzma` streams. Each codec has whole-buffer and resumable forms.
+  `xz.Compressor.Options.max_workspace` and
+  `xz.Decompressor.Options.max_workspace` bound the dictionary together
+  with the coder and check state; a check id xz reserves is refused in
+  every member.
 
 ### Changed
 

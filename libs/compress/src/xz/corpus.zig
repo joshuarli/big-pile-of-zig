@@ -14,6 +14,9 @@ pub const seven_zip_corpus = fixtures.xz_7zip_corpus;
 pub const invalid_corpus = fixtures.xz_invalid_corpus;
 
 pub const max_fields = 8;
+/// The largest input a corpus record may name; the committed corpora stay
+/// well under it, and a corrupt length cannot allocate beyond it.
+pub const max_input_len = 64 << 20;
 
 pub const Corpus = struct {
     sources: []const u8,
@@ -79,6 +82,7 @@ pub fn input(gpa: std.mem.Allocator, spec: []const u8) ![]u8 {
         const len = std.fmt.parseInt(usize, it.next() orelse return error.InvalidSpec, 10) catch return error.InvalidSpec;
         if (it.next() != null) return error.InvalidSpec;
         const at = out.items.len;
+        if (len > max_input_len - at) return error.InputTooLarge;
         try out.resize(gpa, at + len);
         gen.fill(kind, seed, out.items[at..]);
     }

@@ -19,6 +19,7 @@ const grow = @import("../lzma/grow.zig");
 const filter_ = @import("filter.zig");
 const Lzma = @import("../lzma/Compressor.zig");
 const Crc32 = @import("checksum.zig").Crc32;
+const security = @import("security.zig");
 
 pub const Check = format.Check;
 pub const Filter = filter_.Filter;
@@ -36,6 +37,9 @@ pub const Options = struct {
     /// no further than the tables allow; the copy grows). null sizes the
     /// tables for the dictionary.
     max_input: ?aegis.units.Bytes(usize) = null,
+    /// The largest total working memory this encoder may claim: the
+    /// LZMA tables and the filter copy, not just the dictionary.
+    max_workspace: u64 = security.default_max_workspace,
 
     pub fn valid(o: Options) bool {
         if (!o.lzma.valid() or o.filters.len > 3) return false;
@@ -52,10 +56,19 @@ pub const Options = struct {
         const m = o.max_input orelse return if (o.block_size) |b| .fromRaw(@intCast(@min(b, std.math.maxInt(usize)))) else null;
         return .fromRaw(o.blockLen(m.raw()));
     }
+
+    /// The bytes `compress` claims for an input of `len` bytes: the LZMA
+    /// tables and, with filters, the block's converted copy.
+    pub fn workspace(o: Options, len: usize) u64 {
+        const tables: u64 = Lzma.memory(o.lzma, o.tablesInput());
+        return tables +| if (o.filters.len != 0) @as(u64, o.blockLen(len)) else 0;
+    }
 };
 
-pub const InitError = Allocator.Error || error{InvalidOptions};
+pub const InitError = Allocator.Error || error{ InvalidOptions, WorkspaceExceeded };
 pub const Error = Allocator.Error || error{
+    /// The options or an input claim more than `max_workspace`.
+    WorkspaceExceeded,
     /// `out` is shorter than the stream; `bound(...)` always holds it.
     OutputTooSmall,
     /// The stream's index would pass the 16 GiB its footer can name: more blocks than one
@@ -81,6 +94,8 @@ pub const max_records: usize = @min(format.max_records, std.math.maxInt(usize) /
 
 pub fn init(gpa: Allocator, options: Options) InitError!Compressor {
     if (!options.valid()) return error.InvalidOptions;
+    const planned = if (options.max_input) |m| m.raw() else options.lzma.dictionary;
+    if (options.workspace(planned) > options.max_workspace) return error.WorkspaceExceeded;
     const hasher = format.Hasher.writer(options.check) orelse return error.InvalidOptions;
     var c: Compressor = .{ .lzma = try .init(gpa, options.lzma, options.tablesInput()), .options = options, .hasher = hasher, .gpa = gpa, .records = undefined };
     errdefer c.lzma.deinit();
@@ -144,6 +159,7 @@ pub fn block(c: *Compressor, in: []const u8, out: []u8) Error!usize {
 /// One block of `in` into `out`, and its index record.
 pub fn blockRecord(c: *Compressor, in: []const u8, out: []u8) Error!Record {
     const o = c.options;
+    if (o.workspace(in.len) > o.max_workspace) return error.WorkspaceExceeded;
     var data = in;
     if (o.filters.len != 0) {
         if (c.scratch.len < in.len) {

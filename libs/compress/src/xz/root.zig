@@ -28,5 +28,6 @@ test {
     _ = @import("filter.zig");
     _ = FilterReader;
     _ = @import("golden.zig");
+    _ = @import("security.zig");
     _ = @import("contract_test.zig");
 }

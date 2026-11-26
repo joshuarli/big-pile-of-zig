@@ -11,7 +11,7 @@ const match = @import("history.zig");
 /// The table over a window of `window` bytes.
 pub fn HashTableFor(comptime window: u32) type {
     return struct {
-        const HashTable = @This();
+        const Self = @This();
         const Pos = match.Position(window);
         const none = match.none(Pos);
 
@@ -37,11 +37,11 @@ pub fn HashTableFor(comptime window: u32) type {
         }
 
         /// The table over its part, placed.
-        pub fn fromParts(p: Parts) HashTable {
+        pub fn fromParts(p: Parts) Self {
             return .{ .table = p.table };
         }
 
-        pub fn reset(ht: *HashTable, first: isize, bits: u5) void {
+        pub fn reset(ht: *Self, first: isize, bits: u5) void {
             aegis.assert.invariant(first >= -@as(isize, window), "first >= -@as(isize, window)");
             ht.bits = bits;
             @memset(ht.table[0 .. @as(usize, 1) << bits], .{ none, none });
@@ -49,16 +49,16 @@ pub fn HashTableFor(comptime window: u32) type {
         }
 
         /// Moved back `n` positions: the buffer the positions index slid by `n`.
-        pub fn slide(ht: *HashTable, n: usize) void {
+        pub fn slide(ht: *Self, n: usize) void {
             ht.base -= @intCast(n);
         }
 
         /// Forget every position: a later match reaches none before this.
-        pub fn forget(ht: *HashTable) void {
+        pub fn forget(ht: *Self) void {
             @memset(ht.table[0 .. @as(usize, 1) << ht.bits], .{ none, none });
         }
 
-        inline fn advance(ht: *HashTable, p: isize) void {
+        inline fn advance(ht: *Self, p: isize) void {
             if (p - ht.base >= window) {
                 @branchHint(.unlikely);
                 const n = @as(usize, 1) << ht.bits;
@@ -70,7 +70,7 @@ pub fn HashTableFor(comptime window: u32) type {
         /// The longer of the matches at the two positions with `p`'s hash, if
         /// either is four bytes or more; at most `max_len` (`max_len >= 5`).
         /// Inserts `p`. Returns the length (0 for none) and sets `distance`.
-        pub inline fn longestMatch(ht: *HashTable, comptime dictionary: bool, comptime full_window: bool, h: match.History, p: isize, max_len: u32, distance: *u32) u32 {
+        pub inline fn longestMatch(ht: *Self, comptime dictionary: bool, comptime full_window: bool, h: match.History, p: isize, max_len: u32, distance: *u32) u32 {
             ht.advance(p);
             const base = ht.base;
             const cur: Pos = @intCast(p - base);
@@ -103,16 +103,16 @@ pub fn HashTableFor(comptime window: u32) type {
         }
 
         /// Insert `count` positions from `p` (`p >= 0`) without searching.
-        pub inline fn skip(ht: *HashTable, h: match.History, p: isize, count: u32) void {
+        pub inline fn skip(ht: *Self, h: match.History, p: isize, count: u32) void {
             ht.insert(false, h, p, count);
         }
 
         /// Insert a dictionary's positions, which lie before the input.
-        pub fn prime(ht: *HashTable, h: match.History, p: isize, count: u32) void {
+        pub fn prime(ht: *Self, h: match.History, p: isize, count: u32) void {
             ht.insert(true, h, p, count);
         }
 
-        inline fn insert(ht: *HashTable, comptime dictionary: bool, h: match.History, p: isize, count: u32) void {
+        inline fn insert(ht: *Self, comptime dictionary: bool, h: match.History, p: isize, count: u32) void {
             var q = p;
             const end = p + match.offset(count);
             while (q < end) {

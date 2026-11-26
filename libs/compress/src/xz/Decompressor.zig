@@ -14,6 +14,7 @@ const filter_ = @import("filter.zig");
 const Diagnostic = @import("../lzma/Diagnostic.zig");
 const Crc32 = @import("checksum.zig").Crc32;
 const Crc64Xz = @import("checksum.zig").Crc64Xz;
+const security = @import("security.zig");
 
 /// Private: LZMA2's coder.
 lzma2: lzma = .init,
@@ -32,6 +33,10 @@ pub const Streams = enum {
 pub const Options = struct {
     streams: Streams = .all,
     diagnostic: ?*Diagnostic = null,
+    /// The largest workspace one member may claim: its dictionary plus
+    /// the coder's state and its check. A member that claims more is
+    /// refused with `error.WorkspaceExceeded`, as XSH's memory limit does.
+    max_workspace: u64 = security.default_max_workspace,
 };
 
 pub const Result = lzma.Result;
@@ -45,6 +50,8 @@ pub const Error = error{
     Truncated,
     /// The streams decode to more than `out` holds.
     OutputTooSmall,
+    /// A member claims more than `Options.max_workspace`.
+    WorkspaceExceeded,
 };
 
 /// Decode the streams of `in` into `out`. Bytes of `out` past
@@ -55,7 +62,7 @@ pub fn decompress(d: *Decompressor, in: []const u8, out: []u8, options: Options)
     var rest = in;
     var room = out;
     while (true) {
-        rest = try d.stream(in, rest, &room, diag);
+        rest = try d.stream(in, rest, &room, diag, options.max_workspace);
         if (options.streams == .one) return .{ .in_len = in.len - rest.len, .out_len = out.len - room.len };
         // Stream padding: zeros, four at a time, then another stream or
         // the end.
@@ -68,12 +75,13 @@ pub fn decompress(d: *Decompressor, in: []const u8, out: []u8, options: Options)
 
 /// One stream from the start of `rest` into `room`, which it cuts past
 /// what it writes; what follows the stream.
-fn stream(d: *Decompressor, in: []const u8, start: []const u8, room: *[]u8, diag: ?*Diagnostic) Error![]const u8 {
+fn stream(d: *Decompressor, in: []const u8, start: []const u8, room: *[]u8, diag: ?*Diagnostic, max_workspace: u64) Error![]const u8 {
     if (start.len < format.header_len) return fail(diag, error.Truncated, in.len, .truncated);
     const check = switch (format.streamHeader(start[0..format.header_len])) {
         .check => |c| c,
         .fault => |reason| return fail(diag, error.InvalidStream, in.len - start.len, reason),
     };
+    if (!security.supported(check)) return fail(diag, error.InvalidStream, in.len - start.len + 6, .unsupported_check);
     var rest = start[format.header_len..];
     // The blocks' records, hashed as the index's are, to compare.
     var blocks: Records = .{};
@@ -86,6 +94,8 @@ fn stream(d: *Decompressor, in: []const u8, start: []const u8, room: *[]u8, diag
         var fault: format.Fault = undefined;
         const h = format.blockHeader(format.HeaderContext{ .check = check, .fault = &fault }, rest[0..header_len]) catch
             return fail(diag, error.InvalidStream, in.len - rest.len +| fault.at, fault.reason);
+        if (security.workspace(h.dictionary, check.size()) > max_workspace)
+            return fail(diag, error.WorkspaceExceeded, in.len - block_start.len, .memory_limit);
         const data = rest[header_len..];
         const b = try d.block(in, data, room.*, h, diag);
         room.* = room.*[b.output.len..];
@@ -211,7 +221,7 @@ pub fn verify(check: format.Check, output: []const u8, stored: []const u8) bool 
             std.crypto.hash.sha2.Sha256.hash(output, &h, .{});
             return std.mem.eql(u8, &h, stored[0..32]);
         },
-        _ => return true,
+        _ => return false,
     }
 }
 

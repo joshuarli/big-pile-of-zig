@@ -35,7 +35,7 @@ pub fn BinaryTreesWith(comptime config: Config) type {
     comptime aegis.assert.invariant(config.shortest == 2 or config.shortest == 3, "binary trees find matches of 2 or 3 bytes first");
     const window = config.window;
     return struct {
-        const BinaryTrees = @This();
+        const Self = @This();
         const Pos = match.Position(window);
         const none = match.none(Pos);
         /// A stored position as its slot bits.
@@ -84,13 +84,13 @@ pub fn BinaryTreesWith(comptime config: Config) type {
         }
 
         /// The tables over their parts, placed.
-        pub fn fromParts(p: Parts) BinaryTrees {
+        pub fn fromParts(p: Parts) Self {
             return .{ .hash2 = p.hash2, .hash3 = p.hash3, .hash4 = p.hash4, .child = p.child };
         }
 
         /// Start over for a stream that begins at `first` (negative with a
         /// dictionary), with tables of `hash3_bits` and `hash4_bits`.
-        pub fn reset(bt: *BinaryTrees, first: isize, hash3_bits: u5, hash4_bits: u5) void {
+        pub fn reset(bt: *Self, first: isize, hash3_bits: u5, hash4_bits: u5) void {
             aegis.assert.invariant(first >= -@as(isize, window), "first >= -@as(isize, window)");
             bt.hash3_bits = hash3_bits;
             bt.hash4_bits = hash4_bits;
@@ -102,13 +102,13 @@ pub fn BinaryTreesWith(comptime config: Config) type {
         }
 
         /// Moved back `n` positions: the buffer the positions index slid by `n`.
-        pub fn slide(bt: *BinaryTrees, n: usize) void {
+        pub fn slide(bt: *Self, n: usize) void {
             bt.base -= @intCast(n);
             if (bt.prefix_end) |*end| end.* -= @intCast(n);
         }
 
         /// Forget every position: a later match reaches none before this.
-        pub fn forget(bt: *BinaryTrees) void {
+        pub fn forget(bt: *Self) void {
             @memset(bt.hash3[0 .. @as(usize, 1) << bt.hash3_bits], .{ none, none });
             @memset(bt.hash4[0 .. @as(usize, 1) << bt.hash4_bits], none);
             if (pairs) @memset(bt.hash2, none);
@@ -116,7 +116,7 @@ pub fn BinaryTreesWith(comptime config: Config) type {
         }
 
         /// Keep positions storable: once `p` is a window past the base, move it.
-        inline fn advance(bt: *BinaryTrees, p: isize) void {
+        inline fn advance(bt: *Self, p: isize) void {
             if (p - bt.base >= window) {
                 @branchHint(.unlikely);
                 match.rebasePairs(window, bt.hash3[0 .. @as(usize, 1) << bt.hash3_bits]);
@@ -129,7 +129,7 @@ pub fn BinaryTreesWith(comptime config: Config) type {
 
         /// The slot of a stored position's children: a constant mask over the
         /// full window, as the chains' slots.
-        inline fn slot(bt: *const BinaryTrees, comptime full_window: bool, rel: Pos) usize {
+        inline fn slot(bt: *const Self, comptime full_window: bool, rel: Pos) usize {
             const mask: usize = if (full_window) window - 1 else bt.child.len / 2 - 1;
             return 2 * (@as(Unsigned, @bitCast(rel)) & mask);
         }
@@ -138,17 +138,17 @@ pub fn BinaryTreesWith(comptime config: Config) type {
         /// `max_len` (`max_len >= required`, `p + max_len <= in.len`), stopping at
         /// one of `nice_len` or after `depth` nodes; inserts `p`. The matches go
         /// to `out` by increasing length; their count is returned.
-        pub inline fn matches(bt: *BinaryTrees, comptime dictionary: bool, comptime full_window: bool, h: match.History, p: isize, max_len: u32, nice_len: u32, depth: u32, out: []Match) usize {
+        pub inline fn matches(bt: *Self, comptime dictionary: bool, comptime full_window: bool, h: match.History, p: isize, max_len: u32, nice_len: u32, depth: u32, out: []Match) usize {
             return bt.search(dictionary, full_window, true, h, p, max_len, nice_len, depth, out);
         }
 
         /// Insert `p` without recording its matches: a position inside a long
         /// match. `max_len >= required`.
-        pub inline fn skip(bt: *BinaryTrees, comptime dictionary: bool, comptime full_window: bool, h: match.History, p: isize, max_len: u32, depth: u32) void {
+        pub inline fn skip(bt: *Self, comptime dictionary: bool, comptime full_window: bool, h: match.History, p: isize, max_len: u32, depth: u32) void {
             _ = bt.search(dictionary, full_window, false, h, p, max_len, max_len, depth, &.{});
         }
 
-        inline fn search(bt: *BinaryTrees, comptime dictionary: bool, comptime full_window: bool, comptime record: bool, h: match.History, p: isize, max_len: u32, nice_in: u32, depth_in: u32, out: []Match) usize {
+        inline fn search(bt: *Self, comptime dictionary: bool, comptime full_window: bool, comptime record: bool, h: match.History, p: isize, max_len: u32, nice_in: u32, depth_in: u32, out: []Match) usize {
             bt.advance(p);
             const nice_len = @min(nice_in, max_len);
             const input_end: isize = @intCast(h.in.len);
@@ -290,7 +290,7 @@ pub fn BinaryTreesWith(comptime config: Config) type {
         /// Insert a dictionary's positions, which lie before the input, as a
         /// search inserts them (`p + count + 3 <= in.len` and every position with
         /// `required` bytes).
-        pub fn prime(bt: *BinaryTrees, h: match.History, p: isize, count: u32, depth: u32) void {
+        pub fn prime(bt: *Self, h: match.History, p: isize, count: u32, depth: u32) void {
             var q = p;
             const end = p + match.offset(count);
             while (q < end) : (q += 1) {

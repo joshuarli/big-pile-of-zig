@@ -31,7 +31,7 @@ pub fn HashChainsWith(comptime config: Config) type {
     comptime aegis.assert.invariant(config.shortest == 2 or (config.shortest == 3 and config.chain == 4), "a shortest match of 3 needs the chain of 4");
     const window = config.window;
     return struct {
-        const HashChains = @This();
+        const Self = @This();
         const Pos = match.Position(window);
         const none = match.none(Pos);
         /// A stored position as its slot bits.
@@ -79,13 +79,13 @@ pub fn HashChainsWith(comptime config: Config) type {
         }
 
         /// The tables over their parts, placed.
-        pub fn fromParts(p: Parts) HashChains {
+        pub fn fromParts(p: Parts) Self {
             return .{ .hash2 = p.hash2, .hash4 = p.hash4, .hash3 = p.hash3, .prev = p.prev };
         }
 
         /// Start over for a stream that begins at `first` (negative with a
         /// dictionary), with tables of `hash4_bits` and `hash3_bits`.
-        pub fn reset(hc: *HashChains, first: isize, hash4_bits: u5, hash3_bits: u5) void {
+        pub fn reset(hc: *Self, first: isize, hash4_bits: u5, hash3_bits: u5) void {
             aegis.assert.invariant(first >= -@as(isize, window), "first >= -@as(isize, window)");
             hc.hash4_bits = hash4_bits;
             hc.hash3_bits = hash3_bits;
@@ -105,19 +105,19 @@ pub fn HashChainsWith(comptime config: Config) type {
         }
 
         /// Moved back `n` positions: the buffer the positions index slid by `n`.
-        pub fn slide(hc: *HashChains, n: usize) void {
+        pub fn slide(hc: *Self, n: usize) void {
             hc.base -= @intCast(n);
         }
 
         /// Forget every position: a later match reaches none before this.
-        pub fn forget(hc: *HashChains) void {
+        pub fn forget(hc: *Self) void {
             @memset(hc.hash4[0 .. @as(usize, 1) << hc.hash4_bits], none);
             @memset(hc.hash3[0 .. @as(usize, 1) << hc.hash3_bits], none);
             if (pairs) @memset(hc.hash2, none);
         }
 
         /// Keep positions storable: once `p` is a window past the base, move it.
-        inline fn advance(hc: *HashChains, p: isize) void {
+        inline fn advance(hc: *Self, p: isize) void {
             if (p - hc.base >= window) {
                 @branchHint(.unlikely);
                 match.rebase(window, hc.hash4[0 .. @as(usize, 1) << hc.hash4_bits]);
@@ -134,7 +134,7 @@ pub fn HashChainsWith(comptime config: Config) type {
         /// the length (`best_len` if none longer) and sets `distance` when it
         /// found one. Without `dictionary` every position is in the input, and the
         /// loads go straight to it.
-        pub inline fn longestMatch(hc: *HashChains, comptime dictionary: bool, comptime full_window: bool, h: match.History, p: isize, best_len_in: u32, max_len: u32, nice_len_in: u32, depth: u32, distance: *u32) u32 {
+        pub inline fn longestMatch(hc: *Self, comptime dictionary: bool, comptime full_window: bool, h: match.History, p: isize, best_len_in: u32, max_len: u32, nice_len_in: u32, depth: u32, distance: *u32) u32 {
             hc.advance(p);
             // Locals, so that no store through `distance` or the tables makes the
             // compiler reload them.
@@ -231,7 +231,7 @@ pub fn HashChainsWith(comptime config: Config) type {
         /// `max_len` (`p + max(max_len, required) <= in.len`), stopping at
         /// one of `max_len`; inserts `p`. The matches go to `out` by
         /// increasing length; their count is returned. No dictionary.
-        pub fn matches(hc: *HashChains, h: match.History, p: isize, max_len: u32, depth: u32, out: []Match) usize {
+        pub fn matches(hc: *Self, h: match.History, p: isize, max_len: u32, depth: u32, out: []Match) usize {
             comptime aegis.assert.invariant(pairs, "matches is for finders of shortest 2");
             hc.advance(p);
             const base = hc.base;
@@ -295,12 +295,12 @@ pub fn HashChainsWith(comptime config: Config) type {
 
         /// Insert `count` positions from `p` (`p >= 0`) without searching (`p +
         /// count + required - 1 <= in.len`).
-        pub inline fn skip(hc: *HashChains, comptime full_window: bool, h: match.History, p: isize, count: u32) void {
+        pub inline fn skip(hc: *Self, comptime full_window: bool, h: match.History, p: isize, count: u32) void {
             hc.insert(false, full_window, h, p, count);
         }
 
         /// Insert a dictionary's positions, which lie before the input.
-        pub fn prime(hc: *HashChains, h: match.History, p: isize, count: u32) void {
+        pub fn prime(hc: *Self, h: match.History, p: isize, count: u32) void {
             hc.insert(true, false, h, p, count);
         }
 
@@ -314,7 +314,7 @@ pub fn HashChainsWith(comptime config: Config) type {
         /// The mask of a position's slot in `prev`: a constant for the full window,
         /// where the chain walks spend most of their time and a mask in a register
         /// costs a tenth of the speed.
-        inline fn windowMask(hc: *const HashChains, comptime full_window: bool) usize {
+        inline fn windowMask(hc: *const Self, comptime full_window: bool) usize {
             if (full_window) {
                 aegis.assert.invariant(hc.prev.len == window, "hc.prev.len == window");
                 return window - 1;
@@ -322,7 +322,7 @@ pub fn HashChainsWith(comptime config: Config) type {
             return hc.prev.len - 1;
         }
 
-        inline fn insert(hc: *HashChains, comptime dictionary: bool, comptime full_window: bool, h: match.History, p: isize, count: u32) void {
+        inline fn insert(hc: *Self, comptime dictionary: bool, comptime full_window: bool, h: match.History, p: isize, count: u32) void {
             var q = p;
             const end = p + match.offset(count);
             while (q < end) {
