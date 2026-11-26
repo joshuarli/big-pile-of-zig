@@ -1,0 +1,242 @@
+//! Byte-oriented POSIX BRE and ERE matching with leftmost-longest semantics.
+//!
+//! The engine is the musl-derived C source XSH compiles at 88c37ad. Zig
+//! compiles that source without a libc; the C entry points and the C locale
+//! adapters are the only surface this module exposes. Patterns and subjects
+//! are raw bytes, NUL excluded, and offsets are byte offsets into the subject.
+
+const std = @import("std");
+const c = @import("c_api.zig");
+
+comptime {
+    _ = @import("libc_shims.zig");
+}
+
+pub const Flags = struct {
+    extended: bool = false,
+    ignore_case: bool = false,
+};
+
+pub const Match = struct {
+    start: usize,
+    end: usize,
+};
+
+pub const Captures = struct {
+    slots: [c.CAPTURE_SLOTS]?Match,
+
+    pub fn len(_: *const Captures) usize {
+        return c.CAPTURE_SLOTS;
+    }
+
+    pub fn get(self: *const Captures, index: usize) ?Match {
+        if (index >= self.slots.len) return null;
+        return self.slots[index];
+    }
+};
+
+pub const CompileError = error{
+    NulInPattern,
+    UnsupportedWordBoundary,
+    BadPattern,
+    OutOfMemory,
+};
+
+pub const MatchError = error{
+    NulInInput,
+    OffsetOutOfRange,
+    BadPattern,
+    OutOfMemory,
+};
+
+pub const Regex = struct {
+    raw: c.Regex,
+
+    pub fn compile(alloc: std.mem.Allocator, pattern: []const u8, flags: Flags) CompileError!Regex {
+        if (std.mem.indexOfScalar(u8, pattern, 0) != null) return error.NulInPattern;
+        var index: usize = 0;
+        while (index < pattern.len) : (index += 1) {
+            if (pattern[index] != '\\') continue;
+            index += 1;
+            if (index >= pattern.len) break;
+            switch (pattern[index]) {
+                'b', 'B', '<', '>' => return error.UnsupportedWordBoundary,
+                else => {},
+            }
+        }
+        const terminated = alloc.dupeSentinel(u8, pattern, 0) catch return error.OutOfMemory;
+        defer alloc.free(terminated);
+
+        var raw: c.Regex = std.mem.zeroes(c.Regex);
+        var c_flags: c_int = 0;
+        if (flags.extended) c_flags |= c.REG_EXTENDED;
+        if (flags.ignore_case) c_flags |= c.REG_ICASE;
+        const code = c.compile(&raw, terminated.ptr, c_flags);
+        if (code != 0) return compileFailure(code);
+        return .{ .raw = raw };
+    }
+
+    pub fn deinit(self: *Regex) void {
+        c.free(&self.raw);
+        self.* = undefined;
+    }
+
+    pub fn capturesAt(
+        self: *const Regex,
+        alloc: std.mem.Allocator,
+        text: []const u8,
+        offset: i64,
+    ) MatchError!?Captures {
+        if (offset < 0) return error.OffsetOutOfRange;
+        return self.captures(alloc, text, @intCast(offset));
+    }
+
+    pub fn captures(
+        self: *const Regex,
+        alloc: std.mem.Allocator,
+        text: []const u8,
+        offset: usize,
+    ) MatchError!?Captures {
+        if (offset > text.len) return error.OffsetOutOfRange;
+        const tail = text[offset..];
+        if (std.mem.indexOfScalar(u8, tail, 0) != null) return error.NulInInput;
+        const terminated = alloc.dupeSentinel(u8, tail, 0) catch return error.OutOfMemory;
+        defer alloc.free(terminated);
+
+        var matches: [c.CAPTURE_SLOTS]c.Match = undefined;
+        for (&matches) |*slot| {
+            slot.rm_so = -1;
+            slot.rm_eo = -1;
+        }
+        const eflags: c_int = if (offset == 0) 0 else c.REG_NOTBOL;
+        const code = c.execute(&self.raw, terminated.ptr, &matches, eflags);
+        if (code == c.REG_NOMATCH) return null;
+        if (code != 0) return error.BadPattern;
+
+        var result: Captures = .{ .slots = undefined };
+        for (matches, 0..) |raw, index| {
+            if (raw.rm_so < 0 or raw.rm_eo < 0) {
+                result.slots[index] = null;
+                continue;
+            }
+            result.slots[index] = .{
+                .start = offset + @as(usize, @intCast(raw.rm_so)),
+                .end = offset + @as(usize, @intCast(raw.rm_eo)),
+            };
+        }
+        return result;
+    }
+
+    pub fn errorMessage(self: *const Regex, alloc: std.mem.Allocator, code: c_int) ![]u8 {
+        const needed = c.errorText(code, &self.raw, null, 0);
+        const buffer = try alloc.alloc(u8, needed);
+        errdefer alloc.free(buffer);
+        const written = c.errorText(code, &self.raw, buffer.ptr, buffer.len);
+        return alloc.realloc(buffer, @min(written, buffer.len));
+    }
+};
+
+fn compileFailure(code: c_int) CompileError {
+    return switch (code) {
+        12 => error.OutOfMemory,
+        else => error.BadPattern,
+    };
+}
+
+/// Nonoverlapping matches with the same advancement rule XSH's `find_bytes`
+/// uses: a zero-length match advances one byte so the scan terminates.
+pub fn find(
+    alloc: std.mem.Allocator,
+    pattern: []const u8,
+    text: []const u8,
+    flags: Flags,
+) (CompileError || MatchError || std.mem.Allocator.Error)![]Match {
+    var regex = try Regex.compile(alloc, pattern, flags);
+    defer regex.deinit();
+
+    var matches: std.ArrayList(Match) = .empty;
+    errdefer matches.deinit(alloc);
+    var offset: usize = 0;
+    while (try regex.captures(alloc, text, offset)) |captures| {
+        const span = captures.slots[0] orelse break;
+        try matches.append(alloc, span);
+        if (span.end == text.len) break;
+        offset = if (span.end > span.start) span.end else span.end + 1;
+    }
+    return matches.toOwnedSlice(alloc);
+}
+
+test "BRE extensions and byte classes match XSH's engine" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+
+    const cases = [_]struct { pattern: []const u8, text: []const u8, span: Match }{
+        .{ .pattern = "a\\|b", .text = "b", .span = .{ .start = 0, .end = 1 } },
+        .{ .pattern = "a\\+", .text = "aaa", .span = .{ .start = 0, .end = 3 } },
+        .{ .pattern = "a\\?b", .text = "b", .span = .{ .start = 0, .end = 1 } },
+        .{ .pattern = "a**", .text = "aaa", .span = .{ .start = 0, .end = 3 } },
+    };
+    for (cases) |case| {
+        var regex = try Regex.compile(alloc, case.pattern, .{});
+        defer regex.deinit();
+        const found = (try regex.captures(alloc, case.text, 0)).?;
+        try std.testing.expectEqual(case.span, found.slots[0].?);
+    }
+
+    var class = try Regex.compile(alloc, "[[:alpha:]]", .{});
+    defer class.deinit();
+    try std.testing.expectEqual(@as(?Captures, null), try class.captures(alloc, "\xe9", 0));
+    try std.testing.expect((try class.captures(alloc, "A", 0)) != null);
+}
+
+test "ERE alternation keeps the longest match at the leftmost start" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    var regex = try Regex.compile(alloc, "(a|ab)", .{ .extended = true });
+    defer regex.deinit();
+    const found = (try regex.captures(alloc, "ab", 0)).?;
+    try std.testing.expectEqual(Match{ .start = 0, .end = 2 }, found.slots[0].?);
+    try std.testing.expectEqual(Match{ .start = 0, .end = 2 }, found.slots[1].?);
+}
+
+test "offsets, capture count and failure paths match XSH" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+
+    var regex = try Regex.compile(alloc, "(a)?(b)", .{ .extended = true });
+    defer regex.deinit();
+    const found = (try regex.captures(alloc, "x\xffb", 1)).?;
+    try std.testing.expectEqual(@as(usize, 10), found.len());
+    try std.testing.expectEqual(Match{ .start = 2, .end = 3 }, found.slots[0].?);
+    try std.testing.expectEqual(@as(?Match, null), found.slots[1]);
+    try std.testing.expectEqual(Match{ .start = 2, .end = 3 }, found.slots[2].?);
+    try std.testing.expectEqual(@as(?Match, null), found.slots[9]);
+
+    var anchor = try Regex.compile(alloc, "^b", .{});
+    defer anchor.deinit();
+    try std.testing.expectEqual(@as(?Captures, null), try anchor.captures(alloc, "ab", 1));
+    var end = try Regex.compile(alloc, "$", .{});
+    defer end.deinit();
+    try std.testing.expectEqual(Match{ .start = 2, .end = 2 }, (try end.captures(alloc, "ab", 2)).?.slots[0].?);
+
+    try std.testing.expectError(error.BadPattern, Regex.compile(alloc, "[", .{}));
+    try std.testing.expectError(error.NulInPattern, Regex.compile(alloc, "a\x00b", .{}));
+    try std.testing.expectError(error.UnsupportedWordBoundary, Regex.compile(alloc, "\\bword", .{}));
+    try std.testing.expectError(error.OffsetOutOfRange, regex.captures(alloc, "ab", 3));
+    const with_nul = "a\x00b";
+    try std.testing.expectError(error.NulInInput, regex.captures(alloc, with_nul, 0));
+}
+
+test "find returns nonoverlapping byte spans" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    const matches = try find(alloc, "b", "abcb", .{});
+    defer alloc.free(matches);
+    try std.testing.expectEqual(@as(usize, 2), matches.len);
+    try std.testing.expectEqual(Match{ .start = 1, .end = 2 }, matches[0]);
+    try std.testing.expectEqual(Match{ .start = 3, .end = 4 }, matches[1]);
+}
