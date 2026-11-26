@@ -2140,6 +2140,36 @@
       "spdx_basis": "UNICODE LICENSE V3 title in libs/text/LICENSE-UNICODE; no SPDX header present"
     }
   ],
+  "donors": [
+    {
+      "name": "deatil/zig-sm3",
+      "url": "https://github.com/deatil/zig-sm3.git",
+      "commit": "2d7ae4cfcc608eeac99436d3605e07af12495533",
+      "license": {
+        "file": "LICENSE",
+        "spdx": "Apache-2.0",
+        "sha256": "e8bd1046b5e72b840dc8fd6057893ac9ee69f078ea4ae0700e0415571e6168bd",
+        "spdx_basis": "Apache License Version 2.0 title in LICENSE; no SPDX header present"
+      },
+      "notices": [],
+      "destination": "libs/digest",
+      "included_paths": [
+        "LICENSE",
+        "README.md",
+        "src/sm3.zig"
+      ],
+      "excluded_paths": [
+        ".github/",
+        ".gitignore",
+        "build.zig",
+        "build.zig.zon"
+      ],
+      "fixture_budget": {
+        "max_bytes": 5242880,
+        "paths": []
+      }
+    }
+  ],
   "brand": {
     "canonical_org_assets": [
       "support/org/brand/assets/avatar-round.png",
