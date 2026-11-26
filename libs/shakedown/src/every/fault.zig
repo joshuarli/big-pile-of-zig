@@ -84,6 +84,10 @@ pub const Injected = struct { step: u64, call: IoCall, fault: IoFault };
 pub const EveryFaultReport = struct {
     /// Steps in the clean run.
     steps: u64 = 0,
+    /// Seed every run drew its randomness from, so a site can be replayed.
+    seed: u64 = 0,
+    /// Every injected site, in the order it was swept: step, call and fault.
+    sites: []const Injected = &.{},
     /// Runs made, the clean one included.
     runs: u64 = 0,
     /// everyCrash: crash points at which the state bound stopped exploration.
@@ -96,7 +100,7 @@ pub const EveryFaultReport = struct {
     /// outcomes were not compared (an accept, a read another task waits on).
     excused: u64 = 0,
     failure: ?Failure = null,
-    /// Private: what `failure.trace` was allocated with.
+    /// Private: what `failure.trace` and `sites` were allocated with.
     gpa: ?Allocator = null,
 
     pub const Failure = struct {
@@ -112,7 +116,10 @@ pub const EveryFaultReport = struct {
     };
 
     pub fn deinit(r: *EveryFaultReport) void {
-        if (r.failure) |f| if (r.gpa) |gpa| gpa.free(f.trace);
+        if (r.gpa) |gpa| {
+            if (r.failure) |f| gpa.free(f.trace);
+            gpa.free(r.sites);
+        }
         r.* = undefined;
     }
 };
@@ -152,7 +159,9 @@ pub const EveryFaultReport = struct {
 /// waiting then is excused its outcome and counted in `excused`.
 pub fn everyFault(gpa: Allocator, base: Io, ctx: anytype, options: EveryFaultOptions) EveryFaultError!EveryFaultReport {
     if (!options.shard.valid()) return error.CheckFailed;
-    var report: EveryFaultReport = .{};
+    var report: EveryFaultReport = .{ .seed = options.random_seed, .gpa = gpa };
+    var sites: std.ArrayListUnmanaged(Injected) = .empty;
+    defer sites.deinit(gpa);
     const clean_run = try Run.init(gpa, base, options, &report, .all, &.{});
     defer clean_run.deinit();
     const clean = clean_run.fio;
@@ -170,12 +179,14 @@ pub fn everyFault(gpa: Allocator, base: Io, ctx: anytype, options: EveryFaultOpt
     for (records[@intCast(range.first)..@intCast(range.end)]) |record| {
         for (candidates(ctx, options, record, &faults)) |fault| {
             const injected: Injected = .{ .step = record.step, .call = record.event.call, .fault = fault };
+            sites.append(gpa, injected) catch return error.OutOfMemory;
             const mode: IoTrace.Mode = if (options.trace == .off) .{ .last = 1 } else options.trace;
             const run = try Run.init(gpa, base, options, &report, mode, &.{.{ .at = .{ .step = record.step }, .fault = fault }});
             defer run.deinit();
             try run.once(gpa, ctx, options, &report, .{ .injected = injected, .clean = by_step, .clean_run = clean });
         }
     }
+    report.sites = try sites.toOwnedSlice(gpa);
     return report;
 }
 
