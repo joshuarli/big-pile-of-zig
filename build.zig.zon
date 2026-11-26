@@ -9,6 +9,7 @@
         .bencode = .{ .path = "libs/bencode" },
         .cli = .{ .path = "libs/cli" },
         .compress = .{ .path = "libs/compress" },
+        .cpio = .{ .path = "libs/cpio" },
         .csv = .{ .path = "libs/csv" },
         .dirs = .{ .path = "libs/dirs" },
         .digest = .{ .path = "libs/digest" },

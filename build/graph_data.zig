@@ -10,6 +10,7 @@ pub const edges = [_]Edge{
     .{ .name = "bencode", .deps = &.{"stdx", "testingx"} },
     .{ .name = "cli", .deps = &.{"testingx"} },
     .{ .name = "compress", .deps = &.{"fastmem", "testingx"} },
+    .{ .name = "cpio", .deps = &.{"testingx"} },
     .{ .name = "csv", .deps = &.{} },
     .{ .name = "dirs", .deps = &.{} },
     .{ .name = "digest", .deps = &.{} },
