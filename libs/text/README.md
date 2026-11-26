@@ -29,6 +29,14 @@ on.
 - `normalize.normalize` implements NFC, NFD, NFKC, and NFKD from UAX #15, and `normalize.isNormalized` checks a string.
 - `segment.graphemes`, `segment.words`, and `segment.sentences` implement the UAX #29 boundaries. The `is…Boundary` predicates answer one position.
 - `bidi.resolve` implements UAX #9 for one paragraph: explicit levels and isolates, weak and neutral types, bracket pairs, implicit levels, and reordering. `bidi.mirror` exposes the glyph mapping that rule L4 needs.
+- `xsh.wrap`, `xsh.trim`, `xsh.fields`, `xsh.lower`, `xsh.upper`, and `xsh.utf8Text` apply string policies with explicit options.
+
+XSH text policies:
+
+- Wrap width counts Unicode scalar values, not terminal display cells. A non-positive width is an error. `WrapOptions.width_unit = .bytes` selects byte columns instead; XSH has no byte-width mode.
+- Trimming and whitespace field splitting use the Unicode `White_Space` property. `WhitespaceSet.ascii` selects ASCII whitespace only, matching XSH's pure-ASCII `Bytes.trim` fast path. An explicit non-empty field delimiter is literal and drops empty fields.
+- `Str.lower` and `Str.upper` use full Unicode mapping, including expansions and Final_Sigma. `CaseMapping.ascii_only` selects `Bytes.lower` and `Bytes.upper` behavior: ASCII only, every other byte preserved.
+- `Bytes.utf8` and `Bytes as Str` reject ill-formed UTF-8; `Path.display` replaces each maximal ill-formed subpart with U+FFFD. `Utf8Options.invalid` selects `.strict` or `.lossy` explicitly; there is no silent fallback.
 
 Not implemented:
 

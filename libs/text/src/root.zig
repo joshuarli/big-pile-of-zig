@@ -14,7 +14,9 @@ pub const unicode = @import("unicode.zig");
 pub const normalize = @import("normalize.zig");
 pub const segment = @import("segment.zig");
 pub const bidi = @import("bidi.zig");
+pub const xsh = @import("xsh.zig");
 
 test {
     testing.refAllDecls(@This());
+    _ = @import("xsh_contract_test.zig");
 }

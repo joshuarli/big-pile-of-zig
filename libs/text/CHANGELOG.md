@@ -7,6 +7,7 @@ All notable changes to text are recorded here. The format follows
 
 ### Added
 
+- `xsh` exposes XSH 88c37ad's scalar-width wrap, Unicode whitespace trim and fields, full Unicode case mapping, and explicit strict/lossy invalid UTF-8 policies, each selectable through an options struct.
 - `just bench` runs the testingx benchmark suite in `bench/bench.zig`.
 
 - `unicode` holds the general categories, the UAX #31 `ID_Start` and `ID_Continue` predicates with their NFKC-closed `XID` forms, the `White_Space` property, and the simple `toUpper`, `toLower`, and `toTitle` mappings.
