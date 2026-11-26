@@ -30,7 +30,7 @@ pub const signals = [_]Signal{
     .{ .name = "TTOU", .number = 22 },
 };
 
-pub const Error = error{ UnknownSignal, UncatchableSignal, DuplicateSignal, InvalidHandle };
+pub const Error = error{ UnknownSignal, UncatchableSignal, DuplicateSignal, OutOfMemory };
 
 pub fn signalNumber(name: []const u8) ?u8 {
     const plain = if (std.mem.startsWith(u8, name, "SIG") or std.mem.startsWith(u8, name, "sig")) name[3..] else name;
@@ -46,9 +46,9 @@ pub fn signalName(name: []const u8) ?[]const u8 {
     return null;
 }
 
-pub fn setup(names: []const []const u8) Error![]u8 {
-    const numbers = std.heap.page_allocator.alloc(u8, names.len) catch return error.InvalidHandle;
-    errdefer std.heap.page_allocator.free(numbers);
+pub fn setup(alloc: std.mem.Allocator, names: []const []const u8) Error![]u8 {
+    const numbers = try alloc.alloc(u8, names.len);
+    errdefer alloc.free(numbers);
     for (names, 0..) |name, index| {
         const number = signalNumber(name) orelse return error.UnknownSignal;
         if (number == 9 or number == 19 or number == 17) return error.UncatchableSignal;
@@ -60,8 +60,8 @@ pub fn setup(names: []const []const u8) Error![]u8 {
     return numbers;
 }
 
-pub fn freeSetup(numbers: []u8) void {
-    std.heap.page_allocator.free(numbers);
+pub fn freeSetup(alloc: std.mem.Allocator, numbers: []u8) void {
+    alloc.free(numbers);
 }
 
 pub const Status = union(enum) {

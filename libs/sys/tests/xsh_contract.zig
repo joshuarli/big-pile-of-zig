@@ -73,16 +73,16 @@ fn netlinkAck(alloc: std.mem.Allocator, io: std.Io, w: *std.Io.Writer) !void {
     try w.print("{d} {d} {d} {d} {d}\n", .{ ack.errno, ack.request_type, embedded.flags, ack.seq, ack.port });
 }
 
-fn daemonSignals(_: std.mem.Allocator, _: std.Io, w: *std.Io.Writer) !void {
+fn daemonSignals(alloc: std.mem.Allocator, _: std.Io, w: *std.Io.Writer) !void {
     var first = true;
     for ([_][]const u8{ "KILL", "STOP", "CHLD" }) |name| {
         if (!first) try w.writeByte(' ');
         first = false;
-        const numbers = sys.unix.daemon.setup(&.{name}) catch {
+        const numbers = sys.unix.daemon.setup(alloc, &.{name}) catch {
             try w.writeAll("-1");
             continue;
         };
-        sys.unix.daemon.freeSetup(numbers);
+        sys.unix.daemon.freeSetup(alloc, numbers);
         try w.writeByte('0');
     }
     try w.writeByte('\n');

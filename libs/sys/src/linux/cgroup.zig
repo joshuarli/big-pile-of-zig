@@ -27,7 +27,9 @@ pub fn formatCpuMax(alloc: std.mem.Allocator, value: CpuMax) ![]const u8 {
 }
 
 pub fn cpuPercent(quota: i64) i64 {
-    return @divTrunc(quota * 100, cpu_period_us);
+    if (quota == std.math.maxInt(i64)) return std.math.maxInt(i64);
+    const scaled = std.math.mul(i64, quota, 100) catch return std.math.maxInt(i64);
+    return @divTrunc(scaled, cpu_period_us);
 }
 
 pub fn scopeName(alloc: std.mem.Allocator, prefix: []const u8, pid: i64) ![]const u8 {

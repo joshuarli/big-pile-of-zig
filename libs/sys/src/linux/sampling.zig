@@ -189,7 +189,8 @@ pub fn parseProcessStat(alloc: std.mem.Allocator, text: []const u8, pid: i64, pa
     const system_ticks = try at(values, count, 12);
     var tty_buf: [32]u8 = undefined;
     const tty = formatTty(&tty_buf, tty_number) catch return error.MalformedProcessStat;
-    const start_time_ms = boot_time_ms + @divTrunc(start_ticks * 1000, ticks);
+    const tick_millis = std.math.mul(i64, start_ticks, 1000) catch return error.MalformedProcessStat;
+    const start_time_ms = std.math.add(i64, boot_time_ms, @divTrunc(tick_millis, ticks)) catch return error.MalformedProcessStat;
     return .{
         .pid = pid,
         .parent_pid = parent_pid,
@@ -206,7 +207,7 @@ pub fn parseProcessStat(alloc: std.mem.Allocator, text: []const u8, pid: i64, pa
         .nice = nice,
         .thread_count = thread_count,
         .processor = processor,
-        .rss_bytes = rss_pages * page_size,
+        .rss_bytes = std.math.mul(i64, rss_pages, page_size) catch return error.MalformedProcessStat,
         .vsize_bytes = vsize_bytes,
         .uid = 0,
         .user = "",

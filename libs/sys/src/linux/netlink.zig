@@ -138,6 +138,7 @@ pub fn decodeAcknowledgment(bytes: []const u8, expected_seq: u32, expected_port:
     if (header.kind != constants.value("NLMSG_ERROR").?) return error.MalformedAcknowledgment;
     if (header.len < header_len + 4) return error.TruncatedPayload;
     const raw = std.mem.readInt(i32, bytes[header_len..][0..4], .little);
+    if (raw < -std.math.maxInt(u16)) return error.MalformedAcknowledgment;
     const embedded = try decodeHeader(bytes[header_len + 4 .. header.len]);
     if (embedded.kind != expected_type) return error.RequestTypeMismatch;
     if (embedded.seq != expected_seq) return error.SequenceMismatch;

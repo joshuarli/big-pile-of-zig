@@ -53,6 +53,11 @@ test "netlink acknowledgment carries the assigned numbers and rejects mismatch" 
     try testing.expectEqual(@as(u32, 1), ack.seq);
     try testing.expectEqual(@as(u32, 4242), ack.port);
     try testing.expectEqual(@as(u16, 20), ack.request_type);
+    var overflow: [36]u8 = @splat(0);
+    @memcpy(overflow[0..16], datagram[0..16]);
+    std.mem.writeInt(i32, overflow[16..20], std.math.minInt(i32), .little);
+    @memcpy(overflow[20..], datagram[20..]);
+    try testing.expectError(error.MalformedAcknowledgment, sys.linux.netlink.decodeAcknowledgment(&overflow, 1, 4242, 20));
     try testing.expectError(error.SequenceMismatch, sys.linux.netlink.decodeAcknowledgment(datagram, 2, 4242, 20));
     try testing.expectError(error.PortMismatch, sys.linux.netlink.decodeAcknowledgment(datagram, 1, 7, 20));
     try testing.expectError(error.RequestTypeMismatch, sys.linux.netlink.decodeAcknowledgment(datagram, 1, 4242, 21));
@@ -100,6 +105,7 @@ test "cgroup cpu.max parses max and bounded quotas" {
     try testing.expectEqual(@as(i64, 50), sys.linux.cgroup.cpuPercent(bounded.quota));
     try testing.expectError(error.MalformedCpuMax, sys.linux.cgroup.parseCpuMax("50000"));
     try testing.expectError(error.OutOfRange, sys.linux.cgroup.parseCpuMax("0 100000"));
+    try testing.expectEqual(@as(i64, std.math.maxInt(i64)), sys.linux.cgroup.cpuPercent(unbounded.quota));
 }
 
 test "poll requests are bounded and have distinct descriptors" {
@@ -123,8 +129,8 @@ test "poll requests are bounded and have distinct descriptors" {
 test "daemon signal names and wait status classification" {
     try testing.expectEqual(@as(u8, 1), sys.unix.daemon.signalNumber("SIGHUP").?);
     try testing.expectEqualStrings("TERM", sys.unix.daemon.signalName("term").?);
-    try testing.expectError(error.UncatchableSignal, sys.unix.daemon.setup(&.{"KILL"}));
-    try testing.expectError(error.DuplicateSignal, sys.unix.daemon.setup(&.{ "HUP", "SIGHUP" }));
+    try testing.expectError(error.UncatchableSignal, sys.unix.daemon.setup(testing.allocator, &.{"KILL"}));
+    try testing.expectError(error.DuplicateSignal, sys.unix.daemon.setup(testing.allocator, &.{ "HUP", "SIGHUP" }));
     const exited = sys.unix.daemon.statusFromWait(23 << 8);
     try testing.expectEqual(@as(i32, 23), sys.unix.daemon.statusCode(exited));
     const signaled = sys.unix.daemon.statusFromWait(15);
@@ -171,6 +177,8 @@ test "mount options follow XSH's operation priority" {
     try testing.expect(spec.bind);
     try testing.expect(spec.recursive);
     try testing.expect(spec.propagation != 0);
+    try testing.expectEqual(@as(usize, 4096), sys.linux.mount.ms.bind);
+    try testing.expectEqual(@as(usize, 1 << 18), sys.linux.mount.ms.private);
     try testing.expectEqual(@as(usize, 1), sys.linux.mount.ms.rdonly & spec.flags);
     try testing.expectEqual(@as(usize, 1), spec.data.items.len);
 

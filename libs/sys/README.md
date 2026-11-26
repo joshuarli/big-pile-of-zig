@@ -32,8 +32,10 @@ test reference; no source from it is imported.
   prlimit calls, policy/ioprio/affinity names and packing. `confinement`
   validates the paths a Landlock plan declares before the ruleset is built.
 
-Every syscall entry point returns `error.UnsupportedPlatform` off Linux.
-Wire decoders and record parsers run on every host.
+Supported targets are macOS arm64 (portable wire decoders and record parsers)
+and Linux aarch64 and x86_64 (the full surface). Every syscall entry point
+returns `error.UnsupportedPlatform` on other targets; this is the named
+fallback for the portable subset rather than an untested mechanism.
 
 ## Tests
 

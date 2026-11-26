@@ -89,7 +89,9 @@ pub fn detectSignature(bytes: []const u8) Signature {
     if (bytes.len >= 0x40 and bytes[0x1fe] == 0x55 and bytes[0x1ff] == 0xaa and
         (std.mem.eql(u8, bytes[0x36..0x3b], "FAT12") or std.mem.eql(u8, bytes[0x36..0x3b], "FAT16") or
         std.mem.eql(u8, bytes[0x52..0x57], "FAT32"))) return .vfat;
-    if (bytes.len >= 0x1000 and std.mem.eql(u8, bytes[0xff6..0xffc], "SWAP")) return .swap;
+    if (bytes.len >= 0x1000 and
+        (std.mem.eql(u8, bytes[0xff2..0xffc], "SWAP-SPACE") or
+        std.mem.eql(u8, bytes[0xff4..0xffe], "SWAPSPACE2"))) return .swap;
     return .none;
 }
 

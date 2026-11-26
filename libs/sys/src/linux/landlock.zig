@@ -50,7 +50,8 @@ pub fn abi() Error!u8 {
     if (builtin.os.tag != .linux) return error.UnsupportedPlatform;
     const rc = std.os.linux.syscall4(std.os.linux.SYS.landlock_create_ruleset, 0, 0, 1, 0);
     if (std.posix.errno(rc) != .SUCCESS) return error.SystemCallFailed;
-    const value: u8 = @truncate(rc);
+    if (rc > std.math.maxInt(u8)) return error.SystemCallFailed;
+    const value: u8 = @intCast(rc);
     if (value < required_abi) return error.AbiTooOld;
     return value;
 }

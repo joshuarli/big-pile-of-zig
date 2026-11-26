@@ -168,6 +168,7 @@ pub fn privileges(alloc: std.mem.Allocator) Error!Privileges {
     status.permitted = proc_status.permitted;
     status.inheritable = proc_status.inheritable;
     const bits = prctl(prctl_option.get_securebits, 0, 0, 0, 0) catch return error.SystemCallFailed;
+    if (bits < 0 or bits > std.math.maxInt(u32)) return error.SystemCallFailed;
     const nnp = prctl(prctl_option.get_no_new_privs, 0, 0, 0, 0) catch return error.SystemCallFailed;
     return .{
         .status = status,
