@@ -102,15 +102,6 @@ Next: 73
 - **Fix with:** reference-parity
 - **Effort:** L
 
-### BPOZ-36 · P2 · Strict JSON with XSH policies and JSON Lines streaming is missing
-
-- **Area:** XSH campaign M1
-- **Where:** xsh@88c37ad:src/modules/json.rs; xsh@88c37ad:src/modules/codec.rs; xsh@88c37ad:src/modules/codec/sequence.rs; xsh@88c37ad:tests/xsh/stdlib/json.xsh; xsh@88c37ad:tests/xsh/stdlib/codec-sequences.xsh
-- **Problem:** XSH needs strict JSON encode and decode with duplicate-key rejection, numeric range rules, resource budgets, structured errors and incremental JSON Lines. libs/json5 is a different language and cannot stand in.
-- **Recommendation:** Create libs/json over std.json's scanner with an event and sink interface (no intermediate generic tree), XSH's duplicate and numeric policies, budgets and a JSON Lines reader. Acceptance: ported json and codec-sequences cases pass; a malformed later JSON Lines record fails after earlier records were delivered; JSONTestSuite cases match strict expectations.
-- **Fix with:** reference-parity
-- **Effort:** M
-
 ### BPOZ-37 · P2 · YAML 1.2 with bounded multi-document streaming is missing
 
 - **Area:** XSH campaign M1
