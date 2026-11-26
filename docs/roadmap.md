@@ -156,7 +156,7 @@ close first.
 | BPOZ-12 native Linux gates | — |
 | BPOZ-27 gate harness and M0 gate | BPOZ-5, BPOZ-25, BPOZ-26 |
 
-**M1 — local interpreter substrate.** Status: open. Gate: BPOZ-51.
+**M1 — local interpreter substrate.** Status: done. Gate: BPOZ-51.
 
 | Ticket | After |
 | --- | --- |
