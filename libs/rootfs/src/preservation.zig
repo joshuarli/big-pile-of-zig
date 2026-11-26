@@ -3,6 +3,7 @@
 //! pathname is resolved here. `copy` moves logical bytes and punches the
 //! source's holes on the destination before applying metadata.
 const std = @import("std");
+const builtin = @import("builtin");
 const metadata = @import("metadata.zig");
 const xattr = @import("xattr.zig");
 const acl = @import("acl.zig");
@@ -44,6 +45,14 @@ pub fn deinit(allocator: std.mem.Allocator, captured: metadata.Metadata) void {
     if (captured.holes.len != 0) allocator.free(@constCast(captured.holes));
 }
 
+fn statFd(fd: std.posix.fd_t, buf: *std.c.Stat) bool {
+    if (builtin.os.tag == .linux) {
+        const AT_EMPTY_PATH: u32 = 0x1000;
+        return std.c.fstatat(fd, "", buf, AT_EMPTY_PATH) == 0;
+    }
+    return std.c.fstat(fd, buf) == 0;
+}
+
 /// Captures xattrs, ACL, timestamps, mode, owner and sparse holes from `fd`.
 /// Every returned slice is allocated with `allocator`.
 pub fn capture(allocator: std.mem.Allocator, io: Io, fd: std.posix.fd_t) !metadata.Metadata {
@@ -55,7 +64,7 @@ pub fn capture(allocator: std.mem.Allocator, io: Io, fd: std.posix.fd_t) !metada
     const holes = try sparse.capture(allocator, fd, info.size);
     errdefer allocator.free(@constCast(holes));
     var stat_buf: std.c.Stat = undefined;
-    if (std.c.fstat(fd, &stat_buf) != 0) return error.MetadataUnavailable;
+    if (!statFd(fd, &stat_buf)) return error.MetadataUnavailable;
     return .{
         .xattrs = xattrs,
         .aces = acl_meta.aces,
@@ -73,7 +82,7 @@ pub fn capture(allocator: std.mem.Allocator, io: Io, fd: std.posix.fd_t) !metada
 
 fn sameOwner(captured: metadata.Metadata, fd: std.posix.fd_t) bool {
     var stat_buf: std.c.Stat = undefined;
-    if (std.c.fstat(fd, &stat_buf) != 0) return false;
+    if (!statFd(fd, &stat_buf)) return false;
     return @as(u32, @intCast(stat_buf.uid)) == captured.uid and @as(u32, @intCast(stat_buf.gid)) == captured.gid;
 }
 

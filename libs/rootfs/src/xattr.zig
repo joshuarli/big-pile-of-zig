@@ -86,7 +86,9 @@ pub const Target = struct {
     fn leafPath(self: Target, buf: []u8) Error![:0]const u8 {
         if (self.parent_fd == null) return error.InvalidPath;
         if (builtin.os.tag == .linux) {
-            return std.fmt.bufPrintZ(buf, "/proc/self/fd/{d}/{s}", .{ self.fd, self.leaf }) catch error.InvalidPath;
+            const written = std.fmt.bufPrint(buf, "/proc/self/fd/{d}/{s}", .{ self.fd, self.leaf }) catch return error.InvalidPath;
+            buf[written.len] = 0;
+            return buf[0..written.len :0];
         }
         if (std.c.fcntl(self.fd, darwin.F_GETPATH, buf.ptr) != 0) return error.InvalidPath;
         const len = std.mem.indexOfScalar(u8, buf, 0) orelse return error.InvalidPath;
@@ -212,7 +214,8 @@ pub const Target = struct {
         if (builtin.os.tag == .linux) {
             var dummy: [1]u8 = undefined;
             const ptr: [*]u8 = if (query and buf.len == 0) &dummy else buf.ptr;
-            const rc = self.listRawCall(ptr, ptr.len);
+            const len: usize = if (query and buf.len == 0) 1 else buf.len;
+            const rc = self.listRawCall(ptr, len);
             const err = linux.errno(rc);
             if (err == .RANGE) return null;
             _ = try linuxCheck(rc, .read);
@@ -248,7 +251,7 @@ pub const Target = struct {
 
 var linux_dummy: [1]u8 = undefined;
 
-fn linuxFlags(mode: Mode) Error!usize {
+fn linuxFlags(mode: Mode) usize {
     return switch (mode) {
         .upsert => 0,
         .create => 1,
