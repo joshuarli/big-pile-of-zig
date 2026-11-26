@@ -10,7 +10,10 @@ create and keep policies are ported from
 - `Root.open` opens a trusted root directory descriptor. All later lookups
   are relative to it and confined by the kernel: `openat2` with
   `RESOLVE_BENEATH | RESOLVE_NO_MAGICLINKS` on Linux 5.6+, and `openat` with
-  `O_RESOLVE_BENEATH` on macOS 26+. There is no prefix-string check.
+  `O_RESOLVE_BENEATH` on macOS 26+. There is no prefix-string check. The Linux
+  bits are the `how->resolve` values from `include/uapi/linux/openat2.h`:
+  `RESOLVE_BENEATH` is `0x08`, while `0x01` is `RESOLVE_NO_XDEV`, which does
+  not confine same-device symlinks.
 - `Root.openFile`, `stat`, `mkdir`, `rename`, `unlink`, `removeDir`, `symLink`
   and `readLink` operate on confined parent descriptors. Mutation paths
   additionally refuse symlinks in parent components, as XSH does. Absolute
@@ -64,6 +67,12 @@ create and keep policies are ported from
 
 - `root_test.zig` plants a symlink to a file outside the root and races a
   swapper against confined opens; no successful open may read outside bytes.
+  Its Linux-only symlink case checks that read, write, create and stat refuse
+  a path whose ordinary symlink leaves the root while the same operations keep
+  working through a symlink that stays inside; it prints an explicit skip on
+  macOS, where `O_RESOLVE_BENEATH` already decides those lookups.
+- `confine.zig` pins all six UAPI resolve values and the exact `openat2` mask,
+  so a neighbouring constant drifting into the mask fails the unit lane.
 - `publication_test.zig` sweeps every fault site with `libs/shakedown` over
   zio's `std.Io` and checks that the destination is always old or new.
 - `xsh_contract.zig` replays the seventeen cases recorded under

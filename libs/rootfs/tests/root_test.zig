@@ -1,5 +1,6 @@
 //! Confinement and descriptor-relative operation acceptance on real files.
 const std = @import("std");
+const builtin = @import("builtin");
 const rootfs = @import("rootfs");
 const Root = rootfs.Root;
 const testing = std.testing;
@@ -185,4 +186,61 @@ test "rooted mkdir rename unlink and link operations" {
     try std.testing.expect(!inside.root.exists(testing.io, "link"));
     try inside.root.removeDir(testing.io, "a/b/c");
     try std.testing.expect(!inside.root.exists(testing.io, "a/b/c"));
+}
+
+test "Linux confined symlinks stay usable and escaping symlinks are refused" {
+    if (builtin.os.tag != .linux) {
+        std.debug.print(
+            "SKIP: Linux openat2 RESOLVE_BENEATH confinement case; host is {s} (macOS uses O_RESOLVE_BENEATH in the planted-symlink case above)\n",
+            .{@tagName(builtin.os.tag)},
+        );
+        return;
+    }
+    const alloc = testing.allocator;
+    var inside = try fixture(alloc);
+    defer inside.deinit(alloc);
+    var outside = std.testing.tmpDir(.{});
+    defer outside.cleanup();
+    const outside_abs = try realPath(alloc, &outside);
+    defer alloc.free(outside_abs);
+
+    try outside.dir.writeFile(testing.io, .{ .sub_path = "secret.txt", .data = "SECRET" });
+    try inside.root.mkdir(testing.io, "real", false, 0o700);
+    try inside.root.write(testing.io, "real/file.txt", "INSIDE", 0o600);
+    try inside.root.symLink(testing.io, outside_abs, "escape");
+    try inside.root.symLink(testing.io, "real", "ok");
+
+    try std.testing.expect(openRefused(inside.root, "escape/secret.txt"));
+    const inside_read = try content(alloc, inside.root, testing.io, "ok/file.txt");
+    defer alloc.free(inside_read);
+    try std.testing.expectEqualStrings("INSIDE", inside_read);
+
+    const stat_refused = blk: {
+        _ = inside.root.stat(testing.io, "escape/secret.txt") catch |err| break :blk isRefusal(err);
+        break :blk false;
+    };
+    try std.testing.expect(stat_refused);
+    const inside_stat = try inside.root.stat(testing.io, "ok/file.txt");
+    try std.testing.expectEqual(@as(u64, 6), inside_stat.size);
+
+    const write_refused = blk: {
+        inside.root.write(testing.io, "escape/written.txt", "PWN", 0o600) catch |err| break :blk isRefusal(err);
+        break :blk false;
+    };
+    try std.testing.expect(write_refused);
+    try std.testing.expectError(error.FileNotFound, outside.dir.statFile(testing.io, "written.txt", .{}));
+    try inside.root.write(testing.io, "ok/written.txt", "OK", 0o600);
+    const inside_write = try content(alloc, inside.root, testing.io, "ok/written.txt");
+    defer alloc.free(inside_write);
+    try std.testing.expectEqualStrings("OK", inside_write);
+
+    const create_refused = blk: {
+        var file = inside.root.createFile("escape/created.txt", false, 0o600) catch |err| break :blk isRefusal(err);
+        file.close(testing.io);
+        break :blk false;
+    };
+    try std.testing.expect(create_refused);
+    var created = try inside.root.createFile("ok/created.txt", false, 0o600);
+    defer created.close(testing.io);
+    try std.testing.expect(inside.root.exists(testing.io, "ok/created.txt"));
 }
