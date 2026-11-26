@@ -35,6 +35,19 @@ These are settled. Do not reopen them during the campaign.
   there. Opening a pull request outside `joshuarli` and `laputa-systems` needs the
   owner's approval for that pull request.
 
+## Foundation qualification status
+
+The M0–M4 statuses below record implementation and gate wiring, not production
+qualification. The review of `4626b36e` found concrete defects in rooted
+filesystem confinement, process deadlines, the Linux netlink surface, bounded
+operation ownership, TLS 1.2 record construction and protection, SSH rekey
+interoperability, exported-package completeness and gate scenarios. BPOZ-73
+through BPOZ-83 are the focused repair campaign for those findings; the XSH
+interpreter port stays paused until they are resolved on supported native
+targets. Native crypto production approval (BPOZ-11) is a separate, explicit
+owner step. A milestone being "done" never means its advertised contract was
+verified on every supported platform or by an independent peer.
+
 ## Working the campaign
 
 "Continue the campaign" means this loop:
