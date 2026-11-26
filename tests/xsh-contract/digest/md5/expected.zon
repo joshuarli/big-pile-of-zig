@@ -1,0 +1,9 @@
+.{
+    .origin = "tests/xsh/stdlib/hash.xsh::test_hash_digests_checksums_and_digest_methods",
+    .status = 0,
+    .stdout_hex = "6d64352039303031353039383363643234666230643639363366376432386531376637320a",
+    .stderr_hex = "",
+    .effects = .{
+        .{ .path = "effects/digest.txt", .content_hex = "6d64352039303031353039383363643234666230643639363366376432386531376637320a" },
+    },
+}

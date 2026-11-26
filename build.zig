@@ -38,6 +38,7 @@ pub fn build(b: *std.Build) void {
     const component = b.step("test-component", "Cross-module contract tests");
     const integration = b.step("test-integration", "Multi-module integration tests");
     const e2e = b.step("test-e2e", "End-to-end offline workflows");
+    const xsh_contract = b.step("test-xsh-contract", "Replay recorded XSH contract cases");
     const lint = b.step("lint", "Lint maintained first-party sources with the locally built ziglint");
     const docs = b.step("docs", "Generate offline API documentation with local docgen and zigdoc");
     const bench = b.step("bench", "Run benchmarks for all selected packages");
@@ -110,6 +111,17 @@ pub fn build(b: *std.Build) void {
         const selection = module_filter orelse "all packages";
         step.dependOn(&b.addFail(b.fmt("{s}: no compatible work for {s}", .{ step.name, selection })).step);
     }
+
+    const xsh_contract_test = b.addTest(.{
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tests/xsh-contract/pilot_test.zig"),
+            .target = target,
+            .optimize = optimize,
+        }),
+    });
+    const run_xsh_contract = b.addRunArtifact(xsh_contract_test);
+    run_xsh_contract.setCwd(b.graph.cwdRelativePath("."));
+    xsh_contract.dependOn(&run_xsh_contract.step);
 
     const tool_args = .{ .target = b.graph.host, .optimize = std.builtin.Optimize.fast };
     const lint_exe = b.dependency("ziglint", tool_args).artifact("ziglint");

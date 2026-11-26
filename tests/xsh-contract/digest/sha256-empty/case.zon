@@ -1,0 +1,6 @@
+.{
+    .origin = "tests/xsh/stdlib/hash.xsh::test_hash_verify_file_policy",
+    .effects = .{
+        "effects/digest.txt",
+    },
+}
