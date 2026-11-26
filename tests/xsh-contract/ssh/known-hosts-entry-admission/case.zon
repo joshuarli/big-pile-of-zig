@@ -1,0 +1,4 @@
+.{
+    .origin = "docs/ssh.md::Trust",
+    .effects = .{},
+}

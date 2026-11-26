@@ -44,6 +44,40 @@ const cases = [_]Case{
         .origin = "src/modules/ssh.rs::config_from_options::agent_identity_requires_a_sha256_fingerprint",
         .stdout = "invalid fingerprint: fingerprint must start with SHA256:\n",
     },
+    .{
+        .name = "known-hosts-entry-admission",
+        .origin = "docs/ssh.md::Trust",
+        .stdout =
+            "wildcard accepted\n" ++
+            "negation accepted\n" ++
+            "port accepted\n" ++
+            "revoked accepted\n" ++
+            "hashed trust-material\n" ++
+            "authority trust-material\n" ++
+            "malformed trust-material\n" ++
+            "empty accepted\n",
+    },
+    .{
+        .name = "known-hosts-trust-required",
+        .origin = "tests/xsh/ssh-connect.xsh::test_ssh_connect_requires_exactly_one_trust_and_identity",
+        .stdout =
+            "negation-only accepted\n" ++
+            "empty-pattern trust-material\n" ++
+            "unknown-marker trust-material\n" ++
+            "type-mismatch trust-material\n" ++
+            "revoked-list accepted\n" ++
+            "no-trust options\n" ++
+            "both-trust options\n",
+    },
+    .{
+        .name = "explicit-fingerprint-admission",
+        .origin = "docs/ssh.md::Trust",
+        .stdout =
+            "pin accepted\n" ++
+            "pin trust-material\n" ++
+            "pin trust-material\n" ++
+            "pin trust-material\n",
+    },
 };
 
 fn readExpected(alloc: std.mem.Allocator, name: []const u8) !Expected {
@@ -107,4 +141,73 @@ test "Zig identity admission agrees with the recorded options cases" {
     try testing.expectError(error.InvalidIdentity, ssh.userauth.validateIdentity(null, null, null));
     try testing.expect(!ssh.userauth.validIdentityFingerprint("not-a-fingerprint"));
     try testing.expect(ssh.userauth.validIdentityFingerprint(fp));
+}
+
+fn readInput(alloc: std.mem.Allocator, case_name: []const u8, file_name: []const u8) ![]u8 {
+    const path = try std.fmt.allocPrint(
+        alloc,
+        "tests/xsh-contract/ssh/{s}/inputs/{s}",
+        .{ case_name, file_name },
+    );
+    defer alloc.free(path);
+    return std.Io.Dir.cwd().readFileAlloc(testing.io, path, alloc, .limited(1024 * 1024));
+}
+
+test "Zig known_hosts admission agrees with the recorded XSH entry cases" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    const strict = ssh.xsh_trust;
+    const admitted = [_][]const u8{ "wildcard", "negation", "port", "revoked", "empty" };
+    for (admitted) |name| {
+        const text = try readInput(alloc, "known-hosts-entry-admission", name);
+        _ = try strict.KnownHosts.parse(text);
+    }
+    const refused = [_]struct { name: []const u8, expected: anyerror }{
+        .{ .name = "hashed", .expected = error.HashedHost },
+        .{ .name = "authority", .expected = error.CertificateAuthority },
+        .{ .name = "malformed", .expected = error.MalformedBase64 },
+    };
+    for (refused) |case| {
+        const text = try readInput(alloc, "known-hosts-entry-admission", case.name);
+        try testing.expectError(case.expected, strict.KnownHosts.parse(text));
+    }
+
+    const negation_only = try readInput(alloc, "known-hosts-trust-required", "negation-only");
+    var no_entry = try strict.KnownHosts.parse(negation_only);
+    defer no_entry.deinit(alloc);
+    const listed_key =
+        "AAAAC3NzaC1lZDI1NTE5AAAAIFzu4/7O/AmZcTgP0RyO7KzAKzQZc8nlc21X4pmVDd2y";
+    var decoded: [1024]u8 = undefined;
+    const blob_len = std.base64.standard.Decoder.calcSizeForSlice(listed_key) catch unreachable;
+    try std.base64.standard.Decoder.decode(decoded[0..blob_len], listed_key);
+    try testing.expectEqual(
+        strict.Decision.unknown,
+        try no_entry.judge("bad.example", 22, decoded[0..blob_len]),
+    );
+
+    const revoked_list = try readInput(alloc, "known-hosts-trust-required", "revoked-list");
+    var revoked = try strict.KnownHosts.parse(revoked_list);
+    defer revoked.deinit(alloc);
+    try testing.expectEqual(
+        strict.Decision.revoked,
+        try revoked.judge("example.com", 22, decoded[0..blob_len]),
+    );
+}
+
+test "Zig fingerprint admission agrees with the recorded XSH pin cases" {
+    const strict = ssh.xsh_trust;
+    const valid = "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+    try testing.expectEqualStrings(
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        try strict.parsePin(valid),
+    );
+    const invalid = [_][]const u8{
+        "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "not-a-fingerprint",
+    };
+    for (invalid) |pin| {
+        try testing.expectError(error.InvalidFingerprint, strict.parsePin(pin));
+    }
 }
