@@ -219,15 +219,6 @@ Next: 73
 - **Fix with:** none
 - **Effort:** L
 
-### BPOZ-60 · P3 · No trust layer implements XSH root loading, SPKI blocking and root-change admission
-
-- **Area:** XSH campaign M3
-- **Where:** xsh@88c37ad:crates/xsh-net/src/trust.rs; xsh@88c37ad:docs/SPEC.md; xsh@88c37ad:tests/xsh/stdlib/net_trust.xsh
-- **Problem:** XSH loads roots strictly, applies Linux root-selection rules and the Laputa SPKI block policy, snapshots roots and policy, and rejects new admissions after a change while admitted transfers finish.
-- **Recommendation:** Create libs/trust above libs/tls for the Linux and portable paths. Acceptance: ported net_trust cases pass; a blocked SPKI is rejected; a root-file change rejects the next admission and lets an in-flight transfer finish.
-- **Fix with:** reference-parity
-- **Effort:** L
-
 ### BPOZ-61 · P3 · macOS platform certificate verification is missing
 
 - **Area:** XSH campaign M3
