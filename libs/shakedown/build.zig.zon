@@ -1,0 +1,17 @@
+.{
+    .name = .shakedown,
+    .version = "0.1.0",
+    .fingerprint = 0xfb25f6208f1c70f,
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{
+        .zio = .{ .path = "../../vendor/zio" },
+    },
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+        "tests",
+        "README.md",
+        "LICENSE",
+    },
+}
