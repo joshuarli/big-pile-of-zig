@@ -107,6 +107,27 @@ retain evidence tied to the exact integrated revision has this shape:
    artifact's compiler/target to match the pinned bundle before a job can be
    considered qualifying evidence.
 
+## Known gaps on Linux
+
+- The M1 `fs-tool` consumer sets an extended attribute named `bpoz.gate`. Linux
+  rejects an unprefixed xattr namespace with `ENOTSUP` (`error: Unsupported` at
+  `libs/rootfs/src/xattr.zig:276` via `fsetxattr` at `xattr.zig:157`, called
+  from `tests/gates/M1/fs-tool/src/main.zig:70`); macOS accepts the name. This
+  is a gate-consumer portability defect, not an isolation failure, and M1 is
+  recorded as `fail` rather than hidden or skipped. The fix is tracked in
+  BPOZ-85, which owns `tests/gates/M1/fs-tool/**`, and the M1 gate must be
+  re-qualified on native linux/arm64 after that fix lands.
+- The `walk` unit lane's invalid-UTF-8 names case fails on native Linux with a
+  null value (BPOZ-84). It remains in the `tests` profile so the failure stays
+  visible.
+- The HTTP fuzz mutation lane can report a model mismatch and still exit zero
+  (BPOZ-21). This lane records the corpus lane's own exit status; the mutation
+  defect remains a separate open finding.
+- Native x86_64 is not available on this Apple Silicon host. Rosetta kills
+  every compiler invocation, so the emulated `linux/amd64` helper invocation is
+  recorded as eight `unavailable` profiles with zero executed lanes, not as a
+  pass.
+
 ## Recorded evidence
 
 The retained run and its exact counts are in `results.json` beside this
