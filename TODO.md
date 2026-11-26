@@ -66,15 +66,6 @@ Next: 73
 - **Fix with:** architect
 - **Effort:** M
 
-### BPOZ-29 · P2 · Donor imports have no repeatable procedure or provenance record
-
-- **Area:** XSH campaign M1
-- **Where:** provenance.json (third_party_inputs); docs/provenance.md; docs/roadmap.md (Donor code); scripts/check.sh
-- **Problem:** About thirty donor repositories will be imported across sessions. Without one procedure, imports differ in what they keep, how licenses and fixtures are recorded, and whether the donor's own tests were run first.
-- **Recommendation:** Add a donors array to provenance.json (name, url, commit, license, notices, destination, included and excluded paths, fixture budget) and scripts/import-donor.py that fetches the pinned commit into .work/imports, copies only included paths and verifies license files. Make scripts/check.sh fail when a donor destination lacks its license or provenance entry. Acceptance: importing deatil/zig-sm3 twice yields an identical tree, and removing its LICENSE fails ./zig build check.
-- **Fix with:** none
-- **Effort:** S
-
 ### BPOZ-30 · P2 · Fault injection and deterministic test utilities are missing for failure-path qualification
 
 - **Area:** XSH campaign M1
