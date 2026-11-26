@@ -164,6 +164,11 @@ The `ssh` cases under `tests/xsh-contract/ssh` are replayed by the same unit
 lane: they record explicit identity-option admission, path types, and agent
 fingerprint parsing at XSH `88c37ad`, while the agent socket and key-file
 permission cases run against real fixtures in `test/agent_auth_test.zig`.
+The `exec-certainty-*`, `session-opaque-handle` and `exec-command-string-not-argv`
+cases port the certainty wire spelling, session capability and command-string
+observations from `tests/xsh/ssh-connect.xsh`, `ssh-session.xsh` and
+`ssh-exec.xsh`; the same unit lane checks the Zig submission, poisoning and
+capture-bound semantics against them.
 The `known_hosts` cases also replay recorded entry admission, the required
 trust choice and explicit fingerprint spelling through `libs/ssh`'s strict
 trust module; wildcard, negation, port and revocation decisions are ported

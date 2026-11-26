@@ -934,6 +934,8 @@ pub fn SshzImpl(role: Role) type {
     return struct {
         const Self = @This();
 
+        const ChannelRequestStatus = @import("client_session.zig").ExecRequestStatus;
+
         session: sessionType(role),
         iostate_rd: IoState(role),
         iostate_wr: IoState(role),
@@ -1673,7 +1675,10 @@ pub fn SshzImpl(role: Role) type {
                         std.crypto.secureZero(u8, self.iobuf_wr[0..self.wr_nbytes]);
                         self.wr_nbytes = 0;
                         self.wr_off = 0;
-                        if (role == .Client) self.session.completeAutoExecWrite();
+                        if (role == .Client) {
+                            self.session.completeAutoExecWrite();
+                            self.session.completeChannelRequestWrite();
+                        }
                         switch (iotype.next_state) {
                             .GlobalRequestWriteComplete => {
                                 if (role == .Client) {
@@ -2213,6 +2218,66 @@ pub fn SshzImpl(role: Role) type {
             return switch (role) {
                 .Client => self.session.sendChannelWindowChange(channel_id, cols, rows, width_px, height_px),
                 .Server => IoError.UnimplementedService,
+            };
+        }
+
+        /// Frames one `exec` request on an established manual session channel.
+        /// `want_reply` correlates an explicit rejection (`NotSubmitted`) with
+        /// this request. NUL commands are refused before framing.
+        pub fn sendChannelExecRequest(self: *Self, channel_id: u32, command: []const u8, want_reply: bool) SshzError!void {
+            try self.gateApplicationInitiation();
+            return switch (role) {
+                .Client => self.session.sendChannelExecRequest(self, channel_id, command, want_reply) catch |err| {
+                    self.latchKeyLifetimeError(err);
+                    return err;
+                },
+                .Server => IoError.UnimplementedService,
+            };
+        }
+
+        /// Frames one `env` request before exec. The caller admits the name and
+        /// value first; a rejection proves the command was not submitted.
+        pub fn sendChannelEnvRequest(self: *Self, channel_id: u32, name: []const u8, value: []const u8) SshzError!void {
+            try self.gateApplicationInitiation();
+            return switch (role) {
+                .Client => self.session.sendChannelEnvRequest(self, channel_id, name, value) catch |err| {
+                    self.latchKeyLifetimeError(err);
+                    return err;
+                },
+                .Server => IoError.UnimplementedService,
+            };
+        }
+
+        /// Sends one remote signal request with no reply. A repeated TERM for
+        /// the same channel is a no-op; an empty or oversized name is refused.
+        pub fn sendChannelSignal(self: *Self, channel_id: u32, name: []const u8) SshzError!void {
+            try self.gateApplicationInitiation();
+            return switch (role) {
+                .Client => self.session.sendChannelSignal(self, channel_id, name) catch |err| {
+                    self.latchKeyLifetimeError(err);
+                    return err;
+                },
+                .Server => IoError.UnimplementedService,
+            };
+        }
+
+        /// Value-owned observation of a reply-requesting env/exec request.
+        pub fn channelRequestStatus(self: *const Self, channel_id: u32) ?ChannelRequestStatus {
+            return switch (role) {
+                .Client => self.session.channelRequestStatus(channel_id),
+                .Server => null,
+            };
+        }
+
+        /// Releases a finished request slot so a later, distinct request on the
+        /// same channel can be observed. Pending observations are not released.
+        pub fn clearChannelRequest(self: *Self, channel_id: u32) SshzError!void {
+            if (self.terminated) return IoError.SessionTerminated;
+            return switch (role) {
+                .Client => {
+                    self.session.clearChannelRequest(channel_id);
+                },
+                .Server => return IoError.UnimplementedService,
             };
         }
 

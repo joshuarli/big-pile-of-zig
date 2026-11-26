@@ -1,0 +1,8 @@
+.{
+    .origin = "tests/xsh/ssh-connect.xsh::ssh_certainty_displays_as_its_wire_string",
+    .status = 0,
+    .stdout_hex = "6e6f742d7375626d69747465640a6365727461696e7479206e6f742d7375626d69747465640a",
+    .stderr_hex = "",
+    .effects = .{
+    },
+}

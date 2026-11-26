@@ -1,0 +1,4 @@
+.{
+    .origin = "tests/xsh/ssh-connect.xsh::ssh_certainty_displays_as_its_wire_string",
+    .effects = .{},
+}

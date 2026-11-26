@@ -25,7 +25,9 @@ const Expected = struct {
 const Case = struct {
     name: []const u8,
     origin: []const u8,
+    status: i32 = 0,
     stdout: []const u8,
+    stderr: []const u8 = "",
 };
 
 const cases = [_]Case{
@@ -78,6 +80,26 @@ const cases = [_]Case{
             "pin trust-material\n" ++
             "pin trust-material\n",
     },
+    .{
+        .name = "exec-certainty-wire",
+        .origin = "tests/xsh/ssh-connect.xsh::ssh_certainty_displays_as_its_wire_string",
+        .stdout = "not-submitted\ncertainty not-submitted\n",
+    },
+    .{
+        .name = "exec-certainty-accessor",
+        .origin = "tests/xsh/ssh-connect.xsh::ssh_certainty_field_and_accessor_agree",
+        .stdout = "agree\npure-not-submitted\n",
+    },
+    .{
+        .name = "session-opaque-handle",
+        .origin = "tests/xsh/ssh-session.xsh::ssh_session_cannot_be_built_from_a_record",
+        .stdout = "",
+    },
+    .{
+        .name = "exec-command-string-not-argv",
+        .origin = "tests/xsh/ssh-exec.xsh::ssh_exec_reports_status_and_output",
+        .stdout = "",
+    },
 };
 
 fn readExpected(alloc: std.mem.Allocator, name: []const u8) !Expected {
@@ -122,12 +144,15 @@ test "recorded ssh cases load with their origin, status and output" {
     for (cases) |wanted| {
         const observed = try readExpected(alloc, wanted.name);
         try testing.expectEqualStrings(wanted.origin, observed.origin);
-        try testing.expectEqual(@as(i32, 0), observed.status);
+        try testing.expectEqual(wanted.status, observed.status);
         try testing.expectEqualStrings(
             wanted.stdout,
             try decodeHex(alloc, observed.stdout_hex),
         );
-        try testing.expectEqual(@as(usize, 0), (try decodeHex(alloc, observed.stderr_hex)).len);
+        try testing.expectEqualStrings(
+            wanted.stderr,
+            try decodeHex(alloc, observed.stderr_hex),
+        );
     }
 }
 
@@ -209,4 +234,38 @@ test "Zig fingerprint admission agrees with the recorded XSH pin cases" {
     for (invalid) |pin| {
         try testing.expectError(error.InvalidFingerprint, strict.parsePin(pin));
     }
+}
+
+test "Zig certainty spelling agrees with the recorded XSH wire strings" {
+    const certainty = ssh.exec.Certainty;
+    try testing.expectEqualStrings("not-submitted", certainty.not_submitted.wireName());
+    try testing.expectEqualStrings("submitted", certainty.submitted.wireName());
+
+    var session = ssh.exec.Session.init(testing.allocator, 1024, ssh.exec.default_cleanup_ticks);
+    defer session.deinit();
+    try testing.expectEqual(certainty.not_submitted, session.certainty());
+    try testing.expect(session.begin(.{ .command = "true" }) == null);
+    try testing.expectEqual(certainty.not_submitted, session.certainty());
+    const refused = session.noteFailure(error.Options);
+    try testing.expectEqual(certainty.not_submitted, refused.certainty);
+}
+
+test "Zig one-command-per-session agrees with the recorded opaque session cases" {
+    var session = ssh.exec.Session.init(testing.allocator, 1024, ssh.exec.default_cleanup_ticks);
+    defer session.deinit();
+    try testing.expect(session.begin(.{ .command = "printf hello" }) == null);
+    try testing.expectEqual(error.Busy, session.begin(.{ .command = "true" }).?.kind);
+    try testing.expectEqual(@as(u64, 1), session.submissionCount());
+    session.markFramed();
+    session.noteTerminal(.{ .status = 0 });
+    try testing.expect(session.usable());
+}
+
+test "Zig command admission agrees with the recorded exec call shape" {
+    try testing.expect(ssh.exec.validateRequest(.{ .command = "printf 'hello'" }));
+    try testing.expect(!ssh.exec.validateRequest(.{ .command = "printf a\x00b" }));
+    var session = ssh.exec.Session.init(testing.allocator, 1024, ssh.exec.default_cleanup_ticks);
+    defer session.deinit();
+    try testing.expectEqual(error.Options, session.begin(.{ .command = "printf a\x00b" }).?.kind);
+    try testing.expectEqual(@as(u64, 0), session.submissionCount());
 }
