@@ -61,6 +61,7 @@ if [ "$mode" = verify ]; then
         sh /src-ro/scripts/verify-linux-container-inner.sh
 else
     "$docker" run --rm --platform "linux/$arch" --security-opt seccomp=unconfined \
+        --cap-add=SYS_ADMIN --cap-add=NET_ADMIN \
         -e "VERIFY_EXECUTION=$execution" \
         -v "$source:/src-ro:ro" -v "$outdir:/out" \
         alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2 \
