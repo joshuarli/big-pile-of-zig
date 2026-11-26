@@ -112,6 +112,12 @@ pub fn build(b: *std.Build) !void {
         "src/trace_off_test.zig",
         "src/policy_test.zig",
         "test/malformed.zig",
+        "src/agent.zig",
+        "src/key_file.zig",
+        "src/agent_client.zig",
+        "src/userauth.zig",
+        "test/agent_auth_test.zig",
+        "test/xsh_contract.zig",
     }) |root| {
         const test_mod = b.createModule(.{
             .root_source_file = b.path(root),
@@ -124,6 +130,11 @@ pub fn build(b: *std.Build) !void {
         });
         test_mod.addOptions("sshz_build_options", options);
         const tests = b.addTest(.{ .root_module = test_mod, .test_runner = test_runner });
-        test_step.dependOn(&b.addRunArtifact(tests).step);
+        const run = b.addRunArtifact(tests);
+        if (std.mem.eql(u8, root, "test/xsh_contract.zig")) {
+            run.setCwd(b.path("../.."));
+        }
+        run.has_side_effects = true;
+        test_step.dependOn(&run.step);
     }
 }

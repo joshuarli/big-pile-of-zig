@@ -10,6 +10,7 @@ const ServerSessionState = @import("server_session.zig").SessionState;
 pub const BufferError = @import("buffer.zig").BufferError;
 pub const BufferReader = @import("buffer.zig").BufferReader;
 pub const BufferWriter = @import("buffer.zig").BufferWriter;
+const signer_seam = @import("signer.zig");
 
 /// The version this build reports, from `-Dversion`. A release build feeds
 /// it from the tag; otherwise it is the version declared in `build.zig.zon`.
@@ -990,6 +991,11 @@ pub fn SshzImpl(role: Role) type {
                 .local_rekey_pending = false,
                 .terminated = false,
             };
+        }
+
+        /// Installs the signer used for publickey authentication.
+        pub fn setSigner(self: *Self, from: signer_seam.Signer) SshzError!void {
+            return self.session.setSigner(from);
         }
 
         pub fn deinit(self: *Self) void {

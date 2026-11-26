@@ -19,6 +19,10 @@ const decodeOpenSshPrivateKey = @import("privkey.zig").decodeOpenSshPrivateKey;
 const PrivKeyError = @import("privkey.zig").PrivKeyError;
 const Key = @import("key.zig");
 const Protocol = @import("protocol.zig");
+const signer_seam = @import("signer.zig");
+const openssh_key = @import("openssh_key.zig");
+const agent_codec = @import("agent.zig");
+const agent_wire = @import("agent_wire.zig");
 const Channel = @import("channel.zig").Channel;
 const ChannelControl = @import("channel.zig").ChannelControl;
 const MaxChannels = @import("channel.zig").MaxChannels;
@@ -184,6 +188,9 @@ pub const Session = struct {
     privkey_passphrase: ?[]u8, //allocated
     auth_passphrase: ?[]u8, //allocated
     private_key: ?Key.PrivateKey,
+    auth_signer: ?signer_seam.Signer = null,
+    auth_signer_algorithm: ?[]u8 = null,
+    auth_signer_blob: ?[]u8 = null,
     try_none_auth: bool,
     auth_attempts_total: u8,
     auth_stage: u8,
@@ -227,6 +234,9 @@ pub const Session = struct {
             .privkey_passphrase = null,
             .auth_passphrase = null,
             .private_key = null,
+            .auth_signer = null,
+            .auth_signer_algorithm = null,
+            .auth_signer_blob = null,
             .channel_table = ChannelTable{ .limits = limits.channelLimits() },
             .active_channel_id = null,
             .automatic_session_channel_id = null,
@@ -274,6 +284,9 @@ pub const Session = struct {
         self.clearAndFreeOptional(&self.privkey_passphrase);
         self.clearAndFreeOptional(&self.auth_passphrase);
         self.clearAndFreeOptional(&self.kbd_interactive_response);
+        self.auth_signer = null;
+        self.clearAndFreeOptional(&self.auth_signer_algorithm);
+        self.clearAndFreeOptional(&self.auth_signer_blob);
         self.clearAndFreeOptional(&self.auto_exec_command);
         self.clearAndFreeOptional(&self.auto_pty_term);
         self.auto_pty_requested = false;
@@ -361,6 +374,9 @@ pub const Session = struct {
         self.clearAndFreeOptional(&self.auto_pty_term);
         self.clearAndFreeOptional(&self.auto_exec_command);
         self.clearAndFreeOptional(&self.kbd_interactive_response);
+        self.auth_signer = null;
+        self.clearAndFreeOptional(&self.auth_signer_algorithm);
+        self.clearAndFreeOptional(&self.auth_signer_blob);
         self.clearAndFreeOptional(&self.client_version);
         self.clearAndFreeOptional(&self.server_version);
         self.clearAndFreeOptional(&self.pending_server_kexinit);
@@ -946,7 +962,7 @@ pub const Session = struct {
             .AuthStart => {
                 if (self.try_none_auth) {
                     self.setSessionState(.NoneAuthReq);
-                } else if (self.privkey_ascii == null) {
+                } else if (self.privkey_ascii == null and self.auth_signer == null) {
                     sshz.requestEvent(.GetPrivateKey, .Idle);
                     self.setSessionState(.GetPrivateKeyCompleted);
                 } else {
@@ -964,7 +980,9 @@ pub const Session = struct {
                 try self.commitAuthRequest(sshz, .None, wrapped);
             },
             .GetPrivateKeyCompleted => {
-                if (self.privkey_ascii != null) {
+                if (self.auth_signer != null) {
+                    self.setSessionState(.PubkeyAuthStart);
+                } else if (self.privkey_ascii != null) {
                     self.setSessionState(.PubkeyAuthDecodeKeyPasswordless);
                 } else if (self.lastAuthFailure()) |failure| {
                     self.skipAuthMethod(.PublicKey);
@@ -974,7 +992,9 @@ pub const Session = struct {
                 }
             },
             .PubkeyAuthDecodeKeyPasswordless => {
-                if (self.privkey_ascii) |privkey_ascii| { // have private key
+                if (self.auth_signer != null) {
+                    self.setSessionState(.PubkeyAuthStart);
+                } else if (self.privkey_ascii) |privkey_ascii| { // have private key
                     errdefer self.clearPrivateKeyInputs();
                     // attempt passwordless
                     if (self.private_key) |*old| {
@@ -1008,6 +1028,38 @@ pub const Session = struct {
             },
             .PubkeyAuthReq => {
                 defer self.clearPrivateKeyMaterial();
+                if (self.auth_signer) |from| {
+                    try self.ensureAuthMethodAvailable(.PublicKey);
+                    var pkt = BufferWriter.init(&sshz.iobuf_wr, Protocol.sizeof_PktHdr);
+                    try pkt.writeU8(@backingInt(Protocol.MsgId.SSH_MSG_USERAUTH_REQUEST));
+                    try pkt.writeU32LenString(self.username);
+                    try pkt.writeU32LenString("ssh-connection");
+                    try pkt.writeU32LenString("publickey");
+                    try pkt.writeBoolean(true);
+                    try pkt.writeU32LenString(from.algorithm);
+                    try pkt.writeU32LenString(from.public_blob);
+
+                    var backing_sigbuffer_buf: [4096]u8 = undefined;
+                    defer std.crypto.secureZero(u8, &backing_sigbuffer_buf);
+                    var sigbuffer = BufferWriter.init(&backing_sigbuffer_buf, 0);
+                    try sigbuffer.writeU32LenString(self.sessionIdSlice());
+                    try sigbuffer.writeU8(@backingInt(Protocol.MsgId.SSH_MSG_USERAUTH_REQUEST));
+                    try sigbuffer.writeU32LenString(self.username);
+                    try sigbuffer.writeU32LenString("ssh-connection");
+                    try sigbuffer.writeU32LenString("publickey");
+                    try sigbuffer.writeBoolean(true);
+                    try sigbuffer.writeU32LenString(from.algorithm);
+                    try sigbuffer.writeU32LenString(from.public_blob);
+
+                    var signature_storage: [openssh_key.max_signature_bytes]u8 = undefined;
+                    defer std.crypto.secureZero(u8, &signature_storage);
+                    const signature = from.sign(from.ctx, sigbuffer.active(), &signature_storage) catch
+                        return Key.KeyError.SigningFailed;
+                    try pkt.writeU32LenString(signature);
+                    const wrapped = try Protocol.wrapPkt(&self.rand, self.encrypted, outkeys, &pkt, &sshz.iobuf_wr);
+                    try self.commitAuthRequest(sshz, .PublicKey, wrapped);
+                    return;
+                }
                 try self.ensureAuthMethodAvailable(.PublicKey);
                 // https://datatracker.ietf.org/doc/html/rfc4252#section-7
                 var pkt = BufferWriter.init(&sshz.iobuf_wr, Protocol.sizeof_PktHdr);
@@ -2218,6 +2270,29 @@ pub const Session = struct {
         }
         std.debug.assert(self.privkey_ascii == null);
         self.privkey_ascii = try self.allocator.dupe(u8, keydata_ascii);
+    }
+
+    /// Uses one signer for publickey authentication, whether the key is
+    /// held here or in an agent. The signer's slices are copied so a caller
+    /// may close the source after this call, but its context must outlive
+    /// the session because `sign` runs during authentication.
+    pub fn setSigner(self: *Self, from: signer_seam.Signer) SshzError!void {
+        if (!std.mem.eql(u8, from.algorithm, "ssh-ed25519")) return Key.KeyError.UnsupportedKeyAlgorithm;
+        if (from.public_blob.len == 0 or from.public_blob.len > Key.MaxKeyBlobLen) return IoError.UnexpectedResponse;
+        const algorithm = try self.allocator.dupe(u8, from.algorithm);
+        errdefer self.allocator.free(algorithm);
+        const blob = try self.allocator.dupe(u8, from.public_blob);
+        errdefer self.allocator.free(blob);
+        self.clearAndFreeOptional(&self.auth_signer_algorithm);
+        self.clearAndFreeOptional(&self.auth_signer_blob);
+        self.auth_signer_algorithm = algorithm;
+        self.auth_signer_blob = blob;
+        self.auth_signer = .{
+            .ctx = from.ctx,
+            .algorithm = algorithm,
+            .public_blob = blob,
+            .sign = from.sign,
+        };
     }
 
     pub fn setPrivateKeyPassphrase(self: *Self, data: []const u8) SshzError!void {
@@ -9332,4 +9407,65 @@ test "client rejects post-auth userauth messages and premature peer KEXINIT duri
         const pkt_len = buildUnencryptedPacket(&m.iobuf_rd, pw.active());
         try std.testing.expectError(IoError.UnexpectedResponse, m.session.handlePacket(m.iobuf_rd[0..pkt_len], &m));
     }
+}
+
+const SignerProbe = struct {
+    seen: [512]u8 = undefined,
+    seen_len: usize = 0,
+};
+
+fn probeSign(ctx: ?*anyopaque, message: []const u8, out: []u8) signer_seam.Error![]u8 {
+    const probe: *SignerProbe = @ptrCast(@alignCast(ctx.?));
+    probe.seen_len = @min(message.len, probe.seen.len);
+    @memcpy(probe.seen[0..probe.seen_len], message[0..probe.seen_len]);
+    var w: agent_wire.Writer = .init(out);
+    try w.string("ssh-ed25519");
+    var raw: [64]u8 = @splat(0xa5);
+    try w.string(&raw);
+    return w.written();
+}
+
+test "publickey authentication signs the request with the installed signer" {
+    var prng = std.Random.DefaultPrng.init(9182);
+    var m = try SshzClient.init(prng.random(), "deploy", std.testing.allocator);
+    defer m.deinit();
+    var probe: SignerProbe = .{};
+    var blob_storage: [64]u8 = undefined;
+    const blob = blk: {
+        var w: agent_wire.Writer = .init(&blob_storage);
+        try w.string("ssh-ed25519");
+        var key: [32]u8 = @splat(0x37);
+        try w.string(&key);
+        break :blk w.written();
+    };
+    try m.setSigner(.{
+        .ctx = &probe,
+        .algorithm = "ssh-ed25519",
+        .public_blob = blob,
+        .sign = probeSign,
+    });
+
+    m.session.encrypted = false;
+    @memcpy(m.session.session_id[0..18], "session-identifier");
+    m.session.session_id_len = 18;
+    m.session.setSessionState(.PubkeyAuthReq);
+    m.session.setIoSessionState(.Idle);
+    try m.session.advanceSession(&m);
+
+    try std.testing.expect(probe.seen_len > 0);
+    try std.testing.expectEqualSlices(u8, "session-identifier", probe.seen[4..22]);
+    const packet = try m.peek(Protocol.MaxSSHPacket);
+    var reader = BufferReader.init(unencryptedPayload(packet));
+    try std.testing.expectEqual(
+        @backingInt(Protocol.MsgId.SSH_MSG_USERAUTH_REQUEST),
+        try reader.readU8(),
+    );
+    try std.testing.expectEqualStrings("deploy", try reader.readU32LenString());
+    try std.testing.expectEqualStrings("ssh-connection", try reader.readU32LenString());
+    try std.testing.expectEqualStrings("publickey", try reader.readU32LenString());
+    try std.testing.expect(try reader.readBoolean());
+    try std.testing.expectEqualStrings("ssh-ed25519", try reader.readU32LenString());
+    try std.testing.expectEqualSlices(u8, blob, try reader.readU32LenString());
+    const signature = try reader.readU32LenString();
+    try agent_codec.validateSignatureBlob(signature);
 }

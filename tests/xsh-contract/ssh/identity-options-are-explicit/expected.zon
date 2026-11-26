@@ -1,0 +1,8 @@
+.{
+    .origin = "tests/xsh/ssh-connect.xsh::test_ssh_connect_requires_exactly_one_trust_and_identity",
+    .status = 0,
+    .stdout_hex = "626f74682d6964656e7469746965730a6167656e742d776974686f75742d6964656e746974790a6e6f2d6964656e746974790a6b65792d616e642d6167656e740a",
+    .stderr_hex = "",
+    .effects = .{
+    },
+}

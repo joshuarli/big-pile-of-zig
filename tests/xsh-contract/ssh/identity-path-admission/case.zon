@@ -1,0 +1,4 @@
+.{
+    .origin = "src/modules/ssh.rs::config_from_options::identity_paths_are_explicit",
+    .effects = .{},
+}

@@ -3,6 +3,14 @@ const transport = @import("sshz.zig");
 pub const Protocol = @import("protocol.zig");
 pub const Key = @import("key.zig");
 pub const Policy = @import("policy.zig");
+pub const agent = @import("agent.zig");
+pub const agent_wire = @import("agent_wire.zig");
+pub const signer = @import("signer.zig");
+pub const openssh_key = @import("openssh_key.zig");
+pub const key_file = @import("key_file.zig");
+pub const AgentClient = @import("agent_client.zig").AgentClient;
+pub const Deadline = @import("agent_client.zig").Deadline;
+pub const userauth = @import("userauth.zig");
 
 pub const SshzClient = transport.SshzClient;
 pub const SshzServer = transport.SshzServer;
