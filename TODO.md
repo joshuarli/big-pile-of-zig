@@ -84,15 +84,6 @@ Next: 73
 - **Fix with:** none
 - **Effort:** S
 
-### BPOZ-58 · P3 · The M2 gate consumer does not exist
-
-- **Area:** XSH campaign M2
-- **Where:** tests/gates/; scripts/gate.sh
-- **Problem:** M2 is done only when a standalone consumer exercises decompression, listing and verified extraction together from exported packages.
-- **Recommendation:** Write tests/gates/M2/unpacker: decompress gzip, zstd, xz and bzip2 archives, list them, and extract with budgets into a rooted destination, including corrupt-trailer and cancellation cases. Acceptance: scripts/gate.sh M2 passes fresh and relocated on macOS arm64 and in the Linux Docker lane.
-- **Fix with:** none
-- **Effort:** L
-
 ### BPOZ-66 · P3 · The M3 gate consumer does not exist
 
 - **Area:** XSH campaign M3
