@@ -278,6 +278,30 @@ pub fn build(b: *std.Build) !void {
         unit_step.dependOn(&run_h2_tls.step);
     }
 
+    // The origin-pool consumer drives scripted h1 connections and a real h2
+    // loopback TLS connection through the exported pool.
+    {
+        const pool_mod = b.createModule(.{
+            .root_source_file = b.path("tests/pool.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{
+                .{ .name = "http", .module = mod },
+                .{ .name = "tls", .module = tls_dep.module("tls") },
+                .{ .name = "tls_std", .module = tls_dep.module("tls_std") },
+                .{ .name = "stdx", .module = stdx.module("stdx") },
+            },
+        });
+        pool_mod.link_libc = true;
+        const pool_tests = b.addTest(.{
+            .root_module = pool_mod,
+            .test_runner = test_runner,
+        });
+        const run_pool = b.addRunArtifact(pool_tests);
+        run_pool.addPassthruArgs();
+        unit_step.dependOn(&run_pool.step);
+    }
+
     // The interop fixture reads a txtar archive with testingx at compile time,
     // so it is a second test artifact with its own module. `http` itself never
     // imports testingx, and `tests/` is outside the package tarball.
