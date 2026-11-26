@@ -2845,6 +2845,40 @@
         "max_bytes": 5242880,
         "paths": []
       }
+    },
+    {
+      "name": "ziglibs/ini",
+      "url": "https://github.com/ziglibs/ini.git",
+      "commit": "d5b82337a2a61fd5c985e126ab5e8739660a0e94",
+      "license": {
+        "file": "LICENCE",
+        "spdx": "MIT",
+        "sha256": "086150671c6a465b177b7447e288e3b37e4bbe7a7d1ba982643baa257feb5cf6",
+        "spdx_basis": "MIT permission text and copyright in LICENCE; no SPDX header present"
+      },
+      "notices": [],
+      "destination": "libs/ini",
+      "included_paths": [
+        "LICENCE",
+        "README.md",
+        "src/ini.zig",
+        "src/test.zig"
+      ],
+      "excluded_paths": [
+        ".gitattributes",
+        ".github/",
+        ".gitignore",
+        "build.zig",
+        "build.zig.zon",
+        "example/",
+        "src/ini.h",
+        "src/lib-test.zig",
+        "src/lib.zig"
+      ],
+      "fixture_budget": {
+        "max_bytes": 5242880,
+        "paths": []
+      }
     }
   ],
   "brand": {
