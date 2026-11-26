@@ -46,14 +46,16 @@ The library is pre-1.0 and the API is not frozen; a consumer pins a version.
 - Multiplexed h2 over TLS: `h2.client.tls_mux.Mux` takes the transport from `http.tls.client.Connector` and returns a stream handle per request. One owner task drives `h2.client.Connection` and `h2.client.Driver` and owns every TLS call; other tasks submit, cancel, write, and read bodies through the handles.
 - [Running a server](https://baskingspot.dev/http/#running-a-server): `engine.Handler(Exchange)` is the one vtable every engine calls, and `http.tls` adds TLS; the h1 and h2 engines import no TLS.
 - [Performance](https://baskingspot.dev/http/#performance): head-parser time on four heads, measured over the corpus in `bench/h1_bench.zig`, with the table as the only place the numbers live.
-- [Limits](https://baskingspot.dev/http/#limits): no chunked request bodies on the h1 server, no connection pool, and the rest of what is not here.
+- [The origin pool](https://baskingspot.dev/http/#the-origin-pool): `client.pool.Pool` keeps idle h1 connections per origin and shares one h2-over-TLS mux for concurrent requests to the same origin, with bounded idle and active counts.
 
 Not implemented:
 
 - Streaming request bodies on the server: an engine's `Exchange.request.body` is the whole body up to `Config.body_bytes`. The client streams through `client.RequestOptions.body_reader`, chunked on h1 and DATA on h2.
 - Chunked request bodies on the server: `h1.ServerConn` answers 501 with `RejectReason.chunked_unsupported`.
 - Response trailers: `h1.ClientConn` parses them into `Config.trailers`, and `client.ResponseHead` has no trailer list, so the fields are dropped.
-- Connection pooling: `client.Client` reuses one kept-alive connection, but there is no pool of several and `h1.client.buffered.fetch` still does not reuse one.
+- `h1.client.buffered.fetch` still reuses no connection. Use `client.pool.Pool` when several requests share an origin.
+- `client.pool.Pool` does not follow redirects: a redirect can leave the bucket that owns the lease, so the caller resolves the `Location` and fetches the next URL. A pooled connection that fails before the response head is retired and an idempotent request is retried once; a non-idempotent request is not replayed. A failure after the head is reported on the body, not retried.
+- A cleartext h2 connection has no read-deadline hooks, so the pool leases it one request at a time instead of sharing it. Only h2 over TLS shares one mux across concurrent operations.
 - `h2.client.mux` stays h2c-only: it reads and writes the transport from different threads, which `tls_nonblocking.SocketClient` forbids. Over TLS use `h2.client.tls_mux`, whose single owner task keeps every TLS call serial. `client.Client` still sends one request at a time.
 - `h2.client.tls_mux` buffers response DATA per stream: the connection window is credited on arrival, but a stream's window stays charged until its caller reads, so a reader that stops consuming cannot hold up its siblings. It requires a transport that publishes read-deadline hooks (`http.tls.client.Connector` does; a cleartext connector does not).
 - Content decoding: `Accept-Encoding` is not sent, so a `Content-Encoding` body arrives encoded.

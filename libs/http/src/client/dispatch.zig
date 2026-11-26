@@ -458,6 +458,16 @@ pub const Client = struct {
         return null;
     }
 
+    /// True when the adapter finished its exchange and can take another
+    /// request. The pool uses this to decide whether a returned h1 connection
+    /// stays idle or is retired.
+    pub fn reusable(self: *const Client) bool {
+        return switch (self.inner orelse return false) {
+            .h1 => |*client| client.reusable(),
+            .h2 => |*client| client.reusable(),
+        };
+    }
+
     /// Why the last read on the open connection failed. Valid while a response
     /// body is open: it names a truncation, a reset, a protocol fault, or a
     /// local cause such as a deadline. `Body.outcome` carries the same
