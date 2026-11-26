@@ -11,6 +11,7 @@ pub const key_file = @import("key_file.zig");
 pub const AgentClient = @import("agent_client.zig").AgentClient;
 pub const Deadline = @import("agent_client.zig").Deadline;
 pub const userauth = @import("userauth.zig");
+pub const exec = @import("exec.zig");
 
 pub const SshzClient = transport.SshzClient;
 pub const SshzServer = transport.SshzServer;
@@ -32,6 +33,7 @@ pub const exerciseEcdhReplyPublicKey = transport.exerciseEcdhReplyPublicKey;
 pub const verifyPacketMac = transport.verifyPacketMac;
 pub const HostKeyInfo = transport.HostKeyInfo;
 pub const ChannelExitResult = transport.ChannelExitResult;
+pub const ExecRequestStatus = @import("client_session.zig").ExecRequestStatus;
 pub const ServerChannelExitStatus = transport.ServerChannelExitStatus;
 pub const KeepaliveToken = transport.KeepaliveToken;
 pub const KeepaliveOutcome = transport.KeepaliveOutcome;

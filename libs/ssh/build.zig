@@ -107,6 +107,7 @@ pub fn build(b: *std.Build) !void {
 
     for ([_][]const u8{
         "src/test.zig",
+        "src/exec.zig",
         "src/receive_completion_test.zig",
         "src/trace_gate_test.zig",
         "src/trace_off_test.zig",

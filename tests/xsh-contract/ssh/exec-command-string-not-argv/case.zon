@@ -1,0 +1,4 @@
+.{
+    .origin = "tests/xsh/ssh-exec.xsh::ssh_exec_reports_status_and_output",
+    .effects = .{},
+}

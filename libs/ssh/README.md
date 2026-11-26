@@ -55,6 +55,27 @@ The agent socket uses POSIX `AF_UNIX` on macOS and Linux; other targets fail
 at compile time. Agent identities are `SHA256:` fingerprints of the public key
 blob, matching `ssh-keygen -lf`.
 
+## Command execution
+
+`exec` is the per-channel XSH command state machine. One command is active per
+session at a time; concurrent use returns `Busy` instead of being serialized.
+A request is `not_submitted` until its bytes are framed. From that point a lost
+connection, timeout or capture overflow is `submitted` and poisons the
+session: no retry or replay is possible on that connection, and later calls
+return `Unusable`/`not_submitted`. An explicit `CHANNEL_FAILURE` for the request
+is `Rejected`/`not_submitted` and leaves the session usable. `Certainty.wireName`
+is XSH's `"not-submitted"` or `"submitted"`. `Capture` enforces `max_output`
+(default 16 MiB) independently for stdout and stderr without retaining bytes
+past the bound.
+
+Cancellation before framing leaves nothing on the wire. Once framed, one
+remote `signal TERM` request is sent, and cleanup waits at most a bounded tick
+budget for a server-reported exit before queueing channel close and poisoning
+the session. `sendChannelExecRequest`, `sendChannelEnvRequest` and
+`sendChannelSignal` frame the RFC 4254 requests on an established manual
+session channel; `channelRequestStatus` correlates the reply. Existing channel
+window credit and manual read credit provide duplex backpressure.
+
 ## Strict host trust
 
 `xsh_trust` is the host-key trust boundary. XSH accepts exactly one of an
@@ -110,9 +131,14 @@ revocation and wildcard cases are ported from XSH's `known_hosts.rs` tests.
   embedder accepted; it does not open a trust file or decide trust on its own.
 - Password and keyboard-interactive authentication are rejected, as are PTY,
   SFTP, forwarding, X11, and `ProxyCommand`.
-- Command submission, not-submitted versus submitted state, uncertainty
-  poisoning, and bounded capture are BPOZ-70; this package stops at the
-  channel/session transport.
+- `exec` is a sans-I/O classifier, not a command driver: the embedder owns the
+  transport pump, monotonic clock, `stdin` and output files, signal delivery,
+  and the decision to open a new session for reconciliation. It does not start
+  a thread or perform I/O.
+- Cancellation cleanup is measured in caller-supplied `tick` units with a
+  default budget of 2,000 (two seconds at 1 ms/tick), not wall-clock time.
+- The library does not interpret the command string or build it from argv;
+  a NUL byte is refused before framing as in XSH.
 - The donor's compile-time algorithm options, ML-DSA/ECDSA/RSA suites, delayed
   zlib, and permissive strict-KEX negotiation were removed rather than kept as
   inactive compatibility paths.

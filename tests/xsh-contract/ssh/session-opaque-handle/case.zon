@@ -1,0 +1,4 @@
+.{
+    .origin = "tests/xsh/ssh-session.xsh::ssh_session_cannot_be_built_from_a_record",
+    .effects = .{},
+}

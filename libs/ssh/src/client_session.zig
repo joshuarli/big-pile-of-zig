@@ -65,6 +65,35 @@ const PendingChannelReply = union(enum) {
     },
 };
 
+pub const ExecRequestKind = enum { env, exec };
+
+pub const ExecRequestTransmission = enum {
+    Emitting,
+    HandedToTransport,
+};
+
+pub const ExecRequestOutcome = enum {
+    Pending,
+    Accepted,
+    Rejected,
+    EndedUnacknowledged,
+    NoReply,
+};
+
+pub const ExecRequestStatus = struct {
+    channel: u32,
+    kind: ExecRequestKind,
+    transmission: ExecRequestTransmission,
+    outcome: ExecRequestOutcome,
+};
+
+const ExecRequestSlot = struct {
+    channel: u32,
+    kind: ExecRequestKind,
+    transmission: ExecRequestTransmission,
+    outcome: ExecRequestOutcome,
+};
+
 pub const SessionState = enum {
     Init,
     KexInitWrite,
@@ -174,6 +203,9 @@ pub const Session = struct {
     auto_exec_ack: Sshz.AutoExecAckStatus = .{},
     auto_exec_reply_pending: bool = false,
     auto_exec_write_in_flight: bool = false,
+    exec_requests: [MaxChannels]?ExecRequestSlot = @splat(null),
+    exec_request_write_in_flight: ?u32 = null,
+    remote_term_sent: [MaxChannels]bool = @splat(false),
     auto_session_enabled: bool,
     auto_channel_read_credit_enabled: bool,
     kbd_interactive_response: ?[]u8, // allocated
@@ -1985,6 +2017,11 @@ pub const Session = struct {
     fn finishChannelClose(self: *Self, chan: *Channel, sshz: *SshzClient) void {
         const local_id = chan.local_id;
         const kind = chan.kind;
+        if (self.findExecRequestSlot(local_id)) |request| {
+            if (request.outcome == .Pending) request.outcome = .EndedUnacknowledged;
+        }
+        self.clearChannelRequest(local_id);
+        if (local_id < self.remote_term_sent.len) self.remote_term_sent[local_id] = false;
         chan.state = .Closed;
         if (kind == .Session and chan.channel_type == .Session) {
             self.completeExitResult(local_id);
@@ -2227,12 +2264,151 @@ pub const Session = struct {
         if (self.auto_exec_ack.channel) |channel_id| self.endAutoExecAck(channel_id);
         self.auto_exec_reply_pending = false;
         self.auto_exec_write_in_flight = false;
+        for (&self.exec_requests) |*slot| {
+            if (slot.*) |*request| {
+                if (request.outcome == .Pending) request.outcome = .EndedUnacknowledged;
+            }
+        }
+        self.exec_request_write_in_flight = null;
+        self.remote_term_sent = @splat(false);
     }
 
-    fn handleAutoExecReply(self: *Self, rdr: *BufferReader, accepted: bool) SshzError!void {
-        const channel_id = try rdr.readU32();
-        if (rdr.off != rdr.payload.len or !self.auto_exec_reply_pending or
-            self.auto_exec_ack.channel != channel_id or
+    pub fn completeChannelRequestWrite(self: *Self) void {
+        const channel_id = self.exec_request_write_in_flight orelse return;
+        self.exec_request_write_in_flight = null;
+        if (self.findExecRequestSlot(channel_id)) |request| {
+            if (request.transmission == .Emitting) request.transmission = .HandedToTransport;
+        }
+    }
+
+    pub fn channelRequestStatus(self: *const Self, channel_id: u32) ?ExecRequestStatus {
+        for (&self.exec_requests) |slot| {
+            if (slot) |request| {
+                if (request.channel == channel_id) return .{
+                    .channel = request.channel,
+                    .kind = request.kind,
+                    .transmission = request.transmission,
+                    .outcome = request.outcome,
+                };
+            }
+        }
+        return null;
+    }
+
+    pub fn clearChannelRequest(self: *Self, channel_id: u32) void {
+        for (&self.exec_requests, 0..) |*slot, index| {
+            if (slot.*) |request| {
+                if (request.channel == channel_id) {
+                    if (request.outcome == .Pending) return;
+                    self.exec_requests[index] = null;
+                    return;
+                }
+            }
+        }
+    }
+
+    fn execRequestChannel(
+        self: *Self,
+        sshz: *SshzClient,
+        channel_id: u32,
+    ) SshzError!*Channel {
+        if (self.global_requests_ended or sshz.terminated) return IoError.SessionTerminated;
+        if (self.sessionState != .ChannelActive) return IoError.NotReady;
+        if (self.is_rekeying or sshz.local_rekey_pending or sshz.iostate_wr != .Idle)
+            return IoError.cannotAcceptWrite;
+        const chan = self.channel_table.findByLocalId(channel_id) orelse return IoError.UnexpectedResponse;
+        if (chan.kind != .Session or chan.channel_type != .Session or !chan.canSendChannelRequest())
+            return IoError.UnexpectedResponse;
+        return chan;
+    }
+
+    fn queueChannelRequest(
+        self: *Self,
+        sshz: *SshzClient,
+        channel_id: u32,
+        kind: ExecRequestKind,
+        want_reply: bool,
+        first: []const u8,
+        second: []const u8,
+    ) SshzError!void {
+        const chan = try self.execRequestChannel(sshz, channel_id);
+        if (self.findExecRequestSlot(channel_id)) |request| {
+            if (request.outcome == .Pending) return IoError.cannotAcceptWrite;
+        }
+        var slot_index: usize = 0;
+        var found_slot = false;
+        for (&self.exec_requests, 0..) |*entry, index| {
+            if (entry.* == null) {
+                slot_index = index;
+                found_slot = true;
+                break;
+            }
+        }
+        if (!found_slot) return IoError.ResourceLimitExceeded;
+        self.exec_requests[slot_index] = .{
+            .channel = channel_id,
+            .kind = kind,
+            .transmission = .Emitting,
+            .outcome = if (want_reply) .Pending else .NoReply,
+        };
+        errdefer self.exec_requests[slot_index] = null;
+
+        var pkt = BufferWriter.init(&sshz.iobuf_wr, Protocol.sizeof_PktHdr);
+        try pkt.writeU8(@backingInt(Protocol.MsgId.SSH_MSG_CHANNEL_REQUEST));
+        try pkt.writeU32(chan.remote_id);
+        try pkt.writeU32LenString(switch (kind) {
+            .env => "env",
+            .exec => "exec",
+        });
+        try pkt.writeBoolean(want_reply);
+        switch (kind) {
+            .exec => try pkt.writeU32LenString(first),
+            .env => {
+                try pkt.writeU32LenString(first);
+                try pkt.writeU32LenString(second);
+            },
+        }
+        const wrapped = try Protocol.wrapPkt(&self.rand, self.encrypted, &self.keydata.c2s, &pkt, &sshz.iobuf_wr);
+        try sshz.requestWrite(wrapped, .Idle);
+        self.exec_request_write_in_flight = channel_id;
+    }
+
+    /// Frames one `exec` request on an established manual session channel.
+    /// With `want_reply` the embedder can distinguish an explicit rejection
+    /// (not submitted, reusable) from an uncertain connection loss.
+    pub fn sendChannelExecRequest(self: *Self, sshz: *SshzClient, channel_id: u32, command: []const u8, want_reply: bool) SshzError!void {
+        if (std.mem.indexOfScalar(u8, command, 0) != null) return IoError.InvalidChannelParameters;
+        try self.queueChannelRequest(sshz, channel_id, .exec, want_reply, command, "");
+    }
+
+    /// Frames one `env` request before exec. XSH never sends an environment
+    /// the client has refused locally, so this is always reply-requesting.
+    pub fn sendChannelEnvRequest(self: *Self, sshz: *SshzClient, channel_id: u32, name: []const u8, value: []const u8) SshzError!void {
+        try self.queueChannelRequest(sshz, channel_id, .env, true, name, value);
+    }
+
+    /// Sends the one remote TERM a cancellation is entitled to. A repeated
+    /// cancellation never sends a second signal for the same channel.
+    pub fn sendChannelSignal(self: *Self, sshz: *SshzClient, channel_id: u32, name: []const u8) SshzError!void {
+        if (name.len == 0 or name.len > Sshz.ResourceCapacities.server_exit_signal_name)
+            return IoError.InvalidChannelParameters;
+        const chan = try self.execRequestChannel(sshz, channel_id);
+        if (self.remote_term_sent[chan.local_id]) return;
+        var pkt = BufferWriter.init(&sshz.iobuf_wr, Protocol.sizeof_PktHdr);
+        try pkt.writeU8(@backingInt(Protocol.MsgId.SSH_MSG_CHANNEL_REQUEST));
+        try pkt.writeU32(chan.remote_id);
+        try pkt.writeU32LenString("signal");
+        try pkt.writeBoolean(false);
+        try pkt.writeU32LenString(name);
+        try sshz.requestWrite(
+            try Protocol.wrapPkt(&self.rand, self.encrypted, &self.keydata.c2s, &pkt, &sshz.iobuf_wr),
+            .Idle,
+        );
+        self.remote_term_sent[chan.local_id] = true;
+    }
+
+    fn finishAutoExecReply(self: *Self, channel_id: u32, accepted: bool) SshzError!void {
+        if (self.auto_exec_ack.channel != channel_id or
             self.auto_exec_ack.transmission != .HandedToTransport)
             return IoError.UnexpectedResponse;
         self.auto_exec_reply_pending = false;
@@ -2240,6 +2416,29 @@ pub const Session = struct {
         // that request's tombstone, without reviving the abandoned observation.
         if (self.auto_exec_ack.outcome == .Pending)
             self.auto_exec_ack.outcome = if (accepted) .Accepted else .Rejected;
+    }
+
+    fn findExecRequestSlot(self: *Self, channel_id: u32) ?*ExecRequestSlot {
+        for (&self.exec_requests) |*slot| {
+            if (slot.*) |*request| {
+                if (request.channel == channel_id) return request;
+            }
+        }
+        return null;
+    }
+
+    fn handleChannelReply(self: *Self, rdr: *BufferReader, accepted: bool) SshzError!void {
+        const channel_id = try rdr.readU32();
+        if (rdr.off != rdr.payload.len) return IoError.UnexpectedResponse;
+        if (self.auto_exec_reply_pending) {
+            try self.finishAutoExecReply(channel_id, accepted);
+        } else if (self.findExecRequestSlot(channel_id)) |request| {
+            if (request.outcome != .Pending or request.transmission != .HandedToTransport)
+                return IoError.UnexpectedResponse;
+            request.outcome = if (accepted) .Accepted else .Rejected;
+        } else {
+            return IoError.UnexpectedResponse;
+        }
         self.setIoSessionState(.ReadPktHdr);
     }
 
@@ -3111,7 +3310,7 @@ pub const Session = struct {
             },
             @backingInt(Protocol.MsgId.SSH_MSG_CHANNEL_SUCCESS),
             @backingInt(Protocol.MsgId.SSH_MSG_CHANNEL_FAILURE),
-            => try self.handleAutoExecReply(&rdr, msgid == @backingInt(Protocol.MsgId.SSH_MSG_CHANNEL_SUCCESS)),
+            => try self.handleChannelReply(&rdr, msgid == @backingInt(Protocol.MsgId.SSH_MSG_CHANNEL_SUCCESS)),
             @backingInt(Protocol.MsgId.SSH_MSG_DISCONNECT) => {
                 // RFC 4253 §11.1
                 const reason_code = try rdr.readU32();
@@ -9468,4 +9667,118 @@ test "publickey authentication signs the request with the installed signer" {
     try std.testing.expectEqualSlices(u8, blob, try reader.readU32LenString());
     const signature = try reader.readU32LenString();
     try agent_codec.validateSignatureBlob(signature);
+}
+
+fn manualExecChannelForTest(m: *SshzClient, remote_id: u32) !u32 {
+    const chan = try m.session.allocateClientSessionChannel(.RawSession);
+    chan.remote_id = remote_id;
+    chan.remote_id_known = true;
+    chan.peer_window = 32768;
+    chan.remote_max_packet_size = 32768;
+    chan.state = .DataRx;
+    m.session.setSessionState(.ChannelActive);
+    m.session.user_authenticated = true;
+    m.iostate_wr = .Idle;
+    return chan.local_id;
+}
+
+fn expectRequestPacketForTest(
+    m: *SshzClient,
+    remote_id: u32,
+    request_name: []const u8,
+    want_reply: bool,
+    first: []const u8,
+    second: ?[]const u8,
+) !void {
+    const packet = try m.peek(Protocol.MaxSSHPacket);
+    var reader = BufferReader.init(unencryptedPayload(packet));
+    try std.testing.expectEqual(@backingInt(Protocol.MsgId.SSH_MSG_CHANNEL_REQUEST), try reader.readU8());
+    try std.testing.expectEqual(remote_id, try reader.readU32());
+    try std.testing.expectEqualStrings(request_name, try reader.readU32LenString());
+    try std.testing.expectEqual(want_reply, try reader.readBoolean());
+    try std.testing.expectEqualStrings(first, try reader.readU32LenString());
+    if (second) |value| try std.testing.expectEqualStrings(value, try reader.readU32LenString());
+    try std.testing.expectEqual(reader.payload.len, reader.off);
+    try m.consumed(packet.len);
+}
+
+fn deliverChannelReplyForTest(m: *SshzClient, channel_id: u32, accepted: bool) !void {
+    var payload_backing: [64]u8 = undefined;
+    var payload = BufferWriter.init(&payload_backing, 0);
+    try payload.writeU8(@backingInt(if (accepted)
+        Protocol.MsgId.SSH_MSG_CHANNEL_SUCCESS
+    else
+        Protocol.MsgId.SSH_MSG_CHANNEL_FAILURE));
+    try payload.writeU32(channel_id);
+    const packet_len = buildUnencryptedPacket(&m.iobuf_rd, payload.active());
+    try m.session.handlePacket(m.iobuf_rd[0..packet_len], m);
+}
+
+test "one manual exec request correlates its rejection without replaying" {
+    var prng = std.Random.DefaultPrng.init(5021);
+    var m = try SshzClient.init(prng.random(), "testuser", std.testing.allocator);
+    defer m.deinit();
+
+    const channel_id = try manualExecChannelForTest(&m, 7);
+    try m.sendChannelExecRequest(channel_id, "touch /tmp/may-have-run", true);
+    var status = m.channelRequestStatus(channel_id).?;
+    try std.testing.expectEqual(ExecRequestKind.exec, status.kind);
+    try std.testing.expectEqual(ExecRequestTransmission.Emitting, status.transmission);
+    try std.testing.expectEqual(ExecRequestOutcome.Pending, status.outcome);
+    try expectRequestPacketForTest(&m, 7, "exec", true, "touch /tmp/may-have-run", null);
+
+    status = m.channelRequestStatus(channel_id).?;
+    try std.testing.expectEqual(ExecRequestTransmission.HandedToTransport, status.transmission);
+    try std.testing.expectError(IoError.cannotAcceptWrite, m.sendChannelExecRequest(channel_id, "touch /tmp/may-have-run", true));
+
+    try deliverChannelReplyForTest(&m, channel_id, false);
+    status = m.channelRequestStatus(channel_id).?;
+    try std.testing.expectEqual(ExecRequestOutcome.Rejected, status.outcome);
+    try std.testing.expectEqual(@as(usize, 0), m.wr_nbytes);
+    try m.clearChannelRequest(channel_id);
+    try std.testing.expect(m.channelRequestStatus(channel_id) == null);
+    try std.testing.expect(!m.session.remote_term_sent[channel_id]);
+}
+
+test "env refusal is correlated before exec and never submits a command" {
+    var prng = std.Random.DefaultPrng.init(5022);
+    var m = try SshzClient.init(prng.random(), "testuser", std.testing.allocator);
+    defer m.deinit();
+
+    const channel_id = try manualExecChannelForTest(&m, 11);
+    try m.sendChannelEnvRequest(channel_id, "LC_XSH", "set by the client");
+    try expectRequestPacketForTest(&m, 11, "env", true, "LC_XSH", "set by the client");
+    try deliverChannelReplyForTest(&m, channel_id, false);
+    try std.testing.expectEqual(ExecRequestOutcome.Rejected, m.channelRequestStatus(channel_id).?.outcome);
+    try m.clearChannelRequest(channel_id);
+
+    try m.sendChannelExecRequest(channel_id, "printenv", true);
+    try expectRequestPacketForTest(&m, 11, "exec", true, "printenv", null);
+    try deliverChannelReplyForTest(&m, channel_id, true);
+    try std.testing.expectEqual(ExecRequestOutcome.Accepted, m.channelRequestStatus(channel_id).?.outcome);
+}
+
+test "cancellation sends one remote TERM and a reply before handoff is rejected" {
+    var prng = std.Random.DefaultPrng.init(5023);
+    var m = try SshzClient.init(prng.random(), "testuser", std.testing.allocator);
+    defer m.deinit();
+
+    const channel_id = try manualExecChannelForTest(&m, 13);
+    try m.sendChannelExecRequest(channel_id, "sleep 30", true);
+    try std.testing.expectError(
+        IoError.UnexpectedResponse,
+        deliverChannelReplyForTest(&m, channel_id, true),
+    );
+    const packet = try m.peek(Protocol.MaxSSHPacket);
+    try m.consumed(packet.len);
+
+    try m.sendChannelSignal(channel_id, "TERM");
+    try expectRequestPacketForTest(&m, 13, "signal", false, "TERM", null);
+    try m.sendChannelSignal(channel_id, "TERM");
+    try std.testing.expectEqual(@as(usize, 0), m.wr_nbytes);
+    try m.sendChannelSignal(channel_id, "KILL");
+    try std.testing.expectEqual(@as(usize, 0), m.wr_nbytes);
+    try std.testing.expect(m.session.remote_term_sent[channel_id]);
+    try deliverChannelReplyForTest(&m, channel_id, true);
+    try std.testing.expectEqual(ExecRequestOutcome.Accepted, m.channelRequestStatus(channel_id).?.outcome);
 }

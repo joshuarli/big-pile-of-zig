@@ -1,0 +1,8 @@
+.{
+    .origin = "tests/xsh/ssh-exec.xsh::ssh_exec_reports_status_and_output",
+    .status = 0,
+    .stdout_hex = "",
+    .stderr_hex = "",
+    .effects = .{
+    },
+}
