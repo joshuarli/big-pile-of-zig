@@ -1,0 +1,4 @@
+.{
+    .origin = "xsh@88c37ad:crates/xsh-archive/src/cpio_reader.rs::read_meta",
+    .effects = .{},
+}
