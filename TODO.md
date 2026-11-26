@@ -192,15 +192,6 @@ Next: 73
 - **Fix with:** none
 - **Effort:** L
 
-### BPOZ-62 · P3 · h2 multiplexing does not run over TLS
-
-- **Area:** XSH campaign M3
-- **Where:** libs/http/src/h2/client/mux.zig:17-20; libs/http/src/h2/client/connection.zig; libs/http/src/h2/client/driver.zig; xsh@88c37ad:tests/runtime/modules.rs
-- **Problem:** h2.client.mux requires concurrent transport access, which the TLS socket client forbids, so multiplexed HTTPS does not exist.
-- **Recommendation:** Drive h2.client.Connection and Driver from one zio task that owns the TLS connection, and give requests stream handles. Acceptance: twenty concurrent streams on one TLS connection complete; cancelling one leaves siblings and the connection usable; flow control stalls one reader without stalling others.
-- **Fix with:** architect
-- **Effort:** L
-
 ### BPOZ-63 · P3 · HTTP clients have no origin connection pool
 
 - **Area:** XSH campaign M3
