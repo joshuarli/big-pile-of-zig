@@ -1,0 +1,9 @@
+.{
+    .origin = "tests/xsh/stdlib/fs_prims.xsh::test_copy_file_preserves_holes_unless_told_not_to",
+    .status = 0,
+    .stdout_hex = "66616c73650a66616c73650a747275650a747275650a66616c73650a",
+    .stderr_hex = "",
+    .effects = .{
+        .{ .path = "effects/observed.txt", .content_hex = "66616c73650a66616c73650a747275650a747275650a66616c73650a" },
+    },
+}

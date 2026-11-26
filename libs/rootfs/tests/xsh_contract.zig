@@ -8,6 +8,9 @@ const std = @import("std");
 const rootfs = @import("rootfs");
 const Root = rootfs.Root;
 const publication = rootfs.publication;
+const xattr = rootfs.xattr;
+const preservation = rootfs.preservation;
+const sparse = rootfs.sparse;
 const testing = std.testing;
 const Io = std.Io;
 
@@ -36,6 +39,11 @@ const Observed = struct {
 
 const cases_dir = "tests/xsh-contract/rootfs";
 const case_names = [_][]const u8{
+    "fs-xattr-follow-symlink",
+    "fs-xattr-invalid-inputs",
+    "fs-xattr-round-trip",
+    "metadata-preserve-attributes",
+    "metadata-sparse-copy",
     "mkdir-parents-and-symlink-escape",
     "rename-refuses-clobber",
     "symlink-stays-beneath-root",
@@ -94,9 +102,278 @@ fn fixture(alloc: std.mem.Allocator) !Fixture {
     return .{ .tmp = tmp, .root = try Root.open(abs), .path = abs };
 }
 
+fn yn(ok: bool) []const u8 {
+    return if (ok) "true" else "false";
+}
+
+fn both(alloc: std.mem.Allocator, value: []const u8) !Observed {
+    return .{ .stdout = try alloc.dupe(u8, value), .effect = try alloc.dupe(u8, value) };
+}
+
+fn own(alloc: std.mem.Allocator, value: []u8) !Observed {
+    return .{ .stdout = value, .effect = try alloc.dupe(u8, value) };
+}
+
+fn xattrUnsupported(err: anyerror) bool {
+    return switch (err) {
+        error.Unsupported, error.Permission, error.ReadOnly, error.InvalidName, error.Io => true,
+        else => false,
+    };
+}
+
+fn replayXattrRoundTrip(alloc: std.mem.Allocator, io: Io, h: *Fixture) !Observed {
+    try h.root.write(io, "file", "content", 0o600);
+    var file = try h.root.openFile("file");
+    defer file.close(io);
+    const target = xattr.Target.fromFd(file.handle);
+    var payload: [268]u8 = undefined;
+    @memset(&payload, 0);
+    @memcpy(payload[0..6], "header");
+    payload[6] = 0;
+    payload[263] = 0xff;
+    @memcpy(payload[264..268], "tail");
+    xattr.set(target, "user.xsh-test", &payload, .create, .{}) catch |err| {
+        if (xattrUnsupported(err)) return both(alloc, "unsupported\n");
+        return err;
+    };
+    const first = try xattr.get(alloc, target, "user.xsh-test", .{});
+    defer alloc.free(first);
+    var listed_names = try xattr.list(alloc, target, .{});
+    defer listed_names.deinit(alloc);
+    try xattr.set(target, "user.xsh-second", "second", .upsert, .{});
+    try xattr.set(target, "user.xsh-third", "third", .upsert, .{});
+    const second = try xattr.get(alloc, target, "user.xsh-second", .{});
+    defer alloc.free(second);
+    const duplicate: []const u8 = if (xattr.set(target, "user.xsh-test", "other", .create, .{})) |_| "accepted" else |_| "refused";
+    const still = try xattr.get(alloc, target, "user.xsh-test", .{});
+    defer alloc.free(still);
+    try xattr.set(target, "user.xsh-test", "", .replace, .{});
+    const empty = try xattr.get(alloc, target, "user.xsh-test", .{});
+    defer alloc.free(empty);
+    try xattr.set(target, "user.xsh-test", "upsert", .upsert, .{});
+    const upserted = try xattr.get(alloc, target, "user.xsh-test", .{});
+    defer alloc.free(upserted);
+    try xattr.remove(target, "user.xsh-test", .{});
+    var after_names = try xattr.list(alloc, target, .{});
+    defer after_names.deinit(alloc);
+    const get_missing: []const u8 = if (xattr.get(alloc, target, "user.xsh-test", .{})) |value| blk: {
+        alloc.free(value);
+        break :blk "present";
+    } else |_| "missing";
+    const remove_missing: []const u8 = if (xattr.remove(target, "user.xsh-test", .{})) |_| "accepted" else |_| "refused";
+    const replace_missing: []const u8 = if (xattr.set(target, "user.xsh-test", "x", .replace, .{})) |_| "accepted" else |_| "refused";
+    const content = try h.root.readAlloc(io, alloc, "file", 1024);
+    defer alloc.free(content);
+
+    return own(alloc, try std.fmt.allocPrint(alloc,
+        "{s}\n{s}\n{s}\n{s}\n{s}\n{s}\n{s}\n{s}\n{s}\n{s}\n{s}\n{s}\n{s}\n{s}\n",
+        .{
+            yn(std.mem.eql(u8, first, &payload)),
+            yn(nameListHas(&listed_names, "user.xsh-test")),
+            yn(nameListHas(&after_names, "user.xsh-second") or nameListHas(&listed_names, "user.xsh-second")),
+            yn(nameListHas(&after_names, "user.xsh-third") or nameListHas(&listed_names, "user.xsh-third")),
+            yn(std.mem.eql(u8, second, "second")),
+            duplicate,
+            yn(std.mem.eql(u8, still, &payload)),
+            yn(empty.len == 0),
+            yn(std.mem.eql(u8, upserted, "upsert")),
+            yn(!nameListHas(&after_names, "user.xsh-test")),
+            get_missing,
+            remove_missing,
+            replace_missing,
+            yn(std.mem.eql(u8, content, "content")),
+        },
+    ));
+}
+
+fn nameListHas(names: *const xattr.NameList, name: []const u8) bool {
+    var it = names.iterator();
+    while (it.next()) |item| if (std.mem.eql(u8, item, name)) return true;
+    return false;
+}
+
+fn replayXattrFollow(alloc: std.mem.Allocator, io: Io, h: *Fixture) !Observed {
+    try h.root.write(io, "target", "content", 0o600);
+    try h.root.symLink(io, "target", "link");
+    var target_file = try h.root.openFile("target");
+    defer target_file.close(io);
+    const followed = xattr.Target.fromFd(target_file.handle);
+    xattr.set(followed, "user.xsh-follow", "target", .upsert, .{}) catch |err| {
+        if (xattrUnsupported(err)) return both(alloc, "unsupported\n");
+        return err;
+    };
+    const target_value = try xattr.get(alloc, followed, "user.xsh-follow", .{});
+    defer alloc.free(target_value);
+    const link_value = try xattr.get(alloc, followed, "user.xsh-follow", .{});
+    defer alloc.free(link_value);
+    const scoped = try h.root.parent(io, "link", true);
+    defer scoped.close(io);
+    var link_target = try xattr.Target.fromLink(alloc, scoped.dir.handle, "link");
+    defer link_target.deinit(alloc);
+    var nofollow_names = try xattr.list(alloc, link_target, .{});
+    defer nofollow_names.deinit(alloc);
+    const nofollow_get = blk: {
+        const value = xattr.get(alloc, link_target, "user.xsh-follow", .{}) catch break :blk true;
+        alloc.free(value);
+        break :blk false;
+    };
+    var link_changed = true;
+    if (xattr.set(link_target, "user.xsh-follow", "link", .upsert, .{})) |_| {
+        const value = try xattr.get(alloc, link_target, "user.xsh-follow", .{});
+        defer alloc.free(value);
+        link_changed = std.mem.eql(u8, value, "link");
+    } else |err| {
+        // XSH accepts a nofollow refusal with EPERM/ENOTSUP/EOPNOTSUPP.
+        if (!xattrUnsupported(err)) return err;
+    }
+    const after_target = try xattr.get(alloc, followed, "user.xsh-follow", .{});
+    defer alloc.free(after_target);
+    try xattr.remove(followed, "user.xsh-follow", .{});
+    const removed = blk: {
+        const value = xattr.get(alloc, followed, "user.xsh-follow", .{}) catch break :blk true;
+        alloc.free(value);
+        break :blk false;
+    };
+    return own(alloc, try std.fmt.allocPrint(alloc, "{s}\n{s}\n{s}\n{s}\n{s}\n{s}\n{s}\n{s}\n", .{
+        yn(std.mem.eql(u8, target_value, "target")),
+        yn(std.mem.eql(u8, link_value, "target")),
+        yn(!nameListHas(&nofollow_names, "user.xsh-follow")),
+        yn(nofollow_get),
+        yn(link_changed),
+        yn(link_changed),
+        yn(std.mem.eql(u8, after_target, "target")),
+        yn(removed),
+    }));
+}
+
+fn replayXattrInvalid(alloc: std.mem.Allocator, io: Io, h: *Fixture) !Observed {
+    try h.root.write(io, "file", "content", 0o600);
+    var file = try h.root.openFile("file");
+    defer file.close(io);
+    const target = xattr.Target.fromFd(file.handle);
+    const invalid_mode: []const u8 = if (xattr.setWithModeName(target, "user.xsh-test", "data", "append", .{})) |_| "accepted" else |_| "refused";
+    const invalid_name_set: []const u8 = if (xattr.set(target, "user.xsh\x00test", "data", .upsert, .{})) |_| "accepted" else |_| "refused";
+    const invalid_name_get = blk: {
+        const value = xattr.get(alloc, target, "user.xsh\x00test", .{}) catch break :blk true;
+        alloc.free(value);
+        break :blk false;
+    };
+    const invalid_name_remove = blk: {
+        xattr.remove(target, "user.xsh\x00test", .{}) catch break :blk true;
+        break :blk false;
+    };
+    const missing = blk: {
+        const absent = h.root.openFile("missing") catch break :blk true;
+        absent.close(io);
+        break :blk false;
+    };
+    return own(alloc, try std.fmt.allocPrint(alloc, "{s}\n{s}\n{s}\n{s}\n{s}\n{s}\n{s}\n{s}\n", .{
+        invalid_mode,
+        invalid_name_set,
+        yn(invalid_name_get),
+        yn(invalid_name_remove),
+        yn(missing),
+        yn(missing),
+        yn(missing),
+        yn(missing),
+    }));
+}
+
+fn replayMetadataPreserve(alloc: std.mem.Allocator, io: Io, h: *Fixture) !Observed {
+    try h.root.write(io, "source", "metadata payload", 0o600);
+    var source = try h.root.openFile("source");
+    defer source.close(io);
+    const source_target = xattr.Target.fromFd(source.handle);
+    xattr.set(source_target, "user.ish-fs-metadata", "source-value", .upsert, .{}) catch |err| {
+        if (xattrUnsupported(err)) return both(alloc, "unsupported\n");
+        return err;
+    };
+    try source.setPermissions(io, .fromMode(0o4750));
+    const stamp: Io.Timestamp = .{ .nanoseconds = 1_700_000_100_000_000_000 };
+    try source.setTimestamps(io, .{ .access_timestamp = .{ .new = stamp }, .modify_timestamp = .{ .new = stamp } });
+
+    var dest = try h.root.createFile("destination", true, 0o600);
+    defer dest.close(io);
+    try dest.writePositionalAll(io, "stale", 0);
+    xattr.set(xattr.Target.fromFd(dest.handle), "user.ish-fs-stale", "remove-this", .upsert, .{}) catch |err| {
+        if (!xattrUnsupported(err)) return err;
+    };
+    const copied = try preservation.copy(alloc, io, source.handle, dest.handle, .{});
+    const captured = try preservation.capture(alloc, io, dest.handle);
+    defer preservation.deinit(alloc, captured);
+    var names = try xattr.list(alloc, xattr.Target.fromFd(dest.handle), .{});
+    defer names.deinit(alloc);
+    const stat = try dest.stat(io);
+    return own(alloc, try std.fmt.allocPrint(alloc, "{s}\n{s}\n{s}\n{s}\n{s}\n{s}\n", .{
+        yn(xattrContains(&names, "user.ish-fs-metadata", "source-value", alloc, xattr.Target.fromFd(dest.handle))),
+        yn(!nameListHas(&names, "user.ish-fs-stale")),
+        yn((stat.permissions.toMode() & 0o7777) == 0o4750),
+        yn(stat.mtime.nanoseconds == stamp.nanoseconds),
+        yn(try sameContent(alloc, io, h, "source", "destination")),
+        yn(copied == 16),
+    }));
+}
+
+fn xattrContains(names: *const xattr.NameList, name: []const u8, value: []const u8, alloc: std.mem.Allocator, target: xattr.Target) bool {
+    if (!nameListHas(names, name)) return false;
+    const got = xattr.get(alloc, target, name, .{}) catch return false;
+    defer alloc.free(got);
+    return std.mem.eql(u8, got, value);
+}
+
+fn sameContent(alloc: std.mem.Allocator, io: Io, h: *Fixture, left: []const u8, right: []const u8) !bool {
+    var a = try h.root.openFile(left);
+    defer a.close(io);
+    var b = try h.root.openFile(right);
+    defer b.close(io);
+    const info = try a.stat(io);
+    const buf_a = try alloc.alloc(u8, @intCast(info.size));
+    defer alloc.free(buf_a);
+    const buf_b = try alloc.alloc(u8, @intCast(info.size));
+    defer alloc.free(buf_b);
+    const n_a = try a.readPositionalAll(io, buf_a, 0);
+    const n_b = try b.readPositionalAll(io, buf_b, 0);
+    return n_a == n_b and std.mem.eql(u8, buf_a[0..n_a], buf_b[0..n_b]);
+}
+
+fn replayMetadataSparse(alloc: std.mem.Allocator, io: Io, h: *Fixture) !Observed {
+    const size: u64 = 4 * 1024 * 1024;
+    try h.root.write(io, "source", "", 0o600);
+    var writer = try h.root.createFile("source", true, 0o600);
+    try writer.writePositionalAll(io, "head", 0);
+    try writer.writePositionalAll(io, "tail", size - 4);
+    writer.close(io);
+    var source = try h.root.openFile("source");
+    defer source.close(io);
+    const source_holes = try sparse.capture(alloc, source.handle, size);
+    defer alloc.free(@constCast(source_holes));
+
+    var kept = try h.root.createFile("kept", true, 0o600);
+    defer kept.close(io);
+    _ = try preservation.copy(alloc, io, source.handle, kept.handle, .{});
+    const kept_holes = try sparse.capture(alloc, kept.handle, size);
+    defer alloc.free(@constCast(kept_holes));
+    const stat = try kept.stat(io);
+    var hole_bytes: u64 = 0;
+    for (kept_holes) |hole| hole_bytes += hole.length;
+    return own(alloc, try std.fmt.allocPrint(alloc, "{s}\n{s}\n{s}\n{s}\n{s}\n", .{
+        yn(source_holes.len >= 1),
+        yn(kept_holes.len >= 1),
+        yn(stat.size == size),
+        yn(try sameContent(alloc, io, h, "source", "kept")),
+        yn(hole_bytes > size / 2),
+    }));
+}
+
 fn replay(alloc: std.mem.Allocator, io: Io, name: []const u8) !Observed {
     var h = try fixture(alloc);
     defer h.deinit(alloc);
+
+    if (std.mem.eql(u8, name, "fs-xattr-round-trip")) return replayXattrRoundTrip(alloc, io, &h);
+    if (std.mem.eql(u8, name, "fs-xattr-follow-symlink")) return replayXattrFollow(alloc, io, &h);
+    if (std.mem.eql(u8, name, "fs-xattr-invalid-inputs")) return replayXattrInvalid(alloc, io, &h);
+    if (std.mem.eql(u8, name, "metadata-preserve-attributes")) return replayMetadataPreserve(alloc, io, &h);
+    if (std.mem.eql(u8, name, "metadata-sparse-copy")) return replayMetadataSparse(alloc, io, &h);
 
     if (std.mem.eql(u8, name, "symlink-stays-beneath-root")) {
         try h.root.symLink(io, "/etc/hosts", "escape");

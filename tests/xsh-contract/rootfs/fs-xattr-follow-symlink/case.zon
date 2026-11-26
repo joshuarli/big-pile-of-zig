@@ -1,0 +1,6 @@
+.{
+    .origin = "tests/xsh/stdlib/fs_xattr.xsh::test_xattrs_follow_control_keeps_symlink_and_target_attributes_separate",
+    .effects = .{
+        "effects/observed.txt",
+    },
+}

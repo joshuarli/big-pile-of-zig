@@ -193,6 +193,18 @@ reports the seeded sites it injected at create, write, sync and rename; a
 fault at any site leaves the destination holding either the old or the new
 bytes.
 
+`metadata_test.zig` is a fourth root in the same lane. It renames a file
+after opening its descriptor and checks that xattr operations still address
+the checked inode, replays the fs_xattr strict-mode, symlink-follow and
+invalid-input observations, reads back a Linux POSIX ACL fixture, and copies
+a sparse file between descriptors. The Linux ACL readback case requires a
+filesystem with POSIX ACL support: set `BPOZ_ACL_DIR` to a writable directory
+on such a filesystem (a container tmpfs works) to run its fixture assertion;
+without it the case reports no assertion. The five xattr and metadata cases
+under `tests/xsh-contract/rootfs` are recorded by `scripts/xsh-oracle.sh` from
+XSH `88c37ad` and replayed by `xsh_contract.zig`; `scripts/xsh-oracle.sh check`
+verifies their committed observations.
+
 The process cases under `tests/xsh-contract/process/` are recorded from the
 same baseline and replayed by `./zig build test-unit -Dmodule=process`.
 `process` has dependency edges to `zio` and `testingx`.
