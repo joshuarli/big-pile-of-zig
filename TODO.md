@@ -12,33 +12,6 @@ Next: 85
 - **Fix with:** architect
 - **Effort:** L
 
-### BPOZ-77 · P1 · Network runtime retains every completed operation and quiesce is not truthful
-
-- **Area:** XSH foundation repair
-- **Where:** libs/net/src/runtime.zig; libs/net/tests
-- **Problem:** submit allocates an operation and finish only releases admission counters: after 1000 sequential jobs with max_active=1 and max_pending=0, 1000 operations (160 bytes each plus map storage) remain until deinit. quiesce silently returns after a fixed polling interval instead of establishing cleanup.
-- **Recommendation:** Define safe handle retirement and bounded completed-result ownership; reclaim only after work, timers, callbacks and races drain, while preserving repeated waits for handles whose ownership is still valid. Make quiesce establish cleanup or return an explicit incomplete/timeout result. Test many sequential operations with low active/pending limits so storage tracks live or deliberately retained ownership, not total history.
-- **Fix with:** code
-- **Effort:** M
-
-### BPOZ-79 · P1 · TLS 1.2 ChaCha20-Poly1305 uses the wrong nonce construction and protected records are parsed before authentication
-
-- **Area:** XSH foundation repair
-- **Where:** libs/tls/src/tls12/suite.zig; libs/tls/src/tls12/Client.zig; libs/tls/conformance/src/tlsfuzzer_client.py; libs/tls/PRODUCTION_READINESS.md
-- **Problem:** The TLS 1.2 ChaCha implementation uses a four-byte fixed IV, an eight-byte explicit per-record nonce and a matching key block; RFC 7905 requires a 12-byte fixed IV XORed with the padded record sequence number and no explicit nonce. The TLSfuzzer ChaCha case is skipped on a false rationale that blames tlslite-ng, and the readiness document states the RFC requires the implemented construction. After encryption becomes active, alerts and handshake records are still interpreted before authentication and decryption, and affected key-schedule paths omit secret wiping.
-- **Recommendation:** Implement RFC 7905 section 2 with suite-specific key-block sizes and nonce construction, remove the incorrect skip, correct the readiness prose, and require passing independent ChaCha interoperability plus a deterministic record-layout regression. Authenticate, decrypt and advance sequence state for every protected record type before semantic dispatch; cover encrypted close_notify, tampered alerts, protected renegotiation refusal and outbound protected alerts, and correct secret wiping. Do not count a conversation that stops before authenticated closure as proof of closure.
-- **Fix with:** code
-- **Effort:** L
-
-### BPOZ-80 · P1 · SSH strict KEX markers are required on rekey, breaking independent peers
-
-- **Area:** XSH foundation repair
-- **Where:** libs/ssh/src/protocol.zig; libs/ssh/src/client_session.zig; tests/gates/M4; docs/consumer-export.md
-- **Problem:** Negotiation requires strict-KEX markers on every exchange and is reused during rekey. Strict KEX is admitted initially and remains active for the connection; subsequent marker presence or absence must be ignored. OpenSSH removes those markers from its rekey proposal, so an OpenSSH rekey can fail with AlgorithmNegotiationFailed. The M4 gate rekey uses this repository's own client and server, so it cannot detect this.
-- **Recommendation:** Admit strict KEX at initial exchange, retain the negotiated state, and ignore subsequent markers. Preserve initial enforcement and force both client- and peer-initiated rekeys against the pinned independent peers while channel traffic continues. Verify host-key binding, sequence resets, cleanup and command certainty; keep same-implementation rekey as supplementary coverage. Resolve the Debug stack overflow in the gate key-parser path and restore supported safety-mode coverage.
-- **Fix with:** code
-- **Effort:** L
-
 ### BPOZ-83 · P1 · Milestone gates require macOS sandbox-exec with no native Linux equivalent or retained CI evidence
 
 - **Area:** XSH foundation repair
@@ -48,12 +21,12 @@ Next: 85
 - **Fix with:** architect
 - **Effort:** L
 
-### BPOZ-11 · P2 · The native crypto backend is not qualified for production, and the root still defaults to host libcrypto
+### BPOZ-11 · P2 · Native crypto technical qualification complete; owner production sign-off pending
 
 - **Area:** XSH campaign M3
 - **Where:** build.zig:5,18; libs/tls/build.zig:48-54,85-121; libs/tls/PRODUCTION_READINESS.md; libs/tls/src/crypto; docs/architecture.md; laputa-systems/graviola@6c51949
-- **Problem:** The owner chose the pure-Zig native backend as the only production crypto backend; no libcrypto ships. The root defaults to crypto=.auto and links host libcrypto, and native is marked development-only: no performance measurement, no independent review, no Ed25519 CertificateVerify, and no differential evidence against a reference outside OpenSSL.
-- **Recommendation:** Make native the root default and remove libcrypto from every production profile; keep OpenSSL, AWS-LC and BoringSSL only as test-lane oracles. Qualify native with: Wycheproof for every primitive the client uses (X25519, ML-KEM-768 hybrid, P-256, P-384, ECDSA, Ed25519, RSA PKCS#1 and PSS verify, AES-GCM, ChaCha20-Poly1305, HKDF, SHA-2); a differential fuzz lane against laputa-systems/graviola built at the pinned commit; dudect-style timing tests for secret-dependent operations; Ed25519 CertificateVerify; and measured throughput and handshake cost against graviola. Record evidence in PRODUCTION_READINESS.md. Stop point: the production label needs the owner's sign-off once the evidence is recorded.
+- **Problem:** The technical evidence for BPOZ-11 is now recorded on main: 4742 Wycheproof pass / 0 fail / 294 skip, 3611 graviola differential agreements, a Welch timing screen with 0 leaks, Ed25519 CertificateVerify, ReleaseFast benchmarks, and a native-root default that refuses libcrypto in release profiles. The roadmap decision requires the pure-Zig native backend for production, but the owner has not granted production approval. Formal dudect is unavailable on this host; no third-party audit or Linux native host run was performed.
+- **Recommendation:** Owner reviews libs/tls/QUALIFICATION_EVIDENCE.md and the merged qualification lanes, then either grants production sign-off explicitly or records the remaining concerns. This ticket stays open until that decision; do not close on implementation presence or recorded counts alone.
 - **Fix with:** architect
 - **Effort:** L
 
