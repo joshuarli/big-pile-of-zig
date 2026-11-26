@@ -39,7 +39,7 @@ inner() {
         sshd_log="$deny_file.sshd.log"
         "$sshd" -D -f "$sshd_config" \
             -o "Port=$BPOZ_M4_PEER_PORT" \
-            -o ListenAddress=127.0.0.1 > "$sshd_log" 2>&1 &
+            -o ListenAddress=127.0.0.1 -o LogLevel=VERBOSE > "$sshd_log" 2>&1 &
         sshd_pid=$!
         nc_bin=
         for candidate in /usr/bin/nc /bin/nc; do
