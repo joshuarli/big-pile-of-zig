@@ -127,9 +127,19 @@ const OpenHow = extern struct {
     resolve: u64,
 };
 
-const resolve_beneath: u64 = 0x01;
-const resolve_no_magiclinks: u64 = 0x02;
-const resolve_no_symlinks: u64 = 0x04;
+// include/uapi/linux/openat2.h, `how->resolve` bits.
+const RESOLVE_NO_XDEV: u64 = 0x01;
+const RESOLVE_NO_MAGICLINKS: u64 = 0x02;
+const RESOLVE_NO_SYMLINKS: u64 = 0x04;
+const RESOLVE_BENEATH: u64 = 0x08;
+const RESOLVE_IN_ROOT: u64 = 0x10;
+const RESOLVE_CACHED: u64 = 0x20;
+
+fn resolveFlags(no_symlinks: bool) u64 {
+    var resolve = RESOLVE_BENEATH | RESOLVE_NO_MAGICLINKS;
+    if (no_symlinks) resolve |= RESOLVE_NO_SYMLINKS;
+    return resolve;
+}
 
 fn openLinux(dirfd: posix.fd_t, path: []const u8, intent: Intent, mode: posix.mode_t, no_symlinks: bool) ConfineError!posix.fd_t {
     var flags: posix.O = .{ .CLOEXEC = true, .NOCTTY = true };
@@ -153,8 +163,7 @@ fn openLinux(dirfd: posix.fd_t, path: []const u8, intent: Intent, mode: posix.mo
         .dir => flags.DIRECTORY = true,
     }
     if (no_symlinks) flags.NOFOLLOW = true;
-    var resolve = resolve_beneath | resolve_no_magiclinks;
-    if (no_symlinks) resolve |= resolve_no_symlinks;
+    const resolve = resolveFlags(no_symlinks);
     const bits: u32 = @bitCast(flags);
     var how = OpenHow{ .flags = bits, .mode = mode, .resolve = resolve };
     const path_z = posix.toPosixPath(path) catch return error.NameTooLong;
@@ -225,4 +234,24 @@ test "validate rejects escapes and accepts relative names" {
     try validate(".");
     try std.testing.expectEqualStrings("c", try leaf("a/b/c"));
     try std.testing.expectEqualStrings("c", try leaf("c"));
+}
+
+test "Linux openat2 resolve flags match the kernel UAPI" {
+    try std.testing.expectEqual(@as(u64, 0x01), RESOLVE_NO_XDEV);
+    try std.testing.expectEqual(@as(u64, 0x02), RESOLVE_NO_MAGICLINKS);
+    try std.testing.expectEqual(@as(u64, 0x04), RESOLVE_NO_SYMLINKS);
+    try std.testing.expectEqual(@as(u64, 0x08), RESOLVE_BENEATH);
+    try std.testing.expectEqual(@as(u64, 0x10), RESOLVE_IN_ROOT);
+    try std.testing.expectEqual(@as(u64, 0x20), RESOLVE_CACHED);
+
+    const following = resolveFlags(false);
+    try std.testing.expectEqual(RESOLVE_BENEATH | RESOLVE_NO_MAGICLINKS, following);
+    try std.testing.expect(following & RESOLVE_NO_XDEV == 0);
+    try std.testing.expect(following & RESOLVE_NO_SYMLINKS == 0);
+    try std.testing.expect(following & RESOLVE_IN_ROOT == 0);
+    try std.testing.expect(following & RESOLVE_CACHED == 0);
+
+    const nofollow = resolveFlags(true);
+    try std.testing.expectEqual(RESOLVE_BENEATH | RESOLVE_NO_MAGICLINKS | RESOLVE_NO_SYMLINKS, nofollow);
+    try std.testing.expect(nofollow & RESOLVE_NO_XDEV == 0);
 }

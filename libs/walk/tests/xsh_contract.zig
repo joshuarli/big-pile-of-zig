@@ -222,3 +222,34 @@ test "recorded XSH walk and glob cases replay through rootfs descriptors" {
     }
     try testing.expectEqual(@as(usize, case_names.len), verified);
 }
+
+test "glob cannot follow a symlink component that leaves the confined root" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+
+    var root_dir = std.testing.tmpDir(.{});
+    defer root_dir.cleanup();
+    var outside = std.testing.tmpDir(.{});
+    defer outside.cleanup();
+    try outside.dir.writeFile(testing.io, .{ .sub_path = "canary.txt", .data = "CANARY" });
+
+    const root_rel = try std.fs.path.join(alloc, &.{ ".zig-cache", "tmp", &root_dir.sub_path });
+    const outside_rel = try std.fs.path.join(alloc, &.{ ".zig-cache", "tmp", &outside.sub_path });
+    const root_abs = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, root_rel, alloc);
+    const outside_abs = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, outside_rel, alloc);
+    try root_dir.dir.symLink(testing.io, outside_abs, "escape", .{});
+
+    var handle = try rootfs.Root.open(root_abs);
+    defer handle.close();
+
+    const found = walk.xsh.glob(alloc, testing.io, handle, "escape/canary.txt", false) catch |err| {
+        try testing.expect(err == error.ReadFailed);
+        return;
+    };
+    defer {
+        for (found) |item| alloc.free(item);
+        alloc.free(found);
+    }
+    try testing.expectEqual(@as(usize, 0), found.len);
+}
