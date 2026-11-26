@@ -1,0 +1,8 @@
+.{
+    .origin = "tests/xsh/stdlib/dns.xsh::test_dns_resolves_localhost_through_the_host_resolver",
+    .status = 0,
+    .stdout_hex = "6e6f6e656d7074793d747275650a",
+    .stderr_hex = "",
+    .effects = .{
+    },
+}

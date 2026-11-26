@@ -34,6 +34,7 @@ pub fn build(b: *std.Build) !void {
     for ([_][]const u8{
         "src/root.zig",
         "tests/bounded_test.zig",
+        "tests/dns_test.zig",
         "tests/runtime_test.zig",
     }) |file| {
         const mod = b.createModule(.{

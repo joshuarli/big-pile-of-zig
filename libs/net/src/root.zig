@@ -5,6 +5,7 @@
 //! cancellation in every phase, and exactly one terminal completion.
 
 pub const bounded = @import("bounded.zig");
+pub const dns = @import("dns.zig");
 pub const runtime = @import("runtime.zig");
 pub const tcp = @import("tcp.zig");
 
@@ -24,6 +25,7 @@ pub const Runtime = runtime.Runtime;
 
 test {
     _ = bounded;
+    _ = dns;
     _ = runtime;
     _ = tcp;
 }
