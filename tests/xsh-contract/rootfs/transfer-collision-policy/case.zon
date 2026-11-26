@@ -1,0 +1,6 @@
+.{
+    .origin = "tests/fs_transfer/publication.rs::policy_decisions_match_the_collision_matrix_without_mutation",
+    .effects = .{
+        "effects/observed.txt",
+    },
+}

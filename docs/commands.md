@@ -214,6 +214,13 @@ under `tests/xsh-contract/rootfs` are recorded by `scripts/xsh-oracle.sh` from
 XSH `88c37ad` and replayed by `xsh_contract.zig`; `scripts/xsh-oracle.sh check`
 verifies their committed observations.
 
+The seven `transfer-*` cases under `tests/xsh-contract/rootfs` port the XSH
+`tests/fs_transfer` copy, tree, publication, preservation, interruption and
+policy suites. They are recorded from XSH `88c37ad` with
+`./scripts/xsh-oracle.sh check tests/xsh-contract/rootfs/transfer-*` and
+replayed by the same rootfs unit lane, which also sweeps every staging and
+journal fault site and checks recovery after each one.
+
 The process cases under `tests/xsh-contract/process/` are recorded from the
 same baseline and replayed by `./zig build test-unit -Dmodule=process`.
 `process` has dependency edges to `zio` and `testingx`.

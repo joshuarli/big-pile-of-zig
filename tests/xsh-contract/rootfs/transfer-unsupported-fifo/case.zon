@@ -1,0 +1,6 @@
+.{
+    .origin = "tests/fs_transfer/preservation.rs::unsupported_fifo_fails_without_publishing_a_partial_tree_with_readonly_files",
+    .effects = .{
+        "effects/observed.txt",
+    },
+}

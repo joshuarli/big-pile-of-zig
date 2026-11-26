@@ -1,0 +1,9 @@
+.{
+    .origin = "tests/fs_transfer/copy.rs::copy_reports_logical_streamed_and_hole_bytes",
+    .status = 0,
+    .stdout_hex = "31360a747275650a747275650a",
+    .stderr_hex = "",
+    .effects = .{
+        .{ .path = "effects/observed.txt", .content_hex = "31360a747275650a747275650a" },
+    },
+}

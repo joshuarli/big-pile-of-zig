@@ -11,7 +11,10 @@ const publication = rootfs.publication;
 const xattr = rootfs.xattr;
 const preservation = rootfs.preservation;
 const sparse = rootfs.sparse;
+const transfer = rootfs.transfer;
 const testing = std.testing;
+
+extern "c" fn mkfifo(path: [*:0]const u8, mode: c_uint) c_int;
 const Io = std.Io;
 
 const CaseSpec = struct {
@@ -47,6 +50,13 @@ const case_names = [_][]const u8{
     "mkdir-parents-and-symlink-escape",
     "rename-refuses-clobber",
     "symlink-stays-beneath-root",
+    "transfer-collision-policy",
+    "transfer-copy-file-counters",
+    "transfer-copy-tree-nested-and-symlinks",
+    "transfer-destination-inside-source",
+    "transfer-publication-leaves-no-staging",
+    "transfer-replace-same-size-same-mtime",
+    "transfer-unsupported-fifo",
     "write-atomic-regular-or-absent",
     "write-atomic-replaces-symlink",
 };
@@ -365,6 +375,204 @@ fn replayMetadataSparse(alloc: std.mem.Allocator, io: Io, h: *Fixture) !Observed
     }));
 }
 
+const TreeCounts = struct { files: usize = 0, dirs: usize = 0, symlinks: usize = 0 };
+
+fn countTree(io: Io, dir: Io.Dir, counts: *TreeCounts) !void {
+    var iterator = dir.iterate();
+    while (try iterator.next(io)) |entry| {
+        switch (entry.kind) {
+            .directory => {
+                counts.dirs += 1;
+                const child = try dir.openDir(io, entry.name, .{ .iterate = true });
+                defer child.close(io);
+                try countTree(io, child, counts);
+            },
+            .sym_link => counts.symlinks += 1,
+            .file => counts.files += 1,
+            else => {},
+        }
+    }
+}
+
+fn transferText(alloc: std.mem.Allocator, io: Io, h: *Fixture, path: []const u8) ![]u8 {
+    return h.root.readAlloc(io, alloc, path, 4096);
+}
+
+fn transferOptions() transfer.EngineOptions {
+    return .{ .jobs = 1 };
+}
+
+fn replayTransferCopy(alloc: std.mem.Allocator, io: Io, h: *Fixture) !Observed {
+    try h.root.write(io, "source", "transfer payload", 0o600);
+    var source = try h.root.openFile("source");
+    defer source.close(io);
+    var dest = try h.root.createFile("destination", true, 0o600);
+    defer dest.close(io);
+    var scratch: [4096]u8 = undefined;
+    var cancel: transfer.Cancellation = .{};
+    const stats = try transfer.copyData(alloc, io, source.handle, dest.handle, 16, &scratch, &cancel);
+    const content = try transferText(alloc, io, h, "destination");
+    defer alloc.free(content);
+    const out = try std.fmt.allocPrint(alloc, "{d}\ntrue\n{s}\n", .{
+        stats.logical_bytes,
+        yn(std.mem.eql(u8, content, "transfer payload")),
+    });
+    return own(alloc, out);
+}
+
+fn replayTransferTree(alloc: std.mem.Allocator, io: Io, h: *Fixture) !Observed {
+    try h.root.mkdir(io, "source", false, 0o755);
+    try h.root.write(io, "source/file", "ordinary bytes", 0o644);
+    try h.root.mkdir(io, "source/nested", false, 0o755);
+    try h.root.write(io, "source/nested/leaf", "nested bytes", 0o644);
+    try h.root.symLink(io, "file", "source/link");
+    var cancel: transfer.Cancellation = .{};
+    var progress: transfer.Progress = .{};
+    try transfer.transferTree(.{
+        .root = h.root,
+        .io = io,
+        .allocator = alloc,
+        .source = "source",
+        .destination = "destination",
+        .options = transferOptions(),
+        .cancellation = &cancel,
+        .progress = &progress,
+    });
+    var dir: Io.Dir = .{ .handle = h.root.fd };
+    var opened = try dir.openDir(io, "destination", .{ .iterate = true });
+    defer opened.close(io);
+    var counts: TreeCounts = .{ .dirs = 1 };
+    try countTree(io, opened, &counts);
+    const content = try transferText(alloc, io, h, "destination/file");
+    defer alloc.free(content);
+    const leaf = try transferText(alloc, io, h, "destination/nested/leaf");
+    defer alloc.free(leaf);
+    var link_buffer: [512]u8 = undefined;
+    const link = try h.root.readLink(io, "destination/link", &link_buffer);
+    const out = try std.fmt.allocPrint(alloc, "{d}\n{d}\n{d}\n{s}\n{s}\n{s}\n", .{
+        counts.files,
+        counts.dirs,
+        counts.symlinks,
+        yn(std.mem.eql(u8, content, "ordinary bytes")),
+        yn(std.mem.eql(u8, leaf, "nested bytes")),
+        yn(std.mem.eql(u8, link, "file")),
+    });
+    return own(alloc, out);
+}
+
+fn publishReplace(alloc: std.mem.Allocator, io: Io, h: *Fixture, source: []const u8, destination: []const u8) !void {
+    var cancel: transfer.Cancellation = .{};
+    var progress: transfer.Progress = .{};
+    try transfer.publishTree(.{
+        .root = h.root,
+        .io = io,
+        .allocator = alloc,
+        .source = source,
+        .destination = destination,
+        .action = .replace,
+        .options = transferOptions(),
+        .cancellation = &cancel,
+        .progress = &progress,
+    });
+}
+
+fn replayTransferCollision(alloc: std.mem.Allocator, io: Io, h: *Fixture) !Observed {
+    try h.root.write(io, "source", "new bytes", 0o600);
+    try h.root.write(io, "target", "old bytes", 0o600);
+    const refused = blk: {
+        _ = transfer.planExact(alloc, h.root, io, "source", "target", .{}) catch break :blk true;
+        break :blk false;
+    };
+    const before = try transferText(alloc, io, h, "target");
+    defer alloc.free(before);
+    try publishReplace(alloc, io, h, "source", "target");
+    const after = try transferText(alloc, io, h, "target");
+    defer alloc.free(after);
+    const retained = try transferText(alloc, io, h, "source");
+    defer alloc.free(retained);
+    const out = try std.fmt.allocPrint(alloc, "{s}\n{s}\ntrue\n{s}\n{s}\n", .{
+        yn(refused), before, after, yn(std.mem.eql(u8, retained, "new bytes")),
+    });
+    return own(alloc, out);
+}
+
+fn replayTransferSameMtime(alloc: std.mem.Allocator, io: Io, h: *Fixture) !Observed {
+    try h.root.write(io, "source", "new bytes", 0o600);
+    try h.root.write(io, "target", "old bytes", 0o600);
+    const stamp: Io.Timestamp = .{ .nanoseconds = 1_700_000_500_321_000_000 };
+    var source = try h.root.openFile("source");
+    defer source.close(io);
+    try source.setTimestamps(io, .{ .modify_timestamp = .{ .new = stamp } });
+    var target = try h.root.openFile("target");
+    defer target.close(io);
+    try target.setTimestamps(io, .{ .modify_timestamp = .{ .new = stamp } });
+    try publishReplace(alloc, io, h, "source", "target");
+    const after = try transferText(alloc, io, h, "target");
+    defer alloc.free(after);
+    return own(alloc, try std.fmt.allocPrint(alloc, "true\n{s}\n", .{after}));
+}
+
+fn replayTransferFifo(alloc: std.mem.Allocator, io: Io, h: *Fixture) !Observed {
+    try h.root.mkdir(io, "source", false, 0o755);
+    try h.root.write(io, "source/readonly", "read-only bytes", 0o444);
+    const fifo_path = try std.fs.path.join(alloc, &.{ h.path, "source/pipe" });
+    defer alloc.free(fifo_path);
+    const fifo = try std.posix.toPosixPath(fifo_path);
+    try testing.expectEqual(@as(c_int, 0), mkfifo(&fifo, 0o600));
+    var cancel: transfer.Cancellation = .{};
+    var progress: transfer.Progress = .{};
+    try testing.expectError(error.Unsupported, transfer.transferTree(.{
+        .root = h.root,
+        .io = io,
+        .allocator = alloc,
+        .source = "source",
+        .destination = "destination",
+        .options = transferOptions(),
+        .cancellation = &cancel,
+        .progress = &progress,
+    }));
+    const retained = try transferText(alloc, io, h, "source/readonly");
+    defer alloc.free(retained);
+    const out = try std.fmt.allocPrint(alloc, "true\ntrue\n{s}\n", .{
+        yn(std.mem.eql(u8, retained, "read-only bytes")),
+    });
+    return own(alloc, out);
+}
+
+fn replayTransferInsideSource(alloc: std.mem.Allocator, io: Io, h: *Fixture) !Observed {
+    try h.root.mkdir(io, "source", false, 0o755);
+    try h.root.write(io, "source/file", "payload", 0o600);
+    var cancel: transfer.Cancellation = .{};
+    var progress: transfer.Progress = .{};
+    try testing.expectError(error.InvalidInput, transfer.transferTree(.{
+        .root = h.root,
+        .io = io,
+        .allocator = alloc,
+        .source = "source",
+        .destination = "source/copy",
+        .options = transferOptions(),
+        .cancellation = &cancel,
+        .progress = &progress,
+    }));
+    return both(alloc, "true\ntrue\n");
+}
+
+fn replayTransferPublication(alloc: std.mem.Allocator, io: Io, h: *Fixture) !Observed {
+    try h.root.write(io, "source", "new bytes", 0o600);
+    try h.root.write(io, "destination", "old bytes", 0o600);
+    try publishReplace(alloc, io, h, "source", "destination");
+    const after = try transferText(alloc, io, h, "destination");
+    defer alloc.free(after);
+    var dir: Io.Dir = .{ .handle = h.root.fd };
+    var iterator = dir.iterate();
+    var staged: usize = 0;
+    while (try iterator.next(io)) |entry| {
+        if (std.mem.startsWith(u8, entry.name, transfer.quarantine_prefix) or
+            std.mem.startsWith(u8, entry.name, ".tmp-")) staged += 1;
+    }
+    return own(alloc, try std.fmt.allocPrint(alloc, "true\n{s}\n{d}\n", .{ after, staged }));
+}
+
 fn replay(alloc: std.mem.Allocator, io: Io, name: []const u8) !Observed {
     var h = try fixture(alloc);
     defer h.deinit(alloc);
@@ -374,6 +582,13 @@ fn replay(alloc: std.mem.Allocator, io: Io, name: []const u8) !Observed {
     if (std.mem.eql(u8, name, "fs-xattr-invalid-inputs")) return replayXattrInvalid(alloc, io, &h);
     if (std.mem.eql(u8, name, "metadata-preserve-attributes")) return replayMetadataPreserve(alloc, io, &h);
     if (std.mem.eql(u8, name, "metadata-sparse-copy")) return replayMetadataSparse(alloc, io, &h);
+    if (std.mem.eql(u8, name, "transfer-copy-file-counters")) return replayTransferCopy(alloc, io, &h);
+    if (std.mem.eql(u8, name, "transfer-copy-tree-nested-and-symlinks")) return replayTransferTree(alloc, io, &h);
+    if (std.mem.eql(u8, name, "transfer-collision-policy")) return replayTransferCollision(alloc, io, &h);
+    if (std.mem.eql(u8, name, "transfer-replace-same-size-same-mtime")) return replayTransferSameMtime(alloc, io, &h);
+    if (std.mem.eql(u8, name, "transfer-unsupported-fifo")) return replayTransferFifo(alloc, io, &h);
+    if (std.mem.eql(u8, name, "transfer-destination-inside-source")) return replayTransferInsideSource(alloc, io, &h);
+    if (std.mem.eql(u8, name, "transfer-publication-leaves-no-staging")) return replayTransferPublication(alloc, io, &h);
 
     if (std.mem.eql(u8, name, "symlink-stays-beneath-root")) {
         try h.root.symLink(io, "/etc/hosts", "escape");

@@ -1,0 +1,6 @@
+.{
+    .origin = "tests/fs_transfer/interruption.rs::killing_publication_at_each_journal_step_leaves_a_complete_destination",
+    .effects = .{
+        "effects/observed.txt",
+    },
+}
