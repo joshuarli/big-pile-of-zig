@@ -19,7 +19,7 @@ const example_codecs = [_][]const u8{ "brotli", "snappy", "flate", "gzip", "zlib
 const bench_codecs = [_][]const u8{ "snappy", "flate", "gzip", "zlib", "zstd", "brotli" };
 
 /// The codecs with an oracle harness (src/<codec>/oracle.zig).
-const oracle_codecs = [_][]const u8{ "brotli", "flate", "gzip", "snappy", "zlib", "zstd" };
+const oracle_codecs = [_][]const u8{ "brotli", "flate", "gzip", "snappy", "xz", "zlib", "zstd" };
 
 /// One binary fixture the golden data commits as base64 text: `path` is the
 /// committed file, `name` the file name it decodes back to inside the
@@ -53,6 +53,9 @@ const fixtures = [_]Fixture{
     .{ .path = "src/zstd/testdata/dict-trained.bin.base64" },
     .{ .path = "src/zstd/testdata/dict-zero-weight.bin.base64" },
     .{ .path = "src/zstd/testdata/dict-zw.zst.base64" },
+    .{ .path = "src/xz/testdata/xz-streams.corpus.base64" },
+    .{ .path = "src/xz/testdata/xz-7zip.corpus.base64" },
+    .{ .path = "src/xz/testdata/xz-invalid.corpus.base64" },
 };
 
 /// Decodes the committed base64 fixtures and serves the bytes as one
@@ -148,6 +151,16 @@ pub fn build(b: *Build) !void {
     });
     const fastmem_mod = fastmem_dep.module("fastmem");
 
+    // aegis: the inline-ownership utilities the ported XZ and LZMA cores
+    // use for bounded lists, allocation parts, units and state machines.
+    // Its snapshot is vendored beside the codecs and stays out of the
+    // public surface: consumers import only `compress`.
+    const aegis_mod = b.createModule(.{
+        .root_source_file = b.path("donor/aegis/src/root.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+
     // One module, `compress`, rooted at src/root.zig. Codecs are
     // namespaces under it (`compress.snappy`, `compress.flate`). The shared
     // code in `src/internal/` is reached by relative import: it is not a
@@ -158,6 +171,7 @@ pub fn build(b: *Build) !void {
         .optimize = optimize,
     });
     compress_mod.addImport("fastmem", fastmem_mod);
+    compress_mod.addImport("aegis", aegis_mod);
 
     // The decoded binary fixtures (the committed .base64 files): see
     // `addFixtures` below.
