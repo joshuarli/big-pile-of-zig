@@ -160,6 +160,7 @@ pub const Runtime = struct {
         it = self.operations.iterator();
         while (it.next()) |entry| self.allocator.destroy(entry.value_ptr.*);
         self.operations.deinit();
+        self.* = undefined;
     }
 
     /// Admits an operation or rejects it when the active and pending bounds
@@ -271,8 +272,8 @@ pub const Runtime = struct {
 
     const Race = union(enum) {
         work: void,
-        deadline: void,
-        cancel: void,
+        deadline: Io.Cancelable!void,
+        cancel: Io.Cancelable!void,
     };
 
     fn runOperation(self: *Runtime, op: *Operation, io: Io) void {
@@ -304,8 +305,23 @@ pub const Runtime = struct {
         };
         switch (first) {
             .work => {},
-            .deadline => self.finish(op, io, .{ .failed = error.OperationTimedOut }),
-            .cancel => self.finish(op, io, .{ .failed = error.Canceled }),
+            .deadline => |slept| {
+                var canceled = false;
+                slept catch |err| switch (err) {
+                    error.Canceled => {
+                        canceled = true;
+                    },
+                };
+                var result: Result = .{ .failed = error.OperationTimedOut };
+                if (canceled) result = .{ .failed = error.Canceled };
+                self.finish(op, io, result);
+            },
+            .cancel => |waited| {
+                _ = waited catch |err| switch (err) {
+                    error.Canceled => {},
+                };
+                self.finish(op, io, .{ .failed = error.Canceled });
+            },
         }
         drain(&race);
     }
@@ -346,16 +362,16 @@ pub const Runtime = struct {
         self.finish(op, io, .ok);
     }
 
-    fn deadlineTask(self: *Runtime, op: *Operation, io: Io) void {
+    fn deadlineTask(self: *Runtime, op: *Operation, io: Io) Io.Cancelable!void {
         _ = self.counters.timers_started.fetchAdd(1, .monotonic);
 
         defer _ = self.counters.timers_finished.fetchAdd(1, .monotonic);
 
-        op.deadline.sleep(io) catch {};
+        return op.deadline.sleep(io);
     }
 
-    fn cancelTask(op: *Operation, io: Io) void {
-        op.cancel_event.wait(io) catch {};
+    fn cancelTask(op: *Operation, io: Io) Io.Cancelable!void {
+        return op.cancel_event.wait(io);
     }
 
     fn drain(race: *Io.Select(Race)) void {
