@@ -48,7 +48,11 @@ workspace outside the checkout, exports packages from that snapshot, copies
 only `http`, `stdx`, `tls` and `zio` plus a consumer-owned compiler, and runs
 the consumer twice with empty caches: once in place and once after relocating
 the whole workspace. A macOS network sandbox denies egress except loopback,
-and a sentinel `PATH` fails any external fetch tool.
+and a sentinel `PATH` fails any external fetch tool. Like `offline-check`, this
+network isolation is macOS-only: on a host without `sandbox-exec` the gate
+prints `gate M0: UNAVAILABLE; sandbox-exec is absent, ...` and exits 1, so a
+Linux `verify` run records a failed `gate` lane with that environment
+limitation in its log instead of silently skipping it.
 `./zig build offline-check` runs the documented build, test, lint, docs,
 graph, HTTP corpus replay and export lanes from a committed checkout under
 the macOS network sandbox. Tests can use loopback and Unix sockets scoped

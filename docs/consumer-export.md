@@ -106,9 +106,13 @@ The gate runs the consumer with empty Zig caches, first in place and then
 after relocating the entire workspace; each run has its own cache. A macOS
 network sandbox denies egress except loopback, and a sentinel `PATH` fails
 `curl`, `wget`, `ssh` and `nc`. The relocated run additionally denies reads of
-the original checkout. Acceptance evidence is the fresh and relocated success
-lines and the final PASS summary; any other success-line count, failed run or
-sentinel hit fails the gate. Unknown milestone arguments exit 2.
+the original checkout. As with `offline-check`, this network isolation is
+macOS-only: without `sandbox-exec` the gate prints
+`gate M0: UNAVAILABLE; sandbox-exec is absent, ...` and exits 1, so Linux verify
+evidence records a failed lane with the environment limitation in its log
+rather than a silent skip. Acceptance evidence is the fresh and relocated
+success lines and the final PASS summary; any other success-line count, failed
+run or sentinel hit fails the gate. Unknown milestone arguments exit 2.
 
 ## Re-running
 

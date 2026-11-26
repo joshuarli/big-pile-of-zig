@@ -128,7 +128,7 @@ for file in manifest.json SHA256SUMS zig.minisign.pub "$archive" "$archive.minis
 done
 
 if ! command -v sandbox-exec >/dev/null 2>&1; then
-    echo "gate: sandbox-exec is unavailable; refusing to claim a network-free gate" >&2
+    printf 'gate %s: UNAVAILABLE; sandbox-exec is absent, so this host cannot enforce the macOS-only network isolation\n' "$milestone" >&2
     exit 1
 fi
 sentinel="$work/sentinel"
