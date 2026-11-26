@@ -3,15 +3,6 @@ Next: 87
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
-### BPOZ-73 · P1 · Qualification claims overstate what gates prove; contract-case mapping and negative controls are missing
-
-- **Area:** XSH foundation repair
-- **Where:** docs/roadmap.md; docs/testing.md; scripts/verify.sh; tests/xsh-contract/pilot_test.zig; scripts/gate.sh; .github/workflows
-- **Problem:** Reviewed revision 4626b36e marks M0-M4 done, but implementation presence, contract behavior, independent interoperability, native platform qualification and production approval are conflated. The root test-xsh-contract lane is a pilot; some recorded cases compare a fixed not-run string; capability-limited tests can print not-run and return success; verify has no negative controls proving a broken required behavior fails the gate; GitHub has zero Actions runs and no active workflow.
-- **Recommendation:** Authoritative docs mapping each required contract case to its implementation-driving runner, supported target and required capabilities. Report fixture validation separately from behavior execution. Missing capability produces a real skip/unavailable outcome; a required readiness profile fails if coverage is unavailable. Make aggregate invoke the real contract runners, fail on required cases with no runner or no execution, and add narrow negative controls where a deliberately broken required behavior makes the gate fail. Fix verify accounting so executed work is counted from real runner output; keep unrelated existing failures visible. Add active root automation retaining structured results tied to the exact revision and compiler identity. Do not close on manually printed PASS messages.
-- **Fix with:** architect
-- **Effort:** L
-
 ### BPOZ-86 · P1 · offline-check fails deterministically on rootfs metadata setuid preservation
 
 - **Area:** XSH foundation repair
