@@ -93,15 +93,6 @@ Next: 73
 - **Fix with:** none
 - **Effort:** L
 
-### BPOZ-63 · P3 · HTTP clients have no origin connection pool
-
-- **Area:** XSH campaign M3
-- **Where:** libs/http/src/client/dispatch.zig; libs/http/README.md (Not implemented)
-- **Problem:** client.Client keeps one connection. XSH reuses connections per origin across concurrent operations.
-- **Recommendation:** Add an origin pool over the h1 client and the TLS h2 driver with bounded idle and active counts. Acceptance: sequential and concurrent requests to one origin reuse connections; a connection that fails is evicted and the retry policy matches XSH.
-- **Fix with:** none
-- **Effort:** M
-
 ### BPOZ-66 · P3 · The M3 gate consumer does not exist
 
 - **Area:** XSH campaign M3
