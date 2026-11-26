@@ -6,15 +6,26 @@ const std = @import("std");
 
 pub const known_folders = @import("known-folders");
 
+/// Rust `directories` 6.0.0 naming and environment rules used by XSH.
+pub const adapter = @import("adapter.zig");
+pub const Options = adapter.Options;
+pub const UserDir = adapter.UserDir;
+pub const ProjectDir = adapter.ProjectDir;
+pub const userPath = adapter.userPath;
+pub const projectPath = adapter.projectPath;
+
+test {
+    _ = adapter;
+}
+
 test "known-folders resolves home from an injected environment" {
-    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena.deinit();
-    const alloc = arena.allocator();
+    const alloc = std.testing.allocator;
 
     var environ = std.process.Environ.Map.init(alloc);
     defer environ.deinit();
     try environ.put("HOME", "/probe/home");
 
-    const path = try known_folders.getPath(std.testing.io, alloc, &environ, .home);
-    if (path) |value| try std.testing.expectEqualStrings("/probe/home", value);
+    const path = (try known_folders.getPath(std.testing.io, alloc, &environ, .home)).?;
+    defer alloc.free(path);
+    try std.testing.expectEqualStrings("/probe/home", path);
 }

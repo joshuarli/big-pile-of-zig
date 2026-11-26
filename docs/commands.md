@@ -10,6 +10,7 @@ child process.
 ./zig build test-unit
 ./zig build test-unit -Dmodule=stdx
 ./zig build test-unit -Dmodule=posix-regex
+./zig build test-unit -Dmodule=dirs
 ./zig build test-xsh-contract
 ./zig build test-component
 ./zig build test-integration
@@ -127,6 +128,11 @@ replayed by `./zig build test-unit -Dmodule=posix-regex`, including the
 leftmost-longest versus leftmost-first capture divergence case.
 The `rootfs` cases under `tests/xsh-contract/rootfs` are additionally replayed
 against the confined implementation by `./zig build test-unit -Dmodule=rootfs`.
+The `dirs` cases under `tests/xsh-contract/dirs` are replayed by
+`./zig build test-unit -Dmodule=dirs`. Their probes launch a child XSH through
+`applet.current_exe()` under an explicit process environment, because the
+`directories` crate reads the process environment rather than XSH's scoped
+environment overlay; this makes unset, empty and relative values observable.
 
 The `rootfs` unit lane runs `libs/rootfs/tests/root_test.zig` (symlink
 planting and a concurrent swap race), `publication_test.zig` (a shakedown
