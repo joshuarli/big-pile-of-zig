@@ -12,33 +12,6 @@ Next: 84
 - **Fix with:** architect
 - **Effort:** L
 
-### BPOZ-74 · P1 · Linux rooted-filesystem confinement uses the wrong RESOLVE_BENEATH ABI value
-
-- **Area:** XSH foundation repair
-- **Where:** libs/rootfs/src/confine.zig; libs/rootfs/tests; libs/walk/tests/xsh_contract.zig
-- **Problem:** resolve_beneath is defined as 0x01, but Linux RESOLVE_BENEATH is 0x08 and 0x01 is RESOLVE_NO_XDEV. An executed probe read a canary outside the designated root through an ordinary symlink, so the documented boundary is not enforced.
-- **Recommendation:** Correct the ABI mapping from maintained platform definitions and audit neighboring platform constants. Add regressions for allowed symlinks that stay inside the root and rejected paths whose symlink resolution leaves it. Cover read, write, create and metadata operations, and preserve permission to follow confined symlinks. Regressions must fail against 4626b36e and pass on native Linux.
-- **Fix with:** code
-- **Effort:** M
-
-### BPOZ-75 · P1 · Process deadline does not bound the full exchange and error paths leak worker ownership
-
-- **Area:** XSH foundation repair
-- **Where:** libs/process/src/root.zig; libs/process/tests; tests/gates/M1
-- **Problem:** collect starts a blocking stdin writer thread, checks the timeout while gathering output, then unconditionally joins the writer: a 100 ms timeout with a child that never reads stdin returned after about 2.03 s. Paths after worker creation return without a join while the worker holds a pointer to stack state. M1's process-group and same-child reaper-race claims are not forced by the current schedules.
-- **Recommendation:** Every completion path must settle writer, readers, descriptors, child status and cancellation within a documented cleanup policy. Cover a non-reading child, early pipe closure, concurrent stdout/stderr, cancellation during blocked input, and allocation/setup failure after worker creation; verify descriptor, task and status-owner cleanup. Force actual shared process groups and overlapping same-child ownership races in M1 rather than independent waits on different children.
-- **Fix with:** code
-- **Effort:** L
-
-### BPOZ-76 · P1 · Public Linux netlink entrypoints do not compile and message decoding is unsafe
-
-- **Area:** XSH foundation repair
-- **Where:** libs/sys/src/linux/netlink.zig; libs/sys/tests
-- **Problem:** A consumer calling genericFamilyId does not compile: WOULDBLOCK is not a Linux errno and encodeHeader can return errors outside Socket.request's declared error set. Zig lazy analysis let parser tests pass while the callable API stayed uncompilable. Payloads reference a stack-local buffer, collection stops at the first datagram, truncation is undetected, routeRequest ignores its timeout, generic-netlink attributes are decoded before skipping the header, and aligned multi-message datagrams are rejected with InvalidLength.
-- **Recommendation:** Instantiate and compile supported live entrypoints with the bundled compiler. Fix the errno case and error set, payload ownership, aligned decoding, multipart collection through NLMSG_DONE, sequence/peer validation, truncation, effective deadlines and generic-netlink header handling. Run read-only nlctrl and RTM_GETLINK tests on a capable host; treat PermissionDenied as unavailable, not a protocol result. Extend coverage to syscall wrappers by calling their function bodies, not enumerating declarations.
-- **Fix with:** code
-- **Effort:** L
-
 ### BPOZ-77 · P1 · Network runtime retains every completed operation and quiesce is not truthful
 
 - **Area:** XSH foundation repair
@@ -65,15 +38,6 @@ Next: 84
 - **Recommendation:** Admit strict KEX at initial exchange, retain the negotiated state, and ignore subsequent markers. Preserve initial enforcement and force both client- and peer-initiated rekeys against the pinned independent peers while channel traffic continues. Verify host-key binding, sequence resets, cleanup and command certainty; keep same-implementation rekey as supplementary coverage. Resolve the Debug stack overflow in the gate key-parser path and restore supported safety-mode coverage.
 - **Fix with:** code
 - **Effort:** L
-
-### BPOZ-81 · P1 · Exported production closure is repaired by gates and leaks development dependencies
-
-- **Area:** XSH foundation repair
-- **Where:** scripts/export.py; scripts/gate.sh; libs/compress/build.zig; libs/process/build.zig; docs/consumer-export.md
-- **Problem:** The compression build graph imports donor/aegis but the exporter omits it, so M2 and M3 copy it from the original snapshot before building: the gate proves a patched package works, not the exported one. libs/process unconditionally resolves testingx and registers acceptance wiring, which M1 cannot detect because M1 supplies testingx. Donor notices may be missing from the exported closure.
-- **Recommendation:** Include each package's complete production inputs in the exporter, remove gate-side repairs, remove unconditional development dependency resolution, and audit other packages for the same separation. Use unmodified exports with unrelated and development packages physically absent, deny original-checkout access, use fresh caches and repeat after relocation, exercise paths that require the inputs, and carry every required donor notice into the distribution.
-- **Fix with:** code
-- **Effort:** M
 
 ### BPOZ-83 · P1 · Milestone gates require macOS sandbox-exec with no native Linux equivalent or retained CI evidence
 
