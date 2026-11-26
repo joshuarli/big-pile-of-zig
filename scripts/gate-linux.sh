@@ -125,7 +125,9 @@ check_success_line() {
 check_fresh_cache() {
     cache=$1
     label=$2
-    cached_file=$(find "$cache" -type f -print 2>/dev/null | awk 'NR == 1 { print; exit }')
+    cache_files="$work/cache-files"
+    find "$cache" -type f -print > "$cache_files" || return 1
+    cached_file=$(awk 'NR == 1 { print; exit }' "$cache_files")
     if [ -z "$cached_file" ]; then
         printf 'gate-linux: %s did not populate a fresh compiler cache\n' "$label" >&2
         return 1
