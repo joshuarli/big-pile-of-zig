@@ -43,6 +43,22 @@ fn boolText(value: bool) []const u8 {
     return if (value) "true" else "false";
 }
 
+const Found = struct {
+    count: usize,
+    first: ?Span,
+};
+
+fn findAllFirst(re: *const regex.Regex, cache: *regex.Cache, haystack: []const u8) !Found {
+    var all = re.findAll(cache, haystack);
+    var count: usize = 0;
+    var first: ?Span = null;
+    while (try all.next()) |span| {
+        if (count == 0) first = span;
+        count += 1;
+    }
+    return .{ .count = count, .first = first };
+}
+
 test "ported XSH case regex/module-basics matches the recorded observation" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
@@ -156,6 +172,99 @@ test "ported XSH case regex/utf8-defaults matches the recorded observation" {
         boolText(try dynamic.isMatch(&dynamic_cache, "42")),
     });
     try checkRecording(a, "utf8-defaults", "tests/xsh/regex-literals.xsh::test_regex_literal_defaults_and_dynamic_compile_errors", actual);
+}
+
+test "ported XSH case regex/ascii-classes matches the recorded observation" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    var digit = try regex.Regex.compile(a, "\\d+", .{});
+    defer digit.deinit();
+    var digit_cache = try digit.cache(a);
+    defer digit_cache.deinit();
+    const d = try findAllFirst(&digit, &digit_cache, "١٢3");
+
+    var word = try regex.Regex.compile(a, "\\w+", .{});
+    defer word.deinit();
+    var word_cache = try word.cache(a);
+    defer word_cache.deinit();
+    const w = try findAllFirst(&word, &word_cache, "éa_");
+
+    var space = try regex.Regex.compile(a, "\\s+", .{});
+    defer space.deinit();
+    var space_cache = try space.cache(a);
+    defer space_cache.deinit();
+    const s = try findAllFirst(&space, &space_cache, "a b");
+    const nbsp = try findAllFirst(&space, &space_cache, "a b");
+
+    var ci = try regex.Regex.compile(a, "(?i)ABC", .{});
+    defer ci.deinit();
+    var ci_cache = try ci.cache(a);
+    defer ci_cache.deinit();
+    var ci_eacute = try regex.Regex.compile(a, "(?i)é", .{});
+    defer ci_eacute.deinit();
+    var ci_eacute_cache = try ci_eacute.cache(a);
+    defer ci_eacute_cache.deinit();
+    var ci_kelvin = try regex.Regex.compile(a, "(?i)k", .{});
+    defer ci_kelvin.deinit();
+    var ci_kelvin_cache = try ci_kelvin.cache(a);
+    defer ci_kelvin_cache.deinit();
+
+    const actual = try std.fmt.allocPrint(a,
+        "digit={d}:{d}:{d}\nword={d}:{d}:{d}\nspace={d}:{d}:{d} nbsp={d}\nci_ascii={s} ci_eacute={s} ci_kelvin={s}\n",
+        .{
+            d.count, d.first.?.start, d.first.?.end,
+            w.count, w.first.?.start, w.first.?.end,
+            s.count, s.first.?.start, s.first.?.end,
+            nbsp.count,
+            boolText(try ci.isMatch(&ci_cache, "abc")),
+            boolText(try ci_eacute.isMatch(&ci_eacute_cache, "É")),
+            boolText(try ci_kelvin.isMatch(&ci_kelvin_cache, "K")),
+        },
+    );
+    try checkRecording(a, "ascii-classes", "xsh-88c37ad::regex-lite-ascii-classes", actual);
+}
+
+test "ported XSH case regex/ascii-boundaries matches the recorded observation" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    var boundary = try regex.Regex.compile(a, "\\ba", .{});
+    defer boundary.deinit();
+    var boundary_cache = try boundary.cache(a);
+    defer boundary_cache.deinit();
+
+    var tail = try regex.Regex.compile(a, "a\\b", .{});
+    defer tail.deinit();
+    var tail_cache = try tail.cache(a);
+    defer tail_cache.deinit();
+
+    var both = try regex.Regex.compile(a, "\\b\\w+\\b", .{});
+    defer both.deinit();
+    var both_cache = try both.cache(a);
+    defer both_cache.deinit();
+    const b1 = try findAllFirst(&both, &both_cache, "éa");
+    const b2 = try findAllFirst(&both, &both_cache, "aé");
+
+    var not_boundary = try regex.Regex.compile(a, "\\Bé", .{});
+    defer not_boundary.deinit();
+    var not_boundary_cache = try not_boundary.cache(a);
+    defer not_boundary_cache.deinit();
+
+    const actual = try std.fmt.allocPrint(a,
+        "ea={s} space_a={s}\na_e={s}\nword_ea={d}:{d}:{d} word_ae={d}:{d}:{d}\nnot_boundary={s}\n",
+        .{
+            boolText(try boundary.isMatch(&boundary_cache, "éa")),
+            boolText(try boundary.isMatch(&boundary_cache, " a")),
+            boolText(try tail.isMatch(&tail_cache, "aé")),
+            b1.count, b1.first.?.start, b1.first.?.end,
+            b2.count, b2.first.?.start, b2.first.?.end,
+            boolText(try not_boundary.isMatch(&not_boundary_cache, "aé")),
+        },
+    );
+    try checkRecording(a, "ascii-boundaries", "xsh-88c37ad::regex-lite-ascii-word-boundaries", actual);
 }
 
 test "resource limits reject pathological patterns within a bound" {

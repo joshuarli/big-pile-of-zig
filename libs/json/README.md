@@ -47,7 +47,9 @@ skipped but counted. Each `next()` returns one owned `Record`; deinitialize it
 before asking for the next one. A malformed later record returns an error while
 earlier records have already been delivered, and `diagnostics` reports its
 physical line and item index. `readSource` fills a bounded buffer from a
-`std.Io.Reader`.
+`std.Io.Reader`: it reads one byte past `input_limit` to prove the source ended,
+so an oversized source is `error.Limit` rather than a valid prefix. A reader
+failure stays `error.Io` and an allocation failure stays `error.OutOfMemory`.
 
 ## Differences from XSH
 

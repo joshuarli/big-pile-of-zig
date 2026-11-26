@@ -89,8 +89,10 @@ fn getLineStart(source: []const u8, end: usize) usize {
     return start;
 }
 
-/// Reads at most `options.input_limit` bytes from `reader` and returns the
-/// bytes as one slice owned by `gpa`. A read failure is reported as `error.Io`.
+/// Reads the whole source from `reader` and returns the bytes as one slice
+/// owned by `gpa`. Sources longer than `options.input_limit` are rejected with
+/// `error.Limit` rather than returned as a valid prefix. A read failure is
+/// reported as `error.Io`; allocator failure as `error.OutOfMemory`.
 pub fn readSource(
     gpa: std.mem.Allocator,
     reader: *std.Io.Reader,
@@ -99,11 +101,13 @@ pub fn readSource(
     var bytes: std.ArrayList(u8) = .empty;
     errdefer bytes.deinit(gpa);
     var buffer: [8192]u8 = undefined;
-    while (bytes.items.len < options.input_limit) {
-        const room = @min(buffer.len, options.input_limit - bytes.items.len);
+    while (true) {
+        const remaining = options.input_limit - bytes.items.len;
+        const room = if (remaining >= buffer.len) buffer.len else remaining + 1;
         const count = reader.readSliceShort(buffer[0..room]) catch return error.Io;
         if (count == 0) break;
         bytes.appendSlice(gpa, buffer[0..count]) catch return error.OutOfMemory;
+        if (bytes.items.len > options.input_limit) return error.Limit;
         if (count < room) break;
     }
     return bytes.toOwnedSlice(gpa) catch return error.OutOfMemory;

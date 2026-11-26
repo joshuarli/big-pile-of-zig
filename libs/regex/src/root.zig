@@ -1,8 +1,9 @@
 //! Text regular expressions for XSH's regex-lite dialect.
 //!
 //! The engine is vendored from pedronaugusto/spectra (Rust regex syntax, linear
-//! time). This module fixes its dialect to Rust regex, refuses the constructs
-//! regex-lite does not accept, and exposes a small allocation-explicit API.
+//! time). This module fixes its dialect to Rust regex with Unicode classes,
+//! boundaries and case folding disabled, refuses the constructs regex-lite does
+//! not accept, and exposes a small allocation-explicit API.
 
 const std = @import("std");
 const spectra = @import("spectra");
@@ -25,8 +26,10 @@ pub const Options = struct {
 pub const Regex = struct {
     inner: spectra.Regex,
 
-    /// Compile a UTF-8 pattern under regex-lite's syntax. A pattern outside
-    /// that syntax fails here rather than being silently given Rust's meaning.
+    /// Compile a UTF-8 pattern under regex-lite's syntax. `\d`, `\w`, `\s`,
+    /// word boundaries and case folding use ASCII definitions regardless of
+    /// what the caller's pattern asks for. A pattern outside regex-lite's
+    /// syntax fails here rather than being silently given Rust's meaning.
     pub fn compile(gpa: std.mem.Allocator, pattern: []const u8, options: Options) CompileError!Regex {
         if (!Supported.check(pattern)) return error.Unsupported;
         return .{ .inner = try spectra.Regex.compile(gpa, .init(pattern), .{
@@ -35,7 +38,7 @@ pub const Regex = struct {
                 .case_insensitive = options.case_insensitive,
                 .multi_line = options.multi_line,
                 .dot_matches_new_line = options.dot_matches_new_line,
-                .unicode = true,
+                .unicode = false,
                 .utf8 = true,
             },
             .limits = options.limits,
