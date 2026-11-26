@@ -284,6 +284,7 @@ pub fn unixOld(data: []const u8) ?struct { atime: i64, mtime: i64, uid: ?u64, gi
 /// The NTFS field's (0x000a) modification time, in seconds and
 /// nanoseconds since 1970.
 pub fn ntfsMtime(data: []const u8) ?Io.Timestamp {
+    if (data.len < 4) return null;
     var at: usize = 4; // reserved
     while (data.len - at >= 4) {
         const tag = std.mem.readInt(u16, data[at..][0..2], .little);
@@ -414,4 +415,12 @@ test "extra fields" {
     try std.testing.expectEqual(@as(?i64, 0x76543210), unixMtime((try findExtra(&block, Extra.unix_time)).?));
     var bad: ExtraIterator = .{ .bytes = &[_]u8{ 1, 0, 9, 0, 1 } };
     try std.testing.expectError(error.InvalidExtra, bad.next());
+}
+
+test "short NTFS extra fields are malformed, not a panic" {
+    const reserved = [_]u8{0} ** 4;
+    for (0..4) |length| {
+        try std.testing.expect(ntfsMtime(reserved[0..length]) == null);
+    }
+    try std.testing.expect(ntfsMtime(&reserved) == null);
 }
