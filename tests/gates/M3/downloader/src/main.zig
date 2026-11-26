@@ -599,6 +599,16 @@ const Overlap = struct {
     }
 };
 
+/// A blocking accept in another thread is not woken by close on Linux. Shut
+/// the listening socket down first so the server's accept loop can observe it
+/// before the socket is closed and the server thread is joined.
+fn wakeListener(io: Io, listener: *Io.net.Server) void {
+    var stream: Io.net.Stream = .{
+        .socket = .{ .handle = listener.socket.handle, .address = listener.socket.address },
+    };
+    _ = stream.shutdown(io, .both) catch null;
+}
+
 fn runPooledTransfer(
     allocator: std.mem.Allocator,
     io: Io,
@@ -618,7 +628,10 @@ fn runPooledTransfer(
     var cleanup_done = false;
     defer {
         if (!cleanup_done) {
-            if (listener_open) listener.deinit(io);
+            if (listener_open) {
+                wakeListener(io, &listener);
+                listener.deinit(io);
+            }
             if (server_thread) |thread| thread.join();
         }
     }
@@ -683,6 +696,7 @@ fn runPooledTransfer(
         pool_open = false;
     }
     if (listener_open) {
+        wakeListener(io, &listener);
         listener.deinit(io);
         listener_open = false;
     }
