@@ -152,9 +152,6 @@ fn drive(arena: std.mem.Allocator, cert_path: []const u8, key_path: []const u8, 
 }
 
 fn expectResponse(response: []const u8) !void {
-    var hx: [8192]u8 = undefined;
-    const digits = "0123456789abcdef";
-    for (response, 0..) |b, i| { hx[2*i]=digits[b>>4]; hx[2*i+1]=digits[b&0xf]; }
     try testing.expect(std.mem.indexOf(u8, response, "HTTP/1.0 200") != null);
     // OpenSSL's -www page is version-specific; the status line and a
     // non-empty body are the stable contract.

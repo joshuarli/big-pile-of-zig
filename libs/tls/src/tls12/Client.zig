@@ -592,16 +592,23 @@ pub const Client = struct {
         const server_key = self.key_block[key_len .. 2 * key_len];
         const client_iv: *const [4]u8 = self.key_block[2 * key_len ..][0..4];
         const server_iv: *const [4]u8 = self.key_block[2 * key_len + 4 ..][0..4];
+        var write_key_ready = false;
+        var read_key_ready = false;
+        errdefer {
+            if (read_key_ready) self.read_key.deinit();
+            if (write_key_ready) self.write_key.deinit();
+            self.directions_ready = false;
+        }
         self.write_key = .{
             .ctx = try backend.aead.init(selected.aeadSuite(), client_key),
             .fixed_iv = client_iv.*,
         };
-        errdefer self.write_key.deinit();
+        write_key_ready = true;
         self.read_key = .{
             .ctx = try backend.aead.init(selected.aeadSuite(), server_key),
             .fixed_iv = server_iv.*,
         };
-        errdefer self.read_key.deinit();
+        read_key_ready = true;
         self.directions_ready = true;
 
         var finished: [4 + verify_data_len]u8 = undefined;
