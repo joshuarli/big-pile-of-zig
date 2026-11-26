@@ -1,0 +1,10 @@
+[workspace]
+resolver = "2"
+members = [
+  "graviola",
+  "graviola-bench"
+]
+
+[profile.bench]
+lto = "thin"
+debug = true

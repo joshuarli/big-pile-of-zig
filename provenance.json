@@ -4422,6 +4422,52 @@
           "inputs/zstandard/z009993.zst"
         ]
       }
+    },
+    {
+      "name": "laputa-systems/graviola",
+      "url": "https://github.com/laputa-systems/graviola.git",
+      "commit": "6c519493cbb3289f2d9421afaa1f990f727eea01",
+      "license": {
+        "file": "LICENSE",
+        "spdx": "Apache-2.0 OR ISC OR MIT-0",
+        "sha256": "06231033f6ac19abff5a52bb2a89d1b6405ecd47bea1b69a6f9761215aaf8f40",
+        "spdx_basis": "graviola/Cargo.toml declares license Apache-2.0 OR ISC OR MIT-0; LICENSE contains the Apache License 2.0 text"
+      },
+      "notices": [
+        "README.md"
+      ],
+      "destination": "tools/qualification/graviola",
+      "included_paths": [
+        "LICENSE",
+        "README.md",
+        "Cargo.toml",
+        "Cargo.lock",
+        "rust-toolchain.toml",
+        "graviola/Cargo.toml",
+        "graviola/src/",
+        "graviola/tests/",
+        "graviola-bench/",
+        "graviola/src/testdata/aes-gcm-ciphertext.bin"
+      ],
+      "excluded_paths": [
+        ".github/",
+        ".gitignore",
+        ".gitmodules",
+        "AGENTS.md",
+        "COMPATIBILITY.md",
+        "Makefile",
+        "admin/",
+        "docs/",
+        "fuzz/",
+        "rustls-graviola/",
+        "thirdparty/"
+      ],
+      "fixture_budget": {
+        "max_bytes": 5242880,
+        "paths": [
+          "graviola/src/testdata/aes-gcm-ciphertext.bin"
+        ]
+      }
     }
   ],
   "brand": {

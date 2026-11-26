@@ -15,7 +15,16 @@ const Context = struct {
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
-    const crypto = b.option(CryptoBackend, "crypto", "TLS crypto backend used by tls, quic, http and grpc") orelse .auto;
+    const crypto = b.option(CryptoBackend, "crypto", "TLS crypto backend used by tls, quic, http and grpc") orelse .native;
+    // The pure-Zig native backend is the production default. A libcrypto
+    // family backend is a test oracle: it is available in the Debug test
+    // profiles, but a production (release) build must not link one.
+    if (crypto != .native and optimize != .debug) {
+        std.debug.panic(
+            "-Dcrypto={s} is a test-oracle backend; production profiles require the native backend",
+            .{@tagName(crypto)},
+        );
+    }
     const module_filter = b.option([]const u8, "module", "Select one package and its own steps");
 
     if (module_filter) |name| {
@@ -145,6 +154,64 @@ pub fn build(b: *std.Build) void {
     const run_xsh_contract = b.addRunArtifact(xsh_contract_test);
     run_xsh_contract.setCwd(b.graph.cwdRelativePath("."));
     xsh_contract.dependOn(&run_xsh_contract.step);
+
+    const qual_std_dep = b.dependency("stdx", .{ .target = target, .optimize = optimize });
+    const qual_tls_dep = b.dependency("tls", .{
+        .target = target,
+        .optimize = optimize,
+        .crypto = .native,
+    });
+    const qual_testingx_dep = b.lazyDependency("testingx", .{ .target = target });
+    const qual_fixtures = b.createModule(.{
+        .root_source_file = b.path("libs/tls/tests/fixtures/fixtures.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    if (qual_testingx_dep) |dep| qual_fixtures.addImport("testingx", dep.module("testingx"));
+
+    const qual_primitives = b.addExecutable(.{
+        .name = "qualification-primitives",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/qualification/src/primitives.zig"),
+            .target = target,
+            .optimize = optimize,
+        }),
+    });
+    const qual_api = b.createModule(.{
+        .root_source_file = b.path("libs/tls/src/qualification.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    qual_api.addImport("stdx", qual_std_dep.module("stdx"));
+    qual_primitives.root_module.addImport("tls_qualification", qual_api);
+
+    const qual_handshake = b.addExecutable(.{
+        .name = "qualification-handshake",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/qualification/src/handshake.zig"),
+            .target = target,
+            .optimize = optimize,
+        }),
+    });
+    qual_handshake.root_module.addImport("tls", qual_tls_dep.module("tls"));
+    qual_handshake.root_module.addImport("fixtures", qual_fixtures);
+    if (qual_testingx_dep) |dep|
+        qual_handshake.root_module.addImport("testingx", dep.module("testingx"));
+
+    const qual_primitives_bin = b.step("qualification-primitives-bin", "Build the native primitive qualification driver");
+    qual_primitives_bin.dependOn(&b.addInstallArtifact(qual_primitives, .{}).step);
+    const qual_handshake_bin = b.step("qualification-handshake-bin", "Build the native handshake cost driver");
+    qual_handshake_bin.dependOn(&b.addInstallArtifact(qual_handshake, .{}).step);
+
+    for ([_][]const u8{ "vectors", "differential", "timing", "bench", "handshake", "all" }) |lane| {
+        const step = b.step(
+            b.fmt("qualification-{s}", .{lane}),
+            b.fmt("Run the {s} native qualification lane", .{lane}),
+        );
+        const run = b.addSystemCommand(&.{ "./tools/qualification/run.sh", lane });
+        run.setCwd(b.path("."));
+        step.dependOn(&run.step);
+    }
 
     const tool_args = .{ .target = b.graph.host, .optimize = std.builtin.Optimize.fast };
     const lint_exe = b.dependency("ziglint", tool_args).artifact("ziglint");

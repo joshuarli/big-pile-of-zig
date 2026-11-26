@@ -54,6 +54,7 @@ pub const key_capacity_root_der = decodeSection("key_capacity_root_der");
 pub const key_capacity_leaf_der = decodeSection("key_capacity_leaf_der");
 pub const key_capacity_time: i64 = 1790000000;
 pub const ed25519_cert_der = decodeSection("ed25519_cert_der");
+pub const ed25519_cv_cert_der = decodeSection("ed25519_cv_cert_der");
 pub const chain_leaf_der = decodeSection("chain_leaf_der");
 pub const chain_intermediate_der = decodeSection("chain_intermediate_der");
 pub const audit_s5_leaf_der = decodeSection("audit_s5_leaf_der");
