@@ -84,15 +84,6 @@ Next: 73
 - **Fix with:** none
 - **Effort:** S
 
-### BPOZ-57 · P3 · Codecs lack independent differential fuzzing
-
-- **Area:** XSH campaign M2
-- **Where:** squeek502/zig-std-lib-fuzzing@5d75ea8; libs/compress
-- **Problem:** Round trips through this repository cannot catch a decoder that agrees with its own encoder but not with reference implementations.
-- **Recommendation:** Port the DEFLATE-versus-puff and zstd-versus-reference harnesses, and add XZ and bzip2 harnesses against liblzma and libbz2, as named fuzz lanes with resource limits. Acceptance: each lane runs a budgeted mutation campaign and reports seeds, and a planted decoder bug is caught.
-- **Fix with:** none
-- **Effort:** M
-
 ### BPOZ-58 · P3 · The M2 gate consumer does not exist
 
 - **Area:** XSH campaign M2
