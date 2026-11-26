@@ -6,6 +6,10 @@ unmodified under `vendor/musl-regex` and compiled by this package's Zig build
 without a libc link. Zig supplies the few C entry points the engine uses
 (`malloc`, `realloc`, `calloc`, `free`, `strcmp`, `snprintf`, `qsort`, ctype
 helpers) and the C-locale wide-character adapters from the donor's `locale.c`.
+C allocations go through Zig's page allocator behind the exported `malloc`
+family; there is no hidden per-call allocator in the public API. Supported
+targets are macOS arm64 and Linux arm64 and x86_64; the C ABI layout on other
+targets is unverified.
 
 ```zig
 const posix = @import("posix-regex");

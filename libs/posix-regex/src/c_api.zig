@@ -18,6 +18,7 @@ pub const REG_EXTENDED: c_int = 1;
 pub const REG_ICASE: c_int = 2;
 pub const REG_NOTBOL: c_int = 1;
 pub const REG_NOMATCH: c_int = 1;
+pub const REG_ESPACE: c_int = 12;
 
 pub const CAPTURE_SLOTS: usize = 10;
 

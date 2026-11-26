@@ -52,6 +52,8 @@ pub const MatchError = error{
 pub const Regex = struct {
     raw: c.Regex,
 
+    /// Compiles `pattern` using `alloc` for the temporary C string. On success
+    /// the returned regex owns C-allocated state; call `deinit` exactly once.
     pub fn compile(alloc: std.mem.Allocator, pattern: []const u8, flags: Flags) CompileError!Regex {
         if (std.mem.indexOfScalar(u8, pattern, 0) != null) return error.NulInPattern;
         var index: usize = 0;
@@ -76,11 +78,14 @@ pub const Regex = struct {
         return .{ .raw = raw };
     }
 
+    /// Releases the C-owned state and invalidates the receiver.
     pub fn deinit(self: *Regex) void {
         c.free(&self.raw);
         self.* = undefined;
     }
 
+    /// Matches at a signed offset, rejecting a negative value with
+    /// `error.OffsetOutOfRange`. The returned value borrows no memory.
     pub fn capturesAt(
         self: *const Regex,
         alloc: std.mem.Allocator,
@@ -91,6 +96,9 @@ pub const Regex = struct {
         return self.captures(alloc, text, @intCast(offset));
     }
 
+    /// Returns ten capture slots with absolute byte offsets into `text`, or
+    /// null when the subject does not match. The returned value is owned by
+    /// the caller and borrows no memory.
     pub fn captures(
         self: *const Regex,
         alloc: std.mem.Allocator,
@@ -127,6 +135,8 @@ pub const Regex = struct {
         return result;
     }
 
+    /// Renders `code` into a caller-owned slice from `alloc`, with its
+    /// terminating NUL removed. The caller frees the slice.
     pub fn errorMessage(self: *const Regex, alloc: std.mem.Allocator, code: c_int) ![]u8 {
         const needed = c.errorText(code, &self.raw, null, 0);
         const buffer = try alloc.alloc(u8, needed);
@@ -138,13 +148,14 @@ pub const Regex = struct {
 
 fn compileFailure(code: c_int) CompileError {
     return switch (code) {
-        12 => error.OutOfMemory,
+        c.REG_ESPACE => error.OutOfMemory,
         else => error.BadPattern,
     };
 }
 
-/// Nonoverlapping matches with the same advancement rule XSH's `find_bytes`
-/// uses: a zero-length match advances one byte so the scan terminates.
+/// Returns every nonoverlapping span in `text`, allocated from `alloc` and
+/// owned by the caller; an error leaves no partial result. The advancement
+/// rule is XSH's `find_bytes`: a zero-length match advances one byte.
 pub fn find(
     alloc: std.mem.Allocator,
     pattern: []const u8,

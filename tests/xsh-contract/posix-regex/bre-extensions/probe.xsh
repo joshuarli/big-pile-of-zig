@@ -1,0 +1,16 @@
+let alt = regex.captures_bytes(r"a\|b", b"b")?
+let a0 = alt[0] ?? {start: -1, end: -1}
+print f"alt={a0.start}-{a0.end}"
+let plus = regex.captures_bytes(r"a\+", b"aaa")?
+let p0 = plus[0] ?? {start: -1, end: -1}
+print f"plus={p0.start}-{p0.end}"
+let opt = regex.captures_bytes(r"a\?b", b"b")?
+let o0 = opt[0] ?? {start: -1, end: -1}
+print f"opt={o0.start}-{o0.end}"
+let star = regex.captures_bytes("a**", b"aaa")?
+let s0 = star[0] ?? {start: -1, end: -1}
+print f"star={s0.start}-{s0.end}"
+let class = regex.captures_bytes("[[:alpha:]]", b"\xe9")?
+print f"class-nonascii={class.is_empty()}"
+let found = regex.find_bytes("b", b"abcb")?
+print f"find={found.len()}:{found[0].start}-{found[0].end},{found[1].start}-{found[1].end}"

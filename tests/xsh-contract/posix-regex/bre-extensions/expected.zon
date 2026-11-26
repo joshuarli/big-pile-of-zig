@@ -1,0 +1,8 @@
+.{
+    .origin = "xsh@88c37ad:src/modules/regex/posix.rs::musl_bre_extensions_and_byte_classes",
+    .status = 0,
+    .stdout_hex = "616c743d302d310a706c75733d302d330a6f70743d302d310a737461723d302d330a636c6173732d6e6f6e61736369693d747275650a66696e643d323a312d322c332d340a",
+    .stderr_hex = "",
+    .effects = .{
+    },
+}

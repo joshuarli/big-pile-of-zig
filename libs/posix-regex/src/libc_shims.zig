@@ -26,7 +26,8 @@ fn headerFor(user: ?*anyopaque) ?*Header {
 
 export fn malloc(size: usize) callconv(.c) ?*anyopaque {
     if (size == 0) return null;
-    const raw = std.heap.page_allocator.alloc(u8, size + header_size) catch return null;
+    const total = std.math.add(usize, size, header_size) catch return null;
+    const raw = std.heap.page_allocator.alloc(u8, total) catch return null;
     const header: *Header = @ptrCast(@alignCast(raw.ptr));
     header.* = .{ .size = size };
     return @ptrCast(userPointer(raw.ptr));
@@ -107,6 +108,7 @@ const Comparator = *const fn (?*const anyopaque, ?*const anyopaque) callconv(.c)
 
 export fn qsort(base: [*]u8, count: usize, width: usize, compare: Comparator) callconv(.c) void {
     if (width == 0) return;
+    _ = std.math.mul(usize, count, width) catch return;
     var i: usize = 1;
     while (i < count) : (i += 1) {
         var j = i;
