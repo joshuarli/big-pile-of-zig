@@ -211,7 +211,7 @@ close first.
 | BPOZ-65 DNS queries | BPOZ-64 |
 | BPOZ-66 M3 gate | every M3 ticket except the BPOZ-11 sign-off |
 
-**M4 — native SSH.** Status: open. Gate: BPOZ-72.
+**M4 — native SSH.** Status: done. Gate: BPOZ-72.
 
 | Ticket | After |
 | --- | --- |
