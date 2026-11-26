@@ -98,7 +98,109 @@ fn assertCompressCase(alloc: std.mem.Allocator, case: contract.Case) !void {
     }
 }
 
-test "pilot XSH digest cases load with origin, status, output and effects" {
+const RegistryRow = struct {
+    case_path: []const u8,
+    origin: []const u8,
+    module: []const u8,
+    target: []const u8,
+    capability: []const u8,
+    mode: []const u8,
+    profile: []const u8,
+};
+
+fn parseRegistry(alloc: std.mem.Allocator) ![]RegistryRow {
+    const source = try std.Io.Dir.cwd().readFileAllocOptions(
+        testing.io,
+        "tests/xsh-contract/registry.tsv",
+        alloc,
+        .limited(4 * 1024 * 1024),
+        .@"1",
+        0,
+    );
+    var rows: std.ArrayList(RegistryRow) = .empty;
+    errdefer rows.deinit(alloc);
+    var lines = std.mem.splitScalar(u8, source, '\n');
+    while (lines.next()) |line| {
+        if (line.len == 0) continue;
+        var fields = std.mem.splitScalar(u8, line, '\t');
+        const row = RegistryRow{
+            .case_path = fields.next() orelse return error.RegistryMissingCasePath,
+            .origin = fields.next() orelse return error.RegistryMissingOrigin,
+            .module = fields.next() orelse return error.RegistryMissingModule,
+            .target = fields.next() orelse return error.RegistryMissingTarget,
+            .capability = fields.next() orelse return error.RegistryMissingCapability,
+            .mode = fields.next() orelse return error.RegistryMissingMode,
+            .profile = fields.next() orelse return error.RegistryMissingProfile,
+        };
+        if (fields.next() != null) return error.RegistryExtraField;
+        try rows.append(alloc, row);
+    }
+    return rows.toOwnedSlice(alloc);
+}
+
+fn findRow(rows: []const RegistryRow, case_path: []const u8) ?RegistryRow {
+    for (rows) |row| {
+        if (std.mem.eql(u8, row.case_path, case_path)) return row;
+    }
+    return null;
+}
+
+fn hasNestedCase(alloc: std.mem.Allocator, case_path: []const u8) !bool {
+    const path = try std.fs.path.join(alloc, &.{ contract.cases_dir, case_path, "case.zon" });
+    std.Io.Dir.cwd().access(testing.io, path, .{}) catch |err| switch (err) {
+        error.FileNotFound => return false,
+        else => return err,
+    };
+    return true;
+}
+
+test "qualification registry names every case origin and records aggregate coverage" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    const rows = try parseRegistry(alloc);
+    try testing.expectEqual(@as(usize, 154), rows.len);
+
+    var expected_rows: usize = 0;
+    var fixture_rows: usize = 0;
+    var behavior_rows: usize = 0;
+    var required_rows: usize = 0;
+    for (rows) |row| {
+        try testing.expect(row.origin.len != 0);
+        try testing.expect(row.module.len != 0);
+        try testing.expect(row.target.len != 0);
+        try testing.expect(row.capability.len != 0);
+        try testing.expect(
+            std.mem.eql(u8, row.mode, "fixture") or std.mem.eql(u8, row.mode, "behavior"),
+        );
+        try testing.expect(
+            std.mem.eql(u8, row.profile, "required") or std.mem.eql(u8, row.profile, "supplementary"),
+        );
+        if (std.mem.eql(u8, row.mode, "fixture")) fixture_rows += 1 else behavior_rows += 1;
+        if (std.mem.eql(u8, row.profile, "required")) required_rows += 1;
+        const nested = try hasNestedCase(alloc, row.case_path);
+        try testing.expect(nested);
+    }
+    try testing.expectEqual(@as(usize, 11), fixture_rows);
+    try testing.expectEqual(@as(usize, 143), behavior_rows);
+    try testing.expectEqual(@as(usize, 143), required_rows);
+
+    const cases = try contract.loadAll(alloc, testing.io, ".");
+    try testing.expectEqual(@as(usize, 148), cases.len);
+    for (cases) |case| {
+        const case_path = try std.fmt.allocPrint(alloc, "{s}/{s}", .{ case.lib, case.name });
+        const row = findRow(rows, case_path) orelse return error.CaseMissingFromRegistry;
+        try testing.expectEqualStrings(case.spec.origin, row.origin);
+        try testing.expectEqualStrings(case.expected.origin, row.origin);
+        if (std.mem.eql(u8, row.profile, "required") and std.mem.eql(u8, row.mode, "behavior")) {
+            try testing.expect(std.mem.indexOf(u8, case.expected.stdout_hex, "6e6f742d72756e3a") == null);
+        }
+        expected_rows += 1;
+    }
+    try testing.expectEqual(@as(usize, 148), expected_rows);
+}
+
+test "fixture validation: recorded digest observations agree with derived vectors" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     const alloc = arena.allocator();

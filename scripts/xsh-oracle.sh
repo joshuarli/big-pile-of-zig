@@ -80,13 +80,19 @@ fi
 xsh_bin="$worktree/target/debug/xsh"
 [ -x "$xsh_bin" ] || die "XSH binary not found: $xsh_bin"
 
+registry="$cases_root/registry.tsv"
+[ -f "$registry" ] || die "qualification registry not found: $registry"
+registry_index="$scratch/registry-index.tsv"
+awk -F '\t' '{ print $1 "\t" $2 "\t" $6 "\t" $7 }' "$registry" > "$registry_index"
+fixture_cases=$(awk -F '\t' '$3 == "fixture" { count++ } END { print count + 0 }' "$registry_index")
+behavior_cases=$(awk -F '\t' '$3 == "behavior" { count++ } END { print count + 0 }' "$registry_index")
+
 selected=$#
 if [ "$selected" -eq 0 ]; then
   set --
-  for candidate in "$cases_root"/*/*; do
-    [ -d "$candidate" ] || continue
-    set -- "$@" "$candidate"
-  done
+  while IFS='	' read -r case_path _origin _module _target _capability _mode _profile; do
+    set -- "$@" "$cases_root/$case_path"
+  done < "$registry"
 fi
 [ "$#" -gt 0 ] || die "no contract cases found under $cases_root"
 
@@ -109,14 +115,26 @@ for argument in "$@"; do
   esac
   effects=$(zon_effects "$case_spec")
 
-  lib=${case_dir%/*}
-  lib=${lib##*/}
-  name=${case_dir##*/}
-  case $lib$name in
-    *[!A-Za-z0-9._-]*) die "unsupported case directory name: $lib/$name" ;;
+  relative=${case_dir#"$cases_root"/}
+  lib=${relative%%/*}
+  name=${relative##*/}
+  case $relative in
+    *[!A-Za-z0-9._/-]*) die "unsupported case directory name: $relative" ;;
   esac
+  registered=$(awk -F '\t' -v key="$relative" '$1 == key { print $2 "\t" $3 "\t" $4; exit }' "$registry_index")
+  [ -n "$registered" ] || die "case is absent from the qualification registry: $relative"
+  registered_origin=${registered%%	*}
+  registered_rest=${registered#*	}
+  registered_mode=${registered_rest%%	*}
+  registered_profile=${registered_rest##*	}
+  [ "$origin" = "$registered_origin" ] ||
+    die "registry origin mismatch for $relative: $registered_origin"
+  if [ "$registered_mode" = behavior ] && [ "$registered_profile" = required ] &&
+    rg -q '6e6f742d72756e3a' "$case_dir/expected.zon"; then
+    die "required behavior case compares a fixed not-run marker: $relative"
+  fi
 
-  run_dir="$scratch/run/$lib/$name"
+  run_dir="$scratch/run/$relative"
   rm -rf "$run_dir"
   mkdir -p "$run_dir/inputs" "$run_dir/effects"
   cp "$case_dir/probe.xsh" "$run_dir/probe.xsh"
@@ -146,7 +164,8 @@ for argument in "$@"; do
   esac
 
   stdout_hex=$(hex_file "$run_dir/stdout")
-  stderr_hex=$(hex_file "$run_dir/stderr")
+  sed "s|$xsh_bin|<xsh-bin>|g" "$run_dir/stderr" > "$run_dir/stderr.normalized"
+  stderr_hex=$(hex_file "$run_dir/stderr.normalized")
   {
     printf '.{\n'
     printf '    .origin = "%s",\n' "$origin"
@@ -184,3 +203,5 @@ action=verified
 [ "$mode" = record ] && action=recorded
 printf 'xsh-oracle: %s: %s case(s) %s at %s\n' \
   "$mode" "$#" "$action" "$baseline"
+printf 'xsh-oracle: fixture-validation cases=%s; behavior-runner cases=%s; registry=%s\n' \
+  "$fixture_cases" "$behavior_cases" "$registry"

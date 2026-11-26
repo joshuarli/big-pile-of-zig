@@ -288,9 +288,14 @@ exit status and each listed filesystem effect as hexadecimal bytes in
 `expected.zon`. The default `check` mode reruns the probes and requires the
 committed files to match byte for byte; `record` rewrites them. `CASE_DIR` is a
 `tests/xsh-contract/<lib>/<case>` path; with no argument all cases run. The
-`tests/xsh-contract/contract.zig` loader reads these cases. The new
-`./zig build test-xsh-contract` lane replays the pilot digest set against
-Zig's hash implementations.
+`tests/xsh-contract/contract.zig` loader reads these cases. The
+`./zig build test-xsh-contract` lane checks the committed qualification registry,
+names every case's origin, records aggregate coverage and keeps the digest and
+compress vector checks as fixture validation; it is not a pilot for behavior
+execution. `docs/qualification.md` maps each required case to its
+implementation-driving runner. With no `CASE_DIR`, the oracle uses every case in
+`tests/xsh-contract/registry.tsv`, including nested cases, and checks each
+origin against its `case.zon`.
 The `posix-regex` cases under `tests/xsh-contract/posix-regex/` are also
 replayed by `./zig build test-unit -Dmodule=posix-regex`, including the
 leftmost-longest versus leftmost-first capture divergence case.
@@ -326,11 +331,26 @@ The `dirs` cases under `tests/xsh-contract/dirs` are replayed by
 `directories` crate reads the process environment rather than XSH's scoped
 environment overlay; this makes unset, empty and relative values observable.
 
+`tests/xsh-contract/negative-controls.sh` proves that a missing runner, a fake
+not-run success and an unavailable required capability make qualification fail,
+while legitimate skips and real runner output pass.
+`BPOZ_QUALIFICATION_SEED=missing-runner VERIFY_EXECUTION=native ./zig build verify`
+seeds a required case with no runner into the aggregate and must fail.
+`tests/xsh-contract/qualification-results.sh <results.json>` checks retained
+evidence against the exact `HEAD`, compiler identity, execution attestation,
+fixture count and executed test counts. The root workflow
+`.github/workflows/qualification.yml` runs the required lanes, retains the
+results and logs as a revision-named artifact, and records environment-limited
+verify lanes without claiming platform or production qualification.
+
 The `sys` cases under `tests/xsh-contract/sys` are replayed by
 `./zig build test-unit -Dmodule=sys` and `./zig build test-xsh-contract`;
-Linux-only cases report not-run on other hosts. Privileged Linux cases run in
-`./zig build --build-file libs/sys/build.zig test-privileged`, which prints
-`not-run` when the host is not Linux or lacks the required capability.
+Linux-only cases report not-run on other hosts. The five cases whose probes
+record a fixed `not-run: Linux-only observation normalized` marker are
+fixture-only in `docs/qualification.md`, not behavior evidence. Privileged Linux
+cases run in `./zig build --build-file libs/sys/build.zig test-privileged`, which
+prints `not-run` when the host is not Linux or lacks the required capability; a
+not-run outcome is never counted as executed work.
 `./zig build test-unit -Dmodule=sys` also runs `libs/sys/tests/netlink_test.zig`:
 its socketpair fixtures prove aligned multi-message decoding, collection past
 the first datagram through NLMSG_DONE, sequence and peer validation, truncation,

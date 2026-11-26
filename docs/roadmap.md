@@ -47,6 +47,14 @@ interpreter port stays paused until they are resolved on supported native
 targets. Native crypto production approval (BPOZ-11) is a separate, explicit
 owner step. A milestone being "done" never means its advertised contract was
 verified on every supported platform or by an independent peer.
+`docs/qualification.md` is the authoritative per-case map from contract cases to
+their implementation-driving runners, targets and capabilities; it separates
+fixture validation from behavior execution and records which claims remain
+unqualified. The root `test-xsh-contract` lane is no longer a pilot: the
+committed registry in `tests/xsh-contract/registry.tsv` names every case's
+origin and aggregate coverage, `verify` invokes the required runners with
+negative controls, and the active root workflow retains evidence tied to the
+exact revision and compiler identity.
 
 ## Working the campaign
 
