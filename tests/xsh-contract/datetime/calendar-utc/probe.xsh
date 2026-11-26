@@ -1,0 +1,33 @@
+var out = ""
+let negative = time.to_calendar(-1, utc: true)?
+out = out + f"negative {negative.year} {negative.month} {negative.day} {negative.hour} {negative.minute} {negative.second} {negative.weekday} {negative.offset_seconds} {negative.nanosecond}\n"
+let negative_format = "%Y-%m-%d %H:%M:%S.%N %s"
+out = out + f"negative-format {time.format(-1, negative_format, utc: true)?}\n"
+let width_format = "%3N %12N"
+out = out + f"width {time.format(123456789, width_format, utc: true)?}\n"
+let leap = time.from_calendar(2000, 2, 29, 12, 34, 56, utc: true)?
+let leap_fields = time.to_calendar(leap, utc: true)?
+out = out + f"leap {leap} {leap_fields.year} {leap_fields.month} {leap_fields.day} {leap_fields.hour} {leap_fields.minute} {leap_fields.second} {leap_fields.weekday} {leap_fields.offset_seconds} {leap_fields.nanosecond}\n"
+let zone_format = "%q %z %:z %::z %:::z"
+out = out + f"zone {time.format(0, zone_format, utc: true)?}\n"
+out = out + f"clock-resolution {time.clock_resolution()? > 0}\n"
+out = out + f"invalid-february {time.from_calendar(2023, 2, 29, utc: true) is Err(_)}\n"
+out = out + f"invalid-day {time.from_calendar(2024, 2, 30, utc: true) is Err(_)}\n"
+out = out + f"invalid-hour {time.from_calendar(2024, 1, 1, hour: 24, utc: true) is Err(_)}\n"
+out = out + f"invalid-year {time.from_calendar(2500, 1, 1, utc: true) is Err(_)}\n"
+let wide_format = "%999999999999999999999Y"
+out = out + f"wide-width {time.format(0, wide_format, utc: true) is Err(_)}\n"
+let flags = time.from_calendar(1999, 6, 1, 0, 0, 0, utc: true)?
+let flag_format = "%10Y-%_5m-%-5d"
+let sign_format = "%+6Y %^#B %02j %0e"
+out = out + f"flags {time.format(flags, flag_format, utc: true)?}\n"
+out = out + f"sign {time.format(flags, sign_format, utc: true)?}\n"
+let long_format = "%300S"
+let long_text = time.format(flags, long_format, utc: true)?
+out = out + f"long {long_text.byte_len()}\n"
+let alt_zone = "%#z"
+out = out + f"alt-zone {time.format(flags, alt_zone, utc: true)?}\n"
+let literal_format = "literal+%%"
+out = out + f"literal {time.format(0, literal_format, utc: true)?}\n"
+p"effects/calendar-utc.txt".write(out)
+io.write_stdout(out)?

@@ -1,0 +1,1 @@
+Contract probe for locale-c; no external input files are needed.

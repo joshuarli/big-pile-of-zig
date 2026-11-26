@@ -1,0 +1,6 @@
+.{
+    .origin = "tests/xsh/stdlib/numeric.xsh::test_numeric_long_double_prefix_and_range",
+    .effects = .{
+        "effects/numeric-long-double.txt",
+    },
+}

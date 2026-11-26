@@ -1,0 +1,6 @@
+.{
+    .origin = "tests/xsh/stdlib/locale.xsh::test_locale_c_metadata",
+    .effects = .{
+        "effects/locale-c.txt",
+    },
+}
