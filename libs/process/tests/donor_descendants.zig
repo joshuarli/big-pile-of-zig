@@ -1,5 +1,6 @@
 const std = @import("std");
 
+const builtin = @import("builtin");
 const process = @import("process");
 const testing = std.testing;
 const c = std.c;
@@ -27,6 +28,22 @@ fn readDaemonPid(io: std.Io, child: *process.Child) !process.Pid {
 }
 
 fn alive(pid: process.Pid) bool {
+    if (builtin.os.tag == .linux) {
+        const path = std.fmt.allocPrintSentinel(testing.allocator, "/proc/{d}/stat", .{pid}, 0) catch return false;
+        defer testing.allocator.free(path);
+        var stat_buffer: [512]u8 = undefined;
+        const fd = c.open(path.ptr, .{ .ACCMODE = .RDONLY }, @as(c.mode_t, 0));
+        if (fd < 0) return false;
+        const length = c.read(fd, &stat_buffer, stat_buffer.len);
+        _ = c.close(fd);
+        if (length <= 0) return false;
+        const stat = stat_buffer[0..@intCast(length)];
+        const close = std.mem.lastIndexOfScalar(u8, stat, ')') orelse return true;
+        if (close + 2 < stat.len) {
+            const state = stat[close + 2];
+            if (state == 'Z' or state == 'X' or state == 'x') return false;
+        }
+    }
     const probe: posix.SIG = @fromBackingInt(@as(u32, 0));
     return c.kill(pid, probe) == 0 or c.errno(@as(c_int, -1)) == .PERM;
 }

@@ -5,6 +5,11 @@ XSH process, job and terminal semantics over `std.Io`, ported from
 Byte-exact donor snapshots are in `donor/`; the maintained modules in `src/`
 are what consumers import.
 
+## Supported targets
+
+macOS arm64 and Linux (glibc and musl) POSIX targets. Other targets, including
+Windows, fail at compile time rather than compiling a partial implementation.
+
 ## Contract
 
 `Child.spawn(gpa, io, options)` starts a POSIX process with a private status
@@ -19,7 +24,9 @@ All reapers defer to one `Status`. `reap` is the only `waitpid` caller and
 publishes one terminal status; `tryWait` and `wait` poll that same owner.
 `signal`, `signalGroup`, `cancel` and `cancelGroup` check the owner while a
 mutex is held, so cancellation never signals a PID that has already been
-reaped. Stop notifications from `WUNTRACED` are published separately without
+reaped. `cancelGroup` escalates TERM to KILL for the process group even after
+the leader's status is reaped, because descendants can outlive the leader.
+Stop notifications from `WUNTRACED` are published separately without
 consuming the final status.
 
 `output` and `exchange` drain stdout and stderr concurrently from the calling

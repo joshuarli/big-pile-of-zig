@@ -15,6 +15,10 @@ const Allocator = std.mem.Allocator;
 const fd_t = posix.fd_t;
 const pid_t = posix.pid_t;
 
+comptime {
+    if (builtin.os.tag == .windows) @compileError("libs/process supports POSIX targets only");
+}
+
 pub const Pid = pid_t;
 pub const Signal = u8;
 
@@ -216,7 +220,6 @@ pub const Child = struct {
         if (pid < 0) return mapErrno(c.errno(@as(c_int, -1)));
         if (pid == 0) post_fork.run(&setup);
 
-        if (options.process_group == .new) _ = c.setpgid(pid, pid);
         _ = c.close(report_ends[1]);
         report_ends[1] = -1;
         for (child_owned[0..child_owned_count]) |fd| _ = c.close(fd);

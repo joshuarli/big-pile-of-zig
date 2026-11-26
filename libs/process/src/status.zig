@@ -115,9 +115,12 @@ pub const Status = struct {
     }
 
     pub fn cancelGroup(self: *Status, io: std.Io, grace: std.Io.Duration) WaitError!?Term {
-        _ = self.signalGroup(@intFromEnum(posix.SIG.TERM));
-        if (try self.wait(io, .{ .duration = .{ .raw = grace, .clock = .awake } })) |term| return term;
-        _ = self.signalGroup(@intFromEnum(posix.SIG.KILL));
-        return self.wait(io, .none);
+        const pgid = self.pgid orelse self.pid;
+        const term_signal: posix.SIG = @fromBackingInt(@as(u32, @intFromEnum(posix.SIG.TERM)));
+        const kill_signal: posix.SIG = @fromBackingInt(@as(u32, @intFromEnum(posix.SIG.KILL)));
+        _ = c.kill(-pgid, term_signal);
+        const term = try self.wait(io, .{ .duration = .{ .raw = grace, .clock = .awake } });
+        _ = c.kill(-pgid, kill_signal);
+        return term orelse try self.wait(io, .none);
     }
 };

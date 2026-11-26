@@ -88,7 +88,8 @@ fn perform(setup: *const Setup, exec: bool) ?Failure {
             if (c.ioctl(tty, tiocsctty, @as(usize, 0)) != 0) return failure(.controlling_terminal);
         }
     } else if (setup.process_group) |pgid| {
-        if (setup.join_process_group and c.setpgid(0, pgid) != 0) return failure(.detach);
+        const target: pid_t = if (setup.join_process_group) pgid else 0;
+        if (c.setpgid(0, target) != 0) return failure(.detach);
     }
 
     if (setup.foreground_tty) |tty| {
