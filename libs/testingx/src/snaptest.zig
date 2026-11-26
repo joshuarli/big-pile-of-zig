@@ -117,12 +117,12 @@ pub const Snap = struct {
 
     /// Creates a new Snap.
     fn init(module_path: []const u8, location: SourceLocation, text: []const u8) Snap {
-        return Snap{ .module_path = module_path, .location = location, .text = text };
+        return .{ .module_path = module_path, .location = location, .text = text };
     }
 
     /// Builder-lite method to update just this particular snapshot.
     pub fn update(snapshot: *const Snap) Snap {
-        return Snap{
+        return .{
             .module_path = snapshot.module_path,
             .location = snapshot.location,
             .text = snapshot.text,
@@ -329,7 +329,7 @@ fn snap_range(text: []const u8, src_line: u32) Range {
         offset += line.len + 1; // 1 for \n
     } else unreachable;
 
-    return Range{ .start = snap_start, .end = snap_end };
+    return .{ .start = snap_start, .end = snap_end };
 }
 
 fn is_multiline_string(line: []const u8) bool {

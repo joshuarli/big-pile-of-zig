@@ -141,6 +141,7 @@ const Locked = struct {
         s.batches.deinit(gpa);
         for (s.spare_batches.items) |b| b.destroy(gpa);
         s.spare_batches.deinit(gpa);
+        s.* = undefined;
     }
 };
 
@@ -223,6 +224,7 @@ const Bookkeeping = struct {
     fn deinit(b: *Bookkeeping, base: Io) void {
         b.guard.deinit(base);
         _ = b.protect(base, b.protection);
+        b.* = undefined;
     }
 };
 

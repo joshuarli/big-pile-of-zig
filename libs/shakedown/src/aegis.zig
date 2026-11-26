@@ -142,25 +142,25 @@ pub fn Atomic(comptime T: type) type {
 
 pub fn BlockingGuarded(comptime T: type) type {
     return struct {
-        const Owner = @This();
+        const Self = @This();
         mutex: Io.Mutex = .init,
-        value_: T,
+        data: T,
 
-        pub fn init(value: T) Owner {
-            return .{ .value_ = value };
+        pub fn init(value: T) Self {
+            return .{ .data = value };
         }
-        pub fn acquireUncancelable(self: *Owner, io: Io) Guard {
+        pub fn acquireUncancelable(self: *Self, io: Io) Guard {
             self.mutex.lockUncancelable(io);
             return .{ .owner = self };
         }
-        pub fn teardown(self: *Owner) *T {
+        pub fn teardown(self: *Self) *T {
             std.debug.assert(self.mutex.state.load(.monotonic) == .unlocked);
-            return &self.value_;
+            return &self.data;
         }
         pub const Guard = struct {
-            owner: *Owner,
+            owner: *Self,
             pub fn value(guard: *const Guard) *T {
-                return &guard.owner.value_;
+                return &guard.owner.data;
             }
             pub fn deinit(guard: *Guard, io: Io) void {
                 guard.owner.mutex.unlock(io);

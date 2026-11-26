@@ -24,7 +24,7 @@ pub const Ratio = struct {
     }
 
     pub fn format(r: Ratio, writer: *std.Io.Writer) std.Io.Writer.Error!void {
-        if (r.numerator == 0) return writer.print("0", .{});
+        if (r.numerator == 0) return writer.writeAll("0");
         return writer.print("{d}/{d}", .{ r.numerator, r.denominator });
     }
 };
@@ -203,7 +203,7 @@ fn enum_weighted_impl(prng: *PRNG, Enum: type, weights: anytype) Enum {
     var pick = prng.int_inclusive(u64, total - 1);
     inline for (info.field_names, info.field_values) |name, value| {
         const weight = @field(weights, name);
-        if (pick < weight) return @as(Enum, @enumFromInt(value));
+        if (pick < weight) return @enumFromInt(value);
         pick -= weight;
     }
     unreachable;
