@@ -12,6 +12,7 @@ child process.
 ./zig build test-unit -Dmodule=posix-regex
 ./zig build test-unit -Dmodule=process
 ./zig build test-unit -Dmodule=dirs
+./zig build test-unit -Dmodule=datetime
 ./zig build test-xsh-contract
 ./zig build test-component
 ./zig build test-integration
@@ -149,6 +150,14 @@ The `dirs` cases under `tests/xsh-contract/dirs` are replayed by
 `applet.current_exe()` under an explicit process environment, because the
 `directories` crate reads the process environment rather than XSH's scoped
 environment overlay; this makes unset, empty and relative values observable.
+
+The `datetime` cases under `tests/xsh-contract/datetime` are replayed by
+`./zig build test-unit -Dmodule=datetime`. They cover UTC calendar round trips
+and bounded formats, host `TZ` DST behavior in a child XSH, C/POSIX locale
+metadata, and platform long-double parse and format observations. The DST gap
+probe normalizes either host resolution to one token; the long-double probe
+avoids precision-dependent output, and the target-specific facts are asserted
+in `libs/datetime/tests/platform_tests.zig`.
 
 The `rootfs` unit lane runs `libs/rootfs/tests/root_test.zig` (symlink
 planting and a concurrent swap race), `publication_test.zig` (a shakedown

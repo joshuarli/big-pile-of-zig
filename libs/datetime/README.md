@@ -1,93 +1,102 @@
-# zeit
+# datetime
 
-A time library written in zig.
+Calendar, time-zone, locale and long-double formatting adapters for XSH. The
+pinned `rockorager/zeit@da33636` snapshot supplies the pure-Zig calendar
+reference; host adapters own the behavior XSH gets from the platform C library.
 
-## Install
+The library has no runtime and no global state except the process `TZ` variable
+that the host calendar adapter reads. The caller owns the allocator and all
+returned slices. Time-zone metadata is read from the host's zoneinfo through
+`localtime_r`, as in XSH.
 
-zeit's `main` branch currently tracks Zig 0.17.
-
-```
-zig fetch --save git+https://github.com/rockorager/zeit#main
-```
-
-For the last Zig 0.16-compatible release, fetch `v0.9.0`:
-
-```
-zig fetch --save git+https://github.com/rockorager/zeit#v0.9.0
-```
-
-Or install another [tag](https://github.com/rockorager/zeit/tags) instead of main.
-
-## Usage
-
-[API Documentation](https://rockorager.github.io/zeit/)
+## API
 
 ```zig
-const std = @import("std");
-const zeit = @import("zeit");
+const datetime = @import("datetime");
 
-pub fn main(init: std.process.Init) !void {
+const fields = try datetime.time.toCalendar(-1, true);
+const epoch = try datetime.time.fromCalendar(2000, 2, 29, 12, 34, 56, true, false);
+const text = try datetime.time.format(alloc, epoch, "%F %T %z", true);
 
-    // Get a "now" instant in UTC.
-    const now = zeit.instant(.{ .now = init.io }, &zeit.utc);
+var numeric = try datetime.locale.numericInfo(alloc, "C");
+defer numeric.deinit(alloc);
+var info = try datetime.locale.timeInfo(alloc, "C");
+defer info.deinit(alloc);
 
-    // Load our local timezone. This needs an allocator. Optionally pass in a
-    // zeit.EnvConfig to support TZ and TZDIR environment variables
-    const local = try zeit.local(init.gpa, init.io, .{});
-    defer local.deinit();
-
-    // Convert our instant to a new timezone
-    const now_local = now.in(&local);
-
-    // Generate date/time info for this instant
-    const dt = now_local.time();
-
-    // Print it out
-    std.debug.print("{}\n", .{dt});
-
-    // zeit.Time{
-    //    .year = 2024,
-    //    .month = zeit.Month.mar,
-    //    .day = 16,
-    //    .hour = 8,
-    //    .minute = 38,
-    //    .second = 29,
-    //    .millisecond = 496,
-    //    .microsecond = 706,
-    //    .nanosecond = 64
-    //    .offset = -18000,
-    // }
-
-    var buf: [256]u8 = undefined;
-    var writer = std.Io.Writer.fixed(&buf);
-
-    // Format using strftime specifier. Format strings are not required to be comptime
-    try dt.strftime(&writer, "%Y-%m-%d %H:%M:%S %Z");
-    std.debug.print("{s}\n", .{writer.buffered()});
-
-    writer.end = 0;
-
-    // Or...golang magic date specifiers. Format strings are not required to be comptime
-    try dt.gofmt(&writer, "2006-01-02 15:04:05 MST");
-    std.debug.print("{s}\n", .{writer.buffered()});
-
-    // Load an arbitrary location using IANA location syntax. The location name
-    // comes from an enum which will automatically map IANA location names to
-    // Windows names, as needed. Pass an optional EnvConfig to support TZDIR
-    const vienna = try zeit.loadTimeZone(init.gpa, init.io, .@"Europe/Vienna", .{});
-    defer vienna.deinit();
-
-    // Parse an Instant from an ISO8601 or RFC3339 string
-    _ = try zeit.instantFromText(
-        .iso8601,
-        "2024-03-16T08:38:29.496-1200",
-        &zeit.utc,
-    );
-
-    _ = try zeit.instantFromText(
-        .rfc3339,
-        "2024-03-16T08:38:29.496706064-1200",
-        &zeit.utc,
-    );
-}
+var parsed = try datetime.numeric.parse(alloc, " \t-0x1.8p+2tail");
+defer parsed.deinit(alloc);
+var formatted = try datetime.numeric.format(alloc, "1.25tail", 'f', 2, false);
+defer formatted.deinit(alloc);
 ```
+
+- `time.toCalendar` / `time.fromCalendar` mirror XSH's `Calendar` fields and
+  strict round-trip validation. `normalize = true` delegates DST gap resolution
+  to host `mktime`, as in XSH.
+- `time.format` implements XSH's `strftime` extension: `%N` widths, `%s`, `%q`,
+  `%z` with one to three colons, flags `_ - 0 ^ # +`, widths, `%P`, `%k`, `%l`,
+  and a 65 536-byte total bound. Other directives go to host `strftime`.
+- `time.formatEpochMsUtc` and `time.utcCalendar` use the `zeit` snapshot for
+  civil dates. `time.durationCompact` reproduces XSH's fixed-width durations.
+- `time.setTimeZone` sets the process `TZ` and calls `tzset`; it is the explicit
+  host adapter used by the recorded DST cases.
+- `locale.numericInfo` and `locale.timeInfo` open a locale object with
+  `newlocale`, copy `nl_langinfo_l` bytes into caller-owned memory and close the
+  object. The process and thread locale are never changed.
+- `numeric.parse` and `numeric.format` call a small C adapter so the host's
+  `long double` ABI stays inside C. They return consumed byte counts, an ERANGE
+  flag, a total-order key, or formatted text.
+
+Allocation failures and host failures are errors. Invalid names produce
+`error.InvalidName`, missing locales `error.Unavailable`, impossible civil dates
+`error.InvalidCalendarDate`, timestamps outside host `time_t` or nanosecond range
+`error.TimestampOutOfRange`, and format violations `error.FormatTooLarge`,
+`error.FormatWidthTooLarge`, `error.FormatContainsNul` or
+`error.FormatNotRepresentable`. XSH uses different error-kind strings for the
+same conditions; the observable accept/reject behavior is the same.
+
+## Known differences from XSH and platform behavior
+
+- XSH uses Rust error kinds (`locale-name`, `locale-unavailable`,
+  `numeric-long-double`, `timestamp out of range`). This library names the same
+  conditions with the Zig errors above.
+- XSH's musl build embeds a GNU libc locale projection and rejects unknown
+  locale names. This adapter always asks the host C library. On glibc Linux and
+  macOS the C/POSIX observations are identical; on Alpine/musl French locales
+  are not available and `numericInfo` returns `error.Unavailable`.
+- glibc Linux exposes `fr_FR.ISO-8859-1` with an NBSP thousands separator and
+  Latin-1 month names; macOS exposes `fr_FR.UTF-8` but not that alias. Both
+  hosts agree on `fr_FR.UTF-8` (comma decimal, U+202F separator, `févr.`).
+  `tests/platform_tests.zig` asserts these per-host facts.
+- C `long double` differs by target: 53 significand bits on macOS arm64, 64 on
+  x86_64 macOS and Linux, 113 on Linux aarch64. `numeric.precision()` reports
+  the host value, and `tests/platform_tests.zig` asserts the target-specific
+  precision and the XSH precision-conditional parse/format behavior. The
+  recorded oracle case deliberately avoids precision-dependent output so one
+  `expected.zon` replays on every host.
+- A DST gap with `normalize = true` can resolve to either side of the gap when
+  host `mktime` chooses it. The recorded case accepts both host choices after
+  normalizing them to one token.
+- XSH's `time.now`, `monotonic`, `boottime`, `measure` and `sleep` are clocks
+  and effects outside this library; only the calendar, zone, locale and
+  numeric adapters named by BPOZ-47 are in scope.
+- The `zeit` snapshot is unmodified except for one `ziglint-ignore: Z022`
+  comment on its own test binding, added so the root lint gate can scan the
+  imported source.
+
+## Security
+
+Format strings, locale names and numeric inputs are untrusted script data.
+Format strings are bounded to 65 536 bytes and rejected when they contain NUL;
+widths are bounded before they can grow an allocation. Numeric input is copied
+once into a NUL-terminated buffer and passed to the C adapter as data. Locale
+names are copied into a NUL-terminated buffer and never interpolated into shell
+or format strings. `TZ` is set only through the explicit adapter.
+
+## Verification
+
+`./zig build test-unit -Dmodule=datetime` runs the zeit donor tests (33), the
+ported `time_calendar_tests.rs` cases (7), the platform assertions (3) and the
+five recorded XSH cases (5). The cases live in `tests/xsh-contract/datetime`
+and were recorded with `scripts/xsh-oracle.sh record` at XSH `88c37ad`;
+`scripts/xsh-oracle.sh check` replays them byte for byte. Their origins are
+named in each `case.zon`.
