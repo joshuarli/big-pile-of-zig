@@ -11,13 +11,18 @@ const TestTree = struct {
     root_buf: [256]u8 = undefined,
     root: []const u8 = &.{},
 
-    fn init(self: *TestTree, comptime tag: []const u8) !void {
+    fn initAt(self: *TestTree, comptime tag: []const u8, base: []const u8) !void {
         self.io = std.Io.Threaded.global_single_threaded.io();
-        self.root = try std.fmt.bufPrint(&self.root_buf, ".zig-cache/walk-tests/{s}_{d}", .{
+        self.root = try std.fmt.bufPrint(&self.root_buf, "{s}/walk-tests/{s}_{d}", .{
+            base,
             tag,
             std.Io.Timestamp.now(self.io, .real).toMilliseconds(),
         });
         try std.Io.Dir.cwd().createDirPath(self.io, self.root);
+    }
+
+    fn init(self: *TestTree, comptime tag: []const u8) !void {
+        return self.initAt(tag, ".zig-cache");
     }
 
     fn deinit(self: *TestTree) void {
@@ -80,7 +85,10 @@ test "walk basic tree: paths, kinds, depths, NUL termination" {
 
 test "walk unicode and invalid-UTF-8 names: byte-exact paths and offsets" {
     var t: TestTree = .{ .io = undefined };
-    try t.init("unicode");
+    // A checkout bind-mounted from a host filesystem rewrites ill-formed UTF-8
+    // name bytes to U+FFFD; only a Linux-native filesystem preserves them.
+    const base: []const u8 = if (builtin.os.tag == .linux) "/tmp/zlob-walk" else ".zig-cache";
+    try t.initAt("unicode", base);
     defer t.deinit();
 
     try t.mkdir("ünïcode");

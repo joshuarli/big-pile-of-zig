@@ -361,6 +361,12 @@ replay runs on Linux and skips loudly on macOS. On Linux, create the names
 from `inputs/names.hex` before `xsh-oracle.sh check`; the walk unit lane
 creates them itself.
 
+The byte-exact invalid-UTF-8 case in `libs/walk/test/test_walk.zig` keeps its
+fixture on a native Linux filesystem (`/tmp/zlob-walk`) because a checkout
+bind-mounted from a host filesystem rewrites ill-formed name bytes to U+FFFD;
+that rewrite made the case dereference a null lookup. The case and all of its
+assertions remain in the walk unit lane on Linux and macOS.
+
 The `rootfs` unit lane runs `libs/rootfs/tests/root_test.zig` (symlink
 planting and a concurrent swap race), `publication_test.zig` (a shakedown
 `everyFault` sweep over zio's `std.Io`) and `xsh_contract.zig`. The sweep
