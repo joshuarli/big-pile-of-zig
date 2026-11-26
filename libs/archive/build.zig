@@ -37,6 +37,8 @@ pub fn build(b: *std.Build) !void {
             }),
             .test_runner = test_runner,
         });
-        test_step.dependOn(&b.addRunArtifact(tests).step);
+        const run = b.addRunArtifact(tests);
+        run.setCwd(b.path("."));
+        test_step.dependOn(&run.step);
     }
 }

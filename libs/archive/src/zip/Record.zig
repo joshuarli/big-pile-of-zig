@@ -106,13 +106,7 @@ pub fn describe(r: *Record) void {
     const unix: ?u32 = if (host != null and host.?.unixMode() and r.external >> 16 != 0) r.external >> 16 else null;
     if (unix) |m| e.mode = m & 0o7777;
     e.kind = kindOf(unix, e.name, r.external);
-    if (found.unix_ids) |data| {
-        if (format.unixIds(data)) |ids| {
-            e.uid = ids.uid;
-            e.gid = ids.gid;
-        }
-    }
-    e.mtime = format.fromDos(r.dos_date, r.dos_time);
+    e.mtime = null;
     if (found.ntfs) |data| {
         if (format.ntfsMtime(data)) |t| e.mtime = t;
     }

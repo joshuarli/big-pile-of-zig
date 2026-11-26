@@ -1,107 +1,84 @@
-# hold
+# archive
 
-hold reads and writes archives in Zig: tar (v7, ustar, pax and GNU, sparse
-files included) both ways, zip both ways, and 7z for reading. It streams one
-entry at a time over `std.Io.Reader` and `std.Io.Writer` and never holds a
-whole archive or a whole entry. Compression comes from
-[warp](https://github.com/pedronaugusto/warp), and extraction writes files
-through [airlock](https://github.com/pedronaugusto/airlock), with the
-hostile-input rules on by default.
+TAR and ZIP readers, plus a TAR writer, for the BPOZ-54 campaign. The code is
+ported from `pedronaugusto/hold@a54a7a0fc1b2174f08bfd4a5f7d552544feb623a`
+(MIT; `LICENSE`), without hold's extractor, 7z reader, ZIP writer, ZIP stream
+reader or encrypted-entry support.
 
-## Install
+## Contract
 
-Requires Zig 0.17. Fetch with `zig fetch --save
-git+https://github.com/pedronaugusto/hold`, then obtain the `hold` module
-through `b.dependency` and add it to your executable's imports.
+`archive.tar.Reader` reads forward from any `std.Io.Reader`: v7, ustar, GNU
+(long names, long links, base-256 numbers), PAX local and global headers and
+raw-byte paths. It checks each header checksum, refuses a declared length past
+`Limits`, and requires two zero blocks at the end; a missing or dirty trailer
+is an error. Entry contents are read through `contents()`; `next()` skips
+whatever the caller left unread. GNU and PAX sparse members are reported as
+`Kind.other` rather than materialized.
 
-## Stability
+`archive.tar.Writer` writes ustar, PAX or GNU archives to a `std.Io.Writer`.
+An entry is `begin()` or `add()` followed by exactly its declared contents;
+`finish()` writes the trailer and pads to the blocking factor.
 
-hold is 0.x and tracks Zig 0.17.x. A breaking change comes only in a minor release
-(0.2 to 0.3), with a CHANGELOG entry saying what changed and what to write instead; a
-patch release never breaks.
+`archive.zip.Archive` opens seekable input (`memory` or a file reader) through
+its central directory, including ZIP64, checks bounds and refuses overlapping
+entries. STORE and DEFLATE contents are read one entry at a time through
+`contents()`; the declared size and CRC-32 are checked at the end. Other
+methods and all encrypted entries are refused. A symlink's target is its
+contents, as in XSH.
 
-## Usage
+## Parity with the XSH baseline
 
-<!-- BEGIN GENERATED zig build docs -- usage -->
-```zig
-const hold = @import("hold");
+`test/oracle/` holds canonical listings captured from the pinned baseline
+`laputa-systems/xsh@88c37ad65c5261e6b0ca11ace62347496119a425`. Each line is
 
-// Write a tar archive: pax where a name or number needs it.
-var archive: std.Io.Writer.Allocating = .init(gpa);
-defer archive.deinit();
-var tw: hold.tar.Writer = .init(&archive.writer, &.{}, .{});
-try tw.add(.{ .entry = .{ .name = "hello.txt", .mode = 0o644 } }, "hello, world\n");
-try tw.finish();
-
-// Read it back, an entry at a time.
-var input: std.Io.Reader = .fixed(archive.written());
-var tr: hold.tar.Reader = .init(gpa, &input, &.{}, .{});
-defer tr.deinit();
-while (try tr.next()) |entry| {
-    var buffer: [64]u8 = undefined;
-    var contents: std.Io.Writer = .fixed(&buffer);
-    _ = try tr.contents().streamRemaining(&contents);
-    std.debug.assert(std.mem.eql(u8, entry.name, "hello.txt"));
-    std.debug.assert(std.mem.eql(u8, contents.buffered(), "hello, world\n"));
-}
 ```
-<!-- END GENERATED -->
+kind|lowercase-hex-name|size|mode|seconds|uid|gid|lowercase-hex-link|link-count
+```
 
-## Design
+with `-` for absent fields, followed by `finish|structure-complete|outer-complete`.
+`test/listing.zig` emits the same lines from this library and `test/oracle.zig`
+compares them for all 23 imported TAR and ZIP fixtures. All 23 match.
 
-[docs/design.md](docs/design.md) holds the architecture and the
-hostile-input rules.
+The baseline was used directly, without editing it. The comparison was made
+with a Rust binary whose manifest is `test/oracle/Cargo.toml` and whose source
+is `test/oracle/src/list.rs`, built offline against the baseline crate in
+scratch and run as:
 
-## Scope
+```
+cp ~/repos/laputa-systems/xsh/.cargo/config.toml .work/tmp/oracle/.cargo/config.toml
+cp libs/archive/test/oracle/Cargo.toml libs/archive/test/oracle/src .work/tmp/oracle/
+cd .work/tmp/oracle && cargo build --offline
+./target/debug/archive-oracle tar ../../imports/hold/testdata/tar/gtar-pax.tar
+./target/debug/archive-oracle zip ../../imports/hold/testdata/zip/infozip-deflate.zip
+```
 
-- **tar**: reads v7, ustar, pax (local and global headers, extended
-  attributes), GNU (long names and links, base-256 numbers, old sparse
-  files) and sparse files in pax 0.0, 0.1 and 1.0. Writes ustar, pax and
-  GNU. Every header field can be set, so another writer's bytes can be
-  reproduced exactly. Sparse files are not written.
-- **zip**: reads through the central directory or forward, ZIP64 and data
-  descriptors both ways, Info-ZIP's Unicode path, Unix and timestamp fields
-  and NTFS times; entries whose data overlap are refused. WinZip AES (128-
-  and 256-bit) is read; ZipCrypto, PKWARE's strong encryption and AES-192 are
-  refused by name, and nothing is written encrypted. Methods: stored,
-  DEFLATE and zstd both ways; Deflate64, bzip2, LZMA and xz read. PPMd is
-  refused by name. A name without the UTF-8 flag is UTF-8 when it is
-  well formed, code page 437 decoded when an MS-DOS host wrote it, and its
-  bytes otherwise.
-- **7z**: read: encoded headers, solid folders of chained coders, empty
-  streams and files, anti items, times and attributes, CRCs; 7z AES read
-  with a password. Coders: copy, LZMA, LZMA2, DEFLATE, Deflate64, bzip2,
-  zstd, Delta and the BCJ filters (x86, PowerPC, IA-64, ARM, ARM Thumb,
-  SPARC, ARM64, RISC-V) and BCJ2, its four streams read side by side.
-  PPMd and self-extracting archives are refused.
-- **Extraction**: `hold.extract` writes any of them into a directory with
-  the hostile-input rules on: names checked, no write through a link,
-  links last and only inside, specials refused, permissions as Python's
-  `data` filter, a total bound, files through airlock: published by
-  rename, or in place at `level = .none` (the fast mode, as libarchive
-  writes).
+The Zig side was the same canonical writer used by `test/oracle.zig`, driven by
+a scratch executable built with the pinned compiler. Expected files were
+written from the Rust output and are compared byte for byte by the registered
+test. `scripts/xsh-oracle.sh` from BPOZ-28 is not present in this checkout, so
+no BPOZ-28 oracle result is claimed here.
 
-## Built with
+## Known differences from XSH
 
-[aegis](https://github.com/pedronaugusto/aegis) (units and bounds),
-[warp](https://github.com/pedronaugusto/warp) (codecs),
-[airlock](https://github.com/pedronaugusto/airlock) (durable files),
-[xenoglyph](https://github.com/pedronaugusto/xenoglyph) (names as text).
-Tested with [shakedown](https://github.com/pedronaugusto/shakedown) and gated
-by [preflight](https://github.com/pedronaugusto/preflight).
+- ZIP creation, extraction, outer compression sniffing, 7z, encryption and
+  streamed ZIP input are outside this library. XSH owns those policies above
+  the reader; `zip.Source` has only seekable variants.
+- TAR `mode` keeps the whole header field, so a GNU oldgnu header's file-type
+  bits are visible. XSH does the same; hold masked them to `0o7777`.
+- Sparse members are listed as `Other`; their holes are not expanded.
+- XSH reports no ZIP owner ids or a ZIP mtime unless a UTC timestamp extra
+  field supplies one. This reader follows that rule; hold's libarchive
+  manifests may show a local-time mtime or an owner where XSH shows none.
+  The imported manifests are compared only where libarchive and XSH agree;
+  the oracle fixtures cover every imported archive.
+- macOS libarchive wrote NFD names into some manifests while XSH lists their
+  raw PAX bytes; the manifest test composes `e` + combining acute to `é` for
+  comparison. The oracle comparison does not normalize.
+- No cancellation or fault-injection seam is exposed by the low-level readers;
+  callers own budgets and cancellation around the `std.Io` streams.
 
-## Testing
+## Tests
 
-`bay test` runs the suite, the fuzz targets over their corpora and the
-example. `bay parsers --fuzz` fuzzes every parser. The interop corpus under
-`testdata/` was written by the rivals' own tools, and every archive in it must
-read to the entries and bytes libarchive reads (testdata/README.md). The
-rivals' side (the programs that wrote the corpus, GNU tar, libarchive,
-Python, Go and 7-Zip reading what hold writes, and the benchmark comparison
-against libarchive and Go) lives in a separate comparison repository.
-
-`bay bench` times reading and writing tar, zip and 7z through shakedown.
-
-## Licence
-
-MIT.
+`./zig build test-unit -Dmodule=archive` runs four test binaries: the source
+tests, the ported hold cases and fixture manifests, the XSH listing cases, and
+the baseline oracle comparison.

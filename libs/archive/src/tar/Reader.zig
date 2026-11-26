@@ -114,10 +114,18 @@ pub fn next(r: *Reader) NextError!?Entry {
             return null;
         }
         if (header.isZero(&r.block)) {
-            // The trailer is two zero blocks, but the first ends the
-            // archive: what follows it is padding, often a tape's old
-            // bytes, and libarchive reads no further either. An extended
-            // header with no entry after it describes nothing.
+            if (saw_extension) return r.fail(at, .checksum, error.Invalid);
+            var second: header.Block = undefined;
+            const n = r.input.readSliceShort(&second) catch return error.ReadFailed;
+            r.offset += n;
+            if (n != header.block_len or !header.isZero(&second)) return r.fail(r.offset, .truncated, error.Truncated);
+            var tail: [8192]u8 = undefined;
+            while (true) {
+                const got = r.input.readSliceShort(&tail) catch return error.ReadFailed;
+                r.offset += got;
+                if (got == 0) break;
+                for (tail[0..got]) |byte| if (byte != 0) return r.fail(r.offset, .trailer, error.Invalid);
+            }
             r.done = true;
             return null;
         }
@@ -235,7 +243,7 @@ fn readBlock(r: *Reader, b: *header.Block, pending: bool) NextError!bool {
     const n = r.input.readSliceShort(b) catch return error.ReadFailed;
     r.offset += n;
     if (n == header.block_len) return true;
-    if (n == 0 and !pending) return false;
+    if (n == 0 and !pending) return r.fail(r.offset, .truncated, error.Truncated);
     return r.fail(r.offset, .truncated, error.Truncated);
 }
 
@@ -398,7 +406,7 @@ fn entry(r: *Reader, at: u64, flag: u8, header_size: u64) NextError!Entry {
         e.link = trimNul(r.long_link);
     } else e.link = header.string(header.linkname.of(&r.block));
 
-    e.mode = @intCast((try r.number(header.mode, at)) & 0o7777);
+    e.mode = @intCast(try r.number(header.mode, at));
     e.uid = try r.paxNumber("uid", at) orelse try r.number(header.uid, at);
     e.gid = try r.paxNumber("gid", at) orelse try r.number(header.gid, at);
     e.uname = r.value("uname") orelse header.string(header.uname.of(&r.block));
@@ -426,7 +434,7 @@ fn entry(r: *Reader, at: u64, flag: u8, header_size: u64) NextError!Entry {
         '4' => .block_device,
         '5', 'D' => .directory,
         '6' => .fifo,
-        'S' => .file,
+        'S' => .other,
         'V', 'M' => .other,
         // POSIX: an unknown typeflag is read as a regular file.
         else => .file,
@@ -442,6 +450,7 @@ fn entry(r: *Reader, at: u64, flag: u8, header_size: u64) NextError!Entry {
     } else if (try r.paxSparse(at, data_size)) |real| {
         logical = real.size;
         if (real.name) |n| e.name = n;
+        e.kind = .other;
         sparse = true;
     }
 
@@ -464,8 +473,7 @@ fn entry(r: *Reader, at: u64, flag: u8, header_size: u64) NextError!Entry {
     c.padding = if (stored) padding(data_size) else 0;
     c.logical_left = if (has_data) logical else 0;
     if (sparse) {
-        try r.checkSparse(at, logical);
-        c.sparse = has_data;
+        c.sparse = false;
     }
     e.size = if (has_data) logical else 0;
     r.entries += 1;
