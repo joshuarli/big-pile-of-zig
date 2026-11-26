@@ -28,14 +28,37 @@ link a C library.
   fails with `HostKeyChanged`.
 - Compression is `none`. `zlib@openssh.com` is not offered, not accepted, and
   no zlib headers, bindings, or static library are linked.
-- Authentication uses an explicit unencrypted OpenSSH Ed25519 private key; the
-  transport does not choose a key, prompt for a passphrase, or replay a command.
+- Authentication uses an explicit unencrypted OpenSSH Ed25519 private key or a
+  signer backed by one requested agent identity. The transport never reads an
+  environment variable, prompts for a passphrase, or replays a command.
+
+## Identity admission and agent signing
+
+`key_file.load` is the file-admission boundary: it opens the path without
+blocking on a FIFO, refuses a file whose group or other permission bits are
+set, refuses a non-regular file or one over 64 KiB, and parses only an
+unencrypted OpenSSH Ed25519 key. The parser and the agent wire codec are
+ported from `LilithSemi/zurl` at `05e334d0dce80cd3e7ce0ca0a8392b79f746da93`
+(Apache-2.0; snapshot under `donor/zurl`).
+
+`AgentClient` connects to a socket path the caller supplies and selects one
+identity by its explicit `SHA256:` fingerprint. It walks past other keys
+instead of picking one, validates every agent reply (including the Ed25519
+signature shape), and carries one absolute deadline through the connect and
+all exchanges. `userauth.validateIdentity` admits exactly one of a key file
+or an agent plus fingerprint; `userauth.transportDeadlines` derives the
+transport phase limits from the same duration. Either source becomes a
+`signer.Signer`, which `SshzClient.setSigner` uses to build the RFC 4252
+publickey request.
 
 ## Differences from XSH
 
-- Agent signing and OpenSSH private-key parsing for other key types live in a
-  separate lane (BPOZ-68). This transport accepts key bytes from its embedder
-  and does not talk to an agent socket.
+- The agent client uses one absolute deadline for connect and every exchange,
+  and reads a socket path only from its caller. XSH also applies a separate
+  per-read idle timeout and an interrupt callback; neither is exposed here.
+- The key-file admission check refuses group- or other-readable files
+  regardless of owner. XSH applies that rule only when the caller owns the
+  file; the stricter rule here cannot read another user's key by accident.
 - `known_hosts` parsing is available as a pure matcher, but file admission,
   permission checks, hashed records, and `@revoked` handling belong to BPOZ-69.
   The transport only compares the raw host-key blob the embedder accepted.

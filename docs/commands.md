@@ -127,6 +127,10 @@ replayed by `./zig build test-unit -Dmodule=posix-regex`, including the
 leftmost-longest versus leftmost-first capture divergence case.
 The `rootfs` cases under `tests/xsh-contract/rootfs` are additionally replayed
 against the confined implementation by `./zig build test-unit -Dmodule=rootfs`.
+The `ssh` cases under `tests/xsh-contract/ssh` are replayed by the same unit
+lane: they record explicit identity-option admission, path types, and agent
+fingerprint parsing at XSH `88c37ad`, while the agent socket and key-file
+permission cases run against real fixtures in `test/agent_auth_test.zig`.
 
 The `rootfs` unit lane runs `libs/rootfs/tests/root_test.zig` (symlink
 planting and a concurrent swap race), `publication_test.zig` (a shakedown

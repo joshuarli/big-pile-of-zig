@@ -215,6 +215,11 @@ pub fn writeSignRequest(
 
 /// Why an answer could not be read.
 pub const ParseError = wire.ReadError || error{
+    /// An identity the caller explicitly named is not in the answer.
+    /// Unlike `NoUsableIdentity`, this never means "pick another key".
+    IdentityNotFound,
+    /// The signature an agent returned is not one `ssh-ed25519` signature.
+    MalformedSignature,
     /// The agent answered `SSH_AGENT_FAILURE`. Section 4.5 lists the
     /// reasons for a signature: the agent does not hold the key, it does
     /// not support the flags, or the user refused to confirm a
@@ -240,6 +245,47 @@ pub const ParseError = wire.ReadError || error{
     /// is a bug in this file. See `firstUsableIdentity`.
     NoUsableIdentity,
 };
+
+pub const fingerprint_prefix = "SHA256:";
+
+pub const FingerprintError = error{
+    InvalidFingerprint,
+};
+
+/// Parses an explicit `SHA256:` fingerprint into its 32 digest bytes.
+///
+/// XSH names an agent identity this way, and never by a comment, a file
+/// path, or an environment variable. A caller that cannot parse the text
+/// fails before it opens a socket.
+pub fn parseFingerprint(text: []const u8, digest: *[32]u8) FingerprintError!void {
+    const encoded = std.mem.trim(u8, text, " \t\r\n");
+    if (!std.mem.startsWith(u8, encoded, fingerprint_prefix)) return error.InvalidFingerprint;
+    const value = encoded[fingerprint_prefix.len..];
+    const decoder = std.base64.standard_no_pad.Decoder;
+    const len = decoder.calcSizeForSlice(value) catch return error.InvalidFingerprint;
+    if (len != digest.len) return error.InvalidFingerprint;
+    decoder.decode(digest, value) catch return error.InvalidFingerprint;
+}
+
+/// Formats the SHA-256 fingerprint of a public key blob in XSH's spelling.
+pub fn fingerprintBlob(blob: []const u8, out: *[43]u8) []const u8 {
+    var digest: [32]u8 = undefined;
+    std.crypto.hash.sha2.Sha256.hash(blob, &digest, .{});
+    return std.base64.standard_no_pad.Encoder.encode(out, &digest);
+}
+
+/// Rejects an agent signature whose blob is not one Ed25519 signature.
+///
+/// The agent is a separate program and its bytes are untrusted. The codec
+/// checks the shape here; the server checks the signature itself.
+pub fn validateSignatureBlob(signature: []const u8) ParseError!void {
+    var r: wire.Reader = .init(signature);
+    const algorithm = try r.string();
+    const raw = try r.string();
+    if (!r.atEnd()) return error.MalformedSignature;
+    if (!std.mem.eql(u8, algorithm, privatekey.Algorithm.ssh_ed25519.name())) return error.MalformedSignature;
+    if (raw.len != std.crypto.sign.Ed25519.Signature.encoded_length) return error.MalformedSignature;
+}
 
 /// One key an agent holds, section 4.4.
 ///
@@ -320,6 +366,21 @@ pub const Iterator = struct {
         }
         return error.NoUsableIdentity;
     }
+
+    /// Walks past every identity until the one `digest` names.
+    ///
+    /// An unusable key, a malformed blob and a different Ed25519 key are
+    /// all walked past rather than selected: the caller asked for one
+    /// identity, and an agent holding two keys must sign with that one.
+    pub fn selectFingerprint(it: *Iterator, digest: *const [32]u8) ParseError!Identity {
+        while (try it.next()) |identity| {
+            if (!identity.usable()) continue;
+            var actual: [32]u8 = undefined;
+            std.crypto.hash.sha2.Sha256.hash(identity.key_blob, &actual, .{});
+            if (std.mem.eql(u8, &actual, digest)) return identity;
+        }
+        return error.IdentityNotFound;
+    }
 };
 
 /// Reads the preamble of a `SSH_AGENT_IDENTITIES_ANSWER`, section 4.4.
@@ -376,6 +437,8 @@ pub fn parseSignResponse(payload: []const u8) ParseError![]const u8 {
     }
     const signature = try r.string();
     if (signature.len > max_signature_bytes) return error.SignatureTooLong;
+    if (!r.atEnd()) return error.MalformedSignature;
+    try validateSignatureBlob(signature);
     return signature;
 }
 
@@ -626,4 +689,64 @@ test "a signature blob longer than the bound is refused by its own name" {
 
 test "the socket variable is named here and read nowhere in this package" {
     try testing.expectEqualStrings("SSH_AUTH_SOCK", auth_socket_variable);
+}
+
+test "an explicit fingerprint selects only the requested key of two" {
+    var first_storage: [64]u8 = undefined;
+    const first = try ed25519Blob(&first_storage, 0x71);
+    var second_storage: [64]u8 = undefined;
+    const second = try ed25519Blob(&second_storage, 0x72);
+    var answer_storage: [320]u8 = undefined;
+    const answer = try identitiesAnswer(&answer_storage, &.{ first, second });
+
+    var wanted: [32]u8 = undefined;
+    std.crypto.hash.sha2.Sha256.hash(second, &wanted, .{});
+    var it = try parseIdentitiesAnswer(answer);
+    const chosen = try it.selectFingerprint(&wanted);
+    try testing.expectEqualSlices(u8, second, chosen.key_blob);
+
+    var other: [32]u8 = undefined;
+    std.crypto.hash.sha2.Sha256.hash("another key", &other, .{});
+    var missing = try parseIdentitiesAnswer(answer);
+    try testing.expectError(error.IdentityNotFound, missing.selectFingerprint(&other));
+}
+
+test "an unpadded SHA256 fingerprint round trips through XSH's spelling" {
+    var blob_storage: [64]u8 = undefined;
+    const blob = try ed25519Blob(&blob_storage, 0x73);
+    var encoded: [43]u8 = undefined;
+    const formatted = fingerprintBlob(blob, &encoded);
+    var printed: [7 + 43]u8 = undefined;
+    const spelled = std.fmt.bufPrint(&printed, "{s}{s}", .{ fingerprint_prefix, formatted }) catch unreachable;
+    var parsed: [32]u8 = undefined;
+    try parseFingerprint(spelled, &parsed);
+    var digest: [32]u8 = undefined;
+    std.crypto.hash.sha2.Sha256.hash(blob, &digest, .{});
+    try testing.expectEqualSlices(u8, &digest, &parsed);
+    try testing.expectError(error.InvalidFingerprint, parseFingerprint("not-a-fingerprint", &parsed));
+    try testing.expectError(error.InvalidFingerprint, parseFingerprint("SHA256:AAAA", &parsed));
+}
+
+test "a malformed agent signature reply is refused by name" {
+    var inner_storage: [128]u8 = undefined;
+    var inner: wire.Writer = .init(&inner_storage);
+    var short: [10]u8 = @splat(0x44);
+    try inner.string("ssh-ed25519");
+    try inner.string(&short);
+    var storage: [256]u8 = undefined;
+    var w: wire.Writer = .init(&storage);
+    try w.byte(@backingInt(Id.sign_response));
+    try w.string(inner.written());
+    try testing.expectError(error.MalformedSignature, parseSignResponse(w.written()));
+
+    var rsa_storage: [128]u8 = undefined;
+    var rsa_inner: wire.Writer = .init(&rsa_storage);
+    var raw: [64]u8 = @splat(0x44);
+    try rsa_inner.string("ssh-rsa");
+    try rsa_inner.string(&raw);
+    var rsa_reply: [256]u8 = undefined;
+    var rsa_w: wire.Writer = .init(&rsa_reply);
+    try rsa_w.byte(@backingInt(Id.sign_response));
+    try rsa_w.string(rsa_inner.written());
+    try testing.expectError(error.MalformedSignature, parseSignResponse(rsa_w.written()));
 }

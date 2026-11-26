@@ -1,0 +1,8 @@
+.{
+    .origin = "src/modules/ssh.rs::config_from_options::agent_identity_requires_a_sha256_fingerprint",
+    .status = 0,
+    .stdout_hex = "696e76616c69642066696e6765727072696e743a2066696e6765727072696e74206d7573742073746172742077697468205348413235363a0a",
+    .stderr_hex = "",
+    .effects = .{
+    },
+}

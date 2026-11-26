@@ -374,7 +374,7 @@ pub const PrivateKey = struct {
     /// the comment say which key this was, and a key file that a user
     /// wanted kept private is one whose name is worth keeping private
     /// too.
-    pub fn deinit(k: *PrivateKey) void {
+    pub fn deinit(k: *PrivateKey) void { // ziglint-ignore: Z030 -- callers read back the wiped bytes to prove the wipe
         std.crypto.secureZero(u8, &k.pair.secret_key.bytes);
         // `PublicKey` keeps its own copy of the 32 bytes, beside the one
         // inside the secret key. Both go.
