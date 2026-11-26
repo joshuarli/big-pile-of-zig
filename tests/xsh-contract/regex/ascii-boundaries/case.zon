@@ -1,0 +1,4 @@
+.{
+    .origin = "xsh-88c37ad::regex-lite-ascii-word-boundaries",
+    .effects = .{},
+}

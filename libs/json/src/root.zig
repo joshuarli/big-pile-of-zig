@@ -275,3 +275,72 @@ test "the cumulative JSON Lines input limit counts blank lines" {
     try std.testing.expectError(error.Limit, lines.next());
     try std.testing.expectEqual(Kind.limit, lines.diagnostics().kind);
 }
+
+const BrokenReader = struct {
+    interface: std.Io.Reader = undefined,
+    buffer: [1]u8 = undefined,
+
+    fn init(self: *BrokenReader) void {
+        self.interface = .{ .vtable = &vtable, .buffer = &self.buffer, .seek = 0, .end = 0 };
+    }
+
+    const vtable: std.Io.Reader.VTable = .{ .stream = stream };
+
+    fn stream(_: *std.Io.Reader, _: *std.Io.Writer, _: std.Io.Limit) std.Io.Reader.StreamError!usize {
+        return error.ReadFailed;
+    }
+};
+
+fn readAll(source: []const u8, limit: usize) ![]u8 {
+    var reader = std.Io.Reader.fixed(source);
+    return readSource(std.testing.allocator, &reader, .{ .input_limit = limit });
+}
+
+test "readSource accepts sources up to and including the input limit" {
+    const cases = [_]struct { source: []const u8, limit: usize }{
+        .{ .source = "nul", .limit = 4 },
+        .{ .source = "null", .limit = 4 },
+        .{ .source = "null  ", .limit = 6 },
+        .{ .source = "nullfalse", .limit = 9 },
+        .{ .source = "", .limit = 0 },
+    };
+    for (cases) |case| {
+        const got = try readAll(case.source, case.limit);
+        defer std.testing.allocator.free(got);
+        try std.testing.expectEqualStrings(case.source, got);
+    }
+    const exact = try readAll("null", 4);
+    defer std.testing.allocator.free(exact);
+    var diagnostics: Diagnostics = .{};
+    var events = try parseToEvents(std.testing.allocator, exact, .{}, &diagnostics);
+    events.deinit();
+}
+
+test "readSource rejects an oversized source instead of returning a valid prefix" {
+    for ([_]struct { source: []const u8, limit: usize }{
+        .{ .source = "nullf", .limit = 4 },
+        .{ .source = "nullfalse", .limit = 4 },
+        .{ .source = "null ", .limit = 4 },
+        .{ .source = "null  ", .limit = 4 },
+        .{ .source = "null0", .limit = 4 },
+        .{ .source = "nullfalse\n", .limit = 4 },
+        .{ .source = "n", .limit = 0 },
+    }) |case| {
+        const source = case.source;
+        var reader = std.Io.Reader.fixed(source);
+        try std.testing.expectError(error.Limit, readSource(std.testing.allocator, &reader, .{ .input_limit = case.limit }));
+    }
+}
+
+test "readSource keeps budget, reader and allocator failures distinct" {
+    var reader = std.Io.Reader.fixed("nullfalse");
+    try std.testing.expectError(error.Limit, readSource(std.testing.allocator, &reader, .{ .input_limit = 4 }));
+
+    var broken = BrokenReader{};
+    broken.init();
+    try std.testing.expectError(error.Io, readSource(std.testing.allocator, &broken.interface, .{}));
+
+    var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{ .fail_index = 0 });
+    var source = std.Io.Reader.fixed("null");
+    try std.testing.expectError(error.OutOfMemory, readSource(failing.allocator(), &source, .{}));
+}

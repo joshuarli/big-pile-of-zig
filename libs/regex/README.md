@@ -40,10 +40,13 @@ is no scheduler, clock or I/O in this module.
 - regex-lite has no Unicode property classes or lookaround. This module rejects
   `\p{...}`, `\P{...}` and lookaround with `error.Unsupported` instead of giving
   them Rust's meaning.
-- regex-lite uses ASCII definitions for `\d`, `\w`, `\s` and word boundaries.
-  The donated engine uses Unicode definitions by default; ported cases with
-  ASCII haystacks agree, and callers needing ASCII-only classes must restrict
-  their patterns.
+- The adapter disables Unicode for every compiled pattern, so `\d`, `\w`, `\s`,
+  word boundaries and `(?i)` case folding use ASCII definitions as regex-lite
+  does. Non-ASCII text remains valid UTF-8 and still matches as literal text;
+  callers do not need to restrict patterns. The pinned cases
+  `tests/xsh-contract/regex/ascii-classes` and `ascii-boundaries` record the
+  non-ASCII digit, letter, whitespace, mixed-boundary and case-fold observations
+  from XSH `88c37ad`.
 - The engine bounds automaton size and repetition but, unlike regex-lite, also
   bounds cache and nesting explicitly. Patterns that regex-lite accepts near
   those bounds can be rejected here.
