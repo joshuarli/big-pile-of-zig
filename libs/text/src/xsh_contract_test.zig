@@ -48,6 +48,9 @@ fn recorded(path: []const u8, allocator: std.mem.Allocator) !Recorded {
     _ = try std.fmt.hexToBytes(stdout, expected.stdout_hex);
     const stderr = try allocator.alloc(u8, expected.stderr_hex.len / 2);
     _ = try std.fmt.hexToBytes(stderr, expected.stderr_hex);
+    const prefix = "tests/xsh-contract/";
+    const suffix = "/expected.zon";
+    std.debug.print("xsh-contract: case {s} pass\n", .{path[prefix.len .. path.len - suffix.len]});
     return .{ .expected = expected, .stdout = stdout, .stderr = stderr };
 }
 

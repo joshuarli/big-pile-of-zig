@@ -37,7 +37,8 @@ expect_status() {
 }
 
 printf 'seeded/case: not-run (host is not Linux)\ntestingx: 1 passed, 0 failed, 0 skipped (of 1 total)\nALL TESTS PASSED\n' > "$scratch/fake.log"
-printf 'testingx: 2 passed, 0 failed, 0 skipped (of 2 total)\nALL TESTS PASSED\n' > "$scratch/real.log"
+printf 'testingx: 2 passed, 0 failed, 0 skipped (of 2 total)\nxsh-contract: case seeded/real pass\nALL TESTS PASSED\n' > "$scratch/real.log"
+printf 'testingx: 3 passed, 0 failed, 0 skipped (of 3 total)\nxsh-contract: case seeded/present pass\nALL TESTS PASSED\n' > "$scratch/partial.log"
 
 fake_count=$("$qualification" executed-count "$scratch/fake.log")
 real_count=$("$qualification" executed-count "$scratch/real.log")
@@ -67,5 +68,11 @@ expect_status skipped-target 0 other-target \
 expect_status passed 0 real-runner-output \
     "$(printf 'seeded/real\tseeded-origin\tseeded\tany\tnone\tbehavior\trequired')" \
     "$scratch/real.log"
+expect_status case-not-executed 1 missing-required-case \
+    "$(printf 'seeded/absent\tseeded-origin\tseeded\tany\tnone\tbehavior\trequired')" \
+    "$scratch/partial.log"
+expect_status passed 0 unrelated-cases-still-pass \
+    "$(printf 'seeded/present\tseeded-origin\tseeded\tany\tnone\tbehavior\trequired')" \
+    "$scratch/partial.log"
 
-printf 'negative-controls: 7/7 controls behaved as intended\n'
+printf 'negative-controls: 9/9 controls behaved as intended\n'

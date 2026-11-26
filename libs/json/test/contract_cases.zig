@@ -268,6 +268,7 @@ test "ported XSH json and codec-sequences cases reproduce their observations" {
                 try std.testing.expectEqualStrings(want, got);
             }
         }
+        std.debug.print("xsh-contract: case json/{s} pass\n", .{entry.name});
         count += 1;
     }
     try std.testing.expectEqual(@as(usize, 7), count);

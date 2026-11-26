@@ -64,6 +64,7 @@ fn verify(alloc: std.mem.Allocator, name: []const u8, observed: []const u8) !voi
     const want = try decodeHex(alloc, expected.stdout_hex);
     defer alloc.free(want);
     try testing.expectEqualStrings(want, observed);
+    std.debug.print("xsh-contract: case datetime/{s} pass\n", .{name});
 }
 
 fn boolText(value: bool) []const u8 {

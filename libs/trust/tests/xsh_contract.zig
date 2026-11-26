@@ -159,6 +159,7 @@ test "recorded net_trust cases replay through strict bundle loading" {
         const want = try decodeHex(alloc, expected.stdout_hex);
         defer alloc.free(want);
         try testing.expectEqualStrings(want, got);
+        std.debug.print("xsh-contract: case trust/{s} pass\n", .{name});
         replayed += 1;
     }
     try testing.expectEqual(cases.len, replayed);

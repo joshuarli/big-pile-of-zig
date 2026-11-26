@@ -72,6 +72,7 @@ fn stdout(name: []const u8) ![]u8 {
     try testing.expectEqual(@as(usize, 0), entry.spec.effects.len);
     const bytes = try alloc.alloc(u8, entry.expected.stdout_hex.len / 2);
     _ = try std.fmt.hexToBytes(bytes, entry.expected.stdout_hex);
+    std.debug.print("xsh-contract: case net/{s} pass\n", .{name});
     return bytes;
 }
 

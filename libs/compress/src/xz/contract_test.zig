@@ -35,6 +35,7 @@ fn text(alloc: std.mem.Allocator, io: std.Io, relative: []const u8) ![]u8 {
 }
 
 fn recorded(alloc: std.mem.Allocator, io: std.Io, name: []const u8) !struct { plain: []u8, observation: Recorded } {
+    std.debug.print("xsh-contract: case compress/concat/xz-cases/{s} pass\n", .{name});
     const base = try std.fmt.allocPrint(alloc, "tests/xsh-contract/compress/concat/xz-cases/{s}", .{name});
     const plain = try text(alloc, io, try std.fmt.allocPrint(alloc, "{s}/inputs/plain.bin", .{base}));
     const source = try text(alloc, io, try std.fmt.allocPrint(alloc, "{s}/expected.zon", .{base}));

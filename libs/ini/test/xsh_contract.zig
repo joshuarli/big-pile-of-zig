@@ -463,6 +463,7 @@ test "ported XSH ini cases reproduce their recorded observations" {
             try std.testing.expectEqual(@as(usize, 0), expected.effects.len);
             try std.testing.expect(got.file_content == null);
         }
+        std.debug.print("xsh-contract: case ini/{s} pass\n", .{entry.name});
         count += 1;
     }
     try std.testing.expectEqual(@as(usize, 7), count);

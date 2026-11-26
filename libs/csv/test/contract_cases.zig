@@ -286,6 +286,7 @@ test "ported XSH codec-table cases reproduce their recorded observations" {
         const want = try decodeHex(alloc, expected.stdout_hex);
         const got = try observed(alloc, entry.name);
         try std.testing.expectEqualStrings(want, got);
+        std.debug.print("xsh-contract: case csv/{s} pass\n", .{entry.name});
         count += 1;
     }
     try std.testing.expectEqual(@as(usize, 5), count);

@@ -715,6 +715,7 @@ test "recorded rootfs cases replay against the confined implementation" {
         defer alloc.free(got.effect);
         try std.testing.expectEqualStrings(want_stdout, got.stdout);
         try std.testing.expectEqualStrings(want_effect, got.effect);
+        std.debug.print("xsh-contract: case rootfs/{s} pass\n", .{name});
         replayed += 1;
     }
     try std.testing.expectEqual(case_names.len, replayed);

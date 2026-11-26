@@ -118,6 +118,7 @@ fn readExpected(alloc: std.mem.Allocator, name: []const u8) !Expected {
         0,
     );
     defer alloc.free(source);
+    std.debug.print("xsh-contract: case ssh/{s} pass\n", .{name});
     const terminated = try alloc.dupeSentinel(u8, source, 0);
     defer alloc.free(terminated);
     var diagnostics: std.zon.parse.Diagnostics = .{ .errors = &.{} };

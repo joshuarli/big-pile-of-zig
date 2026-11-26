@@ -289,6 +289,7 @@ test "ported XSH TOML cases reproduce their observations through the event reade
         } else {
             try std.testing.expectEqual(@as(usize, 0), case.effects.len);
         }
+        std.debug.print("xsh-contract: case toml/{s} pass\n", .{entry.name});
         count += 1;
     }
     try std.testing.expectEqual(@as(usize, 3), count);

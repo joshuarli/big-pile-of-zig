@@ -191,6 +191,7 @@ test "BPOZ-28 hash cases and BPOZ-45 crypt cases" {
     for (hash_cases) |case| {
         try assertShape(case);
         try checkHashCase(alloc, testing.io, hash_base, case);
+        std.debug.print("xsh-contract: case digest/{s} pass\n", .{case.name});
     }
 
     const crypt_base = "libs/digest/tests/xsh/digest-crypto";

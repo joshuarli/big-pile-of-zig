@@ -192,6 +192,7 @@ test "ported XSH POSIX cases replay through the vendored engine" {
         const want = try decodeHex(alloc, observed.stdout_hex);
         const got = try replay(alloc, entry.name);
         try std.testing.expectEqualStrings(want, got);
+        std.debug.print("xsh-contract: case posix-regex/{s} pass\n", .{entry.name});
         count += 1;
     }
     try std.testing.expectEqual(@as(usize, 4), count);

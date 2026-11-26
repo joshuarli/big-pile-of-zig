@@ -162,6 +162,7 @@ fn checkCase(alloc: std.mem.Allocator, name: []const u8) !void {
     try testing.expectEqualStrings(case.expected.effects[0].content_hex, effect_hex);
     try testing.expectEqual(@as(i32, 0), case.expected.status);
     try testing.expectEqual(@as(usize, 0), case.expected.stderr_hex.len);
+    std.debug.print("xsh-contract: case patch/{s} pass\n", .{name});
 }
 
 test "recorded XSH diff and patch cases replay through libs/patch" {

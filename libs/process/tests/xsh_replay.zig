@@ -61,6 +61,7 @@ fn expectRecord(name: []const u8, expected_stdout: []const u8) !void {
     try testing.expectEqualStrings(expected_stdout, stdout);
     try testing.expectEqual(@as(usize, 0), stderr.len);
     try testing.expectEqual(@as(usize, 0), recorded.effects.len);
+    std.debug.print("xsh-contract: case process/{s} pass\n", .{name});
 }
 
 fn timeout(ms: u64) std.Io.Timeout {

@@ -37,6 +37,7 @@ fn checkRecording(alloc: std.mem.Allocator, case: []const u8, origin: []const u8
     const want = try alloc.alloc(u8, recorded.stdout_hex.len / 2);
     _ = try std.fmt.hexToBytes(want, recorded.stdout_hex);
     try testing.expectEqualStrings(want, actual);
+    std.debug.print("xsh-contract: case regex/{s} pass\n", .{case});
 }
 
 fn boolText(value: bool) []const u8 {

@@ -170,4 +170,5 @@ test "Linux-only: true non-UTF-8 filename observation replays (SKIP on macOS: AP
     const want = try decodeHex(alloc, expected.stdout_hex);
     const got = try replay(alloc, handle, case_abs);
     try testing.expectEqualStrings(want, got);
+    std.debug.print("xsh-contract: case walk/linux-fixture/non-utf8-byte-name pass\n", .{});
 }

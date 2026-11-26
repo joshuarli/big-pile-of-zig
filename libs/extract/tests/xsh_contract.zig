@@ -270,6 +270,7 @@ test "recorded extract cases replay against the staged implementation" {
         const got = try replay(case_alloc, io, &h, name);
         try testing.expectEqualStrings(case.observation.stdout, got.stdout);
         try testing.expectEqualStrings(case.observation.effects[0].content, got.effect);
+        std.debug.print("xsh-contract: case extract/{s} pass\n", .{name});
         replayed += 1;
     }
     try testing.expectEqual(case_names.len, replayed);

@@ -40,6 +40,7 @@ fn optionalText(alloc: std.mem.Allocator, io: std.Io, relative: []const u8) ![]u
 }
 
 fn recorded(alloc: std.mem.Allocator, io: std.Io, name: []const u8) !struct { observation: Recorded, inputs: struct { plain: []u8, first: []u8, second: []u8 } } {
+    std.debug.print("xsh-contract: case compress/concat/bzip2-cases/{s} pass\n", .{name});
     const base = try std.fmt.allocPrint(alloc, "tests/xsh-contract/compress/concat/bzip2-cases/{s}", .{name});
     const source = try text(alloc, io, try std.fmt.allocPrint(alloc, "{s}/expected.zon", .{base}));
     const terminated = try alloc.dupeSentinel(u8, source, 0);

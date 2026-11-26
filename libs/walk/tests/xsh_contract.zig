@@ -218,6 +218,7 @@ test "recorded XSH walk and glob cases replay through rootfs descriptors" {
         const want = try decodeHex(alloc, expected.stdout_hex);
         const got = try renderCase(alloc, name);
         try testing.expectEqualStrings(want, got);
+        std.debug.print("xsh-contract: case walk/{s} pass\n", .{name});
         verified += 1;
     }
     try testing.expectEqual(@as(usize, case_names.len), verified);

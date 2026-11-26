@@ -124,6 +124,10 @@ EOF
         printf 'no-execution\n'
         return 1
     fi
+    if ! rg -Fq "xsh-contract: case $case_path pass" "$log"; then
+        printf 'case-not-executed\n'
+        return 1
+    fi
     printf 'passed\n'
 }
 

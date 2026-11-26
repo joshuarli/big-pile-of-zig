@@ -99,6 +99,7 @@ fn check(
         defer alloc.free(content);
         try testing.expectEqualStrings(content, observed.content);
     }
+    std.debug.print("xsh-contract: case dirs/{s} pass\n", .{name});
 }
 
 const Fixture = struct {

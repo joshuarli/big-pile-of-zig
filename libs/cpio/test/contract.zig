@@ -198,6 +198,7 @@ test "recorded XSH cpio cases replay through the Zig reader and writer" {
         try testing.expect(expected.origin.len != 0);
         const actual = try replay(alloc, root, name);
         try testing.expectEqualStrings(try decodeHex(alloc, expected.stdout_hex), actual);
+        std.debug.print("xsh-contract: case cpio/{s} pass\n", .{name});
         replayed += 1;
     }
     try testing.expectEqual(@as(usize, 5), replayed);

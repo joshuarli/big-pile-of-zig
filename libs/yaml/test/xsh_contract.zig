@@ -334,6 +334,7 @@ test "ported XSH yaml cases reproduce their observations" {
             try std.testing.expect(std.mem.eql(u8, recorded.path, "effects/config.yaml"));
             try std.testing.expectEqualStrings(try decodeHex(alloc, recorded.content_hex), effect.?);
         }
+        std.debug.print("xsh-contract: case yaml/{s} pass\n", .{entry.name});
         count += 1;
     }
     try std.testing.expectEqual(@as(usize, 5), count);

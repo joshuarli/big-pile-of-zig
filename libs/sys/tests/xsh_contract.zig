@@ -17,6 +17,7 @@ fn verify(alloc: std.mem.Allocator, name: []const u8, produce: *const fn (std.me
     try produce(alloc, testing.io, &out.writer);
     const actual = out.toOwnedSlice() catch return error.OutOfMemory;
     try testing.expectEqualStrings(case.observation.stdout, actual);
+    std.debug.print("xsh-contract: case sys/{s} pass\n", .{name});
 }
 
 fn verifyNormalized(alloc: std.mem.Allocator, name: []const u8) !void {
