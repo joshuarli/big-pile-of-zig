@@ -167,7 +167,8 @@ pub fn main(init: std.process.Init) !void {
     defer if (!client_destroyed) client.destroy();
 
     var response = try client.send(url, .{ .method = .GET, .address = address });
-    defer response.body.close();
+    var body_closed = false;
+    defer if (!body_closed) response.body.close();
 
     if (client.protocol() != .h2) return error.NotHttp2;
     var body_buffer: [256]u8 = undefined;
@@ -176,6 +177,7 @@ pub fn main(init: std.process.Init) !void {
     if (!std.mem.eql(u8, body_buffer[0..used], response_body)) return error.BodyMismatch;
 
     response.body.close();
+    body_closed = true;
     client.destroy();
     client_destroyed = true;
     server_handle.join();
