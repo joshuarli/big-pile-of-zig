@@ -1,0 +1,4 @@
+.{
+    .origin = "tests/xsh/process-failure-ownership.xsh::test_repeated_failed_spawns_leave_no_children_or_descriptors",
+    .effects = .{},
+}

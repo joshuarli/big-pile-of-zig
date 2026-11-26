@@ -1,0 +1,19 @@
+.{
+    .name = .process,
+    .version = "0.1.0",
+    .fingerprint = 0x861d189663869ed1,
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{
+        .zio = .{ .path = "../../vendor/zio" },
+        .testingx = .{ .path = "../testingx" },
+    },
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        ".development",
+        "src",
+        "tests",
+        "donor",
+        "README.md",
+    },
+}

@@ -1,0 +1,4 @@
+.{
+    .origin = "tests/xsh/stdlib/process_prims.xsh::test_children_lead_their_own_process_group_and_can_be_signaled_as_a_group",
+    .effects = .{},
+}

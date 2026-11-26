@@ -1,0 +1,4 @@
+.{
+    .origin = "tests/xsh/process-stream-proof.xsh::test_default_process_stream_retains_its_initializer_proof",
+    .effects = .{},
+}
