@@ -22,6 +22,8 @@ child process.
 ./zig build graph
 ./zig build export
 ./zig build export-check
+./scripts/gate.sh M0
+./zig build gate
 ./zig build offline-check
 VERIFY_EXECUTION=native ./zig build verify
 (cd libs/tls/conformance && ../../../zig build tls12-client -Dcrypto=native)
@@ -47,6 +49,19 @@ recorded in the run's `results.json`.
 
 `./zig build export` copies production consumer packages to `zig-out/export/`.
 `./zig build export-check` builds an external consumer from a copied closure.
+`./scripts/gate.sh M0` (or `./zig build gate`) runs the milestone gate: a
+standalone exported-package consumer that makes an h2 request over TLS against
+an in-process loopback server on the zio runtime. It rejects unknown milestone
+arguments with exit 2. The gate archives committed `HEAD` into a temporary
+workspace outside the checkout, exports packages from that snapshot, copies
+only `http`, `stdx`, `tls` and `zio` plus a consumer-owned compiler, and runs
+the consumer twice with empty caches: once in place and once after relocating
+the whole workspace. A macOS network sandbox denies egress except loopback,
+and a sentinel `PATH` fails any external fetch tool. Like `offline-check`, this
+network isolation is macOS-only: on a host without `sandbox-exec` the gate
+prints `gate M0: UNAVAILABLE; sandbox-exec is absent, ...` and exits 1, so a
+Linux `verify` run records a failed `gate` lane with that environment
+limitation in its log instead of silently skipping it.
 `./zig build offline-check` runs the documented build, test, lint, docs,
 graph, HTTP corpus replay and export lanes from a committed checkout under
 the macOS network sandbox. Tests can use loopback and Unix sockets scoped
@@ -57,7 +72,8 @@ each lane, reports the Linux-only fastmem benchmark as unavailable, and
 checks rejection of both a modified extracted tree and a corrupted archive.
 `test-unit-offline` excludes the zio vendor suite, which uses public DNS.
 `test-unit` includes it.
-`verify` invokes this gate as part of the full run.
+`verify` invokes the offline gate and the milestone gate as part of the full
+run; `gate` records its build job in `results.json` like the other lanes.
 The TLS interop tests require an OpenSSL executable supporting the tested
 TLS 1.3 suites and groups on `PATH`, alongside the development libraries
 located by `pkg-config`.
