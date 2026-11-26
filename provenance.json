@@ -3006,6 +3006,57 @@
       }
     },
     {
+      "name": "pedronaugusto/parallax",
+      "url": "https://github.com/pedronaugusto/parallax.git",
+      "commit": "6a2e6d1b8c9f1ad48950f69f456d3d28559f2ac6",
+      "license": {
+        "file": "LICENSE",
+        "spdx": "MIT",
+        "sha256": "f72581460c9f0ce42051629849a96752c0dcd923a728505d343f5b91c96fa9ed",
+        "spdx_basis": "MIT License title and Copyright (c) 2026 Pedro Augusto in LICENSE"
+      },
+      "notices": [],
+      "destination": "libs/patch",
+      "included_paths": [
+        "LICENSE",
+        "README.md",
+        "CHANGELOG.md",
+        "docs/design.md",
+        "src",
+        "testdata/cleanup-20241021/cleanup.corpus",
+        "testdata/git-2.55/diff.corpus",
+        "testdata/git-2.55/function.corpus",
+        "testdata/git-2.55/markers.corpus",
+        "testdata/git-2.55/merge.corpus",
+        "testdata/git-2.55/unified.corpus",
+        "testdata/gnu-patch-2.8/patch.corpus",
+        "testdata/gnu-patch-2.8/reversed.corpus"
+      ],
+      "excluded_paths": [
+        ".gitattributes",
+        ".github",
+        ".gitignore",
+        "bench",
+        "build.zig",
+        "build.zig.zon",
+        "ci",
+        "examples"
+      ],
+      "fixture_budget": {
+        "max_bytes": 5242880,
+        "paths": [
+          "testdata/cleanup-20241021/cleanup.corpus",
+          "testdata/git-2.55/diff.corpus",
+          "testdata/git-2.55/function.corpus",
+          "testdata/git-2.55/markers.corpus",
+          "testdata/git-2.55/merge.corpus",
+          "testdata/git-2.55/unified.corpus",
+          "testdata/gnu-patch-2.8/patch.corpus",
+          "testdata/gnu-patch-2.8/reversed.corpus"
+        ]
+      }
+    },
+    {
       "name": "ziglibs/known-folders",
       "url": "https://github.com/ziglibs/known-folders.git",
       "commit": "c7a8a1974ccf8b5b022ee7f4b13fd734cdd89ae1",
