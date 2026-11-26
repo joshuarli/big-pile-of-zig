@@ -165,3 +165,59 @@ test "cancellation during blocked input settles the exchange on one status owner
     try testing.expectEqual(@as(c_int, -1), c.fcntl(stdin_fd, c.F.GETFD));
     try testing.expect(child.status.isReaped());
 }
+
+const CanceledExchange = struct {
+    io: std.Io,
+    child: *process.Child,
+    input: []const u8,
+    failure: ?anyerror = null,
+
+    fn run(self: *CanceledExchange) void {
+        _ = self.child.exchange(testing.allocator, self.io, self.input, .{}) catch |err| {
+            self.failure = err;
+        };
+    }
+};
+
+fn assertTaskCancellationReleasesWriter(argv: []const []const u8, stdout: process.Stream, stderr: process.Stream) !void {
+    var runtime = try zio.Runtime.init(testing.allocator, .{});
+    defer runtime.deinit();
+    const io = runtime.io();
+
+    const input = try testing.allocator.alloc(u8, 1 << 20);
+    defer testing.allocator.free(input);
+    @memset(input, 'x');
+
+    var child = try process.Child.spawn(testing.allocator, io, .{
+        .argv = argv,
+        .stdin = .pipe,
+        .stdout = stdout,
+        .stderr = stderr,
+    });
+    defer child.deinit(io);
+    const stdin_fd = child.stdin.?.handle;
+
+    var blocked = CanceledExchange{ .io = io, .child = &child, .input = input };
+    var group: std.Io.Group = .init;
+    group.async(io, CanceledExchange.run, .{&blocked});
+    try io.sleep(.fromMilliseconds(100), .awake);
+
+    const started = std.Io.Clock.Timestamp.now(io, .awake).raw.nanoseconds;
+    group.cancel(io);
+    const elapsed = std.Io.Clock.Timestamp.now(io, .awake).raw.nanoseconds - started;
+    try testing.expect(elapsed < 2 * std.time.ns_per_s);
+    try testing.expectEqual(@as(?anyerror, error.Canceled), blocked.failure);
+    try testing.expectEqual(@as(c_int, -1), c.fcntl(stdin_fd, c.F.GETFD));
+}
+
+test "cancelling the owning task releases a blocked writer after output EOF" {
+    try assertTaskCancellationReleasesWriter(
+        &.{ "/bin/sh", "-c", "exec 1>&- 2>&-; sleep 30" },
+        .pipe,
+        .pipe,
+    );
+}
+
+test "cancelling the owning task releases a blocked writer with uncaptured outputs" {
+    try assertTaskCancellationReleasesWriter(&.{ "sleep", "30" }, .ignore, .ignore);
+}

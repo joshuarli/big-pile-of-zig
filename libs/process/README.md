@@ -45,7 +45,10 @@ Any completion path — success, deadline, broken pipe, read or setup failure,
 allocation failure, task cancellation — settles the writer, its descriptor,
 the captured output descriptors and the child status before returning. The
 writer checks its stop flag between writes and backs off for one millisecond
-when the pipe is full, so joining it is bounded. Closing the output descriptors
+when the pipe is full, so joining it is bounded. The final wait for writer
+completion is a cancellable `Io.sleep`, so cancelling the task that owns an
+exchange releases it even with no operation deadline, both after captured
+outputs reach EOF and when outputs are not captured at all. Closing the output descriptors
 does not block because they are non-blocking. A timed-out capture takes one
 non-blocking status observation; it never waits for a child that outlives the
 deadline. The documented cleanup budget after the deadline is 100 ms. The

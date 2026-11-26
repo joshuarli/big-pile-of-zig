@@ -363,11 +363,10 @@ const WriteResult = struct {
         }
     }
 
-    fn finish(self: *WriteResult, io: Io, deadline: Io.Timeout) void {
+    fn finish(self: *WriteResult, io: Io, deadline: Io.Timeout) !void {
         while (!self.done.load(.acquire)) {
             if (deadline == .deadline and std.Io.Clock.Timestamp.untilNow(deadline.deadline, io).raw.nanoseconds >= 0) break;
-            var pause: std.posix.timespec = .{ .sec = 0, .nsec = std.time.ns_per_ms };
-            _ = std.posix.system.nanosleep(&pause, null);
+            try io.sleep(.fromMilliseconds(1), .awake);
         }
         self.settle();
     }
@@ -472,7 +471,7 @@ fn collect(gpa: Allocator, io: Io, child: *Child, options: CollectOptions, input
     }
 
     if (writer) |*pending| {
-        if (timed_out) pending.settle() else pending.finish(io, deadline);
+        if (timed_out) pending.settle() else try pending.finish(io, deadline);
         if (pending.err) |err| return err;
     }
 
