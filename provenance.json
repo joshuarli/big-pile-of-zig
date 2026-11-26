@@ -2648,6 +2648,36 @@
         "max_bytes": 5242880,
         "paths": []
       }
+    },
+    {
+      "name": "matthewtolman/zig_csv",
+      "url": "https://github.com/matthewtolman/zig_csv.git",
+      "commit": "06b18644ef293b9b2def9885a9b460026fc420c4",
+      "license": {
+        "file": "LICENSE",
+        "spdx": "MIT",
+        "sha256": "589065d1a88f27cbc62507ce8f5535a832b36dd58a1b4f1a84d14bdd6ba68e08",
+        "spdx_basis": "MIT permission text and copyright in LICENSE; no SPDX header present"
+      },
+      "notices": [],
+      "destination": "libs/csv",
+      "included_paths": [
+        "LICENSE",
+        "README.md",
+        "src"
+      ],
+      "excluded_paths": [
+        ".github/",
+        ".gitignore",
+        "build.zig",
+        "build.zig.zon",
+        "examples/",
+        "test.csv"
+      ],
+      "fixture_budget": {
+        "max_bytes": 5242880,
+        "paths": []
+      }
     }
   ],
   "brand": {
