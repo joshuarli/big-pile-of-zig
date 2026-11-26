@@ -57,15 +57,6 @@ Next: 73
 - **Fix with:** none
 - **Effort:** M
 
-### BPOZ-30 · P2 · Fault injection and deterministic test utilities are missing for failure-path qualification
-
-- **Area:** XSH campaign M1
-- **Where:** pedronaugusto/shakedown@30e1134:src/FaultIo.zig; pedronaugusto/shakedown@30e1134:src/every/fault.zig; tigerbeetle/tigerbeetle@7d7d78c:src/testing/exhaustigen.zig; tigerbeetle/tigerbeetle@7d7d78c:src/stdx/testing/snaptest.zig; tigerbeetle/tigerbeetle@7d7d78c:src/stdx/prng.zig; libs/testingx
-- **Problem:** Campaign libraries must prove behavior under short I/O, injected errors, cancellation and allocation failure, and failure seeds must survive toolchain changes. testingx has no fault layer over real std.Io, no exhaustive choice enumerator and no frozen PRNG.
-- **Recommendation:** Import shakedown's FaultIo and everyFault as libs/shakedown over zio's std.Io, and extract exhaustigen, snaptest and the frozen PRNG into libs/testingx. Acceptance: an everyFault test over a real file write, sync and rename reports every injected fault site with its seed and asserts that no partial destination file remains after any failure.
-- **Fix with:** none
-- **Effort:** M
-
 ### BPOZ-31 · P2 · No owned subprocess library provides XSH process, job and terminal semantics
 
 - **Area:** XSH campaign M1
@@ -225,15 +216,6 @@ Next: 73
 - **Where:** xsh@88c37ad:crates/xsh-archive/src/compression.rs; xsh@88c37ad:src/modules/compression.rs; xsh@88c37ad:tests/xsh/stdlib/compression.xsh; libs/compress/src/flate/encode.zig:1407; libs/compress/src/zstd/encode.zig:41; libs/compress/src/gzip/decode.zig; pedronaugusto/warp@3e4b013:src
 - **Problem:** XSH accepts gzip levels 0-9 (default 6) and zstd levels -131072 to 22 (default 6) and reads and writes gzip filename and mtime. The encoders accept only a few levels, and the gzip decoder drops metadata and caps name fields at 512 bytes.
 - **Recommendation:** Extend libs/compress: every gzip level, warp's gzip metadata API and wide-range zstd encoder with default 6, configurable metadata limits that report truncation, and concatenated-member decoding under per-member workspace limits. Acceptance: reference zstd and gzip decode every level's output; ported compression cases pass; no requested level is silently mapped to another.
-- **Fix with:** reference-parity
-- **Effort:** M
-
-### BPOZ-49 · P2 · Unicode width, whitespace, case and invalid-byte policies are unverified against XSH
-
-- **Area:** XSH campaign M1
-- **Where:** xsh@88c37ad:src/modules/text.rs; xsh@88c37ad:src/runtime/text_bytes.rs; xsh@88c37ad:src/modules/tui.rs; xsh@88c37ad:tests/xsh/stdlib/text.xsh; libs/text; libs/utf
-- **Problem:** libs/text and libs/utf implement Unicode broadly, but XSH's exact width, whitespace, case mapping and invalid-byte handling have not been compared.
-- **Recommendation:** Port XSH's text cases and add oracle probes for width, trimming, case and invalid UTF-8. Fix differences in libs/text or libs/utf behind explicit policy options. Acceptance: all ported text cases pass.
 - **Fix with:** reference-parity
 - **Effort:** M
 
