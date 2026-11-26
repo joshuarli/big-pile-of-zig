@@ -138,15 +138,6 @@ Next: 73
 - **Fix with:** none
 - **Effort:** M
 
-### BPOZ-64 · P3 · Network operations lack XSH's phase deadlines, admission bounds and single terminal completion
-
-- **Area:** XSH campaign M3
-- **Where:** xsh@88c37ad:crates/xsh-net/src/runtime.rs; xsh@88c37ad:src/runtime/eval/net_job.rs; xsh@88c37ad:crates/xsh-net/src/lib.rs; libs/http/src/client/plain.zig; LilithSemi/zurl@05e334d:lib/zurl-net/bounded.zig
-- **Problem:** XSH bounds active and pending operations, applies deadlines from admission through DNS, connect, handshake and transfer, cancels in every phase and completes each operation exactly once. The plain connector does not pass a DNS deadline.
-- **Recommendation:** Add a bounded network runtime to libs/http on zio with per-phase deadlines, including DNS, and closing of connections that complete after cancellation. Acceptance: a deadline in each phase completes the operation exactly once with the right error; cleanup releases timers, descriptors, buffers and temporary files (checked by counters); shakedown cancellation at every site leaks nothing.
-- **Fix with:** reference-parity
-- **Effort:** L
-
 ### BPOZ-65 · P3 · Explicit DNS A and AAAA queries are missing
 
 - **Area:** XSH campaign M3
