@@ -12,15 +12,6 @@ Next: 88
 - **Fix with:** architect
 - **Effort:** L
 
-### BPOZ-14 · P2 · The repository has no active root CI workflow
-
-- **Area:** Crypto and CI
-- **Where:** .github/workflows (no active root workflow in commit 1f48184); docs/architecture.md
-- **Problem:** Imported workflows under library directories do not provide repository-level CI. A passing local run is not checked on a clean Linux host, and no lane result is bound to a push.
-- **Recommendation:** Add a root workflow that runs the committed-tree offline gate and, once Linux hosts are available, the native lanes, recording the structured results file as an artifact. This is filed for a later owner-directed change; no workflow was edited in the current pass.
-- **Fix with:** none
-- **Effort:** M
-
 ### BPOZ-21 · P2 · HTTP/3 frame mutation failure is reported as a successful build
 
 - **Area:** HTTP fuzzing
