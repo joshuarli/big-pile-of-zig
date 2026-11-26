@@ -146,6 +146,22 @@ The supervisor consumer also joins a leader's process group with two spawned
 members, verifies their group membership, signals and escalates the whole group
 from the leader's status owner, and races four synchronized waiters against one
 shared child so overlapping reapers must agree on a single status.
+
+All four waiters start directly and record their entry timestamps; the delayed
+child sleeps 0.2 s and each waiter must enter within 100 ms of launch. No waiter
+waits on a counter that only it can advance, so a stalled waiter cannot leave
+the child unreaped.
+
+Every supervisor wait is bounded: 15 s for each large-output drain and the
+pipeline join, and 5 s for the signal, process-group, same-child and
+descriptor-pressure waits. The consumer's worst-case wait budget is 55 s;
+three standalone macOS arm64 runs took 3.1 s, 9.2 s and 3.1 s. Bounded
+qualification runs of `./scripts/gate.sh M1` on macOS arm64 and
+`./scripts/gate-linux.sh M1` in the digest-pinned `alpine:3.23` linux/arm64
+container each exited 0 with seven PASS lines (three consumers in the fresh
+run, three in the relocated run and the gate summary), zero failures and zero
+skips: 174 s under a 300 s timeout on macOS and 192 s under a 480 s timeout in
+the container.
 `./scripts/gate.sh M2` (or `./zig build gate-m2`) runs the M2 gate with the same
 snapshot isolation, sandbox, sentinel and fresh/relocated cache proof. It copies
 the exported `archive`, `compress`, `extract`, `fastmem`, `rootfs`, `shakedown`
