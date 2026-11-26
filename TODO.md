@@ -102,15 +102,6 @@ Next: 73
 - **Fix with:** reference-parity
 - **Effort:** L
 
-### BPOZ-37 · P2 · YAML 1.2 with bounded multi-document streaming is missing
-
-- **Area:** XSH campaign M1
-- **Where:** xsh@88c37ad:src/modules/codec.rs; xsh@88c37ad:src/modules/codec/config.rs; xsh@88c37ad:src/modules/codec/sequence.rs; xsh@88c37ad:tests/xsh/stdlib/config-codecs.xsh; kmoneil/yaml.zig@93c8a60:src/Reader.zig
-- **Problem:** XSH decodes and emits YAML 1.2 with its supported alias and merge behavior and streams documents incrementally. The donor parser takes a complete slice.
-- **Recommendation:** Create libs/yaml from kmoneil/yaml.zig with a document framer that handles directives, quoted and block scalars and document markers over a bounded reader, plus XSH's alias, duplicate-key, integer, tag and key policies. Acceptance: the YAML test suite runs with the donor's empty skip list; a malformed third document fails after two were delivered; ported YAML cases pass.
-- **Fix with:** reference-parity
-- **Effort:** L
-
 ### BPOZ-38 · P2 · TOML 1.1 input forms XSH accepts are not verified against libs/toml
 
 - **Area:** XSH campaign M1
