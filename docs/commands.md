@@ -109,6 +109,15 @@ selection, static checks, the stdx and component tests, and graph reporting
 with independent caches and original-checkout reads denied. The gate records
 each lane, reports the Linux-only fastmem benchmark as unavailable, and
 checks rejection of both a modified extracted tree and a corrupted archive.
+BPOZ-86: the sandbox profile grants `file-write-setugid`. Without it macOS
+`sandbox-exec` silently masks the `0o7000` mode bits on `fchmod`: a probe that
+calls `fchmod(fd, 0o4750)` gets return code 0 and reads back `0o750`, so the
+recorded `metadata-preserve-attributes` case failed in both sandboxed phases
+while the same case passed outside the sandbox. The owner comparison in
+`preservation.apply` was not involved: source and destination both reported
+uid 501 and gid 20. Each phase checks the capability inside the sandbox before
+its lanes and prints UNAVAILABLE with the resulting file mode if a host cannot
+preserve setuid; a masked chmod is never counted as a pass.
 `test-unit-offline` excludes the zio vendor suite, which uses public DNS.
 `test-unit` includes it.
 `./scripts/gate.sh M1` (or `./zig build gate-m1`) runs the M1 gate with the same

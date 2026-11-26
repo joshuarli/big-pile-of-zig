@@ -67,7 +67,10 @@ run_checkout() {
         export ZIG_GLOBAL_CACHE_DIR ZIG_LOCAL_CACHE_DIR
         unset ZIG_LIB_DIR ZIG_EXE || true
 
-        profile='(version 1)(allow network-inbound (local ip "localhost:*"))(deny network-inbound)(allow network-outbound (remote ip "localhost:*"))(deny network-outbound)'
+        # Seatbelt masks setuid, setgid and sticky bits on chmod unless this
+        # operation is granted: fchmod returns 0 but the mode reads back
+        # without 0o7000. The recorded metadata case needs a real 0o4750.
+        profile='(version 1)(allow file-write-setugid)(allow network-inbound (local ip "localhost:*"))(deny network-inbound)(allow network-outbound (remote ip "localhost:*"))(deny network-outbound)'
         profile="$profile"'(allow system-socket (socket-domain AF_UNIX))'
         profile="$profile"'(allow network-bind network-inbound (local unix-socket (subpath (param "CHECKOUT"))))'
         profile="$profile"'(allow network-outbound (remote unix-socket (subpath (param "CHECKOUT"))))'
@@ -91,6 +94,15 @@ run_checkout() {
                 : > "$work/$label.failed"
             fi
         }
+
+        setuid_probe="$dir/.offline-setugid-probe"
+        : > "$setuid_probe"
+        if ! run chmod 4750 "$setuid_probe" || ! run test -u "$setuid_probe"; then
+            echo "offline-check ($label): UNAVAILABLE; sandbox-exec cannot preserve setuid mode bits: chmod 4750 left test -u false" >&2
+            ls -l "$setuid_probe" >&2 || :
+            exit 1
+        fi
+        rm -f "$setuid_probe"
 
         lane ./zig version
         lane ./zig build check
