@@ -372,15 +372,6 @@ Next: 73
 - **Fix with:** none
 - **Effort:** L
 
-### BPOZ-67 · P3 · No native SSH transport enforces XSH's protocol policy
-
-- **Area:** XSH campaign M4
-- **Where:** xsh@88c37ad:docs/ssh.md; xsh@88c37ad:src/modules/ssh.rs; xsh@88c37ad:crates/oxish-client; cataggar/sshz@fd8b352:src/client_session.zig
-- **Problem:** XSH requires hybrid ML-KEM-768 and X25519 or X25519 key exchange, Ed25519 host keys, AES-GCM and ChaCha20-Poly1305, mandatory strict key exchange, rekey thresholds and host-key verification again at rekey. sshz accepts non-strict peers and links C zlib unconditionally.
-- **Recommendation:** Create libs/ssh from sshz restricted to XSH's algorithms, make strict key exchange mandatory, re-verify host keys at rekey and remove the zlib link. Acceptance: a non-strict peer is refused; rekey at the threshold re-checks the host key; the build links no C library; the OpenSSH peer lane passes.
-- **Fix with:** reference-parity
-- **Effort:** L
-
 ### BPOZ-68 · P3 · SSH local-agent signing and OpenSSH key parsing are missing
 
 - **Area:** XSH campaign M4
