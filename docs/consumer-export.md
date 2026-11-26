@@ -12,9 +12,12 @@ library under `zig-out/export/<name>/`. Each package contains:
 - the source package's real `build.zig`, copied byte for byte,
 - its production `src/` tree,
 - production build inputs outside `src/`: `encoding/gen/`,
-  `utf/build/pools.zig`, `tracy/vendor/tracy/`, `tls/include/`, and the three
-  `tls/integrations/*/src` trees,
-- its license, readme, and third-party notices,
+  `utf/build/pools.zig`, `tracy/vendor/tracy/`, `tls/include/`, the three
+  `tls/integrations/*/src` trees, `compress/donor/aegis/src`,
+  `dirs/known-folders.zig`, `patch/aegis.zig`, `regex/deps/*/src`,
+  `regex/donor/src` and `walk/include`,
+- its license, readme, and third-party notices, plus every donor license or
+  notice under `donor/`, `deps/` and `tb-donor/` (at most two levels deep),
 - a `build.zig.zon` whose name, version, fingerprint, minimum Zig version, and
   lazy dependency markers are the source manifest's values.
 
@@ -29,13 +32,28 @@ root. Its real build script registers production modules, production options,
 and production compile-time inputs first, then inspects that marker. Development
 test, benchmark, fuzz, example, demo, probe, corpus, and conformance wiring runs
 only when the marker exists. The exporter never copies it, so an exported build
-returns before resolving `testingx` or any other development-only lazy package.
-`text`'s Unicode database dependency is behind regeneration and conformance
-development wiring, so its rewritten `../ucd` path is never resolved by an
-ordinary consumer. grpc's `zio` integration benchmark dependency is likewise
-development-only and is not exported merely to satisfy configure.
+returns before resolving `testingx`, `zio` in `process`, or any other
+development-only package. `process` marks `testingx` lazy in its manifest and
+uses a lazy lookup behind that return, so no development dependency is resolved
+at consumer configure time. `text`'s Unicode database dependency is behind
+regeneration and conformance development wiring, so its rewritten `../ucd`
+path is never resolved by an ordinary consumer. grpc's `zio` integration
+benchmark dependency is likewise development-only and is not exported merely
+to satisfy configure.
 
-25 packages are generated, including `vendor/zio`, about 29 MiB on disk on this
+Production and development wiring were audited across the exported closure.
+Every package used by M0–M4 except `process` already returned before resolving
+development dependencies; `process` was the exception and is fixed here.
+`net` keeps a non-lazy `testingx` manifest entry but resolves it only behind
+its development guard, which the M3 gate proves with `testingx` physically
+absent. Three libraries remain outside the exported gate closures and need
+their own build-script changes: `sys` resolves `testingx` unconditionally and
+names test files outside its package, `yaml` registers test files without a
+development guard, and `posix-regex` compiles C sources from outside its
+package root. No exported package's production module imports a development
+package.
+
+46 packages are generated, including `vendor/zio`, about 44 MiB on disk on this
 host. A consumer selects
 only the packages it needs for production modules. Lazy markers remain in the
 manifest because development checkouts use the same real build scripts.
@@ -108,8 +126,9 @@ gate M0: PASS; h2 over TLS via exported tls, http and zio
 The gate runs the consumer with empty Zig caches, first in place and then
 after relocating the entire workspace; each run has its own cache. A macOS
 network sandbox denies egress except loopback, and a sentinel `PATH` fails
-`curl`, `wget`, `ssh` and `nc`. The relocated run additionally denies reads of
-the original checkout. As with `offline-check`, this network isolation is
+`curl`, `wget`, `ssh` and `nc`. Both runs deny reads of the original checkout
+and of the source snapshot; the relocated run also proves the workspace works
+from a different path. As with `offline-check`, this network isolation is
 macOS-only: without `sandbox-exec` the gate prints
 `gate M0: UNAVAILABLE; sandbox-exec is absent, ...` and exits 1, so Linux verify
 evidence records a failed lane with the environment limitation in its log
@@ -119,10 +138,10 @@ run or sentinel hit fails the gate. Unknown milestone arguments exit 2.
 
 `./scripts/gate.sh M1` (or `./zig build gate-m1`) uses the same snapshot,
 export comparison, compiler copy, sandbox, sentinel and cache isolation. Its
-workspace holds the exported `csv`, `json`, `process`, `rootfs`, `shakedown`,
-`testingx`, `yaml` and `zio` packages. `shakedown` and `testingx` are present
-because the exported `rootfs` and `process` manifests still name them as local
-dependencies; their exported build scripts exit before resolving them. Three
+workspace holds only the exported `csv`, `json`, `process`, `rootfs`, `yaml` and
+`zio` packages. Test-only packages are physically absent: `rootfs` resolves
+`shakedown` and `process` resolves `testingx` and `zio` only behind their
+development guards, so consumer configure does not need either package. Three
 consumers under `tests/gates/M1/` import only the production modules:
 
 - `fs-tool` uses `rootfs` on zio's `Io` to copy a confined tree with raw-byte
@@ -138,20 +157,19 @@ consumers under `tests/gates/M1/` import only the production modules:
   reader closes at the failure.
 
 Each consumer prints exactly one success line, asserted once per fresh and
-relocated run. The relocated run also denies reads of the original checkout,
-and all network egress except loopback is denied. The gate fails on any other
-success-line count, a failed run or a sentinel hit.
+relocated run. Both runs deny reads of the original checkout and the source
+snapshot, and all network egress except loopback is denied. The gate fails on
+any other success-line count, a failed run or a sentinel hit.
 
 `./scripts/gate.sh M2` (or `./zig build gate-m2`) uses the same snapshot, export
 comparison, compiler copy, sandbox, sentinel and cache isolation. Its workspace
-holds the exported `archive`, `compress`, `extract`, `fastmem`, `rootfs`,
-`shakedown` and `zio` packages. The exporter currently omits `compress`'s
-private `donor/aegis` snapshot even though its exported build script registers
-that module, so the gate restores that one snapshot from the committed tree
-into the exported `compress` package before building; the export comparison
-still runs on the exporter's unmodified output. The single consumer under
-`tests/gates/M2/unpacker` imports only `archive`, `compress`, `extract`,
-`rootfs` and `zio`:
+holds only the exported `archive`, `compress`, `extract`, `fastmem`, `rootfs`
+and `zio` packages. The exporter copies `compress`'s private `donor/aegis`
+production tree and its donor license into the package, so the gate builds the
+unmodified export with no repair and no source-snapshot access. The xz and
+bzip2 cases below exercise the codec paths that import `aegis`. The single
+consumer under `tests/gates/M2/unpacker` imports only `archive`, `compress`,
+`extract`, `rootfs` and `zio`:
 
 - it writes a TAR with a directory, two files and a symlink, lists the entries
   and their contents, and refuses a trailer with a nonzero byte;
@@ -167,13 +185,13 @@ still runs on the exporter's unmodified output. The single consumer under
 It prints exactly one success line in each fresh and relocated run.
 `./scripts/gate.sh M3` (or `./zig build gate-m3`) uses the same snapshot,
 export comparison, compiler copy, sandbox, sentinel and cache isolation. Its
-workspace holds the exported `archive`, `compress`, `digest`, `extract`,
-`fastmem`, `http`, `net`, `rootfs`, `shakedown`, `stdx`, `tls`, `trust` and
-`zio` packages. As in M2, it restores `compress`'s private `donor/aegis`
-snapshot into the exported package before building. `trust`'s exported build
-script also resolves its own `tls` dependency, so the consumer resolves `tls`
-and `http` with the same options; every package in the closure then shares one
-native-backend `tls` module.
+workspace holds only the exported `archive`, `compress`, `digest`, `extract`,
+`fastmem`, `http`, `net`, `rootfs`, `stdx`, `tls`, `trust` and `zio` packages;
+the `compress` donor input is part of the export and no snapshot is copied in.
+`trust`'s exported build script also resolves its own `tls` dependency, so the
+consumer resolves `tls` and `http` with the same options; every package in the
+closure then shares one native-backend `tls` module. `net`'s `testingx` entry is
+never resolved even though that package is absent from the workspace.
 
 The one consumer under `tests/gates/M3/downloader` imports only production
 modules:
@@ -201,9 +219,10 @@ The consumer prints exactly one success line in the fresh and relocated runs.
 
 `./scripts/gate.sh M4` (or `./zig build gate-m4`) uses the same snapshot,
 export comparison, compiler copy, sentinel, network sandbox and empty-cache
-proof. Its workspace holds the exported `ssh`, `testingx` and `zio` packages;
-`testingx` is named by `ssh`'s lazy manifest entry but its exported build exits
-before resolving it. The `remote-runner` consumer imports only `ssh` and `zio`.
+proof. Its workspace holds only the exported `ssh` and `zio` packages;
+`testingx` is named by `ssh`'s lazy manifest entry but is physically absent and
+its exported build exits before resolving it. The `remote-runner` consumer
+imports only `ssh` and `zio`.
 The gate starts a pinned OpenSSH 10.2 container from the committed
 `tests/peers/ssh/Dockerfile.openssh`, generates Ed25519 host and user fixtures
 inside that pinned image, and passes the mapped loopback port and fixture paths
