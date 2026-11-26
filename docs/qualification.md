@@ -263,3 +263,43 @@ means fixture validation only.
 | `yaml/scalars-tags` | `tests/xsh/stdlib/config-codecs.xsh::test_yaml_12_scalars_preserve_quoted_types_and_bytes` | `./zig build test-unit -Dmodule=yaml` | `any` | `none` | behavior/required |
 | `yaml/sequence-framing` | `tests/xsh/stdlib/codec-sequences.xsh::test_codec_sequences_stop_yaml_and_header_failures` | `./zig build test-unit -Dmodule=yaml` | `any` | `none` | behavior/required |
 | `yaml/sequence-recovery` | `tests/xsh/stdlib/codec-sequences.xsh::test_codec_sequences_stop_yaml_and_header_failures` | `./zig build test-unit -Dmodule=yaml` | `any` | `none` | behavior/required |
+
+## Final foundation-repair verdict
+
+The review of `4626b36e` found material defects behind the M0–M4 `done`
+statuses. The focused repair campaign (BPOZ-73…BPOZ-87, plus BPOZ-11's
+technical qualification and BPOZ-14's root CI) closes every independently
+actionable finding. The XSH interpreter port stays paused; this tree qualifies
+a **noninteractive foundation** only.
+
+| Review finding | Fix | Regression / evidence |
+| --- | --- | --- |
+| `RESOLVE_BENEATH` encoded as `0x01` (`RESOLVE_NO_XDEV`) | BPOZ-74 pins all six UAPI resolve bits and uses `0x08` | Same-mount `../outside` symlink refused for read/write/create/stat on native linux/arm64; zero executed when not Linux |
+| Process deadline joined a blocked stdin writer unconditionally | BPOZ-75 gives the writer a stop flag, non-blocking fd and absolute deadline shared with status wait | 100 ms exchange returns ~101–105 ms (base ~3059 ms); non-reading child, early close, concurrent streams, cancellation and post-spawn allocation failure covered |
+| Public Linux netlink entrypoints uncompilable and unsafe | BPOZ-76 fixes errno/error sets, payload ownership, aligned multipart decoding, deadlines, truncation and generic headers | External consumer compiled for native, `x86_64-linux` and `aarch64-linux`; aligned two-message repro fails at `4626b36e`; live `nlctrl`/`RTM_GETLINK` on linux/arm64 |
+| Completed net operations retained forever; `quiesce` silent | BPOZ-77 adds handle retirement and drain-gated reclamation plus `quiesceResult` | 1000 sequential jobs retain 0 operations (peak 3, 1000 reclaimed); `.drained`, `.incomplete`, `.timed_out` asserted; M3 asserts `.drained` |
+| JSON source limit returned a valid prefix; regex diverged from regex-lite | BPOZ-78 rejects oversized input and compiles regex-lite ASCII classes/boundaries in the adapter | `nullfalse`/4 regression plus boundary limits; two pinned-XSH regex cases; 156-case oracle check |
+| TLS 1.2 ChaCha used an AES-GCM nonce layout; protected records dispatched before authentication | BPOZ-79 implements RFC 7905 §2, authenticates every protected record before dispatch, wipes key schedules and requires two-way authenticated closure | tlslite-ng/tlsfuzzer 6 passed / 0 skipped including ChaCha; deterministic record-layout regression fails at `4626b36e` |
+| Strict-KEX markers required on rekey | BPOZ-80 retains connection-wide strict-KEX state and ignores later markers | Client- and peer-initiated rekeys against pinned OpenSSH/Dropbear with busy channels; M4 rekey no longer uses the same implementation |
+| Exported packages repaired by gates; dev dependency leak | BPOZ-81 ships complete production inputs and notices, removes gate repairs and process's unconditional `testingx` resolution | Unmodified exports with original checkout and snapshot denied, fresh caches, relocation; 561 files / 12052 KiB acquired |
+| Milestone scenarios measured less than their labels | BPOZ-82 makes M1 reader-backed and M3 a composed transfer | M1 6 pass / 0 fail / 0 skip; M3 2 pass / 0 fail / 0 skip; mid-body cancellation with surviving sibling and `.drained` assertion |
+| Gate claims conflated implementation, behavior, interoperability, platform and approval | BPOZ-73 adds the authoritative case→runner→target→capability registry, real runners in `verify`, executed-work accounting and negative controls | 7/7 negative controls behave as intended; missing runner, fake not-run success and absent capability all fail a required profile |
+| Linux gate required macOS `sandbox-exec`; no native evidence or CI | BPOZ-83 adds Linux isolation and `qualify` mode; BPOZ-14 installs the root workflow | Native linux/arm64 evidence retained with revision, compiler, target and libc; emulated amd64 recorded unavailable with zero compiler invocations |
+| `offline-check` masked setuid bits in the macOS sandbox | BPOZ-86 grants only `file-write-setugid` and probes the capability explicitly | Two consecutive `offline-check` passes in checkout and relocated phases; `UNAVAILABLE` with the observed mode when a host cannot preserve it |
+| M1 supervisor deadlocked on native Linux | BPOZ-87; the landed fix replaces a per-waiter barrier with a timestamp overlap proof | Pre-fix `timeout 300 ./scripts/gate.sh M1` → 124; after fix macOS 154 s and native linux/arm64 184 s, 7 pass / 0 fail / 0 skip each |
+| Native crypto qualification and root default | BPOZ-11 records measurements; root defaults to `native` and refuses libcrypto in release profiles | 4742 pass / 0 fail / 294 skip vectors, 3611 graviola agreements, Welch timing screen with 0 leaks, Ed25519 CertificateVerify, ReleaseFast benchmarks |
+
+**Blockers.** Production approval of the native crypto backend (BPOZ-11) is
+the owner's explicit final step and is deliberately not closed by any gate.
+Native linux/x86_64 is unavailable on this Apple Silicon host: Rosetta kills
+the compiler, and the records mark it unavailable rather than passing. Native
+linux/arm64 and macOS arm64 are qualified. Third-party audit and formal
+`dudect` are not available on this host; the in-tree Welch screen is the
+recorded timing evidence.
+
+**Verdict.** The advertised noninteractive foundation contracts are true in
+the committed tree, unmodified exported consumers build and run with the
+original checkout and development packages unavailable, and independent TLS
+and SSH peers are exercised. This is a credible foundation for a later XSH
+port; it is not production approval and does not qualify parsing, evaluation,
+XSH values or effect semantics, which stay in the interpreter repository.
