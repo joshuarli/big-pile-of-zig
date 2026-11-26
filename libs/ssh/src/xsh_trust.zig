@@ -32,7 +32,10 @@ pub const ParseError = error{
     MissingKeyType,
     MissingKey,
     EmptyHostPattern,
+    TooManyPatterns,
+    TooManyWildcards,
     MalformedBase64,
+    KeyTooLong,
     MalformedKeyBlob,
     KeyTypeMismatch,
     InvalidFingerprint,
@@ -50,7 +53,6 @@ pub const JudgeError = ParseError || error{
 
 const Entry = struct {
     host_field: []const u8,
-    key_type: []const u8,
     blob_len: usize,
     revoked: bool,
 };
@@ -88,7 +90,8 @@ const LineReader = struct {
 
             const decoder = std.base64.standard.Decoder;
             const size = decoder.calcSizeForSlice(encoded) catch return error.MalformedBase64;
-            if (size == 0 or size > storage.len) return error.MalformedBase64;
+            if (size == 0) return error.MalformedBase64;
+            if (size > storage.len) return error.KeyTooLong;
             decoder.decode(storage[0..size], encoded) catch return error.MalformedBase64;
             const declared = keyType(storage[0..size]) catch return error.MalformedKeyBlob;
             if (!std.mem.eql(u8, declared, key_type)) return error.KeyTypeMismatch;
@@ -97,15 +100,19 @@ const LineReader = struct {
             var seen: usize = 0;
             while (patterns.next()) |pattern| {
                 seen += 1;
-                if (seen > max_patterns) return error.EmptyHostPattern;
+                if (seen > max_patterns) return error.TooManyPatterns;
                 if (pattern.len == 0 or std.mem.eql(u8, pattern, "!")) {
                     return error.EmptyHostPattern;
                 }
+                var stars: usize = 0;
+                for (pattern) |byte| {
+                    if (byte == '*') stars += 1;
+                }
+                if (stars > max_wildcards) return error.TooManyWildcards;
             }
 
             return .{
                 .host_field = first,
-                .key_type = key_type,
                 .blob_len = size,
                 .revoked = revoked,
             };
@@ -462,6 +469,37 @@ test "xsh known_hosts.rs::malformed_trust_material_fails_closed" {
     for (cases) |case| {
         try std.testing.expectError(case.expected, KnownHosts.parse(case.text));
     }
+}
+
+test "over-bound patterns and key blobs get named refusals" {
+    var blob_storage: [max_key_bytes]u8 = undefined;
+    const blob = sampleBlob(&blob_storage);
+    var buffer: [max_line_bytes]u8 = undefined;
+    var hosts_buf: [max_line_bytes]u8 = undefined;
+    var at: usize = 0;
+    for (0..max_patterns + 1) |index| {
+        const piece = try std.fmt.bufPrint(hosts_buf[at..], "{s}h{d}", .{ if (index == 0) "" else ",", index });
+        at += piece.len;
+    }
+    const many_patterns = try lineFor(&buffer, hosts_buf[0..at], blob);
+    try std.testing.expectError(error.TooManyPatterns, KnownHosts.parse(many_patterns));
+
+    var stars: [max_wildcards + 1]u8 = undefined;
+    @memset(&stars, '*');
+    var stars_buffer: [max_line_bytes]u8 = undefined;
+    const many_stars = try lineFor(&stars_buffer, &stars, blob);
+    try std.testing.expectError(error.TooManyWildcards, KnownHosts.parse(many_stars));
+
+    var encoded: [max_key_bytes * 2]u8 = undefined;
+    var big_blob: [max_key_bytes + 1]u8 = undefined;
+    @memset(&big_blob, 0);
+    const oversized = try std.fmt.allocPrint(
+        std.testing.allocator,
+        "example.com ssh-ed25519 {s}\n",
+        .{std.base64.standard.Encoder.encode(&encoded, &big_blob)},
+    );
+    defer std.testing.allocator.free(oversized);
+    try std.testing.expectError(error.KeyTooLong, KnownHosts.parse(oversized));
 }
 
 test "xsh known_hosts.rs::an_empty_file_trusts_nothing" {
