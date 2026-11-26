@@ -2648,6 +2648,44 @@
         "max_bytes": 5242880,
         "paths": []
       }
+    },
+    {
+      "name": "kmoneil/yaml.zig",
+      "url": "https://github.com/kmoneil/yaml.zig.git",
+      "commit": "93c8a60fcf0515d49e5d010596a9389796bb61be",
+      "license": {
+        "file": "LICENSE",
+        "spdx": "MIT",
+        "sha256": "48fdc79187f19e8f423c05e04d8f8c05efc3d8f1c9d52b479356b5e7f6268e8a",
+        "spdx_basis": "MIT License title in LICENSE; no SPDX header present"
+      },
+      "notices": [],
+      "destination": "libs/yaml",
+      "included_paths": [
+        "LICENSE",
+        "README.md",
+        "examples",
+        "src",
+        "test",
+        "test/spec/yaml-1.2.2.md"
+      ],
+      "excluded_paths": [
+        ".github/",
+        ".gitignore",
+        "build.zig",
+        "build.zig.zon",
+        "complexity.baseline",
+        "complexity.zon",
+        "docs/",
+        "python/",
+        "tools/"
+      ],
+      "fixture_budget": {
+        "max_bytes": 5242880,
+        "paths": [
+          "test/spec/yaml-1.2.2.md"
+        ]
+      }
     }
   ],
   "brand": {
