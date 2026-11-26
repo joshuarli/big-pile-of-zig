@@ -129,15 +129,6 @@ Next: 73
 - **Fix with:** reference-parity
 - **Effort:** S
 
-### BPOZ-40 · P2 · Streaming CSV and TSV is missing
-
-- **Area:** XSH campaign M1
-- **Where:** xsh@88c37ad:src/modules/codec/table.rs; xsh@88c37ad:tests/xsh/stdlib/codec-table.xsh; matthewtolman/zig_csv@06b1864:src
-- **Problem:** XSH streams CSV and TSV records with malformed-input errors. No CSV library exists here.
-- **Recommendation:** Create libs/csv from zig_csv migrated to Zig 0.17.1. Acceptance: zig_csv's chunk-boundary tests pass; a quoted final field at EOF is completed; ported codec-table cases pass.
-- **Fix with:** reference-parity
-- **Effort:** M
-
 ### BPOZ-42 · P2 · No byte-oriented POSIX BRE and ERE engine matches XSH
 
 - **Area:** XSH campaign M1
