@@ -48,15 +48,6 @@ Next: 73
 - **Fix with:** root-cause
 - **Effort:** M
 
-### BPOZ-31 · P2 · No owned subprocess library provides XSH process, job and terminal semantics
-
-- **Area:** XSH campaign M1
-- **Where:** xsh@88c37ad:src/runtime/process.rs; xsh@88c37ad:src/runtime/spawn.rs; xsh@88c37ad:src/runtime/signal.rs; xsh@88c37ad:tests/runtime/process.rs; xsh@88c37ad:tests/runtime/signal_storm.rs; xsh@88c37ad:tests/core_compat_extra/pty.rs; xsh@88c37ad:tests/xsh/process-stream-ownership.xsh; pedronaugusto/conduit@17c3270:src/child/contract.zig; rockorager/rush@1da97fb:src/host/RealHost.zig
-- **Problem:** XSH needs process groups, sessions, terminal handoff, redirections, concurrent pipe draining, bounded capture, reaping, SIGPIPE interpretation, inherited signal dispositions, cancellation escalation and descriptor hygiene. Nothing in this tree provides them.
-- **Recommendation:** Create libs/process from conduit run over zio's std.Io (extract its child lifecycle code if it cannot run without reactor), plus rush's signal-mask, process-group and foreground-terminal code and its job-control scenarios. Add stop notification, joining an existing process group, supplementary groups and a single status owner that every reaper defers to. Acceptance: conduit's exchange and descendant tests pass; post-fork setup allocates nothing and takes no lock (asserted by test); cancellation never signals a reaped PID; large simultaneous stdout and stderr drain without deadlock; ported XSH process cases in tests/xsh-contract/process pass on macOS arm64 and Linux.
-- **Fix with:** reference-parity
-- **Effort:** L
-
 ### BPOZ-33 · P2 · File metadata (xattrs, ACLs, sparse extents) has no descriptor-based implementation
 
 - **Area:** XSH campaign M1
