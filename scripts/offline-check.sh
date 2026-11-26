@@ -43,6 +43,14 @@ snapshot="$work/checkout.tar"
 git -C "$repo" archive --format=tar HEAD -o "$snapshot"
 tar -xf "$snapshot" -C "$work/checkout"
 tar -xf "$snapshot" -C "$work/relocated"
+for dir in "$work/checkout" "$work/relocated"; do
+    (
+        cd "$dir"
+        git init -q
+        git -c user.email=offline-check@invalid -c user.name=offline-check add -A
+        git -c user.email=offline-check@invalid -c user.name=offline-check commit -qm "offline snapshot"
+    )
+done
 tar -xf "$snapshot" -C "$work/corrupt"
 
 run_checkout() {
