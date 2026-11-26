@@ -93,12 +93,3 @@ Next: 73
 - **Fix with:** none
 - **Effort:** L
 
-### BPOZ-72 · P3 · The M4 gate consumer does not exist
-
-- **Area:** XSH campaign M4
-- **Where:** tests/gates/; scripts/gate.sh
-- **Problem:** M4 is done only when a standalone remote runner exercises strict host checks, authentication, rekey, flow-control stalls and uncertain execution from exported packages.
-- **Recommendation:** Write tests/gates/M4/remote-runner against the pinned OpenSSH container. Acceptance: scripts/gate.sh M4 passes fresh and relocated.
-- **Fix with:** none
-- **Effort:** L
-
