@@ -1,0 +1,4 @@
+.{
+    .origin = "tests/xsh/stdlib/codec-table.xsh::test_csv_columns_are_ordered_and_exact_for_every_record",
+    .effects = .{},
+}

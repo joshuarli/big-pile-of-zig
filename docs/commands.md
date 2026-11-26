@@ -54,6 +54,9 @@ The TLS interop tests require an OpenSSL executable supporting the tested
 TLS 1.3 suites and groups on `PATH`, alongside the development libraries
 located by `pkg-config`.
 
+`test-unit -Dmodule=csv` also replays the recorded `tests/xsh-contract/csv`
+cases against `libs/csv`'s streaming API.
+
 `test-unit` skips `uring` on non-Linux hosts with an explicit message. `fastmem`'s
 Linux-and-llvm-objdump export/dispatch checks live in `libs/fastmem`'s
 `test-native-tools` lane rather than the offline unit gate.

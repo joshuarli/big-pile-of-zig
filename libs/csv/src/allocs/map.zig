@@ -1,5 +1,6 @@
 const std = @import("std");
 const column = @import("column.zig");
+const decode = @import("../decode.zig");
 
 pub const Field = column.Field;
 
@@ -186,7 +187,6 @@ pub fn init(
 }
 
 test "csv parse into map ck" {
-    const decode = @import("../decode.zig");
     const User = struct {
         id: i64,
         name: ?[]const u8,
@@ -248,7 +248,6 @@ test "csv parse into map ck" {
 }
 
 test "csv parse into map ck larger" {
-    const decode = @import("../decode.zig");
     const User = struct {
         id: i64,
         name: ?[]const u8,

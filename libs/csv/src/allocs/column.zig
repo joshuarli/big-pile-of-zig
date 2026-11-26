@@ -1,4 +1,5 @@
 const std = @import("std");
+const decode = @import("../decode.zig");
 const CsvReadError = @import("../common.zig").CsvReadError;
 const ParseBoolError = @import("../common.zig").ParseBoolError;
 pub const CsvOpts = @import("../common.zig").CsvOpts;
@@ -13,7 +14,7 @@ pub const RowField = struct {
     pub fn toField(self: RowField, row: *const Row) Field {
         std.debug.assert(self._pos <= row._bytes.items.len);
         std.debug.assert(self._pos + self._len <= row._bytes.items.len);
-        return Field{ ._data = row._bytes.items[self._pos..][0..self._len] };
+        return .{ ._data = row._bytes.items[self._pos..][0..self._len] };
     }
 };
 
@@ -63,7 +64,7 @@ pub const RowIter = struct {
 /// Make sure to call Row.denit()
 /// Row.denit() will clean all memory owned by the Row (including field memory)
 pub const Row = struct {
-    const OutOfBoundsError = error{IndexOutOfBounds};
+    pub const OutOfBoundsError = error{IndexOutOfBounds};
     _allocator: std.mem.Allocator,
     _fields: std.ArrayList(RowField) = .empty,
     /// Holds the byte data for all of the fields
@@ -87,7 +88,7 @@ pub const Row = struct {
     /// O(1)
     pub fn field(self: *const Row, index: usize) OutOfBoundsError!Field {
         if (index >= self.len()) {
-            return OutOfBoundsError.IndexOutOfBounds;
+            return error.IndexOutOfBounds;
         }
         return self._fields.items[index].toField(self);
     }
@@ -418,7 +419,6 @@ test "csv parser stack" {
 }
 
 test "csv parse into value custom chars" {
-    const decode = @import("../decode.zig");
     const User = struct {
         id: i64,
         name: ?[]const u8,
@@ -475,7 +475,6 @@ test "csv parse into value custom chars" {
 }
 
 test "csv parse into value" {
-    const decode = @import("../decode.zig");
     const User = struct {
         id: i64,
         name: ?[]const u8,

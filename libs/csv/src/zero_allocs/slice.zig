@@ -70,14 +70,14 @@ pub const RowIter = struct {
 
 /// A CSV row
 pub const Row = struct {
-    const OutOfBoundsError = error{IndexOutOfBounds};
+    pub const OutOfBoundsError = error{IndexOutOfBounds};
     _data: []const u8,
     _opts: CsvOpts,
     _len: usize,
 
     /// Get a row iterator
     pub fn iter(self: Row) RowIter {
-        return RowIter{
+        return .{
             ._field_parser = fieldsInit(self._data, self._opts),
         };
     }
@@ -92,7 +92,7 @@ pub const Row = struct {
     /// O(n)
     pub fn field(self: *const Row, index: usize) OutOfBoundsError!Field {
         if (index >= self.len()) {
-            return OutOfBoundsError.IndexOutOfBounds;
+            return error.IndexOutOfBounds;
         }
         var it = self.iter();
         var i: usize = 0;
@@ -102,7 +102,7 @@ pub const Row = struct {
             }
             i += 1;
         }
-        return OutOfBoundsError.IndexOutOfBounds;
+        return error.IndexOutOfBounds;
     }
 
     /// Gets the field/column at an index
@@ -186,7 +186,7 @@ pub const Parser = struct {
             }
         }
 
-        return Row{
+        return .{
             ._data = data,
             ._opts = self._opts,
             ._len = index,
@@ -196,7 +196,7 @@ pub const Parser = struct {
     /// Initializes a parser
     pub fn init(text: []const u8, opts: CsvOpts) Parser {
         std.debug.assert(opts.valid());
-        return Parser{
+        return .{
             ._text = text,
             ._opts = opts,
             ._field_parser = fieldsInit(text, opts),
@@ -232,7 +232,7 @@ pub const FieldParser = struct {
     /// Initializes a parser
     pub fn init(text: []const u8, opts: common.CsvOpts) FieldParser {
         std.debug.assert(opts.valid());
-        return FieldParser{
+        return .{
             ._text = text,
             ._opts = opts,
             .err = null,
@@ -273,7 +273,7 @@ pub const FieldParser = struct {
         if (self.done()) {
             if (self._state.field_start) {
                 self._state.field_start = false;
-                return RowField{
+                return .{
                     .field = Field{
                         ._data = self._text[self._text.len..],
                         ._opts = self._opts,
@@ -442,7 +442,7 @@ pub const FieldParser = struct {
 
         if (self.done() and self._text[self._text.len - 1] == comma) {
             self._state.field_start = true;
-            return RowField{
+            return .{
                 .field = Field{
                     ._data = field,
                     ._opts = self._opts,
@@ -451,7 +451,7 @@ pub const FieldParser = struct {
             };
         }
 
-        return RowField{
+        return .{
             .field = Field{
                 ._data = field,
                 ._opts = self._opts,

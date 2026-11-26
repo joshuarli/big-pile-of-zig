@@ -114,12 +114,12 @@ pub fn fieldToStr(field: anytype) ?StrRes {
     }
 
     if (comptime std.meta.hasFn(F, "data")) {
-        return StrRes{
+        return .{
             .is_raw = false,
             .str = field.data(),
         };
     } else if (comptime std.meta.hasFn(F, "raw")) {
-        return StrRes{
+        return .{
             .is_raw = true,
             .str = field.raw(),
         };

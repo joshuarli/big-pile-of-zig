@@ -1,0 +1,8 @@
+.{
+    .origin = "tests/xsh/stdlib/codec-table.xsh::test_codec_table_dispatch_uses_strict_utf8",
+    .status = 0,
+    .stdout_hex = "456e636f64696e670a",
+    .stderr_hex = "",
+    .effects = .{
+    },
+}

@@ -1,0 +1,4 @@
+.{
+    .origin = "tests/xsh/stdlib/codec-table.xsh::test_csv_decoding_headers_and_headerless_rows",
+    .effects = .{},
+}
