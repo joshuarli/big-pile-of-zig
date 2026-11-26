@@ -22,6 +22,28 @@ pub const KeyValue = struct {
 
 const whitespace = " \r\t\x00";
 
+pub const default_max_line_bytes: usize = 4096;
+
+pub const Options = struct {
+    /// Maximum bytes in one line, excluding the line break. A longer line
+    /// fails `next` with `error.LineTooLong`.
+    max_line_bytes: usize = default_max_line_bytes,
+};
+
+/// Reads one line into `writer` without consuming its line break. A line
+/// longer than `max_line_bytes` fails with `error.LineTooLong`.
+pub fn readLine(reader: *std.Io.Reader, writer: *std.Io.Writer, max_line_bytes: usize) !usize {
+    const limit: std.Io.Limit = if (max_line_bytes == std.math.maxInt(usize))
+        .unlimited
+    else
+        .limited(max_line_bytes + 1);
+    return reader.streamDelimiterLimit(writer, '\n', limit) catch |err| switch (err) {
+        error.StreamTooLong => error.LineTooLong,
+        error.ReadFailed => error.ReadFailed,
+        error.WriteFailed => error.WriteFailed,
+    };
+}
+
 /// WARNING:
 /// This function is not a general purpose function but
 /// requires to be executed on slices of the line_buffer *after*
@@ -40,6 +62,7 @@ pub const Parser = struct {
     line_writer: std.Io.Writer.Allocating,
     reader: *std.Io.Reader,
     comment_characters: []const u8,
+    max_line_bytes: usize,
 
     pub fn deinit(self: *Self) void {
         self.line_writer.deinit();
@@ -49,7 +72,7 @@ pub const Parser = struct {
     pub fn next(self: *Self) !?Record {
         self.line_writer.clearRetainingCapacity();
         while (true) {
-            _ = try self.reader.streamDelimiterLimit(&self.line_writer.writer, '\n', .limited(4096));
+            _ = try readLine(self.reader, &self.line_writer.writer, self.max_line_bytes);
 
             var line: []const u8 = self.line_writer.written();
 
@@ -102,12 +125,12 @@ pub const Parser = struct {
             }
 
             if (std.mem.startsWith(u8, line, "[") and std.mem.endsWith(u8, line, "]")) {
-                return Record{ .section = insertNulTerminator(line[1 .. line.len - 1]) };
+                return .{ .section = insertNulTerminator(line[1 .. line.len - 1]) };
             }
 
             if (std.mem.indexOfScalar(u8, line, '=')) |index| {
-                return Record{
-                    .property = KeyValue{
+                return .{
+                    .property = .{
                         // note: the key *might* replace the '=' in the slice with 0!
                         .key = insertNulTerminator(std.mem.trim(u8, line[0..index], whitespace)),
                         .value = insertNulTerminator(std.mem.trim(u8, line[index + 1 ..], whitespace)),
@@ -115,16 +138,29 @@ pub const Parser = struct {
                 };
             }
 
-            return Record{ .enumeration = insertNulTerminator(line) };
+            return .{ .enumeration = insertNulTerminator(line) };
         }
     }
 };
 
-/// Returns a new parser that can read the ini structure
+/// Returns a new parser that can read the ini structure with the default
+/// line limit. The parser owns its line buffer until `deinit`.
 pub fn parse(allocator: std.mem.Allocator, reader: *std.Io.Reader, comment_characters: []const u8) Parser {
-    return Parser{
+    return parseWithOptions(allocator, reader, comment_characters, .{});
+}
+
+/// Returns a new parser with a caller-selected line limit. The parser owns
+/// its line buffer until `deinit`; `reader` must outlive it.
+pub fn parseWithOptions(
+    allocator: std.mem.Allocator,
+    reader: *std.Io.Reader,
+    comment_characters: []const u8,
+    options: Options,
+) Parser {
+    return .{
         .line_writer = std.Io.Writer.Allocating.init(allocator),
         .reader = reader,
         .comment_characters = comment_characters,
+        .max_line_bytes = options.max_line_bytes,
     };
 }

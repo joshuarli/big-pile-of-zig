@@ -82,3 +82,38 @@ cleanup:
   return 0;
 }
 ```
+
+## Maintained contract (BPOZ-39)
+
+`ini.parse` keeps the donor signature and its default 4096-byte line limit.
+`ini.parseWithOptions(allocator, reader, comment_characters, .{ .max_line_bytes = n })`
+sets the limit; a line longer than `n` bytes, excluding its line break, fails
+with `error.LineTooLong` instead of the donor's fixed `error.StreamTooLong`.
+`ini.readLine` exposes the same bounded framing to callers. The donor's C API
+is not imported.
+
+`ini.xsh` adds XSH's value policy. `decode` returns a document whose values are
+always text: `=` and `:` delimit keys, names keep their case, duplicate names
+and name/section collisions fail with `error.DuplicateKey`, a key without a
+value or an unterminated section fails with `error.Syntax`, quoted values and
+indented continuation lines follow XSH's rules, and inline comments start only
+after whitespace. `encode` writes sorted globals followed by sorted sections,
+quotes values that need it, writes line breaks as indented continuations, and
+rejects non-string values, nested sections, invalid names and trailing line
+breaks with `error.UnsupportedValue`. `readFile` and `writeFile` apply the same
+policy at a directory; writing without `overwrite` fails with `error.Exists`
+before any bytes are written.
+
+Names and text are borrowed from the caller's allocator. `Document.deinit`
+frees the indexes, so an arena is the intended owner for decoded documents.
+
+Known differences from XSH 88c37ad:
+
+- XSH has no per-line limit; ours is caller-configurable and defaults to 4096
+  inclusive bytes. The donor's `streamDelimiterLimit(.limited(4096))` accepted
+  4095 bytes before a newline.
+- Our reader splits lines on `\n` and strips a trailing `\r`. XSH's deserializer
+  also treats a bare `\r` as a line break.
+- XSH reports a refused overwrite as `ini-write`; this library returns
+  `error.Exists`. XSH's codec input cap is 64 MiB; `DecodeOptions.max_document_bytes`
+  makes it configurable.

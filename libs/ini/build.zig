@@ -20,17 +20,24 @@ pub fn build(b: *std.Build) !void {
 
     if (!(try developmentMode(b))) return;
 
-    const test_step = b.step("test", "Run the ini module and donor parser tests");
+    const test_step = b.step("test", "Run the ini donor, line-limit and XSH contract tests");
     const run_module_tests = b.addRunArtifact(b.addTest(.{ .root_module = mod }));
     run_module_tests.setCwd(b.path("."));
     test_step.dependOn(&run_module_tests.step);
 
-    const donor_tests = b.createModule(.{
-        .root_source_file = b.path("src/test.zig"),
-        .target = target,
-        .optimize = optimize,
-    });
-    const run_donor_tests = b.addRunArtifact(b.addTest(.{ .root_module = donor_tests }));
-    run_donor_tests.setCwd(b.path("."));
-    test_step.dependOn(&run_donor_tests.step);
+    for ([_][]const u8{
+        "src/test.zig",
+        "test/line_limit.zig",
+        "test/xsh_contract.zig",
+    }) |file| {
+        const test_mod = b.createModule(.{
+            .root_source_file = b.path(file),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{.{ .name = "ini", .module = mod }},
+        });
+        const run_tests = b.addRunArtifact(b.addTest(.{ .root_module = test_mod }));
+        run_tests.setCwd(b.path("../.."));
+        test_step.dependOn(&run_tests.step);
+    }
 }

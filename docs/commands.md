@@ -81,6 +81,10 @@ located by `pkg-config`.
 `test-unit -Dmodule=csv` also replays the recorded `tests/xsh-contract/csv`
 cases against `libs/csv`'s streaming API.
 
+`test-unit -Dmodule=ini` runs the donor parser tests, the configured line-limit
+tests (including an over-limit line error) and the recorded
+`tests/xsh-contract/ini` cases against `libs/ini`'s XSH value policy.
+
 `test-unit` skips `uring` on non-Linux hosts with an explicit message. `fastmem`'s
 Linux-and-llvm-objdump export/dispatch checks live in `libs/fastmem`'s
 `test-native-tools` lane rather than the offline unit gate.
