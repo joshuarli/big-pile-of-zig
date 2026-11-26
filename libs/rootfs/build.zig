@@ -32,12 +32,13 @@ pub fn build(b: *std.Build) !void {
         .{ .name = "shakedown", .module = shakedown.module("shakedown") },
     };
 
-    var test_artifacts: [3]*std.Build.Step.Compile = undefined;
+    var test_artifacts: [4]*std.Build.Step.Compile = undefined;
     var count: usize = 0;
     for ([_][]const u8{
         "tests/root_test.zig",
         "tests/publication_test.zig",
         "tests/xsh_contract.zig",
+        "tests/metadata_test.zig",
     }) |file| {
         const test_mod = b.createModule(.{
             .root_source_file = b.path(file),
@@ -61,4 +62,5 @@ pub fn build(b: *std.Build) !void {
     check_step.dependOn(&test_artifacts[0].step);
     check_step.dependOn(&test_artifacts[1].step);
     check_step.dependOn(&test_artifacts[2].step);
+    check_step.dependOn(&test_artifacts[3].step);
 }

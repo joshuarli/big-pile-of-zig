@@ -1,0 +1,312 @@
+//! Acceptance tests for descriptor-based metadata. Every operation starts from
+//! a descriptor obtained through the confined Root, so the inode is the one
+//! the rooted layer admitted. Origins of the ported cases are recorded in the
+//! test names.
+const std = @import("std");
+const builtin = @import("builtin");
+const rootfs = @import("rootfs");
+const testing = std.testing;
+const Io = std.Io;
+
+const Root = rootfs.Root;
+const xattr = rootfs.xattr;
+const acl = rootfs.acl;
+const sparse = rootfs.sparse;
+const preservation = rootfs.preservation;
+
+const Fixture = struct {
+    tmp: std.testing.TmpDir,
+    root: Root,
+    path: []u8,
+
+    fn deinit(f: *Fixture, alloc: std.mem.Allocator) void {
+        f.root.close();
+        alloc.free(f.path);
+        f.tmp.cleanup();
+    }
+};
+
+fn fixture(alloc: std.mem.Allocator) !Fixture {
+    var tmp = std.testing.tmpDir(.{});
+    const rel = try std.fs.path.join(alloc, &.{ ".zig-cache", "tmp", &tmp.sub_path });
+    defer alloc.free(rel);
+    const resolved = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, rel, alloc);
+    defer alloc.free(resolved);
+    const abs = try alloc.dupe(u8, resolved);
+    return .{ .tmp = tmp, .root = try Root.open(abs), .path = abs };
+}
+
+fn unsupported(err: anyerror) bool {
+    return switch (err) {
+        error.Unsupported, error.Permission, error.ReadOnly, error.InvalidName, error.Io => true,
+        else => false,
+    };
+}
+
+test "descriptor xattr addresses the checked inode and not its path" {
+    const alloc = testing.allocator;
+    const io = testing.io;
+    var dir = try fixture(alloc);
+    defer dir.deinit(alloc);
+    try dir.root.write(io, "inode", "original", 0o600);
+
+    var file = try dir.root.openFile("inode");
+    defer file.close(io);
+    const target = xattr.Target.fromFd(file.handle);
+    xattr.set(target, "user.inode-proof", "bound", .upsert, .{}) catch |err| {
+        if (unsupported(err)) return;
+        return err;
+    };
+    const before = try xattr.get(alloc, target, "user.inode-proof", .{});
+    defer alloc.free(before);
+    try std.testing.expectEqualStrings("bound", before);
+
+    try dir.root.rename(io, "inode", "moved", true);
+    const after = try xattr.get(alloc, target, "user.inode-proof", .{});
+    defer alloc.free(after);
+    try std.testing.expectEqualStrings("bound", after);
+    try std.testing.expectError(error.FileNotFound, dir.root.stat(io, "inode"));
+
+    xattr.set(target, "user.inode-proof", "still-bound", .upsert, .{}) catch |err| {
+        if (unsupported(err)) return;
+        return err;
+    };
+    var moved = try dir.root.openFile("moved");
+    defer moved.close(io);
+    const through_path = try xattr.get(alloc, xattr.Target.fromFd(moved.handle), "user.inode-proof", .{});
+    defer alloc.free(through_path);
+    try std.testing.expectEqualStrings("still-bound", through_path);
+}
+
+test "fs_xattr round trip: binary, empty, strict modes and listings" {
+    const alloc = testing.allocator;
+    const io = testing.io;
+    var dir = try fixture(alloc);
+    defer dir.deinit(alloc);
+    try dir.root.write(io, "file", "content", 0o600);
+    var file = try dir.root.openFile("file");
+    defer file.close(io);
+    const target = xattr.Target.fromFd(file.handle);
+    const payload = [_]u8{ 'h', 'e', 'a', 'd', 0, 0, 0, 0xff, 't', 'a', 'i', 'l' };
+
+    xattr.set(target, "user.xsh-test", &payload, .create, .{}) catch |err| {
+        if (unsupported(err)) return;
+        return err;
+    };
+    try std.testing.expectError(error.PathAlreadyExists, xattr.set(target, "user.xsh-test", "other", .create, .{}));
+    const first = try xattr.get(alloc, target, "user.xsh-test", .{});
+    defer alloc.free(first);
+    try std.testing.expectEqualSlices(u8, &payload, first);
+
+    try xattr.set(target, "user.xsh-second", "second", .upsert, .{});
+    try xattr.set(target, "user.xsh-third", "third", .upsert, .{});
+    const listed = try xattr.list(alloc, target, .{});
+    defer listed.deinit(alloc);
+    try std.testing.expect(listed.count >= 3);
+    var seen_second = false;
+    var seen_test = false;
+    var seen_third = false;
+    var it = listed.iterator();
+    while (it.next()) |name| {
+        if (std.mem.eql(u8, name, "user.xsh-second")) seen_second = true;
+        if (std.mem.eql(u8, name, "user.xsh-test")) seen_test = true;
+        if (std.mem.eql(u8, name, "user.xsh-third")) seen_third = true;
+    }
+    try std.testing.expect(seen_second and seen_test and seen_third);
+
+    try xattr.set(target, "user.xsh-test", "", .replace, .{});
+    const empty = try xattr.get(alloc, target, "user.xsh-test", .{});
+    defer alloc.free(empty);
+    try std.testing.expectEqual(@as(usize, 0), empty.len);
+    try xattr.remove(target, "user.xsh-test", .{});
+    try std.testing.expectError(error.Missing, xattr.get(alloc, target, "user.xsh-test", .{}));
+    try std.testing.expectError(error.Missing, xattr.remove(target, "user.xsh-test", .{}));
+    try std.testing.expectError(error.Missing, xattr.set(target, "user.xsh-test", "x", .replace, .{}));
+    const unchanged = try dir.root.readAlloc(io, alloc, "file", 1024);
+    defer alloc.free(unchanged);
+    try std.testing.expectEqualStrings("content", unchanged);
+}
+
+test "fs_xattr errors: invalid names, invalid modes and missing paths" {
+    const alloc = testing.allocator;
+    const io = testing.io;
+    var dir = try fixture(alloc);
+    defer dir.deinit(alloc);
+    try dir.root.write(io, "file", "content", 0o600);
+    var file = try dir.root.openFile("file");
+    defer file.close(io);
+    const target = xattr.Target.fromFd(file.handle);
+    try std.testing.expectError(error.InvalidName, xattr.set(target, "user.xsh\x00test", "data", .upsert, .{}));
+    try std.testing.expectError(error.InvalidName, xattr.get(alloc, target, "user.xsh\x00test", .{}));
+    try std.testing.expectError(error.InvalidName, xattr.remove(target, "user.xsh\x00test", .{}));
+    const missing = dir.root.openFile("missing") catch |err| switch (err) {
+        error.FileNotFound => return,
+        else => return err,
+    };
+    missing.close(io);
+}
+
+test "fs_xattr follow control keeps symlink and target attributes separate" {
+    const alloc = testing.allocator;
+    const io = testing.io;
+    var dir = try fixture(alloc);
+    defer dir.deinit(alloc);
+    try dir.root.write(io, "target", "content", 0o600);
+    try dir.root.symLink(io, "target", "link");
+
+    var target_file = try dir.root.openFile("target");
+    defer target_file.close(io);
+    const followed = xattr.Target.fromFd(target_file.handle);
+    xattr.set(followed, "user.xsh-follow", "target", .upsert, .{}) catch |err| {
+        if (unsupported(err)) return;
+        return err;
+    };
+    const from_target = try xattr.get(alloc, followed, "user.xsh-follow", .{});
+    defer alloc.free(from_target);
+    try std.testing.expectEqualStrings("target", from_target);
+
+    const scoped = try dir.root.parent(io, "link", true);
+    defer scoped.close(io);
+    var link_target = try xattr.Target.fromLink(alloc, scoped.dir.handle, "link");
+    defer link_target.deinit(alloc);
+    const on_link = xattr.get(alloc, link_target, "user.xsh-follow", .{}) catch |err| switch (err) {
+        error.Missing => null,
+        else => if (unsupported(err)) return else return err,
+    };
+    if (on_link) |value| {
+        defer alloc.free(value);
+        try std.testing.expectEqualStrings("target", value);
+    }
+    xattr.set(link_target, "user.xsh-follow", "link", .upsert, .{}) catch |err| {
+        if (unsupported(err)) return;
+        return err;
+    };
+    const on_link_after = try xattr.get(alloc, link_target, "user.xsh-follow", .{});
+    defer alloc.free(on_link_after);
+    try std.testing.expectEqualStrings("link", on_link_after);
+    const still_target = try xattr.get(alloc, followed, "user.xsh-follow", .{});
+    defer alloc.free(still_target);
+    try std.testing.expectEqualStrings("target", still_target);
+}
+
+const acl_fixture = [_]u8{
+    2, 0, 0, 0,
+    1, 0, 7, 0, 255, 255, 255, 255,
+    2, 0, 4, 0, 123, 0, 0, 0,
+    4, 0, 5, 0, 255, 255, 255, 255,
+    16, 0, 5, 0, 255, 255, 255, 255,
+    32, 0, 0, 0, 255, 255, 255, 255,
+};
+
+test "metadata ACL readback matches the Linux POSIX ACL fixture" {
+    if (builtin.os.tag != .linux) return;
+    const alloc = testing.allocator;
+    const io = testing.io;
+    var dir = try fixture(alloc);
+    defer dir.deinit(alloc);
+    try dir.root.write(io, "source", "payload", 0o600);
+    var source = try dir.root.openFile("source");
+    defer source.close(io);
+    const source_target = xattr.Target.fromFd(source.handle);
+    xattr.set(source_target, "system.posix_acl_access", &acl_fixture, .upsert, .{}) catch |err| {
+        if (unsupported(err)) return;
+        return err;
+    };
+
+    const captured = try acl.capture(alloc, source.handle);
+    defer preservation.deinit(alloc, captured);
+    const native = captured.native_acl orelse return error.MissingNativeAcl;
+    const decoded = try acl.decodeLinux(native.bytes);
+    try std.testing.expectEqualSlices(u8, &acl_fixture, decoded.access);
+
+    try dir.root.write(io, "destination", "other", 0o600);
+    var destination = try dir.root.openFile("destination");
+    defer destination.close(io);
+    try acl.restore(alloc, destination.handle, captured);
+    const after = try acl.capture(alloc, destination.handle);
+    defer preservation.deinit(alloc, after);
+    const restored = after.native_acl orelse return error.MissingNativeAcl;
+    try std.testing.expectEqualSlices(u8, native.bytes, restored.bytes);
+}
+
+test "metadata preservation copies xattrs, ACL, mode and timestamps" {
+    const alloc = testing.allocator;
+    const io = testing.io;
+    var dir = try fixture(alloc);
+    defer dir.deinit(alloc);
+    try dir.root.write(io, "source", "metadata payload", 0o600);
+    var source = try dir.root.openFile("source");
+    defer source.close(io);
+    const target = xattr.Target.fromFd(source.handle);
+    xattr.set(target, "user.ish-fs-preservation", "source value", .upsert, .{}) catch |err| {
+        if (unsupported(err)) return;
+        return err;
+    };
+    if (builtin.os.tag == .linux) {
+        xattr.set(target, "system.posix_acl_access", &acl_fixture, .upsert, .{}) catch |err| {
+            if (!unsupported(err)) return err;
+        };
+    }
+    try source.setPermissions(io, .fromMode(0o4750));
+    const stamp: Io.Timestamp = .{ .nanoseconds = 1_700_000_100_000_000_000 };
+    try source.setTimestamps(io, .{ .access_timestamp = .{ .new = stamp }, .modify_timestamp = .{ .new = stamp } });
+
+    const captured = try preservation.capture(alloc, io, source.handle);
+    defer preservation.deinit(alloc, captured);
+    try dir.root.write(io, "destination", "stale", 0o600);
+    var destination = try dir.root.openFile("destination");
+    defer destination.close(io);
+    xattr.set(xattr.Target.fromFd(destination.handle), "user.ish-fs-stale", "remove-this", .upsert, .{}) catch |err| {
+        if (!unsupported(err)) return err;
+    };
+    try preservation.apply(alloc, io, destination.handle, captured, .copy, .{});
+
+    const after = try preservation.capture(alloc, io, destination.handle);
+    defer preservation.deinit(alloc, after);
+    try std.testing.expectEqual(captured.mode & 0o7777, after.mode & 0o7777);
+    try std.testing.expectEqual(captured.times.mtime.?, after.times.mtime.?);
+    try std.testing.expectEqual(captured.times.atime.?, after.times.atime.?);
+    var found = false;
+    for (after.xattrs) |item| {
+        if (std.mem.eql(u8, item.name, "user.ish-fs-preservation"))
+            try std.testing.expectEqualStrings("source value", item.value);
+        if (std.mem.eql(u8, item.name, "user.ish-fs-stale")) return error.StaleAttributeSurvived;
+        if (std.mem.eql(u8, item.name, "user.ish-fs-preservation")) found = true;
+    }
+    try std.testing.expect(found);
+}
+
+test "sparse extent holes survive a descriptor copy on this filesystem" {
+    const alloc = testing.allocator;
+    const io = testing.io;
+    const size: u64 = 1024 * 1024;
+    var dir = try fixture(alloc);
+    defer dir.deinit(alloc);
+    try dir.root.write(io, "source", "", 0o600);
+    var writer = try dir.root.createFile("source", true, 0o600);
+    try writer.writePositionalAll(io, "head", 0);
+    try writer.writePositionalAll(io, "tail", size - 4);
+    writer.close(io);
+    var source = try dir.root.openFile("source");
+    defer source.close(io);
+
+    const holes = try sparse.capture(alloc, source.handle, size);
+    defer alloc.free(@constCast(holes));
+    if (holes.len < 1) return;
+
+    var destination = try dir.root.createFile("destination", true, 0o600);
+    defer destination.close(io);
+    _ = try preservation.copy(alloc, io, source.handle, destination.handle, .{});
+    const dest_holes = try sparse.capture(alloc, destination.handle, size);
+    defer alloc.free(@constCast(dest_holes));
+    try std.testing.expect(dest_holes.len >= 1);
+
+    var verify_dest = try dir.root.openFile("destination");
+    defer verify_dest.close(io);
+    var source_bytes: [1024 * 1024]u8 = undefined;
+    var dest_bytes: [1024 * 1024]u8 = undefined;
+    const source_read = try source.readPositionalAll(io, &source_bytes, 0);
+    const dest_read = try verify_dest.readPositionalAll(io, &dest_bytes, 0);
+    try std.testing.expectEqual(source_read, dest_read);
+    try std.testing.expectEqualSlices(u8, source_bytes[0..source_read], dest_bytes[0..dest_read]);
+}
