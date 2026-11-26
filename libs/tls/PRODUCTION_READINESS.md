@@ -8,10 +8,11 @@ evidence; a later commit inherits nothing automatically.
 
 ## The claim
 
-`tls` is in production use as a Sans-I/O TLS 1.3 engine. The last qualified
+`tls` is in production use as a Sans-I/O TLS 1.3 engine, with a narrow
+client-only TLS 1.2 path added for the campaign (BPOZ-59). The last qualified
 candidate is `8814f1e55642a7ce73841779ca0b25e530d31ef8`. It passed the
 conformance, consumer, resource, and recovery gates, and two downstream
-consumers run it.
+consumers run it. The TLS 1.2 addition is not part of that qualification.
 
 Qualification is per commit and per profile. It does not travel to a later
 commit because the branch moved.
@@ -45,7 +46,8 @@ verifies Ed25519 chain signatures, but it does not support Ed25519 CertificateVe
 | Caller-driven readiness client | Proven | `tls_nonblocking.Client` has in-memory handshake, ALPN, partial-write, and close_notify tests against `tls_nonblocking.Server`. `SocketClient` retains its loopback coverage. OpenSSL `s_server` tests run in the integration gate. Seven-byte reads and three-byte writes fragment the handshake and application data. The exchange verifies the generated certificate and hostname, negotiates `h2`, and transfers data in both directions. It also transfers data before and after a KeyUpdate. The request arrives while inbound plaintext remains partially consumed. OpenSSL's trace must contain the client's `update_not_requested` response. A disjoint ALPN test requires the exact OpenSSL `no_application_protocol` peer alert. Both directions send authenticated `close_notify`. `zig build footprint` reports the `Client` and `SocketClient` storage. HTTP's consumer evidence remains bound to its recorded dependency revision, not this commit. |
 | kTLS | Proven | Linux only; key export and the kernel data plane |
 | C ABI | Partial | Client lifecycle only; see `include/baskingspot_tls.h` |
-| TLS 1.2, DTLS, Windows | Out of scope | Not coming |
+| TLS 1.2 client | Partial, native backend | Narrow ECDHE/AEAD client in `src/tls12/`: extended master secret required, secure renegotiation signalled and post-handshake renegotiation refused, downgrade sentinel rejected, no static RSA suites. OpenSSL `s_server` interop on two suites, a Docker-hosted TLS 1.2-only server, and policy tests pass. No TLS 1.2 server, no BoGo or TLSfuzzer client run; see below |
+| DTLS, Windows | Out of scope | Not coming |
 
 The default build selects `native` and links no libcrypto. `-Dcrypto=auto`
 retains header detection. OpenSSL, AWS-LC, and BoringSSL are each CI-gated and
@@ -132,8 +134,51 @@ tls verifies the server's CertificateVerify signature, rustls's harness uses a
 verifier that does not, and libssl's behavior without a trust store is opaque.
 The row is reported on its own.
 
+## TLS 1.2 client (BPOZ-59)
+
+The addition is `tls.tls12.Client`, a Sans-I/O client that reuses the
+native backend's HMAC, PRF building blocks, X25519/P-256/P-384, AEAD and
+certificate verifier. It offers ECDHE-ECDSA and ECDHE-RSA with AES-128-GCM,
+AES-256-GCM and ChaCha20-Poly1305, plus the TLS 1.2 SCSV and an empty
+`renegotiation_info` extension. It never offers a static RSA suite, and a
+server that selects one is refused. The extended master secret is required,
+not negotiated: a ServerHello without it fails with
+`error.ExtendedMasterSecretRequired`. A ServerHello random ending in
+`DOWNGRD\x01` or `DOWNGRD\x00` is rejected. After the handshake, a
+plaintext HelloRequest or ServerHello receives `no_renegotiation` and
+poisons the connection. The premaster, master, key block and ECDHE secrets
+are wiped.
+
+Commands run on this worktree (macOS arm64, Zig 0.17.1, OpenSSL 4.1.0):
+
+| Check | Command | Result |
+|---|---|---|
+| Offline check | `./zig build check` | exit 0 |
+| Lint | `./zig build lint` | exit 0 (no findings) |
+| Unit tests, native | `./zig build test-unit -Dmodule=tls -Dcrypto=native` | exit 0; 367 passed, 0 failed, 12 skipped |
+| Unit tests, default | `./zig build test-unit -Dmodule=tls` | exit 0; 1077 passed, 0 failed, 7 skipped |
+| OpenSSL interop | the two `s_server -tls1_2` tests in `src/tls12/interop_test.zig` | passed for ECDHE-ECDSA-AES128-GCM-SHA256 and ECDHE-ECDSA-AES256-GCM-SHA384 |
+| Docker interop | Alpine container + `openssl s_server -tls1_2`, driven by `example-tls12_client` | exit 0; handshake, ALPN and HTTP response observed |
+| BoGo client | not run | No Go toolchain (`go: command not found`) and no BoGo shim for this engine; pass 0, skipped all |
+| TLSfuzzer client | not run | `tlslite` unavailable and no client-mode harness wired to this engine; pass 0, skipped all |
+
+The interop tests use `insecure_no_chain_anchor` for a generated self-signed
+certificate. That is a test-only opt-in; a production caller supplies a trust
+bundle and hostname. The TLS 1.2 row above is therefore not a production
+readiness claim for arbitrary peers, and it is not covered by the qualified
+candidate's TLS 1.3 conformance or consumer evidence.
+
 ## What is not proven
 
+- **The TLS 1.2 client has no conformance-suite evidence.** BoGo and
+  TLSfuzzer client runs did not execute in this lane (see the table above).
+  The only independent peer evidence is OpenSSL `s_server`, locally and in
+  Docker. There is no TLS 1.2 server implementation, no RSA-authenticated
+  ECDHE interop row, no ChaCha20-Poly1305 interop row, and no client
+  certificate support. Renegotiation is always refused; it is not
+  implemented for either role. The accepted peer's chain is checked through
+  the existing X.509 policy, but no TLS 1.2-specific certificate policy work
+  was done.
 - **No FIPS 140-3 claim, and the approved-only build cannot support one.**
   `-Dcrypto-approved-only=true` narrows negotiation to approved algorithms; it
   is an algorithm policy, not a validation. These operations run outside the

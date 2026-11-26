@@ -468,7 +468,7 @@ not catch this; the security agents (`whitehat-hacker`, `attack-surface-recon`,
 
 ## What Not To Do
 
-- Don't add TLS 1.2 support. The scope is TLS 1.3. Period.
+- Don't extend TLS 1.2 beyond the narrow client-only path in `src/tls12/`. The campaign scope is TLS 1.3 plus that client.
 - Don't add Windows-specific code paths.
 - Don't reach for an allocator to "simplify" something. Simplify the design.
 - Don't write a test without citing a spec section.

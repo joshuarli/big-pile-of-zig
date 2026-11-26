@@ -47,4 +47,6 @@ test {
     _ = @import("crypto/backend_primitive_tests.zig");
     _ = @import("certificate_name_constraints_differential_test.zig");
     _ = @import("capi.zig");
+    _ = @import("tls12/interop_test.zig");
+    _ = @import("tls12/policy_test.zig");
 }

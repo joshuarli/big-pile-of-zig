@@ -9,7 +9,7 @@ Everything else is ours.
 
 ## Goals
 
-- **TLS 1.3 only** (RFC 8446). No 1.2 fallback, no negotiation theater.
+- **TLS 1.3** (RFC 8446), plus the narrow client-only TLS 1.2 path from the campaign. No 1.2 fallback inside the 1.3 engine, no negotiation theater.
 - **Correctness and performance are co-equal first-class goals.** Not
   "correctness first, optimize later" — both matter from the start. A correct
   slow implementation isn't a milestone, it's a dead end.
@@ -53,7 +53,7 @@ Everything else is ours.
   from `std.crypto` or in-tree code and remain subject to measurement and review
   (#199). Certificate signature verification and ECDSA signing are explicit
   in-tree paths on every backend (#183).
-- TLS 1.2 or earlier.
+- TLS 1.2 server, DTLS, and anything earlier than TLS 1.2.
 - DTLS.
 - Post-handshake client authentication.
 

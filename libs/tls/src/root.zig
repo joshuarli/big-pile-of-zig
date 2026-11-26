@@ -53,6 +53,8 @@ pub const signature = @import("signature.zig");
 /// Optional retention of TLS 1.3 traffic secrets (RFC 8446 §7.1).
 pub const traffic_secrets = @import("traffic_secrets.zig");
 pub const SignatureScheme = @import("signature_scheme.zig").SignatureScheme;
+/// Narrow client-only TLS 1.2 path. Native backend only; RFC 5246.
+pub const tls12 = @import("tls12/root.zig");
 pub const x25519 = @import("x25519.zig");
 
 /// RFC 8446 §4.1.2 — ClientHello random bytes.
