@@ -210,15 +210,6 @@ Next: 73
 - **Fix with:** none
 - **Effort:** L
 
-### BPOZ-61 · P3 · macOS platform certificate verification is missing
-
-- **Area:** XSH campaign M3
-- **Where:** xsh@88c37ad:crates/xsh-net/src/trust.rs; pedronaugusto/cloak@cd72aa7:src/services/macos.zig; pedronaugusto/cloak@cd72aa7:src/services/Job.zig
-- **Problem:** XSH verifies chains with macOS SecTrust. Cloak has the binding and a job model that survives abandonment.
-- **Recommendation:** Add a macOS backend to libs/trust from cloak's SecTrust service and job lifetime model. The caller owns the deadline and abandonment. Preserve XSH's behavior exactly: no SPKI blocking of native anchors the peer omitted, and no policy changes from cloak's extra portable checks. Acceptance: ported net_trust cases pass on macOS; an abandoned job is reaped without touching freed memory under a sanitizer build.
-- **Fix with:** reference-parity
-- **Effort:** M
-
 ### BPOZ-62 · P3 · h2 multiplexing does not run over TLS
 
 - **Area:** XSH campaign M3
