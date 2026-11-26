@@ -181,6 +181,7 @@ test "active and pending admission bounds reject excess work and recover" {
     defer rt.deinit(io);
 
     const one = try rt.submit(io, first.steps(), .none);
+    first.gates[0].entered.wait(io) catch {};
     const two = try rt.submit(io, second.steps(), .none);
     try testing.expectError(error.AdmissionRejected, rt.submit(io, first.steps(), .none));
     try testing.expectEqual(@as(usize, 2), rt.snapshot(io).admitted);
