@@ -3033,6 +3033,42 @@
         "max_bytes": 5242880,
         "paths": []
       }
+    },
+    {
+      "name": "pedronaugusto/preflight",
+      "url": "https://github.com/pedronaugusto/preflight.git",
+      "commit": "a496f993e8f6aa74b1818a025b93635624446799",
+      "license": {
+        "file": "LICENSE",
+        "spdx": "MIT",
+        "sha256": "f72581460c9f0ce42051629849a96752c0dcd923a728505d343f5b91c96fa9ed",
+        "spdx_basis": "MIT License title and text in LICENSE; no SPDX header present"
+      },
+      "notices": [],
+      "destination": "libs/cpio/donor",
+      "included_paths": [
+        "LICENSE",
+        "README.md",
+        "src/vm/cpio.zig"
+      ],
+      "excluded_paths": [
+        ".github/",
+        ".gitignore",
+        ".gitattributes",
+        "CHANGELOG.md",
+        "build.zig",
+        "build.zig.zon",
+        "bench/",
+        "ci/",
+        "docs/",
+        "sample/",
+        "src/main.zig",
+        "src/build.zig"
+      ],
+      "fixture_budget": {
+        "max_bytes": 5242880,
+        "paths": []
+      }
     }
   ],
   "brand": {
