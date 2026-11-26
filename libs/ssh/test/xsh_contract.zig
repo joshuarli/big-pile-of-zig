@@ -174,8 +174,7 @@ test "Zig known_hosts admission agrees with the recorded XSH entry cases" {
     }
 
     const negation_only = try readInput(alloc, "known-hosts-trust-required", "negation-only");
-    var no_entry = try strict.KnownHosts.parse(negation_only);
-    defer no_entry.deinit(alloc);
+    const no_entry = try strict.KnownHosts.parse(negation_only);
     const listed_key =
         "AAAAC3NzaC1lZDI1NTE5AAAAIFzu4/7O/AmZcTgP0RyO7KzAKzQZc8nlc21X4pmVDd2y";
     var decoded: [1024]u8 = undefined;
@@ -188,8 +187,7 @@ test "Zig known_hosts admission agrees with the recorded XSH entry cases" {
     );
 
     const revoked_list = try readInput(alloc, "known-hosts-trust-required", "revoked-list");
-    var revoked = try strict.KnownHosts.parse(revoked_list);
-    defer revoked.deinit(alloc);
+    const revoked = try strict.KnownHosts.parse(revoked_list);
     try testing.expectEqual(
         strict.Decision.revoked,
         try revoked.judge("example.com", 22, decoded[0..blob_len]),
