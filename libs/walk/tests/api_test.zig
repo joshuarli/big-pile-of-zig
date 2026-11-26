@@ -1,5 +1,6 @@
 //! Behavioral checks for the XSH facade that do not need Git or the oracle.
 const std = @import("std");
+const builtin = @import("builtin");
 const walk = @import("walk");
 const rootfs = @import("rootfs");
 const testing = std.testing;
@@ -60,7 +61,8 @@ test "walk is lazy: a file created after construction is still visited" {
     try testing.expect(saw_late);
 }
 
-test "walk reports the failing path and kind when a directory cannot be read" {
+test "walk reports the failing path and kind when a directory cannot be read (requires non-root on Linux)" {
+    if (builtin.os.tag == .linux and std.os.linux.getuid() == 0) return;
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     const alloc = arena.allocator();

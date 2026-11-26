@@ -41,6 +41,15 @@ license and README are in `donor/`, and `LICENSE` is exported with the package.
   `tests/xsh-contract/walk` against XSH at the pinned baseline, including
   ignore precedence, hidden policy, glob components, glob errors and a
   multibyte raw-byte filename.
+- `tests/non_utf8_linux.zig` replays `tests/xsh-contract/walk/linux-fixture/non-utf8-byte-name`,
+  which was recorded from Alpine Linux with a filename containing real `0xff`
+  and `0xfe` bytes. It reconstructs those bytes from `inputs/names.hex`
+  through a confined root descriptor and skips loudly on macOS, where APFS
+  rejects ill-formed UTF-8 names. The nested case directory is outside the
+  oracle's default two-level glob so the portable suite stays runnable on
+  macOS; run it explicitly with
+  `./scripts/xsh-oracle.sh check tests/xsh-contract/walk/linux-fixture/non-utf8-byte-name`
+  on Linux.
 - `tests/git_compat.zig` ports zlob's `git_compat.rs` corpus: the 78 curated
   ignore patterns are compared with `git ls-files` and `git check-ignore`
   for both emitted files and per-path verdicts, plus repository exclude,

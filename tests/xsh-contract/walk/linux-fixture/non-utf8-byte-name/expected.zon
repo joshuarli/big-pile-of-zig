@@ -1,0 +1,8 @@
+.{
+    .origin = "tests/xsh/stdlib/path_glob.xsh::test_path_rglob_matches_at_any_depth_in_byte_order+xsh@88c37ad+src/modules/fs.rs::walk_filesystem",
+    .status = 0,
+    .stdout_hex = "6261642defbfbd2defbfbd2e7478740a706c61696e2e7478740a7261770a6368696c6472656e0a6261642defbfbd2defbfbd2e7478740a706c61696e2e7478740a",
+    .stderr_hex = "",
+    .effects = .{
+    },
+}

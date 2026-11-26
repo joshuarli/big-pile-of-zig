@@ -135,6 +135,11 @@ descriptor-backed walker and glob engine by
 Git differential corpus ported from zlob and the raw-byte API checks.
 Use `./scripts/xsh-oracle.sh check tests/xsh-contract/walk` to verify only
 those four recordings; the unfiltered oracle also visits pre-existing cases.
+The nested `tests/xsh-contract/walk/linux-fixture/non-utf8-byte-name` case is recorded
+from the Linux Alpine lane with genuinely ill-formed UTF-8 filenames; its
+replay runs on Linux and skips loudly on macOS. On Linux, create the names
+from `inputs/names.hex` before `xsh-oracle.sh check`; the walk unit lane
+creates them itself.
 
 The `rootfs` unit lane runs `libs/rootfs/tests/root_test.zig` (symlink
 planting and a concurrent swap race), `publication_test.zig` (a shakedown

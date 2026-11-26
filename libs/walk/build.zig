@@ -1,4 +1,5 @@
 const std = @import("std");
+const builtin = @import("builtin");
 
 fn developmentMode(b: *std.Build) !bool {
     b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
@@ -99,6 +100,12 @@ pub fn build(b: *std.Build) !void {
     if (!(try developmentMode(b))) return;
 
     const test_step = b.step("test", "Run ported zlob tests and XSH walk contract cases");
+    if (builtin.os.tag != .linux) {
+        std.debug.print(
+            "walk: SKIP tests/non_utf8_linux.zig on {s}: the recorded case needs a filename with invalid UTF-8 bytes; {s} cannot create one. It runs in the Linux Alpine lane.\n",
+            .{ @tagName(builtin.os.tag), @tagName(builtin.os.tag) },
+        );
+    }
 
     const module_tests = b.addTest(.{ .root_module = mod });
     test_step.dependOn(&b.addRunArtifact(module_tests).step);
@@ -127,6 +134,7 @@ pub fn build(b: *std.Build) !void {
         "tests/xsh_contract.zig",
         "tests/git_compat.zig",
         "tests/api_test.zig",
+        "tests/non_utf8_linux.zig",
         "src/walker.zig",
         "src/gitignore.zig",
         "src/fnmatch.zig",
