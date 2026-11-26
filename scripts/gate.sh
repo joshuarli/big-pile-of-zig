@@ -5,14 +5,14 @@ repo="$PWD"
 
 milestone=${1:-}
 case "$milestone" in
-    M0|M1) ;;
+    M0|M1|M4) ;;
     *)
-        echo "gate: expected a known milestone (M0, M1), got '${milestone:-<none>}'" >&2
+        echo "gate: expected a known milestone (M0, M1, M4), got '${milestone:-<none>}'" >&2
         exit 2
         ;;
 esac
 if [ "$#" -ne 1 ]; then
-    echo "gate: usage: scripts/gate.sh M0|M1" >&2
+    echo "gate: usage: scripts/gate.sh M0|M1|M4" >&2
     exit 2
 fi
 
@@ -26,6 +26,10 @@ case "$milestone" in
     M1)
         consumers="fs-tool supervisor transformer"
         packages="csv json process rootfs shakedown testingx yaml zio"
+        ;;
+    M4)
+        consumers="remote-runner"
+        packages="ssh testingx zio"
         ;;
 esac
 
@@ -43,6 +47,9 @@ success_line_for() {
         M1:transformer)
             printf '%s' 'gate M1: PASS; streaming JSON Lines CSV and YAML with backpressure and early close'
             ;;
+        M4:remote-runner)
+            printf '%s' 'gate M4: PASS; strict host checks authentication rekey flow-control stalls and uncertain execution'
+            ;;
         *)
             echo "gate: no success line for $milestone/$1" >&2
             return 1
@@ -52,16 +59,27 @@ success_line_for() {
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/bpoz-gate-$milestone.XXXXXX")
 child_pid=
+docker_bin=
+peer_container=
+peer_port=
+keys="$work/keys"
 remove_work() {
     if ! rm -rf "$work"; then
         echo "gate: could not remove $work" >&2
         return 1
     fi
 }
+cleanup_peer() {
+    if [ -n "$peer_container" ]; then
+        "$docker_bin" rm -f "$peer_container" >/dev/null 2>&1 || :
+        peer_container=
+    fi
+}
 cleanup() {
     status=$?
     trap - EXIT INT TERM HUP QUIT
     cd "$repo" 2>/dev/null || :
+    cleanup_peer
     if ! remove_work; then
         if [ "$status" -eq 0 ]; then
             status=1
@@ -79,6 +97,7 @@ signal_cleanup() {
         wait "$child_pid" 2>/dev/null || :
         child_pid=
     fi
+    cleanup_peer
     remove_work || :
     trap - "$signal"
     kill -s "$signal" "$$"
@@ -129,6 +148,9 @@ snapshot_archive="$work/snapshot.tar"
 set -- libs vendor/zio scripts/export.py "tests/gates/$milestone" zig \
     toolchain/manifest.json toolchain/SHA256SUMS toolchain/zig.minisign.pub \
     "toolchain/$archive" "toolchain/$archive.minisig"
+if [ "$milestone" = M4 ]; then
+    set -- "$@" tests/peers/ssh
+fi
 if ! run_child git -C "$repo" archive --format=tar -o "$snapshot_archive" HEAD -- "$@"; then
     echo "gate: git archive failed" >&2
     exit 1
@@ -183,6 +205,78 @@ done
 SENTINEL_LOG="$work/sentinel.log"
 export SENTINEL_LOG
 
+setup_peer() {
+    docker_bin=$(command -v docker || :)
+    if [ -z "$docker_bin" ]; then
+        printf 'gate %s: UNAVAILABLE; docker is absent, so the pinned OpenSSH peer cannot start\n' "$milestone" >&2
+        exit 1
+    fi
+    if ! run_child "$docker_bin" info >/dev/null 2>&1; then
+        printf 'gate %s: UNAVAILABLE; the docker daemon is not reachable\n' "$milestone" >&2
+        exit 1
+    fi
+    image=bpoz71-openssh:10.2_p1-r1
+    if ! run_child "$docker_bin" image inspect "$image" >/dev/null 2>&1; then
+        if ! run_child "$docker_bin" build -f "$snapshot/tests/peers/ssh/Dockerfile.openssh" \
+            -t "$image" "$snapshot/tests/peers/ssh" > "$work/peer-build.log" 2>&1; then
+            cat "$work/peer-build.log" >&2
+            echo "gate: could not build the pinned OpenSSH image" >&2
+            exit 1
+        fi
+    fi
+
+    mkdir -p "$keys"
+    for key in host_ed25519 user_ed25519; do
+        if ! run_child "$docker_bin" run --rm --entrypoint ssh-keygen \
+            -v "$keys:/keys" "$image" -q -t ed25519 -N '' -f "/keys/$key" > "$work/keygen-$key.log" 2>&1; then
+            cat "$work/keygen-$key.log" >&2
+            echo "gate: could not generate the $key fixture" >&2
+            exit 1
+        fi
+    done
+    cp "$keys/user_ed25519.pub" "$keys/authorized_keys"
+    cat > "$keys/sshd_config" <<'CONFIG'
+Port 22
+ListenAddress 0.0.0.0
+HostKey /keys/host_ed25519
+AuthorizedKeysFile /keys/authorized_keys
+PubkeyAuthentication yes
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin yes
+StrictModes no
+LogLevel ERROR
+PrintMotd no
+KexAlgorithms mlkem768x25519-sha256,curve25519-sha256
+HostKeyAlgorithms ssh-ed25519
+Ciphers chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,aes128-gcm@openssh.com
+CONFIG
+
+    peer_container="bpoz-gate-$milestone-$$"
+    if ! run_child "$docker_bin" run -d --rm --name "$peer_container" -p 127.0.0.1::22 \
+        -v "$keys:/keys:ro" -v "$keys/sshd_config:/etc/ssh/sshd_config:ro" \
+        "$image" > "$work/peer-start.log" 2>&1; then
+        cat "$work/peer-start.log" >&2
+        echo "gate: could not start the pinned OpenSSH peer" >&2
+        exit 1
+    fi
+    attempt=0
+    while [ "$attempt" -lt 40 ]; do
+        peer_port=$("$docker_bin" port "$peer_container" 22/tcp | awk -F: 'NF > 0 { print $NF; exit }')
+        if [ -n "$peer_port" ]; then break; fi
+        attempt=$((attempt + 1))
+        sleep 1
+    done
+    if [ -z "$peer_port" ]; then
+        echo "gate: the pinned OpenSSH peer never reported a port" >&2
+        exit 1
+    fi
+    printf 'gate %s: pinned OpenSSH peer listening on 127.0.0.1:%s\n' "$milestone" "$peer_port"
+}
+if [ "$milestone" = M4 ]; then
+    setup_peer
+fi
+
 unset ZIG_LIB_DIR ZIG_EXE ZIG_LOCAL_PKG_DIR || true
 
 run_gate() {
@@ -197,6 +291,14 @@ run_gate() {
     ZIG_GLOBAL_CACHE_DIR="$cache/global"
     ZIG_LOCAL_CACHE_DIR="$cache/local"
     export ZIG_GLOBAL_CACHE_DIR ZIG_LOCAL_CACHE_DIR
+    if [ "$milestone" = M4 ]; then
+        BPOZ_M4_PEER_HOST=127.0.0.1
+        BPOZ_M4_PEER_PORT=$peer_port
+        BPOZ_M4_USER=root
+        BPOZ_M4_KEY="$keys/user_ed25519"
+        BPOZ_M4_HOST_KEY="$keys/host_ed25519.pub"
+        export BPOZ_M4_PEER_HOST BPOZ_M4_PEER_PORT BPOZ_M4_USER BPOZ_M4_KEY BPOZ_M4_HOST_KEY
+    fi
 
     profile='(version 1)(allow network-inbound (local ip "localhost:*"))(deny network-inbound)(allow network-outbound (remote ip "localhost:*"))(deny network-outbound)'
     profile="$profile"'(allow system-socket (socket-domain AF_UNIX))'
@@ -209,7 +311,11 @@ run_gate() {
     for consumer in $consumers; do
         log="$work/$label-$consumer.log"
         cd "$dir/$consumer" || exit 1
-        if run_child sandbox-exec -p "$profile" "$dir/compiler/zig" build run > "$log" 2>&1; then
+        set -- "$dir/compiler/zig" build run
+        if [ "$milestone" = M4 ]; then
+            set -- "$@" -Doptimize=ReleaseSafe
+        fi
+        if run_child sandbox-exec -p "$profile" "$@" > "$log" 2>&1; then
             cd "$previous_dir" || exit 1
             PATH=$previous_path
             export PATH

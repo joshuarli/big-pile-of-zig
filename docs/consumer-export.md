@@ -142,6 +142,34 @@ relocated run. The relocated run also denies reads of the original checkout,
 and all network egress except loopback is denied. The gate fails on any other
 success-line count, a failed run or a sentinel hit.
 
+`./scripts/gate.sh M4` (or `./zig build gate-m4`) uses the same snapshot,
+export comparison, compiler copy, sentinel, network sandbox and empty-cache
+proof. Its workspace holds the exported `ssh`, `testingx` and `zio` packages;
+`testingx` is named by `ssh`'s lazy manifest entry but its exported build exits
+before resolving it. The `remote-runner` consumer imports only `ssh` and `zio`.
+The gate starts a pinned OpenSSH 10.2 container from the committed
+`tests/peers/ssh/Dockerfile.openssh`, generates Ed25519 host and user fixtures
+inside that pinned image, and passes the mapped loopback port and fixture paths
+to the consumer through `BPOZ_M4_*` environment variables. The consumer checks the presented key against an explicit
+`SHA256:` pin and a strict `known_hosts` entry, rejects a changed pin before
+authentication, authenticates with the unencrypted OpenSSH key, runs a command
+on a manually opened session channel, proves a receive-window stall under a
+64 KiB window, and classifies a lost framed command as `submitted` while a
+locally refused command stays `not-submitted`. No replay is admitted after
+poisoning. The rekey scenario uses the exported `SshzServer` over a loopback
+socket against the same exported client: a 64 KiB key-lifetime threshold drives
+more than one key exchange, and the client rebinds the initially accepted host
+key at rekey. OpenSSH cannot serve that case because its rekey KEXINIT omits
+the strict-KEX marker, which this client requires in every negotiation. The
+M4 consumer builds in `ReleaseSafe`: a Debug build overflows the stack in the
+exported private-key parser used by that in-process server.
+
+The single success line is asserted once in both the fresh and relocated run.
+The relocated run denies reads of the original checkout, egress is denied
+except loopback, and a sentinel `PATH` fails any external fetch or SSH tool.
+A missing Docker daemon or image build failure fails the M4 gate rather than
+skipping it.
+
 ## Re-running
 
 ```
@@ -149,6 +177,7 @@ success-line count, a failed run or a sentinel hit.
 ./zig build export-check
 ./scripts/gate.sh M0
 ./scripts/gate.sh M1
+./scripts/gate.sh M4
 ```
 
-`export-check`, `gate` and `gate-m1` are all part of `./zig build verify`.
+`export-check`, `gate`, `gate-m1` and `gate-m4` are all part of `./zig build verify`.

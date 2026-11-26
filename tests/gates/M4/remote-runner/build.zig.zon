@@ -1,0 +1,11 @@
+.{
+    .name = .m4_remote_runner_gate_consumer,
+    .version = "0.0.0",
+    .fingerprint = 0xc3624b44e0973c96,
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{
+        .ssh = .{ .path = "../packages/ssh" },
+        .zio = .{ .path = "../packages/zio" },
+    },
+    .paths = .{ "build.zig", "build.zig.zon", "src" },
+}

@@ -35,6 +35,8 @@ child process.
 ./zig build gate
 ./scripts/gate.sh M1
 ./zig build gate-m1
+./scripts/gate.sh M4
+./zig build gate-m4
 ./zig build offline-check
 VERIFY_EXECUTION=native ./zig build verify
 (cd libs/tls/conformance && ../../../zig build tls12-client -Dcrypto=native)
@@ -99,9 +101,28 @@ spawns under descriptor pressure; `transformer` reads JSON Lines, CSV and YAML
 through a chunked reader, delivers records before a later malformed one and
 closes early. Each consumer must print its one success line exactly once in
 both the fresh and relocated run. Unknown milestone arguments exit 2.
-`verify` invokes the offline gate and both milestone gates as part of the full
-run; `gate` and `gate-m1` record their build jobs in `results.json` like the
-other lanes.
+`./scripts/gate.sh M4` (or `./zig build gate-m4`) runs the M4 gate with the
+same snapshot isolation, sentinel, sandbox and fresh/relocated cache proof. It
+copies the exported `ssh`, `testingx` and `zio` packages into the consumer
+workspace. The single `remote-runner` consumer under `tests/gates/M4/` uses the
+exported client over loopback against a pinned OpenSSH 10.2 container started
+by the gate from `tests/peers/ssh/Dockerfile.openssh`. The peer address, user
+and fixture paths reach the consumer through `BPOZ_M4_*` environment variables.
+It rejects a changed host key, accepts the exact `SHA256:` pin and
+`known_hosts` entry, authenticates with an explicit Ed25519 key, stalls a
+transfer under a small channel window, and separates a not-submitted command
+from a submitted one that poisons its session after the transport is lost.
+Rekey is driven against an in-process `SshzServer` from the same exported
+package over a loopback socket: OpenSSH does not send the strict-KEX marker on
+a rekey KEXINIT, which the strict client rejects by design. The M4 consumer is
+built with `-Doptimize=ReleaseSafe`; a Debug build overflows the stack in the
+exported private-key parser used by the in-process server. The consumer must
+print its success line exactly once in both the fresh and relocated run. A
+missing Docker daemon is reported as unavailable and fails the M4 gate rather
+than skipping it.
+`verify` invokes the offline gate and all three milestone gates as part of the
+full run; `gate`, `gate-m1` and `gate-m4` record their build jobs in
+`results.json` like the other lanes.
 The TLS interop tests require an OpenSSL executable supporting the tested
 TLS 1.3 suites and groups on `PATH`, alongside the development libraries
 located by `pkg-config`.
