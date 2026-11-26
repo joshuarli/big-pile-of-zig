@@ -2,9 +2,31 @@ const std = @import("std");
 
 const process = @import("root.zig");
 const testing = std.testing;
+const c = std.c;
 
 fn timeout(ms: u64) std.Io.Timeout {
     return .{ .duration = .{ .raw = .fromMilliseconds(@intCast(ms)), .clock = .awake } };
+}
+
+const cleanup_budget_ns: u64 = 100 * std.time.ns_per_ms;
+
+fn bulk(alloc: std.mem.Allocator, len: usize) ![]u8 {
+    const bytes = try alloc.alloc(u8, len);
+    errdefer alloc.free(bytes);
+    for (bytes, 0..) |*byte, index| byte.* = @truncate(index *% 31);
+    return bytes;
+}
+
+fn fdOpen(fd: c_int) bool {
+    return c.fcntl(fd, c.F.GETFD) >= 0;
+}
+
+fn openFdCount() usize {
+    var count: usize = 0;
+    for (0..256) |index| {
+        if (fdOpen(@intCast(index))) count += 1;
+    }
+    return count;
 }
 
 test "spawn reports exit status and captured streams" {
@@ -40,4 +62,87 @@ test "failed spawn returns a typed error and leaves no child" {
         .argv = &.{"/definitely/not/a/real/program"},
     });
     try testing.expectError(error.FileNotFound, result);
+}
+
+test "a deadline bounds an exchange with a child that never reads stdin" {
+    const io = testing.io;
+    const input = try bulk(testing.allocator, 1 << 20);
+    defer testing.allocator.free(input);
+    var child = try process.Child.spawn(testing.allocator, io, .{
+        .argv = &.{ "sleep", "3" },
+        .stdin = .pipe,
+        .stdout = .pipe,
+        .stderr = .ignore,
+    });
+    defer child.deinit(io);
+
+    const started = std.Io.Clock.awake.now(io).nanoseconds;
+    var output = try child.exchange(testing.allocator, io, input, .{ .timeout = timeout(100) });
+    defer output.deinit(testing.allocator);
+    const elapsed: u64 = @intCast(std.Io.Clock.awake.now(io).nanoseconds - started);
+    std.debug.print("process deadline: {d} ms\n", .{elapsed / std.time.ns_per_ms});
+    try testing.expect(output.timed_out);
+    try testing.expect(elapsed < 100 * std.time.ns_per_ms + cleanup_budget_ns);
+}
+
+test "an early stdin close settles the writer without a write error" {
+    const io = testing.io;
+    const input = try bulk(testing.allocator, 1 << 20);
+    defer testing.allocator.free(input);
+    var child = try process.Child.spawn(testing.allocator, io, .{
+        .argv = &.{ "/bin/sh", "-c", "exit 0" },
+        .stdin = .pipe,
+        .stdout = .pipe,
+        .stderr = .ignore,
+    });
+    defer child.deinit(io);
+
+    const started = std.Io.Clock.awake.now(io).nanoseconds;
+    var output = try child.exchange(testing.allocator, io, input, .{ .timeout = timeout(2000) });
+    defer output.deinit(testing.allocator);
+    const elapsed: u64 = @intCast(std.Io.Clock.awake.now(io).nanoseconds - started);
+    try testing.expect(!output.timed_out);
+    try testing.expectEqual(process.Term{ .exited = 0 }, output.term);
+    try testing.expect(elapsed < 5 * cleanup_budget_ns);
+}
+
+test "exchange writes all input when no output pipes are captured" {
+    const io = testing.io;
+    var child = try process.Child.spawn(testing.allocator, io, .{
+        .argv = &.{ "/bin/sh", "-c", "wc -c | tr -d ' ' | grep -qx 5" },
+        .stdin = .pipe,
+        .stdout = .ignore,
+        .stderr = .ignore,
+    });
+    defer child.deinit(io);
+    var output = try child.exchange(testing.allocator, io, "hello", .{ .timeout = timeout(2000) });
+    defer output.deinit(testing.allocator);
+    try testing.expectEqual(process.Term{ .exited = 0 }, output.term);
+    try testing.expect(!output.timed_out);
+}
+
+test "allocation failure after worker creation settles descriptors and worker" {
+    const io = testing.io;
+    const input = try bulk(testing.allocator, 1 << 20);
+    defer testing.allocator.free(input);
+    const baseline = openFdCount();
+    var child = try process.Child.spawn(testing.allocator, io, .{
+        .argv = &.{ "sleep", "3" },
+        .stdin = .pipe,
+        .stdout = .pipe,
+        .stderr = .ignore,
+    });
+    defer child.deinit(io);
+    const stdin_fd = child.stdin.?.handle;
+    const stdout_fd = child.stdout.?.handle;
+
+    var failing_state = std.testing.FailingAllocator.init(testing.allocator, .{ .fail_index = 0 });
+    const failing = failing_state.allocator();
+    try testing.expectError(error.OutOfMemory, child.exchange(failing, io, input, .{ .timeout = timeout(2000) }));
+
+    try testing.expect(!fdOpen(stdin_fd));
+    try testing.expect(!fdOpen(stdout_fd));
+    try testing.expectEqual(baseline, openFdCount());
+    try testing.expect(failing_state.has_induced_failure);
+    try testing.expectEqual(@as(usize, 0), failing_state.allocated_bytes);
 }
