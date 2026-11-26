@@ -302,7 +302,7 @@ pub const Stream = struct {
                 s.eof = true;
                 break;
             }
-            if (s.buffer.items.len + count > s.options.max_input_bytes) return error.Limit;
+            if (count > s.options.max_input_bytes - s.buffer.items.len) return error.Limit;
             try s.buffer.appendSlice(s.arena.child_allocator, chunk[0..count]);
             cut = try findCut(s.arena.allocator(), s.buffer.items[0..lastBreak(s.buffer.items)]);
         }
@@ -397,7 +397,8 @@ fn writeIndent(w: *std.Io.Writer, indent: usize) std.Io.Writer.Error!void {
     while (i < indent) : (i += 1) try w.writeByte(' ');
 }
 
-fn writeValue(allocator: Allocator, w: *std.Io.Writer, value: Value, indent: usize) Error!void {
+fn writeValue(allocator: Allocator, w: *std.Io.Writer, value: Value, indent: usize, depth: usize) Error!void {
+    if (depth > 128) return error.Limit;
     switch (value) {
         .null => try w.writeAll("null"),
         .bool => |b| try w.writeAll(if (b) "true" else "false"),
@@ -419,9 +420,9 @@ fn writeValue(allocator: Allocator, w: *std.Io.Writer, value: Value, indent: usi
                 try w.writeAll("- ");
                 if (isCollection(item)) {
                     try w.writeByte('\n');
-                    try writeValue(allocator, w, item, indent + 2);
+                    try writeValue(allocator, w, item, indent + 2, depth + 1);
                 } else {
-                    try writeValue(allocator, w, item, indent + 2);
+                    try writeValue(allocator, w, item, indent + 2, depth + 1);
                     try w.writeByte('\n');
                 }
             }
@@ -437,10 +438,10 @@ fn writeValue(allocator: Allocator, w: *std.Io.Writer, value: Value, indent: usi
                 try w.writeByte(':');
                 if (isCollection(pair.value)) {
                     try w.writeByte('\n');
-                    try writeValue(allocator, w, pair.value, indent + 2);
+                    try writeValue(allocator, w, pair.value, indent + 2, depth + 1);
                 } else {
                     try w.writeByte(' ');
-                    try writeValue(allocator, w, pair.value, indent + 2);
+                    try writeValue(allocator, w, pair.value, indent + 2, depth + 1);
                     try w.writeByte('\n');
                 }
             }
@@ -451,7 +452,7 @@ fn writeValue(allocator: Allocator, w: *std.Io.Writer, value: Value, indent: usi
 /// Writes one XSH-shaped YAML document. Unsupported values fail rather than
 /// losing information the interpreter would have preserved.
 pub fn encode(allocator: Allocator, value: Value, writer: *std.Io.Writer) Error!void {
-    try writeValue(allocator, writer, value, 0);
+    try writeValue(allocator, writer, value, 0, 0);
 }
 
 pub fn encodeAlloc(allocator: Allocator, value: Value) Error![]u8 {
