@@ -17,6 +17,7 @@
     .paths = .{
         "build.zig",
         "build.zig.zon",
+        "donor",
         "src",
         "LICENSE",
         "THIRD_PARTY.md",

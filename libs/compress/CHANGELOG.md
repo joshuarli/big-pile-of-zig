@@ -18,6 +18,9 @@ All notable changes to compress are recorded here. The format follows
 - `zstd.encode.WideLevel`, `WideOptions` and `compressWide` cover XSH's
   -131072..22 scale with default 6. Every level selects a distinct parameter
   row; the wide encoder uses the fast scan and does not take dictionaries.
+- `compress.xz` and `compress.lzma`: XZ levels 0–9 with checks, filter
+  chains, multi-block and concatenated streams, and LZMA/LZMA2 raw and
+  `.lzma` streams. Each codec has whole-buffer and resumable forms.
 
 ### Changed
 

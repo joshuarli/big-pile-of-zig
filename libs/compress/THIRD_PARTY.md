@@ -119,6 +119,17 @@ and dependency with a license that is not ours.
   design in Zig std's `std.compress.flate` (MIT) is studied, not copied
   (absolute wrapping positions).
 
+- `src/lzma/`, `src/xz/`: ports of `pedronaugusto/warp` (MIT)
+  `src/lzma.zig`, `src/lzma/`, `src/xz.zig`, `src/xz/`, the shared match
+  finder, the captured corpora and the input generator at `3e4b013`, with
+  Zig 0.17.1 spelling and the workspace and unknown-check rules described
+  in `src/xz/README.md`. Attribution: Copyright 2026 Pedro Augusto,
+  https://github.com/pedronaugusto/warp.
+- `donor/aegis/`: vendored snapshot of `pedronaugusto/aegis` (MIT)
+  `4739dcc`, used by the ported codecs for bounded buffers, allocation
+  parts, byte units and typestate machines. Attribution: Copyright 2026
+  Pedro Augusto, https://github.com/pedronaugusto/aegis.
+
 ## Vendored specs (`docs/specs/`)
 
 Verbatim spec text, fetched once with provenance recorded in the directory

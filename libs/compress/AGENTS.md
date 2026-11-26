@@ -93,6 +93,25 @@ it before you change a kernel or make a performance claim.
   corpus; `bench.zig` the local benchmark; `oracle.zig` behind `just brotli-oracle`;
   `fuzz.zig` the targets; `probe32.zig` the 32-bit proof probe
   (`just check-32`). API: `src/brotli/README.md`.
+- `src/lzma/`: raw LZMA/LZMA2 and `.lzma`, ported from warp's core and
+  shared match finder. `root.zig` is the namespace; `Compressor.zig` and
+  `Compress.zig` write, `Decompressor.zig` and `Decompress.zig` read,
+  `Diagnostic.zig` names refusals, and `range.zig`, `decode.zig`,
+  `encode.zig` and `optimum.zig` are the coder. `src/lzma/README.md` is the
+  user contract.
+- `src/xz/`: the `.xz` container over LZMA2. `format.zig` reads and writes
+  headers, indexes and footers; `filter.zig` and `FilterReader.zig` carry
+  Delta and the branch converters; `crc64xz.zig` and `checksum.zig` are the
+  checks; `corpus.zig` and
+  `testdata/` replay a base64 subset of warp's liblzma and 7-Zip corpora;
+  `golden.zig` holds those verdicts, `contract_test.zig` replays the XSH
+  cases nested under `tests/xsh-contract/compress/concat/xz-cases`, and
+  `oracle.zig` drives `xz -dc` in both directions. `src/xz/README.md` is
+  the user contract. The XSH cases are nested one level below the
+  existing `compress/concat` case because the shared pilot enumerates only
+  case directories directly under `tests/xsh-contract/<lib>` and knows a
+  fixed set of compress case names; `scripts/xsh-oracle.sh` records them by
+  explicit path and `contract_test.zig` replays them.
 - `src/internal/`: the codec-agnostic shares (plan, "Architecture"): the
   sentinel test machinery, the reader lifecycle + generated reader vtable
   entries, the shared writer machinery (the generated `Io.Writer` entries

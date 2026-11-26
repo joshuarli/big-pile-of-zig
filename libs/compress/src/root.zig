@@ -23,6 +23,12 @@ pub const flate = @import("flate/root.zig");
 /// buffers, no heap allocation. API: `src/gzip/README.md`. Format:
 /// docs/specs/rfc1952-gzip.txt.
 pub const gzip = @import("gzip/root.zig");
+/// LZMA and LZMA2 raw streams and `.lzma` files, read as liblzma reads
+/// them and written with its presets. API: `src/lzma/README.md`.
+pub const lzma = @import("lzma/root.zig");
+/// `.xz` streams of LZMA2 blocks: checks, filter chains, indexes and
+/// concatenated members. API: `src/xz/README.md`.
+pub const xz = @import("xz/root.zig");
 /// Snappy blocks: `encode.compressBlock` and `decode.decompressBlock` over
 /// caller-owned buffers, and a streaming `Reader` and `Writer` over a
 /// length-prefixed framing of this package's own. No heap allocation. API:
@@ -46,6 +52,8 @@ test {
     _ = flate;
     _ = snappy;
     _ = gzip;
+    _ = lzma;
+    _ = xz;
     _ = zlib;
     _ = zstd;
     // The consumer surface, spelled the way a consumer spells it: names are
