@@ -23,9 +23,18 @@ cancellation and terminal completion; protocol work lives in callbacks.
 - A phase registers a descriptor or buffer with `Operation.registerResource`.
   The runtime releases it exactly once, even when the phase finishes after its
   operation completed and stopped waiting for it.
-- `Counters` exposes task, timer, resource and completion activity.
-  `Runtime.quiesce(io)` waits until the tasks and timers owned by admitted work
-  have drained, so cleanup can be checked after a terminal completion.
+- `Counters` exposes task, timer, resource, completion and reclamation
+  activity. A `Handle` owns one completed result until `Runtime.retire`;
+  repeated `wait` calls observe the same result while that ownership is valid,
+  and a retired or reclaimed handle reports `error.InvalidHandle`. An
+  operation is reclaimed only after its terminal completion, callbacks,
+  timers and race tasks have drained, so storage tracks live or deliberately
+  retained ownership rather than total history.
+- `Runtime.quiesce(io)` reclaims retired, drained operations and waits for
+  outstanding work and timers. `Runtime.quiesceResult(io)` performs the same
+  work and reports `.drained` with the reclaimed count, `.incomplete` with
+  retained counts while valid handles remain, or `.timed_out` with live work
+  counts when the polling budget expires.
 - `bounded` holds the ported zurl read limits: a stall deadline on a fill, a
   maximum line length, and an exact byte count with a short-stream error.
   `tcp.Pipeline` supplies real DNS, connect, handshake and transfer phases.
@@ -52,6 +61,9 @@ cancellation and terminal completion; protocol work lives in callbacks.
 - XSH's `NetRuntime` owns its transport driver, file lane and evaluator-facing
   `NetJob` values. This library exposes phases over `std.Io` and leaves job
   values, trace buffers and file staging to the caller.
+- XSH's `NetJob` values are evaluator-owned without an explicit retirement
+  step. Here a `Handle` is an ownership token: the caller retires it to allow
+  reclamation, and a stale handle cannot read a reclaimed result.
 - XSH's per-phase flags (`dns_timeout`, `connect_timeout`, `tls_timeout`,
   `headers_timeout`, `body_idle_timeout`) narrow distinct waits. Here one
   deadline spans the whole operation, and `bounded.stallTimeout` narrows a

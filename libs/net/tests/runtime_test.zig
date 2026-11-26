@@ -97,7 +97,16 @@ test "a deadline in dns completes exactly once and releases all counters" {
     try testing.expectEqual(@as(usize, 0), snap.admitted);
     try testing.expectEqual(@as(usize, 0), snap.active);
     try testing.expectEqual(@as(usize, 0), snap.pending);
-    rt.quiesce(io);
+    switch (rt.quiesceResult(io)) {
+        .incomplete => |pending| try testing.expectEqual(@as(usize, 1), pending.retained),
+        else => return error.UnexpectedQuiesce,
+    }
+    try testing.expect(rt.retire(io, handle));
+    switch (rt.quiesceResult(io)) {
+        .drained => {},
+        else => return error.UnexpectedQuiesce,
+    }
+    try testing.expectEqual(@as(usize, 1), rt.counters.reclaimedCount());
     try testing.expectEqual(@as(usize, 0), rt.counters.liveTasks());
     try testing.expectEqual(@as(usize, 0), rt.counters.liveTimers());
     try testing.expectEqual(@as(usize, 0), rt.counters.liveResources());
@@ -133,7 +142,11 @@ test "cancellation is observed in each phase" {
         rt.cancel(io, handle);
         try expectFailure(rt.wait(io, handle), error.Canceled);
         try testing.expectEqual(@as(usize, 1), rt.counters.completionCount());
-        rt.quiesce(io);
+        try testing.expect(rt.retire(io, handle));
+        switch (rt.quiesceResult(io)) {
+            .drained => {},
+            else => return error.UnexpectedQuiesce,
+        }
         try testing.expectEqual(@as(usize, 0), rt.counters.liveTimers());
         try testing.expectEqual(@as(usize, 0), rt.snapshot(io).admitted);
     }
@@ -152,6 +165,12 @@ test "a connection registered after cancellation is closed exactly once" {
     ctx.gates[1].open(io);
     try testing.expectEqual(@as(usize, 1), ctx.closed.load(.monotonic));
     try testing.expectEqual(@as(usize, 0), rt.counters.liveResources());
+    try testing.expect(rt.retire(io, handle));
+    switch (rt.quiesceResult(io)) {
+        .drained => {},
+        else => return error.UnexpectedQuiesce,
+    }
+    try testing.expectEqual(@as(usize, 0), rt.snapshot(io).retained_operations);
 }
 
 test "active and pending admission bounds reject excess work and recover" {
@@ -288,4 +307,109 @@ test "the tcp pipeline completes DNS, connect, handshake and transfer" {
     try expectOk(rt.wait(io, handle));
     try testing.expectEqualStrings("hello", pipeline.received.?);
     try testing.expectEqual(@as(usize, 0), rt.counters.liveResources());
+}
+
+var inert_ctx: u8 = 0;
+
+fn inertPhase(op: *net.Operation, io: Io) net.PhaseError!void {
+    _ = op;
+    _ = io;
+}
+
+fn inertSteps() net.Steps {
+    return .{
+        .ctx = &inert_ctx,
+        .dns = inertPhase,
+        .connect = inertPhase,
+        .handshake = inertPhase,
+        .transfer = inertPhase,
+    };
+}
+
+test "1000 sequential operations retain only live or retired-but-undrained state" {
+    const io = testing.io;
+    var rt = net.Runtime.init(testing.allocator, .{ .max_active = 1, .max_pending = 0 });
+    defer rt.deinit(io);
+
+    const retained_before = rt.snapshot(io).retained_operations;
+    std.debug.print("BPOZ-77 retained before: {d}\n", .{retained_before});
+    var peak: usize = 0;
+    for (0..1000) |_| {
+        const handle = try rt.submit(io, inertSteps(), .none);
+        try expectOk(rt.wait(io, handle));
+        try testing.expect(rt.retire(io, handle));
+        const retained = rt.snapshot(io).retained_operations;
+        peak = @max(peak, retained);
+        try testing.expect(retained <= 16);
+    }
+    const quiesced = rt.quiesceResult(io);
+    const retained_after = rt.snapshot(io).retained_operations;
+    std.debug.print("BPOZ-77 retained after: {d}, peak: {d}, reclaimed: {d}\n", .{
+        retained_after,
+        peak,
+        rt.counters.reclaimedCount(),
+    });
+
+    try testing.expectEqual(@as(usize, 0), retained_before);
+    try testing.expectEqual(@as(usize, 0), retained_after);
+    try testing.expectEqual(@as(usize, 1000), rt.counters.reclaimedCount());
+    switch (quiesced) {
+        .drained => {},
+        else => return error.UnexpectedQuiesce,
+    }
+}
+
+test "repeated waits stay valid until the handle is retired" {
+    const io = testing.io;
+    var ctx: PhaseCtx = .{};
+    ctx.openAll(io);
+    var rt = net.Runtime.init(testing.allocator, .{ .max_active = 1, .max_pending = 0 });
+    defer rt.deinit(io);
+
+    const handle = try rt.submit(io, ctx.steps(), .none);
+    try expectOk(rt.wait(io, handle));
+    try expectOk(rt.wait(io, handle));
+    switch (rt.quiesceResult(io)) {
+        .incomplete => |pending| try testing.expectEqual(@as(usize, 1), pending.retained),
+        else => return error.UnexpectedQuiesce,
+    }
+    try expectOk(rt.wait(io, handle));
+    try testing.expect(rt.retire(io, handle));
+    try testing.expect(!rt.retire(io, handle));
+    try expectFailure(rt.wait(io, handle), error.InvalidHandle);
+    rt.cancel(io, handle);
+    switch (rt.quiesceResult(io)) {
+        .drained => {},
+        else => return error.UnexpectedQuiesce,
+    }
+    try testing.expectEqual(@as(usize, 1), rt.counters.reclaimedCount());
+}
+
+test "quiesce reports incomplete work and an explicit timeout" {
+    const io = testing.io;
+    var ctx: PhaseCtx = .{};
+    var rt = net.Runtime.init(testing.allocator, .{ .max_active = 1, .max_pending = 0 });
+    defer rt.deinit(io);
+
+    const handle = try rt.submit(io, ctx.steps(), .none);
+    ctx.gates[0].entered.wait(io) catch {};
+    switch (rt.quiesceResult(io)) {
+        .timed_out => |pending| {
+            try testing.expect(pending.live_tasks >= 1);
+            try testing.expectEqual(@as(usize, 1), pending.retained);
+        },
+        else => return error.UnexpectedQuiesce,
+    }
+
+    ctx.openAll(io);
+    switch (rt.quiesceResult(io)) {
+        .incomplete => |pending| try testing.expectEqual(@as(usize, 1), pending.retained),
+        else => return error.UnexpectedQuiesce,
+    }
+    try testing.expect(rt.retire(io, handle));
+    switch (rt.quiesceResult(io)) {
+        .drained => {},
+        else => return error.UnexpectedQuiesce,
+    }
+    try testing.expectEqual(@as(usize, 0), rt.snapshot(io).retained_operations);
 }
