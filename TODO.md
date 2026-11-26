@@ -93,15 +93,6 @@ Next: 73
 - **Fix with:** reference-parity
 - **Effort:** M
 
-### BPOZ-56 · P3 · Verified, budgeted, rooted archive extraction is missing
-
-- **Area:** XSH campaign M2
-- **Where:** xsh@88c37ad:crates/xsh-archive/src/extract.rs; xsh@88c37ad:crates/xsh-archive/src/budget.rs; xsh@88c37ad:tests/xsh/stdlib/archive.xsh
-- **Problem:** XSH extracts into private staging and publishes only after the archive and its outer decoder both validate, under entry, output and index budgets, with cancellation. hold's extractor publishes before validation finishes.
-- **Recommendation:** Add extraction to libs/archive on libs/rootfs staging and publication. Acceptance: a corrupt final TAR trailer and a bad outer gzip checksum each leave the destination unchanged; every budget fails closed; cancellation at every fault site leaves no published entries; ported archive cases pass.
-- **Fix with:** reference-parity
-- **Effort:** L
-
 ### BPOZ-57 · P3 · Codecs lack independent differential fuzzing
 
 - **Area:** XSH campaign M2
