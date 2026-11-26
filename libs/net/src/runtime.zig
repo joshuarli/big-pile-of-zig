@@ -47,7 +47,6 @@ pub const Operation = struct {
     cancel_event: Io.Event = .unset,
     terminal: std.atomic.Value(bool) = .init(false),
     resource: std.atomic.Value(?*anyopaque) = .init(null),
-    resource_released: std.atomic.Value(bool) = .init(false),
     active_slot: bool = false,
 
     /// Registers a resource created by a phase. A registration made after
@@ -155,7 +154,7 @@ pub const Runtime = struct {
         var it = self.operations.iterator();
         while (it.next()) |entry| {
             entry.value_ptr.*.cancel_event.set(io);
-            self.finish(entry.value_ptr.*, io, .{ .failed = .Canceled });
+            self.finish(entry.value_ptr.*, io, .{ .failed = error.Canceled });
         }
         self.group.cancel(io);
         it = self.operations.iterator();
@@ -168,11 +167,15 @@ pub const Runtime = struct {
     /// admission queue cannot extend the operation's lifetime.
     pub fn submit(self: *Runtime, io: Io, steps: Steps, deadline: Io.Timeout) Failure!Handle {
         self.mutex.lockUncancelable(io);
-        defer self.mutex.unlock(io);
-        if (self.admitted >= self.config.max_active + self.config.max_pending)
+        if (self.admitted >= self.config.max_active + self.config.max_pending) {
+            self.mutex.unlock(io);
             return error.AdmissionRejected;
+        }
 
-        const op = self.allocator.create(Operation) catch return error.OutOfMemory;
+        const op = self.allocator.create(Operation) catch {
+            self.mutex.unlock(io);
+            return error.OutOfMemory;
+        };
         op.* = .{
             .id = self.next_id,
             .runtime = self,
@@ -182,29 +185,42 @@ pub const Runtime = struct {
             .completion = .{ .id = self.next_id },
         };
         self.operations.put(op.id, op) catch {
+            self.mutex.unlock(io);
             self.allocator.destroy(op);
             return error.OutOfMemory;
         };
         self.next_id += 1;
         self.admitted += 1;
         self.pending += 1;
-        self.group.async(io, runOperation, .{ self, op });
-        return .{ .id = op.id, .completion = &op.completion, .op = op };
+        const handle = Handle{ .id = op.id, .completion = &op.completion, .op = op };
+        self.mutex.unlock(io);
+        self.group.async(io, runOperation, .{ self, op, io });
+        return handle;
     }
 
     /// Requests cancellation in the current phase. Idempotent: only the first
     /// terminal writer is observed by the caller.
     pub fn cancel(self: *Runtime, io: Io, handle: Handle) void {
         handle.op.cancel_event.set(io);
-        self.finish(handle.op, io, .{ .failed = .Canceled });
+        self.finish(handle.op, io, .{ .failed = error.Canceled });
     }
 
     /// Blocks until the operation has completed. Repeated waits observe the
     /// same terminal result.
     pub fn wait(self: *Runtime, io: Io, handle: Handle) Result {
         _ = self;
-        handle.completion.event.wait(io) catch return .{ .failed = .Canceled };
+        handle.completion.event.wait(io) catch return .{ .failed = error.Canceled };
         return handle.completion.result;
+    }
+
+    /// Waits until every work and timer task owned by admitted operations has
+    /// finished. A terminal completion is announced before its race is drained,
+    /// so this is the way to observe full cleanup.
+    pub fn quiesce(self: *Runtime, io: Io) void {
+        for (0..200) |_| {
+            if (self.counters.liveTasks() == 0 and self.counters.liveTimers() == 0) return;
+            (Io.Timeout{ .duration = .{ .raw = .fromMilliseconds(1), .clock = .awake } }).sleep(io) catch return;
+        }
     }
 
     pub fn snapshot(self: *Runtime, io: Io) Snapshot {
@@ -227,22 +243,23 @@ pub const Runtime = struct {
         _ = self.counters.completions.fetchAdd(1, .monotonic);
 
         self.releaseResource(op, io);
-        op.completion.event.set(io);
 
         self.mutex.lockUncancelable(io);
+        var return_permit = false;
         if (op.active_slot) {
             self.active -= 1;
             op.active_slot = false;
-            self.permits.post(io);
+            return_permit = true;
         } else {
             self.pending -= 1;
         }
         self.admitted -= 1;
         self.mutex.unlock(io);
+        if (return_permit) self.permits.post(io);
+        op.completion.event.set(io);
     }
 
     fn releaseResource(self: *Runtime, op: *Operation, io: Io) void {
-        if (op.resource_released.swap(true, .acq_rel)) return;
         if (op.resource.swap(null, .acq_rel)) |resource| self.releaseOne(op, io, resource);
     }
 
@@ -263,29 +280,32 @@ pub const Runtime = struct {
         var race: Io.Select(Race) = .init(io, &results);
 
         race.concurrent(.work, workTask, .{ self, op, io }) catch {
-            self.finish(op, io, .{ .failed = .ConcurrencyUnavailable });
+            self.finish(op, io, .{ .failed = error.ConcurrencyUnavailable });
             return;
         };
-        race.concurrent(.deadline, deadlineTask, .{ self, op, io }) catch {
-            self.finish(op, io, .{ .failed = .ConcurrencyUnavailable });
+        // An unbounded operation must not race a clock: a `.none` sleep is a
+        // cancellation point, not a deadline, and a spurious wake would end
+        // work the caller deliberately left unbounded.
+        if (op.deadline != .none) race.concurrent(.deadline, deadlineTask, .{ self, op, io }) catch {
+            self.finish(op, io, .{ .failed = error.ConcurrencyUnavailable });
             drain(&race);
             return;
         };
         race.concurrent(.cancel, cancelTask, .{ op, io }) catch {
-            self.finish(op, io, .{ .failed = .ConcurrencyUnavailable });
+            self.finish(op, io, .{ .failed = error.ConcurrencyUnavailable });
             drain(&race);
             return;
         };
 
         const first = race.await() catch {
-            self.finish(op, io, .{ .failed = .Canceled });
+            self.finish(op, io, .{ .failed = error.Canceled });
             drain(&race);
             return;
         };
         switch (first) {
             .work => {},
-            .deadline => self.finish(op, io, .{ .failed = .OperationTimedOut }),
-            .cancel => self.finish(op, io, .{ .failed = .Canceled }),
+            .deadline => self.finish(op, io, .{ .failed = error.OperationTimedOut }),
+            .cancel => self.finish(op, io, .{ .failed = error.Canceled }),
         }
         drain(&race);
     }
@@ -344,12 +364,12 @@ pub const Runtime = struct {
 
     fn mapError(err: PhaseError) Failure {
         return switch (err) {
-            error.DnsFailed => .DnsFailed,
-            error.ConnectFailed => .ConnectFailed,
-            error.HandshakeFailed => .HandshakeFailed,
-            error.TransferFailed => .TransferFailed,
-            error.OperationTimedOut => .OperationTimedOut,
-            error.Canceled => .Canceled,
+            error.DnsFailed => error.DnsFailed,
+            error.ConnectFailed => error.ConnectFailed,
+            error.HandshakeFailed => error.HandshakeFailed,
+            error.TransferFailed => error.TransferFailed,
+            error.OperationTimedOut => error.OperationTimedOut,
+            error.Canceled => error.Canceled,
         };
     }
 };
