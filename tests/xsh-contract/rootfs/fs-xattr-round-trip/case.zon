@@ -1,0 +1,6 @@
+.{
+    .origin = "tests/xsh/stdlib/fs_xattr.xsh::test_xattrs_round_trip_binary_and_empty_values_with_strict_modes",
+    .effects = .{
+        "effects/observed.txt",
+    },
+}

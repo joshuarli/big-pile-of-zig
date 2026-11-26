@@ -1,0 +1,6 @@
+.{
+    .origin = "tests/fs_transfer/metadata.rs::metadata_preserves_xattrs_acl_mode_and_timestamps",
+    .effects = .{
+        "effects/observed.txt",
+    },
+}

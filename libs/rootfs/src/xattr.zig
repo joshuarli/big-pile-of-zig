@@ -26,6 +26,7 @@ pub const Error = error{
     TooLarge,
     NotFound,
     PathAlreadyExists,
+    InvalidMode,
     InvalidName,
     InvalidPath,
     Changed,
@@ -438,6 +439,20 @@ pub fn set(target: Target, name: []const u8, value: []const u8, mode: Mode, opts
     if (value.len > opts.max_value_len) return error.TooLarge;
     var nbuf: [names.native_buf_len]u8 = undefined;
     return target.write(try nativeName(name, opts, &nbuf), value, mode);
+}
+
+/// XSH accepts the mode as a string. Unknown spellings are refused before any
+/// syscall, so a caller cannot accidentally fall back to an upsert.
+pub fn setWithModeName(target: Target, name: []const u8, value: []const u8, mode_name: []const u8, opts: Options) Error!void {
+    const mode: Mode = if (std.mem.eql(u8, mode_name, "upsert"))
+        .upsert
+    else if (std.mem.eql(u8, mode_name, "create"))
+        .create
+    else if (std.mem.eql(u8, mode_name, "replace"))
+        .replace
+    else
+        return error.InvalidMode;
+    return set(target, name, value, mode, opts);
 }
 
 pub fn remove(target: Target, name: []const u8, opts: Options) Error!void {
