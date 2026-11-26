@@ -66,15 +66,6 @@ Next: 73
 - **Fix with:** reference-parity
 - **Effort:** M
 
-### BPOZ-47 · P2 · Calendar, time zone, locale and numeric formatting adapters are missing
-
-- **Area:** XSH campaign M1
-- **Where:** xsh@88c37ad:src/modules/time.rs; xsh@88c37ad:src/modules/time_calendar_tests.rs; xsh@88c37ad:src/modules/locale.rs; xsh@88c37ad:src/modules/numeric.rs; xsh@88c37ad:tests/xsh/stdlib/time.xsh; xsh@88c37ad:tests/xsh/stdlib/locale.xsh; xsh@88c37ad:tests/xsh/stdlib/numeric.xsh; rockorager/zeit@da33636
-- **Problem:** XSH formats and parses dates with time zones, uses host locale behavior and formats long-double values through platform interfaces.
-- **Recommendation:** Create libs/datetime from zeit with explicit host adapters for locale, mktime and long-double formatting. Acceptance: time_calendar_tests cases are ported and pass, and ported time, locale and numeric cases pass on macOS and Linux.
-- **Fix with:** reference-parity
-- **Effort:** M
-
 ### BPOZ-50 · P2 · No external conformance drivers run the same checks against Rust XSH and Zig consumers
 
 - **Area:** XSH campaign M1
