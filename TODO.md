@@ -138,15 +138,6 @@ Next: 73
 - **Fix with:** reference-parity
 - **Effort:** M
 
-### BPOZ-41 · P2 · No regex engine matches XSH's regex-lite text semantics
-
-- **Area:** XSH campaign M1
-- **Where:** xsh@88c37ad:src/modules/regex.rs; xsh@88c37ad:third_party/regex-lite; xsh@88c37ad:tests/xsh/stdlib/regex.xsh; xsh@88c37ad:tests/xsh/regex-literals.xsh; zoptia/zoptia0regex@a8127d6:test; pedronaugusto/spectra@70a5326:src/regex_suite_test.zig
-- **Problem:** XSH's text regex follows Rust regex-lite: its syntax, UTF-8 and ASCII rules, captures, empty matches, replacement syntax and errors. Neither donor matches it as is.
-- **Recommendation:** Import both candidates into .work, run each against regex-lite's own test corpus plus ported XSH cases, and record the pass counts in the commit. Import the better one as libs/regex and adapt it until all ported cases pass. Acceptance: ported regex cases pass and the engine's resource limits reject a pathological pattern within a bound.
-- **Fix with:** reference-parity
-- **Effort:** L
-
 ### BPOZ-42 · P2 · No byte-oriented POSIX BRE and ERE engine matches XSH
 
 - **Area:** XSH campaign M1
