@@ -130,6 +130,18 @@ namespaces and accepts the dotted name directly. The consumer sets it on the
 source file and reads it back from the copied file with the exact value in
 both the fresh and relocated run, so the namespace prefix is part of the gate
 contract rather than a platform-specific skip.
+
+The `transformer`'s reader-backed evidence is separate from its in-memory CSV
+document round trip. Constructing the JSON Lines framer, the CSV
+zero-allocation stream parser and the YAML document stream consumes no bytes
+and allocates nothing. Each source delivers a first record while unread bytes
+remain; the JSON and CSV framers bound lookahead to the reader's chunk size and
+the YAML stream decodes a later document only when asked. A later malformed
+record fails after an earlier one was delivered in all three codecs. A fixed
+field writer too small for a CSV field reports backpressure. A ledger allocator
+confirms that dropping a delivered record, closing a YAML stream before EOF and
+a source that fails mid-read leave no live allocation. The fixed success line
+asserts only those observations.
 The supervisor consumer also joins a leader's process group with two spawned
 members, verifies their group membership, signals and escalates the whole group
 from the leader's status owner, and races four synchronized waiters against one
@@ -178,6 +190,22 @@ SHA-256-verified (a flipped byte is refused), decompressed and extracted with
 `extract` into a rooted `rootfs` destination whose published bytes are read
 back. Its one success line must appear once in each run. BPOZ-11's native
 crypto production sign-off is not part of this gate.
+The downloader's composed-transfer evidence is one absolute deadline from the
+DNS A answer through connect, TLS handshake, transfer and extraction. The A
+record's value becomes the connector's endpoint, roots released by one trust
+admission build the client's trust bundle, the certificate chain observed from
+that peer is checked by the same admission, and a changed DNS-ID is refused
+under those roots. Two h2 streams overlap: one is reset after only a prefix of
+a 256 KiB body has been read while its sibling finishes on the single dial and
+shared mux. The downloaded gzip member is
+hash-checked, decompressed, extracted and read back; a flipped checksum byte is
+refused both by the hash and by extraction, which publishes no destination and
+leaves no staging directory. The TLS 1.2 peer conversation, the unanswered DNS
+name's timeout and cancellation, the hash-flip negative control and the
+root-file change are separate component checks, not composed-transfer evidence.
+The fixed success line names pooled h2, TLS 1.2 and 1.3, trust admission, DNS
+deadlines, hash verification, decompression and rooted extraction exactly as
+those observations support them.
 
 `./scripts/gate.sh M4` (or `./zig build gate-m4`) runs the M4 gate with the
 same snapshot isolation, sentinel, sandbox and fresh/relocated cache proof. It
