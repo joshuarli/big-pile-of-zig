@@ -71,9 +71,11 @@ pub fn build(b: *std.Build) void {
         b.getInstallStep().dependOn(&patch_chain_provider.step);
     }
 
+    var tls12_client_install: ?*std.Build.Step = null;
     inline for (.{
         .{ .name = "tlsfuzzer_server", .src = "src/tlsfuzzer_server.zig" },
         .{ .name = "anvil_client", .src = "src/anvil_client.zig" },
+        .{ .name = "tls12_conformance_client", .src = "../examples/tls12_conformance_client.zig" },
     }) |entry| {
         const exe_mod = b.createModule(.{
             .root_source_file = b.path(entry.src),
@@ -87,8 +89,16 @@ pub fn build(b: *std.Build) void {
             .name = entry.name,
             .root_module = exe_mod,
         });
-        b.installArtifact(exe);
+        const install = b.addInstallArtifact(exe, .{});
+        b.getInstallStep().dependOn(&install.step);
+        if (std.mem.eql(u8, entry.name, "tls12_conformance_client"))
+            tls12_client_install = &install.step;
     }
+
+    // Build just the TLS 1.2 driver: the default install step also patches
+    // TLS-Anvil jars and needs a JVM, which this lane does not have.
+    const tls12_client_step = b.step("tls12-client", "Build the TLS 1.2 client-mode conformance driver");
+    if (tls12_client_install) |step| tls12_client_step.dependOn(step);
 
     // Harness unit tests (#91 diagnostics probe: record reconstruction and
     // source-port lookup). Run with `zig build test` inside conformance/.
