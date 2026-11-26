@@ -84,12 +84,3 @@ Next: 73
 - **Fix with:** none
 - **Effort:** S
 
-### BPOZ-66 · P3 · The M3 gate consumer does not exist
-
-- **Area:** XSH campaign M3
-- **Where:** tests/gates/; scripts/gate.sh
-- **Problem:** M3 is done only when a standalone consumer exercises pooled HTTPS over h2 with cancellation, verification and extraction from exported packages.
-- **Recommendation:** Write tests/gates/M3/downloader against local TLS 1.2 and TLS 1.3 servers: pooled h2 downloads with one cancelled stream, hash verification, decompression and verified extraction. Acceptance: scripts/gate.sh M3 passes fresh and relocated on macOS arm64 and in the Linux Docker lane.
-- **Fix with:** none
-- **Effort:** L
-
