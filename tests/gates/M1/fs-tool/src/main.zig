@@ -20,7 +20,7 @@ pub const std_options: std.Options = .{ .log_level = .err };
 const success_line = "gate M1: PASS; rooted copy with raw names links xattrs sparse files and recovery\n";
 const payload = "ordinary bytes\x00\xff";
 const raw_name = "raw\xff\n";
-const attr_name = "bpoz.gate";
+const attr_name = "user.bpoz.gate";
 const attr_value = "m1-value";
 const sparse_size: u64 = 1 << 20;
 
