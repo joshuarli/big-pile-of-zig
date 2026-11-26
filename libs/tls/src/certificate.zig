@@ -645,6 +645,58 @@ fn verifyRsaPss(
     };
 }
 
+/// Verify a TLS 1.2 ServerKeyExchange signature over `client_random ||
+/// server_random || params`. Unlike CertificateVerify there is no context
+/// string and no 64-byte pad: the signed bytes are the two randoms followed
+/// by the server's ECDHE parameters. RFC 5246 §7.4.3, RFC 8422 §5.4.
+pub fn verifyTls12Signature(
+    scheme: SignatureScheme,
+    pub_key: []const u8,
+    signed_content: []const u8,
+    sig: []const u8,
+) VerifyError!void {
+    return switch (scheme) {
+        .ecdsa_secp256r1_sha256 => verifyEcdsa(std.crypto.ecc.P256, Sha256, pub_key, signed_content, sig),
+        .ecdsa_secp384r1_sha384 => verifyEcdsa(std.crypto.ecc.P384, Sha384, pub_key, signed_content, sig),
+        .rsa_pkcs1_sha256 => verifyRsaPkcs1(Sha256, pub_key, signed_content, sig),
+        .rsa_pkcs1_sha384 => verifyRsaPkcs1(Sha384, pub_key, signed_content, sig),
+        .rsa_pss_rsae_sha256, .rsa_pss_rsae_sha384, .rsa_pss_rsae_sha512 => verifyRsaPssForScheme(scheme, pub_key, signed_content, sig),
+        else => error.UnsupportedSignatureScheme,
+    };
+}
+
+fn verifyRsaPkcs1(
+    comptime Hash: type,
+    pub_key: []const u8,
+    signed_content: []const u8,
+    sig: []const u8,
+) VerifyError!void {
+    return Certificate.rsa.PKCS1v1_5Signature.verifyDer(Hash, signed_content, sig, pub_key) catch |err| switch (err) {
+        error.CertificateFieldHasWrongDataType,
+        error.CertificateFieldHasInvalidLength,
+        error.CertificatePublicKeyInvalid,
+        error.CertificateSignatureUnsupportedBitCount,
+        => error.InvalidEncoding,
+        error.CertificateSignatureInvalidLength,
+        error.CertificateSignatureInvalid,
+        => error.SignatureVerificationFailed,
+    };
+}
+
+fn verifyRsaPssForScheme(
+    scheme: SignatureScheme,
+    pub_key: []const u8,
+    signed_content: []const u8,
+    sig: []const u8,
+) VerifyError!void {
+    return switch (scheme) {
+        .rsa_pss_rsae_sha256 => verifyRsaPss(Sha256, pub_key, signed_content, sig),
+        .rsa_pss_rsae_sha384 => verifyRsaPss(Sha384, pub_key, signed_content, sig),
+        .rsa_pss_rsae_sha512 => verifyRsaPss(Sha512, pub_key, signed_content, sig),
+        else => error.UnsupportedSignatureScheme,
+    };
+}
+
 pub const server_certificate_verify_context =
     compat.repeatString(" ", 64) ++ "TLS 1.3, server CertificateVerify\x00";
 pub const client_certificate_verify_context =

@@ -5,7 +5,7 @@
   </picture>
 </h1>
 
-TLS 1.3 in Zig: a sans-I/O engine over caller-owned buffers, with blocking, nonblocking, and kTLS integrations.
+TLS 1.3 in Zig, plus a narrow client-only TLS 1.2 path: a sans-I/O engine over caller-owned buffers, with blocking, nonblocking, and kTLS integrations.
 
 **Warning: the default `native` backend is for development and iteration. It is
 not yet for production use.** No performance measurement against libcrypto or
@@ -33,7 +33,7 @@ version.
 
 ## What is in it
 
-- [Why this exists](https://baskingspot.dev/tls/#why-this-exists): when to reach for it, when to use something mature instead, and what the engine and libcrypto each do. TLS 1.3 only, on Linux and macOS.
+- [Why this exists](https://baskingspot.dev/tls/#why-this-exists): when to reach for it, when to use something mature instead, and what the engine and libcrypto each do. TLS 1.3 and a narrow client-only TLS 1.2 path, on Linux and macOS.
 - [Supported surface](https://baskingspot.dev/tls/#supported-surface): what CI exercises, what the caller owns, and what is out of scope. Native crypto is the development default. OpenSSL and AWS-LC are the production choices.
 - [The buffer model](https://baskingspot.dev/tls/#the-buffer-model): the engine owns the protocol, you own every buffer, and `RecordBuffer` frames a byte stream into records.
 - [The drive loop](https://baskingspot.dev/tls/#the-drive-loop): working client and server code, the `pending_write` interlock, close semantics, and peer alerts.
@@ -45,7 +45,10 @@ version.
 Not implemented:
 
 - Sockets, trust stores, and `connect()` in the core: `tls_std` has those on `std.Io.net`, and `tls_ktls` hands the data plane to the kernel. Every other transport is yours to drive.
-- TLS 1.2, DTLS, and Windows: out of scope, with no downgrade target.
+- TLS 1.2 server, DTLS, and Windows: out of scope. `tls.tls12.Client` is a
+  client-only TLS 1.2 path: ECDHE with AEAD, extended master secret required,
+  no renegotiation, no static RSA key exchange. See `PRODUCTION_READINESS.md`
+  for what it is and is not proven against.
 - Exporters: not planned until someone asks for one.
 
 ## Install

@@ -13,5 +13,8 @@ test {
     _ = @import("p256.zig");
     _ = @import("p384.zig");
     _ = @import("rsa_wycheproof.zig");
+    _ = @import("tls12/root.zig");
     _ = @import("x25519.zig");
+    _ = @import("tls12/interop_test.zig");
+    _ = @import("tls12/policy_test.zig");
 }

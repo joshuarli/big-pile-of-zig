@@ -19,6 +19,7 @@ pub fn addSteps(b: *Build, opts: struct {
         "key_schedule",
         "tcp_loopback",
         "record_protection",
+        "tls12_client",
     };
     for (examples) |name| {
         const exe_mod = b.createModule(.{
