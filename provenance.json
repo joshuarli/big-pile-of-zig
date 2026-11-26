@@ -3090,6 +3090,76 @@
         "max_bytes": 5242880,
         "paths": []
       }
+    },
+    {
+      "name": "pmarreck/difz",
+      "url": "https://github.com/pmarreck/difz.git",
+      "commit": "7f621a7e6bc79b0f01ed67956366fc57d90facf0",
+      "license": {
+        "file": "LICENSE",
+        "spdx": "BSD-3-Clause",
+        "sha256": "6b4934a7582d010c3aaa9178120d713a7f5e49b3748f906edb3e9171cf8aef95",
+        "spdx_basis": "BSD 3-Clause License title and copyright in LICENSE; no SPDX header present"
+      },
+      "notices": [],
+      "destination": "libs/rootfs/donor/difz",
+      "included_paths": [
+        "LICENSE",
+        "README.md",
+        "src/metadata.zig",
+        "src/native_sparse.zig",
+        "src/native_acl.zig"
+      ],
+      "excluded_paths": [
+        ".github/",
+        ".gitignore",
+        ".dirtree-state",
+        ".mechatron-prime/",
+        "big_o",
+        "bm",
+        "bm-engines",
+        "bm-parallel-apply",
+        "build",
+        "build.zig",
+        "build.zig.zon",
+        "CODE_REVIEW.md",
+        "docs/",
+        "flake.lock",
+        "flake.nix",
+        "fuzz/",
+        "INTENT.md",
+        "MEMORIES/",
+        "nix/",
+        "PLAN.md",
+        "PLAN_LOG.md",
+        "PROFILING.md",
+        "profiling.json",
+        "profiling-rust-file.json",
+        "PROJECT_SPEC.md",
+        "README.src.md",
+        "RULES.md",
+        "rust/",
+        "src/difz.c",
+        "src/difz.h",
+        "src/directory_fs.zig",
+        "src/directory_patch.zig",
+        "src/directory.zig",
+        "src/glob.zig",
+        "src/inspect.zig",
+        "src/lib.zig",
+        "src/metadata_fs.zig",
+        "src/native_finder.zig",
+        "src/native_stat.zig",
+        "src/patch.zig",
+        "src/path_filter.zig",
+        "src/pcre2.zig",
+        "src/symlink_transport.zig",
+        "src/zstd_patch.zig"
+      ],
+      "fixture_budget": {
+        "max_bytes": 5242880,
+        "paths": []
+      }
     }
   ],
   "brand": {
