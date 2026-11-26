@@ -192,7 +192,7 @@ test "transferTree preserves bytes symlinks hardlinks raw names and nested direc
     }
     try testing.expectEqual(progress.discovered_files, progress.completed_files);
     try testing.expectEqual(@as(u64, 0), progress.failed_files);
-    try testing.expectEqual(@as(u64, payload.len), progress.logical_bytes - "nested bytes".len - (if (raw_supported) @as(u64, 12) else 0));
+    try testing.expectEqual(@as(u64, payload.len), progress.logical_bytes - "nested bytes".len - (if (raw_supported) @as(u64, "raw bytes\x00\xff".len) else 0));
 }
 
 test "transferTree refuses unsupported objects and a destination inside the source before mutation" {
