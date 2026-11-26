@@ -17,6 +17,7 @@
         .html = .{ .path = "libs/html" },
         .http = .{ .path = "libs/http" },
         .image = .{ .path = "libs/image" },
+        .ini = .{ .path = "libs/ini" },
         .json = .{ .path = "libs/json" },
         .json5 = .{ .path = "libs/json5" },
         .metrics = .{ .path = "libs/metrics" },
