@@ -34,6 +34,7 @@
         .tls = .{ .path = "libs/tls" },
         .toml = .{ .path = "libs/toml" },
         .tracy = .{ .path = "libs/tracy" },
+        .trust = .{ .path = "libs/trust" },
         .uring = .{ .path = "libs/uring" },
         .utf = .{ .path = "libs/utf" },
         .websocket = .{ .path = "libs/websocket" },

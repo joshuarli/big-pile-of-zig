@@ -1,0 +1,4 @@
+.{
+    .origin = "tests/xsh/stdlib/net_trust.xsh::test_net_validate_root_bundle_accepts_each_valid_pem_certificate",
+    .effects = .{},
+}

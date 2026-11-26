@@ -53,6 +53,7 @@ pub const packages = [_]Package{
     .{ .name = "tls", .dependency = "tls", .module = "tls", .crypto_option = true },
     .{ .name = "toml", .dependency = "toml", .module = "toml", .has_fuzz = true },
     .{ .name = "tracy", .dependency = "tracy", .module = "tracy" },
+    .{ .name = "trust", .dependency = "trust", .module = "trust" },
     .{ .name = "uring", .dependency = "uring", .module = "uring" },
     .{ .name = "utf", .dependency = "utf", .module = "utf" },
     .{ .name = "websocket", .dependency = "websocket", .module = "websocket" },

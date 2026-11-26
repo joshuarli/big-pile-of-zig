@@ -81,6 +81,12 @@ located by `pkg-config`.
 `test-unit -Dmodule=csv` also replays the recorded `tests/xsh-contract/csv`
 cases against `libs/csv`'s streaming API.
 
+`test-unit -Dmodule=trust` replays the recorded `tests/xsh-contract/trust`
+cases through strict root-bundle loading and exercises the SPKI block policy,
+Linux root selection and the root-change admission rule. Its deterministic
+case holds an admitted transfer across a root-file change: the next admission
+fails while the transfer that was already admitted completes.
+
 `test-unit` skips `uring` on non-Linux hosts with an explicit message. `fastmem`'s
 Linux-and-llvm-objdump export/dispatch checks live in `libs/fastmem`'s
 `test-native-tools` lane rather than the offline unit gate.

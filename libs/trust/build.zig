@@ -1,0 +1,49 @@
+const std = @import("std");
+
+fn developmentMode(b: *std.Build) !bool {
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+        error.FileNotFound => return false,
+        else => return err,
+    };
+    return true;
+}
+
+pub fn build(b: *std.Build) !void {
+    const target = b.standardTargetOptions(.{});
+    const optimize = b.standardOptimizeOption(.{});
+
+    const tls = b.dependency("tls", .{ .target = target, .optimize = optimize });
+    const mod = b.addModule("trust", .{
+        .root_source_file = b.path("src/root.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "tls", .module = tls.module("tls") }},
+    });
+
+    if (!(try developmentMode(b))) return;
+
+    const imports: []const std.Build.Module.Import = &.{
+        .{ .name = "trust", .module = mod },
+        .{ .name = "tls", .module = tls.module("tls") },
+    };
+
+    const test_step = b.step("test", "Run trust unit and recorded XSH contract cases");
+    const run_module_tests = b.addRunArtifact(b.addTest(.{ .root_module = mod }));
+    test_step.dependOn(&run_module_tests.step);
+
+    const check_step = b.step("check", "Compile the trust test roots without running them");
+    for ([_][]const u8{ "tests/trust_test.zig", "tests/xsh_contract.zig" }) |file| {
+        const test_mod = b.createModule(.{
+            .root_source_file = b.path(file),
+            .target = target,
+            .optimize = optimize,
+            .imports = imports,
+        });
+        const artifact = b.addTest(.{ .root_module = test_mod });
+        check_step.dependOn(&artifact.step);
+        const run = b.addRunArtifact(artifact);
+        run.setCwd(b.path("../.."));
+        run.has_side_effects = true;
+        test_step.dependOn(&run.step);
+    }
+}
