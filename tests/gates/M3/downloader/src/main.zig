@@ -221,7 +221,9 @@ const H2Server = struct {
             const worker = try self.allocator.create(ConnectionWorker);
             errdefer self.allocator.destroy(worker);
             worker.* = .{ .server = self, .stream = stream };
-            try self.workers.append(self.allocator, try std.Thread.spawn(.{}, ConnectionWorker.run, .{worker}));
+            const thread = try std.Thread.spawn(.{}, ConnectionWorker.run, .{worker});
+            errdefer thread.join();
+            try self.workers.append(self.allocator, thread);
         }
     }
 

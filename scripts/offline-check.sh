@@ -100,6 +100,7 @@ run_checkout() {
         if ! run chmod 4750 "$setuid_probe" || ! run test -u "$setuid_probe"; then
             echo "offline-check ($label): UNAVAILABLE; sandbox-exec cannot preserve setuid mode bits: chmod 4750 left test -u false" >&2
             ls -l "$setuid_probe" >&2 || :
+            rm -f "$setuid_probe" || :
             exit 1
         fi
         rm -f "$setuid_probe"

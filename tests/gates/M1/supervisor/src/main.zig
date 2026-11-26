@@ -137,6 +137,8 @@ fn sharedProcessGroup(allocator: std.mem.Allocator, io: Io) !void {
     const group_id = leader.status.pid;
 
     var members: [2]process.Child = undefined;
+    var spawned: usize = 0;
+    defer for (members[0..spawned]) |*member| member.deinit(io);
     for (&members) |*member| {
         member.* = try process.Child.spawn(allocator, io, .{
             .argv = &.{ "sleep", "30" },
@@ -144,8 +146,8 @@ fn sharedProcessGroup(allocator: std.mem.Allocator, io: Io) !void {
             .stderr = .ignore,
             .process_group = .{ .join = group_id },
         });
+        spawned += 1;
     }
-    defer for (&members) |*member| member.deinit(io);
 
     for (members) |member| {
         var observed: ?process.Pid = null;

@@ -22,6 +22,12 @@ if [ "$compiler" != "0.17.1" ]; then
     echo "check-record: compiler $compiler is not the pinned 0.17.1" >&2
     exit 1
 fi
+case "$executed" in
+    ''|*[!0-9]*)
+        echo "check-record: malformed executed count '$executed'" >&2
+        exit 1
+        ;;
+esac
 if [ "$executed" -le 0 ]; then
     echo "check-record: no native or emulated profile executed" >&2
     exit 1
