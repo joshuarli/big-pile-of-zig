@@ -1,0 +1,9 @@
+.{
+    .origin = "src/modules/patch.rs::tests::a_symlinked_ancestor_is_refused_and_nothing_outside_changes",
+    .status = 0,
+    .stdout_hex = "70617463682d6573636170650a66616c73650a6f7574736964650a0a",
+    .stderr_hex = "",
+    .effects = .{
+        .{ .path = "effects/observed.txt", .content_hex = "70617463682d6573636170650a66616c73650a6f7574736964650a" },
+    },
+}

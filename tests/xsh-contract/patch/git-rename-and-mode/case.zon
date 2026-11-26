@@ -1,0 +1,6 @@
+.{
+    .origin = "src/modules/patch.rs::apply_git_extended_headers",
+    .effects = .{
+        "effects/observed.txt",
+    },
+}

@@ -1,0 +1,6 @@
+.{
+    .origin = "tests/xsh/stdlib/diff.xsh::test_diff_unified",
+    .effects = .{
+        "effects/observed.txt",
+    },
+}

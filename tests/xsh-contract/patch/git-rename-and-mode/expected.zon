@@ -1,0 +1,9 @@
+.{
+    .origin = "src/modules/patch.rs::apply_git_extended_headers",
+    .status = 0,
+    .stdout_hex = "310a310a66616c73650a616c7068610a424554410a67616d6d610a310a300a747275650a",
+    .stderr_hex = "",
+    .effects = .{
+        .{ .path = "effects/observed.txt", .content_hex = "66696c65733d310a68756e6b733d310a6f6c645f6578697374733d66616c73650a616c7068610a424554410a67616d6d610a6d6f64655f66696c65733d310a6d6f64655f68756e6b733d300a65786563757461626c653d747275650a" },
+    },
+}

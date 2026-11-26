@@ -23,12 +23,14 @@ pub fn build(b: *std.Build) !void {
         .optimize = optimize,
         .imports = &.{.{ .name = "aegis", .module = aegis }},
     });
+    const rootfs = b.dependency("rootfs", .{ .target = target, .optimize = optimize }).module("rootfs");
     const mod = b.addModule("patch", .{
         .root_source_file = b.path("src/root.zig"),
         .target = target,
         .optimize = optimize,
         .imports = &.{
             .{ .name = "parallax", .module = parallax },
+            .{ .name = "rootfs", .module = rootfs },
             .{ .name = "aegis", .module = aegis },
         },
     });
@@ -74,4 +76,38 @@ pub fn build(b: *std.Build) !void {
     unit_run.setCwd(b.path("../.."));
     unit_run.has_side_effects = true;
     test_step.dependOn(&unit_run.step);
+
+    const semantics = b.addTest(.{
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tests/semantics_test.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{.{ .name = "patch", .module = mod }},
+        }),
+    });
+    const semantics_run = b.addRunArtifact(semantics);
+    semantics_run.setCwd(b.path("../.."));
+    semantics_run.has_side_effects = true;
+    test_step.dependOn(&semantics_run.step);
+
+    const contract = b.createModule(.{
+        .root_source_file = b.path("../../tests/xsh-contract/contract.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    const replay = b.addTest(.{
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tests/xsh_contract.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{
+                .{ .name = "patch", .module = mod },
+                .{ .name = "contract", .module = contract },
+            },
+        }),
+    });
+    const replay_run = b.addRunArtifact(replay);
+    replay_run.setCwd(b.path("../.."));
+    replay_run.has_side_effects = true;
+    test_step.dependOn(&replay_run.step);
 }

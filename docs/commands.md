@@ -12,6 +12,7 @@ child process.
 ./zig build test-unit -Dmodule=posix-regex
 ./zig build test-unit -Dmodule=process
 ./zig build test-unit -Dmodule=dirs
+./zig build test-unit -Dmodule=patch
 ./zig build test-xsh-contract
 ./zig build test-component
 ./zig build test-integration
@@ -143,6 +144,13 @@ The `ssh` cases under `tests/xsh-contract/ssh` are replayed by the same unit
 lane: they record explicit identity-option admission, path types, and agent
 fingerprint parsing at XSH `88c37ad`, while the agent socket and key-file
 permission cases run against real fixtures in `test/agent_auth_test.zig`.
+
+The `patch` cases under `tests/xsh-contract/patch` are replayed by
+`./zig build test-unit -Dmodule=patch`. Their probes record a unified diff,
+git rename and mode headers, a rejected hunk that leaves its target unchanged,
+and a symlink ancestor that cannot write outside the root at XSH `88c37ad`.
+The same lane replays the git 2.55 and GNU patch 2.8 reference corpora brought
+in with `pedronaugusto/parallax`.
 
 The `dirs` cases under `tests/xsh-contract/dirs` are replayed by
 `./zig build test-unit -Dmodule=dirs`. Their probes launch a child XSH through
