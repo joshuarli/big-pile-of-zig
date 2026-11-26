@@ -91,6 +91,20 @@ pub fn build(b: *std.Build) !void {
         null;
 
     const test_step = b.step("test", "Run the ssh transport and policy tests");
+    const peer_mod = b.createModule(.{
+        .root_source_file = b.path("test/openssh_peer.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{
+            .{ .name = "ssh", .module = mod },
+            .{ .name = "sshz", .module = mod },
+        },
+    });
+    peer_mod.addOptions("sshz_build_options", options);
+    const peer_tests = b.addTest(.{ .root_module = peer_mod, .test_runner = test_runner });
+    const peer_step = b.step("test-openssh-peer", "Run a handshake against a local OpenSSH peer");
+    peer_step.dependOn(&b.addRunArtifact(peer_tests).step);
+
     for ([_][]const u8{
         "src/test.zig",
         "src/receive_completion_test.zig",
