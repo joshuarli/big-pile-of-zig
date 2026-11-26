@@ -1,0 +1,64 @@
+const std = @import("std");
+
+fn developmentMode(b: *std.Build) !bool {
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+        error.FileNotFound => return false,
+        else => return err,
+    };
+    return true;
+}
+
+pub fn build(b: *std.Build) !void {
+    const target = b.standardTargetOptions(.{});
+    const optimize = b.standardOptimizeOption(.{});
+
+    const mod = b.addModule("rootfs", .{
+        .root_source_file = b.path("src/root.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+
+    if (!(try developmentMode(b))) return;
+
+    const test_step = b.step("test", "Run confinement, publication and recorded XSH cases");
+    const run_module_tests = b.addRunArtifact(b.addTest(.{ .root_module = mod }));
+    test_step.dependOn(&run_module_tests.step);
+
+    const zio = b.dependency("zio", .{ .target = target, .optimize = optimize });
+    const shakedown = b.dependency("shakedown", .{ .target = target, .optimize = optimize });
+    const imports: []const std.Build.Module.Import = &.{
+        .{ .name = "rootfs", .module = mod },
+        .{ .name = "zio", .module = zio.module("zio") },
+        .{ .name = "shakedown", .module = shakedown.module("shakedown") },
+    };
+
+    var test_artifacts: [3]*std.Build.Step.Compile = undefined;
+    var count: usize = 0;
+    for ([_][]const u8{
+        "tests/root_test.zig",
+        "tests/publication_test.zig",
+        "tests/xsh_contract.zig",
+    }) |file| {
+        const test_mod = b.createModule(.{
+            .root_source_file = b.path(file),
+            .target = target,
+            .optimize = optimize,
+            .imports = imports,
+        });
+        const artifact = b.addTest(.{ .root_module = test_mod });
+        const run = b.addRunArtifact(artifact);
+        if (std.mem.eql(u8, file, "tests/xsh_contract.zig")) {
+            // Cases live at the repository root, outside this package.
+            run.setCwd(b.path("../.."));
+        }
+        run.has_side_effects = true;
+        test_step.dependOn(&run.step);
+        test_artifacts[count] = artifact;
+        count += 1;
+    }
+
+    const check_step = b.step("check", "Compile rootfs tests without running them");
+    check_step.dependOn(&test_artifacts[0].step);
+    check_step.dependOn(&test_artifacts[1].step);
+    check_step.dependOn(&test_artifacts[2].step);
+}

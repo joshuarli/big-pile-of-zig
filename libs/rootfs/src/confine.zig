@@ -1,0 +1,230 @@
+//! Kernel-confined descriptor opens.
+//!
+//! Linux: `openat2` with `RESOLVE_BENEATH | RESOLVE_NO_MAGICLINKS`, retried on
+//! transient `EAGAIN`. macOS: `openat` with `O_RESOLVE_BENEATH`. A prefix
+//! check on a string is never used as the confinement mechanism.
+const std = @import("std");
+const builtin = @import("builtin");
+const linux = std.os.linux;
+const posix = std.posix;
+
+pub const ConfineError = error{
+    BadPathName,
+    AccessDenied,
+    FileNotFound,
+    NotDir,
+    SymLinkLoop,
+    NameTooLong,
+    SystemResources,
+    ProcessFdQuotaExceeded,
+    SystemFdQuotaExceeded,
+    WouldBlock,
+    PathAlreadyExists,
+    IsDir,
+    ReadOnlyFileSystem,
+    FileSystem,
+    Unexpected,
+};
+
+pub const Intent = enum {
+    read,
+    write,
+    create_new,
+    stat,
+    dir,
+};
+
+pub fn validate(path: []const u8) ConfineError!void {
+    if (path.len == 0 or std.mem.indexOfScalar(u8, path, 0) != null) return error.BadPathName;
+    if (std.fs.path.isAbsolute(path)) return error.BadPathName;
+    var parts = std.mem.splitScalar(u8, path, '/');
+    while (parts.next()) |part| {
+        if (std.mem.eql(u8, part, "..")) return error.BadPathName;
+    }
+}
+
+pub fn leaf(path: []const u8) ConfineError![]const u8 {
+    try validate(path);
+    const found = std.mem.lastIndexOfScalar(u8, path, '/') orelse return path;
+    const name = path[found + 1 ..];
+    if (name.len == 0) return error.BadPathName;
+    return name;
+}
+
+/// Opens the trusted root anchor. This is the one ambient pathname lookup.
+pub fn openRoot(path: []const u8) ConfineError!posix.fd_t {
+    const flags: posix.O = .{ .DIRECTORY = true, .CLOEXEC = true };
+    return rawOpenAt(posix.AT.FDCWD, path, @bitCast(flags), 0);
+}
+
+extern "c" fn openat(dirfd: c_int, path: [*:0]const u8, flags: c_int, mode: c_uint) c_int;
+
+fn rawOpenAt(dirfd: posix.fd_t, path: []const u8, flags: u32, mode: posix.mode_t) ConfineError!posix.fd_t {
+    const path_z = posix.toPosixPath(path) catch return error.NameTooLong;
+    const rc = openat(dirfd, &path_z, @bitCast(flags), mode);
+    const code = posix.errno(rc);
+    if (code == .SUCCESS) {
+        return @intCast(rc);
+    }
+    return errno(code);
+}
+
+fn map(err: anyerror) ConfineError {
+    return switch (err) {
+        error.BadPathName => error.BadPathName,
+        error.AccessDenied, error.PermissionDenied => error.AccessDenied,
+        error.FileNotFound => error.FileNotFound,
+        error.NotDir => error.NotDir,
+        error.SymLinkLoop => error.SymLinkLoop,
+        error.NameTooLong => error.NameTooLong,
+        error.SystemResources => error.SystemResources,
+        error.ProcessFdQuotaExceeded => error.ProcessFdQuotaExceeded,
+        error.SystemFdQuotaExceeded => error.SystemFdQuotaExceeded,
+        error.WouldBlock => error.WouldBlock,
+        error.PathAlreadyExists => error.PathAlreadyExists,
+        error.IsDir => error.IsDir,
+        error.ReadOnlyFileSystem => error.ReadOnlyFileSystem,
+        error.FileSystem => error.FileSystem,
+        else => error.Unexpected,
+    };
+}
+
+fn errno(code: posix.E) ConfineError {
+    return switch (code) {
+        .INVAL, .BADF, .FAULT => error.BadPathName,
+        .ACCES, .PERM => error.AccessDenied,
+        .NOENT => error.FileNotFound,
+        .NOTDIR => error.NotDir,
+        .LOOP => error.SymLinkLoop,
+        .NAMETOOLONG => error.NameTooLong,
+        .AGAIN => error.WouldBlock,
+        .EXIST => error.PathAlreadyExists,
+        .ISDIR => error.IsDir,
+        .ROFS => error.ReadOnlyFileSystem,
+        .MFILE => error.ProcessFdQuotaExceeded,
+        .NFILE => error.SystemFdQuotaExceeded,
+        .NOMEM => error.SystemResources,
+        .IO => error.FileSystem,
+        else => |e| {
+            if (std.mem.eql(u8, @tagName(e), "NOTCAPABLE")) return error.AccessDenied;
+            return error.Unexpected;
+        },
+    };
+}
+
+/// Opens `path` beneath `dirfd`. Every lookup, including intermediate
+/// components and the final symlink, is decided by the kernel.
+pub fn open(dirfd: posix.fd_t, path: []const u8, intent: Intent, mode: posix.mode_t, no_symlinks: bool) ConfineError!posix.fd_t {
+    try validate(path);
+    if (builtin.os.tag == .linux) return openLinux(dirfd, path, intent, mode, no_symlinks);
+    return openDarwin(dirfd, path, intent, mode, no_symlinks);
+}
+
+const OpenHow = extern struct {
+    flags: u64,
+    mode: u64,
+    resolve: u64,
+};
+
+const resolve_beneath: u64 = 0x01;
+const resolve_no_magiclinks: u64 = 0x02;
+const resolve_no_symlinks: u64 = 0x04;
+
+fn openLinux(dirfd: posix.fd_t, path: []const u8, intent: Intent, mode: posix.mode_t, no_symlinks: bool) ConfineError!posix.fd_t {
+    var flags: posix.O = .{ .CLOEXEC = true, .NOCTTY = true };
+    switch (intent) {
+        .read => {
+            flags.NONBLOCK = true;
+        },
+        .write => {
+            flags.ACCMODE = .WRONLY;
+            flags.CREAT = true;
+            flags.TRUNC = true;
+            flags.NONBLOCK = true;
+        },
+        .create_new => {
+            flags.ACCMODE = .WRONLY;
+            flags.CREAT = true;
+            flags.EXCL = true;
+            flags.TRUNC = true;
+        },
+        .stat => {
+            flags.PATH = true;
+            flags.NOFOLLOW = true;
+        },
+        .dir => flags.DIRECTORY = true,
+    }
+    if (no_symlinks) flags.NOFOLLOW = true;
+    var resolve = resolve_beneath | resolve_no_magiclinks;
+    if (no_symlinks) resolve |= resolve_no_symlinks;
+    const bits: u32 = @bitCast(flags);
+    var how = OpenHow{ .flags = bits, .mode = mode, .resolve = resolve };
+    const path_z = posix.toPosixPath(path) catch return error.NameTooLong;
+    var attempts: usize = 0;
+    while (true) {
+        const rc = linux.syscall4(
+            .openat2,
+            @as(usize, @intCast(dirfd)),
+            @intFromPtr(&path_z),
+            @intFromPtr(&how),
+            @sizeOf(OpenHow),
+        );
+        const code = posix.errno(rc);
+        switch (code) {
+            .SUCCESS => return @intCast(@as(u32, @truncate(rc))),
+            .AGAIN => {
+                attempts += 1;
+                if (attempts >= 8) return error.WouldBlock;
+                continue;
+            },
+            else => return errno(code),
+        }
+    }
+}
+
+fn openDarwin(dirfd: posix.fd_t, path: []const u8, intent: Intent, mode: posix.mode_t, no_symlinks: bool) ConfineError!posix.fd_t {
+    const accmode: posix.ACCMODE = switch (intent) {
+        .read, .stat, .dir => .RDONLY,
+        .write, .create_new => .WRONLY,
+    };
+    var flags: posix.O = .{
+        .ACCMODE = accmode,
+        .CLOEXEC = true,
+        .RESOLVE_BENEATH = true,
+    };
+    switch (intent) {
+        .read, .stat => flags.NONBLOCK = true,
+        .write => {
+            flags.CREAT = true;
+            flags.TRUNC = true;
+        },
+        .create_new => {
+            flags.CREAT = true;
+            flags.EXCL = true;
+            flags.TRUNC = true;
+        },
+        .dir => flags.DIRECTORY = true,
+    }
+    if (no_symlinks) {
+        const O_NOFOLLOW_ANY: u32 = 0x2000_0000;
+        const bits: u32 = @bitCast(flags);
+        flags = @bitCast(bits | O_NOFOLLOW_ANY);
+    }
+    if (intent == .write or intent == .create_new) {
+        const fd = posix.openat(dirfd, path, flags, mode) catch |err| return map(err);
+        return fd;
+    }
+    return rawOpenAt(dirfd, path, @bitCast(flags), 0);
+}
+
+test "validate rejects escapes and accepts relative names" {
+    try std.testing.expectError(error.BadPathName, validate(""));
+    try std.testing.expectError(error.BadPathName, validate("/etc/passwd"));
+    try std.testing.expectError(error.BadPathName, validate("a/../b"));
+    try std.testing.expectError(error.BadPathName, validate("a/.."));
+    try std.testing.expectError(error.BadPathName, validate("a\x00b"));
+    try validate("a/b/c");
+    try validate(".");
+    try std.testing.expectEqualStrings("c", try leaf("a/b/c"));
+    try std.testing.expectEqualStrings("c", try leaf("c"));
+}

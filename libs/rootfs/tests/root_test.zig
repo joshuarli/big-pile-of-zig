@@ -1,0 +1,188 @@
+//! Confinement and descriptor-relative operation acceptance on real files.
+const std = @import("std");
+const rootfs = @import("rootfs");
+const Root = rootfs.Root;
+const testing = std.testing;
+const Io = std.Io;
+
+const Fixture = struct {
+    tmp: std.testing.TmpDir,
+    root: Root,
+    path: []u8,
+
+    fn deinit(f: *Fixture, alloc: std.mem.Allocator) void {
+        f.root.close();
+        alloc.free(f.path);
+        f.tmp.cleanup();
+    }
+};
+
+fn realPath(alloc: std.mem.Allocator, tmp: *std.testing.TmpDir) ![]u8 {
+    const rel = try std.fs.path.join(alloc, &.{ ".zig-cache", "tmp", &tmp.sub_path });
+    defer alloc.free(rel);
+    const resolved = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, rel, alloc);
+    defer alloc.free(resolved);
+    return alloc.dupe(u8, resolved);
+}
+
+fn fixture(alloc: std.mem.Allocator) !Fixture {
+    var tmp = std.testing.tmpDir(.{});
+    const abs = try realPath(alloc, &tmp);
+    return .{ .tmp = tmp, .root = try Root.open(abs), .path = abs };
+}
+
+fn isRefusal(err: anyerror) bool {
+    return switch (err) {
+        error.AccessDenied, error.BadPathName, error.FileNotFound, error.NotDir, error.SymLinkLoop => true,
+        else => false,
+    };
+}
+
+fn openRefused(root: Root, path: []const u8) bool {
+    var file = root.openFile(path) catch |err| return isRefusal(err);
+    file.close(testing.io);
+    return false;
+}
+
+fn content(alloc: std.mem.Allocator, root: Root, io: Io, path: []const u8) ![]u8 {
+    return root.readAlloc(io, alloc, path, 4096);
+}
+
+fn pause() void {
+    var request: std.posix.timespec = .{ .sec = 0, .nsec = 1_000_000 };
+    _ = std.posix.system.nanosleep(&request, null);
+}
+
+test "a planted symlink cannot open, stat or mutate a path outside the root" {
+    const alloc = testing.allocator;
+    var inside = try fixture(alloc);
+    defer inside.deinit(alloc);
+    var outside = std.testing.tmpDir(.{});
+    defer outside.cleanup();
+    const outside_abs = try realPath(alloc, &outside);
+    defer alloc.free(outside_abs);
+
+    try outside.dir.writeFile(testing.io, .{ .sub_path = "secret.txt", .data = "SECRET" });
+
+    try inside.root.symLink(testing.io, outside_abs, "escape");
+    try std.testing.expect(openRefused(inside.root, "escape/secret.txt"));
+    const stat_refused = blk: {
+        _ = inside.root.stat(testing.io, "escape/secret.txt") catch |err| break :blk isRefusal(err);
+        break :blk false;
+    };
+    try std.testing.expect(stat_refused);
+
+    var buf: [1024]u8 = undefined;
+    const target = try inside.root.readLink(testing.io, "escape", &buf);
+    try std.testing.expectEqualStrings(outside_abs, target);
+
+    const mkdir_refused = blk: {
+        _ = inside.root.mkdir(testing.io, "escape/new", false, 0o700) catch |err| break :blk isRefusal(err);
+        break :blk false;
+    };
+    try std.testing.expect(mkdir_refused);
+}
+
+const Race = struct {
+    dir: std.Io.Dir,
+    outside: []const u8,
+    stop: std.atomic.Value(bool) = .init(false),
+    swaps: std.atomic.Value(u64) = .init(0),
+
+    fn swapper(ctx: *Race) void {
+        while (!ctx.stop.load(.acquire)) {
+            ctx.dir.rename("gate", ctx.dir, "gate.real", testing.io) catch {
+                pause();
+                continue;
+            };
+            ctx.dir.symLink(testing.io, ctx.outside, "gate", .{}) catch {};
+            _ = ctx.swaps.fetchAdd(1, .monotonic);
+            pause();
+            ctx.dir.deleteFile(testing.io, "gate") catch {};
+            ctx.dir.rename("gate.real", ctx.dir, "gate", testing.io) catch {};
+            pause();
+        }
+    }
+};
+
+test "a symlink swap race cannot escape the root" {
+    const alloc = testing.allocator;
+    var inside = try fixture(alloc);
+    defer inside.deinit(alloc);
+    var outside = std.testing.tmpDir(.{});
+    defer outside.cleanup();
+    const outside_abs = try realPath(alloc, &outside);
+    defer alloc.free(outside_abs);
+    try outside.dir.writeFile(testing.io, .{ .sub_path = "target", .data = "SECRET" });
+
+    try inside.root.mkdir(testing.io, "gate", false, 0o700);
+    try inside.root.write(testing.io, "gate/target", "INSIDE", 0o600);
+
+    var race = Race{ .dir = .{ .handle = inside.root.fd }, .outside = outside_abs };
+    const thread = try std.Thread.spawn(.{}, Race.swapper, .{&race});
+    defer {
+        race.stop.store(true, .release);
+        thread.join();
+        race.dir.deleteFile(testing.io, "gate") catch {};
+        race.dir.rename("gate.real", race.dir, "gate", testing.io) catch {};
+    }
+
+    var observed_inside: usize = 0;
+    var refusals: usize = 0;
+    var iteration: usize = 0;
+    while (iteration < 800) : (iteration += 1) {
+        {
+            var file = inside.root.openFile("gate/target") catch |err| switch (err) {
+                error.AccessDenied, error.BadPathName, error.FileNotFound, error.NotDir, error.SymLinkLoop => {
+                    refusals += 1;
+                    continue;
+                },
+                else => return err,
+            };
+            defer file.close(testing.io);
+            var buffer: [64]u8 = undefined;
+            var reader = file.reader(testing.io, &buffer);
+            const bytes = try reader.interface.allocRemaining(alloc, .limited(64));
+            defer alloc.free(bytes);
+            try std.testing.expectEqualStrings("INSIDE", bytes);
+        }
+        observed_inside += 1;
+    }
+
+    try std.testing.expect(race.swaps.load(.monotonic) > 0);
+    try std.testing.expect(observed_inside > 0);
+    try std.testing.expect(refusals > 0);
+}
+
+test "rooted mkdir rename unlink and link operations" {
+    const alloc = testing.allocator;
+    var inside = try fixture(alloc);
+    defer inside.deinit(alloc);
+
+    try inside.root.mkdir(testing.io, "a/b/c", true, 0o700);
+    try inside.root.mkdir(testing.io, "a/b/c", true, 0o700);
+    try std.testing.expectError(error.PathAlreadyExists, inside.root.mkdir(testing.io, "a", false, 0o700));
+    try inside.root.write(testing.io, "a/file", "old", 0o600);
+    try inside.root.write(testing.io, "a/kept", "kept", 0o600);
+
+    try std.testing.expectError(error.PathAlreadyExists, inside.root.rename(testing.io, "a/file", "a/kept", false));
+    try inside.root.rename(testing.io, "a/file", "a/kept", true);
+    const moved = try content(alloc, inside.root, testing.io, "a/kept");
+    defer alloc.free(moved);
+    try std.testing.expectEqualStrings("old", moved);
+
+    try inside.root.symLink(testing.io, "a/kept", "link");
+    var buf: [256]u8 = undefined;
+    try std.testing.expectEqualStrings("a/kept", try inside.root.readLink(testing.io, "link", &buf));
+    const through_link = try content(alloc, inside.root, testing.io, "link");
+    defer alloc.free(through_link);
+    try std.testing.expectEqualStrings("old", through_link);
+
+    const info = try inside.root.statNoFollow(testing.io, "link");
+    try std.testing.expectEqual(std.Io.File.Kind.sym_link, info.kind);
+
+    try inside.root.unlink(testing.io, "link");
+    try std.testing.expect(!inside.root.exists(testing.io, "link"));
+    try inside.root.removeDir(testing.io, "a/b/c");
+    try std.testing.expect(!inside.root.exists(testing.io, "a/b/c"));
+}
