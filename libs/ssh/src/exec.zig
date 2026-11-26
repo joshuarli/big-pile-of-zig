@@ -277,7 +277,7 @@ pub const Session = struct {
             .submitted;
         if (classification == .submitted) {
             self.phase = .poisoned;
-        } else if (self.phase != .poisoned) {
+        } else if (self.phase == .not_submitted) {
             self.phase = .idle;
         }
         self.cleanup.stop();
@@ -379,6 +379,18 @@ test "a failure never triggers a replay and a clean reuse is a new command" {
         session.begin(.{ .command = "third" }).?.kind,
     );
     try testing.expectEqual(@as(u64, 2), session.submissionCount());
+}
+
+test "a local error unrelated to a framed command does not retire it" {
+    var session = Session.init(testing.allocator, 1024, default_cleanup_ticks);
+    defer session.deinit();
+
+    try testing.expect(session.begin(.{ .command = "sleep 5" }) == null);
+    session.markFramed();
+    const local = session.noteFailure(error.Local);
+    try testing.expectEqual(Certainty.not_submitted, local.certainty);
+    try testing.expectEqual(Phase.in_flight, session.phase);
+    try testing.expectEqual(error.Busy, session.begin(.{ .command = "true" }).?.kind);
 }
 
 test "a refused request is not submitted and leaves the session usable" {
