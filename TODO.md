@@ -66,15 +66,6 @@ Next: 73
 - **Fix with:** reference-parity
 - **Effort:** L
 
-### BPOZ-35 · P2 · Unix and Linux system interfaces XSH calls have no owned implementation
-
-- **Area:** XSH campaign M1
-- **Where:** xsh@88c37ad:src/modules/linux.rs; xsh@88c37ad:src/modules/linux/; xsh@88c37ad:src/modules/unix.rs; xsh@88c37ad:src/modules/unix/; xsh@88c37ad:src/modules/user.rs; xsh@88c37ad:src/modules/group.rs; xsh@88c37ad:src/modules/process/rlimit.rs; xsh@88c37ad:src/modules/process/sched.rs; xsh@88c37ad:src/runtime/confinement.rs; xsh@88c37ad:src/runtime/cgroup.rs; xsh@88c37ad:src/runtime/namespace.rs; xsh@88c37ad:tests/xsh/stdlib/linux_*.xsh; xsh@88c37ad:tests/linux_priv.rs
-- **Problem:** XSH exposes mounts, swaps, modules, namespaces, capabilities, IPC, scheduling and limits, netlink and ioctls, devices and storage, sampling, PID1 and subreaper supervision, cgroups, Landlock and account queries. std.posix covers little of it.
-- **Recommendation:** Create libs/sys with only the calls XSH makes, grouped by the XSH module files above. Use zoptia/zoptia0netlink only as a wire-format and test reference. Acceptance: ported linux_* and unix_* cases pass in the Linux Docker lane, privileged cases run in a privileged container and report not-run elsewhere, and macOS builds the portable subset.
-- **Fix with:** reference-parity
-- **Effort:** L
-
 ### BPOZ-43 · P2 · Ignore-aware lazy directory walking is missing
 
 - **Area:** XSH campaign M1
