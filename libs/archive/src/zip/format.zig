@@ -418,7 +418,7 @@ test "extra fields" {
 }
 
 test "short NTFS extra fields are malformed, not a panic" {
-    const reserved = [_]u8{0} ** 4;
+    const reserved: [4]u8 = @splat(0);
     for (0..4) |length| {
         try std.testing.expect(ntfsMtime(reserved[0..length]) == null);
     }
