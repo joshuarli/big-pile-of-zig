@@ -1,0 +1,14 @@
+.{
+    .name = .m2_unpacker_gate_consumer,
+    .version = "0.0.0",
+    .fingerprint = 0x8f85d4381b44da81,
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{
+        .archive = .{ .path = "../packages/archive" },
+        .compress = .{ .path = "../packages/compress" },
+        .extract = .{ .path = "../packages/extract" },
+        .rootfs = .{ .path = "../packages/rootfs" },
+        .zio = .{ .path = "../packages/zio" },
+    },
+    .paths = .{ "build.zig", "build.zig.zon", "src" },
+}

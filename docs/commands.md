@@ -36,6 +36,8 @@ child process.
 ./zig build gate
 ./scripts/gate.sh M1
 ./zig build gate-m1
+./scripts/gate.sh M2
+./zig build gate-m2
 ./zig build offline-check
 VERIFY_EXECUTION=native ./zig build verify
 (cd libs/tls/conformance && ../../../zig build tls12-client -Dcrypto=native)
@@ -100,9 +102,19 @@ spawns under descriptor pressure; `transformer` reads JSON Lines, CSV and YAML
 through a chunked reader, delivers records before a later malformed one and
 closes early. Each consumer must print its one success line exactly once in
 both the fresh and relocated run. Unknown milestone arguments exit 2.
-`verify` invokes the offline gate and both milestone gates as part of the full
-run; `gate` and `gate-m1` record their build jobs in `results.json` like the
-other lanes.
+`./scripts/gate.sh M2` (or `./zig build gate-m2`) runs the M2 gate with the same
+snapshot isolation, sandbox, sentinel and fresh/relocated cache proof. It copies
+the exported `archive`, `compress`, `extract`, `fastmem`, `rootfs`, `shakedown`
+and `zio` packages, then runs `unpacker` under `tests/gates/M2/`. That consumer
+writes a TAR archive with `archive`, lists its entries, round-trips it through
+gzip, zstd, xz and bzip2 with `compress`, and verifies extraction with `extract`
+and `rootfs` on zio's `Io` under entry and output budgets. Corrupt tar and gzip
+trailers, budget refusals, cancellation before extraction and cancellation at
+staging checkpoints must publish nothing. Its one success line must appear once
+in each run. Unknown milestone arguments exit 2.
+`verify` invokes the offline gate and every milestone gate as part of the full
+run; `gate`, `gate-m1` and `gate-m2` record their build jobs in `results.json`
+like the other lanes.
 The TLS interop tests require an OpenSSL executable supporting the tested
 TLS 1.3 suites and groups on `PATH`, alongside the development libraries
 located by `pkg-config`.

@@ -142,6 +142,30 @@ relocated run. The relocated run also denies reads of the original checkout,
 and all network egress except loopback is denied. The gate fails on any other
 success-line count, a failed run or a sentinel hit.
 
+`./scripts/gate.sh M2` (or `./zig build gate-m2`) uses the same snapshot, export
+comparison, compiler copy, sandbox, sentinel and cache isolation. Its workspace
+holds the exported `archive`, `compress`, `extract`, `fastmem`, `rootfs`,
+`shakedown` and `zio` packages. The exporter currently omits `compress`'s
+private `donor/aegis` snapshot even though its exported build script registers
+that module, so the gate restores that one snapshot from the committed tree
+into the exported `compress` package before building; the export comparison
+still runs on the exporter's unmodified output. The single consumer under
+`tests/gates/M2/unpacker` imports only `archive`, `compress`, `extract`,
+`rootfs` and `zio`:
+
+- it writes a TAR with a directory, two files and a symlink, lists the entries
+  and their contents, and refuses a trailer with a nonzero byte;
+- it round-trips that TAR through gzip, zstd, xz and bzip2, checks the decoded
+  bytes, and requires each decoder to reject a flipped last byte;
+- it extracts each decoded TAR with `extract` into a rooted destination under
+  entry and output budgets, verifies the published file bytes and link target,
+  and extracts the gzip-wrapped TAR through `extract`'s outer decoder;
+- a budget refusal, a corrupt TAR trailer, a corrupt gzip trailer, cancellation
+  before extraction and cancellation at staging checkpoints all fail without
+  publishing a destination or leaving a stage behind.
+
+It prints exactly one success line in each fresh and relocated run.
+
 ## Re-running
 
 ```
@@ -149,6 +173,7 @@ success-line count, a failed run or a sentinel hit.
 ./zig build export-check
 ./scripts/gate.sh M0
 ./scripts/gate.sh M1
+./scripts/gate.sh M2
 ```
 
-`export-check`, `gate` and `gate-m1` are all part of `./zig build verify`.
+`export-check`, `gate`, `gate-m1` and `gate-m2` are all part of `./zig build verify`.
