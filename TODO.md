@@ -84,15 +84,6 @@ Next: 73
 - **Fix with:** reference-parity
 - **Effort:** L
 
-### BPOZ-38 · P2 · TOML 1.1 input forms XSH accepts are not verified against libs/toml
-
-- **Area:** XSH campaign M1
-- **Where:** xsh@88c37ad:src/modules/codec/config.rs; xsh@88c37ad:tests/xsh/stdlib/config-codecs.xsh; libs/toml
-- **Problem:** XSH accepts tested TOML 1.1 input forms. libs/toml targets TOML 1.0 and has not been checked against them.
-- **Recommendation:** Add the TOML 1.1 forms XSH accepts and an event interface matching libs/json. Acceptance: ported TOML cases pass, and toml-test 1.1 valid and invalid cases match.
-- **Fix with:** reference-parity
-- **Effort:** M
-
 ### BPOZ-39 · P2 · INI parsing and emission with XSH policies is missing
 
 - **Area:** XSH campaign M1
