@@ -48,15 +48,6 @@ Next: 73
 - **Fix with:** root-cause
 - **Effort:** M
 
-### BPOZ-33 · P2 · File metadata (xattrs, ACLs, sparse extents) has no descriptor-based implementation
-
-- **Area:** XSH campaign M1
-- **Where:** xsh@88c37ad:src/modules/fs/xattr.rs; xsh@88c37ad:src/modules/fs/meta.rs; xsh@88c37ad:tests/xsh/stdlib/fs_xattr.xsh; xsh@88c37ad:tests/fs_transfer/metadata.rs; pmarreck/xattr_stream@e721f36:src/xattr_stream.zig; pmarreck/difz@7f621a7:src/native_sparse.zig; pmarreck/difz@7f621a7:src/native_acl.zig
-- **Problem:** XSH reads and preserves xattrs, ACLs and sparse layout. The donor code is path-based, so it cannot prove that it addresses the inode the rooted layer already checked.
-- **Recommendation:** Add metadata to libs/rootfs: xattr_stream's adapters and size-race retries with fgetxattr, fsetxattr, flistxattr and fremovexattr added and raw native names; difz's sparse-extent and ACL code with an explicit allocator ownership contract and descriptor-based ACL calls. Acceptance: a value that changes size during retrieval yields its distinct outcome; physical holes survive a copy (Linux and macOS); Linux ACL readback matches setfacl fixtures; ported fs_xattr cases pass.
-- **Fix with:** reference-parity
-- **Effort:** L
-
 ### BPOZ-34 · P2 · No tree transfer engine provides XSH copy, preservation and recovery semantics
 
 - **Area:** XSH campaign M1
