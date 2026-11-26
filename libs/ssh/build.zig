@@ -111,6 +111,7 @@ pub fn build(b: *std.Build) !void {
         "src/trace_gate_test.zig",
         "src/trace_off_test.zig",
         "src/policy_test.zig",
+        "src/xsh_trust.zig",
         "test/malformed.zig",
         "src/agent.zig",
         "src/key_file.zig",

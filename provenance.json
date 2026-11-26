@@ -2666,6 +2666,7 @@
         "README.md",
         "lib/zurl-ssh/agent.zig",
         "lib/zurl-ssh/AgentClient.zig",
+        "lib/zurl-ssh/knownhosts.zig",
         "lib/zurl-ssh/signer.zig",
         "lib/zurl-ssh/privatekey.zig",
         "lib/zurl-ssh/wire.zig",

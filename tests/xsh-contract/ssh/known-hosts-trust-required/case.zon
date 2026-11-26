@@ -1,0 +1,4 @@
+.{
+    .origin = "tests/xsh/ssh-connect.xsh::test_ssh_connect_requires_exactly_one_trust_and_identity",
+    .effects = .{},
+}
