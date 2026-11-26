@@ -290,7 +290,8 @@ fn decodeScalars(allocator: std.mem.Allocator, text: []const u8) ![]u21 {
 }
 
 /// Full Unicode lowercase with Final_Sigma, or ASCII-only lowercase that
-/// preserves every other byte, including ill-formed ones.
+/// preserves every other byte, including ill-formed ones. The caller frees the
+/// result allocated from `allocator`.
 pub fn lower(allocator: std.mem.Allocator, text: []const u8, options: CaseOptions) ![]u8 {
     switch (options.mapping) {
         .full_unicode => {
@@ -311,7 +312,8 @@ pub fn lower(allocator: std.mem.Allocator, text: []const u8, options: CaseOption
 }
 
 /// Full Unicode uppercase with expansions, or ASCII-only uppercase that
-/// preserves every other byte, including ill-formed ones.
+/// preserves every other byte, including ill-formed ones. The caller frees the
+/// result allocated from `allocator`.
 pub fn upper(allocator: std.mem.Allocator, text: []const u8, options: CaseOptions) ![]u8 {
     switch (options.mapping) {
         .full_unicode => {
