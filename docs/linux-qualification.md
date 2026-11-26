@@ -117,9 +117,10 @@ retain evidence tied to the exact integrated revision has this shape:
   recorded as `fail` rather than hidden or skipped. The fix is tracked in
   BPOZ-85, which owns `tests/gates/M1/fs-tool/**`, and the M1 gate must be
   re-qualified on native linux/arm64 after that fix lands.
-- The `walk` unit lane's invalid-UTF-8 names case fails on native Linux with a
-  null value (BPOZ-84). It remains in the `tests` profile so the failure stays
-  visible.
+- The BPOZ-84 `walk` null-value failure did not reproduce in the digest-pinned
+  container at this revision: the lane passed with `--summary all` showing
+  executed tests. It remains in the `tests` profile, so a recurrence stays
+  visible instead of being removed from coverage.
 - The HTTP fuzz mutation lane can report a model mismatch and still exit zero
   (BPOZ-21). This lane records the corpus lane's own exit status; the mutation
   defect remains a separate open finding.

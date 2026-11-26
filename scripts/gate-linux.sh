@@ -92,12 +92,12 @@ EOF
 }
 
 compiler_workspace() {
-    target=$1
-    mkdir -p "$target/compiler/toolchain" "$target/cache"
-    cp zig "$target/compiler/zig"
-    chmod +x "$target/compiler/zig"
+    workspace_dir=$1
+    mkdir -p "$workspace_dir/compiler/toolchain" "$workspace_dir/cache"
+    cp zig "$workspace_dir/compiler/zig"
+    chmod +x "$workspace_dir/compiler/zig"
     for file in manifest.json SHA256SUMS zig.minisign.pub; do
-        cp "toolchain/$file" "$target/compiler/toolchain/$file"
+        cp "toolchain/$file" "$workspace_dir/compiler/toolchain/$file"
     done
     version=$(awk -F= '$1 == "version" { print $2; exit }' zig)
     case "$(uname -m)" in
@@ -106,7 +106,7 @@ compiler_workspace() {
         *) die "unsupported Linux architecture: $(uname -m)" ;;
     esac
     for file in "$archive" "$archive.minisig"; do
-        cp "toolchain/$file" "$target/compiler/toolchain/$file"
+        cp "toolchain/$file" "$workspace_dir/compiler/toolchain/$file"
     done
 }
 
@@ -288,10 +288,10 @@ all_profiles() {
     record() {
         name=$1
         exec_class=$2
-        status=$3
+        record_status=$3
         detail=$4
         jaq -n -c -f tests/gates/linux/profile-record.jq \
-            --arg name "$name" --arg execution "$exec_class" --arg status "$status" \
+            --arg name "$name" --arg execution "$exec_class" --arg status "$record_status" \
             --arg detail "$detail" >> "$records"
     }
 
