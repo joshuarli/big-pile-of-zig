@@ -10,6 +10,7 @@ child process.
 ./zig build test-unit
 ./zig build test-unit -Dmodule=stdx
 ./zig build test-unit -Dmodule=posix-regex
+./zig build test-unit -Dmodule=process
 ./zig build test-xsh-contract
 ./zig build test-component
 ./zig build test-integration
@@ -134,6 +135,10 @@ planting and a concurrent swap race), `publication_test.zig` (a shakedown
 reports the seeded sites it injected at create, write, sync and rename; a
 fault at any site leaves the destination holding either the old or the new
 bytes.
+
+The process cases under `tests/xsh-contract/process/` are recorded from the
+same baseline and replayed by `./zig build test-unit -Dmodule=process`.
+`process` has dependency edges to `zio` and `testingx`.
 
 ## Auxiliary checks
 

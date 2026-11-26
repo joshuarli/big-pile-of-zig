@@ -1,0 +1,1207 @@
+//! Starting a child process on POSIX: `fork`, the small amount of work that
+//! has to happen in the child before `execve`, and the pipe the child reports
+//! a failure back over.
+//!
+//! The public contract lives on `Child.spawn`; this file is the half of it
+//! that only exists here.
+
+const builtin = @import("builtin");
+const std = @import("std");
+const posix = std.posix;
+const c = std.c;
+const Allocator = std.mem.Allocator;
+
+const Child = @import("contract.zig");
+const State = @import("State.zig");
+const posix_spawn = @import("posix/spawn.zig");
+const stdio_plan = @import("stdio_plan.zig");
+const tty = @import("conduit.tty");
+const tree = @import("../tree.zig");
+const exit = @import("../exit.zig");
+const reactor = @import("reactor");
+const cgroup = @import("../cgroup.zig");
+const Orphans = @import("../orphans.zig").Orphans;
+const supervisor = @import("../supervisor.zig");
+const lineage = @import("../lineage.zig");
+const aegis = @import("aegis");
+
+const held = tty.held;
+
+/// What the tests read of how a child was started.
+pub const testing_hook = if (builtin.is_test) struct {
+    /// Spawns that took the fork, from this process's start.
+    pub var forks: std.atomic.Value(u32) = .init(0);
+} else struct {};
+
+const SpawnError = Child.SpawnError;
+const SpawnOptions = Child.SpawnOptions;
+
+/// The descriptors a spawn involves. `stdio_plan` holds the policy; what is
+/// here is the two calls that open a descriptor on this system.
+const Plan = stdio_plan.Plan(struct {
+    pub const Error = SpawnError;
+    pub const openNull = openNullDevice;
+
+    pub fn openPipe(child_reads: bool) SpawnError!stdio_plan.Pipe {
+        const ends = try makePipe();
+        return if (child_reads)
+            .{ .child = ends[0], .parent = ends[1] }
+        else
+            .{ .child = ends[1], .parent = ends[0] };
+    }
+});
+
+/// See `Child.spawn`.
+pub fn spawn(gpa: Allocator, io: std.Io, options: SpawnOptions, state: *State) SpawnError!*State {
+    // `Child.spawn` has refused an empty `argv`, and made a contained child
+    // a group of its own.
+    aegis.assert.invariant(options.argv.len > 0, "options.argv.len > 0");
+    aegis.assert.invariant(options.descendants != .contain or options.detach, "options.descendants != .contain or options.detach");
+    // Everything the fork child needs is built here, in the parent: between
+    // `fork` and `execve` only async-signal-safe calls are allowed, which rules
+    // out allocating.
+    var arena_state: std.heap.ArenaAllocator = .init(gpa);
+    defer arena_state.deinit();
+    const exec: Exec = try .prepare(arena_state.allocator(), options);
+
+    // The descriptors the child will have as 0, 1 and 2, and the ones the
+    // parent keeps. `plan` opens nothing the caller owns.
+    var plan: Plan = try .init(io, options, switch (options.stdio) {
+        .pty => |pty| pty.slaveHandle().?,
+        else => null,
+    });
+    errdefer plan.closeAll(io);
+
+    // A cgroup of the child's own, where this process may make one: the
+    // fork child joins it before it does anything else, so nothing it ever
+    // starts is outside it. `null` elsewhere, and on every system but Linux.
+    var contained: ?cgroup.Pending = cgroup.Cgroup.prepare(io);
+    errdefer if (contained) |*pending| pending.abandon();
+
+    // Held from before the child exists until it is on the list of children
+    // that are conduit's own, so that where `Orphans` runs, its look never
+    // takes a child started here for one it adopted; and a look after, since
+    // a spawn is one of the moments it has. Nothing where it does not run.
+    var adoption: Orphans.Spawn = .begin();
+    defer adoption.finish(io);
+
+    // Nothing has to happen between a fork and an exec for this one, so it
+    // need not be a fork at all. `posix_spawn` describes the child with file
+    // actions instead, without copying the parent's page tables. It answers
+    // `null` for a set of descriptors it cannot describe, and then this falls
+    // through to the fork below. A child with a cgroup is born in it where
+    // the C library can ask the kernel for that (`posix_spawn.into_cgroup`);
+    // elsewhere, and where the kernel refuses, it is forked and joins it,
+    // which is a write, and there is no file action for one.
+    if (posix_spawn.suits(options) and (contained == null or posix_spawn.into_cgroup)) {
+        if (try spawnWithoutFork(io, options, exec, &plan, &adoption, state, if (contained) |*pending| pending else null)) |child| return child;
+    }
+
+    // How the fork child reports a failure that happens after the fork. The
+    // write end is close-on-exec, so a successful `execve` closes it and the
+    // parent's read below returns end of file instead of a record.
+    const supervised = supervisor.supported and options.descendants == .contain;
+    var channel_ends: ?[2]posix.fd_t = if (supervised) try supervisor.channel() else null;
+    errdefer if (channel_ends) |ends| {
+        _ = c.close(ends[0]);
+        _ = c.close(ends[1]);
+    };
+    const scope_kill: ?posix.fd_t = if (supervised) if (contained) |pending| cgroup.supervisorKillDescriptor(pending) else null else null;
+    defer if (scope_kill) |fd| {
+        _ = c.close(fd);
+    };
+    const report = try controlPipe();
+    const go = goPipe(options, supervised) catch |err| {
+        closePipes(io, &report, null);
+        return err;
+    };
+    const pid = forkChild(options, plan, exec, .{
+        .report = report[1],
+        .go = go,
+        .channel = channel_ends,
+        .scope_kill = scope_kill,
+        .join = if (contained) |pending| pending.joinDescriptor() else -1,
+    }) catch |err| {
+        closePipes(io, &report, go);
+        return err;
+    };
+    adoption.started(pid) catch |err| {
+        discard(pid);
+        closePipes(io, &report, go);
+        return err;
+    };
+    adoption.finish(io);
+    if (channel_ends) |*ends| {
+        _ = c.close(ends[1]);
+        ends[1] = -1;
+    }
+    held.close(io, report[1]);
+    plan.closeChildSide(io);
+
+    var watched = watchStarted(gpa, io, options, pid, go, supervised) catch |err| {
+        discard(pid);
+        closePipes(io, report[0..1], go);
+        return err;
+    };
+    errdefer if (watched.tracker) |owned| owned.destroy(io);
+
+    const outcome = readReport(report[0], pid);
+    held.close(io, report[0]);
+    if (outcome.failure) |record| {
+        // The child is about to exit, if it has not already; reap it so it does
+        // not linger as a zombie nobody is going to wait for.
+        var status: c_int = undefined;
+        while (c.waitpid(pid, &status, 0) < 0 and c.errno(@as(c_int, -1)) == .INTR) {}
+        watched.forks.close();
+        if (watched.exit_watch) |*watch| watch.close(io);
+        return record.toError();
+    }
+
+    const kept: cgroup.Cgroup = if (contained) |*pending| pending.started(outcome.joined) else .none;
+    contained = null;
+    const child = started(state, pid, watched.forks, watched.exit_watch, kept, &plan, options);
+    state.lineage = watched.tracker;
+    if (comptime supervisor.supported) if (channel_ends) |ends| {
+        state.supervisor = .{ .channel = ends[0], .record = watched.record.? };
+        state.process_id = outcome.root_pid;
+        state.pgid = if (options.detach) outcome.root_pid else null;
+    };
+    return child;
+}
+
+/// Where there is a watch on the child's forks (`tree.Forks`), the fork
+/// child waits on this pipe before its `execve` until the parent has
+/// registered it, so the program the child becomes cannot fork before the
+/// watch is in. Without a pipe there is no watch, and `kill` walks as it
+/// always did; a contained child is not started without one.
+fn goPipe(options: SpawnOptions, supervised: bool) SpawnError!?[2]posix.fd_t {
+    if (!tree.Forks.supported and !supervised) return null;
+    return controlPipe() catch |err| if (options.descendants == .contain) err else null;
+}
+
+/// The descriptors the fork child is handed besides its plan.
+const ForkEnds = struct {
+    /// The writing end of the report pipe.
+    report: posix.fd_t,
+    go: ?[2]posix.fd_t,
+    /// The supervisor's command channel, for a contained child on Linux and
+    /// 64-bit FreeBSD.
+    channel: ?[2]posix.fd_t,
+    scope_kill: ?posix.fd_t,
+    /// The cgroup to join, or -1.
+    join: posix.fd_t,
+};
+
+/// Forks, and runs `childMain` in the child. Returns the child's pid in the
+/// parent; the pipes are the caller's to close if this fails.
+fn forkChild(options: SpawnOptions, plan: Plan, exec: Exec, ends: ForkEnds) SpawnError!posix.pid_t {
+    aegis.assert.invariant(ends.channel == null or supervisor.supported, "ends.channel == null or supervisor.supported");
+    // Who the child's parent is before the fork: the child compares it with
+    // its own parent once its death signal is set, to catch a parent that
+    // was gone before it.
+    const parent = c.getpid();
+
+    if (builtin.is_test) _ = testing_hook.forks.fetchAdd(1, .monotonic);
+    // What the child on Darwin becomes the program with, made here because
+    // making it allocates (see `posix_spawn.Replacement`).
+    var replacement: posix_spawn.Replacement = undefined;
+    if (comptime posix_spawn.Replacement.used) try replacement.init(plan.child, exec.extras.len);
+    defer if (comptime posix_spawn.Replacement.used) replacement.deinit();
+    const pid = tty.ForkGap.hold(forkRunning, .{ options, plan, exec, ends, parent, &replacement });
+    if (pid > 0) return pid;
+    return switch (c.errno(@as(c_int, -1))) {
+        .AGAIN => error.ResourceLimitReached,
+        .NOMEM => error.SystemResources,
+        else => |err| posix.unexpectedErrno(err),
+    };
+}
+
+/// `fork`, and `childMain` in the child, which never returns: only the parent
+/// comes back from here, with what `fork` said.
+fn forkRunning(options: SpawnOptions, plan: Plan, exec: Exec, ends: ForkEnds, parent: posix.pid_t, replacement: *const posix_spawn.Replacement) posix.pid_t {
+    const pid = c.fork();
+    if (pid == 0) {
+        const root_parent = if (comptime supervisor.supported) if (ends.channel) |channel|
+            superviseFromForkChild(channel, ends.report, options.detach, ends.scope_kill)
+        else
+            parent else parent;
+        // The child inherits the lock as held, and the only thing it does with
+        // it is not touch it: it runs a handful of system calls and execs.
+        childMain(options, plan, exec, ends.report, root_parent, ends.go, ends.join, replacement);
+    }
+    return pid;
+}
+
+/// What watches a forked child from before its `execve`.
+const Watched = struct {
+    tracker: ?*lineage.Tracker,
+    record: ?Child.SupervisorRecord,
+    forks: tree.Forks,
+    exit_watch: ?reactor.Process,
+};
+
+/// The watch, then the word to go on. The reading end of the go pipe is
+/// still open while the byte is written, so the write cannot meet a pipe
+/// with no reader however the child has fared. On an error the caller ends
+/// the child and closes the pipes.
+fn watchStarted(
+    gpa: std.mem.Allocator,
+    io: std.Io,
+    options: SpawnOptions,
+    pid: posix.pid_t,
+    go: ?[2]posix.fd_t,
+    supervised: bool,
+) SpawnError!Watched {
+    aegis.assert.invariant(pid > 0, "pid > 0");
+    var tracker: ?*lineage.Tracker = null;
+    if (comptime lineage.supported) if (options.descendants == .contain) {
+        tracker = try lineage.Tracker.start(gpa, io, pid);
+    };
+    errdefer if (tracker) |owned| owned.destroy(io);
+    const record: ?Child.SupervisorRecord = if (supervised) supervisorRecord(pid) orelse return error.Unexpected else null;
+    var exit_watch = exit.open(io, pid);
+    errdefer if (exit_watch) |*watch| watch.close(io);
+    var forks: tree.Forks = .none;
+    if (go) |ends| {
+        forks = .watch(pid);
+        while (c.write(ends[1], "g", 1) < 0 and c.errno(@as(c_int, -1)) == .INTR) {}
+        held.close(io, ends[1]);
+        held.close(io, ends[0]);
+    }
+    return .{ .tracker = tracker, .record = record, .forks = forks, .exit_watch = exit_watch };
+}
+
+/// What the fork child execs, built in the parent: between `fork` and
+/// `execve` nothing may allocate.
+const Exec = struct {
+    argv: [*:null]const ?[*:0]const u8,
+    envp: [*:null]const ?[*:0]const u8,
+    /// Every path `argv[0]` may name, in the order they are tried.
+    candidates: []const [*:0]const u8,
+    cwd: ?[*:0]const u8,
+    /// The descriptors the child gets from 3 upward, as numbers the fork
+    /// child may rewrite while it moves one out of another's way.
+    extras: []posix.fd_t,
+
+    fn prepare(arena: Allocator, options: SpawnOptions) SpawnError!Exec {
+        const argv = try arena.allocSentinel(?[*:0]const u8, options.argv.len, null);
+        for (options.argv, argv[0..options.argv.len]) |arg, *slot| {
+            slot.* = (try arena.dupeSentinel(u8, arg, 0)).ptr;
+        }
+
+        // A channel is the last of the extras, at the descriptor after the
+        // caller's (see `Child.spawn`), and the child finds it by that number.
+        const with_channel: ?std.process.Environ.Map = if (options.channel) |end| map: {
+            var text: [tty.Channel.value_max]u8 = undefined;
+            const fd: posix.fd_t = @intCast(3 + options.extra_fds.len - 1);
+            break :map try Child.channelEnviron(arena, options.environ, end, tty.Channel.valueOf(&text, fd));
+        } else null;
+        const environment: ?*const std.process.Environ.Map = if (with_channel) |*map| map else options.environ;
+        const envp: [*:null]const ?[*:0]const u8 = if (environment) |map| envp: {
+            const block = try map.createPosixBlock(arena, .{});
+            break :envp block.slice.ptr;
+        } else c.environ;
+
+        const path_value: ?[]const u8 = switch (options.path_search) {
+            .child_environ => if (options.environ) |map| map.get("PATH") else environPath(),
+            .parent_environ => environPath(),
+            .none => null,
+        };
+        const candidates = try searchPath(
+            arena,
+            options.argv[0],
+            path_value,
+            options.path_search != .none,
+        );
+
+        const extras = try arena.alloc(posix.fd_t, options.extra_fds.len);
+        for (options.extra_fds, extras) |extra, *fd| fd.* = extra.handle;
+
+        return .{
+            .argv = argv.ptr,
+            .envp = envp,
+            .candidates = candidates,
+            .cwd = if (options.cwd) |dir| (try arena.dupeSentinel(u8, dir, 0)).ptr else null,
+            .extras = extras,
+        };
+    }
+};
+
+/// The child `posix_spawn` starts, when it can describe this one: `null`
+/// sends the caller on to the fork.
+fn spawnWithoutFork(
+    io: std.Io,
+    options: SpawnOptions,
+    exec: Exec,
+    plan: *Plan,
+    adoption: *Orphans.Spawn,
+    state: *State,
+    contained: ?*cgroup.Pending,
+) SpawnError!?*State {
+    const into: ?posix.fd_t = if (!posix_spawn.into_cgroup) null else if (contained) |pending| pending.intoDescriptor() else null;
+    const child = try tty.ForkGap.hold(posix_spawn.spawn, .{ io, plan.child, exec.extras, exec.candidates, exec.argv, exec.envp, exec.cwd, options, into }) orelse return null;
+    adoption.started(child.pid) catch |err| {
+        var forks = child.forks;
+        forks.close();
+        var exit_watch = child.exit_watch;
+        if (exit_watch) |*watch| watch.close(io);
+        discard(child.pid);
+        return err;
+    };
+    adoption.finish(io);
+    plan.closeChildSide(io);
+    // Born in its cgroup, which is the child's to keep from here.
+    const kept: cgroup.Cgroup = if (contained) |pending| pending.started(true) else .none;
+    return started(state, child.pid, child.forks, child.exit_watch, kept, plan, options);
+}
+
+/// In the fork child of a contained spawn on Linux or 64-bit FreeBSD: becomes the supervisor
+/// of the scope, and returns only in the root it forks, with the pid the
+/// root sees as its parent.
+fn superviseFromForkChild(
+    ends: [2]posix.fd_t,
+    report: posix.fd_t,
+    detach: bool,
+    scope_kill: ?posix.fd_t,
+) posix.pid_t {
+    _ = c.close(ends[0]);
+    clearSignals();
+    const prepared = switch (if (comptime builtin.target.os.tag == .linux) supervisor.prepare() else supervisor.prepareFreeBsd()) {
+        .ready => |prepared| prepared,
+        .failed => |errno| {
+            const record: Failure = .{ .stage = .supervisor, .errno = @backingInt(errno) };
+            _ = c.write(report, std.mem.asBytes(&record), @sizeOf(Failure));
+            c._exit(127);
+        },
+    };
+    const root_parent = c.getpid();
+    const root = c.fork();
+    if (root < 0) bail(report, .supervisor);
+    if (root != 0) {
+        const root_record: Failure = .{ .stage = .supervisor_root, .errno = @intCast(root) };
+        _ = c.write(report, std.mem.asBytes(&root_record), @sizeOf(Failure));
+        if (comptime builtin.target.os.tag == .linux) supervisor.run(root, ends[1], detach, prepared, scope_kill);
+        supervisor.runFreeBsd(root, ends[1], detach, prepared);
+    }
+    _ = c.close(ends[1]);
+    _ = c.close(prepared.signals);
+    if (prepared.children >= 0) _ = c.close(prepared.children);
+    if (scope_kill) |fd| _ = c.close(fd);
+    return root_parent;
+}
+
+/// What a supervised scope is recorded as: the root's pid, when it started
+/// and the boot it started in. `null` when either cannot be read.
+fn supervisorRecord(pid: posix.pid_t) ?Child.SupervisorRecord {
+    return .{
+        .pid = pid,
+        .start = (tree.startTime(pid) catch null) orelse return null,
+        .boot = cgroup.bootIdentity() orelse return null,
+    };
+}
+
+/// Closes the parent's ends of the report pipe in `report` and both ends of
+/// the go pipe, on a spawn that is not going on.
+fn closePipes(io: std.Io, report: []const posix.fd_t, go: ?[2]posix.fd_t) void {
+    for (report) |fd| held.close(io, fd);
+    if (go) |ends| {
+        held.close(io, ends[0]);
+        held.close(io, ends[1]);
+    }
+}
+
+/// What the fork child said before its `execve`, or that it said nothing.
+const Report = struct {
+    /// The record that ends the spawn, if one came.
+    failure: ?Failure,
+    /// The process the caller is given: the forked child, or the root its
+    /// supervisor forked.
+    root_pid: posix.pid_t,
+    /// Whether the child joined the cgroup made for it.
+    joined: bool,
+};
+
+/// Every report up to the end of file. A short read cannot happen: a writer
+/// puts each whole record in one `write` to a pipe, and eight bytes is far below
+/// `PIPE_BUF`. The read is the raw one rather than `std.Io`'s because
+/// `spawn` is not a cancelation point: a child exists from the `fork` until
+/// `spawn` returns it, and there is no point in between at which it would be
+/// safe to stop.
+fn readReport(fd: posix.fd_t, pid: posix.pid_t) Report {
+    // One record is one `write`, which a pipe keeps whole below `PIPE_BUF`,
+    // whose floor is 512.
+    comptime aegis.assert.invariant(@sizeOf(Failure) == 8, "@sizeOf(Failure) == 8");
+    var outcome: Report = .{ .failure = null, .root_pid = pid, .joined = true };
+    // Every record up to the end of file, in whatever order they came: the
+    // supervisor writes the root's pid after its `fork` while the root is
+    // already running, so the root's own records can arrive first. The end
+    // of file comes when the last writer has exec'd or exited; a supervisor
+    // closes its copy before it begins supervising.
+    while (true) {
+        var record: Failure = undefined;
+        const n = readAll(fd, std.mem.asBytes(&record));
+        if (n == 0) break;
+        aegis.assert.invariant(n == @sizeOf(Failure), "n == @sizeOf(Failure)");
+        switch (record.stage) {
+            .supervisor_root => outcome.root_pid = @intCast(record.errno),
+            // A child that could not join its cgroup says so and carries on.
+            .containment => outcome.joined = false,
+            else => if (outcome.failure == null) {
+                outcome.failure = record;
+            },
+        }
+    }
+    return outcome;
+}
+
+/// Ends and reaps a child that has just been started and will not be handed
+/// back.
+fn discard(pid: posix.pid_t) void {
+    _ = c.kill(pid, .KILL);
+    var status: c_int = undefined;
+    while (c.waitpid(pid, &status, 0) < 0 and c.errno(@as(c_int, -1)) == .INTR) {}
+}
+
+/// The `Child` a started process is, whichever path started it.
+fn started(
+    state: *State,
+    pid: posix.pid_t,
+    forks: tree.Forks,
+    exit_watch: ?reactor.Process,
+    contained: cgroup.Cgroup,
+    plan: *Plan,
+    options: SpawnOptions,
+) *State {
+    state.* = .{
+        .gpa = state.gpa,
+        .descendants = options.descendants,
+        .process_id = pid,
+        .id = pid,
+        .thread = {},
+        .handles_open = {},
+        .job = {},
+        .job_events = {},
+        .tree_ended = {},
+        .pgid = if (options.detach) pid else null,
+        .forks = forks,
+        .exit_watch = exit_watch,
+        .cgroup = contained,
+        .term = null,
+        .stdin = plan.takeParent(0),
+        .stdout = plan.takeParent(1),
+        .stderr = plan.takeParent(2),
+        .pty = switch (options.stdio) {
+            .pty => |pty| pty.master(),
+            else => null,
+        },
+    };
+    return state;
+}
+
+/// Where between the fork and the exec something went wrong, and with what
+/// error number. Written to the report pipe by the fork child, read by the
+/// parent, and turned back into one of `SpawnError`.
+const Failure = extern struct {
+    stage: Stage,
+    errno: u32,
+
+    const Stage = enum(u32) {
+        detach,
+        controlling_terminal,
+        descriptors,
+        resource_limits,
+        credentials,
+        chdir,
+        exec,
+        parent_death_signal,
+        /// Not a failure: the child could not join its cgroup and runs
+        /// without one. Written before the exec, before or after the
+        /// supervisor's root record.
+        containment,
+        supervisor,
+        supervisor_root,
+    };
+
+    fn toError(record: Failure) SpawnError {
+        const err: posix.E = @fromBackingInt(@intCast(record.errno));
+        return switch (record.stage) {
+            .detach => error.DetachFailed,
+            .controlling_terminal => error.ControllingTerminalFailed,
+            .descriptors => switch (err) {
+                .MFILE => error.ProcessFdQuotaExceeded,
+                .NFILE => error.SystemFdQuotaExceeded,
+                else => posix.unexpectedErrno(err),
+            },
+            .resource_limits => error.ResourceLimitsFailed,
+            .credentials => error.CredentialsFailed,
+            .chdir => switch (err) {
+                .ACCES => error.AccessDenied,
+                .NOENT, .NOTDIR => error.BadWorkingDirectory,
+                .NAMETOOLONG => error.NameTooLong,
+                .LOOP => error.SymLinkLoop,
+                else => posix.unexpectedErrno(err),
+            },
+            .exec => Child.execError(err),
+            .parent_death_signal => posix.unexpectedErrno(err),
+            .supervisor => switch (err) {
+                .AGAIN => error.ResourceLimitReached,
+                .NOMEM => error.SystemResources,
+                .MFILE => error.ProcessFdQuotaExceeded,
+                .NFILE => error.SystemFdQuotaExceeded,
+                .NOSYS, .INVAL, .NOENT => error.Unsupported,
+                else => error.Unexpected,
+            },
+            .supervisor_root => error.Unexpected,
+            // Never the record that ends a spawn; a second one would be.
+            .containment => posix.unexpectedErrno(err),
+        };
+    }
+};
+
+/// Runs in the fork child and never returns.
+///
+/// Everything it calls is async-signal-safe, which is the rule for a fork child
+/// in a process that may have other threads: no allocation, no locks, no
+/// standard library machinery. All the memory it reads was prepared before the
+/// fork.
+fn childMain(
+    options: SpawnOptions,
+    plan: Plan,
+    exec: Exec,
+    report_pipe: posix.fd_t,
+    parent: posix.pid_t,
+    go: ?[2]posix.fd_t,
+    join: posix.fd_t,
+    replacement: *const posix_spawn.Replacement,
+) noreturn {
+    // The first number nothing is placed at. The report pipe goes there or
+    // above when it is below, so placing an extra descriptor over it cannot
+    // close it before a failure has been reported; the copy is close-on-exec
+    // like the original, which a placement or the exec closes.
+    const first_free: posix.fd_t = @intCast(3 + exec.extras.len);
+    var report = report_pipe;
+    if (report < first_free) {
+        report = c.fcntl(report_pipe, c.F.DUPFD_CLOEXEC, first_free);
+        if (report < 0) bail(report_pipe, .descriptors);
+    }
+    aegis.assert.invariant(report >= first_free, "report >= first_free");
+
+    // Only the parent writes the word to go on. With this copy of the writing
+    // end closed, a parent that has gone reads as end of file rather than as
+    // a wait with no end.
+    if (go) |ends| _ = c.close(ends[1]);
+
+    // Into the child's cgroup before anything else, so that nothing it
+    // starts, from here to the end of its tree, is started outside it. The
+    // descriptor is close-on-exec and goes with the `execve`.
+    if (join >= 0 and !cgroup.join(join)) note(report, .containment);
+
+    clearSignals();
+    armParentDeathSignal(options, report, parent);
+    if (options.detach) detachChild(options, report);
+
+    // Before the descriptors are placed, which may write over a low one, and
+    // after the work above, which gives the parent the time it needs: the
+    // byte is usually there by now. End of file is a parent that is gone,
+    // and the child goes on as it would have without a watch.
+    if (go) |ends| {
+        var byte: [1]u8 = undefined;
+        while (c.read(ends[0], &byte, 1) < 0 and c.errno(@as(c_int, -1)) == .INTR) {}
+        _ = c.close(ends[0]);
+    }
+
+    if (!placeDescriptors(plan, exec.extras)) bail(report, .descriptors);
+
+    switch (options.stdio) {
+        // The master end has no business in the child. While a descriptor for
+        // it stays open there, the parent closing its own copy does not hang
+        // up the child's terminal, and a grandchild would inherit it too. The
+        // spare copy of the slave goes the same way; the child's terminal is
+        // on 0, 1 and 2 now. Those slots belong to the placed streams, and the
+        // ones above them to `extra_fds`: a pair originally opened there has
+        // already been replaced, and its old number can no longer authorize
+        // closing the new descriptor.
+        .pty => |pty| {
+            for ([_]posix.fd_t{ pty.readHandle().?, pty.slaveHandle().? }) |fd| {
+                if (fd >= first_free) _ = c.close(fd);
+            }
+        },
+        else => {},
+    }
+
+    // Nothing above the child's own crosses, whatever its flag says (see
+    // "The descriptors a child gets" in posix/spawn.zig): closed here after
+    // the placements, so the descriptors being placed are still there to
+    // place, or on Darwin left to the `Replacement` the program starts with.
+    if (comptime !posix_spawn.Replacement.used) report = closeAbove(first_free, report);
+
+    limitAndLower(options, report);
+
+    if (exec.cwd) |dir| if (c.chdir(dir) != 0) bail(report, .chdir);
+
+    execCandidates(exec, report, replacement);
+}
+
+/// The signal a contained child or one given `parent_death_signal` gets when
+/// this process ends. Linux only; `spawn` refuses the option anywhere else.
+fn armParentDeathSignal(options: SpawnOptions, report: posix.fd_t, parent: posix.pid_t) void {
+    if (builtin.target.os.tag != .linux) return;
+    const signal = if (options.descendants == .contain) @as(?Child.Signal, .kill) else options.parent_death_signal;
+    const sig = (signal orelse return).toPosix();
+    const rc = std.os.linux.prctl(@backingInt(std.os.linux.PR.SET_PDEATHSIG), @backingInt(sig), 0, 0, 0);
+    if (std.os.linux.errno(rc) != .SUCCESS) bail(report, .parent_death_signal);
+    // The parent may have ended between the fork and the line above,
+    // and then nothing will send it: the child is an orphan already.
+    if (c.getppid() != parent) {
+        _ = c.kill(c.getpid(), sig);
+        c._exit(127);
+    }
+}
+
+/// A session of the child's own with its terminal as the controlling one,
+/// or, off a terminal, a process group of its own.
+fn detachChild(options: SpawnOptions, report: posix.fd_t) void {
+    aegis.assert.invariant(options.detach, "options.detach");
+    switch (options.stdio) {
+        .pty => |pty| {
+            if (c.setsid() < 0) bail(report, .detach);
+            if (c.ioctl(pty.slaveHandle().?, @bitCast(tty.ioctl_request.set_controlling_terminal), @as(usize, 0)) != 0) {
+                bail(report, .controlling_terminal);
+            }
+        },
+        else => if (c.setpgid(0, 0) != 0) bail(report, .detach),
+    }
+}
+
+/// The resource limits, then the credentials.
+fn limitAndLower(options: SpawnOptions, report: posix.fd_t) void {
+    // Before the credentials below: a privileged parent can still raise a hard
+    // limit for a child it is about to hand to somebody else, and after
+    // `setuid` it could not.
+    for (options.resource_limits) |entry| {
+        if (setResourceLimit(entry.resource, &entry.limit) != 0) bail(report, .resource_limits);
+    }
+
+    // Last of the things that change what this process is, and before the
+    // `chdir` after it, so a working directory the new user may not enter is
+    // an error rather than a child running somewhere it could not have
+    // reached. `umask` returns the old mask and cannot fail.
+    if (options.credentials.umask) |mask| _ = c.umask(mask);
+    // The group before the user: once the user has been lowered there may be
+    // no privilege left to change the group with.
+    if (options.credentials.gid) |gid| {
+        if (c.setgid(gid) != 0) bail(report, .credentials);
+    }
+    if (options.credentials.uid) |uid| {
+        if (c.setuid(uid) != 0) bail(report, .credentials);
+    }
+}
+
+/// Every candidate is tried in turn, and the error worth reporting is the
+/// one from the last attempt that got past "no such file": a program found
+/// but not executable is more informative than the missing entry after it.
+fn execCandidates(exec: Exec, report: posix.fd_t, replacement: *const posix_spawn.Replacement) noreturn {
+    var best: posix.E = .NOENT;
+    for (exec.candidates) |candidate| {
+        const err = if (comptime posix_spawn.Replacement.used)
+            replacement.exec(candidate, exec.argv, exec.envp)
+        else err: {
+            _ = c.execve(candidate, exec.argv, exec.envp);
+            break :err c.errno(@as(c_int, -1));
+        };
+        switch (err) {
+            .NOENT, .NOTDIR => {},
+            else => best = err,
+        }
+    }
+    const record: Failure = .{ .stage = .exec, .errno = @backingInt(best) };
+    _ = c.write(report, std.mem.asBytes(&record), @sizeOf(Failure));
+    c._exit(127);
+}
+
+/// The clean slate the child is given before `execve`.
+fn clearSignals() void {
+    // A fork child inherits the parent's signal mask, and `execve` keeps it.
+    // A program started here must not begin life unable to receive the signals
+    // its terminal generates -- a child whose `SIGINT` is blocked ignores
+    // Ctrl-C no matter how correctly the pseudo-terminal is wired -- so the
+    // mask is emptied first.
+    const no_signals_blocked = posix.sigemptyset();
+    posix.sigprocmask(posix.SIG.SETMASK, &no_signals_blocked, null);
+
+    // `execve` resets a signal the parent had a handler for, but a signal the
+    // parent set to "ignore" stays ignored in the new program. A shell that
+    // starts a background job ignores `SIGINT` and `SIGQUIT` in it, so a child
+    // spawned from one would be deaf to the Ctrl-C on its own terminal -- the
+    // one thing a pseudo-terminal exists to deliver. Every ignored signal goes
+    // back to its default action here, which is what a shell does when it puts
+    // a job in the foreground.
+    clearDispositions(SpawnSignals);
+}
+
+/// What `clearDispositions` asks of the system: the signal type, the
+/// action ignoring one and the default action, `sigaction`, and how many
+/// signals there are.
+const SpawnSignals = struct {
+    const Signal = posix.SIG;
+    const ignored = posix.SIG.IGN;
+    const default_action = posix.SIG.DFL;
+    const Sigaction = posix.Sigaction;
+    const sigaction = c.sigaction;
+    const limit = if (@hasDecl(c.SIG, "RTMAX")) @max(c.NSIG, c.SIG.RTMAX + 1) else c.NSIG;
+};
+
+fn clearDispositions(comptime system: type) void {
+    var number: u32 = 1;
+    while (number < system.limit) : (number += 1) {
+        const signal: system.Signal = @fromBackingInt(@intCast(number));
+        // The two that cannot be caught cannot be reset either.
+        if (signal == .KILL or signal == .STOP) continue;
+        var current: system.Sigaction = undefined;
+        // Reserved numbers cannot carry a caller's disposition. In
+        // particular, libc refuses its threading signals on Linux.
+        if (system.sigaction(signal, null, &current) != 0) continue;
+        if (current.handler.handler != system.ignored) continue;
+        current.handler = .{ .handler = system.default_action };
+        current.flags = 0;
+        _ = system.sigaction(signal, &current, null);
+    }
+}
+
+/// Puts the descriptors the child was given at 0, 1 and 2, and `extras` at 3
+/// and up, and returns false if the system refused one.
+fn placeDescriptors(plan: Plan, extras: []posix.fd_t) bool {
+    // A descriptor the caller handed over may itself be one of the numbers
+    // about to be written. Placing them in order would then read a number an
+    // earlier `dup2` had already overwritten -- `.stdout` given the file this
+    // process holds at 1 and `.stderr` given the one at 2, say, crossed over,
+    // or the file at 4 given first among `extras` and the one at 3 second --
+    // and the child would silently get one of them twice. Any source below
+    // the slot it serves is therefore copied out of the way first, above every
+    // slot, before a single placement happens. A source at or above its own
+    // slot needs no copy: the placements run in increasing order, so nothing
+    // has touched it yet.
+    const first_free: c_int = @intCast(3 + extras.len);
+    var placement = plan.child;
+    for (&placement, 0..) |*target, slot| switch (target.*) {
+        .place => |fd| if (fd < @as(posix.fd_t, @intCast(slot))) {
+            target.* = .{ .place = moveAbove(fd, first_free) orelse return false };
+        },
+        else => {},
+    };
+    for (extras, 3..) |*fd, slot| if (fd.* < @as(posix.fd_t, @intCast(slot))) {
+        fd.* = moveAbove(fd.*, first_free) orelse return false;
+    };
+
+    for (placement, 0..) |target, slot| switch (target) {
+        .inherit => {},
+        .place => |fd| if (!place(fd, @intCast(slot))) return false,
+        // A close that finds nothing there is not a failure of the spawn: the
+        // child was asked to have no descriptor at that number, and it does
+        // not.
+        .close => _ = c.close(@intCast(slot)),
+        // Standard output is in place by now: the slots run in order.
+        .stdout => if (!place(posix.STDOUT_FILENO, @intCast(slot))) return false,
+    };
+    for (extras, 3..) |fd, slot| if (!place(fd, @intCast(slot))) return false;
+
+    // Everything above the child's own, if that was asked for, is closed
+    // after the placements, so the descriptors being placed are still there to
+    // place -- and after the master and spare slave of a pair are closed
+    // below, for the same reason.
+    return true;
+}
+
+/// A close-on-exec copy of `fd` at `lowest` or above, or `null` when the
+/// system refuses one. The copy exists only to be `dup2`'d from, and `dup2`
+/// clears the flag on the descriptor it writes.
+fn moveAbove(fd: posix.fd_t, lowest: c_int) ?posix.fd_t {
+    const moved = c.fcntl(fd, c.F.DUPFD_CLOEXEC, lowest);
+    if (moved < 0) return null;
+    return @intCast(moved);
+}
+
+/// Closes every descriptor from `first` upwards but the report pipe, in the
+/// fork child, and answers where the report pipe is now.
+///
+/// `kept` is the close-on-exec report pipe. It has to survive long enough to
+/// report a failure below, while a successful exec still closes it and gives
+/// the parent end of file.
+///
+/// `close_range` is one system call and has been in Linux since 5.9. The BSDs
+/// have `closefrom`, which takes no exception, so the report pipe is moved
+/// down to `first`, which nothing is placed at, and everything above it goes
+/// in one call. The fallback, for a Linux older than 5.9, is a loop to the
+/// soft descriptor limit. All are async-signal-safe, which is what the fork
+/// child needs; none can fail in a way that means anything here, because a
+/// descriptor that was not there is a descriptor the child does not have.
+/// Darwin never comes here: its child starts with `posix_spawn.Replacement`.
+fn closeAbove(first: posix.fd_t, kept: posix.fd_t) posix.fd_t {
+    aegis.assert.invariant(kept >= first, "kept >= first");
+    if (builtin.target.os.tag == .linux) {
+        const before = if (kept > first)
+            std.os.linux.close_range(first, @intCast(kept - 1), .{ .UNSHARE = false, .CLOEXEC = false })
+        else
+            0;
+        const after = std.os.linux.close_range(@intCast(kept + 1), std.math.maxInt(i32), .{
+            .UNSHARE = false,
+            .CLOEXEC = false,
+        });
+        if (std.os.linux.errno(before) == .SUCCESS and std.os.linux.errno(after) == .SUCCESS) return kept;
+    } else if (comptime has_closefrom) {
+        const moved = kept == first or
+            (c.dup2(kept, first) == first and c.fcntl(first, c.F.SETFD, @as(c_int, c.FD_CLOEXEC)) != -1);
+        if (moved) {
+            _ = closefrom(first + 1);
+            return first;
+        }
+    }
+    var limit: posix.rlimit = undefined;
+    const ceiling: posix.fd_t = if (c.getrlimit(.NOFILE, &limit) == 0)
+        std.math.lossyCast(posix.fd_t, limit.cur)
+    else
+        4096;
+    var fd: posix.fd_t = first;
+    while (fd < ceiling) : (fd += 1) {
+        if (fd != kept) _ = c.close(fd);
+    }
+    return kept;
+}
+
+/// The systems with `closefrom(2)`.
+const has_closefrom = switch (builtin.target.os.tag) {
+    .freebsd, .openbsd, .netbsd, .dragonfly => true,
+    else => false,
+};
+/// Returns `void` on FreeBSD and DragonFly and `int` on the others; the
+/// answer is never read, so the wider declaration serves all four.
+extern "c" fn closefrom(lowfd: c_int) c_int;
+
+/// Makes `fd` the child's descriptor number `target`, clearing close-on-exec so
+/// it survives the `execve`.
+fn place(fd: posix.fd_t, target: posix.fd_t) bool {
+    if (fd == target) return c.fcntl(target, c.F.SETFD, @as(c_int, 0)) != -1;
+    return c.dup2(fd, target) != -1;
+}
+
+/// Tells the parent something that is not a failure, and goes on.
+fn note(report: posix.fd_t, stage: Failure.Stage) void {
+    const record: Failure = .{
+        .stage = stage,
+        .errno = @backingInt(c.errno(@as(c_int, -1))),
+    };
+    _ = c.write(report, std.mem.asBytes(&record), @sizeOf(Failure));
+}
+
+fn bail(report: posix.fd_t, stage: Failure.Stage) noreturn {
+    const record: Failure = .{
+        .stage = stage,
+        .errno = @backingInt(c.errno(@as(c_int, -1))),
+    };
+    _ = c.write(report, std.mem.asBytes(&record), @sizeOf(Failure));
+    c._exit(127);
+}
+
+/// The paths `execve` should be tried on, in order.
+///
+/// A program name containing `/` is a path and is the only candidate. Anything
+/// else is joined onto each entry of `path`, an empty entry meaning the current
+/// directory, exactly as a shell would. Entries that would make an
+/// over-long path are skipped rather than failing the spawn.
+///
+/// The candidates are built here, in the parent, and tried in the child after
+/// its `chdir`. So a relative entry -- an empty one, or a `.` -- and a relative
+/// `argv[0]` both resolve against `cwd` rather than against the parent's
+/// working directory. That is what a shell does with the same two options, and
+/// the alternative would be a program found at a path the child could not then
+/// name.
+///
+/// With `search` false there is no list: a bare name is its own only
+/// candidate, and the `execve` of a name with no separator fails the way a
+/// missing file does, which is what `PathSearch.none` promises.
+fn searchPath(
+    arena: Allocator,
+    program: []const u8,
+    path: ?[]const u8,
+    search: bool,
+) Allocator.Error![]const [*:0]const u8 {
+    if (!search or std.mem.findScalar(u8, program, '/') != null) {
+        const one = try arena.alloc([*:0]const u8, 1);
+        one[0] = (try arena.dupeSentinel(u8, program, 0)).ptr;
+        return one;
+    }
+
+    // The fallback matches what `confstr(_CS_PATH)` reports on the systems this
+    // package supports, and is what a shell falls back to for the same reason.
+    const directories = path orelse "/usr/local/bin:/usr/bin:/bin";
+
+    var list: std.ArrayList([*:0]const u8) = .empty;
+    var it = std.mem.splitScalar(u8, directories, ':');
+    while (it.next()) |dir| {
+        const prefix = if (dir.len == 0) "." else dir;
+        if (prefix.len + 1 + program.len >= std.Io.Dir.max_path_bytes) continue;
+        const joined = try arena.printSentinel("{s}/{s}", .{ prefix, program }, 0);
+        try list.append(arena, joined.ptr);
+    }
+    return list.items;
+}
+
+/// `PATH` from this process's own environment, without a `std.process.Environ`
+/// to read it from.
+fn environPath() ?[]const u8 {
+    var i: usize = 0;
+    while (c.environ[i]) |entry| : (i += 1) {
+        const pair = std.mem.span(entry);
+        if (std.mem.startsWith(u8, pair, "PATH=")) return pair["PATH=".len..];
+    }
+    return null;
+}
+
+/// `setrlimit` under whichever name this libc exports it.
+///
+/// glibc on 32-bit systems has two, with different widths for the limit, and
+/// the standard library's `posix.lfs64_abi` is the same test `std.posix` makes
+/// to choose between them. This file calls the symbol directly rather than
+/// going through `std.posix.setrlimit`, because it runs in a fork child, where
+/// what is legal is a system call and not a wrapper.
+inline fn setResourceLimit(resource: posix.rlimit_resource, limit: *const posix.rlimit) c_int {
+    return if (posix.lfs64_abi) c.setrlimit64(resource, limit) else c.setrlimit(resource, limit);
+}
+
+/// The null device, opened for both directions so one descriptor can serve any
+/// of the three streams, and close-on-exec so the copy `dup2` makes is the only
+/// one the child keeps.
+///
+/// `O_CLOEXEC` in the open rather than an `fcntl` after it: between an open and
+/// a second call there is a descriptor without the flag, and another thread
+/// that forks in that gap hands it to a child it has nothing to do with.
+fn openNullDevice() SpawnError!posix.fd_t {
+    const fd = c.open("/dev/null", .{ .ACCMODE = .RDWR, .CLOEXEC = true });
+    if (fd < 0) switch (c.errno(@as(c_int, -1))) {
+        .MFILE => return error.ProcessFdQuotaExceeded,
+        .NFILE => return error.SystemFdQuotaExceeded,
+        else => return error.NoDevice,
+    };
+    return fd;
+}
+
+/// A pipe whose two ends are both close-on-exec.
+///
+/// That is what both kinds of pipe here want. A standard stream is put on 0, 1
+/// or 2 with `dup2`, which clears the flag on the copy, so the original goes
+/// away at the `execve` and the parent's end never reaches an unrelated child.
+/// The report pipe wants the write end to close at a successful `execve`,
+/// which is exactly how the parent learns the exec happened.
+///
+/// `pipe2` where the system has it, because the flag then arrives with the
+/// descriptors rather than a call later: in that gap the two ends have no flag
+/// at all, and another thread that forks through it hands them to a child that
+/// has nothing to do with this one. Darwin has no `pipe2` and takes the gap.
+fn makePipe() SpawnError![2]posix.fd_t {
+    return tty.pipe(.{});
+}
+
+/// The fork handshake is owned by spawn, outside the slots the stdio plan
+/// replaces. A parent with closed standard descriptors can otherwise get
+/// the exec report on descriptor 2 and overwrite it while placing stderr.
+fn controlPipe() SpawnError![2]posix.fd_t {
+    var ends = try makePipe();
+    errdefer {
+        for (ends) |fd| _ = c.close(fd);
+    }
+    for (&ends) |*fd| {
+        if (fd.* > 2) continue;
+        const moved = c.fcntl(fd.*, c.F.DUPFD_CLOEXEC, @as(c_int, 3));
+        if (moved < 0) return switch (c.errno(@as(c_int, -1))) {
+            .MFILE => error.ProcessFdQuotaExceeded,
+            .NFILE => error.SystemFdQuotaExceeded,
+            .NOMEM => error.SystemResources,
+            else => |err| posix.unexpectedErrno(err),
+        };
+        _ = c.close(fd.*);
+        fd.* = @intCast(moved);
+    }
+    return ends;
+}
+
+/// Reads until the buffer is full or the writer is gone. Used on the report
+/// pipe, where the answer is always either nothing or the whole record.
+fn readAll(fd: posix.fd_t, buffer: []u8) usize {
+    var filled: usize = 0;
+    while (filled < buffer.len) {
+        const n = c.read(fd, buffer.ptr + filled, buffer.len - filled);
+        if (n > 0) {
+            filled += @intCast(n);
+            continue;
+        }
+        if (n == 0) return filled;
+        if (c.errno(@as(c_int, -1)) == .INTR) continue;
+        return filled;
+    }
+    return filled;
+}
+
+test "the supervisor's root record is read in whatever order it arrives" {
+    const Order = []const Failure;
+    const root: Failure = .{ .stage = .supervisor_root, .errno = 4321 };
+    const unjoined: Failure = .{ .stage = .containment, .errno = @backingInt(posix.E.ACCES) };
+    const failed: Failure = .{ .stage = .exec, .errno = @backingInt(posix.E.NOENT) };
+    const cases = [_]struct { records: Order, joined: bool, failure: ?Failure.Stage }{
+        .{ .records = &.{ root, unjoined }, .joined = false, .failure = null },
+        .{ .records = &.{ unjoined, root }, .joined = false, .failure = null },
+        .{ .records = &.{ unjoined, failed, root }, .joined = false, .failure = .exec },
+        .{ .records = &.{ failed, root }, .joined = true, .failure = .exec },
+        .{ .records = &.{root}, .joined = true, .failure = null },
+    };
+    for (cases) |case| {
+        var ends: [2]posix.fd_t = undefined;
+        try std.testing.expectEqual(@as(c_int, 0), c.pipe(&ends));
+        defer _ = c.close(ends[0]);
+        for (case.records) |record| {
+            try std.testing.expectEqual(@as(isize, @sizeOf(Failure)), c.write(ends[1], std.mem.asBytes(&record), @sizeOf(Failure)));
+        }
+        _ = c.close(ends[1]);
+        const outcome = readReport(ends[0], 99);
+        try std.testing.expectEqual(@as(posix.pid_t, 4321), outcome.root_pid);
+        try std.testing.expectEqual(case.joined, outcome.joined);
+        try std.testing.expectEqual(case.failure, if (outcome.failure) |record| record.stage else null);
+    }
+}
+
+test "fork signal defaults include ignored real-time signals and leave reserved numbers alone" {
+    const System = struct {
+        const Handler = enum { default, ignored, caught };
+        const Signal = enum(u32) {
+            KILL = 9,
+            STOP = 19,
+            _,
+        };
+        const ignored: Handler = .ignored;
+        const default_action: Handler = .default;
+        const Sigaction = struct {
+            handler: union(enum) { handler: Handler },
+            flags: u32 = 0,
+        };
+        const limit = 65;
+        var actions: [limit]Sigaction = undefined;
+        var reserved_writes: usize = 0;
+
+        fn sigaction(signal: Signal, action: ?*const Sigaction, previous: ?*Sigaction) c_int {
+            const number = @backingInt(signal);
+            if (number == 32 or number == 33) {
+                if (action != null) reserved_writes += 1;
+                return -1;
+            }
+            if (previous) |old| old.* = actions[number];
+            if (action) |new| actions[number] = new.*;
+            return 0;
+        }
+    };
+    System.actions = @splat(.{ .handler = .{ .handler = .default } });
+    System.reserved_writes = 0;
+    System.actions[2].handler = .{ .handler = .ignored };
+    System.actions[64].handler = .{ .handler = .ignored };
+    System.actions[32].handler = .{ .handler = .caught };
+    clearDispositions(System);
+    try std.testing.expectEqual(System.Handler.default, System.actions[2].handler.handler);
+    try std.testing.expectEqual(System.Handler.default, System.actions[64].handler.handler);
+    try std.testing.expectEqual(System.Handler.caught, System.actions[32].handler.handler);
+    try std.testing.expectEqual(@as(usize, 0), System.reserved_writes);
+}
+
+test "searchPath returns the program itself when it is a path" {
+    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    const one = try searchPath(arena, "/bin/sh", "/usr/bin:/bin", true);
+    try std.testing.expectEqual(@as(usize, 1), one.len);
+    try std.testing.expectEqualStrings("/bin/sh", std.mem.span(one[0]));
+}
+
+test "searchPath joins a bare name onto every entry, and an empty entry is the current directory" {
+    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    const many = try searchPath(arena, "sh", "/usr/bin::/bin", true);
+    try std.testing.expectEqual(@as(usize, 3), many.len);
+    try std.testing.expectEqualStrings("/usr/bin/sh", std.mem.span(many[0]));
+    try std.testing.expectEqualStrings("./sh", std.mem.span(many[1]));
+    try std.testing.expectEqualStrings("/bin/sh", std.mem.span(many[2]));
+}
+
+//======================================================================
+// The search path, against the shape a candidate has to have.
+//======================================================================
+
+test "every candidate is an entry of PATH with the program on the end of it" {
+    const shakedown = @import("shakedown");
+    const gen = shakedown.gen;
+    const draw = @import("../testing/draw.zig");
+    const Property = struct {
+        /// The property: a bare program name produces one candidate per entry of
+        /// `PATH`, in the order the entries are written, each of them that entry and
+        /// the program with a single separator between them; a program that is
+        /// already a path produces itself and nothing else.
+        ///
+        /// What a fuzzer is for here is the punctuation. A candidate is built out of
+        /// the two bytes that mean something in a path — the one entries are split on
+        /// and the one they are joined with — and a program name is a caller's bytes,
+        /// which may hold either. An entry lost, an entry run together with the next,
+        /// or a separator that doubles would each send the child looking somewhere the
+        /// caller did not name.
+        fn candidatesKeepTheirShape(_: void, case: *shakedown.Case) !void {
+            const s = case.source;
+
+            // A NUL is left out: a name holding one is not a name a path can spell,
+            // and what `execve` would make of it is not this function's question.
+            const alphabet: []const draw.Pick = &.{
+                .{ .lo = 'a', .hi = 'c', .weight = 2 },
+                .{ .lo = '/', .hi = '/', .weight = 4 },
+                .{ .lo = ':', .hi = ':', .weight = 4 },
+                .{ .lo = '.', .hi = '.', .weight = 1 },
+            };
+
+            var program_bytes: [16]u8 = undefined;
+            const program = draw.weightedBytes(s, &program_bytes, alphabet);
+
+            var path_bytes: [48]u8 = undefined;
+            const path: ?[]const u8 = if (gen.boolean(s))
+                draw.weightedBytes(s, &path_bytes, alphabet)
+            else
+                null;
+            const search = gen.boolean(s);
+
+            var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+            defer arena_state.deinit();
+            const arena = arena_state.allocator();
+
+            const candidates = try searchPath(arena, program, path, search);
+
+            if (!search or std.mem.findScalar(u8, program, '/') != null) {
+                try std.testing.expectEqual(@as(usize, 1), candidates.len);
+                try std.testing.expectEqualStrings(program, std.mem.span(candidates[0]));
+                return;
+            }
+
+            var joined: std.ArrayList(u8) = .empty;
+            var entries = std.mem.splitScalar(u8, path orelse "/usr/local/bin:/usr/bin:/bin", ':');
+            var index: usize = 0;
+            while (entries.next()) |entry| {
+                // An empty entry is the current directory, which is what a shell makes
+                // of it and the one entry that is not written down.
+                const prefix = if (entry.len == 0) "." else entry;
+                joined.clearRetainingCapacity();
+                try joined.print(arena, "{s}/{s}", .{ prefix, program });
+                if (joined.items.len >= std.Io.Dir.max_path_bytes) continue;
+
+                try std.testing.expect(index < candidates.len);
+                try std.testing.expectEqualStrings(joined.items, std.mem.span(candidates[index]));
+                index += 1;
+            }
+            try std.testing.expectEqual(index, candidates.len);
+        }
+    };
+    try shakedown.check(std.testing.allocator, {}, Property.candidatesKeepTheirShape, .{});
+}

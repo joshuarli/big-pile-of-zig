@@ -1,0 +1,8 @@
+.{
+    .origin = "tests/xsh/stdlib/process_prims.xsh::test_children_lead_their_own_process_group_and_can_be_signaled_as_a_group",
+    .status = 0,
+    .stdout_hex = "6c65616465723d747275650a73657373696f6e3d747275650a67726f75702d7369676e616c6c65640a7369676e616c65643d747275650a",
+    .stderr_hex = "",
+    .effects = .{
+    },
+}
