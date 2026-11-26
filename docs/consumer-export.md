@@ -87,8 +87,8 @@ with empty Zig caches. It proves:
   h3 edge is off by default and enabled only for the development `-Dh3` lane.
 
 The TLS lane needs the same host libcrypto and pkg-config installation as the
-development TLS OpenSSL lane. On this host the selected closure builds with 555
-files, **11980 KiB** acquired. Checks reject any `../..` escape in exported
+development TLS OpenSSL lane. On this host the selected closure builds with 561
+files, **12052 KiB** acquired. Checks reject any `../..` escape in exported
 manifests, any top-level `toolchain/`, `libs/`, `tests/`, `bench/`, or
 `benchmarks/` directory in a package, and any compiler archive or `zig`
 executable in the acquired set. The top-level check does not reject
