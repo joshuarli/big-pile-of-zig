@@ -15,6 +15,7 @@ child process.
 ./zig build test-unit -Dmodule=trust
 ./zig build --build-file libs/trust/build.zig test-sanitizer
 ./zig build test-unit -Dmodule=patch
+./zig build test-unit -Dmodule=datetime
 ./zig build test-xsh-contract
 ./zig build test-component
 ./zig build test-integration
@@ -185,6 +186,14 @@ The `sys` cases under `tests/xsh-contract/sys` are replayed by
 Linux-only cases report not-run on other hosts. Privileged Linux cases run in
 `./zig build --build-file libs/sys/build.zig test-privileged`, which prints
 `not-run` when the host is not Linux or lacks the required capability.
+
+The `datetime` cases under `tests/xsh-contract/datetime` are replayed by
+`./zig build test-unit -Dmodule=datetime`. They cover UTC calendar round trips
+and bounded formats, host `TZ` DST behavior in a child XSH, C/POSIX locale
+metadata, and platform long-double parse and format observations. The DST gap
+probe normalizes either host resolution to one token; the long-double probe
+avoids precision-dependent output, and the target-specific facts are asserted
+in `libs/datetime/tests/platform_tests.zig`.
 
 The `rootfs` unit lane runs `libs/rootfs/tests/root_test.zig` (symlink
 planting and a concurrent swap race), `publication_test.zig` (a shakedown

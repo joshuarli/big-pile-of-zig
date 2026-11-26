@@ -1,0 +1,6 @@
+.{
+    .origin = "tests/xsh/stdlib/time.xsh::test_time_module",
+    .effects = .{
+        "effects/duration-epoch.txt",
+    },
+}

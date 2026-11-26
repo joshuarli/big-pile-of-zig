@@ -24,6 +24,7 @@ pub const packages = [_]Package{
     .{ .name = "compress", .dependency = "compress", .module = "compress", .bench = .portable },
     .{ .name = "cpio", .dependency = "cpio", .module = "cpio" },
     .{ .name = "csv", .dependency = "csv", .module = "csv" },
+    .{ .name = "datetime", .dependency = "datetime", .module = "datetime" },
     .{ .name = "dirs", .dependency = "dirs", .module = "dirs" },
     .{ .name = "digest", .dependency = "digest", .module = "digest" },
     .{ .name = "encoding", .dependency = "encoding", .module = "encoding", .has_fuzz = true },
