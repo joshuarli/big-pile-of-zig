@@ -29,6 +29,7 @@ pub const edges = [_]Edge{
     .{ .name = "json", .deps = &.{"testingx"} },
     .{ .name = "json5", .deps = &.{"testingx"} },
     .{ .name = "metrics", .deps = &.{"testingx"} },
+    .{ .name = "net", .deps = &.{"zio", "testingx"} },
     .{ .name = "patch", .deps = &.{"rootfs"} },
     .{ .name = "pg", .deps = &.{"testingx", "stdx"} },
     .{ .name = "posix-regex", .deps = &.{"testingx"} },
