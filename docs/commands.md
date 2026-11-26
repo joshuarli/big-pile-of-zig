@@ -45,6 +45,10 @@ dependencies, excluded brand assets, and graph generation. Formatting is deliber
 `-Dmodule=<name>` restricts a leaf step. Unknown names and selections with no
 compatible work fail. The unfiltered build includes the root cross-module
 tests. HTTP also provides filtered integration and end-to-end lanes.
+`test-unit -Dmodule=http` builds `libs/http/tests/h2_tls_mux.zig` as a standalone
+consumer of the exported `http`, `tls`, `tls_std` and `stdx` packages. It drives
+twenty concurrent streams, cancellation, a peer reset and a stalled reader over
+one h2 connection against an in-process loopback TLS server.
 `verify` checks unsupported selections and prints the build summary for each
 required lane. It refuses to run without an execution attestation:
 `VERIFY_EXECUTION=native` on an ordinary native host, `VERIFY_EXECUTION=emulated`

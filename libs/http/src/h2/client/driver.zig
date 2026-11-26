@@ -16,6 +16,7 @@ const frame = @import("../frame.zig");
 const session_mod = @import("../session.zig");
 const Session = session_mod.Session;
 const Connection = @import("connection.zig").Connection;
+const transport = @import("../../client/transport.zig");
 
 pub const Driver = struct {
     conn: *Connection,
@@ -43,12 +44,10 @@ pub const Driver = struct {
     };
 
     /// The reader owner's absolute deadline and concrete read-error cause.
-    /// The context remains valid for this driver's lifetime.
-    pub const ReadDeadline = struct {
-        context: *anyopaque,
-        set: *const fn (*anyopaque, time.OptionalTimestamp) void,
-        cause: *const fn (*const anyopaque) ?anyerror,
-    };
+    /// The context remains valid for this driver's lifetime. The transport
+    /// supplies the same hooks so one task can drive both a cleartext socket
+    /// and a decrypting reader.
+    pub const ReadDeadline = transport.ReadDeadline;
 
     // ast-grep-ignore: public-struct-field-default -- caller-owned buffers and wait mode
     pub const Options = struct {

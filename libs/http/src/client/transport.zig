@@ -90,6 +90,16 @@ pub const Context = struct {
     }
 };
 
+/// The owner's read-deadline hooks for a plaintext reader. A decrypting
+/// transport sets the deadline on its own state, which only one task may
+/// touch, so a driver that reads plaintext needs these instead of a raw socket
+/// deadline. `context` must outlive the connection.
+pub const ReadDeadline = struct {
+    context: *anyopaque,
+    set: *const fn (*anyopaque, time.OptionalTimestamp) void,
+    cause: *const fn (*const anyopaque) ?anyerror,
+};
+
 pub const Connector = struct {
     ptr: *anyopaque,
     vtable: *const VTable,
@@ -145,6 +155,9 @@ pub const Connection = struct {
         /// stops its pump by shutting the socket down first. The default does
         /// nothing, which is enough for one-request-at-a-time transports.
         shutdown: *const fn (ptr: *anyopaque) void = noopShutdown,
+        /// Deadline hooks for a decrypting reader. Null on a cleartext
+        /// transport, whose driver waits on the raw socket instead.
+        read_deadline: ?*const fn (ptr: *anyopaque) ReadDeadline = null,
     };
 
     fn noopShutdown(_: *anyopaque) void {}
@@ -177,6 +190,13 @@ pub const Connection = struct {
     /// connection down. The transport stays open until `deinit`.
     pub fn shutdown(self: *Connection) void {
         self.vtable.shutdown(self.ptr);
+    }
+
+    /// The plaintext reader's deadline hooks, when the transport decrypts.
+    /// The caller invokes them only on the task that owns the TLS state.
+    pub fn readDeadline(self: *const Connection) ?ReadDeadline {
+        const hook = self.vtable.read_deadline orelse return null;
+        return hook(@constCast(self.ptr));
     }
 
     /// Bind this transport to a response body, so a deadline expiry reads as

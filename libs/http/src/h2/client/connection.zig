@@ -24,6 +24,8 @@ const session_mod = @import("../session.zig");
 const Session = session_mod.Session;
 const SessionEvent = session_mod.Event;
 
+fn ignoreError(_: anyerror) void {}
+
 // ast-grep-ignore: public-struct-field-default -- request shape; headers are optional
 pub const Request = struct {
     method: shared.Method,
@@ -54,6 +56,14 @@ pub const DataLease = struct {
     /// Return every remaining byte in this lease.
     pub fn release(self: DataLease) !void {
         try self.conn.releaseLease(self.stream, self.generation, null);
+    }
+
+    /// Hand `n` application bytes to a multiplexer that buffers them per
+    /// stream. The connection window is credited now so other streams keep
+    /// moving; the stream window stays charged until `Connection.creditStream`
+    /// says the caller consumed them.
+    pub fn buffer(self: DataLease, n: u32) !void {
+        try self.conn.releaseLeaseConnection(self.stream, self.generation, n);
     }
 };
 
@@ -128,6 +138,9 @@ const Slot = struct {
     arena: std.heap.ArenaAllocator,
     lease_remaining: u32 = 0,
     lease_generation: u32 = 0,
+    /// Application bytes buffered by a multiplexer and not yet consumed by
+    /// its caller. The peer's stream window stays charged for these bytes.
+    stream_charge: u32 = 0,
     remote_end: bool = false,
     local_end: bool = false,
     trailers_ready: bool = false,
@@ -288,6 +301,7 @@ pub const Connection = struct {
         slot.want_write = false;
         slot.lease_remaining = 0;
         slot.lease_generation = slot.generation;
+        slot.stream_charge = 0;
         _ = slot.arena.reset(.free_all);
         return .{ .conn = self, .id = id, .generation = slot.generation };
     }
@@ -458,6 +472,27 @@ pub const Connection = struct {
         }
     }
 
+    fn releaseLeaseConnection(self: *Connection, id: u31, generation: u32, count: u32) !void {
+        const slot = self.findSlot(id, generation) orelse return error.StreamClosed;
+        if (count > slot.lease_remaining) return error.InvalidLease;
+        slot.lease_remaining -= count;
+        slot.stream_charge += @intCast(count);
+        if (count != 0) try self.session.releaseConnection(self.allocator, count);
+        if (slot.lease_remaining == 0 and slot.remote_end) {
+            slot.close_reason = .end_stream;
+        }
+    }
+
+    /// Return `count` application bytes a multiplexer handed to its caller.
+    /// Only the stream window is credited; the connection window was returned
+    /// when the bytes were buffered.
+    pub fn creditStream(self: *Connection, id: u31, generation: u32, count: u32) !void {
+        const slot = self.findSlot(id, generation) orelse return error.StreamClosed;
+        if (count > slot.stream_charge) return error.InvalidLease;
+        slot.stream_charge -= count;
+        if (count != 0) try self.session.releaseStream(self.allocator, id, count);
+    }
+
     fn snapshot(self: *Connection, slot: *Slot, headers: Headers) !Headers {
         if (headers.items.len > self.max_headers) return error.HeadersTooLarge;
         var total: usize = 0;
@@ -494,7 +529,16 @@ pub const Connection = struct {
     }
 
     fn takeClosed(self: *Connection, slot: *Slot, reason: Close) Event {
-        _ = self;
+        // A stream that ends with buffered bytes never consumed still owes the
+        // peer stream credit. Return it so the peer's window does not stay
+        // closed for a slot the connection is about to reclaim.
+        if (slot.stream_charge != 0) {
+            // Best effort at teardown: the slot is being reclaimed, so a
+            // failure to credit the peer cannot be repaired by the caller.
+            self.session.releaseStream(self.allocator, slot.id, slot.stream_charge) catch |err|
+                ignoreError(err);
+            slot.stream_charge = 0;
+        }
         slot.retired = true;
         return .{ .closed = .{ .stream = slot.id, .reason = reason } };
     }
@@ -521,6 +565,7 @@ pub const Connection = struct {
                 slot.used = false;
                 slot.retired = false;
                 slot.id = 0;
+                slot.stream_charge = 0;
                 slot.trailers_ready = false;
                 slot.trailers = .{ .items = &.{} };
                 slot.close_reason = null;

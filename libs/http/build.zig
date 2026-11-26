@@ -253,6 +253,31 @@ pub fn build(b: *std.Build) !void {
         integration_step.dependOn(&run_tls_conn.step);
     }
 
+    // The TLS multiplexer consumer is built as an external package: it imports
+    // `http` by name and drives twenty streams over one TLS connection through
+    // the exported connector and multiplexer.
+    {
+        const h2_tls_mod = b.createModule(.{
+            .root_source_file = b.path("tests/h2_tls_mux.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{
+                .{ .name = "http", .module = mod },
+                .{ .name = "tls", .module = tls_dep.module("tls") },
+                .{ .name = "tls_std", .module = tls_dep.module("tls_std") },
+                .{ .name = "stdx", .module = stdx.module("stdx") },
+            },
+        });
+        h2_tls_mod.link_libc = true;
+        const h2_tls_tests = b.addTest(.{
+            .root_module = h2_tls_mod,
+            .test_runner = test_runner,
+        });
+        const run_h2_tls = b.addRunArtifact(h2_tls_tests);
+        run_h2_tls.addPassthruArgs();
+        unit_step.dependOn(&run_h2_tls.step);
+    }
+
     // The interop fixture reads a txtar archive with testingx at compile time,
     // so it is a second test artifact with its own module. `http` itself never
     // imports testingx, and `tests/` is outside the package tarball.

@@ -14,6 +14,7 @@ pub const Options = connection.Options;
 test {
     _ = Client;
     _ = mux;
+    _ = tls_mux;
     _ = Driver;
     _ = Connection;
     _ = Stream;
@@ -24,3 +25,4 @@ test {
     _ = Options;
 }
 pub const mux = @import("mux.zig");
+pub const tls_mux = @import("tls_mux.zig");
