@@ -51,30 +51,21 @@ pub fn build(b: *std.Build) !void {
     spec_run.has_side_effects = true;
     test_step.dependOn(&spec_run.step);
 
-    if (b.lazyDependency("yaml_test_suite", .{})) |suite_data| {
-        const suite_run = b.addRunArtifact(suite_exe);
-        suite_run.setCwd(b.path("."));
-        suite_run.addDirectoryArg(suite_data.path("."));
-        suite_run.addArg("--skip");
-        suite_run.addFileArg(b.path("test/suite-skip.txt"));
-        suite_run.addArg("check");
-        suite_run.has_side_effects = true;
-        test_step.dependOn(&suite_run.step);
+    const suite = b.step("suite", "Run the yaml-test-suite with its empty skip list");
+    const fetch = b.addSystemCommand(&.{"sh"});
+    fetch.addFileArg(b.path("scripts/fetch-suite.sh"));
+    fetch.setCwd(b.path("."));
+    fetch.has_side_effects = true;
+    suite.dependOn(&fetch.step);
 
-        const verbose = b.step("suite", "Run the yaml-test-suite with its empty skip list");
-        const verbose_run = b.addRunArtifact(suite_exe);
-        verbose_run.setCwd(b.path("."));
-        verbose_run.addDirectoryArg(suite_data.path("."));
-        verbose_run.addArg("--skip");
-        verbose_run.addFileArg(b.path("test/suite-skip.txt"));
-        verbose_run.addArg("check");
-        verbose_run.addPassthruArgs();
-        verbose_run.has_side_effects = true;
-        verbose.dependOn(&verbose_run.step);
-    } else {
-        const missing = b.step("suite", "Run the yaml-test-suite with its empty skip list");
-        missing.dependOn(&b.addFail("yaml-test-suite data is not available").step);
-    }
+    const suite_run = b.addRunArtifact(suite_exe);
+    suite_run.setCwd(b.path("."));
+    suite_run.addDirectoryArg(b.path("../../.work/tmp/yaml-suite/data"));
+    suite_run.addArg("--skip");
+    suite_run.addFileArg(b.path("test/suite-skip.txt"));
+    suite_run.addArg("check");
+    suite_run.has_side_effects = true;
+    suite.dependOn(&suite_run.step);
 }
 
 fn addTest(b: *std.Build, step: *std.Build.Step, options: std.Build.TestOptions) void {

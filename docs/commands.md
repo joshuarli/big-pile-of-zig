@@ -108,3 +108,11 @@ These lanes can require network access and run outside the offline gate.
 | `encoding-comptime` | Tests the standalone decoder prototype in Debug and ReleaseSafe. |
 | `tls-nonblocking`, `tls-std` | Runs the adapter tests with OpenSSL on PATH and the host crypto development libraries. |
 | `tls-ktls` | Runs the kernel-backed adapter tests on Linux with kTLS support. |
+
+## YAML suite lane
+
+`./zig build --build-file libs/yaml/build.zig suite` fetches the pinned
+yaml/yaml-test-suite data into `.work/tmp/yaml-suite` and runs the donor's
+harness with `test/suite-skip.txt`. That skip list is empty: any check that
+fails, or any listed check that starts passing, fails the lane. The lane is
+separate from `test` so the offline unit gate needs no network.
