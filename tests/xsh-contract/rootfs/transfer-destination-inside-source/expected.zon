@@ -1,0 +1,9 @@
+.{
+    .origin = "tests/fs_transfer/tree.rs::transfer_rejects_a_destination_inside_the_source_tree",
+    .status = 0,
+    .stdout_hex = "747275650a747275650a",
+    .stderr_hex = "",
+    .effects = .{
+        .{ .path = "effects/observed.txt", .content_hex = "747275650a747275650a" },
+    },
+}
