@@ -48,15 +48,6 @@ Next: 73
 - **Fix with:** root-cause
 - **Effort:** M
 
-### BPOZ-27 · P2 · No milestone gate harness builds standalone consumers from exported packages
-
-- **Area:** XSH campaign M0
-- **Where:** scripts/consumer-check.sh; scripts/verify.sh; docs/roadmap.md (Milestones, Working the campaign); tests/
-- **Problem:** Each campaign milestone is gated by standalone consumer programs, but nothing builds a consumer from exported packages for TLS, HTTP and zio, and there is no place or command for milestone gates.
-- **Recommendation:** Add tests/gates/<milestone>/<consumer>/ and scripts/gate.sh M<n>, reusing consumer-check isolation: copy the exported closure outside the checkout, empty caches, no network, then relocate and repeat. Register each milestone gate as a verify lane. Acceptance: the M0 consumer imports tls (native crypto), http and zio from exported packages and completes an h2 request over TLS against an in-process loopback server, fresh and relocated.
-- **Fix with:** none
-- **Effort:** M
-
 ### BPOZ-31 · P2 · No owned subprocess library provides XSH process, job and terminal semantics
 
 - **Area:** XSH campaign M1
