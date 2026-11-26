@@ -143,10 +143,14 @@ fn interruptedPublication(io: Io, allocator: std.mem.Allocator, root: Root) !voi
     };
 
     const recovered = try transfer.recover(io, root, allocator);
-    _ = recovered;
     const bytes = try root.readAlloc(io, allocator, "current", 4096);
     defer allocator.free(bytes);
-    if (!std.mem.eql(u8, bytes, "old bytes") and !std.mem.eql(u8, bytes, "new bytes")) return error.TornDestination;
+    const kept_old = std.mem.eql(u8, bytes, "old bytes");
+    const published_new = std.mem.eql(u8, bytes, "new bytes");
+    if (!kept_old and !published_new) return error.TornDestination;
+    if (!kept_old and recovered.recovered + recovered.retained == 0) return error.UnaccountedRecovery;
+    const settled = try transfer.recover(io, root, allocator);
+    if (settled.recovered + settled.retained != 0) return error.UnsettledRecovery;
 
     inject_enabled = false;
     try transfer.publishTree(.{
