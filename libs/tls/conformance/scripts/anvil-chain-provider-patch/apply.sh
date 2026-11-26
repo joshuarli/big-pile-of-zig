@@ -34,7 +34,7 @@ src_dir="$(cd "$(dirname "$0")" && pwd)"
 
 work="$(mktemp -d)"
 tmpjars=()
-cleanup() { rm -rf "$work"; rm -f "${tmpjars[@]}"; }
+cleanup() { rm -rf "$work"; if [ "${#tmpjars[@]}" -gt 0 ]; then rm -f "${tmpjars[@]}"; fi; }
 trap cleanup EXIT
 
 classpath="$tools_lib_dir/../TLS-Anvil.jar:$tools_lib_dir/*"

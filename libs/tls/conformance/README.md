@@ -16,6 +16,57 @@ The current suite is intentionally small but real: it performs TLS 1.3 X25519 ha
 
 This is the CI-gated external protocol-conformance harness for the supported tls server surface. New TLS features should add matching tlsfuzzer conversations in this directory before being treated as supported.
 
+### TLSfuzzer client-mode conversations (TLS 1.2)
+
+`tests/test_tlsfuzzer_client.py` reverses the usual roles: tlsfuzzer's `Runner`
+drives server-side conversations built from tlslite-ng messages, and the Zig
+client under test is `../examples/tls12_conformance_client.zig`. Each
+conversation is executed by tlsfuzzer, which checks message types, handshake
+hashes, record keys and Finished values. The driver passes when the client
+reports the expected outcome and exits cleanly.
+
+The host has no system `tlslite`. From the repository root, install the pinned
+versions from `pyproject.toml` into this lane's scratch venv:
+
+```sh
+uv venv .work/tmp/venv
+uv pip install --python .work/tmp/venv/bin/python \
+  'tlslite-ng @ git+https://github.com/tlsfuzzer/tlslite-ng.git@02d1506badb16473faf50ebc3a413c6d789fe31f' \
+  'tlsfuzzer @ git+https://github.com/tlsfuzzer/tlsfuzzer.git@bf7f579dc0e65498cfb21b60e9b152f6bd84a3bf' \
+  pytest
+```
+
+Then build and run the conversations (all builds go through the repository's
+`./zig` launcher, invoked here by its relative path from `conformance/`):
+
+```sh
+cd libs/tls/conformance
+../../../zig build tls12-client -Dcrypto=native
+../../../.work/tmp/venv/bin/python -m pytest -v -rs tests/test_tlsfuzzer_client.py
+```
+
+`just tlsfuzzer-client` runs both steps; set `TLSFUZZER_PYTHON` if the venv
+lives elsewhere.
+
+Recorded result on macOS arm64 (Zig 0.17.1, Python 3.15.1, pinned tlsfuzzer and
+tlslite-ng above, generated P-256/P-384 localhost certificates): **5 passed,
+1 skipped, 0 failed**. The passing conversations are:
+
+- `TLS 1.2 ECDHE-ECDSA AES-128-GCM application data`
+- `TLS 1.2 ECDHE-ECDSA AES-256-GCM SHA384 application data`
+- `TLS 1.2 post-handshake HelloRequest refused`
+- `TLS 1.2 downgrade sentinel rejected`
+- `TLS 1.2 missing extended master secret rejected`
+
+`TLS 1.2 ECDHE-ECDSA ChaCha20-Poly1305 application data` is skipped, not
+passed: pinned tlslite-ng uses a 12-byte ChaCha20 IV for TLS 1.2 suites while
+RFC 7905 requires a 4-byte fixed IV plus an 8-byte explicit nonce, which the
+client implements. It needs a server-side oracle with the RFC 7905 record
+layout before it can be counted.
+
+BoGo has no runner in this tree; `docs/research/BOGO_DEFERRED.md` records the
+decision and its re-open criteria.
+
 ### TLS-Anvil
 
 TLS-Anvil provides ~408 RFC-based server and client tests. The runner (`just anvil-server`) starts the tls harness and executes the upstream suite. Results are captured under `zig-out/anvil/server/<timestamp>/`.

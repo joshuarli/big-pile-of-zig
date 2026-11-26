@@ -79,6 +79,15 @@ tlsfuzzer *ARGS: build
 tlsfuzzer-native *ARGS: build-native
     uv run pytest {{ ARGS }}
 
+[private]
+tls12-client:
+    ../../../zig build tls12-client -Dcrypto=native
+
+[doc("Run tlsfuzzer client-mode conversations against the TLS 1.2 client")]
+[group("conformance")]
+tlsfuzzer-client *ARGS: tls12-client
+    "${TLSFUZZER_PYTHON:-../../../.work/tmp/venv/bin/python}" -m pytest -v -rs tests/test_tlsfuzzer_client.py {{ ARGS }}
+
 [doc("Run the conformance suite with auto-detected libcrypto")]
 [group("conformance")]
 tlsfuzzer-auto *ARGS: build-auto

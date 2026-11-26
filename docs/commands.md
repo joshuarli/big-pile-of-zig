@@ -23,7 +23,14 @@ child process.
 ./zig build export-check
 ./zig build offline-check
 VERIFY_EXECUTION=native ./zig build verify
+(cd libs/tls/conformance && ../../../zig build tls12-client -Dcrypto=native)
+(cd libs/tls/conformance && ../../../.work/tmp/venv/bin/python -m pytest -v -rs tests/test_tlsfuzzer_client.py)
 ```
+
+The TLS conformance subproject invokes the same launcher by relative path. Its
+TLS 1.2 client-mode tlsfuzzer conversations require `tlslite-ng` and
+`tlsfuzzer` in the lane venv; setup and recorded results are in
+`libs/tls/conformance/README.md`.
 
 `./zig build graph` marks an optional dependency edge with a trailing `?`, as
 in `http`'s `quic?`. `check` is the fast offline gate: compiler pin, local path
