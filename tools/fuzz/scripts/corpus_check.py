@@ -20,14 +20,14 @@ except ImportError:
     raise SystemExit(2)
 
 
-def run_case(executable, data):
+def run_case(executable: str, data: bytes) -> tuple[int, bytes, str]:
     process = subprocess.run(
         [executable], input=data, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60
     )
     return process.returncode, process.stdout, process.stderr.decode("utf-8", "replace").strip()
 
 
-def deflate_cases(executable, donor):
+def deflate_cases(executable: str, donor: Path) -> tuple[int, int, int, int]:
     passed = failed = skipped = 0
     files = sorted((donor / "inputs" / "deflate").iterdir())
     for path in files:
@@ -43,7 +43,7 @@ def deflate_cases(executable, donor):
     return passed, failed, skipped, len(files)
 
 
-def zstd_cases(executable, donor):
+def zstd_cases(executable: str, donor: Path) -> tuple[int, int, int, int]:
     passed = failed = skipped = 0
     files = sorted((donor / "inputs" / "zstandard").glob("*.zst"))
     for path in files:
@@ -51,7 +51,7 @@ def zstd_cases(executable, donor):
         try:
             expected = zstd.decompress(data)
             reference_ok = True
-        except Exception:
+        except zstd.ZstdError:
             expected = None
             reference_ok = False
         code, out, detail = run_case(executable, data)
@@ -69,7 +69,7 @@ def zstd_cases(executable, donor):
     return passed, failed, skipped, len(files)
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--deflate-puff", required=True)
     parser.add_argument("--zstd-compare", required=True)

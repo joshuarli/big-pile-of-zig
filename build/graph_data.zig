@@ -18,6 +18,7 @@ pub const edges = [_]Edge{
     .{ .name = "encoding", .deps = &.{"testingx", "utf"} },
     .{ .name = "extract", .deps = &.{"archive", "compress", "rootfs", "shakedown", "zio"} },
     .{ .name = "fastmem", .deps = &.{} },
+    .{ .name = "fuzz", .deps = &.{"compress"} },
     .{ .name = "grpc", .deps = &.{"http", "protobuf", "compress", "tls", "testingx", "stdx", "zio"} },
     .{ .name = "html", .deps = &.{"testingx"} },
     .{

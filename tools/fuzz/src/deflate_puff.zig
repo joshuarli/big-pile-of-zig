@@ -9,6 +9,12 @@ const std = @import("std");
 const compress = @import("compress");
 const c = @import("puff_c");
 
+fn zigRejects(input: []const u8) bool {
+    var tiny: [1]u8 = undefined;
+    _ = compress.flate.decode.decompress(input, &tiny, null) catch return true;
+    return false;
+}
+
 pub fn compare(arena: std.mem.Allocator, input: []const u8) !void {
     if (input.len > std.math.maxInt(c_ulong)) return error.InputTooLarge;
 
@@ -16,9 +22,8 @@ pub fn compare(arena: std.mem.Allocator, input: []const u8) !void {
     var source_len: c_ulong = @intCast(input.len);
     const probe = c.puff(null, &decoded_len, input.ptr, &source_len);
     if (probe != 0) {
-        var tiny: [1]u8 = undefined;
-        _ = compress.flate.decode.decompress(input, &tiny, null) catch return;
-        return error.PuffRejectedZigAccepted;
+        if (!zigRejects(input)) return error.PuffRejectedZigAccepted;
+        return;
     }
     if (decoded_len > std.math.maxInt(usize)) return error.DecodedTooLarge;
 

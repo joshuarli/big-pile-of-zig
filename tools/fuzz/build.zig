@@ -9,6 +9,17 @@ pub fn build(b: *std.Build) !void {
         .optimize = optimize,
     }).module("compress");
 
+    const harness_mod = b.createModule(.{
+        .root_source_file = b.path("src/decode_harness.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "compress", .module = compress }},
+    });
+    const harness = b.addExecutable(.{
+        .name = "decode-harness",
+        .root_module = harness_mod,
+    });
+
     const puff_c = b.addTranslateC(.{
         .root_source_file = b.path("src/puff_c.h"),
         .target = target,
@@ -54,11 +65,34 @@ pub fn build(b: *std.Build) !void {
     corpus_run.addArg("--donor");
     corpus_run.addDirectoryArg(b.path("donor"));
     corpus_run.setCwd(b.path("../.."));
+    const corpus_step = b.step("donor-corpus", "Replay the imported donor corpus through the ported differential harnesses");
+    corpus_step.dependOn(&corpus_run.step);
 
-    const test_step = b.step("test", "Replay the imported differential harness corpus");
-    test_step.dependOn(&corpus_run.step);
+    const harness_tests = b.addTest(.{ .root_module = harness_mod });
+    const run_harness_tests = b.addRunArtifact(harness_tests);
+    const test_step = b.step("test", "Run harness tests, donor corpus and the planted-defect detection test");
+    test_step.dependOn(&run_harness_tests.step);
+    test_step.dependOn(corpus_step);
 
-    const check_step = b.step("check", "Compile the ported differential harnesses");
-    check_step.dependOn(&deflate_puff.step);
-    check_step.dependOn(&zstd_compare.step);
+    const planted_test = b.addSystemCommand(&.{"python3"});
+    planted_test.addFileArg(b.path("scripts/test_planted_defect.py"));
+    planted_test.addArtifactArg(harness);
+    planted_test.addArgs(&.{ "--rounds", "12", "--seed", "0x4242505a" });
+    planted_test.setCwd(b.path("../.."));
+    test_step.dependOn(&planted_test.step);
+
+    const check_step = b.step("check", "Compile the fuzz harness and its tests");
+    check_step.dependOn(&harness.step);
+    check_step.dependOn(&harness_tests.step);
+
+    const rounds = b.option(usize, "rounds", "Mutation rounds per codec in the fuzz lane") orelse 160;
+    const seed = b.option([]const u8, "seed", "Seed for the deterministic mutation campaign") orelse "0x4242505a57";
+    const fuzz_run = b.addSystemCommand(&.{"python3"});
+    fuzz_run.addFileArg(b.path("scripts/differential.py"));
+    fuzz_run.addArg("--harness");
+    fuzz_run.addArtifactArg(harness);
+    fuzz_run.addArgs(&.{ "--rounds", b.fmt("{d}", .{rounds}), "--seed", seed });
+    fuzz_run.setCwd(b.path("../.."));
+    const fuzz_step = b.step("fuzz", "Differential codec fuzz lane against independent references");
+    fuzz_step.dependOn(&fuzz_run.step);
 }

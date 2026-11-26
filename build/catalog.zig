@@ -30,6 +30,7 @@ pub const packages = [_]Package{
     .{ .name = "encoding", .dependency = "encoding", .module = "encoding", .has_fuzz = true },
     .{ .name = "extract", .dependency = "extract", .module = "extract" },
     .{ .name = "fastmem", .dependency = "fastmem", .module = "fastmem", .bench = .linux },
+    .{ .name = "fuzz", .dependency = "fuzz", .tier = .tool, .has_fuzz = true },
     .{
         .name = "grpc",
         .dependency = "grpc",
