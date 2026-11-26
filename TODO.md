@@ -66,15 +66,6 @@ Next: 88
 - **Fix with:** root-cause
 - **Effort:** M
 
-### BPOZ-82 · P2 · M1 and M3 milestone scenarios do not exercise the contracts their success lines claim
-
-- **Area:** XSH foundation repair
-- **Where:** tests/gates/M1/transformer/src/main.zig; tests/gates/M3/downloader/src/main.zig
-- **Problem:** M1 reads the entire source into memory and decodes a fixed in-memory string, so streaming and backpressure are not exercised. M3 drains the response body before aborting and issues sequential requests, so cancellation with a surviving sibling is not exercised; DNS results, trust admission and a single absolute deadline are not shown to drive the composed transfer. Some recorded sys cases compare a fixed not-run string.
-- **Recommendation:** Make M1 exercise real reader-backed incremental behavior with no consumption at construction, bounded lookahead, first record before EOF, late malformed failure, backpressure and cleanup after early drop. Make M3 feed DNS into the connection, apply trust admission to the actual peer chain, carry one absolute deadline, run overlapping h2 streams and cancel one mid-body while a sibling continues, and verify changed peer identity and partial extraction cleanup. Audit success text against observable assertions and separate disconnected component checks from composed-transfer evidence.
-- **Fix with:** code
-- **Effort:** L
-
 ### BPOZ-15 · P3 · Archive-based consumer route with URL and hash is unverified
 
 - **Area:** Consumer exports
