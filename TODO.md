@@ -273,15 +273,6 @@ Next: 73
 - **Fix with:** none
 - **Effort:** L
 
-### BPOZ-68 · P3 · SSH local-agent signing and OpenSSH key parsing are missing
-
-- **Area:** XSH campaign M4
-- **Where:** xsh@88c37ad:docs/ssh.md; LilithSemi/zurl@05e334d:lib/zurl-ssh/agent.zig; LilithSemi/zurl@05e334d:lib/zurl-ssh/signer.zig; LilithSemi/zurl@05e334d:lib/zurl-ssh/AgentClient.zig; LilithSemi/zurl@05e334d:lib/zurl-ssh/privatekey.zig
-- **Problem:** XSH authenticates with an explicit unencrypted OpenSSH Ed25519 key or by asking an explicit agent socket to sign with an explicit identity. sshz only signs with keys it loads.
-- **Recommendation:** Add zurl's agent codec, signer interface and private-key parser to libs/ssh. Select only the requested identity, carry one deadline across connect and exchange, and enforce key-file permissions at the file-admission boundary. Acceptance: authentication through ssh-agent with two loaded keys uses the requested one; malformed agent replies fail; a group-readable key file is rejected.
-- **Fix with:** reference-parity
-- **Effort:** M
-
 ### BPOZ-69 · P3 · known_hosts matching does not follow XSH's strict rules
 
 - **Area:** XSH campaign M4
