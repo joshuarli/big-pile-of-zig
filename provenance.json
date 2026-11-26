@@ -3033,6 +3033,45 @@
         "max_bytes": 5242880,
         "paths": []
       }
+    },
+    {
+      "name": "pedronaugusto/cloak",
+      "url": "https://github.com/pedronaugusto/cloak.git",
+      "commit": "cd72aa75da922623af276d5fcec15230acc9640f",
+      "license": {
+        "file": "LICENSE",
+        "spdx": "MIT",
+        "sha256": "f72581460c9f0ce42051629849a96752c0dcd923a728505d343f5b91c96fa9ed",
+        "spdx_basis": "MIT License title in LICENSE; no SPDX header present"
+      },
+      "notices": [],
+      "destination": "libs/trust/donor/cloak",
+      "included_paths": [
+        "LICENSE",
+        "README.md",
+        "src/limit.zig",
+        "src/types.zig",
+        "src/services/Native.zig",
+        "src/services/Budget.zig",
+        "src/services/OwnedRequest.zig",
+        "src/services/Path.zig",
+        "src/services/Job.zig",
+        "src/services/Job_test.zig",
+        "src/services/macos.zig",
+        "src/services/macos_test.zig"
+      ],
+      "excluded_paths": [
+        ".github/",
+        ".gitignore",
+        "CHANGELOG.md",
+        "build.zig",
+        "build.zig.zon",
+        "glint.json"
+      ],
+      "fixture_budget": {
+        "max_bytes": 5242880,
+        "paths": []
+      }
     }
   ],
   "brand": {
