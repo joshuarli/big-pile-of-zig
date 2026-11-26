@@ -2845,6 +2845,49 @@
         "max_bytes": 5242880,
         "paths": []
       }
+    },
+    {
+      "name": "dmtrKovalenko/zlob",
+      "url": "https://github.com/dmtrKovalenko/zlob.git",
+      "commit": "50335fe9600b196441e846df5c3fa545dce0633d",
+      "license": {
+        "file": "LICENSE",
+        "spdx": "MIT",
+        "sha256": "b58a537ce812184628abbf3283377f7d2447ef8c9940699f72a73d4edd9633b3",
+        "spdx_basis": "MIT License title and permission text with copyright in LICENSE; no SPDX header present"
+      },
+      "notices": [],
+      "destination": "libs/walk",
+      "included_paths": [
+        "LICENSE",
+        "README.md",
+        "src",
+        "test",
+        "include",
+        "rust/Cargo.toml",
+        "rust/tests"
+      ],
+      "excluded_paths": [
+        ".github/",
+        ".gitignore",
+        "build.zig",
+        "build.zig.zon",
+        "Makefile",
+        "assets/",
+        "bench/",
+        "release.sh",
+        "scripts/",
+        "rust/.cargo/",
+        "rust/benches/",
+        "rust/build.rs",
+        "rust/Cargo.lock",
+        "rust/README.md",
+        "rust/src/"
+      ],
+      "fixture_budget": {
+        "max_bytes": 5242880,
+        "paths": []
+      }
     }
   ],
   "brand": {
