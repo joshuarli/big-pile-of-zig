@@ -12,6 +12,8 @@ pub const constants = @import("net_constants.zig");
 
 pub const header_len = 16;
 pub const max_datagram = 1024 * 1024;
+pub const default_timeout_ms: u32 = 1000;
+const max_messages_per_datagram = 256;
 
 pub const Header = struct {
     len: usize,
@@ -23,11 +25,13 @@ pub const Header = struct {
 
 pub const Message = struct {
     header: Header,
+    /// Owned by the caller. `freeMessages` releases it.
     payload: []const u8,
 };
 
 pub const Attribute = struct {
     kind: u16,
+    /// Borrowed from the bytes passed to `decodeAttributes`.
     data: []const u8,
 };
 
@@ -50,6 +54,21 @@ pub const Error = error{
     TooManyMessages,
 };
 
+pub const EncodeError = error{ TruncatedHeader, InvalidLength };
+pub const AttributeEncodeError = error{ TruncatedAttribute, InvalidLength };
+
+pub const SocketError = error{
+    UnsupportedPlatform,
+    OutOfRange,
+    SystemResources,
+    PermissionDenied,
+    WouldBlock,
+    Interrupted,
+    NetworkSubsystemFailed,
+};
+
+pub const RequestError = SocketError || Error || std.mem.Allocator.Error;
+
 pub fn decodeHeader(bytes: []const u8) Error!Header {
     if (bytes.len < header_len) return error.TruncatedHeader;
     const len = std.mem.readInt(u32, bytes[0..4], .little);
@@ -63,7 +82,7 @@ pub fn decodeHeader(bytes: []const u8) Error!Header {
     };
 }
 
-pub fn encodeHeader(buf: []u8, kind: u16, flags: u16, seq: u32, port: u32, payload_len: usize) Error!void {
+pub fn encodeHeader(buf: []u8, kind: u16, flags: u16, seq: u32, port: u32, payload_len: usize) EncodeError!void {
     if (buf.len < header_len) return error.TruncatedHeader;
     const total = std.math.add(usize, header_len, payload_len) catch return error.InvalidLength;
     if (total > std.math.maxInt(u32)) return error.InvalidLength;
@@ -74,26 +93,59 @@ pub fn encodeHeader(buf: []u8, kind: u16, flags: u16, seq: u32, port: u32, paylo
     std.mem.writeInt(u32, buf[12..16], port, .little);
 }
 
-/// Walk all messages in one datagram. A message shorter than its own header
-/// length, or trailing bytes that cannot form a header, fails the datagram.
+fn deinitMessageList(alloc: std.mem.Allocator, messages: *std.ArrayList(Message)) void {
+    for (messages.items) |message| {
+        if (message.payload.len != 0) alloc.free(message.payload);
+    }
+    messages.deinit(alloc);
+}
+
+/// Release the owned payloads and the slice returned by `decodeMessages`,
+/// `collect` or `Socket.request`.
+pub fn freeMessages(alloc: std.mem.Allocator, messages: []Message) void {
+    if (messages.len == 0) return;
+    for (messages) |message| {
+        if (message.payload.len != 0) alloc.free(message.payload);
+    }
+    alloc.free(messages);
+}
+
+/// Walk all messages in one datagram. Each message owns a copy of its payload;
+/// release the result with `freeMessages`. A message shorter than its own
+/// header length, truncated padding, or trailing bytes that cannot form a
+/// header fails the datagram.
 pub fn decodeMessages(alloc: std.mem.Allocator, datagram: []const u8, max_messages: usize) (Error || std.mem.Allocator.Error)![]Message {
     var messages: std.ArrayList(Message) = .empty;
-    errdefer messages.deinit(alloc);
+    errdefer deinitMessageList(alloc, &messages);
     var offset: usize = 0;
     while (offset < datagram.len) {
         if (datagram.len - offset < header_len) return error.TruncatedHeader;
         const header = try decodeHeader(datagram[offset..]);
-        try messages.append(alloc, .{
-            .header = header,
-            .payload = datagram[offset + header_len .. offset + header.len],
-        });
-        if (messages.items.len > max_messages) return error.TooManyMessages;
-        offset += header.len;
+        const bytes = datagram[offset + header_len .. offset + header.len];
+        const payload: []const u8 = if (bytes.len == 0) &.{} else try alloc.dupe(u8, bytes);
+        messages.append(alloc, .{ .header = header, .payload = payload }) catch |err| {
+            if (payload.len != 0) alloc.free(payload);
+            return err;
+        };
+        if (messages.items.len >= max_messages) return error.TooManyMessages;
+        const aligned = std.mem.alignForward(usize, header.len, 4);
+        if (aligned > datagram.len - offset) {
+            if (header.len != datagram.len - offset) return error.TruncatedPayload;
+            offset = datagram.len;
+        } else {
+            offset += aligned;
+        }
+    }
+    if (messages.items.len == 0) {
+        messages.deinit(alloc);
+        return &.{};
     }
     return messages.toOwnedSlice(alloc);
 }
 
 /// Netlink attributes are 16-bit length, 16-bit type, then 4-byte aligned data.
+/// The caller frees the returned slice with `alloc.free`; each `data` field
+/// borrows `bytes` and stays valid only while that input is alive.
 pub fn decodeAttributes(alloc: std.mem.Allocator, bytes: []const u8, max_attributes: usize) (Error || std.mem.Allocator.Error)![]Attribute {
     var attributes: std.ArrayList(Attribute) = .empty;
     errdefer attributes.deinit(alloc);
@@ -107,7 +159,7 @@ pub fn decodeAttributes(alloc: std.mem.Allocator, bytes: []const u8, max_attribu
             .kind = std.mem.readInt(u16, bytes[offset + 2 ..][0..2], .little),
             .data = bytes[offset + 4 .. offset + len],
         });
-        if (attributes.items.len > max_attributes) return error.TooManyMessages;
+        if (attributes.items.len >= max_attributes) return error.TooManyMessages;
         const aligned = std.mem.alignForward(usize, len, 4);
         if (aligned > bytes.len - offset) {
             if (len == bytes.len - offset) break;
@@ -118,7 +170,7 @@ pub fn decodeAttributes(alloc: std.mem.Allocator, bytes: []const u8, max_attribu
     return attributes.toOwnedSlice(alloc);
 }
 
-pub fn encodeAttribute(buf: []u8, kind: u16, data: []const u8) Error!usize {
+pub fn encodeAttribute(buf: []u8, kind: u16, data: []const u8) AttributeEncodeError!usize {
     const len = std.math.add(usize, 4, data.len) catch return error.InvalidLength;
     const aligned = std.mem.alignForward(usize, len, 4);
     if (buf.len < aligned) return error.TruncatedAttribute;
@@ -130,16 +182,14 @@ pub fn encodeAttribute(buf: []u8, kind: u16, data: []const u8) Error!usize {
     return aligned;
 }
 
-/// Parse an NLMSG_ERROR acknowledgment. Zero errno is success; a positive
-/// errno is the kernel's negative return value made positive. The embedded
-/// request header must match the sequence, port and type the caller assigned.
-pub fn decodeAcknowledgment(bytes: []const u8, expected_seq: u32, expected_port: u32, expected_type: u16) Error!Acknowledgment {
-    const header = try decodeHeader(bytes);
-    if (header.kind != constants.value("NLMSG_ERROR").?) return error.MalformedAcknowledgment;
-    if (header.len < header_len + 4) return error.TruncatedPayload;
-    const raw = std.mem.readInt(i32, bytes[header_len..][0..4], .little);
-    if (raw < -std.math.maxInt(u16)) return error.MalformedAcknowledgment;
-    const embedded = try decodeHeader(bytes[header_len + 4 .. header.len]);
+/// Parse the body of an NLMSG_ERROR: a 32-bit errno followed by the header of
+/// the rejected request. Zero errno is success; a positive errno is the
+/// kernel's negative return value made positive.
+pub fn decodeAckPayload(bytes: []const u8, expected_seq: u32, expected_port: u32, expected_type: u16) Error!Acknowledgment {
+    if (bytes.len < 4) return error.TruncatedPayload;
+    const raw = std.mem.readInt(i32, bytes[0..4], .little);
+    if (raw < -std.math.maxInt(u16) or raw > std.math.maxInt(u16)) return error.MalformedAcknowledgment;
+    const embedded = try decodeHeader(bytes[4..]);
     if (embedded.kind != expected_type) return error.RequestTypeMismatch;
     if (embedded.seq != expected_seq) return error.SequenceMismatch;
     if (embedded.port != expected_port) return error.PortMismatch;
@@ -149,6 +199,15 @@ pub fn decodeAcknowledgment(bytes: []const u8, expected_seq: u32, expected_port:
         .seq = embedded.seq,
         .port = embedded.port,
     };
+}
+
+/// Parse an NLMSG_ERROR datagram. The embedded request header must match the
+/// sequence, port and type the caller assigned.
+pub fn decodeAcknowledgment(bytes: []const u8, expected_seq: u32, expected_port: u32, expected_type: u16) Error!Acknowledgment {
+    const header = try decodeHeader(bytes);
+    if (header.kind != constants.value("NLMSG_ERROR").?) return error.MalformedAcknowledgment;
+    if (header.len < header_len + 4) return error.TruncatedPayload;
+    return decodeAckPayload(bytes[header_len..header.len], expected_seq, expected_port, expected_type);
 }
 
 pub fn buildAcknowledgment(alloc: std.mem.Allocator, errno: u16, request_type: u16, seq: u32, port: u32) ![]u8 {
@@ -163,30 +222,129 @@ pub fn buildAcknowledgment(alloc: std.mem.Allocator, errno: u16, request_type: u
     return datagram;
 }
 
-/// Linux-only socket operations. `request` assigns one sequence and one port
-/// id per call and closes the socket on its own errors.
+fn errnoError(rc: anytype) SocketError {
+    return switch (std.posix.errno(rc)) {
+        .INTR => error.Interrupted,
+        .AGAIN => error.WouldBlock,
+        .ACCES, .PERM => error.PermissionDenied,
+        .NOMEM, .NOBUFS => error.SystemResources,
+        else => error.NetworkSubsystemFailed,
+    };
+}
+
+fn ackError(raw: i64) RequestError {
+    if (raw < 0 or raw > std.math.maxInt(u16)) return error.NetworkSubsystemFailed;
+    return switch (@as(u16, @intCast(raw))) {
+        1, 13 => error.PermissionDenied,
+        4 => error.Interrupted,
+        11 => error.WouldBlock,
+        12, 105 => error.SystemResources,
+        else => error.NetworkSubsystemFailed,
+    };
+}
+
+fn monotonicNs() RequestError!u64 {
+    var ts: std.posix.timespec = undefined;
+    const rc = std.posix.system.clock_gettime(std.posix.CLOCK.MONOTONIC, &ts);
+    if (std.posix.errno(rc) != .SUCCESS) return error.SystemResources;
+    const sec: u64 = @intCast(ts.sec);
+    const base = std.math.mul(u64, sec, std.time.ns_per_s) catch return error.OutOfRange;
+    return std.math.add(u64, base, @intCast(ts.nsec)) catch return error.OutOfRange;
+}
+
+fn waitReadable(fd: std.posix.socket_t, deadline_ns: ?u64) RequestError!bool {
+    var poll_fd = [_]std.posix.pollfd{.{ .fd = fd, .events = std.posix.POLL.IN, .revents = 0 }};
+    var timeout: i32 = -1;
+    if (deadline_ns) |deadline| {
+        const now = try monotonicNs();
+        if (now >= deadline) return false;
+        const remaining = deadline - now;
+        const millis = std.math.divCeil(u64, remaining, std.time.ns_per_ms) catch return error.OutOfRange;
+        if (millis > std.math.maxInt(i32)) return error.OutOfRange;
+        timeout = @intCast(millis);
+    }
+    const ready = std.posix.poll(&poll_fd, timeout) catch |err| switch (err) {
+        error.SystemResources => return error.SystemResources,
+        else => return error.NetworkSubsystemFailed,
+    };
+    return ready != 0;
+}
+
+fn datagramTruncated(received: usize, capacity: usize) bool {
+    if (builtin.os.tag == .linux) return received > capacity;
+    return received >= capacity;
+}
+
+/// Collect bounded reply datagrams from `fd` until NLMSG_DONE, a successful
+/// acknowledgment or `max_datagrams` datagrams. Each message owns a payload
+/// copy; release the result with `freeMessages`. `timeout_ms` bounds the whole
+/// collection, including blocking receives. The result is all-or-nothing: an
+/// error discards replies already collected, with no partial list returned.
+pub fn collect(
+    fd: std.posix.socket_t,
+    alloc: std.mem.Allocator,
+    kind: u16,
+    seq: u32,
+    port: u32,
+    max_datagrams: usize,
+    timeout_ms: ?u32,
+    buffer: []u8,
+) RequestError![]Message {
+    if (buffer.len < header_len) return error.OutOfRange;
+    var deadline_ns: ?u64 = null;
+    if (timeout_ms) |millis| {
+        const span = std.math.mul(u64, millis, std.time.ns_per_ms) catch return error.OutOfRange;
+        deadline_ns = std.math.add(u64, try monotonicNs(), span) catch return error.OutOfRange;
+    }
+
+    var replies: std.ArrayList(Message) = .empty;
+    errdefer deinitMessageList(alloc, &replies);
+    var datagrams: usize = 0;
+    var finished = false;
+    while (datagrams < max_datagrams and !finished) : (datagrams += 1) {
+        if (!try waitReadable(fd, deadline_ns)) return error.WouldBlock;
+        const flags: u32 = @intCast(std.posix.MSG.DONTWAIT | std.posix.MSG.TRUNC);
+        const received = std.posix.system.recvfrom(fd, buffer.ptr, buffer.len, flags, null, null);
+        if (std.posix.errno(received) != .SUCCESS) return errnoError(received);
+        const size: usize = @intCast(received);
+        if (size == 0) return error.NetworkSubsystemFailed;
+        if (datagramTruncated(size, buffer.len)) return error.TruncatedPayload;
+
+        const messages = try decodeMessages(alloc, buffer[0..size], max_messages_per_datagram);
+        defer freeMessages(alloc, messages);
+        for (messages, 0..) |message, index| {
+            if (message.header.seq != seq) return error.SequenceMismatch;
+            if (message.header.port != port) return error.PortMismatch;
+            if (message.header.kind == constants.value("NLMSG_DONE").?) {
+                if (message.payload.len >= 4) {
+                    const raw = std.mem.readInt(i32, message.payload[0..4], .little);
+                    const positive: i64 = if (raw < 0) -@as(i64, raw) else raw;
+                    if (positive != 0) return ackError(positive);
+                }
+                finished = true;
+                break;
+            }
+            if (message.header.kind == constants.value("NLMSG_ERROR").?) {
+                const ack = try decodeAckPayload(message.payload, seq, port, kind);
+                if (ack.errno != 0) return ackError(ack.errno);
+                finished = true;
+                break;
+            }
+            try replies.append(alloc, message);
+            messages[index].payload = &.{};
+        }
+    }
+    if (replies.items.len == 0) {
+        replies.deinit(alloc);
+        return &.{};
+    }
+    return replies.toOwnedSlice(alloc);
+}
+
+/// Linux-only socket operations. `open` and `portId` assign the port id used
+/// by every request on the socket.
 pub const Socket = struct {
     fd: std.posix.socket_t,
-
-    pub const SocketError = error{
-        UnsupportedPlatform,
-        OutOfRange,
-        SystemResources,
-        PermissionDenied,
-        WouldBlock,
-        Interrupted,
-        NetworkSubsystemFailed,
-    };
-
-    fn errnoError(rc: usize) SocketError {
-        return switch (std.posix.errno(rc)) {
-            .INTR => error.Interrupted,
-            .AGAIN, .WOULDBLOCK => error.WouldBlock,
-            .ACCES, .PERM => error.PermissionDenied,
-            .NOMEM, .NOBUFS => error.SystemResources,
-            else => error.NetworkSubsystemFailed,
-        };
-    }
 
     pub fn open(protocol: u32, groups: u32) SocketError!Socket {
         if (builtin.os.tag != .linux) return error.UnsupportedPlatform;
@@ -213,8 +371,8 @@ pub const Socket = struct {
         return address.pid;
     }
 
-    /// Send one request and collect bounded reply datagrams until a DONE
-    /// message, an acknowledgment, or the datagram budget is reached.
+    /// Send one request and collect reply datagrams. The returned messages own
+    /// their payloads; release them with `freeMessages`.
     pub fn request(
         self: Socket,
         alloc: std.mem.Allocator,
@@ -224,7 +382,23 @@ pub const Socket = struct {
         seq: u32,
         port: u32,
         max_datagrams: usize,
-    ) (SocketError || std.mem.Allocator.Error)![]Message {
+    ) RequestError![]Message {
+        if (builtin.os.tag != .linux) return error.UnsupportedPlatform;
+        return self.requestWithTimeout(alloc, kind, flags, payload, seq, port, max_datagrams, null);
+    }
+
+    /// As `request`, with a whole-exchange deadline in milliseconds.
+    pub fn requestWithTimeout(
+        self: Socket,
+        alloc: std.mem.Allocator,
+        kind: u16,
+        flags: u16,
+        payload: []const u8,
+        seq: u32,
+        port: u32,
+        max_datagrams: usize,
+        timeout_ms: ?u32,
+    ) RequestError![]Message {
         if (builtin.os.tag != .linux) return error.UnsupportedPlatform;
         if (payload.len > max_datagram - header_len) return error.OutOfRange;
         var frame = try alloc.alloc(u8, header_len + payload.len);
@@ -233,51 +407,47 @@ pub const Socket = struct {
         @memcpy(frame[header_len..], payload);
         const sent = std.posix.system.sendto(self.fd, frame.ptr, frame.len, 0, null, 0);
         if (std.posix.errno(sent) != .SUCCESS) return errnoError(sent);
-
-        var replies: std.ArrayList(Message) = .empty;
-        errdefer replies.deinit(alloc);
-        var budget: usize = 0;
-        while (budget < max_datagrams) : (budget += 1) {
-            var buffer: [16 * 1024]u8 = undefined;
-            const received = std.posix.system.recvfrom(self.fd, &buffer, buffer.len, 0, null, null);
-            if (std.posix.errno(received) != .SUCCESS) return errnoError(received);
-            if (received == 0) return error.NetworkSubsystemFailed;
-            const messages = decodeMessages(alloc, buffer[0..received], max_datagrams) catch return error.NetworkSubsystemFailed;
-            defer alloc.free(messages);
-            for (messages) |message| {
-                if (message.header.kind == constants.value("NLMSG_DONE").?) break;
-                if (message.header.kind == constants.value("NLMSG_ERROR").?) {
-                    const ack = decodeAcknowledgment(buffer[0..received], seq, port, kind) catch return error.NetworkSubsystemFailed;
-                    if (ack.errno != 0) return error.NetworkSubsystemFailed;
-                    break;
-                }
-                try replies.append(alloc, message);
-            }
-            break;
-        }
-        return replies.toOwnedSlice(alloc);
+        var buffer: [16 * 1024]u8 = undefined;
+        return collect(self.fd, alloc, kind, seq, port, max_datagrams, timeout_ms, &buffer);
     }
 };
 
+/// Issue one Linux route request with `NLM_F_ACK` and a whole-exchange
+/// deadline. Reply messages are collected only to reach the acknowledgment and
+/// are then discarded; the result is the kernel's acknowledgment.
 pub fn routeRequest(
     alloc: std.mem.Allocator,
     kind: u16,
     flags: u16,
     payload: []const u8,
     timeout_ms: u32,
-) !Acknowledgment {
+) RequestError!Acknowledgment {
     if (builtin.os.tag != .linux) return error.UnsupportedPlatform;
     if (timeout_ms == 0 or timeout_ms > 60_000) return error.OutOfRange;
     var socket = try Socket.open(@intCast(constants.value("NETLINK_ROUTE").?), 0);
     defer socket.close();
     const port = try socket.portId();
-    const messages = try socket.request(alloc, kind, flags | @as(u16, @intCast(constants.value("NLM_F_ACK").?)), payload, 1, port, 1);
-    defer alloc.free(messages);
-    if (messages.len == 0) return .{ .errno = 0, .request_type = kind, .seq = 1, .port = port };
+    const messages = try socket.requestWithTimeout(alloc, kind, flags | @as(u16, @intCast(constants.value("NLM_F_ACK").?)), payload, 1, port, 1, timeout_ms);
+    defer freeMessages(alloc, messages);
     return .{ .errno = 0, .request_type = kind, .seq = 1, .port = port };
 }
 
-pub fn genericFamilyId(alloc: std.mem.Allocator, name: []const u8) !u16 {
+/// Return the payload bytes of a generic-netlink reply: a four-byte family
+/// header followed by attributes. Callers pass the message payload, not the
+/// datagram.
+pub fn decodeFamilyId(alloc: std.mem.Allocator, payload: []const u8, max_attributes: usize) (Error || std.mem.Allocator.Error)!?u16 {
+    if (payload.len < 4) return error.TruncatedPayload;
+    const attributes = try decodeAttributes(alloc, payload[4..], max_attributes);
+    defer alloc.free(attributes);
+    for (attributes) |attribute| {
+        if (attribute.kind == constants.value("CTRL_ATTR_FAMILY_ID").? and attribute.data.len >= 2) {
+            return std.mem.readInt(u16, attribute.data[0..2], .little);
+        }
+    }
+    return null;
+}
+
+pub fn genericFamilyId(alloc: std.mem.Allocator, name: []const u8) RequestError!u16 {
     if (builtin.os.tag != .linux) return error.UnsupportedPlatform;
     if (name.len == 0 or name.len > 255) return error.OutOfRange;
     var socket = try Socket.open(@intCast(constants.value("NETLINK_GENERIC").?), 0);
@@ -286,17 +456,14 @@ pub fn genericFamilyId(alloc: std.mem.Allocator, name: []const u8) !u16 {
     var frame: [4 + 256]u8 = undefined;
     @memset(frame[0..4], 0);
     std.mem.writeInt(u8, frame[0..1], @intCast(constants.value("CTRL_CMD_GETFAMILY").?), .little);
-    const used = try encodeAttribute(frame[4..], @intCast(constants.value("CTRL_ATTR_FAMILY_NAME").?), name);
-    const messages = try socket.request(alloc, @intCast(constants.value("GENL_ID_CTRL").?), @intCast(constants.value("NLM_F_REQUEST").?), frame[0 .. 4 + used], 1, port, 1);
-    defer alloc.free(messages);
+    var family_name: [256]u8 = undefined;
+    @memcpy(family_name[0..name.len], name);
+    family_name[name.len] = 0;
+    const used = try encodeAttribute(frame[4..], @intCast(constants.value("CTRL_ATTR_FAMILY_NAME").?), family_name[0 .. name.len + 1]);
+    const messages = try socket.requestWithTimeout(alloc, @intCast(constants.value("GENL_ID_CTRL").?), @intCast(constants.value("NLM_F_REQUEST").?), frame[0 .. 4 + used], 1, port, 1, default_timeout_ms);
+    defer freeMessages(alloc, messages);
     for (messages) |message| {
-        const attrs = try decodeAttributes(alloc, message.payload, 16);
-        defer alloc.free(attrs);
-        for (attrs) |attribute| {
-            if (attribute.kind == constants.value("CTRL_ATTR_FAMILY_ID").? and attribute.data.len >= 2) {
-                return std.mem.readInt(u16, attribute.data[0..2], .little);
-            }
-        }
+        if (try decodeFamilyId(alloc, message.payload, 16)) |id| return id;
     }
     return error.NetworkSubsystemFailed;
 }

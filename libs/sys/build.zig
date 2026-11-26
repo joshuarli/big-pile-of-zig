@@ -5,6 +5,8 @@ const test_files = [_][]const u8{
     "tests/linux_test.zig",
     "tests/unix_test.zig",
     "tests/xsh_contract.zig",
+    "tests/netlink_test.zig",
+    "tests/consumer_check.zig",
 };
 
 pub fn build(b: *std.Build) !void {
@@ -68,4 +70,25 @@ pub fn build(b: *std.Build) !void {
 
     const check_step = b.step("check", "Compile sys tests without running them");
     for (artifacts) |artifact| check_step.dependOn(&artifact.step);
+
+    const consumer_targets = [_]std.Target.Query{
+        .{ .cpu_arch = .x86_64, .os_tag = .linux },
+        .{ .cpu_arch = .aarch64, .os_tag = .linux },
+    };
+    for (consumer_targets) |query| {
+        const cross_target = b.resolveTargetQuery(query);
+        const cross_mod = b.createModule(.{
+            .root_source_file = b.path("src/root.zig"),
+            .target = cross_target,
+            .optimize = optimize,
+        });
+        const consumer_mod = b.createModule(.{
+            .root_source_file = b.path("tests/consumer_check.zig"),
+            .target = cross_target,
+            .optimize = optimize,
+            .imports = &.{.{ .name = "sys", .module = cross_mod }},
+        });
+        const artifact = b.addTest(.{ .root_module = consumer_mod, .test_runner = runner });
+        check_step.dependOn(&artifact.step);
+    }
 }

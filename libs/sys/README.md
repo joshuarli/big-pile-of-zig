@@ -11,8 +11,14 @@ test reference; no source from it is imported.
 - `linux.net_constants` is the complete generic 64-bit ABI table XSH prints
   from `linux.net_constants()`. `linux.netlink` decodes bounded datagrams,
   aligned attributes and acknowledgments; a truncated message, attribute or
-  acknowledgment is an error. `Socket` and the route/generic-netlink calls are
-  Linux-only and assign one sequence and port id per request.
+  acknowledgment is an error. `decodeMessages` and `collect` return messages
+  whose payloads are duplicated and released with `freeMessages`. `collect`
+  accepts any datagram-capable descriptor so its receive path can be tested off
+  Linux. `Socket.open`, `portId`, `request`, `requestWithTimeout`, `routeRequest`
+  and `genericFamilyId` are Linux-only and assign one sequence and port id per
+  request. Collection continues through NLMSG_DONE, validates
+  sequence and port on every message, and honors a whole-exchange deadline;
+  a kernel EACCES/EPERM becomes `error.PermissionDenied`.
 - `linux.mount` parses the option classes XSH recognises (remount, bind, move,
   propagation and free-form data) in the kernel's priority order and issues
   `mount`, `umount2`, `swapon` and `swapoff`. `linux.module` covers
@@ -43,7 +49,12 @@ fallback for the portable subset rather than an untested mechanism.
 
 - `wire_test.zig` covers constants, netlink framing, limits, policies, IPC
   validation, poll requests, account parsing, module metadata and ioctl
-  layout.
+  layout. `netlink_test.zig` covers aligned multi-message datagrams, multipart
+  collection through NLMSG_DONE, sequence and peer mismatches, truncation,
+  receive deadlines, generic-netlink header skipping and permission-error
+  classification. `consumer_check.zig` instantiates every public netlink entry
+  point as an external consumer and is compiled for both supported Linux
+  targets in addition to the host.
 - `linux_test.zig` replays proc, capability and namespace fixtures.
 - `unix_test.zig` builds a byte-exact utmp fixture and decodes both address
   families.
@@ -64,8 +75,9 @@ fallback for the portable subset rather than an untested mechanism.
   the caller's root filesystem.
 - Netlink replies are bounded and checked for truncation and sequence/port
   mismatch; the reference's receive path did neither.
-- `Socket.request` does not implement the kernel dump-interruption retry or a
-  per-call deadline; callers that need either must supply their own bound.
+- `Socket.requestWithTimeout` bounds each receive with a caller-supplied
+  deadline, but the kernel dump-interruption retry is not implemented: a
+  NLMSG_DONE carrying an error is reported rather than the dump restarted.
 - Device storage commands carry wire layouts and argument validation but do
   not implement XSH's fake-fixture replay, partition writers or block-device
   discovery.

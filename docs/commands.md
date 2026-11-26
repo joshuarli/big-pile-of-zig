@@ -296,6 +296,15 @@ The `sys` cases under `tests/xsh-contract/sys` are replayed by
 Linux-only cases report not-run on other hosts. Privileged Linux cases run in
 `./zig build --build-file libs/sys/build.zig test-privileged`, which prints
 `not-run` when the host is not Linux or lacks the required capability.
+`./zig build test-unit -Dmodule=sys` also runs `libs/sys/tests/netlink_test.zig`:
+its socketpair fixtures prove aligned multi-message decoding, collection past
+the first datagram through NLMSG_DONE, sequence and peer validation, truncation,
+receive deadlines, generic-netlink header skipping and permission-error
+classification; its read-only `nlctrl` and `RTM_GETLINK` probes report an
+explicit not-run on non-Linux hosts or when the kernel denies access. The same
+unit lane compiles `libs/sys/tests/consumer_check.zig` as an external consumer
+of `sys`; `./zig build check` additionally compiles it for `x86_64-linux` and
+`aarch64-linux` so lazy analysis cannot hide an uncompilable public entry point.
 
 The `datetime` cases under `tests/xsh-contract/datetime` are replayed by
 `./zig build test-unit -Dmodule=datetime`. They cover UTC calendar round trips
