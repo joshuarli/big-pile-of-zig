@@ -170,38 +170,36 @@ fn sharedProcessGroup(allocator: std.mem.Allocator, io: Io) !void {
 const SameChildWaiter = struct {
     io: Io,
     child: *process.Child,
-    ready: std.atomic.Value(usize) = .init(0),
-    total: usize,
+    entered: i96 = 0,
     term: ?process.Term = null,
 
     fn run(self: *SameChildWaiter) void {
-        _ = self.ready.fetchAdd(1, .seq_cst);
-        while (self.ready.load(.seq_cst) < self.total) {
-            self.io.sleep(.fromMilliseconds(1), .awake) catch break;
-        }
+        self.entered = std.Io.Clock.awake.now(self.io).nanoseconds;
         self.term = self.child.wait(self.io, timeout(5000)) catch null;
     }
 };
 
 fn sameChildRace(allocator: std.mem.Allocator, io: Io) !void {
     var child = try process.Child.spawn(allocator, io, .{
-        .argv = &.{ "/bin/sh", "-c", "sleep 0.05; exit 6" },
+        .argv = &.{ "/bin/sh", "-c", "sleep 0.2; exit 6" },
         .stdout = .ignore,
         .stderr = .ignore,
     });
     defer child.deinit(io);
 
     const total = 4;
+    const launched = std.Io.Clock.awake.now(io).nanoseconds;
     var waiters: [total]SameChildWaiter = undefined;
     var group: Io.Group = .init;
     for (&waiters) |*waiter| {
-        waiter.* = .{ .io = io, .child = &child, .total = total };
+        waiter.* = .{ .io = io, .child = &child };
         group.async(io, SameChildWaiter.run, .{waiter});
     }
     try group.await(io);
 
     const want = process.Term{ .exited = 6 };
     for (waiters) |waiter| {
+        if (waiter.entered - launched >= 100 * std.time.ns_per_ms) return error.RaceDidNotOverlap;
         if (waiter.term == null or !std.meta.eql(waiter.term.?, want)) return error.BadSameChildRace;
     }
     if (!child.status.isReaped()) return error.StatusOwnerIncomplete;
