@@ -368,7 +368,11 @@ same baseline and replayed by `./zig build test-unit -Dmodule=process`.
 against the bounded runtime: scheme and pool admission are refused before DNS
 and the deadline is expressed in milliseconds. The same lane runs the ported
 zurl read-bound tests and the phase deadlines, bounds, cancellation, cleanup
-counter and loopback TCP cases. Check the committed observations with
+counter and loopback TCP cases. It also drives 1000 sequential operations with
+`max_active=1` and `max_pending=0`, retiring each handle, and prints the
+retained-operation count before and after; storage must track live or
+retired-but-undrained ownership rather than the operation count. Check the
+committed observations with
 `./scripts/xsh-oracle.sh check tests/xsh-contract/net/*`. `net` has dependency
 edges to `zio` and `testingx`.
 

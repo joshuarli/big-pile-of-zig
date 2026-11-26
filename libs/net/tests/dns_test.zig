@@ -226,7 +226,11 @@ test "the shared runtime deadline covers an unanswered UDP query" {
     const handle = try rt.submit(io, pipeline.steps(), timeout(30));
     try expectFailure(rt.wait(io, handle), error.OperationTimedOut);
     try testing.expectEqual(net.Phase.dns, handle.completion.phase);
-    rt.quiesce(io);
+    try testing.expect(rt.retire(io, handle));
+    switch (rt.quiesceResult(io)) {
+        .drained => {},
+        else => return error.UnexpectedQuiesce,
+    }
     try testing.expectEqual(@as(usize, 0), rt.counters.liveTasks());
     try testing.expectEqual(@as(usize, 0), rt.counters.liveTimers());
 }
