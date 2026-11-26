@@ -35,11 +35,19 @@ cleanup() {
     rm -rf "$work" || :
     exit "$status"
 }
+signal_cleanup() {
+    signal=$1
+    printf 'gate-linux: interrupted by %s\n' "$signal" >&2
+    trap - EXIT INT TERM HUP QUIT
+    rm -rf "$work" || :
+    trap - "$signal"
+    kill -s "$signal" "$$"
+}
 trap cleanup EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
-trap 'exit 129' HUP
-trap 'exit 131' QUIT
+trap 'signal_cleanup INT' INT
+trap 'signal_cleanup TERM' TERM
+trap 'signal_cleanup HUP' HUP
+trap 'signal_cleanup QUIT' QUIT
 case "$work/" in
     "$repo/"*) die "scratch directory must live outside the checkout: $work" ;;
 esac
@@ -117,7 +125,7 @@ check_success_line() {
 check_fresh_cache() {
     cache=$1
     label=$2
-    cached_file=$(find "$cache" -type f -print -quit)
+    cached_file=$(find "$cache" -type f -print 2>/dev/null | awk 'NR == 1 { print; exit }')
     if [ -z "$cached_file" ]; then
         printf 'gate-linux: %s did not populate a fresh compiler cache\n' "$label" >&2
         return 1

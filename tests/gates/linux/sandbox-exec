@@ -3,7 +3,7 @@
 set -eu
 
 die() {
-    printf 'sandbox-exec(linux): %s\n' "$*" >&2
+    printf 'linux sandbox: %s\n' "$*" >&2
     exit 1
 }
 
@@ -61,6 +61,11 @@ inner() {
         fi
     fi
 
+    if [ -n "$sshd_pid" ]; then
+        trap 'inner_signal INT' INT
+        trap 'inner_signal TERM' TERM
+        trap 'inner_signal HUP' HUP
+    fi
     status=0
     "$@" || status=$?
     if [ -n "$sshd_pid" ] && [ "$status" -ne 0 ] && [ -s "$sshd_log" ]; then
@@ -71,6 +76,16 @@ inner() {
         wait "$sshd_pid" 2>/dev/null || :
     fi
     exit "$status"
+}
+
+inner_signal() {
+    signal=$1
+    if [ -n "${sshd_pid:-}" ]; then
+        kill "$sshd_pid" 2>/dev/null || :
+        wait "$sshd_pid" 2>/dev/null || :
+    fi
+    trap - "$signal"
+    kill -s "$signal" "$$"
 }
 
 if [ "${BPOZ_LINUX_SANDBOX_INNER:-}" = 1 ]; then
@@ -111,10 +126,18 @@ cleanup() {
     rm -rf "$deny_dir" || :
     exit "$status"
 }
+signal_cleanup() {
+    signal=$1
+    printf 'linux sandbox: interrupted by %s\n' "$signal" >&2
+    trap - EXIT INT TERM HUP
+    rm -rf "$deny_dir" || :
+    trap - "$signal"
+    kill -s "$signal" "$$"
+}
 trap cleanup EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
-trap 'exit 129' HUP
+trap 'signal_cleanup INT' INT
+trap 'signal_cleanup TERM' TERM
+trap 'signal_cleanup HUP' HUP
 
 deny_paths=$(printf '%s\n' "$profile" | awk '{
     n = split($0, part, "\\(subpath \\\"")

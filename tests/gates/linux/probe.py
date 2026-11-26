@@ -7,7 +7,7 @@ import sys
 SUCCESS = "gate linux: PASS; loopback TCP and AF_UNIX work while external TCP is unreachable"
 
 
-def check_loopback():
+def check_loopback() -> None:
     listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     listener.bind(("127.0.0.1", 0))
     listener.listen(1)
@@ -24,7 +24,7 @@ def check_loopback():
         listener.close()
 
 
-def check_unix():
+def check_unix() -> None:
     left, right = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
     try:
         left.sendall(b"peer")
@@ -35,7 +35,7 @@ def check_unix():
         right.close()
 
 
-def check_egress():
+def check_egress() -> None:
     external = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     external.settimeout(5)
     try:
@@ -47,7 +47,7 @@ def check_egress():
     raise AssertionError("external TCP egress succeeded inside the isolated namespace")
 
 
-def main():
+def main() -> int:
     try:
         check_loopback()
         check_unix()

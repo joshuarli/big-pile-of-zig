@@ -476,3 +476,44 @@ yaml/yaml-test-suite data into `.work/tmp/yaml-suite` and runs the donor's
 harness with `test/suite-skip.txt`. That skip list is empty: any check that
 fails, or any listed check that starts passing, fails the lane. The lane is
 separate from `test` so the offline unit gate needs no network.
+
+## Native Linux qualification
+
+`./scripts/gate-linux.sh M0|M1|M2|M3|M4` runs the committed-tree milestone gate
+on a native Linux host with Linux isolation in place of macOS `sandbox-exec`.
+The isolation lives in `tests/gates/linux/sandbox-exec`: it creates mount and
+network namespaces, brings up loopback, denies reads of every source path named
+in the macOS profile with tmpfs or an empty bind mount, and starts a local
+OpenSSH peer for M4. Loopback TCP and `AF_UNIX` sockets stay available; external
+networks have no route. `tests/gates/linux/docker` supplies the pinned Docker
+subcommands gate.sh needs for that local peer. The gate itself, its success
+lines, sentinel tools, fresh caches and relocation checks are unchanged.
+
+`./scripts/gate-linux.sh isolation` builds `tests/gates/linux/src/main.zig` and
+runs it with `tests/gates/linux/probe.py` inside that isolation, in fresh and
+relocated workspaces. The Zig consumer checks that a child's nonzero exit is
+observed and that original-source reads fail; the Python probe checks loopback
+TCP and `AF_UNIX` and requires external TCP to be unreachable.
+
+`./scripts/gate-linux.sh offline` replays the committed tree's `check`, `stdx`
+unit, component and graph lanes in fresh and relocated checkouts with isolated
+source reads and independent caches.
+
+`VERIFY_EXECUTION=native ./scripts/gate-linux.sh all` runs the required
+profiles — `isolation`, `M0` through `M4`, `offline` and the `test`/`fuzz` lanes
+— and retains `zig-out/linux-qualification/results.json` with per-profile
+status, native/emulated/cross-compiled classification, libc/ABI/kernel and
+filesystem capabilities, and native/pass/fail/skip/unavailable counts. Logs are
+under `zig-out/linux-qualification/logs/`. It exits nonzero when a required
+profile fails or is unavailable. `VERIFY_EXECUTION=emulated` records every
+profile unavailable without executing a lane, because Rosetta kills the
+compiler; it never claims a pass.
+
+`./scripts/verify-linux-container.sh arm64 native <clean-checkout> <out-dir> qualify`
+runs the same `all` profile set on native `linux/arm64` in the digest-pinned
+Alpine container and copies results and logs to `<out-dir>/linux-qualification/`.
+Qualify mode adds `SYS_ADMIN` and `NET_ADMIN` so the gate can create its
+namespaces and start the local SSH peer. The default `verify` mode is unchanged.
+On an Apple Silicon host, asking for `linux/amd64 native` is reclassified as
+emulated and reported unavailable rather than passed. See
+`docs/linux-qualification.md` for the recorded evidence and the workflow shape.
