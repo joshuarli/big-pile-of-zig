@@ -43,9 +43,10 @@ The library is pre-1.0 and the API is not frozen; a consumer pins a version.
 - [HPACK](https://baskingspot.dev/http/#hpack): `hpack.Decoder` and `hpack.Encoder` keep the static and dynamic tables in step, and `prefix_int` and `huffman` are the primitives QPACK reuses.
 - [The client contract](https://baskingspot.dev/http/#the-client-contract): `client.Request` and `client.Body` are protocol-neutral, `client.Response.body.reader` is a `std.Io.Reader` over a framing-blind decoder, and `client.Client` dispatches to an h1 or an h2 adapter.
 - [The client](https://baskingspot.dev/http/#the-client): `client.Client.send` dials and sends in one call, `attached` takes a socket you already own, and `client.transport.Connector` is the seam that keeps TLS behind `http.tls`.
+- Multiplexed h2 over TLS: `h2.client.tls_mux.Mux` takes the transport from `http.tls.client.Connector` and returns a stream handle per request. One owner task drives `h2.client.Connection` and `h2.client.Driver` and owns every TLS call; other tasks submit, cancel, write, and read bodies through the handles.
 - [Running a server](https://baskingspot.dev/http/#running-a-server): `engine.Handler(Exchange)` is the one vtable every engine calls, and `http.tls` adds TLS; the h1 and h2 engines import no TLS.
 - [Performance](https://baskingspot.dev/http/#performance): head-parser time on four heads, measured over the corpus in `bench/h1_bench.zig`, with the table as the only place the numbers live.
-- [Limits](https://baskingspot.dev/http/#limits): no chunked request bodies on the h1 server, no connection pool, no multiplexing over TLS, and the rest of what is not here.
+- [Limits](https://baskingspot.dev/http/#limits): no chunked request bodies on the h1 server, no connection pool, and the rest of what is not here.
 
 Not implemented:
 
@@ -53,7 +54,8 @@ Not implemented:
 - Chunked request bodies on the server: `h1.ServerConn` answers 501 with `RejectReason.chunked_unsupported`.
 - Response trailers: `h1.ClientConn` parses them into `Config.trailers`, and `client.ResponseHead` has no trailer list, so the fields are dropped.
 - Connection pooling: `client.Client` reuses one kept-alive connection, but there is no pool of several and `h1.client.buffered.fetch` still does not reuse one.
-- HTTP/2 multiplexing over TLS: `h2.client.Connection` and `h2.client.Driver` run concurrent streams on one connection, and `h2.client.mux` drives them over h2c only, because `tls_nonblocking.SocketClient` needs serial access. `client.Client` sends one request at a time.
+- `h2.client.mux` stays h2c-only: it reads and writes the transport from different threads, which `tls_nonblocking.SocketClient` forbids. Over TLS use `h2.client.tls_mux`, whose single owner task keeps every TLS call serial. `client.Client` still sends one request at a time.
+- `h2.client.tls_mux` buffers response DATA per stream: the connection window is credited on arrival, but a stream's window stays charged until its caller reads, so a reader that stops consuming cannot hold up its siblings. It requires a transport that publishes read-deadline hooks (`http.tls.client.Connector` does; a cleartext connector does not).
 - Content decoding: `Accept-Encoding` is not sent, so a `Content-Encoding` body arrives encoded.
 - Cookies: `Headers` never combines `Set-Cookie`, h2 `cookie` lines stay separate, and there is no jar.
 - Routing: `h1.targetForm` classifies the target and stops. There is no router and no method dispatch.

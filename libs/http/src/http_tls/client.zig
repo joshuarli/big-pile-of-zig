@@ -370,7 +370,13 @@ const wrapped_vtable: transport.Connection.VTable = .{
     .readCause = wrappedReadCause,
     .writeCause = wrappedWriteCause,
     .setCancel = wrappedSetCancel,
+    .read_deadline = wrappedReadDeadline,
 };
+
+fn wrappedReadDeadline(ptr: *anyopaque) transport.ReadDeadline {
+    const self: *Wrapped = @ptrCast(@alignCast(ptr));
+    return self.tls.readDeadline();
+}
 
 fn wrappedSetCancel(ptr: *anyopaque, cancel: ?transport.Progress) void {
     const self: *Wrapped = @ptrCast(@alignCast(ptr));

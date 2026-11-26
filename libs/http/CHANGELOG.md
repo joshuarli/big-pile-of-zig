@@ -7,6 +7,18 @@ All notable changes to http are recorded here. The format follows
 
 ### Added
 
+- `http.h2.client.tls_mux.Mux`: multiplexed h2 over one TLS connection. A
+  single owner task drives `h2.client.Connection` and `h2.client.Driver` over
+  the transport from `http.tls.client.Connector`; other tasks submit requests
+  and get stream handles for the head, body writer, cancellation, and body
+  reader. One stalled or cancelled stream leaves its siblings and the
+  connection usable. `h2.client.mux` remains h2c-only.
+- `client.transport.Connection.readDeadline()` lets a decrypting transport
+  publish its read-deadline hooks, so one task can drive both the plaintext
+  reader and the TLS state it belongs to.
+- `h2.client.connection.DataLease.buffer()` and `Connection.creditStream()`
+  release connection credit on arrival while charging the stream window until
+  the caller consumes the bytes.
 - `http.h3.engine.quic.Engine(limits)`: the HTTP/3 server over `quic-io`.
   `serve` accepts one connection per endpoint, opens the local control and
   QPACK decoder streams, tags every write to its QUIC stream, and dispatches
