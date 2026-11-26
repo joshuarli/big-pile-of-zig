@@ -19,6 +19,7 @@
         .pg = .{ .path = "libs/pg" },
         .protobuf = .{ .path = "libs/protobuf" },
         .quic = .{ .path = "libs/quic" },
+        .ssh = .{ .path = "libs/ssh" },
         .stdx = .{ .path = "libs/stdx" },
         .testingx = .{ .path = "libs/testingx" },
         .text = .{ .path = "libs/text" },

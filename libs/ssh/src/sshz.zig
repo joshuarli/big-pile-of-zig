@@ -4413,7 +4413,7 @@ fn largeChannelTestByte(packet_index: u8, byte_index: usize) u8 {
     return @truncate(value >> 24);
 }
 
-test "full handshake handles large compressed channel packets and keepalive queued through rekey" {
+test "full handshake handles large channel packets and keepalive queued through rekey" {
     const privkey = @import("privkey.zig");
     const limits = ResourceLimits{ .key_lifetime = .{
         .rekey_after_encrypted_packets = 10,
@@ -4614,14 +4614,14 @@ test "full handshake handles large compressed channel packets and keepalive queu
         &accepted_host_fingerprint.?,
         &final_host_fingerprint,
     );
-    try std.testing.expectEqual(Protocol.CompressionAlgorithm.ZlibOpenSsh, client.session.keydata.c2s.compression.algorithm);
-    try std.testing.expectEqual(Protocol.CompressionAlgorithm.ZlibOpenSsh, client.session.keydata.s2c.compression.algorithm);
-    try std.testing.expectEqual(Protocol.CompressionAlgorithm.ZlibOpenSsh, server.session.keydata.c2s.compression.algorithm);
-    try std.testing.expectEqual(Protocol.CompressionAlgorithm.ZlibOpenSsh, server.session.keydata.s2c.compression.algorithm);
-    try std.testing.expect(client.session.keydata.c2s.compression.active);
-    try std.testing.expect(client.session.keydata.s2c.compression.active);
-    try std.testing.expect(server.session.keydata.c2s.compression.active);
-    try std.testing.expect(server.session.keydata.s2c.compression.active);
+    try std.testing.expectEqual(Protocol.CompressionAlgorithm.None, client.session.keydata.c2s.compression.algorithm);
+    try std.testing.expectEqual(Protocol.CompressionAlgorithm.None, client.session.keydata.s2c.compression.algorithm);
+    try std.testing.expectEqual(Protocol.CompressionAlgorithm.None, server.session.keydata.c2s.compression.algorithm);
+    try std.testing.expectEqual(Protocol.CompressionAlgorithm.None, server.session.keydata.s2c.compression.algorithm);
+    try std.testing.expect(!client.session.keydata.c2s.compression.active);
+    try std.testing.expect(!client.session.keydata.s2c.compression.active);
+    try std.testing.expect(!server.session.keydata.c2s.compression.active);
+    try std.testing.expect(!server.session.keydata.s2c.compression.active);
 }
 
 test "client channelWriteComplete uses direct write when read is active" {

@@ -15,7 +15,6 @@ const PrivKeyError = @import("privkey.zig").PrivKeyError;
 const Key = @import("key.zig");
 const KexHasher = @import("hasher.zig").KexHasher;
 const build_options = @import("sshz_build_options");
-const zlib = @import("zlib-c");
 
 pub const CommDir = enum {
     ClientToServer,
@@ -859,7 +858,7 @@ pub const EphemeralKexMaterial = struct {
 
 pub const compression_none = "none";
 pub const compression_zlib_openssh = "zlib@openssh.com";
-pub const compression_algorithms = compression_zlib_openssh ++ "," ++ compression_none;
+pub const compression_algorithms = compression_none;
 
 pub const AlgorithmRole = enum {
     Client,
@@ -1147,18 +1146,15 @@ pub const IoSessionState = union(enum) {
 
 pub const CompressionAlgorithm = enum {
     None,
-    ZlibOpenSsh,
 
     pub fn name(self: CompressionAlgorithm) []const u8 {
         return switch (self) {
             .None => compression_none,
-            .ZlibOpenSsh => compression_zlib_openssh,
         };
     }
 
     pub fn fromName(name_bytes: []const u8) ?CompressionAlgorithm {
         if (std.mem.eql(u8, name_bytes, compression_none)) return .None;
-        if (std.mem.eql(u8, name_bytes, compression_zlib_openssh)) return .ZlibOpenSsh;
         return null;
     }
 };
@@ -1175,12 +1171,6 @@ pub const CompressionState = struct {
     algorithm: CompressionAlgorithm = .None,
     pending_algorithm: ?CompressionAlgorithm = null,
     active: bool = false,
-    deflate_initialized: bool = false,
-    inflate_initialized: bool = false,
-    deflate_failed: bool = false,
-    inflate_failed: bool = false,
-    deflate_stream: zlib.z_stream = std.mem.zeroes(zlib.z_stream),
-    inflate_stream: zlib.z_stream = std.mem.zeroes(zlib.z_stream),
 
     pub fn queueAlgorithm(self: *Self, algorithm: CompressionAlgorithm) void {
         self.pending_algorithm = algorithm;
@@ -1188,7 +1178,6 @@ pub const CompressionState = struct {
 
     pub fn applyPendingAlgorithm(self: *Self) void {
         if (self.pending_algorithm) |algorithm| {
-            self.endStreams();
             self.algorithm = algorithm;
             self.active = false;
             self.pending_algorithm = null;
@@ -1196,189 +1185,29 @@ pub const CompressionState = struct {
     }
 
     pub fn activateDeflate(self: *Self) SshzError!void {
-        switch (self.algorithm) {
-            .None => {},
-            .ZlibOpenSsh => {
-                if (self.deflate_failed) return IoError.UnexpectedResponse;
-                if (!self.deflate_initialized) {
-                    try self.initDeflate();
-                }
-                self.active = true;
-            },
-        }
+        _ = self;
     }
 
     pub fn activateInflate(self: *Self) SshzError!void {
-        switch (self.algorithm) {
-            .None => {},
-            .ZlibOpenSsh => {
-                if (self.inflate_failed) return IoError.InvalidPacketSize;
-                if (!self.inflate_initialized) {
-                    try self.initInflate();
-                }
-                self.active = true;
-            },
-        }
+        _ = self;
     }
 
     pub fn compressPayload(self: *Self, input: []const u8, output: []u8) SshzError![]const u8 {
-        if (!self.active or self.algorithm == .None) return input;
-        if (input.len > MaxPayload or output.len == 0) return IoError.tooBig;
-
-        switch (self.algorithm) {
-            .None => return input,
-            .ZlibOpenSsh => {
-                if (self.deflate_failed) return IoError.UnexpectedResponse;
-                const max_out = @min(output.len, MaxPayload);
-                const avail_in = std.math.cast(c_uint, input.len) orelse return IoError.tooBig;
-                const avail_out = std.math.cast(c_uint, max_out) orelse return IoError.tooBig;
-
-                if (!self.deflate_initialized) {
-                    try self.initDeflate();
-                }
-                errdefer {
-                    std.crypto.secureZero(u8, output[0..max_out]);
-                    self.poisonDeflate();
-                }
-                defer {
-                    self.deflate_stream.next_in = null;
-                    self.deflate_stream.avail_in = 0;
-                    self.deflate_stream.next_out = null;
-                    self.deflate_stream.avail_out = 0;
-                }
-
-                self.deflate_stream.next_in = @ptrCast(@constCast(input.ptr));
-                self.deflate_stream.avail_in = avail_in;
-                self.deflate_stream.next_out = @ptrCast(output.ptr);
-                self.deflate_stream.avail_out = avail_out;
-
-                const rc = zlib.deflate(&self.deflate_stream, zlib.Z_SYNC_FLUSH);
-                if (rc != zlib.Z_OK) return IoError.UnexpectedResponse;
-                if (self.deflate_stream.avail_in != 0 or self.deflate_stream.avail_out == 0) return IoError.tooBig;
-
-                return output[0 .. max_out - self.deflate_stream.avail_out];
-            },
-        }
+        _ = self;
+        if (output.len == 0) return IoError.tooBig;
+        return input;
     }
 
     pub fn decompressPayload(self: *Self, input: []const u8, output: []u8) SshzError![]const u8 {
-        if (!self.active or self.algorithm == .None) return input;
+        _ = self;
         if (output.len == 0) return IoError.tooBig;
-        if (input.len == 0) return IoError.InvalidPacketSize;
-        if (input.len > MaxPayload) return IoError.tooBig;
-
-        switch (self.algorithm) {
-            .None => return input,
-            .ZlibOpenSsh => {
-                if (self.inflate_failed) return IoError.InvalidPacketSize;
-                const max_out = @min(output.len, MaxPayload);
-                const avail_in = std.math.cast(c_uint, input.len) orelse return IoError.tooBig;
-                const avail_out = std.math.cast(c_uint, max_out) orelse return IoError.tooBig;
-
-                if (!self.inflate_initialized) {
-                    try self.initInflate();
-                }
-                errdefer {
-                    std.crypto.secureZero(u8, output[0..max_out]);
-                    self.poisonInflate();
-                }
-                defer {
-                    self.inflate_stream.next_in = null;
-                    self.inflate_stream.avail_in = 0;
-                    self.inflate_stream.next_out = null;
-                    self.inflate_stream.avail_out = 0;
-                }
-
-                self.inflate_stream.next_in = @ptrCast(@constCast(input.ptr));
-                self.inflate_stream.avail_in = avail_in;
-                self.inflate_stream.next_out = @ptrCast(output.ptr);
-                self.inflate_stream.avail_out = avail_out;
-
-                const rc = zlib.inflate(&self.inflate_stream, zlib.Z_SYNC_FLUSH);
-                if (rc != zlib.Z_OK) {
-                    if (rc == zlib.Z_BUF_ERROR and self.inflate_stream.avail_out == 0) return IoError.tooBig;
-                    return IoError.InvalidPacketSize;
-                }
-                if (self.inflate_stream.avail_in != 0) return IoError.tooBig;
-                if (self.inflate_stream.avail_out == 0) {
-                    var overflow_probe: [1]u8 = undefined;
-                    defer std.crypto.secureZero(u8, &overflow_probe);
-                    self.inflate_stream.next_out = @ptrCast(&overflow_probe);
-                    self.inflate_stream.avail_out = 1;
-                    const probe_rc = zlib.inflate(&self.inflate_stream, zlib.Z_SYNC_FLUSH);
-                    if (self.inflate_stream.avail_out == 0) return IoError.tooBig;
-                    if (probe_rc != zlib.Z_OK and probe_rc != zlib.Z_BUF_ERROR)
-                        return IoError.InvalidPacketSize;
-                    return output[0..max_out];
-                }
-
-                return output[0 .. max_out - self.inflate_stream.avail_out];
-            },
-        }
+        return input;
     }
 
     pub fn deinit(self: *Self) void {
-        self.endStreams();
         self.algorithm = .None;
         self.pending_algorithm = null;
         self.active = false;
-    }
-
-    fn initDeflate(self: *Self) SshzError!void {
-        if (self.deflate_initialized) {
-            _ = zlib.deflateEnd(&self.deflate_stream);
-            self.deflate_initialized = false;
-        }
-        std.crypto.secureZero(u8, std.mem.asBytes(&self.deflate_stream));
-        const rc = zlib.deflateInit_(&self.deflate_stream, zlib.Z_DEFAULT_COMPRESSION, zlib.ZLIB_VERSION, @sizeOf(zlib.z_stream));
-        if (rc != zlib.Z_OK) return IoError.UnexpectedResponse;
-        self.deflate_initialized = true;
-        self.deflate_failed = false;
-    }
-
-    fn initInflate(self: *Self) SshzError!void {
-        if (self.inflate_initialized) {
-            _ = zlib.inflateEnd(&self.inflate_stream);
-            self.inflate_initialized = false;
-        }
-        std.crypto.secureZero(u8, std.mem.asBytes(&self.inflate_stream));
-        const rc = zlib.inflateInit_(&self.inflate_stream, zlib.ZLIB_VERSION, @sizeOf(zlib.z_stream));
-        if (rc != zlib.Z_OK) return IoError.UnexpectedResponse;
-        self.inflate_initialized = true;
-        self.inflate_failed = false;
-    }
-
-    fn poisonDeflate(self: *Self) void {
-        if (self.deflate_initialized) {
-            _ = zlib.deflateEnd(&self.deflate_stream);
-            self.deflate_initialized = false;
-        }
-        std.crypto.secureZero(u8, std.mem.asBytes(&self.deflate_stream));
-        self.deflate_failed = true;
-    }
-
-    fn poisonInflate(self: *Self) void {
-        if (self.inflate_initialized) {
-            _ = zlib.inflateEnd(&self.inflate_stream);
-            self.inflate_initialized = false;
-        }
-        std.crypto.secureZero(u8, std.mem.asBytes(&self.inflate_stream));
-        self.inflate_failed = true;
-    }
-
-    fn endStreams(self: *Self) void {
-        if (self.deflate_initialized) {
-            _ = zlib.deflateEnd(&self.deflate_stream);
-            self.deflate_initialized = false;
-        }
-        if (self.inflate_initialized) {
-            _ = zlib.inflateEnd(&self.inflate_stream);
-            self.inflate_initialized = false;
-        }
-        self.deflate_failed = false;
-        self.inflate_failed = false;
-        std.crypto.secureZero(u8, std.mem.asBytes(&self.deflate_stream));
-        std.crypto.secureZero(u8, std.mem.asBytes(&self.inflate_stream));
     }
 };
 
@@ -1829,10 +1658,12 @@ test "agent forwarding channel type aliases" {
     try std.testing.expect(!isAgentChannelType(channel_type_session));
 }
 
-test "compression algorithm selection follows client preference" {
-    try std.testing.expectEqual(CompressionAlgorithm.ZlibOpenSsh, selectCompressionAlgorithm(compression_algorithms, compression_algorithms).?);
+test "compression negotiation accepts only none" {
+    try std.testing.expectEqual(CompressionAlgorithm.None, selectCompressionAlgorithm(compression_algorithms, compression_algorithms).?);
     try std.testing.expectEqual(CompressionAlgorithm.None, selectCompressionAlgorithm("none,zlib@openssh.com", compression_algorithms).?);
     try std.testing.expectEqual(CompressionAlgorithm.None, selectCompressionAlgorithm(compression_algorithms, "none").?);
+    try std.testing.expect(selectCompressionAlgorithm(compression_zlib_openssh, compression_algorithms) == null);
+    try std.testing.expect(selectCompressionAlgorithm(compression_zlib_openssh, compression_zlib_openssh) == null);
     try std.testing.expect(selectCompressionAlgorithm("zstd@openssh.com", compression_algorithms) == null);
 }
 
@@ -1889,7 +1720,7 @@ test "algorithm negotiation always follows client preference for both roles" {
         "ssh-ed25519,ecdsa-sha2-nistp256,rsa-sha2-512,rsa-sha2-256",
     );
     try std.testing.expectEqualStrings("ssh-ed25519", as_client.host_key);
-    try std.testing.expectEqual(CompressionAlgorithm.ZlibOpenSsh, as_client.compression_c2s);
+    try std.testing.expectEqual(CompressionAlgorithm.None, as_client.compression_c2s);
     try std.testing.expect(as_client.ignore_next_peer_packet);
 
     var client_kexinit = testKexInit();
@@ -2002,108 +1833,15 @@ test "KEXINIT parser validates name-lists and exact framing" {
     try std.testing.expectError(IoError.UnexpectedResponse, readKexInit(&reader));
 }
 
-test "zlib openssh compression streams round trip flushed packets" {
-    var compressor = CompressionState{ .algorithm = .ZlibOpenSsh };
-    defer compressor.deinit();
-    var decompressor = CompressionState{ .algorithm = .ZlibOpenSsh };
-    defer decompressor.deinit();
-
-    try compressor.activateDeflate();
-    try decompressor.activateInflate();
-
-    var compressed: [MaxPayload]u8 = undefined;
-    var decompressed: [MaxPayload]u8 = undefined;
-
-    const payload1 = "hello hello hello hello hello";
-    const compressed1 = try compressor.compressPayload(payload1, &compressed);
-    const decompressed1 = try decompressor.decompressPayload(compressed1, &decompressed);
-    try std.testing.expectEqualStrings(payload1, decompressed1);
-
-    const payload2 = "second packet reuses the same zlib stream";
-    const compressed2 = try compressor.compressPayload(payload2, &compressed);
-    const decompressed2 = try decompressor.decompressPayload(compressed2, &decompressed);
-    try std.testing.expectEqualStrings(payload2, decompressed2);
-}
-
-fn incompressibleTestByte(index: usize) u8 {
-    var value: u32 = @intCast(index);
-    value = value *% 1664525 +% 1013904223;
-    return @truncate(value >> 24);
-}
-
-fn expectExactBoundCompressedChannelPayload(extended: bool) !void {
-    var logical_data: [MaxChannelDataLen]u8 = undefined;
-    for (&logical_data, 0..) |*byte, index| byte.* = incompressibleTestByte(index);
-
-    var payload_backing: [MaxPayload]u8 = undefined;
-    var payload = BufferWriter.init(&payload_backing, 0);
-    try payload.writeU8(@backingInt(if (extended) MsgId.SSH_MSG_CHANNEL_EXTENDED_DATA else MsgId.SSH_MSG_CHANNEL_DATA));
-    try payload.writeU32(7);
-    if (extended) try payload.writeU32(1);
-    try payload.writeU32LenString(&logical_data);
-
-    var sender = KeyDataUni{ .seq = 0, .compression = .{ .algorithm = .ZlibOpenSsh } };
-    defer sender.clear();
-    try sender.compression.activateDeflate();
-    var prng = std.Random.DefaultPrng.init(42);
-    var rand = prng.random();
-    var packet_buf: [MaxSSHPacket]u8 = undefined;
-    const packet = try wrapPayload(&rand, false, &sender, payload.active(), &packet_buf);
-
-    const hdr = readPktHdr(packet[0..sizeof_PktHdr]);
-    const compressed_len: usize = @intCast(hdr.packet_length - hdr.padding_length - 1);
-    var receiver = CompressionState{ .algorithm = .ZlibOpenSsh };
-    defer receiver.deinit();
-    try receiver.activateInflate();
-    var decompressed: [MaxPayload]u8 = undefined;
-    const decoded = try receiver.decompressPayload(
-        packet[sizeof_PktHdr .. sizeof_PktHdr + compressed_len],
-        &decompressed,
-    );
-    try std.testing.expectEqualSlices(u8, payload.active(), decoded);
-}
-
-test "exact advertised DATA bound is encodable with incompressible zlib" {
-    try expectExactBoundCompressedChannelPayload(false);
-}
-
-test "exact advertised EXTENDED_DATA bound is encodable with incompressible zlib" {
-    try expectExactBoundCompressedChannelPayload(true);
-}
-
-test "zlib openssh decompression rejects invalid data" {
-    var decompressor = CompressionState{ .algorithm = .ZlibOpenSsh };
-    defer decompressor.deinit();
-    try decompressor.activateInflate();
-
-    var output: [MaxPayload]u8 = undefined;
-    try std.testing.expectError(IoError.InvalidPacketSize, decompressor.decompressPayload("not a zlib stream", &output));
-}
-
-fn expectDecompressionBoundary(input_len: usize, output_len: usize, expect_overflow: bool) !void {
-    var input: [65]u8 = @splat('A');
-    var compressed: [MaxPayload]u8 = undefined;
-    var output: [64]u8 = undefined;
-    var compressor = CompressionState{ .algorithm = .ZlibOpenSsh };
-    defer compressor.deinit();
-    var decompressor = CompressionState{ .algorithm = .ZlibOpenSsh };
-    defer decompressor.deinit();
-    try compressor.activateDeflate();
-    try decompressor.activateInflate();
-    const encoded = try compressor.compressPayload(input[0..input_len], &compressed);
-    if (expect_overflow) {
-        try std.testing.expectError(IoError.tooBig, decompressor.decompressPayload(encoded, output[0..output_len]));
-    } else {
-        const decoded = try decompressor.decompressPayload(encoded, output[0..output_len]);
-        try std.testing.expectEqual(input_len, decoded.len);
-        try std.testing.expectEqualSlices(u8, input[0..input_len], decoded);
-    }
-}
-
-test "zlib decompression output limit enforces below at and above" {
-    try expectDecompressionBoundary(63, 64, false);
-    try expectDecompressionBoundary(64, 64, false);
-    try expectDecompressionBoundary(65, 64, true);
+test "uncompressed payloads pass through the compression state unchanged" {
+    var state = CompressionState{};
+    defer state.deinit();
+    try state.activateDeflate();
+    try state.activateInflate();
+    var out: [MaxPayload]u8 = undefined;
+    const payload = "compression is not offered by this transport";
+    try std.testing.expectEqualStrings(payload, try state.compressPayload(payload, &out));
+    try std.testing.expectEqualStrings(payload, try state.decompressPayload(payload, &out));
 }
 
 test "wrapPayload preserves uncompressed payload with none compression" {
@@ -2119,30 +1857,6 @@ test "wrapPayload preserves uncompressed payload with none compression" {
     const hdr = readPktHdr(packet[0..sizeof_PktHdr]);
     const payload_len = hdr.packet_length - hdr.padding_length - 1;
     try std.testing.expectEqualStrings(payload, packet[sizeof_PktHdr .. sizeof_PktHdr + payload_len]);
-}
-
-test "wrapPayload compresses active zlib openssh payloads" {
-    var prng = std.Random.DefaultPrng.init(42);
-    var sender = KeyDataUni{ .seq = 0, .compression = .{ .algorithm = .ZlibOpenSsh } };
-    defer sender.clear();
-    var receiver = KeyDataUni{ .seq = 0, .compression = .{ .algorithm = .ZlibOpenSsh } };
-    defer receiver.clear();
-    try sender.compression.activateDeflate();
-    try receiver.compression.activateInflate();
-    var rand = prng.random();
-
-    var iobuf: [MaxSSHPacket]u8 = undefined;
-    const payload = "compressed ssh payload compressed ssh payload compressed ssh payload";
-    const packet = try wrapPayload(&rand, false, &sender, payload, &iobuf);
-
-    const hdr = readPktHdr(packet[0..sizeof_PktHdr]);
-    const compressed_len = hdr.packet_length - hdr.padding_length - 1;
-    const compressed_payload = packet[sizeof_PktHdr .. sizeof_PktHdr + compressed_len];
-    try std.testing.expect(!std.mem.eql(u8, payload, compressed_payload));
-
-    var decompressed: [MaxPayload]u8 = undefined;
-    const restored = try receiver.compression.decompressPayload(compressed_payload, &decompressed);
-    try std.testing.expectEqualStrings(payload, restored);
 }
 
 test "KeyDataBi.clear zeros all key material" {
@@ -2447,35 +2161,6 @@ test "EphemeralKexMaterial rejects finishClient when inactive or reused" {
         client_ephem.finishClient(srv.s_reply, &client_shared),
     );
     try std.testing.expect(isAllZero(&client_shared));
-}
-
-test "zlib decompression poisons stream and wipes partial output on overflow or corruption" {
-    var compressor = CompressionState{ .algorithm = .ZlibOpenSsh };
-    defer compressor.deinit();
-    var decompressor = CompressionState{ .algorithm = .ZlibOpenSsh };
-    defer decompressor.deinit();
-    try compressor.activateDeflate();
-    try decompressor.activateInflate();
-
-    var compressed_bomb: [MaxPayload]u8 = undefined;
-    var compressed_followup: [MaxPayload]u8 = undefined;
-    const bomb_input: [128]u8 = @splat('Z');
-    const encoded_bomb = try compressor.compressPayload(&bomb_input, &compressed_bomb);
-    const valid_followup = try compressor.compressPayload("followup", &compressed_followup);
-
-    var small_out: [32]u8 = @splat(0x7F);
-    try std.testing.expectError(IoError.tooBig, decompressor.decompressPayload(encoded_bomb, &small_out));
-    // Partial decompressed output must be zeroed on overflow
-    try std.testing.expect(isAllZero(&small_out));
-    // Desynchronized stream must remain poisoned until reset
-    var full_out: [MaxPayload]u8 = undefined;
-    try std.testing.expectError(IoError.InvalidPacketSize, decompressor.decompressPayload(valid_followup, &full_out));
-
-    // Empty compressed input is rejected
-    var decompressor2 = CompressionState{ .algorithm = .ZlibOpenSsh };
-    defer decompressor2.deinit();
-    try decompressor2.activateInflate();
-    try std.testing.expectError(IoError.InvalidPacketSize, decompressor2.decompressPayload("", &full_out));
 }
 
 test {

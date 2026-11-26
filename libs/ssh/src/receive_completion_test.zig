@@ -3,7 +3,6 @@ const Sshz = @import("sshz.zig");
 const Protocol = @import("protocol.zig");
 const BufferWriter = @import("buffer.zig").BufferWriter;
 const BufferReader = @import("buffer.zig").BufferReader;
-const zlib = @import("zlib-c");
 
 const Open = enum { session, direct, forwarded, agent };
 const Ordering = enum { receive_first, transmit_first, partial_header, partial_body, header_before_open, body_before_open };
@@ -15,12 +14,10 @@ fn Fixture(comptime opening: Open) type {
     return struct {
         endpoint: Endpoint,
         peer_keys: Protocol.KeyDataBi = Protocol.KeyDataBi.init(),
-        compressor: Protocol.CompressionState = .{ .algorithm = .ZlibOpenSsh },
         random: std.Random,
         channel: u32,
         delivered: usize = 0,
         wire: [Protocol.MaxSSHPacket]u8 = undefined,
-        compressed: [Protocol.MaxPayload]u8 = undefined,
         output: [Protocol.MaxSSHPacket]u8 = undefined,
         output_len: usize = 0,
 
@@ -59,13 +56,9 @@ fn Fixture(comptime opening: Open) type {
             const chan = session.channel_table.allocChannel(42, 32768, 32768).?;
             chan.state = .DataRx;
             self.channel = chan.local_id;
-            self.inKeys().compression.algorithm = .ZlibOpenSsh;
-            try self.inKeys().compression.activateInflate();
-            try self.compressor.activateDeflate();
         }
 
         fn deinit(self: *Self) void {
-            self.compressor.deinit();
             self.peer_keys.clear();
             self.endpoint.deinit();
         }
@@ -79,25 +72,7 @@ fn Fixture(comptime opening: Open) type {
         }
 
         fn packet(self: *Self, payload: []const u8) ![]const u8 {
-            if (!self.compressor.active)
-                return Protocol.wrapPayload(&self.random, true, self.peerOutKeys(), payload, &self.wire);
-            // RFC 4253 permits partial flushes. Use the production framer,
-            // cipher and MAC on the peer's already-compressed payload.
-            const stream = &self.compressor.deflate_stream;
-            stream.next_in = @ptrCast(@constCast(payload.ptr));
-            stream.avail_in = @intCast(payload.len);
-            stream.next_out = &self.compressed;
-            stream.avail_out = self.compressed.len;
-            try std.testing.expectEqual(zlib.Z_OK, zlib.deflate(@ptrCast(stream), zlib.Z_PARTIAL_FLUSH));
-            try std.testing.expectEqual(@as(c_uint, 0), stream.avail_in);
-            try std.testing.expect(stream.avail_out != 0);
-            return Protocol.wrapPayload(
-                &self.random,
-                true,
-                self.peerOutKeys(),
-                self.compressed[0 .. self.compressed.len - stream.avail_out],
-                &self.wire,
-            );
+            return Protocol.wrapPayload(&self.random, true, self.peerOutKeys(), payload, &self.wire);
         }
 
         fn dataPacket(self: *Self, data: []const u8) ![]const u8 {
@@ -255,22 +230,14 @@ fn Fixture(comptime opening: Open) type {
     };
 }
 
-fn overlap(comptime opening: Open, ordering: Ordering, compressed: bool) !void {
+fn overlap(comptime opening: Open, ordering: Ordering) !void {
     var prng = std.Random.DefaultPrng.init(913);
     var fixture: Fixture(opening) = undefined;
     try fixture.init(prng.random());
     defer fixture.deinit();
-    if (!compressed) {
-        fixture.compressor.active = false;
-        fixture.inKeys().compression.active = false;
-    }
     try fixture.warmup();
     const packet = try fixture.dataPacket(repeated_data);
-    if (compressed) {
-        try std.testing.expectEqual(Protocol.AesCtrT.block_size + Protocol.mac_algo.key_length, packet.len);
-    } else {
-        try std.testing.expect(packet.len > Protocol.AesCtrT.block_size + Protocol.mac_algo.key_length);
-    }
+    try std.testing.expect(packet.len > Protocol.AesCtrT.block_size + Protocol.mac_algo.key_length);
 
     var offset: usize = switch (ordering) {
         .header_before_open => 7,
@@ -313,30 +280,18 @@ fn overlap(comptime opening: Open, ordering: Ordering, compressed: bool) !void {
     try std.testing.expectEqual(@as(u64, 9), fixture.inKeys().encrypted_packets);
 }
 
-test "client session OPEN preserves authenticated compressed receive completion" {
-    try overlap(.session, .receive_first, true);
-}
-
-test "client direct-tcpip OPEN preserves authenticated compressed receive completion" {
-    try overlap(.direct, .receive_first, true);
-}
-
-test "server forwarded-tcpip OPEN preserves authenticated compressed receive completion" {
-    try overlap(.forwarded, .receive_first, true);
-}
-
 test "channel OPEN preserves partial header body and write-first orderings" {
     inline for (.{ Open.session, Open.direct, Open.forwarded, Open.agent }) |opening| {
         for ([_]Ordering{ .transmit_first, .partial_header, .partial_body, .header_before_open, .body_before_open }) |ordering| {
-            try overlap(opening, ordering, true);
+            try overlap(opening, ordering);
         }
     }
 }
 
-test "channel OPEN preserves multiblock uncompressed receive orderings" {
+test "channel OPEN preserves multiblock receive orderings" {
     inline for (.{ Open.session, Open.direct, Open.forwarded, Open.agent }) |opening| {
         for (std.enums.values(Ordering)) |ordering| {
-            try overlap(opening, ordering, false);
+            try overlap(opening, ordering);
         }
     }
 }
@@ -380,7 +335,7 @@ test "nonoverlapped channel OPEN confirmation failure and next open progress" {
 }
 
 test "server agent OPEN retains a partial incoming packet" {
-    try overlap(.agent, .body_before_open, true);
+    try overlap(.agent, .body_before_open);
 }
 
 test "channel OPEN completion processes received EOF and CLOSE before queued controls" {

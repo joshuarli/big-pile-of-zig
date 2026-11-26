@@ -9087,15 +9087,15 @@ test "client strict KEX rejects unencrypted IGNORE/DEBUG and resets sequence num
     try std.testing.expectEqual(@as(u32, 0), m2.session.keydata.s2c.seq);
 }
 
-test "client pre-auth rekey does not activate delayed zlib@openssh.com compression" {
+test "client pre-auth rekey never activates compression before authentication" {
     var prng = std.Random.DefaultPrng.init(42);
     var m = try SshzClient.init(prng.random(), "testuser", std.testing.allocator);
     defer m.deinit();
 
     m.session.is_rekeying = true;
     m.session.user_authenticated = false;
-    m.session.pending_c2s_keys = .{ .seq = 0, .compression = .{ .pending_algorithm = .ZlibOpenSsh } };
-    m.session.pending_s2c_keys = .{ .seq = 0, .compression = .{ .pending_algorithm = .ZlibOpenSsh } };
+    m.session.pending_c2s_keys = .{ .seq = 0, .compression = .{ .pending_algorithm = .None } };
+    m.session.pending_s2c_keys = .{ .seq = 0, .compression = .{ .pending_algorithm = .None } };
     try m.session.activatePendingC2sKeys(&m);
     try m.session.activatePendingS2cKeys(&m);
     try std.testing.expect(!m.session.keydata.c2s.compression.active);

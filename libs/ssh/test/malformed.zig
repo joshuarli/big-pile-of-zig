@@ -10,7 +10,6 @@ const Operation = enum {
     packet,
     encrypted_packet,
     mac,
-    compression,
     string,
     mpint,
     ecdh_public_key,
@@ -242,7 +241,6 @@ const corpus = [_]CorpusCase{
     .{ .name = "packet-invalid-cipher-block-boundary", .operation = .encrypted_packet, .input = &bad_block_packet, .expected = .invalid_packet_size },
     .{ .name = "packet-truncated-mac", .operation = .encrypted_packet, .input = &truncated_mac_packet, .expected = .invalid_mac },
     .{ .name = "packet-corrupt-mac", .operation = .mac, .input = &corrupt_mac, .expected = .invalid_mac },
-    .{ .name = "compression-corrupt-stream", .operation = .compression, .input = "not a zlib stream", .expected = .invalid_packet_size },
 
     .{ .name = "string-short-length", .operation = .string, .input = &.{ 0, 0, 0 }, .expected = .reader_out_of_data },
     .{ .name = "string-oversized-length", .operation = .string, .input = &.{ 0xff, 0xff, 0xff, 0xff }, .expected = .reader_out_of_data },
@@ -473,13 +471,6 @@ fn runCase(case: CorpusCase, case_index: usize) !void {
         .mac => {
             const calculated: [sshz.TransportLimits.mac_len]u8 = @splat(0);
             try std.testing.expectError(case.expected.value(), sshz.verifyPacketMac(calculated, case.input));
-        },
-        .compression => {
-            var state: sshz.CompressionState = .{ .algorithm = .ZlibOpenSsh };
-            defer state.deinit();
-            try state.activateInflate();
-            var output: [sshz.TransportLimits.max_payload_len]u8 = undefined;
-            try std.testing.expectError(case.expected.value(), state.decompressPayload(case.input, &output));
         },
         .string => {
             var reader = sshz.BufferReader.init(case.input);

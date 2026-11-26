@@ -1,0 +1,91 @@
+const std = @import("std");
+
+fn developmentMode(b: *std.Build) !bool {
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+        error.FileNotFound => return false,
+        else => return err,
+    };
+    return true;
+}
+
+const AlgorithmOptions = struct {
+    kex_mlkem1024nistp384_sha384: bool = true,
+    kex_mlkem768nistp256_sha256: bool = true,
+    kex_mlkem768x25519_sha256: bool = true,
+    kex_curve25519_sha256: bool = true,
+    kex_ecdh_sha2_nistp384: bool = true,
+    kex_ecdh_sha2_nistp256: bool = true,
+    cipher_aes256_gcm: bool = true,
+    cipher_chacha20_poly1305: bool = true,
+    cipher_aes128_gcm: bool = true,
+    cipher_aes256_ctr: bool = true,
+    cipher_aes192_ctr: bool = true,
+    cipher_aes128_ctr: bool = true,
+    mac_hmac_sha2_512_etm: bool = true,
+    mac_hmac_sha2_256_etm: bool = true,
+    mac_hmac_sha2_512: bool = true,
+    mac_hmac_sha2_256: bool = true,
+    sig_ssh_mldsa87_p384: bool = true,
+    sig_ssh_mldsa44_ed25519: bool = true,
+    sig_ecdsa_sha2_nistp384: bool = true,
+    sig_ssh_ed25519: bool = true,
+    sig_ecdsa_sha2_nistp256: bool = true,
+    sig_rsa_sha2_512: bool = true,
+    sig_rsa_sha2_256: bool = true,
+};
+
+fn addOptions(options: *std.Build.Step.Options, algorithms: AlgorithmOptions) void {
+    options.addOption(bool, "unsafe_secret_tracing", false);
+    options.addOption([]const u8, "trace_level", "off");
+    options.addOption(u8, "channel_capacity", 4);
+    options.addOption([]const u8, "version", "0.1.0");
+    inline for (@typeInfo(AlgorithmOptions).@"struct".field_names) |name| {
+        options.addOption(bool, name, @field(algorithms, name));
+    }
+}
+
+pub fn build(b: *std.Build) !void {
+    const target = b.standardTargetOptions(.{});
+    const optimize = b.standardOptimizeOption(.{});
+
+    const options = b.addOptions();
+    addOptions(options, .{});
+
+    const mod = b.addModule("ssh", .{
+        .root_source_file = b.path("src/root.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    mod.addOptions("sshz_build_options", options);
+
+    if (!(try developmentMode(b))) return;
+
+    const testingx_dep = b.lazyDependency("testingx", .{ .target = target });
+    const test_runner: ?std.Build.Step.Compile.TestRunner = if (testingx_dep) |dep|
+        .{ .path = dep.path("src/runner.zig"), .mode = .simple }
+    else
+        null;
+
+    const test_step = b.step("test", "Run the ssh transport and policy tests");
+    for ([_][]const u8{
+        "src/test.zig",
+        "src/receive_completion_test.zig",
+        "src/trace_gate_test.zig",
+        "src/trace_off_test.zig",
+        "src/policy_test.zig",
+        "test/malformed.zig",
+    }) |root| {
+        const test_mod = b.createModule(.{
+            .root_source_file = b.path(root),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{
+                .{ .name = "ssh", .module = mod },
+                .{ .name = "sshz", .module = mod },
+            },
+        });
+        test_mod.addOptions("sshz_build_options", options);
+        const tests = b.addTest(.{ .root_module = test_mod, .test_runner = test_runner });
+        test_step.dependOn(&b.addRunArtifact(tests).step);
+    }
+}
