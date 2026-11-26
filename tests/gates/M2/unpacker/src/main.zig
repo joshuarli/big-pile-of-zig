@@ -18,7 +18,7 @@ const data_name = "pkg/data.bin";
 const link_name = "pkg/latest";
 const link_target = "manifest.txt";
 const manifest_bytes = "name=bpoz-gate\nversion=2\n";
-const data_bytes = "encoded payload \x00\xff with bytes\n";
+const data_bytes = "packed payload \x00\xff with bytes\n";
 const entry_count: u64 = 4;
 const file_count: u64 = 2;
 
@@ -118,33 +118,31 @@ fn roundTrip(allocator: std.mem.Allocator, codec: Codec, source: []const u8) !De
             return .{ .encoded = encoded, .plain = plain };
         },
         .zstd => {
-            const encoded = try allocator.alloc(u8, compress.zstd.encode.maxCompressedLength(source.len));
+            var encoded = try allocator.alloc(u8, compress.zstd.encode.maxCompressedLength(source.len));
             errdefer allocator.free(encoded);
             const encoded_len = try compress.zstd.encode.compress(source, encoded, .{});
-            const short_encoded = try allocator.realloc(encoded, encoded_len);
-            errdefer allocator.free(short_encoded);
+            encoded = try allocator.realloc(encoded, encoded_len);
             const plain = try allocator.alloc(u8, source.len);
             errdefer allocator.free(plain);
-            const decoded = try compress.zstd.decode.decompress(short_encoded, plain, null);
+            const decoded = try compress.zstd.decode.decompress(encoded, plain, null);
             if (decoded != source.len) return error.LengthMismatch;
             try expectStrings(source, plain);
-            return .{ .encoded = short_encoded, .plain = plain };
+            return .{ .encoded = encoded, .plain = plain };
         },
         .xz => {
             var encoder = try compress.xz.Compressor.init(allocator, .{});
             defer encoder.deinit();
-            const encoded = try allocator.alloc(u8, compress.xz.Compressor.bound(.{}, source.len));
+            var encoded = try allocator.alloc(u8, compress.xz.Compressor.bound(.{}, source.len));
             errdefer allocator.free(encoded);
             const encoded_len = try encoder.compress(source, encoded);
-            const short_encoded = try allocator.realloc(encoded, encoded_len);
-            errdefer allocator.free(short_encoded);
+            encoded = try allocator.realloc(encoded, encoded_len);
             const plain = try allocator.alloc(u8, source.len);
             errdefer allocator.free(plain);
             var decoder: compress.xz.Decompressor = .init;
-            const result = try decoder.decompress(short_encoded, plain, .{});
+            const result = try decoder.decompress(encoded, plain, .{});
             if (result.out_len != source.len) return error.LengthMismatch;
             try expectStrings(source, plain);
-            return .{ .encoded = short_encoded, .plain = plain };
+            return .{ .encoded = encoded, .plain = plain };
         },
         .bzip2 => {
             const encoded = try compress.bzip2.encode.compress(allocator, source, .{ .level = 6 });
