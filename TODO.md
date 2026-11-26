@@ -66,15 +66,6 @@ Next: 73
 - **Fix with:** reference-parity
 - **Effort:** L
 
-### BPOZ-32 · P2 · No kernel-confined rooted filesystem layer exists
-
-- **Area:** XSH campaign M1
-- **Where:** xsh@88c37ad:crates/xsh-root/README.md; xsh@88c37ad:crates/xsh-root/src/linux.rs; xsh@88c37ad:crates/xsh-root/src/macos.rs; xsh@88c37ad:crates/xsh-root/src/mutate.rs; xsh@88c37ad:tests/xsh/stdlib/fs_root_methods.xsh; xsh@88c37ad:tests/xsh/stdlib/fs_root_write_atomic.xsh; pedronaugusto/airlock@8019c0e:src
-- **Problem:** XSH confines every rooted operation with openat2 RESOLVE_BENEATH on Linux and O_RESOLVE_BENEATH on macOS and publishes files by staged replacement. Path normalization with a prefix check is not equivalent, and no library here does either.
-- **Recommendation:** Create libs/rootfs: descriptor-relative open, stat, mkdir, rename, unlink, symlink and readlink under a root descriptor with kernel confinement, plus staged publication with replace, create and keep policies from airlock. Acceptance: a symlink-swap race test cannot escape the root on either platform; publication leaves either the old or the new file after a fault at every site (shakedown); ported fs_root cases pass.
-- **Fix with:** reference-parity
-- **Effort:** L
-
 ### BPOZ-33 · P2 · File metadata (xattrs, ACLs, sparse extents) has no descriptor-based implementation
 
 - **Area:** XSH campaign M1
