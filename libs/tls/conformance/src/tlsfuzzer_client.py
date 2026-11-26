@@ -13,6 +13,7 @@ from __future__ import annotations
 import os
 import socket
 import subprocess
+import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -90,10 +91,6 @@ class Conversation:
     omit_ems: bool = False
     downgrade: bool = False
     skip_reason: str = ""
-
-    @property
-    def hash_name(self) -> str:
-        return "sha384" if self.suite in CipherSuite.sha384PrfSuites else "sha256"
 
 
 CONVERSATIONS = (
@@ -178,18 +175,24 @@ class Listen(Command):
 
         descriptor, path = tempfile.mkstemp(prefix="tls12-conformance-", suffix=".log")
         self.output_path = Path(path)
-        self.proc = subprocess.Popen(
-            [
-                str(CLIENT_BIN),
-                "127.0.0.1",
-                str(port),
-                self.mode,
-                self.expectation,
-            ],
-            stdout=descriptor,
-            stderr=subprocess.STDOUT,
-        )
-        os.close(descriptor)
+        try:
+            self.proc = subprocess.Popen(
+                [
+                    str(CLIENT_BIN),
+                    "127.0.0.1",
+                    str(port),
+                    self.mode,
+                    self.expectation,
+                ],
+                stdout=descriptor,
+                stderr=subprocess.STDOUT,
+            )
+        except BaseException:
+            self.output_path.unlink(missing_ok=True)
+            self.output_path = None
+            raise
+        finally:
+            os.close(descriptor)
         conn, _ = listener.accept()
         conn.settimeout(5)
         conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
@@ -213,8 +216,14 @@ class Listen(Command):
             self.listener = None
         if self.proc is not None:
             if self.proc.poll() is None:
-                self.proc.kill()
-            self.proc.wait()
+                self.proc.terminate()
+                try:
+                    self.proc.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    self.proc.kill()
+                    self.proc.wait()
+            else:
+                self.proc.wait()
             self.proc = None
         if self.output_path is not None:
             self.output_path.unlink(missing_ok=True)
@@ -248,7 +257,6 @@ class CheckClient(Command):
         self.expect_output = expect_output
 
     def process(self, state) -> None:
-        del state  # unused
         proc = self.listener.proc
         if proc is None:
             raise AssertionError("client process missing")
@@ -304,7 +312,7 @@ class ExpectClientHello(ExpectHandshake):
 class ServerHelloGenerator(HandshakeProtocolMessageGenerator):
     """Send a TLS 1.2 ServerHello with the recorded extensions."""
 
-    def __init__(self, random: bytes, extensions: list, suite: int):
+    def __init__(self, random: bytearray, extensions: list, suite: int):
         super().__init__()
         self.random = random
         self.extensions = extensions
@@ -331,7 +339,6 @@ class CertificateGenerator(HandshakeProtocolMessageGenerator):
         self.cert_chain = cert_chain
 
     def generate(self, state):
-        del state  # unused
         message = TlsCertificate(CertificateType.x509, TLS13).create(self.cert_chain)
         self.msg = message
         return message
@@ -371,7 +378,6 @@ class ServerHelloDoneGenerator(HandshakeProtocolMessageGenerator):
     """Send an empty ServerHelloDone."""
 
     def generate(self, state):
-        del state  # unused
         message = ServerHelloDone().create()
         self.msg = message
         return message
@@ -526,10 +532,18 @@ def build_conversation(conversation: Conversation, credential: tuple[X509CertCha
 def run_conversation(conversation: Conversation, credential: tuple[X509CertChain, object]) -> str:
     """Run one conversation and return the client process output."""
     listener = build_conversation(conversation, credential)
+    primary_failed = False
     try:
         Runner(listener).run()
-        return listener.output_text()
+        output = listener.output_text()
     except Exception as exc:
+        primary_failed = True
         raise AssertionError(f"{exc}; client output: {listener.output_text()!r}") from exc
     finally:
-        listener.cleanup()
+        try:
+            listener.cleanup()
+        except Exception as cleanup_exc:
+            print(f"conformance cleanup failed: {cleanup_exc}", file=sys.stderr)
+            if not primary_failed:
+                raise AssertionError(f"conformance cleanup failed: {cleanup_exc}") from cleanup_exc
+    return output
