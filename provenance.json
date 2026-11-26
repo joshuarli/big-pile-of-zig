@@ -2168,6 +2168,36 @@
         "max_bytes": 5242880,
         "paths": []
       }
+    },
+    {
+      "name": "pedronaugusto/warp",
+      "url": "https://github.com/pedronaugusto/warp.git",
+      "commit": "3e4b0131a15fec2fab7d581db4dc9c135f5d986d",
+      "license": {
+        "file": "LICENSE",
+        "spdx": "MIT",
+        "sha256": "f72581460c9f0ce42051629849a96752c0dcd923a728505d343f5b91c96fa9ed",
+        "spdx_basis": "MIT License title in LICENSE; no SPDX header present"
+      },
+      "notices": [],
+      "destination": "libs/compress/donor/warp",
+      "included_paths": [
+        "LICENSE",
+        "src/gzip.zig",
+        "src/zstd/params.zig"
+      ],
+      "excluded_paths": [
+        ".github/",
+        ".gitignore",
+        "build.zig",
+        "build.zig.zon",
+        "src/brotli/",
+        "docs/"
+      ],
+      "fixture_budget": {
+        "max_bytes": 5242880,
+        "paths": []
+      }
     }
   ],
   "brand": {
