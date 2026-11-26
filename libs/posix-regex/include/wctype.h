@@ -1,0 +1,4 @@
+#ifndef BPOZ_POSIX_REGEX_WCTYPE_H
+#define BPOZ_POSIX_REGEX_WCTYPE_H
+
+#endif

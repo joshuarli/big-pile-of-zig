@@ -9,6 +9,7 @@ child process.
 ./zig build check
 ./zig build test-unit
 ./zig build test-unit -Dmodule=stdx
+./zig build test-unit -Dmodule=posix-regex
 ./zig build test-xsh-contract
 ./zig build test-component
 ./zig build test-integration
@@ -74,6 +75,7 @@ macOS arm64 (Darwin 27.2.0), Zig 0.17.1 from the bundled `zig-aarch64-macos` arc
 
 - `./zig version` → `0.17.1`; `./zig env` reports `zig_exe` and `lib_dir` under `.work/toolchain/`.
 - `./zig build graph` → 29 catalog rows with dependency edges.
+- Registering `posix-regex` extends the graph to 30 rows; its C sources compile without a libc link.
 - `./zig build check` → pass.
 - `./zig build test-unit` → pass (all registered library, tool and vendor test roots).
 - `./zig build test-component` → one cross-module test.
@@ -104,6 +106,9 @@ committed files to match byte for byte; `record` rewrites them. `CASE_DIR` is a
 `tests/xsh-contract/contract.zig` loader reads these cases. The new
 `./zig build test-xsh-contract` lane replays the pilot digest set against
 Zig's hash implementations.
+The `posix-regex` cases under `tests/xsh-contract/posix-regex/` are also
+replayed by `./zig build test-unit -Dmodule=posix-regex`, including the
+leftmost-longest versus leftmost-first capture divergence case.
 
 ## Auxiliary checks
 

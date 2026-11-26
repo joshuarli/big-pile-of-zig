@@ -1,0 +1,4 @@
+.{
+    .origin = "xsh@88c37ad:src/modules/regex/posix.rs::musl_bre_extensions_and_byte_classes",
+    .effects = .{},
+}
