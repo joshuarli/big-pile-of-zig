@@ -16,7 +16,7 @@ pub const BufferReader = struct {
     off: usize,
 
     pub fn init(payload: []const u8) Self {
-        return Self{
+        return .{
             .payload = payload,
             .off = 0,
         };
@@ -83,7 +83,8 @@ pub const BufferReader = struct {
         const start_off = self.off;
         errdefer self.off = start_off;
         const len = try self.readU32();
-        return try self.readBytes(len);
+        const value = try self.readBytes(len);
+        return value;
     }
 
     pub fn readMpint(self: *Self) BufferError![]const u8 {

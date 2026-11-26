@@ -32,5 +32,6 @@ pub const SignatureAlgorithm = transport.SignatureAlgorithm;
 pub const KexAlgorithm = transport.KexAlgorithm;
 pub const CipherAlgorithm = transport.CipherAlgorithm;
 pub const MacAlgorithm = transport.MacAlgorithm;
+pub const CompressionAlgorithm = transport.CompressionAlgorithm;
 
 pub const testkey_valid = @import("privkey.zig").testkey_valid;

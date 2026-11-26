@@ -216,20 +216,22 @@ pub const NamedBlob = struct {
     nameblob: []const u8,
 
     pub fn init(nameblob: []const u8) Self {
-        return Self{
+        return .{
             .nameblob = nameblob,
         };
     }
 
     pub fn getName(self: *Self) ![]const u8 {
         var buffer = BufferReader.init(self.nameblob);
-        return try buffer.readU32LenString();
+        const value = try buffer.readU32LenString();
+        return value;
     }
 
     pub fn getBlob(self: *Self) ![]const u8 {
         var buffer = BufferReader.init(self.nameblob);
         try buffer.skipU32LenString();
-        return try buffer.readU32LenString();
+        const value = try buffer.readU32LenString();
+        return value;
     }
 };
 

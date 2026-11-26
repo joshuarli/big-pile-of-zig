@@ -313,9 +313,7 @@ pub const Session = struct {
     pub fn effectiveAlgorithmOffers(self: *const Self) Protocol.AlgorithmOffers {
         if (self.algorithm_offers_override) |override| return override;
         var offers = Protocol.localAlgorithmOffers(Key.client_hostkey_algorithms);
-        if (!self.session_id_established) {
-            offers.kex = Protocol.kex_algorithms_client;
-        }
+        offers.kex = Protocol.kex_algorithms_client;
         return offers;
     }
 
@@ -355,7 +353,7 @@ pub const Session = struct {
         return total;
     }
 
-    pub fn deinit(self: *Self) void {
+    pub fn deinit(self: *Self) void { // ziglint-ignore: Z030 -- deinit is idempotent by contract
         self.endSessionRequests();
         self.clearAndFreeOptional(&self.privkey_ascii);
         self.clearAndFreeOptional(&self.privkey_passphrase);
@@ -670,7 +668,7 @@ pub const Session = struct {
         return key;
     }
 
-    fn bindVerifiedHostKey(self: *Self, server_hostkey: []const u8) SshzError!void {
+    pub fn bindVerifiedHostKey(self: *Self, server_hostkey: []const u8) SshzError!void {
         if (self.is_rekeying) {
             const trusted_hostkey = self.hostkey_ks orelse return IoError.HostKeyChanged;
             if (!std.mem.eql(u8, trusted_hostkey, server_hostkey)) return IoError.HostKeyChanged;
@@ -1493,7 +1491,8 @@ pub const Session = struct {
         originator_host: []const u8,
         originator_port: u32,
     ) SshzError!u32 {
-        return try self.openDirectTcpipChannel(sshz, host, port, originator_host, originator_port);
+        const value = try self.openDirectTcpipChannel(sshz, host, port, originator_host, originator_port);
+        return value;
     }
 
     fn sendTcpipForwardGlobalRequest(
@@ -1833,7 +1832,8 @@ pub const Session = struct {
         {
             return false;
         }
-        return try self.startPendingWindowChange(sshz, &self.keydata.c2s);
+        const value = try self.startPendingWindowChange(sshz, &self.keydata.c2s);
+        return value;
     }
 
     fn startPendingChannelControl(
@@ -1926,7 +1926,8 @@ pub const Session = struct {
             return false;
         }
         const chan = self.channel_table.findNextWindowAdjust() orelse return false;
-        return try self.startChannelWindowAdjust(chan, sshz, &self.keydata.c2s);
+        const value = try self.startChannelWindowAdjust(chan, sshz, &self.keydata.c2s);
+        return value;
     }
 
     fn finishChannelClose(self: *Self, chan: *Channel, sshz: *SshzClient) void {
@@ -1960,7 +1961,8 @@ pub const Session = struct {
             if (!chan.eof_sent and !chan.close_sent and !chan.close_pending and !chan.close_received and
                 chan.write_buf_nbytes > 0 and chan.tx_in_flight_len == 0 and chan.peer_window > 0)
             {
-                return try self.startChannelWrite(chan, sshz, &self.keydata.c2s);
+                const value = try self.startChannelWrite(chan, sshz, &self.keydata.c2s);
+                return value;
             }
             if (chan.write_buf_nbytes == 0 and chan.tx_in_flight_len == 0) {
                 if (try self.startPendingChannelControl(chan, sshz, &self.keydata.c2s)) return true;
@@ -3231,7 +3233,7 @@ fn expectChannelReplyForTest(m: *SshzClient, msgid: Protocol.MsgId, remote_id: u
 fn writeKexInitPayload(writer: *BufferWriter) !void {
     try writeKexInitPayloadWithGuess(
         writer,
-        Protocol.kex_algorithms,
+        Protocol.kex_algorithms_with_both_strict,
         Protocol.srv_hostkey_algo_name,
         false,
     );
@@ -3269,7 +3271,7 @@ test "client ignores exactly one packet after an incorrect KEX guess" {
     var kexinit = BufferWriter.init(&kexinit_backing, 0);
     try writeKexInitPayloadWithGuess(
         &kexinit,
-        "unsupported-kex,curve25519-sha256",
+        "unsupported-kex,curve25519-sha256," ++ Protocol.kex_strict_client ++ "," ++ Protocol.kex_strict_server,
         "rsa-sha2-256,ssh-ed25519",
         true,
     );

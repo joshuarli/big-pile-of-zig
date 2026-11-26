@@ -180,7 +180,7 @@ pub const Channel = struct {
         remote_max_packet_size: u32,
         limits: ChannelLimits,
     ) Self {
-        return Self{
+        return .{
             .kind = kind,
             .local_id = local_id,
             .remote_id = remote_id,

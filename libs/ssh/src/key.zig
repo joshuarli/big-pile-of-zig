@@ -1,4 +1,5 @@
 const std = @import("std");
+const privkey = @import("privkey.zig");
 const build_options = @import("sshz_build_options");
 const BufferReader = @import("buffer.zig").BufferReader;
 const BufferWriter = @import("buffer.zig").BufferWriter;
@@ -973,6 +974,7 @@ pub fn selectHostKeyAlgorithm(peer_namelist: []const u8, private_key: ?*const Pr
     }
 
     for (client_hostkey_preference) |alg| {
+        if (!alg.isEnabled()) continue;
         if (!nameListContains(peer_namelist, alg.name())) continue;
         return alg;
     }
@@ -1122,58 +1124,36 @@ fn digestInfoPrefix(comptime Hash: type) []const u8 {
 }
 
 test "nameListContains finds algorithm names exactly" {
-    try std.testing.expect(nameListContains(client_hostkey_algorithms, rsa_sha2_512_name));
     try std.testing.expect(nameListContains(client_hostkey_algorithms, ed25519_name));
+    try std.testing.expect(!nameListContains(client_hostkey_algorithms, rsa_sha2_512_name));
     try std.testing.expect(!nameListContains(client_hostkey_algorithms, "ssh-r"));
+    try std.testing.expect(!nameListContains(client_hostkey_algorithms, "ssh-mldsa"));
 }
 
-test "client host key preference favors modern compact keys first" {
-    try std.testing.expectEqualStrings(
-        "ssh-mldsa87-p384,ssh-mldsa44-ed25519,ssh-ed25519,ecdsa-sha2-nistp384,ecdsa-sha2-nistp256,rsa-sha2-512,rsa-sha2-256",
-        client_hostkey_algorithms,
-    );
+test "client host key preference offers only Ed25519" {
+    try std.testing.expectEqualStrings("ssh-ed25519", client_hostkey_algorithms);
 }
 
-test "host key selection follows advertised client preference" {
-    try std.testing.expectEqual(
-        SignatureAlgorithm.Mldsa87P384,
-        selectHostKeyAlgorithm("rsa-sha2-256,ssh-ed25519,ssh-mldsa44-ed25519,ssh-mldsa87-p384", null).?,
-    );
-    try std.testing.expectEqual(
-        SignatureAlgorithm.Mldsa44Ed25519,
-        selectHostKeyAlgorithm("rsa-sha2-256,ssh-ed25519,ssh-mldsa44-ed25519", null).?,
-    );
+test "host key selection rejects peer-only disabled algorithms" {
     try std.testing.expectEqual(
         SignatureAlgorithm.Ed25519,
-        selectHostKeyAlgorithm("rsa-sha2-256,rsa-sha2-512,ssh-rsa,ecdsa-sha2-nistp256,ssh-ed25519", null).?,
+        selectHostKeyAlgorithm("rsa-sha2-256,ssh-ed25519,ssh-mldsa87-p384", null).?,
     );
-    try std.testing.expectEqual(
-        SignatureAlgorithm.EcdsaP384Sha384,
-        selectHostKeyAlgorithm("rsa-sha2-256,rsa-sha2-512,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384", null).?,
-    );
-    try std.testing.expectEqual(
-        SignatureAlgorithm.EcdsaP256Sha256,
-        selectHostKeyAlgorithm("rsa-sha2-256,rsa-sha2-512,ecdsa-sha2-nistp256", null).?,
-    );
-    try std.testing.expectEqual(
-        SignatureAlgorithm.RsaSha512,
-        selectHostKeyAlgorithm("rsa-sha2-256,rsa-sha2-512", null).?,
-    );
-    try std.testing.expectEqual(
-        SignatureAlgorithm.RsaSha256,
-        selectHostKeyAlgorithm("rsa-sha2-256", null).?,
-    );
+    try std.testing.expect(selectHostKeyAlgorithm("rsa-sha2-256,ssh-mldsa87-p384", null) == null);
 }
 
-test "server host key selection follows peer client order and loaded key" {
-    var rsa_key: PrivateKey = .{ .Rsa = .{} };
-    defer rsa_key.clear();
+test "server host key selection uses only the loaded Ed25519 key" {
+    var ed25519_key: PrivateKey = .{ .Ed25519 = .{
+        .public = @splat(0),
+        .secret = @splat(0),
+    } };
+    defer ed25519_key.clear();
     try std.testing.expectEqual(
-        SignatureAlgorithm.RsaSha256,
-        selectHostKeyAlgorithm("rsa-sha2-256,rsa-sha2-512", &rsa_key).?,
+        SignatureAlgorithm.Ed25519,
+        selectHostKeyAlgorithm("rsa-sha2-256,ssh-ed25519", &ed25519_key).?,
     );
     try std.testing.expect(
-        selectHostKeyAlgorithm("ssh-ed25519,ecdsa-sha2-nistp256", &rsa_key) == null,
+        selectHostKeyAlgorithm("rsa-sha2-256,ecdsa-sha2-nistp256", &ed25519_key) == null,
     );
 }
 
@@ -1204,12 +1184,12 @@ test "RSA modulus policy enforces 2048 through 4096 bits and exponent at least t
     try signature.writeU32LenString(rsa_sha2_256_name);
     try signature.writeU32LenString("");
     try std.testing.expectError(
-        error.RsaKeyTooSmall,
+        error.UnsupportedKeyAlgorithm,
         verifySignature(weak_private.publicKey(), signature.active(), "message"),
     );
     var generated_signature: SignatureBlob = .{};
     try std.testing.expectError(
-        error.RsaKeyTooSmall,
+        error.SignatureAlgorithmMismatch,
         weak_private.sign(.RsaSha256, "message", &generated_signature),
     );
 
@@ -1266,9 +1246,8 @@ test "mpint writer trims leading zeros and pads positive values" {
 }
 
 test "public key blob round-trip and malformed rejection for composite ML-DSA and P-384" {
-    const PrivKey = @import("privkey.zig");
 
-    var mldsa87_priv = PrivKey.testKeyMldsa87P384();
+    var mldsa87_priv = privkey.testKeyMldsa87P384();
     defer mldsa87_priv.clear();
     var mldsa87_blob_buf: Blob = .{};
     const mldsa87_blob = try mldsa87_priv.publicBlob(&mldsa87_blob_buf);
@@ -1284,7 +1263,7 @@ test "public key blob round-trip and malformed rejection for composite ML-DSA an
     @memcpy(mldsa87_trailing[0..mldsa87_blob.len], mldsa87_blob);
     try std.testing.expectError(error.InvalidKeyBlob, parsePublicKeyBlob(mldsa87_trailing[0 .. mldsa87_blob.len + 1]));
 
-    var mldsa44_priv = PrivKey.testKeyMldsa44Ed25519();
+    var mldsa44_priv = privkey.testKeyMldsa44Ed25519();
     defer mldsa44_priv.clear();
     var mldsa44_blob_buf: Blob = .{};
     const mldsa44_blob = try mldsa44_priv.publicBlob(&mldsa44_blob_buf);
@@ -1296,7 +1275,7 @@ test "public key blob round-trip and malformed rejection for composite ML-DSA an
     @memcpy(mldsa44_trailing[0..mldsa44_blob.len], mldsa44_blob);
     try std.testing.expectError(error.InvalidKeyBlob, parsePublicKeyBlob(mldsa44_trailing[0 .. mldsa44_blob.len + 1]));
 
-    var p384_priv = PrivKey.testKeyEcdsaP384();
+    var p384_priv = privkey.testKeyEcdsaP384();
     defer p384_priv.clear();
     var p384_blob_buf: Blob = .{};
     const p384_blob = try p384_priv.publicBlob(&p384_blob_buf);
@@ -1308,79 +1287,27 @@ test "public key blob round-trip and malformed rejection for composite ML-DSA an
     try std.testing.expectError(error.InvalidKeyBlob, parsePublicKeyBlob(p384_bad.slice()));
 }
 
-test "composite signature tamper rejection for ssh-mldsa87-p384 and ssh-mldsa44-ed25519" {
-    const PrivKey = @import("privkey.zig");
-    const msg = "sshz composite signature test message";
+test "Ed25519 signature tamper rejection" {
+    const msg = "ssh transport signature test message";
+    var priv = try privkey.decodeOpenSshPrivateKey(privkey.testkey_valid, null);
+    defer priv.clear();
+    const pub_key = priv.publicKey();
 
-    // ssh-mldsa87-p384
-    {
-        var priv = PrivKey.testKeyMldsa87P384();
-        defer priv.clear();
-        const pub_key = priv.publicKey();
+    var sig_blob: SignatureBlob = .{};
+    defer sig_blob.clear();
+    const sig = try priv.sign(.Ed25519, msg, &sig_blob);
+    try verifySignature(pub_key, sig, msg);
 
-        var sig_blob: SignatureBlob = .{};
-        defer sig_blob.clear();
-        const sig = try priv.sign(.Mldsa87P384, msg, &sig_blob);
-        try verifySignature(pub_key, sig, msg);
-
-        // 1. Flip a byte in mldsa87_sig while keeping ECDSA P-384 r/s valid -> must fail!
-        const inner_offset = 4 + mldsa87_p384_name.len + 4;
-        var tampered_mldsa = sig_blob;
-        tampered_mldsa.buf[inner_offset + 100] ^= 0x01;
-        try std.testing.expectError(
-            error.InvalidSignature,
-            verifySignature(pub_key, tampered_mldsa.slice(), msg),
-        );
-
-        // 2. Flip a byte in classical ECDSA P-384 r/s while keeping mldsa87_sig valid -> must fail!
-        var tampered_ecdsa = sig_blob;
-        tampered_ecdsa.buf[tampered_ecdsa.len - 1] ^= 0x01;
-        try std.testing.expectError(
-            error.InvalidSignature,
-            verifySignature(pub_key, tampered_ecdsa.slice(), msg),
-        );
-
-        // 3. Flip a byte in message M -> must fail!
-        try std.testing.expectError(
-            error.InvalidSignature,
-            verifySignature(pub_key, sig, "sshz composite signature test messagf"),
-        );
-    }
-
-    // ssh-mldsa44-ed25519
-    {
-        var priv = PrivKey.testKeyMldsa44Ed25519();
-        defer priv.clear();
-        const pub_key = priv.publicKey();
-
-        var sig_blob: SignatureBlob = .{};
-        defer sig_blob.clear();
-        const sig = try priv.sign(.Mldsa44Ed25519, msg, &sig_blob);
-        try verifySignature(pub_key, sig, msg);
-
-        // 1. Flip a byte in mldsa44_sig while keeping Ed25519 sig valid -> must fail!
-        const inner_offset = 4 + mldsa44_ed25519_name.len + 4;
-        var tampered_mldsa = sig_blob;
-        tampered_mldsa.buf[inner_offset + 100] ^= 0x01;
-        try std.testing.expectError(
-            error.InvalidSignature,
-            verifySignature(pub_key, tampered_mldsa.slice(), msg),
-        );
-
-        // 2. Flip a byte in classical Ed25519 sig while keeping mldsa44_sig valid -> must fail!
-        var tampered_ed = sig_blob;
-        tampered_ed.buf[tampered_ed.len - 1] ^= 0x01;
-        try std.testing.expectError(
-            error.InvalidSignature,
-            verifySignature(pub_key, tampered_ed.slice(), msg),
-        );
-
-        // 3. Flip a byte in message M -> must fail!
-        try std.testing.expectError(
-            error.InvalidSignature,
-            verifySignature(pub_key, sig, "sshz composite signature test messagf"),
-        );
-    }
+    var tampered_signature = sig_blob;
+    tampered_signature.buf[tampered_signature.len - 1] ^= 0x01;
+    try std.testing.expectError(
+        error.InvalidSignature,
+        verifySignature(pub_key, tampered_signature.slice(), msg),
+    );
+    try std.testing.expectError(
+        error.InvalidSignature,
+        verifySignature(pub_key, sig, "ssh transport signature test messagf"),
+    );
 }
 
 test "parsePublicKeyBlob and verifySignature reject non-canonical mpints, legacy ssh-rsa, and trailing bytes" {
@@ -1419,8 +1346,7 @@ test "parsePublicKeyBlob and verifySignature reject non-canonical mpints, legacy
     try std.testing.expectError(error.InvalidSignature, signatureAlgorithm(trailing_sig.active()));
 
     // Non-canonical ECDSA signature r/s mpints (zero, negative, excess leading zero, trailing bytes)
-    const PrivKey = @import("privkey.zig");
-    var p384_priv = PrivKey.testKeyEcdsaP384();
+    var p384_priv = privkey.testKeyEcdsaP384();
     defer p384_priv.clear();
     const p384_pub = p384_priv.publicKey();
 
@@ -1441,6 +1367,6 @@ test "parsePublicKeyBlob and verifySignature reject non-canonical mpints, legacy
         var outer_w = BufferWriter.init(&outer_buf, 0);
         try outer_w.writeU32LenString(ecdsa_p384_name);
         try outer_w.writeU32LenString(inner_w.active());
-        try std.testing.expectError(error.InvalidSignature, verifySignature(p384_pub, outer_w.active(), "msg"));
+        try std.testing.expectError(error.UnsupportedKeyAlgorithm, verifySignature(p384_pub, outer_w.active(), "msg"));
     }
 }

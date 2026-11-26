@@ -457,11 +457,51 @@ fn buildEnabledAlgorithmNameList(comptime AlgEnum: type) []const u8 {
     }
 }
 
+pub const allowed_kex = [_][]const u8{
+    "mlkem768x25519-sha256",
+    "curve25519-sha256",
+    "curve25519-sha256@libssh.org",
+};
+pub const allowed_cipher = [_][]const u8{
+    "aes256-gcm@openssh.com",
+    "chacha20-poly1305@openssh.com",
+    "aes128-gcm@openssh.com",
+};
+
+fn isAllowedName(name: []const u8, allowed: []const []const u8) bool {
+    for (allowed) |candidate| {
+        if (std.mem.eql(u8, name, candidate)) return true;
+    }
+    return false;
+}
+
+comptime {
+    for (std.meta.tags(KexAlgorithm)) |alg| {
+        if (alg.isEnabled() and !isAllowedName(alg.name(), &allowed_kex))
+            @compileError("ssh: disallowed key exchange algorithm enabled: " ++ alg.name());
+    }
+    for (std.meta.tags(Key.SignatureAlgorithm)) |alg| {
+        if (alg.isEnabled() and !std.mem.eql(u8, alg.name(), "ssh-ed25519"))
+            @compileError("ssh: disallowed host key algorithm enabled: " ++ alg.name());
+    }
+    for (std.meta.tags(CipherAlgorithm)) |alg| {
+        if (alg.isEnabled() and !isAllowedName(alg.name(), &allowed_cipher))
+            @compileError("ssh: disallowed cipher enabled: " ++ alg.name());
+    }
+    for (std.meta.tags(MacAlgorithm)) |alg| {
+        if (alg.isEnabled())
+            @compileError("ssh: MAC algorithms are forbidden with AEAD-only ciphers: " ++ alg.name());
+    }
+}
+
 pub const kex_strict_client = "kex-strict-c-v00@openssh.com";
 pub const kex_strict_server = "kex-strict-s-v00@openssh.com";
 pub const kex_algorithms = buildEnabledAlgorithmNameList(KexAlgorithm);
 pub const kex_algorithms_client = kex_algorithms ++ "," ++ kex_strict_client;
 pub const kex_algorithms_server = kex_algorithms ++ "," ++ kex_strict_server;
+pub const kex_algorithms_with_both_strict = kex_algorithms ++ "," ++ kex_strict_client ++ "," ++ kex_strict_server;
+pub const mlkem768x25519_with_strict = "mlkem768x25519-sha256," ++ kex_strict_client ++ "," ++ kex_strict_server;
+pub const curve25519_with_strict = "curve25519-sha256," ++ kex_strict_client ++ "," ++ kex_strict_server;
 pub const encryption_algorithms = buildEnabledAlgorithmNameList(CipherAlgorithm);
 pub const mac_algorithms = blk: {
     const list = buildEnabledAlgorithmNameList(MacAlgorithm);
@@ -1018,7 +1058,9 @@ pub fn negotiateAlgorithms(
     if (!isValidNameList(local_host_key_algorithms, true)) {
         return IoError.AlgorithmNegotiationFailed;
     }
-    return negotiateAlgorithmsWithLocalOffers(peer, role, localAlgorithmOffers(local_host_key_algorithms));
+    var local = localAlgorithmOffers(local_host_key_algorithms);
+    local.kex = if (role == .Client) kex_algorithms_client else kex_algorithms_server;
+    return negotiateAlgorithmsWithLocalOffers(peer, role, local);
 }
 
 pub fn negotiateAlgorithmsWithLocalOffers(
@@ -1098,6 +1140,10 @@ pub fn negotiateAlgorithmsWithLocalOffers(
         std.mem.eql(u8, firstName(peer.offers.host_key), selected_host_key) and
         std.mem.eql(u8, firstName(local.host_key), selected_host_key);
 
+    const strict_kex = nameListContains(client.kex, kex_strict_client) and
+        nameListContains(server.kex, kex_strict_server);
+    if (!strict_kex) return IoError.AlgorithmNegotiationFailed;
+
     return .{
         .kex = selected_kex,
         .host_key = selected_host_key,
@@ -1108,8 +1154,7 @@ pub fn negotiateAlgorithmsWithLocalOffers(
         .compression_c2s = selected_compression_c2s,
         .compression_s2c = selected_compression_s2c,
         .ignore_next_peer_packet = peer.first_kex_packet_follows and !peer_guessed_correctly,
-        .strict_kex = nameListContains(client.kex, kex_strict_client) and
-            nameListContains(server.kex, kex_strict_server),
+        .strict_kex = strict_kex,
     };
 }
 
@@ -1208,6 +1253,7 @@ pub const CompressionState = struct {
         self.algorithm = .None;
         self.pending_algorithm = null;
         self.active = false;
+        self.* = undefined;
     }
 };
 
@@ -1357,7 +1403,7 @@ pub const KeyDataBi = struct {
     s2c: KeyDataUni,
 
     pub fn init() Self {
-        return Self{
+        return .{
             .c2s = .{ .seq = 0 },
             .s2c = .{ .seq = 0 },
         };
@@ -1670,7 +1716,7 @@ test "compression negotiation accepts only none" {
 fn testKexInit() KexInit {
     return .{
         .offers = .{
-            .kex = kex_algorithms,
+            .kex = kex_algorithms ++ "," ++ kex_strict_client ++ "," ++ kex_strict_server,
             .host_key = srv_hostkey_algo_name,
             .encryption_c2s = encryption_algorithms,
             .encryption_s2c = encryption_algorithms,
@@ -1708,8 +1754,8 @@ test "SSH name-list grammar rejects empty elements invalid bytes and duplicates"
 
 test "algorithm negotiation always follows client preference for both roles" {
     var server_kexinit = testKexInit();
-    server_kexinit.offers.kex = "unsupported-kex,curve25519-sha256";
-    server_kexinit.offers.host_key = "rsa-sha2-256,ssh-ed25519";
+    server_kexinit.offers.kex = kex_strict_client ++ "," ++ kex_strict_server ++ ",unsupported-kex,curve25519-sha256";
+    server_kexinit.offers.host_key = "ssh-ed25519";
     server_kexinit.offers.compression_c2s = "none,zlib@openssh.com";
     server_kexinit.offers.compression_s2c = "none,zlib@openssh.com";
     server_kexinit.first_kex_packet_follows = true;
@@ -1717,14 +1763,14 @@ test "algorithm negotiation always follows client preference for both roles" {
     const as_client = try negotiateAlgorithms(
         server_kexinit,
         .Client,
-        "ssh-ed25519,ecdsa-sha2-nistp256,rsa-sha2-512,rsa-sha2-256",
+        "ssh-ed25519",
     );
     try std.testing.expectEqualStrings("ssh-ed25519", as_client.host_key);
     try std.testing.expectEqual(CompressionAlgorithm.None, as_client.compression_c2s);
     try std.testing.expect(as_client.ignore_next_peer_packet);
 
     var client_kexinit = testKexInit();
-    client_kexinit.offers.host_key = "rsa-sha2-256,rsa-sha2-512";
+    client_kexinit.offers.host_key = "ssh-ed25519";
     client_kexinit.offers.compression_c2s = "none,zlib@openssh.com";
     client_kexinit.offers.compression_s2c = "none,zlib@openssh.com";
     client_kexinit.first_kex_packet_follows = true;
@@ -1732,22 +1778,22 @@ test "algorithm negotiation always follows client preference for both roles" {
     const as_server = try negotiateAlgorithms(
         client_kexinit,
         .Server,
-        "rsa-sha2-512,rsa-sha2-256",
+        "ssh-ed25519",
     );
-    try std.testing.expectEqualStrings("rsa-sha2-256", as_server.host_key);
+    try std.testing.expectEqualStrings("ssh-ed25519", as_server.host_key);
     try std.testing.expectEqual(CompressionAlgorithm.None, as_server.compression_c2s);
-    try std.testing.expect(as_server.ignore_next_peer_packet);
+    try std.testing.expect(!as_server.ignore_next_peer_packet);
 
     const as_server_matching_first = try negotiateAlgorithms(
         client_kexinit,
         .Server,
-        "rsa-sha2-256,rsa-sha2-512",
+        "ssh-ed25519",
     );
-    try std.testing.expectEqualStrings("rsa-sha2-256", as_server_matching_first.host_key);
+    try std.testing.expectEqualStrings("ssh-ed25519", as_server_matching_first.host_key);
     try std.testing.expect(!as_server_matching_first.ignore_next_peer_packet);
 
     var dropbear_style_client = testKexInit();
-    dropbear_style_client.offers.kex = "curve25519-sha256,ecdh-sha2-nistp256";
+    dropbear_style_client.offers.kex = "curve25519-sha256," ++ kex_strict_client ++ "," ++ kex_strict_server;
     dropbear_style_client.offers.host_key = "ssh-ed25519";
     dropbear_style_client.first_kex_packet_follows = true;
     const as_server_dropbear_guess = try negotiateAlgorithms(
@@ -1776,7 +1822,7 @@ test "algorithm negotiation fails closed for every required category" {
             negotiateAlgorithms(
                 peer,
                 .Client,
-                "ssh-ed25519,ecdsa-sha2-nistp256,rsa-sha2-512,rsa-sha2-256",
+                "ssh-ed25519",
             ),
         );
     }
@@ -2004,8 +2050,10 @@ test "strict KEX negotiation requires both client and server signaling pseudo-al
         .language_s2c = "",
         .first_kex_packet_follows = false,
     };
-    const non_strict = try negotiateAlgorithmsWithLocalOffers(peer_non_strict, .Client, client_offers);
-    try std.testing.expect(!non_strict.strict_kex);
+    try std.testing.expectError(
+        IoError.AlgorithmNegotiationFailed,
+        negotiateAlgorithmsWithLocalOffers(peer_non_strict, .Client, client_offers),
+    );
 }
 
 test "MaxPayload reserves room for 64-byte hmac-sha2-512 MAC tags and maximum padding" {
@@ -2015,9 +2063,9 @@ test "MaxPayload reserves room for 64-byte hmac-sha2-512 MAC tags and maximum pa
 
 test "KEX negotiation rejects signaling-only kex lists and handles leading pseudo-algorithms" {
     var client_offers = localAlgorithmOffers("ssh-ed25519");
-    client_offers.kex = "ext-info-c," ++ kex_strict_client ++ ",curve25519-sha256,ecdh-sha2-nistp256";
+    client_offers.kex = "ext-info-c," ++ kex_strict_client ++ ",mlkem768x25519-sha256,curve25519-sha256";
     var server_offers = localAlgorithmOffers("ssh-ed25519");
-    server_offers.kex = "ext-info-s," ++ kex_strict_server ++ ",curve25519-sha256,ecdh-sha2-nistp256";
+    server_offers.kex = "ext-info-s," ++ kex_strict_server ++ ",mlkem768x25519-sha256,curve25519-sha256";
 
     // Peer offering only signaling pseudo-algorithms must fail closed in both roles
     var signaling_only = testKexInit();
@@ -2040,13 +2088,13 @@ test "KEX negotiation rejects signaling-only kex lists and handles leading pseud
         .first_kex_packet_follows = true,
     };
     const matched = try negotiateAlgorithmsWithLocalOffers(matching_peer, .Client, client_offers);
-    try std.testing.expectEqual(KexAlgorithm.curve25519_sha256, matched.kex);
+    try std.testing.expectEqual(KexAlgorithm.mlkem768x25519_sha256, matched.kex);
     try std.testing.expect(matched.strict_kex);
     try std.testing.expect(!matched.ignore_next_peer_packet);
 
     // Leading pseudo-algorithms must still set ignore_next_peer_packet when real first KEX differs
     var mismatched_server_offers = server_offers;
-    mismatched_server_offers.kex = "ext-info-s," ++ kex_strict_server ++ ",ecdh-sha2-nistp256,curve25519-sha256";
+    mismatched_server_offers.kex = "ext-info-s," ++ kex_strict_server ++ ",curve25519-sha256,mlkem768x25519-sha256";
     const mismatched_peer = KexInit{
         .offers = mismatched_server_offers,
         .language_c2s = "",
@@ -2054,7 +2102,7 @@ test "KEX negotiation rejects signaling-only kex lists and handles leading pseud
         .first_kex_packet_follows = true,
     };
     const mismatched = try negotiateAlgorithmsWithLocalOffers(mismatched_peer, .Client, client_offers);
-    try std.testing.expectEqual(KexAlgorithm.curve25519_sha256, mismatched.kex);
+    try std.testing.expectEqual(KexAlgorithm.mlkem768x25519_sha256, mismatched.kex);
     try std.testing.expect(mismatched.strict_kex);
     try std.testing.expect(mismatched.ignore_next_peer_packet);
 
@@ -2067,8 +2115,10 @@ test "KEX negotiation rejects signaling-only kex lists and handles leading pseud
         .language_s2c = "",
         .first_kex_packet_follows = false,
     };
-    const wrong_role = try negotiateAlgorithmsWithLocalOffers(wrong_role_peer, .Client, client_offers);
-    try std.testing.expect(!wrong_role.strict_kex);
+    try std.testing.expectError(
+        IoError.AlgorithmNegotiationFailed,
+        negotiateAlgorithmsWithLocalOffers(wrong_role_peer, .Client, client_offers),
+    );
 }
 
 test "encrypted wrap key-lifetime errors do not expose plaintext or advance sequence" {

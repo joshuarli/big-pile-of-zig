@@ -49,7 +49,31 @@ pub fn build(b: *std.Build) !void {
     const optimize = b.standardOptimizeOption(.{});
 
     const options = b.addOptions();
-    addOptions(options, .{});
+    addOptions(options, .{
+        .kex_mlkem1024nistp384_sha384 = false,
+        .kex_mlkem768nistp256_sha256 = false,
+        .kex_mlkem768x25519_sha256 = true,
+        .kex_curve25519_sha256 = true,
+        .kex_ecdh_sha2_nistp384 = false,
+        .kex_ecdh_sha2_nistp256 = false,
+        .cipher_aes256_gcm = true,
+        .cipher_chacha20_poly1305 = true,
+        .cipher_aes128_gcm = true,
+        .cipher_aes256_ctr = false,
+        .cipher_aes192_ctr = false,
+        .cipher_aes128_ctr = false,
+        .mac_hmac_sha2_512_etm = false,
+        .mac_hmac_sha2_256_etm = false,
+        .mac_hmac_sha2_512 = false,
+        .mac_hmac_sha2_256 = false,
+        .sig_ssh_mldsa87_p384 = false,
+        .sig_ssh_mldsa44_ed25519 = false,
+        .sig_ecdsa_sha2_nistp384 = false,
+        .sig_ssh_ed25519 = true,
+        .sig_ecdsa_sha2_nistp256 = false,
+        .sig_rsa_sha2_512 = false,
+        .sig_rsa_sha2_256 = false,
+    });
 
     const mod = b.addModule("ssh", .{
         .root_source_file = b.path("src/root.zig"),

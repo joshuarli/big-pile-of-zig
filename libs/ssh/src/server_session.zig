@@ -1,4 +1,5 @@
 const std = @import("std");
+const privkey = @import("privkey.zig");
 const util = @import("util.zig");
 const TRACE = util.trace;
 const UNSAFE_TRACEDUMP = util.unsafeTracedump;
@@ -258,9 +259,7 @@ pub const Session = struct {
     pub fn effectiveAlgorithmOffers(self: *const Self) Protocol.AlgorithmOffers {
         if (self.algorithm_offers_override) |override| return override;
         var offers = Protocol.localAlgorithmOffers(self.host_private_key.hostKeyAlgorithms());
-        if (!self.session_id_established) {
-            offers.kex = Protocol.kex_algorithms_server;
-        }
+        offers.kex = Protocol.kex_algorithms_server;
         return offers;
     }
 
@@ -300,7 +299,7 @@ pub const Session = struct {
         return total;
     }
 
-    pub fn deinit(self: *Self) void {
+    pub fn deinit(self: *Self) void { // ziglint-ignore: Z030 -- deinit is idempotent by contract
         for (&self.exit_submissions) |*slot| {
             if (slot.*) |*submission| submission.clearPayload();
             slot.* = null;
@@ -1155,7 +1154,8 @@ pub const Session = struct {
             if (!chan.eof_sent and !chan.close_sent and !chan.close_pending and !chan.close_received and
                 chan.write_buf_nbytes > 0 and chan.tx_in_flight_len == 0 and chan.peer_window > 0)
             {
-                return try self.startChannelWrite(chan, sshz, &self.keydata.s2c);
+                const value = try self.startChannelWrite(chan, sshz, &self.keydata.s2c);
+                return value;
             }
             if (chan.write_buf_nbytes == 0 and chan.tx_in_flight_len == 0) {
                 if (try self.startPendingChannelControl(chan, sshz, &self.keydata.s2c)) return true;
@@ -1187,7 +1187,8 @@ pub const Session = struct {
         if (self.sessionState != .ChannelActive or self.is_rekeying or sshz.local_rekey_pending or
             sshz.iostate_rd == .Idle or sshz.iostate_wr != .Idle) return false;
         const chan = self.channel_table.findNextWindowAdjust() orelse return false;
-        return try self.startChannelWindowAdjust(chan, sshz, &self.keydata.s2c);
+        const value = try self.startChannelWindowAdjust(chan, sshz, &self.keydata.s2c);
+        return value;
     }
 
     pub fn completePreservedWrite(self: *Self, sshz: *SshzServer) SshzError!void {
@@ -2500,7 +2501,7 @@ fn consumeProducedChannelDataForTest(m: *SshzServer, destination: []u8, offset: 
 fn writeKexInitPayloadForTest(writer: *BufferWriter) !void {
     try writeKexInitPayloadWithGuessForTest(
         writer,
-        Protocol.kex_algorithms,
+        Protocol.kex_algorithms_with_both_strict,
         Protocol.srv_hostkey_algo_name,
         false,
     );
@@ -2538,7 +2539,7 @@ test "server ignores exactly one packet after an incorrect KEX guess" {
     var kexinit = BufferWriter.init(&kexinit_backing, 0);
     try writeKexInitPayloadWithGuessForTest(
         &kexinit,
-        "unsupported-kex,curve25519-sha256",
+        "unsupported-kex,curve25519-sha256," ++ Protocol.kex_strict_client ++ "," ++ Protocol.kex_strict_server,
         "rsa-sha2-256,ssh-ed25519",
         true,
     );
@@ -3727,7 +3728,6 @@ fn rejectServerDirectOpenDuringRekeyForTest(m: *SshzServer) !u32 {
 }
 
 test "handlePacket: direct-tcpip open emits request and accept confirms" {
-    const privkey = @import("privkey.zig");
     var prng = std.Random.DefaultPrng.init(42);
     var m = try SshzServer.init(prng.random(), privkey.testkey_valid, std.testing.allocator);
     defer m.deinit();
@@ -3783,7 +3783,6 @@ test "handlePacket: direct-tcpip open emits request and accept confirms" {
 }
 
 test "handlePacket: session open requires an application decision" {
-    const privkey = @import("privkey.zig");
     var prng = std.Random.DefaultPrng.init(42);
     var m = try SshzServer.init(prng.random(), privkey.testkey_valid, std.testing.allocator);
     defer m.deinit();
@@ -3832,7 +3831,6 @@ test "handlePacket: session open requires an application decision" {
 }
 
 test "rejectChannelOpen writes caller-provided failure" {
-    const privkey = @import("privkey.zig");
     var prng = std.Random.DefaultPrng.init(42);
     var m = try SshzServer.init(prng.random(), privkey.testkey_valid, std.testing.allocator);
     defer m.deinit();
@@ -4214,7 +4212,6 @@ test "server channel requests while closing or pending open do not tear down" {
 }
 
 test "handlePacket: unknown channel type writes open failure" {
-    const privkey = @import("privkey.zig");
     var prng = std.Random.DefaultPrng.init(42);
     var m = try SshzServer.init(prng.random(), privkey.testkey_valid, std.testing.allocator);
     defer m.deinit();
@@ -4245,7 +4242,6 @@ test "handlePacket: global requests are rejected before authentication" {
     // Regression: an unauthenticated peer must not reach global-request
     // handling, which would otherwise ask the application to bind a
     // listening socket on its behalf.
-    const privkey = @import("privkey.zig");
     var prng = std.Random.DefaultPrng.init(42);
     var m = try SshzServer.init(prng.random(), privkey.testkey_valid, std.testing.allocator);
     defer m.deinit();
@@ -4273,7 +4269,6 @@ test "handlePacket: server rejects a KEXINIT that arrives mid initial handshake"
     // Regression: a second KEXINIT before the first exchange completes must not
     // be classified as a peer-initiated rekey, which would leave session_id
     // all-zero while it still binds publickey userauth signatures.
-    const privkey = @import("privkey.zig");
     var prng = std.Random.DefaultPrng.init(42);
     var m = try SshzServer.init(prng.random(), privkey.testkey_valid, std.testing.allocator);
     defer m.deinit();
@@ -4297,7 +4292,6 @@ test "handlePacket: server rejects a KEXINIT that arrives mid initial handshake"
 }
 
 test "handlePacket: tcpip-forward emits event and accept writes allocated port" {
-    const privkey = @import("privkey.zig");
     var prng = std.Random.DefaultPrng.init(42);
     var m = try SshzServer.init(prng.random(), privkey.testkey_valid, std.testing.allocator);
     defer m.deinit();
@@ -4336,7 +4330,6 @@ test "handlePacket: tcpip-forward emits event and accept writes allocated port" 
 }
 
 test "handlePacket: cancel-tcpip-forward emits event and reject writes failure" {
-    const privkey = @import("privkey.zig");
     var prng = std.Random.DefaultPrng.init(42);
     var m = try SshzServer.init(prng.random(), privkey.testkey_valid, std.testing.allocator);
     defer m.deinit();
@@ -4373,7 +4366,6 @@ test "handlePacket: cancel-tcpip-forward emits event and reject writes failure" 
 }
 
 test "handlePacket: unknown global request with reply writes failure" {
-    const privkey = @import("privkey.zig");
     var prng = std.Random.DefaultPrng.init(42);
     var m = try SshzServer.init(prng.random(), privkey.testkey_valid, std.testing.allocator);
     defer m.deinit();
@@ -4395,7 +4387,6 @@ test "handlePacket: unknown global request with reply writes failure" {
 }
 
 test "openForwardedTcpipChannel writes forwarded-tcpip open payload" {
-    const privkey = @import("privkey.zig");
     var prng = std.Random.DefaultPrng.init(42);
     var m = try SshzServer.init(prng.random(), privkey.testkey_valid, std.testing.allocator);
     defer m.deinit();
@@ -4473,7 +4464,6 @@ test "unconfirmed server channel defers close until remote id is known" {
 }
 
 test "handlePacket: auth-agent request surfaces channel request event" {
-    const privkey = @import("privkey.zig");
     var prng = std.Random.DefaultPrng.init(42);
     var m = try SshzServer.init(prng.random(), privkey.testkey_valid, std.testing.allocator);
     defer m.deinit();
@@ -4528,8 +4518,7 @@ test "handlePacket: session requests on non-session channels fail before events"
     };
 
     for (request_names, 0..) |request_name, index| {
-        const privkey = @import("privkey.zig");
-        var prng = std.Random.DefaultPrng.init(@intCast(100 + index));
+            var prng = std.Random.DefaultPrng.init(@intCast(100 + index));
         var m = try SshzServer.init(prng.random(), privkey.testkey_valid, std.testing.allocator);
         defer m.deinit();
 
@@ -4580,7 +4569,6 @@ test "handlePacket: session requests on non-session channels fail before events"
 }
 
 test "openAgentChannel sends an agent channel open" {
-    const privkey = @import("privkey.zig");
     var prng = std.Random.DefaultPrng.init(42);
     var m = try SshzServer.init(prng.random(), privkey.testkey_valid, std.testing.allocator);
     defer m.deinit();
@@ -4593,7 +4581,6 @@ test "openAgentChannel sends an agent channel open" {
 }
 
 test "handlePacket: agent channel open confirmation activates server channel" {
-    const privkey = @import("privkey.zig");
     var prng = std.Random.DefaultPrng.init(42);
     var m = try SshzServer.init(prng.random(), privkey.testkey_valid, std.testing.allocator);
     defer m.deinit();
@@ -4630,7 +4617,6 @@ test "handlePacket: agent channel open confirmation activates server channel" {
 }
 
 test "handlePacket: agent channel open failure emits close event" {
-    const privkey = @import("privkey.zig");
     var prng = std.Random.DefaultPrng.init(42);
     var m = try SshzServer.init(prng.random(), privkey.testkey_valid, std.testing.allocator);
     defer m.deinit();

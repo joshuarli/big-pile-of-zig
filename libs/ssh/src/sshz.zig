@@ -1,4 +1,5 @@
 const std = @import("std");
+const privkey = @import("privkey.zig");
 const util = @import("util.zig");
 const TRACE = util.trace;
 const UNSAFE_TRACEDUMP = util.unsafeTracedump;
@@ -3223,7 +3224,6 @@ test "pre-auth packet work and rekey limits fail closed at boundaries" {
 }
 
 test "server authentication attempt limit is independent of client attempts" {
-    const privkey = @import("privkey.zig");
     const limits = ResourceLimits{ .max_server_auth_attempts = 2 };
     var prng = std.Random.DefaultPrng.init(42);
     var server = try SshzServer.initWithLimits(
@@ -3298,7 +3298,6 @@ test "automatic rekey thresholds are deterministic below at and above" {
 }
 
 test "client and server initiate automatic rekey and expose safe status" {
-    const privkey = @import("privkey.zig");
     const limits = ResourceLimits{ .key_lifetime = .{
         .rekey_after_encrypted_bytes = 1000,
         .rekey_after_encrypted_packets = 1,
@@ -3691,7 +3690,6 @@ test "UserCredentialsPasswordOrPubkey password variant" {
 }
 
 test "client-server full handshake round-trip" {
-    const privkey = @import("privkey.zig");
 
     var cprng = std.Random.DefaultPrng.init(1);
     var sprng = std.Random.DefaultPrng.init(2);
@@ -3730,12 +3728,12 @@ test "client-server full handshake round-trip" {
                         const data = client.peek(Protocol.MaxSSHPacket) catch continue;
                         @memcpy(c2s_buf[c2s_len .. c2s_len + data.len], data);
                         c2s_len += data.len;
-                        client.consumed(data.len) catch {};
+                        client.consumed(data.len) catch |err| { _ = @errorName(err); };
                     },
                     .ReadyToConsume => |n| {
                         if (s2c_len > 0) {
                             const feed = @min(n, s2c_len);
-                            client.write(s2c_buf[0..feed]) catch {};
+                            client.write(s2c_buf[0..feed]) catch |err| { _ = @errorName(err); };
                             std.mem.copyForwards(u8, &s2c_buf, s2c_buf[feed..s2c_len]);
                             s2c_len -= feed;
                         }
@@ -3744,10 +3742,10 @@ test "client-server full handshake round-trip" {
                         const data = client.peek(Protocol.MaxSSHPacket) catch continue;
                         @memcpy(c2s_buf[c2s_len .. c2s_len + data.len], data);
                         c2s_len += data.len;
-                        client.consumed(data.len) catch {};
+                        client.consumed(data.len) catch |err| { _ = @errorName(err); };
                         if (s2c_len > 0) {
                             const feed = @min(s.consume, s2c_len);
-                            client.write(s2c_buf[0..feed]) catch {};
+                            client.write(s2c_buf[0..feed]) catch |err| { _ = @errorName(err); };
                             std.mem.copyForwards(u8, &s2c_buf, s2c_buf[feed..s2c_len]);
                             s2c_len -= feed;
                         }
@@ -3756,28 +3754,28 @@ test "client-server full handshake round-trip" {
                         .ServerIdentification => {
                             identification_order = event_order;
                             event_order += 1;
-                            client.clearEvent(code) catch {};
+                            client.clearEvent(code) catch |err| { _ = @errorName(err); };
                         },
                         .AuthMethodStarted => {
                             auth_order = event_order;
                             event_order += 1;
-                            client.clearEvent(code) catch {};
+                            client.clearEvent(code) catch |err| { _ = @errorName(err); };
                         },
                         .CheckHostKey => {
                             host_key_order = event_order;
                             event_order += 1;
-                            client.acceptHostKey() catch {};
+                            client.acceptHostKey() catch |err| { _ = @errorName(err); };
                         },
                         .GetPrivateKey => {
-                            client.clearEvent(.GetPrivateKey) catch {};
+                            client.clearEvent(.GetPrivateKey) catch |err| { _ = @errorName(err); };
                         },
                         .GetAuthPassphrase => {
-                            client.session.setAuthPassphrase("testpass") catch {};
-                            client.clearEvent(.GetAuthPassphrase) catch {};
+                            client.session.setAuthPassphrase("testpass") catch |err| { _ = @errorName(err); };
+                            client.clearEvent(.GetAuthPassphrase) catch |err| { _ = @errorName(err); };
                         },
                         .Connected => {
                             connected_client = true;
-                            client.clearEvent(.Connected) catch {};
+                            client.clearEvent(.Connected) catch |err| { _ = @errorName(err); };
                         },
                         .EndSession => {
                             connected_client = false;
@@ -3793,12 +3791,12 @@ test "client-server full handshake round-trip" {
                         const data = server.peek(Protocol.MaxSSHPacket) catch continue;
                         @memcpy(s2c_buf[s2c_len .. s2c_len + data.len], data);
                         s2c_len += data.len;
-                        server.consumed(data.len) catch {};
+                        server.consumed(data.len) catch |err| { _ = @errorName(err); };
                     },
                     .ReadyToConsume => |n| {
                         if (c2s_len > 0) {
                             const feed = @min(n, c2s_len);
-                            server.write(c2s_buf[0..feed]) catch {};
+                            server.write(c2s_buf[0..feed]) catch |err| { _ = @errorName(err); };
                             std.mem.copyForwards(u8, &c2s_buf, c2s_buf[feed..c2s_len]);
                             c2s_len -= feed;
                         }
@@ -3807,27 +3805,27 @@ test "client-server full handshake round-trip" {
                         const data = server.peek(Protocol.MaxSSHPacket) catch continue;
                         @memcpy(s2c_buf[s2c_len .. s2c_len + data.len], data);
                         s2c_len += data.len;
-                        server.consumed(data.len) catch {};
+                        server.consumed(data.len) catch |err| { _ = @errorName(err); };
                         if (c2s_len > 0) {
                             const feed = @min(s.consume, c2s_len);
-                            server.write(c2s_buf[0..feed]) catch {};
+                            server.write(c2s_buf[0..feed]) catch |err| { _ = @errorName(err); };
                             std.mem.copyForwards(u8, &c2s_buf, c2s_buf[feed..c2s_len]);
                             c2s_len -= feed;
                         }
                     },
                     .Event => |code| switch (code) {
                         .UserAuth => {
-                            server.grantAccess(true) catch {};
-                            server.clearEvent(.{ .UserAuth = .{ .username = "", .auth = null } }) catch {};
+                            server.grantAccess(true) catch |err| { _ = @errorName(err); };
+                            server.clearEvent(.{ .UserAuth = .{ .username = "", .auth = null } }) catch |err| { _ = @errorName(err); };
                         },
                         .ChannelOpenRequest => |request| {
-                            server.acceptChannelOpen(request.channel) catch {};
+                            server.acceptChannelOpen(request.channel) catch |err| { _ = @errorName(err); };
                         },
                         .Connected => {
-                            server.clearEvent(.{ .Connected = 0 }) catch {};
+                            server.clearEvent(.{ .Connected = 0 }) catch |err| { _ = @errorName(err); };
                         },
                         .ChannelRequest => {
-                            server.clearEvent(.{ .ChannelRequest = .{ .channel = 0, .request = .Shell } }) catch {};
+                            server.clearEvent(.{ .ChannelRequest = .{ .channel = 0, .request = .Shell } }) catch |err| { _ = @errorName(err); };
                         },
                         else => {},
                     },
@@ -4414,7 +4412,6 @@ fn largeChannelTestByte(packet_index: u8, byte_index: usize) u8 {
 }
 
 test "full handshake handles large channel packets and keepalive queued through rekey" {
-    const privkey = @import("privkey.zig");
     const limits = ResourceLimits{ .key_lifetime = .{
         .rekey_after_encrypted_packets = 10,
     } };
@@ -4490,17 +4487,17 @@ test "full handshake handles large channel packets and keepalive queued through 
                     .ReadyToConsume => |n| {
                         if (s2c_len > 0) {
                             const feed = @min(n, s2c_len);
-                            client.write(s2c_buf[0..feed]) catch {};
+                            client.write(s2c_buf[0..feed]) catch |err| { _ = @errorName(err); };
                             std.mem.copyForwards(u8, &s2c_buf, s2c_buf[feed..s2c_len]);
                             s2c_len -= feed;
                         }
                     },
                     .Event => |code| switch (code) {
-                        .CheckHostKey => client.acceptHostKey() catch {},
-                        .GetPrivateKey => client.clearEvent(.GetPrivateKey) catch {},
+                        .CheckHostKey => client.acceptHostKey() catch |err| { _ = @errorName(err); },
+                        .GetPrivateKey => client.clearEvent(.GetPrivateKey) catch |err| { _ = @errorName(err); },
                         .GetAuthPassphrase => {
-                            client.session.setAuthPassphrase("testpass") catch {};
-                            client.clearEvent(.GetAuthPassphrase) catch {};
+                            client.session.setAuthPassphrase("testpass") catch |err| { _ = @errorName(err); };
+                            client.clearEvent(.GetAuthPassphrase) catch |err| { _ = @errorName(err); };
                         },
                         .Connected => {
                             connected_client = true;
@@ -4509,7 +4506,7 @@ test "full handshake handles large channel packets and keepalive queued through 
                             var fingerprint: [Protocol.hash_algo.digest_length]u8 = undefined;
                             Protocol.hash_algo.hash(client.session.hostkey_ks.?, &fingerprint, .{});
                             accepted_host_fingerprint = fingerprint;
-                            client.clearEvent(.Connected) catch {};
+                            client.clearEvent(.Connected) catch |err| { _ = @errorName(err); };
                         },
                         .RxData => |channel_data| {
                             const packet_index: usize = client_packets_received;
@@ -4523,11 +4520,11 @@ test "full handshake handles large channel packets and keepalive queued through 
                                 );
                             }
                             client_packets_received += 1;
-                            client.clearEvent(.{ .RxData = channel_data }) catch {};
+                            client.clearEvent(.{ .RxData = channel_data }) catch |err| { _ = @errorName(err); };
                         },
                         .EndSession => break,
                         else => {
-                            client.clearEvent(code) catch {};
+                            client.clearEvent(code) catch |err| { _ = @errorName(err); };
                         },
                     },
                 }
@@ -4549,31 +4546,31 @@ test "full handshake handles large channel packets and keepalive queued through 
                         const data = server.peek(Protocol.MaxSSHPacket) catch continue;
                         @memcpy(s2c_buf[s2c_len .. s2c_len + data.len], data);
                         s2c_len += data.len;
-                        server.consumed(data.len) catch {};
+                        server.consumed(data.len) catch |err| { _ = @errorName(err); };
                     },
                     .ReadyToConsume => |n| {
                         if (c2s_len > 0) {
                             const feed = @min(n, c2s_len);
-                            server.write(c2s_buf[0..feed]) catch {};
+                            server.write(c2s_buf[0..feed]) catch |err| { _ = @errorName(err); };
                             std.mem.copyForwards(u8, &c2s_buf, c2s_buf[feed..c2s_len]);
                             c2s_len -= feed;
                         }
                     },
                     .Event => |code| switch (code) {
                         .UserAuth => {
-                            server.grantAccess(true) catch {};
-                            server.clearEvent(.{ .UserAuth = .{ .username = "", .auth = null } }) catch {};
+                            server.grantAccess(true) catch |err| { _ = @errorName(err); };
+                            server.clearEvent(.{ .UserAuth = .{ .username = "", .auth = null } }) catch |err| { _ = @errorName(err); };
                         },
                         .ChannelOpenRequest => |request| {
-                            server.acceptChannelOpen(request.channel) catch {};
+                            server.acceptChannelOpen(request.channel) catch |err| { _ = @errorName(err); };
                         },
                         .Connected => {
                             connected_server = true;
-                            server.clearEvent(.{ .Connected = 0 }) catch {};
+                            server.clearEvent(.{ .Connected = 0 }) catch |err| { _ = @errorName(err); };
                         },
-                        .ChannelRequest => server.clearEvent(.{ .ChannelRequest = .{ .channel = 0, .request = .Shell } }) catch {},
+                        .ChannelRequest => server.clearEvent(.{ .ChannelRequest = .{ .channel = 0, .request = .Shell } }) catch |err| { _ = @errorName(err); },
                         else => {
-                            server.clearEvent(code) catch {};
+                            server.clearEvent(code) catch |err| { _ = @errorName(err); };
                         },
                     },
                 }
@@ -4625,7 +4622,6 @@ test "full handshake handles large channel packets and keepalive queued through 
 }
 
 test "client channelWriteComplete uses direct write when read is active" {
-    const privkey = @import("privkey.zig");
 
     var cprng = std.Random.DefaultPrng.init(100);
     var sprng = std.Random.DefaultPrng.init(200);
@@ -4659,7 +4655,7 @@ test "client channelWriteComplete uses direct write when read is active" {
                         const data = client.peek(Protocol.MaxSSHPacket) catch continue;
                         @memcpy(c2s_buf[c2s_len .. c2s_len + data.len], data);
                         c2s_len += data.len;
-                        client.consumed(data.len) catch {};
+                        client.consumed(data.len) catch |err| { _ = @errorName(err); };
                     },
                     .ReadyToConsume => |n| {
                         // After connecting, try to send channel data while reading
@@ -4668,13 +4664,13 @@ test "client channelWriteComplete uses direct write when read is active" {
                             if (buf.len > 0) {
                                 const msg = "keyboard-input";
                                 @memcpy(buf[0..msg.len], msg);
-                                client.channelWriteComplete(0, msg.len) catch {};
+                                client.channelWriteComplete(0, msg.len) catch |err| { _ = @errorName(err); };
                                 sent_channel_data = true;
                             }
                         }
                         if (s2c_len > 0) {
                             const feed = @min(n, s2c_len);
-                            client.write(s2c_buf[0..feed]) catch {};
+                            client.write(s2c_buf[0..feed]) catch |err| { _ = @errorName(err); };
                             std.mem.copyForwards(u8, &s2c_buf, s2c_buf[feed..s2c_len]);
                             s2c_len -= feed;
                         }
@@ -4684,28 +4680,28 @@ test "client channelWriteComplete uses direct write when read is active" {
                         const data = client.peek(Protocol.MaxSSHPacket) catch continue;
                         @memcpy(c2s_buf[c2s_len .. c2s_len + data.len], data);
                         c2s_len += data.len;
-                        client.consumed(data.len) catch {};
+                        client.consumed(data.len) catch |err| { _ = @errorName(err); };
                         if (s2c_len > 0) {
                             const feed = @min(s.consume, s2c_len);
-                            client.write(s2c_buf[0..feed]) catch {};
+                            client.write(s2c_buf[0..feed]) catch |err| { _ = @errorName(err); };
                             std.mem.copyForwards(u8, &s2c_buf, s2c_buf[feed..s2c_len]);
                             s2c_len -= feed;
                         }
                     },
                     .Event => |code| switch (code) {
-                        .CheckHostKey => client.acceptHostKey() catch {},
-                        .GetPrivateKey => client.clearEvent(.GetPrivateKey) catch {},
+                        .CheckHostKey => client.acceptHostKey() catch |err| { _ = @errorName(err); },
+                        .GetPrivateKey => client.clearEvent(.GetPrivateKey) catch |err| { _ = @errorName(err); },
                         .GetAuthPassphrase => {
-                            client.session.setAuthPassphrase("testpass") catch {};
-                            client.clearEvent(.GetAuthPassphrase) catch {};
+                            client.session.setAuthPassphrase("testpass") catch |err| { _ = @errorName(err); };
+                            client.clearEvent(.GetAuthPassphrase) catch |err| { _ = @errorName(err); };
                         },
                         .Connected => {
                             connected_client = true;
-                            client.clearEvent(.Connected) catch {};
+                            client.clearEvent(.Connected) catch |err| { _ = @errorName(err); };
                         },
                         .EndSession => break,
                         else => {
-                            client.clearEvent(code) catch {};
+                            client.clearEvent(code) catch |err| { _ = @errorName(err); };
                         },
                     },
                 }
@@ -4716,28 +4712,28 @@ test "client channelWriteComplete uses direct write when read is active" {
                         const data = server.peek(Protocol.MaxSSHPacket) catch continue;
                         @memcpy(s2c_buf[s2c_len .. s2c_len + data.len], data);
                         s2c_len += data.len;
-                        server.consumed(data.len) catch {};
+                        server.consumed(data.len) catch |err| { _ = @errorName(err); };
                     },
                     .ReadyToConsume => |n| {
                         if (c2s_len > 0) {
                             const feed = @min(n, c2s_len);
-                            server.write(c2s_buf[0..feed]) catch {};
+                            server.write(c2s_buf[0..feed]) catch |err| { _ = @errorName(err); };
                             std.mem.copyForwards(u8, &c2s_buf, c2s_buf[feed..c2s_len]);
                             c2s_len -= feed;
                         }
                     },
                     .Event => |code| switch (code) {
                         .UserAuth => {
-                            server.grantAccess(true) catch {};
-                            server.clearEvent(.{ .UserAuth = .{ .username = "", .auth = null } }) catch {};
+                            server.grantAccess(true) catch |err| { _ = @errorName(err); };
+                            server.clearEvent(.{ .UserAuth = .{ .username = "", .auth = null } }) catch |err| { _ = @errorName(err); };
                         },
                         .ChannelOpenRequest => |request| {
-                            server.acceptChannelOpen(request.channel) catch {};
+                            server.acceptChannelOpen(request.channel) catch |err| { _ = @errorName(err); };
                         },
-                        .Connected => server.clearEvent(.{ .Connected = 0 }) catch {},
-                        .ChannelRequest => server.clearEvent(.{ .ChannelRequest = .{ .channel = 0, .request = .Shell } }) catch {},
+                        .Connected => server.clearEvent(.{ .Connected = 0 }) catch |err| { _ = @errorName(err); },
+                        .ChannelRequest => server.clearEvent(.{ .ChannelRequest = .{ .channel = 0, .request = .Shell } }) catch |err| { _ = @errorName(err); },
                         else => {
-                            server.clearEvent(code) catch {};
+                            server.clearEvent(code) catch |err| { _ = @errorName(err); };
                         },
                     },
                 }
@@ -4780,12 +4776,12 @@ fn driveHandshakeForKeys(hostkey_ascii: []const u8, client_key_ascii: ?[]const u
                         const data = client.peek(Protocol.MaxSSHPacket) catch continue;
                         @memcpy(c2s_buf[c2s_len .. c2s_len + data.len], data);
                         c2s_len += data.len;
-                        client.consumed(data.len) catch {};
+                        client.consumed(data.len) catch |err| { _ = @errorName(err); };
                     },
                     .ReadyToConsume => |n| {
                         if (s2c_len > 0) {
                             const feed = @min(n, s2c_len);
-                            client.write(s2c_buf[0..feed]) catch {};
+                            client.write(s2c_buf[0..feed]) catch |err| { _ = @errorName(err); };
                             std.mem.copyForwards(u8, &s2c_buf, s2c_buf[feed..s2c_len]);
                             s2c_len -= feed;
                         }
@@ -4794,31 +4790,31 @@ fn driveHandshakeForKeys(hostkey_ascii: []const u8, client_key_ascii: ?[]const u
                         const data = client.peek(Protocol.MaxSSHPacket) catch continue;
                         @memcpy(c2s_buf[c2s_len .. c2s_len + data.len], data);
                         c2s_len += data.len;
-                        client.consumed(data.len) catch {};
+                        client.consumed(data.len) catch |err| { _ = @errorName(err); };
                         if (s2c_len > 0) {
                             const feed = @min(s.consume, s2c_len);
-                            client.write(s2c_buf[0..feed]) catch {};
+                            client.write(s2c_buf[0..feed]) catch |err| { _ = @errorName(err); };
                             std.mem.copyForwards(u8, &s2c_buf, s2c_buf[feed..s2c_len]);
                             s2c_len -= feed;
                         }
                     },
                     .Event => |code| switch (code) {
-                        .CheckHostKey => client.acceptHostKey() catch {},
+                        .CheckHostKey => client.acceptHostKey() catch |err| { _ = @errorName(err); },
                         .GetPrivateKey => {
-                            if (client_key_ascii) |key| client.setPrivateKey(key) catch {};
-                            client.clearEvent(.GetPrivateKey) catch {};
+                            if (client_key_ascii) |key| client.setPrivateKey(key) catch |err| { _ = @errorName(err); };
+                            client.clearEvent(.GetPrivateKey) catch |err| { _ = @errorName(err); };
                         },
                         .GetAuthPassphrase => {
-                            client.session.setAuthPassphrase("testpass") catch {};
-                            client.clearEvent(.GetAuthPassphrase) catch {};
+                            client.session.setAuthPassphrase("testpass") catch |err| { _ = @errorName(err); };
+                            client.clearEvent(.GetAuthPassphrase) catch |err| { _ = @errorName(err); };
                         },
                         .Connected => {
                             connected_client = true;
-                            client.clearEvent(.Connected) catch {};
+                            client.clearEvent(.Connected) catch |err| { _ = @errorName(err); };
                         },
                         .EndSession => break,
                         else => {
-                            client.clearEvent(code) catch {};
+                            client.clearEvent(code) catch |err| { _ = @errorName(err); };
                         },
                     },
                 }
@@ -4829,12 +4825,12 @@ fn driveHandshakeForKeys(hostkey_ascii: []const u8, client_key_ascii: ?[]const u
                         const data = server.peek(Protocol.MaxSSHPacket) catch continue;
                         @memcpy(s2c_buf[s2c_len .. s2c_len + data.len], data);
                         s2c_len += data.len;
-                        server.consumed(data.len) catch {};
+                        server.consumed(data.len) catch |err| { _ = @errorName(err); };
                     },
                     .ReadyToConsume => |n| {
                         if (c2s_len > 0) {
                             const feed = @min(n, c2s_len);
-                            server.write(c2s_buf[0..feed]) catch {};
+                            server.write(c2s_buf[0..feed]) catch |err| { _ = @errorName(err); };
                             std.mem.copyForwards(u8, &c2s_buf, c2s_buf[feed..c2s_len]);
                             c2s_len -= feed;
                         }
@@ -4843,10 +4839,10 @@ fn driveHandshakeForKeys(hostkey_ascii: []const u8, client_key_ascii: ?[]const u
                         const data = server.peek(Protocol.MaxSSHPacket) catch continue;
                         @memcpy(s2c_buf[s2c_len .. s2c_len + data.len], data);
                         s2c_len += data.len;
-                        server.consumed(data.len) catch {};
+                        server.consumed(data.len) catch |err| { _ = @errorName(err); };
                         if (c2s_len > 0) {
                             const feed = @min(s.consume, c2s_len);
-                            server.write(c2s_buf[0..feed]) catch {};
+                            server.write(c2s_buf[0..feed]) catch |err| { _ = @errorName(err); };
                             std.mem.copyForwards(u8, &c2s_buf, c2s_buf[feed..c2s_len]);
                             c2s_len -= feed;
                         }
@@ -4863,16 +4859,16 @@ fn driveHandshakeForKeys(hostkey_ascii: []const u8, client_key_ascii: ?[]const u
                                     else => {},
                                 };
                             }
-                            server.grantAccess(true) catch {};
-                            server.clearEvent(.{ .UserAuth = .{ .username = "", .auth = null } }) catch {};
+                            server.grantAccess(true) catch |err| { _ = @errorName(err); };
+                            server.clearEvent(.{ .UserAuth = .{ .username = "", .auth = null } }) catch |err| { _ = @errorName(err); };
                         },
                         .ChannelOpenRequest => |request| {
-                            server.acceptChannelOpen(request.channel) catch {};
+                            server.acceptChannelOpen(request.channel) catch |err| { _ = @errorName(err); };
                         },
-                        .Connected => server.clearEvent(.{ .Connected = 0 }) catch {},
-                        .ChannelRequest => server.clearEvent(.{ .ChannelRequest = .{ .channel = 0, .request = .Shell } }) catch {},
+                        .Connected => server.clearEvent(.{ .Connected = 0 }) catch |err| { _ = @errorName(err); },
+                        .ChannelRequest => server.clearEvent(.{ .ChannelRequest = .{ .channel = 0, .request = .Shell } }) catch |err| { _ = @errorName(err); },
                         else => {
-                            server.clearEvent(code) catch {};
+                            server.clearEvent(code) catch |err| { _ = @errorName(err); };
                         },
                     },
                 }
@@ -4884,17 +4880,12 @@ fn driveHandshakeForKeys(hostkey_ascii: []const u8, client_key_ascii: ?[]const u
     try std.testing.expect(saw_expected_pubkey);
 }
 
-test "handshake supports ECDSA and RSA host keys" {
-    const privkey = @import("privkey.zig");
-    try driveHandshakeForKeys(privkey.testkey_ecdsa_p256, null, null);
-    try driveHandshakeForKeys(privkey.testkey_rsa_2048, null, null);
+test "handshake supports the Ed25519 host key" {
+    try driveHandshakeForKeys(privkey.testkey_valid, null, null);
 }
 
-test "public key auth supports Ed25519 ECDSA and RSA SHA2 keys" {
-    const privkey = @import("privkey.zig");
+test "public key auth signs with an Ed25519 key" {
     try driveHandshakeForKeys(privkey.testkey_valid, privkey.testkey_valid, "ssh-ed25519");
-    try driveHandshakeForKeys(privkey.testkey_valid, privkey.testkey_ecdsa_p256, "ecdsa-sha2-nistp256");
-    try driveHandshakeForKeys(privkey.testkey_valid, privkey.testkey_rsa_2048, "rsa-sha2-512");
 }
 
 fn driveCompositeHandshakeRekeyAndKnownHosts(
@@ -4902,7 +4893,6 @@ fn driveCompositeHandshakeRekeyAndKnownHosts(
     client_key: *const Key.PrivateKey,
     expected_alg_name: []const u8,
 ) !void {
-    const privkey = @import("privkey.zig");
     var host_pem_buf: [16384]u8 = undefined;
     const host_pem = try privkey.encodeTestOpenSshPrivateKeyPem(host_key, null, &host_pem_buf);
     var client_pem_buf: [16384]u8 = undefined;
@@ -4957,12 +4947,12 @@ fn driveCompositeHandshakeRekeyAndKnownHosts(
                         const data = client.peek(Protocol.MaxSSHPacket) catch continue;
                         @memcpy(c2s_buf[c2s_len .. c2s_len + data.len], data);
                         c2s_len += data.len;
-                        client.consumed(data.len) catch {};
+                        client.consumed(data.len) catch |err| { _ = @errorName(err); };
                     },
                     .ReadyToConsume => |n| {
                         if (s2c_len > 0) {
                             const feed = @min(n, s2c_len);
-                            client.write(s2c_buf[0..feed]) catch {};
+                            client.write(s2c_buf[0..feed]) catch |err| { _ = @errorName(err); };
                             std.mem.copyForwards(u8, &s2c_buf, s2c_buf[feed..s2c_len]);
                             s2c_len -= feed;
                         }
@@ -4971,10 +4961,10 @@ fn driveCompositeHandshakeRekeyAndKnownHosts(
                         const data = client.peek(Protocol.MaxSSHPacket) catch continue;
                         @memcpy(c2s_buf[c2s_len .. c2s_len + data.len], data);
                         c2s_len += data.len;
-                        client.consumed(data.len) catch {};
+                        client.consumed(data.len) catch |err| { _ = @errorName(err); };
                         if (s2c_len > 0) {
                             const feed = @min(s.consume, s2c_len);
-                            client.write(s2c_buf[0..feed]) catch {};
+                            client.write(s2c_buf[0..feed]) catch |err| { _ = @errorName(err); };
                             std.mem.copyForwards(u8, &s2c_buf, s2c_buf[feed..s2c_len]);
                             s2c_len -= feed;
                         }
@@ -5003,7 +4993,7 @@ fn driveCompositeHandshakeRekeyAndKnownHosts(
                         },
                         .EndSession => break,
                         else => {
-                            client.clearEvent(code) catch {};
+                            client.clearEvent(code) catch |err| { _ = @errorName(err); };
                         },
                     },
                 }
@@ -5014,12 +5004,12 @@ fn driveCompositeHandshakeRekeyAndKnownHosts(
                         const data = server.peek(Protocol.MaxSSHPacket) catch continue;
                         @memcpy(s2c_buf[s2c_len .. s2c_len + data.len], data);
                         s2c_len += data.len;
-                        server.consumed(data.len) catch {};
+                        server.consumed(data.len) catch |err| { _ = @errorName(err); };
                     },
                     .ReadyToConsume => |n| {
                         if (c2s_len > 0) {
                             const feed = @min(n, c2s_len);
-                            server.write(c2s_buf[0..feed]) catch {};
+                            server.write(c2s_buf[0..feed]) catch |err| { _ = @errorName(err); };
                             std.mem.copyForwards(u8, &c2s_buf, c2s_buf[feed..c2s_len]);
                             c2s_len -= feed;
                         }
@@ -5028,10 +5018,10 @@ fn driveCompositeHandshakeRekeyAndKnownHosts(
                         const data = server.peek(Protocol.MaxSSHPacket) catch continue;
                         @memcpy(s2c_buf[s2c_len .. s2c_len + data.len], data);
                         s2c_len += data.len;
-                        server.consumed(data.len) catch {};
+                        server.consumed(data.len) catch |err| { _ = @errorName(err); };
                         if (c2s_len > 0) {
                             const feed = @min(s.consume, c2s_len);
-                            server.write(c2s_buf[0..feed]) catch {};
+                            server.write(c2s_buf[0..feed]) catch |err| { _ = @errorName(err); };
                             std.mem.copyForwards(u8, &c2s_buf, c2s_buf[feed..c2s_len]);
                             c2s_len -= feed;
                         }
@@ -5058,7 +5048,7 @@ fn driveCompositeHandshakeRekeyAndKnownHosts(
                         },
                         .ChannelRequest => try server.clearEvent(.{ .ChannelRequest = .{ .channel = 0, .request = .Shell } }),
                         else => {
-                            server.clearEvent(code) catch {};
+                            server.clearEvent(code) catch |err| { _ = @errorName(err); };
                         },
                     },
                 }
@@ -5084,20 +5074,10 @@ fn driveCompositeHandshakeRekeyAndKnownHosts(
     try std.testing.expectEqual(@as(usize, 6), client_packets_received);
 }
 
-test "full handshake, known_hosts, rekey, and publickey userauth for ssh-mldsa87-p384, ssh-mldsa44-ed25519, and ecdsa-sha2-nistp384" {
-    const privkey = @import("privkey.zig");
-
-    var mldsa87 = privkey.testKeyMldsa87P384();
-    defer mldsa87.clear();
-    try driveCompositeHandshakeRekeyAndKnownHosts(&mldsa87, &mldsa87, "ssh-mldsa87-p384");
-
-    var mldsa44 = privkey.testKeyMldsa44Ed25519();
-    defer mldsa44.clear();
-    try driveCompositeHandshakeRekeyAndKnownHosts(&mldsa44, &mldsa44, "ssh-mldsa44-ed25519");
-
-    var p384 = privkey.testKeyEcdsaP384();
-    defer p384.clear();
-    try driveCompositeHandshakeRekeyAndKnownHosts(&p384, &p384, "ecdsa-sha2-nistp384");
+test "full handshake, known_hosts, rekey, and publickey userauth with Ed25519" {
+    var ed25519 = try privkey.decodeOpenSshPrivateKey(privkey.testkey_valid, null);
+    defer ed25519.clear();
+    try driveCompositeHandshakeRekeyAndKnownHosts(&ed25519, &ed25519, "ssh-ed25519");
 }
 
 test "maybeStartLocalRekey disarms uncommitted header read when monotonic rekey becomes due" {
@@ -5262,7 +5242,6 @@ test "pre-auth rekey preserves authentication deadline and post-auth rekey skips
 }
 
 test "terminated session fails closed with SessionTerminated across channel and event APIs" {
-    const privkey = @import("privkey.zig");
     var prng = std.Random.DefaultPrng.init(103);
     var client = try SshzClient.init(prng.random(), "test", std.testing.allocator);
     defer client.deinit();

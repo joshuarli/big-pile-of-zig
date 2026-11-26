@@ -457,7 +457,8 @@ test "peer rekey received during OPEN retains serialized KEX write continuations
         var writer = BufferWriter.init(&payload, 0);
         try writer.writeU8(@backingInt(Protocol.MsgId.SSH_MSG_KEXINIT));
         try writer.writeBytes(&@as([16]u8, @splat(0)));
-        const offers = Protocol.localAlgorithmOffers(@import("key.zig").client_hostkey_algorithms);
+        var offers = Protocol.localAlgorithmOffers(@import("key.zig").client_hostkey_algorithms);
+        offers.kex = Protocol.kex_algorithms_with_both_strict;
         inline for (@typeInfo(Protocol.AlgorithmOffers).@"struct".field_names) |name| {
             try writer.writeU32LenString(@field(offers, name));
         }
@@ -500,7 +501,8 @@ test "peer KEXINIT clears local_rekey_pending and channelWriteComplete advances 
         var writer = BufferWriter.init(&payload, 0);
         try writer.writeU8(@backingInt(Protocol.MsgId.SSH_MSG_KEXINIT));
         try writer.writeBytes(&@as([16]u8, @splat(0)));
-        const offers = Protocol.localAlgorithmOffers(@import("key.zig").client_hostkey_algorithms);
+        var offers = Protocol.localAlgorithmOffers(@import("key.zig").client_hostkey_algorithms);
+        offers.kex = Protocol.kex_algorithms_with_both_strict;
         inline for (@typeInfo(Protocol.AlgorithmOffers).@"struct".field_names) |name| {
             try writer.writeU32LenString(@field(offers, name));
         }

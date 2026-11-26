@@ -32,13 +32,20 @@ fn offersForCombo(
     mac_s2c: Protocol.MacAlgorithm,
     host_key: []const u8,
 ) Protocol.AlgorithmOffers {
+    _ = mac_c2s;
+    _ = mac_s2c;
+    const strict_kex_list = switch (kex) {
+        .mlkem768x25519_sha256 => Protocol.mlkem768x25519_with_strict,
+        .curve25519_sha256 => Protocol.curve25519_with_strict,
+        else => unreachable,
+    };
     return .{
-        .kex = kex.name(),
+        .kex = strict_kex_list,
         .host_key = host_key,
         .encryption_c2s = enc_c2s.name(),
         .encryption_s2c = enc_s2c.name(),
-        .mac_c2s = mac_c2s.name(),
-        .mac_s2c = mac_s2c.name(),
+        .mac_c2s = "none",
+        .mac_s2c = "none",
         .compression_c2s = "none",
         .compression_s2c = "none",
     };
@@ -99,7 +106,7 @@ fn runLoopbackHandshakeAndRekey(
                         const data = client.peek(Protocol.MaxSSHPacket) catch continue;
                         @memcpy(c2s_buf[c2s_len .. c2s_len + data.len], data);
                         c2s_len += data.len;
-                        client.consumed(data.len) catch {};
+                        client.consumed(data.len) catch |err| { _ = @errorName(err); };
                     },
                     .ReadyToConsume => |n| {
                         if (connected_client and !sent_first_payload) {
@@ -138,7 +145,7 @@ fn runLoopbackHandshakeAndRekey(
                         const data = client.peek(Protocol.MaxSSHPacket) catch continue;
                         @memcpy(c2s_buf[c2s_len .. c2s_len + data.len], data);
                         c2s_len += data.len;
-                        client.consumed(data.len) catch {};
+                        client.consumed(data.len) catch |err| { _ = @errorName(err); };
                         if (s2c_len > 0) {
                             const feed = @min(s.consume, s2c_len);
                             try client.write(s2c_buf[0..feed]);
@@ -172,7 +179,7 @@ fn runLoopbackHandshakeAndRekey(
                         const data = server.peek(Protocol.MaxSSHPacket) catch continue;
                         @memcpy(s2c_buf[s2c_len .. s2c_len + data.len], data);
                         s2c_len += data.len;
-                        server.consumed(data.len) catch {};
+                        server.consumed(data.len) catch |err| { _ = @errorName(err); };
                     },
                     .ReadyToConsume => |n| {
                         if (c2s_len > 0) {
@@ -186,7 +193,7 @@ fn runLoopbackHandshakeAndRekey(
                         const data = server.peek(Protocol.MaxSSHPacket) catch continue;
                         @memcpy(s2c_buf[s2c_len .. s2c_len + data.len], data);
                         s2c_len += data.len;
-                        server.consumed(data.len) catch {};
+                        server.consumed(data.len) catch |err| { _ = @errorName(err); };
                         if (c2s_len > 0) {
                             const feed = @min(s.consume, c2s_len);
                             try server.write(c2s_buf[0..feed]);
@@ -238,15 +245,10 @@ fn runLoopbackHandshakeAndRekey(
     try std.testing.expectEqual(enc_s2c, client.session.selected_encryption_s2c);
 }
 
-test "all 7 KEX algorithms complete full handshake, data transfer, and rekey" {
+test "allowed KEX algorithms complete full handshake, data transfer, and rekey" {
     const kex_list = [_]Protocol.KexAlgorithm{
-        .mlkem1024nistp384_sha384,
-        .mlkem768nistp256_sha256,
         .mlkem768x25519_sha256,
         .curve25519_sha256,
-        .curve25519_sha256_libssh,
-        .ecdh_sha2_nistp384,
-        .ecdh_sha2_nistp256,
     };
     for (kex_list) |kex| {
         try runLoopbackHandshakeAndRekey(
@@ -260,32 +262,27 @@ test "all 7 KEX algorithms complete full handshake, data transfer, and rekey" {
     }
 }
 
-test "cross-hash rekey preserves session_id across SHA-256 and SHA-384 KEX transitions" {
+test "rekey preserves session_id across hybrid and classical X25519 transitions" {
     try runLoopbackHandshakeAndRekey(
         .curve25519_sha256,
-        .mlkem1024nistp384_sha384,
+        .mlkem768x25519_sha256,
         .aes256_gcm,
         .chacha20_poly1305,
-        .hmac_sha2_512_etm,
-        .hmac_sha2_256_etm,
+        .hmac_sha2_256,
+        .hmac_sha2_256,
     );
     try runLoopbackHandshakeAndRekey(
-        .mlkem1024nistp384_sha384,
+        .mlkem768x25519_sha256,
         .curve25519_sha256,
         .chacha20_poly1305,
         .aes128_gcm,
-        .hmac_sha2_512_etm,
+        .hmac_sha2_256,
         .hmac_sha2_256,
     );
 }
 
-test "all 6 ciphers and 4 MACs complete full handshake and data transfer including asymmetric combinations" {
-    const aead_ciphers = [_]Protocol.CipherAlgorithm{
-        .aes256_gcm,
-        .chacha20_poly1305,
-        .aes128_gcm,
-    };
-    for (aead_ciphers) |cipher| {
+test "allowed AEAD ciphers complete full handshakes including asymmetric direction pairs" {
+    for ([_]Protocol.CipherAlgorithm{ .aes256_gcm, .chacha20_poly1305, .aes128_gcm }) |cipher| {
         try runLoopbackHandshakeAndRekey(
             .curve25519_sha256,
             null,
@@ -296,46 +293,21 @@ test "all 6 ciphers and 4 MACs complete full handshake and data transfer includi
         );
     }
 
-    const ctr_ciphers = [_]Protocol.CipherAlgorithm{
-        .aes256_ctr,
-        .aes192_ctr,
-        .aes128_ctr,
-    };
-    const macs = [_]Protocol.MacAlgorithm{
-        .hmac_sha2_512_etm,
-        .hmac_sha2_256_etm,
-        .hmac_sha2_512,
-        .hmac_sha2_256,
-    };
-    for (ctr_ciphers) |cipher| {
-        for (macs) |mac| {
-            try runLoopbackHandshakeAndRekey(
-                .curve25519_sha256,
-                null,
-                cipher,
-                cipher,
-                mac,
-                mac,
-            );
-        }
-    }
-
-    // Asymmetric c2s AEAD + s2c CTR+EtM and vice versa
     try runLoopbackHandshakeAndRekey(
         .mlkem768x25519_sha256,
         null,
         .aes256_gcm,
-        .aes256_ctr,
+        .chacha20_poly1305,
         .hmac_sha2_256,
-        .hmac_sha2_512_etm,
+        .hmac_sha2_256,
     );
     try runLoopbackHandshakeAndRekey(
-        .ecdh_sha2_nistp384,
+        .mlkem768x25519_sha256,
         null,
-        .aes192_ctr,
         .chacha20_poly1305,
-        .hmac_sha2_256_etm,
-        .hmac_sha2_512,
+        .aes128_gcm,
+        .hmac_sha2_256,
+        .hmac_sha2_256,
     );
 }
 

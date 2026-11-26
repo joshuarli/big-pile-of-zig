@@ -676,61 +676,44 @@ pub fn encodeTestOpenSshPrivateKeyPem(
     );
 }
 
-test "decode OpenSSH private key algorithms and sign/verify" {
-    const cases = .{
-        .{ testkey_valid, Key.KeyAlgorithm.Ed25519 },
-        .{ testkey_ecdsa_p256, Key.KeyAlgorithm.EcdsaP256 },
-        .{ testkey_rsa_2048, Key.KeyAlgorithm.Rsa },
-    };
+test "decode OpenSSH Ed25519 private key and sign/verify" {
+    var private_key = try decodeOpenSshPrivateKey(testkey_valid, null);
+    defer private_key.clear();
+    try std.testing.expectEqual(Key.KeyAlgorithm.Ed25519, private_key.algorithm());
 
-    inline for (cases) |case| {
-        var private_key = try decodeOpenSshPrivateKey(case[0], null);
-        defer private_key.clear();
-        try std.testing.expectEqual(case[1], private_key.algorithm());
+    var public_blob: Key.Blob = .{};
+    const blob = try private_key.publicBlob(&public_blob);
+    const public_key = try Key.parsePublicKeyBlob(blob);
 
-        var public_blob: Key.Blob = .{};
-        const blob = try private_key.publicBlob(&public_blob);
-        const public_key = try Key.parsePublicKeyBlob(blob);
-
-        var sig_blob: Key.SignatureBlob = .{};
-        defer sig_blob.clear();
-        const sig = try private_key.sign(private_key.defaultSignatureAlgorithm(), "sshz message", &sig_blob);
-        try Key.verifySignature(public_key, sig, "sshz message");
-        try std.testing.expectError(Key.KeyError.InvalidSignature, Key.verifySignature(public_key, sig, "tampered message"));
-    }
+    var sig_blob: Key.SignatureBlob = .{};
+    defer sig_blob.clear();
+    const sig = try private_key.sign(private_key.defaultSignatureAlgorithm(), "ssh transport message", &sig_blob);
+    try Key.verifySignature(public_key, sig, "ssh transport message");
+    try std.testing.expectError(Key.KeyError.InvalidSignature, Key.verifySignature(public_key, sig, "tampered message"));
 }
 
-test "decode OpenSSH private keys for ssh-mldsa87-p384, ssh-mldsa44-ed25519, and ecdsa-sha2-nistp384" {
-    var mldsa87_key = testKeyMldsa87P384();
-    defer mldsa87_key.clear();
-    var mldsa44_key = testKeyMldsa44Ed25519();
-    defer mldsa44_key.clear();
-    var p384_key = testKeyEcdsaP384();
-    defer p384_key.clear();
+test "decode passphrase-protected OpenSSH Ed25519 private key" {
+    var original = try decodeOpenSshPrivateKey(testkey_valid, null);
+    defer original.clear();
+    var pem_buf: [16384]u8 = undefined;
+    const pem = try encodeTestOpenSshPrivateKeyPem(&original, null, &pem_buf);
+    var decoded = try decodeOpenSshPrivateKey(pem, null);
+    defer decoded.clear();
+    try std.testing.expectEqual(Key.KeyAlgorithm.Ed25519, decoded.algorithm());
 
-    const keys = [_]*const Key.PrivateKey{ &mldsa87_key, &mldsa44_key, &p384_key };
-    for (keys) |orig_key| {
-        var pem_buf: [16384]u8 = undefined;
-        const pem = try encodeTestOpenSshPrivateKeyPem(orig_key, null, &pem_buf);
-        var decoded = try decodeOpenSshPrivateKey(pem, null);
-        defer decoded.clear();
-        try std.testing.expectEqual(orig_key.algorithm(), decoded.algorithm());
+    var enc_pem_buf: [16384]u8 = undefined;
+    const enc_pem = try encodeTestOpenSshPrivateKeyPem(&original, "ed25519-passphrase", &enc_pem_buf);
+    try std.testing.expectError(PrivKeyError.InvalidKeyDecrypt, decodeOpenSshPrivateKey(enc_pem, "wrong-passphrase"));
+    var dec_encrypted = try decodeOpenSshPrivateKey(enc_pem, "ed25519-passphrase");
+    defer dec_encrypted.clear();
 
-        var enc_pem_buf: [16384]u8 = undefined;
-        const enc_pem = try encodeTestOpenSshPrivateKeyPem(orig_key, "composite-passphrase", &enc_pem_buf);
-        try std.testing.expectError(PrivKeyError.InvalidKeyDecrypt, decodeOpenSshPrivateKey(enc_pem, "wrong-passphrase"));
-        var dec_encrypted = try decodeOpenSshPrivateKey(enc_pem, "composite-passphrase");
-        defer dec_encrypted.clear();
-
-        var pub_blob: Key.Blob = .{};
-        const pub_bytes = try dec_encrypted.publicBlob(&pub_blob);
-        const parsed_pub = try Key.parsePublicKeyBlob(pub_bytes);
-
-        var sig_blob: Key.SignatureBlob = .{};
-        defer sig_blob.clear();
-        const sig = try dec_encrypted.sign(dec_encrypted.defaultSignatureAlgorithm(), "composite key test", &sig_blob);
-        try Key.verifySignature(parsed_pub, sig, "composite key test");
-    }
+    var pub_blob: Key.Blob = .{};
+    const pub_bytes = try dec_encrypted.publicBlob(&pub_blob);
+    const parsed_pub = try Key.parsePublicKeyBlob(pub_bytes);
+    var sig_blob: Key.SignatureBlob = .{};
+    defer sig_blob.clear();
+    const sig = try dec_encrypted.sign(dec_encrypted.defaultSignatureAlgorithm(), "ed25519 key test", &sig_blob);
+    try Key.verifySignature(parsed_pub, sig, "ed25519 key test");
 }
 
 test "OpenSSH P-384 private key pads short 47-byte positive scalar and rejects mismatched keys" {
