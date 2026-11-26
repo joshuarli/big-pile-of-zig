@@ -69,9 +69,11 @@ pub fn build(b: *std.Build) !void {
                 .imports = test_imports.items,
             }),
         });
+        t.root_module.link_libc = target.result.os.tag == .linux;
         test_step.dependOn(&b.addRunArtifact(t).step);
     }
     const unit = b.addTest(.{ .root_module = mod });
+    unit.root_module.link_libc = target.result.os.tag == .linux;
     const unit_run = b.addRunArtifact(unit);
     unit_run.setCwd(b.path("../.."));
     unit_run.has_side_effects = true;
@@ -85,6 +87,7 @@ pub fn build(b: *std.Build) !void {
             .imports = &.{.{ .name = "patch", .module = mod }},
         }),
     });
+    semantics.root_module.link_libc = target.result.os.tag == .linux;
     const semantics_run = b.addRunArtifact(semantics);
     semantics_run.setCwd(b.path("../.."));
     semantics_run.has_side_effects = true;
@@ -106,6 +109,7 @@ pub fn build(b: *std.Build) !void {
             },
         }),
     });
+    replay.root_module.link_libc = target.result.os.tag == .linux;
     const replay_run = b.addRunArtifact(replay);
     replay_run.setCwd(b.path("../.."));
     replay_run.has_side_effects = true;

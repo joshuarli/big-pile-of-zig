@@ -270,10 +270,13 @@ run_test_lanes() {
     registry="$repo/tests/xsh-contract/registry.tsv"
     modules=$(awk -F '\t' '$6 == "behavior" && $7 == "required" && $3 != "-" && $3 != "sys" { print $3 }' "$registry" | sort -u)
     [ -n "$modules" ] || die 'no required contract modules found in the registry'
-    for module in $modules; do
+    while IFS= read -r module; do
+        [ -n "$module" ] || continue
         printf 'gate-linux: ./zig build test-unit -Dmodule=%s\n' "$module"
         ./zig build test-unit "-Dmodule=$module" || status=1
-    done
+    done <<EOF
+$modules
+EOF
     return "$status"
 }
 

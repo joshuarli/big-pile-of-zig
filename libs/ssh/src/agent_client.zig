@@ -248,7 +248,8 @@ fn setNonblocking(fd: std.posix.fd_t) Error!void {
     const flags: std.posix.O = .{ .NONBLOCK = true, .CLOEXEC = true };
     if (comptime builtin.os.tag == .linux) {
         const current = std.os.linux.fcntl(fd, std.posix.F.GETFL, 0);
-        _ = std.os.linux.fcntl(fd, std.posix.F.SETFL, current | @as(usize, @bitCast(flags)));
+        const raw_flags: usize = @as(c_uint, @bitCast(flags));
+        _ = std.os.linux.fcntl(fd, std.posix.F.SETFL, current | raw_flags);
     } else {
         const current = std.posix.system.fcntl(fd, std.posix.F.GETFL);
         _ = std.posix.system.fcntl(fd, std.posix.F.SETFL, current | @as(c_int, @bitCast(flags)));
@@ -268,7 +269,7 @@ fn connectBounded(
             @ptrCast(address),
             @sizeOf(std.posix.sockaddr.un),
         );
-        switch (std.os.linux.E.init(rc)) {
+        switch (std.os.linux.errno(rc)) {
             .SUCCESS => {},
             .INPROGRESS, .AGAIN => pending = true,
             else => return error.SocketIo,
@@ -301,7 +302,7 @@ fn connectBounded(
 fn writeRaw(fd: std.posix.fd_t, bytes: []const u8) Error!usize {
     if (comptime builtin.os.tag == .linux) {
         const rc = std.os.linux.write(fd, bytes.ptr, bytes.len);
-        if (std.os.linux.E.init(rc) != .SUCCESS) return error.SocketIo;
+        if (std.os.linux.errno(rc) != .SUCCESS) return error.SocketIo;
         return @intCast(rc);
     }
     const rc = std.posix.system.write(fd, bytes.ptr, bytes.len);

@@ -2,7 +2,7 @@
 # Runs inside the digest-pinned Alpine container from verify-linux-container.sh.
 set -eu
 
-timeout 300 apk add --no-cache git python3 ripgrep openssl openssl-dev pkgconf xz tar minisign util-linux openssh-server >/dev/null
+timeout 300 apk add --no-cache git python3 ripgrep openssl openssl-dev pkgconf xz tar minisign tzdata util-linux openssh-server >/dev/null
 timeout 300 apk add --no-cache jaq --repository=https://dl-cdn.alpinelinux.org/alpine/edge/testing >/dev/null
 
 cp -R /src-ro /src

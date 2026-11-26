@@ -35,7 +35,6 @@ fn text(alloc: std.mem.Allocator, io: std.Io, relative: []const u8) ![]u8 {
 }
 
 fn recorded(alloc: std.mem.Allocator, io: std.Io, name: []const u8) !struct { plain: []u8, observation: Recorded } {
-    std.debug.print("xsh-contract: case compress/concat/xz-cases/{s} pass\n", .{name});
     const base = try std.fmt.allocPrint(alloc, "tests/xsh-contract/compress/concat/xz-cases/{s}", .{name});
     const plain = try text(alloc, io, try std.fmt.allocPrint(alloc, "{s}/inputs/plain.bin", .{base}));
     const source = try text(alloc, io, try std.fmt.allocPrint(alloc, "{s}/expected.zon", .{base}));
@@ -115,6 +114,7 @@ test "XSH's xz levels 0-9 round trip through this port" {
     const observed = try alloc.alloc(u8, case.observation.stdout_hex.len / 2);
     _ = try std.fmt.hexToBytes(observed, case.observation.stdout_hex);
     try testing.expectEqualStrings(out.items, observed);
+    std.debug.print("xsh-contract: case compress/concat/xz-cases/xz-levels pass\n", .{});
 }
 
 test "XSH's lzma levels 0-9 round trip through this port" {
@@ -130,6 +130,7 @@ test "XSH's lzma levels 0-9 round trip through this port" {
     const observed = try alloc.alloc(u8, case.observation.stdout_hex.len / 2);
     _ = try std.fmt.hexToBytes(observed, case.observation.stdout_hex);
     try testing.expectEqualStrings(out.items, observed);
+    std.debug.print("xsh-contract: case compress/concat/xz-cases/lzma-levels pass\n", .{});
 }
 
 test "XSH's xz and lzma candidate detection round trips through this port" {
@@ -144,4 +145,5 @@ test "XSH's xz and lzma candidate detection round trips through this port" {
         .{ xzhash, lzma_hash, xzhash },
     );
     try compare(alloc, testing.io, "xz-auto", lines);
+    std.debug.print("xsh-contract: case compress/concat/xz-cases/xz-auto pass\n", .{});
 }

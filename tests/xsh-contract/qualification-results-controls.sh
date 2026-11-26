@@ -13,8 +13,14 @@ finish() {
     exit "$status"
 }
 trap 'finish "$?"' EXIT
+trap 'finish 130 INT' INT
+trap 'finish 143 TERM' TERM
 
 expected_cases=$(awk 'END { print NR + 0 }' "$registry")
+if [ "$expected_cases" -le 0 ]; then
+    printf 'results-controls: empty registry: %s\n' "$registry" >&2
+    exit 1
+fi
 
 : > "$scratch/cases.jsonl"
 while IFS='	' read -r case_path origin module _target _capability mode profile; do
@@ -28,15 +34,23 @@ done < "$registry"
 for lane in check test-unit test-component test-integration test-e2e test-xsh-contract lint lint-proof docs graph export-check gate gate-m1 gate-m2 gate-m3 gate-m4 offline-check fuzz-http xsh-fixtures ssh-peers; do
     jaq -n -c --arg lane "$lane" '{job: $lane, status: "passed", exit_code: 0, count_kind: "jobs", executed_count: 1}' >> "$scratch/lanes.jsonl"
 done
-awk -F '\t' '$6 == "behavior" && $7 == "required" && $3 != "-" { print $3 }' "$registry" | sort -u | while IFS= read -r module; do
+awk -F '\t' '$6 == "behavior" && $7 == "required" && $3 != "-" { print $3 }' "$registry" | sort -u > "$scratch/modules.txt"
+[ -s "$scratch/modules.txt" ] || {
+    printf 'results-controls: no required modules in %s\n' "$registry" >&2
+    exit 1
+}
+while IFS= read -r module; do
     jaq -n -c --arg lane "qualification-$module" '{job: $lane, status: "passed", exit_code: 0, count_kind: "tests", executed_count: 1}' >> "$scratch/lanes.jsonl"
-done
+done < "$scratch/modules.txt"
 
+revision=$(git -C "$repo" rev-parse HEAD)
+cases_json=$(jaq -s . "$scratch/cases.jsonl")
+lanes_json=$(jaq -s . "$scratch/lanes.jsonl")
 write_results() {
     jaq -n \
-        --arg revision "$(git -C "$repo" rev-parse HEAD)" \
-        --argjson cases "$(jaq -s . "$scratch/cases.jsonl")" \
-        --argjson lanes "$(jaq -s . "$scratch/lanes.jsonl")" \
+        --arg revision "$revision" \
+        --argjson cases "$cases_json" \
+        --argjson lanes "$lanes_json" \
         --argjson fixture_ok "$expected_cases" \
         '{revision: $revision, compiler: "control", target: "control", execution: "native", exit_code: 0, lanes: $lanes, qualification: {registry: "control", host_target: "control", fixture_validation: {log: "control", ok_cases: $fixture_ok, exit_code: 0}, cases: $cases}}' \
         > "$scratch/results.json"

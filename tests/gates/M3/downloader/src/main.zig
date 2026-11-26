@@ -202,6 +202,7 @@ const H2Server = struct {
     app: ServerApp,
     accepted: std.atomic.Value(usize) = .init(0),
     outcome: ?anyerror = null,
+    stopping: std.atomic.Value(bool) = .init(false),
     workers: std.ArrayList(std.Thread) = .empty,
 
     fn run(self: *H2Server) void {
@@ -215,8 +216,12 @@ const H2Server = struct {
             for (self.workers.items) |thread| thread.join();
             self.workers.deinit(self.allocator);
         }
-        while (true) {
+        while (!self.stopping.load(.acquire)) {
             const stream = self.listener.accept(self.io) catch break;
+            if (self.stopping.load(.acquire)) {
+                stream.close(self.io);
+                break;
+            }
             _ = self.accepted.fetchAdd(1, .monotonic);
             const worker = try self.allocator.create(ConnectionWorker);
             errdefer self.allocator.destroy(worker);
@@ -599,14 +604,18 @@ const Overlap = struct {
     }
 };
 
-/// A blocking accept in another thread is not woken by close on Linux. Shut
-/// the listening socket down first so the server's accept loop can observe it
-/// before the socket is closed and the server thread is joined.
-fn wakeListener(io: Io, listener: *Io.net.Server) void {
+/// A blocking accept in another thread is not woken by shutdown or close on
+/// every supported platform. Mark the server stopping, then deliver one
+/// loopback connection so accept returns and the loop observes the flag. The
+/// listener stays open until the server thread has joined.
+fn wakeListener(io: Io, listener: *Io.net.Server, server: *H2Server) void {
+    server.stopping.store(true, .release);
     var stream: Io.net.Stream = .{
         .socket = .{ .handle = listener.socket.handle, .address = listener.socket.address },
     };
     _ = stream.shutdown(io, .both) catch null;
+    var probe = listener.socket.address.connect(io, .{ .mode = .stream }) catch return;
+    probe.close(io);
 }
 
 fn runPooledTransfer(
@@ -626,18 +635,6 @@ fn runPooledTransfer(
     var pool_open = false;
     var server_thread: ?std.Thread = null;
     var cleanup_done = false;
-    defer {
-        if (!cleanup_done) {
-            if (listener_open) wakeListener(io, &listener);
-            if (server_thread) |thread| thread.join();
-            if (listener_open) listener.deinit(io);
-        }
-    }
-    var bound_address = listen_address;
-    bound_address.setPort(listener.socket.address.getPort());
-    // The connection endpoint is the A record answered for the URL host.
-    const address = try resolveTransferAddress(allocator, dns_io, fixture, at, bound_address.getPort());
-
     var cert_buffer: [1024]u8 = undefined;
     var server: H2Server = .{
         .io = io,
@@ -647,6 +644,18 @@ fn runPooledTransfer(
         .scalar = try decodeBase64Scalar(h2_scalar_b64),
         .app = .{ .payload = payload, .cancelled = cancelled_bytes, .big = big },
     };
+    defer {
+        if (!cleanup_done) {
+            if (listener_open) wakeListener(io, &listener, &server);
+            if (server_thread) |thread| thread.join();
+            if (listener_open) listener.deinit(io);
+        }
+    }
+    var bound_address = listen_address;
+    bound_address.setPort(listener.socket.address.getPort());
+    // The connection endpoint is the A record answered for the URL host.
+    const address = try resolveTransferAddress(allocator, dns_io, fixture, at, bound_address.getPort());
+
     server_thread = try std.Thread.spawn(.{}, H2Server.run, .{&server});
 
     // The leaf the server presents, checked below against the observed chain.
@@ -693,7 +702,7 @@ fn runPooledTransfer(
         pool.deinit();
         pool_open = false;
     }
-    if (listener_open) wakeListener(io, &listener);
+    if (listener_open) wakeListener(io, &listener, &server);
     if (server_thread) |thread| {
         thread.join();
         server_thread = null;

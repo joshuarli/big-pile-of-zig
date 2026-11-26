@@ -48,9 +48,6 @@ fn recorded(path: []const u8, allocator: std.mem.Allocator) !Recorded {
     _ = try std.fmt.hexToBytes(stdout, expected.stdout_hex);
     const stderr = try allocator.alloc(u8, expected.stderr_hex.len / 2);
     _ = try std.fmt.hexToBytes(stderr, expected.stderr_hex);
-    const prefix = "tests/xsh-contract/";
-    const suffix = "/expected.zon";
-    std.debug.print("xsh-contract: case {s} pass\n", .{path[prefix.len .. path.len - suffix.len]});
     return .{ .expected = expected, .stdout = stdout, .stderr = stderr };
 }
 
@@ -149,6 +146,7 @@ test "XSH wrap cases replay with scalar width" {
     try appendWrapped(&out, allocator, "empty", "", 5);
     try appendWrapped(&out, allocator, "normalized", "  café  日本 😀  ", 72);
     try testing.expectEqualStrings(case.stdout, out.items);
+    std.debug.print("xsh-contract: case text/wrap-scalar-width pass\n", .{});
 }
 
 test "XSH rejects a non-positive wrap width" {
@@ -160,6 +158,7 @@ test "XSH rejects a non-positive wrap width" {
     try testing.expect(std.mem.indexOf(u8, case.stderr, "text-wrap") != null);
     try testing.expect(std.mem.indexOf(u8, case.stderr, "width must be positive") != null);
     try testing.expectError(error.NonPositiveWidth, xsh.wrap(allocator, "abc", 0, .{}));
+    std.debug.print("xsh-contract: case text/wrap-rejects-nonpositive-width pass\n", .{});
 }
 
 test "XSH whitespace trim and fields cases replay" {
@@ -190,6 +189,7 @@ test "XSH whitespace trim and fields cases replay" {
     try appendFields(&out, allocator, "whitespace-alias", "a b", "");
     try appendFields(&out, allocator, "multibyte", "aéb", "é");
     try testing.expectEqualStrings(case.stdout, out.items);
+    std.debug.print("xsh-contract: case text/whitespace-trim-fields pass\n", .{});
 }
 
 test "XSH full Unicode case mapping cases replay" {
@@ -206,6 +206,7 @@ test "XSH full Unicode case mapping cases replay" {
     try appendCase(&out, allocator, "sigma", "ΟΣ ΑΣ ΟΣΑ");
     try appendCase(&out, allocator, "ligature", "ﬃ ﬁ");
     try testing.expectEqualStrings(case.stdout, out.items);
+    std.debug.print("xsh-contract: case text/case-mapping pass\n", .{});
 }
 
 test "policy alternatives stay explicit" {
@@ -251,4 +252,5 @@ test "XSH invalid UTF-8 policies replay" {
     const lowered = try xsh.lower(allocator, raw, .{ .mapping = .ascii_only });
     try appendHexDump(&out, allocator, lowered);
     try testing.expectEqualStrings(case.stdout, out.items);
+    std.debug.print("xsh-contract: case text/invalid-utf8-policy pass\n", .{});
 }

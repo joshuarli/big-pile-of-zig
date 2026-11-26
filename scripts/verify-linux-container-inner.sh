@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-timeout 300 apk add --no-cache git python3 ripgrep openssl openssl-dev pkgconf xz tar minisign >/dev/null
+timeout 300 apk add --no-cache git python3 ripgrep openssl openssl-dev pkgconf xz tar minisign tzdata >/dev/null
 timeout 300 apk add --no-cache jaq --repository=https://dl-cdn.alpinelinux.org/alpine/edge/testing >/dev/null
 cp -R /src-ro /src
 cd /src

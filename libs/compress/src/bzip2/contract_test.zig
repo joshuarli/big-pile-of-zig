@@ -40,7 +40,6 @@ fn optionalText(alloc: std.mem.Allocator, io: std.Io, relative: []const u8) ![]u
 }
 
 fn recorded(alloc: std.mem.Allocator, io: std.Io, name: []const u8) !struct { observation: Recorded, inputs: struct { plain: []u8, first: []u8, second: []u8 } } {
-    std.debug.print("xsh-contract: case compress/concat/bzip2-cases/{s} pass\n", .{name});
     const base = try std.fmt.allocPrint(alloc, "tests/xsh-contract/compress/concat/bzip2-cases/{s}", .{name});
     const source = try text(alloc, io, try std.fmt.allocPrint(alloc, "{s}/expected.zon", .{base}));
     const terminated = try alloc.dupeSentinel(u8, source, 0);
@@ -101,6 +100,7 @@ test "XSH's bzip2 levels 1-9 round trip through this port" {
         ));
     }
     try testing.expectEqualSlices(u8, want, out.items);
+    std.debug.print("xsh-contract: case compress/concat/bzip2-cases/bzip2-levels pass\n", .{});
 }
 
 test "XSH's concatenated bzip2 streams decode through this port" {
@@ -116,4 +116,5 @@ test "XSH's concatenated bzip2 streams decode through this port" {
     if (!std.mem.eql(u8, want_plain, decoded)) return error.RoundTripMismatch;
     const line = try std.fmt.allocPrint(alloc, "concat {s}\n", .{try digest(alloc, decoded)});
     try testing.expectEqualStrings(try observed(alloc, case.observation.stdout_hex), line);
+    std.debug.print("xsh-contract: case compress/concat/bzip2-cases/bzip2-concat pass\n", .{});
 }

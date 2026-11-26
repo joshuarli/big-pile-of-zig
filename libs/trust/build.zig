@@ -32,7 +32,11 @@ pub fn build(b: *std.Build) !void {
     test_step.dependOn(&run_module_tests.step);
 
     const check_step = b.step("check", "Compile the trust test roots without running them");
-    for ([_][]const u8{ "tests/trust_test.zig", "tests/xsh_contract.zig", "tests/macos_test.zig" }) |file| {
+    var test_roots: []const []const u8 = &.{ "tests/trust_test.zig", "tests/xsh_contract.zig" };
+    if (target.result.os.tag == .macos) {
+        test_roots = &.{ "tests/trust_test.zig", "tests/xsh_contract.zig", "tests/macos_test.zig" };
+    }
+    for (test_roots) |file| {
         const test_mod = b.createModule(.{
             .root_source_file = b.path(file),
             .target = target,
