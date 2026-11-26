@@ -56,8 +56,12 @@ create and keep policies are ported from
   metadata preservation.
 - `metadata_test.zig` proves that descriptor metadata follows an inode after
   its path is renamed, exercises strict xattr modes and symlink follow
-  control, compares Linux ACL bytes with a `setfacl`-shaped fixture, and
-  checks that holes survive a descriptor copy.
+  control, compares Linux ACL bytes with a `setfacl`-shaped fixture, checks a
+  native macOS ACE, and checks that holes survive a descriptor copy. The
+  Linux ACL fixture test needs a filesystem with POSIX ACL support; set
+  `BPOZ_ACL_DIR` to a writable directory on such a filesystem (for example a
+  container tmpfs) to run it. Without the variable that case returns without
+  asserting.
 
 
 ## Differences from XSH

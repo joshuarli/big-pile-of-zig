@@ -40,7 +40,7 @@ fn toTimestamp(value: metadata.Time) Io.Timestamp {
 
 pub fn deinit(allocator: std.mem.Allocator, captured: metadata.Metadata) void {
     if (captured.xattrs.len != 0) xattr.freeXattrs(allocator, @constCast(captured.xattrs));
-    if (captured.aces.len != 0) allocator.free(@constCast(captured.aces));
+    if (captured.aces.len != 0) metadata.freeAces(allocator, @constCast(captured.aces));
     if (captured.native_acl) |native| allocator.free(native.bytes);
     if (captured.holes.len != 0) allocator.free(@constCast(captured.holes));
 }

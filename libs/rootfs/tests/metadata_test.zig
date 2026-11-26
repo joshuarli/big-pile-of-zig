@@ -262,6 +262,46 @@ test "metadata ACL readback matches a macOS native ACE" {
     try std.testing.expectEqualSlices(u8, recorded.bytes, restored.bytes);
 }
 
+test "metadata ACL readback on a POSIX ACL filesystem named by BPOZ_ACL_DIR" {
+    if (builtin.os.tag != .linux) return;
+    const alloc = testing.allocator;
+    const io = testing.io;
+    const getenv = struct {
+        extern "c" fn getenv(name: [*:0]const u8) ?[*:0]const u8;
+    }.getenv;
+    const base_z = getenv("BPOZ_ACL_DIR") orelse return;
+    const base = std.mem.span(base_z);
+    var root = try Root.open(base);
+    defer root.close();
+
+    var entropy: [8]u8 = undefined;
+    io.random(&entropy);
+    const hex = std.fmt.bytesToHex(entropy, .lower);
+    const source_name = try std.fmt.allocPrint(alloc, "bpoz-acl-{s}", .{&hex});
+    defer alloc.free(source_name);
+    const dest_name = try std.fmt.allocPrint(alloc, "{s}-dest", .{source_name});
+    defer alloc.free(dest_name);
+    defer root.unlink(io, source_name) catch {};
+    defer root.unlink(io, dest_name) catch {};
+
+    try root.write(io, source_name, "payload", 0o600);
+    var source = try root.openFile(source_name);
+    defer source.close(io);
+    try xattr.set(xattr.Target.fromFd(source.handle), "system.posix_acl_access", &acl_fixture, .upsert, .{});
+    const captured = try acl.capture(alloc, source.handle);
+    defer preservation.deinit(alloc, captured);
+    const native = captured.native_acl orelse return error.MissingNativeAcl;
+    try std.testing.expectEqualSlices(u8, &acl_fixture, (try acl.decodeLinux(native.bytes)).access);
+
+    try root.write(io, dest_name, "stale", 0o600);
+    var destination = try root.openFile(dest_name);
+    defer destination.close(io);
+    try acl.restore(alloc, destination.handle, captured);
+    const after = try acl.capture(alloc, destination.handle);
+    defer preservation.deinit(alloc, after);
+    try std.testing.expectEqualSlices(u8, native.bytes, after.native_acl.?.bytes);
+}
+
 test "metadata preservation copies xattrs, ACL, mode and timestamps" {
     const alloc = testing.allocator;
     const io = testing.io;

@@ -137,13 +137,18 @@ fn validateTime(time: ?Time) MetaError!void {
     if (time) |value| if (value.nsec >= 1_000_000_000) return error.InvalidNsec;
 }
 
+pub fn freeAces(allocator: std.mem.Allocator, aces: []Ace) void {
+    for (aces) |ace| if (ace.name.len != 0) allocator.free(ace.name);
+    allocator.free(aces);
+}
+
 pub fn canonicalize(allocator: std.mem.Allocator, meta: Metadata, omit: Omit) !Metadata {
     const xattrs = if (omit.xattr) &[_]Xattr{} else try canonicalXattrs(allocator, meta.xattrs);
-    errdefer allocator.free(@constCast(xattrs));
+    errdefer if (xattrs.len != 0) allocator.free(@constCast(xattrs));
     const aces = if (omit.acl) &[_]Ace{} else try canonicalAces(allocator, meta.aces);
-    errdefer allocator.free(@constCast(aces));
+    errdefer if (aces.len != 0) allocator.free(@constCast(aces));
     const holes = if (omit.sparse) &[_]Hole{} else try canonicalHoles(allocator, meta.holes);
-    errdefer allocator.free(@constCast(holes));
+    errdefer if (holes.len != 0) allocator.free(@constCast(holes));
     const native_acl = if (omit.acl) null else blk: {
         if (meta.native_acl) |acl| if (acl.bytes.len == 0) return error.EmptyNativeAcl;
         break :blk meta.native_acl;

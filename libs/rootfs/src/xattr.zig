@@ -204,7 +204,7 @@ pub const Target = struct {
     fn listRawCall(self: Target, buf: [*]u8, len: usize) usize {
         if (self.parent_fd != null) {
             var path_buf: [320]u8 = undefined;
-            const path = self.leafPath(&path_buf) catch return @intFromEnum(linux.E.INVAL);
+            const path = self.leafPath(&path_buf) catch return linuxFailure(linux.E.INVAL);
             return linux.llistxattr(path, buf, len);
         }
         return linux.flistxattr(self.fd, buf, len);
@@ -250,6 +250,10 @@ pub const Target = struct {
 };
 
 var linux_dummy: [1]u8 = undefined;
+
+fn linuxFailure(err: linux.E) usize {
+    return @bitCast(-@as(isize, @intFromEnum(err)));
+}
 
 fn linuxFlags(mode: Mode) usize {
     return switch (mode) {

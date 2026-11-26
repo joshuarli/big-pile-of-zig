@@ -78,6 +78,10 @@ pub fn portableLinux(allocator: std.mem.Allocator, bytes: []const u8) ![]const m
     try validateLinux(bytes);
     if (bytes.len == 0) return &.{};
     const aces = try allocator.alloc(metadata.Ace, (bytes.len - 4) / 8);
+    errdefer {
+        for (aces) |ace| if (ace.name.len != 0) allocator.free(ace.name);
+        allocator.free(aces);
+    }
     for (aces, 0..) |*ace, i| {
         const entry = bytes[4 + 8 * i ..][0..8];
         const tag: metadata.AceTag = switch (std.mem.readInt(u16, entry[0..2], .little)) {
@@ -132,6 +136,7 @@ pub fn encodePortableLinux(allocator: std.mem.Allocator, aces: []const metadata.
         }
     }.less);
     const bytes = try allocator.alloc(u8, 4 + aces.len * 8);
+    errdefer allocator.free(bytes);
     std.mem.writeInt(u32, bytes[0..4], 2, .little);
     for (entries, 0..) |entry, i| {
         const dest = bytes[4 + i * 8 ..][0..8];
@@ -165,12 +170,10 @@ pub fn capture(allocator: std.mem.Allocator, fd: std.posix.fd_t) !metadata.Metad
     if (builtin.os.tag == .linux) {
         const target = xattr.Target.fromFd(fd);
         const access = try readAttribute(allocator, target, "system.posix_acl_access");
-        errdefer if (access.len != 0) allocator.free(@constCast(access));
+        defer if (access.len != 0) allocator.free(@constCast(access));
         const default = try readAttribute(allocator, target, "system.posix_acl_default");
-        if (access.len == 0 and default.len == 0) {
-            if (default.len != 0) allocator.free(@constCast(default));
-            return .{};
-        }
+        defer if (default.len != 0) allocator.free(@constCast(default));
+        if (access.len == 0 and default.len == 0) return .{};
         const aces = try portableLinux(allocator, access);
         const bytes = try encodeLinux(allocator, .{ .access = access, .default = default });
         return .{ .aces = aces, .native_acl = .{ .origin = .linux, .bytes = bytes } };
