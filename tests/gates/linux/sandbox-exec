@@ -37,7 +37,7 @@ inner() {
         sshd=$(command -v sshd || :)
         [ -n "$sshd" ] || sshd=/usr/sbin/sshd
         sshd_log="$deny_file.sshd.log"
-        "$sshd" -D -f "$sshd_config" \
+        "$sshd" -D -e -f "$sshd_config" \
             -o "Port=$BPOZ_M4_PEER_PORT" \
             -o ListenAddress=127.0.0.1 -o LogLevel=VERBOSE > "$sshd_log" 2>&1 &
         sshd_pid=$!
