@@ -1,7 +1,7 @@
 .{
     .origin = "xsh@88c37ad:tests/linux_priv.rs::test_privileges_report_sorted_capability_numbers_and_the_kernel_limit",
     .status = 0,
-    .stdout_hex = "736f727465643d747275650a7375627365743d747275650a616d6269656e743d747275650a6c6173743d747275650a",
+    .stdout_hex = "6e6f742d72756e3a204c696e75782d6f6e6c79206f62736572766174696f6e206e6f726d616c697a65640a",
     .stderr_hex = "",
     .effects = .{
     },

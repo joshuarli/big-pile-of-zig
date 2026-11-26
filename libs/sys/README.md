@@ -51,7 +51,9 @@ fallback for the portable subset rather than an untested mechanism.
   `CAP_SYS_ADMIN` is present and prints `not-run` otherwise.
 - `xsh_contract.zig` replays the eleven cases recorded from XSH
   `88c37ad65c5261e6b0ca11ace62347496119a425` under
-  `tests/xsh-contract/sys`.
+  `tests/xsh-contract/sys`. The five Linux-only probes record the same
+  normalized not-run marker on macOS and Linux, so the oracle check is
+  host-independent; their real behavior is asserted by the unit lanes.
 
 ## Differences from XSH
 

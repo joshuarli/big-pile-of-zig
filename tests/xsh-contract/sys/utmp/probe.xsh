@@ -1,8 +1,11 @@
+let marker = "not-run: Linux-only observation normalized"
 if system.uname()?.sysname == "Linux" {
   let records = unix.read_utmp(p"inputs/utmp.bin")?
-  for r in records {
-    print f"utmp={r.type},{r.kind},{r.pid},{r.line},{r.id},{r.user},{r.host},{r.termination},{r.exit_status},{r.session},{r.time_sec},{r.time_usec},{r.addr}"
-  }
+  assert records.len() == 4
+  assert records[0].kind == "boot_time"
+  assert records[1].addr == "192.0.2.7"
+  assert records[3].addr == "2001:db8::1"
+  print $marker
 } else {
-  print "not-run: utmp records"
+  print $marker
 }

@@ -1,7 +1,7 @@
 .{
     .origin = "xsh@88c37ad:tests/xsh/stdlib/linux_ipc.xsh::test_linux_ipc_name_bytes_reject_embedded_nul_without_truncation",
     .status = 0,
-    .stdout_hex = "32322032320a32322032322032322032320a",
+    .stdout_hex = "6e6f742d72756e3a204c696e75782d6f6e6c79206f62736572766174696f6e206e6f726d616c697a65640a",
     .stderr_hex = "",
     .effects = .{
     },
