@@ -20,8 +20,20 @@ pub fn build(b: *std.Build) !void {
 
     if (!(try developmentMode(b))) return;
 
-    const test_step = b.step("test", "Run the ported preflight newc tests");
+    const test_step = b.step("test", "Run the CPIO reader, writer and XSH contract tests");
     const run_module_tests = b.addRunArtifact(b.addTest(.{ .root_module = mod }));
     run_module_tests.setCwd(b.path("."));
     test_step.dependOn(&run_module_tests.step);
+
+    for ([_][]const u8{ "test/cpio_test.zig", "test/contract.zig" }) |file| {
+        const test_mod = b.createModule(.{
+            .root_source_file = b.path(file),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{.{ .name = "cpio", .module = mod }},
+        });
+        const run_tests = b.addRunArtifact(b.addTest(.{ .root_module = test_mod }));
+        run_tests.setCwd(b.path("../.."));
+        test_step.dependOn(&run_tests.step);
+    }
 }

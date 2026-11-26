@@ -1,0 +1,8 @@
+.{
+    .origin = "xsh@88c37ad:crates/xsh-archive/src/cpio_reader.rs::read_meta",
+    .status = 0,
+    .stdout_hex = "6e6f2d6e756c2066616c73650a6261642d73697a652066616c73650a7472756e63617465642066616c73650a6261642d6d616769632066616c73650a",
+    .stderr_hex = "",
+    .effects = .{
+    },
+}

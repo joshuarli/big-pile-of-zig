@@ -83,6 +83,12 @@ located by `pkg-config`.
 `test-unit -Dmodule=csv` also replays the recorded `tests/xsh-contract/csv`
 cases against `libs/csv`'s streaming API.
 
+`test-unit -Dmodule=cpio` runs the newc and CRC-newc reader and writer tests,
+including short-read streams, corrupted CRC payloads, malformed and truncated
+headers, and a replay of the recorded `tests/xsh-contract/cpio` cases. Those
+cases were recorded from XSH `88c37ad` with `scripts/xsh-oracle.sh`; check them
+with `./scripts/xsh-oracle.sh check tests/xsh-contract/cpio/*`.
+
 `test-unit -Dmodule=ini` runs the donor parser tests, the configured line-limit
 tests (including an over-limit line error) and the recorded
 `tests/xsh-contract/ini` cases against `libs/ini`'s XSH value policy.
