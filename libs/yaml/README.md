@@ -470,6 +470,35 @@ the test that shows yaml.zig holds up. `zig build security` runs them.
 - `tools/compare/run.sh`: rerun the speed table (needs a C and C++
   compiler, Go, Rust and Node).
 
+## XSH policy layer
+
+`yaml.xsh` wraps the donor's parser for the contract at XSH `88c37ad`:
+
+- `decode` reads one document; a second document, a `%YAML` directive other
+  than 1.2, a custom or timestamp tag, a non-string key, an integer outside
+  `i64`, a duplicate key, a merge conflict, an alias cycle or an alias replay
+  past 10,000 nodes fails. `!!binary` yields bytes; `!!bool`, `!!str` and the
+  core schema's other tags resolve as XSH resolves them.
+- `Stream.next` frames documents from a `std.Io.Reader` using the donor's
+  document-cut rules, so directives, quoted scalars, block scalars and `---`
+  and `...` markers stay with the right document. It holds at most one
+  document plus lookahead under `max_input_bytes`. A malformed document is
+  delivered as an error item after earlier documents, after which the stream
+  stops, matching `codec.decode_all("yaml")`.
+- `encode` writes one document with keys sorted, YAML-1.1-typed strings
+  quoted, and bytes as `!!binary` base64. A value this layer cannot represent
+  fails instead of being silently coerced.
+
+Known differences from XSH: diagnostics report XSH's error kinds with this
+parser's wording and coordinates, not XSH's message text; the interpreter's
+path, duration and other non-YAML values have no representation here; and
+cancellation is the caller's reader failing (surfaced as `error.Io`), not an
+interpreter cancellation token.
+
+`./zig build test-unit -Dmodule=yaml` runs these cases and the ported XSH
+cases under `tests/xsh-contract/yaml`. The separate `suite` lane runs
+yaml-test-suite with the donor's empty skip list.
+
 ## License
 
 MIT: see [LICENSE](LICENSE).

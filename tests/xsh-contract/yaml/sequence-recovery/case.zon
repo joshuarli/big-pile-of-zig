@@ -1,0 +1,4 @@
+.{
+    .origin = "tests/xsh/stdlib/codec-sequences.xsh::test_codec_sequences_stop_yaml_and_header_failures",
+    .effects = .{},
+}

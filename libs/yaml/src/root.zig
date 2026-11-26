@@ -85,6 +85,9 @@ pub const Stringification = stringify_mod.Stringification;
 /// Where and why parsing failed: a mark (offset, line and column, from
 /// 0) and a message.
 pub const Diagnostic = @import("Diagnostic.zig");
+/// The XSH policy layer: one-document decode, bounded document streaming and
+/// emission with XSH's tag, key, integer, alias and merge rules.
+pub const xsh = @import("xsh.zig");
 
 test "the module builds and its tests run" {
     try std.testing.expectEqualStrings("1.2.2", spec_version);

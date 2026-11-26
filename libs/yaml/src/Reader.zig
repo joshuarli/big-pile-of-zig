@@ -686,7 +686,8 @@ fn emptyEvent(props: Props) Event {
 /// none.
 inline fn scanProps(r: *Reader) Error!?Props {
     if (r.s.ch(0) != '&' and r.s.ch(0) != '!') return null;
-    return try r.scanSomeProps();
+    const props = try r.scanSomeProps();
+    return props;
 }
 
 fn scanSomeProps(r: *Reader) Error!Props {
@@ -1657,7 +1658,9 @@ const Shown = struct {
     pub fn format(s: Shown, w: *std.Io.Writer) std.Io.Writer.Error!void {
         var line: [256]u8 = undefined;
         var fixed: std.Io.Writer = .fixed(&line);
-        Parser.writeTestEvent(&fixed, s.event) catch {};
+        Parser.writeTestEvent(&fixed, s.event) catch |err| switch (err) {
+            error.WriteFailed => {},
+        };
         const text = std.mem.trimEnd(u8, fixed.buffered(), "\n");
         const a = s.event.start;
         const b = s.event.end;

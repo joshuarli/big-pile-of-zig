@@ -627,7 +627,8 @@ const Builder = struct {
 
     fn buildOptional(b: *Builder, comptime Child: type, src: Src, depth: usize) ParseError!?Child {
         if (isNull(src.head())) return null;
-        return try b.build(Child, src, depth);
+        const child = try b.build(Child, src, depth);
+        return child;
     }
 
     fn buildAlias(b: *Builder, comptime T: type, node: *const Node, depth: usize) ParseError!T {
@@ -756,8 +757,12 @@ const Builder = struct {
         const text = try b.scalarOf(node, "a string");
         if (isNull(node)) return b.fail(node, error.UnexpectedType, "expected a string, found null");
         const sentinel = @typeInfo(T).pointer.sentinel();
-        if (sentinel) |s| return try b.allocator.dupeSentinel(u8, text, s);
-        return try b.allocator.dupe(u8, text);
+        if (sentinel) |s| {
+            const value = try b.allocator.dupeSentinel(u8, text, s);
+            return value;
+        }
+        const value = try b.allocator.dupe(u8, text);
+        return value;
     }
 
     fn buildPointer(b: *Builder, comptime T: type, src: Src, depth: usize) ParseError!T {
@@ -1031,6 +1036,7 @@ const SlotStack = struct {
     fn deinit(s: *SlotStack, gpa: Allocator) void {
         for (s.chunks.items) |chunk| gpa.destroy(chunk);
         s.chunks.deinit(gpa);
+        s.* = undefined;
     }
 };
 

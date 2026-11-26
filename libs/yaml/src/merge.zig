@@ -106,6 +106,7 @@ pub const Pairs = struct {
         p.given.deinit(p.gpa);
         p.set.deinit(p.gpa);
         p.merged.deinit(p.gpa);
+        p.* = undefined;
     }
 
     /// The next pair, or null after the last.

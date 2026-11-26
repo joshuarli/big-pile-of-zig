@@ -17,7 +17,7 @@ pub fn build(b: *std.Build) !void {
         .use_llvm = true,
     });
 
-    for ([_][]const u8{ "examples/all.zig", "test/main.zig", "test/spec.zig", "test/security/security_test.zig" }) |root_file| {
+    for ([_][]const u8{ "examples/all.zig", "test/main.zig", "test/spec.zig", "test/security/security_test.zig", "test/xsh_contract.zig", "test/xsh_policy.zig" }) |root_file| {
         const test_mod = b.createModule(.{
             .root_source_file = b.path(root_file),
             .target = target,

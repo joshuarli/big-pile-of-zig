@@ -673,6 +673,7 @@ const NodeStack = struct {
     fn deinit(s: *NodeStack, gpa: Allocator) void {
         for (s.chunks.items) |chunk| gpa.destroy(chunk);
         s.chunks.deinit(gpa);
+        s.* = undefined;
     }
 };
 

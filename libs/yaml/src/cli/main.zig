@@ -200,7 +200,8 @@ fn wrongOperands(arena: Allocator, command: Command, n: usize) Allocator.Error!?
         .skill => .{ 0, 0, "no file" },
     };
     if (n >= want[0] and n <= want[1]) return null;
-    return try std.fmt.allocPrint(arena, "{t} takes {s}", .{ command, want[2] });
+    const message = try std.fmt.allocPrint(arena, "{t} takes {s}", .{ command, want[2] });
+    return message;
 }
 
 /// Sets the option `name` to `value`; what is wrong with them if they do
@@ -235,7 +236,8 @@ fn setLintOption(arena: Allocator, options: *Options, name: []const u8, value: [
     } else if (std.mem.eql(u8, name, "--max-line")) {
         options.max_line = std.fmt.parseInt(usize, value, 10) catch return "--max-line is a number";
     } else {
-        return try std.fmt.allocPrint(arena, "no option {s}", .{name});
+        const message = try std.fmt.allocPrint(arena, "no option {s}", .{name});
+        return message;
     }
     return null;
 }
@@ -477,7 +479,7 @@ fn reportFinding(f: Finding) void {
     var buffer: [512]u8 = undefined;
     const stderr = std.debug.lockStderr(&buffer);
     defer std.debug.unlockStderr();
-    writeFinding(&stderr.file_writer.interface, f) catch {};
+    _ = writeFinding(&stderr.file_writer.interface, f) catch return;
 }
 
 // Commands
