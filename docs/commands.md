@@ -12,6 +12,8 @@ child process.
 ./zig build test-unit -Dmodule=posix-regex
 ./zig build test-unit -Dmodule=process
 ./zig build test-unit -Dmodule=dirs
+./zig build test-unit -Dmodule=trust
+./zig build --build-file libs/trust/build.zig test-sanitizer
 ./zig build test-xsh-contract
 ./zig build test-component
 ./zig build test-integration
@@ -91,7 +93,13 @@ tests (including an over-limit line error) and the recorded
 cases through strict root-bundle loading and exercises the SPKI block policy,
 Linux root selection and the root-change admission rule. Its deterministic
 case holds an admitted transfer across a root-file change: the next admission
-fails while the transfer that was already admitted completes.
+fails while the transfer that was already admitted completes. On macOS it
+also evaluates a local three-certificate hierarchy through dynamically loaded
+`SecTrust`, proving scoped anchors, hostname policy, SPKI blocking of peer
+certificates only, and that an abandoned verification job is reaped after a
+late executor run. `--build-file libs/trust/build.zig test-sanitizer` reruns
+those macOS and job tests with ThreadSanitizer; on a host without that
+sanitizer the step reports a compile error rather than skipping.
 
 `test-unit` skips `uring` on non-Linux hosts with an explicit message. `fastmem`'s
 Linux-and-llvm-objdump export/dispatch checks live in `libs/fastmem`'s

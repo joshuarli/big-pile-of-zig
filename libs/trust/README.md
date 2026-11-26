@@ -49,8 +49,20 @@ admission.complete();
 
 ## Known differences from XSH
 
-- macOS `SecTrust` verification is BPOZ-61 and is not implemented here. This
-  package covers the Linux and portable selection/verification paths.
+- macOS `SecTrust` verification is provided by `trust.macos.verify` and
+  `trust.secltrust`. It preserves XSH's ordering: admit, apply SPKI blocking to
+  the certificates the peer sent, let the platform decide the chain, then
+  recheck the policy and root snapshot. Native anchors the peer omitted are
+  never inferred, so they are never subject to SPKI blocking. Verification
+  jobs keep their inputs and completion alive after the caller abandons them;
+  the caller owns the deadline and the validation time. Cloak's extra portable
+  checks (pins, transparency, receipt expiry, required policies) are not part
+  of this path. A configured CA file selects XSH's portable root-store path:
+  `macos.verify` returns `ConfiguredRootsUsePortablePath` and
+  `macos.portableRoots` supplies the filtered roots to the TLS verifier. On a
+  non-macOS host `macos.verify` and `secltrust.evaluate` return
+  `SystemTrustUnavailable`; the portable path is explicit and never silently
+  substituted for a platform decision.
 - Zig 0.17 has no global environment accessor. The host passes
   `SSL_CERT_FILE` and `SSL_CERT_DIR` through `Options.environment` or
   `trust.fromEnviron`; XSH reads them itself.
@@ -66,9 +78,13 @@ admission.complete();
 
 ## Evidence
 
-`tests/xsh-contract/trust` holds two cases ported from
-`tests/xsh/stdlib/net_trust.xsh` at XSH `88c37ad` and recorded by
-`scripts/xsh-oracle.sh`. `./zig build test-unit -Dmodule=trust` replays them
-and runs deterministic tests for SPKI blocking, root selection, malformed
-material and the root-change admission rule. The SPKI digest used by those
-tests was checked against OpenSSL for the fixture root.
+`tests/xsh-contract/trust` holds three cases ported from XSH `88c37ad` and
+recorded by `scripts/xsh-oracle.sh`: two from
+`tests/xsh/stdlib/net_trust.xsh` and one covering explanatory text and PEM
+markers from `crates/xsh-net/src/trust.rs`. `./zig build test-unit
+-Dmodule=trust` replays them and runs deterministic tests for SPKI blocking,
+root selection, malformed material, the root-change admission rule, macOS
+SecTrust scoped anchors and name policy, and abandoned-job reaping. The SPKI
+digest used by those tests was checked against OpenSSL for the fixture root.
+`./zig build --build-file libs/trust/build.zig test-sanitizer` reruns the
+macOS and job tests with ThreadSanitizer.
