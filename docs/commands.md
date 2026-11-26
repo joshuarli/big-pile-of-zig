@@ -31,6 +31,7 @@ child process.
 ./zig build export
 ./zig build export-check
 ./scripts/gate.sh M0
+./scripts/verify-ssh-peers.sh
 ./zig build gate
 ./zig build offline-check
 VERIFY_EXECUTION=native ./zig build verify
@@ -114,6 +115,23 @@ certificates only, and that an abandoned verification job is reaped after a
 late executor run. `--build-file libs/trust/build.zig test-sanitizer` reruns
 those macOS and job tests with ThreadSanitizer; on a host without that
 sanitizer the step reports a compile error rather than skipping.
+
+`./scripts/verify-ssh-peers.sh` is the SSH interoperability lane. It builds two
+Docker images from pinned sources — Alpine 3.23 with `openssh-server=10.2_p1-r1`
+and `dropbear=2025.88-r1` — mounts generated Ed25519 fixtures, starts one server
+of each kind on a loopback port, and drives the exported `ssh` module over real
+TCP sockets with `tests/peers/ssh/src/main.zig`. A third fixture served by the
+same binary sends a KEXINIT whose kex name-list contains an empty element; the
+client must reject it with `AlgorithmNegotiationFailed` before authentication.
+The lane records strict handshake, host-key accept/reject, exec, cancellation
+and malformed-peer outcomes with explicit pass and skip counts in
+`.work/tmp/ssh-peers/results.json`; a skipped scenario is never counted as a
+pass. Dropbear ignores `signal` channel requests, so its cancellation case
+records a skip after the client sends one TERM and closes the channel on a
+bounded local budget, while OpenSSH proves the terminal exit-signal path.
+`verify` runs this lane as the named `ssh-peers` lane and records its counts
+alongside the build lanes. The lane needs a reachable Docker daemon; an absent
+daemon is reported as unavailable and fails the lane rather than skipping it.
 
 `test-unit` skips `uring` on non-Linux hosts with an explicit message. `fastmem`'s
 Linux-and-llvm-objdump export/dispatch checks live in `libs/fastmem`'s

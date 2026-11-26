@@ -1,0 +1,10 @@
+.{
+    .name = .ssh_peers,
+    .version = "0.0.0",
+    .fingerprint = 0x274a10aaced66865,
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{
+        .ssh = .{ .path = "../../../libs/ssh" },
+    },
+    .paths = .{ "build.zig", "build.zig.zon", "src" },
+}

@@ -1,0 +1,6 @@
+FROM alpine@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2
+RUN apk add --no-cache openssh-server=10.2_p1-r1
+COPY entry-openssh.sh /usr/local/bin/entry.sh
+RUN chmod 0755 /usr/local/bin/entry.sh
+EXPOSE 22
+ENTRYPOINT ["/usr/local/bin/entry.sh"]
