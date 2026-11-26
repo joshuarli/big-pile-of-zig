@@ -216,7 +216,7 @@ pub const Snap = struct {
         var file_text_updated = try std.ArrayList(u8).initCapacity(arena, file_text.len);
 
         const line_zero_based = snapshot.location.line - 1;
-        const range = snap_range(file_text, line_zero_based);
+        const range = try snap_range(file_text, line_zero_based);
 
         const snapshot_prefix = file_text[0..range.start];
         const snapshot_text = file_text[range.start..range.end];
@@ -233,10 +233,16 @@ pub const Snap = struct {
         }
         try file_text_updated.appendSlice(arena, snapshot_suffix);
 
-        try std.Io.Dir.cwd().writeFile(std.testing.io, .{
-            .sub_path = file_path_relative,
-            .data = file_text_updated.items,
-        });
+        const temp_path = try std.fmt.allocPrint(arena, "{s}.snap-tmp", .{file_path_relative});
+        errdefer std.Io.Dir.cwd().deleteFile(std.testing.io, temp_path) catch {};
+
+        var temp_file: ?std.Io.File = try std.Io.Dir.cwd().createFile(std.testing.io, temp_path, .{});
+        errdefer if (temp_file) |file| file.close(std.testing.io);
+        try temp_file.?.writePositionalAll(std.testing.io, file_text_updated.items, 0);
+        try temp_file.?.sync(std.testing.io);
+        temp_file.?.close(std.testing.io);
+        temp_file = null;
+        try std.Io.Dir.cwd().rename(temp_path, std.Io.Dir.cwd(), file_path_relative, std.testing.io);
 
         std.debug.print("Updated {s}\n", .{file_path_relative});
         return error.SnapUpdated;
@@ -302,24 +308,26 @@ const Range = struct { start: usize, end: usize };
 /// We could make this more robust by using `std.zig.Ast`, but sticking to manual string processing
 /// is simpler, and enforced consistent style of snapshots is a good thing.
 ///
-/// While we expect to find a snapshot after a given line, this is not guaranteed (the file could
-/// have been modified between compilation and running the test), but should be rare enough to
-/// just fail with an assertion.
-fn snap_range(text: []const u8, src_line: u32) Range {
+/// While we expect to find a snapshot after a given line, the file may have changed between
+/// compilation and the test run, so unexpected source content is reported as an error rather
+/// than an assertion failure.
+const SnapRangeError = error{ SourceLineNotFound, MissingSrcCall, MissingSnapshot };
+
+fn snap_range(text: []const u8, src_line: u32) SnapRangeError!Range {
     var offset: usize = 0;
     var line_number: u32 = 0;
 
     var lines = std.mem.splitScalar(u8, text, '\n');
     const snap_start = while (lines.next()) |line| : (line_number += 1) {
         if (line_number == src_line) {
-            assert(std.mem.indexOf(u8, line, "@src()") != null);
+            if (std.mem.indexOf(u8, line, "@src()") == null) return error.MissingSrcCall;
         }
         if (line_number == src_line + 1) {
-            assert(is_multiline_string(line));
+            if (!is_multiline_string(line)) return error.MissingSnapshot;
             break offset;
         }
         offset += line.len + 1; // 1 for \n
-    } else unreachable;
+    } else return error.SourceLineNotFound;
 
     lines = std.mem.splitScalar(u8, text[snap_start..], '\n');
     const snap_end = while (lines.next()) |line| {
@@ -327,7 +335,7 @@ fn snap_range(text: []const u8, src_line: u32) Range {
             break offset;
         }
         offset += line.len + 1; // 1 for \n
-    } else unreachable;
+    } else return error.MissingSnapshot;
 
     return .{ .start = snap_start, .end = snap_end };
 }
