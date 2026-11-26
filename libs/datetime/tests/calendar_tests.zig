@@ -99,6 +99,18 @@ test "duration compact matches XSH widths" {
     }
 }
 
+test "allocation failure during formatting leaves no allocation behind" {
+    var index: usize = 0;
+    while (index < 8) : (index += 1) {
+        var failing = std.testing.FailingAllocator.init(testing.allocator, .{ .fail_index = index });
+        const result = time.format(failing.allocator(), 0, "%F %T.%N %s", true);
+        if (result) |text| testing.allocator.free(text) else |err| {
+            try testing.expectEqual(error.OutOfMemory, err);
+        }
+        try testing.expectEqual(failing.allocated_bytes, failing.freed_bytes);
+    }
+}
+
 test "zeit UTC fields agree with the host UTC adapter" {
     for ([_]i64{ -1, 0, 951_782_400_000_000_000, 1_700_000_000_000_000_000 }) |epoch_ns| {
         const reference = time.utcCalendar(epoch_ns);

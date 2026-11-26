@@ -38,12 +38,15 @@ pub fn clockResolution() Error!i64 {
     return host.clockResolution();
 }
 
-pub fn setTimeZone(name: []const u8) Error!void {
-    return host.setTimeZone(name);
+/// Sets the process `TZ` for host calendar calls. The caller owns `alloc` and
+/// passes the same allocator used for other results in the thread.
+pub fn setTimeZone(alloc: std.mem.Allocator, name: []const u8) Error!void {
+    return host.setTimeZone(alloc, name);
 }
 
-pub fn unsetTimeZone() Error!void {
-    return host.unsetTimeZone();
+/// Best-effort restoration of the host's default zone; see `host.unsetTimeZone`.
+pub fn unsetTimeZone() void {
+    host.unsetTimeZone();
 }
 
 /// Civil date from the `zeit` reference, for the UTC fields of an instant.

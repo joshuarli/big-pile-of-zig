@@ -27,6 +27,7 @@ pub const CalendarError = error{
     FormatContainsNul,
     FormatWidthTooLarge,
     FormatNotRepresentable,
+    TimeZoneUnavailable,
 } || std.mem.Allocator.Error;
 
 fn secondsOf(epoch_ns: i64) i64 {
@@ -338,14 +339,19 @@ pub fn clockResolution() CalendarError!i64 {
     return std.math.add(i64, seconds, resolution.tv_nsec) catch return error.TimestampOutOfRange;
 }
 
-pub fn setTimeZone(name: []const u8) CalendarError!void {
-    const converted = try std.heap.c_allocator.dupeSentinel(u8, name, 0);
-    defer std.heap.c_allocator.free(converted);
-    if (c.setenv("TZ", converted.ptr, 1) != 0) return error.FormatNotRepresentable;
+/// Sets the process `TZ` and refreshes the host's calendar tables. `name` is
+/// copied into a NUL-terminated buffer owned by `alloc`, which may be freed on
+/// return. The caller restores the previous zone explicitly.
+pub fn setTimeZone(alloc: std.mem.Allocator, name: []const u8) CalendarError!void {
+    const converted = try alloc.dupeSentinel(u8, name, 0);
+    defer alloc.free(converted);
+    if (c.setenv("TZ", converted.ptr, 1) != 0) return error.TimeZoneUnavailable;
     c.tzset();
 }
 
-pub fn unsetTimeZone() CalendarError!void {
+/// Best-effort cleanup: a failure to clear `TZ` leaves the last explicit zone
+/// active, and the caller is not told because there is no recovery action.
+pub fn unsetTimeZone() void {
     _ = c.unsetenv("TZ");
     c.tzset();
 }

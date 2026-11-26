@@ -155,8 +155,8 @@ test "XSH duration-epoch case replays" {
 
 test "XSH timezone-dst case replays" {
     const alloc = testing.allocator;
-    try datetime.time.setTimeZone("EST5EDT,M3.2.0,M11.1.0");
-    defer datetime.time.unsetTimeZone() catch {};
+    try datetime.time.setTimeZone(alloc, "EST5EDT,M3.2.0,M11.1.0");
+    defer datetime.time.unsetTimeZone();
     var out: std.Io.Writer.Allocating = .init(alloc);
     defer out.deinit();
     const w = &out.writer;
