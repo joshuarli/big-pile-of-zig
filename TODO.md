@@ -1,7 +1,88 @@
 Prefix: BPOZ
-Next: 73
+Next: 84
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
+
+### BPOZ-73 · P1 · Qualification claims overstate what gates prove; contract-case mapping and negative controls are missing
+
+- **Area:** XSH foundation repair
+- **Where:** docs/roadmap.md; docs/testing.md; scripts/verify.sh; tests/xsh-contract/pilot_test.zig; scripts/gate.sh; .github/workflows
+- **Problem:** Reviewed revision 4626b36e marks M0-M4 done, but implementation presence, contract behavior, independent interoperability, native platform qualification and production approval are conflated. The root test-xsh-contract lane is a pilot; some recorded cases compare a fixed not-run string; capability-limited tests can print not-run and return success; verify has no negative controls proving a broken required behavior fails the gate; GitHub has zero Actions runs and no active workflow.
+- **Recommendation:** Authoritative docs mapping each required contract case to its implementation-driving runner, supported target and required capabilities. Report fixture validation separately from behavior execution. Missing capability produces a real skip/unavailable outcome; a required readiness profile fails if coverage is unavailable. Make aggregate invoke the real contract runners, fail on required cases with no runner or no execution, and add narrow negative controls where a deliberately broken required behavior makes the gate fail. Fix verify accounting so executed work is counted from real runner output; keep unrelated existing failures visible. Add active root automation retaining structured results tied to the exact revision and compiler identity. Do not close on manually printed PASS messages.
+- **Fix with:** architect
+- **Effort:** L
+
+### BPOZ-74 · P1 · Linux rooted-filesystem confinement uses the wrong RESOLVE_BENEATH ABI value
+
+- **Area:** XSH foundation repair
+- **Where:** libs/rootfs/src/confine.zig; libs/rootfs/tests; libs/walk/tests/xsh_contract.zig
+- **Problem:** resolve_beneath is defined as 0x01, but Linux RESOLVE_BENEATH is 0x08 and 0x01 is RESOLVE_NO_XDEV. An executed probe read a canary outside the designated root through an ordinary symlink, so the documented boundary is not enforced.
+- **Recommendation:** Correct the ABI mapping from maintained platform definitions and audit neighboring platform constants. Add regressions for allowed symlinks that stay inside the root and rejected paths whose symlink resolution leaves it. Cover read, write, create and metadata operations, and preserve permission to follow confined symlinks. Regressions must fail against 4626b36e and pass on native Linux.
+- **Fix with:** code
+- **Effort:** M
+
+### BPOZ-75 · P1 · Process deadline does not bound the full exchange and error paths leak worker ownership
+
+- **Area:** XSH foundation repair
+- **Where:** libs/process/src/root.zig; libs/process/tests; tests/gates/M1
+- **Problem:** collect starts a blocking stdin writer thread, checks the timeout while gathering output, then unconditionally joins the writer: a 100 ms timeout with a child that never reads stdin returned after about 2.03 s. Paths after worker creation return without a join while the worker holds a pointer to stack state. M1's process-group and same-child reaper-race claims are not forced by the current schedules.
+- **Recommendation:** Every completion path must settle writer, readers, descriptors, child status and cancellation within a documented cleanup policy. Cover a non-reading child, early pipe closure, concurrent stdout/stderr, cancellation during blocked input, and allocation/setup failure after worker creation; verify descriptor, task and status-owner cleanup. Force actual shared process groups and overlapping same-child ownership races in M1 rather than independent waits on different children.
+- **Fix with:** code
+- **Effort:** L
+
+### BPOZ-76 · P1 · Public Linux netlink entrypoints do not compile and message decoding is unsafe
+
+- **Area:** XSH foundation repair
+- **Where:** libs/sys/src/linux/netlink.zig; libs/sys/tests
+- **Problem:** A consumer calling genericFamilyId does not compile: WOULDBLOCK is not a Linux errno and encodeHeader can return errors outside Socket.request's declared error set. Zig lazy analysis let parser tests pass while the callable API stayed uncompilable. Payloads reference a stack-local buffer, collection stops at the first datagram, truncation is undetected, routeRequest ignores its timeout, generic-netlink attributes are decoded before skipping the header, and aligned multi-message datagrams are rejected with InvalidLength.
+- **Recommendation:** Instantiate and compile supported live entrypoints with the bundled compiler. Fix the errno case and error set, payload ownership, aligned decoding, multipart collection through NLMSG_DONE, sequence/peer validation, truncation, effective deadlines and generic-netlink header handling. Run read-only nlctrl and RTM_GETLINK tests on a capable host; treat PermissionDenied as unavailable, not a protocol result. Extend coverage to syscall wrappers by calling their function bodies, not enumerating declarations.
+- **Fix with:** code
+- **Effort:** L
+
+### BPOZ-77 · P1 · Network runtime retains every completed operation and quiesce is not truthful
+
+- **Area:** XSH foundation repair
+- **Where:** libs/net/src/runtime.zig; libs/net/tests
+- **Problem:** submit allocates an operation and finish only releases admission counters: after 1000 sequential jobs with max_active=1 and max_pending=0, 1000 operations (160 bytes each plus map storage) remain until deinit. quiesce silently returns after a fixed polling interval instead of establishing cleanup.
+- **Recommendation:** Define safe handle retirement and bounded completed-result ownership; reclaim only after work, timers, callbacks and races drain, while preserving repeated waits for handles whose ownership is still valid. Make quiesce establish cleanup or return an explicit incomplete/timeout result. Test many sequential operations with low active/pending limits so storage tracks live or deliberately retained ownership, not total history.
+- **Fix with:** code
+- **Effort:** M
+
+### BPOZ-79 · P1 · TLS 1.2 ChaCha20-Poly1305 uses the wrong nonce construction and protected records are parsed before authentication
+
+- **Area:** XSH foundation repair
+- **Where:** libs/tls/src/tls12/suite.zig; libs/tls/src/tls12/Client.zig; libs/tls/conformance/src/tlsfuzzer_client.py; libs/tls/PRODUCTION_READINESS.md
+- **Problem:** The TLS 1.2 ChaCha implementation uses a four-byte fixed IV, an eight-byte explicit per-record nonce and a matching key block; RFC 7905 requires a 12-byte fixed IV XORed with the padded record sequence number and no explicit nonce. The TLSfuzzer ChaCha case is skipped on a false rationale that blames tlslite-ng, and the readiness document states the RFC requires the implemented construction. After encryption becomes active, alerts and handshake records are still interpreted before authentication and decryption, and affected key-schedule paths omit secret wiping.
+- **Recommendation:** Implement RFC 7905 section 2 with suite-specific key-block sizes and nonce construction, remove the incorrect skip, correct the readiness prose, and require passing independent ChaCha interoperability plus a deterministic record-layout regression. Authenticate, decrypt and advance sequence state for every protected record type before semantic dispatch; cover encrypted close_notify, tampered alerts, protected renegotiation refusal and outbound protected alerts, and correct secret wiping. Do not count a conversation that stops before authenticated closure as proof of closure.
+- **Fix with:** code
+- **Effort:** L
+
+### BPOZ-80 · P1 · SSH strict KEX markers are required on rekey, breaking independent peers
+
+- **Area:** XSH foundation repair
+- **Where:** libs/ssh/src/protocol.zig; libs/ssh/src/client_session.zig; tests/gates/M4; docs/consumer-export.md
+- **Problem:** Negotiation requires strict-KEX markers on every exchange and is reused during rekey. Strict KEX is admitted initially and remains active for the connection; subsequent marker presence or absence must be ignored. OpenSSH removes those markers from its rekey proposal, so an OpenSSH rekey can fail with AlgorithmNegotiationFailed. The M4 gate rekey uses this repository's own client and server, so it cannot detect this.
+- **Recommendation:** Admit strict KEX at initial exchange, retain the negotiated state, and ignore subsequent markers. Preserve initial enforcement and force both client- and peer-initiated rekeys against the pinned independent peers while channel traffic continues. Verify host-key binding, sequence resets, cleanup and command certainty; keep same-implementation rekey as supplementary coverage. Resolve the Debug stack overflow in the gate key-parser path and restore supported safety-mode coverage.
+- **Fix with:** code
+- **Effort:** L
+
+### BPOZ-81 · P1 · Exported production closure is repaired by gates and leaks development dependencies
+
+- **Area:** XSH foundation repair
+- **Where:** scripts/export.py; scripts/gate.sh; libs/compress/build.zig; libs/process/build.zig; docs/consumer-export.md
+- **Problem:** The compression build graph imports donor/aegis but the exporter omits it, so M2 and M3 copy it from the original snapshot before building: the gate proves a patched package works, not the exported one. libs/process unconditionally resolves testingx and registers acceptance wiring, which M1 cannot detect because M1 supplies testingx. Donor notices may be missing from the exported closure.
+- **Recommendation:** Include each package's complete production inputs in the exporter, remove gate-side repairs, remove unconditional development dependency resolution, and audit other packages for the same separation. Use unmodified exports with unrelated and development packages physically absent, deny original-checkout access, use fresh caches and repeat after relocation, exercise paths that require the inputs, and carry every required donor notice into the distribution.
+- **Fix with:** code
+- **Effort:** M
+
+### BPOZ-83 · P1 · Milestone gates require macOS sandbox-exec with no native Linux equivalent or retained CI evidence
+
+- **Area:** XSH foundation repair
+- **Where:** scripts/gate.sh; scripts/verify.sh; scripts/verify-linux-container.sh; docs/testing.md; .github/workflows
+- **Problem:** gate.sh requires macOS sandbox-exec, so Linux cannot complete the required lanes. Linux amd64 under Rosetta kills every zig invocation, leaving emulated records with no executed lanes. There is no active workflow and no retained structured evidence tied to the exact integrated revision.
+- **Recommendation:** Implement Linux isolation equivalent to the macOS gate properties, preserving local peers while denying external access and original-source reads. Run declared required profiles on native Linux x86_64, Linux arm64 and macOS arm64; identify libc/ABI and kernel/filesystem capabilities; keep emulated, cross-compiled, skipped and native execution distinct. Add active root automation retaining results and logs tied to the revision and compiler identity, ensure test/fuzz process failures propagate, and keep unrelated failures visible rather than removing them from coverage.
+- **Fix with:** architect
+- **Effort:** L
 
 ### BPOZ-11 · P2 · The native crypto backend is not qualified for production, and the root still defaults to host libcrypto
 
@@ -47,6 +128,24 @@ Next: 73
 - **Recommendation:** Reproduce the failure with the aggregate under a controlled load, retain the failing relay trace, and repair the test or protocol behavior without removing the packet-loss scenario.
 - **Fix with:** root-cause
 - **Effort:** M
+
+### BPOZ-78 · P2 · JSON readSource silently truncates oversized input and the regex adapter diverges from regex-lite
+
+- **Area:** XSH foundation repair
+- **Where:** libs/json/src/lines.zig; libs/regex/src; libs/regex/README.md; tests/xsh-contract
+- **Problem:** readSource given nullfalse with a four-byte limit returned successful input null instead of reporting the budget violation. The regex adapter documents Unicode class and word-boundary differences from XSH regex-lite and asks callers to restrict patterns, which is not an acceptable compatibility policy.
+- **Recommendation:** Reject oversized input instead of returning a valid prefix; regress the reviewed case plus limit-1, exact limit, limit+1, trailing whitespace and meaningful trailing bytes while preserving the documented error distinction. Repair regex-lite character classes and word boundaries in the adapter, add pinned-XSH observations for non-ASCII digits/letters/whitespace, mixed boundaries and case-insensitive behavior, and keep the compatibility policy inside the adapter.
+- **Fix with:** code
+- **Effort:** M
+
+### BPOZ-82 · P2 · M1 and M3 milestone scenarios do not exercise the contracts their success lines claim
+
+- **Area:** XSH foundation repair
+- **Where:** tests/gates/M1/transformer/src/main.zig; tests/gates/M3/downloader/src/main.zig
+- **Problem:** M1 reads the entire source into memory and decodes a fixed in-memory string, so streaming and backpressure are not exercised. M3 drains the response body before aborting and issues sequential requests, so cancellation with a surviving sibling is not exercised; DNS results, trust admission and a single absolute deadline are not shown to drive the composed transfer. Some recorded sys cases compare a fixed not-run string.
+- **Recommendation:** Make M1 exercise real reader-backed incremental behavior with no consumption at construction, bounded lookahead, first record before EOF, late malformed failure, backpressure and cleanup after early drop. Make M3 feed DNS into the connection, apply trust admission to the actual peer chain, carry one absolute deadline, run overlapping h2 streams and cancel one mid-body while a sibling continues, and verify changed peer identity and partial extraction cleanup. Audit success text against observable assertions and separate disconnected component checks from composed-transfer evidence.
+- **Fix with:** code
+- **Effort:** L
 
 ### BPOZ-15 · P3 · Archive-based consumer route with URL and hash is unverified
 
