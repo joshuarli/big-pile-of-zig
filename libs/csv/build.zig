@@ -1,0 +1,42 @@
+const std = @import("std");
+
+fn developmentMode(b: *std.Build) !bool {
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+        error.FileNotFound => return false,
+        else => return err,
+    };
+    return true;
+}
+
+pub fn build(b: *std.Build) !void {
+    const target = b.standardTargetOptions(.{});
+    const optimize = b.standardOptimizeOption(.{});
+
+    const mod = b.addModule("csv", .{
+        .root_source_file = b.path("src/root.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+
+    if (!(try developmentMode(b))) return;
+
+    const test_step = b.step("test", "Run ported zig_csv tests and recorded XSH table cases");
+
+    const run_module_tests = b.addRunArtifact(b.addTest(.{ .root_module = mod }));
+    test_step.dependOn(&run_module_tests.step);
+
+    for ([_][]const u8{
+        "test/port_test.zig",
+        "test/contract_cases.zig",
+    }) |file| {
+        const test_mod = b.createModule(.{
+            .root_source_file = b.path(file),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{.{ .name = "csv", .module = mod }},
+        });
+        const run_tests = b.addRunArtifact(b.addTest(.{ .root_module = test_mod }));
+        run_tests.setCwd(b.path("../.."));
+        test_step.dependOn(&run_tests.step);
+    }
+}

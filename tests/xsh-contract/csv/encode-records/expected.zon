@@ -1,0 +1,8 @@
+.{
+    .origin = "tests/xsh/stdlib/codec-table.xsh::test_csv_columns_are_ordered_and_exact_for_every_record",
+    .status = 0,
+    .stdout_hex = "622c610a74776f2c6f6e650a666f75722c74687265650a0a74776f2c6f6e650a666f75722c74687265650a0a612c620a6f6e652c74776f0a74687265652c666f75720a0a6f6e652c74776f0a74687265652c666f75720a0a6d697373696e672d636f6c756d6e0a65787472612d636f6c756d6e0a6475706c69636174652d636f6c756d6e730a",
+    .stderr_hex = "",
+    .effects = .{
+    },
+}

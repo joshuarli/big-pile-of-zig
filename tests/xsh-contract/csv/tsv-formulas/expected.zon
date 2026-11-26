@@ -1,0 +1,8 @@
+.{
+    .origin = "tests/xsh/stdlib/codec-table.xsh::test_csv_formula_escaping_is_opt_in_and_tsv_uses_its_preset",
+    .status = 0,
+    .stdout_hex = "76616c75650a3d312b320a0a76616c75650a22273d312b32220a0a5b7b226e616d65223a22416461222c2276616c7565223a22785c7479227d5d0a5b7b226e616d65223a22416461222c2276616c7565223a6e756c6c7d5d0a6e616d650976616c75650a41646109785c74790a0a",
+    .stderr_hex = "",
+    .effects = .{
+    },
+}
