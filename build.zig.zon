@@ -5,6 +5,7 @@
     .minimum_zig_version = "0.17.1",
     .dependencies = .{
         .aho_corasick = .{ .path = "libs/aho-corasick" },
+        .archive = .{ .path = "libs/archive" },
         .bencode = .{ .path = "libs/bencode" },
         .cli = .{ .path = "libs/cli" },
         .compress = .{ .path = "libs/compress" },

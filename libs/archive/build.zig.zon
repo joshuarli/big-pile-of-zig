@@ -1,0 +1,21 @@
+.{
+    .name = .archive,
+    .version = "0.1.0",
+    .fingerprint = 0xd5fc5d9c56a68cdb,
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{
+        .testingx = .{
+            .path = "../testingx",
+            .lazy = true,
+        },
+    },
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+        "test",
+        "testdata",
+        "LICENSE",
+        "README.md",
+    },
+}

@@ -18,6 +18,7 @@ pub const Package = struct {
 
 pub const packages = [_]Package{
     .{ .name = "aho-corasick", .dependency = "aho_corasick", .module = "aho-corasick", .bench = .portable },
+    .{ .name = "archive", .dependency = "archive", .module = "archive" },
     .{ .name = "bencode", .dependency = "bencode", .module = "bencode" },
     .{ .name = "cli", .dependency = "cli", .module = "cli" },
     .{ .name = "compress", .dependency = "compress", .module = "compress", .bench = .portable },
