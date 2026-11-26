@@ -174,15 +174,6 @@ Next: 73
 - **Fix with:** none
 - **Effort:** L
 
-### BPOZ-70 · P3 · SSH command execution lacks XSH's submission, poisoning and cancellation semantics
-
-- **Area:** XSH campaign M4
-- **Where:** xsh@88c37ad:docs/ssh.md; xsh@88c37ad:tests/xsh/ssh-exec.xsh; xsh@88c37ad:tests/xsh/ssh-session.xsh; xsh@88c37ad:tests/xsh/ssh-connect.xsh
-- **Problem:** XSH runs one command per session over reusable connections, distinguishes not-submitted from submitted, never replays, poisons uncertain sessions, sends remote termination on cancel with bounded cleanup and bounds captures. sshz's exec flow is automatic and singular.
-- **Recommendation:** Add a per-channel exec API to libs/ssh with submission state, poisoning, remote TERM on cancellation, bounded cleanup, duplex I/O with window backpressure and bounded capture. Acceptance: a connection dropped right after submission reports submitted and poisons the session; a cancelled command sends a signal request; ported ssh cases pass.
-- **Fix with:** reference-parity
-- **Effort:** L
-
 ### BPOZ-71 · P3 · No SSH interoperability lane runs against real peers
 
 - **Area:** XSH campaign M4
