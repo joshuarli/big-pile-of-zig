@@ -76,3 +76,4 @@ expect_status passed 0 unrelated-cases-still-pass \
     "$scratch/partial.log"
 
 printf 'negative-controls: 9/9 controls behaved as intended\n'
+"$script_dir/qualification-results-controls.sh"

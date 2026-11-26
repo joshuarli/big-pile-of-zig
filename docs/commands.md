@@ -392,13 +392,19 @@ The `dirs` cases under `tests/xsh-contract/dirs` are replayed by
 environment overlay; this makes unset, empty and relative values observable.
 
 `tests/xsh-contract/negative-controls.sh` proves that a missing runner, a fake
-not-run success and an unavailable required capability make qualification fail,
-while legitimate skips and real runner output pass.
+not-run success, an unavailable required capability and a required case absent
+from an otherwise passing module log make qualification fail, while legitimate
+skips and real runner output pass. It also runs
+`tests/xsh-contract/qualification-results-controls.sh`, which synthesizes a
+complete evidence record from the registry and proves the validator rejects an
+unsuccessful top-level exit, a failed required lane, a missing case, a missing
+lane, an unsatisfied case and a zero-work test lane.
 `BPOZ_QUALIFICATION_SEED=missing-runner VERIFY_EXECUTION=native ./zig build verify`
 seeds a required case with no runner into the aggregate and must fail.
 `tests/xsh-contract/qualification-results.sh <results.json>` checks retained
 evidence against the exact `HEAD`, compiler identity, execution attestation,
-fixture count and executed test counts. The root workflow
+the exact registry case set, the exact required lane set and executed test
+counts. The root workflow
 `.github/workflows/qualification.yml` runs the required lanes, retains the
 results and logs as a revision-named artifact, and records environment-limited
 verify lanes without claiming platform or production qualification.

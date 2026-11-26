@@ -38,7 +38,11 @@ native-crypto sign-off.
   subtracts lines printed as `not-run (...)`; build-summary lines of the form
   `+- run test N pass (M total)` and `N of M tests passed` are counted as well.
   A log that prints not-run and still returns success therefore contributes zero
-  executed work and fails a required case.
+  executed work and fails a required case. In addition, every replay test emits
+  `xsh-contract: case <case> pass` only after its case's assertions succeed, and
+  `case-status` requires that exact line for a behavior case. A module with
+  other passing tests but a missing or skipped required case is reported
+  `case-not-executed`, not `passed`.
 - **Independent interoperability and native qualification** are separate named
   lanes, not derived from the fixture or behavior tables. See
   `docs/testing.md` for the SSH peer, TLS conformance and Linux container lanes.

@@ -65,6 +65,6 @@ expect_validator 1 failed-required-lane '.lanes[0].status = "failed" | .lanes[0]
 expect_validator 1 missing-required-case 'del(.qualification.cases[0])'
 expect_validator 1 missing-required-lane 'del(.lanes[0])'
 expect_validator 1 unsatisfied-case '.qualification.cases[0].satisfied = false'
-expect_validator 1 zero-work-test-lane '.lanes[1].executed_count = 0'
+expect_validator 1 zero-work-test-lane '.lanes[0].count_kind = "tests" | .lanes[0].executed_count = 0'
 
 printf 'results-controls: 7/7 validator controls behaved as intended\n'
