@@ -12,15 +12,6 @@ Next: 88
 - **Fix with:** code
 - **Effort:** M
 
-### BPOZ-87 · P1 · M1 supervisor gate hangs on native Linux with an unreaped zombie child
-
-- **Area:** XSH foundation repair
-- **Where:** tests/gates/M1/supervisor/src/main.zig; libs/process/src/root.zig
-- **Problem:** After BPOZ-85 made M1 reach the real gate logic on native linux/arm64, gate-linux profile M1 hung indefinitely in m1-supervisor-gate-consumer. Container ps showed the consumer alive with a child '[sh]' in zombie state and no progress for ~18 minutes. The consumer's shell pipeline is `head -c 1048576 /dev/zero | tr '\0' b >&2 & wait`; the same-child wait/reaper logic changed in BPOZ-75. This blocks native Linux qualification and must not be hidden or removed from coverage.
-- **Recommendation:** Reproduce with a bounded timeout, identify which same-child wait path leaves the zombie unreaped, fix the ownership/reaping or deadline settlement, and prove the full M1 gate completes with explicit pass/fail/skip counts on native linux/arm64 and macOS. Keep the descriptor-pressure, pipeline and reaper-race assertions; do not remove the scenario to get green.
-- **Fix with:** code
-- **Effort:** L
-
 ### BPOZ-11 · P2 · Native crypto technical qualification complete; owner production sign-off pending
 
 - **Area:** XSH campaign M3
