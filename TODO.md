@@ -57,15 +57,6 @@ Next: 73
 - **Fix with:** reference-parity
 - **Effort:** L
 
-### BPOZ-43 · P2 · Ignore-aware lazy directory walking is missing
-
-- **Area:** XSH campaign M1
-- **Where:** xsh@88c37ad:src/modules/fs.rs; xsh@88c37ad:src/modules/fs/scan.rs; xsh@88c37ad:Cargo.toml (laputa-ignore 0.4.33); xsh@88c37ad:tests/xsh/stdlib/path_glob.xsh; dmtrKovalenko/zlob@50335fe:src
-- **Problem:** XSH walks lazily with .gitignore hierarchy, global excludes, .ignore, .fdignore and hidden-file policy over raw-byte paths. Generic glob matching is not enough.
-- **Recommendation:** Create libs/walk from zlob, keeping its LICENSE in the exported paths. Align ignore precedence, ordering, raw paths, case sensitivity and error reporting with XSH and run it over rootfs descriptors. Acceptance: zlob's git differential tests pass, and ported walk and glob cases pass, including a non-UTF-8 name.
-- **Fix with:** reference-parity
-- **Effort:** M
-
 ### BPOZ-50 · P2 · No external conformance drivers run the same checks against Rust XSH and Zig consumers
 
 - **Area:** XSH campaign M1
