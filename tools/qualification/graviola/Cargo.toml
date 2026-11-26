@@ -2,10 +2,7 @@
 resolver = "2"
 members = [
   "graviola",
-  "graviola-bench",
-  "graviola-cpuid",
-  "rustls-graviola",
-  "fuzz"
+  "graviola-bench"
 ]
 
 [profile.bench]
