@@ -1,0 +1,9 @@
+.{
+    .origin = "tests/xsh/stdlib/fs_root_write_atomic.xsh::test_write_atomic_regular_or_absent_names_what_it_refuses",
+    .status = 0,
+    .stdout_hex = "74776f0a726566757365640a726566757365640a340a",
+    .stderr_hex = "",
+    .effects = .{
+        .{ .path = "effects/observed.txt", .content_hex = "74776f0a6f7574736964650a726566757365640a726566757365640a340a" },
+    },
+}

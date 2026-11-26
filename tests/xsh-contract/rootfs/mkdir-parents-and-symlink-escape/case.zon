@@ -1,0 +1,6 @@
+.{
+    .origin = "tests/xsh/stdlib/fs_root_methods.xsh::test_fs_root_mkdir_with_parents_accepts_an_existing_directory_only",
+    .effects = .{
+        "effects/observed.txt",
+    },
+}
