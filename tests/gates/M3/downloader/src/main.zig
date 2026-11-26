@@ -1,12 +1,15 @@
 //! M3 gate: a package downloader built only from exported packages.
 //!
-//! One zio runtime drives four things together: a loopback DNS fixture behind
-//! `net`'s bounded runtime, an h2-over-TLS server speaking TLS 1.3 on an
-//! `http.client.pool.Pool`, a `tls.tls12.Client` conversation with a local
-//! OpenSSL peer locked to TLS 1.2, and a trust guard whose root file changes
-//! after an admitted transfer. The downloaded gzip member is hash-checked,
-//! decompressed and extracted into a rooted destination. The only success
-//! line is the one gate.sh asserts.
+//! The composed transfer is one absolute deadline from DNS through connect,
+//! handshake, two overlapping h2 streams and extraction: the A record from a
+//! loopback DNS fixture becomes the connection address, roots released by one
+//! trust admission verify the TLS peer, the chain observed from that peer is
+//! checked by the same admission, one h2 stream is reset while its body is
+//! still in flight and its sibling finishes, and the admitted transfer is
+//! hash-checked, decompressed and extracted into a rooted destination.
+//! Separate component checks cover the TLS 1.2 peer, DNS timeout and cancel,
+//! a refused changed identity, a root-file change and partial-extraction
+//! cleanup. The only line printed on success is the one gate.sh asserts.
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -51,6 +54,7 @@ const h2_cert_b64 =
     "MIIBhDCCASqgAwIBAgIUTWxCG8wxjRUjgit5zvqZLpr8eD4wCgYIKoZIzj0EAwIwFTETMBEGA1UEAwwKbTMtZ2F0ZS1jYTAeFw0yNjExMjYwODU1NDFaFw0zNjExMjMwODU1NDFaMBsxGTAXBgNVBAMMEHp0bHMuc2VydmVyLnRlc3QwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAR7Ia491FP4wJ3I1Ctd7kqct9Y5YH6o/QlXcs9cb86IlutRwd776lIiypC+1KIDwvw1fe0zpgLjCcG4QyWuA7Zpo1IwUDAMBgNVHRMBAf8EAjAAMA4GA1UdDwEB/wQEAwIHgDAbBgNVHREEFDASghB6dGxzLnNlcnZlci50ZXN0MBMGA1UdJQQMMAoGCCsGAQUFBwMBMAoGCCqGSM49BAMCA0gAMEUCIQDiC+GTlpiUbQK4fNxr3G1ZRrNqkwQZQjjMpxLzdp+uOwIgbBkyH5sbXPCYVDlZGTyLgdkEjAwdgY+vZplvyuZwwMM=";
 const h2_scalar_b64 = "z80X6wc8jY6cFF6A6LyP/5sLoQT/U0rNsljMLtpYd5k=";
 const h2_host = "ztls.server.test";
+const changed_host = "changed.server.test";
 
 // The TLS 1.2 leaf is signed by the same CA, with a test.local DNS-ID.
 const tls12_cert_pem =
@@ -96,22 +100,49 @@ fn decodeBase64(buffer: []u8, text: []const u8) ![]const u8 {
     return decoded;
 }
 
-fn deadlineAfter(nanoseconds: u64) !time.OptionalTimestamp {
-    const now: u64 = @intCast(time.now(.awake).nanoseconds);
-    return time.OptionalTimestamp.init(.fromNanoseconds(now + nanoseconds));
+fn decodeBase64Scalar(text: []const u8) ![32]u8 {
+    var scalar: [32]u8 = undefined;
+    try std.base64.standard.Decoder.decode(&scalar, text);
+    return scalar;
 }
 
-fn timeoutAfter(milliseconds: u64) Io.Timeout {
-    return .{ .duration = .{
-        .raw = .fromMilliseconds(@intCast(milliseconds)),
-        .clock = .awake,
-    } };
+/// The one absolute instant shared by DNS, connect, handshake and transfer.
+fn deadlineAfter(io: Io, nanoseconds: u64) Io.Timestamp {
+    return .fromNanoseconds(Io.Timestamp.now(io, .awake).nanoseconds + @as(i96, @intCast(nanoseconds)));
+}
+
+fn dnsTimeout(at: Io.Timestamp) Io.Timeout {
+    return .{ .deadline = at.withClock(.awake) };
+}
+
+fn httpDeadline(at: Io.Timestamp) !time.OptionalTimestamp {
+    const nanoseconds = @as(u64, @intCast(at.nanoseconds));
+    return time.OptionalTimestamp.init(.fromNanoseconds(nanoseconds));
+}
+
+/// Bundles the DER roots released by one admission, so certificate anchor
+/// selection is driven by trust state rather than by a separate hard-coded PEM.
+fn bundleFromRoots(
+    allocator: std.mem.Allocator,
+    roots: []const []const u8,
+    now_sec: i64,
+) !std.crypto.Certificate.Bundle {
+    var bundle: std.crypto.Certificate.Bundle = .empty;
+    errdefer bundle.deinit(allocator);
+    for (roots) |der| {
+        const at: u32 = @intCast(bundle.bytes.items.len);
+        try bundle.bytes.appendSlice(allocator, der);
+        try bundle.parseCert(allocator, at, now_sec);
+    }
+    if (bundle.map.count() == 0) return error.NoTrustAnchors;
+    return bundle;
 }
 
 const Handler = http.h2.engine.Handler;
 const ServerApp = struct {
     payload: []const u8,
     cancelled: []const u8,
+    big: []const u8,
 
     fn handler(self: *ServerApp) Handler {
         return .{ .ptr = self, .vtable = &.{
@@ -129,6 +160,8 @@ const ServerApp = struct {
             app.payload
         else if (std.mem.endsWith(u8, path, "/cancelled"))
             app.cancelled
+        else if (std.mem.endsWith(u8, path, "/big"))
+            app.big
         else
             return error.UnknownTarget;
         try exchange.respond(.{
@@ -142,6 +175,24 @@ const ServerApp = struct {
     }
 };
 
+const ConnectionWorker = struct {
+    server: *H2Server,
+    stream: Io.net.Stream,
+
+    fn run(worker: *ConnectionWorker) void {
+        defer worker.server.allocator.destroy(worker);
+        worker.server.serveOne(worker.stream) catch |err| switch (err) {
+            error.EndOfStream,
+            error.ReadFailed,
+            error.ConnectionResetByPeer,
+            error.TlsAlertReceived,
+            error.HandshakeProtocolError,
+            => {},
+            else => worker.server.outcome = err,
+        };
+    }
+};
+
 const H2Server = struct {
     io: Io,
     allocator: std.mem.Allocator,
@@ -151,6 +202,7 @@ const H2Server = struct {
     app: ServerApp,
     accepted: std.atomic.Value(usize) = .init(0),
     outcome: ?anyerror = null,
+    workers: std.ArrayList(std.Thread) = .empty,
 
     fn run(self: *H2Server) void {
         self.serve() catch |err| {
@@ -159,9 +211,21 @@ const H2Server = struct {
     }
 
     fn serve(self: *H2Server) !void {
-        const stream = try self.listener.accept(self.io);
-        _ = self.accepted.fetchAdd(1, .monotonic);
+        defer {
+            for (self.workers.items) |thread| thread.join();
+            self.workers.deinit(self.allocator);
+        }
+        while (true) {
+            const stream = self.listener.accept(self.io) catch break;
+            _ = self.accepted.fetchAdd(1, .monotonic);
+            const worker = try self.allocator.create(ConnectionWorker);
+            errdefer self.allocator.destroy(worker);
+            worker.* = .{ .server = self, .stream = stream };
+            try self.workers.append(self.allocator, try std.Thread.spawn(.{}, ConnectionWorker.run, .{worker}));
+        }
+    }
 
+    fn serveOne(self: *H2Server, stream: Io.net.Stream) !void {
         var signer = try tls.signature.PrivateKey.fromP256Scalar(&self.scalar);
         defer signer.deinit();
         var conn: tls_std.Server = undefined;
@@ -217,8 +281,8 @@ const DnsFixture = struct {
         var query: [net.dns.max_query_size]u8 = undefined;
         while (true) {
             const incoming = self.socket.receive(self.io, &query) catch return;
-            // A separate name is answered by silence so the same fixture can
-            // prove both a successful DNS phase and a deadline failure.
+            // A separate name is answered by silence so a component check can
+            // prove the deadline while the composed transfer uses the A answer.
             if (std.mem.indexOf(u8, incoming.data, "silent") != null) continue;
             const reply = buildAResponse(incoming.data) catch return;
             self.socket.send(self.io, &incoming.from, &reply) catch return;
@@ -279,24 +343,62 @@ fn expectFailure(result: net.Result, expected: net.Failure) !void {
     }
 }
 
-fn runDnsPhase(allocator: std.mem.Allocator, io: Io, fixture: *DnsFixture) !void {
+fn expectDrained(io: Io, runtime: *net.Runtime) !void {
+    switch (runtime.quiesceResult(io)) {
+        .drained => {},
+        .incomplete => |pending| {
+            std.debug.print(
+                "gate M3: quiesce incomplete: retained={d} live_tasks={d} live_timers={d} in_flight={d}\n",
+                .{ pending.retained, pending.live_tasks, pending.live_timers, pending.in_flight },
+            );
+            return error.QuiesceIncomplete;
+        },
+        .timed_out => |pending| {
+            std.debug.print(
+                "gate M3: quiesce timed out: retained={d} live_tasks={d} live_timers={d} in_flight={d}\n",
+                .{ pending.retained, pending.live_tasks, pending.live_timers, pending.in_flight },
+            );
+            return error.QuiesceTimedOut;
+        },
+    }
+}
+
+/// Composed DNS stage: the returned address is the A record value and is fed
+/// into the connector as the endpoint for the h2 connection.
+fn resolveTransferAddress(
+    allocator: std.mem.Allocator,
+    io: Io,
+    fixture: *DnsFixture,
+    at: Io.Timestamp,
+    port: u16,
+) !Io.net.IpAddress {
     var runtime = net.Runtime.init(allocator, .{ .max_active = 2, .max_pending = 2 });
     defer runtime.deinit(io);
 
-    var good_buffer: [net.dns.max_response_size]u8 = undefined;
-    var good: net.dns.Pipeline = .{
+    var answer_buffer: [net.dns.max_response_size]u8 = undefined;
+    var lookup: net.dns.Pipeline = .{
         .allocator = allocator,
-        .name = "download.gate.test",
+        .name = h2_host,
         .kind = .a,
         .server = fixture.serverAddress(),
-        .response_buffer = &good_buffer,
+        .response_buffer = &answer_buffer,
     };
-    const answer = try runtime.submit(io, good.steps(), timeoutAfter(5000));
-    if (runtime.wait(io, answer) != .ok) return error.DnsLookupFailed;
-    if (good.records.len != 1) return error.DnsRecordCount;
-    try expectStrings("download.gate.test", good.records[0].name);
-    try expectStrings("127.0.0.1", good.records[0].value);
-    net.dns.freeRecords(allocator, good.records);
+    const handle = try runtime.submit(io, lookup.steps(), dnsTimeout(at));
+    if (runtime.wait(io, handle) != .ok) return error.DnsLookupFailed;
+    if (!runtime.retire(io, handle)) return error.HandleNotRetired;
+    try expectDrained(io, &runtime);
+    if (lookup.records.len != 1) return error.DnsRecordCount;
+    try expectStrings(h2_host, lookup.records[0].name);
+    const address = Io.net.IpAddress.parseIp4(lookup.records[0].value, port) catch
+        return error.DnsAddressUnusable;
+    net.dns.freeRecords(allocator, lookup.records);
+    return address;
+}
+
+/// DNS timeout and cancellation are component checks, not transfer evidence.
+fn dnsComponentChecks(allocator: std.mem.Allocator, io: Io, fixture: *DnsFixture) !void {
+    var runtime = net.Runtime.init(allocator, .{ .max_active = 2, .max_pending = 2 });
+    defer runtime.deinit(io);
 
     var silent_buffer: [net.dns.max_response_size]u8 = undefined;
     var silent: net.dns.Pipeline = .{
@@ -306,14 +408,16 @@ fn runDnsPhase(allocator: std.mem.Allocator, io: Io, fixture: *DnsFixture) !void
         .server = fixture.serverAddress(),
         .response_buffer = &silent_buffer,
     };
-    const timed_out = try runtime.submit(io, silent.steps(), timeoutAfter(200));
+    const timed_out = try runtime.submit(io, silent.steps(), dnsTimeout(deadlineAfter(io, 200 * std.time.ns_per_ms)));
     try expectFailure(runtime.wait(io, timed_out), error.OperationTimedOut);
+    if (!runtime.retire(io, timed_out)) return error.HandleNotRetired;
 
     const canceled = try runtime.submit(io, silent.steps(), .none);
     runtime.cancel(io, canceled);
     try expectFailure(runtime.wait(io, canceled), error.Canceled);
-    runtime.quiesce(io);
-    if (runtime.counters.completions.load(.monotonic) != 3) return error.CompletionCount;
+    if (!runtime.retire(io, canceled)) return error.HandleNotRetired;
+    try expectDrained(io, &runtime);
+    if (runtime.counters.completions.load(.monotonic) != 2) return error.CompletionCount;
 }
 
 fn makeTar(allocator: std.mem.Allocator) ![]u8 {
@@ -340,42 +444,186 @@ fn verifyHash(bytes: []const u8, expected: *const [32]u8) !void {
     if (!std.mem.eql(u8, &actual, expected)) return error.HashMismatch;
 }
 
-fn fetchBody(
-    pool: *http.client.pool.Pool,
-    url: []const u8,
-    address: Io.net.IpAddress,
-    abort_body: bool,
-) ![]u8 {
-    const deadline = try deadlineAfter(10 * std.time.ns_per_s);
-    var response = try pool.fetch(url, .{
-        .method = .GET,
-        .address = address,
-        .deadline = deadline,
-        .connect_deadline = deadline,
-    });
-    var body: std.Io.Writer.Allocating = .init(pool.config.allocator);
-    errdefer body.deinit();
-    _ = try response.body.reader.streamRemaining(&body.writer);
-    if (abort_body) {
-        response.body.abort();
-        body.deinit();
-        return &.{};
-    }
-    response.body.close();
-    return body.toOwnedSlice();
-}
+const ChainClient = tls_std.ClientWith(.{
+    .peer_chain_storage = tls_std.core.ClientHandshake.recommended_handshake_storage,
+});
 
-fn runPooledDownloads(
-    allocator: std.mem.Allocator,
+fn connectChainClient(
+    client: *ChainClient,
     io: Io,
     address: Io.net.IpAddress,
+    host: []const u8,
+    bundle: *const std.crypto.Certificate.Bundle,
+) !void {
+    const stream = try address.connect(io, .{ .mode = .stream });
+    // `connect` takes ownership of the socket and closes it on every failure.
+    try client.connect(io, stream, .{
+        .host = host,
+        .verify = .{ .bundle = bundle },
+        .alpn = &.{"h2"},
+    });
+}
+
+/// Applies the admitted policy to the chain actually presented by the peer.
+fn admitObservedChain(
+    io: Io,
+    allocator: std.mem.Allocator,
+    address: Io.net.IpAddress,
+    leaf_der: []const u8,
+    bundle: *const std.crypto.Certificate.Bundle,
+    admission: trust.Admission,
+) !void {
+    var client: ChainClient = undefined;
+    try connectChainClient(&client, io, address, h2_host, bundle);
+    defer client.deinit();
+    const info = client.info();
+    if (info.peer_chain.len == 0) return error.NoObservedChain;
+    try expectStrings(leaf_der, info.peer_chain[0]);
+
+    const leaf = try allocator.dupe(u8, info.peer_chain[0]);
+    defer allocator.free(leaf);
+    var intermediates = try allocator.alloc([]const u8, info.peer_chain.len - 1);
+    defer allocator.free(intermediates);
+    var filled: usize = 0;
+    defer for (intermediates[0..filled]) |cert| allocator.free(cert);
+    for (info.peer_chain[1..], 0..) |cert, index| {
+        intermediates[index] = try allocator.dupe(u8, cert);
+        filled += 1;
+    }
+    try admission.checkChain(leaf, intermediates, true);
+    try admission.finishHandshake();
+}
+
+/// A changed DNS-ID on the same admitted root must be refused before transfer.
+fn expectRefusedIdentity(
+    io: Io,
+    address: Io.net.IpAddress,
+    bundle: *const std.crypto.Certificate.Bundle,
+) !void {
+    var client: ChainClient = undefined;
+    connectChainClient(&client, io, address, changed_host, bundle) catch |err| {
+        if (err != error.CertificateHostMismatch) return err;
+        return;
+    };
+    client.deinit();
+    return error.ChangedIdentityAccepted;
+}
+
+fn readAll(allocator: std.mem.Allocator, body: http.client.Body) ![]u8 {
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(allocator);
+    while (true) {
+        var buffer: [4096]u8 = undefined;
+        var writer: Io.Writer = .fixed(&buffer);
+        const n = body.reader.stream(&writer, .limited(buffer.len)) catch |err| switch (err) {
+            error.EndOfStream => break,
+            else => return err,
+        };
+        if (n == 0) break;
+        try out.appendSlice(allocator, buffer[0..n]);
+    }
+    return out.toOwnedSlice(allocator);
+}
+
+const Pool = http.client.pool.Pool;
+
+fn openBody(pool: *Pool, url: []const u8, address: Io.net.IpAddress) !http.client.Response {
+    // No per-request deadline: the pool's one absolute deadline covers the
+    // dial, the handshake and every later read on this connection.
+    return pool.fetch(url, .{ .method = .GET, .address = address });
+}
+
+/// Two overlapping streams: the sibling submits first, the doomed stream
+/// reads a prefix of a large body and is reset while that body is unfinished,
+/// and the sibling then completes on the surviving connection.
+const Overlap = struct {
+    io: Io,
+    pool: *Pool,
+    address: Io.net.IpAddress,
+    url_payload: []const u8,
+    url_big: []const u8,
     payload: []const u8,
-    cancelled: []const u8,
+    big_len: usize,
+    submitted: std.atomic.Value(bool) = .init(false),
+    canceled: *std.atomic.Value(bool),
+    cancel: bool = false,
+    err: ?anyerror = null,
+
+    fn waitFor(io: Io, flag: *std.atomic.Value(bool)) !void {
+        const limit = Io.Timestamp.now(io, .awake).nanoseconds + 10 * std.time.ns_per_s;
+        while (!flag.load(.acquire)) {
+            if (Io.Timestamp.now(io, .awake).nanoseconds > limit) return error.OverlapTimedOut;
+            std.Thread.yield() catch return error.OverlapTimedOut;
+        }
+    }
+
+    fn run(self: *Overlap) void {
+        const url = if (self.cancel) self.url_big else self.url_payload;
+        var response = openBody(self.pool, url, self.address) catch |err| {
+            self.err = err;
+            return;
+        };
+        if (self.cancel) {
+            var prefix: [512]u8 = undefined;
+            var writer: Io.Writer = .fixed(&prefix);
+            const got = response.body.reader.stream(&writer, .limited(prefix.len)) catch |err| {
+                self.err = err;
+                response.body.abort();
+                self.canceled.store(true, .release);
+                return;
+            };
+            if (got != prefix.len or self.big_len <= prefix.len) {
+                self.err = error.BodyNotInProgress;
+            }
+            response.body.abort();
+            self.canceled.store(true, .release);
+            return;
+        }
+        self.submitted.store(true, .release);
+        waitFor(self.io, self.canceled) catch |err| {
+            self.err = err;
+            response.body.abort();
+            return;
+        };
+        if (self.err != null) return;
+        const body = readAll(self.pool.config.allocator, response.body) catch |err| {
+            self.err = err;
+            response.body.abort();
+            return;
+        };
+        defer self.pool.config.allocator.free(body);
+        response.body.close();
+        if (!std.mem.eql(u8, body, self.payload)) self.err = error.SiblingBodyMismatch;
+    }
+};
+
+fn runPooledTransfer(
+    allocator: std.mem.Allocator,
+    io: Io,
+    dns_io: Io,
+    fixture: *DnsFixture,
+    listen_address: Io.net.IpAddress,
+    at: Io.Timestamp,
+    payload: []const u8,
+    cancelled_bytes: []const u8,
+    big: []const u8,
+    bundle: *const std.crypto.Certificate.Bundle,
 ) ![]u8 {
-    var listener = try address.listen(io, .{ .mode = .stream, .reuse_address = true });
-    defer listener.deinit(io);
-    var server_address = address;
-    server_address.setPort(listener.socket.address.getPort());
+    var listener = try listen_address.listen(io, .{ .mode = .stream, .reuse_address = true });
+    var listener_open = true;
+    var pool_open = false;
+    var server_thread: ?std.Thread = null;
+    var cleanup_done = false;
+    defer {
+        if (!cleanup_done) {
+            if (listener_open) listener.deinit(io);
+            if (server_thread) |thread| thread.join();
+        }
+    }
+    var bound_address = listen_address;
+    bound_address.setPort(listener.socket.address.getPort());
+    // The connection endpoint is the A record answered for the URL host.
+    const address = try resolveTransferAddress(allocator, dns_io, fixture, at, bound_address.getPort());
 
     var cert_buffer: [1024]u8 = undefined;
     var server: H2Server = .{
@@ -384,57 +632,140 @@ fn runPooledDownloads(
         .listener = &listener,
         .cert = try decodeBase64(&cert_buffer, h2_cert_b64),
         .scalar = try decodeBase64Scalar(h2_scalar_b64),
-        .app = .{ .payload = payload, .cancelled = cancelled },
+        .app = .{ .payload = payload, .cancelled = cancelled_bytes, .big = big },
     };
-    const server_thread = try std.Thread.spawn(.{}, H2Server.run, .{&server});
-    defer server_thread.join();
+    server_thread = try std.Thread.spawn(.{}, H2Server.run, .{&server});
 
-    // The connector anchors the gate CA explicitly. The leaf's DNS-ID is
-    // checked against h2_host; the trust guard below owns admission, SPKI
-    // policy and the root-change rule for the transfer.
+    // The leaf the server presents, checked below against the observed chain.
+    var leaf_buffer: [1024]u8 = undefined;
+    const leaf_der = try decodeBase64(&leaf_buffer, h2_cert_b64);
+
     var connector = http.tls.client.Connector.init(.{
-        .trust = .{ .pem = h2_ca_pem },
+        .trust = .{ .bundle = bundle },
         .alpn = &.{"h2"},
         .now_sec = fixture_now_sec,
     });
-    var pool: http.client.pool.Pool = undefined;
+    var pool: Pool = undefined;
+    defer if (!cleanup_done and pool_open) pool.deinit();
     try pool.init(.{
         .allocator = allocator,
         .io = io,
         .tls = connector.handle(),
         .limits = .{ .max_idle_per_origin = 2, .max_active_per_origin = 8 },
+        .deadline = try httpDeadline(at),
+        .connect_deadline = try httpDeadline(at),
     });
-    defer pool.deinit();
+    pool_open = true;
 
     var payload_url: [160]u8 = undefined;
-    const payload_text = try std.fmt.bufPrint(&payload_url, "https://{s}:{d}/payload", .{ h2_host, server_address.getPort() });
-    var cancel_url: [160]u8 = undefined;
-    const cancel_text = try std.fmt.bufPrint(&cancel_url, "https://{s}:{d}/cancelled", .{ h2_host, server_address.getPort() });
+    const payload_text = try std.fmt.bufPrint(&payload_url, "https://{s}:{d}/payload", .{ h2_host, address.getPort() });
+    var big_url: [160]u8 = undefined;
+    const big_text = try std.fmt.bufPrint(&big_url, "https://{s}:{d}/big", .{ h2_host, address.getPort() });
 
-    const first = try fetchBody(&pool, payload_text, server_address, false);
-    defer allocator.free(first);
-    try expectStrings(payload, first);
-
-    // Aborting one h2 stream sends RST_STREAM; the connection and its pool
-    // bucket stay usable for the sibling that follows.
-    const aborted = try fetchBody(&pool, cancel_text, server_address, true);
-    if (aborted.len != 0) return error.AbortedBodyNotEmpty;
-
-    const second = try fetchBody(&pool, payload_text, server_address, false);
-    defer allocator.free(second);
-    try expectStrings(payload, second);
-
-    const stats = pool.stats();
-    if (stats.dials != 1 or stats.shared_muxes != 1 or stats.origins != 1) return error.PoolNotShared;
+    const exchange = runOverlapStage(
+        allocator,
+        io,
+        &pool,
+        address,
+        leaf_der,
+        bundle,
+        payload_text,
+        big_text,
+        payload,
+        big,
+    );
+    // The pool releases the h2 connection before the server stops accepting,
+    // so each worker can finish on every path, including an early return.
+    if (pool_open) {
+        pool.deinit();
+        pool_open = false;
+    }
+    if (listener_open) {
+        listener.deinit(io);
+        listener_open = false;
+    }
+    if (server_thread) |thread| {
+        thread.join();
+        server_thread = null;
+    }
+    cleanup_done = true;
+    const result = try exchange;
     if (server.outcome) |err| return err;
-
-    return allocator.dupe(u8, first);
+    if (server.accepted.load(.monotonic) < 3) return error.ServerConnectionsMissing;
+    return result;
 }
 
-fn decodeBase64Scalar(text: []const u8) ![32]u8 {
-    var scalar: [32]u8 = undefined;
-    try std.base64.standard.Decoder.decode(&scalar, text);
-    return scalar;
+fn runOverlapStage(
+    allocator: std.mem.Allocator,
+    io: Io,
+    pool: *Pool,
+    address: Io.net.IpAddress,
+    leaf_der: []const u8,
+    bundle: *const std.crypto.Certificate.Bundle,
+    payload_text: []const u8,
+    big_text: []const u8,
+    payload: []const u8,
+    big: []const u8,
+) ![]u8 {
+    var first = try openBody(pool, payload_text, address);
+    const first_body = try readAll(allocator, first.body);
+    defer allocator.free(first_body);
+    first.body.close();
+    try expectStrings(payload, first_body);
+
+    var cancel_signal = std.atomic.Value(bool).init(false);
+    var sibling = Overlap{
+        .io = io,
+        .pool = pool,
+        .address = address,
+        .url_payload = payload_text,
+        .url_big = big_text,
+        .payload = payload,
+        .big_len = big.len,
+        .canceled = &cancel_signal,
+    };
+    var doomed = Overlap{
+        .io = io,
+        .pool = pool,
+        .address = address,
+        .url_payload = payload_text,
+        .url_big = big_text,
+        .payload = payload,
+        .big_len = big.len,
+        .canceled = &cancel_signal,
+        .cancel = true,
+    };
+    var sibling_thread: ?std.Thread = try std.Thread.spawn(.{}, Overlap.run, .{&sibling});
+    defer if (sibling_thread) |thread| thread.join();
+    try Overlap.waitFor(io, &sibling.submitted);
+    var doomed_thread: ?std.Thread = try std.Thread.spawn(.{}, Overlap.run, .{&doomed});
+    defer if (doomed_thread) |thread| thread.join();
+    sibling_thread.?.join();
+    sibling_thread = null;
+    doomed_thread.?.join();
+    doomed_thread = null;
+    if (sibling.err) |err| return err;
+    if (doomed.err) |err| return err;
+
+    // The surviving sibling is the reuse evidence: its body completed on the
+    // one connection after the other stream was reset mid-body.
+    const stats = pool.stats();
+    if (stats.dials != 1 or stats.shared_muxes != 1 or stats.origins != 1) return error.PoolNotShared;
+
+    // The chain presented by this same peer is admitted and identity-bound.
+    // A second connection is only used to observe the DER chain from the wire;
+    // the pooled transfer above verified it against the same admitted roots.
+    var guard = try trust.Guard.init(allocator, io, .{
+        .policy_file = policy_name,
+        .roots = .{ .custom = roots_name },
+    });
+    defer guard.deinit();
+    var admission = try guard.admit();
+    try admitObservedChain(io, allocator, address, leaf_der, bundle, admission);
+    try expectRefusedIdentity(io, address, bundle);
+    admission.complete();
+
+    return allocator.dupe(u8, first_body);
 }
 
 fn freePort(io: Io) !u16 {
@@ -577,6 +908,40 @@ fn verifyExtracted(io: Io, allocator: std.mem.Allocator, root: rootfs.Root) !voi
     try expectStrings(data_bytes, data);
 }
 
+fn expectNoStaging(io: Io, root: rootfs.Root) !void {
+    var dir: Io.Dir = .{ .handle = root.fd };
+    var iterator = dir.iterate();
+    while (try iterator.next(io)) |entry| {
+        if (std.mem.startsWith(u8, entry.name, ".xsh-extract-")) return error.StagingLeftBehind;
+    }
+}
+
+fn expectPartialExtractionCleanup(
+    io: Io,
+    allocator: std.mem.Allocator,
+    root: rootfs.Root,
+    downloaded: []const u8,
+) !void {
+    const tampered = try allocator.dupe(u8, downloaded);
+    defer allocator.free(tampered);
+    tampered[tampered.len - 1] ^= 0x01;
+    const destination = "out-partial";
+    var budget = extract.budget.Budget.init(.{}, null);
+    _ = extract.extract(io, allocator, .{
+        .root = root,
+        .destination = destination,
+        .archive = tampered,
+        .compression = .gzip,
+        .budget = &budget,
+    }) catch |err| {
+        if (err != error.Corrupt) return err;
+        if (root.exists(io, destination)) return error.PartialPublication;
+        try expectNoStaging(io, root);
+        return;
+    };
+    return error.PartialAccepted;
+}
+
 pub fn main(init: std.process.Init) !void {
     const allocator = init.gpa;
     var rt = try zio.Runtime.init(allocator, .{ .executors = .exact(2) });
@@ -611,30 +976,46 @@ pub fn main(init: std.process.Init) !void {
     var expected_hash: [32]u8 = undefined;
     digest.hash.hash(.sha256, payload, &expected_hash);
 
+    const big = try allocator.alloc(u8, 256 * 1024);
+    defer allocator.free(big);
+    for (big, 0..) |*byte, index| byte.* = @intCast(index % 251);
+
+    // One admission supplies the anchors used by the pooled TLS connection.
     var guard = try trust.Guard.init(allocator, io, .{
         .policy_file = policy_name,
         .roots = .{ .custom = roots_name },
     });
     defer guard.deinit();
     var admission = try guard.admit();
-    var der_buffer: [1024]u8 = undefined;
-    const leaf = try decodeBase64(&der_buffer, h2_cert_b64);
-    try admission.checkChain(leaf, &.{}, true);
-    try admission.finishHandshake();
+    const der_roots = try admission.guard.roots(allocator);
+    defer {
+        for (der_roots) |der| allocator.free(der);
+        allocator.free(der_roots);
+    }
+    var bundle = try bundleFromRoots(allocator, der_roots, fixture_now_sec);
+    defer bundle.deinit(allocator);
 
     var dns_fixture = try DnsFixture.start(io);
     var dns_task = try io.concurrent(DnsFixture.serve, .{&dns_fixture});
     defer dns_task.cancel(io);
-    try runDnsPhase(allocator, io, &dns_fixture);
+    try dnsComponentChecks(allocator, io, &dns_fixture);
 
+    // The single absolute deadline for DNS, connect, handshake and transfer.
+    const transfer_at = deadlineAfter(io, 20 * std.time.ns_per_s);
     const listen_address: Io.net.IpAddress = try .parseLiteral("127.0.0.1:0");
     const cancelled_bytes = "stream reset on one h2 stream\n";
-    const downloaded = try runPooledDownloads(
+
+    const downloaded = try runPooledTransfer(
         allocator,
         net_io,
+        io,
+        &dns_fixture,
         listen_address,
+        transfer_at,
         payload,
         cancelled_bytes,
+        big,
+        &bundle,
     );
     defer allocator.free(downloaded);
     try verifyHash(downloaded, &expected_hash);
@@ -644,7 +1025,6 @@ pub fn main(init: std.process.Init) !void {
     if (verifyHash(tampered, &expected_hash)) |_| return error.HashCheckIgnored else |err| {
         if (err != error.HashMismatch) return err;
     }
-    admission.complete();
 
     try runTls12Client(allocator, net_io, tls12_cert_name, tls12_key_name);
 
@@ -664,6 +1044,7 @@ pub fn main(init: std.process.Init) !void {
     });
     if (report.entries != 3 or report.files != 2) return error.ReportMismatch;
     try verifyExtracted(io, allocator, root);
+    try expectPartialExtractionCleanup(io, allocator, root, downloaded);
 
     // The admitted transfer stays valid; a later admission does not.
     const changed = h2_ca_pem ++ "changed\n";

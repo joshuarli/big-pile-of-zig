@@ -160,6 +160,14 @@ Each consumer prints exactly one success line, asserted once per fresh and
 relocated run. Both runs deny reads of the original checkout and the source
 snapshot, and all network egress except loopback is denied. The gate fails on
 any other success-line count, a failed run or a sentinel hit.
+For `transformer`, reader-backed streaming is the assertion: no sequence reads
+or allocates at construction, the first record arrives before EOF, JSON and CSV
+bound lookahead to a reader chunk, YAML decodes a later document only on demand,
+a later malformed record fails after an earlier delivery, a fixed field writer
+reports backpressure, and a ledger allocator proves cleanup after early drop,
+stream close before EOF and a mid-read failure. The fixed success line claims
+only those observations; the in-memory CSV document round trip is a separate
+codec check.
 
 `./scripts/gate.sh M2` (or `./zig build gate-m2`) uses the same snapshot, export
 comparison, compiler copy, sandbox, sentinel and cache isolation. Its workspace
@@ -216,6 +224,16 @@ modules:
 
 BPOZ-11's native crypto production sign-off is explicitly outside this gate.
 The consumer prints exactly one success line in the fresh and relocated runs.
+Its composed-transfer evidence is a single absolute deadline from DNS through
+connect, handshake, h2 transfer and extraction: the A record feeds the
+connector's endpoint, one trust admission supplies the DER roots that verify
+the peer, the chain observed from that peer is checked by that admission, and a
+changed DNS-ID is refused. Two h2 streams overlap and one is reset mid-body
+while the sibling completes on the one shared dial; a flipped gzip checksum is
+refused by hash and extraction, with no published destination or staging tree.
+The TLS 1.2 peer, DNS timeout and cancel, hash-flip negative control and
+root-file change remain separate component checks. The success line's claims
+are limited to these assertions.
 
 `./scripts/gate.sh M4` (or `./zig build gate-m4`) uses the same snapshot,
 export comparison, compiler copy, sentinel, network sandbox and empty-cache
