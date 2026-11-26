@@ -1,0 +1,8 @@
+.{
+    .origin = "tests/xsh/stdlib/net.xsh::test_net_transport_rejects_invalid_shapes",
+    .status = 0,
+    .stdout_hex = "736368656d652072656675736564206265666f726520646e730a6e656761746976652069646c6520636170616369747920726566757365640a7a65726f2069646c652074696d656f757420726566757365640a",
+    .stderr_hex = "",
+    .effects = .{
+    },
+}

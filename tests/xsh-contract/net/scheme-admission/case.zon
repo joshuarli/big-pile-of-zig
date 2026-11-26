@@ -1,0 +1,4 @@
+.{
+    .origin = "tests/xsh/stdlib/net.xsh::test_net_transport_rejects_invalid_shapes",
+    .effects = .{},
+}

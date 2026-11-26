@@ -17,6 +17,7 @@ child process.
 ./zig build --build-file libs/trust/build.zig test-sanitizer
 ./zig build test-unit -Dmodule=patch
 ./zig build test-unit -Dmodule=datetime
+./zig build test-unit -Dmodule=net
 ./zig build test-xsh-contract
 ./zig build test-component
 ./zig build test-integration
@@ -242,6 +243,14 @@ journal fault site and checks recovery after each one.
 The process cases under `tests/xsh-contract/process/` are recorded from the
 same baseline and replayed by `./zig build test-unit -Dmodule=process`.
 `process` has dependency edges to `zio` and `testingx`.
+
+`test-unit -Dmodule=net` replays the recorded `tests/xsh-contract/net` cases
+against the bounded runtime: scheme and pool admission are refused before DNS
+and the deadline is expressed in milliseconds. The same lane runs the ported
+zurl read-bound tests and the phase deadlines, bounds, cancellation, cleanup
+counter and loopback TCP cases. Check the committed observations with
+`./scripts/xsh-oracle.sh check tests/xsh-contract/net/*`. `net` has dependency
+edges to `zio` and `testingx`.
 
 ## External conformance drivers
 
