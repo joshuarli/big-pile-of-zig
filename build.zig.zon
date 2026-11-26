@@ -16,6 +16,7 @@
         .html = .{ .path = "libs/html" },
         .http = .{ .path = "libs/http" },
         .image = .{ .path = "libs/image" },
+        .json = .{ .path = "libs/json" },
         .json5 = .{ .path = "libs/json5" },
         .metrics = .{ .path = "libs/metrics" },
         .pg = .{ .path = "libs/pg" },

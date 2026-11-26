@@ -1,0 +1,6 @@
+.{
+    .origin = "tests/xsh/stdlib/codec-sequences.xsh::test_codec_sequences_encode_one_table_header_and_preserve_keysets",
+    .effects = .{
+        "effects/encoded.jsonl",
+    },
+}

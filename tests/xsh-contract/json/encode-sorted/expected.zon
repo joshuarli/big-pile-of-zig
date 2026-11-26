@@ -1,0 +1,9 @@
+.{
+    .origin = "tests/xsh/stdlib/json.xsh::test_json_record_keys_are_sorted_in_every_encoder",
+    .status = 0,
+    .stdout_hex = "7b2261223a322c227a223a317d0a",
+    .stderr_hex = "",
+    .effects = .{
+        .{ .path = "effects/encoded.json", .content_hex = "7b2261223a322c227a223a317d0a7b0a20202261223a20322c0a2020227a223a20310a7d0a7b2261223a322c227a223a317d0a7b2261223a322c227a223a317d0a" },
+    },
+}

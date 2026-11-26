@@ -21,6 +21,7 @@ pub const edges = [_]Edge{
         .optional_deps = &.{"quic"},
     },
     .{ .name = "image", .deps = &.{"testingx", "compress"} },
+    .{ .name = "json", .deps = &.{"testingx"} },
     .{ .name = "json5", .deps = &.{"testingx"} },
     .{ .name = "metrics", .deps = &.{"testingx"} },
     .{ .name = "pg", .deps = &.{"testingx", "stdx"} },

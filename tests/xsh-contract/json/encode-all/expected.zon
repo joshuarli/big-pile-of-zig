@@ -1,0 +1,9 @@
+.{
+    .origin = "tests/xsh/stdlib/codec-sequences.xsh::test_codec_sequences_encode_one_table_header_and_preserve_keysets",
+    .status = 0,
+    .stdout_hex = "656e636f6465640a",
+    .stderr_hex = "",
+    .effects = .{
+        .{ .path = "effects/encoded.jsonl", .content_hex = "310a747275650a6e756c6c0a" },
+    },
+}

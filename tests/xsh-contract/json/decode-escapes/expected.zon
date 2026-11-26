@@ -1,0 +1,8 @@
+.{
+    .origin = "tests/xsh/stdlib/json.xsh::test_json_decode_type_patterns_and_public_boundaries",
+    .status = 0,
+    .stdout_hex = "220a610a620ae298830af09d849e0a6e6f74206a736f6e2053796e7461780a",
+    .stderr_hex = "",
+    .effects = .{
+    },
+}
