@@ -1,0 +1,134 @@
+const std = @import("std");
+
+fn developmentMode(b: *std.Build) !bool {
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+        error.FileNotFound => return false,
+        else => return err,
+    };
+    return true;
+}
+
+pub fn build(b: *std.Build) !void {
+    const target = b.standardTargetOptions(.{});
+    const optimize = b.standardOptimizeOption(.{});
+
+    const dirent_mod = b.addModule("dirent", .{
+        .root_source_file = b.path("src/walker/dirent.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+
+    const walker_mod = b.addModule("walker", .{
+        .root_source_file = b.path("src/walker.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "dirent", .module = dirent_mod }},
+    });
+
+    const c_header = b.addTranslateC(.{
+        .root_source_file = b.path("include/zlob.h"),
+        .target = target,
+        .optimize = optimize,
+    });
+    c_header.defineCMacro("__STDC_HOSTED__", "0");
+    const header_mod = c_header.createModule();
+
+    const flags_mod = b.addModule("zlob_flags", .{
+        .root_source_file = b.path("src/flags.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "zlob_header", .module = header_mod }},
+    });
+
+    const core_mod = b.addModule("zlob_core", .{
+        .root_source_file = b.path("src/zlob.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{
+            .{ .name = "walker", .module = walker_mod },
+            .{ .name = "zlob_flags", .module = flags_mod },
+            .{ .name = "dirent", .module = dirent_mod },
+            .{ .name = "zlob_header", .module = header_mod },
+        },
+    });
+
+    const public_mod = b.addModule("zlob", .{
+        .root_source_file = b.path("src/lib.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{
+            .{ .name = "zlob", .module = core_mod },
+            .{ .name = "zlob_flags", .module = flags_mod },
+        },
+    });
+
+    const c_lib_mod = b.addModule("c_lib", .{
+        .root_source_file = b.path("src/c_lib.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{
+            .{ .name = "zlob", .module = core_mod },
+            .{ .name = "zlob_flags", .module = flags_mod },
+            .{ .name = "zlob_header", .module = header_mod },
+        },
+    });
+
+    const test_utils_mod = b.addModule("test_utils", .{
+        .root_source_file = b.path("test/test_utils.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "zlob", .module = public_mod }},
+    });
+
+    const mod = b.addModule("walk", .{
+        .root_source_file = b.path("src/root.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{
+            .{ .name = "zlob", .module = public_mod },
+            .{ .name = "zlob_flags", .module = flags_mod },
+        },
+    });
+
+    if (!(try developmentMode(b))) return;
+
+    const test_step = b.step("test", "Run ported zlob tests and XSH walk contract cases");
+
+    const module_tests = b.addTest(.{ .root_module = mod });
+    test_step.dependOn(&b.addRunArtifact(module_tests).step);
+
+    const test_imports: []const std.Build.Module.Import = &.{
+        .{ .name = "walk", .module = mod },
+        .{ .name = "zlob", .module = public_mod },
+        .{ .name = "zlob_core", .module = core_mod },
+        .{ .name = "c_lib", .module = c_lib_mod },
+        .{ .name = "test_utils", .module = test_utils_mod },
+        .{ .name = "walker", .module = walker_mod },
+        .{ .name = "zlob_flags", .module = flags_mod },
+        .{ .name = "dirent", .module = dirent_mod },
+    };
+
+    for ([_][]const u8{
+        "test/test_basic.zig",
+        "test/test_walk.zig",
+        "test/test_gitignore.zig",
+        "test/test_gitignore_e2e.zig",
+        "test/test_walker_paths.zig",
+        "test/test_path_matcher.zig",
+        "test/test_fnmatch.zig",
+        "src/walker.zig",
+        "src/gitignore.zig",
+        "src/fnmatch.zig",
+        "src/pattern_context.zig",
+    }) |file| {
+        const test_mod = b.createModule(.{
+            .root_source_file = b.path(file),
+            .target = target,
+            .optimize = optimize,
+            .imports = test_imports,
+        });
+        const run = b.addRunArtifact(b.addTest(.{ .root_module = test_mod }));
+        run.setCwd(b.path("."));
+        test_step.dependOn(&run.step);
+    }
+}

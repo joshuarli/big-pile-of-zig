@@ -55,6 +55,7 @@ pub const packages = [_]Package{
     .{ .name = "tracy", .dependency = "tracy", .module = "tracy" },
     .{ .name = "uring", .dependency = "uring", .module = "uring" },
     .{ .name = "utf", .dependency = "utf", .module = "utf" },
+    .{ .name = "walk", .dependency = "walk", .module = "walk" },
     .{ .name = "websocket", .dependency = "websocket", .module = "websocket" },
     .{ .name = "yaml", .dependency = "yaml", .module = "yaml" },
     .{ .name = "ziglint", .dependency = "ziglint", .tier = .tool },

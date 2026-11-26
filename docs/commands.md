@@ -9,6 +9,7 @@ child process.
 ./zig build check
 ./zig build test-unit
 ./zig build test-unit -Dmodule=stdx
+./zig build test-unit -Dmodule=walk
 ./zig build test-unit -Dmodule=posix-regex
 ./zig build test-xsh-contract
 ./zig build test-component

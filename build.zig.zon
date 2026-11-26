@@ -36,6 +36,7 @@
         .tracy = .{ .path = "libs/tracy" },
         .uring = .{ .path = "libs/uring" },
         .utf = .{ .path = "libs/utf" },
+        .walk = .{ .path = "libs/walk" },
         .websocket = .{ .path = "libs/websocket" },
         .yaml = .{ .path = "libs/yaml" },
         .ziglint = .{ .path = "tools/ziglint" },
