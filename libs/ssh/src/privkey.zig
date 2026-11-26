@@ -213,160 +213,170 @@ pub fn decodePrivKey(keydata_ascii: []const u8, passphrase_opt: ?[]const u8, pri
     }
 }
 
+// Each algorithm lives in its own frame. Debug builds do not reuse stack
+// slots across branches, and the composite-key paths hold large post-quantum
+// keypairs; putting every branch in one function overflowed the stack before
+// an Ed25519-only caller reached its much smaller path.
+noinline fn parseMldsa87P384(encbuffer: *BufferReader) PrivKeyError!Key.PrivateKey {
+    const composite_pub = try encbuffer.readU32LenString();
+    var comp_r = BufferReader.init(composite_pub);
+    const mldsa_pub = comp_r.readBytes(Key.Mldsa87.PublicKey.encoded_length) catch return PrivKeyError.BadPrivKey;
+    const sec1 = comp_r.readU32LenString() catch return PrivKeyError.BadPrivKey;
+    if (comp_r.off != comp_r.payload.len or
+        sec1.len != Key.EcdsaP384.PublicKey.uncompressed_sec1_encoded_length or
+        sec1[0] != 0x04)
+    {
+        return PrivKeyError.BadPrivKey;
+    }
+
+    const composite_priv = try encbuffer.readU32LenString();
+    var comp_priv_r = BufferReader.init(composite_priv);
+    const mldsa_seed_slice = comp_priv_r.readBytes(Key.Mldsa87.seed_length) catch return PrivKeyError.BadPrivKey;
+    var mldsa_seed: [Key.Mldsa87.seed_length]u8 = mldsa_seed_slice[0..Key.Mldsa87.seed_length].*;
+    defer crypto.secureZero(u8, &mldsa_seed);
+
+    const secret_mpint = comp_priv_r.readU32LenString() catch return PrivKeyError.BadPrivKey;
+    if (comp_priv_r.off != comp_priv_r.payload.len) return PrivKeyError.BadPrivKey;
+    var ecdsa_scalar = try mpintToFixed(Key.EcdsaP384.SecretKey.encoded_length, secret_mpint);
+    defer crypto.secureZero(u8, &ecdsa_scalar);
+
+    _ = Key.Mldsa87.PublicKey.fromBytes(mldsa_pub[0..Key.Mldsa87.PublicKey.encoded_length].*) catch return PrivKeyError.BadPrivKey;
+    var mldsa_kp = Key.Mldsa87.newKeyFromSeed(&mldsa_seed);
+    defer crypto.secureZero(u8, std.mem.asBytes(&mldsa_kp.sk));
+    if (!std.mem.eql(u8, &mldsa_kp.pk.toBytes(), mldsa_pub)) return PrivKeyError.BadPrivKey;
+
+    _ = Key.EcdsaP384.PublicKey.fromSec1(sec1) catch return PrivKeyError.BadPrivKey;
+    var secret_key = Key.EcdsaP384.SecretKey.fromBytes(ecdsa_scalar) catch return PrivKeyError.BadPrivKey;
+    defer crypto.secureZero(u8, std.mem.asBytes(&secret_key));
+    var keypair = Key.EcdsaP384.KeyPair.fromSecretKey(secret_key) catch return PrivKeyError.BadPrivKey;
+    defer crypto.secureZero(u8, std.mem.asBytes(&keypair));
+    if (!std.mem.eql(u8, &keypair.public_key.toUncompressedSec1(), sec1)) return PrivKeyError.BadPrivKey;
+
+    return .{ .Mldsa87P384 = .{
+        .mldsa_public = mldsa_pub[0..Key.Mldsa87.PublicKey.encoded_length].*,
+        .ecdsa_sec1 = sec1[0..Key.EcdsaP384.PublicKey.uncompressed_sec1_encoded_length].*,
+        .mldsa_seed = mldsa_seed,
+        .ecdsa_scalar = ecdsa_scalar,
+    } };
+}
+
+noinline fn parseMldsa44Ed25519(encbuffer: *BufferReader) PrivKeyError!Key.PrivateKey {
+    const composite_pub = try encbuffer.readU32LenString();
+    if (composite_pub.len != Key.Mldsa44.PublicKey.encoded_length + Key.Ed25519.PublicKey.encoded_length) {
+        return PrivKeyError.BadPrivKey;
+    }
+    const mldsa_pub = composite_pub[0..Key.Mldsa44.PublicKey.encoded_length].*;
+    const ed_pub = composite_pub[Key.Mldsa44.PublicKey.encoded_length..][0..Key.Ed25519.PublicKey.encoded_length].*;
+
+    const composite_priv = try encbuffer.readU32LenString();
+    var comp_priv_r = BufferReader.init(composite_priv);
+    const mldsa_seed_slice = comp_priv_r.readBytes(Key.Mldsa44.seed_length) catch return PrivKeyError.BadPrivKey;
+    var mldsa_seed: [Key.Mldsa44.seed_length]u8 = mldsa_seed_slice[0..Key.Mldsa44.seed_length].*;
+    defer crypto.secureZero(u8, &mldsa_seed);
+
+    const ed_sk = comp_priv_r.readU32LenString() catch return PrivKeyError.BadPrivKey;
+    if (comp_priv_r.off != comp_priv_r.payload.len or ed_sk.len != Key.Ed25519.SecretKey.encoded_length) return PrivKeyError.BadPrivKey;
+    var ed_seed: [Key.Ed25519.KeyPair.seed_length]u8 = ed_sk[0..Key.Ed25519.KeyPair.seed_length].*;
+    defer crypto.secureZero(u8, &ed_seed);
+    if (!std.mem.eql(u8, ed_sk[Key.Ed25519.KeyPair.seed_length..], &ed_pub)) return PrivKeyError.BadPrivKey;
+
+    _ = Key.Mldsa44.PublicKey.fromBytes(mldsa_pub) catch return PrivKeyError.BadPrivKey;
+    var mldsa_kp = Key.Mldsa44.newKeyFromSeed(&mldsa_seed);
+    defer crypto.secureZero(u8, std.mem.asBytes(&mldsa_kp.sk));
+    if (!std.mem.eql(u8, &mldsa_kp.pk.toBytes(), &mldsa_pub)) return PrivKeyError.BadPrivKey;
+
+    _ = Key.Ed25519.PublicKey.fromBytes(ed_pub) catch return PrivKeyError.BadPrivKey;
+    var ed_kp = Key.Ed25519.KeyPair.generateDeterministic(ed_seed) catch return PrivKeyError.BadPrivKey;
+    defer crypto.secureZero(u8, std.mem.asBytes(&ed_kp));
+    if (!std.mem.eql(u8, &ed_kp.public_key.toBytes(), &ed_pub)) return PrivKeyError.BadPrivKey;
+
+    return .{ .Mldsa44Ed25519 = .{
+        .mldsa_public = mldsa_pub,
+        .ed25519_public = ed_pub,
+        .mldsa_seed = mldsa_seed,
+        .ed25519_seed = ed_seed,
+    } };
+}
+
+fn parseEd25519(encbuffer: *BufferReader) PrivKeyError!Key.PrivateKey {
+    const key_blob_pub = try encbuffer.readU32LenString();
+    const key_blob_prv = try encbuffer.readU32LenString();
+    UNSAFE_TRACEDUMP(.Debug, "ed25519 key_blob_pub", .{}, key_blob_pub);
+    UNSAFE_TRACEDUMP(.Debug, "ed25519 key_blob_prv", .{}, key_blob_prv);
+    if (key_blob_pub.len != std.crypto.sign.Ed25519.PublicKey.encoded_length or
+        key_blob_prv.len != std.crypto.sign.Ed25519.SecretKey.encoded_length)
+    {
+        return PrivKeyError.BadPrivKey;
+    }
+    return .{ .Ed25519 = .{
+        .public = key_blob_pub[0..std.crypto.sign.Ed25519.PublicKey.encoded_length].*,
+        .secret = key_blob_prv[0..std.crypto.sign.Ed25519.SecretKey.encoded_length].*,
+    } };
+}
+
+noinline fn parseEcdsaP384(encbuffer: *BufferReader) PrivKeyError!Key.PrivateKey {
+    const curve = try encbuffer.readU32LenString();
+    if (!std.mem.eql(u8, curve, Key.ecdsa_p384_curve_name)) return PrivKeyError.UnsupportedPrivKey;
+    const sec1 = try encbuffer.readU32LenString();
+    if (sec1.len != Key.EcdsaP384.PublicKey.uncompressed_sec1_encoded_length or sec1[0] != 0x04) {
+        return PrivKeyError.BadPrivKey;
+    }
+    const secret_mpint = try encbuffer.readU32LenString();
+    var secret_scalar = try mpintToFixed(Key.EcdsaP384.SecretKey.encoded_length, secret_mpint);
+    defer crypto.secureZero(u8, &secret_scalar);
+    _ = Key.EcdsaP384.PublicKey.fromSec1(sec1) catch return PrivKeyError.BadPrivKey;
+    var secret_key = Key.EcdsaP384.SecretKey.fromBytes(secret_scalar) catch return PrivKeyError.BadPrivKey;
+    defer crypto.secureZero(u8, std.mem.asBytes(&secret_key));
+    var keypair = Key.EcdsaP384.KeyPair.fromSecretKey(secret_key) catch return PrivKeyError.BadPrivKey;
+    defer crypto.secureZero(u8, std.mem.asBytes(&keypair));
+    if (!std.mem.eql(u8, &keypair.public_key.toUncompressedSec1(), sec1)) return PrivKeyError.BadPrivKey;
+    return .{ .EcdsaP384 = .{
+        .public_sec1 = sec1[0..Key.EcdsaP384.PublicKey.uncompressed_sec1_encoded_length].*,
+        .secret_scalar = secret_scalar,
+    } };
+}
+
+noinline fn parseEcdsaP256(encbuffer: *BufferReader) PrivKeyError!Key.PrivateKey {
+    const curve = try encbuffer.readU32LenString();
+    if (!std.mem.eql(u8, curve, Key.ecdsa_p256_curve_name)) return PrivKeyError.UnsupportedPrivKey;
+    const sec1 = try encbuffer.readU32LenString();
+    if (sec1.len != std.crypto.sign.ecdsa.EcdsaP256Sha256.PublicKey.uncompressed_sec1_encoded_length or sec1[0] != 0x04) {
+        return PrivKeyError.BadPrivKey;
+    }
+    const secret_mpint = try encbuffer.readU32LenString();
+    var secret_scalar = try mpintToFixed(std.crypto.sign.ecdsa.EcdsaP256Sha256.SecretKey.encoded_length, secret_mpint);
+    defer crypto.secureZero(u8, &secret_scalar);
+    _ = std.crypto.sign.ecdsa.EcdsaP256Sha256.PublicKey.fromSec1(sec1) catch return PrivKeyError.BadPrivKey;
+    var secret_key = std.crypto.sign.ecdsa.EcdsaP256Sha256.SecretKey.fromBytes(secret_scalar) catch return PrivKeyError.BadPrivKey;
+    defer crypto.secureZero(u8, std.mem.asBytes(&secret_key));
+    var keypair = std.crypto.sign.ecdsa.EcdsaP256Sha256.KeyPair.fromSecretKey(secret_key) catch return PrivKeyError.BadPrivKey;
+    defer crypto.secureZero(u8, std.mem.asBytes(&keypair));
+    if (!std.mem.eql(u8, &keypair.public_key.toUncompressedSec1(), sec1)) return PrivKeyError.BadPrivKey;
+    return .{ .EcdsaP256 = .{
+        .public_sec1 = sec1[0..std.crypto.sign.ecdsa.EcdsaP256Sha256.PublicKey.uncompressed_sec1_encoded_length].*,
+        .secret_scalar = secret_scalar,
+    } };
+}
+
+noinline fn parseRsa(encbuffer: *BufferReader) PrivKeyError!Key.PrivateKey {
+    var private_key: Key.PrivateKey = .{ .Rsa = .{} };
+    errdefer private_key.clear();
+    try private_key.Rsa.n.set(Key.parsePositiveMpint(try encbuffer.readU32LenString(), error.InvalidKeyBlob) catch return PrivKeyError.BadPrivKey);
+    try private_key.Rsa.e.set(Key.parsePositiveMpint(try encbuffer.readU32LenString(), error.InvalidKeyBlob) catch return PrivKeyError.BadPrivKey);
+    try private_key.Rsa.d.set(Key.parsePositiveMpint(try encbuffer.readU32LenString(), error.InvalidKeyBlob) catch return PrivKeyError.BadPrivKey);
+    try private_key.Rsa.iqmp.set(Key.parsePositiveMpint(try encbuffer.readU32LenString(), error.InvalidKeyBlob) catch return PrivKeyError.BadPrivKey);
+    try private_key.Rsa.p.set(Key.parsePositiveMpint(try encbuffer.readU32LenString(), error.InvalidKeyBlob) catch return PrivKeyError.BadPrivKey);
+    try private_key.Rsa.q.set(Key.parsePositiveMpint(try encbuffer.readU32LenString(), error.InvalidKeyBlob) catch return PrivKeyError.BadPrivKey);
+    return private_key;
+}
+
 fn parsePrivateSectionKey(key_algo: []const u8, encbuffer: *BufferReader) PrivKeyError!Key.PrivateKey {
-    if (std.mem.eql(u8, key_algo, Key.mldsa87_p384_name)) {
-        const composite_pub = try encbuffer.readU32LenString();
-        var comp_r = BufferReader.init(composite_pub);
-        const mldsa_pub = comp_r.readBytes(Key.Mldsa87.PublicKey.encoded_length) catch return PrivKeyError.BadPrivKey;
-        const sec1 = comp_r.readU32LenString() catch return PrivKeyError.BadPrivKey;
-        if (comp_r.off != comp_r.payload.len or
-            sec1.len != Key.EcdsaP384.PublicKey.uncompressed_sec1_encoded_length or
-            sec1[0] != 0x04)
-        {
-            return PrivKeyError.BadPrivKey;
-        }
-
-        const composite_priv = try encbuffer.readU32LenString();
-        var comp_priv_r = BufferReader.init(composite_priv);
-        const mldsa_seed_slice = comp_priv_r.readBytes(Key.Mldsa87.seed_length) catch return PrivKeyError.BadPrivKey;
-        var mldsa_seed: [Key.Mldsa87.seed_length]u8 = mldsa_seed_slice[0..Key.Mldsa87.seed_length].*;
-        defer crypto.secureZero(u8, &mldsa_seed);
-
-        const secret_mpint = comp_priv_r.readU32LenString() catch return PrivKeyError.BadPrivKey;
-        if (comp_priv_r.off != comp_priv_r.payload.len) return PrivKeyError.BadPrivKey;
-        var ecdsa_scalar = try mpintToFixed(Key.EcdsaP384.SecretKey.encoded_length, secret_mpint);
-        defer crypto.secureZero(u8, &ecdsa_scalar);
-
-        _ = Key.Mldsa87.PublicKey.fromBytes(mldsa_pub[0..Key.Mldsa87.PublicKey.encoded_length].*) catch return PrivKeyError.BadPrivKey;
-        var mldsa_kp = Key.Mldsa87.newKeyFromSeed(&mldsa_seed);
-        defer crypto.secureZero(u8, std.mem.asBytes(&mldsa_kp.sk));
-        if (!std.mem.eql(u8, &mldsa_kp.pk.toBytes(), mldsa_pub)) return PrivKeyError.BadPrivKey;
-
-        _ = Key.EcdsaP384.PublicKey.fromSec1(sec1) catch return PrivKeyError.BadPrivKey;
-        var secret_key = Key.EcdsaP384.SecretKey.fromBytes(ecdsa_scalar) catch return PrivKeyError.BadPrivKey;
-        defer crypto.secureZero(u8, std.mem.asBytes(&secret_key));
-        var keypair = Key.EcdsaP384.KeyPair.fromSecretKey(secret_key) catch return PrivKeyError.BadPrivKey;
-        defer crypto.secureZero(u8, std.mem.asBytes(&keypair));
-        if (!std.mem.eql(u8, &keypair.public_key.toUncompressedSec1(), sec1)) return PrivKeyError.BadPrivKey;
-
-        return .{ .Mldsa87P384 = .{
-            .mldsa_public = mldsa_pub[0..Key.Mldsa87.PublicKey.encoded_length].*,
-            .ecdsa_sec1 = sec1[0..Key.EcdsaP384.PublicKey.uncompressed_sec1_encoded_length].*,
-            .mldsa_seed = mldsa_seed,
-            .ecdsa_scalar = ecdsa_scalar,
-        } };
-    }
-
-    if (std.mem.eql(u8, key_algo, Key.mldsa44_ed25519_name)) {
-        const composite_pub = try encbuffer.readU32LenString();
-        if (composite_pub.len != Key.Mldsa44.PublicKey.encoded_length + Key.Ed25519.PublicKey.encoded_length) {
-            return PrivKeyError.BadPrivKey;
-        }
-        const mldsa_pub = composite_pub[0..Key.Mldsa44.PublicKey.encoded_length].*;
-        const ed_pub = composite_pub[Key.Mldsa44.PublicKey.encoded_length..][0..Key.Ed25519.PublicKey.encoded_length].*;
-
-        const composite_priv = try encbuffer.readU32LenString();
-        var comp_priv_r = BufferReader.init(composite_priv);
-        const mldsa_seed_slice = comp_priv_r.readBytes(Key.Mldsa44.seed_length) catch return PrivKeyError.BadPrivKey;
-        var mldsa_seed: [Key.Mldsa44.seed_length]u8 = mldsa_seed_slice[0..Key.Mldsa44.seed_length].*;
-        defer crypto.secureZero(u8, &mldsa_seed);
-
-        const ed_sk = comp_priv_r.readU32LenString() catch return PrivKeyError.BadPrivKey;
-        if (comp_priv_r.off != comp_priv_r.payload.len or ed_sk.len != Key.Ed25519.SecretKey.encoded_length) return PrivKeyError.BadPrivKey;
-        var ed_seed: [Key.Ed25519.KeyPair.seed_length]u8 = ed_sk[0..Key.Ed25519.KeyPair.seed_length].*;
-        defer crypto.secureZero(u8, &ed_seed);
-        if (!std.mem.eql(u8, ed_sk[Key.Ed25519.KeyPair.seed_length..], &ed_pub)) return PrivKeyError.BadPrivKey;
-
-        _ = Key.Mldsa44.PublicKey.fromBytes(mldsa_pub) catch return PrivKeyError.BadPrivKey;
-        var mldsa_kp = Key.Mldsa44.newKeyFromSeed(&mldsa_seed);
-        defer crypto.secureZero(u8, std.mem.asBytes(&mldsa_kp.sk));
-        if (!std.mem.eql(u8, &mldsa_kp.pk.toBytes(), &mldsa_pub)) return PrivKeyError.BadPrivKey;
-
-        _ = Key.Ed25519.PublicKey.fromBytes(ed_pub) catch return PrivKeyError.BadPrivKey;
-        var ed_kp = Key.Ed25519.KeyPair.generateDeterministic(ed_seed) catch return PrivKeyError.BadPrivKey;
-        defer crypto.secureZero(u8, std.mem.asBytes(&ed_kp));
-        if (!std.mem.eql(u8, &ed_kp.public_key.toBytes(), &ed_pub)) return PrivKeyError.BadPrivKey;
-
-        return .{ .Mldsa44Ed25519 = .{
-            .mldsa_public = mldsa_pub,
-            .ed25519_public = ed_pub,
-            .mldsa_seed = mldsa_seed,
-            .ed25519_seed = ed_seed,
-        } };
-    }
-
-    if (std.mem.eql(u8, key_algo, Key.ed25519_name)) {
-        const key_blob_pub = try encbuffer.readU32LenString();
-        const key_blob_prv = try encbuffer.readU32LenString();
-        UNSAFE_TRACEDUMP(.Debug, "ed25519 key_blob_pub", .{}, key_blob_pub);
-        UNSAFE_TRACEDUMP(.Debug, "ed25519 key_blob_prv", .{}, key_blob_prv);
-        if (key_blob_pub.len != std.crypto.sign.Ed25519.PublicKey.encoded_length or
-            key_blob_prv.len != std.crypto.sign.Ed25519.SecretKey.encoded_length)
-        {
-            return PrivKeyError.BadPrivKey;
-        }
-        return .{ .Ed25519 = .{
-            .public = key_blob_pub[0..std.crypto.sign.Ed25519.PublicKey.encoded_length].*,
-            .secret = key_blob_prv[0..std.crypto.sign.Ed25519.SecretKey.encoded_length].*,
-        } };
-    }
-
-    if (std.mem.eql(u8, key_algo, Key.ecdsa_p384_name)) {
-        const curve = try encbuffer.readU32LenString();
-        if (!std.mem.eql(u8, curve, Key.ecdsa_p384_curve_name)) return PrivKeyError.UnsupportedPrivKey;
-        const sec1 = try encbuffer.readU32LenString();
-        if (sec1.len != Key.EcdsaP384.PublicKey.uncompressed_sec1_encoded_length or sec1[0] != 0x04) {
-            return PrivKeyError.BadPrivKey;
-        }
-        const secret_mpint = try encbuffer.readU32LenString();
-        var secret_scalar = try mpintToFixed(Key.EcdsaP384.SecretKey.encoded_length, secret_mpint);
-        defer crypto.secureZero(u8, &secret_scalar);
-        _ = Key.EcdsaP384.PublicKey.fromSec1(sec1) catch return PrivKeyError.BadPrivKey;
-        var secret_key = Key.EcdsaP384.SecretKey.fromBytes(secret_scalar) catch return PrivKeyError.BadPrivKey;
-        defer crypto.secureZero(u8, std.mem.asBytes(&secret_key));
-        var keypair = Key.EcdsaP384.KeyPair.fromSecretKey(secret_key) catch return PrivKeyError.BadPrivKey;
-        defer crypto.secureZero(u8, std.mem.asBytes(&keypair));
-        if (!std.mem.eql(u8, &keypair.public_key.toUncompressedSec1(), sec1)) return PrivKeyError.BadPrivKey;
-        return .{ .EcdsaP384 = .{
-            .public_sec1 = sec1[0..Key.EcdsaP384.PublicKey.uncompressed_sec1_encoded_length].*,
-            .secret_scalar = secret_scalar,
-        } };
-    }
-
-    if (std.mem.eql(u8, key_algo, Key.ecdsa_p256_name)) {
-        const curve = try encbuffer.readU32LenString();
-        if (!std.mem.eql(u8, curve, Key.ecdsa_p256_curve_name)) return PrivKeyError.UnsupportedPrivKey;
-        const sec1 = try encbuffer.readU32LenString();
-        if (sec1.len != std.crypto.sign.ecdsa.EcdsaP256Sha256.PublicKey.uncompressed_sec1_encoded_length or sec1[0] != 0x04) {
-            return PrivKeyError.BadPrivKey;
-        }
-        const secret_mpint = try encbuffer.readU32LenString();
-        var secret_scalar = try mpintToFixed(std.crypto.sign.ecdsa.EcdsaP256Sha256.SecretKey.encoded_length, secret_mpint);
-        defer crypto.secureZero(u8, &secret_scalar);
-        _ = std.crypto.sign.ecdsa.EcdsaP256Sha256.PublicKey.fromSec1(sec1) catch return PrivKeyError.BadPrivKey;
-        var secret_key = std.crypto.sign.ecdsa.EcdsaP256Sha256.SecretKey.fromBytes(secret_scalar) catch return PrivKeyError.BadPrivKey;
-        defer crypto.secureZero(u8, std.mem.asBytes(&secret_key));
-        var keypair = std.crypto.sign.ecdsa.EcdsaP256Sha256.KeyPair.fromSecretKey(secret_key) catch return PrivKeyError.BadPrivKey;
-        defer crypto.secureZero(u8, std.mem.asBytes(&keypair));
-        if (!std.mem.eql(u8, &keypair.public_key.toUncompressedSec1(), sec1)) return PrivKeyError.BadPrivKey;
-        return .{ .EcdsaP256 = .{
-            .public_sec1 = sec1[0..std.crypto.sign.ecdsa.EcdsaP256Sha256.PublicKey.uncompressed_sec1_encoded_length].*,
-            .secret_scalar = secret_scalar,
-        } };
-    }
-
-    if (std.mem.eql(u8, key_algo, Key.rsa_key_name)) {
-        var private_key: Key.PrivateKey = .{ .Rsa = .{} };
-        errdefer private_key.clear();
-        try private_key.Rsa.n.set(Key.parsePositiveMpint(try encbuffer.readU32LenString(), error.InvalidKeyBlob) catch return PrivKeyError.BadPrivKey);
-        try private_key.Rsa.e.set(Key.parsePositiveMpint(try encbuffer.readU32LenString(), error.InvalidKeyBlob) catch return PrivKeyError.BadPrivKey);
-        try private_key.Rsa.d.set(Key.parsePositiveMpint(try encbuffer.readU32LenString(), error.InvalidKeyBlob) catch return PrivKeyError.BadPrivKey);
-        try private_key.Rsa.iqmp.set(Key.parsePositiveMpint(try encbuffer.readU32LenString(), error.InvalidKeyBlob) catch return PrivKeyError.BadPrivKey);
-        try private_key.Rsa.p.set(Key.parsePositiveMpint(try encbuffer.readU32LenString(), error.InvalidKeyBlob) catch return PrivKeyError.BadPrivKey);
-        try private_key.Rsa.q.set(Key.parsePositiveMpint(try encbuffer.readU32LenString(), error.InvalidKeyBlob) catch return PrivKeyError.BadPrivKey);
-        return private_key;
-    }
-
+    if (std.mem.eql(u8, key_algo, Key.mldsa87_p384_name)) return parseMldsa87P384(encbuffer);
+    if (std.mem.eql(u8, key_algo, Key.mldsa44_ed25519_name)) return parseMldsa44Ed25519(encbuffer);
+    if (std.mem.eql(u8, key_algo, Key.ed25519_name)) return parseEd25519(encbuffer);
+    if (std.mem.eql(u8, key_algo, Key.ecdsa_p384_name)) return parseEcdsaP384(encbuffer);
+    if (std.mem.eql(u8, key_algo, Key.ecdsa_p256_name)) return parseEcdsaP256(encbuffer);
+    if (std.mem.eql(u8, key_algo, Key.rsa_key_name)) return parseRsa(encbuffer);
     return PrivKeyError.UnsupportedPrivKey;
 }
 

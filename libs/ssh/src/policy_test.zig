@@ -39,21 +39,57 @@ test "a non-strict peer is refused before any keys are installed" {
     const non_strict = peerKexInit(Protocol.kex_algorithms);
     try std.testing.expectError(
         ssh.IoError.AlgorithmNegotiationFailed,
-        Protocol.negotiateAlgorithmsWithLocalOffers(non_strict, .Client, clientOffers()),
+        Protocol.negotiateAlgorithmsWithLocalOffers(non_strict, .Client, clientOffers(), .unestablished),
     );
 
     const wrong_role = peerKexInit("mlkem768x25519-sha256," ++ Protocol.kex_strict_client);
     try std.testing.expectError(
         ssh.IoError.AlgorithmNegotiationFailed,
-        Protocol.negotiateAlgorithmsWithLocalOffers(wrong_role, .Client, clientOffers()),
+        Protocol.negotiateAlgorithmsWithLocalOffers(wrong_role, .Client, clientOffers(), .unestablished),
     );
 
     const strict = peerKexInit("mlkem768x25519-sha256," ++ Protocol.kex_strict_server);
-    const negotiated = try Protocol.negotiateAlgorithmsWithLocalOffers(strict, .Client, clientOffers());
+    const negotiated = try Protocol.negotiateAlgorithmsWithLocalOffers(strict, .Client, clientOffers(), .unestablished);
     try std.testing.expect(negotiated.strict_kex);
     try std.testing.expectEqual(Protocol.KexAlgorithm.mlkem768x25519_sha256, negotiated.kex);
     try std.testing.expectEqual(ssh.CipherAlgorithm.aes256_gcm, negotiated.encryption_c2s);
     try std.testing.expectEqual(ssh.CompressionAlgorithm.None, negotiated.compression_c2s);
+}
+
+test "an established strict KEX connection ignores markers on later exchanges" {
+    // OpenSSH removes both strict pseudo-algorithms from its rekey KEXINIT.
+    const openssh_rekey = peerKexInit(Protocol.kex_algorithms);
+    const retained = try Protocol.negotiateAlgorithmsWithLocalOffers(
+        openssh_rekey,
+        .Client,
+        clientOffers(),
+        .established,
+    );
+    try std.testing.expect(retained.strict_kex);
+    try std.testing.expectEqual(Protocol.KexAlgorithm.mlkem768x25519_sha256, retained.kex);
+
+    // A peer that keeps one or both markers must not change the outcome.
+    const marked_rekey = peerKexInit("mlkem768x25519-sha256," ++ Protocol.kex_strict_server);
+    const marked = try Protocol.negotiateAlgorithmsWithLocalOffers(marked_rekey, .Client, clientOffers(), .established);
+    try std.testing.expect(marked.strict_kex);
+    const wrong_role_rekey = peerKexInit("curve25519-sha256," ++ Protocol.kex_strict_client);
+    const wrong_role = try Protocol.negotiateAlgorithmsWithLocalOffers(
+        wrong_role_rekey,
+        .Client,
+        clientOffers(),
+        .established,
+    );
+    try std.testing.expect(wrong_role.strict_kex);
+    try std.testing.expectEqual(Protocol.KexAlgorithm.curve25519_sha256, wrong_role.kex);
+
+    // The server role retains the same connection-wide state.
+    const as_server = try Protocol.negotiateAlgorithmsWithLocalOffers(
+        openssh_rekey,
+        .Server,
+        clientOffers(),
+        .established,
+    );
+    try std.testing.expect(as_server.strict_kex);
 }
 
 test "rekey re-verifies the host key against the initially accepted identity" {

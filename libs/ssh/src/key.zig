@@ -429,64 +429,16 @@ pub const PrivateKey = union(KeyAlgorithm) {
     }
 
     pub fn validate(self: *const PrivateKey) KeyError!void {
+        // The composite-key branches build post-quantum keypairs on the
+        // stack. Keeping each branch in its own frame bounds the stack an
+        // Ed25519-only caller needs, including Debug builds.
         switch (self.*) {
-            .Mldsa87P384 => |*key| {
-                _ = Mldsa87.PublicKey.fromBytes(key.mldsa_public) catch return error.InvalidKeyBlob;
-                var mldsa_kp = Mldsa87.newKeyFromSeed(&key.mldsa_seed);
-                defer std.crypto.secureZero(u8, std.mem.asBytes(&mldsa_kp.sk));
-                if (!std.mem.eql(u8, &mldsa_kp.pk.toBytes(), &key.mldsa_public)) return error.InvalidKeyBlob;
-
-                if (key.ecdsa_sec1[0] != 0x04) return error.InvalidKeyBlob;
-                _ = EcdsaP384.PublicKey.fromSec1(&key.ecdsa_sec1) catch return error.InvalidKeyBlob;
-                var secret = EcdsaP384.SecretKey.fromBytes(key.ecdsa_scalar) catch return error.InvalidKeyBlob;
-                defer std.crypto.secureZero(u8, std.mem.asBytes(&secret));
-                var keypair = EcdsaP384.KeyPair.fromSecretKey(secret) catch return error.InvalidKeyBlob;
-                defer std.crypto.secureZero(u8, std.mem.asBytes(&keypair));
-                if (!std.mem.eql(u8, &keypair.public_key.toUncompressedSec1(), &key.ecdsa_sec1)) return error.InvalidKeyBlob;
-            },
-            .Mldsa44Ed25519 => |*key| {
-                _ = Mldsa44.PublicKey.fromBytes(key.mldsa_public) catch return error.InvalidKeyBlob;
-                var mldsa_kp = Mldsa44.newKeyFromSeed(&key.mldsa_seed);
-                defer std.crypto.secureZero(u8, std.mem.asBytes(&mldsa_kp.sk));
-                if (!std.mem.eql(u8, &mldsa_kp.pk.toBytes(), &key.mldsa_public)) return error.InvalidKeyBlob;
-
-                _ = Ed25519.PublicKey.fromBytes(key.ed25519_public) catch return error.InvalidKeyBlob;
-                var keypair = Ed25519.KeyPair.generateDeterministic(key.ed25519_seed) catch return error.InvalidKeyBlob;
-                defer std.crypto.secureZero(u8, std.mem.asBytes(&keypair));
-                if (!std.mem.eql(u8, &keypair.public_key.toBytes(), &key.ed25519_public)) return error.InvalidKeyBlob;
-            },
-            .Ed25519 => |*key| {
-                _ = Ed25519.PublicKey.fromBytes(key.public) catch return error.InvalidKeyBlob;
-                var secret = Ed25519.SecretKey.fromBytes(key.secret) catch return error.InvalidKeyBlob;
-                defer std.crypto.secureZero(u8, std.mem.asBytes(&secret));
-                var keypair = Ed25519.KeyPair.fromSecretKey(secret) catch return error.InvalidKeyBlob;
-                defer std.crypto.secureZero(u8, std.mem.asBytes(&keypair));
-                if (!std.mem.eql(u8, &keypair.public_key.toBytes(), &key.public)) return error.InvalidKeyBlob;
-            },
-            .EcdsaP384 => |*key| {
-                if (key.public_sec1[0] != 0x04) return error.InvalidKeyBlob;
-                _ = EcdsaP384.PublicKey.fromSec1(&key.public_sec1) catch return error.InvalidKeyBlob;
-                var secret = EcdsaP384.SecretKey.fromBytes(key.secret_scalar) catch return error.InvalidKeyBlob;
-                defer std.crypto.secureZero(u8, std.mem.asBytes(&secret));
-                var keypair = EcdsaP384.KeyPair.fromSecretKey(secret) catch return error.InvalidKeyBlob;
-                defer std.crypto.secureZero(u8, std.mem.asBytes(&keypair));
-                if (!std.mem.eql(u8, &keypair.public_key.toUncompressedSec1(), &key.public_sec1)) return error.InvalidKeyBlob;
-            },
-            .EcdsaP256 => |*key| {
-                if (key.public_sec1[0] != 0x04) return error.InvalidKeyBlob;
-                _ = EcdsaP256.PublicKey.fromSec1(&key.public_sec1) catch return error.InvalidKeyBlob;
-                var secret = EcdsaP256.SecretKey.fromBytes(key.secret_scalar) catch return error.InvalidKeyBlob;
-                defer std.crypto.secureZero(u8, std.mem.asBytes(&secret));
-                var keypair = EcdsaP256.KeyPair.fromSecretKey(secret) catch return error.InvalidKeyBlob;
-                defer std.crypto.secureZero(u8, std.mem.asBytes(&keypair));
-                if (!std.mem.eql(u8, &keypair.public_key.toUncompressedSec1(), &key.public_sec1)) return error.InvalidKeyBlob;
-            },
-            .Rsa => |*key| {
-                try validateRsaPublicComponents(key.n.slice(), key.e.slice());
-                if (key.d.len == 0 or key.iqmp.len == 0 or key.p.len == 0 or key.q.len == 0) {
-                    return error.InvalidKeyBlob;
-                }
-            },
+            .Mldsa87P384 => |*key| try validateMldsa87P384(key),
+            .Mldsa44Ed25519 => |*key| try validateMldsa44Ed25519(key),
+            .Ed25519 => |*key| try validateEd25519(key),
+            .EcdsaP384 => |*key| try validateEcdsaP384(key),
+            .EcdsaP256 => |*key| try validateEcdsaP256(key),
+            .Rsa => |*key| try validateRsa(key),
         }
     }
 
@@ -654,6 +606,69 @@ pub const PrivateKey = union(KeyAlgorithm) {
         };
     }
 };
+
+noinline fn validateMldsa87P384(key: anytype) KeyError!void {
+    _ = Mldsa87.PublicKey.fromBytes(key.mldsa_public) catch return error.InvalidKeyBlob;
+    var mldsa_kp = Mldsa87.newKeyFromSeed(&key.mldsa_seed);
+    defer std.crypto.secureZero(u8, std.mem.asBytes(&mldsa_kp.sk));
+    if (!std.mem.eql(u8, &mldsa_kp.pk.toBytes(), &key.mldsa_public)) return error.InvalidKeyBlob;
+
+    if (key.ecdsa_sec1[0] != 0x04) return error.InvalidKeyBlob;
+    _ = EcdsaP384.PublicKey.fromSec1(&key.ecdsa_sec1) catch return error.InvalidKeyBlob;
+    var secret = EcdsaP384.SecretKey.fromBytes(key.ecdsa_scalar) catch return error.InvalidKeyBlob;
+    defer std.crypto.secureZero(u8, std.mem.asBytes(&secret));
+    var keypair = EcdsaP384.KeyPair.fromSecretKey(secret) catch return error.InvalidKeyBlob;
+    defer std.crypto.secureZero(u8, std.mem.asBytes(&keypair));
+    if (!std.mem.eql(u8, &keypair.public_key.toUncompressedSec1(), &key.ecdsa_sec1)) return error.InvalidKeyBlob;
+}
+
+noinline fn validateMldsa44Ed25519(key: anytype) KeyError!void {
+    _ = Mldsa44.PublicKey.fromBytes(key.mldsa_public) catch return error.InvalidKeyBlob;
+    var mldsa_kp = Mldsa44.newKeyFromSeed(&key.mldsa_seed);
+    defer std.crypto.secureZero(u8, std.mem.asBytes(&mldsa_kp.sk));
+    if (!std.mem.eql(u8, &mldsa_kp.pk.toBytes(), &key.mldsa_public)) return error.InvalidKeyBlob;
+
+    _ = Ed25519.PublicKey.fromBytes(key.ed25519_public) catch return error.InvalidKeyBlob;
+    var keypair = Ed25519.KeyPair.generateDeterministic(key.ed25519_seed) catch return error.InvalidKeyBlob;
+    defer std.crypto.secureZero(u8, std.mem.asBytes(&keypair));
+    if (!std.mem.eql(u8, &keypair.public_key.toBytes(), &key.ed25519_public)) return error.InvalidKeyBlob;
+}
+
+noinline fn validateEd25519(key: anytype) KeyError!void {
+    _ = Ed25519.PublicKey.fromBytes(key.public) catch return error.InvalidKeyBlob;
+    var secret = Ed25519.SecretKey.fromBytes(key.secret) catch return error.InvalidKeyBlob;
+    defer std.crypto.secureZero(u8, std.mem.asBytes(&secret));
+    var keypair = Ed25519.KeyPair.fromSecretKey(secret) catch return error.InvalidKeyBlob;
+    defer std.crypto.secureZero(u8, std.mem.asBytes(&keypair));
+    if (!std.mem.eql(u8, &keypair.public_key.toBytes(), &key.public)) return error.InvalidKeyBlob;
+}
+
+noinline fn validateEcdsaP384(key: anytype) KeyError!void {
+    if (key.public_sec1[0] != 0x04) return error.InvalidKeyBlob;
+    _ = EcdsaP384.PublicKey.fromSec1(&key.public_sec1) catch return error.InvalidKeyBlob;
+    var secret = EcdsaP384.SecretKey.fromBytes(key.secret_scalar) catch return error.InvalidKeyBlob;
+    defer std.crypto.secureZero(u8, std.mem.asBytes(&secret));
+    var keypair = EcdsaP384.KeyPair.fromSecretKey(secret) catch return error.InvalidKeyBlob;
+    defer std.crypto.secureZero(u8, std.mem.asBytes(&keypair));
+    if (!std.mem.eql(u8, &keypair.public_key.toUncompressedSec1(), &key.public_sec1)) return error.InvalidKeyBlob;
+}
+
+noinline fn validateEcdsaP256(key: anytype) KeyError!void {
+    if (key.public_sec1[0] != 0x04) return error.InvalidKeyBlob;
+    _ = EcdsaP256.PublicKey.fromSec1(&key.public_sec1) catch return error.InvalidKeyBlob;
+    var secret = EcdsaP256.SecretKey.fromBytes(key.secret_scalar) catch return error.InvalidKeyBlob;
+    defer std.crypto.secureZero(u8, std.mem.asBytes(&secret));
+    var keypair = EcdsaP256.KeyPair.fromSecretKey(secret) catch return error.InvalidKeyBlob;
+    defer std.crypto.secureZero(u8, std.mem.asBytes(&keypair));
+    if (!std.mem.eql(u8, &keypair.public_key.toUncompressedSec1(), &key.public_sec1)) return error.InvalidKeyBlob;
+}
+
+fn validateRsa(key: anytype) KeyError!void {
+    try validateRsaPublicComponents(key.n.slice(), key.e.slice());
+    if (key.d.len == 0 or key.iqmp.len == 0 or key.p.len == 0 or key.q.len == 0) {
+        return error.InvalidKeyBlob;
+    }
+}
 
 fn expectZeroed(bytes: []const u8) !void {
     for (bytes) |byte| {

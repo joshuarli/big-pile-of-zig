@@ -1873,6 +1873,7 @@ pub const Session = struct {
                     peer_kexinit,
                     .Server,
                     self.effectiveAlgorithmOffers(),
+                    if (self.strict_kex) .established else .unestablished,
                 );
                 self.selected_kex_algorithm = negotiated.kex;
                 self.selected_hostkey_algorithm = Key.SignatureAlgorithm.fromName(negotiated.host_key) orelse

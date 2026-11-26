@@ -180,6 +180,19 @@ Their workspaces omit the test-only `testingx` and `shakedown` packages, and
 both the fresh and relocated runs deny original-checkout and source-snapshot
 reads.
 
+BPOZ-80 update: the M4 consumer now drives a client-initiated rekey against the
+gate's pinned OpenSSH peer while a command channel stays busy, and keeps the
+in-process `SshzServer` rekey only as supplementary both-directions coverage.
+The strict-KEX markers are required at the first exchange and ignored on later
+exchanges, so the independent peer's marker-free rekey proposal is accepted.
+`./zig build --build-file libs/ssh/build.zig test-rekey-peers` drives both
+client- and peer-initiated rekeys against pinned OpenSSH and Dropbear peers,
+with a same-source Dropbear build lowering its compile-time 1 GiB rekey
+threshold for the peer-initiated case. The Debug stack overflow in the key
+parser is resolved by per-algorithm validation frames;
+`./zig build --build-file libs/ssh/build.zig test-key-parser-safety` runs that
+parser suite in Debug and ReleaseSafe, and the M4 consumer also runs in both
+modes.
 The TLS interop tests require an OpenSSL executable supporting the tested
 TLS 1.3 suites and groups on `PATH`, alongside the development libraries
 located by `pkg-config`.

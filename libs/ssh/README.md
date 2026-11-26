@@ -18,9 +18,13 @@ link a C library.
 - Ciphers: `aes256-gcm@openssh.com`, `chacha20-poly1305@openssh.com`, and
   `aes128-gcm@openssh.com`. AES-CTR and non-AEAD MACs are disabled at compile
   time; negotiation fails closed on any other name.
-- Strict key exchange is mandatory. A peer that does not send the role's
-  `kex-strict-c-v00@openssh.com` / `kex-strict-s-v00@openssh.com` marker is
-  refused with `AlgorithmNegotiationFailed`, at initial exchange and at rekey.
+- Strict key exchange is mandatory at the first exchange. A peer that does not
+  send the role's `kex-strict-c-v00@openssh.com` /
+  `kex-strict-s-v00@openssh.com` marker is refused with
+  `AlgorithmNegotiationFailed`. Once established, strict KEX is a property of
+  the whole connection: later exchanges ignore marker presence or absence and
+  keep strict KEX active. OpenSSH omits those markers from its rekey proposal,
+  so rekeys with independent peers work without relaxing the initial check.
 - Rekey thresholds: 1 GiB encrypted bytes or 2^30 packets per direction. A
   caller-supplied monotonic tick duration may add a time threshold. At rekey,
   the exact host-key blob is compared with the initially accepted identity and
@@ -147,10 +151,22 @@ revocation and wildcard cases are ported from XSH's `known_hosts.rs` tests.
 
 ```
 ./zig build test-unit -Dmodule=ssh
+./zig build --build-file libs/ssh/build.zig test-rekey-peers
+./zig build --build-file libs/ssh/build.zig test-key-parser-safety
 cd libs/ssh && ../../zig build test-openssh-peer
 ```
 
 The unit selection registers the transport, policy, malformed-input, and
-receive-completion suites. The OpenSSH lane starts a loopback `sshd` with the
-XSH algorithm subset and completes a real strict handshake; it skips with an
-explicit message only when `/usr/sbin/sshd` or `/usr/bin/ssh-keygen` is absent.
+receive-completion suites, including the initial strict-KEX refusal and the
+rekey case whose peer proposal has no markers. The OpenSSH lane starts a
+loopback `sshd` with the XSH algorithm subset and completes a real strict
+handshake; it skips with an explicit message only when `/usr/sbin/sshd` or
+`/usr/bin/ssh-keygen` is absent.
+
+`test-rekey-peers` starts the pinned OpenSSH 10.2 and Dropbear 2025.88 images
+and drives client- and peer-initiated rekeys with a command channel busy. The
+Dropbear peer-initiated case uses the same pinned source built with
+`KEX_REKEY_DATA=65536`, because the stock build fixes that threshold at 1 GiB.
+`test-key-parser-safety` runs the private-key parser suite in Debug and
+ReleaseSafe; the parser's per-algorithm validation frames keep composite-key
+stack use out of an Ed25519-only caller's path.

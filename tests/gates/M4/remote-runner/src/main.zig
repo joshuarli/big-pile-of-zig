@@ -2,9 +2,11 @@
 //!
 //! The client uses only the exported `ssh` and `zio` packages. A pinned
 //! OpenSSH peer is started by the gate; strict host checks, key authentication,
-//! rekey, channel flow-control stalls and uncertain command submission are
-//! exercised against that peer over a loopback socket. The only line printed
-//! on success is the one gate.sh asserts.
+//! client-initiated rekey, channel flow-control stalls and uncertain command
+//! submission are exercised against that peer over a loopback socket. A
+//! same-implementation rekey is kept as supplementary coverage after the
+//! independent-peer case. The only line printed on success is the one gate.sh
+//! asserts.
 
 const std = @import("std");
 const Io = std.Io;
@@ -24,6 +26,7 @@ const scratch_len: usize = 64 * 1024;
 const short_capture: usize = 64 * 1024;
 const bulk_output: usize = 256 * 1024;
 const bulk_command = "head -c 262144 /dev/zero";
+const rekey_command = "head -c 163840 /dev/zero";
 const small_window: u32 = 64 * 1024;
 const stall_ms: i64 = 150;
 const rekey_bytes: u64 = 64 * 1024;
@@ -33,6 +36,7 @@ const Scenario = enum {
     host_key_reject,
     flow_control,
     uncertain,
+    rekey,
 };
 
 const Config = struct {
@@ -48,13 +52,18 @@ const Config = struct {
     fn command(self: *const Config) []const u8 {
         return switch (self.scenario) {
             .flow_control => bulk_command,
+            .rekey => rekey_command,
             .uncertain => "printf bpoz-72-uncertain",
             else => "true",
         };
     }
 
     fn captureLimit(self: *const Config) usize {
-        return if (self.scenario == .flow_control) bulk_output else short_capture;
+        return switch (self.scenario) {
+            .flow_control => bulk_output,
+            .rekey => bulk_output,
+            else => short_capture,
+        };
     }
 };
 
@@ -188,6 +197,8 @@ const Driver = struct {
     auth_method_seen: bool = false,
     channel: ?u32 = null,
     submitted: bool = false,
+    handed: bool = false,
+    accepted: bool = false,
     closed: bool = false,
     exit_result: ?ssh.ChannelExitResult = null,
     end_reason: ?ssh.EndSessionReason = null,
@@ -220,10 +231,20 @@ const Driver = struct {
     }
 
     fn grantCredit(self: *Driver) !void {
+        const channel = self.client.session.channel_table.findByLocalId(self.channel orelse return) orelse return;
+        if (channel.state == .Closed or channel.close_pending or channel.close_sent or channel.close_received) return;
         const count = self.capture.stream(.stdout).len - self.credited;
         if (count == 0) return;
         try self.client.channelReadConsumed(self.channel.?, count);
         self.credited += count;
+    }
+
+    fn noteRequest(self: *Driver) void {
+        const channel = self.channel orelse return;
+        const status = self.client.session.channelRequestStatus(channel) orelse return;
+        if (status.kind != .exec) return;
+        if (status.transmission == .HandedToTransport) self.handed = true;
+        if (status.outcome == .Accepted) self.accepted = true;
     }
 
     fn flowControl(self: *Driver, now: i64) !void {
@@ -406,6 +427,8 @@ const Driver = struct {
                     if (try self.onEvent(code)) self.done = true;
                 },
             }
+            self.noteRequest();
+            if (self.config.scenario == .rekey and self.connected) try self.grantCredit();
             try self.flowControl(elapsed);
         }
         if (!self.done) return error.ScenarioStepBudgetExhausted;
@@ -435,6 +458,18 @@ const Driver = struct {
             .uncertain => {
                 if (!self.connected or !self.submitted) return error.UncertainSessionIncomplete;
             },
+            .rekey => {
+                if (!self.connected or !self.closed or !self.submitted or !self.handed or !self.accepted)
+                    return error.RekeySessionIncomplete;
+                if (!self.client.session.strict_kex) return error.StrictKexLostAtRekey;
+                if (self.client.key_exchanges < 2) return error.KeyExchangeDidNotRepeat;
+                const keys = self.client.keyLifetimeStatus();
+                if (keys.outbound.epoch < 2 or keys.inbound.epoch < 2) return error.KeyEpochDidNotAdvance;
+                const bound = self.client.session.hostkey_ks orelse return error.HostKeyNotBound;
+                if (!std.mem.eql(u8, bound, self.config.host_blob)) return error.HostKeyChangedAtRekey;
+                if (self.capture.stream(.stdout).len < rekey_bytes) return error.RekeyTrafficTooSmall;
+                if (try self.exitStatus() != 0) return error.RekeyExitStatus;
+            },
         }
     }
 
@@ -444,6 +479,7 @@ fn limitsFor(scenario: Scenario) ssh.ResourceLimits {
     var limits = ssh.ResourceLimits{};
     switch (scenario) {
         .flow_control => limits.initial_channel_window = small_window,
+        .rekey => limits.key_lifetime.rekey_after_encrypted_bytes = rekey_bytes,
         else => {},
     }
     return limits;
@@ -457,16 +493,34 @@ fn runScenario(config: *const Config) !void {
     var client = try ssh.SshzClient.initWithLimits(prng.random(), config.username, config.allocator, limitsFor(config.scenario));
     defer client.deinit();
     try client.session.setAutoSessionEnabled(false);
-    if (config.scenario == .flow_control) {
+    if (config.scenario == .flow_control or config.scenario == .rekey) {
         try client.session.setAutoChannelReadCreditEnabled(false);
     }
 
     var driver = Driver.init(config, &client, &transport);
     defer driver.deinit();
-    try driver.drive();
+    driver.drive() catch |err| {
+        std.debug.print(
+            "gate M4: {s} {s} failed in state {s}, channel={?}, submitted={}, output={d}, exchanges={d}\n",
+            .{
+                @errorName(err),
+                @tagName(config.scenario),
+                @tagName(client.session.sessionState),
+                driver.channel,
+                driver.submitted,
+                driver.capture.stream(.stdout).len,
+                client.key_exchanges,
+            },
+        );
+        return err;
+    };
     try driver.verify();
 }
 
+// Supplementary only: the required rekey proof is the `.rekey` scenario
+// against the pinned OpenSSH peer above. This in-process pair still covers
+// both rekey directions, host-key rebinding and epoch boundaries without
+// depending on a server configuration the gate does not expose.
 const RekeyPeer = struct {
     io: Io,
     allocator: std.mem.Allocator,
@@ -694,7 +748,7 @@ fn run(init: std.process.Init) !void {
     const io = runtime.io();
 
     try strictHostTrust(allocator, host, port, host_blob);
-    const scenarios = [_]Scenario{ .strict, .host_key_reject, .flow_control, .uncertain };
+    const scenarios = [_]Scenario{ .strict, .host_key_reject, .flow_control, .uncertain, .rekey };
     for (scenarios) |scenario| {
         const config: Config = .{
             .io = io,
