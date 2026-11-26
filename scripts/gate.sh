@@ -5,14 +5,14 @@ repo="$PWD"
 
 milestone=${1:-}
 case "$milestone" in
-    M0|M1|M2) ;;
+    M0|M1|M2|M3) ;;
     *)
-        echo "gate: expected a known milestone (M0, M1, M2), got '${milestone:-<none>}'" >&2
+        echo "gate: expected a known milestone (M0, M1, M2, M3), got '${milestone:-<none>}'" >&2
         exit 2
         ;;
 esac
 if [ "$#" -ne 1 ]; then
-    echo "gate: usage: scripts/gate.sh M0|M1|M2" >&2
+    echo "gate: usage: scripts/gate.sh M0|M1|M2|M3" >&2
     exit 2
 fi
 
@@ -30,6 +30,10 @@ case "$milestone" in
     M2)
         consumers="unpacker"
         packages="archive compress extract fastmem rootfs shakedown zio"
+        ;;
+    M3)
+        consumers="downloader"
+        packages="archive compress digest extract fastmem http net rootfs shakedown stdx tls trust zio"
         ;;
 esac
 
@@ -49,6 +53,9 @@ success_line_for() {
             ;;
         M2:unpacker)
             printf '%s' 'gate M2: PASS; exported gzip zstd xz and bzip2 decompression archive listing and verified rooted extraction'
+            ;;
+        M3:downloader)
+            printf '%s' 'gate M3: PASS; pooled h2 TLS 1.2 and 1.3 downloads with trust admission DNS deadlines hash verification decompression and rooted extraction'
             ;;
         *)
             echo "gate: no success line for $milestone/$1" >&2
@@ -163,7 +170,7 @@ mkdir -p "$ws/packages" "$ws/compiler/toolchain" "$work/cache/first" "$work/cach
 for pkg in $packages; do
     cp -R "$snapshot/zig-out/export/$pkg" "$ws/packages/$pkg"
 done
-if [ "$milestone" = M2 ]; then
+if [ "$milestone" = M2 ] || [ "$milestone" = M3 ]; then
     mkdir -p "$ws/packages/compress/donor"
     cp -R "$snapshot/libs/compress/donor/aegis" "$ws/packages/compress/donor/aegis"
 fi

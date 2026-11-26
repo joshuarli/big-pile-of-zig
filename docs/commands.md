@@ -38,6 +38,8 @@ child process.
 ./zig build gate-m1
 ./scripts/gate.sh M2
 ./zig build gate-m2
+./scripts/gate.sh M3
+./zig build gate-m3
 ./zig build offline-check
 VERIFY_EXECUTION=native ./zig build verify
 (cd libs/tls/conformance && ../../../zig build tls12-client -Dcrypto=native)
@@ -117,9 +119,28 @@ and `rootfs` on zio's `Io` under entry and output budgets. Corrupt tar and gzip
 trailers, budget refusals, cancellation before extraction and cancellation at
 staging checkpoints must publish nothing. Its one success line must appear once
 in each run. Unknown milestone arguments exit 2.
+`./scripts/gate.sh M3` (or `./zig build gate-m3`) runs the M3 gate with the
+same snapshot isolation, sandbox, sentinel and fresh/relocated cache proof. It
+copies the exported `archive`, `compress`, `digest`, `extract`, `fastmem`,
+`http`, `net`, `rootfs`, `shakedown`, `stdx`, `tls`, `trust` and `zio` packages,
+and restores `compress`'s private `donor/aegis` snapshot as in M2. The single
+consumer under `tests/gates/M3/downloader` drives one zio runtime and one
+threaded I/O runtime: a loopback UDP fixture answers an A query through `net`'s
+bounded runtime while a second name proves a shared deadline times out and a
+third operation proves cancellation; a local OpenSSL peer locked to TLS 1.2
+completes a `tls.tls12.Client` conversation with ALPN and an HTTP/1.0 response;
+a `trust.Guard` grants one admission, applies the SPKI check to the leaf,
+rechecks roots after the handshake and refuses a later admission after the root
+file changes; and a pooled h2-over-TLS 1.3 server serves two downloads and one
+cancelled stream over one connection. The downloaded gzip member is
+SHA-256-verified (a flipped byte is refused), decompressed and extracted with
+`extract` into a rooted `rootfs` destination whose published bytes are read
+back. Its one success line must appear once in each run. BPOZ-11's native
+crypto production sign-off is not part of this gate.
+
 `verify` invokes the offline gate and every milestone gate as part of the full
-run; `gate`, `gate-m1` and `gate-m2` record their build jobs in `results.json`
-like the other lanes.
+run; `gate`, `gate-m1`, `gate-m2` and `gate-m3` record their build jobs in
+`results.json` like the other lanes.
 The TLS interop tests require an OpenSSL executable supporting the tested
 TLS 1.3 suites and groups on `PATH`, alongside the development libraries
 located by `pkg-config`.
