@@ -27,6 +27,7 @@ pub const edges = [_]Edge{
     .{ .name = "pg", .deps = &.{"testingx", "stdx"} },
     .{ .name = "protobuf", .deps = &.{"testingx", "stdx"} },
     .{ .name = "quic", .deps = &.{"tls"} },
+    .{ .name = "rootfs", .deps = &.{"shakedown", "zio"} },
     .{ .name = "shakedown", .deps = &.{"zio"} },
     .{ .name = "regex", .deps = &.{"testingx"} },
     .{ .name = "ssh", .deps = &.{"testingx"} },

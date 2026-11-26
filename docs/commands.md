@@ -93,7 +93,16 @@ committed files to match byte for byte; `record` rewrites them. `CASE_DIR` is a
 `tests/xsh-contract/<lib>/<case>` path; with no argument all cases run. The
 `tests/xsh-contract/contract.zig` loader reads these cases. The new
 `./zig build test-xsh-contract` lane replays the pilot digest set against
-Zig's hash implementations.
+Zig's hash implementations. The `rootfs` cases under
+`tests/xsh-contract/rootfs` are additionally replayed against the confined
+implementation by `./zig build test-unit -Dmodule=rootfs`.
+
+The `rootfs` unit lane runs `libs/rootfs/tests/root_test.zig` (symlink
+planting and a concurrent swap race), `publication_test.zig` (a shakedown
+`everyFault` sweep over zio's `std.Io`) and `xsh_contract.zig`. The sweep
+reports the seeded sites it injected at create, write, sync and rename; a
+fault at any site leaves the destination holding either the old or the new
+bytes.
 
 ## Auxiliary checks
 

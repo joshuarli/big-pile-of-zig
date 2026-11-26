@@ -149,7 +149,8 @@ pub fn readAlloc(root: Root, io: Io, gpa: std.mem.Allocator, path: []const u8, m
     defer file.close(io);
     var buffer: [4096]u8 = undefined;
     var reader = file.reader(io, &buffer);
-    return try reader.interface.allocRemaining(gpa, .limited(max));
+    const bytes = try reader.interface.allocRemaining(gpa, .limited(max));
+    return bytes;
 }
 
 fn ensureDir(root: Root, io: Io, path: []const u8) !void {
