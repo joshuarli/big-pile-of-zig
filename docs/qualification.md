@@ -292,14 +292,31 @@ a **noninteractive foundation** only.
 | `offline-check` masked setuid bits in the macOS sandbox | BPOZ-86 grants only `file-write-setugid` and probes the capability explicitly | Two consecutive `offline-check` passes in checkout and relocated phases; `UNAVAILABLE` with the observed mode when a host cannot preserve it |
 | M1 supervisor deadlocked on native Linux | BPOZ-87; the landed fix replaces a per-waiter barrier with a timestamp overlap proof | Pre-fix `timeout 300 ./scripts/gate.sh M1` → 124; after fix macOS 154 s and native linux/arm64 184 s, 7 pass / 0 fail / 0 skip each |
 | Native crypto qualification and root default | BPOZ-11 records measurements; root defaults to `native` and refuses libcrypto in release profiles | 4742 pass / 0 fail / 294 skip vectors, 3611 graviola agreements, Welch timing screen with 0 leaks, Ed25519 CertificateVerify, ReleaseFast benchmarks |
+| Cancelling the task that owns an exchange could not release a blocked stdin writer | The final writer wait is a cancellable `Io.sleep`; deferred settlement still joins the writer on every exit | No-deadline blocked-stdin regressions after output EOF and with uncaptured outputs, both bounded and settled |
+| Netlink could report an ACK it never received | `collect` takes an explicit single/ACK/multipart completion policy and returns `error.Incomplete` before the required terminal | Later-ACK, split-dump and budget-exhaustion regressions; `routeRequest` now requires a successful terminal |
+| A required case could be skipped while its module looked green | Every replay emits `xsh-contract: case <case> pass` after its assertions, and the report requires that line; the results validator checks exits, lanes and complete case/lane sets | Missing-case, missing-lane, failed-exit, unsatisfied-case and zero-work controls all fail as intended |
+| The M3 gate's accept loop could not be woken before its server thread joined | The server is marked stopping and a loopback probe wakes accept; the listener closes only after the thread joins | `gate-m3` passes fresh and relocated on macOS arm64 |
+| The Linux `all` profile omitted most contract runners | The `tests` profile derives its module lanes from the registry and requires the live netlink cases to execute | Native linux/arm64 logs show all required cases marked; two unrelated test failures remain (see below) |
 
 **Blockers.** Production approval of the native crypto backend (BPOZ-11) is
 the owner's explicit final step and is deliberately not closed by any gate.
-Native linux/x86_64 is unavailable on this Apple Silicon host: Rosetta kills
-the compiler, and the records mark it unavailable rather than passing. Native
-linux/arm64 and macOS arm64 are qualified. Third-party audit and formal
-`dudect` are not available on this host; the in-tree Welch screen is the
-recorded timing evidence.
+Native linux/x86_64 is deferred by the owner until a real x86_64 Linux host is
+available; no emulated run is claimed as a pass. Native linux/arm64 is **not
+yet qualified**: the expanded `tests` profile records one `net` admission case
+hitting the runner's 10-minute timeout and one filesystem-dependent
+`rootfs/metadata-sparse-copy` disagreement. Both are reported as failures, not
+skips. Third-party audit and formal `dudect` are not available on this host;
+the in-tree Welch screen is the recorded timing evidence.
+
+**Native evidence status.** The last complete macOS arm64 `verify` record at
+`88fb1c1e` executed all 42 lanes and validated all 156 fixtures; its only
+unsatisfied row was `walk/linux-fixture`, which lacked a per-case marker. That
+marker is present from `0f62375e`, and the later changes were checked by their
+own lanes (process, sys, compress, ssh, trust, walk unit tests and the M3 gate).
+A fresh full `verify` at the final candidate revision did not finish on this
+host within its budget: it reached the qualification-runner phase after all
+build, gate, offline, fuzz and fixture lanes passed. CI artifacts at the exact
+merged revision remain the authoritative platform record.
 
 **Verdict.** The advertised noninteractive foundation contracts are true in
 the committed tree, unmodified exported consumers build and run with the
