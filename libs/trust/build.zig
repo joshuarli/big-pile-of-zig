@@ -32,7 +32,7 @@ pub fn build(b: *std.Build) !void {
     test_step.dependOn(&run_module_tests.step);
 
     const check_step = b.step("check", "Compile the trust test roots without running them");
-    for ([_][]const u8{ "tests/trust_test.zig", "tests/xsh_contract.zig" }) |file| {
+    for ([_][]const u8{ "tests/trust_test.zig", "tests/xsh_contract.zig", "tests/macos_test.zig" }) |file| {
         const test_mod = b.createModule(.{
             .root_source_file = b.path(file),
             .target = target,
@@ -46,4 +46,17 @@ pub fn build(b: *std.Build) !void {
         run.has_side_effects = true;
         test_step.dependOn(&run.step);
     }
+
+    const sanitizer_step = b.step("test-sanitizer", "Run trust's abandoned-job tests under ThreadSanitizer");
+    const sanitizer_mod = b.createModule(.{
+        .root_source_file = b.path("tests/macos_test.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = imports,
+        .sanitize_thread = true,
+    });
+    const sanitizer_run = b.addRunArtifact(b.addTest(.{ .root_module = sanitizer_mod }));
+    sanitizer_run.setCwd(b.path("../.."));
+    sanitizer_run.has_side_effects = true;
+    sanitizer_step.dependOn(&sanitizer_run.step);
 }

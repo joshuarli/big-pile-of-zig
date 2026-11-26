@@ -318,6 +318,20 @@ pub const Guard = struct {
         return guard.baseline.?;
     }
 
+    /// Whether this guard supplies anchors instead of relying on the host's
+    /// native trust store. XSH selects the platform verifier only when no CA
+    /// file is configured.
+    pub fn hasConfiguredRoots(guard: *const Guard) bool {
+        return switch (guard.options.roots) {
+            .disabled => false,
+            .custom => true,
+            .system => |config| config.file != null or config.directories.len != 0 or
+                (guard.options.environment != null and
+                    (guard.options.environment.?.cert_file != null or
+                        guard.options.environment.?.cert_dir != null)),
+        };
+    }
+
     /// Confirm the current roots and policy match the baseline.
     pub fn check(guard: *Guard) Error!void {
         _ = try guard.current();

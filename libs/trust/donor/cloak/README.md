@@ -1,0 +1,188 @@
+# cloak
+
+Work in progress: credentials, certificate verification and a TLS 1.3 and TLS 1.2 client and server for Zig. Both roles exist as a stream and a sans-I/O connection, TLS 1.3 also as a QUIC handshake, and DTLS 1.3 and 1.2 over datagrams; sessions resume from tickets (TLS 1.2's only when asked).
+
+## Install
+
+Requires Zig 0.17.0. Pin a reviewed commit:
+
+```sh
+zig fetch --save git+https://github.com/pedronaugusto/cloak#<commit>
+```
+
+The package a project fetches is cloak's build files, its Zig sources and the s2n-bignum
+assembly it compiles: 1.8 MB compressed, 8.8 MiB unpacked. Its test data (the Wycheproof,
+limbo and ACVP vectors, the keys and certificates its tests read) stays in the repository.
+
+## Stability
+
+cloak is 0.x and tracks Zig 0.17.x. A breaking change comes only in a minor release
+(0.23 to 0.24), with a CHANGELOG entry saying what changed and what to write instead; a
+patch release never breaks.
+
+## Usage
+
+Load trust before traffic and retain a snapshot while using its issuer index. The verifier takes explicit time, name, policy generations and a completion token:
+
+<!-- BEGIN GENERATED zig build docs -- usage -->
+```zig
+const std = @import("std");
+const cloak = @import("cloak");
+
+pub fn authenticate(
+    gpa: std.mem.Allocator,
+    roots: []const []const u8,
+    chain: []const []const u8,
+    name: []const u8,
+    time: std.Io.Timestamp,
+    token: cloak.types.Token,
+) !cloak.types.Verification {
+    @setRuntimeSafety(true);
+    var trust = cloak.Trust.init(gpa);
+    defer trust.deinit();
+    for (roots) |der| try trust.addDer(der, .{});
+    const snapshot = try trust.freeze();
+    defer snapshot.deinit();
+    return cloak.verify.indexed(gpa, .{
+        .chain = chain,
+        .identity = .{ .dns = name },
+        .time = time,
+        .trust_generation = snapshot.generation(),
+        .policy_generation = .fromRaw(1),
+        .token = token,
+    }, snapshot.issuers());
+}
+```
+<!-- END GENERATED zig build docs -- usage -->
+
+The returned receipt owns the selected DER path; its caller calls `deinit()`. Check it against the unchanged request before accepting a service completion. Snapshot generations are scoped to their builder; reload across owners also changes the caller's policy generation and completion token.
+
+`PrivateKey.parse` owns its material and wipes it on final release. An RSA key's numbers are checked to agree; that its factors are prime is its generator's to ensure, and every RSA signature is checked against the public key before it leaves. A passphrase is borrowed only for the parse call. `Identity.init` copies the chain, checks the leaf key and retains the key; `ClientAuth` shares that immutable identity.
+
+Native system trust uses `NativeVerification` with an empty explicit-anchor list. A finite timeout requires a bounded caller executor before inputs are copied. The executor owns the completion until it runs and releases it, including after abandonment and during shutdown. The driver applies portable floors to the exact OS-selected chain before returning a receipt. See [ownership and integration](docs/design.md).
+
+A TLS client over any `std.Io` reader and writer:
+
+<!-- BEGIN GENERATED zig build docs -- session -->
+```zig
+const std = @import("std");
+const cloak = @import("cloak");
+
+pub fn fetch(
+    gpa: std.mem.Allocator,
+    io: std.Io,
+    stream: std.Io.net.Stream,
+    roots: cloak.Trust.Snapshot,
+    host: []const u8,
+) !void {
+    @setRuntimeSafety(true);
+    var transport_in: [16 * 1024]u8 = undefined;
+    var transport_out: [16 * 1024]u8 = undefined;
+    var reader = stream.reader(io, &transport_in);
+    var writer = stream.writer(io, &transport_out);
+    var session: cloak.tls.Session = undefined;
+    var plain_in: [4096]u8 = undefined;
+    var plain_out: [4096]u8 = undefined;
+    try session.open(gpa, io, .fromStream(&reader), .fromStream(&writer), &plain_in, &plain_out, .{
+        .identity = .{ .dns = host },
+        .trust = .{ .snapshot = roots },
+        .alpn = &.{"http/1.1"},
+    });
+    defer session.deinit();
+    try session.writer().print("GET / HTTP/1.1\r\nHost: {s}\r\nConnection: close\r\n\r\n", .{host});
+    try session.writer().flush();
+    var response: [4096]u8 = undefined;
+    const n = try session.reader().readSliceShort(&response);
+    std.mem.doNotOptimizeAway(response[0..n]);
+    try session.finish();
+}
+```
+<!-- END GENERATED zig build docs -- session -->
+
+The server side of the same session. Cloak signs the CertificateVerify with the key of the chosen credential for ECDSA on P-256, P-384 and P-521, Ed25519 and RSA (RSA-PSS). A credential made with `Identity.initExternal` (or `initExternalPem`, from a PEM chain) holds no key: `signer` signs for it (`SignRequest.signWith` signs with a `PrivateKey` held elsewhere, a worker thread or another process), and the connection checks the signature against the leaf before it sends it.
+
+<!-- BEGIN GENERATED zig build docs -- serve -->
+```zig
+const std = @import("std");
+const cloak = @import("cloak");
+
+pub fn serve(
+    gpa: std.mem.Allocator,
+    io: std.Io,
+    stream: std.Io.net.Stream,
+    credentials: []const cloak.tls.Credential,
+) !void {
+    @setRuntimeSafety(true);
+    var transport_in: [16 * 1024]u8 = undefined;
+    var transport_out: [16 * 1024]u8 = undefined;
+    var reader = stream.reader(io, &transport_in);
+    var writer = stream.writer(io, &transport_out);
+    var session: cloak.tls.Session = undefined;
+    var plain_in: [4096]u8 = undefined;
+    var plain_out: [4096]u8 = undefined;
+    try session.accept(gpa, io, .fromStream(&reader), .fromStream(&writer), &plain_in, &plain_out, .{
+        .credentials = credentials,
+        .alpn = &.{"http/1.1"},
+    });
+    defer session.deinit();
+    const request = try session.reader().peekGreedy(1);
+    std.mem.doNotOptimizeAway(request);
+    try session.writer().writeAll("HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\nok\n");
+    try session.writer().flush();
+    try session.finish();
+}
+```
+<!-- END GENERATED zig build docs -- serve -->
+
+The same client without I/O is `cloak.tls.Connection`: feed it bytes, write what it holds, and answer its requests for entropy, time and peer verification, and for signing when a key is held elsewhere. `cloak.tls.quic.Handshake` is the record-free form for QUIC (it takes each level's contiguous CRYPTO bytes; packets, reassembly, flow control and amplification stay the QUIC stack's), and `cloak.tls.dtls.Datagram` the DTLS one: hand it each datagram, send what it writes, call it again at its timeout, and seal application datagrams with it. A DTLS server meets an unknown address with `cloak.tls.dtls.Cookies` first, which answers statelessly until the client proves it can receive. Verification has no default: pass a trust snapshot, a verifier of your own, or `.none` and accept an unauthenticated connection.
+
+## Design
+
+One owner per state. Runtime code uses [aegis](https://github.com/pedronaugusto/aegis), Zig's standard library and native platform trust APIs. Credentials, verification and native services import only lower certificate, wire and value layers. The portable core takes explicit time and trust; it performs no network discovery.
+
+## Scope
+
+Cloak implements credentials (private keys in PKCS#8, SEC 1 and PKCS#1, encrypted or not, and PKCS#12 files read into a key and its chain) and certificate verification, and a TLS 1.3 and TLS 1.2 client and server: X25519MLKEM768 (TLS 1.3), X25519, P-256 and P-384 key exchange (secp521r1, SecP256r1MLKEM768, SecP384r1MLKEM1024, MLKEM768 and MLKEM1024 when listed), AES-GCM and ChaCha20-Poly1305 (AES-CCM, and for the CoAP and LwM2M profiles TLS 1.2's CCM_8, when listed), ECDSA, Ed25519, RSA and ML-DSA (TLS 1.3) certificates signed and verified, post-quantum authentication when required (ML-DSA along the peer's whole path), ALPN, SNI, client certificates, key updates (TLS 1.3), exporters, session resumption (TLS 1.3 PSK-DHE, and TLS 1.2 tickets when both ends ask, with a client ticket cache and server ticket keys the caller rotates) Encrypted Client Hello (with configs the caller supplies), certificate compression (with codecs the caller supplies), provisioned PSKs (TLS 1.3 PSK-DHE, and TLS 1.2 plain PSK with the CCM suites for the CoAP and LwM2M profiles, when listed) raw public keys trusted by their pins (RFC 7250, both versions), leaf certificates trusted by their key's pin alone, delegated credentials (RFC 9345, TLS 1.3, both roles, issued with a certificate's key) and Certificate Transparency (RFC 6962 SCTs, embedded or delivered, checked against the caller's logs and policy) and record size limits (RFC 8449, both versions, streams and datagrams), and certificate_authorities (RFC 8446 section 4.2.4, both roles, a preference among each end's credentials), as a stream, a sans-I/O connection and (TLS 1.3) a QUIC handshake. DTLS 1.3 and 1.2 carry the same handshake over datagrams, with stateless cookies, retransmission, ACKs, fragmentation to the path's MTU, replay windows, key updates, connection IDs (RFC 9146, and DTLS 1.3's NewConnectionId and RequestConnectionId), Encrypted Client Hello (DTLS 1.3) and use_srtp, whose SRTP keys it exports for WebRTC. On Linux either direction of a connection can move to the kernel's TLS record layer (kTLS) after the handshake, for sendfile and fewer copies; the connection keeps the rest of TLS. TLS 1.2 and DTLS 1.2 are the modern subset only: ECDHE with AEAD suites (and the PSK suites when listed) and the extended master secret, no renegotiation. It accepts no early data, by design, and has had no independent security review. No application protocol, dialer or resolver lives here.
+
+The build exposes one module, `cloak`, with `cloak.certificates` for certificates, keys and trust and
+`cloak.tls` for TLS as namespaces; the credential names are also at the root. TLS builds on the certificates, which reach the native trust store, so a separate module for either would build the same code and fetch the same packages. On macOS that store is Security, opened from the system on first use rather than linked, so an Apple target builds on any host without an SDK. Zig analyzes only what you use. DTLS is `cloak.tls.dtls`, a namespace of the same module.
+
+## Platforms
+
+Portable verification uses explicit trust. Linux and BSD system policy loads bounded root files. macOS and Windows system policy requires native verification with network retrieval disabled; `tls.Session` does it for a snapshot of that policy, and roots added besides it are trusted by the portable verifier when the system refuses a chain. The kernel record layer (`cloak.tls.offload`) is Linux's: every cipher but AES-256-CCM and CCM_8, both versions and directions; TLS 1.3 key updates in it need Linux 6.14 or later (`offload.linux.probe` says what the running kernel takes), and on an older kernel a key update ends an offloaded connection.
+
+## Built with
+
+cloak ships with aegis and [ladar](https://github.com/pedronaugusto/ladar) (which processor features its field routines may use). [preflight](https://github.com/pedronaugusto/preflight) (the build and CI gate) and [shakedown](https://github.com/pedronaugusto/shakedown) (the tests) are dev dependencies, which [bay](https://github.com/pedronaugusto/bay) gives cloak's own development and a project that depends on cloak never sees.
+
+## Testing
+
+Development runs through bay.
+
+```sh
+bay test -Dtest-filter=trust
+bay lint
+bay check
+bay bench
+```
+
+CI plans come from `bay plan`. Benchmarks compile in CI; measurements run by hand in ReleaseFast. `bay check-wasm` checks that the wasm32 core imports nothing from its host and runs its vectors (natively, and as 32-bit x86 on x86_64 Linux). `bay fuzz` fuzzes the check properties, with corpora and findings kept outside the package. Source functions explicitly retain runtime safety in ReleaseFast; optimized parser, credential and service checks are part of lint, and so is the secrets campaign: no traffic secret, record key or private key is left on the stack or in released memory wherever a caller lets a connection go.
+
+## Licence
+
+MIT; see [LICENSE](LICENSE). Code cloak takes from elsewhere keeps its own licence
+beside it: the vendored s2n-bignum assembly is Apache-2.0 OR ISC OR MIT-0 (`src/crypto/vendor/s2n-bignum/LICENSE`
+and `NOTICE`), and the vendored fiat-crypto code is MIT OR Apache-2.0 OR BSD-1-Clause,
+taken under MIT (`src/crypto/vendor/fiat/COPYRIGHT` and `LICENSE-MIT`); their sources and
+hashes are in `src/crypto/vendor/PROVENANCE.md`. The fiat-crypto files are its committed
+`fiat-zig` output at 1e721c6f18c4, unedited: generated code, proven by fiat-crypto's
+machine-checked proofs (its Rocq-verified generator, which its CI reruns to regenerate the
+files, failing on any difference). They are outside cloak's lint, named with their hashes in
+`ci/preflight.json`'s `vendored` table; cloak's calls into them are linted. Test fixtures keep their licences in
+their own directories.
+
+## Security
+
+Report vulnerabilities privately through GitHub private vulnerability reporting,
+never in public issues. See [SECURITY.md](SECURITY.md) for supported versions and
+the reporting policy.

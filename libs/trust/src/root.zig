@@ -11,6 +11,10 @@ pub const bundle = @import("bundle.zig");
 pub const policy = @import("policy.zig");
 pub const spki = @import("spki.zig");
 pub const guard = @import("guard.zig");
+pub const lock = @import("lock.zig");
+pub const secltrust = @import("secltrust.zig");
+pub const job = @import("job.zig");
+pub const macos = @import("macos.zig");
 
 pub const Admission = guard.Admission;
 pub const Environment = guard.Environment;
@@ -29,4 +33,8 @@ test {
     _ = policy;
     _ = spki;
     _ = guard;
+    _ = lock;
+    _ = secltrust;
+    _ = job;
+    _ = macos;
 }

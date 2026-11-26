@@ -28,6 +28,7 @@ const Expected = struct {
 const cases = [_][]const u8{
     "validate-root-bundle-accepts-valid-pem",
     "validate-root-bundle-rejects-invalid-material",
+    "validate-root-bundle-text-and-markers",
 };
 
 fn readZon(comptime T: type, alloc: std.mem.Allocator, io: Io, path: []const u8) !T {
@@ -101,6 +102,27 @@ fn replay(alloc: std.mem.Allocator, name: []const u8, pem: []const u8) ![]u8 {
                 try appendLine(alloc, &out, "mixed", state(alloc, mixed));
             }
         }
+        return out.toOwnedSlice(alloc);
+    }
+    if (std.mem.eql(u8, name, cases[2])) {
+        const titled = try std.mem.concat(alloc, u8, &.{
+            "Bundle of CA Root Certificates\n\nCOMODO ECC Certification Authority\n==================================\n",
+            pem,
+            "\nAutoridad de Certificaci\xc3\xb3n ra\xc3\xadz\n==============================\n",
+            pem,
+            "\nFin del cat\xc3\xa1logo de certificados\n",
+        });
+        defer alloc.free(titled);
+        const nested = try std.mem.concat(alloc, u8, &.{ "-----BEGIN CERTIFICATE-----\n", pem });
+        defer alloc.free(nested);
+        const samples = [_][]const u8{
+            titled,
+            nested,
+            "-----BEGIN UNKNOWN-----\nAAAA\n-----END UNKNOWN-----\n",
+            "----BEGIN CERTIFICATE----\n",
+            "-----END CERTIFICATE-----\n",
+        };
+        for (samples) |sample| try appendLine(alloc, &out, "bundle", state(alloc, sample));
         return out.toOwnedSlice(alloc);
     }
     return error.UnknownCase;
