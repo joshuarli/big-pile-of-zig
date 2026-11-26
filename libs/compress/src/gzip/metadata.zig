@@ -234,17 +234,18 @@ pub fn parse(in: []const u8, fields: *Fields) ParseError!Parsed {
 }
 
 /// Limits for a concatenated walk: the largest decoded output accepted from
-/// one member, and the caller-owned retention buffers each member's metadata
-/// may use. A field longer than its buffer is reported in `Fields.cut`, never
-/// silently kept whole or used to grow a buffer.
+/// one member, and the most metadata bytes retained for each field of a
+/// member. `decodeAll` caps the caller's `Fields` buffers to these numbers
+/// before parsing, so a field longer than its effective buffer is reported in
+/// `Fields.cut` rather than kept whole or grown.
 pub const Limits = struct {
     /// The per-member decoded-output workspace cap.
     max_member_output: usize = 64 * 1024 * 1024,
-    /// FEXTRA retention bytes per member (the wire cap is 65,535).
+    /// Most FEXTRA bytes retained per member (the wire cap is 65,535).
     max_extra: usize = 512,
-    /// FNAME retention bytes per member.
+    /// Most FNAME bytes retained per member.
     max_name: usize = 512,
-    /// FCOMMENT retention bytes per member.
+    /// Most FCOMMENT bytes retained per member.
     max_comment: usize = 512,
 };
 
@@ -252,6 +253,8 @@ pub const Limits = struct {
 /// decoded output would exceed `Limits.max_member_output`, and a concatenated
 /// input with more members than the caller supplied `Fields` for.
 pub const ApiError = error{
+    /// The caller's `target` cannot hold the bytes; distinct from a member
+    /// exceeding the configured per-member workspace cap.
     BufferTooSmall,
     MemberTooLarge,
     TooManyMembers,
@@ -268,7 +271,14 @@ pub const ApiError = error{
 /// Write one complete member with `header` into `target`: the full header
 /// (every optional field and its FHCRC), flate's body at `options`' level,
 /// then the trailer. `header.xfl` or the level band supplies XFL. Returns the
-/// member's length; `error.BufferTooSmall` when `target` cannot hold it.
+/// member's length.
+///
+/// Every insufficient-target failure is reported as `error.BufferTooSmall`,
+/// whether the header writer, the body, or the trailer ran out of room; the
+/// container driver uses the same single name (`src/internal/container.zig`).
+/// A header field that cannot be written is `InvalidHeader` (a NUL in a name
+/// or comment) or `HeaderTooLong` (EXTRA over 65,535 bytes). On any failure
+/// `target` holds an unspecified partial member.
 pub fn compressWithHeader(
     source: []const u8,
     target: []u8,
@@ -276,7 +286,10 @@ pub fn compressWithHeader(
     options: encode.Options,
 ) ApiError!usize {
     var stream: std.Io.Writer = .fixed(target);
-    try writeHeader(&stream, header, header.xfl orelse encode.xflFor(options.level));
+    writeHeader(&stream, header, header.xfl orelse encode.xflFor(options.level)) catch |err| switch (err) {
+        error.WriteFailed => return error.BufferTooSmall,
+        else => return err,
+    };
     const header_len = stream.buffered().len;
     const body_len = flate.encode.compress(source, target[header_len..], .{
         .level = options.level,
@@ -302,10 +315,7 @@ pub fn decompressWithFields(
     const parsed = try parse(source, fields);
     if (source.len - parsed.len < encode.trailer_len) return error.Truncated;
     const body = source[parsed.len .. source.len - encode.trailer_len];
-    const decoded = flate.decode.decompress(body, target, null) catch |err| switch (err) {
-        error.BufferTooSmall => return error.BufferTooSmall,
-        else => return err,
-    };
+    const decoded = try flate.decode.decompress(body, target, null);
     const trailer: *const [encode.trailer_len]u8 = @ptrCast(source[source.len - encode.trailer_len ..].ptr);
     var checksum: crc32.Checksum = .init;
     checksum.fold(target[0..decoded]);
@@ -315,12 +325,22 @@ pub fn decompressWithFields(
 
 /// Decode every member of a concatenated gzip stream in order, writing their
 /// decoded bytes consecutively into `target`. Each member's header metadata is
-/// retained in the matching `fields[i]`; a field longer than its buffer is
-/// reported there, never silently truncated. A member whose output would
-/// exceed `limits.max_member_output` fails `error.MemberTooLarge` before it
-/// writes past its per-member workspace. A malformed body is reported as the
-/// coarse `error.MalformedMember`; use `decompressWithFields` for the specific
-/// header, body or trailer error. Returns the total decoded length.
+/// retained in the matching `fields[i]`, capped by `limits.max_extra`,
+/// `max_name` and `max_comment`; an overlong field is reported in `Fields.cut`.
+///
+/// Success returns the total decoded length and fills `fields[0..members]`.
+/// Failure is not transactional: bytes already written by completed members
+/// remain in `target[0..]`, and the failing member may have written a partial
+/// prefix at or beyond that point. Only a returned length gives a valid
+/// prefix; inspect no output prefix after an error. `fields[0..member]` hold
+/// the completed members' metadata, and `fields[member]` holds the failing
+/// member's parsed header (possibly partial) unless the failure was
+/// `TooManyMembers`, which is detected before its header is parsed.
+///
+/// `error.MemberTooLarge` means a member's output exceeded the per-member
+/// cap; `error.BufferTooSmall` means `target` ran out first. A malformed body
+/// is the coarse `error.MalformedMember`; use `decompressWithFields` for the
+/// specific header, body or trailer error.
 pub fn decodeAll(
     input: []const u8,
     target: []u8,
@@ -343,9 +363,11 @@ pub fn decodeAll(
         // its whole tail buffered, so filling one more byte makes progress for
         // any header still incomplete. Each attempt restarts the sink so a
         // partial parse cannot append a field twice.
-        const name_buffer = fields[member].name_buffer;
-        const extra_buffer = fields[member].extra_buffer;
-        const comment_buffer = fields[member].comment_buffer;
+        // Cap each caller buffer to the configured retention limit before the
+        // first parse attempt; the bounded slice is reused on every retry.
+        const name_buffer = fields[member].name_buffer[0..@min(fields[member].name_buffer.len, limits.max_name)];
+        const extra_buffer = fields[member].extra_buffer[0..@min(fields[member].extra_buffer.len, limits.max_extra)];
+        const comment_buffer = fields[member].comment_buffer[0..@min(fields[member].comment_buffer.len, limits.max_comment)];
         while (true) {
             fields[member] = .{
                 .name_buffer = name_buffer,
@@ -363,13 +385,18 @@ pub fn decodeAll(
             }
         }
 
-        // One member at a time, with a hard cap on its decoded output. The
-        // fixed writer reports the cap as `WriteFailed`, which is the
-        // per-member workspace limit, not a whole-file failure.
-        const cap = @min(target.len - produced, limits.max_member_output);
+        // One member at a time, bounded by both the remaining target and the
+        // per-member workspace cap. `WriteFailed` alone cannot tell which one
+        // bound: compare them at the failure, so a small target is never
+        // misreported as a member exceeding its workspace.
+        const remaining = target.len - produced;
+        const cap = @min(remaining, limits.max_member_output);
         var output: std.Io.Writer = .fixed(target[produced..][0..cap]);
         _ = gzip_reader.streamMember(&source, &output) catch |err| switch (err) {
-            error.WriteFailed => return error.MemberTooLarge,
+            error.WriteFailed => return if (remaining <= limits.max_member_output)
+                error.BufferTooSmall
+            else
+                error.MemberTooLarge,
             error.ReadFailed => return error.MalformedMember,
         };
         produced += output.end;
@@ -477,6 +504,7 @@ test "metadata: concatenated members decode under a per-member cap" {
     try testing.expectEqualStrings("one", fields[0].header.name.?);
     try testing.expectEqualStrings("two", fields[1].header.name.?);
 
+    // A member-cap binding failure and a target binding failure are distinct.
     var small: [8]u8 = undefined;
     try testing.expectError(error.MemberTooLarge, decodeAll(
         joined[0 .. first_len + second_len],
@@ -484,4 +512,90 @@ test "metadata: concatenated members decode under a per-member cap" {
         .{ .max_member_output = 4 },
         &fields,
     ));
+    try testing.expectError(error.BufferTooSmall, decodeAll(
+        joined[0 .. first_len + second_len],
+        &small,
+        .{},
+        &fields,
+    ));
+}
+
+test "metadata: retention limits cap each field and report the cut" {
+    const header: Header = .{
+        .extra = "0123456789abcdef",
+        .name = "a-long-name.bin",
+        .comment = "a long comment",
+    };
+    var member: [256]u8 = undefined;
+    const member_len = try compressWithHeader("x", &member, header, .{});
+
+    var extra_buffer: [32]u8 = undefined;
+    var name_buffer: [32]u8 = undefined;
+    var comment_buffer: [32]u8 = undefined;
+    const cases = [_]struct {
+        limits: Limits,
+        field: Field,
+        kept: []const u8,
+    }{
+        .{ .limits = .{ .max_extra = 3 }, .field = .extra, .kept = "012" },
+        .{ .limits = .{ .max_name = 4 }, .field = .name, .kept = "a-lo" },
+        .{ .limits = .{ .max_comment = 5 }, .field = .comment, .kept = "a lon" },
+    };
+    for (cases) |case| {
+        var fields = [_]Fields{.{
+            .extra_buffer = &extra_buffer,
+            .name_buffer = &name_buffer,
+            .comment_buffer = &comment_buffer,
+        }};
+        var target: [8]u8 = undefined;
+        const decoded = try decodeAll(member[0..member_len], &target, case.limits, &fields);
+        try testing.expectEqual(@as(usize, 1), decoded);
+        try testing.expectEqual(case.field, fields[0].cut.?);
+        const retained = switch (case.field) {
+            .extra => fields[0].header.extra.?,
+            .name => fields[0].header.name.?,
+            .comment => fields[0].header.comment.?,
+        };
+        try testing.expectEqualStrings(case.kept, retained);
+    }
+}
+
+test "metadata: failure leaves prior members and the failing header visible" {
+    var first: [256]u8 = undefined;
+    var second: [256]u8 = undefined;
+    const first_len = try compressWithHeader("first\n", &first, .{ .name = "one" }, .{});
+    const second_len = try compressWithHeader("second\n", &second, .{ .name = "two" }, .{});
+    var joined: [512]u8 = undefined;
+    fastmem.copy(u8, joined[0..first_len], first[0..first_len]);
+    fastmem.copy(u8, joined[first_len .. first_len + second_len], second[0..second_len]);
+    const both = joined[0 .. first_len + second_len];
+
+    // Only one slot: the first member is decoded, the second is refused before
+    // its header is parsed.
+    var name_a: [32]u8 = undefined;
+    var single = [_]Fields{.{ .name_buffer = &name_a }};
+    var target: [64]u8 = undefined;
+    try testing.expectError(error.TooManyMembers, decodeAll(both, &target, .{}, &single));
+    try testing.expectEqualStrings("first\n", target[0..6]);
+    try testing.expectEqualStrings("one", single[0].header.name.?);
+
+    // Target binding: the failing member's header was parsed into fields[1].
+    var name_b: [32]u8 = undefined;
+    var two = [_]Fields{ .{ .name_buffer = &name_a }, .{ .name_buffer = &name_b } };
+    try testing.expectError(error.BufferTooSmall, decodeAll(both, target[0..6], .{}, &two));
+    try testing.expectEqualStrings("first\n", target[0..6]);
+    try testing.expectEqualStrings("one", two[0].header.name.?);
+    try testing.expectEqualStrings("two", two[1].header.name.?);
+}
+
+test "metadata: a target too small for the header is BufferTooSmall" {
+    const source = "a body that will not fit in a one-byte target";
+    const header: Header = .{ .name = "a-name-too-long-for-the-target" };
+    var member: [256]u8 = undefined;
+    const member_len = try compressWithHeader(source, &member, header, .{});
+    var tiny: [4]u8 = undefined;
+    try testing.expectError(error.BufferTooSmall, compressWithHeader(source, &tiny, header, .{}));
+    var fields: Fields = .{};
+    var target: [1]u8 = undefined;
+    try testing.expectError(error.BufferTooSmall, decompressWithFields(member[0..member_len], &target, &fields));
 }

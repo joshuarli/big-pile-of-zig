@@ -2511,3 +2511,81 @@ test "levels: every level 0-9 is representable and produces its own bytes" {
         }
     }
 }
+
+test "levels: distinct search efforts produce distinct streams on mixed data" {
+    // Long unique phrases recur after an 800-byte filler drawn from a
+    // four-letter alphabet: the crowded hash buckets make a shallow chain
+    // miss the repeat a deep chain finds, so aliasing two levels cannot hide
+    // behind an input every finder agrees on.
+    var source: [40000]u8 = undefined;
+    const alphabet = "ABCD";
+    var rng: DefaultPrng = .init(0x2024);
+    var at: usize = 0;
+    var index: usize = 1;
+    while (index < 200 and at + 900 < source.len) : (index += 1) {
+        const letter: u8 = 'A' + @as(u8, @intCast(index % 26));
+        // First copy of the phrase.
+        for (0..16) |_| {
+            source[at] = letter;
+            at += 1;
+        }
+        at += (std.fmt.bufPrint(source[at..], "{d:0>5}", .{index}) catch unreachable).len;
+        for (0..16) |_| {
+            source[at] = 'X';
+            at += 1;
+        }
+        source[at] = '\n';
+        at += 1;
+        // Crowded filler: a shallow chain cannot reach past it.
+        for (0..800) |_| {
+            source[at] = alphabet[rng.random().uintLessThan(usize, 4)];
+            at += 1;
+        }
+        source[at] = '\n';
+        at += 1;
+        // The repeat, far enough back that only the deep chains see it.
+        for (0..16) |_| {
+            source[at] = letter;
+            at += 1;
+        }
+        at += (std.fmt.bufPrint(source[at..], "{d:0>5}", .{index}) catch unreachable).len;
+        for (0..16) |_| {
+            source[at] = 'X';
+            at += 1;
+        }
+        source[at] = '\n';
+        at += 1;
+        for (0..20) |_| {
+            source[at] = 'a' + rng.random().uintLessThan(u8, 26);
+            at += 1;
+        }
+        source[at] = '\n';
+        at += 1;
+    }
+    const input = source[0..at];
+
+    var streams: [10][maxCompressedLength(40000)]u8 = undefined;
+    var lengths: [10]usize = undefined;
+    for (0..10) |number| {
+        const level = Level.fromInt(@intCast(number)).?;
+        const len = try compress(input, &streams[number], .{ .level = level });
+        lengths[number] = len;
+        var decoded: [40000]u8 = undefined;
+        const decoded_len = try decode.decompress(streams[number][0..len], &decoded, null);
+        try testing.expectEqualSlices(u8, input, decoded[0..decoded_len]);
+    }
+    for (0..10) |number| {
+        for (0..number) |previous| {
+            var differs = lengths[number] != lengths[previous];
+            if (!differs) {
+                for (streams[number][0..lengths[number]], streams[previous][0..lengths[previous]]) |a, b| {
+                    if (a != b) {
+                        differs = true;
+                        break;
+                    }
+                }
+            }
+            try testing.expect(differs);
+        }
+    }
+}
