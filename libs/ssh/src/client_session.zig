@@ -3005,6 +3005,7 @@ pub const Session = struct {
                     peer_kexinit,
                     .Client,
                     self.effectiveAlgorithmOffers(),
+                    if (self.strict_kex) .established else .unestablished,
                 );
                 self.selected_kex_algorithm = negotiated.kex;
                 self.selected_hostkey_algorithm = Key.SignatureAlgorithm.fromName(negotiated.host_key) orelse
@@ -5172,6 +5173,49 @@ test "server initiated client rekey sends and hashes client KEXINIT before serve
         @backingInt(Protocol.MsgId.SSH_MSG_KEX_ECDH_INIT),
         unencryptedPayload(ecdh_packet)[0],
     );
+}
+
+test "client refuses an initial KEXINIT without strict KEX markers" {
+    var prng = std.Random.DefaultPrng.init(243);
+    var m = try SshzClient.init(prng.random(), "testuser", std.testing.allocator);
+    defer m.deinit();
+    try m.session.setPeerProtocolVersion("SSH-2.0-test_server");
+
+    var server_payload_buf: [1024]u8 = undefined;
+    var server_payload = BufferWriter.init(&server_payload_buf, 0);
+    try writeKexInitPayloadWithGuess(&server_payload, Protocol.kex_algorithms, Protocol.srv_hostkey_algo_name, false);
+    const server_packet_len = buildUnencryptedPacket(&m.iobuf_rd, server_payload.active());
+    m.session.kex_hash_order = .I_C;
+    m.session.setSessionState(.KexInitRead);
+
+    try std.testing.expectError(
+        IoError.AlgorithmNegotiationFailed,
+        m.session.handlePacket(m.iobuf_rd[0..server_packet_len], &m),
+    );
+    try std.testing.expect(!m.session.strict_kex);
+}
+
+test "client peer rekey without strict KEX markers keeps strict KEX active" {
+    var prng = std.Random.DefaultPrng.init(244);
+    var m = try SshzClient.init(prng.random(), "testuser", std.testing.allocator);
+    defer m.deinit();
+    try m.session.setPeerProtocolVersion("SSH-2.0-test_server");
+
+    var server_payload_buf: [1024]u8 = undefined;
+    var server_payload = BufferWriter.init(&server_payload_buf, 0);
+    try writeKexInitPayloadWithGuess(&server_payload, Protocol.kex_algorithms, Protocol.srv_hostkey_algo_name, false);
+    const server_packet_len = buildUnencryptedPacket(&m.iobuf_rd, server_payload.active());
+    m.session.strict_kex = true;
+    m.session.session_id_established = true;
+    m.session.user_authenticated = true;
+    m.session.setSessionState(.ChannelActive);
+    m.session.setIoSessionState(.ReadPktHdr);
+
+    try m.session.handlePacket(m.iobuf_rd[0..server_packet_len], &m);
+    try std.testing.expect(m.session.is_rekeying);
+    try std.testing.expect(m.session.strict_kex);
+    try std.testing.expectEqual(SessionState.KexInitWrite, m.session.sessionState);
+    try std.testing.expectEqualStrings(server_payload.active(), m.session.pending_server_kexinit.?);
 }
 
 test "simultaneous client local and server rekey uses one exact KEXINIT pair" {

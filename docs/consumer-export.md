@@ -226,6 +226,18 @@ except loopback, and a sentinel `PATH` fails any external fetch or SSH tool.
 A missing Docker daemon or image build failure fails the M4 gate rather than
 skipping it.
 
+BPOZ-80 adds the independent-peer rekey proof to this gate. The same consumer
+now runs a fifth scenario that lowers the client's key lifetime to 64 KiB,
+keeps a bulk command's channel traffic flowing, and requires the host key to
+stay bound and both key epochs to advance after rekey against the pinned
+OpenSSH peer. The in-process `SshzServer` rekey remains as supplementary
+coverage of both directions and epoch boundaries; it is no longer the only
+rekey evidence. The Debug stack overflow in the exported private-key parser is
+resolved, so the M4 consumer runs in both Debug and ReleaseSafe even though the
+gate keeps `-Doptimize=ReleaseSafe` for release parity. A separate lane under
+`libs/ssh/test` drives client- and peer-initiated rekeys against pinned
+OpenSSH and Dropbear peers.
+
 
 ## Re-running
 

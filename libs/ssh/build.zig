@@ -105,6 +105,41 @@ pub fn build(b: *std.Build) !void {
     const peer_step = b.step("test-openssh-peer", "Run a handshake against a local OpenSSH peer");
     peer_step.dependOn(&b.addRunArtifact(peer_tests).step);
 
+    const rekey_consumer_mod = b.createModule(.{
+        .root_source_file = b.path("test/rekey_interop.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{
+            .{ .name = "ssh", .module = mod },
+        },
+    });
+    rekey_consumer_mod.addOptions("sshz_build_options", options);
+    const rekey_consumer = b.addExecutable(.{
+        .name = "rekey-interop-consumer",
+        .root_module = rekey_consumer_mod,
+    });
+    b.installArtifact(rekey_consumer);
+    const rekey_step = b.step("test-rekey-peers", "Drive rekey against pinned OpenSSH and Dropbear peers");
+    const rekey_lane = b.addSystemCommand(&.{ "sh", "libs/ssh/test/rekey-peers.sh" });
+    rekey_lane.has_side_effects = true;
+    rekey_step.dependOn(&rekey_lane.step);
+
+    const parser_safety_step = b.step("test-key-parser-safety", "Run key parser tests in Debug and ReleaseSafe");
+    for ([_]std.builtin.OptimizeMode{ .Debug, .ReleaseSafe }) |safety_mode| {
+        const parser_mod = b.createModule(.{
+            .root_source_file = b.path("src/privkey.zig"),
+            .target = target,
+            .optimize = safety_mode,
+            .imports = &.{
+                .{ .name = "ssh", .module = mod },
+                .{ .name = "sshz", .module = mod },
+            },
+        });
+        parser_mod.addOptions("sshz_build_options", options);
+        const parser_tests = b.addTest(.{ .root_module = parser_mod, .test_runner = test_runner });
+        parser_safety_step.dependOn(&b.addRunArtifact(parser_tests).step);
+    }
+
     for ([_][]const u8{
         "src/test.zig",
         "src/exec.zig",

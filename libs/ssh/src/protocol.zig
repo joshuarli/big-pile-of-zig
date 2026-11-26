@@ -1050,23 +1050,33 @@ pub fn readKexInit(rdr: *BufferReader) SshzError!KexInit {
     return result;
 }
 
+/// Whether strict KEX was established by an earlier exchange on this
+/// connection. It is a connection-wide property: OpenSSH omits the markers
+/// from rekey proposals, so only the first exchange may require them.
+pub const StrictKexState = enum {
+    unestablished,
+    established,
+};
+
 pub fn negotiateAlgorithms(
     peer: KexInit,
     role: AlgorithmRole,
     local_host_key_algorithms: []const u8,
+    strict_kex_state: StrictKexState,
 ) SshzError!NegotiatedAlgorithms {
     if (!isValidNameList(local_host_key_algorithms, true)) {
         return IoError.AlgorithmNegotiationFailed;
     }
     var local = localAlgorithmOffers(local_host_key_algorithms);
     local.kex = if (role == .Client) kex_algorithms_client else kex_algorithms_server;
-    return negotiateAlgorithmsWithLocalOffers(peer, role, local);
+    return negotiateAlgorithmsWithLocalOffers(peer, role, local, strict_kex_state);
 }
 
 pub fn negotiateAlgorithmsWithLocalOffers(
     peer: KexInit,
     role: AlgorithmRole,
     local: AlgorithmOffers,
+    strict_kex_state: StrictKexState,
 ) SshzError!NegotiatedAlgorithms {
     inline for (@typeInfo(AlgorithmOffers).@"struct".field_names) |name| {
         if (!isValidNameList(@field(peer.offers, name), true) or
@@ -1140,8 +1150,11 @@ pub fn negotiateAlgorithmsWithLocalOffers(
         std.mem.eql(u8, firstName(peer.offers.host_key), selected_host_key) and
         std.mem.eql(u8, firstName(local.host_key), selected_host_key);
 
-    const strict_kex = nameListContains(client.kex, kex_strict_client) and
-        nameListContains(server.kex, kex_strict_server);
+    const strict_kex = switch (strict_kex_state) {
+        .established => true,
+        .unestablished => nameListContains(client.kex, kex_strict_client) and
+            nameListContains(server.kex, kex_strict_server),
+    };
     if (!strict_kex) return IoError.AlgorithmNegotiationFailed;
 
     return .{
@@ -1764,6 +1777,7 @@ test "algorithm negotiation always follows client preference for both roles" {
         server_kexinit,
         .Client,
         "ssh-ed25519",
+        .unestablished
     );
     try std.testing.expectEqualStrings("ssh-ed25519", as_client.host_key);
     try std.testing.expectEqual(CompressionAlgorithm.None, as_client.compression_c2s);
@@ -1779,6 +1793,7 @@ test "algorithm negotiation always follows client preference for both roles" {
         client_kexinit,
         .Server,
         "ssh-ed25519",
+        .unestablished
     );
     try std.testing.expectEqualStrings("ssh-ed25519", as_server.host_key);
     try std.testing.expectEqual(CompressionAlgorithm.None, as_server.compression_c2s);
@@ -1788,6 +1803,7 @@ test "algorithm negotiation always follows client preference for both roles" {
         client_kexinit,
         .Server,
         "ssh-ed25519",
+        .unestablished
     );
     try std.testing.expectEqualStrings("ssh-ed25519", as_server_matching_first.host_key);
     try std.testing.expect(!as_server_matching_first.ignore_next_peer_packet);
@@ -1800,6 +1816,7 @@ test "algorithm negotiation always follows client preference for both roles" {
         dropbear_style_client,
         .Server,
         "ssh-ed25519",
+        .unestablished
     );
     try std.testing.expectEqual(KexAlgorithm.curve25519_sha256, as_server_dropbear_guess.kex);
     try std.testing.expect(as_server_dropbear_guess.ignore_next_peer_packet);
@@ -1815,7 +1832,7 @@ test "algorithm negotiation fails closed for every required category" {
         @field(peer.offers, name) = "unsupported-only";
         try std.testing.expectError(
             IoError.AlgorithmNegotiationFailed,
-            negotiateAlgorithms(peer, .Server, srv_hostkey_algo_name),
+            negotiateAlgorithms(peer, .Server, srv_hostkey_algo_name, .unestablished),
         );
         try std.testing.expectError(
             IoError.AlgorithmNegotiationFailed,
@@ -1823,6 +1840,7 @@ test "algorithm negotiation fails closed for every required category" {
                 peer,
                 .Client,
                 "ssh-ed25519",
+                .unestablished
             ),
         );
     }
@@ -1833,7 +1851,7 @@ test "algorithm negotiation fails closed for every required category" {
     aead_peer.offers.encryption_s2c = "chacha20-poly1305@openssh.com";
     aead_peer.offers.mac_c2s = "unsupported-only";
     aead_peer.offers.mac_s2c = "unsupported-only";
-    const aead_negotiated = try negotiateAlgorithms(aead_peer, .Server, srv_hostkey_algo_name);
+    const aead_negotiated = try negotiateAlgorithms(aead_peer, .Server, srv_hostkey_algo_name, .unestablished);
     try std.testing.expectEqual(CipherAlgorithm.aes256_gcm, aead_negotiated.encryption_c2s);
     try std.testing.expectEqual(CipherAlgorithm.chacha20_poly1305, aead_negotiated.encryption_s2c);
     try std.testing.expect(aead_negotiated.mac_c2s == null);
@@ -1843,7 +1861,7 @@ test "algorithm negotiation fails closed for every required category" {
     duplicate.offers.kex = "curve25519-sha256,curve25519-sha256";
     try std.testing.expectError(
         IoError.AlgorithmNegotiationFailed,
-        negotiateAlgorithms(duplicate, .Server, srv_hostkey_algo_name),
+        negotiateAlgorithms(duplicate, .Server, srv_hostkey_algo_name, .unestablished),
     );
 }
 
@@ -2038,7 +2056,7 @@ test "strict KEX negotiation requires both client and server signaling pseudo-al
         .language_s2c = "",
         .first_kex_packet_follows = true,
     };
-    const negotiated = try negotiateAlgorithmsWithLocalOffers(peer_server, .Client, client_offers);
+    const negotiated = try negotiateAlgorithmsWithLocalOffers(peer_server, .Client, client_offers, .unestablished);
     try std.testing.expect(negotiated.strict_kex);
     try std.testing.expect(!negotiated.ignore_next_peer_packet);
 
@@ -2052,7 +2070,7 @@ test "strict KEX negotiation requires both client and server signaling pseudo-al
     };
     try std.testing.expectError(
         IoError.AlgorithmNegotiationFailed,
-        negotiateAlgorithmsWithLocalOffers(peer_non_strict, .Client, client_offers),
+        negotiateAlgorithmsWithLocalOffers(peer_non_strict, .Client, client_offers, .unestablished),
     );
 }
 
@@ -2073,11 +2091,11 @@ test "KEX negotiation rejects signaling-only kex lists and handles leading pseud
     signaling_only.first_kex_packet_follows = true;
     try std.testing.expectError(
         IoError.AlgorithmNegotiationFailed,
-        negotiateAlgorithmsWithLocalOffers(signaling_only, .Server, server_offers),
+        negotiateAlgorithmsWithLocalOffers(signaling_only, .Server, server_offers, .unestablished),
     );
     try std.testing.expectError(
         IoError.AlgorithmNegotiationFailed,
-        negotiateAlgorithmsWithLocalOffers(signaling_only, .Client, client_offers),
+        negotiateAlgorithmsWithLocalOffers(signaling_only, .Client, client_offers, .unestablished),
     );
 
     // Leading pseudo-algorithms must not confuse first_kex_packet_follows when real first KEX matches
@@ -2087,7 +2105,7 @@ test "KEX negotiation rejects signaling-only kex lists and handles leading pseud
         .language_s2c = "",
         .first_kex_packet_follows = true,
     };
-    const matched = try negotiateAlgorithmsWithLocalOffers(matching_peer, .Client, client_offers);
+    const matched = try negotiateAlgorithmsWithLocalOffers(matching_peer, .Client, client_offers, .unestablished);
     try std.testing.expectEqual(KexAlgorithm.mlkem768x25519_sha256, matched.kex);
     try std.testing.expect(matched.strict_kex);
     try std.testing.expect(!matched.ignore_next_peer_packet);
@@ -2101,7 +2119,7 @@ test "KEX negotiation rejects signaling-only kex lists and handles leading pseud
         .language_s2c = "",
         .first_kex_packet_follows = true,
     };
-    const mismatched = try negotiateAlgorithmsWithLocalOffers(mismatched_peer, .Client, client_offers);
+    const mismatched = try negotiateAlgorithmsWithLocalOffers(mismatched_peer, .Client, client_offers, .unestablished);
     try std.testing.expectEqual(KexAlgorithm.mlkem768x25519_sha256, mismatched.kex);
     try std.testing.expect(mismatched.strict_kex);
     try std.testing.expect(mismatched.ignore_next_peer_packet);
@@ -2117,7 +2135,7 @@ test "KEX negotiation rejects signaling-only kex lists and handles leading pseud
     };
     try std.testing.expectError(
         IoError.AlgorithmNegotiationFailed,
-        negotiateAlgorithmsWithLocalOffers(wrong_role_peer, .Client, client_offers),
+        negotiateAlgorithmsWithLocalOffers(wrong_role_peer, .Client, client_offers, .unestablished),
     );
 }
 
