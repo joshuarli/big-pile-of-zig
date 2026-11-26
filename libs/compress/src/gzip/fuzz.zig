@@ -107,20 +107,15 @@ fn rangeAtMost(smith: *Smith, at_least: usize, at_most: usize) usize {
 }
 
 /// A Smith-picked level: any of `Level`'s, in its order (pick 0 is level
-/// 1, pick 1 level 6, then the lazy levels).
+/// 0, through level 9).
 fn implementedLevel(smith: *Smith) gzip.encode.Level {
     const levels = comptime std.enums.values(gzip.encode.Level);
     return levels[rangeAtMost(smith, 0, levels.len - 1)];
 }
 
-/// The level a seed's byte names: 6, 7, or 9, and level 1 for any other.
+/// The level a seed's byte names: a valid level in 0..9, or level 1 otherwise.
 fn levelFromByte(byte: u8) gzip.encode.Level {
-    return switch (byte) {
-        6 => .@"6",
-        7 => .@"7",
-        9 => .@"9",
-        else => .@"1",
-    };
+    return gzip.encode.Level.fromInt(byte) orelse .@"1";
 }
 
 /// How many `stream` calls decoding `plain_len` bytes may take: each call
@@ -294,8 +289,8 @@ fn expectGzipHeader(member: []const u8, level: gzip.encode.Level) !void {
 fn xflFor(level: gzip.encode.Level) u8 {
     return switch (level) {
         .@"1" => 4,
-        .@"6", .@"7" => 0,
         .@"9" => 2,
+        else => 0,
     };
 }
 
@@ -1532,11 +1527,11 @@ fn fuzzAmplification(_: void, smith: *Smith) anyerror!void {
     const m_len = try gzip.encode.compress(source, &member_buf, .{ .level = level });
     const member = member_buf[0..m_len];
     try testing.expect(m_len <= gzip.encode.maxCompressedLength(source.len));
-    if (shape == .run and source.len >= 1024) {
+    if (shape == .run and source.len >= 1024 and level != .@"0") {
         // The bomb property, where the shape pins it: a run of at least a KiB
         // is almost all 258-byte matches, so its member is a small fraction
         // of its output and a cap that ignored the decoded length would be a
-        // real overrun.
+        // real overrun. Level 0 stores blocks only and cannot be a bomb.
         try testing.expect(m_len * 8 <= source.len);
     }
 

@@ -6,11 +6,12 @@
 //! Usage:
 //!   gzip-oracle decode <member-file> <cap-bytes> > out
 //!   gzip-oracle encode <input-file> [LEVEL] > member
+//!   gzip-oracle encode-wide <input-file> <LEVEL> > member
 //!
 //! `decode` writes the decoded bytes of one gzip member to stdout; `encode`
-//! writes our gzip member for the input file at `LEVEL` (`fast` by default;
-//! `1` and `6` are the implemented flate levels). Exit 1 on a codec error,
-//! the error name on stderr.
+//! writes our gzip member for the input file at `LEVEL`. `encode-wide` writes
+//! one member with FNAME and MTIME at any level 0-9 through the metadata API.
+//! Exit 1 on a codec error, the error name on stderr.
 
 const std = @import("std");
 const Io = std.Io;
@@ -83,6 +84,30 @@ pub fn main(init: std.process.Init) !u8 {
         const target = try arena.alloc(u8, gzip.encode.maxCompressedLength(source.len));
 
         const encoded_len = gzip.encode.compress(source, target, .{ .level = level }) catch |err| {
+            print("gzip-oracle: {s}\n", .{@errorName(err)});
+            return 1;
+        };
+        try stdout_writer.interface.writeAll(target[0..encoded_len]);
+        return 0;
+    }
+
+    if (std.mem.eql(u8, args[1], "encode-wide")) {
+        if (args.len != 4) {
+            print("gzip-oracle: encode-wide needs <input-file> <LEVEL>\n", .{});
+            return 1;
+        }
+        const number = std.fmt.parseInt(u8, args[3], 10) catch {
+            print("gzip-oracle: level must be a number, got '{s}'\n", .{args[3]});
+            return 1;
+        };
+        const level = gzip.encode.Level.fromInt(number) orelse {
+            print("gzip-oracle: level must be 0 through 9, got {d}\n", .{number});
+            return 1;
+        };
+        const source = try file_reader.interface.allocRemaining(arena, .limited(max_input_len));
+        const target = try arena.alloc(u8, gzip.encode.maxCompressedLength(source.len) + 64);
+        const header: gzip.metadata.Header = .{ .name = "wide.bin", .mtime = 1_700_000_000, .header_crc = true };
+        const encoded_len = gzip.metadata.compressWithHeader(source, target, header, .{ .level = level }) catch |err| {
             print("gzip-oracle: {s}\n", .{@errorName(err)});
             return 1;
         };

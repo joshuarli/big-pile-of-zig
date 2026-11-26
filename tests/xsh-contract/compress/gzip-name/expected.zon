@@ -1,0 +1,8 @@
+.{
+    .origin = "tests/xsh/stdlib/compression.xsh::test_compression_auto_detects_every_format_from_the_stream",
+    .status = 0,
+    .stdout_hex = "6e616d6520706c61696e2e62696e0a6465636f64656420386564653761656363333133393838313234373330663938313764336630393334373137633835323534613366343032393166336636643038303861643565370a",
+    .stderr_hex = "",
+    .effects = .{
+    },
+}

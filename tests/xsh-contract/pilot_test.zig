@@ -53,6 +53,51 @@ fn assertCaseShape(case: contract.Case) !void {
     try testing.expectEqual(@as(u8, '\n'), stdout[stdout.len - 1]);
 }
 
+fn shaHex(alloc: std.mem.Allocator, bytes: []const u8) ![]u8 {
+    var digest: [32]u8 = undefined;
+    std.crypto.hash.sha2.Sha256.hash(bytes, &digest, .{});
+    return hexLower(alloc, &digest);
+}
+
+fn expectLine(stdout: []const u8, line: []const u8) !void {
+    var lines = std.mem.splitScalar(u8, stdout, '\n');
+    while (lines.next()) |candidate| {
+        if (std.mem.eql(u8, candidate, line)) return;
+    }
+    return error.MissingObservedLine;
+}
+
+fn assertCompressCase(alloc: std.mem.Allocator, case: contract.Case) !void {
+    try testing.expectEqual(@as(i32, 0), case.observation.status);
+    try testing.expectEqual(@as(usize, 0), case.observation.stderr.len);
+    try testing.expectEqual(@as(usize, 0), case.observation.effects.len);
+    const plain = try contract.readInput(alloc, testing.io, ".", case.lib, case.name, "plain.bin");
+    const plain_hex = try shaHex(alloc, plain);
+    const stdout = case.observation.stdout;
+
+    if (std.mem.eql(u8, case.name, "gzip-levels")) {
+        for (0..10) |level| {
+            try expectLine(stdout, try std.fmt.allocPrint(alloc, "gzip {d} {s}", .{ level, plain_hex }));
+        }
+    } else if (std.mem.eql(u8, case.name, "zstd-levels")) {
+        for ([_]i32{ -131072, -5, 0, 1, 3, 6, 9, 12, 19, 22 }) |level| {
+            try expectLine(stdout, try std.fmt.allocPrint(alloc, "zstd {d} {s}", .{ level, plain_hex }));
+        }
+    } else if (std.mem.eql(u8, case.name, "gzip-name")) {
+        try expectLine(stdout, "name plain.bin");
+        try expectLine(stdout, try std.fmt.allocPrint(alloc, "decoded {s}", .{plain_hex}));
+    } else if (std.mem.eql(u8, case.name, "concat")) {
+        const first = try contract.readInput(alloc, testing.io, ".", case.lib, case.name, "first.txt");
+        const second = try contract.readInput(alloc, testing.io, ".", case.lib, case.name, "second.txt");
+        const joined = try alloc.alloc(u8, first.len + second.len);
+        for (first, 0..) |byte, index| joined[index] = byte;
+        for (second, 0..) |byte, index| joined[first.len + index] = byte;
+        try expectLine(stdout, try std.fmt.allocPrint(alloc, "concat {s}", .{try shaHex(alloc, joined)}));
+    } else {
+        return error.UnknownCompressCase;
+    }
+}
+
 test "pilot XSH digest cases load with origin, status, output and effects" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
@@ -65,7 +110,13 @@ test "pilot XSH digest cases load with origin, status, output and effects" {
     try testing.expectEqual(@as(usize, 19), digest_count);
 
     var verified: usize = 0;
+    var compress_verified: usize = 0;
     for (cases) |case| {
+        if (std.mem.eql(u8, case.lib, "compress")) {
+            try assertCompressCase(alloc, case);
+            compress_verified += 1;
+            continue;
+        }
         if (!std.mem.eql(u8, case.lib, "digest")) continue;
         try assertCaseShape(case);
         const input = try contract.readInput(
@@ -125,4 +176,5 @@ test "pilot XSH digest cases load with origin, status, output and effects" {
         verified += 1;
     }
     try testing.expectEqual(@as(usize, 19), verified);
+    try testing.expectEqual(@as(usize, 4), compress_verified);
 }

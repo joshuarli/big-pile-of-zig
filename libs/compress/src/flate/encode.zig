@@ -1405,19 +1405,33 @@ pub fn compressBlockStream6(
 /// The compression levels this encoder implements, named by the zlib scale.
 /// The tag is the level number, so `@backingInt` spells the CLI's value.
 pub const Level = enum(u8) {
+    /// No compression: raw stored blocks (§3.2.4), zlib's level 0.
+    @"0" = 0,
     /// Fixed-Huffman blocks from the level-1 match finder, or a stored block
     /// when that is smaller.
     @"1" = 1,
+    /// Lazy matching over hash chains (`lazy.zig`, RFC 1951 §4) with an
+    /// increasing search effort. Each level through 5 has its own parameter
+    /// set; none is an alias of another.
+    @"2" = 2,
+    /// Lazy matching, medium-short search.
+    @"3" = 3,
+    /// Lazy matching, medium search.
+    @"4" = 4,
+    /// Lazy matching, medium-long search.
+    @"5" = 5,
     /// klauspost/compress's level-6 class: the wider two-table greedy finder,
     /// dynamic-Huffman blocks (`§3.2.7`), and the per-block stored, fixed, and
     /// dynamic dispatch. Byte-identical to klauspost/compress's flate at
     /// level 6 (the pinned module version).
     @"6" = 6,
-    /// Lazy matching over hash chains (`lazy.zig`, RFC 1951 §4) with a
-    /// short search: dynamic-Huffman blocks from a finder that holds each
-    /// match while it searches the next position.
+    /// Lazy matching over hash chains with a short search: dynamic-Huffman
+    /// blocks from a finder that holds each match while it searches the next
+    /// position.
     @"7" = 7,
-    /// Lazy matching over hash chains with a long search: the smallest
+    /// Lazy matching, long search.
+    @"8" = 8,
+    /// Lazy matching over hash chains with the longest search: the smallest
     /// output, the slowest level.
     @"9" = 9,
 
@@ -1458,12 +1472,18 @@ pub const Strategy = enum {
 };
 
 /// The lazy finder's search effort for `level`, or null for the greedy
-/// levels (1 and 6).
+/// levels (0, 1 and 6). Every lazy level has its own parameter tuple; no
+/// requested level is an alias of another.
 pub fn lazyParams(level: Level, strategy: Strategy) ?lazy.Params {
     const min = lazy.min_match;
     var p: lazy.Params = switch (level) {
-        .@"1", .@"6" => return null,
+        .@"0", .@"1", .@"6" => return null,
+        .@"2" => .{ .chain = 4, .lazy = 2, .nice = 32, .good = 2, .min_len = min },
+        .@"3" => .{ .chain = 8, .lazy = 4, .nice = 64, .good = 4, .min_len = min },
+        .@"4" => .{ .chain = 16, .lazy = 8, .nice = 96, .good = 6, .min_len = min },
+        .@"5" => .{ .chain = 48, .lazy = 24, .nice = 192, .good = 12, .min_len = min },
         .@"7" => .{ .chain = 32, .lazy = 16, .nice = 128, .good = 8, .min_len = min },
+        .@"8" => .{ .chain = 256, .lazy = 128, .nice = 258, .good = 16, .min_len = min },
         .@"9" => .{ .chain = 1024, .lazy = 258, .nice = 258, .good = 32, .min_len = min },
     };
     if (strategy == .filtered) p.min_len = 6;
@@ -1516,9 +1536,23 @@ fn compressBlocks(
 ) error{BufferTooSmall}!usize {
     switch (options.level) {
         .@"6" => return compressBlocks6(preset, window, source, target),
-        .@"7", .@"9" => {
+        .@"2", .@"3", .@"4", .@"5", .@"7", .@"8", .@"9" => {
             const params = lazyParams(options.level, options.strategy).?;
             return compressBlocksLazy(preset, window, source, target, params);
+        },
+        .@"0" => {
+            // zlib's level 0: stored blocks only, no match finder and no
+            // Huffman coding (§3.2.4). Each block carries its own LEN/NLEN.
+            var w: BitWriter = .init(target);
+            var offset: usize = 0;
+            while (offset < source.len) {
+                const end = @min(offset + max_block_size, source.len);
+                try emitStoredBlock(&w, source[offset..end]);
+                offset = end;
+            }
+            try writeFinalEmptyBlock(&w);
+            try w.finish();
+            return w.pos;
         },
         .@"1" => {},
     }
@@ -1593,8 +1627,10 @@ test "compress: options — every level round-trips and carries its tag" {
     try testing.expectEqual(@as(u8, 6), @backingInt(Level.@"6"));
     try testing.expectEqual(Level.@"1", Level.fromInt(1).?);
     try testing.expectEqual(Level.@"6", Level.fromInt(6).?);
-    try testing.expectEqual(@as(?Level, null), Level.fromInt(2));
-    try testing.expectEqual(@as(?Level, null), Level.fromInt(0));
+    for (0..10) |number| {
+        try testing.expectEqual(number, @backingInt(Level.fromInt(@intCast(number)).?));
+    }
+    try testing.expectEqual(@as(?Level, null), Level.fromInt(10));
     for (std.enums.values(Level)) |level| {
         const n = try compress(input, &comp, .{ .level = level });
         const dn = try decode.decompress(comp[0..n], &decoded, null);
@@ -2449,5 +2485,107 @@ test "compress: every length and distance code round trips" {
         defer allocator.free(run);
         fastmem.set(u8, run, 0x7E);
         try roundTrip(run);
+    }
+}
+
+test "levels: every level 0-9 is representable and produces its own bytes" {
+    const source = repeat.repeatString("the quick brown fox jumps over the lazy dog ", 32);
+    var outputs: [10][maxCompressedLength(44 * 32)]u8 = undefined;
+    for (0..10) |number| {
+        const level = Level.fromInt(@intCast(number)).?;
+        try testing.expectEqual(@as(u8, @intCast(number)), @backingInt(level));
+        const stream = try compress(source, &outputs[number], .{ .level = level });
+        try testing.expect(stream > 0 and stream <= outputs[number].len);
+    }
+    try testing.expectEqual(@as(?Level, null), Level.fromInt(10));
+    // Every lazy level has its own search tuple; no level is an alias of
+    // another. Two levels can still emit the same bytes on an input whose
+    // best match every finder agrees on, which is not a mapping.
+    const lazy_levels = [_]u8{ 2, 3, 4, 5, 7, 8, 9 };
+    for (lazy_levels, 0..) |number, index| {
+        const params = lazyParams(Level.fromInt(number).?, .default).?;
+        for (lazy_levels[0..index]) |previous| {
+            const other = lazyParams(Level.fromInt(previous).?, .default).?;
+            try testing.expect(params.chain != other.chain or params.lazy != other.lazy or
+                params.nice != other.nice or params.good != other.good);
+        }
+    }
+}
+
+test "levels: distinct search efforts produce distinct streams on mixed data" {
+    // Long unique phrases recur after an 800-byte filler drawn from a
+    // four-letter alphabet: the crowded hash buckets make a shallow chain
+    // miss the repeat a deep chain finds, so aliasing two levels cannot hide
+    // behind an input every finder agrees on.
+    var source: [40000]u8 = undefined;
+    const alphabet = "ABCD";
+    var rng: DefaultPrng = .init(0x2024);
+    var at: usize = 0;
+    var index: usize = 1;
+    while (index < 200 and at + 900 < source.len) : (index += 1) {
+        const letter: u8 = 'A' + @as(u8, @intCast(index % 26));
+        // First copy of the phrase.
+        for (0..16) |_| {
+            source[at] = letter;
+            at += 1;
+        }
+        at += (std.fmt.bufPrint(source[at..], "{d:0>5}", .{index}) catch unreachable).len;
+        for (0..16) |_| {
+            source[at] = 'X';
+            at += 1;
+        }
+        source[at] = '\n';
+        at += 1;
+        // Crowded filler: a shallow chain cannot reach past it.
+        for (0..800) |_| {
+            source[at] = alphabet[rng.random().uintLessThan(usize, 4)];
+            at += 1;
+        }
+        source[at] = '\n';
+        at += 1;
+        // The repeat, far enough back that only the deep chains see it.
+        for (0..16) |_| {
+            source[at] = letter;
+            at += 1;
+        }
+        at += (std.fmt.bufPrint(source[at..], "{d:0>5}", .{index}) catch unreachable).len;
+        for (0..16) |_| {
+            source[at] = 'X';
+            at += 1;
+        }
+        source[at] = '\n';
+        at += 1;
+        for (0..20) |_| {
+            source[at] = 'a' + rng.random().uintLessThan(u8, 26);
+            at += 1;
+        }
+        source[at] = '\n';
+        at += 1;
+    }
+    const input = source[0..at];
+
+    var streams: [10][maxCompressedLength(40000)]u8 = undefined;
+    var lengths: [10]usize = undefined;
+    for (0..10) |number| {
+        const level = Level.fromInt(@intCast(number)).?;
+        const len = try compress(input, &streams[number], .{ .level = level });
+        lengths[number] = len;
+        var decoded: [40000]u8 = undefined;
+        const decoded_len = try decode.decompress(streams[number][0..len], &decoded, null);
+        try testing.expectEqualSlices(u8, input, decoded[0..decoded_len]);
+    }
+    for (0..10) |number| {
+        for (0..number) |previous| {
+            var differs = lengths[number] != lengths[previous];
+            if (!differs) {
+                for (streams[number][0..lengths[number]], streams[previous][0..lengths[previous]]) |a, b| {
+                    if (a != b) {
+                        differs = true;
+                        break;
+                    }
+                }
+            }
+            try testing.expect(differs);
+        }
     }
 }

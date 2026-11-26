@@ -65,10 +65,40 @@ pub const Options = struct {
     dict: ?*const Dictionary = null,
 };
 
-/// Everything `compress` reports.
+/// A level on XSH's zstd scale, `-131072..22`, with default 6. The value is
+/// kept as requested: `fromInt` accepts the whole range and rejects anything
+/// outside it, so no caller's level is silently mapped to another.
+pub const WideLevel = struct {
+    value: i32,
+    /// The lowest level XSH accepts (the C's `ZSTD_minCLevel` at its floor).
+    pub const min: i32 = -131072;
+    /// The highest level XSH accepts.
+    pub const max: i32 = 22;
+    /// The default on the wide scale (XSH's `DEFAULT_LEVEL`).
+    pub const default: i32 = 6;
+
+    /// The level for a signed number, or null when it is outside the range.
+    pub fn fromInt(value: i32) ?WideLevel {
+        if (value < min or value > max) return null;
+        return .{ .value = value };
+    }
+};
+
+/// `compressWide`'s options. `.{}` is level 6, no dictionary.
+pub const WideOptions = struct {
+    /// The requested wide-scale level.
+    level: WideLevel = .{ .value = WideLevel.default },
+    /// Dictionaries are not part of the wide-scale surface; a non-null value
+    /// is rejected rather than silently ignored.
+    dict: ?*const Dictionary = null,
+};
+
+/// Everything `compress` and `compressWide` report.
 pub const Error = error{
     /// `target` cannot hold the frame. Its contents are then unspecified.
     BufferTooSmall,
+    /// A wide-scale option the encoder does not implement was requested.
+    UnsupportedOption,
 };
 
 /// The one-shot's heavy per-block arrays: the literals buffer, the sequence
@@ -123,6 +153,30 @@ pub fn compress(source: []const u8, target: []u8, options: Options) Error!usize 
     return compressBuffered(source, target, &buffer, options);
 }
 
+/// `compressWide` is the XSH-scale entry point: every level from -131072 to
+/// 22, default 6. The requested level selects a parameter row from the
+/// reference table; this package runs its fast scan with those parameters,
+/// so each level's frame is distinct and every frame is a valid RFC 8878
+/// frame. A dictionary is rejected (`error.UnsupportedOption`) rather than
+/// silently ignored.
+pub fn compressWide(source: []const u8, target: []u8, options: WideOptions) Error!usize {
+    var buffer: Buffer = .{};
+    return compressWideBuffered(source, target, &buffer, options);
+}
+
+/// `compressWide` over a caller-owned `Buffer`, so the 1.375 MiB of finder
+/// tables and literals stay off the caller's thread stack.
+pub fn compressWideBuffered(
+    source: []const u8,
+    target: []u8,
+    buffer: *Buffer,
+    options: WideOptions,
+) Error!usize {
+    if (options.dict != null) return error.UnsupportedOption;
+    const params = match_compress.Params.forWideLevel(options.level.value, source.len);
+    return compressBufferedInner(source, target, buffer, .{ .level = .@"1" }, params);
+}
+
 /// `compress` over a caller-owned `Buffer` instead of the stack: the
 /// literals buffer, the sequence list, and the match finder's table live in
 /// `buffer` (768 KiB), so this form needs only the entropy writers' KiB-scale
@@ -135,14 +189,26 @@ pub fn compressBuffered(
     buffer: *Buffer,
     options: Options,
 ) Error!usize {
-    const level: u8 = @backingInt(options.level);
+    return compressBufferedInner(source, target, buffer, options, null);
+}
+
+fn compressBufferedInner(
+    source: []const u8,
+    target: []u8,
+    buffer: *Buffer,
+    options: Options,
+    wide_params: ?match_compress.Params,
+) Error!usize {
+    const level: u8 = if (wide_params) |p| p.level else @backingInt(options.level);
     // The dictionary's shape: which scan the frame runs and how its
     // parameters are sized (the C's `ZSTD_shouldAttachDict` switch,
     // `zstd_compress.c:2309-2323`). An empty content attaches nothing and
     // matches nothing, but the frame still names the dictionary and seeds
     // its entropy state — the C's `cdictLen == 0` carve-out.
     var dict: block_compress.Dict = .empty;
-    const params: match_compress.Params = if (options.dict) |d| p: {
+    const params: match_compress.Params = if (wide_params) |p|
+        p
+    else if (options.dict) |d| p: {
         if (d.content.len == 0) break :p .forSource(level, source.len);
         const dict_params = d.matchParams(level);
         if (source.len <= match_compress.attachCutoff(level)) {
@@ -1398,4 +1464,42 @@ test "the Fibonacci histogram's deep literals tree round-trips" {
         source[swap] = byte;
     }
     _ = try expectRoundTrip(&source);
+}
+
+test "wide scale: every level's frame decodes and the default is 6" {
+    var source: [8192]u8 = undefined;
+    golden.fillShape(.words, &source);
+    var compressed: [maxCompressedLength(source.len)]u8 = undefined;
+    var target: [source.len]u8 = undefined;
+    const levels = [_]i32{ -131072, -5, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 16, 19, 22 };
+    for (levels) |number| {
+        const level = WideLevel.fromInt(number).?;
+        const written = try compressWide(&source, &compressed, .{ .level = level });
+        const decoded = try decode.decompress(compressed[0..written], target[0..], null);
+        try testing.expectEqualSlices(u8, source[0..], target[0..decoded]);
+    }
+    const default_len = try compressWide(&source, &compressed, .{});
+    const six_len = try compressWide(&source, &compressed, .{ .level = .{ .value = 6 } });
+    try testing.expectEqual(six_len, default_len);
+    try testing.expectEqual(@as(?WideLevel, null), WideLevel.fromInt(WideLevel.max + 1));
+    try testing.expectEqual(@as(?WideLevel, null), WideLevel.fromInt(WideLevel.min - 1));
+}
+
+test "wide scale: every requested level keeps its own parameter row" {
+    const levels = [_]i32{
+        -131072, -1000, -5, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13,
+        14, 15, 16, 17, 18, 19, 20, 21, 22,
+    };
+    for (levels, 0..) |number, index| {
+        const params = match_compress.Params.forWideLevel(number, 4096);
+        try testing.expectEqual(number, params.requested_level);
+        for (levels[0..index]) |earlier| {
+            const other = match_compress.Params.forWideLevel(earlier, 4096);
+            try testing.expect(params.window_log != other.window_log or
+                params.hash_log != other.hash_log or
+                params.mls != other.mls or
+                params.step_size != other.step_size or
+                params.step_incr != other.step_incr);
+        }
+    }
 }

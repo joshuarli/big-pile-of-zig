@@ -291,9 +291,9 @@ fn expectZlibHeader(stream: []const u8, level: zlib.encode.Level) !void {
 /// FLEVEL plus the minimal FCHECK for CMF=0x78.
 fn flgFor(level: zlib.encode.Level) u8 {
     const flevel: u8 = switch (level) {
-        .@"1" => 0,
-        .@"6" => 2,
-        .@"7", .@"9" => 3,
+        .@"0", .@"1", .@"2", .@"3", .@"4" => 0,
+        .@"5", .@"6" => 2,
+        else => 3,
     };
     // The minimal FCHECK: (31 - r) % 31, r = (CMF*256 + FLEVEL<<6) % 31.
     const r = (@as(u16, 0x78) * 256 + @as(u16, flevel) * 64) % 31;

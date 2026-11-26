@@ -52,9 +52,18 @@ one-call versions; `just example gzip encode FILE > FILE.gz` runs them.
 
 ```text
 // Names are relative to gzip = @import("compress").gzip
-encode.Level          // flate.encode.Level: @"1", @"6", @"7", or @"9"
+encode.Level          // flate.encode.Level: @"0" .. @"9"; XSH's default is 6
 encode.Strategy       // flate.encode.Strategy: default, or filtered for predictor residuals
 encode.Options        // struct { level: Level, strategy: Strategy }; .{} is level 1
+
+metadata.Header       // { text, mtime, xfl, os, extra, name, comment, header_crc }
+metadata.Fields       // caller-owned name/extra/comment buffers + `cut: ?Field`
+metadata.Limits       // { max_member_output, max_extra, max_name, max_comment }
+metadata.compressWithHeader(source, target, header, options) ApiError!usize
+metadata.decompressWithFields(source, target, fields) ApiError!usize
+metadata.decodeAll(input, target, limits, fields) ApiError!usize
+    // walks concatenated members, one `Fields` each, under a per-member
+    // decoded-output cap; an overlong field is reported in `Fields.cut`
 encode.maxCompressedLength(input_len: usize) usize
 encode.compress(source: []const u8, target: []u8, options: Options)
     error{BufferTooSmall}!usize

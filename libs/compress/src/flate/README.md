@@ -58,24 +58,26 @@ entry points and `options.dict` on the encode ones.
 encode.compress(source: []const u8, target: []u8, options: Options)
     error{BufferTooSmall}!usize
 encode.maxCompressedLength(input_len: usize) usize  // input_len + 5 * ceil(input_len / 65535) + 2
-encode.Level = enum(u8) { @"1" = 1, @"6" = 6, @"7" = 7, @"9" = 9 } // the zlib scale's numbers
+encode.Level = enum(u8) { @"0" = 0, @"1" = 1, ..., @"9" = 9 } // every zlib-scale level
 encode.Options = struct { level: Level, dict: ?[]const u8, strategy: Strategy }
     // .{}: level 1, no dictionary, the default strategy
-    // level: the implemented classes, named by the zlib-scale number:
+    // level: every number 0-9 is representable, and each has its own
+    // implementation or parameter set; no requested level is an alias:
+    //   @"0": stored blocks only (§3.2.4), zlib's no-compression level.
     //   @"1": fixed-Huffman blocks over the level-1 finder, or a stored
     //         block when that is smaller.
+    //   @"2"..@"5": lazy matching (§4) with distinct chain/lazy/nice/good
+    //         search parameters, increasing effort with the level.
     //   @"6": klauspost/compress's wider greedy finder, dynamic-Huffman
     //         blocks (§3.2.7 length-limited trees), and the per-block
     //         stored/fixed/dynamic dispatch. Byte-identical to
     //         klauspost/compress's flate at level 6 (the pinned module
     //         version).
-    //   @"7": hash chains with lazy match evaluation (§4), up to 32
-    //         candidates a search, and dynamic-Huffman blocks. Smaller
-    //         than level 6, and slower.
-    //   @"9": the same finder with up to 1024 candidates a search: the
-    //         smallest output, the slowest level.
-    // Another level is not representable. A numeric level from a config
-    // maps with `Level.fromInt` and handles the refusal at that boundary.
+    //   @"7", @"8", @"9": the lazy finder with short, long and longest
+    //         search parameters respectively.
+    // XSH's default is level 6; callers pass it explicitly
+    // (`.level = .@"6"`). `Level.fromInt` maps a numeric config level and
+    // returns null only for numbers outside 0-9.
     // dict: preset history in front of the stream (§3.2.3). The caller vouches
     // for the bytes on both sides; zlib's FDICT/DICTID is the checked form.
     // strategy: what levels 7 and 9 expect of the data; levels 1 and 6 ignore it.

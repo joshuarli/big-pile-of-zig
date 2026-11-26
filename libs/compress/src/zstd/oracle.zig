@@ -5,6 +5,7 @@
 //! allocator, which the codec itself never does.
 //!
 //! Usage:
+//!   zstd-oracle encode-wide <input-file> <level> > frame
 //!   zstd-oracle encode-oneshot <input-file> [level] > frame
 //!   zstd-oracle encode-stream <input-file> [level] > frame
 //!   zstd-oracle encode-dict <input-file> <dict-file> [level] > frame
@@ -108,6 +109,33 @@ pub fn main(init: std.process.Init) !u8 {
             print("zstd-oracle: {s}\n", .{@errorName(err)});
             return 1;
         };
+        return 0;
+    }
+
+    if (std.mem.eql(u8, args[1], "encode-wide")) {
+        if (args.len != 4) {
+            print("zstd-oracle: encode-wide needs <input-file> <level>\n", .{});
+            return 1;
+        }
+        const number = std.fmt.parseInt(i32, args[3], 10) catch {
+            print("zstd-oracle: level must be a signed number, got '{s}'\n", .{args[3]});
+            return 1;
+        };
+        const level = zstd.encode.WideLevel.fromInt(number) orelse {
+            print("zstd-oracle: level must be between {d} and {d}, got {d}\n", .{
+                zstd.encode.WideLevel.min,
+                zstd.encode.WideLevel.max,
+                number,
+            });
+            return 1;
+        };
+        const source = try file_reader.interface.allocRemaining(arena, .limited(max_input_len));
+        const target = try arena.alloc(u8, zstd.encode.maxCompressedLength(source.len));
+        const frame_len = zstd.encode.compressWide(source, target, .{ .level = level }) catch |err| {
+            print("zstd-oracle: {s}\n", .{@errorName(err)});
+            return 1;
+        };
+        try stdout_writer.interface.writeAll(target[0..frame_len]);
         return 0;
     }
 
