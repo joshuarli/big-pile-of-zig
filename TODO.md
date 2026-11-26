@@ -246,15 +246,6 @@ Next: 73
 - **Fix with:** none
 - **Effort:** L
 
-### BPOZ-69 · P3 · known_hosts matching does not follow XSH's strict rules
-
-- **Area:** XSH campaign M4
-- **Where:** xsh@88c37ad:docs/ssh.md; LilithSemi/zurl@05e334d:lib/zurl-ssh/knownhosts.zig
-- **Problem:** XSH trusts by explicit fingerprint or known_hosts with wildcard, negation, port and @revoked rules, rejects hashed and certificate-authority entries and never trusts on first use.
-- **Recommendation:** Add zurl's known_hosts parser and matcher to libs/ssh with XSH's record admission. Acceptance: ported cases cover wildcard, negation, nondefault port and revocation precedence, and hashed and @cert-authority lines are rejected.
-- **Fix with:** reference-parity
-- **Effort:** M
-
 ### BPOZ-70 · P3 · SSH command execution lacks XSH's submission, poisoning and cancellation semantics
 
 - **Area:** XSH campaign M4
