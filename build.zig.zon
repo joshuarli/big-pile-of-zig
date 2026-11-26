@@ -24,6 +24,7 @@
         .quic = .{ .path = "libs/quic" },
         .shakedown = .{ .path = "libs/shakedown" },
         .regex = .{ .path = "libs/regex" },
+        .ssh = .{ .path = "libs/ssh" },
         .stdx = .{ .path = "libs/stdx" },
         .testingx = .{ .path = "libs/testingx" },
         .text = .{ .path = "libs/text" },

@@ -1,0 +1,23 @@
+.{
+    .name = .ssh,
+    .version = "0.1.0",
+    .fingerprint = 0xee8dcc44a57cd43e,
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{
+        .testingx = .{
+            .path = "../testingx",
+            .lazy = true,
+        },
+    },
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        ".development",
+        "src",
+        "test",
+        "doc",
+        "LICENSE.md",
+        "README.md",
+        "SECURITY.md",
+    },
+}

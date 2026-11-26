@@ -2610,6 +2610,44 @@
         "max_bytes": 5242880,
         "paths": []
       }
+    },
+    {
+      "name": "cataggar/sshz",
+      "url": "https://github.com/cataggar/sshz.git",
+      "commit": "fd8b35288b68dcc911408e2ecaa63b1de96fe432",
+      "license": {
+        "file": "LICENSE.md",
+        "spdx": "MIT",
+        "sha256": "94eac8a94eddea6ae90ca6c024a5bb945f9d10404c4f6f007f27734755a7620f",
+        "spdx_basis": "MIT License title and permission text in LICENSE.md; no SPDX header present"
+      },
+      "notices": [
+        "SECURITY.md"
+      ],
+      "destination": "libs/ssh",
+      "included_paths": [
+        "LICENSE.md",
+        "README.md",
+        "SECURITY.md",
+        "doc",
+        "src",
+        "test"
+      ],
+      "excluded_paths": [
+        ".github/",
+        ".gitignore",
+        "build.zig",
+        "build.zig.zon",
+        "examples/",
+        "interop/",
+        "sshz/",
+        "sshzd/",
+        "testserver/"
+      ],
+      "fixture_budget": {
+        "max_bytes": 5242880,
+        "paths": []
+      }
     }
   ],
   "brand": {

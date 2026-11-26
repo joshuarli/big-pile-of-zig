@@ -43,6 +43,7 @@ pub const packages = [_]Package{
     .{ .name = "quic", .dependency = "quic", .module = "quic-io", .crypto_option = true },
     .{ .name = "shakedown", .dependency = "shakedown", .module = "shakedown" },
     .{ .name = "regex", .dependency = "regex", .module = "regex" },
+    .{ .name = "ssh", .dependency = "ssh", .module = "ssh" },
     .{ .name = "stdx", .dependency = "stdx", .module = "stdx", .bench = .portable, .has_fuzz = true },
     .{ .name = "testingx", .dependency = "testingx", .module = "testingx", .bench = .portable, .has_fuzz = true },
     .{ .name = "text", .dependency = "text", .module = "text", .bench = .portable },
