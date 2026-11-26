@@ -1,0 +1,32 @@
+const std = @import("std");
+
+fn developmentMode(b: *std.Build) !bool {
+    b.root.access(b.graph.io, ".development", .{}) catch |err| switch (err) {
+        error.FileNotFound => return false,
+        else => return err,
+    };
+    return true;
+}
+
+pub fn build(b: *std.Build) !void {
+    const target = b.standardTargetOptions(.{});
+    const optimize = b.standardOptimizeOption(.{});
+
+    const known_folders_mod = b.addModule("known-folders", .{
+        .root_source_file = b.path("known-folders.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    const mod = b.addModule("dirs", .{
+        .root_source_file = b.path("src/root.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "known-folders", .module = known_folders_mod }},
+    });
+
+    if (!(try developmentMode(b))) return;
+
+    const test_step = b.step("test", "Run dirs unit and XSH contract cases");
+    const run_tests = b.addRunArtifact(b.addTest(.{ .root_module = mod }));
+    test_step.dependOn(&run_tests.step);
+}
