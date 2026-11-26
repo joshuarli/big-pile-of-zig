@@ -27,6 +27,7 @@ child process.
 ./zig build docs
 ./zig build bench -Dmodule=fastmem
 ./zig build fuzz -Dmodule=http
+./zig build fuzz -Dmodule=fuzz
 ./zig build graph
 ./zig build export
 ./zig build export-check
@@ -327,6 +328,29 @@ cases, which `./scripts/xsh-oracle.sh check` verifies against XSH `88c37ad`.
 `./zig build --build-file libs/compress/build.zig bzip2-oracle-check` builds the
 `bzip2-oracle` harness and cross-checks both directions against the `bzip2` CLI
 and Python `bz2`, including concatenated streams and corruption refusals.
+
+## Differential codec fuzz lane
+
+`./zig build fuzz -Dmodule=fuzz` runs the imported differential lane from
+`tools/fuzz`. `scripts/differential.py` builds a deterministic seed corpus for
+gzip, zstd, xz, lzma and bzip2 from CPython's codecs plus the imported
+`inputs/xz` and `inputs/zstandard` fixtures, mutates it for a bounded number of
+rounds (default 160, override with `-Drounds=N`), and decodes every case twice:
+once through the independent reference in CPython and once through
+`libs/compress` via `decode-harness`. Both sides must accept or reject the same
+input and, when accepted, produce identical bytes. Bytes after the first
+complete stream are trimmed by the reference before either side decodes. A
+disagreement is delta-debugged to a small reproducer, written with both
+outcomes to `.work/tmp/fuzz/differential-report.json`, and fails the lane.
+`--seed` (`-Dseed=`) pins the campaign.
+
+`./zig build test-unit -Dmodule=fuzz` runs the harness unit test, the imported
+donor corpus replay and the planted-defect proof. The corpus replay checks
+`deflate-puff` over the 27 imported DEFLATE fixtures and `zstd-compare` over
+338 imported zstd fixtures, reporting pass, fail and skip counts separately.
+The planted-defect proof first requires a clean campaign to agree, then injects
+a one-byte decoder defect for zstd and gzip and requires the driver to report
+and minimize a reproducing disagreement for each.
 
 ## Auxiliary checks
 
