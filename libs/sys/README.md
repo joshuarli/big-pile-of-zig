@@ -1,0 +1,67 @@
+# sys
+
+The Unix and Linux system interfaces XSH calls, grouped by XSH's module files.
+The library contains no interpreter, `Value` type or runtime; callers own
+allocation, descriptors and deadlines. `zoptia/zoptia0netlink` at
+`278078e90c7f2ab9e726e8c8c7ed9790711a0e47` was used only as a wire-format and
+test reference; no source from it is imported.
+
+## Contract
+
+- `linux.net_constants` is the complete generic 64-bit ABI table XSH prints
+  from `linux.net_constants()`. `linux.netlink` decodes bounded datagrams,
+  aligned attributes and acknowledgments; a truncated message, attribute or
+  acknowledgment is an error. `Socket` and the route/generic-netlink calls are
+  Linux-only and assign one sequence and port id per request.
+- `linux.mount` parses the option classes XSH recognises (remount, bind, move,
+  propagation and free-form data) in the kernel's priority order and issues
+  `mount`, `umount2`, `swapon` and `swapoff`. `linux.module` covers
+  `init_module`, `finit_module`, `delete_module` and `modinfo` fields.
+- `linux.capabilities`, `linux.ipc`, `linux.namespace`, `linux.cgroup`,
+  `linux.landlock` and `linux.pid1` expose the prctl/semctl/`/proc` surfaces
+  XSH observes, with argument validation before any handle is opened.
+- `linux.sampling` decodes a `/proc`-style root, including processes with
+  parenthesised names containing spaces and disks with optional counters.
+  `linux.device` provides `ifreq`, block geometry and signature offsets, and
+  the fixed sg_io/NVMe command envelopes.
+- `unix.poll` validates at most 64 distinct descriptors with only `readable`
+  and `writable` interests and reports ready, hangup and invalid entries.
+  `unix.daemon` validates signal names and classifies wait statuses;
+  `unix.sessions` decodes the 384-byte utmp record.
+- `user`, `group`, `rlimit` and `sched` provide account-record parsing, Linux
+  prlimit calls, policy/ioprio/affinity names and packing. `confinement`
+  validates the paths a Landlock plan declares before the ruleset is built.
+
+Every syscall entry point returns `error.UnsupportedPlatform` off Linux.
+Wire decoders and record parsers run on every host.
+
+## Tests
+
+- `wire_test.zig` covers constants, netlink framing, limits, policies, IPC
+  validation, poll requests, account parsing, module metadata and ioctl
+  layout.
+- `linux_test.zig` replays proc, capability and namespace fixtures.
+- `unix_test.zig` builds a byte-exact utmp fixture and decodes both address
+  families.
+- `privileged_test.zig` performs a real tmpfs mount and module lookup when
+  `CAP_SYS_ADMIN` is present and prints `not-run` otherwise.
+- `xsh_contract.zig` replays the eleven cases recorded from XSH
+  `88c37ad65c5261e6b0ca11ace62347496119a425` under
+  `tests/xsh-contract/sys`.
+
+## Differences from XSH
+
+- XSH's value layer, span diagnostics, error kinds and script-visible
+  commands are not reproduced; errors are Zig error sets and errno numbers.
+- Live account lookups read `/etc/passwd` and `/etc/group` directly instead of
+  linking libc's `getpwnam`/`getgrnam`; host names and ids therefore come from
+  the caller's root filesystem.
+- Netlink replies are bounded and checked for truncation and sequence/port
+  mismatch; the reference's receive path did neither.
+- `Socket.request` does not implement the kernel dump-interruption retry or a
+  per-call deadline; callers that need either must supply their own bound.
+- Device storage commands carry wire layouts and argument validation but do
+  not implement XSH's fake-fixture replay, partition writers or block-device
+  discovery.
+- Landlock/PID1 helpers build rulesets and set flags; they do not fork, exec
+  or own the supervisor's wait loop.
