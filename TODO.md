@@ -129,15 +129,6 @@ Next: 73
 - **Fix with:** none
 - **Effort:** L
 
-### BPOZ-71 · P3 · No SSH interoperability lane runs against real peers
-
-- **Area:** XSH campaign M4
-- **Where:** libs/ssh; scripts/verify.sh
-- **Problem:** SSH behavior must be proven against pinned OpenSSH and Dropbear servers and malformed peers, not only in-memory tests.
-- **Recommendation:** Add a Docker lane that starts pinned OpenSSH and Dropbear servers and a malformed-peer fixture server, and runs libs/ssh interop tests. Acceptance: the lane passes on macOS arm64 through Docker, and a malformed KEXINIT fixture is rejected.
-- **Fix with:** none
-- **Effort:** M
-
 ### BPOZ-72 · P3 · The M4 gate consumer does not exist
 
 - **Area:** XSH campaign M4
