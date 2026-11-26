@@ -23,6 +23,7 @@ pub const packages = [_]Package{
     .{ .name = "cli", .dependency = "cli", .module = "cli" },
     .{ .name = "compress", .dependency = "compress", .module = "compress", .bench = .portable },
     .{ .name = "csv", .dependency = "csv", .module = "csv" },
+    .{ .name = "dirs", .dependency = "dirs", .module = "dirs" },
     .{ .name = "digest", .dependency = "digest", .module = "digest" },
     .{ .name = "encoding", .dependency = "encoding", .module = "encoding", .has_fuzz = true },
     .{ .name = "fastmem", .dependency = "fastmem", .module = "fastmem", .bench = .linux },
