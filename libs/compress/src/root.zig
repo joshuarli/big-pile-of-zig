@@ -13,6 +13,9 @@ const testing = std.testing;
 /// allocation. API: `src/brotli/README.md`. Format:
 /// docs/specs/rfc7932-brotli.txt.
 pub const brotli = @import("brotli/root.zig");
+/// bzip2 streams with levels 1–9 and concatenated-stream decoding. CRCs are
+/// checked on every block and stream. API: `src/bzip2/README.md`.
+pub const bzip2 = @import("bzip2/root.zig");
 /// Raw DEFLATE (RFC 1951): one-shot `encode.compress` and `decode.decompress`,
 /// and the streaming `Reader` and `Writer`. Caller-owned buffers, no heap
 /// allocation. API: `src/flate/README.md`. Format:
@@ -49,6 +52,7 @@ pub const zstd = @import("zstd/root.zig");
 
 test {
     _ = brotli;
+    _ = bzip2;
     _ = flate;
     _ = snappy;
     _ = gzip;
@@ -59,6 +63,10 @@ test {
     // The consumer surface, spelled the way a consumer spells it: names are
     // reached through the codec namespaces, and nothing is flat at the root.
     _ = brotli.encode.compress;
+    _ = bzip2.encode.compress;
+    _ = bzip2.decode.decompress;
+    _ = bzip2.Reader.streamAll;
+    _ = bzip2.Writer.streamAll;
     _ = brotli.decode.decompress;
     _ = brotli.decode.DecompressError;
     _ = brotli.Reader.streamAll;

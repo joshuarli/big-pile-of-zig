@@ -2777,6 +2777,45 @@
       }
     },
     {
+      "name": "pmarreck/bzip2z",
+      "url": "https://github.com/pmarreck/bzip2z.git",
+      "commit": "ba7990df85653a2440e5e99b1dc4bbad3345d567",
+      "license": {
+        "file": "LICENSE",
+        "spdx": "MIT",
+        "sha256": "e23cd7ff14de68cf815fc5ee1f4e011f81d01324eb86294d1e0aebf42e0e0566",
+        "spdx_basis": "MIT License title and permission text in LICENSE"
+      },
+      "notices": [],
+      "destination": "libs/compress/donor/bzip2z",
+      "included_paths": [
+        "LICENSE",
+        "src/bzip2.zig",
+        "src/bzip2_test.zig",
+        "src/concurrency.zig",
+        "src/core.zig",
+        "src/lib.zig",
+        "src/sais.zig",
+        "src/test_helpers.zig"
+      ],
+      "excluded_paths": [
+        ".github/",
+        ".gitignore",
+        "build.zig",
+        "build.zig.zon",
+        "c/",
+        "docs/",
+        "fuzz/",
+        "bench/",
+        "src/ffi.zig",
+        "tests/"
+      ],
+      "fixture_budget": {
+        "max_bytes": 0,
+        "paths": []
+      }
+    },
+    {
       "name": "matthewtolman/zig_csv",
       "url": "https://github.com/matthewtolman/zig_csv.git",
       "commit": "06b18644ef293b9b2def9885a9b460026fc420c4",

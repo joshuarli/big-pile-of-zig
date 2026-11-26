@@ -19,7 +19,7 @@ const example_codecs = [_][]const u8{ "brotli", "snappy", "flate", "gzip", "zlib
 const bench_codecs = [_][]const u8{ "snappy", "flate", "gzip", "zlib", "zstd", "brotli" };
 
 /// The codecs with an oracle harness (src/<codec>/oracle.zig).
-const oracle_codecs = [_][]const u8{ "brotli", "flate", "gzip", "snappy", "xz", "zlib", "zstd" };
+const oracle_codecs = [_][]const u8{ "brotli", "bzip2", "flate", "gzip", "snappy", "xz", "zlib", "zstd" };
 
 /// One binary fixture the golden data commits as base64 text: `path` is the
 /// committed file, `name` the file name it decodes back to inside the
@@ -56,6 +56,15 @@ const fixtures = [_]Fixture{
     .{ .path = "src/xz/testdata/xz-streams.corpus.base64" },
     .{ .path = "src/xz/testdata/xz-7zip.corpus.base64" },
     .{ .path = "src/xz/testdata/xz-invalid.corpus.base64" },
+    .{ .path = "src/bzip2/testdata/large-ref-1.bz2.base64" },
+    .{ .path = "src/bzip2/testdata/large-ref-2.bz2.base64" },
+    .{ .path = "src/bzip2/testdata/large-ref-3.bz2.base64" },
+    .{ .path = "src/bzip2/testdata/large-ref-4.bz2.base64" },
+    .{ .path = "src/bzip2/testdata/large-ref-5.bz2.base64" },
+    .{ .path = "src/bzip2/testdata/large-ref-6.bz2.base64" },
+    .{ .path = "src/bzip2/testdata/large-ref-7.bz2.base64" },
+    .{ .path = "src/bzip2/testdata/large-ref-8.bz2.base64" },
+    .{ .path = "src/bzip2/testdata/large-ref-9.bz2.base64" },
 };
 
 /// Decodes the committed base64 fixtures and serves the bytes as one
@@ -269,6 +278,16 @@ pub fn build(b: *Build) !void {
             ),
         );
         step.dependOn(&install.step);
+        if (std.mem.eql(u8, name, "bzip2")) {
+            const oracle_check = b.addSystemCommand(&.{ "python3", "scripts/bzip2_oracle.py" });
+            oracle_check.setCwd(b.path("."));
+            oracle_check.step.dependOn(&install.step);
+            const oracle_step = b.step(
+                "bzip2-oracle-check",
+                "Check bzip2 against bzip2 and Python bz2 in both directions",
+            );
+            oracle_step.dependOn(&oracle_check.step);
+        }
     }
 
     // Unit tests: one test executable over the one module, covering every
