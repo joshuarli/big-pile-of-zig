@@ -61,6 +61,23 @@ pub fn build(b: *std.Build) !void {
     run_corpus_tests.setCwd(b.path("."));
     test_step.dependOn(&run_corpus_tests.step);
 
+    // The XSH contract cases are recorded under the repository root and
+    // replayed through the public event reader, so this runner also needs the
+    // build root as its working directory.
+    const contract_mod = b.createModule(.{
+        .root_source_file = b.path("test/contract_cases.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "toml", .module = mod }},
+    });
+    const contract_tests = b.addTest(.{
+        .root_module = contract_mod,
+        .test_runner = test_runner,
+    });
+    const run_contract_tests = b.addRunArtifact(contract_tests);
+    run_contract_tests.setCwd(b.path("."));
+    test_step.dependOn(&run_contract_tests.step);
+
     // The guide's examples are real programs against the public module,
     // tested with everything else so a guide page cannot show code that does
     // not build.

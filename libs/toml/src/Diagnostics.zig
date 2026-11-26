@@ -10,12 +10,25 @@ const testing = std.testing;
 
 const Diagnostics = @This();
 
+/// The stable classification of a failure, independent of the message wording.
+/// XSH maps these to `CodecError` variants.
+pub const Kind = enum {
+    syntax,
+    duplicate_key,
+    overflow,
+    limit,
+    unsupported_value,
+};
+
 /// Byte offsets into the source. `start` is the first byte the message refers
 /// to, and `end` is one past the last byte.
 pub const Span = struct {
     start: u32,
     end: u32,
 };
+
+/// The failure's class. Untouched on a successful parse.
+kind: Kind = .syntax,
 
 /// The bytes the parser gave up on.
 span: Span,
@@ -29,6 +42,7 @@ buf: [127]u8,
 /// A diagnostic before any parse: an empty span at the start of the source,
 /// line 1, column 1, and no message.
 pub const empty: Diagnostics = .{
+    .kind = .syntax,
     .span = .{ .start = 0, .end = 0 },
     .line = 1,
     .column = 1,

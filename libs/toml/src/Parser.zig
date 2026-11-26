@@ -83,6 +83,7 @@ pub fn parse(self: *Parser) Error!Value {
         diagnostics.line = 1;
         diagnostics.column = 1;
         diagnostics.setMessage("the source is longer than 4 GiB", .{});
+        diagnostics.kind = .limit;
         return error.SyntaxError;
     }
     try self.checkUtf8();
@@ -178,7 +179,7 @@ fn resolveHeader(
                         .{ last, last },
                     );
                 }
-                return self.failAt(mark, "the table `{s}` is already defined", .{last});
+                return self.failKind(.duplicate_key, mark, "the table `{s}` is already defined", .{last});
             },
             .array => |array| {
                 if (!is_array) {
@@ -196,7 +197,7 @@ fn resolveHeader(
                 try array.items.append(self.allocator, .{ .table = element });
                 return element;
             },
-            else => return self.failAt(mark, "`{s}` is already defined as a value", .{last}),
+            else => return self.failKind(.duplicate_key, mark, "`{s}` is already defined as a value", .{last}),
         }
     }
 
@@ -311,7 +312,7 @@ fn insert(
 
     const last = path[path.len - 1];
     if (target.entries.contains(last)) {
-        return self.failRange(mark, key_end, "the key `{s}` is already defined", .{last});
+        return self.failKindRange(.duplicate_key, mark, key_end, "the key `{s}` is already defined", .{last});
     }
     try target.entries.put(self.allocator, last, value);
 }
@@ -329,7 +330,7 @@ fn parseKeyPath(self: *Parser, buf: *[max_key_segments][]const u8) Error!KeyPath
     var end: usize = 0;
     while (true) {
         if (count == max_key_segments) {
-            return self.failHere("a key path is limited to {d} segments", .{max_key_segments});
+            return self.failKindHere(.limit, "a key path is limited to {d} segments", .{max_key_segments});
         }
         buf[count] = try self.parseSimpleKey();
         count += 1;
@@ -619,8 +620,7 @@ fn finishInteger(self: *Parser, start: usize, mark: Mark, base: u8) Error!Value 
     const literal = try self.cleanNumber(start, &buf);
     const digits = if (base == 10) literal else literal[2..];
     const value = std.fmt.parseInt(i64, digits, base) catch |err| switch (err) {
-        error.Overflow => return self.failAt(
-            mark,
+        error.Overflow => return self.failKind(.overflow, mark,
             "`{s}` does not fit in a 64-bit signed integer",
             .{self.source[start..self.pos]},
         ),
@@ -1066,7 +1066,7 @@ fn valueTokenEnd(self: *const Parser) usize {
 
 fn enter(self: *Parser, mark: Mark) Error!void {
     if (self.depth == max_depth) {
-        return self.failAt(mark, "values cannot nest more than {d} deep", .{max_depth});
+        return self.failKind(.limit, mark, "values cannot nest more than {d} deep", .{max_depth});
     }
     self.depth += 1;
 }
@@ -1121,18 +1121,33 @@ fn failHere(self: *Parser, comptime fmt: []const u8, args: anytype) Error {
     return self.failAt(self.here(), fmt, args);
 }
 
+fn failKindHere(self: *Parser, kind: Diagnostics.Kind, comptime fmt: []const u8, args: anytype) Error {
+    return self.failKind(kind, self.here(), fmt, args);
+}
+
 /// Fail on the bytes between `mark` and the current position.
 fn failAt(self: *Parser, mark: Mark, comptime fmt: []const u8, args: anytype) Error {
     return self.failRange(mark, self.pos, fmt, args);
 }
 
+fn failKind(self: *Parser, kind: Diagnostics.Kind, mark: Mark, comptime fmt: []const u8, args: anytype) Error {
+    return self.failKindRange(kind, mark, self.pos, fmt, args);
+}
+
 fn failRange(self: *Parser, mark: Mark, end: usize, comptime fmt: []const u8, args: anytype) Error {
     const diagnostics = self.report();
+    diagnostics.kind = .syntax;
     diagnostics.span = .{ .start = @intCast(mark.pos), .end = @intCast(end) };
     diagnostics.line = mark.line;
     diagnostics.column = mark.column;
     diagnostics.setMessage(fmt, args);
     return error.SyntaxError;
+}
+
+fn failKindRange(self: *Parser, kind: Diagnostics.Kind, mark: Mark, end: usize, comptime fmt: []const u8, args: anytype) Error {
+    const result = self.failRange(mark, end, fmt, args);
+    self.report().kind = kind;
+    return result;
 }
 
 fn failUnexpected(self: *Parser, mark: Mark, comptime context: []const u8) Error {
