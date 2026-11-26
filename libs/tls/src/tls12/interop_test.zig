@@ -110,18 +110,13 @@ fn drive(arena: std.mem.Allocator, cert_path: []const u8, key_path: []const u8, 
         return error.WrongAlpn;
 
     if (probe_renegotiation) {
-        // RFC 5746 §4.4 — a plaintext HelloRequest after the handshake is a
-        // renegotiation attempt. It gets no_renegotiation and the connection
-        // is poisoned; a later record is refused outright.
+        // RFC 5246 §6.2.3.3 — after encryption, a plaintext handshake record
+        // is not a renegotiation request: it is rejected before dispatch. The
+        // protected HelloRequest path is exercised in Client.zig and against
+        // the independent tlsfuzzer/tlslite-ng peer.
         const hello_request = [_]u8{ 22, 3, 3, 0, 4, 0, 0, 0, 0 };
-        const event = try client.handleRecord(&hello_request, &out);
-        const wire = switch (event) {
-            .write => |bytes| bytes,
-            else => return error.ExpectedAlert,
-        };
-        try testing.expectEqualSlices(u8, &.{ 0x15, 3, 3, 0, 2, 1, 100 }, wire);
-        try testing.expect(!client.isConnected());
-        try testing.expectError(error.RenegotiationRefused, client.handleRecord(&hello_request, &out));
+        try testing.expectError(error.DecodeError, client.handleRecord(&hello_request, &out));
+        try testing.expect(client.isConnected());
         return &.{};
     }
 
@@ -195,10 +190,10 @@ test "TLS 1.2 client completes ECDHE-ECDSA-AES256-GCM-SHA384 with OpenSSL s_serv
 }
 
 
-// RFC 5746 §4.4 — renegotiation is never accepted. An established client
-// answers a HelloRequest with a warning `no_renegotiation` alert and refuses
-// every later record.
-test "TLS 1.2 client refuses renegotiation after handshake" {
+// RFC 5246 §6.2.3.3 — after ChangeCipherSpec no plaintext record may be
+// dispatched. A renegotiation attempt must arrive protected and authenticated;
+// the protected refusal is covered in Client.zig and in the conformance lane.
+test "TLS 1.2 client rejects unprotected records after handshake" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();

@@ -49,20 +49,26 @@ cd libs/tls/conformance
 lives elsewhere.
 
 Recorded result on macOS arm64 (Zig 0.17.1, Python 3.15.1, pinned tlsfuzzer and
-tlslite-ng above, generated P-256/P-384 localhost certificates): **5 passed,
-1 skipped, 0 failed**. The passing conversations are:
+tlslite-ng above, generated P-256/P-384 localhost certificates): **6 passed,
+0 skipped, 0 failed**. The passing conversations are:
 
 - `TLS 1.2 ECDHE-ECDSA AES-128-GCM application data`
 - `TLS 1.2 ECDHE-ECDSA AES-256-GCM SHA384 application data`
+- `TLS 1.2 ECDHE-ECDSA ChaCha20-Poly1305 application data`
 - `TLS 1.2 post-handshake HelloRequest refused`
 - `TLS 1.2 downgrade sentinel rejected`
 - `TLS 1.2 missing extended master secret rejected`
 
-`TLS 1.2 ECDHE-ECDSA ChaCha20-Poly1305 application data` is skipped, not
-passed: pinned tlslite-ng uses a 12-byte ChaCha20 IV for TLS 1.2 suites while
-RFC 7905 requires a 4-byte fixed IV plus an 8-byte explicit nonce, which the
-client implements. It needs a server-side oracle with the RFC 7905 record
-layout before it can be counted.
+RFC 7905 §2 requires the 12-byte fixed IV XORed with the left-padded record
+sequence number and no explicit nonce; the pinned tlslite-ng peer implements
+that construction. The old skip blamed the peer for following the RFC. Every
+application-data conversation now asserts `closed=authenticated`: the client
+sends a protected `close_notify` and accepts closure only after the peer's
+alert verifies and the read sequence advances. The renegotiation conversation
+sends an encrypted HelloRequest and requires an encrypted `no_renegotiation`
+alert. At the reviewed revision `4626b36e` the ChaCha conversation fails in
+`ExpectFinished` with tlslite-ng's `TLSBadRecordMAC`, which is the negative
+control for the deterministic record-layout regression in `src/tls12/Client.zig`.
 
 BoGo has no runner in this tree; `docs/research/BOGO_DEFERRED.md` records the
 decision and its re-open criteria.

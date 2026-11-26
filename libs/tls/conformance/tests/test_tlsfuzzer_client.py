@@ -17,8 +17,6 @@ def credentials(tmp_path_factory):
 
 @pytest.mark.parametrize("conversation", CONVERSATIONS, ids=lambda case: case.name)
 def test_tlsfuzzer_client_conversation(conversation: Conversation, credentials) -> None:
-    if conversation.skip_reason:
-        pytest.skip(conversation.skip_reason)
     curve = GroupName.toStr(conversation.curve)
     output = run_conversation(conversation, credentials[curve])
     assert "[tls12-conformance] connected 127.0.0.1:" in output

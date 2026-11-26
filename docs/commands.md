@@ -53,6 +53,12 @@ TLS 1.2 client-mode tlsfuzzer conversations require `tlslite-ng` and
 `tlsfuzzer` in the lane venv; setup and recorded results are in
 `libs/tls/conformance/README.md`.
 
+The TLS 1.2 RFC 7905 ChaCha record-layout regression is a unit test in
+`libs/tls/src/tls12/Client.zig`. With the record construction at reviewed
+revision `4626b36e`, the same independent ChaCha conversation fails in
+`ExpectFinished` with tlslite-ng's `TLSBadRecordMAC`; the negative-control
+procedure is recorded in `libs/tls/conformance/README.md`.
+
 `./zig build graph` marks an optional dependency edge with a trailing `?`, as
 in `http`'s `quic?`. `check` is the fast offline gate: compiler pin, local path
 dependencies, excluded brand assets, and graph generation. Formatting is deliberately not a required gate.
