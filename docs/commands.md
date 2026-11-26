@@ -9,6 +9,7 @@ child process.
 ./zig build check
 ./zig build test-unit
 ./zig build test-unit -Dmodule=stdx
+./zig build test-unit -Dmodule=process
 ./zig build test-xsh-contract
 ./zig build test-component
 ./zig build test-integration
@@ -94,6 +95,10 @@ committed files to match byte for byte; `record` rewrites them. `CASE_DIR` is a
 `tests/xsh-contract/contract.zig` loader reads these cases. The new
 `./zig build test-xsh-contract` lane replays the pilot digest set against
 Zig's hash implementations.
+The process cases under `tests/xsh-contract/process/` are recorded from the
+same baseline and replayed by `./zig build test-unit -Dmodule=process`.
+After BPOZ-31, `./zig build graph` reports 30 catalog rows; `process` has
+dependency edges to `zio` and `testingx`.
 
 ## Auxiliary checks
 

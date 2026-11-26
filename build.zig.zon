@@ -20,6 +20,7 @@
         .json5 = .{ .path = "libs/json5" },
         .metrics = .{ .path = "libs/metrics" },
         .pg = .{ .path = "libs/pg" },
+        .process = .{ .path = "libs/process" },
         .protobuf = .{ .path = "libs/protobuf" },
         .quic = .{ .path = "libs/quic" },
         .shakedown = .{ .path = "libs/shakedown" },
