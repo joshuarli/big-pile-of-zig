@@ -197,7 +197,7 @@ close first.
 | BPOZ-57 differential codec fuzzing | BPOZ-52, BPOZ-53 |
 | BPOZ-58 M2 gate | every M2 ticket |
 
-**M3 — network, TLS 1.2 and trust.** Status: open. Gate: BPOZ-66.
+**M3 — network, TLS 1.2 and trust.** Status: done. Gate: BPOZ-66.
 
 | Ticket | After |
 | --- | --- |
