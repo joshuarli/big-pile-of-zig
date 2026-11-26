@@ -41,6 +41,7 @@ pub const edges = [_]Edge{
     .{ .name = "tls", .deps = &.{"stdx", "testingx"} },
     .{ .name = "toml", .deps = &.{"testingx"} },
     .{ .name = "tracy", .deps = &.{"testingx"} },
+    .{ .name = "trust", .deps = &.{"tls"} },
     .{ .name = "uring", .deps = &.{"testingx"} },
     .{ .name = "utf", .deps = &.{"testingx"} },
     .{ .name = "websocket", .deps = &.{"http", "testingx"} },
