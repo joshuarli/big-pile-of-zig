@@ -324,9 +324,15 @@ pub fn paddedDecimal(alloc: std.mem.Allocator, value: i64, width: usize, pad: u8
     return result;
 }
 
+const HostTimespec = extern struct {
+    tv_sec: c_long,
+    tv_nsec: c_long,
+};
+extern "c" fn clock_getres(clock_id: c_int, resolution: *HostTimespec) c_int;
+
 pub fn clockResolution() CalendarError!i64 {
-    var resolution: c.timespec = std.mem.zeroes(c.timespec);
-    if (c.clock_getres(c.CLOCK_REALTIME, &resolution) != 0) return error.TimestampOutOfRange;
+    var resolution: HostTimespec = std.mem.zeroes(HostTimespec);
+    if (clock_getres(c.CLOCK_REALTIME, &resolution) != 0) return error.TimestampOutOfRange;
     const seconds = std.math.mul(i64, resolution.tv_sec, nanos_per_second) catch
         return error.TimestampOutOfRange;
     return std.math.add(i64, seconds, resolution.tv_nsec) catch return error.TimestampOutOfRange;

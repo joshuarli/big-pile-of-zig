@@ -2,6 +2,7 @@
 //! `nl_langinfo_l` bytes into caller-owned memory, and closes the object; the
 //! process and thread locale are never changed.
 const std = @import("std");
+const builtin = @import("builtin");
 const c = @import("host_c");
 
 pub const LocaleError = error{
@@ -31,6 +32,10 @@ pub const TimeInfo = struct {
 
 fn open(alloc: std.mem.Allocator, name: []const u8, mask: c_int) LocaleError!c.locale_t {
     if (name.len == 0 or std.mem.indexOfScalar(u8, name, 0) != null) return error.InvalidName;
+    // musl's newlocale accepts every name and silently falls back to C data.
+    // Reject that fallback instead of reporting invented locale metadata.
+    if (builtin.abi == .musl and !std.mem.eql(u8, name, "C") and !std.mem.eql(u8, name, "POSIX"))
+        return error.Unavailable;
     const converted = try alloc.dupeSentinel(u8, name, 0);
     defer alloc.free(converted);
     const handle = c.newlocale(mask, converted.ptr, null);

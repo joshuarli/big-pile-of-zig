@@ -99,4 +99,8 @@ ported `time_calendar_tests.rs` cases (7), the platform assertions (3) and the
 five recorded XSH cases (5). The cases live in `tests/xsh-contract/datetime`
 and were recorded with `scripts/xsh-oracle.sh record` at XSH `88c37ad`;
 `scripts/xsh-oracle.sh check` replays them byte for byte. Their origins are
-named in each `case.zon`.
+named in each `case.zon`. All five cases were checked on macOS arm64 and on
+Linux aarch64 (Alpine, musl) at the pinned baseline; their stdout is identical
+on both hosts. The Linux verification container installs `tzdata` and links
+`/etc/localtime` so the zeit donor's zoneinfo tests can run, and uses a Rust
+toolchain new enough to build the XSH oracle baseline.
