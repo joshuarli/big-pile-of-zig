@@ -19,4 +19,5 @@ test {
     _ = @import("simd.zig");
     _ = @import("dispatch.zig");
     _ = @import("bmp.zig");
+    _ = @import("xsh_contract_test.zig");
 }

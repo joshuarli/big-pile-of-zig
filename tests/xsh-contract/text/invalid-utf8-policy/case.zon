@@ -1,0 +1,4 @@
+.{
+    .origin = "tests/xsh/stdlib/bytes.xsh::test_bytes_methods_and_decode_errors",
+    .effects = .{},
+}

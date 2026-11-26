@@ -1,0 +1,4 @@
+.{
+    .origin = "tests/xsh/stdlib/text.xsh::test_text_wrap_rejects_a_non_positive_width",
+    .effects = .{},
+}
