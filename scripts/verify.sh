@@ -98,7 +98,7 @@ if ! expect_unsupported test-component http; then result=1; fi
 if ! expect_unsupported fuzz ziglint; then result=1; fi
 
 records="$output/lanes.jsonl"
-lanes="check test-unit test-component test-integration test-e2e lint lint-proof docs graph export-check gate gate-m1 gate-m2 offline-check"
+lanes="check test-unit test-component test-integration test-e2e lint lint-proof docs graph export-check gate gate-m1 gate-m2 gate-m4 offline-check"
 for lane in $lanes; do
     log="$output/$lane.log"
     printf '== verify: ./zig build %s ==\n' "$lane"
