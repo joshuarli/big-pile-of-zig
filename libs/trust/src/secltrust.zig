@@ -49,6 +49,9 @@ pub const Request = struct {
     limits: Limits = .{},
 };
 
+/// The selected chain. Both slices belong to `alloc` and stay valid until
+/// `deinit`; the DER certificates reference `storage`, so callers that keep a
+/// certificate beyond `deinit` must copy it.
 pub const Result = struct {
     alloc: std.mem.Allocator,
     storage: []u8,

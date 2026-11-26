@@ -31,6 +31,9 @@ pub const Options = struct {
     hostname: ?[]const u8 = null,
     /// Unix seconds the caller chooses for this evaluation.
     validation_time: i64,
+    /// Kept for XSH's disabled-verification configuration: a policy still
+    /// refuses that mode. A missing policy does not turn off SecTrust here,
+    /// unlike XSH's disabled verifier; the platform check stays on.
     verification_enabled: bool = true,
     limits: secltrust.Limits = .{},
 };

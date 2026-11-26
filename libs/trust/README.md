@@ -75,6 +75,11 @@ admission.complete();
   are never inferred or blocked here.
 - The guard holds no transport. Admission bounds and deadlines belong to the
   network runtime (BPOZ-64), not this library.
+- `macos.verify` keeps SecTrust evaluation on even when the caller reports
+  `verification_enabled = false` and no policy is installed. XSH's disabled
+  verifier skips chain validation in that configuration; this library does
+  not, so a caller that needs XSH's development-mode behavior must use the
+  portable path explicitly.
 
 ## Evidence
 

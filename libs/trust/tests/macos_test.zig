@@ -262,6 +262,27 @@ test "native verification applies SPKI only to peer certificates and keeps admis
             .verification_enabled = false,
         },
     ));
+
+    // Without a policy, XSH's disabled verifier accepts any chain. This
+    // library still asks SecTrust, so the private hierarchy stays refused.
+    const absent = try std.fmt.allocPrint(alloc, "{s}/absent-policy", .{scratch.path});
+    defer alloc.free(absent);
+    var development = try trust.Guard.init(alloc, testing.io, .{
+        .policy_file = absent,
+        .roots = .disabled,
+    });
+    defer development.deinit();
+    try testing.expectError(error.NativePolicyFailure, trust.macos.verify(
+        alloc,
+        &development,
+        leaf,
+        &intermediates,
+        .{
+            .hostname = "localhost",
+            .validation_time = validation_time,
+            .verification_enabled = false,
+        },
+    ));
 }
 
 test "configured roots take the explicit portable path" {
