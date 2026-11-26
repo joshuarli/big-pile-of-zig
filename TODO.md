@@ -93,15 +93,6 @@ Next: 73
 - **Fix with:** reference-parity
 - **Effort:** M
 
-### BPOZ-46 · P2 · Platform directory discovery with Rust directories naming is missing
-
-- **Area:** XSH campaign M1
-- **Where:** xsh@88c37ad:Cargo.toml (directories 6.0.0); xsh@88c37ad:src/runtime/value.rs; ziglibs/known-folders@c7a8a19:known-folders.zig
-- **Problem:** XSH resolves user and project directories with the Rust directories crate's naming and edge cases.
-- **Recommendation:** Create libs/dirs from known-folders plus an adapter for qualifier, organization and application naming, templates, data, state and runtime locations, and unset, empty or relative environment values. Acceptance: ported cases match on macOS and Linux for each environment edge case.
-- **Fix with:** reference-parity
-- **Effort:** S
-
 ### BPOZ-47 · P2 · Calendar, time zone, locale and numeric formatting adapters are missing
 
 - **Area:** XSH campaign M1
