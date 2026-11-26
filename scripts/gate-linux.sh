@@ -47,12 +47,14 @@ esac
 install_shims() {
     shim_bin="$work/bin"
     mkdir -p "$shim_bin"
-    cp tests/gates/linux/sandbox-exec tests/gates/linux/docker "$shim_bin/"
-    chmod +x "$shim_bin/sandbox-exec" "$shim_bin/docker"
-    if [ ! -e /usr/local/bin/sandbox-exec ]; then
-        cp "$shim_bin/sandbox-exec" /usr/local/bin/sandbox-exec
-        chmod +x /usr/local/bin/sandbox-exec
-    fi
+    cp tests/gates/linux/sandbox-exec tests/gates/linux/docker tests/gates/linux/tar "$shim_bin/"
+    chmod +x "$shim_bin/sandbox-exec" "$shim_bin/docker" "$shim_bin/tar"
+    for shim in sandbox-exec tar; do
+        if [ ! -e "/usr/local/bin/$shim" ]; then
+            cp "$shim_bin/$shim" "/usr/local/bin/$shim"
+            chmod +x "/usr/local/bin/$shim"
+        fi
+    done
     PATH="$shim_bin:$PATH"
     export PATH
 }
