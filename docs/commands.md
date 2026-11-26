@@ -38,6 +38,8 @@ child process.
 ./zig build gate-m1
 ./scripts/gate.sh M2
 ./zig build gate-m2
+./scripts/gate.sh M3
+./zig build gate-m3
 ./scripts/gate.sh M4
 ./zig build gate-m4
 ./zig build offline-check
@@ -120,7 +122,7 @@ trailers, budget refusals, cancellation before extraction and cancellation at
 staging checkpoints must publish nothing. Its one success line must appear once
 in each run. Unknown milestone arguments exit 2.
 `verify` invokes the offline gate and every milestone gate as part of the full
-run; `gate`, `gate-m1` and `gate-m2` record their build jobs in `results.json`
+run; `gate`, `gate-m1`, `gate-m2` and `gate-m3` record their build jobs in `results.json`
 like the other lanes.
 `./scripts/gate.sh M4` (or `./zig build gate-m4`) runs the M4 gate with the
 same snapshot isolation, sentinel, sandbox and fresh/relocated cache proof. It
@@ -142,7 +144,86 @@ print its success line exactly once in both the fresh and relocated run. A
 missing Docker daemon is reported as unavailable and fails the M4 gate rather
 than skipping it.
 `verify` invokes the offline gate and all three milestone gates as part of the
-full run; `gate`, `gate-m1` and `gate-m4` record their build jobs in
+full run; `gate`, `gate-m1`, `gate-m2`, `gate-m3` and `gate-m4` record their build jobs in
+`results.json` like the other lanes.
+The TLS interop tests require an OpenSSL executable supporting the tested
+TLS 1.3 suites and groups on `PATH`, alongside the development libraries
+located by `pkg-config`.
+
+`test-unit -Dmodule=csv` also replays the recorded `tests/xsh-contract/csv`
+cases against `libs/csv`'s streaming API.
+
+`test-unit -Dmodule=cpio` runs the newc and CRC-newc reader and writer tests,
+including short-read streams, corrupted CRC payloads, malformed and truncated
+headers, and a replay of the recorded `tests/xsh-contract/cpio` cases. Those
+cases were recorded from XSH `88c37ad` with `scripts/xsh-oracle.sh`; check them
+with `./scripts/xsh-oracle.sh check tests/xsh-contract/cpio/*`.
+
+`test-unit -Dmodule=extract` runs verified extraction against a private stage:
+entry, output, entry-output and index budget refusals, cancellation at
+checkpoints, a `shakedown.everyFault` sweep over staging and publication, and
+a replay of the recorded `tests/xsh-contract/extract` cases. Those cases were
+recorded from XSH `88c37ad`; check them with
+`./scripts/xsh-oracle.sh check tests/xsh-contract/extract/*`.
+
+`test-unit -Dmodule=ini` runs the donor parser tests, the configured line-limit
+tests (including an over-limit line error) and the recorded
+`tests/xsh-contract/ini` cases against `libs/ini`'s XSH value policy.
+
+`test-unit -Dmodule=trust` replays the recorded `tests/xsh-contract/trust`
+cases through strict root-bundle loading and exercises the SPKI block policy,
+Linux root selection and the root-change admission rule. Its deterministic
+case holds an admitted transfer across a root-file change: the next admission
+fails while the transfer that was already admitted completes. On macOS it
+also evaluates a local three-certificate hierarchy through dynamically loaded
+`SecTrust`, proving scoped anchors, hostname policy, SPKI blocking of peer
+certificates only, and that an abandoned verification job is reaped after a
+late executor run. `--build-file libs/trust/build.zig test-sanitizer` reruns
+those macOS and job tests with ThreadSanitizer; on a host without that
+sanitizer the step reports a compile error rather than skipping.
+
+`./scripts/verify-ssh-peers.sh` is the SSH interoperability lane. It builds two
+Docker images from pinned sources — Alpine 3.23 with `openssh-server=10.2_p1-r1`
+and `dropbear=2025.88-r1` — mounts generated Ed25519 fixtures, starts one server
+of each kind on a loopback port, and drives the exported `ssh` module over real
+TCP sockets with `tests/peers/ssh/src/main.zig`. A third fixture served by the
+same binary sends a KEXINIT whose kex name-list contains an empty element; the
+client must reject it with `AlgorithmNegotiationFailed` before authentication.
+The lane records strict handshake, host-key accept/reject, exec, cancellation
+and malformed-peer outcomes with explicit pass and skip counts in
+`.work/tmp/ssh-peers/results.json`; a skipped scenario is never counted as a
+pass. Dropbear ignores `signal` channel requests, so its cancellation case
+records a skip after the client sends one TERM and closes the channel on a
+bounded local budget, while OpenSSH proves the terminal exit-signal path.
+`verify` runs this lane as the named `ssh-peers` lane and records its counts
+alongside the build lanes. The lane needs a reachable Docker daemon; an absent
+daemon is reported as unavailable and fails the lane rather than skipping it.
+
+`test-unit` skips `uring` on non-Linux hosts with an explicit message. `fastmem`'s
+Linux-and-llvm-objdump export/dispatch checks live in `libs/fastmem`'s
+`test-native-tools` lane rather than the offline unit gate.
+
+`./scripts/gate.sh M3` (or `./zig build gate-m3`) runs the M3 gate with the
+same snapshot isolation, sandbox, sentinel and fresh/relocated cache proof. It
+copies the exported `archive`, `compress`, `digest`, `extract`, `fastmem`,
+`http`, `net`, `rootfs`, `shakedown`, `stdx`, `tls`, `trust` and `zio` packages,
+and restores `compress`'s private `donor/aegis` snapshot as in M2. The single
+consumer under `tests/gates/M3/downloader` drives one zio runtime and one
+threaded I/O runtime: a loopback UDP fixture answers an A query through `net`'s
+bounded runtime while a second name proves a shared deadline times out and a
+third operation proves cancellation; a local OpenSSL peer locked to TLS 1.2
+completes a `tls.tls12.Client` conversation with ALPN and an HTTP/1.0 response;
+a `trust.Guard` grants one admission, applies the SPKI check to the leaf,
+rechecks roots after the handshake and refuses a later admission after the root
+file changes; and a pooled h2-over-TLS 1.3 server serves two downloads and one
+cancelled stream over one connection. The downloaded gzip member is
+SHA-256-verified (a flipped byte is refused), decompressed and extracted with
+`extract` into a rooted `rootfs` destination whose published bytes are read
+back. Its one success line must appear once in each run. BPOZ-11's native
+crypto production sign-off is not part of this gate.
+
+`verify` invokes the offline gate and every milestone gate as part of the full
+run; `gate`, `gate-m1`, `gate-m2` and `gate-m3` record their build jobs in
 `results.json` like the other lanes.
 The TLS interop tests require an OpenSSL executable supporting the tested
 TLS 1.3 suites and groups on `PATH`, alongside the development libraries

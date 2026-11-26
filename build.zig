@@ -50,6 +50,7 @@ pub fn build(b: *std.Build) void {
     const gate_step = b.step("gate", "Prove the M0 milestone with a standalone exported consumer");
     const gate_m1_step = b.step("gate-m1", "Prove the M1 milestone with standalone exported consumers");
     const gate_m2_step = b.step("gate-m2", "Prove the M2 milestone with a standalone exported consumer");
+    const gate_m3_step = b.step("gate-m3", "Prove the M3 milestone with a standalone exported consumer");
     const gate_m4_step = b.step("gate-m4", "Prove the M4 milestone with a standalone exported remote runner");
 
     const export_run = b.addSystemCommand(&.{ "python3", "./scripts/export.py" });
@@ -71,6 +72,9 @@ pub fn build(b: *std.Build) void {
     const gate_m2_run = b.addSystemCommand(&.{ "./scripts/gate.sh", "M2" });
     gate_m2_run.setCwd(b.path("."));
     gate_m2_step.dependOn(&gate_m2_run.step);
+    const gate_m3_run = b.addSystemCommand(&.{ "./scripts/gate.sh", "M3" });
+    gate_m3_run.setCwd(b.path("."));
+    gate_m3_step.dependOn(&gate_m3_run.step);
     const gate_m4_run = b.addSystemCommand(&.{ "./scripts/gate.sh", "M4" });
     gate_m4_run.setCwd(b.path("."));
     gate_m4_step.dependOn(&gate_m4_run.step);
