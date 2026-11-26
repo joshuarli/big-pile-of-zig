@@ -138,15 +138,6 @@ Next: 73
 - **Fix with:** none
 - **Effort:** S
 
-### BPOZ-52 · P3 · XZ and LZMA-alone encoding and decoding are missing
-
-- **Area:** XSH campaign M2
-- **Where:** xsh@88c37ad:crates/xsh-archive/src/compression.rs; xsh@88c37ad:tests/xsh/stdlib/compression.xsh; pedronaugusto/warp@3e4b013:src
-- **Problem:** XSH encodes and decodes XZ (levels 0-9, multiple blocks, filter chains, concatenated members, bounded workspace) and LZMA-alone. libs/compress has neither.
-- **Recommendation:** Import warp's XZ and LZMA code into libs/compress with source and a fixture subset under the donor fixture budget. Reject unknown checks in every member and bound total workspace, not only the dictionary. Acceptance: warp's liblzma and 7-Zip fixtures pass; xz decodes every level's output; ported cases pass; an unknown-check member fails.
-- **Fix with:** reference-parity
-- **Effort:** L
-
 ### BPOZ-53 · P3 · bzip2 encoding and decoding are missing
 
 - **Area:** XSH campaign M2
