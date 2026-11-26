@@ -28,6 +28,7 @@ pub const packages = [_]Package{
     .{ .name = "dirs", .dependency = "dirs", .module = "dirs" },
     .{ .name = "digest", .dependency = "digest", .module = "digest" },
     .{ .name = "encoding", .dependency = "encoding", .module = "encoding", .has_fuzz = true },
+    .{ .name = "extract", .dependency = "extract", .module = "extract" },
     .{ .name = "fastmem", .dependency = "fastmem", .module = "fastmem", .bench = .linux },
     .{
         .name = "grpc",

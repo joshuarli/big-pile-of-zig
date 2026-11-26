@@ -1,0 +1,21 @@
+.{
+    .name = .extract,
+    .version = "0.1.0",
+    .fingerprint = 0x3e5a31de28341092,
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{
+        .archive = .{ .path = "../archive" },
+        .compress = .{ .path = "../compress" },
+        .rootfs = .{ .path = "../rootfs" },
+        .shakedown = .{ .path = "../shakedown" },
+        .zio = .{ .path = "../../vendor/zio" },
+    },
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+        "tests",
+        "README.md",
+        "LICENSE",
+    },
+}

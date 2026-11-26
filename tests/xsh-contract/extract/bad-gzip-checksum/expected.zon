@@ -1,0 +1,9 @@
+.{
+    .origin = "xsh@88c37ad:tests/xsh/stdlib/archive.xsh::test_archive_reports_missing_trailers_and_damaged_compression",
+    .status = 0,
+    .stdout_hex = "636f72727570747c66616c73650a",
+    .stderr_hex = "",
+    .effects = .{
+        .{ .path = "effects/observed.txt", .content_hex = "636f72727570747c66616c7365" },
+    },
+}
