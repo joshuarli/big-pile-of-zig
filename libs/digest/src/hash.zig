@@ -55,8 +55,10 @@ fn fixed(comptime H: type, input: []const u8, out: []u8) void {
 }
 
 /// Write the digest into `out`. A fixed-output algorithm needs at least its
-/// `fixedLength` bytes; an XOF fills exactly `out.len` bytes.
+/// `fixedLength` bytes; an XOF fills exactly `out.len` bytes. Assume `out` is
+/// large enough for any fixed output.
 pub fn hash(algorithm: Algorithm, input: []const u8, out: []u8) void {
+    if (algorithm.fixedLength()) |length| std.debug.assert(out.len >= length);
     switch (algorithm) {
         .md5 => fixed(crypto.Md5, input, out),
         .sha1 => fixed(crypto.Sha1, input, out),
@@ -76,8 +78,9 @@ pub fn hash(algorithm: Algorithm, input: []const u8, out: []u8) void {
     }
 }
 
-/// Allocate and return the digest. `length` is the XOF output length in bytes
-/// and is ignored for fixed-output algorithms.
+/// Allocate and return the digest with `allocator`; the caller owns the
+/// result. `length` is the XOF output length in bytes and is ignored for
+/// fixed-output algorithms.
 pub fn hashAlloc(
     allocator: std.mem.Allocator,
     algorithm: Algorithm,

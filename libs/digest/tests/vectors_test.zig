@@ -82,7 +82,6 @@ fn run(t: *Tally, vector: Vector) void {
         },
         .own => {
             if (!identified) return t.fail(vector, "not identified", .{});
-            _ = verify(scheme, ctx, "stub", vector.hash) catch {};
         },
     }
 }

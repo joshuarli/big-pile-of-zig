@@ -57,6 +57,7 @@ fn readZon(comptime T: type, alloc: std.mem.Allocator, io: std.Io, path: []const
 fn decodeHex(alloc: std.mem.Allocator, hex: []const u8) ![]u8 {
     if (hex.len % 2 != 0) return error.OddHexLength;
     const bytes = try alloc.alloc(u8, hex.len / 2);
+    errdefer alloc.free(bytes);
     _ = try std.fmt.hexToBytes(bytes, hex);
     return bytes;
 }
