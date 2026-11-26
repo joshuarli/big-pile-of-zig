@@ -274,22 +274,23 @@ pub fn Using(comptime Inner: type, comptime defaults: Inner.Options) type {
         pub const Wrapped = Inner;
 
         pub const Options = blk: {
-            const fields = @typeInfo(Inner.Options).@"struct".fields;
-            var names: [fields.len][]const u8 = undefined;
-            var types: [fields.len]type = undefined;
-            var attrs: [fields.len]std.builtin.Type.StructField.Attributes = undefined;
-            for (fields, 0..) |f, i| {
-                names[i] = f.name;
-                types[i] = f.type;
-                attrs[i] = .{ .default_value_ptr = @ptrCast(&@field(defaults, f.name)) };
+            const info = @typeInfo(Inner.Options).@"struct";
+            var names: [info.field_names.len][]const u8 = undefined;
+            var types: [info.field_names.len]type = undefined;
+            var attrs: [info.field_names.len]std.lang.Type.Struct.FieldAttributes = undefined;
+            for (info.field_names, info.field_types, 0..) |field_name, field_type, i| {
+                names[i] = field_name;
+                types[i] = field_type;
+                attrs[i] = .{ .default_value_ptr = @ptrCast(&@field(defaults, field_name)) };
             }
             break :blk @Struct(.auto, null, &names, &types, &attrs);
         };
 
         fn inner(options: Options) Inner.Options {
             var out: Inner.Options = undefined;
-            inline for (@typeInfo(Inner.Options).@"struct".fields) |f| {
-                @field(out, f.name) = @field(options, f.name);
+            const info = @typeInfo(Inner.Options).@"struct";
+            inline for (info.field_names) |field_name| {
+                @field(out, field_name) = @field(options, field_name);
             }
             return out;
         }

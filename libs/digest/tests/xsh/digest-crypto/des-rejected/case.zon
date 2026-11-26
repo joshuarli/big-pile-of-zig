@@ -1,0 +1,8 @@
+.{
+    .origin = "src/runtime/eval/modules/lib/crypt.rs::try_crypt",
+    .effects = .{
+        "effects/crypto.txt",
+    },
+    .password = "U*U*U*U*",
+    .hash = "CCNf8Sbh3HDfQ",
+}

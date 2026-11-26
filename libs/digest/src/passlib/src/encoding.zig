@@ -46,7 +46,7 @@ pub fn allIn(s: []const u8, comptime chars: []const u8) bool {
 }
 
 fn membership(comptime chars: []const u8) [256]bool {
-    var table = [_]bool{false} ** 256;
+    var table: [256]bool = @splat(false);
     for (chars) |c| table[c] = true;
     return table;
 }
@@ -64,7 +64,7 @@ pub fn Engine(comptime charmap: *const [64]u8, comptime big: bool) type {
         pub const big_endian = big;
 
         const decode_table = blk: {
-            var table = [_]u8{0xff} ** 256;
+            var table: [256]u8 = @splat(0xff);
             for (charmap, 0..) |c, i| table[c] = i;
             break :blk table;
         };
@@ -196,10 +196,10 @@ pub fn Engine(comptime charmap: *const [64]u8, comptime big: bool) type {
         /// character when little-endian and at the bottom of the first
         /// character's worth when big-endian, as passlib's `_encode_int` has
         /// them.
-        pub fn encodeInt(comptime bits: u16, dst: *[(bits + 5) / 6]u8, v: std.meta.Int(.unsigned, bits)) void {
+        pub fn encodeInt(comptime bits: u16, dst: *[(bits + 5) / 6]u8, v: @Int(.unsigned, bits)) void {
             const n = (bits + 5) / 6;
             const pad = n * 6 - bits;
-            const W = std.meta.Int(.unsigned, n * 6);
+            const W = @Int(.unsigned, n * 6);
             const wide: W = if (big) @as(W, v) << pad else v;
             for (0..n) |k| {
                 const shift: std.math.Log2Int(W) = @intCast(if (big) (n - 1 - k) * 6 else k * 6);
@@ -208,10 +208,10 @@ pub fn Engine(comptime charmap: *const [64]u8, comptime big: bool) type {
         }
 
         /// The inverse of `encodeInt`. The spare bits are discarded.
-        pub fn decodeInt(comptime bits: u16, src: *const [(bits + 5) / 6]u8) Error!std.meta.Int(.unsigned, bits) {
+        pub fn decodeInt(comptime bits: u16, src: *const [(bits + 5) / 6]u8) Error!@Int(.unsigned, bits) {
             const n = (bits + 5) / 6;
             const pad = n * 6 - bits;
-            const W = std.meta.Int(.unsigned, n * 6);
+            const W = @Int(.unsigned, n * 6);
             var wide: W = 0;
             for (0..n) |k| {
                 const c = if (big) src[k] else src[n - 1 - k];

@@ -34,7 +34,7 @@ const std = @import("std");
 const Io = std.Io;
 const testing = std.testing;
 
-const crypt3 = @import("std_crypto_ext").crypt3;
+const crypt3 = @import("../../../des_core.zig").crypt3;
 const encoding = @import("../encoding.zig");
 const h64 = encoding.h64;
 const h64big = encoding.h64big;
@@ -91,7 +91,7 @@ fn asciiBody(s: []const u8) Error![]const u8 {
 /// with its high bit dropped and shifted into the top seven bits, as a DES
 /// key. A shorter secret is padded with zeros.
 fn secretToKey(secret: []const u8) [8]u8 {
-    var key = [_]u8{0} ** 8;
+    var key: [8]u8 = @splat(0);
     for (key[0..@min(secret.len, 8)], secret[0..@min(secret.len, 8)]) |*k, c| k.* = (c & 0x7f) << 1;
     return key;
 }
@@ -514,7 +514,7 @@ test "passlib's regular expressions, quirks included" {
     try testing.expect(bigcrypt.identify("ab"));
     try testing.expectError(error.MalformedHash, des_crypt.verify(test_ctx, "x", "ab"));
     try testing.expect(!try des_crypt.needsUpdate("ab", .{}));
-    try testing.expectError(error.MalformedHash, bigcrypt.verify(test_ctx, "x", "ab" ++ "a" ** 12));
+    try testing.expectError(error.MalformedHash, bigcrypt.verify(test_ctx, "x", "ab" ++ @as([12]u8, @splat('a'))));
 }
 
 test "bsdi_crypt rounds" {

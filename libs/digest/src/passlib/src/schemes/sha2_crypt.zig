@@ -291,13 +291,14 @@ const test_ctx: Context = .{ .io = testing.io, .gpa = testing.allocator };
 test "fixed salts reproduce passlib" {
     // passlib 1.7.4: sha256_crypt.using(salt=..., rounds=...).hash(...), and
     // the same for sha512_crypt.
+    const long_password: [200]u8 = @splat('a');
     const cases = .{
         .{ sha256_crypt, "test", "abc", 5000, "$5$abc$xhLlZvoXRNo2v63CS0Ku6RxTjR8AtjqvUgTrPKnxyb1" },
         .{ sha256_crypt, "test", "abc", 1000, "$5$rounds=1000$abc$1/AFll5u1v/mco1s6gjlnMiJFg8Oj19yltzAO/MaIS/" },
         .{ sha512_crypt, "test", "abc", 5000, "$6$abc$XdYVWINHFqAPqCkQNpBc64k/whmYeD3VETO0Hk79c4aGoQEvgiYKd/03lbc/XloI0fcMwRw.Rj.dZbn3LdPVz." },
         .{ sha512_crypt, "test", "abcdefghijklmnop", 1000, "$6$rounds=1000$abcdefghijklmnop$sFHv/rkKsZVsIA5tUEyoc7iWMRK2V0RwZLxa/jxtD8z4vY6YZtWGlA26/UQW2H0vtOiXEesKHqRWKD9AeoOog/" },
         .{ sha512_crypt, "", "", 1000, "$6$rounds=1000$$NPMepfN3/Cv.LPoa7suAzCVH3BhfhhB2wHuwY51WjZgqg.e601K6RWCJ7AHYXHZcp4ilHQ0xlpG1yRxSYX3TP/" },
-        .{ sha256_crypt, "a" ** 200, "x", 1000, "$5$rounds=1000$x$0MplCSl.qzr6d8/eX4VY2Q8NLvUYttFyrMBJ1W/m/a." },
+        .{ sha256_crypt, &long_password, "x", 1000, "$5$rounds=1000$x$0MplCSl.qzr6d8/eX4VY2Q8NLvUYttFyrMBJ1W/m/a." },
     };
     inline for (cases) |c| {
         var buf: [128]u8 = undefined;
@@ -321,7 +322,7 @@ test "round trip with a random salt" {
 }
 
 test "refusals" {
-    const good = "$5$rounds=5000$abc$" ++ "a" ** 43;
+    const good = "$5$rounds=5000$abc$" ++ @as([43]u8, @splat('a'));
     try testing.expect(!try sha256_crypt.verify(test_ctx, "x", good));
     try testing.expectError(error.InvalidPassword, sha256_crypt.verify(test_ctx, "x\x00", good));
     // Configuration strings.
@@ -329,24 +330,25 @@ test "refusals" {
     try testing.expectError(error.MalformedHash, sha256_crypt.verify(test_ctx, "x", "$5$saltstring$"));
     // A salt too long, rounds out of range, or a zero-padded or empty
     // rounds field, alongside a checksum.
-    try testing.expectError(error.MalformedHash, sha256_crypt.verify(test_ctx, "x", "$5$rounds=5000$toolongsaltstring$" ++ "a" ** 43));
-    try testing.expectError(error.MalformedHash, sha256_crypt.verify(test_ctx, "x", "$5$rounds=10$abc$" ++ "a" ** 43));
-    try testing.expectError(error.MalformedHash, sha256_crypt.verify(test_ctx, "x", "$5$rounds=05000$abc$" ++ "a" ** 43));
-    try testing.expectError(error.MalformedHash, sha256_crypt.verify(test_ctx, "x", "$5$rounds=$abc$" ++ "a" ** 43));
+    try testing.expectError(error.MalformedHash, sha256_crypt.verify(test_ctx, "x", "$5$rounds=5000$toolongsaltstring$" ++ @as([43]u8, @splat('a'))));
+    try testing.expectError(error.MalformedHash, sha256_crypt.verify(test_ctx, "x", "$5$rounds=10$abc$" ++ @as([43]u8, @splat('a'))));
+    try testing.expectError(error.MalformedHash, sha256_crypt.verify(test_ctx, "x", "$5$rounds=05000$abc$" ++ @as([43]u8, @splat('a'))));
+    try testing.expectError(error.MalformedHash, sha256_crypt.verify(test_ctx, "x", "$5$rounds=$abc$" ++ @as([43]u8, @splat('a'))));
     try testing.expectError(error.MalformedHash, sha256_crypt.verify(test_ctx, "x", "$5$rounds=5000"));
-    try testing.expectError(error.MalformedHash, sha256_crypt.verify(test_ctx, "x", "$5$abc$" ++ "a" ** 42));
+    try testing.expectError(error.MalformedHash, sha256_crypt.verify(test_ctx, "x", "$5$abc$" ++ @as([42]u8, @splat('a'))));
     try testing.expectError(error.MalformedHash, sha256_crypt.verify(test_ctx, "x", good ++ "$"));
 
     var buf: [128]u8 = undefined;
     var w: Io.Writer = .fixed(&buf);
     try testing.expectError(error.InvalidOptions, sha256_crypt.hash(test_ctx, "x", .{ .rounds = 999 }, &w));
-    try testing.expectError(error.InvalidOptions, sha256_crypt.hash(test_ctx, "x", .{ .salt = "a" ** 17 }, &w));
+    const too_long_salt: [17]u8 = @splat('a');
+    try testing.expectError(error.InvalidOptions, sha256_crypt.hash(test_ctx, "x", .{ .salt = &too_long_salt }, &w));
     try testing.expectError(error.InvalidOptions, sha256_crypt.hash(test_ctx, "x", .{ .salt = "a!" }, &w));
     try testing.expectError(error.InvalidPassword, sha256_crypt.hash(test_ctx, "a\x00b", .{ .rounds = 1000 }, &w));
 }
 
 test "needsUpdate" {
-    const h = "$5$rounds=5000$abc$" ++ "a" ** 43;
+    const h = "$5$rounds=5000$abc$" ++ @as([43]u8, @splat('a'));
     try testing.expect(!try sha256_crypt.needsUpdate(h, .{}));
     try testing.expect(try sha256_crypt.needsUpdate(h, .{ .min_desired_rounds = 6000 }));
     try testing.expect(try sha256_crypt.needsUpdate(h, .{ .max_desired_rounds = 4000 }));

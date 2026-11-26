@@ -1,0 +1,9 @@
+.{
+    .origin = "src/runtime/eval/modules/lib/crypt.rs::try_crypt",
+    .status = 0,
+    .stdout_hex = "6465732d72656a65637465642066616c73650a",
+    .stderr_hex = "",
+    .effects = .{
+        .{ .path = "effects/crypto.txt", .content_hex = "6465732d72656a65637465642066616c73650a" },
+    },
+}
