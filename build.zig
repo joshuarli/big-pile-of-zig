@@ -48,6 +48,7 @@ pub fn build(b: *std.Build) void {
     const export_step = b.step("export", "Copy production external consumer packages");
     const export_check = b.step("export-check", "Prove an isolated external consumer acquires only selected packages");
     const gate_step = b.step("gate", "Prove the M0 milestone with a standalone exported consumer");
+    const gate_m1_step = b.step("gate-m1", "Prove the M1 milestone with standalone exported consumers");
 
     const export_run = b.addSystemCommand(&.{ "python3", "./scripts/export.py" });
     export_run.setCwd(b.path("."));
@@ -60,6 +61,10 @@ pub fn build(b: *std.Build) void {
     const gate_run = b.addSystemCommand(&.{ "./scripts/gate.sh", "M0" });
     gate_run.setCwd(b.path("."));
     gate_step.dependOn(&gate_run.step);
+
+    const gate_m1_run = b.addSystemCommand(&.{ "./scripts/gate.sh", "M1" });
+    gate_m1_run.setCwd(b.path("."));
+    gate_m1_step.dependOn(&gate_m1_run.step);
 
     const lint_proof_step = b.step("lint-proof", "Prove root lint reports injected violations");
     const lint_proof_run = b.addSystemCommand(&.{"./scripts/lint-proof.sh"});

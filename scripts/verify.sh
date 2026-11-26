@@ -80,7 +80,8 @@ executed_count() {
                 /\+- run test / {
                     sub(/^.*\+- run test /, "")
                     for (i = 2; i <= NF; i++) {
-                        if ($i ~ /^(pass|fail),?$/ && $(i - 1) ~ /^[0-9]+$/) count += $(i - 1)
+                        if ($i ~ /^pass,?$/ && $(i - 1) ~ /^[0-9]+$/) count += $(i - 1)
+                        if ($i ~ /^fail,?$/ && $(i - 1) ~ /^[0-9]+$/) count += $(i - 1)
                     }
                 }
                 END { print count + 0 }
@@ -97,7 +98,7 @@ if ! expect_unsupported test-component http; then result=1; fi
 if ! expect_unsupported fuzz ziglint; then result=1; fi
 
 records="$output/lanes.jsonl"
-lanes="check test-unit test-component test-integration test-e2e lint lint-proof docs graph export-check gate offline-check"
+lanes="check test-unit test-component test-integration test-e2e lint lint-proof docs graph export-check gate gate-m1 offline-check"
 for lane in $lanes; do
     log="$output/$lane.log"
     printf '== verify: ./zig build %s ==\n' "$lane"

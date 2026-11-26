@@ -5,16 +5,50 @@ repo="$PWD"
 
 milestone=${1:-}
 case "$milestone" in
-    M0) ;;
+    M0|M1) ;;
     *)
-        echo "gate: expected a known milestone (M0), got '${milestone:-<none>}'" >&2
+        echo "gate: expected a known milestone (M0, M1), got '${milestone:-<none>}'" >&2
         exit 2
         ;;
 esac
 if [ "$#" -ne 1 ]; then
-    echo "gate: usage: scripts/gate.sh M0" >&2
+    echo "gate: usage: scripts/gate.sh M0|M1" >&2
     exit 2
 fi
+
+consumers=
+packages=
+case "$milestone" in
+    M0)
+        consumers="h2-tls"
+        packages="http stdx tls zio"
+        ;;
+    M1)
+        consumers="fs-tool supervisor transformer"
+        packages="csv json process rootfs shakedown testingx yaml zio"
+        ;;
+esac
+
+success_line_for() {
+    case "$milestone:$1" in
+        M0:h2-tls)
+            printf '%s' 'gate M0: PASS; h2 over TLS via exported tls, http and zio'
+            ;;
+        M1:fs-tool)
+            printf '%s' 'gate M1: PASS; rooted copy with raw names links xattrs sparse files and recovery'
+            ;;
+        M1:supervisor)
+            printf '%s' 'gate M1: PASS; supervised pipeline with concurrent output signals races and descriptor pressure'
+            ;;
+        M1:transformer)
+            printf '%s' 'gate M1: PASS; streaming JSON Lines CSV and YAML with backpressure and early close'
+            ;;
+        *)
+            echo "gate: no success line for $milestone/$1" >&2
+            return 1
+            ;;
+    esac
+}
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/bpoz-gate-$milestone.XXXXXX")
 child_pid=
@@ -104,10 +138,12 @@ if ! run_child tar -xf "$snapshot_archive" -C "$snapshot"; then
     exit 1
 fi
 rm "$snapshot_archive"
-if [ ! -f "$snapshot/tests/gates/$milestone/h2-tls/src/main.zig" ]; then
-    echo "gate: milestone $milestone has no h2-tls consumer in the committed tree" >&2
-    exit 1
-fi
+for consumer in $consumers; do
+    if [ ! -f "$snapshot/tests/gates/$milestone/$consumer/src/main.zig" ]; then
+        echo "gate: milestone $milestone has no $consumer consumer in the committed tree" >&2
+        exit 1
+    fi
+done
 
 run_child python3 "$snapshot/scripts/export.py"
 cp -R "$snapshot/zig-out/export" "$work/first-export"
@@ -117,10 +153,12 @@ rm -rf "$work/first-export"
 
 ws="$work/workspace"
 mkdir -p "$ws/packages" "$ws/compiler/toolchain" "$work/cache/first" "$work/cache/relocated"
-for pkg in http stdx tls zio; do
+for pkg in $packages; do
     cp -R "$snapshot/zig-out/export/$pkg" "$ws/packages/$pkg"
 done
-cp -R "$snapshot/tests/gates/$milestone/h2-tls" "$ws/gate"
+for consumer in $consumers; do
+    cp -R "$snapshot/tests/gates/$milestone/$consumer" "$ws/$consumer"
+done
 cp "$snapshot/zig" "$ws/compiler/zig"
 chmod +x "$ws/compiler/zig"
 for file in manifest.json SHA256SUMS zig.minisign.pub "$archive" "$archive.minisig"; do
@@ -146,17 +184,14 @@ SENTINEL_LOG="$work/sentinel.log"
 export SENTINEL_LOG
 
 unset ZIG_LIB_DIR ZIG_EXE ZIG_LOCAL_PKG_DIR || true
-success_line="gate M0: PASS; h2 over TLS via exported tls, http and zio"
 
 run_gate() {
     dir=$1
     cache=$2
     label=$3
-    log="$work/$label.log"
     previous_dir=$PWD
     previous_path=$PATH
     printf '== gate %s (%s) ==\n' "$milestone" "$label"
-    cd "$dir/gate" || exit 1
     PATH="$sentinel:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
     export PATH
     ZIG_GLOBAL_CACHE_DIR="$cache/global"
@@ -171,26 +206,31 @@ run_gate() {
         done
     fi
     profile="$profile(allow default)"
-    if run_child sandbox-exec -p "$profile" "$dir/compiler/zig" build run > "$log" 2>&1; then
-        cd "$previous_dir" || exit 1
-        PATH=$previous_path
-        export PATH
-        cat "$log"
-    else
-        status=$?
-        cd "$previous_dir" || exit 1
-        PATH=$previous_path
-        export PATH
-        cat "$log" >&2
-        echo "gate: $label consumer failed" >&2
-        exit "$status"
-    fi
-    hits=$(rg -F -c "$success_line" "$log" || :)
-    if [ "$hits" != 1 ]; then
-        echo "gate: $label success-line count is '$hits', expected 1" >&2
-        cat "$log" >&2
-        exit 1
-    fi
+    for consumer in $consumers; do
+        log="$work/$label-$consumer.log"
+        cd "$dir/$consumer" || exit 1
+        if run_child sandbox-exec -p "$profile" "$dir/compiler/zig" build run > "$log" 2>&1; then
+            cd "$previous_dir" || exit 1
+            PATH=$previous_path
+            export PATH
+            cat "$log"
+        else
+            status=$?
+            cd "$previous_dir" || exit 1
+            PATH=$previous_path
+            export PATH
+            cat "$log" >&2
+            echo "gate: $label $consumer consumer failed" >&2
+            exit "$status"
+        fi
+        line=$(success_line_for "$consumer")
+        hits=$(rg -F -c "$line" "$log" || :)
+        if [ "$hits" != 1 ]; then
+            echo "gate: $label $consumer success-line count is '$hits', expected 1" >&2
+            cat "$log" >&2
+            exit 1
+        fi
+    done
     cached_file=$(find "$cache" -type f -print -quit)
     if [ -z "$cached_file" ]; then
         echo "gate: $label run did not populate its fresh compiler cache" >&2
