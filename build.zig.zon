@@ -29,6 +29,7 @@
         .regex = .{ .path = "libs/regex" },
         .ssh = .{ .path = "libs/ssh" },
         .stdx = .{ .path = "libs/stdx" },
+        .sys = .{ .path = "libs/sys" },
         .testingx = .{ .path = "libs/testingx" },
         .text = .{ .path = "libs/text" },
         .tls = .{ .path = "libs/tls" },

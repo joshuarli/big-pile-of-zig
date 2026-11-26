@@ -127,6 +127,11 @@ replayed by `./zig build test-unit -Dmodule=posix-regex`, including the
 leftmost-longest versus leftmost-first capture divergence case.
 The `rootfs` cases under `tests/xsh-contract/rootfs` are additionally replayed
 against the confined implementation by `./zig build test-unit -Dmodule=rootfs`.
+The `sys` cases under `tests/xsh-contract/sys` are replayed by
+`./zig build test-unit -Dmodule=sys` and `./zig build test-xsh-contract`;
+Linux-only cases report not-run on other hosts. Privileged Linux cases run in
+`./zig build --build-file libs/sys/build.zig test-privileged`, which prints
+`not-run` when the host is not Linux or lacks the required capability.
 
 The `rootfs` unit lane runs `libs/rootfs/tests/root_test.zig` (symlink
 planting and a concurrent swap race), `publication_test.zig` (a shakedown
