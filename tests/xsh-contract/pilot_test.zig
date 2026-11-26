@@ -159,7 +159,7 @@ test "qualification registry names every case origin and records aggregate cover
     defer arena.deinit();
     const alloc = arena.allocator();
     const rows = try parseRegistry(alloc);
-    try testing.expectEqual(@as(usize, 154), rows.len);
+    try testing.expectEqual(@as(usize, 156), rows.len);
 
     var expected_rows: usize = 0;
     var fixture_rows: usize = 0;
@@ -182,11 +182,11 @@ test "qualification registry names every case origin and records aggregate cover
         try testing.expect(nested);
     }
     try testing.expectEqual(@as(usize, 11), fixture_rows);
-    try testing.expectEqual(@as(usize, 143), behavior_rows);
-    try testing.expectEqual(@as(usize, 143), required_rows);
+    try testing.expectEqual(@as(usize, 145), behavior_rows);
+    try testing.expectEqual(@as(usize, 145), required_rows);
 
     const cases = try contract.loadAll(alloc, testing.io, ".");
-    try testing.expectEqual(@as(usize, 148), cases.len);
+    try testing.expectEqual(@as(usize, 150), cases.len);
     for (cases) |case| {
         const case_path = try std.fmt.allocPrint(alloc, "{s}/{s}", .{ case.lib, case.name });
         const row = findRow(rows, case_path) orelse return error.CaseMissingFromRegistry;
@@ -197,7 +197,7 @@ test "qualification registry names every case origin and records aggregate cover
         }
         expected_rows += 1;
     }
-    try testing.expectEqual(@as(usize, 148), expected_rows);
+    try testing.expectEqual(@as(usize, 150), expected_rows);
 }
 
 test "fixture validation: recorded digest observations agree with derived vectors" {

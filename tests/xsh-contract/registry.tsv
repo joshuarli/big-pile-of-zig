@@ -89,6 +89,8 @@ process/failed-spawn-hygiene	tests/xsh/process-failure-ownership.xsh::test_repea
 process/process-group-leader	tests/xsh/stdlib/process_prims.xsh::test_children_lead_their_own_process_group_and_can_be_signaled_as_a_group	process	any	none	behavior	required
 process/stream-break-reaps	tests/xsh/process-stream-ownership.xsh::test_break_reaps_process_stream_before_continuing	process	any	none	behavior	required
 process/stream-proof-status	tests/xsh/process-stream-proof.xsh::test_default_process_stream_retains_its_initializer_proof	process	any	none	behavior	required
+regex/ascii-boundaries	xsh-88c37ad::regex-lite-ascii-word-boundaries	regex	any	none	behavior	required
+regex/ascii-classes	xsh-88c37ad::regex-lite-ascii-classes	regex	any	none	behavior	required
 regex/literals	tests/xsh/regex-literals.xsh::test_regex_literals_preserve_raw_patterns_and_existing_operations	regex	any	none	behavior	required
 regex/module-basics	tests/xsh/stdlib/regex.xsh::test_regex_module_and_methods	regex	any	none	behavior	required
 regex/utf8-defaults	tests/xsh/regex-literals.xsh::test_regex_literal_defaults_and_dynamic_compile_errors	regex	any	none	behavior	required
