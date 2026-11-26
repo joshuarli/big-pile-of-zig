@@ -1,0 +1,8 @@
+.{
+    .origin = "tests/xsh/regex-literals.xsh::test_regex_literals_preserve_raw_patterns_and_existing_operations",
+    .status = 0,
+    .stdout_hex = "73697a653d747275650a63313d34320a7265706c6163653d34320a6e3d322065303d310a657363617065643d747275650a657874656e6465643d747275650a",
+    .stderr_hex = "",
+    .effects = .{
+    },
+}

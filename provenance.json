@@ -2470,6 +2470,146 @@
           "tests/vectors/known.zon"
         ]
       }
+    },
+    {
+      "name": "pedronaugusto/spectra",
+      "url": "https://github.com/pedronaugusto/spectra.git",
+      "commit": "70a532630a891d5d9e78f999aed03cb16e19da45",
+      "license": {
+        "file": "LICENSE",
+        "spdx": "MIT",
+        "sha256": "f72581460c9f0ce42051629849a96752c0dcd923a728505d343f5b91c96fa9ed",
+        "spdx_basis": "MIT License title in LICENSE; re2, regex and test262 notices in LICENSES/"
+      },
+      "notices": [
+        "LICENSES/re2-BSD.txt",
+        "LICENSES/regex-MIT.txt",
+        "LICENSES/test262-BSD.txt"
+      ],
+      "destination": "libs/regex/donor",
+      "included_paths": [
+        "LICENSE",
+        "LICENSES",
+        "README.md",
+        "src",
+        "testdata/regex"
+      ],
+      "excluded_paths": [
+        ".github/",
+        "bench/",
+        "ci/",
+        "docs/",
+        "examples/",
+        "tools/",
+        "glint.json",
+        "CHANGELOG.md"
+      ],
+      "fixture_budget": {
+        "max_bytes": 5242880,
+        "paths": []
+      }
+    },
+    {
+      "name": "pedronaugusto/aegis",
+      "url": "https://github.com/pedronaugusto/aegis.git",
+      "commit": "f52eabef3ec6534c3a74bea3a3b7d95a91ce2581",
+      "license": {
+        "file": "LICENSE",
+        "spdx": "MIT",
+        "sha256": "f72581460c9f0ce42051629849a96752c0dcd923a728505d343f5b91c96fa9ed",
+        "spdx_basis": "MIT License title in LICENSE; no SPDX header present"
+      },
+      "notices": [],
+      "destination": "libs/regex/deps/aegis",
+      "included_paths": [
+        "LICENSE",
+        "README.md",
+        "src"
+      ],
+      "excluded_paths": [
+        ".github/",
+        "build.zig",
+        "build.zig.zon",
+        "bench/",
+        "ci/",
+        "docs/",
+        "examples/",
+        "tools/",
+        "glint.json",
+        "CHANGELOG.md"
+      ],
+      "fixture_budget": {
+        "max_bytes": 5242880,
+        "paths": []
+      }
+    },
+    {
+      "name": "pedronaugusto/xenoglyph",
+      "url": "https://github.com/pedronaugusto/xenoglyph.git",
+      "commit": "ab4d38189cb723e4f102b611ed818380da56c750",
+      "license": {
+        "file": "LICENSE",
+        "spdx": "MIT",
+        "sha256": "f72581460c9f0ce42051629849a96752c0dcd923a728505d343f5b91c96fa9ed",
+        "spdx_basis": "MIT License title in LICENSE; no SPDX header present"
+      },
+      "notices": [],
+      "destination": "libs/regex/deps/xenoglyph",
+      "included_paths": [
+        "LICENSE",
+        "README.md",
+        "src"
+      ],
+      "excluded_paths": [
+        ".github/",
+        "build.zig",
+        "build.zig.zon",
+        "bench/",
+        "ci/",
+        "docs/",
+        "examples/",
+        "tools/",
+        "glint.json",
+        "CHANGELOG.md"
+      ],
+      "fixture_budget": {
+        "max_bytes": 5242880,
+        "paths": []
+      }
+    },
+    {
+      "name": "pedronaugusto/ladar",
+      "url": "https://github.com/pedronaugusto/ladar.git",
+      "commit": "ee89780739434a8a1e1e7a9d94fceedc63ab0238",
+      "license": {
+        "file": "LICENSE",
+        "spdx": "MIT",
+        "sha256": "f72581460c9f0ce42051629849a96752c0dcd923a728505d343f5b91c96fa9ed",
+        "spdx_basis": "MIT License title in LICENSE; no SPDX header present"
+      },
+      "notices": [],
+      "destination": "libs/regex/deps/ladar",
+      "included_paths": [
+        "LICENSE",
+        "README.md",
+        "src"
+      ],
+      "excluded_paths": [
+        ".github/",
+        "build.zig",
+        "build.zig.zon",
+        "bench/",
+        "ci/",
+        "docs/",
+        "examples/",
+        "tools/",
+        "glint.json",
+        "CHANGELOG.md"
+      ],
+      "fixture_budget": {
+        "max_bytes": 5242880,
+        "paths": []
+      }
     }
   ],
   "brand": {

@@ -42,6 +42,7 @@ pub const packages = [_]Package{
     .{ .name = "protobuf", .dependency = "protobuf", .module = "protobuf", .bench = .portable },
     .{ .name = "quic", .dependency = "quic", .module = "quic-io", .crypto_option = true },
     .{ .name = "shakedown", .dependency = "shakedown", .module = "shakedown" },
+    .{ .name = "regex", .dependency = "regex", .module = "regex" },
     .{ .name = "stdx", .dependency = "stdx", .module = "stdx", .bench = .portable, .has_fuzz = true },
     .{ .name = "testingx", .dependency = "testingx", .module = "testingx", .bench = .portable, .has_fuzz = true },
     .{ .name = "text", .dependency = "text", .module = "text", .bench = .portable },

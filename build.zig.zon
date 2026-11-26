@@ -23,6 +23,7 @@
         .protobuf = .{ .path = "libs/protobuf" },
         .quic = .{ .path = "libs/quic" },
         .shakedown = .{ .path = "libs/shakedown" },
+        .regex = .{ .path = "libs/regex" },
         .stdx = .{ .path = "libs/stdx" },
         .testingx = .{ .path = "libs/testingx" },
         .text = .{ .path = "libs/text" },
