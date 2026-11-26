@@ -41,6 +41,7 @@ pub const packages = [_]Package{
     .{ .name = "json", .dependency = "json", .module = "json" },
     .{ .name = "json5", .dependency = "json5", .module = "json5" },
     .{ .name = "metrics", .dependency = "metrics", .module = "metrics", .bench = .portable },
+    .{ .name = "patch", .dependency = "patch", .module = "patch" },
     .{ .name = "pg", .dependency = "pg", .module = "pg", .bench = .portable, .has_fuzz = true },
     .{ .name = "posix-regex", .dependency = "posix_regex", .module = "posix-regex" },
     .{ .name = "process", .dependency = "process", .module = "process" },
