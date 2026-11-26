@@ -305,7 +305,9 @@ pub fn ntfsMtime(data: []const u8) ?Io.Timestamp {
 pub fn unicodePath(data: []const u8, header_name: []const u8) ?[]const u8 {
     if (data.len < 5 or data[0] != 1) return null;
     const crc = std.mem.readInt(u32, data[1..5], .little);
-    if (crc != @import("warp").crc32(0, header_name)) return null;
+    var checksum: std.hash.Crc32 = std.hash.Crc32.init();
+    checksum.update(header_name);
+    if (crc != checksum.final()) return null;
     return data[5..];
 }
 

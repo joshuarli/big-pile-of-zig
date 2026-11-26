@@ -6,14 +6,13 @@ const Checked = @This();
 
 const std = @import("std");
 const Io = std.Io;
-const warp = @import("warp");
 
 interface: Io.Reader,
 /// Private: the decoded bytes.
 inner: *Io.Reader,
 /// Private: bytes still owed.
 left: u64,
-crc: warp.Crc32 = .init,
+crc: std.hash.Crc32 = std.hash.Crc32.init(),
 /// Private: the CRC-32 the archive declares, or null where it gives none
 /// (an AE-2 encrypted entry, authenticated instead).
 expected: ?u32,
@@ -111,12 +110,14 @@ test "more bytes than declared are refused at the declared size" {
 
 test "the CRC is checked at the end" {
     var in: Io.Reader = .fixed("hello");
-    var c: Checked = .init(&in, 5, warp.crc32(0, "hello"), &.{});
+    var crc_hello: std.hash.Crc32 = std.hash.Crc32.init();
+    crc_hello.update("hello");
+    var c: Checked = .init(&in, 5, crc_hello.final(), &.{});
     var sink_buffer: [64]u8 = undefined;
     var sink: Io.Writer.Discarding = .init(&sink_buffer);
     try std.testing.expectEqual(@as(usize, 5), try c.interface.streamRemaining(&sink.writer));
     var bad_in: Io.Reader = .fixed("hellp");
-    var bad: Checked = .init(&bad_in, 5, warp.crc32(0, "hello"), &.{});
+    var bad: Checked = .init(&bad_in, 5, crc_hello.final(), &.{});
     try std.testing.expectError(error.ReadFailed, bad.interface.streamRemaining(&sink.writer));
     try std.testing.expectEqual(@as(?Error, error.CrcMismatch), bad.failure);
 }

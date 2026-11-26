@@ -1,35 +1,41 @@
-//! Names as text, through xenoglyph: whether a name a format calls UTF-8
-//! is well formed, and a zip name in code page 437 as UTF-8.
 const std = @import("std");
-const xenoglyph = @import("xenoglyph");
 
-/// Whether `bytes` are well-formed UTF-8: xenoglyph decodes an ill-formed
-/// subpart as U+FFFD, which is told from a real U+FFFD by its bytes.
 pub fn validUtf8(bytes: []const u8) bool {
-    var at: usize = 0;
-    while (at < bytes.len) {
-        const d = xenoglyph.utf8.decode(bytes[at..]);
-        if (d.code_point == xenoglyph.utf8.replacement and !std.mem.startsWith(u8, bytes[at..], "\u{fffd}")) return false;
-        at += d.len;
-    }
-    return true;
+    return std.unicode.utf8ValidateSlice(bytes);
 }
 
-/// `bytes`, a name in code page 437, as UTF-8 at the end of `out`. Every
-/// byte is a character of the code page.
 pub fn appendCp437(gpa: std.mem.Allocator, out: *std.ArrayList(u8), bytes: []const u8) std.mem.Allocator.Error!void {
-    var w: std.Io.Writer.Allocating = .fromArrayList(gpa, out);
-    defer out.* = w.toArrayList();
-    _ = xenoglyph.encoding.decode(.cp437, bytes, &w.writer, .{ .bom = .none }) catch |e| return switch (e) {
-        error.WriteFailed => error.OutOfMemory,
-        error.Malformed => unreachable, // replacement mode writes U+FFFD for a malformed sequence and goes on, and code page 437 has none
-    };
+    for (bytes) |byte| {
+        const cp: u21 = if (byte < 0x80) byte else cp437[byte - 0x80];
+        var buf: [4]u8 = undefined;
+        const n = std.unicode.utf8Encode(cp, &buf) catch unreachable;
+        try out.appendSlice(gpa, buf[0..n]);
+    }
 }
 
 pub fn isAscii(bytes: []const u8) bool {
     for (bytes) |c| if (c >= 0x80) return false;
     return true;
 }
+
+const cp437 = [128]u21{
+    0xc7, 0xfc, 0xe9, 0xe2, 0xe4, 0xe0, 0xe5, 0xe7,
+    0xea, 0xeb, 0xe8, 0xef, 0xee, 0xec, 0xc4, 0xc5,
+    0xc9, 0xe6, 0xc6, 0xf4, 0xf6, 0xf2, 0xfb, 0xf9,
+    0xff, 0xd6, 0xdc, 0xa2, 0xa3, 0xa5, 0x20a7, 0x192,
+    0xe1, 0xed, 0xf3, 0xfa, 0xf1, 0xd1, 0xaa, 0xba,
+    0xbf, 0x2310, 0xac, 0xbd, 0xbc, 0xa1, 0xab, 0xbb,
+    0x2591, 0x2592, 0x2593, 0x2502, 0x2524, 0x2561, 0x2562, 0x2556,
+    0x2555, 0x2563, 0x2551, 0x2557, 0x255d, 0x255c, 0x255b, 0x2510,
+    0x2514, 0x2534, 0x252c, 0x251c, 0x2500, 0x253c, 0x255e, 0x255f,
+    0x255a, 0x2554, 0x2569, 0x2566, 0x2560, 0x2550, 0x256c, 0x2567,
+    0x2568, 0x2564, 0x2565, 0x2559, 0x2558, 0x2552, 0x2553, 0x256b,
+    0x256a, 0x2518, 0x250c, 0x2588, 0x2584, 0x258c, 0x2590, 0x2580,
+    0x3b1, 0xdf, 0x393, 0x3c0, 0x3a3, 0x3c3, 0xb5, 0x3c4,
+    0x3a6, 0x398, 0x3a9, 0x3b4, 0x221e, 0x3c6, 0x3b5, 0x2229,
+    0x2261, 0xb1, 0x2265, 0x2264, 0x2320, 0x2321, 0xf7, 0x2248,
+    0xb0, 0x2219, 0xb7, 0x221a, 0x207f, 0xb2, 0x25a0, 0xa0,
+};
 
 test appendCp437 {
     const gpa = std.testing.allocator;

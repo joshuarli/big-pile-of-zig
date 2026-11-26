@@ -11,7 +11,6 @@
 const Reader = @This();
 
 const std = @import("std");
-const aegis = @import("aegis");
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const header = @import("header.zig");
@@ -200,8 +199,8 @@ pub const Records = struct {
 
     pub fn next(it: *Records) ?pax.Record {
         // Both were checked when they were read.
-        if (it.local.next() catch aegis.assert.never("checked by checkRecords")) |rec| return rec;
-        return it.global.next() catch aegis.assert.never("re-encoded by mergeGlobal");
+        if (it.local.next() catch unreachable) |rec| return rec;
+        return it.global.next() catch unreachable;
     }
 };
 
@@ -273,11 +272,11 @@ fn mergeGlobal(r: *Reader, data: []const u8) NextError!void {
     var merged: Io.Writer.Allocating = .init(r.gpa);
     defer merged.deinit();
     var old: pax.Iterator = .{ .data = r.global.items };
-    while (old.next() catch aegis.assert.never("re-encoded here")) |rec| {
+    while (old.next() catch unreachable) |rec| {
         if (find(data, rec.key) == null) pax.write(&merged.writer, rec.key, rec.value) catch return error.OutOfMemory;
     }
     var new: pax.Iterator = .{ .data = data };
-    while (new.next() catch aegis.assert.never("checked by checkRecords")) |rec| {
+    while (new.next() catch unreachable) |rec| {
         if (rec.value.len != 0 and std.mem.eql(u8, find(data, rec.key).?, rec.value))
             pax.write(&merged.writer, rec.key, rec.value) catch return error.OutOfMemory;
     }

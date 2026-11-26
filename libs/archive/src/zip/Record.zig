@@ -3,7 +3,6 @@
 //! Slices borrow from the reader that made it.
 const Record = @This();
 
-const aegis = @import("aegis");
 const Entry = @import("../Entry.zig");
 const format = @import("format.zig");
 const text = @import("../text.zig");
@@ -65,7 +64,7 @@ const Found = struct {
     fn of(extra: []const u8) Found {
         var found: Found = .{};
         var it: format.ExtraIterator = .{ .bytes = extra };
-        while (it.next() catch aegis.assert.never("the reader checked every extra field before describing the entry")) |field| {
+        while (it.next() catch unreachable) |field| {
             const slot = switch (field.id) {
                 format.Extra.unicode_path => &found.unicode_path,
                 format.Extra.unix_ids => &found.unix_ids,

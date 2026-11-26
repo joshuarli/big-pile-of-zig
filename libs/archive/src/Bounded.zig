@@ -17,8 +17,8 @@ pub const Error = error{
     Truncated,
 };
 
-/// `buffer` stages the bytes for a reader above that reads them in place
-/// (warp's decoders peek at their input); any length otherwise.
+/// `buffer` stages the bytes for a reader above that reads them in place;
+/// any length otherwise.
 pub fn init(inner: *Io.Reader, n: u64, buffer: []u8) Bounded {
     return .{ .interface = .{ .vtable = &vtable, .buffer = buffer, .seek = 0, .end = 0 }, .inner = inner, .left = n };
 }

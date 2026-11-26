@@ -11,9 +11,7 @@ const Archive = @This();
 const std = @import("std");
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
-const aegis = @import("aegis");
 const format = @import("format.zig");
-const aes = @import("aes.zig");
 const Record = @import("Record.zig");
 const codec = @import("../codec.zig");
 const Limits = @import("../Limits.zig");
@@ -137,7 +135,7 @@ pub const Iterator = struct {
     pub fn next(it: *Iterator) ?Record {
         const a = it.archive;
         if (it.at == a.directory.len) return null;
-        var r = parseRecord(a.directory, &it.at, a.base) catch aegis.assert.never("open parsed every record of this directory, whose bytes the archive owns and nothing changes");
+        var r = parseRecord(a.directory, &it.at, a.base) catch unreachable;
         if (r.cp437) {
             // `open` decoded them in this order.
             const start = if (it.cp437 == 0) 0 else a.cp437_ends[it.cp437 - 1];
@@ -158,23 +156,16 @@ pub fn find(a: *const Archive, name: []const u8) ?Record {
 //=========================================================================
 // Contents
 
-pub const ContentsOptions = struct {
-    /// The password of an AES entry.
-    password: ?*const aegis.SecretBytes = null,
-};
+pub const ContentsOptions = struct {};
 
 pub const ContentsError = error{
     /// The local header disagrees with the record, or the data reaches
     /// past where the next entry starts.
     Invalid,
-    /// The method is one warp has no decoder for yet.
+    /// The method has no decoder: only STORE and DEFLATE are supported.
     UnsupportedMethod,
-    /// ZipCrypto, PKWARE's strong encryption or AES-192 (design §0).
+    /// Encrypted entries are not read.
     UnsupportedEncryption,
-    /// An AES entry and no password.
-    PasswordRequired,
-    WrongPassword,
-    /// A codec's header asks for more history than `Limits.window`.
     LimitExceeded,
     Truncated,
     ReadFailed,
@@ -187,30 +178,23 @@ pub const Contents = struct {
     stored: Bounded,
     stored_buffer: [16 * 1024]u8,
     file_view: Io.Reader,
-    decrypt: ?aes.Reader = null,
     decoder: codec.Decoder,
     checked: Checked,
 
-    /// The entry's bytes: exactly its size, its CRC-32 and any AES MAC
-    /// checked at the end. An `error.ReadFailed` is the archive's input
-    /// or, when `err()` names one, the entry itself.
     pub fn reader(c: *Contents) *Io.Reader {
         return &c.checked.interface;
     }
 
-    pub const Error = Checked.Error || Bounded.Error || aes.Error || codec.Decoder.Failure;
+    pub const Error = Checked.Error || Bounded.Error || codec.Decoder.Failure;
 
-    /// What was wrong with the entry, behind its reader's `ReadFailed`.
     pub fn err(c: *const Contents) ?Error {
         if (c.stored.failure) |e| return e;
-        if (c.decrypt) |*d| if (d.failure) |e| return e;
         if (c.decoder.failure()) |e| return e;
         return c.checked.failure;
     }
 
     pub fn deinit(c: *Contents) void {
         c.decoder.deinit();
-        if (c.decrypt) |*d| d.deinit();
         c.* = undefined;
     }
 };
@@ -218,32 +202,12 @@ pub const Contents = struct {
 /// Opens `record`'s contents into `c`. `buffer` holds the contents' reads
 /// (any length; the buffered reads need it as long as what they ask).
 pub fn contents(a: *Archive, c: *Contents, record: Record, buffer: []u8, options: ContentsOptions) ContentsError!void {
-    switch (record.encryption) {
-        .none, .aes => {},
-        .zipcrypto, .strong => return a.failContents(record.offset, .unsupported_encryption, error.UnsupportedEncryption),
-    }
+    _ = options;
+    if (record.encryption != .none) return a.failContents(record.offset, .unsupported_encryption, error.UnsupportedEncryption);
     const data = try a.localData(record);
     const input = try a.source.readerAt(data, &c.file_view);
     c.stored = .init(input, record.compressed, &c.stored_buffer);
-    var plain: *Io.Reader = &c.stored.interface;
-    c.decrypt = null;
-    if (record.aes) |info| {
-        const password = options.password orelse return a.failContents(record.offset, .password_required, error.PasswordRequired);
-        c.decrypt = @as(aes.Reader, undefined);
-        c.decrypt.?.init(plain, record.compressed, info.strength, password) catch |e| {
-            c.decrypt = null;
-            return switch (e) {
-                error.UnsupportedEncryption => a.failContents(record.offset, .unsupported_encryption, error.UnsupportedEncryption),
-                error.WrongPassword => a.failContents(record.offset, .authentication, error.WrongPassword),
-                error.Invalid => a.failContents(record.offset, .header_field, error.Invalid),
-                error.Truncated => error.Truncated,
-                error.ReadFailed => if (c.stored.failure != null) error.Truncated else error.ReadFailed,
-            };
-        };
-        plain = &c.decrypt.?.interface;
-    }
-    errdefer if (c.decrypt) |*d| d.deinit();
-    c.decoder.init(a.gpa, .{ .method = record.method }, plain, .{ .limits = a.options.limits, .size = record.entry.size }) catch |e| return switch (e) {
+    c.decoder.init(a.gpa, .{ .method = record.method }, &c.stored.interface, .{ .size = record.entry.size }) catch |e| return switch (e) {
         error.UnsupportedMethod => blk: {
             if (a.options.diagnostic) |d| d.* = .{ .offset = record.offset, .reason = .unsupported_method, .method = @backingInt(record.method) };
             break :blk error.UnsupportedMethod;
@@ -253,9 +217,7 @@ pub fn contents(a: *Archive, c: *Contents, record: Record, buffer: []u8, options
         error.ReadFailed => error.ReadFailed,
         error.OutOfMemory => error.OutOfMemory,
     };
-    // AE-2 entries carry no CRC: the MAC authenticates them instead.
-    const crc: ?u32 = if (record.aes) |info| (if (info.version == 2) null else record.crc) else record.crc;
-    c.checked = .init(c.decoder.reader(), record.entry.size, crc, buffer);
+    c.checked = .init(c.decoder.reader(), record.entry.size, record.crc, buffer);
 }
 
 pub const LocalError = error{
@@ -327,7 +289,7 @@ fn localData(a: *Archive, record: Record) ContentsError!u64 {
     };
     if (std.mem.readInt(u32, fixed[0..4], .little) != format.local_sig) return a.failContents(record.offset, .local_header_mismatch, error.Invalid);
     const head = format.Local.parse(&fixed);
-    if (head.method != @backingInt(record.method) and !(record.aes != null and head.method == @backingInt(codec.Method.aes)))
+    if (head.method != @backingInt(record.method))
         return a.failContents(record.offset, .local_header_mismatch, error.Invalid);
     // The name is the central record's to say: a writer may store another
     // spelling in the local header (an ASCII stand-in for a name in its
