@@ -166,6 +166,40 @@ still runs on the exporter's unmodified output. The single consumer under
 
 It prints exactly one success line in each fresh and relocated run.
 
+`./scripts/gate.sh M3` (or `./zig build gate-m3`) uses the same snapshot,
+export comparison, compiler copy, sandbox, sentinel and cache isolation. Its
+workspace holds the exported `archive`, `compress`, `digest`, `extract`,
+`fastmem`, `http`, `net`, `rootfs`, `shakedown`, `stdx`, `tls`, `trust` and
+`zio` packages. As in M2, it restores `compress`'s private `donor/aegis`
+snapshot into the exported package before building. `trust`'s exported build
+script also resolves its own `tls` dependency, so the consumer resolves `tls`
+and `http` with the same options; every package in the closure then shares one
+native-backend `tls` module.
+
+The one consumer under `tests/gates/M3/downloader` imports only production
+modules:
+
+- `net.Runtime` runs an explicit UDP A query against a loopback fixture with a
+  shared deadline, then an unanswered query that times out and a cancelled
+  operation; the fixture is the only DNS server the consumer uses.
+- `tls.tls12.Client` completes an ECDHE-ECDSA-AES128-GCM handshake with extended
+  master secret against a local OpenSSL `s_server` locked to TLS 1.2, checks
+  ALPN and reads an HTTP/1.0 response. A LibreSSL peer that omits EMS is not
+  accepted; the consumer tries the known OpenSSL binaries in order.
+- `trust.Guard` grants an admission, applies the blocked-SPKI check to the leaf,
+  rechecks roots after the handshake and completes the admitted transfer. After
+  the root file changes, the next admission fails with `RootsChanged`.
+- `http.client.pool.Pool` serves two downloads and one aborted h2 stream over a
+  single TLS 1.3 connection from an in-process `tls_std` server; pool stats
+  require one dial and one shared mux, and a later request reuses it.
+- `digest` verifies the downloaded gzip member's SHA-256 against the locally
+  computed digest and refuses a flipped byte; `compress` decodes it, `archive`
+  built it, and `extract` publishes it into a rooted `rootfs` destination whose
+  bytes are read back.
+
+BPOZ-11's native crypto production sign-off is explicitly outside this gate.
+The consumer prints exactly one success line in the fresh and relocated runs.
+
 ## Re-running
 
 ```
@@ -174,6 +208,7 @@ It prints exactly one success line in each fresh and relocated run.
 ./scripts/gate.sh M0
 ./scripts/gate.sh M1
 ./scripts/gate.sh M2
+./scripts/gate.sh M3
 ```
 
-`export-check`, `gate`, `gate-m1` and `gate-m2` are all part of `./zig build verify`.
+`export-check`, `gate`, `gate-m1`, `gate-m2` and `gate-m3` are all part of `./zig build verify`.

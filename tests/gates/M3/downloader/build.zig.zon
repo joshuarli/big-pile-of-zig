@@ -1,0 +1,20 @@
+.{
+    .name = .m3_downloader_gate_consumer,
+    .version = "0.0.0",
+    .fingerprint = 0xa02cd6694ab10f81,
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{
+        .archive = .{ .path = "../packages/archive" },
+        .compress = .{ .path = "../packages/compress" },
+        .digest = .{ .path = "../packages/digest" },
+        .extract = .{ .path = "../packages/extract" },
+        .http = .{ .path = "../packages/http" },
+        .net = .{ .path = "../packages/net" },
+        .rootfs = .{ .path = "../packages/rootfs" },
+        .stdx = .{ .path = "../packages/stdx" },
+        .tls = .{ .path = "../packages/tls" },
+        .trust = .{ .path = "../packages/trust" },
+        .zio = .{ .path = "../packages/zio" },
+    },
+    .paths = .{ "build.zig", "build.zig.zon", "src" },
+}
