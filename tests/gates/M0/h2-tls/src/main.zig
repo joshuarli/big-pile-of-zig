@@ -163,7 +163,8 @@ pub fn main(init: std.process.Init) !void {
         .alpn = &.{"h2"},
         .deadline = deadline,
     });
-    defer client.destroy();
+    var client_destroyed = false;
+    defer if (!client_destroyed) client.destroy();
 
     var response = try client.send(url, .{ .method = .GET, .address = address });
     defer response.body.close();
@@ -174,12 +175,11 @@ pub fn main(init: std.process.Init) !void {
     const used = try response.body.reader.streamRemaining(&writer);
     if (!std.mem.eql(u8, body_buffer[0..used], response_body)) return error.BodyMismatch;
 
-    server_handle.requestCancel();
+    response.body.close();
+    client.destroy();
+    client_destroyed = true;
     server_handle.join();
-    if (server.outcome) |err| switch (err) {
-        error.Canceled => {},
-        else => return err,
-    };
+    if (server.outcome) |err| return err;
 
     std.debug.print("{s}", .{success_line});
 }
