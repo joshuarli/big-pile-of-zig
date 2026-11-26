@@ -48,15 +48,6 @@ Next: 73
 - **Fix with:** root-cause
 - **Effort:** M
 
-### BPOZ-51 · P2 · The M1 gate consumers do not exist
-
-- **Area:** XSH campaign M1
-- **Where:** tests/gates/; scripts/gate.sh; docs/roadmap.md (Milestones)
-- **Problem:** M1 is done only when standalone consumers built from exported packages exercise its libraries together, without XSH types.
-- **Recommendation:** Write three consumers under tests/gates/M1/: a filesystem tool (rooted copy of a tree with raw-byte names, links, xattrs and sparse files, interrupted and recovered), a process supervisor (pipeline with concurrent large output, signals, child races and descriptor pressure), and a streaming data transformer (JSON Lines, CSV and YAML with a malformed record, backpressure and early close). Acceptance: scripts/gate.sh M1 passes fresh and relocated on macOS arm64 and in the Linux Docker lane.
-- **Fix with:** none
-- **Effort:** L
-
 ### BPOZ-15 · P3 · Archive-based consumer route with URL and hash is unverified
 
 - **Area:** Consumer exports
