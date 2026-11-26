@@ -12,15 +12,6 @@ Next: 87
 - **Fix with:** architect
 - **Effort:** L
 
-### BPOZ-85 · P1 · M1 fs-tool uses an unprefixed xattr name that Linux rejects
-
-- **Area:** XSH foundation repair
-- **Where:** tests/gates/M1/fs-tool/src/main.zig:23,70,103
-- **Problem:** Native linux/arm64 M1 gate qualification failed for a real reason: the consumer sets and reads xattr name 'bpoz.gate' without a namespace, which Linux rejects with ENOTSUP. The gate passed on macOS because macOS has no xattr namespaces. BPOZ-83 recorded this as a visible failure rather than hiding it.
-- **Recommendation:** Use a valid Linux xattr namespace (for example user.bpoz.gate) while keeping the gate's contract, verify the attribute is read back with the exact value on macOS and native linux/arm64, and keep the failure visible in evidence until it passes on both. Do not remove the xattr assertion to obtain a green result.
-- **Fix with:** code
-- **Effort:** S
-
 ### BPOZ-86 · P1 · offline-check fails deterministically on rootfs metadata setuid preservation
 
 - **Area:** XSH foundation repair
