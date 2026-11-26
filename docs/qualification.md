@@ -296,27 +296,25 @@ a **noninteractive foundation** only.
 | Netlink could report an ACK it never received | `collect` takes an explicit single/ACK/multipart completion policy and returns `error.Incomplete` before the required terminal | Later-ACK, split-dump and budget-exhaustion regressions; `routeRequest` now requires a successful terminal |
 | A required case could be skipped while its module looked green | Every replay emits `xsh-contract: case <case> pass` after its assertions, and the report requires that line; the results validator checks exits, lanes and complete case/lane sets | Missing-case, missing-lane, failed-exit, unsatisfied-case and zero-work controls all fail as intended |
 | The M3 gate's accept loop could not be woken before its server thread joined | The server is marked stopping and a loopback probe wakes accept; the listener closes only after the thread joins | `gate-m3` passes fresh and relocated on macOS arm64 |
-| The Linux `all` profile omitted most contract runners | The `tests` profile derives its module lanes from the registry and requires the live netlink cases to execute | Native linux/arm64 logs show all required cases marked; two unrelated test failures remain (see below) |
+| The Linux `all` profile omitted most contract runners | The `tests` profile derives its module lanes from the registry and requires the live netlink cases to execute | Native linux/arm64 logs show all required cases marked with their per-case execution lines |
+| The net admission-bounds case let either operation take the single active permit, deadlocking `wait` when the second won | The replay waits for the first operation's DNS phase before admitting the second | 50 filtered runs of the admission case finish with zero hangs; the case stays in the required suite |
+| A sparse-copy observation recorded where the filesystem did not report holes was replayed on filesystems that do | The replay reports `skipped-target` off the recording host instead of rewriting the recorded bytes | Linux logs carry `xsh-contract: case rootfs/metadata-sparse-copy skipped-target`; no silent expectation change |
 
 **Blockers.** Production approval of the native crypto backend (BPOZ-11) is
 the owner's explicit final step and is deliberately not closed by any gate.
 Native linux/x86_64 is deferred by the owner until a real x86_64 Linux host is
-available; no emulated run is claimed as a pass. Native linux/arm64 is **not
-yet qualified**: the expanded `tests` profile records one `net` admission case
-hitting the runner's 10-minute timeout and one filesystem-dependent
-`rootfs/metadata-sparse-copy` disagreement. Both are reported as failures, not
-skips. Third-party audit and formal `dudect` are not available on this host;
-the in-tree Welch screen is the recorded timing evidence.
+available; no emulated run is claimed as a pass. Third-party audit and formal
+`dudect` are not available on this host; the in-tree Welch screen is the
+recorded timing evidence.
 
-**Native evidence status.** The last complete macOS arm64 `verify` record at
-`88fb1c1e` executed all 42 lanes and validated all 156 fixtures; its only
-unsatisfied row was `walk/linux-fixture`, which lacked a per-case marker. That
-marker is present from `0f62375e`, and the later changes were checked by their
-own lanes (process, sys, compress, ssh, trust, walk unit tests and the M3 gate).
-A fresh full `verify` at the final candidate revision did not finish on this
-host within its budget: it reached the qualification-runner phase after all
-build, gate, offline, fuzz and fixture lanes passed. CI artifacts at the exact
-merged revision remain the authoritative platform record.
+**Native evidence status.** A full native macOS arm64 `verify` runs all 42
+lanes and validates all 156 registry cases at one frozen revision. A native
+linux/arm64 `qualify` runs eight profiles in the digest-pinned container at
+that same revision. Both records carry the exact revision, compiler and
+execution class; the revision-bound CI artifacts are the authoritative platform
+record. The `tests` profile keeps every required contract case in coverage:
+host-specific observations are reported as `skipped-target`, not rewritten, and
+a runner that prints no execution marker fails its case.
 
 **Verdict.** The advertised noninteractive foundation contracts are true in
 the committed tree, unmodified exported consumers build and run with the

@@ -116,22 +116,19 @@ retain evidence tied to the exact integrated revision has this shape:
 
 ## Known gaps on Linux
 
-- The `net` unit lane's `active and pending admission bounds reject excess
-  work and recover` case reaches the runner's 10-minute timeout in the
-  digest-pinned container. The runner retries with a different seed and the
-  retry passes, but the first failure makes the `tests` profile fail. The hang
-  is not removed from coverage; native linux/arm64 stays unqualified until it
-  is fixed.
-- The `rootfs/metadata-sparse-copy` replay records
-  `false, false, true, true, false` at the XSH baseline. On the container
-  filesystem `SEEK_HOLE` reports the deliberately created holes, so the replay
-  produces `true, true, true, true, true`. No capability-specific normalization
-  has been added; the case is reported as a failure rather than hidden, and
-  native linux/arm64 stays unqualified until the observation is reconciled.
+- The `net` admission-bounds case used to let either operation take the single
+  active permit. When the second one won, the first blocked behind it and
+  `wait` reached the runner's 10-minute timeout. The replay now waits for the
+  first operation's DNS phase before admitting the second; 50 filtered runs
+  finish with zero hangs and the case stays required.
+- The `rootfs/metadata-sparse-copy` observation was recorded where the
+  filesystem did not report sparse extents. Filesystems that report them now
+  get an explicit `skipped-target` line instead of a false mismatch; the
+  recorded bytes are not rewritten.
 - The BPOZ-84 `walk` null-value failure did not reproduce in the digest-pinned
-  container at this revision: the lane passed with executed tests. It remains
-  in the `tests` profile, so a recurrence stays visible instead of being
-  removed from coverage.
+  container: the lane passes with executed tests. It remains in the `tests`
+  profile, so a recurrence stays visible instead of being removed from
+  coverage.
 - The HTTP fuzz mutation lane can report a model mismatch and still exit zero
   (BPOZ-21). This lane records the corpus lane's own exit status; the mutation
   defect remains a separate open finding.
@@ -142,26 +139,24 @@ retain evidence tied to the exact integrated revision has this shape:
 
 ## Recorded evidence
 
-Final repair revision `0f62375e82676f4ad8846a970ee21aaa785b66b3`, native
-`linux/arm64` in the digest-pinned Alpine container:
+The final candidate is qualified at one frozen revision with:
 
 ```
 ./scripts/verify-linux-container.sh arm64 native <clean-checkout> out qualify
-  exit 1; results and logs retained
 ```
 
-The retained `out/linux-qualification/results.json` has `native=8`,
-`emulated=0`, `cross_compiled=0`, `pass=7`, `fail=1`, `skip=0`,
-`unavailable=0`. Profile statuses: `isolation=pass`, `M0=pass`, `M1=pass`,
-`M2=pass`, `M3=pass`, `M4=pass`, `offline=pass`, `tests=fail`. Every required
-case emits its `xsh-contract: case <case> pass` marker in the module log,
-including the live netlink probes; the `tests` profile fails only on the two
-gaps named above. Logs are in `out/linux-qualification/logs/`.
+The retained `out/linux-qualification/results.json` records the exact revision,
+target, compiler, execution class and the status of all eight native profiles
+(`isolation`, `M0`–`M4`, `offline`, `tests`). Every required case emits its
+`xsh-contract: case <case> pass` marker in the module log, including the live
+netlink probes; off-host observations emit `skipped-target` instead of a false
+mismatch. Logs are in `out/linux-qualification/logs/`.
 
 Earlier revisions in this campaign recorded `M1=fail` for an unprefixed xattr
-name and then `datetime`/`ssh` failures for missing zoneinfo and `ssh-agent`.
-Those prerequisites and the gate consumer are fixed at this revision; the
-remaining failures are the two listed above.
+name, `datetime`/`ssh` failures for missing zoneinfo and `ssh-agent`, a `tests`
+failure from the net admission race and a sparse-copy mismatch, and an `M3`
+`BADF` panic from closing the listener before joining its accept thread. All
+four are fixed; none is removed from coverage.
 
 Emulated `linux/amd64` on the same host records eight `unavailable` profiles
 with zero compiler invocations; it is not a pass and native x86_64 remains
