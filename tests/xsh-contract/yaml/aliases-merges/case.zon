@@ -1,0 +1,4 @@
+.{
+    .origin = "tests/xsh/stdlib/config-codecs.xsh::test_yaml_aliases_merges_and_duplicate_keys",
+    .effects = .{},
+}

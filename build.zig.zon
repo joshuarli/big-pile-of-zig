@@ -36,6 +36,7 @@
         .uring = .{ .path = "libs/uring" },
         .utf = .{ .path = "libs/utf" },
         .websocket = .{ .path = "libs/websocket" },
+        .yaml = .{ .path = "libs/yaml" },
         .ziglint = .{ .path = "tools/ziglint" },
         .zigdoc = .{ .path = "tools/zigdoc" },
         .docgen = .{ .path = "tools/docgen" },
