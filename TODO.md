@@ -57,15 +57,6 @@ Next: 73
 - **Fix with:** reference-parity
 - **Effort:** L
 
-### BPOZ-50 · P2 · No external conformance drivers run the same checks against Rust XSH and Zig consumers
-
-- **Area:** XSH campaign M1
-- **Where:** yottayoshida/sideeye@fdc8c9d:src/engine/judge.zig; jcollie/zig-expect@070c621; xsh@88c37ad:tests/core_compat_extra/pty.rs
-- **Problem:** Crash-point and terminal behavior must be judged by tools independent of both implementations, and the donor family's agreement with itself is correlated evidence.
-- **Recommendation:** Import sideeye as tools/sideeye with a metadata checker for mode bits, and zig-expect as libs/expect. Acceptance: sideeye explores Rust XSH's atomic write at the baseline and records zero violations; a seeded fault produces a replayable violation; a zig-expect test drives an interactive child through a PTY within a whole-call timeout.
-- **Fix with:** none
-- **Effort:** M
-
 ### BPOZ-51 · P2 · The M1 gate consumers do not exist
 
 - **Area:** XSH campaign M1
