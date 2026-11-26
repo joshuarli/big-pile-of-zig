@@ -1,0 +1,9 @@
+.{
+    .origin = "tests/xsh/stdlib/fs_root_methods.xsh::test_fs_root_mkdir_with_parents_accepts_an_existing_directory_only",
+    .status = 0,
+    .stdout_hex = "726566757365640a726566757365640a726566757365640a747275650a",
+    .stderr_hex = "",
+    .effects = .{
+        .{ .path = "effects/observed.txt", .content_hex = "726566757365640a726566757365640a726566757365640a747275650a" },
+    },
+}

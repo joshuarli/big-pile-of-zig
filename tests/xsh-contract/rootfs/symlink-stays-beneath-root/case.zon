@@ -1,0 +1,6 @@
+.{
+    .origin = "tests/xsh/stdlib/fs_root_methods.xsh::test_fs_root_methods_keep_mutation_defaults_and_symlink_confinement",
+    .effects = .{
+        "effects/observed.txt",
+    },
+}

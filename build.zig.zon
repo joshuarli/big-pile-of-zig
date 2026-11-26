@@ -24,6 +24,7 @@
         .posix_regex = .{ .path = "libs/posix-regex" },
         .protobuf = .{ .path = "libs/protobuf" },
         .quic = .{ .path = "libs/quic" },
+        .rootfs = .{ .path = "libs/rootfs" },
         .shakedown = .{ .path = "libs/shakedown" },
         .regex = .{ .path = "libs/regex" },
         .ssh = .{ .path = "libs/ssh" },

@@ -2779,6 +2779,72 @@
           "test/spec/yaml-1.2.2.md"
         ]
       }
+    },
+    {
+      "name": "pedronaugusto/airlock",
+      "url": "https://github.com/pedronaugusto/airlock.git",
+      "commit": "8019c0e6ed24aa620c62420a98da958a950e5083",
+      "license": {
+        "file": "LICENSE",
+        "spdx": "MIT",
+        "sha256": "f72581460c9f0ce42051629849a96752c0dcd923a728505d343f5b91c96fa9ed",
+        "spdx_basis": "MIT License title in LICENSE; no SPDX header present"
+      },
+      "notices": [],
+      "destination": "libs/rootfs/donor/airlock",
+      "included_paths": [
+        "LICENSE",
+        "README.md",
+        "src/airlock.zig",
+        "src/level.zig",
+        "src/platform.zig",
+        "src/names.zig",
+        "src/paths.zig",
+        "src/Pending.zig",
+        "src/Staged.zig",
+        "src/sys.zig",
+        "src/seam.zig",
+        "src/Blocking.zig",
+        "src/diagnostics.zig",
+        "src/FileId.zig",
+        "src/stat.zig",
+        "src/Volume.zig",
+        "src/Scan.zig",
+        "src/Lock.zig",
+        "src/Batch.zig",
+        "src/pid.zig",
+        "src/held.zig"
+      ],
+      "excluded_paths": [
+        ".github/",
+        ".gitignore",
+        ".gitattributes",
+        "build.zig",
+        "build.zig.zon",
+        "bench/",
+        "ci/",
+        "docs/",
+        "examples/",
+        "glint.json",
+        "CHANGELOG.md",
+        "src/testing/",
+        "src/tests.zig",
+        "src/batch_test.zig",
+        "src/batch_darwin_test.zig",
+        "src/blocking_test.zig",
+        "src/copy_test.zig",
+        "src/crash_test.zig",
+        "src/every_fault_test.zig",
+        "src/fuzz_test.zig",
+        "src/lock_test.zig",
+        "src/names_test.zig",
+        "src/pending_test.zig",
+        "src/sync_test.zig"
+      ],
+      "fixture_budget": {
+        "max_bytes": 5242880,
+        "paths": []
+      }
     }
   ],
   "brand": {

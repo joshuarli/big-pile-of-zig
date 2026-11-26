@@ -1,0 +1,6 @@
+.{
+    .origin = "tests/xsh/stdlib/fs_root_write_atomic.xsh::test_write_atomic_regular_or_absent_names_what_it_refuses",
+    .effects = .{
+        "effects/observed.txt",
+    },
+}
