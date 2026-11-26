@@ -235,10 +235,9 @@ test "glob cannot follow a symlink component that leaves the confined root" {
     try outside.dir.writeFile(testing.io, .{ .sub_path = "canary.txt", .data = "CANARY" });
 
     const root_rel = try std.fs.path.join(alloc, &.{ ".zig-cache", "tmp", &root_dir.sub_path });
-    const outside_rel = try std.fs.path.join(alloc, &.{ ".zig-cache", "tmp", &outside.sub_path });
     const root_abs = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, root_rel, alloc);
-    const outside_abs = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, outside_rel, alloc);
-    try root_dir.dir.symLink(testing.io, outside_abs, "escape", .{});
+    const escape_target = try std.fmt.allocPrint(alloc, "../{s}", .{outside.sub_path});
+    try root_dir.dir.symLink(testing.io, escape_target, "escape", .{});
 
     var handle = try rootfs.Root.open(root_abs);
     defer handle.close();

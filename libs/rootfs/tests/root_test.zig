@@ -197,50 +197,57 @@ test "Linux confined symlinks stay usable and escaping symlinks are refused" {
         return;
     }
     const alloc = testing.allocator;
-    var inside = try fixture(alloc);
-    defer inside.deinit(alloc);
-    var outside = std.testing.tmpDir(.{});
-    defer outside.cleanup();
-    const outside_abs = try realPath(alloc, &outside);
-    defer alloc.free(outside_abs);
+    var base = std.testing.tmpDir(.{});
+    defer base.cleanup();
+    const base_abs = try realPath(alloc, &base);
+    defer alloc.free(base_abs);
+    try base.dir.createDir(testing.io, "root", .default_dir);
+    try base.dir.createDir(testing.io, "outside", .default_dir);
+    try base.dir.writeFile(testing.io, .{ .sub_path = "outside/secret.txt", .data = "SECRET" });
 
-    try outside.dir.writeFile(testing.io, .{ .sub_path = "secret.txt", .data = "SECRET" });
-    try inside.root.mkdir(testing.io, "real", false, 0o700);
-    try inside.root.write(testing.io, "real/file.txt", "INSIDE", 0o600);
-    try inside.root.symLink(testing.io, outside_abs, "escape");
-    try inside.root.symLink(testing.io, "real", "ok");
+    const root_abs = try std.fs.path.join(alloc, &.{ base_abs, "root" });
+    defer alloc.free(root_abs);
+    var root = try Root.open(root_abs);
+    defer root.close();
 
-    try std.testing.expect(openRefused(inside.root, "escape/secret.txt"));
-    const inside_read = try content(alloc, inside.root, testing.io, "ok/file.txt");
+    try root.mkdir(testing.io, "real", false, 0o700);
+    try root.write(testing.io, "real/file.txt", "INSIDE", 0o600);
+    // A sibling symlink stays on the same mount, so RESOLVE_NO_XDEV alone
+    // would follow it; only RESOLVE_BENEATH refuses the `..` escape.
+    try root.symLink(testing.io, "../outside", "escape");
+    try root.symLink(testing.io, "real", "ok");
+
+    try std.testing.expect(openRefused(root, "escape/secret.txt"));
+    const inside_read = try content(alloc, root, testing.io, "ok/file.txt");
     defer alloc.free(inside_read);
     try std.testing.expectEqualStrings("INSIDE", inside_read);
 
     const stat_refused = blk: {
-        _ = inside.root.stat(testing.io, "escape/secret.txt") catch |err| break :blk isRefusal(err);
+        _ = root.stat(testing.io, "escape/secret.txt") catch |err| break :blk isRefusal(err);
         break :blk false;
     };
     try std.testing.expect(stat_refused);
-    const inside_stat = try inside.root.stat(testing.io, "ok/file.txt");
+    const inside_stat = try root.stat(testing.io, "ok/file.txt");
     try std.testing.expectEqual(@as(u64, 6), inside_stat.size);
 
     const write_refused = blk: {
-        inside.root.write(testing.io, "escape/written.txt", "PWN", 0o600) catch |err| break :blk isRefusal(err);
+        root.write(testing.io, "escape/written.txt", "PWN", 0o600) catch |err| break :blk isRefusal(err);
         break :blk false;
     };
     try std.testing.expect(write_refused);
-    try std.testing.expectError(error.FileNotFound, outside.dir.statFile(testing.io, "written.txt", .{}));
-    try inside.root.write(testing.io, "ok/written.txt", "OK", 0o600);
-    const inside_write = try content(alloc, inside.root, testing.io, "ok/written.txt");
+    try std.testing.expectError(error.FileNotFound, base.dir.statFile(testing.io, "outside/written.txt", .{}));
+    try root.write(testing.io, "ok/written.txt", "OK", 0o600);
+    const inside_write = try content(alloc, root, testing.io, "ok/written.txt");
     defer alloc.free(inside_write);
     try std.testing.expectEqualStrings("OK", inside_write);
 
     const create_refused = blk: {
-        var file = inside.root.createFile("escape/created.txt", false, 0o600) catch |err| break :blk isRefusal(err);
+        var file = root.createFile("escape/created.txt", false, 0o600) catch |err| break :blk isRefusal(err);
         file.close(testing.io);
         break :blk false;
     };
     try std.testing.expect(create_refused);
-    var created = try inside.root.createFile("ok/created.txt", false, 0o600);
+    var created = try root.createFile("ok/created.txt", false, 0o600);
     defer created.close(testing.io);
-    try std.testing.expect(inside.root.exists(testing.io, "ok/created.txt"));
+    try std.testing.expect(root.exists(testing.io, "ok/created.txt"));
 }
