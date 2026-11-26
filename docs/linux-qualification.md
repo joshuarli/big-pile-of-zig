@@ -131,6 +131,51 @@ retain evidence tied to the exact integrated revision has this shape:
 
 ## Recorded evidence
 
-The retained run and its exact counts are in `results.json` beside this
-document's command record; artifacts are not committed. The commands, exits and
-counts from this revision are recorded below after the native arm64 run.
+Native `linux/arm64` on the Apple Silicon host, digest-pinned Alpine container:
+
+```
+./scripts/verify-linux-container.sh arm64 native <clean-checkout> out qualify
+  exit 1 (one required profile failed; all results and logs retained)
+```
+
+Key output, with the exact success lines:
+
+```
+gate-linux: isolation PASS; loopback and AF_UNIX preserved, egress and source reads denied, child status propagated, fresh and relocated caches
+gate M0: PASS; fresh and relocated consumers, egress denied, independent empty caches
+error: Unsupported                              # M1 disposition, see below
+gate M2: PASS; fresh and relocated consumers, egress denied, independent empty caches
+gate M3: PASS; fresh and relocated consumers, egress denied, independent empty caches
+gate M4: PASS; fresh and relocated consumers, egress denied, independent empty caches
+gate-linux: offline PASS; committed tree, isolated reads, independent caches, relocated checkout
+gate-linux: tests pass
+gate-linux: 1 required profiles did not pass
+```
+
+`out/linux-qualification/results.json` counts: `native=8`, `emulated=0`,
+`cross_compiled=0`, `pass=7`, `fail=1`, `skip=0`, `unavailable=0`. Statuses:
+`isolation=pass`, `M0=pass`, `M1=fail`, `M2=pass`, `M3=pass`, `M4=pass`,
+`offline=pass`, `tests=pass`. Recorded capabilities: `abi=aarch64`, `libc=musl`
+(Alpine 3.23.8, musl 1.2.5), `kernel=7.2.12-orbstack-00394-gbecdd6130068`,
+filesystem fragment size 4096 bytes. Logs are in
+`out/linux-qualification/logs/`.
+
+Emulated `linux/amd64` on the same host:
+
+```
+./scripts/verify-linux-container.sh amd64 native <clean-checkout> out-emulated qualify
+verify-linux-container: linux/amd64 on arm64 is emulated; recording unavailable rather than native pass
+  exit 1; counts native=0, emulated=8, pass=0, fail=0, skip=0, unavailable=8
+```
+
+No `zig` invocation was attempted on that lane, so no emulated run is claimed
+as a pass. Native x86_64 needs a real x86_64 host and could not run here.
+macOS arm64 `./zig build check` passed on the same revision; the full macOS
+`verify` record is not retained by this lane.
+
+M1's exact failure is `error: Unsupported` from `fsetxattr` at
+`libs/rootfs/src/xattr.zig:157` via `linuxMap` at `xattr.zig:276`, called from
+`tests/gates/M1/fs-tool/src/main.zig:70`. It is recorded as `fail`, not skipped.
+BPOZ-85 owns the consumer fix; re-qualify M1 on native linux/arm64 after it
+lands. Artifacts are not committed; `results.json` must match the revision it
+claims.
