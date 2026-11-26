@@ -291,15 +291,6 @@ Next: 73
 - **Fix with:** none
 - **Effort:** L
 
-### BPOZ-59 · P3 · libs/tls has no TLS 1.2 client
-
-- **Area:** XSH campaign M3
-- **Where:** libs/tls/PRODUCTION_READINESS.md:48; libs/tls/src/server_hello.zig:612; xsh@88c37ad:tests/runtime/modules.rs; ianic/tls.zig@bd22bcb; lalinsky/ztls@4acfdd9
-- **Problem:** XSH requires TLS 1.2 and 1.3. libs/tls rejects TLS 1.2 by design.
-- **Recommendation:** Add a client-only TLS 1.2 path to libs/tls on the native backend: ECDHE, AEAD suites, extended master secret required, no renegotiation, no RSA key exchange. Use ianic/tls.zig as the reference and port ztls's interop, BoGo and TLSfuzzer harness. Update PRODUCTION_READINESS.md. Acceptance: interop with a TLS 1.2-only server in the Docker lane; downgrade protection still rejects a downgraded 1.3 handshake; renegotiation requests are refused; BoGo and TLSfuzzer client runs record their pass and skip counts.
-- **Fix with:** reference-parity
-- **Effort:** L
-
 ### BPOZ-60 · P3 · No trust layer implements XSH root loading, SPKI blocking and root-change admission
 
 - **Area:** XSH campaign M3
