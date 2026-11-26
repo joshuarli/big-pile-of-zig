@@ -31,6 +31,8 @@ test reference; no source from it is imported.
 - `user`, `group`, `rlimit` and `sched` provide account-record parsing, Linux
   prlimit calls, policy/ioprio/affinity names and packing. `confinement`
   validates the paths a Landlock plan declares before the ruleset is built.
+  Namespace listing skips processes that vanish between the scan and reading
+  their namespace links; other I/O errors are reported.
 
 Supported targets are macOS arm64 (portable wire decoders and record parsers)
 and Linux aarch64 and x86_64 (the full surface). Every syscall entry point
