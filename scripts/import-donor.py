@@ -2,9 +2,12 @@
 """Fetch a pinned donor snapshot and copy only its recorded paths.
 
 Usage: python3 ./scripts/import-donor.py <donor name in provenance.json>
-"""
 
-from __future__ import annotations
+Example: python3 ./scripts/import-donor.py deatil/zig-sm3
+
+Ctrl-C or SIGTERM cancels the git child, discards the staged tree, and ends as
+signal death (shell status 128 + signal). The git fetch is bounded to 300 s.
+"""
 
 import argparse
 import hashlib
@@ -12,14 +15,20 @@ import json
 import os
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import sys
+import tempfile
+import uuid
+from typing import NoReturn
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROVENANCE = os.path.join(ROOT, "provenance.json")
 IMPORTS = os.path.join(ROOT, ".work", "imports")
 MARKER = ".donor"
+FETCH_TIMEOUT_SECONDS = 300
+TERMINATE_GRACE_SECONDS = 10
 REQUIRED = (
     "name",
     "url",
@@ -37,21 +46,70 @@ SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 COMMIT = re.compile(r"[0-9a-f]{40}\Z")
 
 
-def fail(message: str) -> None:
+class ImportInterrupted(Exception):
+    def __init__(self, signum: int):
+        super().__init__(signum)
+        self.signum = signum
+
+
+def raise_interrupted(signum: int, _frame: object) -> None:
+    raise ImportInterrupted(signum)
+
+
+def fail(message: str) -> NoReturn:
     print("import-donor: " + message, file=sys.stderr)
     raise SystemExit(1)
 
 
-def git(args: list[str], cwd: str | None = None, check: bool = True) -> str | None:
-    result = subprocess.run(
-        ["git", *args], cwd=cwd, capture_output=True, text=True, check=False
-    )
-    if result.returncode != 0:
+def signal_child_group(child: subprocess.Popen[str], signum: int) -> None:
+    try:
+        os.killpg(child.pid, signum)
+    except ProcessLookupError:
+        pass
+
+
+def reap_child_group(child: subprocess.Popen[str], signum: int) -> None:
+    signal_child_group(child, signum)
+    try:
+        child.communicate(timeout=TERMINATE_GRACE_SECONDS)
+    except subprocess.TimeoutExpired:
+        signal_child_group(child, signal.SIGKILL)
+        child.communicate()
+
+
+def git(
+    args: list[str],
+    cwd: str | None = None,
+    check: bool = True,
+    timeout: int | None = None,
+) -> str | None:
+    command = ["git", *args]
+    try:
+        child = subprocess.Popen(
+            command,
+            cwd=cwd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            start_new_session=True,
+        )
+    except OSError as error:
+        fail("cannot start git {}: {}".format(args[0], error))
+    with child:
+        try:
+            stdout, stderr = child.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            reap_child_group(child, signal.SIGTERM)
+            fail("git {} timed out after {}s".format(args[0], timeout))
+        except ImportInterrupted as interruption:
+            reap_child_group(child, interruption.signum)
+            raise
+    if child.returncode != 0:
         if check:
-            detail = result.stderr.strip() or result.stdout.strip()
+            detail = stderr.strip() or stdout.strip()
             fail("git {} failed: {}".format(args[0], detail))
         return None
-    return result.stdout
+    return stdout
 
 
 def relative_path(value: object, field: str) -> str:
@@ -122,6 +180,8 @@ def fetch(donor: dict) -> str:
         fail("donor name must end in a simple repository name: {!r}".format(key))
     clone = os.path.join(IMPORTS, key)
     os.makedirs(IMPORTS, exist_ok=True)
+    if os.path.islink(clone):
+        fail("clone path is a symlink: {}".format(clone))
     if not os.path.isdir(clone):
         git(["init", "-q", clone])
     if not os.path.isdir(os.path.join(clone, ".git")):
@@ -135,7 +195,10 @@ def fetch(donor: dict) -> str:
         )
     commit = donor["commit"]
     if git(["-C", clone, "cat-file", "-e", commit + "^{commit}"], check=False) is None:
-        git(["-C", clone, "fetch", "--depth", "1", "origin", commit])
+        git(
+            ["-C", clone, "fetch", "--depth", "1", "origin", commit],
+            timeout=FETCH_TIMEOUT_SECONDS,
+        )
     git(["-C", clone, "reset", "--hard", "--quiet", commit])
     git(["-C", clone, "clean", "-fdq"])
     head = git(["-C", clone, "rev-parse", "HEAD"])
@@ -144,7 +207,27 @@ def fetch(donor: dict) -> str:
     return clone
 
 
+def reject_source_symlinks(donor: dict, clone: str) -> None:
+    paths = [donor["license"]["file"], *donor["notices"], *donor["included_paths"]]
+    for rel in paths:
+        source = os.path.join(clone, rel)
+        if os.path.islink(source):
+            fail("donor path is a symlink: {}".format(rel))
+        if not os.path.isdir(source):
+            continue
+        for base, dirs, files in os.walk(source):
+            for name in dirs + files:
+                path = os.path.join(base, name)
+                if os.path.islink(path):
+                    fail(
+                        "donor path is a symlink: {}".format(
+                            os.path.relpath(path, clone)
+                        )
+                    )
+
+
 def verify_source(donor: dict, clone: str) -> int:
+    reject_source_symlinks(donor, clone)
     license_file = donor["license"]["file"]
     source = os.path.join(clone, license_file)
     if not os.path.isfile(source):
@@ -185,46 +268,105 @@ def verify_source(donor: dict, clone: str) -> int:
     return total
 
 
-def write_destination(donor: dict, clone: str) -> None:
-    destination = os.path.join(ROOT, donor["destination"])
+def check_managed_destination(donor: dict, destination: str) -> None:
     included = donor["included_paths"]
-    if os.path.isdir(destination):
-        for base, dirs, files in os.walk(destination):
-            for name in dirs + files:
-                path = os.path.join(base, name)
-                if os.path.islink(path):
-                    fail("destination has a symlink: {}".format(path))
-            for name in files:
-                rel = os.path.relpath(os.path.join(base, name), destination)
-                if rel != MARKER and not any(
-                    rel == path or rel.startswith(path + "/") for path in included
-                ):
-                    fail(
-                        "destination has an unmanaged file {}/{}".format(
-                            donor["destination"], rel
-                        )
+    for base, dirs, files in os.walk(destination):
+        for name in dirs + files:
+            path = os.path.join(base, name)
+            if os.path.islink(path):
+                fail("destination has a symlink: {}".format(path))
+        for name in files:
+            rel = os.path.relpath(os.path.join(base, name), destination)
+            if rel != MARKER and not any(
+                rel == path or rel.startswith(path + "/") for path in included
+            ):
+                fail(
+                    "destination has an unmanaged file {}/{}".format(
+                        donor["destination"], rel
                     )
-        shutil.rmtree(destination)
-    os.makedirs(destination)
-    for rel in included:
+                )
+
+
+def build_destination(donor: dict, clone: str, stage: str) -> None:
+    for rel in donor["included_paths"]:
         source = os.path.join(clone, rel)
-        target = os.path.join(destination, rel)
+        target = os.path.join(stage, rel)
         if os.path.isdir(source):
             shutil.copytree(source, target)
         else:
             os.makedirs(os.path.dirname(target), exist_ok=True)
             shutil.copyfile(source, target)
             os.chmod(target, stat.S_IMODE(os.stat(source).st_mode))
-
-    with open(os.path.join(destination, MARKER), "w", encoding="utf-8") as stream:
+    with open(os.path.join(stage, MARKER), "w", encoding="utf-8") as stream:
         stream.write("{} {}\n".format(donor["name"], donor["commit"]))
 
-    with open(
-        os.path.join(destination, donor["license"]["file"]), "rb"
-    ) as stream:
+
+def validate_destination(donor: dict, stage: str) -> None:
+    expected = "{} {}\n".format(donor["name"], donor["commit"])
+    with open(os.path.join(stage, MARKER), encoding="utf-8") as stream:
+        if stream.read() != expected:
+            fail("staged donor marker does not match provenance")
+    with open(os.path.join(stage, donor["license"]["file"]), "rb") as stream:
         actual = hashlib.sha256(stream.read()).hexdigest()
     if actual != donor["license"]["sha256"]:
-        fail("copied license does not match the recorded hash")
+        fail("staged license does not match the recorded hash")
+    for rel in donor["included_paths"]:
+        if not os.path.lexists(os.path.join(stage, rel)):
+            fail("staged path is missing: {}".format(rel))
+
+
+def cleanup_tree(path: str) -> None:
+    try:
+        shutil.rmtree(path)
+    except OSError as error:
+        print(
+            "import-donor: could not remove {}: {}".format(path, error),
+            file=sys.stderr,
+        )
+
+
+def write_destination(donor: dict, clone: str) -> None:
+    destination = os.path.join(ROOT, donor["destination"])
+    parent = os.path.dirname(destination)
+    name = os.path.basename(destination)
+    if os.path.islink(destination):
+        fail("destination is a symlink: {}".format(donor["destination"]))
+    if os.path.isdir(destination):
+        check_managed_destination(donor, destination)
+    os.makedirs(parent, exist_ok=True)
+    stage = tempfile.mkdtemp(prefix="." + name + ".tmp-", dir=parent)
+    backup: str | None = None
+    try:
+        try:
+            build_destination(donor, clone, stage)
+            validate_destination(donor, stage)
+            if os.path.lexists(destination):
+                backup = os.path.join(
+                    parent, ".{}.backup-{}".format(name, uuid.uuid4().hex)
+                )
+                os.replace(destination, backup)
+            os.replace(stage, destination)
+        except BaseException:
+            if (
+                backup is not None
+                and os.path.lexists(backup)
+                and not os.path.lexists(destination)
+            ):
+                try:
+                    os.replace(backup, destination)
+                except OSError as error:
+                    print(
+                        "import-donor: could not restore {} to {}: {}".format(
+                            backup, destination, error
+                        ),
+                        file=sys.stderr,
+                    )
+            raise
+    finally:
+        if os.path.lexists(stage):
+            cleanup_tree(stage)
+        if backup is not None and os.path.lexists(destination) and os.path.lexists(backup):
+            cleanup_tree(backup)
 
 
 def main() -> None:
@@ -246,5 +388,29 @@ def main() -> None:
     )
 
 
+def cli() -> None:
+    signums = (signal.SIGINT, signal.SIGTERM)
+    previous = {signum: signal.getsignal(signum) for signum in signums}
+    for signum in signums:
+        signal.signal(signum, raise_interrupted)
+    try:
+        try:
+            main()
+        except ImportInterrupted as interruption:
+            name = signal.Signals(interruption.signum).name
+            print("import-donor: interrupted by {}".format(name), file=sys.stderr)
+            signal.signal(interruption.signum, signal.SIG_DFL)
+            os.kill(os.getpid(), interruption.signum)
+            raise SystemExit(128 + interruption.signum)
+        except json.JSONDecodeError as error:
+            fail("invalid {}: {}".format(os.path.relpath(PROVENANCE, ROOT), error))
+        except (OSError, subprocess.SubprocessError) as error:
+            fail("filesystem or subprocess failure: {}".format(error))
+    finally:
+        for signum, handler in previous.items():
+            if signal.getsignal(signum) is raise_interrupted:
+                signal.signal(signum, handler)
+
+
 if __name__ == "__main__":
-    main()
+    cli()
