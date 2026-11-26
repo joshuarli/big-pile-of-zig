@@ -1,0 +1,9 @@
+.{
+    .origin = "src/runtime/eval/lowered_run.rs::lowered_project_root",
+    .effects = .{
+        "effects/absolute.txt",
+        "effects/empty.txt",
+        "effects/relative.txt",
+        "effects/unset.txt",
+    },
+}

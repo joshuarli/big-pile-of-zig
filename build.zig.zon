@@ -10,6 +10,7 @@
         .cli = .{ .path = "libs/cli" },
         .compress = .{ .path = "libs/compress" },
         .csv = .{ .path = "libs/csv" },
+        .dirs = .{ .path = "libs/dirs" },
         .digest = .{ .path = "libs/digest" },
         .encoding = .{ .path = "libs/encoding" },
         .fastmem = .{ .path = "libs/fastmem" },

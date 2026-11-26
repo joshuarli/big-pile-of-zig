@@ -3004,6 +3004,35 @@
         "max_bytes": 5242880,
         "paths": []
       }
+    },
+    {
+      "name": "ziglibs/known-folders",
+      "url": "https://github.com/ziglibs/known-folders.git",
+      "commit": "c7a8a1974ccf8b5b022ee7f4b13fd734cdd89ae1",
+      "license": {
+        "file": "LICENSE",
+        "spdx": "MIT",
+        "sha256": "90fdb9a6a2ce46c0229957cf3f8b3d8b110caadc2ed68a83a89c7f4a55a9b471",
+        "spdx_basis": "MIT License title and copyright in LICENSE; xdg-user-dir-lookup attribution in known-folders.zig"
+      },
+      "notices": [],
+      "destination": "libs/dirs",
+      "included_paths": [
+        "LICENSE",
+        "README.md",
+        "known-folders.zig"
+      ],
+      "excluded_paths": [
+        ".gitattributes",
+        ".gitignore",
+        "RESOURCES.md",
+        "build.zig",
+        "build.zig.zon"
+      ],
+      "fixture_budget": {
+        "max_bytes": 5242880,
+        "paths": []
+      }
     }
   ],
   "brand": {
