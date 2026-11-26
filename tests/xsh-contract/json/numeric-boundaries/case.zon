@@ -1,0 +1,4 @@
+.{
+    .origin = "tests/xsh/stdlib/json.xsh::test_json_codec_rejects_duplicates_and_preserves_numeric_boundaries",
+    .effects = .{},
+}

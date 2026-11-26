@@ -57,7 +57,12 @@ test "pilot XSH digest cases load with origin, status, output and effects" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     const alloc = arena.allocator();
-    const cases = try contract.loadAll(alloc, testing.io, ".");
+    const all_cases = try contract.loadAll(alloc, testing.io, ".");
+    var digest_cases: std.ArrayList(contract.Case) = .empty;
+    for (all_cases) |case| {
+        if (std.mem.eql(u8, case.lib, "digest")) try digest_cases.append(alloc, case);
+    }
+    const cases = digest_cases.items;
     try testing.expectEqual(@as(usize, 19), cases.len);
 
     var verified: usize = 0;

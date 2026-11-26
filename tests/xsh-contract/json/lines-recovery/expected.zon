@@ -1,0 +1,8 @@
+.{
+    .origin = "tests/xsh/stdlib/codec-sequences.xsh::test_codec_sequences_recover_json_lines_and_csv_records",
+    .status = 0,
+    .stdout_hex = "636f756e7420330a6f6b20310a73796e746178206c696e653d3320706174683d5b325d0a6f6b20320a",
+    .stderr_hex = "",
+    .effects = .{
+    },
+}

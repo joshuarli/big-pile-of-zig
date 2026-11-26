@@ -33,6 +33,7 @@ pub const packages = [_]Package{
     .{ .name = "html", .dependency = "html", .module = "html", .bench = .portable },
     .{ .name = "http", .dependency = "http", .module = "http", .crypto_option = true, .bench = .portable, .has_fuzz = true },
     .{ .name = "image", .dependency = "image", .module = "image", .bench = .portable, .has_fuzz = true },
+    .{ .name = "json", .dependency = "json", .module = "json" },
     .{ .name = "json5", .dependency = "json5", .module = "json5" },
     .{ .name = "metrics", .dependency = "metrics", .module = "metrics", .bench = .portable },
     .{ .name = "pg", .dependency = "pg", .module = "pg", .bench = .portable, .has_fuzz = true },
