@@ -165,15 +165,6 @@ Next: 73
 - **Fix with:** reference-parity
 - **Effort:** M
 
-### BPOZ-55 · P3 · CPIO newc and CRC-newc reading with payload validation is missing
-
-- **Area:** XSH campaign M2
-- **Where:** xsh@88c37ad:crates/xsh-archive/src/cpio_reader.rs; pedronaugusto/preflight@a496f99:src/vm/cpio.zig
-- **Problem:** XSH reads newc and CRC-newc and creates newc. The donor is whole-buffer, newc-only and misses the filename NUL and size-field checks; no candidate validates CRC-newc payloads.
-- **Recommendation:** Add CPIO to libs/archive seeded from preflight: streaming input, CRC-newc payload checksum validation, metadata, and the missing header checks. Acceptance: GNU cpio archives in both formats round trip; a corrupted CRC payload fails; ported cases pass.
-- **Fix with:** reference-parity
-- **Effort:** M
-
 ### BPOZ-56 · P3 · Verified, budgeted, rooted archive extraction is missing
 
 - **Area:** XSH campaign M2
