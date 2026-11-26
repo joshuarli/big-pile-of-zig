@@ -1,0 +1,10 @@
+--- a.txt
++++ a.txt
+@@ -1 +1 @@
+-alpha
++CHANGED
+--- b.txt
++++ b.txt
+@@ -1 +1 @@
+-wrong
++CHANGED

@@ -1,0 +1,6 @@
+.{
+    .origin = "src/modules/patch.rs::tests::a_symlinked_ancestor_is_refused_and_nothing_outside_changes",
+    .effects = .{
+        "effects/observed.txt",
+    },
+}

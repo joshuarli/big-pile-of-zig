@@ -14,6 +14,7 @@ child process.
 ./zig build test-unit -Dmodule=dirs
 ./zig build test-unit -Dmodule=trust
 ./zig build --build-file libs/trust/build.zig test-sanitizer
+./zig build test-unit -Dmodule=patch
 ./zig build test-xsh-contract
 ./zig build test-component
 ./zig build test-integration
@@ -165,6 +166,13 @@ The `known_hosts` cases also replay recorded entry admission, the required
 trust choice and explicit fingerprint spelling through `libs/ssh`'s strict
 trust module; wildcard, negation, port and revocation decisions are ported
 from XSH's `known_hosts.rs` tests and run in the same unit lane.
+
+The `patch` cases under `tests/xsh-contract/patch` are replayed by
+`./zig build test-unit -Dmodule=patch`. Their probes record a unified diff,
+git rename and mode headers, a rejected hunk that leaves its target unchanged,
+and a symlink ancestor that cannot write outside the root at XSH `88c37ad`.
+The same lane replays the git 2.55 and GNU patch 2.8 reference corpora brought
+in with `pedronaugusto/parallax`.
 
 The `dirs` cases under `tests/xsh-contract/dirs` are replayed by
 `./zig build test-unit -Dmodule=dirs`. Their probes launch a child XSH through

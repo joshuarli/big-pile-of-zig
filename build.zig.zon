@@ -23,6 +23,7 @@
         .json = .{ .path = "libs/json" },
         .json5 = .{ .path = "libs/json5" },
         .metrics = .{ .path = "libs/metrics" },
+        .patch = .{ .path = "libs/patch" },
         .pg = .{ .path = "libs/pg" },
         .posix_regex = .{ .path = "libs/posix-regex" },
         .process = .{ .path = "libs/process" },
