@@ -129,15 +129,6 @@ Next: 73
 - **Fix with:** reference-parity
 - **Effort:** S
 
-### BPOZ-42 · P2 · No byte-oriented POSIX BRE and ERE engine matches XSH
-
-- **Area:** XSH campaign M1
-- **Where:** xsh@88c37ad:src/modules/regex/posix.rs; xsh@88c37ad:third_party; xsh@88c37ad:tests/xsh/stdlib/regex.xsh
-- **Problem:** XSH's POSIX matching is musl's byte-oriented BRE and ERE with leftmost-longest semantics. Host regcomp differs per platform, and the text engine uses leftmost-first.
-- **Recommendation:** Vendor the musl-derived engine XSH uses under vendor/musl-regex, compiled by Zig, behind libs/posix-regex. Acceptance: identical results on macOS and Linux, and ported POSIX cases pass, including one where leftmost-longest and leftmost-first captures differ.
-- **Fix with:** reference-parity
-- **Effort:** M
-
 ### BPOZ-43 · P2 · Ignore-aware lazy directory walking is missing
 
 - **Area:** XSH campaign M1
