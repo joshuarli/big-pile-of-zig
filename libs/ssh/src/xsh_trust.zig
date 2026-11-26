@@ -43,6 +43,7 @@ pub const ParseError = error{
 
 pub const LoadError = std.mem.Allocator.Error || ParseError || error{
     CannotRead,
+    Canceled,
     NotRegularFile,
 };
 
@@ -159,7 +160,10 @@ pub const KnownHosts = struct {
         errdefer allocator.free(bytes);
         var used: usize = 0;
         while (used < bytes.len) {
-            const count = std.posix.read(fd, bytes[used..]) catch return error.CannotRead;
+            const count = std.posix.read(fd, bytes[used..]) catch |err| switch (err) {
+                error.Canceled => return error.Canceled,
+                else => return error.CannotRead,
+            };
             if (count == 0) break;
             used += count;
         }

@@ -93,7 +93,8 @@ revocation and wildcard cases are ported from XSH's `known_hosts.rs` tests.
   with `decideWithDigest` for XSH's spelling.
 - `KnownHosts.load` follows a symlink in the supplied path as XSH's file read
   does, but reads through the opened descriptor after checking that it is a
-  regular file. `known_hosts` is not a secret, so no ownership or permission
+  regular file. It uses POSIX descriptor calls and is supported on macOS and
+  Linux only. `known_hosts` is not a secret, so no ownership or permission
   check is applied to it; key files still have those checks in `key_file`.
 - All XSH trust failures map to one `TrustMaterial` option error at the module
   boundary; the Zig error set names the specific refusal so a caller can
