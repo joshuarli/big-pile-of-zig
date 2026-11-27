@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 92
+Next: 96
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -39,6 +39,33 @@ Next: 92
 - **Fix with:** root-cause
 - **Effort:** M
 
+### BPOZ-92 · P2 · Process exchange polls with 1 ms sleeps, a writer thread and max_bytes preallocation
+
+- **Area:** Bun supplement: process I/O
+- **Where:** libs/process/src/root.zig:330-505 (WriteResult, collect)
+- **Problem:** Each exchange spawns an OS thread that retries EAGAIN with 1 ms nanosleep, and the drain loop polls every descriptor with 1 ms Io.sleep. Each captured stream preallocates max_bytes + 1 (8 MiB default): 64 concurrent output() calls peak at about 1 GiB of allocator-live bytes on macOS arm64. Output of exactly max_bytes is reported truncated, while XSH flags only output past the limit.
+- **Recommendation:** Service stdout, stderr and stdin from the calling task through one std.Io.Batch with the absolute deadline, grow capture buffers on demand up to max_bytes, and report truncation only past the limit. Keep the status owner, timeout and EPIPE policy unchanged and measure before and after.
+- **Fix with:** none
+- **Effort:** M
+
+### BPOZ-93 · P2 · Extraction accepts only an in-memory archive and leaves its workspace limit uncharged
+
+- **Area:** Bun supplement: bounded composition
+- **Where:** libs/extract/src/extractor.zig:42-121; libs/extract/src/budget.zig:15
+- **Problem:** extract.extract takes archive: []const u8 although its inner path is reader-based. XSH extracts from Path, Bytes and Stream[Bytes] inputs incrementally, so a path or process-stream archive must be read wholly into memory first. Limits.workspace_bytes is documented as reserved and is never charged.
+- **Recommendation:** Expose a reader-based entry point with the slice API as a wrapper, charge the extraction fixed scratch against workspace_bytes without rejecting default calls, and extend the M2 and M3 consumers with an incremental source, short reads, a late corrupt trailer and cancellation.
+- **Fix with:** none
+- **Effort:** M
+
+### BPOZ-95 · P2 · Add an optional SQLite library on the official amalgamation
+
+- **Area:** Bun supplement: SQLite
+- **Where:** libs/sqlite (new); vendor/sqlite (new); build/catalog.zig; build/graph_data.zig
+- **Problem:** The supplement authorizes SQLite as the one new capability: an optional BPOZ library, kept out of XSH counts, milestone closures and existing state.
+- **Recommendation:** Vendor a pinned current SQLite amalgamation, compile it with the bundled Zig, wrap it in a small explicit-ownership Zig API with bounded lock waits and interruption, test persistence, rollback, contention and cancellation, and add an exported-package consumer.
+- **Fix with:** none
+- **Effort:** L
+
 ### BPOZ-15 · P3 · Archive-based consumer route with URL and hash is unverified
 
 - **Area:** Consumer exports
@@ -74,4 +101,13 @@ Next: 92
 - **Recommendation:** Port the standalone benchmark to the repository compiler pin while preserving its optimize option and prove that the auxiliary lane installs the benchmark driver.
 - **Fix with:** none
 - **Effort:** S
+
+### BPOZ-94 · P3 · Linux file copy uses only buffered positional I/O where XSH uses copy_file_range
+
+- **Area:** Bun supplement: file copy
+- **Where:** libs/rootfs/src/transfer.zig:221-276 (copyData, copyRange)
+- **Problem:** rootfs.transfer.copyData copies every data extent through a 64 KiB userspace buffer with pread and pwrite. XSH at the baseline copies Linux data extents with copy_file_range and falls back to a 64 KiB pread/pwrite loop.
+- **Recommendation:** Add a bounded per-extent copy_file_range path on Linux with explicit offsets and cancellation between calls, a per-transfer fallback that resumes at the current offset, real errors propagated, and a forced-fallback seam for tests. Measure on a Linux host.
+- **Fix with:** none
+- **Effort:** M
 
