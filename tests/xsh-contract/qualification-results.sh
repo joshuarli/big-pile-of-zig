@@ -36,9 +36,17 @@ case_total=$(jaq -r '.qualification.cases | length' "$results")
 behavior_total=$(jaq -r '[.qualification.cases[] | select(.mode == "behavior" and .profile == "required")] | length' "$results")
 fixture_total=$(jaq -r '[.qualification.cases[] | select(.mode == "fixture")] | length' "$results")
 unsatisfied=$(jaq -r '[.qualification.cases[] | select(.satisfied | not)] | length' "$results")
-fixture_ok=$(jaq -r '.qualification.fixture_validation.ok_cases' "$results")
-fixture_exit=$(jaq -r '.qualification.fixture_validation.exit_code' "$results")
-top_exit=$(jaq -r '.exit_code // 1' "$results")
+fixture_ok=$(jaq -r '.qualification.fixture_validation.ok_cases // empty' "$results")
+fixture_exit=$(jaq -r '.qualification.fixture_validation.exit_code // empty' "$results")
+top_exit=$(jaq -r '.exit_code // empty' "$results")
+for value in "$fixture_ok" "$fixture_exit" "$top_exit"; do
+    case "$value" in
+        ''|*[!0-9]*)
+            printf 'qualification-results: missing or non-numeric evidence value: %s\n' "$value" >&2
+            exit 1
+            ;;
+    esac
+done
 failed_lanes=$(jaq -r '[.lanes[] | select(.status != "passed" or (.exit_code // 1) != 0)] | length' "$results")
 zero_tests=$(jaq -r '[.lanes[] | select(.count_kind == "tests" and .executed_count == 0)] | length' "$results")
 

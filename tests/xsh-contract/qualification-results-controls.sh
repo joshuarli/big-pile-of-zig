@@ -12,9 +12,16 @@ finish() {
     rm -rf "$scratch"
     exit "$status"
 }
+finish_signal() {
+    signal=$1
+    trap - EXIT INT TERM
+    rm -rf "$scratch"
+    trap - "$signal"
+    kill -s "$signal" "$$"
+}
 trap 'finish "$?"' EXIT
-trap 'finish 130 INT' INT
-trap 'finish 143 TERM' TERM
+trap 'finish_signal INT' INT
+trap 'finish_signal TERM' TERM
 
 expected_cases=$(awk 'END { print NR + 0 }' "$registry")
 if [ "$expected_cases" -le 0 ]; then
