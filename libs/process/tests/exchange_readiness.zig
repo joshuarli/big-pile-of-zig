@@ -37,8 +37,8 @@ fn noUnreapedChildren() bool {
 /// Wakes from a timer of `ms` started with the measured operation and returns
 /// when it woke. A virtualized host can deliver every timer late by more than
 /// the cleanup budget, so the budget is measured from this reference wake-up.
-fn referenceWake(io: std.Io, ms: u64) i96 {
-    io.sleep(.fromMilliseconds(@intCast(ms)), .awake) catch {};
+fn referenceWake(io: std.Io, ms: u64) std.Io.Cancelable!i96 {
+    try io.sleep(.fromMilliseconds(@intCast(ms)), .awake);
     return std.Io.Clock.awake.now(io).nanoseconds;
 }
 

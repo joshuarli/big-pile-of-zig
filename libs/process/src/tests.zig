@@ -14,8 +14,8 @@ const cleanup_budget_ns: u64 = 100 * std.time.ns_per_ms;
 /// when it woke. A virtualized host can deliver every timer late by more than
 /// the cleanup budget, so the budget is measured from this reference wake-up
 /// rather than from the nominal deadline.
-fn referenceWake(io: std.Io, ms: u64) i96 {
-    io.sleep(.fromMilliseconds(@intCast(ms)), .awake) catch {};
+fn referenceWake(io: std.Io, ms: u64) std.Io.Cancelable!i96 {
+    try io.sleep(.fromMilliseconds(@intCast(ms)), .awake);
     return std.Io.Clock.awake.now(io).nanoseconds;
 }
 
@@ -90,7 +90,7 @@ test "a deadline bounds an exchange with a child that never reads stdin" {
     var output = try child.exchange(testing.allocator, io, input, .{ .timeout = timeout(100) });
     defer output.deinit(testing.allocator);
     const finished = std.Io.Clock.awake.now(io).nanoseconds;
-    const woke = reference.await(io);
+    const woke = try reference.await(io);
     const elapsed: u64 = @intCast(finished - started);
     std.debug.print("process deadline: {d} ms, {d} ms after the reference timer\n", .{
         elapsed / std.time.ns_per_ms,
