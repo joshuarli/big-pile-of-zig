@@ -10,6 +10,15 @@ fn timeout(ms: u64) std.Io.Timeout {
 
 const cleanup_budget_ns: u64 = 100 * std.time.ns_per_ms;
 
+/// Wakes from a timer of `ms` started with the measured operation and returns
+/// when it woke. A virtualized host can deliver every timer late by more than
+/// the cleanup budget, so the budget is measured from this reference wake-up
+/// rather than from the nominal deadline.
+fn referenceWake(io: std.Io, ms: u64) i96 {
+    io.sleep(.fromMilliseconds(@intCast(ms)), .awake) catch {};
+    return std.Io.Clock.awake.now(io).nanoseconds;
+}
+
 fn bulk(alloc: std.mem.Allocator, len: usize) ![]u8 {
     const bytes = try alloc.alloc(u8, len);
     errdefer alloc.free(bytes);
@@ -77,15 +86,23 @@ test "a deadline bounds an exchange with a child that never reads stdin" {
     defer child.deinit(io);
 
     const started = std.Io.Clock.awake.now(io).nanoseconds;
+    var reference = try io.concurrent(referenceWake, .{ io, 100 });
     var output = try child.exchange(testing.allocator, io, input, .{ .timeout = timeout(100) });
     defer output.deinit(testing.allocator);
-    const elapsed: u64 = @intCast(std.Io.Clock.awake.now(io).nanoseconds - started);
-    std.debug.print("process deadline: {d} ms\n", .{elapsed / std.time.ns_per_ms});
+    const finished = std.Io.Clock.awake.now(io).nanoseconds;
+    const woke = reference.await(io);
+    const elapsed: u64 = @intCast(finished - started);
+    std.debug.print("process deadline: {d} ms, {d} ms after the reference timer\n", .{
+        elapsed / std.time.ns_per_ms,
+        @divTrunc(finished - woke, std.time.ns_per_ms),
+    });
     try testing.expect(output.timed_out);
-    try testing.expect(elapsed < 100 * std.time.ns_per_ms + cleanup_budget_ns);
+    try testing.expect(elapsed >= 100 * std.time.ns_per_ms);
+    try testing.expect(finished - woke < cleanup_budget_ns);
+    try testing.expect(elapsed < 2 * std.time.ns_per_s);
 }
 
-test "an early stdin close settles the writer without a write error" {
+test "an early stdin close abandons the input without a write error" {
     const io = testing.io;
     const input = try bulk(testing.allocator, 1 << 20);
     defer testing.allocator.free(input);
@@ -121,7 +138,7 @@ test "exchange writes all input when no output pipes are captured" {
     try testing.expect(!output.timed_out);
 }
 
-test "allocation failure after worker creation settles descriptors and worker" {
+test "allocation failure while arming capture settles every descriptor" {
     const io = testing.io;
     const input = try bulk(testing.allocator, 1 << 20);
     defer testing.allocator.free(input);

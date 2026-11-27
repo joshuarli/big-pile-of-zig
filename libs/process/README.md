@@ -29,31 +29,40 @@ the leader's status is reaped, because descendants can outlive the leader.
 Stop notifications from `WUNTRACED` are published separately without
 consuming the final status.
 
-`output` and `exchange` drain stdout and stderr concurrently from the calling
-task using non-blocking reads, so a full pipe cannot deadlock the other.
-Capture is bounded by `max_bytes`; excess bytes are discarded while the child
-still runs, and truncation is reported in `Output`. `exchange` writes input
-from a separate OS thread through a non-blocking stdin descriptor. The writer
-returns on a broken pipe or when the caller asks it to stop, and closes that
-descriptor itself. A timeout ends capture, marks the result as timed out and
-uses the same absolute deadline for the child-status wait, so the deadline
-bounds the whole exchange rather than only the output loop.
+`output` and `exchange` service stdout, stderr and stdin from the calling
+task through one `std.Io.Batch`: each descriptor is nonblocking and is read or
+written when the `Io` implementation reports it ready, so a full pipe cannot
+deadlock another and no thread or polling interval is involved. zio drives the
+pipes from its event loop; `std.Io.Threaded` polls them. Capture is bounded by
+`max_bytes`. A capture buffer grows on demand up to that bound rather than
+being reserved up front; bytes beyond it are read into a fixed discard buffer
+while the child still runs, and truncation is reported in `Output` only when
+the stream produced more than `max_bytes`. `exchange` borrows its input for
+the call and writes it as the child accepts it, closing stdin once the input
+is written. A child that closes stdin early, or exits without reading it,
+abandons the rest of the input without an error, as in XSH; any other write
+failure is returned after the outputs are drained. A timeout ends capture,
+marks the result as timed out and uses the same absolute deadline for the
+child-status wait, so the deadline bounds the whole exchange rather than only
+the output loop.
 
 ### Cleanup policy
 
-Any completion path — success, deadline, broken pipe, read or setup failure,
-allocation failure, task cancellation — settles the writer, its descriptor,
-the captured output descriptors and the child status before returning. The
-writer checks its stop flag between writes and backs off for one millisecond
-when the pipe is full, so joining it is bounded. The final wait for writer
-completion is a cancellable `Io.sleep`, so cancelling the task that owns an
-exchange releases it even with no operation deadline, both after captured
-outputs reach EOF and when outputs are not captured at all. Closing the output descriptors
-does not block because they are non-blocking. A timed-out capture takes one
-non-blocking status observation; it never waits for a child that outlives the
-deadline. The documented cleanup budget after the deadline is 100 ms. The
-non-reading-child regression measures the full 100 ms exchange and its cleanup
-on each run.
+Any completion path — success, deadline, broken pipe, read failure,
+allocation failure, task cancellation — cancels the batch's pending
+operations before closing stdin and the captured output descriptors, so no
+operation can observe a reused descriptor, and leaves the child with its one
+status owner. Task cancellation interrupts the batch wait itself, so cancelling
+the task that owns an exchange releases it with no operation deadline, both
+after captured outputs reach EOF and when outputs are not captured at all.
+A timed-out capture takes one non-blocking status observation; it never waits
+for a child that outlives the deadline, and it never signals the child: a
+child still running after the deadline stays owned by the caller, who may
+`cancel` or `cancelGroup` it. Output held open by a descendant after the child
+exits keeps capture running until the deadline; the result then reports both
+the reaped status and `timed_out`. The documented cleanup budget after the
+deadline is 100 ms. The non-reading-child regression measures the full
+exchange and its cleanup on each run.
 
 `post_fork` holds the precomputed `Setup` for the fork child. Its entry point
 takes only a pointer to that immutable structure: no allocator, no mutex and
@@ -87,10 +96,14 @@ observation against this implementation.
 - Conduit's reactor, aegis scalars, cgroups, supervisor tree and Windows
   backend are not imported. Over `std.Io`, concurrent draining uses
   non-blocking descriptors and the caller's task rather than a second runtime.
+- XSH kills the process group and fails with `capture-limit` when a capture
+  exceeds its limit, and kills it on timeout. This package keeps both
+  policies with the caller: it reports truncation and `timed_out`, and
+  escalation is an explicit `cancel`/`cancelGroup`.
+- Input is a borrowed byte slice. XSH materializes command input as `Bytes`
+  before spawning, so no reader-fed input entry point exists.
 - `ENOEXEC` fallback through `/bin/sh` is not implemented; the spawn reports
   `error.InvalidExe` instead.
-- Timeouts end capture; they do not automatically escalate to process-group
-  cancellation. Callers that need escalation use `cancel`/`cancelGroup`.
 - Rush's editor, event loop, SQLite and shell evaluator are not imported; only
   the host primitives named above are ported.
 

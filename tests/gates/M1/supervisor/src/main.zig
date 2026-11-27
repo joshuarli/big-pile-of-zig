@@ -1,6 +1,7 @@
 //! M1 gate: a process supervisor built only from exported packages.
 //!
-//! It drains concurrent large stdout and stderr, joins a pipeline, signals a
+//! It drains concurrent large stdout and stderr, runs concurrent exchanges
+//! through all three pipes, joins a pipeline, signals a
 //! child and escalates cancellation, races several reapers against one status
 //! owner, and spawns under descriptor pressure. zio is the runtime. The only
 //! line printed on success is the one gate.sh asserts.
@@ -38,6 +39,54 @@ fn concurrentOutput(allocator: std.mem.Allocator, io: Io) !void {
     if (result.stdout.len != 1 << 20 or result.stderr.len != 1 << 20) return error.ShortOutput;
     for (result.stdout) |byte| if (byte != 'a') return error.BadOutput;
     for (result.stderr) |byte| if (byte != 'b') return error.BadOutput;
+}
+
+const Exchange = struct {
+    allocator: std.mem.Allocator,
+    io: Io,
+    input: []const u8,
+    failure: ?anyerror = null,
+
+    fn run(self: *Exchange) void {
+        self.exchange() catch |err| {
+            self.failure = err;
+        };
+    }
+
+    fn exchange(self: *Exchange) !void {
+        var child = try process.Child.spawn(self.allocator, self.io, .{
+            .argv = &.{ "/bin/sh", "-c", "tee /dev/stderr" },
+            .stdin = .pipe,
+            .stdout = .pipe,
+            .stderr = .pipe,
+        });
+        defer child.deinit(self.io);
+        var result = try child.exchange(self.allocator, self.io, self.input, .{
+            .timeout = timeout(15000),
+            .max_bytes = self.input.len,
+        });
+        defer result.deinit(self.allocator);
+        if (!result.succeeded()) return error.BadTerm;
+        if (result.stdout_truncated or result.stderr_truncated) return error.Truncated;
+        if (!std.mem.eql(u8, self.input, result.stdout)) return error.BadOutput;
+        if (!std.mem.eql(u8, self.input, result.stderr)) return error.BadOutput;
+    }
+};
+
+/// Eight exchanges share one zio executor, each feeding stdin while both
+/// outputs exceed pipe capacity and are kept at exactly their limit.
+fn concurrentExchanges(allocator: std.mem.Allocator, io: Io) !void {
+    const input = try allocator.alloc(u8, 512 * 1024);
+    defer allocator.free(input);
+    for (input, 0..) |*byte, index| byte.* = @truncate(index *% 131);
+    var exchanges: [8]Exchange = undefined;
+    var group: Io.Group = .init;
+    for (&exchanges) |*exchange| {
+        exchange.* = .{ .allocator = allocator, .io = io, .input = input };
+        group.async(io, Exchange.run, .{exchange});
+    }
+    try group.await(io);
+    for (exchanges) |exchange| if (exchange.failure) |err| return err;
 }
 
 fn pipeline(allocator: std.mem.Allocator, io: Io) !void {
@@ -236,6 +285,7 @@ pub fn main(init: std.process.Init) !void {
     const io = runtime.io();
 
     try concurrentOutput(allocator, io);
+    try concurrentExchanges(allocator, io);
     try pipeline(allocator, io);
     try signals(allocator, io);
     try childRaces(allocator, io);

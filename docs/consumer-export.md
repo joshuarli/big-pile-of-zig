@@ -149,7 +149,8 @@ consumers under `tests/gates/M1/` import only the production modules:
   a staged publication at a journal boundary and recovers a complete
   destination.
 - `supervisor` uses `process` on zio's `Io` to drain a large stdout and stderr
-  concurrently, join a pipeline, signal and cancel children, race several
+  concurrently, run eight concurrent exchanges whose stdin, stdout and stderr
+  all exceed pipe capacity on one executor, join a pipeline, signal and cancel children, race several
   reapers against one status owner, and spawn under descriptor pressure.
 - `transformer` uses `json`, `csv` and `yaml` with a chunked reader: JSON Lines
   and YAML deliver earlier values before a later malformed record fails, CSV

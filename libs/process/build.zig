@@ -38,6 +38,7 @@ pub fn build(b: *std.Build) !void {
         "tests/donor_descendants.zig",
         "tests/post_fork.zig",
         "tests/xsh_replay.zig",
+        "tests/exchange_readiness.zig",
     };
     for (roots) |root| {
         const mod = b.createModule(.{
@@ -58,4 +59,21 @@ pub fn build(b: *std.Build) !void {
         if (test_filter) |filter| run.addArgs(&.{ "--filter", filter });
         test_step.dependOn(&run.step);
     }
+
+    const bench_exe = b.addExecutable(.{
+        .name = "process-exchange-bench",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("bench/exchange.zig"),
+            .target = target,
+            .optimize = optimize,
+            .link_libc = true,
+            .imports = &.{
+                .{ .name = "process", .module = process },
+                .{ .name = "zio", .module = zio.module("zio") },
+            },
+        }),
+    });
+    const bench_run = b.addRunArtifact(bench_exe);
+    bench_run.has_side_effects = true;
+    b.step("bench", "Measure concurrent exchange and capture cost").dependOn(&bench_run.step);
 }

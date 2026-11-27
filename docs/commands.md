@@ -26,6 +26,7 @@ child process.
 ./zig build lint-proof
 ./zig build docs
 ./zig build bench -Dmodule=fastmem
+./zig build bench -Dmodule=process -Doptimize=ReleaseFast
 ./zig build fuzz -Dmodule=http
 ./zig build fuzz -Dmodule=fuzz
 ./zig build graph

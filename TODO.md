@@ -39,15 +39,6 @@ Next: 96
 - **Fix with:** root-cause
 - **Effort:** M
 
-### BPOZ-92 · P2 · Process exchange polls with 1 ms sleeps, a writer thread and max_bytes preallocation
-
-- **Area:** Bun supplement: process I/O
-- **Where:** libs/process/src/root.zig:330-505 (WriteResult, collect)
-- **Problem:** Each exchange spawns an OS thread that retries EAGAIN with 1 ms nanosleep, and the drain loop polls every descriptor with 1 ms Io.sleep. Each captured stream preallocates max_bytes + 1 (8 MiB default): 64 concurrent output() calls peak at about 1 GiB of allocator-live bytes on macOS arm64. Output of exactly max_bytes is reported truncated, while XSH flags only output past the limit.
-- **Recommendation:** Service stdout, stderr and stdin from the calling task through one std.Io.Batch with the absolute deadline, grow capture buffers on demand up to max_bytes, and report truncation only past the limit. Keep the status owner, timeout and EPIPE policy unchanged and measure before and after.
-- **Fix with:** none
-- **Effort:** M
-
 ### BPOZ-93 · P2 · Extraction accepts only an in-memory archive and leaves its workspace limit uncharged
 
 - **Area:** Bun supplement: bounded composition

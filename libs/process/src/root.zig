@@ -327,153 +327,174 @@ pub const Child = struct {
     }
 };
 
-const WriteResult = struct {
-    fd: fd_t,
-    input: []const u8,
-    stop: std.atomic.Value(bool) = .init(false),
-    done: std.atomic.Value(bool) = .init(false),
-    err: ?anyerror = null,
-    thread: ?std.Thread = null,
+/// One captured output pipe. Bytes beyond `max_bytes` are read into
+/// `discard`, so a child is never blocked on a full pipe the caller stopped
+/// keeping.
+const Capture = struct {
+    file: Io.File,
+    bytes: std.ArrayList(u8) = .empty,
+    discard: []u8,
+    discarding: bool = false,
+    truncated: bool = false,
+    target: [1][]u8 = .{&.{}},
 
-    fn run(self: *WriteResult) void {
-        defer {
-            _ = c.close(self.fd);
-            self.done.store(true, .release);
+    fn arm(self: *Capture, gpa: Allocator, batch: *Io.Batch, index: u32, max_bytes: usize) Allocator.Error!void {
+        const kept = self.bytes.items.len;
+        self.discarding = kept == max_bytes;
+        if (self.discarding) {
+            self.target[0] = self.discard;
+        } else {
+            const room = @min(read_chunk, max_bytes - kept);
+            if (self.bytes.capacity - kept < room) {
+                const grown = @min(max_bytes, @max(kept + room, self.bytes.capacity *| 2));
+                try self.bytes.ensureTotalCapacityPrecise(gpa, grown);
+            }
+            self.target[0] = self.bytes.unusedCapacitySlice()[0..room];
         }
-        var sent: usize = 0;
-        while (sent < self.input.len) {
-            if (self.stop.load(.acquire)) return;
-            const written = c.write(self.fd, self.input.ptr + sent, self.input.len - sent);
-            if (written > 0) {
-                sent += @intCast(written);
-                continue;
-            }
-            switch (c.errno(@as(c_int, -1))) {
-                .INTR => continue,
-                .PIPE => return,
-                .AGAIN => {
-                    var pause: std.posix.timespec = .{ .sec = 0, .nsec = std.time.ns_per_ms };
-                    _ = std.posix.system.nanosleep(&pause, null);
-                },
-                else => {
-                    self.err = error.WriteFailed;
-                    return;
-                },
-            }
+        batch.addAt(index, .{ .file_read_streaming = .{ .file = self.file, .data = &self.target } });
+    }
+
+    fn record(self: *Capture, count: usize) void {
+        if (count == 0) return;
+        if (self.discarding) {
+            self.truncated = true;
+        } else {
+            self.bytes.items.len += count;
         }
     }
 
-    fn finish(self: *WriteResult, io: Io, deadline: Io.Timeout) !void {
-        while (!self.done.load(.acquire)) {
-            if (deadline == .deadline and std.Io.Clock.Timestamp.untilNow(deadline.deadline, io).raw.nanoseconds >= 0) break;
-            try io.sleep(.fromMilliseconds(1), .awake);
-        }
-        self.settle();
-    }
-
-    fn settle(self: *WriteResult) void {
-        self.stop.store(true, .release);
-        if (self.thread) |thread| {
-            thread.join();
-            self.thread = null;
-        }
+    fn take(self: *Capture, gpa: Allocator) Allocator.Error![]u8 {
+        return self.bytes.toOwnedSlice(gpa);
     }
 };
 
+/// The caller's input and how much of it the child has accepted.
+const Feed = struct {
+    file: Io.File,
+    input: []const u8,
+    sent: usize = 0,
+    source: [1][]const u8 = .{&.{}},
+
+    fn arm(self: *Feed, batch: *Io.Batch) void {
+        self.source[0] = self.input[self.sent..];
+        batch.addAt(stdin_slot, .{ .file_write_streaming = .{ .file = self.file, .data = &self.source } });
+    }
+};
+
+const read_chunk = 64 * 1024;
+const stdin_slot: u32 = 2;
+
+/// `std.Io.Threaded` performs a lone batched operation without a timeout as a
+/// direct `operate`, which returns `WouldBlock` on the nonblocking pipes this
+/// loop requires instead of waiting for readiness. Every wait therefore
+/// carries a finite horizon; reaching it without a caller deadline only
+/// starts the next wait.
+const wait_horizon: Io.Duration = .fromSeconds(3600);
+
+fn setNonblocking(file: *Io.File) error{SetupFailed}!void {
+    const flags = c.fcntl(file.handle, c.F.GETFL);
+    const nonblocking: c_int = @bitCast(posix.O{ .NONBLOCK = true });
+    if (flags < 0 or c.fcntl(file.handle, c.F.SETFL, flags | nonblocking) < 0) return error.SetupFailed;
+    file.flags = .{ .nonblocking = true };
+}
+
+fn expired(io: Io, deadline: Io.Timeout) bool {
+    return deadline == .deadline and Io.Clock.Timestamp.untilNow(deadline.deadline, io).raw.nanoseconds >= 0;
+}
+
+fn nextWait(io: Io, deadline: Io.Timeout) Io.Timeout {
+    const horizon = (Io.Timeout{ .duration = .{ .raw = wait_horizon, .clock = .awake } }).toDeadline(io);
+    if (deadline != .deadline) return horizon;
+    if (deadline.deadline.clock != horizon.deadline.clock) return deadline;
+    return if (deadline.deadline.raw.nanoseconds < horizon.deadline.raw.nanoseconds) deadline else horizon;
+}
+
+/// Drains stdout and stderr and feeds `input` from the calling task through
+/// one `Io.Batch`: every descriptor is serviced on readiness, so neither a
+/// full output pipe nor an unread stdin can stall the others, and no thread
+/// or polling interval is involved. Pending operations are cancelled before
+/// any descriptor is closed, on every return path.
 fn collect(gpa: Allocator, io: Io, child: *Child, options: CollectOptions, input: ?[]const u8) !Output {
-    var files: [2]Io.File = undefined;
-    var kinds: [2]u2 = undefined;
-    var count: usize = 0;
-    if (child.stdout) |file| {
-        files[count] = file;
-        kinds[count] = 0;
-        count += 1;
-    }
-    if (child.stderr) |file| {
-        files[count] = file;
-        kinds[count] = 1;
-        count += 1;
-    }
-    child.stdout = null;
-    child.stderr = null;
-    defer {
-        for (files[0..count]) |file| file.close(io);
-    }
+    var discard: [2][read_chunk / 2]u8 = undefined;
+    var captures: [2]?Capture = .{ null, null };
+    if (child.takeStdout()) |file| captures[0] = .{ .file = file, .discard = &discard[0] };
+    if (child.takeStderr()) |file| captures[1] = .{ .file = file, .discard = &discard[1] };
+    defer for (&captures) |*slot| if (slot.*) |*capture| {
+        capture.file.close(io);
+        capture.bytes.deinit(gpa);
+    };
 
-    var writer: ?WriteResult = null;
+    var feed: ?Feed = null;
     if (input) |bytes| {
-        if (child.stdin) |file| {
-            child.stdin = null;
-            const fd = file.handle;
-            const flags = c.fcntl(fd, c.F.GETFL);
-            const nonblocking: c_int = @bitCast(std.posix.O{ .NONBLOCK = true });
-            if (flags < 0 or c.fcntl(fd, c.F.SETFL, flags | nonblocking) < 0) {
-                _ = c.close(fd);
-                return error.SetupFailed;
-            }
-            writer = .{ .fd = fd, .input = bytes };
-            writer.?.thread = std.Thread.spawn(.{}, WriteResult.run, .{&writer.?}) catch {
-                _ = c.close(fd);
-                writer = null;
-                return error.SystemResources;
-            };
+        if (child.takeStdin()) |file| {
+            if (bytes.len == 0) file.close(io) else feed = .{ .file = file, .input = bytes };
         }
-    }
-    defer if (writer) |*pending| pending.settle();
-    if (child.stdin != null) child.closeStdin(io);
+    } else child.closeStdin(io);
+    defer if (feed) |*pending| pending.file.close(io);
 
-    var buffers: [2][]u8 = .{ &.{}, &.{} };
-    var lengths: [2]usize = .{ 0, 0 };
-    var ended: [2]bool = .{ false, false };
-    var truncated: [2]bool = .{ false, false };
-    var timed_out = false;
-    defer {
-        gpa.free(buffers[0]);
-        gpa.free(buffers[1]);
-    }
-    for (files[0..count], 0..) |file, index| {
-        const flags = c.fcntl(file.handle, c.F.GETFL);
-        const nonblocking: c_int = @bitCast(std.posix.O{ .NONBLOCK = true });
-        if (c.fcntl(file.handle, c.F.SETFL, flags | nonblocking) < 0) return error.SetupFailed;
-        buffers[index] = try gpa.alloc(u8, options.max_bytes + 1);
+    var storage: [3]Io.Operation.Storage = undefined;
+    var batch: Io.Batch = .init(&storage);
+    defer batch.cancel(io);
+
+    var active: usize = 0;
+    for (&captures, 0..) |*slot, index| if (slot.*) |*capture| {
+        try setNonblocking(&capture.file);
+        try capture.arm(gpa, &batch, @intCast(index), options.max_bytes);
+        active += 1;
+    };
+    if (feed) |*pending| {
+        try setNonblocking(&pending.file);
+        pending.arm(&batch);
+        active += 1;
     }
 
-    var discard: [4096]u8 = undefined;
     const deadline = options.timeout.toDeadline(io);
-    while (true) {
-        var all_ended = true;
-        for (files[0..count], 0..) |file, index| {
-            if (ended[index]) continue;
-            all_ended = false;
-            const target = if (truncated[index]) discard[0..] else buffers[index];
-            const offset = if (truncated[index]) 0 else lengths[index];
-            const chunk = if (truncated[index]) discard.len else @min(target.len - offset, 64 * 1024);
-            const n = c.read(file.handle, target.ptr + offset, chunk);
-            if (n > 0) {
-                if (!truncated[index]) lengths[index] += @intCast(n);
-            } else if (n == 0) {
-                ended[index] = true;
-            } else switch (c.errno(@as(c_int, -1))) {
-                .INTR, .AGAIN => {},
+    var timed_out = false;
+    var write_failure: ?anyerror = null;
+    while (active > 0) {
+        batch.awaitConcurrent(io, nextWait(io, deadline)) catch |err| switch (err) {
+            error.Timeout => if (expired(io, deadline)) {
+                timed_out = true;
+                break;
+            } else continue,
+            else => |other| return other,
+        };
+        while (batch.next()) |completion| {
+            if (completion.index == stdin_slot) {
+                const pending = &feed.?;
+                const settled = if (completion.result.file_write_streaming) |count| settled: {
+                    pending.sent += count;
+                    break :settled pending.sent == pending.input.len;
+                } else |err| switch (err) {
+                    error.WouldBlock => false,
+                    error.BrokenPipe => true,
+                    else => failed: {
+                        write_failure = error.WriteFailed;
+                        break :failed true;
+                    },
+                };
+                if (settled) {
+                    pending.file.close(io);
+                    feed = null;
+                    active -= 1;
+                } else pending.arm(&batch);
+                continue;
+            }
+            const capture = &captures[completion.index].?;
+            if (completion.result.file_read_streaming) |count| {
+                capture.record(count);
+            } else |err| switch (err) {
+                error.EndOfStream => {
+                    active -= 1;
+                    continue;
+                },
+                error.WouldBlock => {},
                 else => return error.ReadFailed,
             }
-            if (!truncated[index] and lengths[index] >= options.max_bytes) {
-                truncated[index] = true;
-                lengths[index] = options.max_bytes;
-            }
+            try capture.arm(gpa, &batch, completion.index, options.max_bytes);
         }
-        if (all_ended) break;
-        if (deadline == .deadline and std.Io.Clock.Timestamp.untilNow(deadline.deadline, io).raw.nanoseconds >= 0) {
-            timed_out = true;
-            break;
-        }
-        try io.sleep(.fromMilliseconds(1), .awake);
     }
-
-    if (writer) |*pending| {
-        if (timed_out) pending.settle() else try pending.finish(io, deadline);
-        if (pending.err) |err| return err;
-    }
+    if (write_failure) |err| return err;
 
     var term: Term = undefined;
     if (timed_out) {
@@ -486,19 +507,15 @@ fn collect(gpa: Allocator, io: Io, child: *Child, options: CollectOptions, input
             term = child.status.reapedTerm() orelse Term{ .stopped = 0 };
         }
     }
-    var stdout_slice: []u8 = &.{};
-    var stderr_slice: []u8 = &.{};
-    for (kinds[0..count], 0..) |kind, index| {
-        const exact = try gpa.realloc(buffers[index], lengths[index]);
-        buffers[index] = &.{};
-        if (kind == 0) stdout_slice = exact else stderr_slice = exact;
-    }
+    const stdout_bytes: []u8 = if (captures[0]) |*capture| try capture.take(gpa) else &.{};
+    errdefer gpa.free(stdout_bytes);
+    const stderr_bytes: []u8 = if (captures[1]) |*capture| try capture.take(gpa) else &.{};
     return .{
         .term = term,
-        .stdout = stdout_slice,
-        .stderr = stderr_slice,
-        .stdout_truncated = truncated[0],
-        .stderr_truncated = truncated[1],
+        .stdout = stdout_bytes,
+        .stderr = stderr_bytes,
+        .stdout_truncated = if (captures[0]) |capture| capture.truncated else false,
+        .stderr_truncated = if (captures[1]) |capture| capture.truncated else false,
         .timed_out = timed_out,
     };
 }
