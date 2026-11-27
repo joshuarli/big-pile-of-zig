@@ -2150,6 +2150,28 @@
       "spdx": "Unicode-3.0 (title observed in libs/text/LICENSE-UNICODE)",
       "use": "lazy regen/conformance input for text; UCD.zip observed at .work/tmp/ucd/UCD.zip",
       "spdx_basis": "UNICODE LICENSE V3 title in libs/text/LICENSE-UNICODE; no SPDX header present"
+    },
+    {
+      "name": "sqlite",
+      "url": "https://sqlite.org/2026/sqlite-amalgamation-3540100.zip",
+      "hash": "sha3-256:92281c86e2957f9b9305890f9ac04204caa7b677cc868dc326d942689df28e30 (published on https://sqlite.org/download.html); sha256:0a9c8e34352dad46006aa82836d5383bff9dc6bc9ce5a60553c05aa30e6ad1f9",
+      "declared_by": "vendor/sqlite3/build.zig.zon",
+      "version": "3.54.1",
+      "source_id": "2026-10-16 14:45:20 555e07ef33f69a0957d24d8e555b702464a131d6f1607f4c3c1e4551e8e6ca76",
+      "minimum_zig_version": "0.17.1",
+      "destination": "vendor/sqlite3",
+      "included_paths": [
+        "sqlite3.c -> src/sqlite3.c (sha256 0c657666d819f261cc4007526ad57e1669de9949df7a8ea847aa284a2bf0ee52)",
+        "sqlite3.h -> src/sqlite3.h (sha256 d6c84557261893439b341d2e6c35187ae3ea24fbfd843ad94616f72d89242b8c)"
+      ],
+      "excluded_paths": [
+        "shell.c (no SQLite CLI is shipped)",
+        "sqlite3ext.h (loadable extensions are compiled out)"
+      ],
+      "license_file": "vendor/sqlite3/LICENSE.md",
+      "spdx": "blessing",
+      "use": "engine of the optional libs/sqlite package; outside every XSH milestone closure",
+      "spdx_basis": "public-domain dedication and blessing quoted verbatim from src/sqlite3.c; https://sqlite.org/copyright.html"
     }
   ],
   "donors": [
