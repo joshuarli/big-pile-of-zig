@@ -235,11 +235,29 @@ if ! rg -Fq 'sqlite consumer: 3.54.1 persisted, iterated, rolled back and reopen
     echo "consumer-check: sqlite consumer output mismatch" >&2
     exit 1
 fi
-sqlite_files=$(rg --files --hidden --no-ignore "$work/packages-sqlite" | awk 'END { print NR }')
-sqlite_kib=$(du -sk "$work/packages-sqlite" | awk '{ print $1 }')
-sqlite_safe=$(wc -c < "$work/consumer/sqlite/zig-out/bin/sqlite-consumer" | tr -d ' ')
+sqlite_list="$work/sqlite-files"
+if ! rg --files --hidden --no-ignore "$work/packages-sqlite" > "$sqlite_list"; then
+    echo "consumer-check: could not enumerate the sqlite closure" >&2
+    exit 1
+fi
+sqlite_files=$(awk 'END { print NR }' "$sqlite_list")
+if ! sqlite_du=$(du -sk "$work/packages-sqlite"); then
+    echo "consumer-check: could not measure the sqlite closure" >&2
+    exit 1
+fi
+sqlite_kib=${sqlite_du%%[[:space:]]*}
+binary="$work/consumer/sqlite/zig-out/bin/sqlite-consumer"
+if ! sqlite_safe=$(wc -c < "$binary"); then
+    echo "consumer-check: could not measure the ReleaseSafe sqlite consumer" >&2
+    exit 1
+fi
 run_zig_in "$work/consumer/sqlite" build -Doptimize=ReleaseSmall
-sqlite_small=$(wc -c < "$work/consumer/sqlite/zig-out/bin/sqlite-consumer" | tr -d ' ')
+if ! sqlite_small=$(wc -c < "$binary"); then
+    echo "consumer-check: could not measure the ReleaseSmall sqlite consumer" >&2
+    exit 1
+fi
+sqlite_safe=${sqlite_safe##*[[:space:]]}
+sqlite_small=${sqlite_small##*[[:space:]]}
 printf 'consumer-check: sqlite closure %d files, %s KiB; consumer %s bytes ReleaseSafe, %s bytes ReleaseSmall\n' \
     "$sqlite_files" "$sqlite_kib" "$sqlite_safe" "$sqlite_small"
 

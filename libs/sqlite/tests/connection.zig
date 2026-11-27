@@ -318,6 +318,7 @@ test "Bun: WAL mode creates its sidecars and a reopen sees committed rows" {
     mode.finalize();
     try reopened.close();
     try testing.expectError(error.JournalModeRefused, Connection.openMemory(.{ .journal = .wal }));
+    try testing.expectError(error.UnsupportedMode, Connection.openMemory(.{ .mode = .read_only }));
 }
 
 test "connection limits refuse oversized values and SQL" {

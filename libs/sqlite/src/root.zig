@@ -52,6 +52,9 @@ pub const OpenError = Error || error{
     InvalidPath,
     /// `journal = .wal` was requested and SQLite kept another mode.
     JournalModeRefused,
+    /// An in-memory database was requested with a mode other than
+    /// `.read_write_create`.
+    UnsupportedMode,
 };
 pub const PrepareError = Error || error{ EmptyStatement, MultipleStatements, StatementTooLong };
 pub const BindError = Error || error{ BindingCountMismatch, ParameterIndex, ValueTooLong };
@@ -176,6 +179,7 @@ pub const Connection = struct {
     /// Opens a private in-memory database. `options.mode` and
     /// `options.journal` other than their defaults are refused.
     pub fn openMemory(options: OpenOptions) OpenError!Connection {
+        if (options.mode != .read_write_create) return error.UnsupportedMode;
         if (options.journal != .default) return error.JournalModeRefused;
         return openWith(":memory:", c.OPEN_READWRITE | c.OPEN_CREATE | c.OPEN_MEMORY, options);
     }
