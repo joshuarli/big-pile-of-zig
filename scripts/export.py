@@ -256,10 +256,12 @@ def parse_manifest(zon_path: Path) -> tuple[str, list[Token], dict[int, int], li
         ))
     return text, tokens, pairs, entries, paths_location
 
+VENDOR_PACKAGES = tuple((ROOT / 'vendor' / name).resolve() for name in ('zio', 'sqlite3'))
+
 def rewritten_path(pkg: Path, raw_path: str, lazy: bool, zon_path: Path) -> str:
     source = (pkg / raw_path).resolve()
     libs = (ROOT / 'libs').resolve()
-    if source.parent == libs or source == (ROOT / 'vendor' / 'zio').resolve():
+    if source.parent == libs or source in VENDOR_PACKAGES:
         return f'../{source.name}'
     if not lazy:
         raise ValueError(f'production dependency escapes libs/: {zon_path}: {raw_path}')
@@ -422,7 +424,7 @@ def publish_export(out: Path, packages: list[Path]) -> None:
 
 
 def main(out: Path = OUT) -> None:
-    candidates = (*(ROOT / 'libs').iterdir(), ROOT / 'vendor' / 'zio')
+    candidates = (*(ROOT / 'libs').iterdir(), *VENDOR_PACKAGES)
     packages = sorted(path for path in candidates if (path / 'build.zig.zon').is_file())
     publish_export(out, packages)
     print(f'exported {len(packages)} packages to {out.relative_to(ROOT)}')

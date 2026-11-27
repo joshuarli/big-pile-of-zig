@@ -53,6 +53,7 @@ pub const packages = [_]Package{
     .{ .name = "protobuf", .dependency = "protobuf", .module = "protobuf", .bench = .portable },
     .{ .name = "quic", .dependency = "quic", .module = "quic-io", .crypto_option = true },
     .{ .name = "rootfs", .dependency = "rootfs", .module = "rootfs", .bench = .portable },
+    .{ .name = "sqlite", .dependency = "sqlite", .module = "sqlite" },
     .{ .name = "shakedown", .dependency = "shakedown", .module = "shakedown" },
     .{ .name = "regex", .dependency = "regex", .module = "regex" },
     .{ .name = "ssh", .dependency = "ssh", .module = "ssh" },
@@ -73,6 +74,7 @@ pub const packages = [_]Package{
     .{ .name = "zigdoc", .dependency = "zigdoc", .tier = .tool },
     .{ .name = "docgen", .dependency = "docgen", .module = "docgen", .tier = .tool },
     .{ .name = "zio", .dependency = "zio", .module = "zio", .tier = .support_vendor },
+    .{ .name = "sqlite3", .dependency = "sqlite3", .tier = .support_vendor, .has_test = false },
     .{ .name = "ucd", .dependency = "ucd", .tier = .support_vendor, .has_test = false, .no_options = true },
 };
 

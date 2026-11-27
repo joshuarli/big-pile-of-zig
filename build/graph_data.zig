@@ -40,6 +40,7 @@ pub const edges = [_]Edge{
     .{ .name = "quic", .deps = &.{"tls"} },
     .{ .name = "rootfs", .deps = &.{"shakedown", "zio"} },
     .{ .name = "shakedown", .deps = &.{"zio"} },
+    .{ .name = "sqlite", .deps = &.{"sqlite3"} },
     .{ .name = "regex", .deps = &.{"testingx"} },
     .{ .name = "ssh", .deps = &.{"testingx"} },
     .{ .name = "stdx", .deps = &.{"testingx"} },
@@ -60,4 +61,4 @@ pub const edges = [_]Edge{
     .{ .name = "docgen", .deps = &.{"cli", "stdx", "testingx"} },
 };
 
-pub const third_party = [_][]const u8{ "zio", "ucd" };
+pub const third_party = [_][]const u8{ "zio", "ucd", "sqlite3" };

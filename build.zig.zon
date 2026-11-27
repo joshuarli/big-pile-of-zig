@@ -34,6 +34,7 @@
         .protobuf = .{ .path = "libs/protobuf" },
         .quic = .{ .path = "libs/quic" },
         .rootfs = .{ .path = "libs/rootfs" },
+        .sqlite = .{ .path = "libs/sqlite" },
         .shakedown = .{ .path = "libs/shakedown" },
         .regex = .{ .path = "libs/regex" },
         .ssh = .{ .path = "libs/ssh" },
@@ -55,6 +56,7 @@
         .docgen = .{ .path = "tools/docgen" },
         .zio = .{ .path = "vendor/zio" },
         .ucd = .{ .path = "vendor/ucd" },
+        .sqlite3 = .{ .path = "vendor/sqlite3" },
     },
     .paths = .{
         "build.zig",

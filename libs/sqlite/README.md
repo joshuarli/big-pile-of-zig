@@ -1,0 +1,100 @@
+# sqlite
+
+An optional, synchronous SQLite library: a small Zig wrapper over the
+vendored SQLite 3.54.1 amalgamation in `vendor/sqlite3`, compiled by the
+bundled Zig toolchain. There is no host SQLite, pkg-config discovery,
+build-time download or CLI fallback. XSH has no SQLite surface; this package
+is outside every XSH milestone closure and compatibility count.
+
+## Contract
+
+- `Connection.open(path, options)` opens a file database read-only,
+  read-write or read-write-create; `Connection.openMemory` opens a private
+  in-memory database. Extended result codes are always on. `close` uses
+  `sqlite3_close`, not the deferred `sqlite3_close_v2`: with an unfinalized
+  statement it fails with `error.StatementsOutstanding` and the connection
+  stays open and usable.
+- `prepare` compiles exactly one statement and returns a caller-owned
+  `Statement`; a second statement in the text is `error.MultipleStatements`
+  and whitespace alone is `error.EmptyStatement`. `exec` runs one
+  parameterless statement to completion. Nothing is cached.
+- Values are `null`, `integer: i64`, `real: f64`, length-delimited `text`
+  and `blob`; empty text and blobs stay distinct from `null`, embedded NUL
+  bytes are kept, and columns are returned in their stored type with no
+  conversion.
+- Parameters are 1-based. A parameter never bound, or cleared, is NULL, as
+  in SQLite; `bindAll` instead requires exactly one value per parameter.
+  SQLite copies bound text and blobs, so the caller's bytes may be freed once
+  `bind` returns. `reset` rewinds and keeps bindings; `clearBindings` makes
+  them NULL.
+- `step` returns a `Row` that borrows the statement: it and its slices are
+  valid until the next `step`, `reset` or `finalize`. `Row.dupe` copies a
+  value into a caller allocator. Rows are produced one at a time; nothing is
+  materialized.
+- `begin`, `commit` and `rollback` run transactions. A failed `commit`
+  leaves the transaction open. `abandon(err)` rolls back an open transaction
+  after a failure and returns `err`; a rollback failure is kept in
+  `Connection.cleanup` rather than replacing it. `Connection.diagnostic`
+  holds the extended code and message of the latest failure.
+
+## Runtime and cancellation
+
+Every call runs on the calling thread inside SQLite's blocking VFS and C
+allocator. None of it is `std.Io` work, zio cannot cancel it, and it never
+yields. A connection has one owner at a time and must not move while a
+statement or watch refers to it.
+
+- Lock waits are bounded by `OpenOptions.busy_timeout_ms` (default 0: fail
+  with `error.Busy` at once). No unbounded busy handler is installed.
+- `setWatch` installs a `Watch` with an absolute deadline and/or an atomic
+  cancellation flag, checked every 1000 VM instructions by a progress
+  handler. It ends preparation or a step with `error.DeadlineExceeded` or
+  `error.Canceled`; an interrupted write inside an explicit transaction may
+  already have been rolled back by SQLite. The flag is read only while the
+  watch is installed, so a late cancellation cannot reach an operation
+  started after `unwatch`. `sqlite3_interrupt` is not exposed. `abandon`
+  suspends the watch for its rollback. A statement near completion can still
+  succeed. Neither the watch nor the busy timeout bounds a single blocking
+  read, write, sync or lock call in the VFS.
+- `Limits` applies connection-local `sqlite3_limit` values. They bound
+  string and blob length, SQL length, columns, expression depth, variables
+  and similar shape; SQLite applies them to its own schema records too.
+  SQLite's memory is not charged to any Zig allocator or per-connection
+  budget, and no process-global `sqlite3_config` or heap limit is set.
+
+## Filesystem boundary
+
+File-backed APIs take a trusted, application-owned host path. SQLite's
+default VFS opens that path and, by ambient path, its `-journal`, `-wal` and
+`-shm` sidecars, temporary files and any attached database. This is not
+`rootfs.Root` confinement, and checking the initial path does not confine the
+others. No custom VFS exists. A future XSH integration must keep this
+boundary explicit.
+
+## Engine build
+
+`vendor/sqlite3` compiles out loadable extensions, deprecated interfaces and
+shared cache, and refuses double-quoted string literals. Thread safety,
+locking, journaling and synchronous writes keep SQLite's defaults. WAL is an
+explicit `OpenOptions.journal = .wal`, verified by reading back the mode.
+
+## Verification
+
+`./zig build test-unit -Dmodule=sqlite` runs `tests/connection.zig`:
+persistence and reopen, read-only refusal, a missing database, integer
+extrema, NULL versus empty values, binary data, borrowed versus owned
+values, reset/rebind/clear, malformed and multiple statements, rollback on a
+constraint failure, live-statement close, two-connection contention within a
+bounded busy wait, deadline interruption and reuse, cross-thread
+cancellation with rollback, WAL sidecars and reopen, and connection limits.
+Scenarios marked "Bun" are adapted from Bun `cf13671`
+`test/js/bun/sqlite/sqlite.test.js`. These tests exercise the wrapper over the
+real engine; they are not an audit of SQLite. No fault injection reaches
+SQLite's VFS or allocator, and process-kill recovery is not tested.
+`./zig build export-check` builds `tests/consumer/sqlite` from the isolated
+`sqlite` and `sqlite3` exports.
+
+## License
+
+MIT for the wrapper. SQLite itself is public domain; see
+`vendor/sqlite3/LICENSE.md`.

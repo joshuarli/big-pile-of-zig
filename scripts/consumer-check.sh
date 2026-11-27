@@ -72,7 +72,7 @@ if ! git -C "$repo" rev-parse --verify HEAD >/dev/null 2>&1; then
     echo "consumer-check: requires a Git checkout with a valid HEAD" >&2
     exit 1
 fi
-set -- libs vendor/zio scripts/export.py tests/consumer zig \
+set -- libs vendor/zio vendor/sqlite3 scripts/export.py tests/consumer zig \
     toolchain/manifest.json toolchain/SHA256SUMS toolchain/zig.minisign.pub \
     "toolchain/$archive" "toolchain/$archive.minisig"
 snapshot_archive="$work/snapshot.tar"
@@ -103,6 +103,11 @@ cp -R "$snapshot/tests/consumer" "$work/consumer"
 mkdir -p "$work/packages-http"
 for pkg in http stdx tls; do
     cp -R "$snapshot/zig-out/export/$pkg" "$work/packages-http/$pkg"
+done
+
+mkdir -p "$work/packages-sqlite"
+for pkg in sqlite sqlite3; do
+    cp -R "$snapshot/zig-out/export/$pkg" "$work/packages-sqlite/$pkg"
 done
 
 mkdir -p "$work/compiler/toolchain"
@@ -197,6 +202,46 @@ if ! rg -Fq 'zio cancel: Canceled' "$work/zio-cancel.log"; then
     echo "consumer-check: zio cancellation output mismatch" >&2
     exit 1
 fi
+
+echo "== sqlite consumer: persistence, rows, rollback, reopen =="
+for required in sqlite3/src/sqlite3.c sqlite3/src/sqlite3.h sqlite3/LICENSE.md sqlite/src/root.zig; do
+    if [ ! -f "$work/packages-sqlite/$required" ]; then
+        echo "consumer-check: sqlite closure lacks $required" >&2
+        exit 1
+    fi
+done
+for pkg in sqlite sqlite3; do
+    if [ -e "$work/packages/$pkg" ] || [ -e "$work/packages-http/$pkg" ]; then
+        echo "consumer-check: $pkg entered an unrelated closure" >&2
+        exit 1
+    fi
+done
+if [ ! -d "$work/consumer/zig-out/bin" ]; then
+    echo "consumer-check: the leaf consumer installed no binary to inspect" >&2
+    exit 1
+fi
+if rg -q --binary -l 'sqlite3_open_v2' "$work/consumer/zig-out/bin"; then
+    echo "consumer-check: an unrelated consumer binary links SQLite" >&2
+    exit 1
+fi
+if run_zig_in "$work/consumer/sqlite" build run -Doptimize=ReleaseSafe > "$work/sqlite-run.log" 2>&1; then
+    cat "$work/sqlite-run.log"
+else
+    cat "$work/sqlite-run.log" >&2
+    echo "consumer-check: sqlite consumer failed" >&2
+    exit 1
+fi
+if ! rg -Fq 'sqlite consumer: 3.54.1 persisted, iterated, rolled back and reopened' "$work/sqlite-run.log"; then
+    echo "consumer-check: sqlite consumer output mismatch" >&2
+    exit 1
+fi
+sqlite_files=$(rg --files --hidden --no-ignore "$work/packages-sqlite" | awk 'END { print NR }')
+sqlite_kib=$(du -sk "$work/packages-sqlite" | awk '{ print $1 }')
+sqlite_safe=$(wc -c < "$work/consumer/sqlite/zig-out/bin/sqlite-consumer" | tr -d ' ')
+run_zig_in "$work/consumer/sqlite" build -Doptimize=ReleaseSmall
+sqlite_small=$(wc -c < "$work/consumer/sqlite/zig-out/bin/sqlite-consumer" | tr -d ' ')
+printf 'consumer-check: sqlite closure %d files, %s KiB; consumer %s bytes ReleaseSafe, %s bytes ReleaseSmall\n' \
+    "$sqlite_files" "$sqlite_kib" "$sqlite_safe" "$sqlite_small"
 
 echo "== acquisition checks =="
 set +e
