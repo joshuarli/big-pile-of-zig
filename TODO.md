@@ -39,15 +39,6 @@ Next: 96
 - **Fix with:** root-cause
 - **Effort:** M
 
-### BPOZ-95 · P2 · Add an optional SQLite library on the official amalgamation
-
-- **Area:** Bun supplement: SQLite
-- **Where:** libs/sqlite (new); vendor/sqlite (new); build/catalog.zig; build/graph_data.zig
-- **Problem:** The supplement authorizes SQLite as the one new capability: an optional BPOZ library, kept out of XSH counts, milestone closures and existing state.
-- **Recommendation:** Vendor a pinned current SQLite amalgamation, compile it with the bundled Zig, wrap it in a small explicit-ownership Zig API with bounded lock waits and interruption, test persistence, rollback, contention and cancellation, and add an exported-package consumer.
-- **Fix with:** none
-- **Effort:** L
-
 ### BPOZ-15 · P3 · Archive-based consumer route with URL and hash is unverified
 
 - **Area:** Consumer exports

@@ -53,7 +53,7 @@ development guard, and `posix-regex` compiles C sources from outside its
 package root. No exported package's production module imports a development
 package.
 
-46 packages are generated, including `vendor/zio`, about 44 MiB on disk on this
+48 packages are generated, including `vendor/zio` and `vendor/sqlite3`, about 54 MiB on disk on this
 host. A consumer selects
 only the packages it needs for production modules. Lazy markers remain in the
 manifest because development checkouts use the same real build scripts.
@@ -86,9 +86,20 @@ with empty Zig caches. It proves:
 - an exported `http` consumer built without `quic` in its closure; its optional
   h3 edge is off by default and enabled only for the development `-Dh3` lane.
 
+A separate closure holds only the exported `sqlite` and `sqlite3` packages.
+The check requires the closure to carry `sqlite3/src/sqlite3.c`,
+`sqlite3/src/sqlite3.h` and the public-domain notice, refuses either package
+in the other closures and the `sqlite3_open_v2` symbol in the leaf consumer's
+binaries, then builds `tests/consumer/sqlite` in ReleaseSafe. It opens a real
+database file, inserts bound values, iterates rows, rolls back a failed
+transaction, closes and reopens read-only, and prints
+`sqlite consumer: 3.54.1 persisted, iterated, rolled back and reopened`. On
+macOS arm64 that closure is 11 files, 10104 KiB, and the consumer binary is
+2.1 MB in ReleaseSafe and 1.0 MB in ReleaseSmall.
+
 The TLS lane needs the same host libcrypto and pkg-config installation as the
-development TLS OpenSSL lane. On this host the selected closure builds with 561
-files, **12052 KiB** acquired. Checks reject any `../..` escape in exported
+development TLS OpenSSL lane. On this host the selected closure builds with 562
+files, **12076 KiB** acquired. Checks reject any `../..` escape in exported
 manifests, any top-level `toolchain/`, `libs/`, `tests/`, `bench/`, or
 `benchmarks/` directory in a package, and any compiler archive or `zig`
 executable in the acquired set. The top-level check does not reject

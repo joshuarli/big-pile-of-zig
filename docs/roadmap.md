@@ -31,6 +31,10 @@ These are settled. Do not reopen them during the campaign.
 - **Tooling evolves with the campaign:** `tools/ziglint` and the Zig coding
   standard (`~/usr/dotfiles/base/.agents/standards/zig.md`, repository
   `joshuarli/usr`) are in scope. See [Evolving the tooling](#evolving-the-tooling).
+- **Bun supplement:** `docs/bun-supplement.md` records bounded repairs to the
+  process, extraction and file-copy paths, and adds SQLite (`libs/sqlite`
+  over `vendor/sqlite3`) as the one new capability. SQLite is optional, has
+  no XSH surface, and is outside every milestone closure and contract count.
 - **Forks:** agents may create `laputa-systems` forks and push draft branches
   there. Opening a pull request outside `joshuarli` and `laputa-systems` needs the
   owner's approval for that pull request.
@@ -415,7 +419,9 @@ These were inspected and not adopted:
 - `zoptia/zoptia0netlink`: a wire and test donor at most. Its receive path does not
   detect truncation, accumulation has no bound or deadline, and interrupted dumps
   clean up twice.
-- Bun: the current repository is Rust. Zig-era source is a legacy reference.
+- Bun: the current repository is Rust. Frozen Zig-era source (`bun-v1.2.23`,
+  `cf13671`) may donate audited source or test scenarios through the import
+  procedure; see `docs/bun-supplement.md` for what was used and rejected.
 - `werewolf-linux/werewolf`: its mount broker is a reference for mount-descriptor
   operations and credential ordering. Its ACL subset and runit handoff do not cover
   the metadata or PID1 contract.
