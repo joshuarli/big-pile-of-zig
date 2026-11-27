@@ -3,15 +3,6 @@ Next: 92
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
-### BPOZ-91 · P1 · Final candidate lacks a complete native qualification pass
-
-- **Area:** qualification
-- **Where:** scripts/gate-linux.sh:255-269; docs/qualification.md:267-305; docs/linux-qualification.md
-- **Problem:** Native linux/arm64 remains unqualified: the expanded tests profile records a 10-minute timeout in the net admission case and a filesystem-dependent rootfs/metadata-sparse-copy mismatch. A fresh full macOS verify at the final revision did not finish locally; CI artifacts at the exact revision are authoritative. Native linux/x86_64 is deferred by the owner until a Linux host is available.
-- **Recommendation:** Fix the net admission hang and reconcile the sparse-copy observation with its XSH recording, then re-run the native macOS arm64 and Linux arm64 matrices at one frozen revision and retain revision-bound results.
-- **Fix with:** root-cause
-- **Effort:** L
-
 ### BPOZ-11 · P2 · Native crypto technical qualification complete; owner production sign-off pending
 
 - **Area:** XSH campaign M3
