@@ -348,6 +348,125 @@ fn expectCanceledDuringExtraction(io: Io, allocator: std.mem.Allocator, root: ro
     }
 }
 
+/// Serves an archive in short reads from an unbuffered reader. Before any
+/// byte at `gate` it requires `gate_name` to be staged with `gate_size` bytes,
+/// so extraction that buffered ahead of its writes is caught, not passed.
+const Trickle = struct {
+    iface: Io.Reader,
+    io: Io,
+    root: rootfs.Root,
+    bytes: []const u8,
+    gate: ?usize,
+    gate_name: []const u8 = manifest_name,
+    gate_size: u64 = manifest_bytes.len,
+    position: usize = 0,
+    calls: usize = 0,
+    gate_passed: bool = false,
+    premature: bool = false,
+
+    fn init(self: *Trickle, io: Io, root: rootfs.Root, bytes: []const u8, gate: ?usize) void {
+        self.* = .{
+            .iface = .{ .vtable = &.{ .stream = stream }, .buffer = &.{}, .seek = 0, .end = 0 },
+            .io = io,
+            .root = root,
+            .bytes = bytes,
+            .gate = gate,
+        };
+    }
+
+    fn staged(self: *Trickle) bool {
+        var dir: Io.Dir = .{ .handle = self.root.fd };
+        var iterator = dir.iterate();
+        while (iterator.next(self.io) catch return false) |entry| {
+            if (!std.mem.startsWith(u8, entry.name, ".xsh-extract-")) continue;
+            var stage = dir.openDir(self.io, entry.name, .{}) catch return false;
+            defer stage.close(self.io);
+            const info = stage.statFile(self.io, self.gate_name, .{}) catch return false;
+            return info.size == self.gate_size;
+        }
+        return false;
+    }
+
+    fn stream(reader: *Io.Reader, writer: *Io.Writer, limit: Io.Limit) Io.Reader.StreamError!usize {
+        const self: *Trickle = @fieldParentPtr("iface", reader);
+        if (self.position == self.bytes.len) return error.EndOfStream;
+        if (self.gate) |gate| if (self.position == gate and !self.gate_passed) {
+            if (!self.staged()) {
+                self.premature = true;
+                return error.ReadFailed;
+            }
+            self.gate_passed = true;
+        };
+        const sizes = [_]usize{ 1, 509, 3, 4093, 61 };
+        var end = @min(self.bytes.len, self.position + sizes[self.calls % sizes.len]);
+        if (self.gate) |gate| if (self.position < gate) {
+            end = @min(end, gate);
+        };
+        self.calls += 1;
+        const n = try writer.write(limit.sliceConst(self.bytes[self.position..end]));
+        self.position += n;
+        return n;
+    }
+};
+
+/// Reader-fed extraction from the exported `extract`: a plain TAR whose
+/// later entries are withheld until the manifest is staged, the same TAR with
+/// a corrupt trailer after entries were staged, and the gzip member from an
+/// unbuffered short-read source.
+fn streamedExtraction(io: Io, allocator: std.mem.Allocator, root: rootfs.Root, tar: []const u8, member: []const u8) !void {
+    const data_header = 3 * 512;
+    {
+        try clearDestination(io, root, "out-streamed");
+        var source: Trickle = undefined;
+        source.init(io, root, tar, data_header);
+        var budget = extract.budget.Budget.init(.{}, null);
+        const report = try extract.extractFrom(io, allocator, .{
+            .root = root,
+            .destination = "out-streamed",
+            .budget = &budget,
+        }, &source.iface);
+        if (source.premature or !source.gate_passed) return error.ExtractionNotIncremental;
+        if (report.entries != entry_count or report.files != file_count) return error.ReportMismatch;
+        try verifyExtracted(io, allocator, root, "out-streamed");
+    }
+    {
+        const corrupt = try allocator.dupe(u8, tar);
+        defer allocator.free(corrupt);
+        corrupt[corrupt.len - 1] = 'X';
+        try clearDestination(io, root, "out-streamed-corrupt");
+        var source: Trickle = undefined;
+        source.init(io, root, corrupt, data_header);
+        var budget = extract.budget.Budget.init(.{}, null);
+        if (extract.extractFrom(io, allocator, .{
+            .root = root,
+            .destination = "out-streamed-corrupt",
+            .budget = &budget,
+        }, &source.iface)) |_| return error.CorruptTrailerAccepted else |err| switch (err) {
+            error.Corrupt => {},
+            else => return err,
+        }
+        if (source.premature or !source.gate_passed) return error.ExtractionNotIncremental;
+        if (root.exists(io, "out-streamed-corrupt")) return error.PartialPublication;
+        try expectNoStaging(io, root);
+    }
+    {
+        try clearDestination(io, root, "out-streamed-gzip");
+        var source: Trickle = undefined;
+        source.init(io, root, member, null);
+        var budget = extract.budget.Budget.init(.{}, null);
+        const report = try extract.extractFrom(io, allocator, .{
+            .root = root,
+            .destination = "out-streamed-gzip",
+            .compression = .gzip,
+            .budget = &budget,
+        }, &source.iface);
+        if (report.entries != entry_count or report.files != file_count) return error.ReportMismatch;
+        if (source.calls < member.len / 4093) return error.SourceNotShortRead;
+        if (budget.workspace_bytes != 0) return error.WorkspaceNotReleased;
+        try verifyExtracted(io, allocator, root, "out-streamed-gzip");
+    }
+}
+
 pub fn main(init: std.process.Init) !void {
     const allocator = init.gpa;
     var runtime = try zio.Runtime.init(allocator, .{});
@@ -396,6 +515,7 @@ pub fn main(init: std.process.Init) !void {
     try expectCorruptGzipRefusal(io, allocator, root, tar);
     try expectCanceled(io, allocator, root, outer);
     try expectCanceledDuringExtraction(io, allocator, root, outer);
+    try streamedExtraction(io, allocator, root, tar, outer);
 
     std.debug.print("{s}", .{success_line});
 }

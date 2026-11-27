@@ -20,6 +20,7 @@ pub const Budget = struct {
     limits: Limits,
     total_output: u64 = 0,
     index_bytes: u64 = 0,
+    workspace_bytes: u64 = 0,
     entries: u64 = 0,
     failure: ?anyerror = null,
     cancellation: ?*const Cancellation = null,
@@ -72,6 +73,25 @@ pub const Budget = struct {
 
     pub fn releaseIndex(self: *Budget, bytes: u64) void {
         self.index_bytes -|= bytes;
+    }
+
+    /// Charges live extraction scratch. The charge stays until the matching
+    /// `releaseWorkspace`, so `workspace_bytes` is the live total.
+    pub fn chargeWorkspace(self: *Budget, bytes: u64) !void {
+        if (self.failure) |failure| return failure;
+        const total = std.math.add(u64, self.workspace_bytes, bytes) catch {
+            self.failure = error.LimitExceeded;
+            return error.LimitExceeded;
+        };
+        if (total > self.limits.workspace_bytes) {
+            self.failure = error.LimitExceeded;
+            return error.LimitExceeded;
+        }
+        self.workspace_bytes = total;
+    }
+
+    pub fn releaseWorkspace(self: *Budget, bytes: u64) void {
+        self.workspace_bytes -|= bytes;
     }
 
     pub fn countEntry(self: *Budget) !void {

@@ -2,8 +2,8 @@
 
 Verified, budgeted, rooted archive extraction for Zig.
 
-`extract` reads a TAR archive, optionally wrapped in a gzip member, into a
-private staging directory and publishes it only after the whole archive and
+`extract` and `extractFrom` read a TAR archive, optionally wrapped in a gzip
+member, into a private staging directory and publishes it only after the whole archive and
 its outer decoder validate. It builds on `libs/archive` for the TAR reader,
 `libs/compress` for gzip, and `libs/rootfs` for confined filesystem operations
 and staging. It does not modify those packages.
@@ -30,6 +30,14 @@ fn unpack(io: std.Io, gpa: std.mem.Allocator, bytes: []const u8) !void {
 }
 ```
 
+- `extractFrom(io, gpa, request, source)` reads the archive from a borrowed
+  `*std.Io.Reader` incrementally: each entry is staged as its bytes arrive,
+  so a path or process-stream archive is never held in memory. `extract` is
+  the same call over a fixed reader of an in-memory archive. A source whose
+  own buffer is smaller than the gzip decoder needs is read through a 4 KiB
+  buffer of extraction scratch. On failure the source's position is
+  unspecified; a failure of the source is `error.IoFailed` and an early end
+  is `error.Truncated`.
 - Entries are written under a unique `.xsh-extract-*` directory that is
   private to the extraction. Nothing is published while entries are being
   read.
@@ -46,8 +54,16 @@ fn unpack(io: std.Io, gpa: std.mem.Allocator, bytes: []const u8) !void {
   refused by the confined lookup, and link members follow the selected link
   policy. Supported targets are the ones `rootfs` confines: macOS and Linux.
 - `budget.Limits` caps total decoded bytes, one entry's declared size, the
-  entry count and accumulated index bytes. A charge over a limit fails before
-  publication. `budget.Budget.cancellation` (the confined
+  entry count, accumulated index bytes and live workspace. A charge over a
+  limit fails before publication. The workspace charge is the call's fixed
+  scratch, `extract.fixed_workspace` (TAR block and copy buffers, the gzip
+  decoder and window, the source buffer; about 200 KiB), taken before
+  anything is staged, plus every live allocation of the TAR reader's
+  extension headers and sparse maps, which are released entry by entry.
+  Entry names kept for collision and hard-link checks are charged to the
+  index budget instead. Each concurrent extraction has its own scratch, so
+  N concurrent extractions use N times that workspace; the default 1 GiB
+  limit is far above what any accepted archive charges. `budget.Budget.cancellation` (the confined
   `rootfs.transfer.Cancellation` flag) is checked at entry boundaries, during
   bodies, before publication and during a merge; a cancelled extraction
   publishes nothing.
@@ -66,11 +82,12 @@ The behavioral oracle is XSH `88c37ad65c5261e6b0ca11ace62347496119a425`,
 specifically `crates/xsh-archive/src/extract.rs`, `budget.rs` and
 `tests/xsh/stdlib/archive.xsh`.
 
-- The API takes decoded bytes in memory and an explicit `rootfs.Root`; XSH
-  opens paths and process streams through its own adapter layer.
+- The API takes a reader or in-memory bytes and an explicit `rootfs.Root`;
+  XSH opens paths and process streams through its own adapter layer and
+  feeds a `Stream[Bytes]` through a bounded channel. ZIP, which needs a
+  seekable input in XSH, is not accepted by this entry point.
 - XSH's module exposes only output, entry-size and entry-count overrides.
-  This package also exposes an index-byte limit and a workspace limit; the
-  workspace limit is reserved and not yet charged.
+  This package also exposes index-byte and workspace limits.
 - Ownership application is present in the policy type but not performed:
   this package never changes a file's uid or gid. XSH applies them only when
   `ownership = .apply`.
@@ -87,7 +104,10 @@ specifically `crates/xsh-archive/src/extract.rs`, `budget.rs` and
 ## Verification
 
 `./zig build test-unit -Dmodule=extract` runs the budget, cancellation and
-fault-sweep tests plus a replay of the cases under
+fault-sweep tests, the reader-fed tests in `tests/stream_test.zig` (later
+bytes withheld until earlier entries are staged, a corrupt gzip trailer and
+a source failure after staging, cancellation from the source, workspace
+refusal and per-entry release of TAR extension headers), plus a replay of the cases under
 `tests/xsh-contract/extract`. Those cases were recorded with
 `scripts/xsh-oracle.sh` at the baseline above and name their origin in each
 `case.zon`.

@@ -34,6 +34,16 @@ pub const Error = error{
 
 pub const Compression = enum { plain, gzip };
 
+/// Where and how `extractFrom` publishes an archive read from a reader.
+pub const Request = struct {
+    root: Root,
+    destination: []const u8,
+    compression: Compression = .plain,
+    policy: Policy = .{},
+    budget: *Budget,
+};
+
+/// `Request` plus an archive already in memory, for `extract`.
 pub const Options = struct {
     root: Root,
     destination: []const u8,
@@ -41,6 +51,99 @@ pub const Options = struct {
     compression: Compression = .plain,
     policy: Policy = .{},
     budget: *Budget,
+
+    fn request(options: Options) Request {
+        return .{
+            .root = options.root,
+            .destination = options.destination,
+            .compression = options.compression,
+            .policy = options.policy,
+            .budget = options.budget,
+        };
+    }
+};
+
+/// Fixed scratch of one extraction, charged to `Limits.workspace_bytes`
+/// before anything is staged: the TAR block buffer, the entry copy buffer,
+/// the gzip decoder and its window, and the input buffer interposed for a
+/// source whose own buffer is too small for the decoder. All of them are in
+/// the call's frames whatever the compression.
+const tar_buffer_len = 64 * 1024;
+const copy_buffer_len = 64 * 1024;
+const source_buffer_len = 4 * 1024;
+pub const fixed_workspace: u64 = tar_buffer_len + copy_buffer_len + source_buffer_len +
+    @sizeOf(gzip.Reader) + @sizeOf(gzip.Reader.Buffer);
+
+/// The smallest source buffer `gzip.Reader` accepts.
+const gzip_source_min = 3;
+
+/// Forwards to a reader whose buffer is smaller than the decoder needs,
+/// buffering through `source_buffer_len` bytes of extraction scratch.
+const Buffered = struct {
+    iface: Io.Reader,
+    inner: *Io.Reader,
+
+    fn init(buffered: *Buffered, inner: *Io.Reader, buffer: []u8) void {
+        buffered.* = .{
+            .iface = .{ .vtable = &.{ .stream = stream }, .buffer = buffer, .seek = 0, .end = 0 },
+            .inner = inner,
+        };
+    }
+
+    fn stream(reader: *Io.Reader, writer: *Io.Writer, limit: Io.Limit) Io.Reader.StreamError!usize {
+        const self: *Buffered = @fieldParentPtr("iface", reader);
+        return self.inner.stream(writer, limit);
+    }
+};
+
+/// Charges every allocation of the TAR reader's extension headers and
+/// sparse maps to the budget's workspace while it is live. A charge over the
+/// limit fails the allocation; `mapError` then reports the recorded
+/// `error.LimitExceeded`.
+const Charged = struct {
+    backing: Allocator,
+    budget: *Budget,
+
+    fn allocator(self: *Charged) Allocator {
+        return .{ .ptr = self, .vtable = &.{ .alloc = alloc, .resize = resize, .remap = remap, .free = free } };
+    }
+
+    fn alloc(ctx: *anyopaque, len: usize, alignment: std.mem.Alignment, ret: usize) ?[*]u8 {
+        const self: *Charged = @ptrCast(@alignCast(ctx));
+        self.budget.chargeWorkspace(len) catch return null;
+        return self.backing.rawAlloc(len, alignment, ret) orelse {
+            self.budget.releaseWorkspace(len);
+            return null;
+        };
+    }
+
+    fn resize(ctx: *anyopaque, memory: []u8, alignment: std.mem.Alignment, new_len: usize, ret: usize) bool {
+        const self: *Charged = @ptrCast(@alignCast(ctx));
+        if (new_len > memory.len) self.budget.chargeWorkspace(new_len - memory.len) catch return false;
+        if (!self.backing.rawResize(memory, alignment, new_len, ret)) {
+            if (new_len > memory.len) self.budget.releaseWorkspace(new_len - memory.len);
+            return false;
+        }
+        if (new_len < memory.len) self.budget.releaseWorkspace(memory.len - new_len);
+        return true;
+    }
+
+    fn remap(ctx: *anyopaque, memory: []u8, alignment: std.mem.Alignment, new_len: usize, ret: usize) ?[*]u8 {
+        const self: *Charged = @ptrCast(@alignCast(ctx));
+        if (new_len > memory.len) self.budget.chargeWorkspace(new_len - memory.len) catch return null;
+        const moved = self.backing.rawRemap(memory, alignment, new_len, ret) orelse {
+            if (new_len > memory.len) self.budget.releaseWorkspace(new_len - memory.len);
+            return null;
+        };
+        if (new_len < memory.len) self.budget.releaseWorkspace(memory.len - new_len);
+        return moved;
+    }
+
+    fn free(ctx: *anyopaque, memory: []u8, alignment: std.mem.Alignment, ret: usize) void {
+        const self: *Charged = @ptrCast(@alignCast(ctx));
+        self.backing.rawFree(memory, alignment, ret);
+        self.budget.releaseWorkspace(memory.len);
+    }
 };
 
 pub const Report = struct {
@@ -105,28 +208,59 @@ fn mapError(budget: *Budget, failure: anyerror, decoder: ?*const gzip.Reader) Er
 
 /// Extracts `options.archive` beneath `options.destination` in `options.root`.
 ///
-/// The archive bytes are borrowed for the call. All internal allocations come
-/// from `gpa` and are released before returning. The destination is untouched
-/// on `error.UnsafeEntry`, `error.Corrupt`, `error.Truncated`, `error.Collision`,
-/// `error.LimitExceeded`, `error.Canceled` or `error.Unsupported`; a fresh
+/// The archive bytes are borrowed for the call; this is `extractFrom` over a
+/// fixed reader and has the same publication and failure contract.
+pub fn extract(io: Io, gpa: Allocator, options: Options) Error!Report {
+    var input: Io.Reader = .fixed(options.archive);
+    return extractFrom(io, gpa, options.request(), &input);
+}
+
+/// Extracts the archive read from `source` beneath `request.destination` in
+/// `request.root`.
+///
+/// `source` is borrowed for the call and read incrementally: each entry is
+/// staged as its bytes arrive, and the archive is never held in memory. On
+/// success the TAR end-of-archive blocks and, for gzip, the member trailer
+/// have been consumed. On failure the reader's position is unspecified; a
+/// failure of `source` itself is `error.IoFailed`, and an early end is
+/// `error.Truncated`.
+///
+/// All internal allocations come from `gpa` and are released before
+/// returning. The fixed scratch in `fixed_workspace` and the TAR reader's
+/// live header allocations are charged to the budget's workspace while the
+/// call runs; entry names retained for collision and hard-link checks are
+/// charged to the index budget instead. Each concurrent extraction has its
+/// own scratch, so N concurrent calls use N times that workspace.
+///
+/// The destination is untouched on `error.UnsafeEntry`, `error.Corrupt`,
+/// `error.Truncated`, `error.Collision`, `error.LimitExceeded`,
+/// `error.Canceled`, `error.Unsupported` or a failure of `source`: nothing is
+/// published until the whole archive has been read and validated. A fresh
 /// destination is published by one rename, and a fault after that rename
 /// leaves the complete new tree. An existing directory is merged entry by
 /// entry, so a fault during a `.replace` merge can leave earlier entries
-/// published. `options.budget` must outlive the call and may be reused for a
+/// published. `request.budget` must outlive the call and may be reused for a
 /// later extraction after its counters are reset by the caller.
-pub fn extract(io: Io, gpa: Allocator, options: Options) Error!Report {
-    var plain_input: Io.Reader = .fixed(options.archive);
+pub fn extractFrom(io: Io, gpa: Allocator, request: Request, source: *Io.Reader) Error!Report {
+    request.budget.chargeWorkspace(fixed_workspace) catch |err| return mapError(request.budget, err, null);
+    defer request.budget.releaseWorkspace(fixed_workspace);
+    var source_buffer: [source_buffer_len]u8 = undefined;
+    var buffered: Buffered = undefined;
     var decoder_storage: gzip.Reader = undefined;
     var decoder_buffer: gzip.Reader.Buffer = undefined;
-    const decoded: *Io.Reader = if (options.compression == .gzip) blk: {
-        decoder_storage = gzip.Reader.init(&plain_input, &decoder_buffer);
+    const decoded: *Io.Reader = if (request.compression == .gzip) blk: {
+        const input: *Io.Reader = if (source.buffer.len < gzip_source_min) input: {
+            Buffered.init(&buffered, source, &source_buffer);
+            break :input &buffered.iface;
+        } else source;
+        decoder_storage = gzip.Reader.init(input, &decoder_buffer);
         break :blk &decoder_storage.reader;
-    } else &plain_input;
-    const decoder: ?*const gzip.Reader = if (options.compression == .gzip) &decoder_storage else null;
-    return extractInner(io, gpa, options, decoded) catch |err| return mapError(options.budget, err, decoder);
+    } else source;
+    const decoder: ?*const gzip.Reader = if (request.compression == .gzip) &decoder_storage else null;
+    return extractInner(io, gpa, request, decoded) catch |err| return mapError(request.budget, err, decoder);
 }
 
-fn extractInner(io: Io, gpa: Allocator, options: Options, decoded: *Io.Reader) !Report {
+fn extractInner(io: Io, gpa: Allocator, options: Request, decoded: *Io.Reader) !Report {
     try options.budget.checkpoint();
     var arena = std.heap.ArenaAllocator.init(gpa);
     defer arena.deinit();
@@ -206,8 +340,9 @@ fn extractInner(io: Io, gpa: Allocator, options: Options, decoded: *Io.Reader) !
 
     var metered: Metered = undefined;
     Metered.init(&metered, decoded, options.budget);
-    var tar_buffer: [64 * 1024]u8 = undefined;
-    var reader = TarReader.init(arena_alloc, &metered.iface, &tar_buffer, .{});
+    var tar_buffer: [tar_buffer_len]u8 = undefined;
+    var charged: Charged = .{ .backing = gpa, .budget = options.budget };
+    var reader = TarReader.init(charged.allocator(), &metered.iface, &tar_buffer, .{});
     defer reader.deinit();
 
     var state = State{
@@ -370,7 +505,7 @@ const State = struct {
         });
         defer output.close(self.io);
 
-        var buffer: [64 * 1024]u8 = undefined;
+        var buffer: [copy_buffer_len]u8 = undefined;
         var offset: u64 = 0;
         while (true) {
             try self.budget.checkpoint();
@@ -457,7 +592,7 @@ fn readNames(io: Io, dir: Io.Dir, gpa: Allocator) ![][]u8 {
     return names.toOwnedSlice(gpa);
 }
 
-fn publishMerged(io: Io, options: Options, destination: Root, stage: Root, gpa: Allocator) !void {
+fn publishMerged(io: Io, options: Request, destination: Root, stage: Root, gpa: Allocator) !void {
     const dest_dir: Io.Dir = .{ .handle = destination.fd };
     const stage_dir: Io.Dir = .{ .handle = stage.fd };
     if (options.policy.collision == .refuse) try checkConflicts(io, dest_dir, stage_dir, gpa, 0);

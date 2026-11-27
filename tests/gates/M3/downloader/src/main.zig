@@ -143,6 +143,7 @@ const ServerApp = struct {
     payload: []const u8,
     cancelled: []const u8,
     big: []const u8,
+    tampered: []const u8,
 
     fn handler(self: *ServerApp) Handler {
         return .{ .ptr = self, .vtable = &.{
@@ -162,6 +163,8 @@ const ServerApp = struct {
             app.cancelled
         else if (std.mem.endsWith(u8, path, "/big"))
             app.big
+        else if (std.mem.endsWith(u8, path, "/tampered"))
+            app.tampered
         else
             return error.UnknownTarget;
         try exchange.respond(.{
@@ -628,7 +631,10 @@ fn runPooledTransfer(
     payload: []const u8,
     cancelled_bytes: []const u8,
     big: []const u8,
+    tampered: []const u8,
     bundle: *const std.crypto.Certificate.Bundle,
+    root: rootfs.Root,
+    expected_hash: *const [32]u8,
 ) ![]u8 {
     var listener = try listen_address.listen(io, .{ .mode = .stream, .reuse_address = true });
     var listener_open = true;
@@ -642,7 +648,7 @@ fn runPooledTransfer(
         .listener = &listener,
         .cert = try decodeBase64(&cert_buffer, h2_cert_b64),
         .scalar = try decodeBase64Scalar(h2_scalar_b64),
-        .app = .{ .payload = payload, .cancelled = cancelled_bytes, .big = big },
+        .app = .{ .payload = payload, .cancelled = cancelled_bytes, .big = big, .tampered = tampered },
     };
     defer {
         if (!cleanup_done) {
@@ -683,6 +689,8 @@ fn runPooledTransfer(
     const payload_text = try std.fmt.bufPrint(&payload_url, "https://{s}:{d}/payload", .{ h2_host, address.getPort() });
     var big_url: [160]u8 = undefined;
     const big_text = try std.fmt.bufPrint(&big_url, "https://{s}:{d}/big", .{ h2_host, address.getPort() });
+    var tampered_url: [160]u8 = undefined;
+    const tampered_text = try std.fmt.bufPrint(&tampered_url, "https://{s}:{d}/tampered", .{ h2_host, address.getPort() });
 
     const exchange = runOverlapStage(
         allocator,
@@ -693,8 +701,11 @@ fn runPooledTransfer(
         bundle,
         payload_text,
         big_text,
+        tampered_text,
         payload,
         big,
+        root,
+        expected_hash,
     );
     // The pool releases the h2 connection before the server stops accepting,
     // so each worker can finish on every path, including an early return.
@@ -727,8 +738,11 @@ fn runOverlapStage(
     bundle: *const std.crypto.Certificate.Bundle,
     payload_text: []const u8,
     big_text: []const u8,
+    tampered_text: []const u8,
     payload: []const u8,
     big: []const u8,
+    root: rootfs.Root,
+    expected_hash: *const [32]u8,
 ) ![]u8 {
     var first = try openBody(pool, payload_text, address);
     const first_body = try readAll(allocator, first.body);
@@ -774,6 +788,10 @@ fn runOverlapStage(
     // one connection after the other stream was reset mid-body.
     const stats = pool.stats();
     if (stats.dials != 1 or stats.shared_muxes != 1 or stats.origins != 1) return error.PoolNotShared;
+
+    try streamedExtraction(allocator, io, pool, address, payload_text, tampered_text, payload, root, expected_hash);
+    const reused = pool.stats();
+    if (reused.dials != 1 or reused.shared_muxes != 1) return error.PoolNotShared;
 
     // The chain presented by this same peer is admitted and identity-bound.
     // A second connection is only used to observe the DER chain from the wire;
@@ -939,6 +957,122 @@ fn expectNoStaging(io: Io, root: rootfs.Root) !void {
     }
 }
 
+/// Hashes a body as it is read and refuses its last byte when the digest
+/// differs, so a consumer that only publishes after its source ends cleanly
+/// never publishes a body that fails the check.
+const Verified = struct {
+    iface: Io.Reader,
+    inner: *Io.Reader,
+    sha: std.crypto.hash.sha2.Sha256 = .init(.{}),
+    seen: usize = 0,
+    expected_len: usize,
+    expected: *const [32]u8,
+    mismatch: bool = false,
+
+    fn init(self: *Verified, inner: *Io.Reader, expected_len: usize, expected: *const [32]u8) void {
+        self.* = .{
+            .iface = .{ .vtable = &.{ .stream = stream }, .buffer = &.{}, .seek = 0, .end = 0 },
+            .inner = inner,
+            .expected_len = expected_len,
+            .expected = expected,
+        };
+    }
+
+    fn stream(reader: *Io.Reader, writer: *Io.Writer, limit: Io.Limit) Io.Reader.StreamError!usize {
+        const self: *Verified = @alignCast(@fieldParentPtr("iface", reader));
+        var chunk: [4096]u8 = undefined;
+        var into: Io.Writer = .fixed(limit.slice(&chunk));
+        _ = self.inner.stream(&into, .unlimited) catch |err| switch (err) {
+            error.WriteFailed => {},
+            else => |other| return other,
+        };
+        const got = into.buffered();
+        self.sha.update(got);
+        self.seen += got.len;
+        if (self.seen > self.expected_len) {
+            self.mismatch = true;
+            return error.ReadFailed;
+        }
+        if (self.seen == self.expected_len) {
+            var actual: [32]u8 = undefined;
+            self.sha.final(&actual);
+            if (!std.mem.eql(u8, &actual, self.expected)) {
+                self.mismatch = true;
+                return error.ReadFailed;
+            }
+        }
+        try writer.writeAll(got);
+        return got.len;
+    }
+};
+
+/// Streams two h2 bodies on the pooled connection through a verifying hasher
+/// straight into `extract.extractFrom`: nothing holds a whole body. The good
+/// body publishes `streamed`; the tampered one, whose gzip header MTIME is
+/// flipped so its CRC still matches, fails the digest on its last byte and
+/// publishes nothing. Its stream is abandoned and the connection keeps
+/// serving.
+fn streamedExtraction(
+    allocator: std.mem.Allocator,
+    io: Io,
+    pool: *Pool,
+    address: Io.net.IpAddress,
+    payload_text: []const u8,
+    tampered_text: []const u8,
+    payload: []const u8,
+    root: rootfs.Root,
+    expected_hash: *const [32]u8,
+) !void {
+    {
+        var response = try openBody(pool, payload_text, address);
+        var verified: Verified = undefined;
+        verified.init(response.body.reader, payload.len, expected_hash);
+        var budget = extract.budget.Budget.init(.{}, null);
+        const report = extract.extractFrom(io, allocator, .{
+            .root = root,
+            .destination = "streamed",
+            .compression = .gzip,
+            .budget = &budget,
+        }, &verified.iface) catch |err| {
+            response.body.abort();
+            return err;
+        };
+        response.body.close();
+        if (report.entries != 3 or report.files != 2) return error.ReportMismatch;
+        if (verified.seen != payload.len or verified.mismatch) return error.StreamedHashMismatch;
+        const manifest_path = try std.fs.path.join(allocator, &.{ "streamed", manifest_name });
+        defer allocator.free(manifest_path);
+        const manifest = try root.readAlloc(io, allocator, manifest_path, 4096);
+        defer allocator.free(manifest);
+        try expectStrings(manifest_bytes, manifest);
+    }
+    {
+        var response = try openBody(pool, tampered_text, address);
+        var verified: Verified = undefined;
+        verified.init(response.body.reader, payload.len, expected_hash);
+        var budget = extract.budget.Budget.init(.{}, null);
+        const outcome = extract.extractFrom(io, allocator, .{
+            .root = root,
+            .destination = "streamed-tampered",
+            .compression = .gzip,
+            .budget = &budget,
+        }, &verified.iface);
+        response.body.abort();
+        if (outcome) |_| return error.TamperedPublished else |err| switch (err) {
+            error.Corrupt, error.IoFailed => {},
+            else => return err,
+        }
+        if (!verified.mismatch) return error.HashCheckIgnored;
+        if (root.exists(io, "streamed-tampered")) return error.PartialPublication;
+        try expectNoStaging(io, root);
+    }
+    var again = try openBody(pool, payload_text, address);
+    const body = try readAll(allocator, again.body);
+    defer allocator.free(body);
+    again.body.close();
+    try expectStrings(payload, body);
+}
+
 fn expectPartialExtractionCleanup(
     io: Io,
     allocator: std.mem.Allocator,
@@ -1028,6 +1162,10 @@ pub fn main(init: std.process.Init) !void {
     const listen_address: Io.net.IpAddress = try .parseLiteral("127.0.0.1:0");
     const cancelled_bytes = "stream reset on one h2 stream\n";
 
+    const tampered_payload = try allocator.dupe(u8, payload);
+    defer allocator.free(tampered_payload);
+    tampered_payload[4] ^= 0x01;
+
     const downloaded = try runPooledTransfer(
         allocator,
         net_io,
@@ -1038,7 +1176,10 @@ pub fn main(init: std.process.Init) !void {
         payload,
         cancelled_bytes,
         big,
+        tampered_payload,
         &bundle,
+        root,
+        &expected_hash,
     );
     defer allocator.free(downloaded);
     try verifyHash(downloaded, &expected_hash);

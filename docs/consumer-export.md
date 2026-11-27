@@ -190,6 +190,10 @@ consumer under `tests/gates/M2/unpacker` imports only `archive`, `compress`,
 - a budget refusal, a corrupt TAR trailer, a corrupt gzip trailer, cancellation
   before extraction and cancellation at staging checkpoints all fail without
   publishing a destination or leaving a stage behind.
+- `extract.extractFrom` reads the TAR from an unbuffered short-read source
+  that withholds the later entries until the manifest is staged, the same
+  TAR with a corrupt trailer fails after entries were staged without
+  publishing, and the gzip member extracts from the same kind of source.
 
 It prints exactly one success line in each fresh and relocated run.
 `./scripts/gate.sh M3` (or `./zig build gate-m3`) uses the same snapshot,
@@ -222,6 +226,12 @@ modules:
   computed digest and refuses a flipped byte; `compress` decodes it, `archive`
   built it, and `extract` publishes it into a rooted `rootfs` destination whose
   bytes are read back.
+- Two further h2 bodies on the pooled connection stream through a hashing
+  reader straight into `extract.extractFrom`, with no whole-body buffer. The
+  digest is checked when the last body byte is delivered, so a body whose
+  gzip header MTIME was flipped (its CRC still matches) fails before
+  publication, its stream is abandoned, and a later request still reuses the
+  one dial.
 
 BPOZ-11's native crypto production sign-off is explicitly outside this gate.
 The consumer prints exactly one success line in the fresh and relocated runs.

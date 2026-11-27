@@ -39,15 +39,6 @@ Next: 96
 - **Fix with:** root-cause
 - **Effort:** M
 
-### BPOZ-93 · P2 · Extraction accepts only an in-memory archive and leaves its workspace limit uncharged
-
-- **Area:** Bun supplement: bounded composition
-- **Where:** libs/extract/src/extractor.zig:42-121; libs/extract/src/budget.zig:15
-- **Problem:** extract.extract takes archive: []const u8 although its inner path is reader-based. XSH extracts from Path, Bytes and Stream[Bytes] inputs incrementally, so a path or process-stream archive must be read wholly into memory first. Limits.workspace_bytes is documented as reserved and is never charged.
-- **Recommendation:** Expose a reader-based entry point with the slice API as a wrapper, charge the extraction fixed scratch against workspace_bytes without rejecting default calls, and extend the M2 and M3 consumers with an incremental source, short reads, a late corrupt trailer and cancellation.
-- **Fix with:** none
-- **Effort:** M
-
 ### BPOZ-95 · P2 · Add an optional SQLite library on the official amalgamation
 
 - **Area:** Bun supplement: SQLite

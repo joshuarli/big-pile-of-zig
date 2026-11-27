@@ -51,7 +51,7 @@ pub fn build(b: *std.Build) !void {
         .{ .name = "zio", .module = zio.module("zio") },
         .{ .name = "contract", .module = contract },
     };
-    for ([_][]const u8{ "tests/fault_test.zig", "tests/xsh_contract.zig" }) |file| {
+    for ([_][]const u8{ "tests/fault_test.zig", "tests/xsh_contract.zig", "tests/stream_test.zig" }) |file| {
         const t = b.addTest(.{
             .root_module = b.createModule(.{
                 .root_source_file = b.path(file),
