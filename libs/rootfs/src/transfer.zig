@@ -182,9 +182,81 @@ pub const CopyMethod = enum { clone, native, buffered };
 pub const CopyStats = struct {
     method: CopyMethod = .buffered,
     logical_bytes: u64 = 0,
+    /// Data bytes written, by either path; `kernel_bytes` of them were
+    /// copied by the kernel.
     streamed_bytes: u64 = 0,
+    kernel_bytes: u64 = 0,
     hole_bytes: u64 = 0,
 };
+
+/// One kernel copy of at most `len` bytes from `source` at `source_offset`
+/// to `dest` at `dest_offset`. It must not use or move either file position.
+pub const KernelCopy = *const fn (source: std.posix.fd_t, source_offset: u64, dest: std.posix.fd_t, dest_offset: u64, len: usize) KernelCopyResult;
+
+pub const KernelCopyError = error{ InputOutput, NoSpaceLeft, DiskQuota, FileTooBig, FileBusy, SystemResources, Unexpected };
+
+pub const KernelCopyResult = union(enum) {
+    /// Bytes copied. Zero before the requested end ends kernel copying for
+    /// this transfer; the buffered path then decides whether the source is
+    /// short.
+    copied: usize,
+    /// The kernel refuses this descriptor pair or filesystem. The transfer
+    /// continues buffered from the same offset; other transfers still try
+    /// the kernel. The buffered path repeats the same positional writes, so
+    /// a refusal that hides a real error is reported by that path.
+    unsupported,
+    failed: KernelCopyError,
+};
+
+pub const CopyOptions = struct {
+    /// `null` copies every data extent through the caller's scratch buffer.
+    kernel_copy: ?KernelCopy = default_kernel_copy,
+};
+
+/// Linux copies data extents with `copy_file_range`; other targets have no
+/// offset-preserving descriptor copy and use the buffered path.
+pub const default_kernel_copy: ?KernelCopy = if (builtin.os.tag == .linux) copyFileRange else null;
+
+/// The largest single kernel copy. Cancellation is checked between calls; a
+/// call in progress is not interrupted.
+pub const kernel_copy_chunk: usize = 8 * 1024 * 1024;
+
+/// Set once `copy_file_range` reports ENOSYS: the running kernel lacks it,
+/// for every transfer.
+var copy_file_range_absent: std.atomic.Value(bool) = .init(false);
+
+pub fn copyFileRange(source: std.posix.fd_t, source_offset: u64, dest: std.posix.fd_t, dest_offset: u64, len: usize) KernelCopyResult {
+    if (builtin.os.tag != .linux) return .unsupported;
+    if (copy_file_range_absent.load(.monotonic)) return .unsupported;
+    const linux = std.os.linux;
+    var in_offset: i64 = std.math.cast(i64, source_offset) orelse return .unsupported;
+    var out_offset: i64 = std.math.cast(i64, dest_offset) orelse return .unsupported;
+    while (true) {
+        const rc = linux.copy_file_range(source, &in_offset, dest, &out_offset, len, 0);
+        const errno = linux.errno(rc);
+        if (errno == .SUCCESS) return .{ .copied = rc };
+        if (errno == .INTR) continue;
+        if (errno == .NOSYS) copy_file_range_absent.store(true, .monotonic);
+        return classifyCopyFileRange(errno);
+    }
+}
+
+/// Maps a `copy_file_range` errno. A refusal tied to the descriptors, the
+/// filesystem pair or a sandbox's syscall filter falls back; an error the
+/// data path itself reports fails the transfer.
+pub fn classifyCopyFileRange(errno: std.posix.E) KernelCopyResult {
+    return switch (errno) {
+        .XDEV, .INVAL, .OPNOTSUPP, .BADF, .PERM, .NOSYS => .unsupported,
+        .IO => .{ .failed = error.InputOutput },
+        .NOSPC => .{ .failed = error.NoSpaceLeft },
+        .DQUOT => .{ .failed = error.DiskQuota },
+        .FBIG, .OVERFLOW => .{ .failed = error.FileTooBig },
+        .TXTBSY => .{ .failed = error.FileBusy },
+        .NOMEM => .{ .failed = error.SystemResources },
+        else => .{ .failed = error.Unexpected },
+    };
+}
+
 
 pub const Progress = struct {
     discovered_files: u64 = 0,
@@ -215,9 +287,7 @@ fn holesOf(allocator: std.mem.Allocator, io: Io, fd: std.posix.fd_t, size: u64) 
     return sparse.capture(allocator, fd, size);
 }
 
-/// Copies exactly `length` logical bytes. Holes found through SEEK_HOLE are
-/// left unwritten and counted; a source shorter than `length` fails with
-/// `error.Unexpected`, and cancellation is polled before every transfer.
+/// Copies exactly `length` logical bytes with the default `CopyOptions`.
 pub fn copyData(
     allocator: std.mem.Allocator,
     io: Io,
@@ -226,6 +296,27 @@ pub fn copyData(
     length: u64,
     scratch: []u8,
     cancellation: *const Cancellation,
+) !CopyStats {
+    return copyDataWith(allocator, io, source, dest, length, scratch, cancellation, .{});
+}
+
+/// Copies exactly `length` logical bytes between two already-open
+/// descriptors at explicit offsets; neither file position moves. Holes found
+/// through SEEK_HOLE are left unwritten and counted. Each data extent is
+/// copied by `options.kernel_copy` while it makes progress, then through
+/// `scratch` from the offset it reached. A source shorter than `length`
+/// fails with `error.Unexpected`, and cancellation is polled before every
+/// read, write or kernel copy. On failure the destination holds the bytes
+/// written so far.
+pub fn copyDataWith(
+    allocator: std.mem.Allocator,
+    io: Io,
+    source: std.posix.fd_t,
+    dest: std.posix.fd_t,
+    length: u64,
+    scratch: []u8,
+    cancellation: *const Cancellation,
+    options: CopyOptions,
 ) !CopyStats {
     if (scratch.len == 0) return error.BadBuffer;
     try cancellation.check();
@@ -236,15 +327,16 @@ pub fn copyData(
     const src_file = file(source);
     const dst_file = file(dest);
     var stats: CopyStats = .{ .logical_bytes = length, .method = .native };
+    var kernel = options.kernel_copy;
     var cursor: u64 = 0;
     for (holes) |hole| {
         try cancellation.check();
-        if (hole.offset > cursor) try copyRange(io, src_file, dst_file, cursor, hole.offset, scratch, cancellation, &stats);
+        if (hole.offset > cursor) try copyRange(io, src_file, dst_file, cursor, hole.offset, scratch, cancellation, &stats, &kernel);
         const end = @min(hole.offset + hole.length, length);
         stats.hole_bytes += end - hole.offset;
         cursor = end;
     }
-    if (cursor < length) try copyRange(io, src_file, dst_file, cursor, length, scratch, cancellation, &stats);
+    if (cursor < length) try copyRange(io, src_file, dst_file, cursor, length, scratch, cancellation, &stats, &kernel);
     if ((try dst_file.stat(io)).size < length) try dst_file.setLength(io, length);
     return stats;
 }
@@ -258,10 +350,28 @@ fn copyRange(
     scratch: []u8,
     cancellation: *const Cancellation,
     stats: *CopyStats,
+    kernel: *?KernelCopy,
 ) !void {
     var offset = start;
     while (offset < end) {
         try cancellation.check();
+        if (kernel.*) |copy| {
+            const len: usize = @intCast(@min(end - offset, kernel_copy_chunk));
+            switch (copy(source.handle, offset, dest.handle, offset, len)) {
+                .copied => |count| {
+                    if (count == 0 or count > len) {
+                        kernel.* = null;
+                        continue;
+                    }
+                    stats.streamed_bytes += count;
+                    stats.kernel_bytes += count;
+                    offset += count;
+                },
+                .unsupported => kernel.* = null,
+                .failed => |err| return err,
+            }
+            continue;
+        }
         const want: usize = @intCast(@min(end - offset, scratch.len));
         const got = try source.readPositional(io, &.{scratch[0..want]}, offset);
         if (got == 0) return error.Unexpected;

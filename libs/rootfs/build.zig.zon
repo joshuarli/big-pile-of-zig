@@ -12,6 +12,7 @@
         "build.zig.zon",
         "src",
         "tests",
+        "bench",
         "README.md",
         "LICENSE",
     },

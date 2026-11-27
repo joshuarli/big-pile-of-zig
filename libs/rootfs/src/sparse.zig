@@ -30,9 +30,13 @@ pub fn holesFromAllocated(allocator: std.mem.Allocator, size: u64, ranges: []con
 
 /// Reads allocated extents from `fd` with SEEK_HOLE/SEEK_DATA. A filesystem
 /// that does not report holes returns an empty slice rather than an error.
+/// The probes move the file position; it is restored before returning.
 pub fn capture(allocator: std.mem.Allocator, fd: std.posix.fd_t, size: u64) ![]const metadata.Hole {
     if (size == 0) return &.{};
     if (size > std.math.maxInt(i64)) return error.InvalidExtents;
+    const position = std.c.lseek(fd, 0, std.c.SEEK.CUR);
+    if (position < 0) return error.ExtentReadFailed;
+    defer _ = std.c.lseek(fd, position, std.c.SEEK.SET);
     var holes: std.ArrayListUnmanaged(metadata.Hole) = .empty;
     errdefer holes.deinit(allocator);
     var cursor: u64 = 0;

@@ -505,3 +505,244 @@ test {
     _ = zio;
     _ = shakedown;
 }
+
+/// A kernel copy double that moves bytes with positional reads and writes,
+/// copies at most `step` per call and at most `budget` in total, then
+/// returns `after`. Tests run one at a time in this binary, so it is global.
+const FakeKernel = struct {
+    var step: usize = 40_000;
+    var budget: u64 = 0;
+    var after: transfer.KernelCopyResult = .unsupported;
+    var effect_before_failure: usize = 0;
+    var cancel_after_first: ?*transfer.Cancellation = null;
+    var calls: usize = 0;
+    var copied: u64 = 0;
+
+    fn reset(total: u64, then: transfer.KernelCopyResult) void {
+        step = 40_000;
+        budget = total;
+        after = then;
+        effect_before_failure = 0;
+        cancel_after_first = null;
+        calls = 0;
+        copied = 0;
+    }
+
+    fn copy(source: std.posix.fd_t, source_offset: u64, dest: std.posix.fd_t, dest_offset: u64, len: usize) transfer.KernelCopyResult {
+        calls += 1;
+        defer if (calls == 1) if (cancel_after_first) |cancellation| cancellation.cancel();
+        if (copied >= budget) {
+            if (after == .failed and effect_before_failure != 0) {
+                var buffer: [4096]u8 = undefined;
+                const n = @min(effect_before_failure, buffer.len, len);
+                const got = readAt(source, buffer[0..n], source_offset) catch return .{ .failed = error.InputOutput };
+                _ = writeAt(dest, buffer[0..got], dest_offset) catch return .{ .failed = error.InputOutput };
+            }
+            return after;
+        }
+        const want: usize = @intCast(@min(len, step, budget - copied));
+        var buffer: [40_000]u8 = undefined;
+        const got = readAt(source, buffer[0..@min(want, buffer.len)], source_offset) catch return .{ .failed = error.InputOutput };
+        var written: usize = 0;
+        while (written < got) written += writeAt(dest, buffer[written..got], dest_offset + written) catch return .{ .failed = error.InputOutput };
+        copied += got;
+        return .{ .copied = got };
+    }
+};
+
+fn readAt(fd: std.posix.fd_t, buffer: []u8, offset: u64) !usize {
+    const n = std.c.pread(fd, buffer.ptr, buffer.len, @intCast(offset));
+    if (n < 0) return error.InputOutput;
+    return @intCast(n);
+}
+
+fn writeAt(fd: std.posix.fd_t, bytes: []const u8, offset: u64) !usize {
+    const n = std.c.pwrite(fd, bytes.ptr, bytes.len, @intCast(offset));
+    if (n < 0) return error.InputOutput;
+    return @intCast(n);
+}
+
+fn patterned(allocator: std.mem.Allocator, len: usize) ![]u8 {
+    const bytes = try allocator.alloc(u8, len);
+    for (bytes, 0..) |*byte, index| byte.* = @truncate(index *% 151 +% index / 4099);
+    return bytes;
+}
+
+fn position(fd: std.posix.fd_t) i64 {
+    return std.c.lseek(fd, 0, std.c.SEEK.CUR);
+}
+
+test "kernel copy progress followed by a pair-specific refusal resumes buffered at the same offset" {
+    const allocator = testing.allocator;
+    const io = testing.io;
+    var holder = try Holder.init(allocator);
+    defer holder.deinit(allocator);
+    const bytes = try patterned(allocator, 300_000);
+    defer allocator.free(bytes);
+    try holder.root.write(io, "src", bytes, 0o600);
+    var source = try holder.root.openFile("src");
+    defer source.close(io);
+
+    var cancel: transfer.Cancellation = .{};
+    var scratch: [4096]u8 = undefined;
+    for ([_][]const u8{ "first", "second" }) |name| {
+        FakeKernel.reset(100_000, .unsupported);
+        var dest = try holder.root.createFile(name, true, 0o600);
+        defer dest.close(io);
+        const stats = try transfer.copyDataWith(allocator, io, source.handle, dest.handle, bytes.len, &scratch, &cancel, .{ .kernel_copy = FakeKernel.copy });
+        try testing.expectEqual(@as(u64, 100_000), stats.kernel_bytes);
+        try testing.expectEqual(@as(u64, bytes.len), stats.streamed_bytes);
+        try testing.expectEqual(@as(usize, 4), FakeKernel.calls);
+        const copied = try contents(allocator, io, holder.root, name);
+        defer allocator.free(copied);
+        try testing.expectEqualSlices(u8, bytes, copied);
+        try testing.expectEqual(@as(i64, 0), position(source.handle));
+        try testing.expectEqual(@as(i64, 0), position(dest.handle));
+    }
+}
+
+test "a kernel copy failure after its effect fails the transfer with the partial bytes in place" {
+    const allocator = testing.allocator;
+    const io = testing.io;
+    var holder = try Holder.init(allocator);
+    defer holder.deinit(allocator);
+    const bytes = try patterned(allocator, 200_000);
+    defer allocator.free(bytes);
+    try holder.root.write(io, "src", bytes, 0o600);
+    var source = try holder.root.openFile("src");
+    defer source.close(io);
+    var dest = try holder.root.createFile("dest", true, 0o600);
+    defer dest.close(io);
+
+    FakeKernel.reset(80_000, .{ .failed = error.NoSpaceLeft });
+    FakeKernel.effect_before_failure = 4096;
+    var cancel: transfer.Cancellation = .{};
+    var scratch: [4096]u8 = undefined;
+    try testing.expectError(error.NoSpaceLeft, transfer.copyDataWith(allocator, io, source.handle, dest.handle, bytes.len, &scratch, &cancel, .{ .kernel_copy = FakeKernel.copy }));
+    const partial = try contents(allocator, io, holder.root, "dest");
+    defer allocator.free(partial);
+    try testing.expectEqual(@as(usize, 80_000 + 4096), partial.len);
+    try testing.expectEqualSlices(u8, bytes[0..partial.len], partial);
+}
+
+test "a kernel copy that stops early hands the short-source check to the buffered path" {
+    const allocator = testing.allocator;
+    const io = testing.io;
+    var holder = try Holder.init(allocator);
+    defer holder.deinit(allocator);
+    const bytes = try patterned(allocator, 50_000);
+    defer allocator.free(bytes);
+    try holder.root.write(io, "src", bytes, 0o600);
+    var source = try holder.root.openFile("src");
+    defer source.close(io);
+    var cancel: transfer.Cancellation = .{};
+    var scratch: [4096]u8 = undefined;
+
+    FakeKernel.reset(10_000, .{ .copied = 0 });
+    var whole = try holder.root.createFile("whole", true, 0o600);
+    defer whole.close(io);
+    const stats = try transfer.copyDataWith(allocator, io, source.handle, whole.handle, bytes.len, &scratch, &cancel, .{ .kernel_copy = FakeKernel.copy });
+    try testing.expectEqual(@as(u64, 10_000), stats.kernel_bytes);
+    const copied = try contents(allocator, io, holder.root, "whole");
+    defer allocator.free(copied);
+    try testing.expectEqualSlices(u8, bytes, copied);
+
+    FakeKernel.reset(10_000, .{ .copied = 0 });
+    var long = try holder.root.createFile("long", true, 0o600);
+    defer long.close(io);
+    var shrink = try (Io.Dir{ .handle = holder.root.fd }).openFile(io, "src", .{ .mode = .write_only });
+    try shrink.setLength(io, 30_000);
+    shrink.close(io);
+    try testing.expectError(error.Unexpected, transfer.copyDataWith(allocator, io, source.handle, long.handle, 30_001, &scratch, &cancel, .{ .kernel_copy = FakeKernel.copy }));
+}
+
+test "cancellation is checked between kernel copies" {
+    const allocator = testing.allocator;
+    const io = testing.io;
+    var holder = try Holder.init(allocator);
+    defer holder.deinit(allocator);
+    const bytes = try patterned(allocator, 200_000);
+    defer allocator.free(bytes);
+    try holder.root.write(io, "src", bytes, 0o600);
+    var source = try holder.root.openFile("src");
+    defer source.close(io);
+    var dest = try holder.root.createFile("dest", true, 0o600);
+    defer dest.close(io);
+
+    var cancel: transfer.Cancellation = .{};
+    FakeKernel.reset(bytes.len, .unsupported);
+    FakeKernel.cancel_after_first = &cancel;
+    var scratch: [4096]u8 = undefined;
+    try testing.expectError(error.Canceled, transfer.copyDataWith(allocator, io, source.handle, dest.handle, bytes.len, &scratch, &cancel, .{ .kernel_copy = FakeKernel.copy }));
+    try testing.expectEqual(@as(usize, 1), FakeKernel.calls);
+}
+
+test "copy_file_range refusals fall back and data-path errors fail" {
+    for ([_]std.posix.E{ .XDEV, .INVAL, .OPNOTSUPP, .BADF, .PERM, .NOSYS }) |errno| {
+        try testing.expectEqual(transfer.KernelCopyResult.unsupported, transfer.classifyCopyFileRange(errno));
+    }
+    try testing.expectEqual(transfer.KernelCopyResult{ .failed = error.InputOutput }, transfer.classifyCopyFileRange(.IO));
+    try testing.expectEqual(transfer.KernelCopyResult{ .failed = error.NoSpaceLeft }, transfer.classifyCopyFileRange(.NOSPC));
+    try testing.expectEqual(transfer.KernelCopyResult{ .failed = error.DiskQuota }, transfer.classifyCopyFileRange(.DQUOT));
+    try testing.expectEqual(transfer.KernelCopyResult{ .failed = error.FileTooBig }, transfer.classifyCopyFileRange(.FBIG));
+    try testing.expectEqual(transfer.KernelCopyResult{ .failed = error.FileBusy }, transfer.classifyCopyFileRange(.TXTBSY));
+}
+
+test "the default data path copies sparse extents at explicit offsets without moving file positions" {
+    const allocator = testing.allocator;
+    const io = testing.io;
+    var holder = try Holder.init(allocator);
+    defer holder.deinit(allocator);
+
+    const size: u64 = 32 * 1024 * 1024;
+    const extent = try patterned(allocator, 3 * 1024 * 1024 + 17);
+    defer allocator.free(extent);
+    try holder.root.write(io, "sparse", "", 0o600);
+    var writer = try holder.root.createFile("sparse", true, 0o600);
+    try writer.writePositionalAll(io, extent, 0);
+    try writer.writePositionalAll(io, extent, 16 * 1024 * 1024);
+    try writer.setLength(io, size);
+    writer.close(io);
+
+    var source = try holder.root.openFile("sparse");
+    defer source.close(io);
+    var cancel: transfer.Cancellation = .{};
+    var scratch: [transfer.buffer_bytes]u8 = undefined;
+    for ([_]struct { name: []const u8, options: transfer.CopyOptions }{
+        .{ .name = "default", .options = .{} },
+        .{ .name = "buffered", .options = .{ .kernel_copy = null } },
+    }) |case| {
+        var dest = try holder.root.createFile(case.name, true, 0o600);
+        defer dest.close(io);
+        _ = std.c.lseek(source.handle, 7, std.c.SEEK.SET);
+        _ = std.c.lseek(dest.handle, 11, std.c.SEEK.SET);
+        const stats = try transfer.copyDataWith(allocator, io, source.handle, dest.handle, size, &scratch, &cancel, case.options);
+        try testing.expectEqual(@as(i64, 7), position(source.handle));
+        try testing.expectEqual(@as(i64, 11), position(dest.handle));
+        try testing.expectEqual(size, stats.streamed_bytes + stats.hole_bytes);
+        if (case.options.kernel_copy == null or transfer.default_kernel_copy == null) {
+            try testing.expectEqual(@as(u64, 0), stats.kernel_bytes);
+        }
+        std.debug.print("rootfs copy {s}: {d} kernel bytes of {d} streamed, {d} hole bytes\n", .{ case.name, stats.kernel_bytes, stats.streamed_bytes, stats.hole_bytes });
+
+        try testing.expectEqual(size, (try dest.stat(io)).size);
+        if (stats.hole_bytes != 0) {
+            const source_holes = try sparse.capture(allocator, source.handle, size);
+            defer allocator.free(@constCast(source_holes));
+            const dest_holes = try sparse.capture(allocator, dest.handle, size);
+            defer allocator.free(@constCast(dest_holes));
+            try testing.expectEqual(source_holes.len, dest_holes.len);
+        }
+
+        var readback = try holder.root.openFile(case.name);
+        defer readback.close(io);
+        var left: [4096]u8 = undefined;
+        var right: [4096]u8 = undefined;
+        var offset: u64 = 0;
+        while (offset < size) : (offset += left.len) {
+            const a = try readAt(source.handle, &left, offset);
+            const b = try readAt(readback.handle, &right, offset);
+            try testing.expectEqualSlices(u8, left[0..a], right[0..b]);
+        }
+    }
+}

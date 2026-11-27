@@ -65,4 +65,18 @@ pub fn build(b: *std.Build) !void {
     check_step.dependOn(&test_artifacts[2].step);
     check_step.dependOn(&test_artifacts[3].step);
     check_step.dependOn(&test_artifacts[4].step);
+
+    const bench_exe = b.addExecutable(.{
+        .name = "rootfs-copy-bench",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("bench/copy.zig"),
+            .target = target,
+            .optimize = optimize,
+            .link_libc = true,
+            .imports = &.{.{ .name = "rootfs", .module = mod }},
+        }),
+    });
+    const bench_run = b.addRunArtifact(bench_exe);
+    bench_run.has_side_effects = true;
+    b.step("bench", "Measure the default and buffered copy data paths").dependOn(&bench_run.step);
 }

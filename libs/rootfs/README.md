@@ -48,8 +48,21 @@ create and keep policies are ported from
   `portableLinux`) return caller-owned memory; `deinit`, `freeXattrs` and
   `NameList.deinit` release it with the same allocator borrowed by the call.
 - `transfer` is the tree engine over those primitives. `copyData` counts
-  logical, streamed and hole bytes, refuses a source shorter than its stated
-  length and polls cancellation between chunks. `transferTree` walks with
+  logical, streamed, kernel-copied and hole bytes, refuses a source shorter
+  than its stated length and polls cancellation between chunks. It copies
+  between the two already-open descriptors at explicit offsets and leaves
+  both file positions where the caller had them. On Linux each data extent
+  is copied with `copy_file_range`, at most 8 MiB per call, as XSH's Linux
+  copy does; a refusal tied to the descriptor pair, filesystem or a syscall
+  filter (`EXDEV`, `EINVAL`, `EOPNOTSUPP`, `EBADF`, `EPERM`) or a call that
+  makes no progress continues that one transfer through the 64 KiB buffered
+  path from the offset reached, and only `ENOSYS` stops later transfers
+  from trying. Data-path errors such as `EIO` and `ENOSPC` fail the
+  transfer. A call in progress is not interrupted by cancellation.
+  `copyDataWith` takes a `CopyOptions` whose `kernel_copy = null` forces
+  the buffered path. XSH tries a `FICLONE` reflink before
+  `copy_file_range`; this package does not, and relies on filesystems such
+  as Btrfs that reflink within `copy_file_range`. `transferTree` walks with
   confined descriptors, keeps repeated `(device, inode)` pairs as hardlinks,
   recreates symlinks and sparse files, and checks mount identity on every
   directory. `workerCount` bounds requested workers by the descriptor budget
@@ -80,6 +93,11 @@ create and keep policies are ported from
   `tests/fs_transfer` copy, tree, publication, preservation, interruption and
   policy suites, and the rest cover xattr and metadata preservation.
 - `transfer_test.zig` checks short sources, cancellation, sparse accounting,
+  kernel-copy progress followed by a pair-specific refusal, a kernel-copy
+  failure after its effect, early kernel-copy exhaustion before a short
+  source, cancellation between kernel copies, the errno classification, and
+  the default and forced-buffered paths on a sparse file with preserved file
+  positions,
   raw-byte names, hardlink groups, nested mounts, worker budgets, collision
   decisions, quarantine publication and recovery. It walks every
   `Boundary` with an injected failure and sweeps every staging and journal

@@ -84,12 +84,3 @@ Next: 96
 - **Fix with:** none
 - **Effort:** S
 
-### BPOZ-94 · P3 · Linux file copy uses only buffered positional I/O where XSH uses copy_file_range
-
-- **Area:** Bun supplement: file copy
-- **Where:** libs/rootfs/src/transfer.zig:221-276 (copyData, copyRange)
-- **Problem:** rootfs.transfer.copyData copies every data extent through a 64 KiB userspace buffer with pread and pwrite. XSH at the baseline copies Linux data extents with copy_file_range and falls back to a 64 KiB pread/pwrite loop.
-- **Recommendation:** Add a bounded per-extent copy_file_range path on Linux with explicit offsets and cancellation between calls, a per-transfer fallback that resumes at the current offset, real errors propagated, and a forced-fallback seam for tests. Measure on a Linux host.
-- **Fix with:** none
-- **Effort:** M
-
