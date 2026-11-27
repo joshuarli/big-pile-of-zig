@@ -328,9 +328,11 @@ pub const Connection = struct {
         const watch = self.watch;
         if (watch != null) c.sqlite3_progress_handler(self.db, 0, null, null);
         defer if (watch) |installed| c.sqlite3_progress_handler(self.db, progress_interval, onProgress, installed);
+        const primary_diagnostic = self.diagnostic;
         self.rollback() catch {
             self.cleanup = self.diagnostic;
         };
+        self.diagnostic = primary_diagnostic;
         return primary;
     }
 

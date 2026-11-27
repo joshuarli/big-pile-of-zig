@@ -493,7 +493,14 @@ fn collect(gpa: Allocator, io: Io, child: *Child, options: CollectOptions, input
             }
             try capture.arm(gpa, &batch, completion.index, options.max_bytes);
         }
+        // zio drops operations it cancelled when another one completed in
+        // the same wait and re-raises the cancellation later; an operation
+        // still counted but no longer in the batch was cancelled.
+        if (active > 0 and batch.submitted.head == .none and batch.pending.head == .none) return error.Canceled;
     }
+    // Pending reads target capture buffers that `take` shrinks; they must
+    // finish or be cancelled first.
+    batch.cancel(io);
     if (write_failure) |err| return err;
 
     var term: Term = undefined;

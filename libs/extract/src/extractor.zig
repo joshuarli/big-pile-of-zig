@@ -201,7 +201,10 @@ fn mapError(budget: *Budget, failure: anyerror, decoder: ?*const gzip.Reader) Er
         error.Canceled => error.Canceled,
         error.OutOfMemory => error.OutOfMemory,
         error.Invalid => error.Corrupt,
-        error.ReadFailed => if (decoder != null and decoder.?.err != null) error.Corrupt else error.IoFailed,
+        error.ReadFailed => if (decoder) |gzip_reader| switch (gzip_reader.err orelse return error.IoFailed) {
+            error.ReadFailed => error.IoFailed,
+            else => error.Corrupt,
+        } else error.IoFailed,
         else => error.IoFailed,
     };
 }

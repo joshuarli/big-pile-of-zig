@@ -300,6 +300,40 @@ test "a source failure after staged entries leaves an existing destination untou
     try testing.expect(!try hasStage(io, source.dir));
 }
 
+test "a gzip source failure after staged entries is an I/O failure, not corruption" {
+    const io = testing.io;
+    var holder = try testRoot();
+    defer holder.deinit();
+    const dir: Io.Dir = .{ .handle = holder.root.fd };
+
+    const noise = try testing.allocator.alloc(u8, 256 * 1024);
+    defer testing.allocator.free(noise);
+    var prng: std.Random.DefaultPrng = .init(0xfa11);
+    prng.random().bytes(noise);
+    const members = [_]Member{
+        .{ .name = "one", .bytes = "1111\n" },
+        .{ .name = "two", .bytes = noise },
+    };
+    const tar = try makeTar(testing.allocator, &members, &.{});
+    defer testing.allocator.free(tar);
+    const packed_bytes = try gzipPack(testing.allocator, tar);
+    defer testing.allocator.free(packed_bytes);
+
+    const gates = [_]Gate{.{ .offset = packed_bytes.len / 2, .name = "one", .size = 5 }};
+    var source: Gated = .init(io, dir, packed_bytes, &gates);
+    source.fail_at = packed_bytes.len / 2 + 1000;
+    var budget = extract.budget.Budget.init(.{}, null);
+    try testing.expectError(error.IoFailed, extract.extractFrom(io, testing.allocator, .{
+        .root = holder.root,
+        .destination = "dest",
+        .compression = .gzip,
+        .budget = &budget,
+    }, &source.interface));
+    try testing.expectEqual(gates.len, source.next_gate);
+    try testing.expectError(error.FileNotFound, dir.statFile(io, "dest", .{}));
+    try testing.expect(!try hasStage(io, dir));
+}
+
 test "cancellation raised by the source after a staged entry publishes nothing" {
     const io = testing.io;
     var holder = try testRoot();

@@ -722,6 +722,8 @@ test "the default data path copies sparse extents at explicit offsets without mo
         try testing.expectEqual(size, stats.streamed_bytes + stats.hole_bytes);
         if (case.options.kernel_copy == null or transfer.default_kernel_copy == null) {
             try testing.expectEqual(@as(u64, 0), stats.kernel_bytes);
+        } else {
+            try testing.expectEqual(stats.streamed_bytes, stats.kernel_bytes);
         }
         std.debug.print("rootfs copy {s}: {d} kernel bytes of {d} streamed, {d} hole bytes\n", .{ case.name, stats.kernel_bytes, stats.streamed_bytes, stats.hole_bytes });
 

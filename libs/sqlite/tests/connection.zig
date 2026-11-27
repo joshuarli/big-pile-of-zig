@@ -294,6 +294,27 @@ test "a cancellation flag raised by another thread ends a write and the rollback
     try testing.expectEqual(@as(i64, 1), try count(&db, "SELECT count(*) FROM t"));
 }
 
+test "abandon rolls back a transaction an interrupted query left open and keeps the primary diagnostic" {
+    var db = try Connection.openMemory(.{});
+    defer db.close() catch unreachable;
+    try db.exec("CREATE TABLE t (x)");
+    try db.begin(.immediate);
+    try db.exec("INSERT INTO t VALUES (1)");
+
+    var flag: std.atomic.Value(bool) = .init(true);
+    var watch: sqlite.Watch = .{ .io = testing.io, .cancel = &flag };
+    db.setWatch(&watch);
+    const failure = if (count(&db, endless)) |_| return error.TestUnexpectedResult else |err| err;
+    try testing.expectEqual(error.Canceled, failure);
+    try testing.expect(db.inTransaction());
+    try testing.expectEqual(error.Canceled, db.abandon(failure));
+    db.unwatch();
+    try testing.expect(!db.inTransaction());
+    try testing.expectEqual(@as(?sqlite.Diagnostic, null), db.cleanup);
+    try testing.expectEqual(sqlite.c.INTERRUPT, db.diagnostic.code & 0xff);
+    try testing.expectEqual(@as(i64, 0), try count(&db, "SELECT count(*) FROM t"));
+}
+
 test "Bun: WAL mode creates its sidecars and a reopen sees committed rows" {
     var scratch = try Scratch.init();
     defer scratch.deinit();

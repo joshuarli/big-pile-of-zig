@@ -1059,7 +1059,7 @@ fn streamedExtraction(
         }, &verified.iface);
         response.body.abort();
         if (outcome) |_| return error.TamperedPublished else |err| switch (err) {
-            error.Corrupt, error.IoFailed => {},
+            error.IoFailed => {},
             else => return err,
         }
         if (!verified.mismatch) return error.HashCheckIgnored;
