@@ -53,6 +53,7 @@
         .yaml = .{ .path = "libs/yaml" },
         .ziglint = .{ .path = "tools/ziglint" },
         .zigdoc = .{ .path = "tools/zigdoc" },
+        .zxsh = .{ .path = "apps/zxsh" },
         .docgen = .{ .path = "tools/docgen" },
         .zio = .{ .path = "vendor/zio" },
         .ucd = .{ .path = "vendor/ucd" },

@@ -1,0 +1,182 @@
+//! The arena program the parser builds. Every expression carries a dense
+//! `id` so the checker can publish facts in tables keyed by it.
+
+const Span = @import("source.zig").Span;
+
+pub const TypeExpr = struct {
+    name: []const u8,
+    span: Span,
+    args: []const *TypeExpr,
+};
+
+pub const UnaryOp = enum { neg, not };
+
+pub const BinaryOp = enum {
+    add,
+    sub,
+    mul,
+    div,
+    rem,
+    eq,
+    ne,
+    lt,
+    le,
+    gt,
+    ge,
+    @"and",
+    @"or",
+
+    pub fn text(op: BinaryOp) []const u8 {
+        return switch (op) {
+            .add => "+",
+            .sub => "-",
+            .mul => "*",
+            .div => "/",
+            .rem => "%",
+            .eq => "==",
+            .ne => "!=",
+            .lt => "<",
+            .le => "<=",
+            .gt => ">",
+            .ge => ">=",
+            .@"and" => "and",
+            .@"or" => "or",
+        };
+    }
+
+    /// Binding strength, loosest first.
+    pub fn level(op: BinaryOp) u8 {
+        return switch (op) {
+            .@"or" => 1,
+            .@"and" => 2,
+            .eq, .ne => 3,
+            .lt, .le, .gt, .ge => 4,
+            .add, .sub => 5,
+            .mul, .div, .rem => 6,
+        };
+    }
+
+    pub fn isOrdering(op: BinaryOp) bool {
+        return switch (op) {
+            .lt, .le, .gt, .ge => true,
+            else => false,
+        };
+    }
+
+    pub fn isEquality(op: BinaryOp) bool {
+        return op == .eq or op == .ne;
+    }
+
+    pub fn isLogical(op: BinaryOp) bool {
+        return op == .@"and" or op == .@"or";
+    }
+};
+
+pub const FPart = union(enum) {
+    text: []const u8,
+    expr: *Expr,
+};
+
+pub const Expr = struct {
+    id: u32,
+    span: Span,
+    kind: Kind,
+
+    pub const Kind = union(enum) {
+        int: i64,
+        string: []const u8,
+        boolean: bool,
+        fstring: []const FPart,
+        name: []const u8,
+        unary: struct { op: UnaryOp, operand: *Expr },
+        binary: struct { op: BinaryOp, op_span: Span, lhs: *Expr, rhs: *Expr },
+        call: struct { callee: []const u8, callee_span: Span, args: []const *Expr },
+        if_expr: struct { cond: *Expr, then: *Block, otherwise: *Block },
+        paren: *Expr,
+    };
+};
+
+pub const Block = struct {
+    span: Span,
+    stmts: []const *Stmt,
+};
+
+pub const WordPart = union(enum) {
+    text: []const u8,
+    value: *Expr,
+};
+
+pub const Word = struct {
+    span: Span,
+    parts: []const WordPart,
+    /// The word is one unquoted identifier, which `print` must not take
+    /// as text when it names a binding.
+    bare_ident: bool,
+};
+
+pub const CommandKind = enum { print, eprint, run };
+
+pub const Command = struct {
+    kind: CommandKind,
+    words: []const Word,
+};
+
+pub const Param = struct {
+    name: []const u8,
+    span: Span,
+    ty: *TypeExpr,
+};
+
+pub const FuncKind = enum { pure, proc };
+
+pub const Func = struct {
+    kind: FuncKind,
+    name: []const u8,
+    name_span: Span,
+    params: []const Param,
+    ret: ?*TypeExpr,
+    body: *Block,
+    span: Span,
+};
+
+pub const AssignOp = enum { set, add, sub, mul, div, rem };
+
+pub const Else = union(enum) {
+    block: *Block,
+    @"if": *Stmt,
+};
+
+pub const Stmt = struct {
+    span: Span,
+    kind: Kind,
+
+    pub const Kind = union(enum) {
+        let: struct {
+            mutable: bool,
+            constant: bool,
+            /// `null` for the discard pattern `_`.
+            name: ?[]const u8,
+            name_span: Span,
+            ty: ?*TypeExpr,
+            value: *Expr,
+        },
+        assign: struct { name: []const u8, name_span: Span, op: AssignOp, value: *Expr },
+        expr: *Expr,
+        command: Command,
+        @"if": struct { cond: *Expr, then: *Block, otherwise: ?Else },
+        @"while": struct { cond: *Expr, body: *Block },
+        @"for": struct { name: []const u8, name_span: Span, iterable: *Expr, body: *Block },
+        @"return": ?*Expr,
+        assert: struct { cond: *Expr, message: ?*Expr },
+        exit: *Expr,
+        guard: struct { cond: *Expr, otherwise: *Block },
+        func: *Func,
+        @"break",
+        @"continue",
+    };
+};
+
+pub const Program = struct {
+    stmts: []const *Stmt,
+    expr_count: u32,
+};

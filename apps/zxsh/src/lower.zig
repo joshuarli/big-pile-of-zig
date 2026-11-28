@@ -1,0 +1,571 @@
+//! Lowers the checked arena program to indexed IR using only checker facts.
+//! Slots are numbered parameters first, then the checker's locals in their
+//! declaration order, then temporaries.
+
+const std = @import("std");
+const ast = @import("ast.zig");
+const check = @import("check.zig");
+const ir = @import("ir.zig");
+const Source = @import("source.zig").Source;
+const Span = @import("source.zig").Span;
+
+pub const Error = error{OutOfMemory};
+
+pub fn lower(arena: std.mem.Allocator, source: Source, program: ast.Program, facts: *const check.Facts) Error!ir.Program {
+    var l: Lowerer = .{ .arena = arena, .source = source, .facts = facts };
+    var top: std.ArrayList(*const ast.Stmt) = .empty;
+    for (program.stmts) |stmt| {
+        if (stmt.kind != .func) try top.append(arena, stmt);
+    }
+    try l.lowerEntry(top.items);
+    for (facts.funcs) |info| try l.lowerFunc(info);
+    const globals = try arena.alloc(ir.Type, facts.globals.items.len);
+    for (facts.globals.items, globals) |t, *g| g.* = irType(t);
+    return .{
+        .functions = l.functions.items,
+        .code = l.code.items,
+        .slot_types = l.slot_types.items,
+        .global_types = globals,
+        .ints = l.ints.items,
+        .strings = l.strings.items,
+        .extra = l.extra.items,
+        .spans = l.spans.items,
+        .assertions = l.assertions.items,
+    };
+}
+
+fn irType(t: check.Type) ir.Type {
+    return switch (t) {
+        .unit => .unit,
+        .int => .int,
+        .bool => .bool,
+        .str => .str,
+        .list_str => .list_str,
+        .poison => unreachable,
+    };
+}
+
+const Loop = struct {
+    breaks: std.ArrayList(u32) = .empty,
+    continue_target: u32,
+    /// `continue` in a `for` loop jumps to the counter increment, which is
+    /// emitted after the body; its jumps are patched then.
+    continues: std.ArrayList(u32) = .empty,
+};
+
+const Lowerer = struct {
+    arena: std.mem.Allocator,
+    source: Source,
+    facts: *const check.Facts,
+    functions: std.ArrayList(ir.Function) = .empty,
+    code: std.ArrayList(ir.Inst) = .empty,
+    slot_types: std.ArrayList(ir.Type) = .empty,
+    ints: std.ArrayList(i64) = .empty,
+    strings: std.ArrayList([]const u8) = .empty,
+    extra: std.ArrayList(u32) = .empty,
+    spans: std.ArrayList(Span) = .empty,
+    assertions: std.ArrayList(ir.Assertion) = .empty,
+
+    body: std.ArrayList(ir.Inst) = .empty,
+    slots: std.ArrayList(ir.Type) = .empty,
+    loops: std.ArrayList(Loop) = .empty,
+
+    fn begin(self: *Lowerer, locals: []const check.Type) Error!void {
+        self.body = .empty;
+        self.slots = .empty;
+        self.loops = .empty;
+        for (locals) |t| try self.slots.append(self.arena, if (t == .poison) .unit else irType(t));
+    }
+
+    fn finish(self: *Lowerer, name: []const u8, kind: ir.FuncKind, params: u32, ret: ir.Type) Error!void {
+        const slot_start: u32 = @intCast(self.slot_types.items.len);
+        const code_start: u32 = @intCast(self.code.items.len);
+        try self.slot_types.appendSlice(self.arena, self.slots.items);
+        try self.code.appendSlice(self.arena, self.body.items);
+        try self.functions.append(self.arena, .{
+            .name = name,
+            .kind = kind,
+            .params = params,
+            .ret = ret,
+            .slots = .{ .start = slot_start, .len = @intCast(self.slots.items.len) },
+            .code = .{ .start = code_start, .len = @intCast(self.body.items.len) },
+        });
+    }
+
+    fn lowerEntry(self: *Lowerer, stmts: []const *const ast.Stmt) Error!void {
+        try self.begin(self.facts.entry_locals.items);
+        for (stmts, 0..) |s, i| {
+            const last = i + 1 == stmts.len;
+            if (last and self.facts.exit_value) {
+                const slot = try self.expr(s.kind.expr);
+                // XSH locates an out-of-range final status at the script's
+                // first statement, through the end of its line.
+                try self.emit(.{ .op = .halt, .a = slot, .span = try self.spanThroughLine(stmts[0].span) });
+                return self.finish("<script>", .entry, 0, .unit);
+            }
+            try self.stmt(s);
+        }
+        try self.emit(.{ .op = .halt, .a = ir.none });
+        try self.finish("<script>", .entry, 0, .unit);
+    }
+
+    fn lowerFunc(self: *Lowerer, info: check.FuncInfo) Error!void {
+        try self.begin(info.locals.items);
+        const ret = irType(info.ret);
+        const stmts = info.decl.body.stmts;
+        for (stmts, 0..) |s, i| {
+            const last = i + 1 == stmts.len;
+            if (last and ret != .unit and s.kind == .expr) {
+                const slot = try self.expr(s.kind.expr);
+                try self.emit(.{ .op = .ret, .a = slot });
+                break;
+            }
+            if (last and ret != .unit and self.facts.value_ifs.contains(s)) {
+                const slot = try self.ifValue(s);
+                try self.emit(.{ .op = .ret, .a = slot });
+                break;
+            }
+            try self.stmt(s);
+        } else {
+            if (ret == .unit) try self.emit(.{ .op = .ret, .a = ir.none });
+        }
+        if (self.body.items.len == 0 or !ir.isTerminator(self.body.items[self.body.items.len - 1].op)) {
+            try self.emit(.{ .op = .ret, .a = ir.none });
+        }
+        const kind: ir.FuncKind = if (info.decl.kind == .pure) .pure else .proc;
+        try self.finish(info.decl.name, kind, @intCast(info.params.len), ret);
+    }
+
+    // Emission ---------------------------------------------------------------
+
+    fn emit(self: *Lowerer, inst: ir.Inst) Error!void {
+        try self.body.append(self.arena, inst);
+    }
+
+    fn here(self: *Lowerer) u32 {
+        return @intCast(self.body.items.len);
+    }
+
+    fn temp(self: *Lowerer, t: ir.Type) Error!u32 {
+        const slot: u32 = @intCast(self.slots.items.len);
+        try self.slots.append(self.arena, t);
+        return slot;
+    }
+
+    fn span(self: *Lowerer, s: Span) Error!u32 {
+        const index: u32 = @intCast(self.spans.items.len);
+        try self.spans.append(self.arena, s);
+        return index;
+    }
+
+    /// A final top-level value's location includes its line ending.
+    fn spanThroughLine(self: *Lowerer, s: Span) Error!u32 {
+        var end = s.end;
+        const t = self.source.text;
+        while (end < t.len and t[end] != '\n') end += 1;
+        if (end < t.len) end += 1;
+        return self.span(.{ .start = s.start, .end = end });
+    }
+
+    fn string(self: *Lowerer, bytes: []const u8) Error!u32 {
+        const index: u32 = @intCast(self.strings.items.len);
+        try self.strings.append(self.arena, bytes);
+        return index;
+    }
+
+    fn list(self: *Lowerer, slots: []const u32) Error!u32 {
+        const index: u32 = @intCast(self.extra.items.len);
+        try self.extra.append(self.arena, @intCast(slots.len));
+        try self.extra.appendSlice(self.arena, slots);
+        return index;
+    }
+
+    fn constStr(self: *Lowerer, bytes: []const u8) Error!u32 {
+        const slot = try self.temp(.str);
+        try self.emit(.{ .op = .const_str, .a = slot, .b = try self.string(bytes) });
+        return slot;
+    }
+
+    fn typeOf(self: *Lowerer, e: *const ast.Expr) ir.Type {
+        return irType(self.facts.types[e.id]);
+    }
+
+    fn read(self: *Lowerer, ref: check.Ref) Error!u32 {
+        switch (ref) {
+            .local => |slot| return slot,
+            .global => |g| {
+                const slot = try self.temp(irType(self.facts.globals.items[g]));
+                try self.emit(.{ .op = .load_global, .a = slot, .b = g });
+                return slot;
+            },
+        }
+    }
+
+    fn write(self: *Lowerer, ref: check.Ref, value: u32) Error!void {
+        switch (ref) {
+            .local => |slot| if (slot != value) try self.emit(.{ .op = .copy, .a = slot, .b = value }),
+            .global => |g| try self.emit(.{ .op = .store_global, .a = g, .b = value }),
+        }
+    }
+
+    fn patchTarget(self: *Lowerer, at: u32, target: u32) void {
+        const inst = &self.body.items[at];
+        switch (inst.op) {
+            .jump => inst.a = target,
+            else => unreachable,
+        }
+    }
+
+    // Statements -------------------------------------------------------------
+
+    fn block(self: *Lowerer, b: *const ast.Block) Error!void {
+        for (b.stmts) |s| try self.stmt(s);
+    }
+
+    fn stmt(self: *Lowerer, s: *const ast.Stmt) Error!void {
+        switch (s.kind) {
+            .expr => |e| _ = try self.expr(e),
+            .let => |l| {
+                const value = try self.expr(l.value);
+                if (self.facts.bindings.get(s)) |ref| try self.write(ref, value);
+            },
+            .assign => |a| {
+                const ref = self.facts.bindings.get(s).?;
+                const value = try self.expr(a.value);
+                if (a.op == .set) return self.write(ref, value);
+                const current = try self.read(ref);
+                const t = self.slots.items[current];
+                if (t == .str) {
+                    // XSH checks `Str += Str` and refuses it when it runs.
+                    const message = try self.string("+= assignment cannot combine Str and Str");
+                    return self.emit(.{ .op = .type_error, .b = message, .span = try self.spanThroughLine(s.span) });
+                }
+                const result = try self.temp(t);
+                const op: ir.Op = switch (a.op) {
+                    .add => .add,
+                    .sub => .sub,
+                    .mul => .mul,
+                    .div => .div,
+                    .rem => .rem,
+                    .set => unreachable,
+                };
+                try self.emit(.{ .op = op, .a = result, .b = current, .c = value, .span = try self.span(s.span) });
+                try self.write(ref, result);
+            },
+            .command => |cmd| try self.command(s, cmd),
+            .@"if" => |i| try self.ifStmt(i.cond, i.then, i.otherwise),
+            .@"while" => |w| {
+                const top = self.here();
+                const cond = try self.expr(w.cond);
+                const branch = self.here();
+                try self.emit(.{ .op = .branch, .a = cond });
+                try self.loops.append(self.arena, .{ .continue_target = top });
+                self.body.items[branch].b = self.here();
+                try self.block(w.body);
+                try self.emit(.{ .op = .jump, .a = top });
+                const exit = self.here();
+                self.body.items[branch].c = exit;
+                var loop = self.loops.pop().?;
+                for (loop.breaks.items) |at| self.patchTarget(at, exit);
+                for (loop.continues.items) |at| self.patchTarget(at, top);
+                loop.breaks.deinit(self.arena);
+            },
+            .@"for" => |f| {
+                const list_slot = try self.expr(f.iterable);
+                const index = try self.temp(.int);
+                const zero = try self.ints.addOne(self.arena);
+                zero.* = 0;
+                try self.emit(.{ .op = .const_int, .a = index, .b = @intCast(self.ints.items.len - 1) });
+                const len = try self.temp(.int);
+                try self.emit(.{ .op = .list_len, .a = len, .b = list_slot });
+                const top = self.here();
+                const more = try self.temp(.bool);
+                try self.emit(.{ .op = .lt, .a = more, .b = index, .c = len });
+                const branch = self.here();
+                try self.emit(.{ .op = .branch, .a = more });
+                self.body.items[branch].b = self.here();
+                const item = self.facts.bindings.get(s).?.local;
+                try self.emit(.{ .op = .list_get, .a = item, .b = list_slot, .c = index, .span = try self.span(f.iterable.span) });
+                try self.loops.append(self.arena, .{ .continue_target = ir.none });
+                try self.block(f.body);
+                const step = self.here();
+                try self.emit(.{ .op = .inc, .a = index, .b = index });
+                try self.emit(.{ .op = .jump, .a = top });
+                const exit = self.here();
+                self.body.items[branch].c = exit;
+                const loop = self.loops.pop().?;
+                for (loop.breaks.items) |at| self.patchTarget(at, exit);
+                for (loop.continues.items) |at| self.patchTarget(at, step);
+            },
+            .@"return" => |value| {
+                const slot = if (value) |v| try self.expr(v) else ir.none;
+                try self.emit(.{ .op = .ret, .a = slot });
+            },
+            .assert => |a| try self.assertStmt(a.cond, a.message),
+            .exit => |e| {
+                const slot = try self.expr(e);
+                try self.emit(.{ .op = .exit, .a = slot, .span = try self.spanThroughLine(s.span) });
+            },
+            .guard => |g| {
+                const cond = try self.expr(g.cond);
+                const branch = self.here();
+                try self.emit(.{ .op = .branch, .a = cond });
+                self.body.items[branch].c = self.here();
+                try self.block(g.otherwise);
+                self.body.items[branch].b = self.here();
+            },
+            .func => {},
+            .@"break" => {
+                const loop = &self.loops.items[self.loops.items.len - 1];
+                try loop.breaks.append(self.arena, self.here());
+                try self.emit(.{ .op = .jump });
+            },
+            .@"continue" => {
+                const loop = &self.loops.items[self.loops.items.len - 1];
+                try loop.continues.append(self.arena, self.here());
+                try self.emit(.{ .op = .jump });
+            },
+        }
+    }
+
+    fn ifStmt(self: *Lowerer, cond_expr: *const ast.Expr, then: *const ast.Block, otherwise: ?ast.Else) Error!void {
+        const cond = try self.expr(cond_expr);
+        const branch = self.here();
+        try self.emit(.{ .op = .branch, .a = cond });
+        self.body.items[branch].b = self.here();
+        try self.block(then);
+        const skip = self.here();
+        try self.emit(.{ .op = .jump });
+        self.body.items[branch].c = self.here();
+        if (otherwise) |o| switch (o) {
+            .block => |b| try self.block(b),
+            .@"if" => |nested| try self.stmt(nested),
+        };
+        self.patchTarget(skip, self.here());
+    }
+
+    fn assertStmt(self: *Lowerer, cond_expr: *const ast.Expr, message: ?*const ast.Expr) Error!void {
+        var left: u32 = ir.none;
+        var right: u32 = ir.none;
+        const cond = switch (cond_expr.kind) {
+            .binary => |b| if (b.op.isEquality() or b.op.isOrdering()) blk: {
+                left = try self.expr(b.lhs);
+                right = try self.expr(b.rhs);
+                break :blk try self.compare(b.op, left, right);
+            } else try self.expr(cond_expr),
+            else => try self.expr(cond_expr),
+        };
+        const branch = self.here();
+        try self.emit(.{ .op = .branch, .a = cond });
+        self.body.items[branch].c = self.here();
+        const message_slot = if (message) |m| try self.expr(m) else ir.none;
+        const info: u32 = @intCast(self.assertions.items.len);
+        try self.assertions.append(self.arena, .{
+            .text = try self.string(self.source.slice(cond_expr.span)),
+            .left = left,
+            .right = right,
+            .message = message_slot,
+        });
+        try self.emit(.{ .op = .assert, .b = info, .span = try self.span(cond_expr.span) });
+        self.body.items[branch].b = self.here();
+    }
+
+    fn command(self: *Lowerer, s: *const ast.Stmt, cmd: ast.Command) Error!void {
+        var args: std.ArrayList(u32) = .empty;
+        for (cmd.words) |word| try args.append(self.arena, try self.wordText(word));
+        const operands = try self.list(args.items);
+        switch (cmd.kind) {
+            .print => try self.emit(.{ .op = .print, .a = 0, .b = operands }),
+            .eprint => try self.emit(.{ .op = .print, .a = 1, .b = operands }),
+            .run => try self.emit(.{ .op = .run, .a = operands, .span = try self.span(s.span) }),
+        }
+    }
+
+    fn wordText(self: *Lowerer, word: ast.Word) Error!u32 {
+        var result: ?u32 = null;
+        for (word.parts) |part| {
+            const piece = switch (part) {
+                .text => |t| try self.constStr(t),
+                .value => |e| try self.displayed(e),
+            };
+            result = if (result) |acc| blk: {
+                const joined = try self.temp(.str);
+                try self.emit(.{ .op = .concat, .a = joined, .b = acc, .c = piece });
+                break :blk joined;
+            } else piece;
+        }
+        return result orelse self.constStr("");
+    }
+
+    fn displayed(self: *Lowerer, e: *const ast.Expr) Error!u32 {
+        const value = try self.expr(e);
+        if (self.typeOf(e) == .str) return value;
+        const text = try self.temp(.str);
+        try self.emit(.{ .op = .display, .a = text, .b = value });
+        return text;
+    }
+
+    // Expressions ------------------------------------------------------------
+
+    /// Lowers an expression and returns the slot holding its value, or
+    /// `ir.none` for a Unit call.
+    fn expr(self: *Lowerer, e: *const ast.Expr) Error!u32 {
+        switch (e.kind) {
+            .int => |v| {
+                const slot = try self.temp(.int);
+                try self.ints.append(self.arena, v);
+                try self.emit(.{ .op = .const_int, .a = slot, .b = @intCast(self.ints.items.len - 1) });
+                return slot;
+            },
+            .string => |bytes| return self.constStr(bytes),
+            .boolean => |v| {
+                const slot = try self.temp(.bool);
+                try self.emit(.{ .op = .const_bool, .a = slot, .b = @intFromBool(v) });
+                return slot;
+            },
+            .fstring => |parts| {
+                var result: ?u32 = null;
+                for (parts) |part| {
+                    const piece = switch (part) {
+                        .text => |t| try self.constStr(t),
+                        .expr => |inner| try self.displayed(inner),
+                    };
+                    result = if (result) |acc| blk: {
+                        const joined = try self.temp(.str);
+                        try self.emit(.{ .op = .concat, .a = joined, .b = acc, .c = piece });
+                        break :blk joined;
+                    } else piece;
+                }
+                return result orelse self.constStr("");
+            },
+            .name => return self.read(self.facts.refs[e.id]),
+            .paren => |inner| return self.expr(inner),
+            .unary => |u| {
+                const operand = try self.expr(u.operand);
+                switch (u.op) {
+                    .neg => {
+                        const slot = try self.temp(.int);
+                        try self.emit(.{ .op = .neg, .a = slot, .b = operand, .span = try self.span(e.span) });
+                        return slot;
+                    },
+                    .not => {
+                        const slot = try self.temp(.bool);
+                        try self.emit(.{ .op = .not, .a = slot, .b = operand });
+                        return slot;
+                    },
+                }
+            },
+            .binary => |b| return self.binary(e, b),
+            .call => |call| {
+                var args: std.ArrayList(u32) = .empty;
+                for (call.args) |arg| try args.append(self.arena, try self.expr(arg));
+                const index = self.facts.calls[e.id];
+                const ret = irType(self.facts.funcs[index].ret);
+                const dst = if (ret == .unit) ir.none else try self.temp(ret);
+                try self.emit(.{ .op = .call, .a = dst, .b = index + 1, .c = try self.list(args.items), .span = try self.span(e.span) });
+                return dst;
+            },
+            .if_expr => |i| {
+                const dst = try self.temp(self.typeOf(e));
+                const cond = try self.expr(i.cond);
+                const branch = self.here();
+                try self.emit(.{ .op = .branch, .a = cond });
+                self.body.items[branch].b = self.here();
+                try self.copyInto(dst, try self.blockValue(i.then));
+                const skip = self.here();
+                try self.emit(.{ .op = .jump });
+                self.body.items[branch].c = self.here();
+                try self.copyInto(dst, try self.blockValue(i.otherwise));
+                self.patchTarget(skip, self.here());
+                return dst;
+            },
+        }
+    }
+
+    fn copyInto(self: *Lowerer, dst: u32, src: u32) Error!void {
+        try self.emit(.{ .op = .copy, .a = dst, .b = src });
+    }
+
+    fn blockValue(self: *Lowerer, b: *const ast.Block) Error!u32 {
+        for (b.stmts[0 .. b.stmts.len - 1]) |s| try self.stmt(s);
+        const tail = b.stmts[b.stmts.len - 1];
+        if (self.facts.value_ifs.contains(tail)) return self.ifValue(tail);
+        return self.expr(tail.kind.expr);
+    }
+
+    fn ifValue(self: *Lowerer, s: *const ast.Stmt) Error!u32 {
+        const i = s.kind.@"if";
+        const dst = try self.temp(irType(self.facts.value_ifs.get(s).?));
+        const cond = try self.expr(i.cond);
+        const branch = self.here();
+        try self.emit(.{ .op = .branch, .a = cond });
+        self.body.items[branch].b = self.here();
+        try self.copyInto(dst, try self.blockValue(i.then));
+        const skip = self.here();
+        try self.emit(.{ .op = .jump });
+        self.body.items[branch].c = self.here();
+        const otherwise = switch (i.otherwise.?) {
+            .block => |b| try self.blockValue(b),
+            .@"if" => |nested| try self.ifValue(nested),
+        };
+        try self.copyInto(dst, otherwise);
+        self.patchTarget(skip, self.here());
+        return dst;
+    }
+
+    fn compare(self: *Lowerer, op: ast.BinaryOp, lhs: u32, rhs: u32) Error!u32 {
+        const slot = try self.temp(.bool);
+        const ir_op: ir.Op = switch (op) {
+            .eq => .eq,
+            .ne => .ne,
+            .lt => .lt,
+            .le => .le,
+            .gt => .gt,
+            .ge => .ge,
+            else => unreachable,
+        };
+        try self.emit(.{ .op = ir_op, .a = slot, .b = lhs, .c = rhs });
+        return slot;
+    }
+
+    fn binary(self: *Lowerer, e: *const ast.Expr, b: anytype) Error!u32 {
+        if (b.op.isLogical()) {
+            const dst = try self.temp(.bool);
+            const lhs = try self.expr(b.lhs);
+            try self.copyInto(dst, lhs);
+            const branch = self.here();
+            try self.emit(.{ .op = .branch, .a = lhs });
+            const rhs_start = self.here();
+            const rhs = try self.expr(b.rhs);
+            try self.copyInto(dst, rhs);
+            const end = self.here();
+            if (b.op == .@"and") {
+                self.body.items[branch].b = rhs_start;
+                self.body.items[branch].c = end;
+            } else {
+                self.body.items[branch].b = end;
+                self.body.items[branch].c = rhs_start;
+            }
+            return dst;
+        }
+        const lhs = try self.expr(b.lhs);
+        const rhs = try self.expr(b.rhs);
+        if (b.op.isEquality() or b.op.isOrdering()) return self.compare(b.op, lhs, rhs);
+        const t = self.typeOf(e);
+        const slot = try self.temp(t);
+        if (t == .str) {
+            try self.emit(.{ .op = .concat, .a = slot, .b = lhs, .c = rhs });
+            return slot;
+        }
+        const op: ir.Op = switch (b.op) {
+            .add => .add,
+            .sub => .sub,
+            .mul => .mul,
+            .div => .div,
+            .rem => .rem,
+            else => unreachable,
+        };
+        try self.emit(.{ .op = op, .a = slot, .b = lhs, .c = rhs, .span = try self.span(e.span) });
+        return slot;
+    }
+};

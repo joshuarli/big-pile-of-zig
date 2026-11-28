@@ -10,7 +10,11 @@ usage() {
     'or an absolute path. With no CASE_DIR, every case is used. The default' \
     'mode is check: it reruns each probe and compares the generated' \
     'expected.zon with the committed file byte for byte. record rewrites' \
-    'the committed expected.zon files.'
+    'the committed expected.zon files.' \
+    '' \
+    'XSH_ORACLE_REVISION selects the XSH revision (default: the foundation' \
+    'oracle). record refuses any other revision; check against another' \
+    'revision reports which cases still reproduce there.'
 }
 
 die() {
@@ -22,9 +26,18 @@ script_dir=$(unset CDPATH; cd "$(dirname "$0")" && pwd)
 root=$(unset CDPATH; cd "$script_dir/.." && pwd)
 cases_root="$root/tests/xsh-contract"
 xsh_repo=${XSH_REPO:-"$HOME/repos/laputa-systems/xsh"}
-baseline=88c37ad65c5261e6b0ca11ace62347496119a425
+foundation=88c37ad65c5261e6b0ca11ace62347496119a425
+baseline=${XSH_ORACLE_REVISION:-$foundation}
+case $baseline in
+  *[!0-9a-f]*|'') die "XSH_ORACLE_REVISION must be a full lowercase commit id" ;;
+esac
+[ "${#baseline}" -eq 40 ] || die "XSH_ORACLE_REVISION must be a full commit id"
 scratch="$root/.work/tmp/xsh-oracle"
-worktree="$scratch/baseline"
+if [ "$baseline" = "$foundation" ]; then
+  worktree="$scratch/baseline"
+else
+  worktree="$scratch/rev-$baseline"
+fi
 build_log="$scratch/build.log"
 
 mode=check
@@ -59,6 +72,10 @@ zon_effects() {
   printf '%s\n' "$effect_lines" | LC_ALL=C sort
 }
 
+if [ "$mode" = record ] && [ "$baseline" != "$foundation" ]; then
+  die "record only writes observations at the foundation oracle $foundation"
+fi
+
 if [ ! -d "$xsh_repo/.git" ] && [ ! -f "$xsh_repo/.git" ]; then
   die "XSH repository not found: $xsh_repo"
 fi
@@ -73,11 +90,25 @@ head=$(git -C "$worktree" rev-parse HEAD 2>/dev/null) ||
 [ "$head" = "$baseline" ] ||
   die "baseline worktree is at $head, expected $baseline"
 
-if ! (cd "$worktree" && cargo build --locked -p xsh --bin xsh >"$build_log" 2>&1); then
+# Another revision uses the verification profile that XSH's own suite and
+# scripts/zxsh-parity.py build, so one build serves all three.
+host=$(rustc -vV | sed -n 's/^host: //p')
+build_xsh() {
+  if [ "$baseline" = "$foundation" ]; then
+    cargo build --locked -p xsh --bin xsh
+  else
+    cargo build --locked --profile verification --target "$host" -p xsh --bin xsh
+  fi
+}
+if [ "$baseline" = "$foundation" ]; then
+  xsh_bin="$worktree/target/debug/xsh"
+else
+  xsh_bin="$worktree/target/$host/verification/xsh"
+fi
+if ! (cd "$worktree" && build_xsh >"$build_log" 2>&1); then
   cat "$build_log" >&2
   die "cargo build failed at $baseline (see $build_log)"
 fi
-xsh_bin="$worktree/target/debug/xsh"
 [ -x "$xsh_bin" ] || die "XSH binary not found: $xsh_bin"
 
 registry="$cases_root/registry.tsv"

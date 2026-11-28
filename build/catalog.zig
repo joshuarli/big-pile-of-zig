@@ -1,5 +1,6 @@
 pub const Tier = enum {
     library,
+    app,
     tool,
     support_vendor,
 };
@@ -72,6 +73,7 @@ pub const packages = [_]Package{
     .{ .name = "yaml", .dependency = "yaml", .module = "yaml" },
     .{ .name = "ziglint", .dependency = "ziglint", .tier = .tool },
     .{ .name = "zigdoc", .dependency = "zigdoc", .tier = .tool },
+    .{ .name = "zxsh", .dependency = "zxsh", .tier = .app },
     .{ .name = "docgen", .dependency = "docgen", .module = "docgen", .tier = .tool },
     .{ .name = "zio", .dependency = "zio", .module = "zio", .tier = .support_vendor },
     .{ .name = "sqlite3", .dependency = "sqlite3", .tier = .support_vendor, .has_test = false },

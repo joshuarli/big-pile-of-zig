@@ -1,0 +1,11 @@
+.{
+    .name = .zxsh,
+    .version = "0.0.0",
+    .fingerprint = 0x385f65535c67ecd6,
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{
+        .process = .{ .path = "../../libs/process" },
+        .zio = .{ .path = "../../vendor/zio" },
+    },
+    .paths = .{ "build.zig", "build.zig.zon", "src" },
+}

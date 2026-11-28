@@ -61,6 +61,7 @@ pub fn build(b: *std.Build) void {
     const gate_m2_step = b.step("gate-m2", "Prove the M2 milestone with a standalone exported consumer");
     const gate_m3_step = b.step("gate-m3", "Prove the M3 milestone with a standalone exported consumer");
     const gate_m4_step = b.step("gate-m4", "Prove the M4 milestone with a standalone exported remote runner");
+    const gate_z0_step = b.step("gate-z0", "Build and run zxsh from its exported package closure outside the checkout");
 
     const export_run = b.addSystemCommand(&.{ "python3", "./scripts/export.py" });
     export_run.setCwd(b.path("."));
@@ -87,6 +88,18 @@ pub fn build(b: *std.Build) void {
     const gate_m4_run = b.addSystemCommand(&.{ "./scripts/gate.sh", "M4" });
     gate_m4_run.setCwd(b.path("."));
     gate_m4_step.dependOn(&gate_m4_run.step);
+    const gate_z0_run = b.addSystemCommand(&.{ "./scripts/gate.sh", "Z0" });
+    gate_z0_run.setCwd(b.path("."));
+    gate_z0_step.dependOn(&gate_z0_run.step);
+
+    const parity_step = b.step("zxsh-parity", "Compare zxsh with Rust XSH at the compatibility target on the selected cases");
+    const parity_controls = b.addSystemCommand(&.{ "python3", "-I", "./scripts/zxsh-parity.py", "--self-test" });
+    parity_controls.setCwd(b.path("."));
+    const parity_run = b.addSystemCommand(&.{ "python3", "-I", "./scripts/zxsh-parity.py", "--candidate" });
+    parity_run.setCwd(b.path("."));
+    parity_run.addArtifactArg(b.dependency("zxsh", .{ .target = target, .optimize = optimize }).artifact("zxsh"));
+    parity_run.step.dependOn(&parity_controls.step);
+    parity_step.dependOn(&parity_run.step);
 
     const lint_proof_step = b.step("lint-proof", "Prove root lint reports injected violations");
     const lint_proof_run = b.addSystemCommand(&.{"./scripts/lint-proof.sh"});
@@ -233,6 +246,7 @@ pub fn build(b: *std.Build) void {
         switch (pkg.tier) {
             .library => lint_run.addArg(b.fmt("libs/{s}/src", .{pkg.name})),
             .tool => lint_run.addArg(b.fmt("tools/{s}/src", .{pkg.name})),
+            .app => lint_run.addArg(b.fmt("apps/{s}/src", .{pkg.name})),
             .support_vendor => {},
         }
     }

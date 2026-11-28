@@ -424,7 +424,9 @@ def publish_export(out: Path, packages: list[Path]) -> None:
 
 
 def main(out: Path = OUT) -> None:
-    candidates = (*(ROOT / 'libs').iterdir(), *VENDOR_PACKAGES)
+    # A gate snapshot that consumes only libraries leaves apps/ out.
+    apps = ROOT / 'apps'
+    candidates = (*(ROOT / 'libs').iterdir(), *(apps.iterdir() if apps.is_dir() else ()), *VENDOR_PACKAGES)
     packages = sorted(path for path in candidates if (path / 'build.zig.zon').is_file())
     publish_export(out, packages)
     print(f'exported {len(packages)} packages to {out.relative_to(ROOT)}')

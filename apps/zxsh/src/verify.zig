@@ -1,0 +1,320 @@
+//! Authenticates an indexed program independently of the checker that
+//! produced its facts. The evaluator decodes instructions without bounds or
+//! type checks, so every invariant it relies on is established here:
+//! operand ranges, slot types, call signatures, control-flow targets,
+//! terminators, purity, and that no slot is read before it is written on
+//! every path.
+
+const std = @import("std");
+const ir = @import("ir.zig");
+
+pub const Failure = struct {
+    function: u32,
+    /// Instruction offset within the function, or `ir.none` for a
+    /// function-level failure.
+    inst: u32,
+    reason: []const u8,
+};
+
+pub const Result = union(enum) {
+    ok,
+    failed: Failure,
+};
+
+pub fn verify(gpa: std.mem.Allocator, p: ir.Program) error{OutOfMemory}!Result {
+    if (p.functions.len == 0) return fail(0, ir.none, "program has no entry function");
+    const entry = p.functions[0];
+    if (entry.kind != .entry or entry.params != 0 or entry.ret != .unit) {
+        return fail(0, ir.none, "function 0 is not a parameterless entry");
+    }
+    var code_cursor: u32 = 0;
+    for (p.functions, 0..) |f, fi| {
+        const index: u32 = @intCast(fi);
+        if (fi != 0 and f.kind == .entry) return fail(index, ir.none, "a second entry function");
+        if (f.slots.end() > p.slot_types.len or f.slots.end() < f.slots.start) return fail(index, ir.none, "slot range out of bounds");
+        if (f.code.start != code_cursor) return fail(index, ir.none, "code ranges do not partition the code array");
+        if (f.code.end() > p.code.len or f.code.end() < f.code.start) return fail(index, ir.none, "code range out of bounds");
+        code_cursor = f.code.end();
+        if (f.code.len == 0) return fail(index, ir.none, "function has no code");
+        if (f.params > f.slots.len) return fail(index, ir.none, "more parameters than slots");
+        for (p.slot_types[f.slots.start..][0..f.params]) |t| {
+            if (t == .unit) return fail(index, ir.none, "a Unit parameter");
+        }
+        if (!ir.isTerminator(p.code[f.code.end() - 1].op)) {
+            return fail(index, f.code.len - 1, "control falls off the end of the function");
+        }
+        for (p.code[f.code.start..f.code.end()], 0..) |inst, ii| {
+            if (try checkInst(p, index, f, inst)) |reason| return fail(index, @intCast(ii), reason);
+        }
+        if (try initialization(gpa, p, f)) |at| return fail(index, at, "a slot is read before it is written on some path");
+    }
+    if (code_cursor != p.code.len) return fail(0, ir.none, "code outside every function");
+    for (p.assertions) |a| {
+        if (a.text >= p.strings.len) return fail(0, ir.none, "assertion text out of bounds");
+    }
+    return .ok;
+}
+
+fn fail(function: u32, inst: u32, reason: []const u8) Result {
+    return .{ .failed = .{ .function = function, .inst = inst, .reason = reason } };
+}
+
+const Slots = struct {
+    p: ir.Program,
+    f: ir.Function,
+
+    fn valid(self: Slots, slot: u32) bool {
+        return slot < self.f.slots.len;
+    }
+
+    fn is(self: Slots, slot: u32, t: ir.Type) bool {
+        return self.valid(slot) and self.p.slot_types[self.f.slots.start + slot] == t;
+    }
+
+    fn typeOf(self: Slots, slot: u32) ?ir.Type {
+        if (!self.valid(slot)) return null;
+        return self.p.slot_types[self.f.slots.start + slot];
+    }
+
+    fn scalar(self: Slots, slot: u32) bool {
+        const t = self.typeOf(slot) orelse return false;
+        return t == .int or t == .bool or t == .str;
+    }
+};
+
+/// Returns the extra-pool operand list at `index`, or null when it does not fit.
+fn operands(p: ir.Program, index: u32) ?[]const u32 {
+    if (index >= p.extra.len) return null;
+    const count = p.extra[index];
+    if (count > p.extra.len - index - 1) return null;
+    return p.extra[index + 1 ..][0..count];
+}
+
+fn checkInst(p: ir.Program, fi: u32, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[]const u8 {
+    const s: Slots = .{ .p = p, .f = f };
+    const pure = f.kind == .pure;
+    if (inst.span != ir.none and inst.span >= p.spans.len) return "span index out of bounds";
+    const needs_span = switch (inst.op) {
+        .add, .sub, .mul, .div, .rem, .neg, .call, .run, .assert, .type_error, .exit, .list_get => true,
+        else => false,
+    };
+    if (needs_span and inst.span == ir.none) return "a fallible instruction has no span";
+    switch (inst.op) {
+        .const_int => if (!s.is(inst.a, .int) or inst.b >= p.ints.len) return "bad const_int",
+        .const_str => if (!s.is(inst.a, .str) or inst.b >= p.strings.len) return "bad const_str",
+        .const_bool => if (!s.is(inst.a, .bool) or inst.b > 1) return "bad const_bool",
+        .copy => {
+            const t = s.typeOf(inst.b) orelse return "bad copy source";
+            if (t == .unit or !s.is(inst.a, t)) return "copy between different types";
+        },
+        .load_global => {
+            if (inst.b >= p.global_types.len or !s.is(inst.a, p.global_types[inst.b])) return "bad load_global";
+        },
+        .store_global => {
+            if (pure) return "a pure function writes a global";
+            if (inst.a >= p.global_types.len or !s.is(inst.b, p.global_types[inst.a])) return "bad store_global";
+        },
+        .add, .sub, .mul, .div, .rem => {
+            if (!s.is(inst.a, .int) or !s.is(inst.b, .int) or !s.is(inst.c, .int)) return "arithmetic on non-Int slots";
+        },
+        .neg, .inc => if (!s.is(inst.a, .int) or !s.is(inst.b, .int)) return "bad Int unary operand",
+        .concat => if (!s.is(inst.a, .str) or !s.is(inst.b, .str) or !s.is(inst.c, .str)) return "concat on non-Str slots",
+        .not => if (!s.is(inst.a, .bool) or !s.is(inst.b, .bool)) return "not on a non-Bool slot",
+        .eq, .ne => {
+            if (!s.is(inst.a, .bool) or !s.scalar(inst.b) or s.typeOf(inst.b) != s.typeOf(inst.c)) return "bad equality operands";
+        },
+        .lt, .le, .gt, .ge => {
+            const t = s.typeOf(inst.b) orelse return "bad ordering operand";
+            if (!s.is(inst.a, .bool) or (t != .int and t != .str) or !s.is(inst.c, t)) return "bad ordering operands";
+        },
+        .display => if (!s.is(inst.a, .str) or !s.scalar(inst.b)) return "bad display",
+        .jump => if (inst.a >= f.code.len) return "jump target out of bounds",
+        .branch => {
+            if (!s.is(inst.a, .bool)) return "branch on a non-Bool slot";
+            if (inst.b >= f.code.len or inst.c >= f.code.len) return "branch target out of bounds";
+        },
+        .call => {
+            if (inst.b == 0 or inst.b >= p.functions.len) return "call target is not a callable function";
+            const callee = p.functions[inst.b];
+            if (pure and callee.kind == .proc) return "a pure function calls a proc";
+            const args = operands(p, inst.c) orelse return "call operands out of bounds";
+            if (args.len != callee.params) return "call arity does not match the callee";
+            for (args, 0..) |arg, i| {
+                const want = p.slot_types[callee.slots.start + i];
+                if (!s.is(arg, want)) return "call argument type does not match the parameter";
+            }
+            if (callee.ret == .unit) {
+                if (inst.a != ir.none) return "a Unit call writes a slot";
+            } else if (!s.is(inst.a, callee.ret)) return "call result slot does not match the return type";
+        },
+        .ret => {
+            if (f.kind == .entry) return "return from the entry function";
+            if (f.ret == .unit) {
+                if (inst.a != ir.none) return "a Unit function returns a value";
+            } else if (!s.is(inst.a, f.ret)) return "return value does not match the return type";
+        },
+        .print => {
+            if (pure) return "a pure function prints";
+            if (inst.a > 1) return "print stream is neither stdout nor stderr";
+            const args = operands(p, inst.b) orelse return "print operands out of bounds";
+            for (args) |arg| if (!s.is(arg, .str)) return "print argument is not Str";
+        },
+        .run => {
+            if (pure) return "a pure function runs a command";
+            const args = operands(p, inst.a) orelse return "run operands out of bounds";
+            if (args.len == 0) return "run has no argv";
+            for (args) |arg| if (!s.is(arg, .str)) return "run argument is not Str";
+        },
+        .assert => {
+            if (pure) return "a pure function asserts";
+            if (inst.b >= p.assertions.len) return "bad assert";
+            const a = p.assertions[inst.b];
+            if ((a.left == ir.none) != (a.right == ir.none)) return "assertion has one comparison operand";
+            if (a.left != ir.none and (!s.scalar(a.left) or s.typeOf(a.left) != s.typeOf(a.right))) return "bad assertion operands";
+            if (a.message != ir.none and !s.is(a.message, .str)) return "assertion message is not Str";
+        },
+        .type_error => if (inst.b >= p.strings.len) return "type error message out of bounds",
+        .exit => {
+            if (pure) return "a pure function exits";
+            if (!s.is(inst.a, .int)) return "exit status is not Int";
+        },
+        .halt => {
+            if (f.kind != .entry) return "halt outside the entry function";
+            if (inst.a != ir.none and (!s.is(inst.a, .int) or inst.span == ir.none)) return "bad halt status";
+        },
+        .list_len => if (!s.is(inst.a, .int) or !s.is(inst.b, .list_str)) return "bad list_len",
+        .list_get => if (!s.is(inst.a, .str) or !s.is(inst.b, .list_str) or !s.is(inst.c, .int)) return "bad list_get",
+    }
+    _ = fi;
+    return null;
+}
+
+/// Slots an instruction reads. `buffer` holds fixed operands; variable
+/// operand lists come from the extra pool.
+fn reads(p: ir.Program, inst: ir.Inst, buffer: *[3]u32) []const u32 {
+    return switch (inst.op) {
+        .const_int, .const_str, .const_bool, .load_global, .jump, .type_error => &.{},
+        .copy, .neg, .not, .display, .inc => blk: {
+            buffer[0] = inst.b;
+            break :blk buffer[0..1];
+        },
+        .store_global => blk: {
+            buffer[0] = inst.b;
+            break :blk buffer[0..1];
+        },
+        .add, .sub, .mul, .div, .rem, .concat, .eq, .ne, .lt, .le, .gt, .ge => blk: {
+            buffer[0] = inst.b;
+            buffer[1] = inst.c;
+            break :blk buffer[0..2];
+        },
+        .branch, .exit, .list_len => blk: {
+            buffer[0] = if (inst.op == .list_len) inst.b else inst.a;
+            break :blk buffer[0..1];
+        },
+        .list_get => blk: {
+            buffer[0] = inst.b;
+            buffer[1] = inst.c;
+            break :blk buffer[0..2];
+        },
+        .ret, .halt => blk: {
+            if (inst.a == ir.none) break :blk &.{};
+            buffer[0] = inst.a;
+            break :blk buffer[0..1];
+        },
+        .call => operands(p, inst.c).?,
+        .print => operands(p, inst.b).?,
+        .run => operands(p, inst.a).?,
+        .assert => blk: {
+            const a = p.assertions[inst.b];
+            var n: usize = 0;
+            if (a.left != ir.none) {
+                buffer[0] = a.left;
+                buffer[1] = a.right;
+                n = 2;
+            }
+            if (a.message != ir.none) {
+                buffer[n] = a.message;
+                n += 1;
+            }
+            break :blk buffer[0..n];
+        },
+    };
+}
+
+fn writes(inst: ir.Inst) ?u32 {
+    return switch (inst.op) {
+        .const_int, .const_str, .const_bool, .copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .eq, .ne, .lt, .le, .gt, .ge, .display, .list_len, .list_get, .inc => inst.a,
+        .call => if (inst.a == ir.none) null else inst.a,
+        else => null,
+    };
+}
+
+/// Forward must-initialize analysis. Returns the first instruction that may
+/// read an unwritten slot, or null.
+fn initialization(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function) error{OutOfMemory}!?u32 {
+    const n = f.code.len;
+    const code = p.code[f.code.start..f.code.end()];
+    var states = try gpa.alloc(std.DynamicBitSetUnmanaged, n);
+    var reached = try gpa.alloc(bool, n);
+    defer gpa.free(reached);
+    var made: usize = 0;
+    defer {
+        for (states[0..made]) |*state| state.deinit(gpa);
+        gpa.free(states);
+    }
+    for (states) |*state| {
+        state.* = try .initFull(gpa, f.slots.len);
+        made += 1;
+    }
+    @memset(reached, false);
+    var entry = &states[0];
+    entry.unsetAll();
+    for (0..f.params) |i| entry.set(i);
+    reached[0] = true;
+    var worklist: std.ArrayList(u32) = .empty;
+    defer worklist.deinit(gpa);
+    try worklist.append(gpa, 0);
+    var current = try std.DynamicBitSetUnmanaged.initEmpty(gpa, f.slots.len);
+    defer current.deinit(gpa);
+    while (worklist.pop()) |at| {
+        const inst = code[at];
+        current.unsetAll();
+        current.setUnion(states[at]);
+        var buffer: [3]u32 = undefined;
+        for (reads(p, inst, &buffer)) |slot| {
+            if (!current.isSet(slot)) return at;
+        }
+        if (writes(inst)) |slot| current.set(slot);
+        var successors: [2]u32 = undefined;
+        var count: usize = 0;
+        switch (inst.op) {
+            .jump => {
+                successors[0] = inst.a;
+                count = 1;
+            },
+            .branch => {
+                successors[0] = inst.b;
+                successors[1] = inst.c;
+                count = 2;
+            },
+            .ret, .exit, .halt, .assert, .type_error => {},
+            else => {
+                successors[0] = at + 1;
+                count = 1;
+            },
+        }
+        for (successors[0..count]) |next| {
+            if (!reached[next]) {
+                reached[next] = true;
+                states[next].unsetAll();
+                states[next].setUnion(current);
+                try worklist.append(gpa, next);
+            } else {
+                const before = states[next].count();
+                states[next].setIntersection(current);
+                if (states[next].count() != before) try worklist.append(gpa, next);
+            }
+        }
+    }
+    return null;
+}

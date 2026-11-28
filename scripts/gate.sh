@@ -5,14 +5,14 @@ repo="$PWD"
 
 milestone=${1:-}
 case "$milestone" in
-    M0|M1|M2|M3|M4) ;;
+    M0|M1|M2|M3|M4|Z0) ;;
     *)
-        echo "gate: expected a known milestone (M0, M1, M2, M3, M4), got '${milestone:-<none>}'" >&2
+        echo "gate: expected a known milestone (M0, M1, M2, M3, M4, Z0), got '${milestone:-<none>}'" >&2
         exit 2
         ;;
 esac
 if [ "$#" -ne 1 ]; then
-    echo "gate: usage: scripts/gate.sh M0|M1|M2|M3|M4" >&2
+    echo "gate: usage: scripts/gate.sh M0|M1|M2|M3|M4|Z0" >&2
     exit 2
 fi
 
@@ -39,6 +39,11 @@ case "$milestone" in
         consumers="remote-runner"
         packages="ssh zio"
         ;;
+    Z0)
+        # The product is zxsh itself, built from its exported closure.
+        consumers="zxsh"
+        packages="process zio zxsh"
+        ;;
 esac
 
 success_line_for() {
@@ -63,6 +68,9 @@ success_line_for() {
             ;;
         M4:remote-runner)
             printf '%s' 'gate M4: PASS; strict host checks authentication rekey flow-control stalls and uncertain execution'
+            ;;
+        Z0:zxsh)
+            printf '%s' 'gate Z0: PASS; exported zxsh checked verified and ran a script 42'
             ;;
         *)
             echo "gate: no success line for $milestone/$1" >&2
@@ -159,11 +167,17 @@ if ! git -C "$repo" rev-parse --verify HEAD >/dev/null 2>&1; then
 fi
 snapshot="$work/snapshot"
 snapshot_archive="$work/snapshot.tar"
-set -- libs vendor/zio scripts/export.py "tests/gates/$milestone" zig \
+set -- libs vendor/zio scripts/export.py zig \
     toolchain/manifest.json toolchain/SHA256SUMS toolchain/zig.minisign.pub \
     "toolchain/$archive" "toolchain/$archive.minisig"
+if [ "$milestone" != Z0 ]; then
+    set -- "$@" "tests/gates/$milestone"
+fi
 if [ "$milestone" = M4 ]; then
     set -- "$@" tests/peers/ssh
+fi
+if [ "$milestone" = Z0 ]; then
+    set -- "$@" apps
 fi
 if ! run_child git -C "$repo" archive --format=tar -o "$snapshot_archive" HEAD -- "$@"; then
     echo "gate: git archive failed" >&2
@@ -175,6 +189,7 @@ if ! run_child tar -xf "$snapshot_archive" -C "$snapshot"; then
 fi
 rm "$snapshot_archive"
 for consumer in $consumers; do
+    [ "$milestone" = Z0 ] && continue
     if [ ! -f "$snapshot/tests/gates/$milestone/$consumer/src/main.zig" ]; then
         echo "gate: milestone $milestone has no $consumer consumer in the committed tree" >&2
         exit 1
@@ -193,6 +208,7 @@ for pkg in $packages; do
     cp -R "$snapshot/zig-out/export/$pkg" "$ws/packages/$pkg"
     source_dir="$snapshot/libs/$pkg"
     [ -d "$source_dir" ] || source_dir="$snapshot/vendor/$pkg"
+    [ -d "$source_dir" ] || source_dir="$snapshot/apps/$pkg"
     if ! cmp -s "$source_dir/build.zig" "$ws/packages/$pkg/build.zig"; then
         echo "gate: exported $pkg build.zig differs from the committed source" >&2
         exit 1
@@ -216,9 +232,19 @@ if [ "$milestone" = M2 ] || [ "$milestone" = M3 ]; then
         fi
     done
 fi
-for consumer in $consumers; do
-    cp -R "$snapshot/tests/gates/$milestone/$consumer" "$ws/$consumer"
-done
+if [ "$milestone" != Z0 ]; then
+    for consumer in $consumers; do
+        cp -R "$snapshot/tests/gates/$milestone/$consumer" "$ws/$consumer"
+    done
+fi
+smoke="$work/smoke.xsh"
+cat > "$smoke" <<'XSH'
+pure triple(n: Int) -> Int {
+  return n * 3
+}
+run true
+print "gate Z0: PASS; exported zxsh checked verified and ran a script" ${triple(14)}
+XSH
 cp "$snapshot/zig" "$ws/compiler/zig"
 chmod +x "$ws/compiler/zig"
 for file in manifest.json SHA256SUMS zig.minisign.pub "$archive" "$archive.minisig"; do
@@ -340,15 +366,25 @@ run_gate() {
 
     profile='(version 1)(allow network-inbound (local ip "localhost:*"))(deny network-inbound)(allow network-outbound (remote ip "localhost:*"))(deny network-outbound)'
     profile="$profile"'(allow system-socket (socket-domain AF_UNIX))'
-    for path in libs vendor scripts tests toolchain build build.zig build.zig.zon provenance.json zig .work/toolchain .zig-cache zig-out; do
+    for path in apps libs vendor scripts tests toolchain build build.zig build.zig.zon provenance.json zig .work/toolchain .zig-cache zig-out; do
         profile="$profile(deny file-read* (subpath \"$repo/$path\"))"
     done
     profile="$profile(deny file-read* (subpath \"$snapshot\"))"
     profile="$profile(allow default)"
     for consumer in $consumers; do
         log="$work/$label-$consumer.log"
-        cd "$dir/$consumer" || exit 1
-        set -- "$dir/compiler/zig" build run
+        if [ "$milestone" = Z0 ]; then
+            cd "$dir/packages/zxsh" || exit 1
+            if ! run_child sandbox-exec -p "$profile" "$dir/compiler/zig" build > "$log.build" 2>&1; then
+                cat "$log.build" >&2
+                echo "gate: $label zxsh build failed" >&2
+                exit 1
+            fi
+            set -- ./zig-out/bin/zxsh "$smoke"
+        else
+            cd "$dir/$consumer" || exit 1
+            set -- "$dir/compiler/zig" build run
+        fi
         if [ "$milestone" = M4 ]; then
             set -- "$@" -Doptimize=ReleaseSafe
         fi

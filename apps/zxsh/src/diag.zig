@@ -1,0 +1,90 @@
+//! Diagnostics in XSH's human format:
+//!
+//!     err[CODE]: MESSAGE
+//!       PATH:LINE:COLUMN
+//!       SOURCE LINE
+//!       ^^^ LABEL
+//!     note: TEXT
+//!     help: TEXT
+//!
+//! Consecutive diagnostics are separated by one blank line.
+
+const std = @import("std");
+const Source = @import("source.zig").Source;
+const Span = @import("source.zig").Span;
+const scalarCount = @import("source.zig").scalarCount;
+
+pub const Diagnostic = struct {
+    code: []const u8,
+    message: []const u8,
+    span: Span,
+    /// Text after the marker; empty for runtime failures, which print none.
+    label: []const u8,
+    note: ?[]const u8 = null,
+    help: ?[]const u8 = null,
+    /// XSH reports a stage's diagnostics grouped by pass: lexing before
+    /// parsing, grouping before purity before everything else when checking.
+    /// Within a phase they keep source order.
+    phase: u8 = 2,
+};
+
+pub const List = struct {
+    arena: std.mem.Allocator,
+    items: std.ArrayList(Diagnostic) = .empty,
+
+    pub fn add(self: *List, d: Diagnostic) error{OutOfMemory}!void {
+        try self.items.append(self.arena, d);
+    }
+
+    pub fn fmt(self: *List, comptime format: []const u8, args: anytype) error{OutOfMemory}![]const u8 {
+        return std.fmt.allocPrint(self.arena, format, args);
+    }
+
+    pub fn has(self: List) bool {
+        return self.items.items.len != 0;
+    }
+
+    /// The diagnostics in report order.
+    pub fn ordered(self: *List) []const Diagnostic {
+        std.sort.insertion(Diagnostic, self.items.items, {}, struct {
+            fn lessThan(_: void, a: Diagnostic, b: Diagnostic) bool {
+                return a.phase < b.phase;
+            }
+        }.lessThan);
+        return self.items.items;
+    }
+};
+
+pub fn render(w: *std.Io.Writer, source: Source, d: Diagnostic) std.Io.Writer.Error!void {
+    const pos = source.position(d.span.start);
+    try w.print("err[{s}]: {s}\n", .{ d.code, d.message });
+    try w.print("  {s}:{d}:{d}\n", .{ source.path, pos.line, pos.column });
+    const line_index = source.lineIndex(d.span.start);
+    const line = source.lineText(line_index);
+    try w.print("  {s}\n", .{line});
+    const line_start = source.line_starts[line_index];
+    const line_end = line_start + line.len;
+    const marked_end = @max(@min(d.span.end, @as(u32, @intCast(line_end))), d.span.start);
+    const width = @max(scalarCount(source.text[d.span.start..marked_end]), 1);
+    try w.writeAll("  ");
+    try w.splatByteAll(' ', pos.column - 1);
+    try w.splatByteAll('^', width);
+    if (d.label.len != 0) try w.print(" {s}", .{d.label});
+    try w.writeByte('\n');
+    if (d.note) |note| try w.print("note: {s}\n", .{note});
+    if (d.help) |help| try w.print("help: {s}\n", .{help});
+}
+
+pub fn renderAll(w: *std.Io.Writer, source: Source, list: []const Diagnostic) std.Io.Writer.Error!void {
+    for (list, 0..) |d, i| {
+        if (i != 0) try w.writeByte('\n');
+        try render(w, source, d);
+    }
+}
+
+/// `PATH:L:C-L:C`, the location form runtime failures print after `at`.
+pub fn writeRange(w: *std.Io.Writer, source: Source, span: Span) std.Io.Writer.Error!void {
+    const a = source.position(span.start);
+    const b = source.position(span.end);
+    try w.print("{s}:{d}:{d}-{d}:{d}", .{ source.path, a.line, a.column, b.line, b.column });
+}

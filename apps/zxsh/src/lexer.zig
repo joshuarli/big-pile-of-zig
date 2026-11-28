@@ -1,0 +1,247 @@
+//! Expression-mode tokens. Command arguments (`print`, `eprint`, `run`) are
+//! words, not tokens; the parser scans them from the source directly and
+//! starts a lexer at an arbitrary offset for each embedded expression.
+
+const std = @import("std");
+const Span = @import("source.zig").Span;
+
+pub const Tag = enum {
+    eof,
+    newline,
+    semicolon,
+    ident,
+    int,
+    /// A number form zxsh does not support yet: floats, durations, sizes.
+    number_other,
+    string,
+    /// `f"..."`; the parser splits its parts.
+    fstring,
+    /// Any other prefixed string form (`p`, `r`, `b`, `rx`, `g`, `e`, `fp`).
+    string_other,
+    lparen,
+    rparen,
+    lbrace,
+    rbrace,
+    lbracket,
+    rbracket,
+    comma,
+    colon,
+    dot,
+    arrow,
+    fat_arrow,
+    eq,
+    eqeq,
+    neq,
+    lt,
+    le,
+    gt,
+    ge,
+    plus,
+    minus,
+    star,
+    slash,
+    percent,
+    bang,
+    plus_eq,
+    minus_eq,
+    star_eq,
+    slash_eq,
+    percent_eq,
+    question,
+    qq,
+    dollar,
+    at,
+    pipe,
+    pipe_gt,
+    pipe_pipe,
+    amp,
+    amp_amp,
+    dotdot,
+    backslash,
+    invalid,
+};
+
+pub const Token = struct {
+    tag: Tag,
+    span: Span,
+};
+
+pub const Lexer = struct {
+    text: []const u8,
+    pos: u32,
+    /// The end of the region being lexed; a nested expression stops here.
+    limit: u32,
+
+    pub fn init(text: []const u8, start: u32, limit: u32) Lexer {
+        return .{ .text = text, .pos = start, .limit = limit };
+    }
+
+    fn peekByte(self: *Lexer, ahead: u32) u8 {
+        const at = self.pos + ahead;
+        return if (at < self.limit) self.text[at] else 0;
+    }
+
+    pub fn next(self: *Lexer) Token {
+        while (self.pos < self.limit) {
+            const c = self.text[self.pos];
+            if (c == ' ' or c == '\t' or c == '\r') {
+                self.pos += 1;
+            } else if (c == '#') {
+                while (self.pos < self.limit and self.text[self.pos] != '\n') self.pos += 1;
+            } else break;
+        }
+        const start = self.pos;
+        if (start >= self.limit) return .{ .tag = .eof, .span = .{ .start = start, .end = start } };
+        const c = self.text[start];
+        self.pos += 1;
+        const tag: Tag = switch (c) {
+            '\n' => .newline,
+            ';' => .semicolon,
+            '(' => .lparen,
+            ')' => .rparen,
+            '{' => .lbrace,
+            '}' => .rbrace,
+            '[' => .lbracket,
+            ']' => .rbracket,
+            ',' => .comma,
+            ':' => .colon,
+            '$' => .dollar,
+            '@' => .at,
+            '\\' => .backslash,
+            '.' => if (self.eat('.')) .dotdot else .dot,
+            '=' => if (self.eat('=')) .eqeq else if (self.eat('>')) .fat_arrow else .eq,
+            '!' => if (self.eat('=')) .neq else .bang,
+            '<' => if (self.eat('=')) .le else .lt,
+            '>' => if (self.eat('=')) .ge else .gt,
+            '+' => if (self.eat('=')) .plus_eq else .plus,
+            '-' => if (self.eat('=')) .minus_eq else if (self.eat('>')) .arrow else .minus,
+            '*' => if (self.eat('=')) .star_eq else .star,
+            '/' => if (self.eat('=')) .slash_eq else .slash,
+            '%' => if (self.eat('=')) .percent_eq else .percent,
+            '?' => if (self.eat('?')) .qq else .question,
+            '|' => if (self.eat('>')) .pipe_gt else if (self.eat('|')) .pipe_pipe else .pipe,
+            '&' => if (self.eat('&')) .amp_amp else .amp,
+            '"' => self.string(),
+            '0'...'9' => self.number(),
+            'A'...'Z', 'a'...'z', '_' => self.identOrPrefixedString(start),
+            else => .invalid,
+        };
+        return .{ .tag = tag, .span = .{ .start = start, .end = self.pos } };
+    }
+
+    fn eat(self: *Lexer, byte: u8) bool {
+        if (self.peekByte(0) == byte) {
+            self.pos += 1;
+            return true;
+        }
+        return false;
+    }
+
+    fn number(self: *Lexer) Tag {
+        var other = false;
+        if (self.text[self.pos - 1] == '0' and self.peekByte(0) == 'o') self.pos += 1;
+        while (true) {
+            const b = self.peekByte(0);
+            if (std.ascii.isDigit(b) or b == '_') {
+                self.pos += 1;
+            } else if (b == '.' and std.ascii.isDigit(self.peekByte(1))) {
+                other = true;
+                self.pos += 1;
+            } else if (std.ascii.isAlphabetic(b)) {
+                other = true;
+                self.pos += 1;
+            } else break;
+        }
+        return if (other) .number_other else .int;
+    }
+
+    fn identOrPrefixedString(self: *Lexer, start: u32) Tag {
+        while (true) {
+            const b = self.peekByte(0);
+            if (std.ascii.isAlphanumeric(b) or b == '_') self.pos += 1 else break;
+        }
+        if (self.peekByte(0) != '"') return .ident;
+        const prefix = self.text[start..self.pos];
+        const known = [_][]const u8{ "f", "p", "fp", "r", "b", "rx", "g", "e" };
+        for (known) |k| {
+            if (std.mem.eql(u8, prefix, k)) {
+                self.pos += 1;
+                const tag = if (std.mem.eql(u8, prefix, "f")) self.fstringBody() else self.string();
+                if (tag == .invalid) return .invalid;
+                return if (tag == .fstring) .fstring else .string_other;
+            }
+        }
+        return .ident;
+    }
+
+    /// Scans to the closing quote of an ordinary string; the opening quote is
+    /// already consumed. Triple-quoted strings are lexed as `string_other`.
+    fn string(self: *Lexer) Tag {
+        if (self.peekByte(0) == '"' and self.peekByte(1) == '"') {
+            self.pos += 2;
+            while (self.pos + 2 < self.limit) : (self.pos += 1) {
+                if (std.mem.eql(u8, self.text[self.pos .. self.pos + 3], "\"\"\"")) {
+                    self.pos += 3;
+                    return .string_other;
+                }
+            }
+            self.pos = self.limit;
+            return .invalid;
+        }
+        while (self.pos < self.limit) {
+            const b = self.text[self.pos];
+            if (b == '"') {
+                self.pos += 1;
+                return .string;
+            }
+            if (b == '\n') return .invalid;
+            if (b == '\\') self.pos += 1;
+            self.pos += 1;
+        }
+        self.pos = @min(self.pos, self.limit);
+        return .invalid;
+    }
+
+    /// Scans an `f"..."` body, skipping nested strings inside interpolations.
+    fn fstringBody(self: *Lexer) Tag {
+        if (self.peekByte(0) == '"' and self.peekByte(1) == '"') return self.string();
+        var depth: u32 = 0;
+        while (self.pos < self.limit) {
+            const b = self.text[self.pos];
+            if (b == '\n') return .invalid;
+            if (depth == 0) {
+                if (b == '"') {
+                    self.pos += 1;
+                    return .fstring;
+                }
+                if (b == '\\') {
+                    self.pos += 2;
+                    continue;
+                }
+                if (b == '{' and self.peekByte(1) == '{') {
+                    self.pos += 2;
+                    continue;
+                }
+                if (b == '}' and self.peekByte(1) == '}') {
+                    self.pos += 2;
+                    continue;
+                }
+                if (b == '{') depth = 1;
+                self.pos += 1;
+                continue;
+            }
+            switch (b) {
+                '{' => depth += 1,
+                '}' => depth -= 1,
+                '"' => {
+                    self.pos += 1;
+                    if (self.string() == .invalid) return .invalid;
+                    continue;
+                },
+                else => {},
+            }
+            self.pos += 1;
+        }
+        return .invalid;
+    }
+};

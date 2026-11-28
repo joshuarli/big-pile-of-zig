@@ -1,0 +1,142 @@
+//! The indexed program: fixed-size instruction rows and side pools. Lowering
+//! builds it from checker facts; `verify` must accept it before the
+//! evaluator, which trusts its invariants, may run it.
+
+const std = @import("std");
+const Span = @import("source.zig").Span;
+
+pub const Type = enum(u8) {
+    unit,
+    int,
+    bool,
+    str,
+    list_str,
+};
+
+pub const none: u32 = std.math.maxInt(u32);
+
+pub const Op = enum(u8) {
+    /// a = dst, b = int pool index
+    const_int,
+    /// a = dst, b = string pool index
+    const_str,
+    /// a = dst, b = 0 or 1
+    const_bool,
+    /// a = dst, b = src (same type)
+    copy,
+    /// a = dst, b = global
+    load_global,
+    /// a = global, b = src
+    store_global,
+    /// a = dst, b = lhs, c = rhs; all Int; fails on overflow
+    add,
+    sub,
+    mul,
+    /// also fails on a zero divisor
+    div,
+    rem,
+    /// a = dst, b = src; Int; fails on overflow
+    neg,
+    /// a = dst, b = lhs, c = rhs; all Str
+    concat,
+    /// a = dst, b = src; Bool
+    not,
+    /// a = dst (Bool), b, c of one type (Int, Bool or Str)
+    eq,
+    ne,
+    /// a = dst (Bool), b, c both Int or both Str
+    lt,
+    le,
+    gt,
+    ge,
+    /// a = dst (Str), b = src (Int, Bool or Str)
+    display,
+    /// a = target instruction, relative to the function's code
+    jump,
+    /// a = cond (Bool), b = target if true, c = target if false
+    branch,
+    /// a = dst (callee return type, or `none` for Unit), b = function, c = extra
+    /// pool index of the argument count followed by argument slots
+    call,
+    /// a = src, or `none` for a Unit function
+    ret,
+    /// a = 0 for stdout, 1 for stderr; b = extra index (count, Str slots)
+    print,
+    /// a = extra index (count, Str slots): argv
+    run,
+    /// b = assertion pool index. Always fails with `AssertionError.Failed`;
+    /// lowering reaches it only on the path where the condition was false.
+    assert,
+    /// b = message string index. Always fails with a runtime `type-error`;
+    /// XSH reports these operand combinations when the statement runs.
+    type_error,
+    /// a = status (Int)
+    exit,
+    /// a = status (Int), or `none` for status 0; ends the entry function
+    halt,
+    /// a = dst (Int), b = list
+    list_len,
+    /// a = dst (Str), b = list, c = index (Int)
+    list_get,
+    /// a = dst (Int), b = src (Int): dst = src + 1, used for loop counters
+    inc,
+};
+
+pub const Inst = struct {
+    op: Op,
+    a: u32 = 0,
+    b: u32 = 0,
+    c: u32 = 0,
+    /// Source span index, `none` when the instruction cannot fail.
+    span: u32 = none,
+};
+
+pub const Range = struct {
+    start: u32,
+    len: u32,
+
+    pub fn end(self: Range) u32 {
+        return self.start + self.len;
+    }
+};
+
+pub const FuncKind = enum { entry, pure, proc };
+
+pub const Function = struct {
+    name: []const u8,
+    kind: FuncKind,
+    /// The first `params` slots hold the arguments.
+    params: u32,
+    ret: Type,
+    slots: Range,
+    code: Range,
+};
+
+pub const Assertion = struct {
+    /// The condition's source text, string pool index.
+    text: u32,
+    /// Operand slots of a failed comparison, or `none`.
+    left: u32,
+    right: u32,
+    /// Message slot (Str), or `none`.
+    message: u32,
+};
+
+pub const Program = struct {
+    functions: []const Function,
+    code: []const Inst,
+    slot_types: []const Type,
+    global_types: []const Type,
+    ints: []const i64,
+    strings: []const []const u8,
+    extra: []const u32,
+    spans: []const Span,
+    assertions: []const Assertion,
+};
+
+pub fn isTerminator(op: Op) bool {
+    return switch (op) {
+        .jump, .ret, .exit, .halt, .assert, .type_error => true,
+        else => false,
+    };
+}

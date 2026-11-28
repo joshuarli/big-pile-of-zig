@@ -25,7 +25,7 @@ check_no_match() {
 }
 
 set -- build.zig.zon
-for f in libs/*/build.zig.zon tools/*/build.zig.zon vendor/*/build.zig.zon; do
+for f in libs/*/build.zig.zon tools/*/build.zig.zon vendor/*/build.zig.zon apps/*/build.zig.zon; do
     set -- "$@" "$f"
 done
 
@@ -35,6 +35,9 @@ for f in libs/*/build.zig.zon; do
         exit 1
     fi
 done
+
+check_no_match "libraries must not depend on apps/" \
+    '\.path\s*=\s*"[./]*apps/' libs/*/build.zig.zon vendor/*/build.zig.zon
 
 check_no_match "active packages must pin Zig 0.17.1" \
     '\.minimum_zig_version\s*=\s*"0\.(1[0-6]|[0-9])\.' "$@"
