@@ -8954,7 +8954,7 @@ core/tests/test-uu-sort-2.xsh::test_uu_sort_locale_posix_byte_order	passed
 core/tests/test-uu-sort-2.xsh::test_uu_sort_locale_utf8_with_key_field	passed
 core/tests/test-uu-sort-2.xsh::test_uu_sort_locale_with_ignore_case_flag	passed
 core/tests/test-uu-sort-2.xsh::test_uu_sort_merge_batch_size	passed
-core/tests/test-uu-sort-2.xsh::test_uu_sort_merge_batch_size_with_limit	failed: AssertionError.Failed: assertion failed: r.status == 0: sort --batch-size=2 -m --unique merge_ints_interleaved_1.txt merge_ints_interleaved_2.txt merge_ints_interleaved_3.txt merge_ints_interleaved_3.
+core/tests/test-uu-sort-2.xsh::test_uu_sort_merge_batch_size_with_limit	passed
 core/tests/test-uu-sort-2.xsh::test_uu_sort_merge_batches	passed
 core/tests/test-uu-sort-2.xsh::test_uu_sort_merge_empty_input	passed
 core/tests/test-uu-sort-2.xsh::test_uu_sort_merge_flush_error_is_reported	skipped: the host has no /dev/full device
@@ -10333,7 +10333,7 @@ dev/tests/test-gates.xsh::test_container_ownership_repair_returns_container_writ
 dev/tests/test-gates.xsh::test_container_status_returns_gate_errors	passed
 dev/tests/test-gates.xsh::test_core_change_selects_the_applet_module_and_reports_shared_paths_as_gaps	passed
 dev/tests/test-gates.xsh::test_core_test_files_select_one_file_and_shared_paths_keep_core_coverage	passed
-dev/tests/test-gates.xsh::test_core_workload_scenarios_require_explicit_selection	timed_out: err[runtime.error]: the test harness canceled this test /Users/josh/repos/big-pile-of-zig/.work/tmp/xsh-oracle/rev-95e01dd771da23df72c5e6231a18ddd18e0716b1/dev/gates.xsh:1045:27 execution: RunCommand(
+dev/tests/test-gates.xsh::test_core_workload_scenarios_require_explicit_selection	passed
 dev/tests/test-gates.xsh::test_corpus_wide_xsht_tests_are_scenarios_outside_the_change_cases	passed
 dev/tests/test-gates.xsh::test_docker_gate_evaluates_context_root_path_expression	skipped: requires the host mold linker
 dev/tests/test-gates.xsh::test_edit_rejects_change_only_cases_before_execution	passed

@@ -85,7 +85,11 @@ unsupported, not unresolved.
   must pass. It then runs every case in `parity/selection.tsv` under Rust
   XSH, built at the compatibility target, and under zxsh, and compares the
   exit status, normalized stdout and stderr, the files left in the
-  directory, and process cleanup.
+  directory, and process cleanup. Last it sweeps every `.xsh` file under
+  XSH's snippet, runtime-fixture, syntax, sema and code-mode check roots at
+  the target: each must match Rust XSH or be refused before running with
+  `zxsh.unsupported`, exit 2 and no effects. A file zxsh runs or rejects
+  differently fails the sweep.
 - `./zig build gate-z0` builds zxsh from its exported package closure in a
   sandbox that cannot read this checkout, with fresh caches, then relocated,
   and runs a script that checks, verifies, runs a command and prints.

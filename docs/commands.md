@@ -250,8 +250,10 @@ verifies, runs a command and prints the success line.
 `./zig build zxsh-parity` runs `scripts/zxsh-parity.py`: its negative
 controls, then every case in `apps/zxsh/parity/selection.tsv` under Rust XSH
 built at the compatibility target in `apps/zxsh/compat/pins.json` and under
-zxsh. It builds that XSH in `.work/tmp/xsh-oracle/rev-TARGET` from
-`$XSH_REPO` (default `~/repos/laputa-systems/xsh`).
+zxsh, then sweeps every `.xsh` file under XSH's snippet and fixture roots,
+each of which must match or be refused as `zxsh.unsupported` before running.
+It builds that XSH in `.work/tmp/xsh-oracle/rev-TARGET` from `$XSH_REPO`
+(default `~/repos/laputa-systems/xsh`).
 
 The exporter copies each package's complete production inputs, including
 `compress`'s `donor/aegis` source tree and donor license, so the milestone gates

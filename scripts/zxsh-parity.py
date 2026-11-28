@@ -8,7 +8,13 @@ and process cleanup all agree. `xsh` and `zxsh` on PATH are tripwires, so a
 nested helper that silently invokes either interpreter fails the case.
 
 usage: zxsh-parity.py --candidate ZXSH [--reference XSH] [--case ID ...]
+       zxsh-parity.py --sweep --candidate ZXSH [--reference XSH]
        zxsh-parity.py --self-test [--reference XSH]
+
+--sweep runs every .xsh file under the sweep roots at the target. Each must
+either match Rust XSH or be refused by zxsh before running, with
+zxsh.unsupported, exit status 2 and no effects; anything else is a
+divergence and fails the sweep. Every xsh: case in the selection must match.
 
 Without --reference, Rust XSH is built in a worktree at the compatibility
 target from apps/zxsh/compat/pins.json. --self-test runs negative controls:
@@ -45,6 +51,13 @@ XSH_REPO = Path(os.environ.get('XSH_REPO', Path.home() / 'repos' / 'laputa-syste
 OUTPUT_LIMIT = 4 * 1024 * 1024
 DEFAULT_TIMEOUT = 20.0
 SYSTEM_PATH = '/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin'
+SWEEP_ROOTS = (
+    'docs/snippets',
+    'tests/fixtures/runtime',
+    'tests/fixtures/syntax',
+    'tests/fixtures/sema',
+    'bench/codemode/contexts/checks',
+)
 
 
 @dataclass(frozen=True)
@@ -252,6 +265,50 @@ def run_cases(reference: Path, candidate: Path, cases: list[Case], target: str, 
     return results
 
 
+def refused_unsupported(candidate: Observation) -> bool:
+    return (
+        candidate.status == 2
+        and b'err[zxsh.unsupported]' in candidate.stderr
+        and not candidate.effects
+        and not candidate.problems
+    )
+
+
+def sweep(reference: Path, candidate: Path, target: str, run_dir: Path, timeout: float, selected: list[Case]) -> int:
+    listed = subprocess.run(['git', '-C', str(XSH_REPO), 'ls-tree', '-r', '--name-only', target, *SWEEP_ROOTS],
+                            capture_output=True, text=True, check=True).stdout.split()
+    paths = [path for path in listed if path.endswith('.xsh')]
+    verdicts: dict[str, str] = {}
+    divergent: list[str] = []
+    for path in paths:
+        case = Case(f'xsh/{path.removesuffix(".xsh")}', f'xsh:{path}', [])
+        script = case_bytes(case, target)
+        assert script is not None
+        base = run_dir / path.replace('/', '__')
+        ref = observe(reference, case, Path(path).name, script, base / 'reference', timeout)
+        cand = observe(candidate, case, Path(path).name, script, base / 'candidate', timeout)
+        differences = compare(ref, cand)
+        if not differences:
+            verdicts[path] = 'match'
+        elif refused_unsupported(cand):
+            # A refusal before running is unsupported whatever the reference
+            # does, including a reference that outlives the watchdog.
+            verdicts[path] = 'unsupported'
+        else:
+            verdicts[path] = 'divergent'
+            divergent.append(f'{path}\n  ' + '\n  '.join(d.replace('\n', '\n  ') for d in differences))
+    unmatched = [c.source for c in selected if c.source.startswith('xsh:') and verdicts.get(c.source[4:]) != 'match'
+                 and c.source[4:] in verdicts and not c.args]
+    for entry in divergent:
+        print(f'DIVERGENT {entry}')
+    for source in unmatched:
+        print(f'SELECTED BUT NOT MATCHING {source}')
+    counts = {name: sum(1 for v in verdicts.values() if v == name) for name in ('match', 'unsupported', 'divergent')}
+    print(f'zxsh-parity: sweep of {len(paths)} XSH files at {target}: '
+          f'{counts["match"]} match, {counts["unsupported"]} refused as unsupported, {counts["divergent"]} divergent')
+    return 1 if divergent or unmatched else 0
+
+
 def report(results: dict[str, list[str]]) -> int:
     failed = 0
     for case_id, differences in results.items():
@@ -334,6 +391,7 @@ def main() -> int:
     parser.add_argument('--selection', type=Path, default=SELECTION)
     parser.add_argument('--case', action='append', default=[])
     parser.add_argument('--self-test', action='store_true')
+    parser.add_argument('--sweep', action='store_true')
     parser.add_argument('--timeout', type=float, default=DEFAULT_TIMEOUT)
     options = parser.parse_args()
     pins = load_pins()
@@ -347,6 +405,8 @@ def main() -> int:
         if options.candidate is None:
             die('--candidate is required')
         cases = load_selection(options.selection)
+        if options.sweep:
+            return sweep(reference, options.candidate.resolve(), target, run_dir, options.timeout, cases)
         if options.case:
             wanted = set(options.case)
             unknown = wanted - {c.case_id for c in cases}

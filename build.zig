@@ -99,7 +99,11 @@ pub fn build(b: *std.Build) void {
     parity_run.setCwd(b.path("."));
     parity_run.addArtifactArg(b.dependency("zxsh", .{ .target = target, .optimize = optimize }).artifact("zxsh"));
     parity_run.step.dependOn(&parity_controls.step);
-    parity_step.dependOn(&parity_run.step);
+    const parity_sweep = b.addSystemCommand(&.{ "python3", "-I", "./scripts/zxsh-parity.py", "--sweep", "--candidate" });
+    parity_sweep.setCwd(b.path("."));
+    parity_sweep.addArtifactArg(b.dependency("zxsh", .{ .target = target, .optimize = optimize }).artifact("zxsh"));
+    parity_sweep.step.dependOn(&parity_run.step);
+    parity_step.dependOn(&parity_sweep.step);
 
     const lint_proof_step = b.step("lint-proof", "Prove root lint reports injected violations");
     const lint_proof_run = b.addSystemCommand(&.{"./scripts/lint-proof.sh"});

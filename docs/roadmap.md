@@ -23,11 +23,11 @@ Two XSH pins, moved only by the owner:
 | Pin | Revision | Governs |
 | --- | --- | --- |
 | Foundation oracle | `88c37ad65c5261e6b0ca11ace62347496119a425` | Provenance of the existing `tests/xsh-contract` cases and the M0–M4 library contracts |
-| `zxsh` compatibility target | `ebf12873d48a26726f58737c737beb63b3765f89` | The Rust implementation, standard library, commands and tests being ported |
+| `zxsh` compatibility target | `abfcce22b1770814e60c861ff72731b22055f8b1` | The Rust implementation, standard library, commands and tests being ported |
 
 The target is XSH `95e01dd7`, 108 commits past the foundation oracle with a
-SQLite module, plus eight commits that made its own suite pass on macOS (Z0,
-at the owner's request that the reference be green there first). Those commits
+SQLite module, plus 11 commits that made its own suite pass on macOS (Z0, at
+the owner's request that the reference be green there first). Those commits
 fix `xsht`'s non-Linux build and tests that depended on the host, and file
 XSH-198 for a descriptor race on macOS; the language and runtime are
 unchanged.
