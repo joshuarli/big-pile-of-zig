@@ -74,9 +74,9 @@ and 8,192 items) and nothing is live at the end.
 - Native tests: `test NAME [effects] { |ctx| ... }`, run only by
   `zxsht test`; `ctx.name`, `test.skip(message)`, `test.fail(message)`,
   `test.run_script(ctx, source, ...)`, `test.run_xsh(ctx, source)` and
-  `test.expect(ctx, source,
-  status: N)`, which run the source with the `zxsh` beside `zxsht` in the
-  test's temporary root and give back its status, stdout and stderr.
+  `test.expect(ctx, source, status: N)`, which run the source with the
+  `zxsh` beside `zxsht` in the test's temporary root and give back its
+  status, stdout and stderr.
 - Strings: `"""..."""`, `r"..."` and `r"""..."""`, with block layout.
 - Statements: `let`, `var`, `const`, the discard `let _ =`, assignment and
   `+= -= *= /= %=`, `if`/`else if`/`else`, `while`, `for NAME in args`,

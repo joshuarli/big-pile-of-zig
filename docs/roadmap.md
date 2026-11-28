@@ -362,6 +362,19 @@ macOS outcome (`apps/zxsh/compat/inventory/tests.tsv`, 15,675 ids in 1,063
 files). A file zxsh refuses counts its tests as unsupported; any test that
 runs and disagrees fails the run.
 
+The count is a lagging indicator. Native tests are integration tests: most
+run a nested script or a core applet through `test.run_xsh`,
+`test.run_script` or `run`, so a test passes only when its file, its nested
+sources and everything they reach are supported. Passes therefore stay near
+zero while the language core is incomplete and rise only once Path values,
+`Result` and error declarations, `match`, maps, parameter inference and the
+`run` forms exist together. The leading indicator is how many features each
+native file still lacks: run `zxsht check` on every native file at the
+target and count the distinct `zxsh.unsupported` refusals per file. When
+`test.run_xsh` landed, 48 files checked, 134 lacked one feature, 94 lacked
+two, and 92 lacked eleven or more. The most common sole gaps were `fp"..."`
+paths (43 files) and `run` forms (29), mostly core and showcase applet tests.
+
 `core/true` is not an easy first command: it imports `core/lib/gnu.xsh`, and
 the whole module closure must check unchanged. A command is chosen from its
 real dependency closure.
