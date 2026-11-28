@@ -73,6 +73,66 @@ test "failed spawn returns a typed error and leaves no child" {
     try testing.expectError(error.FileNotFound, result);
 }
 
+test "a NUL byte in argv, cwd or the environment is refused before fork" {
+    const io = testing.io;
+    const before = openFdCount();
+    try testing.expectError(error.ContainsNul, process.Child.spawn(testing.allocator, io, .{
+        .argv = &.{ "/bin/echo", "a\x00b" },
+    }));
+    try testing.expectError(error.ContainsNul, process.Child.spawn(testing.allocator, io, .{
+        .argv = &.{"/bin/echo"},
+        .cwd = "/tmp\x00/elsewhere",
+    }));
+    var map: std.process.Environ.Map = .init(testing.allocator);
+    defer map.deinit();
+    try map.put("KEY", "value\x00hidden");
+    try testing.expectError(error.ContainsNul, process.Child.spawn(testing.allocator, io, .{
+        .argv = &.{"/bin/echo"},
+        .environ_map = &map,
+    }));
+    try testing.expectEqual(before, openFdCount());
+}
+
+test "spawn under descriptor exhaustion reports the descriptor quota and leaks nothing" {
+    const io = testing.io;
+    const old = try std.posix.getrlimit(.NOFILE);
+    try std.posix.setrlimit(.NOFILE, .{ .cur = 64, .max = old.max });
+    defer std.posix.setrlimit(.NOFILE, old) catch {};
+    var held: std.ArrayList(c_int) = .empty;
+    defer {
+        for (held.items) |fd| _ = c.close(fd);
+        held.deinit(testing.allocator);
+    }
+    while (true) {
+        const fd = c.open("/dev/null", .{});
+        if (fd < 0) break;
+        try held.append(testing.allocator, fd);
+    }
+    // Room for some of the pipes, not all, so a failure lands mid-setup.
+    for (0..3) |_| _ = c.close(held.pop().?);
+    const before = openFdCount();
+    for ([_]process.Stream{ .pipe, .ignore }) |stream| {
+        try testing.expectError(error.ProcessFdQuotaExceeded, process.Child.spawn(testing.allocator, io, .{
+            .argv = &.{"/bin/echo"},
+            .stdin = stream,
+            .stdout = stream,
+            .stderr = .pipe,
+        }));
+        try testing.expectEqual(before, openFdCount());
+    }
+}
+
+test "exit status 255 and an unexpired deadline are reported as such" {
+    const io = testing.io;
+    var child = try process.Child.spawn(testing.allocator, io, .{ .argv = &.{ "/bin/sh", "-c", "printf done; exit 255" } });
+    defer child.deinit(io);
+    var output = try child.output(testing.allocator, io, .{ .timeout = timeout(5000) });
+    defer output.deinit(testing.allocator);
+    try testing.expectEqual(@as(u32, 255), output.term.exited);
+    try testing.expectEqualStrings("done", output.stdout);
+    try testing.expect(!output.timed_out);
+}
+
 test "a deadline bounds an exchange with a child that never reads stdin" {
     const io = testing.io;
     const input = try bulk(testing.allocator, 1 << 20);

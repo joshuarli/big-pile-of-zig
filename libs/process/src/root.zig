@@ -71,6 +71,9 @@ pub const SpawnError = Allocator.Error || error{
     SymLinkLoop,
     FileNotFound,
     InvalidExe,
+    /// An argument, the working directory, or an environment key or value
+    /// contains a NUL byte, which a C string cannot carry.
+    ContainsNul,
 };
 
 pub const CollectOptions = struct {
@@ -107,6 +110,7 @@ pub const Child = struct {
     pub fn spawn(gpa: Allocator, io: Io, options: SpawnOptions) SpawnError!Child {
         if (builtin.os.tag == .windows) return error.Unsupported;
         if (options.argv.len == 0) return error.EmptyArgv;
+        try refuseNul(options);
         if (options.new_session and options.process_group != .new) return error.Unsupported;
 
         var arena_state: std.heap.ArenaAllocator = .init(gpa);
@@ -148,7 +152,10 @@ pub const Child = struct {
                 .inherit => continue,
                 .ignore => {
                     if (null_fd == null) {
-                        const null_file = std.Io.Dir.cwd().openFile(io, "/dev/null", .{ .mode = .read_write }) catch return error.SystemResources;
+                        const null_file = std.Io.Dir.cwd().openFile(io, "/dev/null", .{ .mode = .read_write }) catch |err| return switch (err) {
+                            error.ProcessFdQuotaExceeded, error.SystemFdQuotaExceeded => |quota| quota,
+                            else => error.SystemResources,
+                        };
                         null_fd = null_file.handle;
                         setCloexec(null_fd.?);
                         child_owned[child_owned_count] = null_fd.?;
@@ -161,7 +168,7 @@ pub const Child = struct {
                 .file => |file| child_fds[index] = file.handle,
                 .pipe => {
                     var ends: [2]fd_t = undefined;
-                    if (c.pipe(&ends) != 0) return mapErrno(.PIPE);
+                    if (c.pipe(&ends) != 0) return mapErrno(c.errno(@as(c_int, -1)));
                     all_fds[fd_count] = ends[0];
                     all_fds[fd_count + 1] = ends[1];
                     fd_count += 2;
@@ -177,7 +184,7 @@ pub const Child = struct {
         }
 
         var report_ends: [2]fd_t = undefined;
-        if (c.pipe(&report_ends) != 0) return mapErrno(.PIPE);
+        if (c.pipe(&report_ends) != 0) return mapErrno(c.errno(@as(c_int, -1)));
         defer {
             _ = c.close(report_ends[0]);
             _ = c.close(report_ends[1]);
@@ -525,6 +532,21 @@ fn collect(gpa: Allocator, io: Io, child: *Child, options: CollectOptions, input
         .stderr_truncated = if (captures[1]) |capture| capture.truncated else false,
         .timed_out = timed_out,
     };
+}
+
+fn refuseNul(options: SpawnOptions) error{ContainsNul}!void {
+    for (options.argv) |argument| try refuseNulIn(argument);
+    if (options.cwd) |directory| try refuseNulIn(directory);
+    if (options.environ_map) |map| {
+        for (map.keys(), map.values()) |key, value| {
+            try refuseNulIn(key);
+            try refuseNulIn(value);
+        }
+    }
+}
+
+fn refuseNulIn(bytes: []const u8) error{ContainsNul}!void {
+    if (std.mem.indexOfScalar(u8, bytes, 0) != null) return error.ContainsNul;
 }
 
 fn resolveCandidates(arena: Allocator, options: SpawnOptions) ![]const [*:0]const u8 {

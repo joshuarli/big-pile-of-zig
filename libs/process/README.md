@@ -76,10 +76,17 @@ and supplementary-group reads.
 
 ## Failure paths
 
-Failed post-fork setup writes an eight-byte record to a close-on-exec pipe;
+An argument, working directory or environment key or value containing a NUL
+byte is refused with `error.ContainsNul` before any descriptor is created,
+as Rust's `Command` refuses it for XSH; a C string would silently truncate it.
+Pipe and `/dev/null` failures before fork keep their errno, so descriptor
+exhaustion is `ProcessFdQuotaExceeded` or `SystemFdQuotaExceeded`, and every
+descriptor created so far is closed. Failed post-fork setup writes an eight-byte record to a close-on-exec pipe;
 the parent maps it to a typed `SpawnError` and reaps the child. Short reads,
 `EINTR`, broken input pipes, child stops, cancellation after reap, bounded
-capture and non-terminal descriptors are covered by the tests.
+capture, non-terminal descriptors, NUL refusal and spawning under descriptor
+exhaustion are covered by the tests; the last two come from Node's
+`test-child-process-reject-null-bytes` and `test-child-process-emfile`.
 
 ## XSH contract cases
 
