@@ -80,6 +80,11 @@ and 8,192 items) and nothing is live at the end.
   Fields are evaluated in source order and stored sorted by name. `type`
   declarations, destructuring, record update and records compared or
   assigned across shapes are not implemented.
+- Unions: `Union[...]` of two or more of `Int`, `Bool` and `Str`, in
+  written order (unions with the same members are interchangeable), and
+  `value is T` tests, which narrow to the member where they pass and to the
+  remaining members where they fail. Optional unions and unions with list
+  or record members are not implemented.
 - Optionals: `null`, `T?`, `??` (lazy, right-associative), and narrowing as
   SPEC 5.4 states it: `x != null` and `x == null` combined with `!`, `and`
   and `or` narrow in `if`, `else if`, `else`, value `if`, `while`, after

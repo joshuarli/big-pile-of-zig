@@ -425,9 +425,11 @@ const Machine = struct {
                 .const_null => self.store(&s[inst.a], .none),
                 .is_null => s[inst.a] = .{ .boolean = s[inst.b] == .none },
                 .unwrap => {
-                    if (s[inst.b] == .none) return self.fail(.{ .null_unwrapped = .{ .span = inst.span } });
+                    const to = self.p.slot_types[f.slots.start + inst.a];
+                    if (!self.holds(s[inst.b], to)) return self.fail(.{ .null_unwrapped = .{ .span = inst.span } });
                     self.store(&s[inst.a], share(s[inst.b]));
                 },
+                .is_type => s[inst.a] = .{ .boolean = self.holds(s[inst.b], @enumFromInt(inst.c)) },
                 .jump => frame.pc = inst.a,
                 .branch => frame.pc = if (s[inst.a].boolean) inst.b else inst.c,
                 .call => {
@@ -536,6 +538,28 @@ const Machine = struct {
         const value = self.host.env.get(name) orelse return fallback;
         if (!std.unicode.utf8ValidateSlice(value)) return self.propagate("invalid-utf8", "environment value is not valid UTF-8", span);
         return parseDecimal(trimWhitespace(value)) orelse self.propagate("env-int", "environment value is not an integer", span);
+    }
+
+    /// Whether `v` is a value of type `t`, judged by its tag. Used where a
+    /// value's static type is a union or optional and `t` is narrower.
+    fn holds(self: *Machine, v: Slot, t: ir.Type) bool {
+        const view: ir.types.View = .{ .descs = self.p.types };
+        return switch (t) {
+            .int => v == .int,
+            .bool => v == .boolean,
+            .str => v == .str,
+            .null => v == .none,
+            .unit, .poison => false,
+            _ => switch (view.desc(t)) {
+                .@"union" => |members| for (members) |m| {
+                    if (self.holds(v, m)) break true;
+                } else false,
+                .list => v == .list,
+                .record => v == .record,
+                .optional => |inner| v == .none or self.holds(v, inner),
+                .scalar => unreachable,
+            },
+        };
     }
 
     fn exitStatus(self: *Machine, status: i64, code: []const u8, span: u32) error{Failed}!u8 {
@@ -660,7 +684,7 @@ const Machine = struct {
                 call_path = true;
             },
             .null_unwrapped => |n| {
-                try w.writeAll("err: zxsh internal error: a value the checker proved present was null\nat ");
+                try w.writeAll("err: zxsh internal error: a narrowed value was not of its proven type\nat ");
                 try diag.writeRange(w, source, self.p.spans[n.span]);
                 try w.writeByte('\n');
                 try w.flush();

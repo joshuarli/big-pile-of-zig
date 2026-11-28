@@ -522,8 +522,9 @@ const Lowerer = struct {
                 const slot = try self.read(ref, e.span);
                 const want = self.typeOf(e);
                 const view = self.facts.table.view();
-                // A narrowed read of an optional binding.
-                if (self.slots.items[slot] != want and view.isOptional(self.slots.items[slot]) and !view.isOptional(want)) {
+                // A narrowed read of an optional or union binding.
+                const held = self.slots.items[slot];
+                if (held != want and ((view.isOptional(held) and !view.isOptional(want)) or view.isUnion(held))) {
                     const dst = try self.temp(want);
                     try self.emit(.{ .op = .unwrap, .a = dst, .b = slot, .span = try self.span(e.span) });
                     return dst;
@@ -583,6 +584,12 @@ const Lowerer = struct {
                 }
                 const dst = try self.temp(t);
                 try self.emit(.{ .op = .record_new, .a = dst, .b = try self.list(operands.items) });
+                return dst;
+            },
+            .is_type => |x| {
+                const value = try self.expr(x.value);
+                const dst = try self.temp(.bool);
+                try self.emit(.{ .op = .is_type, .a = dst, .b = value, .c = @intFromEnum(self.facts.tested[e.id]) });
                 return dst;
             },
             .field => |f| {

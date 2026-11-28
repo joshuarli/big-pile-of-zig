@@ -114,6 +114,8 @@ pub const Expr = struct {
         index: struct { target: *Expr, index: *Expr },
         record: []const RecordField,
         field: struct { target: *Expr, name: []const u8, name_span: Span },
+        /// `value is Type`
+        is_type: struct { value: *Expr, ty: *TypeExpr },
     };
 };
 

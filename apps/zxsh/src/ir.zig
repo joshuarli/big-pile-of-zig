@@ -51,9 +51,14 @@ pub const Op = enum(u8) {
     const_null,
     /// a = dst (Bool), b = src (`Null` or an optional): whether it is null
     is_null,
-    /// a = dst (T), b = src (T?), which the checker proved is not null
-    /// here. A null fails as an internal error.
+    /// a = dst, b = src: a narrowed read. From `T?` to `T`, or from a union
+    /// to one of its members or to a union of some of them, as the
+    /// checker's facts proved. A value of another kind fails as an internal
+    /// error.
     unwrap,
+    /// a = dst (Bool), b = src (a union), c = member type: whether the value
+    /// is of that member
+    is_type,
     /// a = target instruction, relative to the function's code
     jump,
     /// a = cond (Bool), b = target if true, c = target if false

@@ -868,6 +868,14 @@ const Parser = struct {
                 return self.fail("parse.unsupported-boolean-operator", "use `or` and `and` for Boolean operators", self.tok.span, "unsupported Boolean operator");
             }
             if (self.tok.tag == .pipe_gt) return self.unsupported(self.tok.span, "this operator");
+            if (self.isIdent("is") and min_level <= ast.BinaryOp.eq.level()) {
+                self.advance();
+                if (self.tok.tag != .ident or !std.ascii.isUpper(self.text(self.tok.span)[0])) return self.unsupported(self.tok.span, "this pattern");
+                const ty = try self.parseType();
+                if (self.tok.tag == .lparen or self.tok.tag == .pipe) return self.unsupported(self.tok.span, "this pattern");
+                lhs = try self.newExpr(lhs.span.join(ty.span), .{ .is_type = .{ .value = lhs, .ty = ty } });
+                continue;
+            }
             if (self.isIdent("as") or self.isIdent("in") or self.isIdent("is") or self.isIdent("not")) {
                 return self.unsupported(self.tok.span, "this operator");
             }

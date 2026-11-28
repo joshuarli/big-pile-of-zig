@@ -89,6 +89,8 @@ pub const Facts = struct {
     calls: []u32,
     /// The builtin each method expression resolved to.
     builtins: []Builtin,
+    /// The member each `is` test checks for.
+    tested: []Type,
     bindings: std.AutoHashMapUnmanaged(*const ast.Stmt, Ref) = .empty,
     func_index: std.AutoHashMapUnmanaged(*const ast.Func, u32) = .empty,
     funcs: []FuncInfo,
@@ -120,6 +122,7 @@ pub fn check(arena: std.mem.Allocator, source: Source, program: ast.Program, dia
             .refs = try arena.alloc(Ref, program.expr_count),
             .calls = try arena.alloc(u32, program.expr_count),
             .builtins = try arena.alloc(Builtin, program.expr_count),
+            .tested = try arena.alloc(Type, program.expr_count),
             .funcs = &.{},
         },
     };
@@ -352,7 +355,11 @@ const Checker = struct {
             return self.unsupported(span, "a record of a different shape here");
         }
         const label = try self.diags.fmt("expected {s}, found {s}", .{ try self.typeNameBeside(expected, found), try self.typeNameBeside(found, expected) });
-        try self.err("check.type-mismatch", "type mismatch", span, label);
+        const note: ?[]const u8 = if (view.isUnion(found) and view.within(expected, found)) blk: {
+            const member = try self.typeName(expected);
+            break :blk try self.diags.fmt("a union value is a {s} only after `value is {s}` or a `name is {s}` match arm proves it", .{ member, member, member });
+        } else null;
+        try self.diags.add(.{ .code = "check.type-mismatch", .message = "type mismatch", .span = span, .label = label, .note = note });
     }
 
     // Scopes -----------------------------------------------------------------
@@ -412,6 +419,26 @@ const Checker = struct {
                     try out.append(self.arena, .{ .ref = binding.ref, .ty = view.present(current), .declared = binding.ty, .mutable = binding.mutable });
                 },
                 else => {},
+            },
+            .is_type => |x| {
+                const name = switch (x.value.kind) {
+                    .name => |n| n,
+                    else => return,
+                };
+                const binding = self.lookup(name) orelse return;
+                if (binding.ref == .constant) return;
+                const current = self.narrowed(binding);
+                const view = self.facts.table.view();
+                if (!view.isUnion(current)) return;
+                const tested = scalarNamed(x.ty) orelse return;
+                if (!view.within(tested, current)) return;
+                const narrowed_to = if (outcome) tested else blk: {
+                    var rest: std.ArrayList(Type) = .empty;
+                    for (view.desc(current).@"union") |m| if (m != tested) try rest.append(self.arena, m);
+                    if (rest.items.len == 1) break :blk rest.items[0];
+                    break :blk try self.facts.table.@"union"(self.arena, rest.items);
+                };
+                try out.append(self.arena, .{ .ref = binding.ref, .ty = narrowed_to, .declared = binding.ty, .mutable = binding.mutable });
             },
             else => {},
         }
@@ -521,6 +548,7 @@ const Checker = struct {
                 if (self.callsProc(f.value)) break true;
             } else false,
             .field => |f| self.callsProc(f.target),
+            .is_type => |x| self.callsProc(x.value),
             .fstring => |parts| for (parts) |part| switch (part) {
                 .expr => |inner| if (self.callsProc(inner)) break true,
                 .text => {},
@@ -582,6 +610,30 @@ const Checker = struct {
 
     /// A type as a diagnostic names it. XSH calls a record `Record`
     /// except where it is compared with another record.
+    fn resolveUnion(self: *Checker, t: *const ast.TypeExpr) error{OutOfMemory}!Type {
+        var members: std.ArrayList(Type) = .empty;
+        for (t.args) |arg| {
+            const member = try self.resolveType(arg);
+            if (member == .poison) return .poison;
+            if (!member.isScalar()) {
+                try self.unsupported(t.span, "a union of these types");
+                return .poison;
+            }
+            if (std.mem.indexOfScalar(Type, members.items, member) != null) {
+                const message = try self.diags.fmt("`{s}` is listed twice", .{try self.typeName(member)});
+                try self.err("check.union-type", message, t.span, message);
+                return .poison;
+            }
+            try members.append(self.arena, member);
+        }
+        if (members.items.len < 2) {
+            const message = "a union lists at least two member types";
+            try self.err("check.union-type", message, t.span, message);
+            return .poison;
+        }
+        return self.facts.table.@"union"(self.arena, members.items);
+    }
+
     fn typeName(self: *Checker, t: Type) error{OutOfMemory}![]const u8 {
         if (self.facts.table.view().isRecord(t)) return "Record";
         return self.facts.table.name(self.diags.arena, t);
@@ -615,10 +667,15 @@ const Checker = struct {
             try self.unsupported(t.span, "an optional `Unit`");
             return .poison;
         }
+        if (self.facts.table.view().isUnion(base)) {
+            try self.unsupported(t.span, "an optional union");
+            return .poison;
+        }
         return self.facts.table.optional(self.arena, base);
     }
 
     fn resolveBaseType(self: *Checker, t: *const ast.TypeExpr) error{OutOfMemory}!Type {
+        if (std.mem.eql(u8, t.name, "Union") and t.args.len != 0) return self.resolveUnion(t);
         const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit } };
         if (t.args.len == 0) {
             for (simple) |entry| if (std.mem.eql(u8, t.name, entry[0])) return entry[1];
@@ -848,6 +905,16 @@ const Checker = struct {
     /// Checks `block` with the facts `cond` proves when it is `outcome`.
     fn displayConversion(self: *Checker, span: Span, ty: Type, place: []const u8) error{OutOfMemory}!void {
         const shown = try self.typeName(ty);
+        if (self.facts.table.view().isUnion(ty)) {
+            const first = try self.typeName(self.facts.table.view().desc(ty).@"union"[0]);
+            return self.diags.add(.{
+                .code = "check.union-narrow",
+                .message = try self.diags.fmt("{s} must be narrowed to one member before this conversion", .{shown}),
+                .span = span,
+                .label = try self.diags.fmt("this value is {s}", .{shown}),
+                .note = try self.diags.fmt("test it (`if value is {s} {{ ... }}`) or match it with one `name is Member` arm per member", .{first}),
+            });
+        }
         try self.err(
             "check.display-conversion",
             try self.diags.fmt("value of type `{s}` cannot be displayed {s} {s}", .{ shown, if (std.mem.eql(u8, place, "print")) "by" else "in", place }),
@@ -1065,7 +1132,7 @@ const Checker = struct {
                 return if (try self.foldConstant(b.op, lhs, rhs)) |v| .{ .value = v } else invalid;
             },
             .fstring, .if_expr, .method, .@"try", .index => return outside,
-            .list, .record, .field => return .{ .failed = .{
+            .list, .record, .field, .is_type => return .{ .failed = .{
                 .span = e.span,
                 .message = "this constant form is not supported by zxsh yet",
                 .code = "zxsh.unsupported",
@@ -1200,6 +1267,24 @@ const Checker = struct {
             .method => |m| return self.methodType(e, m, false),
             .@"try" => |inner| return self.tryType(e, inner),
             .record => |fields| return self.recordType(fields),
+            .is_type => |x| {
+                const value = try self.checkExpr(x.value);
+                const tested = try self.resolveType(x.ty);
+                if (value == .poison or tested == .poison) return .bool;
+                const view = self.facts.table.view();
+                if (!view.isUnion(value)) {
+                    const message = "type patterns require a dynamic value";
+                    try self.err("check.pattern-type", message, x.ty.span, message);
+                    return .bool;
+                }
+                if (!view.within(tested, value) or view.isUnion(tested)) {
+                    const message = try self.diags.fmt("`{s}` is not a member of {s}", .{ try self.typeName(tested), try self.typeName(value) });
+                    try self.err("check.pattern-type", message, x.ty.span, message);
+                    return .bool;
+                }
+                self.facts.tested[e.id] = tested;
+                return .bool;
+            },
             .field => |f| {
                 try self.redundantParens(f.target, .unary);
                 const target = try self.checkOperand(f.target);
@@ -1609,6 +1694,15 @@ fn allows(declared: EffectSet, effect: ast.Effect) bool {
     };
 }
 
+/// The scalar type a pattern names, for narrowing; its diagnostics were
+/// reported when the test itself was checked.
+fn scalarNamed(t: *const ast.TypeExpr) ?Type {
+    if (t.optional or t.args.len != 0) return null;
+    const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "Bool", .bool }, .{ "Str", .str } };
+    for (simple) |entry| if (std.mem.eql(u8, t.name, entry[0])) return entry[1];
+    return null;
+}
+
 fn sameFieldNames(view: types.View, a: Type, b: Type) bool {
     const x = view.desc(a).record;
     const y = view.desc(b).record;
@@ -1627,6 +1721,13 @@ fn unparen(e: *const ast.Expr) *const ast.Expr {
 fn parensRequired(inner: *const ast.Expr, position: Checker.Position) bool {
     if (inner.kind == .if_expr) return position != .none;
     if (inner.kind == .paren) return false;
+    // `is` binds like equality.
+    if (inner.kind == .is_type) return switch (position) {
+        .none => false,
+        .unary => true,
+        .lhs => |op| op.isOrdering() or ast.BinaryOp.eq.level() < op.level(),
+        .rhs => |op| op.isOrdering() or ast.BinaryOp.eq.level() <= op.level(),
+    };
     const b = switch (inner.kind) {
         .binary => |b| b,
         else => return false,

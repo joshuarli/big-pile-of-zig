@@ -280,8 +280,17 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
             if (!s.is(inst.a, .bool) or (t != .null and !s.table().isOptional(t))) return "bad is_null";
         },
         .unwrap => {
-            const t = s.typeOf(inst.b) orelse return "bad unwrap";
-            if (!s.table().isOptional(t) or !s.is(inst.a, s.table().present(t))) return "bad unwrap";
+            const from = s.typeOf(inst.b) orelse return "bad unwrap";
+            const to = s.typeOf(inst.a) orelse return "bad unwrap";
+            const view = s.table();
+            const narrows = if (view.isOptional(from)) to == view.present(from) else view.isUnion(from) and to != from and view.within(to, from);
+            if (!narrows) return "bad unwrap";
+        },
+        .is_type => {
+            const from = s.typeOf(inst.b) orelse return "bad is_type";
+            if (!s.is(inst.a, .bool) or !s.table().isUnion(from)) return "bad is_type";
+            const member: ir.Type = @enumFromInt(inst.c);
+            if (std.mem.indexOfScalar(ir.Type, s.table().desc(from).@"union", member) == null) return "is_type tests for a type that is not a member";
         },
         .list_get, .list_get_try, .list_index => {
             if (!s.list(inst.b) or !s.is(inst.a, s.item(inst.b)) or !s.is(inst.c, .int)) return "bad list_get";
@@ -338,7 +347,7 @@ fn captured(p: ir.Program, f: ir.Function, g: u32) bool {
 fn reads(p: ir.Program, inst: ir.Inst, buffer: *[3]u32) []const u32 {
     return switch (inst.op) {
         .const_int, .const_str, .const_bool, .load_global, .jump, .type_error, .const_null => &.{},
-        .copy, .neg, .not, .display, .inc, .list_extend_global, .is_null, .unwrap, .field_get => blk: {
+        .copy, .neg, .not, .display, .inc, .list_extend_global, .is_null, .unwrap, .field_get, .is_type => blk: {
             buffer[0] = inst.b;
             break :blk buffer[0..1];
         },
@@ -393,7 +402,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[3]u32) []const u32 {
 
 fn writes(inst: ir.Inst) ?u32 {
     return switch (inst.op) {
-        .const_int, .const_str, .const_bool, .copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .eq, .ne, .lt, .le, .gt, .ge, .display, .list_len, .list_get, .inc, .list_get_try, .list_new, .list_concat, .env_int, .list_index, .const_null, .is_null, .unwrap, .record_new, .field_get => inst.a,
+        .const_int, .const_str, .const_bool, .copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .eq, .ne, .lt, .le, .gt, .ge, .display, .list_len, .list_get, .inc, .list_get_try, .list_new, .list_concat, .env_int, .list_index, .const_null, .is_null, .unwrap, .record_new, .field_get, .is_type => inst.a,
         .call => if (inst.a == ir.none) null else inst.a,
         else => null,
     };

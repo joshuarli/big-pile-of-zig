@@ -33,6 +33,9 @@ pub const Desc = union(enum) {
     optional: Type,
     /// An anonymous record; fields sorted by name, names unique.
     record: []const Field,
+    /// `Union[...]` of two or more distinct scalar members, in written
+    /// order. Unions with the same members are assignable to each other.
+    @"union": []const Type,
 };
 
 /// The descriptor of each predefined type, by index.
@@ -86,6 +89,10 @@ pub const Table = struct {
         return interned;
     }
 
+    pub fn @"union"(self: *Table, arena: std.mem.Allocator, members: []const Type) error{OutOfMemory}!Type {
+        return self.intern(arena, .{ .@"union" = try arena.dupe(Type, members) });
+    }
+
     pub fn view(self: Table) View {
         return .{ .descs = self.descs.items };
     }
@@ -136,6 +143,13 @@ pub const View = struct {
                     if (!earlier(f.ty, i) or f.ty == .unit) return "a record field of an invalid type";
                     if (fi != 0 and std.mem.order(u8, fields[fi - 1].name, f.name) != .lt) return "record fields are not sorted and unique";
                 },
+                .@"union" => |members| {
+                    if (members.len < 2) return "a union of fewer than two members";
+                    for (members, 0..) |m, mi| {
+                        if (!m.isScalar()) return "a union member that is not scalar";
+                        if (std.mem.indexOfScalar(Type, members[0..mi], m) != null) return "a union lists a member twice";
+                    }
+                },
             }
         }
         return null;
@@ -175,10 +189,27 @@ pub const View = struct {
         };
     }
 
+    pub fn isUnion(self: View, t: Type) bool {
+        return self.desc(t) == .@"union";
+    }
+
+    /// Whether `t` is `u` or one of its members.
+    pub fn within(self: View, t: Type, u: Type) bool {
+        if (t == u) return true;
+        if (self.isUnion(t)) {
+            for (self.desc(t).@"union") |m| if (!self.within(m, u)) return false;
+            return true;
+        }
+        if (!self.isUnion(u)) return false;
+        return std.mem.indexOfScalar(Type, self.desc(u).@"union", t) != null;
+    }
+
     /// Whether a value of type `from` may be used where `to` is expected:
-    /// equal types, `null` or a `T` where a `T?` is expected.
+    /// equal types, `null` or a `T` where a `T?` is expected, a member or a
+    /// union of members where a union is expected.
     pub fn assignable(self: View, from: Type, to: Type) bool {
         if (from == to or from == .poison or to == .poison) return true;
+        if (self.isUnion(to)) return self.within(from, to);
         const wanted = switch (self.desc(to)) {
             .optional => |inner| inner,
             else => return false,
@@ -225,6 +256,14 @@ pub const View = struct {
                 }
                 try w.writeByte('}');
             },
+            .@"union" => |members| {
+                try w.writeAll("Union[");
+                for (members, 0..) |m, i| {
+                    if (i != 0) try w.writeAll(", ");
+                    try self.format(w, m);
+                }
+                try w.writeByte(']');
+            },
         }
     }
 
@@ -244,5 +283,6 @@ fn equalDesc(a: Desc, b: Desc) bool {
         .record => |fields| fields.len == b.record.len and for (fields, b.record) |x, y| {
             if (x.ty != y.ty or !std.mem.eql(u8, x.name, y.name)) break false;
         } else true,
+        .@"union" => |members| std.mem.eql(Type, members, b.@"union"),
     };
 }

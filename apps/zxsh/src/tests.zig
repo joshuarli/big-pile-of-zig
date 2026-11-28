@@ -713,3 +713,28 @@ test "the verifier refuses malformed record instructions" {
         try expectRejected(arena, m.program(), "record_new field of the wrong type");
     }
 }
+
+test "the verifier refuses malformed union instructions" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena,
+        \\let a: Union[Int, Str] = 3
+        \\if a is Int {
+        \\  print ${a + 1}
+        \\}
+        \\
+    );
+    {
+        var m = try Mutable.init(arena, p);
+        m.code[m.find(0, .is_type)].c = @intFromEnum(ir.Type.bool);
+        try expectRejected(arena, m.program(), "not a member");
+    }
+    {
+        // Narrowing the union to Bool, which it does not contain.
+        var m = try Mutable.init(arena, p);
+        const unwrap = m.find(0, .unwrap);
+        m.slot_types[m.functions[0].slots.start + m.code[unwrap].a] = .bool;
+        try expectRejected(arena, m.program(), "bad");
+    }
+}
