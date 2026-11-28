@@ -63,7 +63,7 @@ native-crypto sign-off.
   case whose capability is absent is `unavailable` and fails the readiness
   profile; a supplementary case is `skipped-capability`.
 - `profile` is `required` for behavior coverage and `supplementary` for
-  fixture-only recordings. There are 154 cases: 143 required behavior cases
+  fixture-only recordings. There are 156 cases: 145 required behavior cases
   and 11 supplementary fixture cases.
 
 `./zig build test-xsh-contract` asserts the registry covers every case, that
@@ -75,7 +75,7 @@ rather than implementation behavior.
 ## Readiness profiles and negative controls
 
 `VERIFY_EXECUTION=native ./zig build verify` builds each required module lane,
-runs fixture validation over all 154 cases, evaluates every registry row and
+runs fixture validation over all 156 cases, evaluates every registry row and
 writes `results.json`, `qualification.json`, `lanes.jsonl` and per-lane logs in
 `zig-out/verify/run.*/`. The record is tied to the exact committed `HEAD`, the
 host, the compiler's native target and version, and the caller's execution
@@ -312,10 +312,18 @@ recorded timing evidence.
 lanes and validates all 156 registry cases at one frozen revision. A native
 linux/arm64 `qualify` runs eight profiles in the digest-pinned container at
 that same revision. Both records carry the exact revision, compiler and
-execution class; the revision-bound CI artifacts are the authoritative platform
-record. The `tests` profile keeps every required contract case in coverage:
+execution class. The `tests` profile keeps every required contract case in coverage:
 host-specific observations are reported as `skipped-target`, not rewritten, and
 a runner that prints no execution marker fails its case.
+
+**Latest native receipt.** `VERIFY_EXECUTION=native ./zig build verify` at
+`22753f6962d6511b251ffe14d4d51e559539efe1` on macOS 27.2 arm64 with Zig
+0.17.1 and the native crypto backend exited 0: 42 of 42 lanes passed; of the
+156 registry cases, 142 required cases passed, 3 required cases were
+`skipped-target` (Linux-only), and 11 supplementary fixtures passed. The SSH
+peer lane passed 8 scenarios and skipped Dropbear's cancellation scenario,
+whose peer ignored one TERM. Receipts are local native runs; reproduce one
+with the command above, which writes `zig-out/verify/run.*/results.json`.
 
 **Verdict.** The advertised noninteractive foundation contracts are true in
 the committed tree, unmodified exported consumers build and run with the
