@@ -59,6 +59,9 @@ pub const Op = enum(u8) {
     /// a = dst (Bool), b = src (a union), c = member type: whether the value
     /// is of that member
     is_type,
+    /// Ends the running test: b = 0 skips it, 1 fails it; a = message (Str)
+    /// or `none`.
+    test_stop,
     /// a = target instruction, relative to the function's code
     jump,
     /// a = cond (Bool), b = target if true, c = target if false
@@ -140,7 +143,8 @@ pub const Range = struct {
     }
 };
 
-pub const FuncKind = enum { entry, pure, proc };
+/// A `test` function is started only by the test runner, never by a call.
+pub const FuncKind = enum { entry, pure, proc, @"test" };
 
 pub const Function = struct {
     name: []const u8,
@@ -184,7 +188,7 @@ pub const Program = struct {
 
 pub fn isTerminator(op: Op) bool {
     return switch (op) {
-        .jump, .ret, .exit, .halt, .assert, .type_error => true,
+        .jump, .ret, .exit, .halt, .assert, .type_error, .test_stop => true,
         else => false,
     };
 }

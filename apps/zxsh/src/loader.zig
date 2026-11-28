@@ -1,0 +1,228 @@
+//! Finds every user module a script imports, transitively, as XSH resolves
+//! them (SPEC 3.3): beside the importing file, then through each
+//! `XSH_MODULE_PATH` directory, then through the project module roots of the
+//! entry script's nearest `xsht-config.ini`. Dotted paths name
+//! subdirectories. The result is the files to lay out in one source, the
+//! order to check and initialize them in (imports first, the entry last), and
+//! what each `use` resolved to.
+
+const std = @import("std");
+const diag = @import("diag.zig");
+const parser = @import("parser.zig");
+const source_mod = @import("source.zig");
+
+pub const Target = union(enum) {
+    module: u32,
+    /// A standard module, always available; `use` of one binds nothing.
+    standard,
+    missing: []const u8,
+    /// The import closes a cycle.
+    cycle,
+};
+
+pub const File = struct {
+    /// As diagnostics print it.
+    display: []const u8,
+    /// Absolute and normalized; a module's identity, and the prefix of its
+    /// callables' names in a call path.
+    absolute: []const u8,
+    text: []const u8,
+    /// One per top-level `use`, in source order.
+    imports: []Target,
+};
+
+pub const Loaded = struct {
+    /// The entry is file 0.
+    files: []const File,
+    /// Files in check and initialization order: every file after the files
+    /// it imports, the entry last.
+    order: []const u32,
+};
+
+pub const Error = error{ OutOfMemory, SourceTooLarge };
+
+/// Standard module names at the compatibility target, one per line.
+const standard_names = @embedFile("xsh_modules.txt");
+
+fn isStandard(name: []const u8) bool {
+    var lines = std.mem.tokenizeScalar(u8, standard_names, '\n');
+    while (lines.next()) |line| {
+        if (line[0] != '#' and std.mem.eql(u8, line, name)) return true;
+    }
+    return false;
+}
+
+/// `text` as a program of one file, without reading anything: each `use`
+/// names a standard module or is missing.
+pub fn alone(arena: std.mem.Allocator, path: []const u8, text: []const u8) Error!Loaded {
+    const files = try arena.alloc(File, 1);
+    files[0] = .{ .display = path, .absolute = path, .text = text, .imports = &.{} };
+    const uses = try discoverUses(arena, files[0]);
+    const imports = try arena.alloc(Target, uses.len);
+    for (uses, imports) |segments, *target| {
+        const relative = try std.mem.concat(arena, u8, &.{ try std.mem.join(arena, "/", segments), ".xsh" });
+        target.* = if (segments.len == 1 and isStandard(segments[0])) .standard else .{ .missing = relative };
+    }
+    files[0].imports = imports;
+    return .{ .files = files, .order = &.{0} };
+}
+
+/// Loads the closure of `entry`. `cwd` makes paths absolute; `module_path`
+/// is `XSH_MODULE_PATH`, or null when unset. A file that cannot be read or
+/// is not UTF-8 is not found.
+pub fn load(
+    arena: std.mem.Allocator,
+    io: std.Io,
+    cwd: []const u8,
+    entry_path: []const u8,
+    entry_text: []const u8,
+    module_path: ?[]const u8,
+) Error!Loaded {
+    var files: std.ArrayList(File) = .empty;
+    const entry_abs = try absolute(arena, cwd, entry_path);
+    try files.append(arena, .{ .display = entry_path, .absolute = entry_abs, .text = entry_text, .imports = &.{} });
+
+    var search: std.ArrayList([]const u8) = .empty;
+    if (module_path) |list| {
+        var dirs = std.mem.tokenizeScalar(u8, list, ':');
+        while (dirs.next()) |dir| try search.append(arena, try absolute(arena, cwd, dir));
+    }
+    try projectRoots(arena, io, std.fs.path.dirname(entry_abs) orelse "/", &search);
+
+    var next: usize = 0;
+    while (next < files.items.len) : (next += 1) {
+        const uses = try discoverUses(arena, files.items[next]);
+        const imports = try arena.alloc(Target, uses.len);
+        for (uses, imports) |segments, *target| {
+            target.* = try resolve(arena, io, &files, next, segments, search.items);
+        }
+        files.items[next].imports = imports;
+    }
+
+    var order: std.ArrayList(u32) = .empty;
+    const state = try arena.alloc(enum { new, visiting, done }, files.items.len);
+    @memset(state, .new);
+    try visit(arena, files.items, state, &order, 0);
+    return .{ .files = files.items, .order = order.items };
+}
+
+fn visit(arena: std.mem.Allocator, files: []File, state: anytype, order: *std.ArrayList(u32), index: u32) error{OutOfMemory}!void {
+    state[index] = .visiting;
+    for (files[index].imports) |*target| {
+        const t = switch (target.*) {
+            .module => |t| t,
+            else => continue,
+        };
+        switch (state[t]) {
+            .visiting => target.* = .cycle,
+            .new => try visit(arena, files, state, order, t),
+            .done => {},
+        }
+    }
+    state[index] = .done;
+    try order.append(arena, index);
+}
+
+/// The module paths of a file's top-level `use` statements. The file is
+/// parsed on its own; its syntax errors are reported when it is parsed
+/// again as part of the program.
+fn discoverUses(arena: std.mem.Allocator, file: File) Error![]const []const []const u8 {
+    const single = try source_mod.Source.init(arena, file.display, file.text);
+    var scratch: diag.List = .{ .arena = arena };
+    const program = try parser.parse(arena, single, &scratch);
+    var uses: std.ArrayList([]const []const u8) = .empty;
+    for (program.stmts) |stmt| switch (stmt.kind) {
+        .use => |u| try uses.append(arena, u.segments),
+        else => {},
+    };
+    return uses.items;
+}
+
+fn resolve(
+    arena: std.mem.Allocator,
+    io: std.Io,
+    files: *std.ArrayList(File),
+    importer: usize,
+    segments: []const []const u8,
+    search: []const []const u8,
+) Error!Target {
+    const relative = try std.mem.concat(arena, u8, &.{ try std.mem.join(arena, "/", segments), ".xsh" });
+    const importer_file = files.items[importer];
+    const beside = std.fs.path.dirname(importer_file.absolute) orelse "/";
+    var candidates: std.ArrayList([]const u8) = .empty;
+    try candidates.append(arena, beside);
+    try candidates.appendSlice(arena, search);
+    for (candidates.items, 0..) |dir, i| {
+        const path = try std.fs.path.resolvePosix(arena, &.{ dir, relative });
+        for (files.items, 0..) |existing, index| {
+            if (std.mem.eql(u8, existing.absolute, path)) return .{ .module = @intCast(index) };
+        }
+        const text = std.Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(64 * 1024 * 1024)) catch continue;
+        if (!std.unicode.utf8ValidateSlice(text)) continue;
+        const display = if (i == 0) blk: {
+            const importer_dir = std.fs.path.dirname(importer_file.display) orelse "";
+            if (importer_dir.len == 0 or std.mem.eql(u8, importer_dir, ".")) break :blk relative;
+            break :blk try std.fs.path.join(arena, &.{ importer_dir, relative });
+        } else path;
+        const index: u32 = @intCast(files.items.len);
+        try files.append(arena, .{ .display = display, .absolute = path, .text = text, .imports = &.{} });
+        return .{ .module = index };
+    }
+    if (segments.len == 1 and isStandard(segments[0])) return .standard;
+    return .{ .missing = relative };
+}
+
+fn absolute(arena: std.mem.Allocator, cwd: []const u8, path: []const u8) error{OutOfMemory}![]const u8 {
+    return std.fs.path.resolvePosix(arena, &.{ cwd, path });
+}
+
+/// The `module_path` roots of the nearest `xsht-config.ini` at or above
+/// `start`, relative to the config's directory; a config without
+/// `module_path` names its own directory.
+fn projectRoots(arena: std.mem.Allocator, io: std.Io, start: []const u8, out: *std.ArrayList([]const u8)) error{OutOfMemory}!void {
+    var dir: []const u8 = start;
+    while (true) {
+        const config_path = try std.fs.path.join(arena, &.{ dir, "xsht-config.ini" });
+        if (std.Io.Dir.cwd().readFileAlloc(io, config_path, arena, .limited(1024 * 1024))) |config| {
+            const roots = try modulePath(arena, config);
+            if (roots.len == 0) return out.append(arena, dir);
+            for (roots) |root| try out.append(arena, try std.fs.path.resolvePosix(arena, &.{ dir, root }));
+            return;
+        } else |_| {}
+        const parent = std.fs.path.dirname(dir) orelse return;
+        if (std.mem.eql(u8, parent, dir)) return;
+        dir = parent;
+    }
+}
+
+/// The `module_path` entries of a config's top section: a value, then
+/// indented continuation lines.
+fn modulePath(arena: std.mem.Allocator, config: []const u8) error{OutOfMemory}![]const []const u8 {
+    var entries: std.ArrayList([]const u8) = .empty;
+    var collecting = false;
+    var lines = std.mem.splitScalar(u8, config, '\n');
+    while (lines.next()) |raw| {
+        const line = std.mem.trimEnd(u8, raw, "\r");
+        if (std.mem.startsWith(u8, line, "[")) break;
+        const trimmed = std.mem.trim(u8, line, " \t");
+        if (collecting and line.len != 0 and (line[0] == ' ' or line[0] == '\t') and trimmed.len != 0 and trimmed[0] != '#') {
+            try entries.append(arena, trimmed);
+            continue;
+        }
+        collecting = false;
+        const eq = std.mem.indexOfScalar(u8, line, '=') orelse continue;
+        if (!std.mem.eql(u8, std.mem.trim(u8, line[0..eq], " \t"), "module_path")) continue;
+        collecting = true;
+        const value = std.mem.trim(u8, line[eq + 1 ..], " \t");
+        if (value.len != 0) try entries.append(arena, value);
+    }
+    return entries.items;
+}
+
+test "module_path reads a value and its continuation lines" {
+    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena_state.deinit();
+    const roots = try modulePath(arena_state.allocator(), "include = dev\nmodule_path = .\n  dev\n  core\nexclude = x\n[lint]\nmodule_path = no\n");
+    try std.testing.expectEqual(@as(usize, 3), roots.len);
+    try std.testing.expectEqualStrings("core", roots[2]);
+}

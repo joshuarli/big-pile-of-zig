@@ -19,6 +19,17 @@ pub fn build(b: *std.Build) void {
     const exe = b.addExecutable(.{ .name = "zxsh", .root_module = root });
     b.installArtifact(exe);
 
+    const tool = b.addExecutable(.{ .name = "zxsht", .root_module = b.createModule(.{
+        .root_source_file = b.path("src/main_xsht.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{
+            .{ .name = "process", .module = process },
+            .{ .name = "zio", .module = zio },
+        },
+    }) });
+    b.installArtifact(tool);
+
     const tests = b.addTest(.{ .root_module = b.createModule(.{
         .root_source_file = b.path("src/tests.zig"),
         .target = target,

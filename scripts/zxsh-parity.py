@@ -280,6 +280,20 @@ class TargetTree:
         return staged
 
 
+class LocalTree(TargetTree):
+    """The authored cases under apps/zxsh/parity/, read from disk."""
+
+    def __init__(self):
+        root = APP / 'parity'
+        self.target = 'local'
+        self.paths = {p.relative_to(root).as_posix() for p in root.rglob('*') if p.is_file()}
+        self.blobs = {}
+        self.root = root
+
+    def read(self, rel: str) -> bytes | None:
+        return (self.root / rel).read_bytes() if rel in self.paths else None
+
+
 def module_path(config: str) -> list[str]:
     """The `module_path` entries of a config's top section: one value, then
     indented continuation lines."""
@@ -305,10 +319,10 @@ def staging(case: Case, target: str, script: bytes) -> tuple[str, dict[str, byte
     modules is staged under its basename; one with modules keeps its path
     relative to the repository, with its closure beside it."""
     kind, _, rel = case.source.partition(':')
-    if kind == 'xsh':
-        modules = TargetTree.at(target).closure(rel)
-        if modules:
-            return rel, {**modules, rel: script}
+    tree = TargetTree.at(target) if kind == 'xsh' else LocalTree()
+    modules = tree.closure(rel)
+    if modules:
+        return rel, {**modules, rel: script}
     name = Path(rel).name
     return name, {name: script}
 
@@ -757,6 +771,102 @@ def sweep(reference: Path, candidate: Path, target: str, run_dir: Path, timeout:
     return 1 if counts['differ'] or counts['invalid'] or unmatched else 0
 
 
+TESTS = APP / 'compat' / 'inventory' / 'tests.tsv'
+NATIVE_TIMEOUT = 120.0
+
+
+def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[str]) -> int:
+    """Runs every native test file of the inventory through `zxsht test`
+    and compares each test id's outcome with the outcome the reference
+    recorded on macOS (tests.tsv). A file zxsh refuses as unsupported counts
+    its tests as unsupported; any other disagreement fails the run."""
+    recorded: dict[str, dict[str, str]] = {}
+    for line in TESTS.read_text(encoding='utf-8').splitlines()[1:]:
+        case_id, outcome = line.split('\t', 1)
+        path, _, _ = case_id.partition('::')
+        recorded.setdefault(path, {})[case_id] = outcome.split(':', 1)[0]
+    paths = sorted(p for p in recorded if not only or any(p.startswith(prefix) for prefix in only))
+    tree = TargetTree.at(target)
+    counts = {'files': len(paths), 'tests': 0, 'passed': 0, 'skipped': 0, 'unsupported': 0, 'differ': 0,
+              'rejected': 0, 'missing': 0, 'extra': 0}
+    for path in paths:
+        expected = recorded[path]
+        counts['tests'] += len(expected)
+        script = tree.read(path)
+        if script is None:
+            die(f'native test file {path} is not at {target}')
+        base = run_dir / path.replace('/', '__')
+        files = {**tree.closure(path), path: script}
+        events = base / 'events.jsonl'
+        case = Case(f'native/{path}', f'xsh:{path}', [])
+        observation = observe_tool(tool, ['test', '--events-jsonl', str(events), path], case, files, base / 'work', NATIVE_TIMEOUT)
+        got: dict[str, str] = {}
+        rejection = None
+        if events.exists():
+            for line in events.read_text(encoding='utf-8').splitlines():
+                item = json.loads(line)
+                if item['event'] == 'case_finished':
+                    got[item['case_id']] = item['outcome']
+                elif item['event'] == 'file_rejected':
+                    rejection = item['reason']
+        verdicts: dict[str, str] = {}
+        if rejection == 'unsupported':
+            verdicts = {case_id: 'unsupported' for case_id in expected}
+        elif rejection is not None or observation.problems:
+            verdicts = {case_id: 'rejected' for case_id in expected}
+        else:
+            for case_id, want in expected.items():
+                have = got.get(case_id)
+                if have is None:
+                    verdicts[case_id] = 'missing'
+                elif have == want:
+                    verdicts[case_id] = want
+                else:
+                    verdicts[case_id] = 'differ'
+            for case_id in got.keys() - expected.keys():
+                verdicts[case_id] = 'extra'
+        for verdict in verdicts.values():
+            counts[verdict] += 1
+        bad = [v for v in verdicts.values() if v in ('differ', 'rejected', 'missing', 'extra')]
+        outcome = Outcome('match' if not bad else 'differ',
+                          [f'{case_id}: {verdict}' for case_id, verdict in sorted(verdicts.items())
+                           if verdict in ('differ', 'rejected', 'missing', 'extra')] + observation.problems,
+                          None, observation)
+        if bad:
+            print_outcome(path, outcome)
+        receipt.record(case.case_id, outcome)
+    print(f'zxsh-parity: native tests at {target}, against recorded macOS outcomes: {counts["tests"]} tests in '
+          f'{counts["files"]} files: {counts["passed"]} passed as recorded, {counts["skipped"]} skipped as recorded, '
+          f'{counts["unsupported"]} in files refused as unsupported, {counts["differ"]} differ, {counts["rejected"]} '
+          f'in rejected files, {counts["missing"]} missing, {counts["extra"]} extra')
+    receipt.write(counts)
+    return 1 if counts['differ'] or counts['rejected'] or counts['missing'] or counts['extra'] else 0
+
+
+def observe_tool(binary: Path, argv: list[str], case: Case, files: dict[str, bytes], workdir: Path, timeout: float) -> Observation:
+    """`observe` for a tool command line rather than a script operand."""
+    workdir.mkdir(parents=True)
+    (workdir / 'tmp').mkdir()
+    for rel, data in files.items():
+        (workdir / rel).parent.mkdir(parents=True, exist_ok=True)
+        (workdir / rel).write_bytes(data)
+    wires = workdir.parent / f'{workdir.name}-path'
+    wire_log = workdir.parent / f'{workdir.name}-tripwire.log'
+    tripwires(wires, wire_log)
+    env = {**case.env, 'PATH': f'{wires}:{SYSTEM_PATH}', 'HOME': str(workdir), 'TMPDIR': str(workdir / 'tmp'),
+           'LANG': 'C.UTF-8', 'LC_ALL': 'C.UTF-8'}
+    problems: list[str] = []
+    child = subprocess.Popen([str(binary), *argv], cwd=workdir, env=env, stdin=subprocess.DEVNULL,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True, restore_signals=True)
+    status, stdout, stderr = collect(child, timeout, problems)
+    if wire_log.exists():
+        problems.append('invoked an interpreter through PATH: ' + wire_log.read_text(encoding='utf-8').strip())
+    termination = None if status is None else Termination('signal', -status) if status < 0 else Termination('exit', status)
+    if termination is not None and termination.kind == 'signal':
+        problems.append(f'killed by signal {termination.value}')
+    return Observation(termination, stdout, stderr, {}, problems)
+
+
 def sweep_paths(target: str) -> list[str]:
     listed = sorted(p for p in TargetTree.at(target).paths if p.startswith(tuple(root + '/' for root in SWEEP_ROOTS)))
     # core/tests/data holds helper scripts that act when run; only the test
@@ -882,6 +992,8 @@ def main() -> int:
     parser.add_argument('--case', action='append', default=[])
     parser.add_argument('--self-test', action='store_true')
     parser.add_argument('--sweep', action='store_true')
+    parser.add_argument('--native', type=Path, metavar='ZXSHT', help='run native tests with this zxsht')
+    parser.add_argument('--native-only', action='append', default=[], metavar='PREFIX')
     parser.add_argument('--timeout', type=float, default=DEFAULT_TIMEOUT)
     parser.add_argument('--diagnostics', choices=('structure', 'exact'), default='structure')
     options = parser.parse_args()
@@ -898,6 +1010,16 @@ def main() -> int:
         if options.reference_provenance is not None:
             provenance = json.loads(options.reference_provenance.read_text(encoding='utf-8'))
     candidate = options.candidate.resolve() if options.candidate else None
+    if options.native is not None:
+        SCRATCH.mkdir(parents=True, exist_ok=True)
+        tool = options.native.resolve()
+        case_set = digest(TESTS) + (' restricted to ' + ','.join(options.native_only) if options.native_only else '')
+        receipt = Receipt('native', target, reference, provenance, tool, case_set)
+        run_dir = Path(tempfile.mkdtemp(prefix='run.', dir=SCRATCH))
+        try:
+            return native(tool, target, run_dir, receipt, options.native_only)
+        finally:
+            shutil.rmtree(run_dir, ignore_errors=True)
     if not options.self_test and candidate is None:
         die('--candidate is required')
     cases = load_selection(options.selection)

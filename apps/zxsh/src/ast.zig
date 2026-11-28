@@ -158,7 +158,9 @@ pub const Param = struct {
     ty: *TypeExpr,
 };
 
-pub const FuncKind = enum { pure, proc };
+/// A `test` is a declaration the test runner calls with its context; a
+/// script never runs it.
+pub const FuncKind = enum { pure, proc, @"test" };
 
 /// XSH's effects, in the order its diagnostics list them.
 pub const Effect = enum {
@@ -177,6 +179,7 @@ pub const Func = struct {
     name_span: Span,
     params: []const Param,
     ret: ?*TypeExpr,
+    exported: bool = false,
     /// The declared effect clause, `null` when there is none.
     effects: ?[]const Effect,
     body: *Block,
@@ -198,6 +201,7 @@ pub const Stmt = struct {
         let: struct {
             mutable: bool,
             constant: bool,
+            exported: bool = false,
             /// `null` for the discard pattern `_`.
             name: ?[]const u8,
             name_span: Span,
@@ -215,6 +219,8 @@ pub const Stmt = struct {
         exit: *Expr,
         guard: struct { cond: *Expr, otherwise: *Block },
         func: *Func,
+        /// `use a.b` or `use a.b as alias`.
+        use: struct { segments: []const []const u8, alias: []const u8 },
         @"break",
         @"continue",
     };

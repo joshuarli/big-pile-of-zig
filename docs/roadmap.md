@@ -355,6 +355,13 @@ the plan.
 | BPOZ-112 modules | BPOZ-102 |
 | BPOZ-113 managed resources and cleanup | BPOZ-102 |
 
+Progress is measured by native tests: `python3 -I scripts/zxsh-parity.py
+--native apps/zxsh/zig-out/bin/zxsht` runs every native test file of the
+inventory through `zxsht test` and compares each test id with its recorded
+macOS outcome (`apps/zxsh/compat/inventory/tests.tsv`, 15,675 ids in 1,063
+files). A file zxsh refuses counts its tests as unsupported; any test that
+runs and disagrees fails the run.
+
 `core/true` is not an easy first command: it imports `core/lib/gnu.xsh`, and
 the whole module closure must check unchanged. A command is chosen from its
 real dependency closure.

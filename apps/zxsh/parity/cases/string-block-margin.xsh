@@ -1,0 +1,3 @@
+let bad = """
+mixed
+  """

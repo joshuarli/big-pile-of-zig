@@ -166,7 +166,8 @@ pub const Lexer = struct {
         for (known) |k| {
             if (std.mem.eql(u8, prefix, k)) {
                 self.pos += 1;
-                const tag = if (std.mem.eql(u8, prefix, "f")) self.fstringBody() else self.string();
+                const raw = std.mem.eql(u8, prefix, "r") or std.mem.eql(u8, prefix, "rx");
+                const tag = if (std.mem.eql(u8, prefix, "f")) self.fstringBody() else if (raw) self.rawString() else self.string();
                 if (tag == .invalid) return .invalid;
                 return if (tag == .fstring) .fstring else .string_other;
             }
@@ -199,6 +200,21 @@ pub const Lexer = struct {
             self.pos += 1;
         }
         self.pos = @min(self.pos, self.limit);
+        return .invalid;
+    }
+
+    /// Scans a raw string body, in which a backslash is ordinary text.
+    fn rawString(self: *Lexer) Tag {
+        if (self.peekByte(0) == '"' and self.peekByte(1) == '"') return self.string();
+        while (self.pos < self.limit) {
+            const b = self.text[self.pos];
+            if (b == '"') {
+                self.pos += 1;
+                return .string_other;
+            }
+            if (b == '\n') return .invalid;
+            self.pos += 1;
+        }
         return .invalid;
     }
 

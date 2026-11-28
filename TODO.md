@@ -115,7 +115,7 @@ Next: 120
 
 - **Area:** XSH campaign Z2
 - **Where:** apps/zxsh/src; XSH docs/SPEC.md 3.3, 4.9; src/loader.rs, src/project.rs
-- **Problem:** use, export and module contracts are unsupported (first in 27 refused files); a module alias must preserve type and error identity.
+- **Problem:** Implemented: use/export, resolution beside the importer, through XSH_MODULE_PATH and the entry's project roots, doc-comment and top-level rules, cycle rejection, one program checked before effects, module initialization order, multi-file diagnostics and call paths. Remaining: `export use`, module-qualified types and error families (`alias.Type`, alias identity of types and errors), `module.load`, and the native tests' support modules, which need features beyond modules.
 - **Recommendation:** Implement module resolution beside the importing file, XSH_MODULE_PATH and project roots, checked as one program before effects. Accept with the module fixtures and the alias-identity witness.
 - **Fix with:** reference-parity
 - **Effort:** L

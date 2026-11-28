@@ -1,5 +1,7 @@
-//! A loaded source file and the mapping from byte offsets to the one-based
-//! line and Unicode-scalar column positions XSH diagnostics render.
+//! The loaded source of a program and the mapping from byte offsets to the
+//! path, one-based line and Unicode-scalar column XSH diagnostics render.
+//! A program's files share one text, each in its own range, so a span is a
+//! plain offset pair whichever file it falls in.
 
 const std = @import("std");
 
@@ -21,27 +23,92 @@ pub const Position = struct {
     column: u32,
 };
 
+pub const File = struct {
+    /// The path as diagnostics print it.
+    path: []const u8,
+    /// The file's range of the shared text.
+    start: u32,
+    end: u32,
+    /// Index of the file's first line in `line_starts`.
+    first_line: u32,
+};
+
+pub const Input = struct {
+    path: []const u8,
+    text: []const u8,
+};
+
 pub const Source = struct {
-    /// The path exactly as the caller named it; diagnostics print it unchanged.
+    /// The entry file's path exactly as the caller named it.
     path: []const u8,
     text: []const u8,
     /// Byte offset of the first byte of each line.
     line_starts: []const u32,
+    files: []const File,
 
+    /// A single file. The returned source borrows `text` and owns the line
+    /// table, allocated with `gpa`.
     pub fn init(gpa: std.mem.Allocator, path: []const u8, text: []const u8) error{ OutOfMemory, SourceTooLarge }!Source {
-        if (text.len > std.math.maxInt(u32) - 1) return error.SourceTooLarge;
+        return initFiles(gpa, &.{.{ .path = path, .text = text }});
+    }
+
+    /// Several files laid out in order in one text, the first being the
+    /// entry. A file that does not end in a line break gets one, so every
+    /// file starts on a line of its own. Everything is allocated with `gpa`.
+    pub fn initFiles(gpa: std.mem.Allocator, inputs: []const Input) error{ OutOfMemory, SourceTooLarge }!Source {
+        var total: usize = 0;
+        for (inputs) |input| total += input.text.len + 1;
+        if (total > std.math.maxInt(u32) - 1) return error.SourceTooLarge;
+        const files = try gpa.alloc(File, inputs.len);
+        errdefer gpa.free(files);
+        var text: std.ArrayList(u8) = .empty;
+        errdefer text.deinit(gpa);
         var starts: std.ArrayList(u32) = .empty;
         errdefer starts.deinit(gpa);
-        try starts.append(gpa, 0);
-        for (text, 0..) |byte, i| {
-            if (byte == '\n') try starts.append(gpa, @intCast(i + 1));
+        for (inputs, files) |input, *file| {
+            const start: u32 = @intCast(text.items.len);
+            try starts.append(gpa, start);
+            file.* = .{ .path = input.path, .start = start, .end = start + @as(u32, @intCast(input.text.len)), .first_line = @intCast(starts.items.len - 1) };
+            try text.appendSlice(gpa, input.text);
+            for (input.text, 0..) |byte, i| {
+                if (byte == '\n' and i + 1 < input.text.len) try starts.append(gpa, start + @as(u32, @intCast(i + 1)));
+            }
+            if (inputs.len > 1 and (input.text.len == 0 or input.text[input.text.len - 1] != '\n')) try text.append(gpa, '\n');
         }
-        return .{ .path = path, .text = text, .line_starts = try starts.toOwnedSlice(gpa) };
+        if (inputs.len == 1) {
+            // A lone file keeps the line after its final break, as an empty
+            // last line, the way positions have always been computed.
+            const only = inputs[0].text;
+            if (only.len != 0 and only[only.len - 1] == '\n') try starts.append(gpa, @intCast(only.len));
+        }
+        return .{
+            .path = inputs[0].path,
+            .text = try text.toOwnedSlice(gpa),
+            .line_starts = try starts.toOwnedSlice(gpa),
+            .files = files,
+        };
     }
 
     pub fn deinit(self: *Source, gpa: std.mem.Allocator) void {
         gpa.free(self.line_starts);
+        gpa.free(self.text);
+        gpa.free(self.files);
         self.* = undefined;
+    }
+
+    /// The file a byte offset falls in; an offset at a file's end belongs
+    /// to it.
+    pub fn fileAt(self: Source, offset: u32) File {
+        var i = self.files.len;
+        while (i > 1) {
+            i -= 1;
+            if (self.files[i].start <= offset) return self.files[i];
+        }
+        return self.files[0];
+    }
+
+    pub fn pathAt(self: Source, offset: u32) []const u8 {
+        return self.fileAt(offset).path;
     }
 
     pub fn lineIndex(self: Source, offset: u32) usize {
@@ -58,7 +125,7 @@ pub const Source = struct {
         const index = self.lineIndex(offset);
         const start = self.line_starts[index];
         return .{
-            .line = @intCast(index + 1),
+            .line = @intCast(index - self.fileAt(offset).first_line + 1),
             .column = @intCast(scalarCount(self.text[start..offset]) + 1),
         };
     }

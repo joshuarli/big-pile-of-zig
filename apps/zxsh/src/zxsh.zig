@@ -8,6 +8,7 @@ pub const diag = @import("diag.zig");
 pub const eval = @import("eval.zig");
 pub const ir = @import("ir.zig");
 pub const lower = @import("lower.zig");
+pub const loader = @import("loader.zig");
 pub const parser = @import("parser.zig");
 pub const verify = @import("verify.zig");
 pub const Source = @import("source.zig").Source;
@@ -30,16 +31,37 @@ pub const Prepared = union(enum) {
     rejected: struct { source: Source, diagnostics: []const diag.Diagnostic },
 };
 
-/// Parses, checks, lowers and verifies `text`. A verification failure is
-/// an internal error: lowering produced a program the verifier refuses.
+/// Parses, checks, lowers and verifies `text` alone: a `use` of anything but
+/// a standard module is unresolved. A verification failure is an internal
+/// error: lowering produced a program the verifier refuses.
 pub fn prepare(arena: std.mem.Allocator, path: []const u8, text: []const u8) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!Prepared {
-    const source = try Source.init(arena, path, text);
+    return prepareLoaded(arena, try loader.alone(arena, path, text));
+}
+
+/// Finds the modules `text` imports on the host, then prepares them with it.
+pub fn prepareScript(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, path: []const u8, text: []const u8) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!Prepared {
+    const cwd = std.process.currentPathAlloc(io, arena) catch ".";
+    return prepareLoaded(arena, try loader.load(arena, io, cwd, path, text, env.get("XSH_MODULE_PATH")));
+}
+
+/// Prepares a script and the modules `loader.load` found for it, as one
+/// program.
+pub fn prepareLoaded(arena: std.mem.Allocator, loaded: loader.Loaded) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!Prepared {
+    const inputs = try arena.alloc(@import("source.zig").Input, loaded.files.len);
+    for (loaded.files, inputs) |file, *input| input.* = .{ .path = file.display, .text = file.text };
+    const source = try Source.initFiles(arena, inputs);
     var diags: diag.List = .{ .arena = arena };
-    const program = try parser.parse(arena, source, &diags);
+    const modules = try arena.alloc(check.Module, loaded.files.len);
+    var next_id: u32 = 0;
+    for (loaded.files, source.files, modules, 0..) |file, range, *module, i| {
+        const program = try parser.parseFile(arena, source, range, next_id, &diags);
+        next_id = program.expr_count;
+        module.* = .{ .program = program, .file = file, .entry = i == 0 };
+    }
     if (diags.has()) return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered() } };
-    const facts = try check.check(arena, source, program, &diags);
+    const facts = try check.check(arena, source, modules, loaded.order, next_id, &diags);
     if (diags.has()) return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered() } };
-    const lowered = try lower.lower(arena, source, program, &facts);
+    const lowered = try lower.lower(arena, source, modules, loaded.order, &facts);
     switch (try verify.verify(arena, lowered)) {
         .ok => {},
         .failed => |f| {
@@ -62,7 +84,7 @@ pub fn runScript(options: Options) !u8 {
         try w.flush();
         return 2;
     }
-    const prepared = prepare(options.arena, options.path, text) catch |err| switch (err) {
+    const prepared = prepareScript(options.arena, options.io, options.env, options.path, text) catch |err| switch (err) {
         error.VerificationFailed => {
             try w.writeAll("err: zxsh internal error: the indexed program failed verification\n");
             try w.flush();

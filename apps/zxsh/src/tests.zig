@@ -738,3 +738,47 @@ test "the verifier refuses malformed union instructions" {
         try expectRejected(arena, m.program(), "bad");
     }
 }
+
+test "the test runner reports a pass, a failure and a skip per test, each after the top level" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const text =
+        \\let base = 2
+        \\test t_pass { |ctx|
+        \\  assert base == 2
+        \\  assert ctx.name == "t_pass"
+        \\}
+        \\test t_fail {
+        \\  assert base == 3
+        \\}
+        \\test t_skip {
+        \\  test.skip("not here")?
+        \\}
+        \\
+    ;
+    const p = switch (try zxsh.prepare(arena, "t.xsh", text)) {
+        .program => |p| p,
+        .rejected => return error.TestUnexpectedResult,
+    };
+    var outcomes: std.ArrayList(zxsh.eval.TestOutcome) = .empty;
+    for (p.ir.functions, 0..) |f, index| {
+        if (f.kind != .@"test") continue;
+        var out: std.Io.Writer.Allocating = .init(arena);
+        var err: std.Io.Writer.Allocating = .init(arena);
+        try outcomes.append(arena, try zxsh.eval.runTest(arena, .{
+            .gpa = testing.allocator,
+            .io = testing.io,
+            .out = &out.writer,
+            .err = &err.writer,
+            .executable = "zxsht",
+            .args = &.{},
+            .env = &empty_env,
+            .source = p.source,
+        }, p.ir, @intCast(index), f.name));
+    }
+    try testing.expectEqual(@as(usize, 3), outcomes.items.len);
+    try testing.expect(outcomes.items[0] == .passed);
+    try testing.expect(outcomes.items[1] == .failed);
+    try testing.expectEqualStrings("not here", outcomes.items[2].skipped);
+}

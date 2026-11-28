@@ -23,9 +23,10 @@ pub const Diagnostic = struct {
     note: ?[]const u8 = null,
     help: ?[]const u8 = null,
     /// XSH reports a stage's diagnostics grouped by pass: lexing before
-    /// parsing; constant preparation, then grouping, then purity, then
-    /// everything else when checking. Within a phase they keep report order.
-    phase: u8 = 3,
+    /// parsing; module docs and cycles, constant preparation, grouping,
+    /// purity, then everything else when checking. Within a phase they keep
+    /// report order.
+    phase: u8 = 4,
 };
 
 pub const List = struct {
@@ -65,7 +66,7 @@ pub fn render(w: *std.Io.Writer, source: Source, d: Diagnostic) std.Io.Writer.Er
 /// The location, source line and marker that follow a diagnostic's header.
 pub fn excerpt(w: *std.Io.Writer, source: Source, span: Span, label: []const u8) std.Io.Writer.Error!void {
     const pos = source.position(span.start);
-    try w.print("  {s}:{d}:{d}\n", .{ source.path, pos.line, pos.column });
+    try w.print("  {s}:{d}:{d}\n", .{ source.pathAt(span.start), pos.line, pos.column });
     const line_index = source.lineIndex(span.start);
     const line = source.lineText(line_index);
     try w.print("  {s}\n", .{line});
@@ -91,5 +92,5 @@ pub fn renderAll(w: *std.Io.Writer, source: Source, list: []const Diagnostic) st
 pub fn writeRange(w: *std.Io.Writer, source: Source, span: Span) std.Io.Writer.Error!void {
     const a = source.position(span.start);
     const b = source.position(span.end);
-    try w.print("{s}:{d}:{d}-{d}:{d}", .{ source.path, a.line, a.column, b.line, b.column });
+    try w.print("{s}:{d}:{d}-{d}:{d}", .{ source.pathAt(span.start), a.line, a.column, b.line, b.column });
 }

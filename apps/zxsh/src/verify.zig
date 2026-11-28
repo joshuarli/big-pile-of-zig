@@ -224,6 +224,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
         .call => {
             if (inst.b == 0 or inst.b >= p.functions.len) return "call target is not a callable function";
             const callee = p.functions[inst.b];
+            if (callee.kind == .@"test") return "a call to a test";
             if (pure and callee.kind == .proc) return "a pure function calls a proc";
             const args = operands(p, inst.c) orelse return "call operands out of bounds";
             if (args.len != callee.params) return "call arity does not match the callee";
@@ -285,6 +286,10 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
             const view = s.table();
             const narrows = if (view.isOptional(from)) to == view.present(from) else view.isUnion(from) and to != from and view.within(to, from);
             if (!narrows) return "bad unwrap";
+        },
+        .test_stop => {
+            if (f.kind == .entry or pure) return "test_stop outside a test or proc";
+            if (inst.b > 1 or (inst.a != ir.none and !s.is(inst.a, .str))) return "bad test_stop";
         },
         .is_type => {
             const from = s.typeOf(inst.b) orelse return "bad is_type";
@@ -375,6 +380,11 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[3]u32) []const u32 {
             break :blk buffer[0..2];
         },
         .list_new, .record_new => operands(p, inst.b).?,
+        .test_stop => blk: {
+            if (inst.a == ir.none) break :blk &.{};
+            buffer[0] = inst.a;
+            break :blk buffer[0..1];
+        },
         .ret, .halt => blk: {
             if (inst.a == ir.none) break :blk &.{};
             buffer[0] = inst.a;
@@ -456,7 +466,7 @@ fn initialization(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function) error{O
                 successors[1] = inst.c;
                 count = 2;
             },
-            .ret, .exit, .halt, .assert, .type_error => {},
+            .ret, .exit, .halt, .assert, .type_error, .test_stop => {},
             else => {
                 successors[0] = at + 1;
                 count = 1;

@@ -18,12 +18,20 @@ pub const Error = error{ OutOfMemory, Reported };
 pub const max_depth = 128;
 
 pub fn parse(arena: std.mem.Allocator, source: Source, diags: *diag.List) error{OutOfMemory}!ast.Program {
+    return parseFile(arena, source, source.files[0], 0, diags);
+}
+
+/// Parses one file of a program's source. Expression ids continue from
+/// `first_id`, so the files of one program share one id space; the result's
+/// `expr_count` is the next free id.
+pub fn parseFile(arena: std.mem.Allocator, source: Source, file: @import("source.zig").File, first_id: u32, diags: *diag.List) error{OutOfMemory}!ast.Program {
     var p: Parser = .{
         .arena = arena,
         .source = source,
         .diags = diags,
-        .lex = .init(source.text, 0, @intCast(source.text.len)),
+        .lex = .init(source.text, file.start, file.end),
         .tok = undefined,
+        .next_id = first_id,
     };
     p.advance();
     var stmts: std.ArrayList(*ast.Stmt) = .empty;
@@ -57,6 +65,9 @@ const Parser = struct {
     /// are insignificant.
     bracket_depth: u32 = 0,
     depth: u32 = 0,
+    /// Where the next block stores a leading `|name|` parameter, when it
+    /// may have one.
+    block_param: ?*?Span = null,
 
     fn advance(self: *Parser) void {
         self.tok = self.lex.next();
@@ -196,6 +207,9 @@ const Parser = struct {
             const word = self.text(start);
             if (eqlAny(word, &.{ "let", "var", "const" })) return self.parseLet(word);
             if (eqlAny(word, &.{ "pure", "proc" })) return self.parseFunc(word);
+            if (std.mem.eql(u8, word, "test") and self.nextIsIdent()) return self.parseTest();
+            if (std.mem.eql(u8, word, "use") and self.nextIsIdent()) return self.parseUse();
+            if (std.mem.eql(u8, word, "export") and self.nextIsIdent()) return self.parseExport();
             if (std.mem.eql(u8, word, "if")) return self.parseIf();
             if (std.mem.eql(u8, word, "while")) return self.parseWhile();
             if (std.mem.eql(u8, word, "for")) return self.parseFor();
@@ -371,6 +385,94 @@ const Parser = struct {
         return self.newStmt(func.span, .{ .func = func });
     }
 
+    /// `use a.b [as alias]`. Module path segments may contain `-`, which the
+    /// lexer would read as an operator, so the path is scanned as text.
+    fn parseUse(self: *Parser) Error!*ast.Stmt {
+        const start = self.tok.span;
+        self.advance();
+        const t = self.source.text;
+        var end = self.tok.span.start;
+        var segments: std.ArrayList([]const u8) = .empty;
+        var segment_start = end;
+        while (end < self.lex.limit) : (end += 1) {
+            const c = t[end];
+            if (c == '.') {
+                try segments.append(self.arena, t[segment_start..end]);
+                segment_start = end + 1;
+            } else if (!(std.ascii.isAlphanumeric(c) or c == '_' or c == '-')) break;
+        }
+        try segments.append(self.arena, t[segment_start..end]);
+        for (segments.items) |segment| {
+            if (segment.len == 0) return self.fail("parse.expected-ident", "expected module name", self.tok.span, "expected module name");
+        }
+        self.lex.pos = end;
+        self.advance();
+        var alias = segments.items[segments.items.len - 1];
+        var span = start.join(.{ .start = end - 1, .end = end });
+        if (self.isIdent("as")) {
+            self.advance();
+            if (self.tok.tag != .ident) return self.fail("parse.expected-ident", "expected alias name", self.tok.span, "expected alias name");
+            alias = self.text(self.tok.span);
+            span = span.join(self.tok.span);
+            self.advance();
+        }
+        return self.newStmt(span, .{ .use = .{ .segments = try segments.toOwnedSlice(self.arena), .alias = alias } });
+    }
+
+    /// `export` before a callable or binding declaration.
+    fn parseExport(self: *Parser) Error!*ast.Stmt {
+        const start = self.tok.span;
+        self.advance();
+        const word = self.text(self.tok.span);
+        if (!eqlAny(word, &.{ "proc", "pure", "const", "let" })) {
+            const what = try self.diags.fmt("`export {s}`", .{word});
+            return self.unsupported(start.join(self.tok.span), what);
+        }
+        const stmt = try self.parseStmt();
+        switch (stmt.kind) {
+            .func => |f| f.exported = true,
+            .let => |*l| l.exported = true,
+            else => unreachable,
+        }
+        stmt.span = start.join(stmt.span);
+        if (stmt.kind == .func) stmt.kind.func.span = stmt.span;
+        return stmt;
+    }
+
+    /// `test NAME [effects] { |ctx| ... }`
+    fn parseTest(self: *Parser) Error!*ast.Stmt {
+        const start = self.tok.span;
+        self.advance();
+        const name_span = self.tok.span;
+        self.advance();
+        var effects: ?[]const ast.Effect = null;
+        if (self.tok.tag == .lbracket) effects = try self.parseEffects();
+        var param: ?Span = null;
+        self.block_param = &param;
+        defer self.block_param = null;
+        const body = try self.parseBlock();
+        var params: std.ArrayList(ast.Param) = .empty;
+        if (param) |span| {
+            if (!std.mem.eql(u8, self.text(span), "_")) {
+                const ty = try self.arena.create(ast.TypeExpr);
+                ty.* = .{ .name = "TestContext", .span = span, .args = &.{} };
+                try params.append(self.arena, .{ .name = self.text(span), .span = span, .ty = ty });
+            }
+        }
+        const func = try self.arena.create(ast.Func);
+        func.* = .{
+            .kind = .@"test",
+            .name = self.text(name_span),
+            .name_span = name_span,
+            .params = try params.toOwnedSlice(self.arena),
+            .ret = null,
+            .effects = effects,
+            .body = body,
+            .span = start.join(body.span),
+        };
+        return self.newStmt(func.span, .{ .func = func });
+    }
+
     fn parseEffects(self: *Parser) Error![]const ast.Effect {
         self.advance();
         var effects: std.ArrayList(ast.Effect) = .empty;
@@ -403,6 +505,16 @@ const Parser = struct {
             return self.fail("parse.expected-token", "expected `{` to start block", at, "expected `{` to start block");
         }
         self.advance();
+        if (self.block_param) |slot| {
+            self.block_param = null;
+            if (self.tok.tag == .pipe) {
+                self.advance();
+                if (self.tok.tag != .ident) return self.fail("parse.expected-ident", "expected block parameter name", self.tok.span, "expected block parameter name");
+                slot.* = self.tok.span;
+                self.advance();
+                _ = try self.expect(.pipe, "`|`");
+            }
+        }
         var stmts: std.ArrayList(*ast.Stmt) = .empty;
         while (true) {
             self.skipTerminators();
@@ -551,15 +663,16 @@ const Parser = struct {
 
     fn parseCommand(self: *Parser, kind: ast.CommandKind) Error!*ast.Stmt {
         const head = self.tok.span;
+        // Commands are scanned as text, within the file being parsed.
+        const text_all = self.source.text[0..self.lex.limit];
         if (kind == .run) {
             var at = head.end;
-            while (at < self.source.text.len and self.source.text[at] == ' ') at += 1;
-            if (head.end < self.source.text.len and self.source.text[head.end] == '.') return self.unsupported(head, "`run` forms");
-            if (at < self.source.text.len and self.source.text[at] == '(') return self.unsupported(head, "`run` blocks");
+            while (at < text_all.len and text_all[at] == ' ') at += 1;
+            if (head.end < text_all.len and text_all[head.end] == '.') return self.unsupported(head, "`run` forms");
+            if (at < text_all.len and text_all[at] == '(') return self.unsupported(head, "`run` blocks");
         }
         var words: std.ArrayList(ast.Word) = .empty;
         var pos = head.end;
-        const text_all = self.source.text;
         var end = head;
         while (true) {
             while (pos < text_all.len and (text_all[pos] == ' ' or text_all[pos] == '\t')) pos += 1;
@@ -592,7 +705,7 @@ const Parser = struct {
     }
 
     fn parseWord(self: *Parser, pos: *u32) Error!ast.Word {
-        const t = self.source.text;
+        const t = self.source.text[0..self.lex.limit];
         const start = pos.*;
         var parts: std.ArrayList(ast.WordPart) = .empty;
         var buffer: std.ArrayList(u8) = .empty;
@@ -669,7 +782,7 @@ const Parser = struct {
     }
 
     fn parseDollar(self: *Parser, pos: *u32) Error!*ast.Expr {
-        const t = self.source.text;
+        const t = self.source.text[0..self.lex.limit];
         const start = pos.*;
         if (start + 1 < t.len and t[start + 1] == '{') {
             const close = matchBrace(t, start + 1) orelse
@@ -783,7 +896,13 @@ const Parser = struct {
     }
 
     fn decodeString(self: *Parser, out: *std.ArrayList(u8), span: Span) Error!void {
-        const t = self.source.text;
+        return self.decodeBytes(out, self.source.text[0..span.end], span.start);
+    }
+
+    /// Decodes the escapes in `t[start..]`; spans in errors index `t`, which
+    /// is the source text or a copy of it with the same offsets.
+    fn decodeBytes(self: *Parser, out: *std.ArrayList(u8), t: []const u8, start: u32) Error!void {
+        const span: Span = .{ .start = start, .end = @intCast(t.len) };
         var i = span.start;
         while (i < span.end) {
             const c = t[i];
@@ -1068,6 +1187,14 @@ const Parser = struct {
                 self.advance();
                 return self.parseFString(t.span);
             },
+            .string_other => {
+                const literal = self.text(t.span);
+                if (std.mem.startsWith(u8, literal, "\"\"\"") or std.mem.startsWith(u8, literal, "r\"")) {
+                    self.advance();
+                    return self.parseStringLiteral(t.span);
+                }
+                return self.unsupported(t.span, "this expression");
+            },
             .invalid => {
                 const first = self.source.text[t.span.start];
                 if (first == '"') return self.unterminated(t.span.start);
@@ -1106,9 +1233,16 @@ const Parser = struct {
                     return self.newExpr(t.span, .null);
                 }
                 if (std.mem.eql(u8, word, "not")) return self.expectedExpression();
-                if (isKeyword(word) or eqlAny(word, &.{ "null", "match", "try", "collect", "ctx" })) {
+                // `ctx` opens a context block only at the start of a statement;
+                // elsewhere it is a name, usually a test's context.
+                if (isKeyword(word) or eqlAny(word, &.{ "null", "match", "try", "collect" })) {
                     const what = try self.diags.fmt("`{s}`", .{word});
                     return self.unsupported(t.span, what);
+                }
+                if (std.mem.eql(u8, word, "ctx")) {
+                    var probe = self.lex;
+                    const next = probe.next().tag;
+                    if (next == .string or next == .fstring or next == .string_other) return self.unsupported(t.span, "a `ctx` block");
                 }
                 if (eqlAny(word, &.{ "env", "cd", "tempdir", "within" })) {
                     var probe = self.lex;
@@ -1124,7 +1258,7 @@ const Parser = struct {
             },
             .lbracket => return self.parseList(),
             .lbrace => return self.parseRecord(),
-            .number_other, .string_other, .dollar, .at => {
+            .number_other, .dollar, .at => {
                 return self.unsupported(t.span, "this expression");
             },
             else => return self.expectedExpression(),
@@ -1185,6 +1319,71 @@ const Parser = struct {
         return self.newExpr(start.join(otherwise.span), .{ .if_expr = .{ .cond = cond, .then = then, .otherwise = otherwise } });
     }
 
+    /// `"""..."""`, `r"..."` and `r"""..."""`. A triple-quoted literal whose
+    /// opening quotes end their line and whose closing quotes stand alone on
+    /// theirs is laid out as a block (SPEC 2.6) before escapes are decoded.
+    fn parseStringLiteral(self: *Parser, span: Span) Error!*ast.Expr {
+        const t = self.source.text;
+        const raw = t[span.start] == 'r';
+        const open = span.start + @intFromBool(raw);
+        const triple = std.mem.startsWith(u8, t[open..span.end], "\"\"\"");
+        const quote_len: u32 = if (triple) 3 else 1;
+        const body = t[open + quote_len .. span.end - quote_len];
+        var content: std.ArrayList(u8) = .empty;
+        if (triple) {
+            if (try self.blockLayout(body)) |laid_out| {
+                try content.appendSlice(self.arena, laid_out);
+            } else try content.appendSlice(self.arena, body);
+        } else try content.appendSlice(self.arena, body);
+        if (raw) return self.newExpr(span, .{ .string = try content.toOwnedSlice(self.arena) });
+        // Escapes decode over the laid-out text; an error points at the
+        // literal's start.
+        var decoded: std.ArrayList(u8) = .empty;
+        var padded: std.ArrayList(u8) = .empty;
+        try padded.appendNTimes(self.arena, ' ', span.start);
+        try padded.appendSlice(self.arena, content.items);
+        try self.decodeBytes(&decoded, padded.items, span.start);
+        return self.newExpr(span, .{ .string = try decoded.toOwnedSlice(self.arena) });
+    }
+
+    /// Block layout, or null when the literal does not have block shape and
+    /// keeps its text exactly.
+    fn blockLayout(self: *Parser, body: []const u8) Error!?[]const u8 {
+        if (body.len == 0 or body[0] != '\n') return null;
+        const last_break = std.mem.lastIndexOfScalar(u8, body, '\n').?;
+        const closing = body[last_break + 1 ..];
+        for (closing) |c| if (c != ' ' and c != '\t') return null;
+        if (last_break == 0) return "";
+        const margin = closing;
+        var out: std.ArrayList(u8) = .empty;
+        var lines = std.mem.splitScalar(u8, body[1..last_break], '\n');
+        var first = true;
+        while (lines.next()) |line| {
+            if (!first) try out.append(self.arena, '\n');
+            first = false;
+            const blank = for (line) |c| {
+                if (c != ' ' and c != '\t' and c != '\r') break false;
+            } else true;
+            if (blank) {
+                var cut: usize = 0;
+                while (cut < line.len and cut < margin.len and line[cut] == margin[cut]) cut += 1;
+                try out.appendSlice(self.arena, line[cut..]);
+                continue;
+            }
+            if (!std.mem.startsWith(u8, line, margin)) {
+                const at: u32 = @intCast(@intFromPtr(line.ptr) - @intFromPtr(self.source.text.ptr));
+                return self.fail(
+                    "parse.block-string-margin",
+                    "block string line does not start with the closing delimiter's exact indentation",
+                    .{ .start = at, .end = at + @as(u32, @intCast(margin.len)) },
+                    "required space/tab prefix is missing",
+                );
+            }
+            try out.appendSlice(self.arena, line[margin.len..]);
+        }
+        return out.items;
+    }
+
     fn parseFString(self: *Parser, span: Span) Error!*ast.Expr {
         const t = self.source.text;
         var parts: std.ArrayList(ast.FPart) = .empty;
@@ -1224,8 +1423,8 @@ const Parser = struct {
 };
 
 const unsupported_heads = [_][]const u8{
-    "use",    "export", "type",   "enum",  "match",   "loop",  "defer",  "errdefer", "try",
-    "with",   "within", "stream", "cli",   "test",    "spawn", "wait",   "yield",    "fail",
+    "type",   "enum",  "match",   "loop",  "defer",  "errdefer", "try",
+    "with",   "within", "stream", "cli",   "spawn",   "wait",  "yield",  "fail",
     "retry",  "unless", "until",  "every", "backoff", "atomically", "cd", "env", "tempdir",
     "without", "ctx", "on", "nominal",
 };

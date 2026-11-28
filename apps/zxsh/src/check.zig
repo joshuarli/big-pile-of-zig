@@ -5,6 +5,7 @@
 const std = @import("std");
 const ast = @import("ast.zig");
 const types = @import("types.zig");
+const loader = @import("loader.zig");
 const diag = @import("diag.zig");
 const Source = @import("source.zig").Source;
 const Span = @import("source.zig").Span;
@@ -17,6 +18,15 @@ pub const Ref = union(enum) {
     /// A prepared constant, by index into `Facts.constants`. Reading one
     /// produces its value; it occupies no slot and never runs.
     constant: u32,
+    /// An imported module's namespace, by module index.
+    module: u32,
+};
+
+/// One file of the program.
+pub const Module = struct {
+    program: ast.Program,
+    file: loader.File,
+    entry: bool,
 };
 
 /// The value of a prepared constant.
@@ -46,12 +56,24 @@ pub const Main = struct {
 };
 
 /// XSH reports a check's diagnostics grouped by pass, in this order.
-const phase_constants = 0;
-const phase_grouping = 1;
-const phase_purity = 2;
+const phase_docs = 0;
+const phase_constants = 1;
+const phase_grouping = 2;
+const phase_purity = 3;
 
 /// A builtin operation an expression resolved to.
-pub const Builtin = enum { none, list_len, list_get, env_int };
+pub const Builtin = enum {
+    none,
+    list_len,
+    list_get,
+    env_int,
+    test_skip,
+    test_fail,
+    /// `alias.f(...)`: a call to an imported module's exported callable.
+    module_call,
+    /// `alias.name`: an imported module's exported binding.
+    module_member,
+};
 
 pub const EffectSet = std.EnumSet(ast.Effect);
 
@@ -64,6 +86,10 @@ pub const EffectSite = union(enum) {
 
 pub const FuncInfo = struct {
     decl: *const ast.Func,
+    module: u32,
+    /// The name a call path shows: a module's callables are prefixed with
+    /// the module's absolute path.
+    name: []const u8,
     params: []const Type,
     ret: Type,
     /// The declared effect clause, an upper bound on `effects`.
@@ -111,7 +137,10 @@ pub const Facts = struct {
 /// The predeclared script argument list is always global 0.
 pub const args_global: u32 = 0;
 
-pub fn check(arena: std.mem.Allocator, source: Source, program: ast.Program, diags: *diag.List) error{OutOfMemory}!Facts {
+/// Checks the program's modules, visiting them in `order` (imports first,
+/// the entry last). `expr_count` is the size of their shared id space.
+pub fn check(arena: std.mem.Allocator, source: Source, modules: []const Module, order: []const u32, expr_count: u32, diags: *diag.List) error{OutOfMemory}!Facts {
+    const program: struct { expr_count: u32 } = .{ .expr_count = expr_count };
     var c: Checker = .{
         .arena = arena,
         .source = source,
@@ -128,7 +157,7 @@ pub fn check(arena: std.mem.Allocator, source: Source, program: ast.Program, dia
     };
     @memset(c.facts.types, .poison);
     @memset(c.facts.builtins, .none);
-    try c.run(program);
+    try c.run(modules, order);
     return c.facts;
 }
 
@@ -137,6 +166,7 @@ const Binding = struct {
     ref: Ref,
     ty: Type,
     mutable: bool,
+    exported: bool = false,
 };
 
 const Constant = struct {
@@ -173,6 +203,8 @@ const Narrowing = struct {
 
 const Context = struct {
     kind: enum { entry, pure, proc },
+    /// Inside a `test` body, where the `test` module's control helpers work.
+    in_test: bool = false,
     func: ?u32,
     ret: Type,
     loops: u32 = 0,
@@ -184,7 +216,12 @@ const Checker = struct {
     diags: *diag.List,
     facts: Facts,
     scopes: std.ArrayList(std.ArrayList(Binding)) = .empty,
-    funcs_by_name: std.StringHashMapUnmanaged(u32) = .empty,
+    /// Each module's callables by name.
+    module_funcs: []std.StringHashMapUnmanaged(u32) = &.{},
+    /// Each module's top-level bindings once it is checked: what an
+    /// importer reaches through its namespace.
+    module_top: [][]const Binding = &.{},
+    module: u32 = 0,
     /// Every constant hoisted so far, by `Ref.constant` index.
     constants: std.ArrayList(Constant) = .empty,
     const_index: std.AutoHashMapUnmanaged(*const ast.Stmt, u32) = .empty,
@@ -200,48 +237,95 @@ const Checker = struct {
     hoisting: []const *const ast.Stmt = &.{},
     ctx: Context = .{ .kind = .entry, .func = null, .ret = .unit },
 
-    fn run(self: *Checker, program: ast.Program) error{OutOfMemory}!void {
+    fn moduleFuncs(self: *Checker) *std.StringHashMapUnmanaged(u32) {
+        return &self.module_funcs[self.module];
+    }
+
+    fn run(self: *Checker, modules: []const Module, order: []const u32) error{OutOfMemory}!void {
+        self.module_funcs = try self.arena.alloc(std.StringHashMapUnmanaged(u32), modules.len);
+        @memset(self.module_funcs, .empty);
+        self.module_top = try self.arena.alloc([]const Binding, modules.len);
+        @memset(self.module_top, &.{});
         var funcs: std.ArrayList(FuncInfo) = .empty;
-        for (program.stmts) |stmt| {
-            const func = switch (stmt.kind) {
-                .func => |f| f,
-                else => continue,
-            };
-            const index: u32 = @intCast(funcs.items.len);
-            if (self.funcs_by_name.contains(func.name)) {
-                try self.err("check.duplicate-name", "duplicate name in scope", func.name_span, "duplicate name in scope");
-                continue;
+        for (modules, 0..) |module, mi| {
+            self.module = @intCast(mi);
+            for (module.program.stmts) |stmt| {
+                const func = switch (stmt.kind) {
+                    .func => |f| f,
+                    else => continue,
+                };
+                const index: u32 = @intCast(funcs.items.len);
+                if (self.moduleFuncs().contains(func.name)) {
+                    try self.err("check.duplicate-name", "duplicate name in scope", func.name_span, "duplicate name in scope");
+                    continue;
+                }
+                try self.moduleFuncs().put(self.arena, func.name, index);
+                try self.facts.func_index.put(self.arena, func, index);
+                const params = try self.arena.alloc(Type, func.params.len);
+                for (func.params, params) |param, *slot| slot.* = try self.resolveType(param.ty);
+                const ret = if (func.ret) |r| try self.resolveType(r) else .unit;
+                var declared: ?EffectSet = null;
+                if (func.effects) |effects| {
+                    var set: EffectSet = .empty;
+                    for (effects) |effect| set.insert(effect);
+                    declared = set;
+                }
+                const name = if (module.entry) func.name else try std.fmt.allocPrint(self.arena, "{s}.{s}", .{ module.file.absolute, func.name });
+                try funcs.append(self.arena, .{ .decl = func, .module = @intCast(mi), .name = name, .params = params, .ret = ret, .declared = declared });
             }
-            try self.funcs_by_name.put(self.arena, func.name, index);
-            try self.facts.func_index.put(self.arena, func, index);
-            const params = try self.arena.alloc(Type, func.params.len);
-            for (func.params, params) |param, *slot| slot.* = try self.resolveType(param.ty);
-            const ret = if (func.ret) |r| try self.resolveType(r) else .unit;
-            var declared: ?EffectSet = null;
-            if (func.effects) |effects| {
-                var set: EffectSet = .empty;
-                for (effects) |effect| set.insert(effect);
-                declared = set;
-            }
-            try funcs.append(self.arena, .{ .decl = func, .params = params, .ret = ret, .declared = declared });
         }
         self.facts.funcs = funcs.items;
 
-        try self.pushScope();
+        // A cycle is a load error: XSH reports it alone.
+        var cycles = false;
+        for (modules) |module| {
+            var next: usize = 0;
+            for (module.program.stmts) |stmt| {
+                if (stmt.kind != .use) continue;
+                defer next += 1;
+                if (module.file.imports[next] != .cycle) continue;
+                cycles = true;
+                try self.diags.add(.{ .phase = 0, .code = "parse.module-cycle", .message = "cyclic module import", .span = stmt.span, .label = "module import cycle starts here" });
+            }
+        }
+        if (cycles) return;
+
         const list_str = try self.facts.table.list(self.arena, .str);
         try self.facts.globals.append(self.arena, list_str);
         try self.facts.global_names.append(self.arena, "args");
-        try self.scopes.items[0].append(self.arena, .{ .name = "args", .ref = .{ .global = args_global }, .ty = list_str, .mutable = false });
-        try self.hoistConstants(program.stmts);
+        for (order) |mi| try self.checkModule(modules[mi], mi, list_str);
+        try self.checkEffects();
+    }
 
-        const implicit_main = self.implicitMain(program.stmts);
-        for (program.stmts, 0..) |stmt, i| {
-            const last = i + 1 == program.stmts.len;
-            if (stmt.kind == .func) {
-                try self.checkFunc(stmt.kind.func);
+    fn checkModule(self: *Checker, module: Module, index: u32, list_str: Type) error{OutOfMemory}!void {
+        self.module = index;
+        const stmts = module.program.stmts;
+        self.scopes = .empty;
+        self.narrowings = .empty;
+        self.narrowing_marks = .empty;
+        try self.pushScope();
+        try self.scopes.items[0].append(self.arena, .{ .name = "args", .ref = .{ .global = args_global }, .ty = list_str, .mutable = false });
+        try self.declareImports(module);
+        if (!module.entry) try self.checkDocs(module);
+        try self.hoistConstants(stmts);
+
+        const implicit_main = if (module.entry) self.implicitMain(stmts) else null;
+        for (stmts, 0..) |stmt, i| {
+            const last = i + 1 == stmts.len;
+            switch (stmt.kind) {
+                .func => {
+                    try self.checkFunc(stmt.kind.func);
+                    continue;
+                },
+                .use => continue,
+                else => {},
+            }
+            if (!module.entry and !declarative(stmt)) {
+                const message = "imported modules cannot run top-level mutation or commands";
+                try self.err("check.module-top-level", message, stmt.span, message);
                 continue;
             }
-            if (last and stmt.kind == .expr and implicit_main == null) {
+            if (module.entry and last and stmt.kind == .expr and implicit_main == null) {
                 const ty = try self.checkExpr(stmt.kind.expr);
                 if (ty == .int) {
                     self.facts.exit_value = true;
@@ -252,8 +336,69 @@ const Checker = struct {
             }
             try self.checkStmt(stmt);
         }
-        if (implicit_main) |index| try self.checkMain(index, program.stmts);
-        try self.checkEffects();
+        if (implicit_main) |main| try self.checkMain(main, stmts);
+        self.module_top[index] = try self.arena.dupe(Binding, self.scopes.items[0].items);
+    }
+
+    /// Binds each `use` alias to its module, and reports imports that do
+    /// not resolve.
+    fn declareImports(self: *Checker, module: Module) error{OutOfMemory}!void {
+        var next: usize = 0;
+        for (module.program.stmts) |stmt| {
+            const u = switch (stmt.kind) {
+                .use => |u| u,
+                else => continue,
+            };
+            const target = module.file.imports[next];
+            next += 1;
+            switch (target) {
+                .standard => {},
+                .missing => {
+                    try self.err("check.unknown-module", "only standard modules can be imported", stmt.span, "unknown module");
+                },
+                .cycle => unreachable,
+                .module => |t| {
+                    const scope = &self.scopes.items[0];
+                    for (scope.items) |b| {
+                        if (b.ref == .module and std.mem.eql(u8, b.name, u.alias)) {
+                            try self.err("check.duplicate-name", "duplicate imported type namespace", stmt.span, "duplicate imported type namespace");
+                            break;
+                        }
+                    } else try scope.append(self.arena, .{ .name = u.alias, .ref = .{ .module = t }, .ty = .poison, .mutable = false });
+                },
+            }
+        }
+    }
+
+    /// An imported module with exports needs a `##!` module doc comment, and
+    /// each exported declaration a `##` doc comment on the line above it.
+    fn checkDocs(self: *Checker, module: Module) error{OutOfMemory}!void {
+        const text = self.source.text;
+        var module_doc = false;
+        const first_start = if (module.program.stmts.len != 0) module.program.stmts[0].span.start else @as(u32, @intCast(text.len));
+        const file = self.source.fileAt(first_start);
+        var lines = std.mem.splitScalar(u8, text[file.start..first_start], '\n');
+        while (lines.next()) |line| {
+            if (std.mem.startsWith(u8, std.mem.trimStart(u8, line, " \t"), "##!")) module_doc = true;
+        }
+        var reported_module = false;
+        for (module.program.stmts) |stmt| {
+            const exported = switch (stmt.kind) {
+                .func => |f| f.exported,
+                .let => |l| l.exported,
+                else => false,
+            };
+            if (!exported) continue;
+            if (!module_doc and !reported_module) {
+                reported_module = true;
+                const message = "exported modules require a preceding ##! module doc comment";
+                try self.diags.add(.{ .phase = phase_docs, .code = "check.missing-module-doc", .message = message, .span = stmt.span, .label = message });
+            }
+            if (!docAbove(text, stmt.span.start, file.start)) {
+                const message = "exported declarations require preceding ## doc comments";
+                try self.diags.add(.{ .phase = phase_docs, .code = "check.missing-public-doc", .message = message, .span = stmt.span, .label = message });
+            }
+        }
     }
 
     /// Solves every proc's effects over the call graph, then holds each
@@ -308,7 +453,7 @@ const Checker = struct {
     /// The `proc main` the script calls after its top-level statements:
     /// one exists and the last statement is not a call to it.
     fn implicitMain(self: *Checker, stmts: []const *const ast.Stmt) ?u32 {
-        const index = self.funcs_by_name.get("main") orelse return null;
+        const index = self.moduleFuncs().get("main") orelse return null;
         if (self.facts.funcs[index].decl.kind != .proc) return null;
         const last = stmts[stmts.len - 1];
         if (last.kind == .expr and last.kind.expr.kind == .call and std.mem.eql(u8, last.kind.expr.kind.call.callee, "main")) return null;
@@ -517,7 +662,7 @@ const Checker = struct {
                 };
                 return cmd.kind == .run;
             },
-            .func, .@"break", .@"continue" => &.{},
+            .func, .@"break", .@"continue", .use => &.{},
         };
         for (exprs) |maybe| if (maybe) |e| if (self.callsProc(e)) return true;
         return false;
@@ -526,7 +671,7 @@ const Checker = struct {
     fn callsProc(self: *Checker, e: *const ast.Expr) bool {
         return switch (e.kind) {
             .call => |c| blk: {
-                if (self.funcs_by_name.get(c.callee)) |index| {
+                if (self.moduleFuncs().get(c.callee)) |index| {
                     if (self.facts.funcs[index].decl.kind == .proc) break :blk true;
                 }
                 for (c.args) |arg| if (self.callsProc(arg)) break :blk true;
@@ -537,6 +682,9 @@ const Checker = struct {
             .paren, .@"try" => |inner| self.callsProc(inner),
             .index => |x| self.callsProc(x.target) or self.callsProc(x.index),
             .method => |m| blk: {
+                if (m.receiver.kind == .name) {
+                    if (self.lookup(m.receiver.kind.name)) |binding| if (binding.ref == .module) break :blk true;
+                }
                 if (self.callsProc(m.receiver)) break :blk true;
                 for (m.args) |arg| if (self.callsProc(arg)) break :blk true;
                 break :blk false;
@@ -674,7 +822,14 @@ const Checker = struct {
         return self.facts.table.optional(self.arena, base);
     }
 
+    /// The context a test receives. zxsh gives it only `name`; reading
+    /// another of XSH's TestContext fields is unsupported.
+    fn testContext(self: *Checker) error{OutOfMemory}!Type {
+        return (try self.facts.table.record(self.arena, &.{.{ .name = "name", .ty = .str }})).?;
+    }
+
     fn resolveBaseType(self: *Checker, t: *const ast.TypeExpr) error{OutOfMemory}!Type {
+        if (std.mem.eql(u8, t.name, "TestContext") and t.args.len == 0) return self.testContext();
         if (std.mem.eql(u8, t.name, "Union") and t.args.len != 0) return self.resolveUnion(t);
         const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit } };
         if (t.args.len == 0) {
@@ -704,7 +859,7 @@ const Checker = struct {
             self.ctx = saved_ctx;
             self.scopes = saved_scopes;
         }
-        self.ctx = .{ .kind = if (func.kind == .pure) .pure else .proc, .func = index, .ret = info.ret };
+        self.ctx = .{ .kind = if (func.kind == .pure) .pure else .proc, .func = index, .ret = info.ret, .in_test = func.kind == .@"test" };
         // A body sees the globals declared before it, then its parameters.
         self.scopes = .empty;
         try self.pushScope();
@@ -789,6 +944,10 @@ const Checker = struct {
                 if (l.name) |name| {
                     const ref = try self.declare(name, ty, l.mutable, stmt.span);
                     try self.facts.bindings.put(self.arena, stmt, ref);
+                    if (l.exported) {
+                        const scope = &self.scopes.items[self.scopes.items.len - 1];
+                        scope.items[scope.items.len - 1].exported = true;
+                    }
                 }
             },
             .assign => |a| {
@@ -899,6 +1058,12 @@ const Checker = struct {
                 "declarations are allowed only at the top level of a script or module",
             ),
             .@"break", .@"continue" => if (self.ctx.loops == 0) try self.unsupported(stmt.span, "`break` or `continue` outside a loop"),
+            .use => try self.err(
+                "check.nested-declaration",
+                "declarations are allowed only at the top level of a script or module",
+                stmt.span,
+                "declarations are allowed only at the top level of a script or module",
+            ),
         }
     }
 
@@ -1012,7 +1177,7 @@ const Checker = struct {
                     break;
                 }
             }
-            try scope.append(self.arena, .{ .name = name, .ref = .{ .constant = index }, .ty = .poison, .mutable = false });
+            try scope.append(self.arena, .{ .name = name, .ref = .{ .constant = index }, .ty = .poison, .mutable = false, .exported = l.exported });
         }
         const saved = self.hoisting;
         defer self.hoisting = saved;
@@ -1096,6 +1261,7 @@ const Checker = struct {
                 return switch (binding.ref) {
                     .constant => |index| self.constDeclaration(index),
                     .local, .global => .{ .failed = .{ .span = e.span, .message = "const cannot reference a runtime binding" } },
+                    .module => .{ .failed = .{ .span = e.span, .message = "expression is outside the bounded constant data subset" } },
                 };
             },
             .unary => |u| {
@@ -1141,7 +1307,7 @@ const Checker = struct {
                 // A call to a declared function is outside the constant
                 // subset. Other callees, such as constructors, may be inside
                 // it and are not implemented.
-                if (self.funcs_by_name.contains(call.callee)) return outside;
+                if (self.moduleFuncs().contains(call.callee)) return outside;
                 return .{ .failed = .{
                     .span = e.span,
                     .message = "this constant form is not supported by zxsh yet",
@@ -1236,6 +1402,10 @@ const Checker = struct {
                     try self.err("check.unresolved-name", message, e.span, "unresolved name");
                     return .poison;
                 };
+                if (binding.ref == .module) {
+                    try self.unsupported(e.span, "a module used as a value");
+                    return .poison;
+                }
                 self.facts.refs[e.id] = binding.ref;
                 try self.capture(binding.ref);
                 switch (binding.ref) {
@@ -1286,12 +1456,19 @@ const Checker = struct {
                 return .bool;
             },
             .field => |f| {
+                if (f.target.kind == .name) {
+                    if (self.lookup(f.target.kind.name)) |binding| if (binding.ref == .module) return self.moduleMember(e, binding.ref.module, f.name);
+                }
                 try self.redundantParens(f.target, .unary);
                 const target = try self.checkOperand(f.target);
                 if (target == .poison) return .poison;
                 const view = self.facts.table.view();
                 if (view.isRecord(target)) {
                     if (view.field(target, f.name)) |index| return view.desc(target).record[index].ty;
+                    if (target == try self.testContext()) {
+                        try self.unsupported(e.span, "this TestContext field");
+                        return .poison;
+                    }
                     const message = try self.diags.fmt("unknown field `{s}` on known record type", .{f.name});
                     try self.err("check.unknown-field", message, e.span, "unknown field on known record type");
                     return .poison;
@@ -1385,8 +1562,23 @@ const Checker = struct {
     /// A method call, or a standard module function. `propagated` is true
     /// under `?`, the only place zxsh accepts a `Result` yet.
     fn methodType(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool) error{OutOfMemory}!Type {
-        if (m.receiver.kind == .name and self.lookup(m.receiver.kind.name) == null) {
-            return self.moduleCall(e, m, propagated);
+        if (m.receiver.kind == .name) {
+            const binding = self.lookup(m.receiver.kind.name) orelse return self.moduleCall(e, m, propagated);
+            if (binding.ref == .module) {
+                const index = self.exportedFunc(binding.ref.module, m.name) orelse {
+                    for (m.args) |arg| _ = try self.checkExpr(arg);
+                    const message = try self.diags.fmt("unknown method `{s}` on Record", .{m.name});
+                    try self.err("check.unknown-method", message, e.span, try self.diags.fmt("`{s}` is not defined for Record", .{m.name}));
+                    return .poison;
+                };
+                if (propagated) {
+                    for (m.args) |arg| _ = try self.checkExpr(arg);
+                    try self.unsupported(e.span, "`?` on this call");
+                    return .poison;
+                }
+                self.facts.builtins[e.id] = .module_call;
+                return self.checkCall(e, index, m.args);
+            }
         }
         try self.redundantParens(m.receiver, .unary);
         const receiver = try self.checkOperand(m.receiver);
@@ -1407,8 +1599,46 @@ const Checker = struct {
         return .poison;
     }
 
+    fn moduleMember(self: *Checker, e: *const ast.Expr, module: u32, name: []const u8) error{OutOfMemory}!Type {
+        for (self.module_top[module]) |member| {
+            if (!member.exported or !std.mem.eql(u8, member.name, name)) continue;
+            self.facts.refs[e.id] = member.ref;
+            self.facts.builtins[e.id] = .module_member;
+            try self.capture(member.ref);
+            return switch (member.ref) {
+                .constant => |c| if (self.constants.items[c].state == .ready) self.constants.items[c].ty else .poison,
+                else => member.ty,
+            };
+        }
+        const message = "unknown export on known module contract";
+        try self.err("check.unknown-field", message, e.span, message);
+        return .poison;
+    }
+
+    fn exportedFunc(self: *Checker, module: u32, name: []const u8) ?u32 {
+        const index = self.module_funcs[module].get(name) orelse return null;
+        if (!self.facts.funcs[index].decl.exported) return null;
+        return index;
+    }
+
     fn moduleCall(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool) error{OutOfMemory}!Type {
         const module = m.receiver.kind.name;
+        if (!isStandardModule(module)) {
+            for (m.args) |arg| _ = try self.checkExpr(arg);
+            const message = try self.diags.fmt("unresolved name `{s}`", .{module});
+            try self.err("check.unresolved-name", message, m.receiver.span, "unresolved name");
+            return .poison;
+        }
+        if (std.mem.eql(u8, module, "test") and self.ctx.in_test and m.args.len <= 1 and
+            (std.mem.eql(u8, m.name, "skip") or std.mem.eql(u8, m.name, "fail")))
+        {
+            // `test.skip(message)` and `test.fail(message)` end the test;
+            // as statements their Result propagates, as it does under `?`.
+            if (m.args.len == 1) try self.mismatch(m.args[0].span, .str, try self.checkExpr(m.args[0]));
+            try self.requireEffect(.@"error", e.span, "statement failure propagation requires the `error` effect");
+            self.facts.builtins[e.id] = if (std.mem.eql(u8, m.name, "skip")) .test_skip else .test_fail;
+            return .unit;
+        }
         if (std.mem.eql(u8, module, "env") and std.mem.eql(u8, m.name, "int") and (m.args.len == 1 or m.args.len == 2)) {
             try self.mismatch(m.args[0].span, .str, try self.checkExpr(m.args[0]));
             if (m.args.len == 2) try self.mismatch(m.args[1].span, .int, try self.checkExpr(m.args[1]));
@@ -1603,7 +1833,7 @@ const Checker = struct {
     }
 
     fn callType(self: *Checker, e: *const ast.Expr, call: anytype) error{OutOfMemory}!Type {
-        const index = self.funcs_by_name.get(call.callee) orelse {
+        const index = self.moduleFuncs().get(call.callee) orelse {
             for (call.args) |arg| _ = try self.checkExpr(arg);
             if (std.mem.eql(u8, call.callee, "abort")) {
                 const args_text = if (call.args.len == 0) "" else self.source.slice(call.args[0].span.join(call.args[call.args.len - 1].span));
@@ -1630,8 +1860,19 @@ const Checker = struct {
             try self.err("check.unresolved-call", message, e.span, "unresolved pure function call");
             return .poison;
         };
+        return self.checkCall(e, index, call.args);
+    }
+
+    /// A call of callable `index` with `args`, wherever it was named.
+    fn checkCall(self: *Checker, e: *const ast.Expr, index: u32, args: []const *ast.Expr) error{OutOfMemory}!Type {
         const info = self.facts.funcs[index];
         self.facts.calls[e.id] = index;
+        const call = .{ .args = args };
+        if (info.decl.kind == .@"test") {
+            for (call.args) |arg| _ = try self.checkExpr(arg);
+            try self.unsupported(e.span, "calling a test");
+            return .poison;
+        }
         if (info.decl.kind == .proc) self.invalidateMutableGlobals();
         if (self.ctx.kind == .proc and info.decl.kind == .proc) {
             try self.facts.funcs[self.ctx.func.?].sites.append(self.arena, .{ .call = .{ .callee = index, .span = e.span } });
@@ -1701,6 +1942,26 @@ fn scalarNamed(t: *const ast.TypeExpr) ?Type {
     const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "Bool", .bool }, .{ "Str", .str } };
     for (simple) |entry| if (std.mem.eql(u8, t.name, entry[0])) return entry[1];
     return null;
+}
+
+/// Whether a module's top-level statement only declares.
+fn declarative(stmt: *const ast.Stmt) bool {
+    return switch (stmt.kind) {
+        .let, .func, .use => true,
+        else => false,
+    };
+}
+
+/// Whether the line above the one `offset` starts on is a `##` doc comment.
+fn docAbove(text: []const u8, offset: u32, file_start: u32) bool {
+    var line_start = offset;
+    while (line_start > file_start and text[line_start - 1] != '\n') line_start -= 1;
+    if (line_start == file_start) return false;
+    const above_end = line_start - 1;
+    var above_start = above_end;
+    while (above_start > file_start and text[above_start - 1] != '\n') above_start -= 1;
+    const above = std.mem.trim(u8, text[above_start..above_end], " \t\r");
+    return std.mem.startsWith(u8, above, "##") and !std.mem.startsWith(u8, above, "##!");
 }
 
 fn sameFieldNames(view: types.View, a: Type, b: Type) bool {
@@ -1799,6 +2060,16 @@ const xsh_names = @embedFile("xsh_names.txt");
 
 fn isXshName(name: []const u8) bool {
     var lines = std.mem.tokenizeScalar(u8, xsh_names, '\n');
+    while (lines.next()) |line| {
+        if (line[0] != '#' and std.mem.eql(u8, line, name)) return true;
+    }
+    return false;
+}
+
+const standard_modules = @embedFile("xsh_modules.txt");
+
+fn isStandardModule(name: []const u8) bool {
+    var lines = std.mem.tokenizeScalar(u8, standard_modules, '\n');
     while (lines.next()) |line| {
         if (line[0] != '#' and std.mem.eql(u8, line, name)) return true;
     }

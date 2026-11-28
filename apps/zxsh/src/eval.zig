@@ -156,6 +156,8 @@ const Failure = union(enum) {
     list_index: struct { span: u32 },
     /// A value the checker proved present was null: a zxsh defect.
     null_unwrapped: struct { span: u32 },
+    /// `test.skip` or `test.fail` ended the running test.
+    test_stop: struct { skip: bool, message: []const u8 },
     main_arity: struct { span: u32 },
     /// An `Err` propagated with `?` to the script. `span` is where it arose;
     /// `span + 1` is the `?`.
@@ -189,6 +191,33 @@ pub fn run(arena: std.mem.Allocator, host: Host, p: ir.Program) Error!u8 {
     try host.out.flush();
     try host.err.flush();
     return status;
+}
+
+pub const TestOutcome = union(enum) {
+    passed,
+    /// The failure report went to the host's stderr.
+    failed,
+    skipped: []const u8,
+};
+
+/// Runs one test of a verified program in a fresh machine: the module's
+/// top level, then the test. Output goes to the host's writers.
+pub fn runTest(arena: std.mem.Allocator, host: Host, p: ir.Program, test_fn: u32, name: []const u8) Error!TestOutcome {
+    var counting: Counting = .{ .child = host.gpa };
+    var m: Machine = .{ .arena = arena, .heap = counting.allocator(), .host = host, .p = p };
+    defer m.deinit();
+    m.executeTest(test_fn, name) catch |err| switch (err) {
+        error.Failed => {
+            const failure = m.failure.?;
+            if (failure == .test_stop and failure.test_stop.skip) return .{ .skipped = failure.test_stop.message };
+            try m.report();
+            return .failed;
+        },
+        else => |e| return e,
+    };
+    try host.out.flush();
+    try host.err.flush();
+    return .passed;
 }
 
 const Machine = struct {
@@ -342,13 +371,44 @@ const Machine = struct {
     // Execution ---------------------------------------------------------
 
     fn execute(self: *Machine) (Error || error{Failed})!u8 {
+        try self.setUp();
+        try self.newFrame(0, ir.none, ir.none);
+        return self.loop();
+    }
+
+    fn setUp(self: *Machine) Error!void {
         self.globals = try self.heap.alloc(Slot, self.p.global_types.len);
         @memset(self.globals, .none);
         self.initialized = try self.heap.alloc(bool, self.p.global_types.len);
         @memset(self.initialized, false);
         self.globals[0] = try self.argsList();
         self.initialized[0] = true;
+    }
+
+    /// Runs the module's top level, then test function `test_fn` with a
+    /// context naming it.
+    fn executeTest(self: *Machine, test_fn: u32, name: []const u8) (Error || error{Failed})!void {
+        try self.setUp();
         try self.newFrame(0, ir.none, ir.none);
+        _ = try self.loop();
+        while (self.frames.items.len != 0) self.popFrame();
+        const f = self.p.functions[test_fn];
+        try self.newFrame(test_fn, ir.none, ir.none);
+        if (f.params == 1) {
+            const view: ir.types.View = .{ .descs = self.p.types };
+            const context = view.desc(self.p.slot_types[f.slots.start]).record;
+            const r = try self.heap.create(RecordObj);
+            errdefer self.heap.destroy(r);
+            r.* = .{ .refs = 1, .names = context, .values = try self.heap.alloc(Slot, 1) };
+            r.values[0] = .{ .str = .{ .bytes = name, .obj = null } };
+            self.stack.items[self.frames.items[0].base] = .{ .record = r };
+        }
+        _ = try self.loop();
+    }
+
+    /// Executes until the entry halts or exits, or until the function at the
+    /// bottom of the frames returns.
+    fn loop(self: *Machine) (Error || error{Failed})!u8 {
         while (true) {
             const frame = &self.frames.items[self.frames.items.len - 1];
             const f = self.p.functions[frame.func];
@@ -429,6 +489,10 @@ const Machine = struct {
                     if (!self.holds(s[inst.b], to)) return self.fail(.{ .null_unwrapped = .{ .span = inst.span } });
                     self.store(&s[inst.a], share(s[inst.b]));
                 },
+                .test_stop => {
+                    const message = if (inst.a != ir.none) try self.arena.dupe(u8, s[inst.a].str.bytes) else "";
+                    return self.fail(.{ .test_stop = .{ .skip = inst.b == 0, .message = message } });
+                },
                 .is_type => s[inst.a] = .{ .boolean = self.holds(s[inst.b], @enumFromInt(inst.c)) },
                 .jump => frame.pc = inst.a,
                 .branch => frame.pc = if (s[inst.a].boolean) inst.b else inst.c,
@@ -452,6 +516,7 @@ const Machine = struct {
                     const finished = frame.*;
                     const value: Slot = if (inst.a != ir.none) share(s[inst.a]) else .none;
                     self.popFrame();
+                    if (self.frames.items.len == 0) return 0;
                     if (finished.ret_slot != ir.none) {
                         const caller = self.frames.items[self.frames.items.len - 1];
                         self.store(&self.slotsOf(caller)[finished.ret_slot], value);
@@ -682,6 +747,11 @@ const Machine = struct {
                 try w.print("err: index-out-of-bounds: list index {d} is out of bounds\n", .{x.index});
                 span = x.span;
                 call_path = true;
+            },
+            .test_stop => |t| {
+                try w.print("{s}\n", .{t.message});
+                try w.flush();
+                return;
             },
             .null_unwrapped => |n| {
                 try w.writeAll("err: zxsh internal error: a narrowed value was not of its proven type\nat ");

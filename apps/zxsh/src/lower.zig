@@ -11,13 +11,18 @@ const Span = @import("source.zig").Span;
 
 pub const Error = error{OutOfMemory};
 
-pub fn lower(arena: std.mem.Allocator, source: Source, program: ast.Program, facts: *const check.Facts) Error!ir.Program {
+/// Lowers the modules in `order`. The entry function runs every imported
+/// module's top level, imports first, then the entry script's.
+pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Module, order: []const u32, facts: *const check.Facts) Error!ir.Program {
     var l: Lowerer = .{ .arena = arena, .source = source, .facts = facts };
     var top: std.ArrayList(*const ast.Stmt) = .empty;
-    for (program.stmts) |stmt| {
-        if (stmt.kind != .func) try top.append(arena, stmt);
+    for (order) |mi| {
+        for (modules[mi].program.stmts) |stmt| {
+            if (stmt.kind != .func and stmt.kind != .use) try top.append(arena, stmt);
+        }
     }
-    try l.lowerEntry(top.items);
+    const entry = modules[0].program.stmts;
+    try l.lowerEntry(top.items, if (entry.len != 0) entry[0] else null);
     for (facts.funcs) |info| try l.lowerFunc(info);
     var captures: std.ArrayList(u32) = .empty;
     for (facts.funcs, l.functions.items[1..]) |info, *f| {
@@ -94,7 +99,9 @@ const Lowerer = struct {
         });
     }
 
-    fn lowerEntry(self: *Lowerer, stmts: []const *const ast.Stmt) Error!void {
+    /// `first` is the entry script's first statement, where XSH locates an
+    /// out-of-range final status.
+    fn lowerEntry(self: *Lowerer, stmts: []const *const ast.Stmt, first: ?*const ast.Stmt) Error!void {
         try self.begin(self.facts.entry_locals.items);
         for (stmts, 0..) |s, i| {
             const last = i + 1 == stmts.len;
@@ -102,7 +109,7 @@ const Lowerer = struct {
                 const slot = try self.expr(s.kind.expr);
                 // XSH locates an out-of-range final status at the script's
                 // first statement, through the end of its line.
-                try self.emit(.{ .op = .halt, .a = slot, .span = try self.spanThroughLine(stmts[0].span) });
+                try self.emit(.{ .op = .halt, .a = slot, .span = try self.spanThroughLine(first.?.span) });
                 return self.finish("<script>", .entry, 0, .unit);
             }
             try self.stmt(s);
@@ -164,8 +171,12 @@ const Lowerer = struct {
         if (self.body.items.len == 0 or !ir.isTerminator(self.body.items[self.body.items.len - 1].op)) {
             try self.emit(.{ .op = .ret, .a = ir.none });
         }
-        const kind: ir.FuncKind = if (info.decl.kind == .pure) .pure else .proc;
-        try self.finish(info.decl.name, kind, @intCast(info.params.len), ret);
+        const kind: ir.FuncKind = switch (info.decl.kind) {
+            .pure => .pure,
+            .proc => .proc,
+            .@"test" => .@"test",
+        };
+        try self.finish(info.name, kind, @intCast(info.params.len), ret);
     }
 
     // Emission ---------------------------------------------------------------
@@ -188,6 +199,23 @@ const Lowerer = struct {
         const index: u32 = @intCast(self.spans.items.len);
         try self.spans.append(self.arena, s);
         return index;
+    }
+
+    fn callFunc(self: *Lowerer, e: *const ast.Expr, call_args: []const *ast.Expr) Error!u32 {
+        var args: std.ArrayList(u32) = .empty;
+        for (call_args) |arg| try args.append(self.arena, try self.expr(arg));
+        const index = self.facts.calls[e.id];
+        const ret = irType(self.facts.funcs[index].ret);
+        const dst = if (ret == .unit) ir.none else try self.temp(ret);
+        try self.emit(.{ .op = .call, .a = dst, .b = index + 1, .c = try self.list(args.items), .span = try self.span(e.span) });
+        return dst;
+    }
+
+    fn testStop(self: *Lowerer, e: *const ast.Expr, m: anytype) Error!u32 {
+        const message = if (m.args.len == 1) try self.expr(m.args[0]) else ir.none;
+        const fails: u32 = @intFromBool(self.facts.builtins[e.id] == .test_fail);
+        try self.emit(.{ .op = .test_stop, .a = message, .b = fails, .span = try self.span(e.span) });
+        return ir.none;
     }
 
     /// Two consecutive spans, for an instruction that reports both where a
@@ -233,6 +261,7 @@ const Lowerer = struct {
     /// The slot holding a binding's value; `at` is where it is read.
     fn read(self: *Lowerer, ref: check.Ref, at: Span) Error!u32 {
         switch (ref) {
+            .module => unreachable,
             .local => |slot| return slot,
             .global => |g| {
                 const slot = try self.temp(irType(self.facts.globals.items[g]));
@@ -265,7 +294,7 @@ const Lowerer = struct {
         switch (ref) {
             .local => |slot| if (slot != value) try self.emit(.{ .op = .copy, .a = slot, .b = value }),
             .global => |g| try self.emit(.{ .op = .store_global, .a = g, .b = value }),
-            .constant => unreachable,
+            .constant, .module => unreachable,
         }
     }
 
@@ -299,7 +328,7 @@ const Lowerer = struct {
                     return switch (ref) {
                         .local => |slot| self.emit(.{ .op = .list_extend, .a = slot, .b = value }),
                         .global => |g| self.emit(.{ .op = .list_extend_global, .a = g, .b = value }),
-                        .constant => unreachable,
+                        .constant, .module => unreachable,
                     };
                 }
                 const current = try self.read(ref, a.name_span);
@@ -386,7 +415,7 @@ const Lowerer = struct {
                 try self.block(g.otherwise);
                 self.body.items[branch].b = self.here();
             },
-            .func => {},
+            .func, .use => {},
             .@"break" => {
                 const loop = &self.loops.items[self.loops.items.len - 1];
                 try loop.breaks.append(self.arena, self.here());
@@ -553,15 +582,7 @@ const Lowerer = struct {
                 }
             },
             .binary => |b| return self.binary(e, b),
-            .call => |call| {
-                var args: std.ArrayList(u32) = .empty;
-                for (call.args) |arg| try args.append(self.arena, try self.expr(arg));
-                const index = self.facts.calls[e.id];
-                const ret = irType(self.facts.funcs[index].ret);
-                const dst = if (ret == .unit) ir.none else try self.temp(ret);
-                try self.emit(.{ .op = .call, .a = dst, .b = index + 1, .c = try self.list(args.items), .span = try self.span(e.span) });
-                return dst;
-            },
+            .call => |call| return self.callFunc(e, call.args),
             .index => |x| {
                 const target = try self.expr(x.target);
                 const index = try self.expr(x.index);
@@ -593,6 +614,7 @@ const Lowerer = struct {
                 return dst;
             },
             .field => |f| {
+                if (self.facts.builtins[e.id] == .module_member) return self.read(self.facts.refs[e.id], e.span);
                 const target = try self.expr(f.target);
                 const index = self.facts.table.view().field(self.slots.items[target], f.name).?;
                 const dst = try self.temp(self.typeOf(e));
@@ -607,6 +629,8 @@ const Lowerer = struct {
                 return dst;
             },
             .method => |m| {
+                if (self.facts.builtins[e.id] == .test_skip or self.facts.builtins[e.id] == .test_fail) return self.testStop(e, m);
+                if (self.facts.builtins[e.id] == .module_call) return self.callFunc(e, m.args);
                 // Only `len` is a method outside `?`; the checker refused
                 // every other form.
                 const receiver = try self.expr(m.receiver);
@@ -634,7 +658,8 @@ const Lowerer = struct {
                         };
                         try self.emit(.{ .op = .env_int, .a = dst, .b = name, .c = fallback, .span = spans });
                     },
-                    .none, .list_len => unreachable,
+                    .test_skip, .test_fail => return self.testStop(inner, m),
+                    .none, .list_len, .module_call, .module_member => unreachable,
                 }
                 return dst;
             },

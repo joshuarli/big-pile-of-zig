@@ -8,10 +8,16 @@ its completion claims are in `docs/roadmap.md`.
 `zio`) and no library depends on it. It owns syntax, checking, indexed IR,
 verification, evaluation, values and XSH diagnostics.
 
-## Command
+## Commands
 
 `zxsh [--] SCRIPT [ARG...]` runs a script. `ARG`s become the predeclared
 `args: List[Str]`.
+
+`zxsht test [--events-jsonl PATH] FILE...` runs the native tests the files
+declare, each in a fresh evaluator after its file's top level, and reports
+each `FILE::name` as passed, failed or skipped, with xsht's `case_finished`
+events. `zxsht check FILE...` checks files without running them. Discovery
+through `xsht-config.ini` and xsht's other options are not implemented.
 
 | Exit status | Meaning |
 | --- | --- |
@@ -55,6 +61,16 @@ and 8,192 items) and nothing is live at the end.
 
 ## Supported subset
 
+- Modules: `use a.b [as alias]` resolved beside the importing file, through
+  `XSH_MODULE_PATH` and through the entry's project module roots, as one
+  program checked before anything runs; `export` on callables and
+  bindings, reached as `alias.f(...)` and `alias.name`; imported modules'
+  top levels run first, imports before importers. An exporting module needs
+  its `##!` and `##` doc comments, its top level may only declare, and a
+  cycle is rejected. Standard modules need no `use`.
+- Native tests: `test NAME [effects] { |ctx| ... }`, run only by
+  `zxsht test`; `ctx.name`, `test.skip(message)` and `test.fail(message)`.
+- Strings: `"""..."""`, `r"..."` and `r"""..."""`, with block layout.
 - Statements: `let`, `var`, `const`, the discard `let _ =`, assignment and
   `+= -= *= /= %=`, `if`/`else if`/`else`, `while`, `for NAME in args`,
   `break`, `continue`, `guard ... else`, `return`, `assert` (with an
