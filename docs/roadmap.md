@@ -23,9 +23,17 @@ Two XSH pins, moved only by the owner:
 | Pin | Revision | Governs |
 | --- | --- | --- |
 | Foundation oracle | `88c37ad65c5261e6b0ca11ace62347496119a425` | Provenance of the existing `tests/xsh-contract` cases and the M0–M4 library contracts |
-| `zxsh` compatibility target | `95e01dd771da23df72c5e6231a18ddd18e0716b1` | The Rust implementation, standard library, commands and tests being ported |
+| `zxsh` compatibility target | `ebf12873d48a26726f58737c737beb63b3765f89` | The Rust implementation, standard library, commands and tests being ported |
 
-The target is 108 commits past the foundation oracle and adds a SQLite module.
+The target is XSH `95e01dd7`, 108 commits past the foundation oracle with a
+SQLite module, plus eight commits that made its own suite pass on macOS (Z0,
+at the owner's request that the reference be green there first). Those commits
+fix `xsht`'s non-Linux build and tests that depended on the host, and file
+XSH-198 for a descriptor race on macOS; the language and runtime are
+unchanged.
+`apps/zxsh/compat/` holds the pin, the inventory of the target and the macOS
+reference record.
+
 The foundation registry (156 cases: 145 required behavior, 11 supplementary
 fixtures) is a set of library contracts, not a denominator for the interpreter;
 report no readiness percentage from it. A foundation case changes only through
@@ -293,7 +301,7 @@ close first.
 The `zxsh` campaign follows. BPOZ-11 stays open as an owner step; it bounds
 only the Z7 production claim and does not hold back Z0–Z6.
 
-**Z0 — baseline and build.** Status: open. Gate: BPOZ-101 and BPOZ-98: the
+**Z0 — baseline and build.** Status: done. Gate: BPOZ-101 and BPOZ-98: the
 paired runner's negative controls pass and a current native macOS receipt is
 recorded.
 
@@ -305,13 +313,28 @@ recorded.
 | BPOZ-100 `apps/zxsh` build wiring and isolated product build | BPOZ-97 |
 | BPOZ-101 paired runner | BPOZ-97, BPOZ-99 |
 
-**Z1 — first verified execution.** Status: open. Gate: BPOZ-102.
+**Z1 — first verified execution.** Status: done. Gate: BPOZ-102.
 
 | Ticket | After |
 | --- | --- |
 | BPOZ-102 check, lower, verify and execute a first instruction set | BPOZ-100, BPOZ-101 |
 
-**Z2–Z7.** File each milestone's tickets when the previous gate closes, from
+**Z2 — language and ownership.** Status: open. Filed from the Z1 corpus sweep,
+which ranks the first unsupported construct in each refused unchanged XSH file.
+Tickets are independent; each closes when the files it unblocks pass unchanged
+through `./zig build zxsh-parity`.
+
+| Ticket | After |
+| --- | --- |
+| BPOZ-107 collection values | BPOZ-102 |
+| BPOZ-108 methods, field access and postfix operators | BPOZ-102 |
+| BPOZ-109 type, record and enum declarations | BPOZ-102 |
+| BPOZ-110 Result values, error declarations and matching | BPOZ-102 |
+| BPOZ-111 effect lists, inference and parameter forms | BPOZ-102 |
+| BPOZ-112 modules | BPOZ-102 |
+| BPOZ-113 managed resources and cleanup | BPOZ-102 |
+
+**Z3–Z7.** File each milestone's tickets when the previous gate closes, from
 the target inventory and what the earlier slices taught. Integration gaps
 already known are filed now and run in their milestone:
 

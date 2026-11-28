@@ -43,6 +43,8 @@ child process.
 ./zig build gate-m3
 ./scripts/gate.sh M4
 ./zig build gate-m4
+./zig build gate-z0
+./zig build zxsh-parity
 ./zig build offline-check
 VERIFY_EXECUTION=native ./zig build verify
 (cd libs/tls/conformance && ../../../zig build tls12-client -Dcrypto=native)
@@ -239,6 +241,17 @@ than skipping it.
 `verify` invokes the offline gate and all five milestone gates as part of the
 full run; `gate`, `gate-m1`, `gate-m2`, `gate-m3` and `gate-m4` record their build
 jobs in `results.json` like the other lanes.
+
+`./scripts/gate.sh Z0` (or `./zig build gate-z0`) builds `apps/zxsh` from its
+exported closure (`process`, `zio`, `zxsh`) with the same snapshot isolation,
+sandbox and fresh/relocated cache proof, then runs a script that checks,
+verifies, runs a command and prints the success line.
+
+`./zig build zxsh-parity` runs `scripts/zxsh-parity.py`: its negative
+controls, then every case in `apps/zxsh/parity/selection.tsv` under Rust XSH
+built at the compatibility target in `apps/zxsh/compat/pins.json` and under
+zxsh. It builds that XSH in `.work/tmp/xsh-oracle/rev-TARGET` from
+`$XSH_REPO` (default `~/repos/laputa-systems/xsh`).
 
 The exporter copies each package's complete production inputs, including
 `compress`'s `donor/aegis` source tree and donor license, so the milestone gates

@@ -1,61 +1,7 @@
 Prefix: BPOZ
-Next: 107
+Next: 114
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
-
-### BPOZ-97 · P1 · Z0: zxsh compatibility target is not frozen or inventoried
-
-- **Area:** XSH campaign Z0
-- **Where:** docs/roadmap.md (zxsh campaign); tests/xsh-contract/registry.tsv; ~/repos/laputa-systems/xsh at 95e01dd771da23df72c5e6231a18ddd18e0716b1
-- **Problem:** Rust XSH 95e01dd7 is 108 commits ahead of the foundation oracle 88c37ad6 and adds a SQLite module. No manifest records the zxsh target's public APIs, test IDs, core/*.xsh and core/lib/*.xsh commands, xsht tool surface or per-case platform requirements, and the foundation cases have not been classified against the 88c37ad6..95e01dd7 delta.
-- **Recommendation:** Commit a target manifest under apps/zxsh pinning both revisions and listing the surface with stable IDs and platform requirements. Classify each changed behavior between the pins as unchanged, changed or new for the foundation registry, and update affected cases deliberately with oracle evidence at the new pin, keeping 88c37ad6 provenance for unchanged ones.
-- **Fix with:** reference-parity
-- **Effort:** L
-
-### BPOZ-98 · P1 · Z0: no current native macOS qualification receipt
-
-- **Area:** XSH campaign Z0
-- **Where:** docs/qualification.md
-- **Problem:** No native verify record exists at a revision since the Bun supplement, so the zxsh campaign has no starting receipt. docs/qualification.md also still says 154 cases (143 required) where the registry has 156 (145 required, 11 supplementary).
-- **Recommendation:** Run VERIFY_EXECUTION=native ./zig build verify on native macOS arm64 at the Z0 starting revision, record the revision, compiler and result in docs/qualification.md, and correct the case counts.
-- **Fix with:** root-cause
-- **Effort:** S
-
-### BPOZ-99 · P1 · Z0: Rust XSH reference run on macOS has no recorded failures and skips
-
-- **Area:** XSH campaign Z0
-- **Where:** scripts/xsh-oracle.sh; ~/repos/laputa-systems/xsh docs/TESTING.md at 95e01dd7
-- **Problem:** The oracle script builds only the foundation baseline 88c37ad6. Nothing records how Rust XSH 95e01dd7's own corpus behaves on this macOS arm64 host, so a reference failure or host skip could later be misattributed to zxsh.
-- **Recommendation:** Build XSH 95e01dd7 in a .work worktree, run its corpus through xsht on native macOS, and commit the per-test pass, fail and skip record with host, toolchain and revision alongside the target manifest. Keep 88c37ad6 buildable for the foundation cases.
-- **Fix with:** reference-parity
-- **Effort:** M
-
-### BPOZ-100 · P1 · Z0: apps/zxsh has no build wiring or isolated product build
-
-- **Area:** XSH campaign Z0
-- **Where:** apps/zxsh (new); build.zig; scripts/export.py; libs/sys/build.zig; libs/posix-regex/build.zig; libs/yaml/build.zig
-- **Problem:** No apps/ tree exists. Nothing proves zxsh builds from exported BPOZ packages alone: libs/sys/build.zig carries test-only dependencies and external fixture paths, libs/posix-regex/build.zig reads C inputs outside its package, and YAML's development wiring has not been checked from an export.
-- **Recommendation:** Add apps/zxsh with a minimal executable and a build step that copies it and its selected exported package closure outside the checkout, denies access to the original tree, and builds and runs it with fresh caches. Repair each package's export seam when that package becomes a real zxsh dependency, with an export-check regression. libs/* must never depend on apps/.
-- **Fix with:** root-cause
-- **Effort:** M
-
-### BPOZ-101 · P1 · Z0: no paired runner compares Rust XSH and zxsh on the same case
-
-- **Area:** XSH campaign Z0
-- **Where:** scripts/xsh-oracle.sh; apps/zxsh (new)
-- **Problem:** xsh-oracle.sh records reference observations only. Rust xsht enumerates and runs the corpus but cannot substitute a Zig evaluator, and nested test helpers and shebangs would still invoke the Rust binary.
-- **Recommendation:** Build a runner that gives the reference and candidate equivalent fresh state, a watchdog, bounded output and owned cleanup, and compares stdout, stderr, exit status, file effects and leftover processes and descriptors. Negative controls must show it fails on a wrong result, a missing case, a hang and a nested helper that silently invokes the reference.
-- **Fix with:** reference-parity
-- **Effort:** L
-
-### BPOZ-102 · P1 · Z1: zxsh cannot check, lower, verify and execute any XSH program
-
-- **Area:** XSH campaign Z1
-- **Where:** apps/zxsh; ~/repos/laputa-systems/xsh docs/ARCHITECTURE.md at 95e01dd7
-- **Problem:** Rust XSH parses with retained source structure, checks the whole program, publishes semantic facts, lowers them to indexed IR, verifies that IR and executes only the verified program. zxsh has none of these stages.
-- **Recommendation:** Implement all five stages for a small instruction set end to end and grow them together. Acceptance: supported scripts match Rust through the paired runner; a program with an invalid later declaration runs no earlier print or file write; deliberately malformed indexed programs are rejected by the verifier before execution; diagnostics match Rust for the supported rejections.
-- **Fix with:** reference-parity
-- **Effort:** L
 
 ### BPOZ-11 · P2 · Native crypto technical qualification complete; owner production sign-off pending
 
@@ -117,6 +63,69 @@ Next: 107
 - **Where:** libs/extract/README.md (Differences from XSH); libs/extract/src
 - **Problem:** The verified entry point accepts TAR with plain or gzip input only. ZIP, the other outer codecs, ownership = .apply and special = .create are refused, all of which XSH supports.
 - **Recommendation:** Close each difference with the XSH archive corpus at the zxsh target as the witness, keeping validation before publication.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-107 · P2 · Z2: zxsh has no collection values
+
+- **Area:** XSH campaign Z2
+- **Where:** apps/zxsh/src; XSH docs/SPEC.md 4.5, 6.4, 6.6, 7
+- **Problem:** List, Map, Record and Set literals, indexing, slicing, destructuring and element assignment are unsupported; collection and path expressions are the first unsupported construct in 137 of the 493 unchanged XSH files the Z1 sweep refused.
+- **Recommendation:** Add collection values with XSH value semantics (an update copies; earlier aliases keep their contents) through check, indexed IR, verification and execution. Accept when the newly supported unchanged XSH files and the value-semantics witness in docs/roadmap.md pass through ./zig build zxsh-parity.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-108 · P2 · Z2: zxsh has no methods, field access or postfix operators
+
+- **Area:** XSH campaign Z2
+- **Where:** apps/zxsh/src/parser.zig parsePostfix; XSH xsht api summary (204 methods on 22 receivers)
+- **Problem:** Method calls, field access, indexing suffixes and postfix ? are unsupported; a suffix is the first unsupported construct in 53 refused unchanged XSH files.
+- **Recommendation:** Implement receiver methods from the registry inventory (apps/zxsh/compat/inventory/api.tsv) in slices, starting with Str, Int and List, each with its checked signature. Accept when the files they unblock pass unchanged through the paired runner.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-109 · P2 · Z2: zxsh cannot declare types, records or enums
+
+- **Area:** XSH campaign Z2
+- **Where:** apps/zxsh/src/check.zig; XSH docs/SPEC.md 4.7, 4.8, 4.12, 4.13
+- **Problem:** type, record schema, enum, optional and union types are unsupported; a type declaration is the first unsupported construct in 65 refused files and enums in 15 more.
+- **Recommendation:** Add declared types, constructors and optional types with XSH's assignability and narrowing rules. Accept with the unchanged positive and rejected snippets that exercise them through the paired runner.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-110 · P2 · Z2: zxsh has no Result values, error declarations or matching
+
+- **Area:** XSH campaign Z2
+- **Where:** apps/zxsh/src; XSH docs/SPEC.md 4.10, 6.8, 6.10, 8.3-8.5, 8.8
+- **Problem:** Result, ?, ??, error declarations, match and patterns, try and fail are unsupported; error declarations alone are first in 26 refused files.
+- **Recommendation:** Implement errors with XSH's propagation boundaries, error identity and precedence. Accept with unchanged error and pattern tests, including cleanup order and error precedence witnesses.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-111 · P2 · Z2: zxsh lacks effect lists, inference and full parameter forms
+
+- **Area:** XSH campaign Z2
+- **Where:** apps/zxsh/src/check.zig; XSH docs/SPEC.md 5, 9.2, 9.6
+- **Problem:** Effect lists are unsupported (first in 46 refused files), as are untyped parameters with inferred types, defaults, named arguments and rest parameters.
+- **Recommendation:** Add effect lists and effect checking, local and parameter inference, and the parameter forms. Accept with the unchanged effect and inference tests and snippets.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-112 · P2 · Z2: zxsh cannot load modules
+
+- **Area:** XSH campaign Z2
+- **Where:** apps/zxsh/src; XSH docs/SPEC.md 3.3, 4.9; src/loader.rs, src/project.rs
+- **Problem:** use, export and module contracts are unsupported (first in 27 refused files); a module alias must preserve type and error identity.
+- **Recommendation:** Implement module resolution beside the importing file, XSH_MODULE_PATH and project roots, checked as one program before effects. Accept with the module fixtures and the alias-identity witness.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-113 · P2 · Z2: zxsh has no managed resources or cleanup
+
+- **Area:** XSH campaign Z2
+- **Where:** apps/zxsh/src; XSH docs/SPEC.md 4.11, 8.7, 10.4, 11.8; crates/xsh-registry/src/managed_resource.rs
+- **Problem:** defer, errdefer, with scopes and live resource handles are unsupported, and nothing tracks close state across aliases.
+- **Recommendation:** Model managed resources so aliases share identity and close or cursor state, and cleanup runs in XSH's order on every exit. Accept with the ownership tests and the cleanup-order witness through the paired runner.
 - **Fix with:** reference-parity
 - **Effort:** L
 

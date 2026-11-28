@@ -1,0 +1,15 @@
+subcommand
+api
+ast
+check
+desugar
+fmt
+grammar
+grep
+highlight
+ir-tags
+lint
+profile
+refactor
+test
+trace
