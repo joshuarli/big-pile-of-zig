@@ -748,3 +748,31 @@ test "the default data path copies sparse extents at explicit offsets without mo
         }
     }
 }
+
+test "replacing a hardlink of the source is refused before mutation" {
+    const allocator = testing.allocator;
+    const io = testing.io;
+    var holder = try Holder.init(allocator);
+    defer holder.deinit(allocator);
+    try holder.root.write(io, "source", "source bytes", 0o640);
+    const link_source = try holder.root.parent(io, "source", true);
+    defer link_source.close(io);
+    const alias_parent = try holder.root.parent(io, "alias", true);
+    defer alias_parent.close(io);
+    try link_source.dir.hardLink(link_source.name, alias_parent.dir, alias_parent.name, io, .{});
+    const source_obs = try transfer.observeEntry(holder.root, io, "source");
+    const alias_obs = try transfer.observeEntry(holder.root, io, "alias");
+    try testing.expect(source_obs.sameIdentity(alias_obs));
+    for ([_]transfer.Collision{ .err, .replace }) |collision| {
+        try testing.expectError(error.PathAlreadyExists, transfer.planExact(allocator, holder.root, io, "source", "alias", .{ .collision = collision }));
+    }
+    var skipped = try transfer.planExact(allocator, holder.root, io, "source", "alias", .{ .collision = .skip });
+    defer skipped.deinit(allocator);
+    try testing.expectEqual(transfer.Action.skip, skipped.operands[0].action);
+    for ([_][]const u8{ "source", "alias" }) |name| {
+        const bytes = try contents(allocator, io, holder.root, name);
+        defer allocator.free(bytes);
+        try testing.expectEqualStrings("source bytes", bytes);
+    }
+    try testing.expect(source_obs.sameIdentity(try transfer.observeEntry(holder.root, io, "alias")));
+}

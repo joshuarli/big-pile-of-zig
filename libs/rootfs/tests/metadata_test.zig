@@ -388,3 +388,34 @@ test "sparse extent holes survive a descriptor copy on this filesystem" {
     try std.testing.expectEqual(source_read, dest_read);
     try std.testing.expectEqualSlices(u8, source_bytes[0..source_read], dest_bytes[0..dest_read]);
 }
+
+test "timestamp preservation keeps nanoseconds and dates past 2038" {
+    const alloc = testing.allocator;
+    const io = testing.io;
+    var dir = try fixture(alloc);
+    defer dir.deinit(alloc);
+    try dir.root.write(io, "source", "x", 0o600);
+    try dir.root.write(io, "destination", "y", 0o600);
+    var source = try dir.root.openFile("source");
+    defer source.close(io);
+    var destination = try dir.root.openFile("destination");
+    defer destination.close(io);
+    const stamps = [_]i96{
+        4_102_444_800_123_456_789, // 2100-01-01T00:00:00.123456789Z
+        2_147_483_648_000_000_001, // one second past the signed 32-bit limit, plus 1 ns
+        1_713_037_251_360_000_000, // whole milliseconds
+    };
+    for (stamps) |nanoseconds| {
+        const stamp: Io.Timestamp = .{ .nanoseconds = nanoseconds };
+        try source.setTimestamps(io, .{ .access_timestamp = .{ .new = stamp }, .modify_timestamp = .{ .new = stamp } });
+        const captured = try preservation.capture(alloc, io, source.handle);
+        defer preservation.deinit(alloc, captured);
+        try preservation.apply(alloc, io, destination.handle, captured, .copy, .{});
+        const after = try preservation.capture(alloc, io, destination.handle);
+        defer preservation.deinit(alloc, after);
+        try std.testing.expectEqual(captured.times.mtime.?, after.times.mtime.?);
+        try std.testing.expectEqual(captured.times.atime.?, after.times.atime.?);
+        const mtime = after.times.mtime.?;
+        try std.testing.expectEqual(nanoseconds, @as(i96, mtime.sec) * std.time.ns_per_s + mtime.nsec);
+    }
+}

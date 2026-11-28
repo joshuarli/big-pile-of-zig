@@ -99,13 +99,15 @@ create and keep policies are ported from
   the default and forced-buffered paths on a sparse file with preserved file
   positions,
   raw-byte names, hardlink groups, nested mounts, worker budgets, collision
-  decisions, quarantine publication and recovery. It walks every
+  decisions (including refusal to replace a hardlink of the source),
+  quarantine publication and recovery. It walks every
   `Boundary` with an injected failure and sweeps every staging and journal
   site with `shakedown.everyFault` (short I/O, cancellation, allocation
   failure, ordinary errors and lost answers); every run leaves a complete
   destination or a journal that recovery accepts.
 - `metadata_test.zig` proves that descriptor metadata follows an inode after
-  its path is renamed, exercises strict xattr modes and symlink follow
+  its path is renamed, that timestamps keep nanoseconds and dates past
+  2038, exercises strict xattr modes and symlink follow
   control, compares Linux ACL bytes with a `setfacl`-shaped fixture, checks a
   native macOS ACE, and checks that holes survive a descriptor copy. The
   Linux ACL fixture test needs a filesystem with POSIX ACL support; set
