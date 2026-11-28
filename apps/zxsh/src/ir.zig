@@ -51,6 +51,9 @@ pub const Op = enum(u8) {
     const_null,
     /// a = dst (Bool), b = src (`Null` or an optional): whether it is null
     is_null,
+    /// a = dst (Bool), b = needle, c = haystack: a Str within a Str, or an
+    /// item within a list
+    contains,
     /// a = dst, b = src: a narrowed read. From `T?` to `T`, or from a union
     /// to one of its members or to a union of some of them, as the
     /// checker's facts proved. A value of another kind fails as an internal
@@ -62,6 +65,13 @@ pub const Op = enum(u8) {
     /// Ends the running test: b = 0 skips it, 1 fails it; a = message (Str)
     /// or `none`.
     test_stop,
+    /// `test.run_script(...)?` (c = 0) or `test.expect(...)?` (c = 1): runs a
+    /// script through the native test host. a = dst (the output record),
+    /// b = extra index of seven slots, each `none` when omitted: context,
+    /// source, status, stdout fragments, stderr fragments, args, name. Its
+    /// failures propagate with a pair of spans; an unmet expectation fails
+    /// like an assertion.
+    test_script,
     /// a = target instruction, relative to the function's code
     jump,
     /// a = cond (Bool), b = target if true, c = target if false

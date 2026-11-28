@@ -34,7 +34,24 @@ pub const Host = struct {
     source: Source,
     /// Receives the run's allocation accounting when set.
     stats: ?*Stats = null,
+    /// Runs nested scripts for `test.run_script` and `test.expect`; only
+    /// the test runner installs one.
+    scripts: ?ScriptHost = null,
 };
+
+pub const ScriptHost = struct {
+    /// The zxsh that runs each nested script.
+    xsh_bin: []const u8,
+    /// The running test's temporary root: where the script is written and
+    /// the directory it runs in.
+    temp_root: []const u8,
+    /// When the running test's time limit ends. A script still running then
+    /// is killed with its process group and the test fails.
+    deadline: std.Io.Timeout,
+};
+
+/// What one nested script may write to each stream.
+const script_output_limit = 16 * 1024 * 1024;
 
 /// What the evaluator allocated through the host allocator: values, frames,
 /// globals and temporaries. A child process's own spawn allocations are not
@@ -158,6 +175,8 @@ const Failure = union(enum) {
     null_unwrapped: struct { span: u32 },
     /// `test.skip` or `test.fail` ended the running test.
     test_stop: struct { skip: bool, message: []const u8 },
+    /// `test.expect` found the script's status or output not as required.
+    expectation: struct { message: []const u8, span: u32 },
     main_arity: struct { span: u32 },
     /// An `Err` propagated with `?` to the script. `span` is where it arose;
     /// `span + 1` is the `?`.
@@ -231,6 +250,8 @@ const Machine = struct {
     frames: std.ArrayList(Frame) = .empty,
     stack: std.ArrayList(Slot) = .empty,
     failure: ?Failure = null,
+    /// How many temporary paths the running test has named.
+    temp_paths: u32 = 0,
 
     /// Releases every value still held, by any frame or global.
     fn deinit(self: *Machine) void {
@@ -483,12 +504,20 @@ const Machine = struct {
                     self.store(&s[inst.a], shown);
                 },
                 .const_null => self.store(&s[inst.a], .none),
+                .contains => s[inst.a] = .{ .boolean = switch (s[inst.c]) {
+                    .str => |haystack| std.mem.indexOf(u8, haystack.bytes, s[inst.b].str.bytes) != null,
+                    .list => |l| for (l.items.items) |item| {
+                        if (valuesEqual(item, s[inst.b])) break true;
+                    } else false,
+                    else => unreachable,
+                } },
                 .is_null => s[inst.a] = .{ .boolean = s[inst.b] == .none },
                 .unwrap => {
                     const to = self.p.slot_types[f.slots.start + inst.a];
                     if (!self.holds(s[inst.b], to)) return self.fail(.{ .null_unwrapped = .{ .span = inst.span } });
                     self.store(&s[inst.a], share(s[inst.b]));
                 },
+                .test_script => try self.testScript(s, inst),
                 .test_stop => {
                     const message = if (inst.a != ir.none) try self.arena.dupe(u8, s[inst.a].str.bytes) else "";
                     return self.fail(.{ .test_stop = .{ .skip = inst.b == 0, .message = message } });
@@ -612,7 +641,7 @@ const Machine = struct {
         return switch (t) {
             .int => v == .int,
             .bool => v == .boolean,
-            .str => v == .str,
+            .str, .bytes => v == .str,
             .null => v == .none,
             .unit, .poison => false,
             _ => switch (view.desc(t)) {
@@ -625,6 +654,102 @@ const Machine = struct {
                 .scalar => unreachable,
             },
         };
+    }
+
+    /// Where a nested script named `name` is written, as XSH names it: the
+    /// name with `/`, `\`, `:` and NUL replaced by `_`, so it stays inside
+    /// `root`, then `-N` for the test's Nth temporary path.
+    fn scriptPath(self: *Machine, root: []const u8, name: []const u8) error{OutOfMemory}![]const u8 {
+        const safe = try self.arena.dupe(u8, name);
+        for (safe) |*c| switch (c.*) {
+            '/', '\\', ':', 0 => c.* = '_',
+            else => {},
+        };
+        self.temp_paths += 1;
+        const file = try std.fmt.allocPrint(self.arena, "{s}-{d}", .{ safe, self.temp_paths });
+        return std.fs.path.join(self.arena, &.{ root, file });
+    }
+
+    /// `test.run_script` or `test.expect`: writes the source into the test's
+    /// temporary root, runs it with the host's zxsh there, and builds the
+    /// output record in its sorted field order (status, stderr,
+    /// stderr_bytes, stdout, stdout_bytes, success).
+    fn testScript(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{Failed})!void {
+        const ops = self.operands(inst.b);
+        const host = self.host.scripts orelse return self.propagate("test-run-xsh", "native test host is not installed", inst.span);
+        const written = if (ops[6] != ir.none) s[ops[6]].str.bytes else "";
+        const path = try self.scriptPath(host.temp_root, if (written.len == 0) "script.xsh" else written);
+        std.Io.Dir.cwd().writeFile(self.host.io, .{ .sub_path = path, .data = s[ops[1]].str.bytes }) catch
+            return self.propagate("test-run-xsh", "failed to write the script", inst.span);
+        var argv: std.ArrayList([]const u8) = .empty;
+        defer argv.deinit(self.heap);
+        try argv.appendSlice(self.heap, &.{ host.xsh_bin, path });
+        if (ops[5] != ir.none) for (s[ops[5]].list.items.items) |arg| try argv.append(self.heap, arg.str.bytes);
+        try self.host.out.flush();
+        try self.host.err.flush();
+        var child = process.Child.spawn(self.host.gpa, self.host.io, .{
+            .argv = argv.items,
+            .cwd = host.temp_root,
+            .stdin = .ignore,
+            .stdout = .pipe,
+            .stderr = .pipe,
+            .process_group = .new,
+        }) catch return self.propagate("test-run-xsh", "failed to start the script", inst.span);
+        defer child.deinit(self.host.io);
+        var output = child.output(self.host.gpa, self.host.io, .{ .max_bytes = script_output_limit, .timeout = host.deadline }) catch
+            return self.propagate("test-run-xsh", "failed to collect the script's output", inst.span);
+        defer output.deinit(self.host.gpa);
+        if (output.timed_out) {
+            _ = child.cancelGroup(self.host.io, .fromSeconds(1)) catch
+                return self.propagate("test-run-xsh", "the script outlived the test's time limit and could not be stopped", inst.span);
+            return self.propagate("test-run-xsh", "the script did not finish within the test's time limit", inst.span);
+        }
+        const status: i64 = switch (output.term) {
+            .exited => |code| code,
+            .signal, .stopped => |signal| 128 + @as(i64, signal),
+        };
+        if (inst.c == 1) try self.checkExpectation(s, ops, status, output.stdout, output.stderr, inst.span);
+        const t = self.p.slot_types[self.p.functions[self.frames.items[self.frames.items.len - 1].func].slots.start + inst.a];
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const values = try self.heap.alloc(Slot, 6);
+        @memset(values, .none);
+        errdefer {
+            for (values) |v| self.release(v);
+            self.heap.free(values);
+        }
+        values[0] = .{ .int = status };
+        values[1] = try self.ownStr(try self.heap.dupe(u8, output.stderr));
+        values[2] = try self.ownStr(try self.heap.dupe(u8, output.stderr));
+        values[3] = try self.ownStr(try self.heap.dupe(u8, output.stdout));
+        values[4] = try self.ownStr(try self.heap.dupe(u8, output.stdout));
+        values[5] = .{ .boolean = status == 0 };
+        const r = try self.heap.create(RecordObj);
+        r.* = .{ .refs = 1, .names = view.desc(t).record, .values = values };
+        self.store(&s[inst.a], .{ .record = r });
+    }
+
+    /// `test.expect`'s requirements: the status, and each fragment within
+    /// its stream. Every mismatch is named, then the whole output.
+    fn checkExpectation(self: *Machine, s: []Slot, ops: []const u32, status: i64, stdout: []const u8, stderr: []const u8, span: u32) (Error || error{Failed})!void {
+        var message: std.Io.Writer.Allocating = .init(self.arena);
+        const w = &message.writer;
+        var failed = false;
+        const want = s[ops[2]].int;
+        if (want != status) {
+            failed = true;
+            try w.print("expected status {d}, found {d}\n", .{ want, status });
+        }
+        for ([_]struct { u32, []const u8, []const u8 }{ .{ ops[3], stdout, "stdout" }, .{ ops[4], stderr, "stderr" } }) |entry| {
+            if (entry[0] == ir.none) continue;
+            for (s[entry[0]].list.items.items) |fragment| {
+                if (std.mem.indexOf(u8, entry[1], fragment.str.bytes) != null) continue;
+                failed = true;
+                try w.print("{s} lacks {s}\n", .{ entry[2], fragment.str.bytes });
+            }
+        }
+        if (!failed) return;
+        try w.print("status: {d}\nstdout:\n{s}\nstderr:\n{s}", .{ status, stdout, stderr });
+        return self.fail(.{ .expectation = .{ .message = message.written(), .span = span + 1 } });
     }
 
     fn exitStatus(self: *Machine, status: i64, code: []const u8, span: u32) error{Failed}!u8 {
@@ -748,6 +873,11 @@ const Machine = struct {
                 span = x.span;
                 call_path = true;
             },
+            .expectation => |x| {
+                try w.print("err: AssertionError.Failed: test.expect: {s}\n", .{x.message});
+                span = x.span;
+                call_path = true;
+            },
             .test_stop => |t| {
                 try w.print("{s}\n", .{t.message});
                 try w.flush();
@@ -856,7 +986,7 @@ const Machine = struct {
         try w.writeByte('\n');
         if (info.left != ir.none) {
             try w.print("left: {s}\nright: {s}\n", .{ try self.debug(frame, info.left), try self.debug(frame, info.right) });
-            if (self.slotsOf(frame)[info.left] == .str) {
+            if (self.slotsOf(frame)[info.left] == .str and self.slotsOf(frame)[info.right] == .str) {
                 const left = self.slotsOf(frame)[info.left].str.bytes;
                 const right = self.slotsOf(frame)[info.right].str.bytes;
                 if (!std.mem.eql(u8, left, right) and left.len <= 4096 and right.len <= 4096 and

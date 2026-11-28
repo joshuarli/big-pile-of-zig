@@ -1,4 +1,4 @@
-//! `zxsht test [--events-jsonl PATH] FILE...` runs the native tests the
+//! `zxsht test [--events-jsonl PATH] [--timeout DURATION] FILE...` runs the native tests the
 //! files declare; `zxsht check FILE...` checks them and runs nothing. Each file is checked as a whole first; each test then runs
 //! in a fresh evaluator after the file's top level. Discovery through
 //! `xsht-config.ini` is not implemented: files are named explicitly.
@@ -12,7 +12,7 @@ const zxsh = @import("zxsh.zig");
 
 pub const std_options: std.Options = .{ .log_level = .err };
 
-const usage = "usage: zxsht test [--events-jsonl PATH] FILE...\n       zxsht check FILE...\n";
+const usage = "usage: zxsht test [--events-jsonl PATH] [--timeout DURATION] FILE...\n       zxsht check FILE...\n";
 
 const Totals = struct {
     passed: u32 = 0,
@@ -45,6 +45,7 @@ pub fn main(init: std.process.Init) !u8 {
         return 2;
     }
     var events_path: ?[]const u8 = null;
+    var limit = default_test_limit;
     var files: std.ArrayList([]const u8) = .empty;
     var i: usize = 2;
     while (i < argv.len) : (i += 1) {
@@ -57,6 +58,15 @@ pub fn main(init: std.process.Init) !u8 {
             events_path = argv[i];
             continue;
         }
+        if (std.mem.eql(u8, argv[i], "--timeout")) {
+            i += 1;
+            limit = if (i == argv.len) null else parseDuration(argv[i]);
+            if (limit == null) {
+                try err.interface.writeAll(usage);
+                return 2;
+            }
+            continue;
+        }
         try files.append(arena, argv[i]);
     }
     if (files.items.len == 0) {
@@ -66,6 +76,9 @@ pub fn main(init: std.process.Init) !u8 {
 
     var events: std.Io.Writer.Allocating = .init(arena);
     const executable = std.process.executablePathAlloc(io, arena) catch "zxsht";
+    // Nested scripts run with the zxsh installed beside this zxsht.
+    const xsh_bin = try std.fs.path.join(arena, &.{ std.fs.path.dirname(executable) orelse ".", "zxsh" });
+    const temp_base = init.environ_map.get("TMPDIR") orelse "/tmp";
     var totals: Totals = .{};
     for (files.items) |path| {
         try runFile(.{
@@ -77,6 +90,9 @@ pub fn main(init: std.process.Init) !u8 {
             .events = &events.writer,
             .executable = executable,
             .env = init.environ_map,
+            .xsh_bin = xsh_bin,
+            .temp_base = temp_base,
+            .test_limit = limit.?,
         }, path, &totals);
     }
     const verdict = if (totals.failed == 0 and totals.rejected_files == 0) "ok" else "FAILED";
@@ -133,7 +149,44 @@ const Run = struct {
     events: *std.Io.Writer,
     executable: []const u8,
     env: *const std.process.Environ.Map,
+    xsh_bin: []const u8,
+    /// Where each test's temporary root is made.
+    temp_base: []const u8,
+    test_limit: std.Io.Duration,
 };
+
+/// XSH's default time limit for one native test.
+const default_test_limit: ?std.Io.Duration = .fromSeconds(120);
+
+/// A `--timeout` value: a positive whole number of `ms` or `s`.
+fn parseDuration(text: []const u8) ?std.Io.Duration {
+    const unit: i64, const digits = if (std.mem.endsWith(u8, text, "ms"))
+        .{ std.time.ns_per_ms, text[0 .. text.len - 2] }
+    else if (std.mem.endsWith(u8, text, "s"))
+        .{ std.time.ns_per_s, text[0 .. text.len - 1] }
+    else
+        return null;
+    const n = std.fmt.parseInt(i64, digits, 10) catch return null;
+    if (n <= 0) return null;
+    const ns = std.math.mul(i64, n, unit) catch return null;
+    return .fromNanoseconds(ns);
+}
+
+var next_temp: u32 = 0;
+
+/// A fresh, empty temporary root for one test.
+fn makeTempRoot(run: Run) ![]const u8 {
+    while (true) {
+        next_temp += 1;
+        const name = try std.fmt.allocPrint(run.arena, "zxsht-{d}-{d}", .{ std.c.getpid(), next_temp });
+        const path = try std.fs.path.join(run.arena, &.{ run.temp_base, name });
+        std.Io.Dir.cwd().createDir(run.io, path, .default_dir) catch |e| switch (e) {
+            error.PathAlreadyExists => continue,
+            else => return e,
+        };
+        return path;
+    }
+}
 
 fn runFile(run: Run, path: []const u8, totals: *Totals) !void {
     const text = std.Io.Dir.cwd().readFileAlloc(run.io, path, run.arena, .limited(zxsh.max_source_bytes)) catch |e| {
@@ -173,6 +226,10 @@ fn runFile(run: Run, path: []const u8, totals: *Totals) !void {
             defer captured_out.deinit();
             var captured_err: std.Io.Writer.Allocating = .init(run.gpa);
             defer captured_err.deinit();
+            const temp_root = try makeTempRoot(run);
+            // Removing the root is best effort: a test may leave it unremovable,
+            // and its outcome is already decided.
+            defer std.Io.Dir.cwd().deleteTree(run.io, temp_root) catch {};
             const outcome = try zxsh.eval.runTest(run.arena, .{
                 .gpa = run.gpa,
                 .io = run.io,
@@ -182,6 +239,11 @@ fn runFile(run: Run, path: []const u8, totals: *Totals) !void {
                 .args = &.{},
                 .env = run.env,
                 .source = p.source,
+                .scripts = .{
+                    .xsh_bin = run.xsh_bin,
+                    .temp_root = temp_root,
+                    .deadline = (std.Io.Timeout{ .duration = .{ .raw = run.test_limit, .clock = .awake } }).toDeadline(run.io),
+                },
             }, p.ir, @intCast(index), f.name);
             switch (outcome) {
                 .passed => {

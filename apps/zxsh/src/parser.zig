@@ -262,6 +262,10 @@ const Parser = struct {
                 .value = rhs,
             } });
         }
+        if (value.kind == .field and value.kind.field.target.kind == .name) switch (self.tok.tag) {
+            .newline, .semicolon, .eof, .rbrace => {},
+            else => return self.unsupported(value.span, "a module function called in command style"),
+        };
         return self.newStmt(value.span, .{ .expr = value });
     }
 
@@ -806,8 +810,9 @@ const Parser = struct {
                     const end = close - 1;
                     while (at < end) {
                         if (t[at] == '\\') {
-                            try self.decodeString(&buffer, .{ .start = at, .end = @min(at + 2, end) });
-                            at += 2;
+                            const stop = escapeEnd(t, at, end);
+                            try self.decodeString(&buffer, .{ .start = at, .end = stop });
+                            at = stop;
                         } else if (t[at] == '$' and at + 1 < end and (t[at + 1] == '{' or std.ascii.isAlphabetic(t[at + 1]) or t[at + 1] == '_')) {
                             if (buffer.items.len != 0) try parts.append(self.arena, .{ .text = try buffer.toOwnedSlice(self.arena) });
                             var cursor = at;
@@ -966,6 +971,16 @@ const Parser = struct {
         return error.Reported;
     }
 
+    /// Where the escape at `t[at]` ends, at most `end`: `\xHH` and `\u{...}`
+    /// are longer than two bytes.
+    fn escapeEnd(t: []const u8, at: u32, end: u32) u32 {
+        if (at + 1 < end and t[at + 1] == 'x') return @min(at + 4, end);
+        if (at + 2 < end and t[at + 1] == 'u' and t[at + 2] == '{') {
+            if (std.mem.indexOfScalarPos(u8, t[0..end], at + 3, '}')) |close| return @intCast(close + 1);
+        }
+        return @min(at + 2, end);
+    }
+
     fn decodeString(self: *Parser, out: *std.ArrayList(u8), span: Span) Error!void {
         return self.decodeBytes(out, self.source.text[0..span.end], span.start);
     }
@@ -994,6 +1009,22 @@ const Parser = struct {
                 'r' => try out.append(self.arena, '\r'),
                 't' => try out.append(self.arena, '\t'),
                 '0' => try out.append(self.arena, 0),
+                'x' => {
+                    const hex = t[i..@min(i + 2, span.end)];
+                    const value = if (hex.len == 2) std.fmt.parseInt(u8, hex, 16) catch null else null;
+                    if (value == null) return self.unsupported(.{ .start = i - 2, .end = @min(i + 2, span.end) }, "this escape");
+                    try out.append(self.arena, value.?);
+                    i += 2;
+                },
+                'u' => {
+                    if (i >= span.end or t[i] != '{') return self.unsupported(esc_span, "this escape");
+                    const close = std.mem.indexOfScalarPos(u8, t[0..span.end], i, '}') orelse return self.unsupported(esc_span, "this escape");
+                    const code = std.fmt.parseInt(u21, t[i + 1 .. close], 16) catch return self.unsupported(esc_span, "this escape");
+                    var encoded: [4]u8 = undefined;
+                    const n = std.unicode.utf8Encode(code, &encoded) catch return self.unsupported(esc_span, "this escape");
+                    try out.appendSlice(self.arena, encoded[0..n]);
+                    i = @intCast(close + 1);
+                },
                 else => return self.unsupported(esc_span, "this escape"),
             }
         }
@@ -1066,14 +1097,25 @@ const Parser = struct {
                 lhs = try self.newExpr(lhs.span.join(ty.span), .{ .is_type = .{ .value = lhs, .ty = ty } });
                 continue;
             }
-            if (self.isIdent("as") or self.isIdent("in") or self.isIdent("is") or self.isIdent("not")) {
+            var membership: ?ast.BinaryOp = null;
+            if (self.isIdent("in")) membership = .in;
+            if (self.isIdent("not")) {
+                var probe = self.lex;
+                const next = probe.next();
+                if (next.tag == .ident and std.mem.eql(u8, self.source.slice(next.span), "in")) membership = .not_in;
+            }
+            if (membership == null and (self.isIdent("as") or self.isIdent("is") or self.isIdent("not"))) {
                 return self.unsupported(self.tok.span, "this operator");
             }
-            const op = self.binaryOp() orelse return lhs;
+            const op = membership orelse self.binaryOp() orelse return lhs;
             const level = op.level();
             if (level < min_level) return lhs;
-            const op_span = self.tok.span;
+            var op_span = self.tok.span;
             self.advance();
+            if (op == .not_in) {
+                op_span = op_span.join(self.tok.span);
+                self.advance();
+            }
             self.skipNewlines();
             // `??` is right-associative.
             const rhs = try self.parseBinary(if (op == .fallback) level else level + 1);
@@ -1254,6 +1296,7 @@ const Parser = struct {
                 self.advance();
                 var buffer: std.ArrayList(u8) = .empty;
                 try self.decodeString(&buffer, .{ .start = t.span.start + 1, .end = t.span.end - 1 });
+                if (!std.unicode.utf8ValidateSlice(buffer.items)) return self.unsupported(t.span, "a string escape that is not UTF-8");
                 return self.newExpr(t.span, .{ .string = try buffer.toOwnedSlice(self.arena) });
             },
             .fstring => {
@@ -1265,6 +1308,12 @@ const Parser = struct {
                 if (std.mem.startsWith(u8, literal, "\"\"\"") or std.mem.startsWith(u8, literal, "r\"")) {
                     self.advance();
                     return self.parseStringLiteral(t.span);
+                }
+                if (std.mem.startsWith(u8, literal, "b\"") and !std.mem.startsWith(u8, literal, "b\"\"\"")) {
+                    self.advance();
+                    var decoded: std.ArrayList(u8) = .empty;
+                    try self.decodeBytes(&decoded, self.source.text[0 .. t.span.end - 1], t.span.start + 2);
+                    return self.newExpr(t.span, .{ .bytes = try decoded.toOwnedSlice(self.arena) });
                 }
                 return self.unsupported(t.span, "this expression");
             },
@@ -1507,8 +1556,9 @@ const Parser = struct {
             } else if (c == '$') {
                 return self.unsupported(.{ .start = i, .end = i + 1 }, "`$` in a display string");
             } else if (c == '\\') {
-                try self.decodeString(&buffer, .{ .start = i, .end = i + 2 });
-                i += 2;
+                const stop = escapeEnd(t, i, end);
+                try self.decodeString(&buffer, .{ .start = i, .end = stop });
+                i = stop;
             } else {
                 try buffer.append(self.arena, c);
                 i += 1;

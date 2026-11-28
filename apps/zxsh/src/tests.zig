@@ -298,8 +298,8 @@ const empty_env: std.process.Environ.Map = .{ .array_hash_map = .empty, .allocat
 
 /// The type table of the hand-built programs: the predefined types, then
 /// `List[Str]`.
-const hand_types = [_]ir.types.Desc{ .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .{ .list = .str } };
-const list_str: ir.Type = @enumFromInt(6);
+const hand_types = [_]ir.types.Desc{ .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .{ .list = .str } };
+const list_str: ir.Type = @enumFromInt(7);
 
 /// A hand-built entry function over the given slots and code, with the
 /// argument global and one span covering the whole source.
@@ -781,4 +781,73 @@ test "the test runner reports a pass, a failure and a skip per test, each after 
     try testing.expect(outcomes.items[0] == .passed);
     try testing.expect(outcomes.items[1] == .failed);
     try testing.expectEqualStrings("not here", outcomes.items[2].skipped);
+}
+
+/// Runs each test of `text` with `/bin/sh` standing in for zxsh, in a fresh
+/// temporary root under `root`, with time limit `limit`.
+fn runScriptTests(arena: std.mem.Allocator, text: []const u8, root: []const u8, limit: std.Io.Duration) ![]zxsh.eval.TestOutcome {
+    const p = switch (try zxsh.prepare(arena, "t.xsh", text)) {
+        .program => |p| p,
+        .rejected => return error.TestUnexpectedResult,
+    };
+    var outcomes: std.ArrayList(zxsh.eval.TestOutcome) = .empty;
+    for (p.ir.functions, 0..) |f, index| {
+        if (f.kind != .@"test") continue;
+        var out: std.Io.Writer.Allocating = .init(arena);
+        var err: std.Io.Writer.Allocating = .init(arena);
+        try outcomes.append(arena, try zxsh.eval.runTest(arena, .{
+            .gpa = testing.allocator,
+            .io = testing.io,
+            .out = &out.writer,
+            .err = &err.writer,
+            .executable = "zxsht",
+            .args = &.{},
+            .env = &empty_env,
+            .source = p.source,
+            .scripts = .{
+                .xsh_bin = "/bin/sh",
+                .temp_root = root,
+                .deadline = (std.Io.Timeout{ .duration = .{ .raw = limit, .clock = .awake } }).toDeadline(testing.io),
+            },
+        }, p.ir, @intCast(index), f.name));
+    }
+    return outcomes.items;
+}
+
+test "a nested script's name cannot place it outside the test's temporary root" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDir(testing.io, "root", .default_dir);
+    const root = try tmp.dir.realPathFileAlloc(testing.io, "root", arena);
+    const outcomes = try runScriptTests(arena,
+        \\test t_name { |ctx|
+        \\  let r = test.expect(ctx, "ls -A", status: 0, name: "../a/b:c")?
+        \\  assert r.stdout == ".._a_b_c-1\n"
+        \\}
+        \\
+    , root, .fromSeconds(60));
+    try testing.expect(outcomes[0] == .passed);
+    try testing.expectError(error.FileNotFound, tmp.dir.access(testing.io, "a", .{}));
+}
+
+test "a nested script still running at the test's time limit is killed and the test fails" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const started = std.Io.Clock.Timestamp.now(testing.io, .awake);
+    const outcomes = try runScriptTests(arena,
+        \\test t_hang { |ctx|
+        \\  let r = test.run_script(ctx, "sleep 30")?
+        \\}
+        \\
+    , root, .fromMilliseconds(200));
+    try testing.expect(outcomes[0] == .failed);
+    const elapsed = started.untilNow(testing.io).raw.toNanoseconds();
+    try testing.expect(elapsed < 10 * std.time.ns_per_s);
 }

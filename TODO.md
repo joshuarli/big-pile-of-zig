@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 120
+Next: 121
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -218,4 +218,13 @@ Next: 120
 - **Recommendation:** Implement the operations the zxsh target's Linux scenarios call, cross-compiled and fixture-tested from macOS, and close runtime evidence on a real Linux host with the named capability.
 - **Fix with:** reference-parity
 - **Effort:** L
+
+### BPOZ-120 · P3 · zxsht's time limit stops nested scripts but not a test's own code
+
+- **Area:** XSH campaign Z2
+- **Where:** apps/zxsh/src/main_xsht.zig runFile; apps/zxsh/src/eval.zig runTest; XSH docs/TESTING.md 'default native timeout'
+- **Problem:** zxsht kills a nested test.run_script/test.expect child at the test's 120 s limit, but a test whose own code loops forever, or a top-level run child, holds the runner indefinitely. XSH cancels the test at its limit, reports outcome timed_out with the limit, and supports test.timeout.
+- **Recommendation:** Give the evaluator a cancellation checkpoint at loop back-edges and calls that fails the test with XSH's timed_out outcome and event detail, cancel run children through the same owner, then implement test.timeout; witness each with a native test whose recorded outcome is timed_out.
+- **Fix with:** reference-parity
+- **Effort:** M
 

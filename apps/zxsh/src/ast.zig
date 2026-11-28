@@ -49,6 +49,9 @@ pub const BinaryOp = enum {
     @"or",
     /// `??`
     fallback,
+    /// `in` and `not in`
+    in,
+    not_in,
 
     pub fn text(op: BinaryOp) []const u8 {
         return switch (op) {
@@ -66,6 +69,8 @@ pub const BinaryOp = enum {
             .@"and" => "and",
             .@"or" => "or",
             .fallback => "??",
+            .in => "in",
+            .not_in => "not in",
         };
     }
 
@@ -75,17 +80,23 @@ pub const BinaryOp = enum {
             .@"or", .fallback => 1,
             .@"and" => 2,
             .eq, .ne => 3,
-            .lt, .le, .gt, .ge => 4,
+            .lt, .le, .gt, .ge, .in, .not_in => 4,
             .add, .sub => 5,
             .mul, .div, .rem => 6,
         };
     }
 
+    /// `<`, `<=`, `>`, `>=`. Membership binds at the same level but, at the
+    /// target, needs no grouping beside equality.
     pub fn isOrdering(op: BinaryOp) bool {
         return switch (op) {
             .lt, .le, .gt, .ge => true,
             else => false,
         };
+    }
+
+    pub fn isMembership(op: BinaryOp) bool {
+        return op == .in or op == .not_in;
     }
 
     pub fn isEquality(op: BinaryOp) bool {
@@ -116,6 +127,7 @@ pub const Expr = struct {
     pub const Kind = union(enum) {
         int: i64,
         string: []const u8,
+        bytes: []const u8,
         null,
         boolean: bool,
         fstring: []const FPart,

@@ -13,10 +13,13 @@ verification, evaluation, values and XSH diagnostics.
 `zxsh [--] SCRIPT [ARG...]` runs a script. `ARG`s become the predeclared
 `args: List[Str]`.
 
-`zxsht test [--events-jsonl PATH] FILE...` runs the native tests the files
-declare, each in a fresh evaluator after its file's top level, and reports
-each `FILE::name` as passed, failed or skipped, with xsht's `case_finished`
-events. `zxsht check FILE...` checks files without running them. Discovery
+`zxsht test [--events-jsonl PATH] [--timeout DURATION] FILE...` runs the
+native tests the files declare, each in a fresh evaluator after its file's
+top level, and reports each `FILE::name` as passed, failed or skipped, with
+xsht's `case_finished` events. A nested script still running when its
+test's time limit ends (120 s, or `--timeout` as whole `ms` or `s`) is
+killed with its process group and the test fails; the time limit does not
+yet stop a test's own code. `zxsht check FILE...` checks files without running them. Discovery
 through `xsht-config.ini` and xsht's other options are not implemented.
 
 | Exit status | Meaning |
@@ -69,14 +72,18 @@ and 8,192 items) and nothing is live at the end.
   its `##!` and `##` doc comments, its top level may only declare, and a
   cycle is rejected. Standard modules need no `use`.
 - Native tests: `test NAME [effects] { |ctx| ... }`, run only by
-  `zxsht test`; `ctx.name`, `test.skip(message)` and `test.fail(message)`.
+  `zxsht test`; `ctx.name`, `test.skip(message)`, `test.fail(message)`,
+  and `test.run_script(ctx, source, ...)` and `test.expect(ctx, source,
+  status: N)`, which run the source with the `zxsh` beside `zxsht` in the
+  test's temporary root and give back its status, stdout and stderr.
 - Strings: `"""..."""`, `r"..."` and `r"""..."""`, with block layout.
 - Statements: `let`, `var`, `const`, the discard `let _ =`, assignment and
   `+= -= *= /= %=`, `if`/`else if`/`else`, `while`, `for NAME in args`,
   `break`, `continue`, `guard ... else`, `return`, `assert` (with an
   optional message), `exit`, and top-level `pure` and `proc` declarations
   with typed parameters and an optional return type.
-- Expressions: `Int`, `Bool` and `Str` literals with the standard escapes;
+- Expressions: `Int`, `Bool`, `Str` and `b"..."` `Bytes` literals with the
+  standard escapes, `\xHH` and `\u{...}`; `in` and `not in` on strings;
   `f"..."` display strings; names; calls; `if` expressions; prefix `!` and
   `-`; `+ - * / %` with checked overflow and truncating division; ordering
   and equality; short-circuit `and`/`or`. An `if` statement whose branches

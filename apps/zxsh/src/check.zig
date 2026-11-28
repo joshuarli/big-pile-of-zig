@@ -82,6 +82,21 @@ pub const Builtin = enum {
     module_member,
     /// `Schema(...)`: a record schema's constructor.
     construct,
+    /// `test.run_script(...)?` or `test.expect(...)?`.
+    test_script,
+};
+
+/// The arguments of `test.run_script` or `test.expect`, each optional one
+/// null when omitted.
+pub const TestScript = struct {
+    expect: bool,
+    ctx: *const ast.Expr,
+    source: *const ast.Expr,
+    status: ?*const ast.Expr = null,
+    stdout: ?*const ast.Expr = null,
+    stderr: ?*const ast.Expr = null,
+    args: ?*const ast.Expr = null,
+    name: ?*const ast.Expr = null,
 };
 
 pub const EffectSet = std.EnumSet(ast.Effect);
@@ -133,6 +148,7 @@ pub const Facts = struct {
     /// How each constructor call fills its record's fields, in the record
     /// type's sorted field order.
     constructs: std.AutoHashMapUnmanaged(u32, []const ArgSource) = .empty,
+    test_scripts: std.AutoHashMapUnmanaged(u32, TestScript) = .empty,
     bindings: std.AutoHashMapUnmanaged(*const ast.Stmt, Ref) = .empty,
     func_index: std.AutoHashMapUnmanaged(*const ast.Func, u32) = .empty,
     funcs: []FuncInfo,
@@ -242,6 +258,9 @@ const Context = struct {
     in_test: bool = false,
     func: ?u32,
     ret: Type,
+    /// The callable has no return annotation. XSH infers its return type;
+    /// zxsh takes it as `Unit` and refuses a body that gives a value.
+    inferred_ret: bool = false,
     loops: u32 = 0,
 };
 
@@ -793,7 +812,7 @@ const Checker = struct {
             } else false,
             // A conservative answer for blocks: they may call one.
             .if_expr => true,
-            .int, .string, .boolean, .null, .name => false,
+            .int, .string, .bytes, .boolean, .null, .name => false,
         };
     }
 
@@ -1011,7 +1030,7 @@ const Checker = struct {
         }
         if (std.mem.eql(u8, t.name, "TestContext") and t.args.len == 0) return self.testContext();
         if (std.mem.eql(u8, t.name, "Union") and t.args.len != 0) return self.resolveUnion(t);
-        const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit } };
+        const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit }, .{ "Bytes", .bytes } };
         if (t.args.len == 0) {
             for (simple) |entry| if (std.mem.eql(u8, t.name, entry[0])) return entry[1];
         }
@@ -1039,7 +1058,7 @@ const Checker = struct {
             self.ctx = saved_ctx;
             self.scopes = saved_scopes;
         }
-        self.ctx = .{ .kind = if (func.kind == .pure) .pure else .proc, .func = index, .ret = info.ret, .in_test = func.kind == .@"test" };
+        self.ctx = .{ .kind = if (func.kind == .pure) .pure else .proc, .func = index, .ret = info.ret, .in_test = func.kind == .@"test", .inferred_ret = func.ret == null and func.kind != .@"test" };
         // A body sees the globals declared before it, then its parameters.
         self.scopes = .empty;
         try self.pushScope();
@@ -1064,6 +1083,11 @@ const Checker = struct {
         try self.hoistConstants(body.stmts);
         for (body.stmts, 0..) |stmt, i| {
             const last = i + 1 == body.stmts.len;
+            if (last and self.ctx.inferred_ret and (stmt.kind == .expr or isValueIf(stmt))) {
+                const ty = if (stmt.kind == .expr) try self.checkExpr(stmt.kind.expr) else try self.ifValue(stmt);
+                if (ty != .unit and ty != .poison) try self.unsupported(stmt.span, "an inferred return type");
+                continue;
+            }
             if (last and ret != .unit and stmt.kind == .expr) {
                 const ty = try self.checkExpr(stmt.kind.expr);
                 try self.mismatch(stmt.kind.expr.span, ret, ty);
@@ -1113,7 +1137,12 @@ const Checker = struct {
 
     fn checkStmt(self: *Checker, stmt: *const ast.Stmt) error{OutOfMemory}!void {
         switch (stmt.kind) {
-            .expr => |e| try self.statementValue(e, try self.checkExpr(e)),
+            .expr => |e| {
+                const ty = try self.checkExpr(e);
+                // `test.expect(...)?`'s record is discardable.
+                if (e.kind == .@"try" and self.facts.builtins[e.kind.@"try".id] == .test_script) return;
+                try self.statementValue(e, ty);
+            },
             .let => |l| {
                 if (l.constant) return self.checkConstant(stmt);
                 // A list literal takes its type from the annotation, so an
@@ -1214,6 +1243,7 @@ const Checker = struct {
                 }
                 if (value) |v| {
                     const ty = try self.checkExpr(v);
+                    if (self.ctx.inferred_ret and ty != .unit and ty != .poison) return self.unsupported(stmt.span, "an inferred return type");
                     try self.mismatch(v.span, self.ctx.ret, ty);
                 } else try self.mismatch(stmt.span, self.ctx.ret, .unit);
             },
@@ -1485,7 +1515,7 @@ const Checker = struct {
                 return if (try self.foldConstant(b.op, lhs, rhs)) |v| .{ .value = v } else invalid;
             },
             .fstring, .if_expr, .method, .@"try", .index => return outside,
-            .list, .record, .field, .is_type => return .{ .failed = .{
+            .list, .record, .field, .is_type, .bytes => return .{ .failed = .{
                 .span = e.span,
                 .message = "this constant form is not supported by zxsh yet",
                 .code = "zxsh.unsupported",
@@ -1572,6 +1602,7 @@ const Checker = struct {
             .int => return .int,
             .null => return .null,
             .string => return .str,
+            .bytes => return .bytes,
             .boolean => return .bool,
             .fstring => |parts| {
                 for (parts) |part| switch (part) {
@@ -1671,6 +1702,13 @@ const Checker = struct {
             .index => |x| {
                 try self.redundantParens(x.target, .unary);
                 const target = try self.checkOperand(x.target);
+                if (target != .poison and self.facts.table.view().isOptional(target)) {
+                    const inner = try self.facts.table.name(self.diags.arena, self.facts.table.view().present(target));
+                    const message = try self.diags.fmt("indexing needs a present value, found {s}?", .{inner});
+                    const label = try self.diags.fmt("use `?[...]` or test for null before indexing {s}", .{inner});
+                    try self.err("check.index-type", message, e.span, label);
+                    return .poison;
+                }
                 try self.mismatch(x.index.span, .int, try self.checkExpr(x.index));
                 if (target == .poison) return .poison;
                 if (self.isList(target)) return self.itemOf(target);
@@ -1819,6 +1857,9 @@ const Checker = struct {
 
     fn moduleCall(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool) error{OutOfMemory}!Type {
         const module = m.receiver.kind.name;
+        if (std.mem.eql(u8, module, "test") and (std.mem.eql(u8, m.name, "run_script") or std.mem.eql(u8, m.name, "expect"))) {
+            return self.testScriptType(e, m, propagated);
+        }
         if (m.named.len != 0 and isStandardModule(module)) {
             for (m.args) |arg| _ = try self.checkExpr(arg);
             for (m.named) |arg| _ = try self.checkExpr(arg.value);
@@ -1863,6 +1904,69 @@ const Checker = struct {
         const what = try self.diags.fmt("`{s}.{s}`", .{ module, m.name });
         try self.unsupported(e.span, what);
         return .poison;
+    }
+
+    /// The record `test.run_script` and `test.expect` return.
+    pub fn scriptOutput(self: *Checker) error{OutOfMemory}!Type {
+        return (try self.facts.table.record(self.arena, &.{
+            .{ .name = "status", .ty = .int },
+            .{ .name = "stderr", .ty = .str },
+            .{ .name = "stderr_bytes", .ty = .bytes },
+            .{ .name = "stdout", .ty = .str },
+            .{ .name = "stdout_bytes", .ty = .bytes },
+            .{ .name = "success", .ty = .bool },
+        })).?;
+    }
+
+    /// `test.run_script(ctx, source[, args])` and `test.expect(ctx, source,
+    /// status:, stdout:, stderr:, args:, name:)`: a script run by the native
+    /// test host in its own process.
+    fn testScriptType(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool) error{OutOfMemory}!Type {
+        const expect = std.mem.eql(u8, m.name, "expect");
+        const max_positional: usize = if (expect) 2 else 3;
+        if (m.args.len < 2 or m.args.len > max_positional or (!expect and m.named.len != 0)) {
+            for (m.args) |arg| _ = try self.checkExpr(arg);
+            for (m.named) |arg| _ = try self.checkExpr(arg.value);
+            const what = try self.diags.fmt("`test.{s}` with these arguments", .{m.name});
+            try self.unsupported(e.span, what);
+            return .poison;
+        }
+        var plan: TestScript = .{ .expect = expect, .ctx = m.args[0], .source = m.args[1] };
+        try self.mismatch(m.args[0].span, try self.testContext(), try self.checkExpr(m.args[0]));
+        try self.mismatch(m.args[1].span, .str, try self.checkExpr(m.args[1]));
+        const list_str = try self.facts.table.list(self.arena, .str);
+        if (m.args.len == 3) {
+            plan.args = m.args[2];
+            try self.checkArgAs(m.args[2], list_str);
+        }
+        for (m.named) |arg| {
+            const want: Type, const slot: *?*const ast.Expr = if (std.mem.eql(u8, arg.name, "status"))
+                .{ .int, &plan.status }
+            else if (std.mem.eql(u8, arg.name, "stdout"))
+                .{ list_str, &plan.stdout }
+            else if (std.mem.eql(u8, arg.name, "stderr"))
+                .{ list_str, &plan.stderr }
+            else if (std.mem.eql(u8, arg.name, "args"))
+                .{ list_str, &plan.args }
+            else if (std.mem.eql(u8, arg.name, "name"))
+                .{ .str, &plan.name }
+            else {
+                _ = try self.checkExpr(arg.value);
+                const what = try self.diags.fmt("`test.expect` with `{s}:`", .{arg.name});
+                try self.unsupported(arg.span, what);
+                continue;
+            };
+            slot.* = arg.value;
+            try self.checkArgAs(arg.value, want);
+        }
+        if (expect and plan.status == null) {
+            try self.unsupported(e.span, "`test.expect` without `status:`");
+            return .poison;
+        }
+        if (!propagated) return self.resultValue(e);
+        self.facts.builtins[e.id] = .test_script;
+        try self.facts.test_scripts.put(self.arena, e.id, plan);
+        return self.scriptOutput();
     }
 
     fn resultValue(self: *Checker, e: *const ast.Expr) error{OutOfMemory}!Type {
@@ -1964,7 +2068,7 @@ const Checker = struct {
             break :rhs try self.checkOperand(b.rhs);
         };
         const view = self.facts.table.view();
-        if (!b.op.isEquality() and b.op != .fallback and !b.op.isBoolean()) {
+        if (!b.op.isEquality() and b.op != .fallback and !b.op.isBoolean() and !b.op.isMembership()) {
             for ([_]struct { *const ast.Expr, Type }{ .{ b.lhs, lhs }, .{ b.rhs, rhs } }) |operand| {
                 if (!view.isOptional(operand[1]) and operand[1] != .null) continue;
                 const shown = try self.typeName(operand[1]);
@@ -1982,6 +2086,20 @@ const Checker = struct {
         const lhs_span = unparen(b.lhs).span;
         const rhs_span = unparen(b.rhs).span;
         switch (b.op) {
+            .in, .not_in => {
+                if (lhs == .poison or rhs == .poison) return .bool;
+                if (rhs == .str) {
+                    try self.mismatch(lhs_span, .str, lhs);
+                    return .bool;
+                }
+                if (view.isList(rhs)) {
+                    if (!view.assignable(lhs, view.item(rhs))) try self.mismatch(lhs_span, view.item(rhs), lhs);
+                    return .bool;
+                }
+                const message = "membership requires List, Set, Map, Record, Str, Bytes, Path, or env.PATH";
+                try self.err("check.membership-type", message, rhs_span, message);
+                return .bool;
+            },
             .fallback => {
                 if (lhs == .poison) return .poison;
                 if (!view.isOptional(lhs)) {

@@ -472,7 +472,7 @@ const Lowerer = struct {
         var left: u32 = ir.none;
         var right: u32 = ir.none;
         const cond = switch (cond_expr.kind) {
-            .binary => |b| if (b.op.isEquality() or b.op.isOrdering()) blk: {
+            .binary => |b| if (b.op.isEquality() or b.op.isOrdering() or b.op.isMembership()) blk: {
                 left = try self.expr(b.lhs);
                 right = try self.expr(b.rhs);
                 break :blk try self.compare(b.op, left, right);
@@ -542,6 +542,11 @@ const Lowerer = struct {
                 return slot;
             },
             .string => |bytes| return self.constStr(bytes),
+            .bytes => |bytes| {
+                const slot = try self.temp(.bytes);
+                try self.emit(.{ .op = .const_str, .a = slot, .b = try self.string(bytes) });
+                return slot;
+            },
             .boolean => |v| {
                 const slot = try self.temp(.bool);
                 try self.emit(.{ .op = .const_bool, .a = slot, .b = @intFromBool(v) });
@@ -686,6 +691,14 @@ const Lowerer = struct {
                         try self.emit(.{ .op = .env_int, .a = dst, .b = name, .c = fallback, .span = spans });
                     },
                     .test_skip, .test_fail => return self.testStop(inner, m),
+                    .test_script => {
+                        const plan = self.facts.test_scripts.get(inner.id).?;
+                        var operands: [7]u32 = @splat(ir.none);
+                        for ([_]?*const ast.Expr{ plan.ctx, plan.source, plan.status, plan.stdout, plan.stderr, plan.args, plan.name }, &operands) |arg, *slot| {
+                            if (arg) |a| slot.* = try self.expr(a);
+                        }
+                        try self.emit(.{ .op = .test_script, .a = dst, .b = try self.list(&operands), .c = @intFromBool(plan.expect), .span = spans });
+                    },
                     .none, .list_len, .module_call, .module_member, .construct => unreachable,
                 }
                 return dst;
@@ -740,6 +753,13 @@ const Lowerer = struct {
 
     fn compare(self: *Lowerer, op: ast.BinaryOp, lhs: u32, rhs: u32) Error!u32 {
         const slot = try self.temp(.bool);
+        if (op.isMembership()) {
+            try self.emit(.{ .op = .contains, .a = slot, .b = lhs, .c = rhs });
+            if (op == .in) return slot;
+            const negated = try self.temp(.bool);
+            try self.emit(.{ .op = .not, .a = negated, .b = slot });
+            return negated;
+        }
         // A test against `null` asks whether the other side is null.
         const lhs_null = self.slots.items[lhs] == .null;
         if (lhs_null or self.slots.items[rhs] == .null) {
@@ -803,7 +823,7 @@ const Lowerer = struct {
         if (b.op == .fallback) return self.lowerFallback(e, b.lhs, b.rhs);
         const lhs = try self.expr(b.lhs);
         const rhs = try self.expr(b.rhs);
-        if (b.op.isEquality() or b.op.isOrdering()) return self.compare(b.op, lhs, rhs);
+        if (b.op.isEquality() or b.op.isOrdering() or b.op.isMembership()) return self.compare(b.op, lhs, rhs);
         const t = self.typeOf(e);
         const slot = try self.temp(t);
         if (t == .str) {

@@ -178,16 +178,16 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
     const pure = f.kind == .pure;
     if (inst.span != ir.none and inst.span >= p.spans.len) return "span index out of bounds";
     const needs_span = switch (inst.op) {
-        .add, .sub, .mul, .div, .rem, .neg, .inc, .call, .run, .assert, .type_error, .exit, .list_get, .load_global, .main_arity, .list_get_try, .env_int, .list_index, .unwrap => true,
+        .add, .sub, .mul, .div, .rem, .neg, .inc, .call, .run, .assert, .type_error, .exit, .list_get, .load_global, .main_arity, .list_get_try, .env_int, .list_index, .unwrap, .test_script => true,
         else => false,
     };
     if (needs_span and inst.span == ir.none) return "a fallible instruction has no span";
-    if (inst.op == .list_get_try or inst.op == .env_int) {
+    if (inst.op == .list_get_try or inst.op == .env_int or inst.op == .test_script) {
         if (inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "a propagating instruction lacks its pair of spans";
     }
     switch (inst.op) {
         .const_int => if (!s.is(inst.a, .int) or inst.b >= p.ints.len) return "bad const_int",
-        .const_str => if (!s.is(inst.a, .str) or inst.b >= p.strings.len) return "bad const_str",
+        .const_str => if (!(s.is(inst.a, .str) or s.is(inst.a, .bytes)) or inst.b >= p.strings.len) return "bad const_str",
         .const_bool => if (!s.is(inst.a, .bool) or inst.b > 1) return "bad const_bool",
         .copy => {
             const t = s.typeOf(inst.b) orelse return "bad copy source";
@@ -259,7 +259,11 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
             if (inst.b >= p.assertions.len) return "bad assert";
             const a = p.assertions[inst.b];
             if ((a.left == ir.none) != (a.right == ir.none)) return "assertion has one comparison operand";
-            if (a.left != ir.none and !s.comparable(a.left, a.right)) return "bad assertion operands";
+            if (a.left != ir.none) {
+                const left = s.typeOf(a.left) orelse return "bad assertion operands";
+                const right = s.typeOf(a.right) orelse return "bad assertion operands";
+                if (left == .unit or right == .unit) return "bad assertion operands";
+            }
             if (a.message != ir.none and !s.is(a.message, .str)) return "assertion message is not Str";
         },
         .type_error => if (inst.b >= p.strings.len) return "type error message out of bounds",
@@ -276,6 +280,13 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
             const t = s.typeOf(inst.a) orelse return "bad const_null";
             if (t != .null and !s.table().isOptional(t)) return "const_null into a slot that cannot hold null";
         },
+        .contains => {
+            const haystack = s.typeOf(inst.c) orelse return "bad contains";
+            if (!s.is(inst.a, .bool)) return "bad contains";
+            if (haystack == .str) {
+                if (!s.is(inst.b, .str)) return "contains of a non-Str in a Str";
+            } else if (!s.list(inst.c) or !s.flows(inst.b, s.item(inst.c))) return "bad contains";
+        },
         .is_null => {
             const t = s.typeOf(inst.b) orelse return "bad is_null";
             if (!s.is(inst.a, .bool) or (t != .null and !s.table().isOptional(t))) return "bad is_null";
@@ -286,6 +297,25 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
             const view = s.table();
             const narrows = if (view.isOptional(from)) to == view.present(from) else view.isUnion(from) and to != from and view.within(to, from);
             if (!narrows) return "bad unwrap";
+        },
+        .test_script => {
+            if (pure) return "a pure function runs a script";
+            if (!s.table().isRecord(s.typeOf(inst.a) orelse return "bad test_script") or inst.c > 1) return "bad test_script";
+            const args = operands(p, inst.b) orelse return "test_script operands out of bounds";
+            if (args.len != 7) return "test_script takes seven operands";
+            const wants = [_]?ir.Type{ null, .str, .int, null, null, null, .str };
+            for (args, wants, 0..) |arg, want, i| {
+                if (arg == ir.none) {
+                    if (i < 2) return "test_script lacks its context or source";
+                    continue;
+                }
+                const t = s.typeOf(arg) orelse return "test_script operand out of bounds";
+                if (want) |w| {
+                    if (t != w) return "test_script operand of the wrong type";
+                } else if (i == 0) {
+                    if (!s.table().isRecord(t)) return "test_script context is not a record";
+                } else if (!s.list(arg) or s.item(arg) != .str) return "test_script list operand is not List[Str]";
+            }
         },
         .test_stop => {
             if (f.kind == .entry or pure) return "test_stop outside a test or proc";
@@ -349,7 +379,7 @@ fn captured(p: ir.Program, f: ir.Function, g: u32) bool {
 
 /// Slots an instruction reads. `buffer` holds fixed operands; variable
 /// operand lists come from the extra pool.
-fn reads(p: ir.Program, inst: ir.Inst, buffer: *[3]u32) []const u32 {
+fn reads(p: ir.Program, inst: ir.Inst, buffer: *[8]u32) []const u32 {
     return switch (inst.op) {
         .const_int, .const_str, .const_bool, .load_global, .jump, .type_error, .const_null => &.{},
         .copy, .neg, .not, .display, .inc, .list_extend_global, .is_null, .unwrap, .field_get, .is_type => blk: {
@@ -360,7 +390,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[3]u32) []const u32 {
             buffer[0] = inst.b;
             break :blk buffer[0..1];
         },
-        .add, .sub, .mul, .div, .rem, .concat, .eq, .ne, .lt, .le, .gt, .ge, .list_concat, .list_get_try, .env_int, .list_index => blk: {
+        .add, .sub, .mul, .div, .rem, .concat, .eq, .ne, .lt, .le, .gt, .ge, .list_concat, .list_get_try, .env_int, .list_index, .contains => blk: {
             buffer[0] = inst.b;
             buffer[1] = inst.c;
             break :blk buffer[0..2];
@@ -380,6 +410,16 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[3]u32) []const u32 {
             break :blk buffer[0..2];
         },
         .list_new, .record_new => operands(p, inst.b).?,
+        .test_script => blk: {
+            var n: usize = 0;
+            for (operands(p, inst.b).?) |arg| {
+                if (arg == ir.none) continue;
+                buffer[n] = arg;
+                n += 1;
+                if (n == buffer.len) break;
+            }
+            break :blk buffer[0..n];
+        },
         .test_stop => blk: {
             if (inst.a == ir.none) break :blk &.{};
             buffer[0] = inst.a;
@@ -412,7 +452,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[3]u32) []const u32 {
 
 fn writes(inst: ir.Inst) ?u32 {
     return switch (inst.op) {
-        .const_int, .const_str, .const_bool, .copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .eq, .ne, .lt, .le, .gt, .ge, .display, .list_len, .list_get, .inc, .list_get_try, .list_new, .list_concat, .env_int, .list_index, .const_null, .is_null, .unwrap, .record_new, .field_get, .is_type => inst.a,
+        .const_int, .const_str, .const_bool, .copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .eq, .ne, .lt, .le, .gt, .ge, .display, .list_len, .list_get, .inc, .list_get_try, .list_new, .list_concat, .env_int, .list_index, .const_null, .is_null, .unwrap, .record_new, .field_get, .is_type, .contains, .test_script => inst.a,
         .call => if (inst.a == ir.none) null else inst.a,
         else => null,
     };
@@ -449,7 +489,7 @@ fn initialization(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function) error{O
         const inst = code[at];
         current.unsetAll();
         current.setUnion(states[at]);
-        var buffer: [3]u32 = undefined;
+        var buffer: [8]u32 = undefined;
         for (reads(p, inst, &buffer)) |slot| {
             if (!current.isSet(slot)) return at;
         }

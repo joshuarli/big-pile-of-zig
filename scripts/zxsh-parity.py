@@ -786,6 +786,8 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
         path, _, _ = case_id.partition('::')
         recorded.setdefault(path, {})[case_id] = outcome.split(':', 1)[0]
     paths = sorted(p for p in recorded if not only or any(p.startswith(prefix) for prefix in only))
+    # A refused file counts every test; a test failing on a refused nested
+    # script counts once.
     tree = TargetTree.at(target)
     counts = {'files': len(paths), 'tests': 0, 'passed': 0, 'skipped': 0, 'unsupported': 0, 'differ': 0,
               'rejected': 0, 'missing': 0, 'extra': 0}
@@ -801,12 +803,17 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
         case = Case(f'native/{path}', f'xsh:{path}', [])
         observation = observe_tool(tool, ['test', '--events-jsonl', str(events), path], case, files, base / 'work', NATIVE_TIMEOUT)
         got: dict[str, str] = {}
+        refused_inside: set[str] = set()
         rejection = None
         if events.exists():
             for line in events.read_text(encoding='utf-8').splitlines():
                 item = json.loads(line)
                 if item['event'] == 'case_finished':
                     got[item['case_id']] = item['outcome']
+                    # A test that failed because zxsh refused a script it ran
+                    # measures an unsupported construct, not a disagreement.
+                    if item['outcome'] == 'failed' and 'err[zxsh.unsupported]' in item.get('detail', ''):
+                        refused_inside.add(item['case_id'])
                 elif item['event'] == 'file_rejected':
                     rejection = item['reason']
         verdicts: dict[str, str] = {}
@@ -821,6 +828,8 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
                     verdicts[case_id] = 'missing'
                 elif have == want:
                     verdicts[case_id] = want
+                elif case_id in refused_inside:
+                    verdicts[case_id] = 'unsupported'
                 else:
                     verdicts[case_id] = 'differ'
             for case_id in got.keys() - expected.keys():
