@@ -300,3 +300,40 @@ test "edits keep the previous mode unless git supplies a new one" {
     const info = try h.root.statNoFollow(testing.io, "script");
     try testing.expectEqual(@as(std.posix.mode_t, 0o750), info.permissions.toMode() & 0o7777);
 }
+
+test "hunk counts that disagree with the body are refused, an unspaced empty context line applies, and a CRLF patch is refused, as in XSH" {
+    // Inputs are Bun cf13671's patch.test.ts fixtures; the outcomes were
+    // checked against XSH 88c37ad.
+    const alloc = testing.allocator;
+    const io = testing.io;
+    const original = "this\nis\n\na\nfile\n";
+    const body = " this\n is\n\n-a\n+\n file\n";
+    const head = "diff --git a/banana.ts b/banana.ts\nindex 2de83dd..842652c 100644\n--- banana.ts\n+++ banana.ts\n";
+    inline for (.{ "@@ -1,5 +1,4 @@", "@@ -1,4 +1,5 @@", "@@ -1,0 +1,5 @@", "@@ -1,5 +1,0 @@", "@@ -1,5 +1,5@@" }) |hunk| {
+        var f = try fixture(alloc);
+        defer f.deinit(alloc);
+        try f.root.write(io, "banana.ts", original, 0o644);
+        try testing.expectError(error.Parse, patch.apply(alloc, io, f.root, head ++ hunk ++ "\n" ++ body, .{ .overwrite = true }));
+        const kept = try content(alloc, f.root, "banana.ts");
+        defer alloc.free(kept);
+        try testing.expectEqualStrings(original, kept);
+    }
+    {
+        var f = try fixture(alloc);
+        defer f.deinit(alloc);
+        try f.root.write(io, "banana.ts", original, 0o644);
+        const result = try patch.apply(alloc, io, f.root, head ++ "@@ -1,5 +1,5 @@\n" ++ body, .{ .overwrite = true });
+        try testing.expectEqual(@as(u64, 1), result.hunks);
+        const patched = try content(alloc, f.root, "banana.ts");
+        defer alloc.free(patched);
+        try testing.expectEqualStrings("this\nis\n\n\nfile\n", patched);
+    }
+    {
+        var f = try fixture(alloc);
+        defer f.deinit(alloc);
+        const crlf = "diff --git a/banana.ts b/banana.ts\r\nnew file mode 100644\r\nindex 0000000..3e1267f\r\n--- /dev/null\r\n+++ b/banana.ts\r\n@@ -0,0 +1 @@\r\n+this is a new file\r\n";
+        try testing.expectError(error.Parse, patch.apply(alloc, io, f.root, crlf, .{}));
+        try testing.expect(!exists(f.root, "banana.ts"));
+        try testing.expect(!exists(f.root, "b"));
+    }
+}

@@ -94,7 +94,10 @@ rootfs; the published result is either the old or the new file.
   cannot write outside the root.
 - Failure paths covered by unit tests: malformed hunks, unsupported modes,
   binary sections, no-clobber refusal, rooted path escapes, a symlink in
-  place of the root, missing ancestors and mode preservation. Fault-site
+  place of the root, missing ancestors and mode preservation. Bun's
+  `patch.test.ts` fixtures add hunk counts that disagree with the body
+  (refused), an empty context line without its leading space (applied) and a
+  CRLF patch (refused); those outcomes were checked against XSH `88c37ad`. Fault-site
   sweeps over publication live in `libs/rootfs/tests/publication_test.zig`.
 
 ## Known differences from XSH
