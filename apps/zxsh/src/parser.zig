@@ -177,9 +177,9 @@ const Parser = struct {
 
     fn enter(self: *Parser, span: Span) Error!void {
         self.depth += 1;
-        if (self.depth > max_depth) {
-            return self.fail("parse.nesting-depth", "source nests deeper than 128 levels", span, "nested too deeply");
-        }
+        // XSH measures nesting differently and reports it with its own
+        // excerpt; zxsh only bounds its recursion here.
+        if (self.depth > max_depth) return self.unsupported(span, "nesting this deep");
     }
 
     fn leave(self: *Parser) void {
@@ -340,7 +340,10 @@ const Parser = struct {
             if (self.tok.tag != .rparen) return self.expectedExpression();
         }
         self.advance();
-        if (self.tok.tag == .lbracket) return self.unsupported(self.tok.span, "effect lists");
+        var effects: ?[]const ast.Effect = null;
+        // Only a proc declares effects; after a pure function's parameters
+        // a `[` is where its body should start.
+        if (self.tok.tag == .lbracket and std.mem.eql(u8, word, "proc")) effects = try self.parseEffects();
         var ret: ?*ast.TypeExpr = null;
         if (self.tok.tag == .arrow) {
             self.advance();
@@ -354,10 +357,33 @@ const Parser = struct {
             .name_span = name_span,
             .params = try params.toOwnedSlice(self.arena),
             .ret = ret,
+            .effects = effects,
             .body = body,
             .span = start.join(body.span),
         };
         return self.newStmt(func.span, .{ .func = func });
+    }
+
+    fn parseEffects(self: *Parser) Error![]const ast.Effect {
+        self.advance();
+        var effects: std.ArrayList(ast.Effect) = .empty;
+        while (self.tok.tag != .rbracket) {
+            if (self.tok.tag != .ident) return self.fail("parse.expected-ident", "expected effect name", self.tok.span, "expected effect name");
+            const name = self.text(self.tok.span);
+            const effect = std.meta.stringToEnum(ast.Effect, name) orelse {
+                const message = try self.diags.fmt("unknown effect `{s}`", .{name});
+                return self.fail("parse.unknown-effect", message, self.tok.span, message);
+            };
+            try effects.append(self.arena, effect);
+            self.advance();
+            if (self.tok.tag == .comma) {
+                self.advance();
+                continue;
+            }
+            if (self.tok.tag != .rbracket) return self.fail("parse.expected-token", "expected `]`", self.tok.span, "expected `]`");
+        }
+        self.advance();
+        return effects.toOwnedSlice(self.arena);
     }
 
     fn parseBlock(self: *Parser) Error!*ast.Block {
@@ -884,11 +910,61 @@ const Parser = struct {
     }
 
     fn parsePostfix(self: *Parser) Error!*ast.Expr {
-        const e = try self.parsePrimary();
-        switch (self.tok.tag) {
-            .dot, .lbracket, .question => return self.unsupported(self.tok.span, "this suffix"),
-            else => return e,
+        var e = try self.parsePrimary();
+        while (true) {
+            switch (self.tok.tag) {
+                .dot => {
+                    const dot = self.tok.span;
+                    self.advance();
+                    if (self.tok.tag != .ident or self.tok.span.start != dot.end) return self.unsupported(dot, "this suffix");
+                    const name_span = self.tok.span;
+                    self.advance();
+                    if (self.tok.tag != .lparen or self.tok.span.start != name_span.end) return self.unsupported(dot.join(name_span), "field access");
+                    const args, const close = try self.parseArgs(name_span);
+                    e = try self.newExpr(e.span.join(close), .{ .method = .{
+                        .receiver = e,
+                        .name = self.text(name_span),
+                        .name_span = name_span,
+                        .args = args,
+                    } });
+                },
+                .question => {
+                    const mark = self.tok.span;
+                    self.advance();
+                    e = try self.newExpr(e.span.join(mark), .{ .@"try" = e });
+                },
+                .lbracket => return self.unsupported(self.tok.span, "this suffix"),
+                else => return e,
+            }
         }
+    }
+
+    fn parseList(self: *Parser) Error!*ast.Expr {
+        const open = self.tok.span;
+        try self.enter(open);
+        defer self.leave();
+        self.advance();
+        self.bracket_depth += 1;
+        self.skipNewlines();
+        var items: std.ArrayList(*ast.Expr) = .empty;
+        while (self.tok.tag != .rbracket) {
+            if (self.tok.tag == .dotdot) return self.unsupported(self.tok.span, "list splicing");
+            try items.append(self.arena, try self.parseExpr());
+            self.skipNewlines();
+            if (self.tok.tag == .comma) {
+                self.advance();
+                self.skipNewlines();
+                continue;
+            }
+            if (self.tok.tag != .rbracket) {
+                self.bracket_depth -= 1;
+                return self.fail("parse.expected-token", "expected `]`", self.tok.span, "expected `]`");
+            }
+        }
+        self.bracket_depth -= 1;
+        const close = self.tok.span;
+        self.advance();
+        return self.newExpr(open.join(close), .{ .list = try items.toOwnedSlice(self.arena) });
     }
 
     fn parsePrimary(self: *Parser) Error!*ast.Expr {
@@ -947,11 +1023,20 @@ const Parser = struct {
                     const what = try self.diags.fmt("`{s}`", .{word});
                     return self.unsupported(t.span, what);
                 }
+                if (eqlAny(word, &.{ "env", "cd", "tempdir", "within" })) {
+                    var probe = self.lex;
+                    const next = probe.next().tag;
+                    if (next == .lparen or next == .lbrace) {
+                        const what = try self.diags.fmt("`{s}` scopes", .{word});
+                        return self.unsupported(t.span, what);
+                    }
+                }
                 self.advance();
                 if (self.tok.tag == .lparen and self.tok.span.start == t.span.end) return self.parseCall(t.span);
                 return self.newExpr(t.span, .{ .name = word });
             },
-            .number_other, .string_other, .lbracket, .lbrace, .dollar, .at => {
+            .lbracket => return self.parseList(),
+            .number_other, .string_other, .lbrace, .dollar, .at => {
                 return self.unsupported(t.span, "this expression");
             },
             else => return self.expectedExpression(),
@@ -959,7 +1044,18 @@ const Parser = struct {
     }
 
     fn parseCall(self: *Parser, callee_span: Span) Error!*ast.Expr {
-        try self.enter(callee_span);
+        const args, const close = try self.parseArgs(callee_span);
+        return self.newExpr(callee_span.join(close), .{ .call = .{
+            .callee = self.text(callee_span),
+            .callee_span = callee_span,
+            .args = args,
+        } });
+    }
+
+    /// A parenthesized argument list starting at the current `(`, and the
+    /// span of its `)`.
+    fn parseArgs(self: *Parser, at: Span) Error!struct { []const *ast.Expr, Span } {
+        try self.enter(at);
         defer self.leave();
         self.advance();
         self.bracket_depth += 1;
@@ -983,11 +1079,7 @@ const Parser = struct {
         self.bracket_depth -= 1;
         const close = self.tok.span;
         self.advance();
-        return self.newExpr(callee_span.join(close), .{ .call = .{
-            .callee = self.text(callee_span),
-            .callee_span = callee_span,
-            .args = try args.toOwnedSlice(self.arena),
-        } });
+        return .{ try args.toOwnedSlice(self.arena), close };
     }
 
     fn parseIfExpr(self: *Parser) Error!*ast.Expr {

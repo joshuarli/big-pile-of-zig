@@ -89,3 +89,23 @@ local/main-after-top-level	local:cases/main-after-top-level.xsh	["one", "two"]
 local/argv-utf8	local:cases/argv-utf8.xsh	["ok", "\udcff"]
 local/global-unreachable-read	local:cases/global-unreachable-read.xsh	[]
 local/const-cycle	local:cases/const-cycle.xsh	[]
+xsh/tests/fixtures/runtime/list-append-scaling	xsh:tests/fixtures/runtime/list-append-scaling.xsh	[]
+xsh/tests/fixtures/runtime/list-append-scaling@16	xsh:tests/fixtures/runtime/list-append-scaling.xsh	[]	{"XSH_LIST_APPEND_SIZE": "16"}
+xsh/tests/fixtures/runtime/list-append-scaling@128	xsh:tests/fixtures/runtime/list-append-scaling.xsh	[]	{"XSH_LIST_APPEND_SIZE": "128"}
+xsh/tests/fixtures/runtime/list-append-scaling@1024	xsh:tests/fixtures/runtime/list-append-scaling.xsh	[]	{"XSH_LIST_APPEND_SIZE": "1024"}
+xsh/tests/fixtures/runtime/list-append-scaling@zero	xsh:tests/fixtures/runtime/list-append-scaling.xsh	[]	{"XSH_LIST_APPEND_SIZE": "0"}
+xsh/tests/fixtures/runtime/list-append-scaling@not-an-int	xsh:tests/fixtures/runtime/list-append-scaling.xsh	[]	{"XSH_LIST_APPEND_SIZE": "12x"}
+xsh/tests/fixtures/runtime/list-append-scaling@padded	xsh:tests/fixtures/runtime/list-append-scaling.xsh	[]	{"XSH_LIST_APPEND_SIZE": " +5 "}
+local/list-values	local:cases/list-values.xsh	[]
+local/list-global	local:cases/list-global.xsh	[]
+local/effects-violations	local:cases/effects-violations.xsh	[]
+local/propagate-statement-call	local:cases/propagate-statement-call.xsh	[]
+local/env-name	local:cases/env-name.xsh	[]
+local/command-value-call	local:cases/command-value-call.xsh	[]
+local/assert-value-call	local:cases/assert-value-call.xsh	[]
+local/propagate-top-level	local:cases/propagate-top-level.xsh	[]	{"ZXSH_PARITY_SIZE": "x"}
+local/propagate-statement-call@bad	local:cases/propagate-statement-call.xsh	[]	{"ZXSH_PARITY_SIZE": "x"}
+local/propagate-value-call	local:cases/propagate-value-call.xsh	[]	{"ZXSH_PARITY_SIZE": "x"}
+local/propagate-value-call@ok	local:cases/propagate-value-call.xsh	[]	{"ZXSH_PARITY_SIZE": "41"}
+local/effects-unknown	local:cases/effects-unknown.xsh	[]
+local/main-arity-after-statement	local:cases/main-arity-after-statement.xsh	["a", "b"]

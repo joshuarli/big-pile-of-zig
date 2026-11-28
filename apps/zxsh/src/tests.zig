@@ -258,7 +258,9 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const cases = [_][]const u8{
-        "let xs = [1, 2]\n",
+        "let m = {a: 1}\n",
+        "let xs = [true]\n",
+        "let xs = [1, 2]\nlet r = xs.get(0)\n",
         "match 1 {\n}\n",
         "let p = p\"/tmp\"\n",
         "run.text ls\n",
@@ -292,6 +294,8 @@ test "a stray closing brace is reported once per brace and parsing continues" {
     }
 }
 
+const empty_env: std.process.Environ.Map = .{ .array_hash_map = .empty, .allocator = testing.failing_allocator };
+
 /// A hand-built entry function over the given slots and code, with the
 /// argument global and one span covering the whole source.
 fn entryProgram(slots: []const ir.Type, code: []const ir.Inst, ints: []const i64) ir.Program {
@@ -322,6 +326,7 @@ fn execute(arena: std.mem.Allocator, p: ir.Program) !struct { u8, []const u8 } {
         .err = &err.writer,
         .executable = "zxsh",
         .args = &.{},
+        .env = &empty_env,
         .source = try zxsh.Source.init(arena, "t.xsh", "x\n"),
     }, p);
     return .{ status, err.written() };
@@ -375,4 +380,239 @@ test "the verifier refuses a function that accesses a global it does not capture
     var mutated = p;
     mutated.functions = functions;
     try expectRejected(arena, mutated, "does not capture");
+}
+
+const Ran = struct {
+    status: u8,
+    stdout: []const u8,
+    stats: zxsh.eval.Stats,
+};
+
+/// Prepares and runs `text` with `env` as its whole environment, counting
+/// what the run allocates. The test allocator also fails the test on a leak.
+fn runCounted(arena: std.mem.Allocator, text: []const u8, env: []const [2][]const u8) !Ran {
+    const p = switch (try zxsh.prepare(arena, "t.xsh", text)) {
+        .program => |p| p,
+        .rejected => |r| {
+            for (r.diagnostics) |d| std.debug.print("unexpected diagnostic {s}: {s}\n", .{ d.code, d.message });
+            return error.TestUnexpectedResult;
+        },
+    };
+    var map: std.process.Environ.Map = .init(arena);
+    for (env) |pair| try map.put(pair[0], pair[1]);
+    var out: std.Io.Writer.Allocating = .init(arena);
+    var err: std.Io.Writer.Allocating = .init(arena);
+    var stats: zxsh.eval.Stats = .{};
+    const status = try zxsh.eval.run(arena, .{
+        .gpa = testing.allocator,
+        .io = testing.io,
+        .out = &out.writer,
+        .err = &err.writer,
+        .executable = "zxsh",
+        .args = &.{},
+        .env = &map,
+        .source = p.source,
+        .stats = &stats,
+    }, p.ir);
+    return .{ .status = status, .stdout = out.written(), .stats = stats };
+}
+
+/// tests/fixtures/runtime/list-append-scaling.xsh at the compatibility target.
+const list_append_scaling =
+    \\# The harness varies the size to guard repeated list compound-assignment accumulation traffic.
+    \\proc main() [env, error, io] {
+    \\  let size = env.int("XSH_LIST_APPEND_SIZE", 128)?
+    \\  var items: List[Int] = []
+    \\  var index = 0
+    \\  while index < size {
+    \\    items += [index]
+    \\    index += 1
+    \\  }
+    \\  print f"{items.len()} {items.get(size - 1)?}"
+    \\}
+    \\
+;
+
+test "appending to a list held once grows it in place: traffic is linear in its length" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var bytes: [3]u64 = undefined;
+    for ([_]u32{ 128, 1024, 8192 }, &bytes) |size, *allocated| {
+        const text = try std.fmt.allocPrint(arena, "{d}", .{size});
+        const ran = try runCounted(arena, list_append_scaling, &.{.{ "XSH_LIST_APPEND_SIZE", text }});
+        try testing.expectEqual(@as(u8, 0), ran.status);
+        try testing.expectEqualStrings(try std.fmt.allocPrint(arena, "{d} {d}\n", .{ size, size - 1 }), ran.stdout);
+        try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+        try testing.expectEqual(ran.stats.allocations, ran.stats.frees);
+        allocated.* = ran.stats.allocated_bytes;
+    }
+    // Eight times the items: linear traffic is about eight times the bytes,
+    // copying the list on every append about sixty-four.
+    try testing.expect(bytes[1] < bytes[0] * 12);
+    try testing.expect(bytes[2] < bytes[1] * 12);
+}
+
+test "values are released on overwrite, return, alias drop and scope exit" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const text =
+        \\proc build(n: Int) -> List[Int] {
+        \\  var xs: List[Int] = []
+        \\  var i = 0
+        \\  while i < n {
+        \\    xs += [i]
+        \\    i += 1
+        \\  }
+        \\  xs
+        \\}
+        \\var a = build(3)
+        \\let alias = a
+        \\a += [9]
+        \\a = build(2)
+        \\var s = "x"
+        \\var k = 0
+        \\while k < 3 {
+        \\  s = s + f"{k}"
+        \\  k += 1
+        \\}
+        \\print f"{a.len()} {alias.len()} {alias.get(2)?} {s}"
+        \\
+    ;
+    const ran = try runCounted(arena, text, &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("2 3 2 x012\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
+test "a failed run releases every value it held" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const text =
+        \\proc main() {
+        \\  var items: List[Str] = ["a"]
+        \\  let alias = items
+        \\  items += [f"{alias.len()}"]
+        \\  let missing = items.get(5)?
+        \\}
+        \\
+    ;
+    const ran = try runCounted(arena, text, &.{});
+    try testing.expectEqual(@as(u8, 3), ran.status);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
+test "strings a loop overwrites do not accumulate" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var peaks: [2]u64 = undefined;
+    for ([_]u32{ 100, 10_000 }, &peaks) |count, *peak| {
+        const text = try std.fmt.allocPrint(arena,
+            \\var s = ""
+            \\var k = 0
+            \\while k < {d} {{
+            \\  s = f"item {{k}}"
+            \\  k += 1
+            \\}}
+            \\print $s
+            \\
+        , .{count});
+        const ran = try runCounted(arena, text, &.{});
+        try testing.expectEqual(@as(u8, 0), ran.status);
+        peak.* = ran.stats.peak_live_bytes;
+    }
+    // A longer count makes slightly longer strings; keeping every one
+    // would make the peak grow a hundredfold.
+    try testing.expect(peaks[1] < peaks[0] * 2);
+}
+
+test "the verifier refuses malformed list and environment instructions" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, list_append_scaling);
+    // Function 1 is `main`.
+    {
+        var m = try Mutable.init(arena, p);
+        const extend = m.find(1, .list_extend);
+        m.code[extend].b = m.code[m.find(1, .env_int)].a;
+        try expectRejected(arena, m.program(), "bad list_extend");
+    }
+    {
+        // `[index]`, the list each iteration appends, gets a Str item.
+        var m = try Mutable.init(arena, p);
+        const appended = m.code[m.find(1, .list_extend)].b;
+        const range = m.functions[1].code;
+        const new = for (m.code[range.start..range.end()]) |inst| {
+            if (inst.op == .list_new and inst.a == appended) break inst;
+        } else unreachable;
+        m.extra[new.b + 1] = m.code[m.find(1, .display)].a;
+        try expectRejected(arena, m.program(), "list_new item of the wrong type");
+    }
+    {
+        var m = try Mutable.init(arena, p);
+        var short = m.program();
+        short.spans = p.spans[0..m.code[m.find(1, .env_int)].span + 1];
+        try expectRejected(arena, short, "pair of spans");
+    }
+    {
+        var m = try Mutable.init(arena, p);
+        m.functions[1].kind = .pure;
+        try expectRejected(arena, m.program(), "pure function");
+    }
+}
+
+fn runUnderAllocator(gpa: std.mem.Allocator, p: zxsh.Prepared) !void {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    var map: std.process.Environ.Map = .init(arena_state.allocator());
+    try map.put("XSH_LIST_APPEND_SIZE", "16");
+    var out: std.Io.Writer.Allocating = .init(arena_state.allocator());
+    var err: std.Io.Writer.Allocating = .init(arena_state.allocator());
+    const status = try zxsh.eval.run(arena_state.allocator(), .{
+        .gpa = gpa,
+        .io = testing.io,
+        .out = &out.writer,
+        .err = &err.writer,
+        .executable = "zxsh",
+        .args = &.{},
+        .env = &map,
+        .source = p.program.source,
+    }, p.program.ir);
+    try testing.expectEqual(@as(u8, 0), status);
+}
+
+test "every allocation failure during a run leaves nothing allocated" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const text =
+        \\proc label(n: Int) -> Str {
+        \\  f"item {n}"
+        \\}
+        \\var names: List[Str] = []
+        \\var i = 0
+        \\while i < 4 {
+        \\  names += [label(i)]
+        \\  i += 1
+        \\}
+        \\let alias = names
+        \\names += alias
+        \\proc main() [env, error, io] {
+        \\  let size = env.int("XSH_LIST_APPEND_SIZE", 128)?
+        \\  var items: List[Int] = []
+        \\  var index = 0
+        \\  while index < size {
+        \\    items += [index]
+        \\    index += 1
+        \\  }
+        \\  print f"{items.len()} {items.get(size - 1)?} {names.len()} {names.get(7)?}"
+        \\}
+        \\
+    ;
+    const p = try zxsh.prepare(arena_state.allocator(), "t.xsh", text);
+    try testing.expect(p == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{p});
 }

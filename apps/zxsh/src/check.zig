@@ -14,6 +14,7 @@ pub const Type = enum(u8) {
     bool,
     str,
     list_str,
+    list_int,
     /// Assigned after a reported error so one mistake is reported once.
     poison,
 
@@ -24,7 +25,30 @@ pub const Type = enum(u8) {
             .bool => "Bool",
             .str => "Str",
             .list_str => "List[Str]",
+            .list_int => "List[Int]",
             .poison => "<error>",
+        };
+    }
+
+    pub fn isList(t: Type) bool {
+        return t == .list_str or t == .list_int;
+    }
+
+    /// The type of a list's items.
+    pub fn item(t: Type) Type {
+        return switch (t) {
+            .list_str => .str,
+            .list_int => .int,
+            else => unreachable,
+        };
+    }
+
+    /// The list of `t`, when zxsh can represent it.
+    fn listOf(t: Type) ?Type {
+        return switch (t) {
+            .str => .list_str,
+            .int => .list_int,
+            else => null,
         };
     }
 
@@ -60,7 +84,8 @@ pub const ConstValue = union(enum) {
 /// the last of them does not call it.
 pub const Main = struct {
     func: u32,
-    /// Where an out-of-range `Int` returned by `main` is reported.
+    /// Where an out-of-range `Int` returned by `main`, or arguments it
+    /// cannot bind, are reported.
     status_span: Span,
 };
 
@@ -69,10 +94,28 @@ const phase_constants = 0;
 const phase_grouping = 1;
 const phase_purity = 2;
 
+/// A builtin operation an expression resolved to.
+pub const Builtin = enum { none, list_len, list_get, env_int };
+
+pub const EffectSet = std.EnumSet(ast.Effect);
+
+/// Where a proc's body requires effects: an operation that needs one, or a
+/// call to a proc whose effects it inherits.
+pub const EffectSite = union(enum) {
+    direct: struct { effect: ast.Effect, span: Span, message: []const u8 },
+    call: struct { callee: u32, span: Span },
+};
+
 pub const FuncInfo = struct {
     decl: *const ast.Func,
     params: []const Type,
     ret: Type,
+    /// The declared effect clause, an upper bound on `effects`.
+    declared: ?EffectSet = null,
+    /// What the body requires, callees included once `checkEffects` ran.
+    effects: EffectSet = .empty,
+    /// In source order, as violations are reported.
+    sites: std.ArrayList(EffectSite) = .empty,
     /// Every local binding the body declares, parameters first.
     locals: std.ArrayList(Type) = .empty,
     /// The globals the body names, in first-use order. XSH requires each
@@ -86,6 +129,8 @@ pub const Facts = struct {
     refs: []Ref,
     /// Index into `funcs` for each call expression.
     calls: []u32,
+    /// The builtin each method expression resolved to.
+    builtins: []Builtin,
     bindings: std.AutoHashMapUnmanaged(*const ast.Stmt, Ref) = .empty,
     func_index: std.AutoHashMapUnmanaged(*const ast.Func, u32) = .empty,
     funcs: []FuncInfo,
@@ -115,10 +160,12 @@ pub fn check(arena: std.mem.Allocator, source: Source, program: ast.Program, dia
             .types = try arena.alloc(Type, program.expr_count),
             .refs = try arena.alloc(Ref, program.expr_count),
             .calls = try arena.alloc(u32, program.expr_count),
+            .builtins = try arena.alloc(Builtin, program.expr_count),
             .funcs = &.{},
         },
     };
     @memset(c.facts.types, .poison);
+    @memset(c.facts.builtins, .none);
     try c.run(program);
     return c.facts;
 }
@@ -169,6 +216,8 @@ const Checker = struct {
     constants: std.ArrayList(Constant) = .empty,
     const_index: std.AutoHashMapUnmanaged(*const ast.Stmt, u32) = .empty,
     const_steps: u32 = 0,
+    /// The declared type an empty list literal about to be checked takes.
+    list_expected: ?Type = null,
     /// The block whose constants are being prepared, at its entry.
     hoisting: []const *const ast.Stmt = &.{},
     ctx: Context = .{ .kind = .entry, .func = null, .ret = .unit },
@@ -190,7 +239,13 @@ const Checker = struct {
             const params = try self.arena.alloc(Type, func.params.len);
             for (func.params, params) |param, *slot| slot.* = try self.resolveType(param.ty);
             const ret = if (func.ret) |r| try self.resolveType(r) else .unit;
-            try funcs.append(self.arena, .{ .decl = func, .params = params, .ret = ret });
+            var declared: ?EffectSet = null;
+            if (func.effects) |effects| {
+                var set: EffectSet = .empty;
+                for (effects) |effect| set.insert(effect);
+                declared = set;
+            }
+            try funcs.append(self.arena, .{ .decl = func, .params = params, .ret = ret, .declared = declared });
         }
         self.facts.funcs = funcs.items;
 
@@ -219,6 +274,56 @@ const Checker = struct {
             try self.checkStmt(stmt);
         }
         if (implicit_main) |index| try self.checkMain(index, program.stmts);
+        try self.checkEffects();
+    }
+
+    /// Solves every proc's effects over the call graph, then holds each
+    /// declared clause to what its callees require. A proc with a clause
+    /// promises that clause to its callers; one without has the inferred set.
+    fn checkEffects(self: *Checker) error{OutOfMemory}!void {
+        var changed = true;
+        while (changed) {
+            changed = false;
+            for (self.facts.funcs) |*info| {
+                for (info.sites.items) |site| {
+                    const call = switch (site) {
+                        .call => |call| call,
+                        .direct => continue,
+                    };
+                    const callee = self.facts.funcs[call.callee];
+                    const required = callee.declared orelse callee.effects;
+                    if (!required.subsetOf(info.effects)) {
+                        info.effects.setUnion(required);
+                        changed = true;
+                    }
+                }
+            }
+        }
+        for (self.facts.funcs) |info| {
+            const declared = info.declared orelse continue;
+            for (info.sites.items) |site| switch (site) {
+                .direct => |d| if (!allows(declared, d.effect)) try self.err("check.effect-violation", d.message, d.span, d.message),
+                .call => |call| {
+                    const callee = self.facts.funcs[call.callee];
+                    var required = (callee.declared orelse callee.effects).iterator();
+                    while (required.next()) |effect| {
+                        if (allows(declared, effect)) continue;
+                        const message = try self.diags.fmt("effect `{s}` required by `{s}` is not in caller's declared effects", .{ @tagName(effect), callee.decl.name });
+                        try self.err("check.effect-violation", message, call.span, message);
+                    }
+                },
+            };
+        }
+    }
+
+    /// Records that the current proc needs `effect`; `checkEffects` reports
+    /// `message` if its declared clause does not allow it. Top-level code
+    /// is unrestricted; pure functions are checked by their own rules.
+    fn requireEffect(self: *Checker, effect: ast.Effect, span: Span, message: []const u8) error{OutOfMemory}!void {
+        if (self.ctx.kind != .proc) return;
+        const info = &self.facts.funcs[self.ctx.func.?];
+        info.effects.insert(effect);
+        try info.sites.append(self.arena, .{ .direct = .{ .effect = effect, .span = span, .message = message } });
     }
 
     /// The `proc main` the script calls after its top-level statements:
@@ -333,10 +438,9 @@ const Checker = struct {
         if (t.args.len == 0) {
             for (simple) |entry| if (std.mem.eql(u8, t.name, entry[0])) return entry[1];
         }
-        if (std.mem.eql(u8, t.name, "List") and t.args.len == 1 and t.args[0].args.len == 0 and
-            std.mem.eql(u8, t.args[0].name, "Str"))
-        {
-            return .list_str;
+        if (std.mem.eql(u8, t.name, "List") and t.args.len == 1 and t.args[0].args.len == 0) {
+            if (std.mem.eql(u8, t.args[0].name, "Str")) return .list_str;
+            if (std.mem.eql(u8, t.args[0].name, "Int")) return .list_int;
         }
         if (isXshTypeName(t.name)) {
             try self.unsupported(t.span, "this type");
@@ -427,9 +531,13 @@ const Checker = struct {
             .expr => |e| try self.statementValue(e, try self.checkExpr(e)),
             .let => |l| {
                 if (l.constant) return self.checkConstant(stmt);
+                // A list literal takes its type from the annotation, so an
+                // empty one has a type.
+                const early: ?Type = if (l.ty != null and l.value.kind == .list) try self.resolveType(l.ty.?) else null;
+                self.list_expected = early;
                 var ty = try self.checkExpr(l.value);
                 if (l.ty) |annotation| {
-                    const declared = try self.resolveType(annotation);
+                    const declared = early orelse try self.resolveType(annotation);
                     try self.mismatch(l.value.span, declared, ty);
                     ty = declared;
                 }
@@ -440,6 +548,9 @@ const Checker = struct {
                 }
             },
             .assign => |a| {
+                if (a.value.kind == .list) {
+                    if (self.lookup(a.name)) |target| self.list_expected = target.ty;
+                }
                 const value_ty = try self.checkExpr(a.value);
                 const binding = self.lookup(a.name) orelse {
                     const message = try self.diags.fmt("unresolved name `{s}`", .{a.name});
@@ -452,7 +563,7 @@ const Checker = struct {
                 if (self.ctx.kind == .pure and binding.ref == .global) {
                     return self.unsupported(stmt.span, "assignment to a module binding from a pure function");
                 }
-                if (a.op != .set and !(binding.ty == .int or (a.op == .add and binding.ty == .str))) {
+                if (a.op != .set and !(binding.ty == .int or (a.op == .add and (binding.ty == .str or binding.ty.isList())))) {
                     return self.unsupported(stmt.span, "this compound assignment");
                 }
                 try self.mismatch(a.value.span, binding.ty, value_ty);
@@ -548,6 +659,10 @@ const Checker = struct {
                 const message = "a statement-position `Result[Unit]` propagates its failure, which requires a Result-returning context";
                 try self.err("check.try-context", message, stmt.span, message);
             }
+        }
+        if (cmd.kind == .run) {
+            try self.requireEffect(.process, stmt.span, "`run` requires the `process` effect");
+            try self.requireEffect(.@"error", stmt.span, "statement failure propagation requires the `error` effect");
         }
         for (cmd.words) |word| {
             if (word.bare_ident and cmd.kind != .run) {
@@ -717,7 +832,12 @@ const Checker = struct {
                 }
                 return if (try self.foldConstant(b.op, lhs, rhs)) |v| .{ .value = v } else invalid;
             },
-            .fstring, .if_expr => return outside,
+            .fstring, .if_expr, .method, .@"try" => return outside,
+            .list => return .{ .failed = .{
+                .span = e.span,
+                .message = "this constant form is not supported by zxsh yet",
+                .code = "zxsh.unsupported",
+            } },
             .call => |call| {
                 // A call to a declared function is outside the constant
                 // subset. Other callees, such as constructors, may be inside
@@ -846,6 +966,9 @@ const Checker = struct {
             },
             .binary => |b| return self.binaryType(e, b),
             .call => |call| return self.callType(e, call),
+            .list => |items| return self.listType(e, items),
+            .method => |m| return self.methodType(e, m, false),
+            .@"try" => |inner| return self.tryType(e, inner),
             .if_expr => |i| {
                 try self.condition(i.cond, "check.if-condition");
                 const then = try self.blockValue(i.then);
@@ -857,6 +980,93 @@ const Checker = struct {
                 return then;
             },
         }
+    }
+
+    fn listType(self: *Checker, e: *const ast.Expr, items: []const *ast.Expr) error{OutOfMemory}!Type {
+        const expected = self.list_expected;
+        self.list_expected = null;
+        if (items.len == 0) {
+            if (expected) |t| if (t.isList()) return t;
+            try self.unsupported(e.span, "an empty list without a declared type");
+            return .poison;
+        }
+        const first = try self.checkExpr(items[0]);
+        for (items[1..]) |item| try self.mismatch(item.span, first, try self.checkExpr(item));
+        if (first == .poison) return .poison;
+        return Type.listOf(first) orelse {
+            try self.unsupported(items[0].span, "a list of this type");
+            return .poison;
+        };
+    }
+
+    /// A method call, or a standard module function. `propagated` is true
+    /// under `?`, the only place zxsh accepts a `Result` yet.
+    fn methodType(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool) error{OutOfMemory}!Type {
+        if (m.receiver.kind == .name and self.lookup(m.receiver.kind.name) == null) {
+            return self.moduleCall(e, m, propagated);
+        }
+        try self.redundantParens(m.receiver, .unary);
+        const receiver = try self.checkOperand(m.receiver);
+        if (receiver.isList()) {
+            if (std.mem.eql(u8, m.name, "len") and m.args.len == 0 and !propagated) {
+                self.facts.builtins[e.id] = .list_len;
+                return .int;
+            }
+            if (std.mem.eql(u8, m.name, "get") and m.args.len == 1) {
+                try self.mismatch(m.args[0].span, .int, try self.checkExpr(m.args[0]));
+                if (!propagated) return self.resultValue(e);
+                self.facts.builtins[e.id] = .list_get;
+                return receiver.item();
+            }
+        }
+        for (m.args) |arg| _ = try self.checkExpr(arg);
+        if (receiver != .poison) try self.unsupported(e.span, "this method");
+        return .poison;
+    }
+
+    fn moduleCall(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool) error{OutOfMemory}!Type {
+        const module = m.receiver.kind.name;
+        if (std.mem.eql(u8, module, "env") and std.mem.eql(u8, m.name, "int") and (m.args.len == 1 or m.args.len == 2)) {
+            try self.mismatch(m.args[0].span, .str, try self.checkExpr(m.args[0]));
+            if (m.args.len == 2) try self.mismatch(m.args[1].span, .int, try self.checkExpr(m.args[1]));
+            if (self.ctx.kind == .pure) {
+                try self.diags.add(.{
+                    .phase = phase_purity,
+                    .code = "check.pure-effect",
+                    .message = "effectful module API is not allowed in pure functions",
+                    .span = e.span,
+                    .label = "effectful module API is not allowed in pure functions",
+                });
+            }
+            try self.requireEffect(.env, e.span, "`env.int` requires the `env` effect");
+            if (!propagated) return self.resultValue(e);
+            self.facts.builtins[e.id] = .env_int;
+            return .int;
+        }
+        for (m.args) |arg| _ = try self.checkExpr(arg);
+        const what = try self.diags.fmt("`{s}.{s}`", .{ module, m.name });
+        try self.unsupported(e.span, what);
+        return .poison;
+    }
+
+    fn resultValue(self: *Checker, e: *const ast.Expr) error{OutOfMemory}!Type {
+        try self.unsupported(e.span, "a `Result` value that is not propagated with `?`");
+        return .poison;
+    }
+
+    fn tryType(self: *Checker, e: *const ast.Expr, inner: *const ast.Expr) error{OutOfMemory}!Type {
+        if (inner.kind != .method) {
+            _ = try self.checkExpr(inner);
+            try self.unsupported(e.span, "`?` on this expression");
+            return .poison;
+        }
+        const ty = try self.methodType(inner, inner.kind.method, true);
+        self.facts.types[inner.id] = ty;
+        if (self.ctx.kind == .pure) {
+            try self.err("check.try-context", "`?` requires a Result-returning context", e.span, "`?` requires a Result-returning context");
+        }
+        try self.requireEffect(.@"error", e.span, "`?` requires the `error` effect");
+        return ty;
     }
 
     /// The value of a block in value position: its tail expression.
@@ -922,7 +1132,7 @@ const Checker = struct {
                 return .bool;
             },
             .eq, .ne => {
-                if (lhs == .list_str) {
+                if (lhs.isList()) {
                     try self.unsupported(b.lhs.span, "comparing lists");
                     return .poison;
                 }
@@ -938,6 +1148,10 @@ const Checker = struct {
                 return .bool;
             },
             .add => {
+                if (lhs.isList()) {
+                    try self.mismatch(b.rhs.span, lhs, rhs);
+                    return lhs;
+                }
                 if (lhs != .int and lhs != .str and lhs != .poison) {
                     try self.mismatch(b.lhs.span, .int, lhs);
                     return .poison;
@@ -983,6 +1197,9 @@ const Checker = struct {
         };
         const info = self.facts.funcs[index];
         self.facts.calls[e.id] = index;
+        if (self.ctx.kind == .proc and info.decl.kind == .proc) {
+            try self.facts.funcs[self.ctx.func.?].sites.append(self.arena, .{ .call = .{ .callee = index, .span = e.span } });
+        }
         if (self.ctx.kind == .pure and info.decl.kind == .proc) {
             try self.diags.add(.{
                 .phase = phase_purity,
@@ -1030,6 +1247,16 @@ const Checker = struct {
         });
     }
 };
+
+/// Whether a declared clause allows `effect`; `io` implies the host
+/// effects below it.
+fn allows(declared: EffectSet, effect: ast.Effect) bool {
+    if (declared.contains(effect)) return true;
+    return switch (effect) {
+        .fs, .net, .process, .env => declared.contains(.io),
+        .time, .io, .@"error" => false,
+    };
+}
 
 fn parensRequired(inner: *const ast.Expr, position: Checker.Position) bool {
     if (inner.kind == .if_expr) return position != .none;

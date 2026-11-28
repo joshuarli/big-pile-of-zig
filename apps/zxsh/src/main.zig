@@ -53,5 +53,6 @@ pub fn main(init: std.process.Init) !u8 {
         .err = &err.interface,
         .path = rest[0],
         .args = args,
+        .env = init.environ_map,
     });
 }

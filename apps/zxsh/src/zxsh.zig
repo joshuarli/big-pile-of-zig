@@ -22,6 +22,7 @@ pub const Options = struct {
     err: *std.Io.Writer,
     path: []const u8,
     args: []const []const u8,
+    env: *const std.process.Environ.Map,
 };
 
 pub const Prepared = union(enum) {
@@ -84,6 +85,7 @@ pub fn runScript(options: Options) !u8 {
                 .err = options.err,
                 .executable = executable,
                 .args = options.args,
+                .env = options.env,
                 .source = p.source,
             }, p.ir);
         },

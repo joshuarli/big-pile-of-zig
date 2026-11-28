@@ -7,9 +7,10 @@
 //!
 //! Verification proves nothing about values. What depends on them is checked
 //! when the instruction runs: arithmetic and `inc` overflow, division by
-//! zero, `list_get` indexes, `main_arity` counts, exit statuses, and whether
-//! a global's initializer has run before a function reads it. Every such
-//! instruction must carry a span to report its failure at.
+//! zero, `list_get` and `list_get_try` indexes, `env_int` names and values,
+//! `main_arity` counts, exit statuses, and whether a global's initializer
+//! has run before a function reads it. Every such instruction must carry a
+//! span to report its failure at; one that propagates an `Err` carries two.
 //!
 //! Malformed input of any shape is a `failed` result, never a panic: every
 //! table is bounds-checked before anything indexes it.
@@ -119,6 +120,11 @@ const Slots = struct {
         return self.p.slot_types[self.f.slots.start + slot];
     }
 
+    fn list(self: Slots, slot: u32) bool {
+        const t = self.typeOf(slot) orelse return false;
+        return t.isList();
+    }
+
     fn scalar(self: Slots, slot: u32) bool {
         const t = self.typeOf(slot) orelse return false;
         return t == .int or t == .bool or t == .str;
@@ -138,10 +144,13 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
     const pure = f.kind == .pure;
     if (inst.span != ir.none and inst.span >= p.spans.len) return "span index out of bounds";
     const needs_span = switch (inst.op) {
-        .add, .sub, .mul, .div, .rem, .neg, .inc, .call, .run, .assert, .type_error, .exit, .list_get, .load_global, .main_arity => true,
+        .add, .sub, .mul, .div, .rem, .neg, .inc, .call, .run, .assert, .type_error, .exit, .list_get, .load_global, .main_arity, .list_get_try, .env_int => true,
         else => false,
     };
     if (needs_span and inst.span == ir.none) return "a fallible instruction has no span";
+    if (inst.op == .list_get_try or inst.op == .env_int) {
+        if (inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "a propagating instruction lacks its pair of spans";
+    }
     switch (inst.op) {
         .const_int => if (!s.is(inst.a, .int) or inst.b >= p.ints.len) return "bad const_int",
         .const_str => if (!s.is(inst.a, .str) or inst.b >= p.strings.len) return "bad const_str",
@@ -227,8 +236,28 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
             if (f.kind != .entry) return "halt outside the entry function";
             if (inst.a != ir.none and (!s.is(inst.a, .int) or inst.span == ir.none)) return "bad halt status";
         },
-        .list_len => if (!s.is(inst.a, .int) or !s.is(inst.b, .list_str)) return "bad list_len",
-        .list_get => if (!s.is(inst.a, .str) or !s.is(inst.b, .list_str) or !s.is(inst.c, .int)) return "bad list_get",
+        .list_len => if (!s.is(inst.a, .int) or !s.list(inst.b)) return "bad list_len",
+        .list_get, .list_get_try => {
+            if (!s.list(inst.b) or !s.is(inst.a, s.typeOf(inst.b).?.item()) or !s.is(inst.c, .int)) return "bad list_get";
+        },
+        .list_new => {
+            if (!s.list(inst.a)) return "list_new into a non-list slot";
+            const items = operands(p, inst.b) orelse return "list_new operands out of bounds";
+            for (items) |item| if (!s.is(item, s.typeOf(inst.a).?.item())) return "list_new item of the wrong type";
+        },
+        .list_concat => {
+            if (!s.list(inst.a) or !s.is(inst.b, s.typeOf(inst.a).?) or !s.is(inst.c, s.typeOf(inst.a).?)) return "bad list_concat";
+        },
+        .list_extend => if (!s.list(inst.a) or !s.is(inst.b, s.typeOf(inst.a).?)) return "bad list_extend",
+        .list_extend_global => {
+            if (pure) return "a pure function writes a global";
+            if (inst.a >= p.global_types.len or !p.global_types[inst.a].isList() or !s.is(inst.b, p.global_types[inst.a])) return "bad list_extend_global";
+            if (!captured(p, f, inst.a)) return "a function accesses a global it does not capture";
+        },
+        .env_int => {
+            if (pure) return "a pure function reads the environment";
+            if (!s.is(inst.a, .int) or !s.is(inst.b, .str) or !s.is(inst.c, .int)) return "bad env_int";
+        },
         .main_arity => {
             if (f.kind != .entry) return "main_arity outside the entry function";
             if (!s.is(inst.a, .list_str)) return "bad main_arity";
@@ -249,7 +278,7 @@ fn captured(p: ir.Program, f: ir.Function, g: u32) bool {
 fn reads(p: ir.Program, inst: ir.Inst, buffer: *[3]u32) []const u32 {
     return switch (inst.op) {
         .const_int, .const_str, .const_bool, .load_global, .jump, .type_error => &.{},
-        .copy, .neg, .not, .display, .inc => blk: {
+        .copy, .neg, .not, .display, .inc, .list_extend_global => blk: {
             buffer[0] = inst.b;
             break :blk buffer[0..1];
         },
@@ -257,7 +286,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[3]u32) []const u32 {
             buffer[0] = inst.b;
             break :blk buffer[0..1];
         },
-        .add, .sub, .mul, .div, .rem, .concat, .eq, .ne, .lt, .le, .gt, .ge => blk: {
+        .add, .sub, .mul, .div, .rem, .concat, .eq, .ne, .lt, .le, .gt, .ge, .list_concat, .list_get_try, .env_int => blk: {
             buffer[0] = inst.b;
             buffer[1] = inst.c;
             break :blk buffer[0..2];
@@ -271,6 +300,12 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[3]u32) []const u32 {
             buffer[1] = inst.c;
             break :blk buffer[0..2];
         },
+        .list_extend => blk: {
+            buffer[0] = inst.a;
+            buffer[1] = inst.b;
+            break :blk buffer[0..2];
+        },
+        .list_new => operands(p, inst.b).?,
         .ret, .halt => blk: {
             if (inst.a == ir.none) break :blk &.{};
             buffer[0] = inst.a;
@@ -298,7 +333,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[3]u32) []const u32 {
 
 fn writes(inst: ir.Inst) ?u32 {
     return switch (inst.op) {
-        .const_int, .const_str, .const_bool, .copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .eq, .ne, .lt, .le, .gt, .ge, .display, .list_len, .list_get, .inc => inst.a,
+        .const_int, .const_str, .const_bool, .copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .eq, .ne, .lt, .le, .gt, .ge, .display, .list_len, .list_get, .inc, .list_get_try, .list_new, .list_concat, .env_int => inst.a,
         .call => if (inst.a == ir.none) null else inst.a,
         else => null,
     };

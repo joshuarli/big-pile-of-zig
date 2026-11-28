@@ -40,7 +40,18 @@ with an error anywhere has no effects at all.
 5. `eval.zig` runs only verified IR. It decodes without re-checking and
    keeps frames on one value stack, with XSH's limit of 100,000 open calls.
 
-## Supported subset (Z1)
+## Values
+
+The program (IR, source, string pool) lives as long as the script. Runtime
+strings and lists are reference-counted on the host allocator and released
+when the last slot holding them is overwritten, when their frame returns,
+and when the run ends, however it ends. A list is copied only when it is
+changed while something else holds it, so a list held once grows in place.
+On `list-append-scaling.xsh` at the target, allocation traffic is about 207
+bytes per appended item (26,844, 217,551 and 1,700,783 bytes for 128, 1,024
+and 8,192 items) and nothing is live at the end.
+
+## Supported subset
 
 - Statements: `let`, `var`, `const`, the discard `let _ =`, assignment and
   `+= -= *= /= %=`, `if`/`else if`/`else`, `while`, `for NAME in args`,
@@ -55,7 +66,18 @@ with an error anywhere has no effects at all.
 - Commands: `print` and `eprint` with words built from bare text, quoted
   strings, `$name`, `${expr}`, typed arguments `(expr)`, `f"..."` and
   unspaced calls; `run` with the same words, which asserts success.
-- Types: `Int`, `Bool`, `Str`, `Unit`, and `List[Str]` for `args`.
+- Types: `Int`, `Bool`, `Str`, `Unit`, `List[Str]` and `List[Int]`.
+- Lists: literals (an empty one takes its declared type), `+`, `+=`,
+  `.len()` and `.get(index)?`. Lists are values: changing one never changes
+  an alias of it.
+- Results: `env.int(name)` and `env.int(name, fallback)`, and `list.get`,
+  only under postfix `?`, which propagates an `Err` to the script. An `Err`
+  or failed command or assertion that leaves a call whose result is used
+  is reported with XSH's `runtime.error` header.
+- Effect clauses on `proc`, with inference over the call graph: `run`
+  needs `process` and `error`, `?` needs `error`, `env.int` needs `env`,
+  `io` implies the host effects, and a clause bounds the body and its
+  callees.
 - The final top-level `Int` value is the exit status.
 - Constants: `const` initializers over `Int`, `Bool` and `Str` literals,
   other constants, unary and binary operators. They are prepared while
@@ -82,8 +104,6 @@ unsupported, not unresolved.
 ## Differences from XSH
 
 - Everything outside the subset above is unsupported.
-- Strings created while a script runs live until it exits; there is no
-  value ownership yet, so a long loop that builds strings grows memory.
 - `run` inherits the script's stdin, stdout and stderr and keeps the child
   in the script's own process group, so a terminal interrupt reaches both;
   capture, timeouts and pipelines are unsupported.
@@ -99,8 +119,11 @@ unsupported, not unresolved.
   overflow) failing at run time in programs the verifier accepts; a
   function that accesses a global it does not capture; whole-program
   rejection before a print and a `run`; reporting every syntax error; and
-  refusing unsupported syntax. `src/verify.zig` states which properties
-  verification proves and which execution checks.
+  refusing unsupported syntax; and, with a counting allocator, linear
+  append traffic, release on overwrite, return, alias drop, scope exit and
+  failure, and bounded peaks for strings a loop overwrites.
+  `src/verify.zig` states which properties verification proves and which
+  execution checks.
 - `./zig build zxsh-parity` runs `scripts/zxsh-parity.py`: negative
   controls, then the selection, then the sweep. Each interpreter runs in a
   fresh directory with a sanitized environment, in its own session, under a

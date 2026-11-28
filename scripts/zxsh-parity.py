@@ -48,8 +48,8 @@ execution class (default `native`), such as `linux-arm64-container`.
 verdict is known in advance. Each must produce it, and the reference compared
 with itself must match.
 
-Ctrl-C kills the running case's process group, removes the run directory and
-exits by SIGINT. Exit status: 0 when every case matched, 1 when any did not,
+Ctrl-C or SIGTERM kills the running case's process group, removes the run
+directory and exits by that signal. Exit status: 0 when every case matched, 1 when any did not,
 2 for a usage or setup error.
 
 example: python3 -I scripts/zxsh-parity.py --candidate apps/zxsh/zig-out/bin/zxsh
@@ -873,14 +873,24 @@ def main() -> int:
         shutil.rmtree(run_dir, ignore_errors=True)
 
 
+class Terminated(BaseException):
+    """SIGTERM, raised where the runner is so cleanup runs as for Ctrl-C."""
+
+
+def on_sigterm(signum, frame) -> None:
+    raise Terminated()
+
+
 def cli() -> int:
+    signal.signal(signal.SIGTERM, on_sigterm)
     try:
         return main()
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, Terminated) as stopped:
+        signum = signal.SIGINT if isinstance(stopped, KeyboardInterrupt) else signal.SIGTERM
         print('zxsh-parity: interrupted; no result recorded', file=sys.stderr)
-        signal.signal(signal.SIGINT, signal.SIG_DFL)
-        os.kill(os.getpid(), signal.SIGINT)
-        return 130
+        signal.signal(signum, signal.SIG_DFL)
+        os.kill(os.getpid(), signum)
+        return 128 + signum
 
 
 if __name__ == '__main__':

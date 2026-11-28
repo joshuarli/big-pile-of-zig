@@ -1,5 +1,14 @@
 //! Executes a verified indexed program. Decoding trusts the invariants
 //! `verify` established; nothing here re-checks operand ranges or types.
+//!
+//! Lifetimes: the program (IR, source, string pool) lives as long as the
+//! script, and the evaluator never allocates in it except to report the
+//! failure that ends a run. Runtime strings and lists are reference-counted
+//! on the host allocator: a value is released when the last slot holding it
+//! is overwritten, when its frame returns, and when the run ends, however it
+//! ends. A list is copied only when it is changed while something else holds
+//! it, so an alias keeps its contents and a list held once grows in place.
+//! Temporary buffers are freed by the instruction that made them.
 
 const std = @import("std");
 const process = @import("process");
@@ -21,14 +30,95 @@ pub const Host = struct {
     /// The interpreter's own path, reported in every runtime failure.
     executable: []const u8,
     args: []const []const u8,
+    env: *const std.process.Environ.Map,
     source: Source,
+    /// Receives the run's allocation accounting when set.
+    stats: ?*Stats = null,
 };
 
+/// What the evaluator allocated through the host allocator: values, frames,
+/// globals and temporaries. A child process's own spawn allocations are not
+/// counted. `allocated_bytes` counts a resized block at its new size.
+pub const Stats = struct {
+    allocations: u64 = 0,
+    reallocations: u64 = 0,
+    frees: u64 = 0,
+    allocated_bytes: u64 = 0,
+    live_bytes: u64 = 0,
+    peak_live_bytes: u64 = 0,
+};
+
+const Counting = struct {
+    child: std.mem.Allocator,
+    stats: Stats = .{},
+
+    fn allocator(self: *Counting) std.mem.Allocator {
+        return .{ .ptr = self, .vtable = &.{ .alloc = alloc, .resize = resize, .remap = remap, .free = free } };
+    }
+
+    fn grew(self: *Counting, old_len: usize, new_len: usize) void {
+        if (old_len == 0) self.stats.allocations += 1 else self.stats.reallocations += 1;
+        self.stats.allocated_bytes += new_len;
+        self.stats.live_bytes = self.stats.live_bytes - old_len + new_len;
+        self.stats.peak_live_bytes = @max(self.stats.peak_live_bytes, self.stats.live_bytes);
+    }
+
+    fn alloc(ctx: *anyopaque, len: usize, alignment: std.mem.Alignment, ret_addr: usize) ?[*]u8 {
+        const self: *Counting = @ptrCast(@alignCast(ctx));
+        const memory = self.child.rawAlloc(len, alignment, ret_addr) orelse return null;
+        self.grew(0, len);
+        return memory;
+    }
+
+    fn resize(ctx: *anyopaque, memory: []u8, alignment: std.mem.Alignment, new_len: usize, ret_addr: usize) bool {
+        const self: *Counting = @ptrCast(@alignCast(ctx));
+        if (!self.child.rawResize(memory, alignment, new_len, ret_addr)) return false;
+        self.grew(memory.len, new_len);
+        return true;
+    }
+
+    fn remap(ctx: *anyopaque, memory: []u8, alignment: std.mem.Alignment, new_len: usize, ret_addr: usize) ?[*]u8 {
+        const self: *Counting = @ptrCast(@alignCast(ctx));
+        const moved = self.child.rawRemap(memory, alignment, new_len, ret_addr) orelse return null;
+        self.grew(memory.len, new_len);
+        return moved;
+    }
+
+    fn free(ctx: *anyopaque, memory: []u8, alignment: std.mem.Alignment, ret_addr: usize) void {
+        const self: *Counting = @ptrCast(@alignCast(ctx));
+        self.child.rawFree(memory, alignment, ret_addr);
+        self.stats.frees += 1;
+        self.stats.live_bytes -= memory.len;
+    }
+};
+
+const StrObj = struct {
+    refs: u32,
+    bytes: []u8,
+};
+
+const Str = struct {
+    bytes: []const u8,
+    /// The owner of `bytes`, or null for program and host data, which
+    /// outlive the run.
+    obj: ?*StrObj,
+
+    const empty: Str = .{ .bytes = "", .obj = null };
+};
+
+const ListObj = struct {
+    refs: u32,
+    items: std.ArrayList(Slot),
+};
+
+/// A slot's type is fixed by the program, so the evaluator always knows
+/// which member is live and whether it holds a reference.
 const Slot = union {
     int: i64,
     boolean: bool,
-    str: []const u8,
-    list: []const []const u8,
+    str: Str,
+    /// Null until the slot is first written.
+    list: ?*ListObj,
 };
 
 const Frame = struct {
@@ -36,7 +126,9 @@ const Frame = struct {
     /// Offset of this frame's slots in the machine's value stack.
     base: u32,
     pc: u32,
-    /// Caller slot receiving the return value, or `ir.none`.
+    /// Caller slot receiving the return value, or `ir.none`. A failure that
+    /// unwinds through a call with a result slot is reported with a
+    /// `runtime.error` header, as XSH reports it.
     ret_slot: u32,
     /// Span index of the call that created this frame.
     call_span: u32,
@@ -49,10 +141,13 @@ const Failure = union(enum) {
     assertion: struct { info: u32, span: u32 },
     command: struct { kind: Command, argv: []const []const u8, span: u32 },
     stack_overflow: struct { span: u32, callee: u32 },
-    /// A function read a global whose initializer has not run.
+    /// A call found a global it captures uninitialized.
     uninitialized: struct { global: u32, span: u32 },
     index: struct { index: i64, span: u32 },
     main_arity: struct { span: u32 },
+    /// An `Err` propagated with `?` to the script. `span` is where it arose;
+    /// `span + 1` is the `?`.
+    propagated: struct { kind: []const u8, message: []const u8, span: u32 },
 
     const Command = union(enum) {
         exited: u32,
@@ -66,9 +161,12 @@ pub const Error = error{ OutOfMemory, WriteFailed };
 
 /// Runs the program and returns the script's exit status.
 pub fn run(arena: std.mem.Allocator, host: Host, p: ir.Program) Error!u8 {
-    var m: Machine = .{ .arena = arena, .host = host, .p = p };
-    defer m.frames.deinit(host.gpa);
-    defer m.stack.deinit(host.gpa);
+    var counting: Counting = .{ .child = host.gpa };
+    var m: Machine = .{ .arena = arena, .heap = counting.allocator(), .host = host, .p = p };
+    defer if (host.stats) |stats| {
+        stats.* = counting.stats;
+    };
+    defer m.deinit();
     const status = m.execute() catch |err| switch (err) {
         error.Failed => {
             try m.report();
@@ -83,6 +181,7 @@ pub fn run(arena: std.mem.Allocator, host: Host, p: ir.Program) Error!u8 {
 
 const Machine = struct {
     arena: std.mem.Allocator,
+    heap: std.mem.Allocator,
     host: Host,
     p: ir.Program,
     globals: []Slot = &.{},
@@ -92,15 +191,139 @@ const Machine = struct {
     stack: std.ArrayList(Slot) = .empty,
     failure: ?Failure = null,
 
+    /// Releases every value still held, by any frame or global.
+    fn deinit(self: *Machine) void {
+        while (self.frames.items.len != 0) self.popFrame();
+        for (self.globals, 0..) |g, i| self.release(self.p.global_types[i], g);
+        self.heap.free(self.globals);
+        self.heap.free(self.initialized);
+        self.frames.deinit(self.heap);
+        self.stack.deinit(self.heap);
+        self.* = undefined;
+    }
+
+    // Values ------------------------------------------------------------
+
+    fn emptySlot(t: ir.Type) Slot {
+        return switch (t) {
+            .unit, .int => .{ .int = 0 },
+            .bool => .{ .boolean = false },
+            .str => .{ .str = Str.empty },
+            .list_str, .list_int => .{ .list = null },
+        };
+    }
+
+    /// `v` with one more reference, for a second slot to hold.
+    fn share(t: ir.Type, v: Slot) Slot {
+        switch (t) {
+            .str => if (v.str.obj) |o| {
+                o.refs += 1;
+            },
+            .list_str, .list_int => if (v.list) |l| {
+                l.refs += 1;
+            },
+            .unit, .int, .bool => {},
+        }
+        return v;
+    }
+
+    fn release(self: *Machine, t: ir.Type, v: Slot) void {
+        switch (t) {
+            .str => if (v.str.obj) |o| {
+                o.refs -= 1;
+                if (o.refs == 0) {
+                    self.heap.free(o.bytes);
+                    self.heap.destroy(o);
+                }
+            },
+            .list_str, .list_int => if (v.list) |l| {
+                l.refs -= 1;
+                if (l.refs == 0) {
+                    for (l.items.items) |item| self.release(t.item(), item);
+                    l.items.deinit(self.heap);
+                    self.heap.destroy(l);
+                }
+            },
+            .unit, .int, .bool => {},
+        }
+    }
+
+    /// Moves `v`, whose reference the caller owns, into `dst`.
+    fn store(self: *Machine, dst: *Slot, t: ir.Type, v: Slot) void {
+        const old = dst.*;
+        dst.* = v;
+        self.release(t, old);
+    }
+
+    /// A new string owning `bytes`, which were allocated on the heap.
+    fn ownStr(self: *Machine, bytes: []u8) Error!Slot {
+        errdefer self.heap.free(bytes);
+        const obj = try self.heap.create(StrObj);
+        obj.* = .{ .refs = 1, .bytes = bytes };
+        return .{ .str = .{ .bytes = bytes, .obj = obj } };
+    }
+
+    /// A new list holding one more reference to each of `parts`' items, in
+    /// order, with room for `spare` more.
+    fn newList(self: *Machine, item: ir.Type, parts: []const []const Slot, spare: usize) Error!*ListObj {
+        var total: usize = spare;
+        for (parts) |part| total += part.len;
+        const l = try self.heap.create(ListObj);
+        errdefer self.heap.destroy(l);
+        l.* = .{ .refs = 1, .items = try .initCapacity(self.heap, total) };
+        for (parts) |part| {
+            for (part) |v| l.items.appendAssumeCapacity(share(item, v));
+        }
+        return l;
+    }
+
+    /// Appends `other`'s first `count` items to the list in `dst`, copying
+    /// that list first if anything else holds it.
+    fn extend(self: *Machine, dst: *Slot, t: ir.Type, other: *ListObj, count: usize) Error!void {
+        var target = dst.list.?;
+        if (target.refs > 1) {
+            const copy = try self.newList(t.item(), &.{target.items.items}, count);
+            target.refs -= 1;
+            dst.* = .{ .list = copy };
+            target = copy;
+        }
+        try target.items.ensureUnusedCapacity(self.heap, count);
+        // `other` may be `target` itself; its first `count` items stay put.
+        for (0..count) |i| target.items.appendAssumeCapacity(share(t.item(), other.items.items[i]));
+    }
+
+    fn argsList(self: *Machine) Error!Slot {
+        const l = try self.heap.create(ListObj);
+        errdefer self.heap.destroy(l);
+        l.* = .{ .refs = 1, .items = try .initCapacity(self.heap, self.host.args.len) };
+        for (self.host.args) |arg| l.items.appendAssumeCapacity(.{ .str = .{ .bytes = arg, .obj = null } });
+        return .{ .list = l };
+    }
+
+    // Frames ------------------------------------------------------------
+
     fn newFrame(self: *Machine, func: u32, ret_slot: u32, call_span: u32) Error!void {
         const f = self.p.functions[func];
         const base: u32 = @intCast(self.stack.items.len);
-        _ = try self.stack.addManyAsSlice(self.host.gpa, f.slots.len);
-        try self.frames.append(self.host.gpa, .{ .func = func, .base = base, .pc = 0, .ret_slot = ret_slot, .call_span = call_span });
+        const slots = try self.stack.addManyAsSlice(self.heap, f.slots.len);
+        for (slots, self.p.slot_types[f.slots.start..][0..f.slots.len]) |*slot, t| slot.* = emptySlot(t);
+        try self.frames.append(self.heap, .{ .func = func, .base = base, .pc = 0, .ret_slot = ret_slot, .call_span = call_span });
+    }
+
+    fn popFrame(self: *Machine) void {
+        const frame = self.frames.pop().?;
+        const f = self.p.functions[frame.func];
+        for (self.slotsOf(frame), self.p.slot_types[f.slots.start..][0..f.slots.len]) |slot, t| self.release(t, slot);
+        self.stack.shrinkRetainingCapacity(frame.base);
     }
 
     fn slotsOf(self: *Machine, frame: Frame) []Slot {
         return self.stack.items[frame.base..][0..self.p.functions[frame.func].slots.len];
+    }
+
+    fn slotType(self: *Machine, frame: Frame, slot: u32) ir.Type {
+        const f = self.p.functions[frame.func];
+        return self.p.slot_types[f.slots.start + slot];
     }
 
     fn fail(self: *Machine, failure: Failure) error{Failed} {
@@ -108,11 +331,18 @@ const Machine = struct {
         return error.Failed;
     }
 
+    fn propagate(self: *Machine, kind: []const u8, message: []const u8, span: u32) error{Failed} {
+        return self.fail(.{ .propagated = .{ .kind = kind, .message = message, .span = span } });
+    }
+
+    // Execution ---------------------------------------------------------
+
     fn execute(self: *Machine) (Error || error{Failed})!u8 {
-        self.globals = try self.arena.alloc(Slot, self.p.global_types.len);
-        self.initialized = try self.arena.alloc(bool, self.p.global_types.len);
+        self.globals = try self.heap.alloc(Slot, self.p.global_types.len);
+        for (self.globals, self.p.global_types) |*g, t| g.* = emptySlot(t);
+        self.initialized = try self.heap.alloc(bool, self.p.global_types.len);
         @memset(self.initialized, false);
-        self.globals[0] = .{ .list = self.host.args };
+        self.globals[0] = try self.argsList();
         self.initialized[0] = true;
         try self.newFrame(0, ir.none, ir.none);
         while (true) {
@@ -123,17 +353,22 @@ const Machine = struct {
             const s = self.slotsOf(frame.*);
             switch (inst.op) {
                 .const_int => s[inst.a] = .{ .int = self.p.ints[inst.b] },
-                .const_str => s[inst.a] = .{ .str = self.p.strings[inst.b] },
+                .const_str => self.store(&s[inst.a], .str, .{ .str = .{ .bytes = self.p.strings[inst.b], .obj = null } }),
                 .const_bool => s[inst.a] = .{ .boolean = inst.b == 1 },
-                .copy => s[inst.a] = s[inst.b],
+                .copy => {
+                    const t = self.slotType(frame.*, inst.a);
+                    self.store(&s[inst.a], t, share(t, s[inst.b]));
+                },
                 .load_global => {
                     // Calls check their captures, so this holds unless the
                     // entry reads a global out of order.
                     if (!self.initialized[inst.b]) return self.fail(.{ .uninitialized = .{ .global = inst.b, .span = inst.span } });
-                    s[inst.a] = self.globals[inst.b];
+                    const t = self.p.global_types[inst.b];
+                    self.store(&s[inst.a], t, share(t, self.globals[inst.b]));
                 },
                 .store_global => {
-                    self.globals[inst.a] = s[inst.b];
+                    const t = self.p.global_types[inst.a];
+                    self.store(&self.globals[inst.a], t, share(t, s[inst.b]));
                     self.initialized[inst.a] = true;
                 },
                 .add, .sub, .mul, .div, .rem => {
@@ -158,7 +393,10 @@ const Machine = struct {
                     return self.fail(.{ .arithmetic = .{ .kind = .overflow, .span = inst.span } }) },
                 .inc => s[inst.a] = .{ .int = std.math.add(i64, s[inst.b].int, 1) catch
                     return self.fail(.{ .arithmetic = .{ .kind = .overflow, .span = inst.span } }) },
-                .concat => s[inst.a] = .{ .str = try std.mem.concat(self.arena, u8, &.{ s[inst.b].str, s[inst.c].str }) },
+                .concat => {
+                    const joined = try std.mem.concat(self.heap, u8, &.{ s[inst.b].str.bytes, s[inst.c].str.bytes });
+                    self.store(&s[inst.a], .str, try self.ownStr(joined));
+                },
                 .not => s[inst.a] = .{ .boolean = !s[inst.b].boolean },
                 .eq, .ne => {
                     const same = self.equal(frame.*, inst.b, inst.c);
@@ -174,36 +412,48 @@ const Machine = struct {
                         else => unreachable,
                     } };
                 },
-                .display => s[inst.a] = .{ .str = try self.display(frame.*, inst.b) },
+                .display => {
+                    const shown: Slot = switch (self.slotType(frame.*, inst.b)) {
+                        .int => try self.ownStr(try std.fmt.allocPrint(self.heap, "{d}", .{s[inst.b].int})),
+                        .bool => .{ .str = .{ .bytes = if (s[inst.b].boolean) "true" else "false", .obj = null } },
+                        .str => share(.str, s[inst.b]),
+                        .unit, .list_str, .list_int => unreachable,
+                    };
+                    self.store(&s[inst.a], .str, shown);
+                },
                 .jump => frame.pc = inst.a,
                 .branch => frame.pc = if (s[inst.a].boolean) inst.b else inst.c,
                 .call => {
                     if (self.frames.items.len - 1 >= max_call_depth) {
                         return self.fail(.{ .stack_overflow = .{ .span = inst.span, .callee = inst.b } });
                     }
-                    const callee_info = self.p.functions[inst.b];
-                    for (self.p.captures[callee_info.captures.start..][0..callee_info.captures.len]) |g| {
+                    const callee = self.p.functions[inst.b];
+                    for (self.p.captures[callee.captures.start..][0..callee.captures.len]) |g| {
                         if (!self.initialized[g]) return self.fail(.{ .uninitialized = .{ .global = g, .span = inst.span } });
                     }
                     const caller = frame.*;
                     try self.newFrame(inst.b, inst.a, inst.span);
-                    const callee = self.frames.items[self.frames.items.len - 1];
                     const from = self.slotsOf(caller);
-                    const to = self.slotsOf(callee);
-                    for (self.operands(inst.c), 0..) |arg, i| to[i] = from[arg];
+                    const to = self.slotsOf(self.frames.items[self.frames.items.len - 1]);
+                    for (self.operands(inst.c), 0..) |arg, i| {
+                        to[i] = share(self.p.slot_types[callee.slots.start + i], from[arg]);
+                    }
                 },
                 .ret => {
-                    const finished = self.frames.pop().?;
-                    const value = if (inst.a != ir.none) self.slotsOf(finished)[inst.a] else undefined;
-                    self.stack.shrinkRetainingCapacity(finished.base);
-                    const caller = self.frames.items[self.frames.items.len - 1];
-                    if (finished.ret_slot != ir.none) self.slotsOf(caller)[finished.ret_slot] = value;
+                    const finished = frame.*;
+                    const ret = self.p.functions[finished.func].ret;
+                    const value = if (inst.a != ir.none) share(ret, s[inst.a]) else undefined;
+                    self.popFrame();
+                    if (finished.ret_slot != ir.none) {
+                        const caller = self.frames.items[self.frames.items.len - 1];
+                        self.store(&self.slotsOf(caller)[finished.ret_slot], ret, value);
+                    }
                 },
                 .print => {
                     const w = if (inst.a == 0) self.host.out else self.host.err;
                     for (self.operands(inst.b), 0..) |arg, i| {
                         if (i != 0) try w.writeByte(' ');
-                        try w.writeAll(s[arg].str);
+                        try w.writeAll(s[arg].str.bytes);
                     }
                     try w.writeByte('\n');
                 },
@@ -215,16 +465,55 @@ const Machine = struct {
                     if (inst.a == ir.none) return 0;
                     return self.exitStatus(s[inst.a].int, "runtime.exit-status", inst.span);
                 },
-                .list_len => s[inst.a] = .{ .int = @intCast(s[inst.b].list.len) },
-                .list_get => {
-                    const list = s[inst.b].list;
+                .list_len => s[inst.a] = .{ .int = @intCast(s[inst.b].list.?.items.items.len) },
+                .list_get, .list_get_try => {
+                    const items = s[inst.b].list.?.items.items;
                     const index = s[inst.c].int;
-                    if (index < 0 or index >= list.len) return self.fail(.{ .index = .{ .index = index, .span = inst.span } });
-                    s[inst.a] = .{ .str = list[@intCast(index)] };
+                    if (index < 0 or index >= items.len) {
+                        if (inst.op == .list_get) return self.fail(.{ .index = .{ .index = index, .span = inst.span } });
+                        const message = try std.fmt.allocPrint(self.arena, "list index {d} is out of bounds", .{index});
+                        return self.propagate("index-out-of-bounds", message, inst.span);
+                    }
+                    const t = self.slotType(frame.*, inst.a);
+                    self.store(&s[inst.a], t, share(t, items[@intCast(index)]));
                 },
-                .main_arity => if (s[inst.a].list.len != inst.b) return self.fail(.{ .main_arity = .{ .span = inst.span } }),
+                .list_new => {
+                    const t = self.slotType(frame.*, inst.a);
+                    const items = self.operands(inst.b);
+                    const l = try self.newList(t.item(), &.{}, items.len);
+                    for (items) |op| l.items.appendAssumeCapacity(share(t.item(), s[op]));
+                    self.store(&s[inst.a], t, .{ .list = l });
+                },
+                .list_concat => {
+                    const t = self.slotType(frame.*, inst.a);
+                    const l = try self.newList(t.item(), &.{ s[inst.b].list.?.items.items, s[inst.c].list.?.items.items }, 0);
+                    self.store(&s[inst.a], t, .{ .list = l });
+                },
+                .list_extend => {
+                    const other = s[inst.b].list.?;
+                    try self.extend(&s[inst.a], self.slotType(frame.*, inst.a), other, other.items.items.len);
+                },
+                .list_extend_global => {
+                    if (!self.initialized[inst.a]) return self.fail(.{ .uninitialized = .{ .global = inst.a, .span = frame.call_span } });
+                    const other = s[inst.b].list.?;
+                    try self.extend(&self.globals[inst.a], self.p.global_types[inst.a], other, other.items.items.len);
+                },
+                .env_int => s[inst.a] = .{ .int = try self.envInt(s[inst.b].str.bytes, s[inst.c].int, inst.span) },
+                .main_arity => if (s[inst.a].list.?.items.items.len != inst.b) return self.fail(.{ .main_arity = .{ .span = inst.span } }),
             }
         }
+    }
+
+    /// `env.int(name, fallback)`, as XSH reads it: an unset name gives the
+    /// fallback; a set value is trimmed of Unicode whitespace and must be a
+    /// decimal `Int` with an optional sign.
+    fn envInt(self: *Machine, name: []const u8, fallback: i64, span: u32) error{Failed}!i64 {
+        if (name.len == 0 or std.mem.indexOfAny(u8, name, "\x00=") != null) {
+            return self.propagate("env-name", "environment names cannot be empty or contain NUL or `=`", span);
+        }
+        const value = self.host.env.get(name) orelse return fallback;
+        if (!std.unicode.utf8ValidateSlice(value)) return self.propagate("invalid-utf8", "environment value is not valid UTF-8", span);
+        return parseDecimal(trimWhitespace(value)) orelse self.propagate("env-int", "environment value is not an integer", span);
     }
 
     fn exitStatus(self: *Machine, status: i64, code: []const u8, span: u32) error{Failed}!u8 {
@@ -237,18 +526,13 @@ const Machine = struct {
         return self.p.extra[index + 1 ..][0..count];
     }
 
-    fn slotType(self: *Machine, frame: Frame, slot: u32) ir.Type {
-        const f = self.p.functions[frame.func];
-        return self.p.slot_types[f.slots.start + slot];
-    }
-
     fn equal(self: *Machine, frame: Frame, a: u32, b: u32) bool {
         const s = self.slotsOf(frame);
         return switch (self.slotType(frame, a)) {
             .int => s[a].int == s[b].int,
             .bool => s[a].boolean == s[b].boolean,
-            .str => std.mem.eql(u8, s[a].str, s[b].str),
-            .unit, .list_str => unreachable,
+            .str => std.mem.eql(u8, s[a].str.bytes, s[b].str.bytes),
+            .unit, .list_str, .list_int => unreachable,
         };
     }
 
@@ -256,28 +540,24 @@ const Machine = struct {
         const s = self.slotsOf(frame);
         return switch (self.slotType(frame, a)) {
             .int => std.math.order(s[a].int, s[b].int),
-            .str => std.mem.order(u8, s[a].str, s[b].str),
+            .str => std.mem.order(u8, s[a].str.bytes, s[b].str.bytes),
             else => unreachable,
-        };
-    }
-
-    fn display(self: *Machine, frame: Frame, slot: u32) Error![]const u8 {
-        const v = self.slotsOf(frame)[slot];
-        return switch (self.slotType(frame, slot)) {
-            .int => std.fmt.allocPrint(self.arena, "{d}", .{v.int}),
-            .bool => if (v.boolean) "true" else "false",
-            .str => v.str,
-            .unit, .list_str => unreachable,
         };
     }
 
     /// The value as an assertion report shows it: strings quoted.
     fn debug(self: *Machine, frame: Frame, slot: u32) Error![]const u8 {
-        if (self.slotType(frame, slot) != .str) return self.display(frame, slot);
+        const v = self.slotsOf(frame)[slot];
+        switch (self.slotType(frame, slot)) {
+            .int => return std.fmt.allocPrint(self.arena, "{d}", .{v.int}),
+            .bool => return if (v.boolean) "true" else "false",
+            .str => {},
+            .unit, .list_str, .list_int => unreachable,
+        }
         var out: std.Io.Writer.Allocating = .init(self.arena);
         const w = &out.writer;
         try w.writeByte('"');
-        for (self.slotsOf(frame)[slot].str) |c| switch (c) {
+        for (v.str.bytes) |c| switch (c) {
             '"' => try w.writeAll("\\\""),
             '\\' => try w.writeAll("\\\\"),
             '\n' => try w.writeAll("\\n"),
@@ -291,8 +571,9 @@ const Machine = struct {
 
     fn runCommand(self: *Machine, s: []const Slot, inst: ir.Inst) (Error || error{Failed})!void {
         const args = self.operands(inst.a);
-        const argv = try self.arena.alloc([]const u8, args.len);
-        for (args, argv) |slot, *arg| arg.* = s[slot].str;
+        const argv = try self.heap.alloc([]const u8, args.len);
+        defer self.heap.free(argv);
+        for (args, argv) |slot, *arg| arg.* = s[slot].str.bytes;
         try self.host.out.flush();
         try self.host.err.flush();
         var child = process.Child.spawn(self.host.gpa, self.host.io, .{
@@ -303,21 +584,21 @@ const Machine = struct {
             // The child stays in the script's process group, so a terminal
             // interrupt reaches both instead of orphaning the child.
             .process_group = .inherited,
-        }) catch |err| return self.fail(.{ .command = .{
-            .kind = if (err == error.FileNotFound) .not_found else .{ .spawn = err },
-            .argv = argv,
-            .span = inst.span,
-        } });
+        }) catch |err| return self.commandFailed(if (err == error.FileNotFound) .not_found else .{ .spawn = err }, argv, inst.span);
         defer child.deinit(self.host.io);
-        const term = (child.wait(self.host.io, .none) catch |err| return self.fail(.{ .command = .{
-            .kind = .{ .spawn = err },
-            .argv = argv,
-            .span = inst.span,
-        } })) orelse unreachable;
+        const term = (child.wait(self.host.io, .none) catch |err| return self.commandFailed(.{ .spawn = err }, argv, inst.span)) orelse unreachable;
         switch (term) {
-            .exited => |code| if (code != 0) return self.fail(.{ .command = .{ .kind = .{ .exited = code }, .argv = argv, .span = inst.span } }),
-            .signal, .stopped => |signal| return self.fail(.{ .command = .{ .kind = .{ .signal = signal }, .argv = argv, .span = inst.span } }),
+            .exited => |code| if (code != 0) return self.commandFailed(.{ .exited = code }, argv, inst.span),
+            .signal, .stopped => |signal| return self.commandFailed(.{ .signal = signal }, argv, inst.span),
         }
+    }
+
+    /// Records a command failure. Its argv outlives the run's temporaries
+    /// because the report reads it.
+    fn commandFailed(self: *Machine, kind: Failure.Command, argv: []const []const u8, span: u32) (Error || error{Failed}) {
+        const kept = try self.arena.alloc([]const u8, argv.len);
+        for (argv, kept) |arg, *k| k.* = try self.arena.dupe(u8, arg);
+        return self.fail(.{ .command = .{ .kind = kind, .argv = kept, .span = span } });
     }
 
     fn report(self: *Machine) Error!void {
@@ -326,6 +607,12 @@ const Machine = struct {
         try out.flush();
         const source = self.host.source;
         const failure = self.failure.?;
+        // A failure that unwinds through a call whose result was wanted
+        // ends that call as a runtime error; XSH then reports it with a
+        // `runtime.error` header before the traceback.
+        const crossed = for (self.frames.items[1..]) |frame| {
+            if (frame.ret_slot != ir.none) break true;
+        } else false;
         var call_path = false;
         var span: u32 = undefined;
         switch (failure) {
@@ -348,6 +635,19 @@ const Machine = struct {
                 try w.print("err: type-error: {s}\n", .{message});
                 span = t.span;
             },
+            .stack_overflow => |o| {
+                var text: std.Io.Writer.Allocating = .init(self.arena);
+                try text.writer.print("more than {d} calls are open; the innermost are ", .{max_call_depth});
+                const open = self.frames.items[1..];
+                for (open[open.len - @min(open.len, overflow_path_calls) ..]) |frame| {
+                    try text.writer.print("{s} -> ", .{self.p.functions[frame.func].name});
+                }
+                try text.writer.writeAll(self.p.functions[o.callee].name);
+                const message = text.written();
+                try diag.render(w, source, .{ .code = "runtime.error", .message = message, .span = self.p.spans[o.span], .label = "" });
+                try w.print("err: stack-overflow: {s}\n", .{message});
+                span = o.span;
+            },
             .uninitialized => |u| {
                 const message = try std.fmt.allocPrint(self.arena, "unknown captured name `{s}`", .{self.p.global_names[u.global]});
                 try diag.render(w, source, .{ .code = "runtime.error", .message = message, .span = self.p.spans[u.span], .label = "" });
@@ -365,63 +665,53 @@ const Machine = struct {
                 try w.print("err: compact-unsupported-main: {s}\n", .{message});
                 span = m.span;
             },
-            .stack_overflow => |o| {
-                var text: std.Io.Writer.Allocating = .init(self.arena);
-                try text.writer.print("more than {d} calls are open; the innermost are ", .{max_call_depth});
-                const open = self.frames.items[1..];
-                for (open[open.len - @min(open.len, overflow_path_calls) ..]) |frame| {
-                    try text.writer.print("{s} -> ", .{self.p.functions[frame.func].name});
-                }
-                try text.writer.writeAll(self.p.functions[o.callee].name);
-                const message = text.written();
-                try diag.render(w, source, .{ .code = "runtime.error", .message = message, .span = self.p.spans[o.span], .label = "" });
-                try w.print("err: stack-overflow: {s}\n", .{message});
-                span = o.span;
-            },
             .assertion => |a| {
-                const info = self.p.assertions[a.info];
-                const frame = self.frames.items[self.frames.items.len - 1];
-                const text = self.p.strings[info.text];
-                try w.print("err: AssertionError.Failed: assertion failed: {s}", .{text[0..scalarPrefix(text, 512)]});
-                if (info.message != ir.none) {
-                    try w.print(": {s}", .{self.slotsOf(frame)[info.message].str});
-                } else if (info.left == ir.none) {
-                    try w.writeAll(": evaluated to false");
+                const body = try self.assertionBody(a.info);
+                if (crossed) {
+                    try w.print("err[runtime.error]: {s}", .{body});
+                    try diag.excerpt(w, source, self.p.spans[a.span], "");
                 }
-                try w.writeByte('\n');
-                if (info.left != ir.none) {
-                    try w.print("left: {s}\nright: {s}\n", .{ try self.debug(frame, info.left), try self.debug(frame, info.right) });
-                    if (self.slotType(frame, info.left) == .str) {
-                        const left = self.slotsOf(frame)[info.left].str;
-                        const right = self.slotsOf(frame)[info.right].str;
-                        if (!std.mem.eql(u8, left, right) and left.len <= 4096 and right.len <= 4096 and
-                            (std.mem.indexOfScalar(u8, left, '\n') != null or std.mem.indexOfScalar(u8, right, '\n') != null))
-                        {
-                            try w.writeAll("diff:\n");
-                            try textdiff.write(self.arena, w, left, right);
-                            try w.writeByte('\n');
-                        }
-                    }
-                }
+                try w.print("err: AssertionError.Failed: {s}", .{body});
                 span = a.span;
                 call_path = true;
             },
             .command => |c| {
                 const name = c.argv[0];
+                var details: std.Io.Writer.Allocating = .init(self.arena);
+                const cwd = std.process.currentPathAlloc(self.host.io, self.arena) catch "";
+                try details.writer.print("cwd: {s}\nargv: ", .{cwd});
+                for (c.argv, 0..) |arg, i| {
+                    if (i != 0) try details.writer.writeByte(' ');
+                    try writeQuoted(&details.writer, arg);
+                }
+                try details.writer.writeByte('\n');
+                if (crossed) {
+                    switch (c.kind) {
+                        .exited => |code| try w.print("err[runtime.error]: `{s}` exited with status {d}\n", .{ name, code }),
+                        .signal => |signal| try w.print("err[runtime.error]: `{s}` was terminated by signal {d}\n", .{ name, signal }),
+                        .not_found => try w.print("err[runtime.error]: `{s}` failed to execute: executable not found\n", .{name}),
+                        .spawn => |err| try w.print("err[runtime.error]: `{s}` failed to execute: {s}\n", .{ name, @errorName(err) }),
+                    }
+                    try w.writeAll(details.written());
+                    try diag.excerpt(w, source, self.p.spans[c.span], "");
+                }
                 switch (c.kind) {
                     .exited => |code| try w.print("err: `{s}` exited {d}\n", .{ name, code }),
                     .signal => |signal| try w.print("err: signal: `{s}` was terminated by signal {d}\n", .{ name, signal }),
                     .not_found => try w.print("err: not-found: `{s}` failed to execute: executable not found\n", .{name}),
                     .spawn => |err| try w.print("err: spawn: `{s}` failed to execute: {s}\n", .{ name, @errorName(err) }),
                 }
-                const cwd = std.process.currentPathAlloc(self.host.io, self.arena) catch "";
-                try w.print("cwd: {s}\nargv: ", .{cwd});
-                for (c.argv, 0..) |arg, i| {
-                    if (i != 0) try w.writeByte(' ');
-                    try writeQuoted(w, arg);
-                }
-                try w.writeByte('\n');
+                try w.writeAll(details.written());
                 span = c.span;
+                call_path = true;
+            },
+            .propagated => |e| {
+                if (crossed) {
+                    try w.print("err[runtime.error]: {s}\n", .{e.message});
+                    try diag.excerpt(w, source, self.p.spans[e.span], "");
+                }
+                try w.print("err: {s}: {s}\n", .{ e.kind, e.message });
+                span = e.span + 1;
                 call_path = true;
             },
         }
@@ -442,7 +732,82 @@ const Machine = struct {
         }
         try w.flush();
     }
+
+    /// An assertion failure after its `AssertionError.Failed: ` prefix: the
+    /// condition, then the compared values and their diff.
+    fn assertionBody(self: *Machine, index: u32) Error![]const u8 {
+        const info = self.p.assertions[index];
+        const frame = self.frames.items[self.frames.items.len - 1];
+        const text = self.p.strings[info.text];
+        var body: std.Io.Writer.Allocating = .init(self.arena);
+        const w = &body.writer;
+        try w.print("assertion failed: {s}", .{text[0..scalarPrefix(text, 512)]});
+        if (info.message != ir.none) {
+            try w.print(": {s}", .{self.slotsOf(frame)[info.message].str.bytes});
+        } else if (info.left == ir.none) {
+            try w.writeAll(": evaluated to false");
+        }
+        try w.writeByte('\n');
+        if (info.left != ir.none) {
+            try w.print("left: {s}\nright: {s}\n", .{ try self.debug(frame, info.left), try self.debug(frame, info.right) });
+            if (self.slotType(frame, info.left) == .str) {
+                const left = self.slotsOf(frame)[info.left].str.bytes;
+                const right = self.slotsOf(frame)[info.right].str.bytes;
+                if (!std.mem.eql(u8, left, right) and left.len <= 4096 and right.len <= 4096 and
+                    (std.mem.indexOfScalar(u8, left, '\n') != null or std.mem.indexOfScalar(u8, right, '\n') != null))
+                {
+                    try w.writeAll("diff:\n");
+                    try textdiff.write(self.arena, w, left, right);
+                    try w.writeByte('\n');
+                }
+            }
+        }
+        return body.written();
+    }
 };
+
+/// A decimal `Int` as Rust's `i64::from_str` reads it: an optional sign,
+/// then one or more ASCII digits, nothing else.
+fn parseDecimal(text: []const u8) ?i64 {
+    var digits = text;
+    var negative = false;
+    if (digits.len != 0 and (digits[0] == '+' or digits[0] == '-')) {
+        negative = digits[0] == '-';
+        digits = digits[1..];
+    }
+    if (digits.len == 0) return null;
+    var value: i64 = 0;
+    for (digits) |c| {
+        if (c < '0' or c > '9') return null;
+        value = std.math.mul(i64, value, 10) catch return null;
+        const digit: i64 = c - '0';
+        value = (if (negative) std.math.sub(i64, value, digit) else std.math.add(i64, value, digit)) catch return null;
+    }
+    return value;
+}
+
+/// `text` without leading and trailing Unicode `White_Space`, as Rust's
+/// `str::trim` removes it. `text` is valid UTF-8.
+fn trimWhitespace(text: []const u8) []const u8 {
+    var start: ?usize = null;
+    var end: usize = 0;
+    var it = std.unicode.Utf8View.initUnchecked(text).iterator();
+    while (true) {
+        const at = it.i;
+        const c = it.nextCodepoint() orelse break;
+        if (isWhiteSpace(c)) continue;
+        if (start == null) start = at;
+        end = it.i;
+    }
+    return if (start) |first| text[first..end] else text[0..0];
+}
+
+fn isWhiteSpace(c: u21) bool {
+    return switch (c) {
+        0x09...0x0D, 0x20, 0x85, 0xA0, 0x1680, 0x2000...0x200A, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000 => true,
+        else => false,
+    };
+}
 
 /// The byte length of the first `limit` Unicode scalars of `text`.
 fn scalarPrefix(text: []const u8, limit: usize) usize {

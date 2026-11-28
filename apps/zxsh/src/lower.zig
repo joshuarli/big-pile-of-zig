@@ -48,6 +48,7 @@ fn irType(t: check.Type) ir.Type {
         .bool => .bool,
         .str => .str,
         .list_str => .list_str,
+        .list_int => .list_int,
         .poison => unreachable,
     };
 }
@@ -122,7 +123,9 @@ const Lowerer = struct {
     fn callMain(self: *Lowerer, main: check.Main) Error!void {
         const info = self.facts.funcs[main.func];
         const args = try self.read(.{ .global = check.args_global }, .{ .start = 0, .end = 0 });
-        try self.emit(.{ .op = .main_arity, .a = args, .b = @intCast(info.params.len), .span = try self.span(info.decl.span) });
+        // XSH locates a failure to bind the arguments where it locates an
+        // out-of-range status: at the script's first statement.
+        try self.emit(.{ .op = .main_arity, .a = args, .b = @intCast(info.params.len), .span = try self.span(main.status_span) });
         var operands: std.ArrayList(u32) = .empty;
         for (0..info.params.len) |i| {
             const index = try self.temp(.int);
@@ -190,6 +193,14 @@ const Lowerer = struct {
     fn span(self: *Lowerer, s: Span) Error!u32 {
         const index: u32 = @intCast(self.spans.items.len);
         try self.spans.append(self.arena, s);
+        return index;
+    }
+
+    /// Two consecutive spans, for an instruction that reports both where a
+    /// call failed and the `?` that propagated it.
+    fn spanPair(self: *Lowerer, origin: Span, at: Span) Error!u32 {
+        const index = try self.span(origin);
+        _ = try self.span(at);
         return index;
     }
 
@@ -285,6 +296,13 @@ const Lowerer = struct {
                 const ref = self.facts.bindings.get(s).?;
                 const value = try self.expr(a.value);
                 if (a.op == .set) return self.write(ref, value);
+                if (self.typeOf(a.value).isList()) {
+                    return switch (ref) {
+                        .local => |slot| self.emit(.{ .op = .list_extend, .a = slot, .b = value }),
+                        .global => |g| self.emit(.{ .op = .list_extend_global, .a = g, .b = value }),
+                        .constant => unreachable,
+                    };
+                }
                 const current = try self.read(ref, a.name_span);
                 const t = self.slots.items[current];
                 if (t == .str) {
@@ -323,7 +341,10 @@ const Lowerer = struct {
                 loop.breaks.deinit(self.arena);
             },
             .@"for" => |f| {
-                const list_slot = try self.expr(f.iterable);
+                // The loop iterates the list as it was when the loop began,
+                // so it holds its own reference.
+                const list_slot = try self.temp(self.typeOf(f.iterable));
+                try self.copyInto(list_slot, try self.expr(f.iterable));
                 const index = try self.temp(.int);
                 const zero = try self.ints.addOne(self.arena);
                 zero.* = 0;
@@ -517,6 +538,45 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .call, .a = dst, .b = index + 1, .c = try self.list(args.items), .span = try self.span(e.span) });
                 return dst;
             },
+            .list => |items| {
+                var operands: std.ArrayList(u32) = .empty;
+                for (items) |item| try operands.append(self.arena, try self.expr(item));
+                const dst = try self.temp(self.typeOf(e));
+                try self.emit(.{ .op = .list_new, .a = dst, .b = try self.list(operands.items) });
+                return dst;
+            },
+            .method => |m| {
+                // Only `len` is a method outside `?`; the checker refused
+                // every other form.
+                const receiver = try self.expr(m.receiver);
+                const dst = try self.temp(.int);
+                try self.emit(.{ .op = .list_len, .a = dst, .b = receiver });
+                return dst;
+            },
+            .@"try" => |inner| {
+                const m = inner.kind.method;
+                const spans = try self.spanPair(inner.span, e.span);
+                const dst = try self.temp(self.typeOf(e));
+                switch (self.facts.builtins[inner.id]) {
+                    .list_get => {
+                        const receiver = try self.expr(m.receiver);
+                        const index = try self.expr(m.args[0]);
+                        try self.emit(.{ .op = .list_get_try, .a = dst, .b = receiver, .c = index, .span = spans });
+                    },
+                    .env_int => {
+                        const name = try self.expr(m.args[0]);
+                        const fallback = if (m.args.len == 2) try self.expr(m.args[1]) else blk: {
+                            const zero = try self.temp(.int);
+                            try self.ints.append(self.arena, 0);
+                            try self.emit(.{ .op = .const_int, .a = zero, .b = @intCast(self.ints.items.len - 1) });
+                            break :blk zero;
+                        };
+                        try self.emit(.{ .op = .env_int, .a = dst, .b = name, .c = fallback, .span = spans });
+                    },
+                    .none, .list_len => unreachable,
+                }
+                return dst;
+            },
             .if_expr => |i| {
                 const dst = try self.temp(self.typeOf(e));
                 const cond = try self.expr(i.cond);
@@ -607,6 +667,10 @@ const Lowerer = struct {
         const slot = try self.temp(t);
         if (t == .str) {
             try self.emit(.{ .op = .concat, .a = slot, .b = lhs, .c = rhs });
+            return slot;
+        }
+        if (t.isList()) {
+            try self.emit(.{ .op = .list_concat, .a = slot, .b = lhs, .c = rhs });
             return slot;
         }
         const op: ir.Op = switch (b.op) {

@@ -11,6 +11,25 @@ pub const Type = enum(u8) {
     bool,
     str,
     list_str,
+    list_int,
+
+    pub fn isList(t: Type) bool {
+        return t == .list_str or t == .list_int;
+    }
+
+    /// The type of a list's items.
+    pub fn item(t: Type) Type {
+        return switch (t) {
+            .list_str => .str,
+            .list_int => .int,
+            else => unreachable,
+        };
+    }
+
+    /// Whether values of this type are runtime-owned and reference-counted.
+    pub fn isHeap(t: Type) bool {
+        return t == .str or t.isList();
+    }
 };
 
 pub const none: u32 = std.math.maxInt(u32);
@@ -77,8 +96,27 @@ pub const Op = enum(u8) {
     halt,
     /// a = dst (Int), b = list
     list_len,
-    /// a = dst (Str), b = list, c = index (Int)
+    /// a = dst (item), b = list, c = index (Int). Fails on an index outside
+    /// the list, which lowering never produces.
     list_get,
+    /// `list.get(index)?`: as `list_get`, but an index outside the list is
+    /// an `Err` propagated to the script, located at `span` (the call) and
+    /// `span + 1` (the `?`).
+    list_get_try,
+    /// a = dst (list), b = extra index (count, item slots)
+    list_new,
+    /// a = dst, b = lhs, c = rhs; one list type
+    list_concat,
+    /// a = list slot, read and written; b = list of the same type, whose
+    /// items are appended. Appends in place when nothing else holds the
+    /// list, and copies it first otherwise.
+    list_extend,
+    /// a = global, b = list slot: `list_extend` on a global
+    list_extend_global,
+    /// `env.int(name, fallback)?`: a = dst (Int), b = name (Str),
+    /// c = fallback (Int). Its errors propagate as `list_get_try`'s do,
+    /// with the same pair of spans.
+    env_int,
     /// a = dst (Int), b = src (Int): dst = src + 1, used for loop counters;
     /// fails on overflow
     inc,

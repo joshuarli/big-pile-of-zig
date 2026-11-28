@@ -319,12 +319,25 @@ recorded.
 | --- | --- |
 | BPOZ-102 check, lower, verify and execute a first instruction set | BPOZ-100, BPOZ-101 |
 
-**Z2 — language and ownership.** Status: open. Filed from the Z1 corpus sweep,
-which ranks the first unsupported construct in each refused unchanged XSH file.
-Tickets are independent; each closes when the files it unblocks pass unchanged
-through `./zig build zxsh-parity`.
+**Z2 — language and ownership.** Status: open. BPOZ-107 through BPOZ-113 are
+parent goals filed from the Z1 corpus sweep, which ranks the first unsupported
+construct in each refused unchanged XSH file. They share one value
+representation, checker facts, IR and verifier, so they are not worked as
+independent implementations: each advances through the slices below, and
+each stays open until all of its own acceptance criteria hold. A slice is
+driven by one unchanged XSH program, with the later blockers in that program
+counted when it is chosen; the first-unsupported histogram is a hint, not
+the plan.
 
-| Ticket | After |
+| Slice | Consumer | Advances | After |
+| --- | --- | --- | --- |
+| BPOZ-114 owned values, `List[Int]`, `env.int`, `?`, effect clauses | `tests/fixtures/runtime/list-append-scaling.xsh` | BPOZ-107, BPOZ-108, BPOZ-110, BPOZ-111 | BPOZ-102 |
+| BPOZ-115 optionals, unions, `null`, `is`, indexing, field access | the row reading in `examples/sqlite-settings.xsh` | BPOZ-107, BPOZ-108, BPOZ-109 | BPOZ-114 |
+| BPOZ-116 `Path` values and `cli main` | the entry of `examples/sqlite-settings.xsh` | BPOZ-111 | BPOZ-114 |
+| BPOZ-117 statement `Result` calls, named arguments, target-typed variants, `fail` | the transaction calls in `examples/sqlite-settings.xsh` | BPOZ-108, BPOZ-110, BPOZ-111 | BPOZ-115 |
+| BPOZ-118 `with` scopes and the `sqlite` module | `examples/sqlite-settings.xsh` | BPOZ-113, BPOZ-104 | BPOZ-115, BPOZ-116, BPOZ-117 |
+
+| Parent | After |
 | --- | --- |
 | BPOZ-107 collection values | BPOZ-102 |
 | BPOZ-108 methods, field access and postfix operators | BPOZ-102 |
@@ -333,6 +346,10 @@ through `./zig build zxsh-parity`.
 | BPOZ-111 effect lists, inference and parameter forms | BPOZ-102 |
 | BPOZ-112 modules | BPOZ-102 |
 | BPOZ-113 managed resources and cleanup | BPOZ-102 |
+
+`core/true` is not an easy first command: it imports `core/lib/gnu.xsh`, and
+the whole module closure must check unchanged. A command is chosen from its
+real dependency closure.
 
 **Z3–Z7.** File each milestone's tickets when the previous gate closes, from
 the target inventory and what the earlier slices taught. Integration gaps

@@ -93,6 +93,12 @@ pub const Expr = struct {
         call: struct { callee: []const u8, callee_span: Span, args: []const *Expr },
         if_expr: struct { cond: *Expr, then: *Block, otherwise: *Block },
         paren: *Expr,
+        list: []const *Expr,
+        /// `receiver.name(args)`: a method, or a module function when the
+        /// receiver names a standard module.
+        method: struct { receiver: *Expr, name: []const u8, name_span: Span, args: []const *Expr },
+        /// Postfix `?`.
+        @"try": *Expr,
     };
 };
 
@@ -129,12 +135,25 @@ pub const Param = struct {
 
 pub const FuncKind = enum { pure, proc };
 
+/// XSH's effects, in the order its diagnostics list them.
+pub const Effect = enum {
+    fs,
+    net,
+    process,
+    env,
+    time,
+    io,
+    @"error",
+};
+
 pub const Func = struct {
     kind: FuncKind,
     name: []const u8,
     name_span: Span,
     params: []const Param,
     ret: ?*TypeExpr,
+    /// The declared effect clause, `null` when there is none.
+    effects: ?[]const Effect,
     body: *Block,
     span: Span,
 };

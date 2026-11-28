@@ -56,23 +56,28 @@ pub const List = struct {
 };
 
 pub fn render(w: *std.Io.Writer, source: Source, d: Diagnostic) std.Io.Writer.Error!void {
-    const pos = source.position(d.span.start);
     try w.print("err[{s}]: {s}\n", .{ d.code, d.message });
+    try excerpt(w, source, d.span, d.label);
+    if (d.note) |note| try w.print("note: {s}\n", .{note});
+    if (d.help) |help| try w.print("help: {s}\n", .{help});
+}
+
+/// The location, source line and marker that follow a diagnostic's header.
+pub fn excerpt(w: *std.Io.Writer, source: Source, span: Span, label: []const u8) std.Io.Writer.Error!void {
+    const pos = source.position(span.start);
     try w.print("  {s}:{d}:{d}\n", .{ source.path, pos.line, pos.column });
-    const line_index = source.lineIndex(d.span.start);
+    const line_index = source.lineIndex(span.start);
     const line = source.lineText(line_index);
     try w.print("  {s}\n", .{line});
     const line_start = source.line_starts[line_index];
     const line_end = line_start + line.len;
-    const marked_end = @max(@min(d.span.end, @as(u32, @intCast(line_end))), d.span.start);
-    const width = @max(scalarCount(source.text[d.span.start..marked_end]), 1);
+    const marked_end = @max(@min(span.end, @as(u32, @intCast(line_end))), span.start);
+    const width = @max(scalarCount(source.text[span.start..marked_end]), 1);
     try w.writeAll("  ");
     try w.splatByteAll(' ', pos.column - 1);
     try w.splatByteAll('^', width);
-    if (d.label.len != 0) try w.print(" {s}", .{d.label});
+    if (label.len != 0) try w.print(" {s}", .{label});
     try w.writeByte('\n');
-    if (d.note) |note| try w.print("note: {s}\n", .{note});
-    if (d.help) |help| try w.print("help: {s}\n", .{help});
 }
 
 pub fn renderAll(w: *std.Io.Writer, source: Source, list: []const Diagnostic) std.Io.Writer.Error!void {

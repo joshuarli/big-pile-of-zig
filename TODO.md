@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 114
+Next: 120
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -128,6 +128,60 @@ Next: 114
 - **Recommendation:** Model managed resources so aliases share identity and close or cursor state, and cleanup runs in XSH's order on every exit. Accept with the ownership tests and the cleanup-order witness through the paired runner.
 - **Fix with:** reference-parity
 - **Effort:** L
+
+### BPOZ-114 · P2 · Z2.1: zxsh cannot run list-append-scaling.xsh: no owned values, List[Int], env.int, ? or effect clauses
+
+- **Area:** XSH campaign Z2
+- **Where:** apps/zxsh/src; XSH tests/fixtures/runtime/list-append-scaling.xsh
+- **Problem:** The first consumer gate needs proc main, an effect clause, env.int with ? propagation, an owned List[Int] grown with +=, len and get. Z1 strings lived in the script arena, so repeated collection versions would grow without bound.
+- **Recommendation:** Reference-counted runtime strings and lists with copy-on-write on shared lists, List[Int] literals, + and +=, len and get under ?, env.int, effect clauses with inference, through check, IR, verification and execution. Accept when the unchanged fixture matches Rust at several sizes and boundary values through the paired runner and unit tests show linear append traffic and nothing live after any run.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-115 · P2 · Z2.2: zxsh has no optional or union values, null, is narrowing, indexing or field access
+
+- **Area:** XSH campaign Z2
+- **Where:** apps/zxsh/src; XSH docs/SPEC.md 4.5, 4.6, 4.12, 5.4, 6.6; examples/sqlite-settings.xsh
+- **Problem:** SQLite rows are List[List[Union[Int, Float, Str, Bytes]?]] read through a record field (settings.rows), row[0] indexing, `!= null` and `is Str` narrowing. None of these is representable: the value model has only scalars and lists of Int or Str.
+- **Recommendation:** Generalize the IR type table beyond the fixed enum (nested lists, optionals, unions, anonymous records), then add null, T?, Union with `is`, indexing, iteration over any list, and field access on records, keeping the reference-counted value model. Accept with the unchanged XSH snippets and tests that exercise them through the paired runner.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-116 · P2 · Z2.3: zxsh has no Path values or cli main
+
+- **Area:** XSH campaign Z2
+- **Where:** apps/zxsh/src; XSH docs/SPEC.md 3.2, 4.4; examples/sqlite-settings.xsh
+- **Problem:** `cli main(database = p"settings.sqlite")` needs Path values, p-string literals, defaults and generated option parsing and help; `proc main(...argv: List[Str])` rest parameters are also refused.
+- **Recommendation:** Add Path values and literals, parameter defaults and rest parameters, and cli main's single-entry parsing, help and usage errors before any top-level statement runs. Accept with the cli fixtures and snippets at the target through the paired runner.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-117 · P2 · Z2.4: zxsh lacks statement Result calls, named arguments, target-typed variants and fail
+
+- **Area:** XSH campaign Z2
+- **Where:** apps/zxsh/src; XSH docs/SPEC.md 5.5, 6.3, 8.1, 8.3, 8.8
+- **Problem:** A Result outside ? is refused, so db.begin(mode: .Immediate) and db.commit() as statements, named arguments, `.Variant` read against an expected enum and `fail` cannot be expressed.
+- **Recommendation:** Represent Result values in the IR and verifier, propagate statement-position Results, and add named arguments, target-typed enum variants and fail, with XSH's diagnostics. Accept with the unchanged error and call tests that exercise them through the paired runner.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-118 · P2 · Z2.5: zxsh cannot run examples/sqlite-settings.xsh: no with scopes or sqlite module
+
+- **Area:** XSH campaign Z2
+- **Where:** apps/zxsh/src; libs/sqlite; XSH examples/sqlite-settings.xsh, docs/SPEC.md 4.11, 10.4, 15 SQLite
+- **Problem:** The practical SQLite consumer needs a managed SqliteDb with `with` scope release, transactions, execute and query results, and its errors, through the zxsh adapter that BPOZ-104 specifies.
+- **Recommendation:** Add managed resources whose aliases share identity and close state, with XSH's cleanup order, and the part of the BPOZ-104 adapter over libs/sqlite the example uses, with transaction, result, alias and cleanup tests. Accept when the unchanged example matches Rust through the paired runner, database file included.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-119 · P2 · zxsh does not relay SIGTERM to a running command or clean up on cancellation
+
+- **Area:** XSH campaign Z3
+- **Where:** apps/zxsh/src/eval.zig runCommand; XSH docs/SPEC.md 12.1-12.3
+- **Problem:** runCommand waits on its child with no signal owner. SIGTERM delivered to the zxsh process alone ends it while the `run` child, in the same process group, keeps running; XSH's cancellation and exit-status rules are not implemented. Found by the standards review of 6a3f294f.
+- **Recommendation:** Probe the oracle's behavior for SIGTERM and SIGINT during `run` (delivery to the process versus its group, the child's fate, the exit status), then give the evaluator one signal owner that cancels and reaps the child and exits as XSH does, with paired-runner witnesses.
+- **Fix with:** reference-parity
+- **Effort:** M
 
 ### BPOZ-15 · P3 · Archive-based consumer route with URL and hash is unverified
 
