@@ -7,6 +7,8 @@ pub const TypeExpr = struct {
     name: []const u8,
     span: Span,
     args: []const *TypeExpr,
+    /// Written `T?`.
+    optional: bool = false,
 };
 
 pub const UnaryOp = enum { neg, not };
@@ -25,6 +27,8 @@ pub const BinaryOp = enum {
     ge,
     @"and",
     @"or",
+    /// `??`
+    fallback,
 
     pub fn text(op: BinaryOp) []const u8 {
         return switch (op) {
@@ -41,13 +45,14 @@ pub const BinaryOp = enum {
             .ge => ">=",
             .@"and" => "and",
             .@"or" => "or",
+            .fallback => "??",
         };
     }
 
     /// Binding strength, loosest first.
     pub fn level(op: BinaryOp) u8 {
         return switch (op) {
-            .@"or" => 1,
+            .@"or", .fallback => 1,
             .@"and" => 2,
             .eq, .ne => 3,
             .lt, .le, .gt, .ge => 4,
@@ -67,7 +72,13 @@ pub const BinaryOp = enum {
         return op == .eq or op == .ne;
     }
 
+    /// The operators that must be grouped explicitly when mixed.
     pub fn isLogical(op: BinaryOp) bool {
+        return op == .@"and" or op == .@"or" or op == .fallback;
+    }
+
+    /// `and` and `or`, which take and give `Bool`.
+    pub fn isBoolean(op: BinaryOp) bool {
         return op == .@"and" or op == .@"or";
     }
 };
@@ -85,6 +96,7 @@ pub const Expr = struct {
     pub const Kind = union(enum) {
         int: i64,
         string: []const u8,
+        null,
         boolean: bool,
         fstring: []const FPart,
         name: []const u8,
@@ -99,6 +111,7 @@ pub const Expr = struct {
         method: struct { receiver: *Expr, name: []const u8, name_span: Span, args: []const *Expr },
         /// Postfix `?`.
         @"try": *Expr,
+        index: struct { target: *Expr, index: *Expr },
     };
 };
 

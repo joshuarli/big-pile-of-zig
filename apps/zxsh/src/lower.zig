@@ -27,6 +27,7 @@ pub fn lower(arena: std.mem.Allocator, source: Source, program: ast.Program, fac
     const globals = try arena.alloc(ir.Type, facts.globals.items.len);
     for (facts.globals.items, globals) |t, *g| g.* = irType(t);
     return .{
+        .types = facts.table.descs.items,
         .functions = l.functions.items,
         .code = l.code.items,
         .slot_types = l.slot_types.items,
@@ -42,15 +43,8 @@ pub fn lower(arena: std.mem.Allocator, source: Source, program: ast.Program, fac
 }
 
 fn irType(t: check.Type) ir.Type {
-    return switch (t) {
-        .unit => .unit,
-        .int => .int,
-        .bool => .bool,
-        .str => .str,
-        .list_str => .list_str,
-        .list_int => .list_int,
-        .poison => unreachable,
-    };
+    std.debug.assert(t != .poison);
+    return t;
 }
 
 const Loop = struct {
@@ -246,6 +240,11 @@ const Lowerer = struct {
                 return slot;
             },
             .constant => |index| return switch (self.facts.constants.items[index]) {
+                .null => blk: {
+                    const slot = try self.temp(.null);
+                    try self.emit(.{ .op = .const_null, .a = slot });
+                    break :blk slot;
+                },
                 .int => |v| blk: {
                     const slot = try self.temp(.int);
                     try self.ints.append(self.arena, v);
@@ -296,7 +295,7 @@ const Lowerer = struct {
                 const ref = self.facts.bindings.get(s).?;
                 const value = try self.expr(a.value);
                 if (a.op == .set) return self.write(ref, value);
-                if (self.typeOf(a.value).isList()) {
+                if (self.facts.table.isList(self.typeOf(a.value))) {
                     return switch (ref) {
                         .local => |slot| self.emit(.{ .op = .list_extend, .a = slot, .b = value }),
                         .global => |g| self.emit(.{ .op = .list_extend_global, .a = g, .b = value }),
@@ -511,7 +510,31 @@ const Lowerer = struct {
                 }
                 return result orelse self.constStr("");
             },
-            .name => return self.read(self.facts.refs[e.id], e.span),
+            .name => {
+                const ref = self.facts.refs[e.id];
+                // A null constant is read at the optional type it was
+                // declared with.
+                if (ref == .constant and self.facts.constants.items[ref.constant] == .null) {
+                    const slot = try self.temp(self.typeOf(e));
+                    try self.emit(.{ .op = .const_null, .a = slot });
+                    return slot;
+                }
+                const slot = try self.read(ref, e.span);
+                const want = self.typeOf(e);
+                const view = self.facts.table.view();
+                // A narrowed read of an optional binding.
+                if (self.slots.items[slot] != want and view.isOptional(self.slots.items[slot]) and !view.isOptional(want)) {
+                    const dst = try self.temp(want);
+                    try self.emit(.{ .op = .unwrap, .a = dst, .b = slot, .span = try self.span(e.span) });
+                    return dst;
+                }
+                return slot;
+            },
+            .null => {
+                const slot = try self.temp(.null);
+                try self.emit(.{ .op = .const_null, .a = slot });
+                return slot;
+            },
             .paren => |inner| return self.expr(inner),
             .unary => |u| {
                 const operand = try self.expr(u.operand);
@@ -536,6 +559,13 @@ const Lowerer = struct {
                 const ret = irType(self.facts.funcs[index].ret);
                 const dst = if (ret == .unit) ir.none else try self.temp(ret);
                 try self.emit(.{ .op = .call, .a = dst, .b = index + 1, .c = try self.list(args.items), .span = try self.span(e.span) });
+                return dst;
+            },
+            .index => |x| {
+                const target = try self.expr(x.target);
+                const index = try self.expr(x.index);
+                const dst = try self.temp(self.typeOf(e));
+                try self.emit(.{ .op = .list_index, .a = dst, .b = target, .c = index, .span = try self.span(e.span) });
                 return dst;
             },
             .list => |items| {
@@ -627,6 +657,15 @@ const Lowerer = struct {
 
     fn compare(self: *Lowerer, op: ast.BinaryOp, lhs: u32, rhs: u32) Error!u32 {
         const slot = try self.temp(.bool);
+        // A test against `null` asks whether the other side is null.
+        const lhs_null = self.slots.items[lhs] == .null;
+        if (lhs_null or self.slots.items[rhs] == .null) {
+            try self.emit(.{ .op = .is_null, .a = slot, .b = if (lhs_null) rhs else lhs });
+            if (op == .eq) return slot;
+            const negated = try self.temp(.bool);
+            try self.emit(.{ .op = .not, .a = negated, .b = slot });
+            return negated;
+        }
         const ir_op: ir.Op = switch (op) {
             .eq => .eq,
             .ne => .ne,
@@ -640,8 +679,26 @@ const Lowerer = struct {
         return slot;
     }
 
+    /// `lhs ?? rhs`: the fallback is evaluated only when `lhs` is null.
+    fn lowerFallback(self: *Lowerer, e: *const ast.Expr, lhs_expr: *const ast.Expr, rhs_expr: *const ast.Expr) Error!u32 {
+        const dst = try self.temp(self.typeOf(e));
+        const lhs = try self.expr(lhs_expr);
+        const missing = try self.temp(.bool);
+        try self.emit(.{ .op = .is_null, .a = missing, .b = lhs });
+        const branch = self.here();
+        try self.emit(.{ .op = .branch, .a = missing });
+        self.body.items[branch].b = self.here();
+        try self.copyInto(dst, try self.expr(rhs_expr));
+        const skip = self.here();
+        try self.emit(.{ .op = .jump });
+        self.body.items[branch].c = self.here();
+        try self.emit(.{ .op = .unwrap, .a = dst, .b = lhs, .span = try self.span(lhs_expr.span) });
+        self.patchTarget(skip, self.here());
+        return dst;
+    }
+
     fn binary(self: *Lowerer, e: *const ast.Expr, b: anytype) Error!u32 {
-        if (b.op.isLogical()) {
+        if (b.op.isBoolean()) {
             const dst = try self.temp(.bool);
             const lhs = try self.expr(b.lhs);
             try self.copyInto(dst, lhs);
@@ -660,6 +717,7 @@ const Lowerer = struct {
             }
             return dst;
         }
+        if (b.op == .fallback) return self.lowerFallback(e, b.lhs, b.rhs);
         const lhs = try self.expr(b.lhs);
         const rhs = try self.expr(b.rhs);
         if (b.op.isEquality() or b.op.isOrdering()) return self.compare(b.op, lhs, rhs);
@@ -669,7 +727,7 @@ const Lowerer = struct {
             try self.emit(.{ .op = .concat, .a = slot, .b = lhs, .c = rhs });
             return slot;
         }
-        if (t.isList()) {
+        if (self.facts.table.isList(t)) {
             try self.emit(.{ .op = .list_concat, .a = slot, .b = lhs, .c = rhs });
             return slot;
         }

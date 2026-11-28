@@ -4,58 +4,12 @@
 
 const std = @import("std");
 const ast = @import("ast.zig");
+const types = @import("types.zig");
 const diag = @import("diag.zig");
 const Source = @import("source.zig").Source;
 const Span = @import("source.zig").Span;
 
-pub const Type = enum(u8) {
-    unit,
-    int,
-    bool,
-    str,
-    list_str,
-    list_int,
-    /// Assigned after a reported error so one mistake is reported once.
-    poison,
-
-    pub fn name(t: Type) []const u8 {
-        return switch (t) {
-            .unit => "Unit",
-            .int => "Int",
-            .bool => "Bool",
-            .str => "Str",
-            .list_str => "List[Str]",
-            .list_int => "List[Int]",
-            .poison => "<error>",
-        };
-    }
-
-    pub fn isList(t: Type) bool {
-        return t == .list_str or t == .list_int;
-    }
-
-    /// The type of a list's items.
-    pub fn item(t: Type) Type {
-        return switch (t) {
-            .list_str => .str,
-            .list_int => .int,
-            else => unreachable,
-        };
-    }
-
-    /// The list of `t`, when zxsh can represent it.
-    fn listOf(t: Type) ?Type {
-        return switch (t) {
-            .str => .list_str,
-            .int => .list_int,
-            else => null,
-        };
-    }
-
-    pub fn displayable(t: Type) bool {
-        return t == .int or t == .bool or t == .str;
-    }
-};
+pub const Type = types.Type;
 
 pub const Ref = union(enum) {
     local: u32,
@@ -70,12 +24,14 @@ pub const ConstValue = union(enum) {
     int: i64,
     boolean: bool,
     str: []const u8,
+    null,
 
     fn typeOf(v: ConstValue) Type {
         return switch (v) {
             .int => .int,
             .boolean => .bool,
             .str => .str,
+            .null => .null,
         };
     }
 };
@@ -126,6 +82,8 @@ pub const FuncInfo = struct {
 
 pub const Facts = struct {
     types: []Type,
+    /// Every compound type the program uses.
+    table: types.Table,
     refs: []Ref,
     /// Index into `funcs` for each call expression.
     calls: []u32,
@@ -158,6 +116,7 @@ pub fn check(arena: std.mem.Allocator, source: Source, program: ast.Program, dia
         .diags = diags,
         .facts = .{
             .types = try arena.alloc(Type, program.expr_count),
+            .table = try .init(arena),
             .refs = try arena.alloc(Ref, program.expr_count),
             .calls = try arena.alloc(u32, program.expr_count),
             .builtins = try arena.alloc(Builtin, program.expr_count),
@@ -181,6 +140,8 @@ const Constant = struct {
     stmt: *const ast.Stmt,
     state: enum { pending, active, ready, failed } = .pending,
     ty: Type = .poison,
+    /// The annotation, resolved when the constant is hoisted.
+    declared: ?Type = null,
 };
 
 const ConstFailure = struct {
@@ -197,6 +158,15 @@ const ConstResult = union(enum) {
 /// XSH's bound on constant preparation: nesting depth and total steps.
 const max_const_depth = 128;
 const max_const_steps = 100_000;
+
+const Narrowing = struct {
+    ref: Ref,
+    ty: Type,
+    /// The binding's declared type, restored when an assignment ends the
+    /// fact.
+    declared: Type,
+    mutable: bool,
+};
 
 const Context = struct {
     kind: enum { entry, pure, proc },
@@ -218,6 +188,11 @@ const Checker = struct {
     const_steps: u32 = 0,
     /// The declared type an empty list literal about to be checked takes.
     list_expected: ?Type = null,
+    /// Narrowing facts in force, innermost last: a binding read as a
+    /// narrower type than it was declared with. A scope removes the facts
+    /// added inside it when it ends.
+    narrowings: std.ArrayList(Narrowing) = .empty,
+    narrowing_marks: std.ArrayList(usize) = .empty,
     /// The block whose constants are being prepared, at its entry.
     hoisting: []const *const ast.Stmt = &.{},
     ctx: Context = .{ .kind = .entry, .func = null, .ret = .unit },
@@ -250,9 +225,10 @@ const Checker = struct {
         self.facts.funcs = funcs.items;
 
         try self.pushScope();
-        try self.facts.globals.append(self.arena, .list_str);
+        const list_str = try self.facts.table.list(self.arena, .str);
+        try self.facts.globals.append(self.arena, list_str);
         try self.facts.global_names.append(self.arena, "args");
-        try self.scopes.items[0].append(self.arena, .{ .name = "args", .ref = .{ .global = args_global }, .ty = .list_str, .mutable = false });
+        try self.scopes.items[0].append(self.arena, .{ .name = "args", .ref = .{ .global = args_global }, .ty = list_str, .mutable = false });
         try self.hoistConstants(program.stmts);
 
         const implicit_main = self.implicitMain(program.stmts);
@@ -369,8 +345,8 @@ const Checker = struct {
     }
 
     fn mismatch(self: *Checker, span: Span, expected: Type, found: Type) error{OutOfMemory}!void {
-        if (expected == .poison or found == .poison or expected == found) return;
-        const label = try self.diags.fmt("expected {s}, found {s}", .{ expected.name(), found.name() });
+        if (self.facts.table.assignable(found, expected)) return;
+        const label = try self.diags.fmt("expected {s}, found {s}", .{ try self.typeName(expected), try self.typeName(found) });
         try self.err("check.type-mismatch", "type mismatch", span, label);
     }
 
@@ -378,10 +354,172 @@ const Checker = struct {
 
     fn pushScope(self: *Checker) error{OutOfMemory}!void {
         try self.scopes.append(self.arena, .empty);
+        try self.narrowing_marks.append(self.arena, self.narrowings.items.len);
     }
 
     fn popScope(self: *Checker) void {
         _ = self.scopes.pop();
+        self.narrowings.shrinkRetainingCapacity(self.narrowing_marks.pop().?);
+    }
+
+    // Narrowing --------------------------------------------------------------
+
+    /// The type a binding reads as where it is read.
+    fn narrowed(self: *Checker, binding: Binding) Type {
+        var i = self.narrowings.items.len;
+        while (i > 0) {
+            i -= 1;
+            const n = self.narrowings.items[i];
+            if (std.meta.eql(n.ref, binding.ref)) return n.ty;
+        }
+        return binding.ty;
+    }
+
+    /// The facts `cond` proves when it evaluates to `outcome`: `x != null`,
+    /// or `x == null` failing, narrows an optional `x`; `!`, `and` and `or`
+    /// combine them.
+    fn factsOf(self: *Checker, cond: *const ast.Expr, outcome: bool, out: *std.ArrayList(Narrowing)) error{OutOfMemory}!void {
+        switch (cond.kind) {
+            .paren => |inner| try self.factsOf(inner, outcome, out),
+            .unary => |u| if (u.op == .not) try self.factsOf(u.operand, !outcome, out),
+            .binary => |b| switch (b.op) {
+                .@"and" => if (outcome) {
+                    try self.factsOf(b.lhs, true, out);
+                    try self.factsOf(b.rhs, true, out);
+                },
+                .@"or" => if (!outcome) {
+                    try self.factsOf(b.lhs, false, out);
+                    try self.factsOf(b.rhs, false, out);
+                },
+                .eq, .ne => {
+                    const proves_present = (b.op == .ne) == outcome;
+                    if (!proves_present) return;
+                    const tested = if (b.rhs.kind == .null) b.lhs else if (b.lhs.kind == .null) b.rhs else return;
+                    const name = switch (tested.kind) {
+                        .name => |n| n,
+                        else => return,
+                    };
+                    const binding = self.lookup(name) orelse return;
+                    if (binding.ref == .constant) return;
+                    const current = self.narrowed(binding);
+                    const view = self.facts.table.view();
+                    if (!view.isOptional(current)) return;
+                    try out.append(self.arena, .{ .ref = binding.ref, .ty = view.present(current), .declared = binding.ty, .mutable = binding.mutable });
+                },
+                else => {},
+            },
+            else => {},
+        }
+    }
+
+    fn assume(self: *Checker, cond: *const ast.Expr, outcome: bool) error{OutOfMemory}!void {
+        try self.factsOf(cond, outcome, &self.narrowings);
+    }
+
+    /// An assignment to `ref` ends every fact about it, in every scope.
+    fn invalidate(self: *Checker, ref: Ref) void {
+        for (self.narrowings.items) |*n| {
+            if (std.meta.eql(n.ref, ref)) n.ty = n.declared;
+        }
+    }
+
+    /// A proc call may assign any captured `var`, so it ends the facts
+    /// about globals that are `var`s.
+    fn invalidateMutableGlobals(self: *Checker) void {
+        for (self.narrowings.items) |*n| {
+            if (n.mutable and n.ref == .global) n.ty = n.declared;
+        }
+    }
+
+    /// A loop body runs again, so the facts it could end do not hold at its
+    /// head: facts about bindings it assigns, and about every `var` when it
+    /// calls a proc.
+    fn invalidateForLoop(self: *Checker, body: *const ast.Block) void {
+        var calls_proc = false;
+        self.scanAssignments(body, &calls_proc);
+        if (calls_proc) {
+            for (self.narrowings.items) |*n| {
+                if (n.mutable) n.ty = n.declared;
+            }
+        }
+    }
+
+    fn scanAssignments(self: *Checker, block: *const ast.Block, calls_proc: *bool) void {
+        for (block.stmts) |stmt| {
+            switch (stmt.kind) {
+                .assign => |a| if (self.lookup(a.name)) |binding| self.invalidate(binding.ref),
+                .@"if" => |i| {
+                    self.scanAssignments(i.then, calls_proc);
+                    if (i.otherwise) |o| switch (o) {
+                        .block => |b| self.scanAssignments(b, calls_proc),
+                        .@"if" => |nested| self.scanAssignments(&.{ .span = nested.span, .stmts = &.{nested} }, calls_proc),
+                    };
+                },
+                .@"while" => |w| self.scanAssignments(w.body, calls_proc),
+                .@"for" => |f| self.scanAssignments(f.body, calls_proc),
+                .guard => |g| self.scanAssignments(g.otherwise, calls_proc),
+                else => {},
+            }
+            if (self.mentionsProcCall(stmt)) calls_proc.* = true;
+        }
+    }
+
+    /// Whether a statement's own expressions call a proc. Nested blocks are
+    /// scanned by `scanAssignments`.
+    fn mentionsProcCall(self: *Checker, stmt: *const ast.Stmt) bool {
+        const exprs: []const ?*const ast.Expr = switch (stmt.kind) {
+            .expr => |e| &.{e},
+            .let => |l| &.{l.value},
+            .assign => |a| &.{a.value},
+            .@"if" => |i| &.{i.cond},
+            .@"while" => |w| &.{w.cond},
+            .@"for" => |f| &.{f.iterable},
+            .@"return" => |v| &.{v},
+            .assert => |a| &.{ a.cond, a.message },
+            .exit => |e| &.{e},
+            .guard => |g| &.{g.cond},
+            .command => |cmd| {
+                for (cmd.words) |word| for (word.parts) |part| switch (part) {
+                    .value => |e| if (self.callsProc(e)) return true,
+                    .text => {},
+                };
+                return cmd.kind == .run;
+            },
+            .func, .@"break", .@"continue" => &.{},
+        };
+        for (exprs) |maybe| if (maybe) |e| if (self.callsProc(e)) return true;
+        return false;
+    }
+
+    fn callsProc(self: *Checker, e: *const ast.Expr) bool {
+        return switch (e.kind) {
+            .call => |c| blk: {
+                if (self.funcs_by_name.get(c.callee)) |index| {
+                    if (self.facts.funcs[index].decl.kind == .proc) break :blk true;
+                }
+                for (c.args) |arg| if (self.callsProc(arg)) break :blk true;
+                break :blk false;
+            },
+            .unary => |u| self.callsProc(u.operand),
+            .binary => |b| self.callsProc(b.lhs) or self.callsProc(b.rhs),
+            .paren, .@"try" => |inner| self.callsProc(inner),
+            .index => |x| self.callsProc(x.target) or self.callsProc(x.index),
+            .method => |m| blk: {
+                if (self.callsProc(m.receiver)) break :blk true;
+                for (m.args) |arg| if (self.callsProc(arg)) break :blk true;
+                break :blk false;
+            },
+            .list => |items| for (items) |item| {
+                if (self.callsProc(item)) break true;
+            } else false,
+            .fstring => |parts| for (parts) |part| switch (part) {
+                .expr => |inner| if (self.callsProc(inner)) break true,
+                .text => {},
+            } else false,
+            // A conservative answer for blocks: they may call one.
+            .if_expr => true,
+            .int, .string, .boolean, .null, .name => false,
+        };
     }
 
     fn lookup(self: *Checker, name: []const u8) ?Binding {
@@ -433,14 +571,44 @@ const Checker = struct {
         return index;
     }
 
+    fn typeName(self: *Checker, t: Type) error{OutOfMemory}![]const u8 {
+        return self.facts.table.name(self.diags.arena, t);
+    }
+
+    fn isList(self: *Checker, t: Type) bool {
+        return self.facts.table.isList(t);
+    }
+
+    fn itemOf(self: *Checker, t: Type) Type {
+        return self.facts.table.item(t);
+    }
+
+    /// A list of `t`, when zxsh can represent one.
+    fn listOf(self: *Checker, t: Type) error{OutOfMemory}!?Type {
+        if (t == .unit or t == .null or t == .poison) return null;
+        const list = try self.facts.table.list(self.arena, t);
+        return list;
+    }
+
     fn resolveType(self: *Checker, t: *const ast.TypeExpr) error{OutOfMemory}!Type {
+        const base = try self.resolveBaseType(t);
+        if (!t.optional or base == .poison) return base;
+        if (base == .unit) {
+            try self.unsupported(t.span, "an optional `Unit`");
+            return .poison;
+        }
+        return self.facts.table.optional(self.arena, base);
+    }
+
+    fn resolveBaseType(self: *Checker, t: *const ast.TypeExpr) error{OutOfMemory}!Type {
         const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit } };
         if (t.args.len == 0) {
             for (simple) |entry| if (std.mem.eql(u8, t.name, entry[0])) return entry[1];
         }
-        if (std.mem.eql(u8, t.name, "List") and t.args.len == 1 and t.args[0].args.len == 0) {
-            if (std.mem.eql(u8, t.args[0].name, "Str")) return .list_str;
-            if (std.mem.eql(u8, t.args[0].name, "Int")) return .list_int;
+        if (std.mem.eql(u8, t.name, "List") and t.args.len == 1) {
+            const item = try self.resolveType(t.args[0]);
+            if (item == .poison) return .poison;
+            if (try self.listOf(item)) |list| return list;
         }
         if (isXshTypeName(t.name)) {
             try self.unsupported(t.span, "this type");
@@ -518,7 +686,7 @@ const Checker = struct {
             }),
             else => try self.diags.add(.{
                 .code = "check.ignored-result",
-                .message = try self.diags.fmt("ignored `{s}` value", .{ty.name()}),
+                .message = try self.diags.fmt("ignored `{s}` value", .{try self.typeName(ty)}),
                 .span = e.span,
                 .label = "bind it, return it, or discard it with `let _ = ...`",
                 .help = "discard with `let _ =` -> let _ = ",
@@ -542,6 +710,7 @@ const Checker = struct {
                     ty = declared;
                 }
                 if (ty == .unit) try self.unsupported(l.value.span, "binding a `Unit` value");
+                if (ty == .null) try self.unsupported(l.value.span, "a binding whose only value is `null`");
                 if (l.name) |name| {
                     const ref = try self.declare(name, ty, l.mutable, stmt.span);
                     try self.facts.bindings.put(self.arena, stmt, ref);
@@ -563,37 +732,54 @@ const Checker = struct {
                 if (self.ctx.kind == .pure and binding.ref == .global) {
                     return self.unsupported(stmt.span, "assignment to a module binding from a pure function");
                 }
-                if (a.op != .set and !(binding.ty == .int or (a.op == .add and (binding.ty == .str or binding.ty.isList())))) {
+                if (a.op != .set and !(binding.ty == .int or (a.op == .add and (binding.ty == .str or self.isList(binding.ty))))) {
                     return self.unsupported(stmt.span, "this compound assignment");
                 }
                 try self.mismatch(a.value.span, binding.ty, value_ty);
+                self.invalidate(binding.ref);
                 try self.capture(binding.ref);
                 try self.facts.bindings.put(self.arena, stmt, binding.ref);
             },
             .command => |cmd| try self.checkCommand(stmt, cmd),
             .@"if" => |i| {
                 try self.condition(i.cond, "check.if-condition");
-                try self.checkBlock(i.then);
-                if (i.otherwise) |otherwise| switch (otherwise) {
-                    .block => |b| try self.checkBlock(b),
-                    .@"if" => |nested| try self.checkStmt(nested),
-                };
+                try self.checkBlockAssuming(i.then, i.cond, true);
+                if (i.otherwise) |otherwise| {
+                    try self.pushScope();
+                    defer self.popScope();
+                    try self.assume(i.cond, false);
+                    switch (otherwise) {
+                        .block => |b| try self.checkBlock(b),
+                        .@"if" => |nested| try self.checkStmt(nested),
+                    }
+                }
+                // Only the branch that does not leave reaches what follows,
+                // with that branch's facts.
+                const then_leaves = diverges(i.then);
+                const else_leaves = if (i.otherwise) |o| switch (o) {
+                    .block => |b| diverges(b),
+                    .@"if" => |nested| alwaysReturns(nested),
+                } else false;
+                if (then_leaves and !else_leaves) try self.assume(i.cond, false);
+                if (else_leaves and !then_leaves) try self.assume(i.cond, true);
             },
             .@"while" => |w| {
+                self.invalidateForLoop(w.body);
                 try self.condition(w.cond, "check.while-condition");
                 self.ctx.loops += 1;
                 defer self.ctx.loops -= 1;
-                try self.checkBlock(w.body);
+                try self.checkBlockAssuming(w.body, w.cond, true);
             },
             .@"for" => |f| {
                 const ty = try self.checkExpr(f.iterable);
-                if (ty != .list_str and ty != .poison) try self.unsupported(f.iterable.span, "iterating this value");
+                if (!self.isList(ty) and ty != .poison) try self.unsupported(f.iterable.span, "iterating this value");
                 try self.pushScope();
                 defer self.popScope();
-                const ref = try self.declare(f.name, .str, false, f.name_span);
+                const ref = try self.declare(f.name, if (self.isList(ty)) self.itemOf(ty) else .poison, false, f.name_span);
                 try self.facts.bindings.put(self.arena, stmt, ref);
                 self.ctx.loops += 1;
                 defer self.ctx.loops -= 1;
+                self.invalidateForLoop(f.body);
                 try self.checkBlock(f.body);
             },
             .@"return" => |value| {
@@ -619,6 +805,7 @@ const Checker = struct {
                 }
                 try self.mismatch(a.cond.span, .bool, try self.checkExpr(a.cond));
                 if (a.message) |m| try self.mismatch(m.span, .str, try self.checkExpr(m));
+                try self.assume(a.cond, true);
             },
             .exit => |e| {
                 if (self.ctx.kind == .pure) return self.unsupported(stmt.span, "`exit` in a pure function");
@@ -626,8 +813,9 @@ const Checker = struct {
             },
             .guard => |g| {
                 try self.condition(g.cond, "check.if-condition");
-                try self.checkBlock(g.otherwise);
+                try self.checkBlockAssuming(g.otherwise, g.cond, false);
                 if (!diverges(g.otherwise)) try self.unsupported(g.otherwise.span, "a `guard` whose `else` can fall through");
+                try self.assume(g.cond, true);
             },
             .func => |f| try self.err(
                 "check.nested-declaration",
@@ -639,10 +827,28 @@ const Checker = struct {
         }
     }
 
+    /// Checks `block` with the facts `cond` proves when it is `outcome`.
+    fn displayConversion(self: *Checker, span: Span, ty: Type, place: []const u8) error{OutOfMemory}!void {
+        const shown = try self.typeName(ty);
+        try self.err(
+            "check.display-conversion",
+            try self.diags.fmt("value of type `{s}` cannot be displayed {s} {s}", .{ shown, if (std.mem.eql(u8, place, "print")) "by" else "in", place }),
+            span,
+            try self.diags.fmt("this value is `{s}`", .{shown}),
+        );
+    }
+
+    fn checkBlockAssuming(self: *Checker, block: *const ast.Block, cond: *const ast.Expr, outcome: bool) error{OutOfMemory}!void {
+        try self.pushScope();
+        defer self.popScope();
+        try self.assume(cond, outcome);
+        try self.checkBlock(block);
+    }
+
     fn condition(self: *Checker, cond: *const ast.Expr, code: []const u8) error{OutOfMemory}!void {
         const ty = try self.checkExpr(cond);
         if (ty == .bool or ty == .poison) return;
-        const label = try self.diags.fmt("found {s}", .{ty.name()});
+        const label = try self.diags.fmt("found {s}", .{try self.typeName(ty)});
         try self.err(code, "condition must be Bool or Status", cond.span, label);
     }
 
@@ -683,7 +889,12 @@ const Checker = struct {
                 .text => {},
                 .value => |e| {
                     const ty = try self.checkExpr(e);
-                    if (ty != .poison and !ty.displayable()) try self.unsupported(e.span, "this command argument type");
+                    if (ty == .poison or ty.isScalar()) continue;
+                    if (cmd.kind == .run or word.parts.len != 1) {
+                        try self.unsupported(e.span, "this command argument type");
+                        continue;
+                    }
+                    try self.displayConversion(word.span, ty, "print");
                 },
             };
         }
@@ -704,7 +915,8 @@ const Checker = struct {
             };
             if (!l.constant) continue;
             const index: u32 = @intCast(self.constants.items.len);
-            try self.constants.append(self.arena, .{ .stmt = stmt });
+            const declared: ?Type = if (l.ty) |annotation| try self.resolveType(annotation) else null;
+            try self.constants.append(self.arena, .{ .stmt = stmt, .declared = declared });
             try self.facts.constants.append(self.arena, .{ .int = 0 });
             try self.const_index.put(self.arena, stmt, index);
             const name = l.name orelse continue;
@@ -767,7 +979,7 @@ const Checker = struct {
         switch (result) {
             .value => |v| {
                 done.state = .ready;
-                done.ty = v.typeOf();
+                done.ty = done.declared orelse v.typeOf();
                 self.facts.constants.items[index] = v;
             },
             .failed => done.state = before,
@@ -786,6 +998,7 @@ const Checker = struct {
             .int => |v| return .{ .value = .{ .int = v } },
             .string => |v| return .{ .value = .{ .str = v } },
             .boolean => |v| return .{ .value = .{ .boolean = v } },
+            .null => return .{ .value = .null },
             .paren => |inner| return self.constExpr(inner, depth + 1),
             .name => |name| {
                 const binding = self.lookup(name) orelse return .{ .failed = .{
@@ -827,12 +1040,13 @@ const Checker = struct {
                         .int => |v| v == rhs.int,
                         .boolean => |v| v == rhs.boolean,
                         .str => |v| std.mem.eql(u8, v, rhs.str),
+                        .null => true,
                     };
                     return .{ .value = .{ .boolean = if (b.op == .eq) same else !same } };
                 }
                 return if (try self.foldConstant(b.op, lhs, rhs)) |v| .{ .value = v } else invalid;
             },
-            .fstring, .if_expr, .method, .@"try" => return outside,
+            .fstring, .if_expr, .method, .@"try", .index => return outside,
             .list => return .{ .failed = .{
                 .span = e.span,
                 .message = "this constant form is not supported by zxsh yet",
@@ -895,11 +1109,8 @@ const Checker = struct {
     fn checkConstant(self: *Checker, stmt: *const ast.Stmt) error{OutOfMemory}!void {
         const l = stmt.kind.let;
         const ty = try self.checkExpr(l.value);
-        const annotation = l.ty orelse return;
-        const declared = try self.resolveType(annotation);
+        const declared = self.constants.items[self.const_index.get(stmt).?].declared orelse return;
         try self.mismatch(l.value.span, declared, ty);
-        const c = &self.constants.items[self.const_index.get(stmt).?];
-        if (c.state == .ready) c.ty = declared;
     }
 
     // Expressions ------------------------------------------------------------
@@ -921,6 +1132,7 @@ const Checker = struct {
     fn exprType(self: *Checker, e: *const ast.Expr) error{OutOfMemory}!Type {
         switch (e.kind) {
             .int => return .int,
+            .null => return .null,
             .string => return .str,
             .boolean => return .bool,
             .fstring => |parts| {
@@ -928,7 +1140,7 @@ const Checker = struct {
                     .text => {},
                     .expr => |inner| {
                         const ty = try self.checkExpr(inner);
-                        if (ty != .poison and !ty.displayable()) try self.unsupported(inner.span, "displaying this type");
+                        if (ty != .poison and !ty.isScalar()) try self.displayConversion(inner.span, ty, "fmt string");
                     },
                 };
                 return .str;
@@ -953,7 +1165,7 @@ const Checker = struct {
                         }
                         return .poison;
                     },
-                    else => return binding.ty,
+                    else => return self.narrowed(binding),
                 }
             },
             .paren => |inner| return self.checkExpr(inner),
@@ -969,10 +1181,19 @@ const Checker = struct {
             .list => |items| return self.listType(e, items),
             .method => |m| return self.methodType(e, m, false),
             .@"try" => |inner| return self.tryType(e, inner),
+            .index => |x| {
+                try self.redundantParens(x.target, .unary);
+                const target = try self.checkOperand(x.target);
+                try self.mismatch(x.index.span, .int, try self.checkExpr(x.index));
+                if (target == .poison) return .poison;
+                if (self.isList(target)) return self.itemOf(target);
+                try self.err("check.index-type", "indexing requires List or Record", e.span, "indexing requires List or Record");
+                return .poison;
+            },
             .if_expr => |i| {
                 try self.condition(i.cond, "check.if-condition");
-                const then = try self.blockValue(i.then);
-                const otherwise = try self.blockValue(i.otherwise);
+                const then = try self.blockValueAssuming(i.then, i.cond, true);
+                const otherwise = try self.blockValueAssuming(i.otherwise, i.cond, false);
                 if (i.otherwise.stmts.len != 0) {
                     const tail = i.otherwise.stmts[i.otherwise.stmts.len - 1];
                     try self.mismatch(tail.span, then, otherwise);
@@ -986,14 +1207,29 @@ const Checker = struct {
         const expected = self.list_expected;
         self.list_expected = null;
         if (items.len == 0) {
-            if (expected) |t| if (t.isList()) return t;
+            if (expected) |t| if (self.isList(t)) return t;
             try self.unsupported(e.span, "an empty list without a declared type");
             return .poison;
         }
+        if (expected) |t| if (self.isList(t)) {
+            const want = self.itemOf(t);
+            for (items) |item| {
+                if (item.kind == .list and self.isList(want)) self.list_expected = want;
+                try self.mismatch(item.span, want, try self.checkExpr(item));
+            }
+            return t;
+        };
         const first = try self.checkExpr(items[0]);
-        for (items[1..]) |item| try self.mismatch(item.span, first, try self.checkExpr(item));
+        if (first == .null) {
+            try self.unsupported(items[0].span, "a list starting with `null` without a declared type");
+            return .poison;
+        }
+        for (items[1..]) |item| {
+            if (item.kind == .list) self.list_expected = first;
+            try self.mismatch(item.span, first, try self.checkExpr(item));
+        }
         if (first == .poison) return .poison;
-        return Type.listOf(first) orelse {
+        return try self.listOf(first) orelse {
             try self.unsupported(items[0].span, "a list of this type");
             return .poison;
         };
@@ -1007,7 +1243,7 @@ const Checker = struct {
         }
         try self.redundantParens(m.receiver, .unary);
         const receiver = try self.checkOperand(m.receiver);
-        if (receiver.isList()) {
+        if (self.isList(receiver)) {
             if (std.mem.eql(u8, m.name, "len") and m.args.len == 0 and !propagated) {
                 self.facts.builtins[e.id] = .list_len;
                 return .int;
@@ -1016,7 +1252,7 @@ const Checker = struct {
                 try self.mismatch(m.args[0].span, .int, try self.checkExpr(m.args[0]));
                 if (!propagated) return self.resultValue(e);
                 self.facts.builtins[e.id] = .list_get;
-                return receiver.item();
+                return self.itemOf(receiver);
             }
         }
         for (m.args) |arg| _ = try self.checkExpr(arg);
@@ -1069,6 +1305,13 @@ const Checker = struct {
         return ty;
     }
 
+    fn blockValueAssuming(self: *Checker, block: *const ast.Block, cond: *const ast.Expr, outcome: bool) error{OutOfMemory}!Type {
+        try self.pushScope();
+        defer self.popScope();
+        try self.assume(cond, outcome);
+        return self.blockValue(block);
+    }
+
     /// The value of a block in value position: its tail expression.
     fn blockValue(self: *Checker, block: *const ast.Block) error{OutOfMemory}!Type {
         try self.pushScope();
@@ -1090,10 +1333,15 @@ const Checker = struct {
     fn ifValue(self: *Checker, stmt: *const ast.Stmt) error{OutOfMemory}!Type {
         const i = stmt.kind.@"if";
         try self.condition(i.cond, "check.if-condition");
-        const then = try self.blockValue(i.then);
-        const otherwise = switch (i.otherwise.?) {
-            .block => |b| try self.blockValue(b),
-            .@"if" => |nested| try self.ifValue(nested),
+        const then = try self.blockValueAssuming(i.then, i.cond, true);
+        const otherwise = otherwise: {
+            try self.pushScope();
+            defer self.popScope();
+            try self.assume(i.cond, false);
+            break :otherwise switch (i.otherwise.?) {
+                .block => |b| try self.blockValue(b),
+                .@"if" => |nested| try self.ifValue(nested),
+            };
         };
         const else_span = switch (i.otherwise.?) {
             .block => |b| if (b.stmts.len != 0) b.stmts[b.stmts.len - 1].span else b.span,
@@ -1108,6 +1356,7 @@ const Checker = struct {
         if (b.op.isLogical()) {
             for ([_]*ast.Expr{ b.lhs, b.rhs }) |operand| {
                 if (operand.kind == .binary and operand.kind.binary.op.isLogical() and operand.kind.binary.op != b.op) {
+                    // XSH reports the grouping and keeps checking the operands.
                     try self.diags.add(.{
                         .phase = phase_grouping,
                         .code = "check.mixed-logical",
@@ -1116,27 +1365,62 @@ const Checker = struct {
                         .label = "add parentheses around the intended operand",
                         .help = try self.diags.fmt("add parentheses -> ({s})", .{self.source.slice(operand.span)}),
                     });
-                    return .poison;
                 }
             }
         }
         try self.redundantParens(b.lhs, .{ .lhs = b.op });
         try self.redundantParens(b.rhs, .{ .rhs = b.op });
         const lhs = try self.checkOperand(b.lhs);
-        const rhs = try self.checkOperand(b.rhs);
+        // An empty list beside a list takes that list's type.
+        if (b.rhs.kind == .list and self.isList(lhs)) self.list_expected = lhs;
+        // The right operand of `and` runs only where the left held, and of
+        // `or` only where it failed, so it sees those facts.
+        const rhs = rhs: {
+            try self.pushScope();
+            defer self.popScope();
+            if (b.op == .@"and") try self.assume(b.lhs, true);
+            if (b.op == .@"or") try self.assume(b.lhs, false);
+            if (b.op == .fallback and b.rhs.kind == .list) self.list_expected = self.facts.table.view().present(lhs);
+            break :rhs try self.checkOperand(b.rhs);
+        };
         _ = e;
+        const view = self.facts.table.view();
+        if (!b.op.isEquality() and b.op != .fallback and !b.op.isBoolean()) {
+            for ([_]struct { *const ast.Expr, Type }{ .{ b.lhs, lhs }, .{ b.rhs, rhs } }) |operand| {
+                if (!view.isOptional(operand[1]) and operand[1] != .null) continue;
+                const shown = try self.typeName(operand[1]);
+                try self.diags.add(.{
+                    .code = "check.operator-type",
+                    .message = try self.diags.fmt("`{s}` is not defined for {s}", .{ b.op.text(), shown }),
+                    .span = operand[0].span,
+                    .label = try self.diags.fmt("this operand is {s}", .{shown}),
+                    .note = "handle `null` with `??` or a null test before using the value",
+                });
+                return .poison;
+            }
+        }
+        // XSH locates an operand's type error inside its parentheses.
+        const lhs_span = unparen(b.lhs).span;
+        const rhs_span = unparen(b.rhs).span;
         switch (b.op) {
+            .fallback => {
+                if (lhs == .poison) return .poison;
+                if (!view.isOptional(lhs)) {
+                    const message = "`??` requires a Result or Optional value";
+                    try self.err("check.result-fallback", message, b.lhs.span, message);
+                    return .poison;
+                }
+                try self.mismatch(rhs_span, view.present(lhs), rhs);
+                return view.present(lhs);
+            },
             .@"and", .@"or" => {
-                try self.mismatch(b.lhs.span, .bool, lhs);
-                try self.mismatch(b.rhs.span, .bool, rhs);
+                try self.mismatch(lhs_span, .bool, lhs);
+                try self.mismatch(rhs_span, .bool, rhs);
                 return .bool;
             },
             .eq, .ne => {
-                if (lhs.isList()) {
-                    try self.unsupported(b.lhs.span, "comparing lists");
-                    return .poison;
-                }
-                try self.mismatch(b.rhs.span, lhs, rhs);
+                // Either side may be the optional one.
+                if (!self.facts.table.assignable(lhs, rhs)) try self.mismatch(b.rhs.span, lhs, rhs);
                 return .bool;
             },
             .lt, .le, .gt, .ge => {
@@ -1148,7 +1432,7 @@ const Checker = struct {
                 return .bool;
             },
             .add => {
-                if (lhs.isList()) {
+                if (self.isList(lhs)) {
                     try self.mismatch(b.rhs.span, lhs, rhs);
                     return lhs;
                 }
@@ -1197,6 +1481,7 @@ const Checker = struct {
         };
         const info = self.facts.funcs[index];
         self.facts.calls[e.id] = index;
+        if (info.decl.kind == .proc) self.invalidateMutableGlobals();
         if (self.ctx.kind == .proc and info.decl.kind == .proc) {
             try self.facts.funcs[self.ctx.func.?].sites.append(self.arena, .{ .call = .{ .callee = index, .span = e.span } });
         }
@@ -1255,6 +1540,13 @@ fn allows(declared: EffectSet, effect: ast.Effect) bool {
     return switch (effect) {
         .fs, .net, .process, .env => declared.contains(.io),
         .time, .io, .@"error" => false,
+    };
+}
+
+fn unparen(e: *const ast.Expr) *const ast.Expr {
+    return switch (e.kind) {
+        .paren => |inner| unparen(inner),
+        else => e,
     };
 }
 

@@ -1,0 +1,248 @@
+//! Interned types. A `Type` indexes a `Table`, so two types are equal
+//! exactly when their indexes are. The first indexes are the scalar types;
+//! a compound type's components always have smaller indexes than it does.
+
+const std = @import("std");
+
+pub const Type = enum(u32) {
+    unit,
+    int,
+    bool,
+    str,
+    /// The type of `null`.
+    null,
+    /// Assigned after a reported error so one mistake is reported once.
+    /// Never reaches the indexed program.
+    poison,
+    _,
+
+    pub fn isScalar(t: Type) bool {
+        return t == .int or t == .bool or t == .str;
+    }
+};
+
+pub const Field = struct {
+    name: []const u8,
+    ty: Type,
+};
+
+pub const Desc = union(enum) {
+    scalar,
+    list: Type,
+    /// `T?`, whose `T` is neither optional nor `Null`.
+    optional: Type,
+    /// An anonymous record; fields sorted by name, names unique.
+    record: []const Field,
+};
+
+/// The descriptor of each predefined type, by index.
+const predefined = [_]Desc{ .scalar, .scalar, .scalar, .scalar, .scalar, .scalar };
+
+pub const Table = struct {
+    descs: std.ArrayList(Desc) = .empty,
+
+    pub fn init(arena: std.mem.Allocator) error{OutOfMemory}!Table {
+        var table: Table = .{};
+        try table.descs.appendSlice(arena, &predefined);
+        return table;
+    }
+
+    pub fn desc(self: Table, t: Type) Desc {
+        return self.descs.items[@intFromEnum(t)];
+    }
+
+    fn intern(self: *Table, arena: std.mem.Allocator, d: Desc) error{OutOfMemory}!Type {
+        for (self.descs.items[predefined.len..], predefined.len..) |existing, i| {
+            if (equalDesc(existing, d)) return @enumFromInt(i);
+        }
+        const index: u32 = @intCast(self.descs.items.len);
+        try self.descs.append(arena, d);
+        return @enumFromInt(index);
+    }
+
+    pub fn list(self: *Table, arena: std.mem.Allocator, of: Type) error{OutOfMemory}!Type {
+        return self.intern(arena, .{ .list = of });
+    }
+
+    /// `t?`. Optionality is idempotent, and `Null?` is `Null`.
+    pub fn optional(self: *Table, arena: std.mem.Allocator, t: Type) error{OutOfMemory}!Type {
+        if (t == .null or t == .poison or self.desc(t) == .optional) return t;
+        return self.intern(arena, .{ .optional = t });
+    }
+
+    /// A record of `fields`, which need not be sorted. Returns null when two
+    /// fields share a name.
+    pub fn record(self: *Table, arena: std.mem.Allocator, fields: []const Field) error{OutOfMemory}!?Type {
+        const sorted = try arena.dupe(Field, fields);
+        std.sort.insertion(Field, sorted, {}, struct {
+            fn lessThan(_: void, a: Field, b: Field) bool {
+                return std.mem.order(u8, a.name, b.name) == .lt;
+            }
+        }.lessThan);
+        if (sorted.len > 1) for (sorted[1..], 0..) |f, i| {
+            if (std.mem.eql(u8, f.name, sorted[i].name)) return null;
+        };
+        const interned = try self.intern(arena, .{ .record = sorted });
+        return interned;
+    }
+
+    pub fn view(self: Table) View {
+        return .{ .descs = self.descs.items };
+    }
+
+    pub fn isList(self: Table, t: Type) bool {
+        return self.view().isList(t);
+    }
+
+    pub fn item(self: Table, t: Type) Type {
+        return self.view().item(t);
+    }
+
+    pub fn assignable(self: Table, from: Type, to: Type) bool {
+        return self.view().assignable(from, to);
+    }
+
+    pub fn name(self: Table, arena: std.mem.Allocator, t: Type) error{OutOfMemory}![]const u8 {
+        return self.view().name(arena, t);
+    }
+};
+
+/// Type queries over a table's descriptors, which the indexed program
+/// carries.
+pub const View = struct {
+    descs: []const Desc,
+
+    /// Why the descriptors are not a table interning could have built, or
+    /// null: the predefined entries first, every component an earlier
+    /// non-poison type, optionals not nested, record fields sorted and
+    /// unique. Components that precede their types make the table acyclic.
+    pub fn malformed(self: View) ?[]const u8 {
+        if (self.descs.len < predefined.len) return "the type table lacks the predefined types";
+        for (self.descs[0..predefined.len]) |d| if (d != .scalar) return "a predefined type is not scalar";
+        for (self.descs[predefined.len..], predefined.len..) |d, i| {
+            const earlier = struct {
+                fn check(t: Type, at: usize) bool {
+                    return @intFromEnum(t) < at and t != .poison;
+                }
+            }.check;
+            switch (d) {
+                .scalar => return "a compound type is marked scalar",
+                .list => |t| if (!earlier(t, i) or t == .unit) return "a list of an invalid item type",
+                .optional => |t| {
+                    if (!earlier(t, i) or t == .unit or t == .null) return "an optional of an invalid type";
+                    if (self.descs[@intFromEnum(t)] == .optional) return "a nested optional";
+                },
+                .record => |fields| for (fields, 0..) |f, fi| {
+                    if (!earlier(f.ty, i) or f.ty == .unit) return "a record field of an invalid type";
+                    if (fi != 0 and std.mem.order(u8, fields[fi - 1].name, f.name) != .lt) return "record fields are not sorted and unique";
+                },
+            }
+        }
+        return null;
+    }
+
+    /// Whether `t` names an entry of the table that may hold a value.
+    pub fn valid(self: View, t: Type) bool {
+        return @intFromEnum(t) < self.descs.len and t != .poison;
+    }
+
+    pub fn desc(self: View, t: Type) Desc {
+        return self.descs[@intFromEnum(t)];
+    }
+
+    pub fn isList(self: View, t: Type) bool {
+        return self.desc(t) == .list;
+    }
+
+    pub fn isOptional(self: View, t: Type) bool {
+        return self.desc(t) == .optional;
+    }
+
+    pub fn isRecord(self: View, t: Type) bool {
+        return self.desc(t) == .record;
+    }
+
+    /// A list's item type.
+    pub fn item(self: View, t: Type) Type {
+        return self.desc(t).list;
+    }
+
+    /// `t` without optionality.
+    pub fn present(self: View, t: Type) Type {
+        return switch (self.desc(t)) {
+            .optional => |inner| inner,
+            else => t,
+        };
+    }
+
+    /// Whether a value of type `from` may be used where `to` is expected:
+    /// equal types, `null` or a `T` where a `T?` is expected.
+    pub fn assignable(self: View, from: Type, to: Type) bool {
+        if (from == to or from == .poison or to == .poison) return true;
+        const wanted = switch (self.desc(to)) {
+            .optional => |inner| inner,
+            else => return false,
+        };
+        return from == .null or from == wanted;
+    }
+
+    /// The field of record type `t` named `name`, by position.
+    pub fn field(self: View, t: Type, wanted: []const u8) ?u32 {
+        for (self.desc(t).record, 0..) |f, i| {
+            if (std.mem.eql(u8, f.name, wanted)) return @intCast(i);
+        }
+        return null;
+    }
+
+    /// XSH's spelling of a type, as diagnostics show it.
+    pub fn format(self: View, w: *std.Io.Writer, t: Type) std.Io.Writer.Error!void {
+        switch (t) {
+            .unit => return w.writeAll("Unit"),
+            .int => return w.writeAll("Int"),
+            .bool => return w.writeAll("Bool"),
+            .str => return w.writeAll("Str"),
+            .null => return w.writeAll("Null"),
+            .poison => return w.writeAll("<error>"),
+            _ => {},
+        }
+        switch (self.desc(t)) {
+            .scalar => unreachable,
+            .list => |inner| {
+                try w.writeAll("List[");
+                try self.format(w, inner);
+                try w.writeByte(']');
+            },
+            .optional => |inner| {
+                try self.format(w, inner);
+                try w.writeByte('?');
+            },
+            .record => |fields| {
+                try w.writeByte('{');
+                for (fields, 0..) |f, i| {
+                    if (i != 0) try w.writeAll(", ");
+                    try w.print("{s}: ", .{f.name});
+                    try self.format(w, f.ty);
+                }
+                try w.writeByte('}');
+            },
+        }
+    }
+
+    pub fn name(self: View, arena: std.mem.Allocator, t: Type) error{OutOfMemory}![]const u8 {
+        var out: std.Io.Writer.Allocating = .init(arena);
+        self.format(&out.writer, t) catch return error.OutOfMemory;
+        return out.written();
+    }
+};
+
+fn equalDesc(a: Desc, b: Desc) bool {
+    if (std.meta.activeTag(a) != std.meta.activeTag(b)) return false;
+    return switch (a) {
+        .scalar => false,
+        .list => |t| t == b.list,
+        .optional => |t| t == b.optional,
+        .record => |fields| fields.len == b.record.len and for (fields, b.record) |x, y| {
+            if (x.ty != y.ty or !std.mem.eql(u8, x.name, y.name)) break false;
+        } else true,
+    };
+}

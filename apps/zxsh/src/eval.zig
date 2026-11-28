@@ -111,14 +111,14 @@ const ListObj = struct {
     items: std.ArrayList(Slot),
 };
 
-/// A slot's type is fixed by the program, so the evaluator always knows
-/// which member is live and whether it holds a reference.
-const Slot = union {
+/// A value. Its tag says which references it holds, so ownership never
+/// needs the static type. `none` is `null`, and also a slot not yet written.
+const Slot = union(enum) {
+    none,
     int: i64,
     boolean: bool,
     str: Str,
-    /// Null until the slot is first written.
-    list: ?*ListObj,
+    list: *ListObj,
 };
 
 const Frame = struct {
@@ -144,6 +144,10 @@ const Failure = union(enum) {
     /// A call found a global it captures uninitialized.
     uninitialized: struct { global: u32, span: u32 },
     index: struct { index: i64, span: u32 },
+    /// `list[index]` outside the list.
+    list_index: struct { span: u32 },
+    /// A value the checker proved present was null: a zxsh defect.
+    null_unwrapped: struct { span: u32 },
     main_arity: struct { span: u32 },
     /// An `Err` propagated with `?` to the script. `span` is where it arose;
     /// `span + 1` is the `?`.
@@ -170,7 +174,7 @@ pub fn run(arena: std.mem.Allocator, host: Host, p: ir.Program) Error!u8 {
     const status = m.execute() catch |err| switch (err) {
         error.Failed => {
             try m.report();
-            return 3;
+            return if (m.failure.? == .null_unwrapped) 70 else 3;
         },
         else => |e| return e,
     };
@@ -194,7 +198,7 @@ const Machine = struct {
     /// Releases every value still held, by any frame or global.
     fn deinit(self: *Machine) void {
         while (self.frames.items.len != 0) self.popFrame();
-        for (self.globals, 0..) |g, i| self.release(self.p.global_types[i], g);
+        for (self.globals) |g| self.release(g);
         self.heap.free(self.globals);
         self.heap.free(self.initialized);
         self.frames.deinit(self.heap);
@@ -204,55 +208,44 @@ const Machine = struct {
 
     // Values ------------------------------------------------------------
 
-    fn emptySlot(t: ir.Type) Slot {
-        return switch (t) {
-            .unit, .int => .{ .int = 0 },
-            .bool => .{ .boolean = false },
-            .str => .{ .str = Str.empty },
-            .list_str, .list_int => .{ .list = null },
-        };
-    }
-
     /// `v` with one more reference, for a second slot to hold.
-    fn share(t: ir.Type, v: Slot) Slot {
-        switch (t) {
-            .str => if (v.str.obj) |o| {
+    fn share(v: Slot) Slot {
+        switch (v) {
+            .str => |text| if (text.obj) |o| {
                 o.refs += 1;
             },
-            .list_str, .list_int => if (v.list) |l| {
-                l.refs += 1;
-            },
-            .unit, .int, .bool => {},
+            .list => |l| l.refs += 1,
+            .none, .int, .boolean => {},
         }
         return v;
     }
 
-    fn release(self: *Machine, t: ir.Type, v: Slot) void {
-        switch (t) {
-            .str => if (v.str.obj) |o| {
+    fn release(self: *Machine, v: Slot) void {
+        switch (v) {
+            .str => |text| if (text.obj) |o| {
                 o.refs -= 1;
                 if (o.refs == 0) {
                     self.heap.free(o.bytes);
                     self.heap.destroy(o);
                 }
             },
-            .list_str, .list_int => if (v.list) |l| {
+            .list => |l| {
                 l.refs -= 1;
                 if (l.refs == 0) {
-                    for (l.items.items) |item| self.release(t.item(), item);
+                    for (l.items.items) |item| self.release(item);
                     l.items.deinit(self.heap);
                     self.heap.destroy(l);
                 }
             },
-            .unit, .int, .bool => {},
+            .none, .int, .boolean => {},
         }
     }
 
     /// Moves `v`, whose reference the caller owns, into `dst`.
-    fn store(self: *Machine, dst: *Slot, t: ir.Type, v: Slot) void {
+    fn store(self: *Machine, dst: *Slot, v: Slot) void {
         const old = dst.*;
         dst.* = v;
-        self.release(t, old);
+        self.release(old);
     }
 
     /// A new string owning `bytes`, which were allocated on the heap.
@@ -265,31 +258,31 @@ const Machine = struct {
 
     /// A new list holding one more reference to each of `parts`' items, in
     /// order, with room for `spare` more.
-    fn newList(self: *Machine, item: ir.Type, parts: []const []const Slot, spare: usize) Error!*ListObj {
+    fn newList(self: *Machine, parts: []const []const Slot, spare: usize) Error!*ListObj {
         var total: usize = spare;
         for (parts) |part| total += part.len;
         const l = try self.heap.create(ListObj);
         errdefer self.heap.destroy(l);
         l.* = .{ .refs = 1, .items = try .initCapacity(self.heap, total) };
         for (parts) |part| {
-            for (part) |v| l.items.appendAssumeCapacity(share(item, v));
+            for (part) |v| l.items.appendAssumeCapacity(share(v));
         }
         return l;
     }
 
     /// Appends `other`'s first `count` items to the list in `dst`, copying
     /// that list first if anything else holds it.
-    fn extend(self: *Machine, dst: *Slot, t: ir.Type, other: *ListObj, count: usize) Error!void {
-        var target = dst.list.?;
+    fn extend(self: *Machine, dst: *Slot, other: *ListObj, count: usize) Error!void {
+        var target = dst.list;
         if (target.refs > 1) {
-            const copy = try self.newList(t.item(), &.{target.items.items}, count);
+            const copy = try self.newList(&.{target.items.items}, count);
             target.refs -= 1;
             dst.* = .{ .list = copy };
             target = copy;
         }
         try target.items.ensureUnusedCapacity(self.heap, count);
         // `other` may be `target` itself; its first `count` items stay put.
-        for (0..count) |i| target.items.appendAssumeCapacity(share(t.item(), other.items.items[i]));
+        for (0..count) |i| target.items.appendAssumeCapacity(share(other.items.items[i]));
     }
 
     fn argsList(self: *Machine) Error!Slot {
@@ -306,24 +299,18 @@ const Machine = struct {
         const f = self.p.functions[func];
         const base: u32 = @intCast(self.stack.items.len);
         const slots = try self.stack.addManyAsSlice(self.heap, f.slots.len);
-        for (slots, self.p.slot_types[f.slots.start..][0..f.slots.len]) |*slot, t| slot.* = emptySlot(t);
+        @memset(slots, .none);
         try self.frames.append(self.heap, .{ .func = func, .base = base, .pc = 0, .ret_slot = ret_slot, .call_span = call_span });
     }
 
     fn popFrame(self: *Machine) void {
         const frame = self.frames.pop().?;
-        const f = self.p.functions[frame.func];
-        for (self.slotsOf(frame), self.p.slot_types[f.slots.start..][0..f.slots.len]) |slot, t| self.release(t, slot);
+        for (self.slotsOf(frame)) |slot| self.release(slot);
         self.stack.shrinkRetainingCapacity(frame.base);
     }
 
     fn slotsOf(self: *Machine, frame: Frame) []Slot {
         return self.stack.items[frame.base..][0..self.p.functions[frame.func].slots.len];
-    }
-
-    fn slotType(self: *Machine, frame: Frame, slot: u32) ir.Type {
-        const f = self.p.functions[frame.func];
-        return self.p.slot_types[f.slots.start + slot];
     }
 
     fn fail(self: *Machine, failure: Failure) error{Failed} {
@@ -339,7 +326,7 @@ const Machine = struct {
 
     fn execute(self: *Machine) (Error || error{Failed})!u8 {
         self.globals = try self.heap.alloc(Slot, self.p.global_types.len);
-        for (self.globals, self.p.global_types) |*g, t| g.* = emptySlot(t);
+        @memset(self.globals, .none);
         self.initialized = try self.heap.alloc(bool, self.p.global_types.len);
         @memset(self.initialized, false);
         self.globals[0] = try self.argsList();
@@ -353,22 +340,19 @@ const Machine = struct {
             const s = self.slotsOf(frame.*);
             switch (inst.op) {
                 .const_int => s[inst.a] = .{ .int = self.p.ints[inst.b] },
-                .const_str => self.store(&s[inst.a], .str, .{ .str = .{ .bytes = self.p.strings[inst.b], .obj = null } }),
+                .const_str => self.store(&s[inst.a], .{ .str = .{ .bytes = self.p.strings[inst.b], .obj = null } }),
                 .const_bool => s[inst.a] = .{ .boolean = inst.b == 1 },
                 .copy => {
-                    const t = self.slotType(frame.*, inst.a);
-                    self.store(&s[inst.a], t, share(t, s[inst.b]));
+                    self.store(&s[inst.a], share(s[inst.b]));
                 },
                 .load_global => {
                     // Calls check their captures, so this holds unless the
                     // entry reads a global out of order.
                     if (!self.initialized[inst.b]) return self.fail(.{ .uninitialized = .{ .global = inst.b, .span = inst.span } });
-                    const t = self.p.global_types[inst.b];
-                    self.store(&s[inst.a], t, share(t, self.globals[inst.b]));
+                    self.store(&s[inst.a], share(self.globals[inst.b]));
                 },
                 .store_global => {
-                    const t = self.p.global_types[inst.a];
-                    self.store(&self.globals[inst.a], t, share(t, s[inst.b]));
+                    self.store(&self.globals[inst.a], share(s[inst.b]));
                     self.initialized[inst.a] = true;
                 },
                 .add, .sub, .mul, .div, .rem => {
@@ -395,7 +379,7 @@ const Machine = struct {
                     return self.fail(.{ .arithmetic = .{ .kind = .overflow, .span = inst.span } }) },
                 .concat => {
                     const joined = try std.mem.concat(self.heap, u8, &.{ s[inst.b].str.bytes, s[inst.c].str.bytes });
-                    self.store(&s[inst.a], .str, try self.ownStr(joined));
+                    self.store(&s[inst.a], try self.ownStr(joined));
                 },
                 .not => s[inst.a] = .{ .boolean = !s[inst.b].boolean },
                 .eq, .ne => {
@@ -413,13 +397,19 @@ const Machine = struct {
                     } };
                 },
                 .display => {
-                    const shown: Slot = switch (self.slotType(frame.*, inst.b)) {
-                        .int => try self.ownStr(try std.fmt.allocPrint(self.heap, "{d}", .{s[inst.b].int})),
-                        .bool => .{ .str = .{ .bytes = if (s[inst.b].boolean) "true" else "false", .obj = null } },
-                        .str => share(.str, s[inst.b]),
-                        .unit, .list_str, .list_int => unreachable,
+                    const shown: Slot = switch (s[inst.b]) {
+                        .int => |v| try self.ownStr(try std.fmt.allocPrint(self.heap, "{d}", .{v})),
+                        .boolean => |v| .{ .str = .{ .bytes = if (v) "true" else "false", .obj = null } },
+                        .str => share(s[inst.b]),
+                        .none, .list => unreachable,
                     };
-                    self.store(&s[inst.a], .str, shown);
+                    self.store(&s[inst.a], shown);
+                },
+                .const_null => self.store(&s[inst.a], .none),
+                .is_null => s[inst.a] = .{ .boolean = s[inst.b] == .none },
+                .unwrap => {
+                    if (s[inst.b] == .none) return self.fail(.{ .null_unwrapped = .{ .span = inst.span } });
+                    self.store(&s[inst.a], share(s[inst.b]));
                 },
                 .jump => frame.pc = inst.a,
                 .branch => frame.pc = if (s[inst.a].boolean) inst.b else inst.c,
@@ -436,17 +426,16 @@ const Machine = struct {
                     const from = self.slotsOf(caller);
                     const to = self.slotsOf(self.frames.items[self.frames.items.len - 1]);
                     for (self.operands(inst.c), 0..) |arg, i| {
-                        to[i] = share(self.p.slot_types[callee.slots.start + i], from[arg]);
+                        to[i] = share(from[arg]);
                     }
                 },
                 .ret => {
                     const finished = frame.*;
-                    const ret = self.p.functions[finished.func].ret;
-                    const value = if (inst.a != ir.none) share(ret, s[inst.a]) else undefined;
+                    const value: Slot = if (inst.a != ir.none) share(s[inst.a]) else .none;
                     self.popFrame();
                     if (finished.ret_slot != ir.none) {
                         const caller = self.frames.items[self.frames.items.len - 1];
-                        self.store(&self.slotsOf(caller)[finished.ret_slot], ret, value);
+                        self.store(&self.slotsOf(caller)[finished.ret_slot], value);
                     }
                 },
                 .print => {
@@ -465,41 +454,46 @@ const Machine = struct {
                     if (inst.a == ir.none) return 0;
                     return self.exitStatus(s[inst.a].int, "runtime.exit-status", inst.span);
                 },
-                .list_len => s[inst.a] = .{ .int = @intCast(s[inst.b].list.?.items.items.len) },
+                .list_len => s[inst.a] = .{ .int = @intCast(s[inst.b].list.items.items.len) },
                 .list_get, .list_get_try => {
-                    const items = s[inst.b].list.?.items.items;
+                    const items = s[inst.b].list.items.items;
                     const index = s[inst.c].int;
                     if (index < 0 or index >= items.len) {
                         if (inst.op == .list_get) return self.fail(.{ .index = .{ .index = index, .span = inst.span } });
                         const message = try std.fmt.allocPrint(self.arena, "list index {d} is out of bounds", .{index});
                         return self.propagate("index-out-of-bounds", message, inst.span);
                     }
-                    const t = self.slotType(frame.*, inst.a);
-                    self.store(&s[inst.a], t, share(t, items[@intCast(index)]));
+                    self.store(&s[inst.a], share(items[@intCast(index)]));
+                },
+                .list_index => {
+                    const items = s[inst.b].list.items.items;
+                    const raw = s[inst.c].int;
+                    const len: i64 = @intCast(items.len);
+                    const index = if (raw < 0) raw + len else raw;
+                    if (index < 0 or index >= len) return self.fail(.{ .list_index = .{ .span = inst.span } });
+                    self.store(&s[inst.a], share(items[@intCast(index)]));
                 },
                 .list_new => {
-                    const t = self.slotType(frame.*, inst.a);
                     const items = self.operands(inst.b);
-                    const l = try self.newList(t.item(), &.{}, items.len);
-                    for (items) |op| l.items.appendAssumeCapacity(share(t.item(), s[op]));
-                    self.store(&s[inst.a], t, .{ .list = l });
+                    const l = try self.newList(&.{}, items.len);
+                    for (items) |op| l.items.appendAssumeCapacity(share(s[op]));
+                    self.store(&s[inst.a], .{ .list = l });
                 },
                 .list_concat => {
-                    const t = self.slotType(frame.*, inst.a);
-                    const l = try self.newList(t.item(), &.{ s[inst.b].list.?.items.items, s[inst.c].list.?.items.items }, 0);
-                    self.store(&s[inst.a], t, .{ .list = l });
+                    const l = try self.newList(&.{ s[inst.b].list.items.items, s[inst.c].list.items.items }, 0);
+                    self.store(&s[inst.a], .{ .list = l });
                 },
                 .list_extend => {
-                    const other = s[inst.b].list.?;
-                    try self.extend(&s[inst.a], self.slotType(frame.*, inst.a), other, other.items.items.len);
+                    const other = s[inst.b].list;
+                    try self.extend(&s[inst.a], other, other.items.items.len);
                 },
                 .list_extend_global => {
                     if (!self.initialized[inst.a]) return self.fail(.{ .uninitialized = .{ .global = inst.a, .span = frame.call_span } });
-                    const other = s[inst.b].list.?;
-                    try self.extend(&self.globals[inst.a], self.p.global_types[inst.a], other, other.items.items.len);
+                    const other = s[inst.b].list;
+                    try self.extend(&self.globals[inst.a], other, other.items.items.len);
                 },
                 .env_int => s[inst.a] = .{ .int = try self.envInt(s[inst.b].str.bytes, s[inst.c].int, inst.span) },
-                .main_arity => if (s[inst.a].list.?.items.items.len != inst.b) return self.fail(.{ .main_arity = .{ .span = inst.span } }),
+                .main_arity => if (s[inst.a].list.items.items.len != inst.b) return self.fail(.{ .main_arity = .{ .span = inst.span } }),
             }
         }
     }
@@ -528,44 +522,22 @@ const Machine = struct {
 
     fn equal(self: *Machine, frame: Frame, a: u32, b: u32) bool {
         const s = self.slotsOf(frame);
-        return switch (self.slotType(frame, a)) {
-            .int => s[a].int == s[b].int,
-            .bool => s[a].boolean == s[b].boolean,
-            .str => std.mem.eql(u8, s[a].str.bytes, s[b].str.bytes),
-            .unit, .list_str, .list_int => unreachable,
-        };
+        return valuesEqual(s[a], s[b]);
     }
 
     fn order(self: *Machine, frame: Frame, a: u32, b: u32) std.math.Order {
         const s = self.slotsOf(frame);
-        return switch (self.slotType(frame, a)) {
-            .int => std.math.order(s[a].int, s[b].int),
-            .str => std.mem.order(u8, s[a].str.bytes, s[b].str.bytes),
+        return switch (s[a]) {
+            .int => |v| std.math.order(v, s[b].int),
+            .str => |v| std.mem.order(u8, v.bytes, s[b].str.bytes),
             else => unreachable,
         };
     }
 
     /// The value as an assertion report shows it: strings quoted.
     fn debug(self: *Machine, frame: Frame, slot: u32) Error![]const u8 {
-        const v = self.slotsOf(frame)[slot];
-        switch (self.slotType(frame, slot)) {
-            .int => return std.fmt.allocPrint(self.arena, "{d}", .{v.int}),
-            .bool => return if (v.boolean) "true" else "false",
-            .str => {},
-            .unit, .list_str, .list_int => unreachable,
-        }
         var out: std.Io.Writer.Allocating = .init(self.arena);
-        const w = &out.writer;
-        try w.writeByte('"');
-        for (v.str.bytes) |c| switch (c) {
-            '"' => try w.writeAll("\\\""),
-            '\\' => try w.writeAll("\\\\"),
-            '\n' => try w.writeAll("\\n"),
-            '\r' => try w.writeAll("\\r"),
-            '\t' => try w.writeAll("\\t"),
-            else => try w.writeByte(c),
-        };
-        try w.writeByte('"');
+        try writeDebug(&out.writer, self.slotsOf(frame)[slot]);
         return out.written();
     }
 
@@ -659,6 +631,18 @@ const Machine = struct {
                 span = x.span;
                 call_path = true;
             },
+            .null_unwrapped => |n| {
+                try w.writeAll("err: zxsh internal error: a value the checker proved present was null\nat ");
+                try diag.writeRange(w, source, self.p.spans[n.span]);
+                try w.writeByte('\n');
+                try w.flush();
+                return;
+            },
+            .list_index => |x| {
+                try diag.render(w, source, .{ .code = "runtime.error", .message = "list index", .span = self.p.spans[x.span], .label = "" });
+                try w.writeAll("err: index-out-of-range: list index\n");
+                span = x.span;
+            },
             .main_arity => |m| {
                 const message = "proc main could not run in the compact runtime";
                 try diag.render(w, source, .{ .code = "runtime.compact-unsupported-main", .message = message, .span = self.p.spans[m.span], .label = "" });
@@ -750,7 +734,7 @@ const Machine = struct {
         try w.writeByte('\n');
         if (info.left != ir.none) {
             try w.print("left: {s}\nright: {s}\n", .{ try self.debug(frame, info.left), try self.debug(frame, info.right) });
-            if (self.slotType(frame, info.left) == .str) {
+            if (self.slotsOf(frame)[info.left] == .str) {
                 const left = self.slotsOf(frame)[info.left].str.bytes;
                 const right = self.slotsOf(frame)[info.right].str.bytes;
                 if (!std.mem.eql(u8, left, right) and left.len <= 4096 and right.len <= 4096 and
@@ -765,6 +749,51 @@ const Machine = struct {
         return body.written();
     }
 };
+
+/// A value as an assertion report shows it: strings quoted and escaped,
+/// lists bracketed.
+fn writeDebug(w: *std.Io.Writer, v: Slot) std.Io.Writer.Error!void {
+    switch (v) {
+        .none => try w.writeAll("null"),
+        .int => |n| try w.print("{d}", .{n}),
+        .boolean => |b| try w.writeAll(if (b) "true" else "false"),
+        .str => |text| {
+            try w.writeByte('"');
+            for (text.bytes) |c| switch (c) {
+                '"' => try w.writeAll("\\\""),
+                '\\' => try w.writeAll("\\\\"),
+                '\n' => try w.writeAll("\\n"),
+                '\r' => try w.writeAll("\\r"),
+                '\t' => try w.writeAll("\\t"),
+                else => try w.writeByte(c),
+            };
+            try w.writeByte('"');
+        },
+        .list => |l| {
+            try w.writeByte('[');
+            for (l.items.items, 0..) |item, i| {
+                if (i != 0) try w.writeAll(", ");
+                try writeDebug(w, item);
+            }
+            try w.writeByte(']');
+        },
+    }
+}
+
+/// Structural equality; `null` equals only `null`. Values compared by `==`
+/// have one static type, so their tags agree unless one side is `null`.
+fn valuesEqual(a: Slot, b: Slot) bool {
+    if (std.meta.activeTag(a) != std.meta.activeTag(b)) return false;
+    return switch (a) {
+        .none => true,
+        .int => |v| v == b.int,
+        .boolean => |v| v == b.boolean,
+        .str => |v| std.mem.eql(u8, v.bytes, b.str.bytes),
+        .list => |l| l == b.list or (l.items.items.len == b.list.items.items.len and for (l.items.items, b.list.items.items) |x, y| {
+            if (!valuesEqual(x, y)) break false;
+        } else true),
+    };
+}
 
 /// A decimal `Int` as Rust's `i64::from_str` reads it: an optional sign,
 /// then one or more ASCII digits, nothing else.

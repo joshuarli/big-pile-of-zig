@@ -7,9 +7,11 @@
 //!
 //! Verification proves nothing about values. What depends on them is checked
 //! when the instruction runs: arithmetic and `inc` overflow, division by
-//! zero, `list_get` and `list_get_try` indexes, `env_int` names and values,
-//! `main_arity` counts, exit statuses, and whether a global's initializer
-//! has run before a function reads it. Every such instruction must carry a
+//! zero, `list_get`, `list_get_try` and `list_index` indexes, `env_int`
+//! names and values, `main_arity` counts, exit statuses, whether a global's
+//! initializer has run before a function reads it, and that an `unwrap`
+//! the checker's narrowing justified finds a value (a null there is a zxsh
+//! defect, exit 70). Every such instruction must carry a
 //! span to report its failure at; one that propagates an `Err` carries two.
 //!
 //! Malformed input of any shape is a `failed` result, never a panic: every
@@ -54,12 +56,17 @@ fn fits(r: ir.Range, len: usize) bool {
 /// Every table, range and function header, checked before any instruction
 /// is inspected: instruction checks read other functions' metadata.
 fn structure(p: ir.Program) error{OutOfMemory}!?Failure {
+    const table: ir.types.View = .{ .descs = p.types };
+    if (table.malformed()) |reason| return .{ .function = 0, .inst = ir.none, .reason = reason };
+    for (p.slot_types) |t| if (!table.valid(t)) return .{ .function = 0, .inst = ir.none, .reason = "a slot type outside the type table" };
+    for (p.global_types) |t| if (!table.valid(t)) return .{ .function = 0, .inst = ir.none, .reason = "a global type outside the type table" };
+    for (p.functions) |f| if (!table.valid(f.ret)) return .{ .function = 0, .inst = ir.none, .reason = "a return type outside the type table" };
     if (p.functions.len == 0) return .{ .function = 0, .inst = ir.none, .reason = "program has no entry function" };
     const entry = p.functions[0];
     if (entry.kind != .entry or entry.params != 0 or entry.ret != .unit) {
         return .{ .function = 0, .inst = ir.none, .reason = "function 0 is not a parameterless entry" };
     }
-    if (p.global_types.len == 0 or p.global_types[0] != .list_str) {
+    if (p.global_types.len == 0 or !table.isList(p.global_types[0]) or table.item(p.global_types[0]) != .str) {
         return .{ .function = 0, .inst = ir.none, .reason = "global 0 is not the List[Str] of script arguments" };
     }
     if (p.global_names.len != p.global_types.len) {
@@ -122,12 +129,38 @@ const Slots = struct {
 
     fn list(self: Slots, slot: u32) bool {
         const t = self.typeOf(slot) orelse return false;
-        return t.isList();
+        return self.table().isList(t);
+    }
+
+    fn table(self: Slots) ir.types.View {
+        return .{ .descs = self.p.types };
+    }
+
+    /// The item type of the list in `slot`, which `list` accepted.
+    fn item(self: Slots, slot: u32) ir.Type {
+        return self.table().item(self.typeOf(slot).?);
     }
 
     fn scalar(self: Slots, slot: u32) bool {
         const t = self.typeOf(slot) orelse return false;
         return t == .int or t == .bool or t == .str;
+    }
+
+    /// Whether a value of the slot's type may be stored where `want` is
+    /// expected: the same type, or `T` or `Null` into a `T?`.
+    fn flows(self: Slots, slot: u32, want: ir.Type) bool {
+        const t = self.typeOf(slot) orelse return false;
+        return t != .unit and self.table().assignable(t, want);
+    }
+
+    /// Whether `==` and assertion reports apply to the two slots: values of
+    /// one type, or an optional beside its type or `Null`.
+    fn comparable(self: Slots, a: u32, b: u32) bool {
+        const ta = self.typeOf(a) orelse return false;
+        const tb = self.typeOf(b) orelse return false;
+        if (ta == .unit or tb == .unit) return false;
+        if (ta == .null and tb == .null) return false;
+        return self.table().assignable(ta, tb) or self.table().assignable(tb, ta);
     }
 };
 
@@ -144,7 +177,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
     const pure = f.kind == .pure;
     if (inst.span != ir.none and inst.span >= p.spans.len) return "span index out of bounds";
     const needs_span = switch (inst.op) {
-        .add, .sub, .mul, .div, .rem, .neg, .inc, .call, .run, .assert, .type_error, .exit, .list_get, .load_global, .main_arity, .list_get_try, .env_int => true,
+        .add, .sub, .mul, .div, .rem, .neg, .inc, .call, .run, .assert, .type_error, .exit, .list_get, .load_global, .main_arity, .list_get_try, .env_int, .list_index, .unwrap => true,
         else => false,
     };
     if (needs_span and inst.span == ir.none) return "a fallible instruction has no span";
@@ -157,15 +190,15 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
         .const_bool => if (!s.is(inst.a, .bool) or inst.b > 1) return "bad const_bool",
         .copy => {
             const t = s.typeOf(inst.b) orelse return "bad copy source";
-            if (t == .unit or !s.is(inst.a, t)) return "copy between different types";
+            if (t == .unit or s.typeOf(inst.a) == null or !s.table().assignable(t, s.typeOf(inst.a).?)) return "copy between different types";
         },
         .load_global => {
-            if (inst.b >= p.global_types.len or !s.is(inst.a, p.global_types[inst.b])) return "bad load_global";
+            if (inst.b >= p.global_types.len or s.typeOf(inst.a) == null or !s.table().assignable(p.global_types[inst.b], s.typeOf(inst.a).?)) return "bad load_global";
             if (!captured(p, f, inst.b)) return "a function accesses a global it does not capture";
         },
         .store_global => {
             if (pure) return "a pure function writes a global";
-            if (inst.a >= p.global_types.len or !s.is(inst.b, p.global_types[inst.a])) return "bad store_global";
+            if (inst.a >= p.global_types.len or !s.flows(inst.b, p.global_types[inst.a])) return "bad store_global";
             if (!captured(p, f, inst.a)) return "a function accesses a global it does not capture";
         },
         .add, .sub, .mul, .div, .rem => {
@@ -175,7 +208,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
         .concat => if (!s.is(inst.a, .str) or !s.is(inst.b, .str) or !s.is(inst.c, .str)) return "concat on non-Str slots",
         .not => if (!s.is(inst.a, .bool) or !s.is(inst.b, .bool)) return "not on a non-Bool slot",
         .eq, .ne => {
-            if (!s.is(inst.a, .bool) or !s.scalar(inst.b) or s.typeOf(inst.b) != s.typeOf(inst.c)) return "bad equality operands";
+            if (!s.is(inst.a, .bool) or !s.comparable(inst.b, inst.c)) return "bad equality operands";
         },
         .lt, .le, .gt, .ge => {
             const t = s.typeOf(inst.b) orelse return "bad ordering operand";
@@ -195,17 +228,17 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
             if (args.len != callee.params) return "call arity does not match the callee";
             for (args, 0..) |arg, i| {
                 const want = p.slot_types[callee.slots.start + i];
-                if (!s.is(arg, want)) return "call argument type does not match the parameter";
+                if (!s.flows(arg, want)) return "call argument type does not match the parameter";
             }
             if (callee.ret == .unit) {
                 if (inst.a != ir.none) return "a Unit call writes a slot";
-            } else if (!s.is(inst.a, callee.ret)) return "call result slot does not match the return type";
+            } else if (s.typeOf(inst.a) == null or !s.table().assignable(callee.ret, s.typeOf(inst.a).?)) return "call result slot does not match the return type";
         },
         .ret => {
             if (f.kind == .entry) return "return from the entry function";
             if (f.ret == .unit) {
                 if (inst.a != ir.none) return "a Unit function returns a value";
-            } else if (!s.is(inst.a, f.ret)) return "return value does not match the return type";
+            } else if (!s.flows(inst.a, f.ret)) return "return value does not match the return type";
         },
         .print => {
             if (pure) return "a pure function prints";
@@ -224,7 +257,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
             if (inst.b >= p.assertions.len) return "bad assert";
             const a = p.assertions[inst.b];
             if ((a.left == ir.none) != (a.right == ir.none)) return "assertion has one comparison operand";
-            if (a.left != ir.none and (!s.scalar(a.left) or s.typeOf(a.left) != s.typeOf(a.right))) return "bad assertion operands";
+            if (a.left != ir.none and !s.comparable(a.left, a.right)) return "bad assertion operands";
             if (a.message != ir.none and !s.is(a.message, .str)) return "assertion message is not Str";
         },
         .type_error => if (inst.b >= p.strings.len) return "type error message out of bounds",
@@ -237,13 +270,25 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
             if (inst.a != ir.none and (!s.is(inst.a, .int) or inst.span == ir.none)) return "bad halt status";
         },
         .list_len => if (!s.is(inst.a, .int) or !s.list(inst.b)) return "bad list_len",
-        .list_get, .list_get_try => {
-            if (!s.list(inst.b) or !s.is(inst.a, s.typeOf(inst.b).?.item()) or !s.is(inst.c, .int)) return "bad list_get";
+        .const_null => {
+            const t = s.typeOf(inst.a) orelse return "bad const_null";
+            if (t != .null and !s.table().isOptional(t)) return "const_null into a slot that cannot hold null";
+        },
+        .is_null => {
+            const t = s.typeOf(inst.b) orelse return "bad is_null";
+            if (!s.is(inst.a, .bool) or (t != .null and !s.table().isOptional(t))) return "bad is_null";
+        },
+        .unwrap => {
+            const t = s.typeOf(inst.b) orelse return "bad unwrap";
+            if (!s.table().isOptional(t) or !s.is(inst.a, s.table().present(t))) return "bad unwrap";
+        },
+        .list_get, .list_get_try, .list_index => {
+            if (!s.list(inst.b) or !s.is(inst.a, s.item(inst.b)) or !s.is(inst.c, .int)) return "bad list_get";
         },
         .list_new => {
             if (!s.list(inst.a)) return "list_new into a non-list slot";
             const items = operands(p, inst.b) orelse return "list_new operands out of bounds";
-            for (items) |item| if (!s.is(item, s.typeOf(inst.a).?.item())) return "list_new item of the wrong type";
+            for (items) |item| if (!s.flows(item, s.item(inst.a))) return "list_new item of the wrong type";
         },
         .list_concat => {
             if (!s.list(inst.a) or !s.is(inst.b, s.typeOf(inst.a).?) or !s.is(inst.c, s.typeOf(inst.a).?)) return "bad list_concat";
@@ -251,7 +296,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
         .list_extend => if (!s.list(inst.a) or !s.is(inst.b, s.typeOf(inst.a).?)) return "bad list_extend",
         .list_extend_global => {
             if (pure) return "a pure function writes a global";
-            if (inst.a >= p.global_types.len or !p.global_types[inst.a].isList() or !s.is(inst.b, p.global_types[inst.a])) return "bad list_extend_global";
+            if (inst.a >= p.global_types.len or !s.table().isList(p.global_types[inst.a]) or !s.is(inst.b, p.global_types[inst.a])) return "bad list_extend_global";
             if (!captured(p, f, inst.a)) return "a function accesses a global it does not capture";
         },
         .env_int => {
@@ -260,7 +305,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
         },
         .main_arity => {
             if (f.kind != .entry) return "main_arity outside the entry function";
-            if (!s.is(inst.a, .list_str)) return "bad main_arity";
+            if (!s.list(inst.a) or s.item(inst.a) != .str) return "bad main_arity";
         },
     }
     return null;
@@ -277,8 +322,8 @@ fn captured(p: ir.Program, f: ir.Function, g: u32) bool {
 /// operand lists come from the extra pool.
 fn reads(p: ir.Program, inst: ir.Inst, buffer: *[3]u32) []const u32 {
     return switch (inst.op) {
-        .const_int, .const_str, .const_bool, .load_global, .jump, .type_error => &.{},
-        .copy, .neg, .not, .display, .inc, .list_extend_global => blk: {
+        .const_int, .const_str, .const_bool, .load_global, .jump, .type_error, .const_null => &.{},
+        .copy, .neg, .not, .display, .inc, .list_extend_global, .is_null, .unwrap => blk: {
             buffer[0] = inst.b;
             break :blk buffer[0..1];
         },
@@ -286,7 +331,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[3]u32) []const u32 {
             buffer[0] = inst.b;
             break :blk buffer[0..1];
         },
-        .add, .sub, .mul, .div, .rem, .concat, .eq, .ne, .lt, .le, .gt, .ge, .list_concat, .list_get_try, .env_int => blk: {
+        .add, .sub, .mul, .div, .rem, .concat, .eq, .ne, .lt, .le, .gt, .ge, .list_concat, .list_get_try, .env_int, .list_index => blk: {
             buffer[0] = inst.b;
             buffer[1] = inst.c;
             break :blk buffer[0..2];
@@ -333,7 +378,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[3]u32) []const u32 {
 
 fn writes(inst: ir.Inst) ?u32 {
     return switch (inst.op) {
-        .const_int, .const_str, .const_bool, .copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .eq, .ne, .lt, .le, .gt, .ge, .display, .list_len, .list_get, .inc, .list_get_try, .list_new, .list_concat, .env_int => inst.a,
+        .const_int, .const_str, .const_bool, .copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .eq, .ne, .lt, .le, .gt, .ge, .display, .list_len, .list_get, .inc, .list_get_try, .list_new, .list_concat, .env_int, .list_index, .const_null, .is_null, .unwrap => inst.a,
         .call => if (inst.a == ir.none) null else inst.a,
         else => null,
     };

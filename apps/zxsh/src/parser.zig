@@ -278,7 +278,7 @@ const Parser = struct {
             self.advance();
             ty = try self.parseType();
         }
-        _ = try self.expect(.eq, "`=`");
+        _ = try self.expect(.eq, "`=` in binding");
         const value = try self.parseExpr();
         return self.newStmt(start.join(value.span), .{ .let = .{
             .mutable = std.mem.eql(u8, word, "var"),
@@ -308,9 +308,15 @@ const Parser = struct {
             }
             end = (try self.expect(.rbracket, "`]`")).span;
         }
-        if (self.tok.tag == .question) return self.unsupported(self.tok.span, "optional types");
+        var optional = false;
+        if (self.tok.tag == .qq and self.tok.span.start == end.end) return self.unsupported(self.tok.span, "a repeated `?` in a type");
+        if (self.tok.tag == .question and self.tok.span.start == end.end) {
+            optional = true;
+            end = self.tok.span;
+            self.advance();
+        }
         const t = try self.arena.create(ast.TypeExpr);
-        t.* = .{ .name = self.text(span), .span = span.join(end), .args = try args.toOwnedSlice(self.arena) };
+        t.* = .{ .name = self.text(span), .span = span.join(end), .args = try args.toOwnedSlice(self.arena), .optional = optional };
         return t;
     }
 
@@ -811,6 +817,7 @@ const Parser = struct {
             .le => .le,
             .gt => .gt,
             .ge => .ge,
+            .qq => .fallback,
             .ident => if (self.isIdent("and")) .@"and" else if (self.isIdent("or")) .@"or" else null,
             else => null,
         };
@@ -847,7 +854,7 @@ const Parser = struct {
             if (self.tok.tag == .pipe_pipe or self.tok.tag == .amp_amp) {
                 return self.fail("parse.unsupported-boolean-operator", "use `or` and `and` for Boolean operators", self.tok.span, "unsupported Boolean operator");
             }
-            if (self.tok.tag == .qq or self.tok.tag == .pipe_gt) return self.unsupported(self.tok.span, "this operator");
+            if (self.tok.tag == .pipe_gt) return self.unsupported(self.tok.span, "this operator");
             if (self.isIdent("as") or self.isIdent("in") or self.isIdent("is") or self.isIdent("not")) {
                 return self.unsupported(self.tok.span, "this operator");
             }
@@ -857,7 +864,8 @@ const Parser = struct {
             const op_span = self.tok.span;
             self.advance();
             self.skipNewlines();
-            const rhs = try self.parseBinary(level + 1);
+            // `??` is right-associative.
+            const rhs = try self.parseBinary(if (op == .fallback) level else level + 1);
             const span = lhs.span.join(rhs.span);
             if (op.isOrdering()) {
                 if (orderingOperand(lhs)) |inner| return self.chain(inner, op, rhs, span);
@@ -933,7 +941,20 @@ const Parser = struct {
                     self.advance();
                     e = try self.newExpr(e.span.join(mark), .{ .@"try" = e });
                 },
-                .lbracket => return self.unsupported(self.tok.span, "this suffix"),
+                .lbracket => {
+                    if (self.tok.span.start != e.span.end) return self.unsupported(self.tok.span, "this suffix");
+                    try self.enter(self.tok.span);
+                    defer self.leave();
+                    self.advance();
+                    self.bracket_depth += 1;
+                    const index = try self.parseExpr();
+                    self.bracket_depth -= 1;
+                    if (self.tok.tag == .dotdot) return self.unsupported(self.tok.span, "slicing");
+                    if (self.tok.tag != .rbracket) return self.fail("parse.expected-token", "expected `]`", self.tok.span, "expected `]`");
+                    const close = self.tok.span;
+                    self.advance();
+                    e = try self.newExpr(e.span.join(close), .{ .index = .{ .target = e, .index = index } });
+                },
                 else => return e,
             }
         }
@@ -1018,6 +1039,10 @@ const Parser = struct {
                     return self.newExpr(t.span, .{ .boolean = std.mem.eql(u8, word, "true") });
                 }
                 if (std.mem.eql(u8, word, "if")) return self.parseIfExpr();
+                if (std.mem.eql(u8, word, "null")) {
+                    self.advance();
+                    return self.newExpr(t.span, .null);
+                }
                 if (std.mem.eql(u8, word, "not")) return self.expectedExpression();
                 if (isKeyword(word) or eqlAny(word, &.{ "null", "match", "try", "collect", "ctx" })) {
                     const what = try self.diags.fmt("`{s}`", .{word});

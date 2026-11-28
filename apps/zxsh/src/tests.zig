@@ -259,7 +259,7 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
     const arena = arena_state.allocator();
     const cases = [_][]const u8{
         "let m = {a: 1}\n",
-        "let xs = [true]\n",
+        "let xs = [1.5]\n",
         "let xs = [1, 2]\nlet r = xs.get(0)\n",
         "match 1 {\n}\n",
         "let p = p\"/tmp\"\n",
@@ -296,14 +296,20 @@ test "a stray closing brace is reported once per brace and parsing continues" {
 
 const empty_env: std.process.Environ.Map = .{ .array_hash_map = .empty, .allocator = testing.failing_allocator };
 
+/// The type table of the hand-built programs: the predefined types, then
+/// `List[Str]`.
+const hand_types = [_]ir.types.Desc{ .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .{ .list = .str } };
+const list_str: ir.Type = @enumFromInt(6);
+
 /// A hand-built entry function over the given slots and code, with the
 /// argument global and one span covering the whole source.
 fn entryProgram(slots: []const ir.Type, code: []const ir.Inst, ints: []const i64) ir.Program {
     return .{
+        .types = &hand_types,
         .functions = &.{.{ .name = "<script>", .kind = .entry, .params = 0, .ret = .unit, .slots = .{ .start = 0, .len = @intCast(slots.len) }, .code = .{ .start = 0, .len = @intCast(code.len) } }},
         .code = code,
         .slot_types = slots,
-        .global_types = &.{.list_str},
+        .global_types = &.{list_str},
         .global_names = &.{"args"},
         .ints = ints,
         .strings = &.{},
@@ -337,7 +343,7 @@ test "a verified list_get with an index outside the list fails when it runs" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     for ([_]i64{ -1, 0, std.math.maxInt(i64) }) |index| {
-        const p = entryProgram(&.{ .list_str, .int, .str }, &.{
+        const p = entryProgram(&.{ list_str, .int, .str }, &.{
             .{ .op = .load_global, .a = 0, .b = 0, .span = 0 },
             .{ .op = .const_int, .a = 1, .b = 0 },
             .{ .op = .list_get, .a = 2, .b = 0, .c = 1, .span = 0 },
@@ -615,4 +621,64 @@ test "every allocation failure during a run leaves nothing allocated" {
     const p = try zxsh.prepare(arena_state.allocator(), "t.xsh", text);
     try testing.expect(p == .program);
     try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{p});
+}
+
+test "the verifier refuses a malformed type table" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, list_append_scaling);
+    {
+        // A list whose item is itself: a cycle interning cannot build.
+        var descs = try arena.dupe(ir.types.Desc, p.types);
+        const last: ir.Type = @enumFromInt(descs.len - 1);
+        descs[descs.len - 1] = .{ .list = last };
+        var m = p;
+        m.types = descs;
+        try expectRejected(arena, m, "a list of an invalid item type");
+    }
+    {
+        var m = try Mutable.init(arena, p);
+        m.slot_types[0] = @enumFromInt(p.types.len + 3);
+        try expectRejected(arena, m.program(), "a slot type outside the type table");
+    }
+    {
+        var m = p;
+        m.types = p.types[0..3];
+        try expectRejected(arena, m, "lacks the predefined types");
+    }
+}
+
+test "the verifier refuses malformed null instructions" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena,
+        \\let a: Int? = null
+        \\let b = a ?? 3
+        \\if a != null {
+        \\  print ${a + b}
+        \\}
+        \\
+    );
+    {
+        var m = try Mutable.init(arena, p);
+        const unwrap = m.find(0, .unwrap);
+        m.code[unwrap].span = ir.none;
+        try expectRejected(arena, m.program(), "fallible instruction has no span");
+    }
+    {
+        // Unwrapping a non-optional slot.
+        var m = try Mutable.init(arena, p);
+        const unwrap = m.find(0, .unwrap);
+        m.code[unwrap].b = m.code[unwrap].a;
+        try expectRejected(arena, m.program(), "bad unwrap");
+    }
+    {
+        // Storing null into an Int slot.
+        var m = try Mutable.init(arena, p);
+        const null_at = m.find(0, .const_null);
+        m.code[null_at].a = m.code[m.find(0, .unwrap)].a;
+        try expectRejected(arena, m.program(), "cannot hold null");
+    }
 }

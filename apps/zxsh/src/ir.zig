@@ -5,32 +5,8 @@
 const std = @import("std");
 const Span = @import("source.zig").Span;
 
-pub const Type = enum(u8) {
-    unit,
-    int,
-    bool,
-    str,
-    list_str,
-    list_int,
-
-    pub fn isList(t: Type) bool {
-        return t == .list_str or t == .list_int;
-    }
-
-    /// The type of a list's items.
-    pub fn item(t: Type) Type {
-        return switch (t) {
-            .list_str => .str,
-            .list_int => .int,
-            else => unreachable,
-        };
-    }
-
-    /// Whether values of this type are runtime-owned and reference-counted.
-    pub fn isHeap(t: Type) bool {
-        return t == .str or t.isList();
-    }
-};
+pub const types = @import("types.zig");
+pub const Type = types.Type;
 
 pub const none: u32 = std.math.maxInt(u32);
 
@@ -71,6 +47,13 @@ pub const Op = enum(u8) {
     ge,
     /// a = dst (Str), b = src (Int, Bool or Str)
     display,
+    /// a = dst (`Null` or an optional)
+    const_null,
+    /// a = dst (Bool), b = src (`Null` or an optional): whether it is null
+    is_null,
+    /// a = dst (T), b = src (T?), which the checker proved is not null
+    /// here. A null fails as an internal error.
+    unwrap,
     /// a = target instruction, relative to the function's code
     jump,
     /// a = cond (Bool), b = target if true, c = target if false
@@ -103,6 +86,9 @@ pub const Op = enum(u8) {
     /// an `Err` propagated to the script, located at `span` (the call) and
     /// `span + 1` (the `?`).
     list_get_try,
+    /// `list[index]`: a = dst (item), b = list, c = index (Int). A negative
+    /// index counts from the end; one outside the list fails.
+    list_index,
     /// a = dst (list), b = extra index (count, item slots)
     list_new,
     /// a = dst, b = lhs, c = rhs; one list type
@@ -170,6 +156,8 @@ pub const Assertion = struct {
 };
 
 pub const Program = struct {
+    /// Descriptors by type index; `verify` checks the table is well formed.
+    types: []const types.Desc,
     functions: []const Function,
     code: []const Inst,
     slot_types: []const Type,

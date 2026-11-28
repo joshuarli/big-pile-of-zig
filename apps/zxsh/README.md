@@ -42,7 +42,9 @@ with an error anywhere has no effects at all.
 
 ## Values
 
-The program (IR, source, string pool) lives as long as the script. Runtime
+Each slot holds a tagged value, so ownership follows the value rather than
+its static type, and `null` is a value of its own; an optional is not a
+wrapper. The program (IR, source, string pool) lives as long as the script. Runtime
 strings and lists are reference-counted on the host allocator and released
 when the last slot holding them is overwritten, when their frame returns,
 and when the run ends, however it ends. A list is copied only when it is
@@ -66,10 +68,19 @@ and 8,192 items) and nothing is live at the end.
 - Commands: `print` and `eprint` with words built from bare text, quoted
   strings, `$name`, `${expr}`, typed arguments `(expr)`, `f"..."` and
   unspaced calls; `run` with the same words, which asserts success.
-- Types: `Int`, `Bool`, `Str`, `Unit`, `List[Str]` and `List[Int]`.
-- Lists: literals (an empty one takes its declared type), `+`, `+=`,
-  `.len()` and `.get(index)?`. Lists are values: changing one never changes
-  an alias of it.
+- Types: `Int`, `Bool`, `Str`, `Unit`, `List[T]` of any of them, nested,
+  and `T?`. Types are interned in one table that the checker builds and the
+  indexed program carries; the verifier checks the table is well formed.
+- Lists: literals (an empty one takes its type from a declaration or from
+  a neighbouring list), `+`, `+=`, `==`, `xs[i]` with negative indexes from
+  the end, `for`, `.len()` and `.get(index)?`. Lists are values: changing
+  one never changes an alias of it.
+- Optionals: `null`, `T?`, `??` (lazy, right-associative), and narrowing as
+  SPEC 5.4 states it: `x != null` and `x == null` combined with `!`, `and`
+  and `or` narrow in `if`, `else if`, `else`, value `if`, `while`, after
+  `guard` and `assert`, and after an `if` whose other branch leaves.
+  Assigning a binding ends its facts; calling a proc ends facts about
+  global `var`s, and a loop ends the facts its body could end.
 - Results: `env.int(name)` and `env.int(name, fallback)`, and `list.get`,
   only under postfix `?`, which propagates an `Err` to the script. An `Err`
   or failed command or assertion that leaves a call whose result is used
