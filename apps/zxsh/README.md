@@ -151,7 +151,10 @@ unsupported, not unresolved.
   watchdog, with each output stream capped at 4 MiB while it runs. A case
   matches when the termination (an exit status and death by a signal never
   compare equal), stdout, stderr, the files left in the directory and in its
-  `TMPDIR`, and process cleanup all agree. Effects are observed by kind
+  `TMPDIR`, and process cleanup all agree. Stderr is compared byte for byte
+  up to its first diagnostic and structurally after it: codes and their
+  line:column, runtime error kinds, `at` ranges and call-path frames
+  (`--diagnostics exact` compares every byte). Effects are observed by kind
   without opening anything but regular files, so a FIFO or socket left
   behind is reported, not read.
   - A reference run that timed out, crashed, overflowed its output, left

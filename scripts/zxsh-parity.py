@@ -94,6 +94,10 @@ SNAPSHOT_FILE_BYTES = 16 * 1024 * 1024
 EVIDENCE_BYTES = 64 * 1024
 SYSTEM_PATH = '/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin'
 RESERVED_ENV = ('PATH', 'HOME', 'TMPDIR', 'LANG', 'LC_ALL')
+# How diagnostics on stderr are compared: `structure` (the owner's choice
+# for now) compares codes, locations, error kinds and call paths and ignores
+# their wording; `exact` compares bytes. --diagnostics overrides it.
+DIAGNOSTICS = 'structure'
 # Every root whose files are safe to run as scripts: snippets, fixtures, and
 # native test files, whose top level only imports and declares. Core commands,
 # dev tooling, examples and showcases act on the host when run without
@@ -535,6 +539,41 @@ def reference_invalid(reference: Observation) -> list[str]:
     return reasons
 
 
+DIAGNOSTIC = re.compile(rb'^err\[([^\]]+)\]: ')
+LOCATION = re.compile(rb'^  \S+:(\d+:\d+)$')
+RUNTIME = re.compile(rb'^err: (?:([A-Za-z][A-Za-z0-9_.-]*): )?')
+AT = re.compile(rb'^at \S+:(\d+:\d+-\d+:\d+)$')
+FRAME = re.compile(rb'^  \d+\. (proc|pure|test) (\S+) at \S+:(\d+:\d+-\d+:\d+)$')
+
+
+def diagnostic_skeleton(stderr: bytes) -> tuple[bytes, list[tuple]]:
+    """Stderr split where the first diagnostic starts: what the program wrote
+    before it, kept whole, and the structure of what follows. The structure
+    is each diagnostic's code and line:column, each runtime error's kind,
+    each `at` range and each call-path frame; message text, labels,
+    excerpts, notes and help are left out."""
+    lines = stderr.split(b'\n')
+    start = next((i for i, line in enumerate(lines) if DIAGNOSTIC.match(line) or RUNTIME.match(line)), len(lines))
+    skeleton: list[tuple] = []
+    expect_location = False
+    for line in lines[start:]:
+        if m := DIAGNOSTIC.match(line):
+            skeleton.append(('diagnostic', m.group(1)))
+            expect_location = True
+            continue
+        if expect_location and (m := LOCATION.match(line)):
+            skeleton.append(('location', m.group(1)))
+            expect_location = False
+            continue
+        if m := RUNTIME.match(line):
+            skeleton.append(('runtime', m.group(1) or b'-'))
+        elif m := AT.match(line):
+            skeleton.append(('at', m.group(1)))
+        elif m := FRAME.match(line):
+            skeleton.append(('frame', m.group(1), m.group(2), m.group(3)))
+    return b'\n'.join(lines[:start]), skeleton
+
+
 def differences(reference: Observation, candidate: Observation) -> list[str]:
     found = [f'candidate {problem}' for problem in candidate.problems]
     if reference.termination != candidate.termination:
@@ -542,8 +581,11 @@ def differences(reference: Observation, candidate: Observation) -> list[str]:
     for name in ('stdout', 'stderr'):
         want = getattr(reference, name)
         got = getattr(candidate, name)
-        if want != got:
-            found.append(f'{name} differs:\n--- reference\n{want.decode(errors="replace")}--- candidate\n{got.decode(errors="replace")}')
+        if want == got:
+            continue
+        if name == 'stderr' and DIAGNOSTICS == 'structure' and diagnostic_skeleton(want) == diagnostic_skeleton(got):
+            continue
+        found.append(f'{name} differs:\n--- reference\n{want.decode(errors="replace")}--- candidate\n{got.decode(errors="replace")}')
     if reference.effects != candidate.effects:
         found.append(f'effects differ: {reference.effects} != {candidate.effects}')
     return found
@@ -605,6 +647,7 @@ class Receipt:
             'case_set': case_set,
             'host': {'system': platform.system(), 'release': platform.release(), 'machine': platform.machine()},
             'execution': os.environ.get('ZXSH_PARITY_EXECUTION', 'native'),
+            'diagnostics': DIAGNOSTICS,
             'reference': {'path': str(reference), 'sha256': digest(reference), 'provenance': reference_provenance},
             'candidate': None if candidate is None else {'path': str(candidate), 'sha256': digest(candidate)},
             'counts': {},
@@ -758,6 +801,10 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt) -> 
     probe = Case('control/hello', 'local:cases/control-hello.xsh', [])
     missing = Case('control/missing', 'xsh:docs/snippets/does-not-exist.xsh', [])
     with_env = Case('control/env', 'local:cases/control-hello.xsh', [], {'ZXSH_PARITY_CONTROL': 'set'})
+    rejected = Case('control/rejected', 'local:cases/check-errors.xsh', [])
+    rewrite = lambda name, expression: fake(controls, name,
+                                            f'out=$("{reference}" "$@" 2>&1 >/dev/null)\n'
+                                            f'printf "%s\\n" "$out" | sed -E \'{expression}\' >&2\nexit 2\n')
     modules = Case('control/modules', 'xsh:bench/codemode/contexts/checks/candidate/modules.xsh', [])
     no_module = Case('control/missing-module', 'local:controls/missing-module.xsh', [])
     refusal = 'echo "err[zxsh.unsupported]: refused" >&2; exit 2\n'
@@ -793,6 +840,10 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt) -> 
         'output-flood': (reference, fake(controls, 'flood', 'exec yes\n'), probe, False, 'differ', 'exceeded'),
         'reference-crash': (crash, crash, probe, False, 'invalid', 'reference crashed'),
         'reference-timeout': (hang, hang, probe, False, 'invalid', 'reference timed out'),
+        'diagnostic-wording': (reference, rewrite('reworded', 's/^(err\\[[^]]*\\]: ).*/\\1reworded/'), rejected, False,
+                               'match' if DIAGNOSTICS == 'structure' else 'differ', None if DIAGNOSTICS == 'structure' else 'stderr differs'),
+        'diagnostic-code': (reference, rewrite('recoded', 's/^err\\[[^]]*\\]/err[zxsh.other]/'), rejected, False, 'differ',
+                            'stderr differs'),
         'env-override': (reference, fake(controls, 'env', 'echo "$ZXSH_PARITY_CONTROL"\n'), with_env, False, 'differ',
                          '--- candidate\nset\n'),
     }
@@ -832,7 +883,10 @@ def main() -> int:
     parser.add_argument('--self-test', action='store_true')
     parser.add_argument('--sweep', action='store_true')
     parser.add_argument('--timeout', type=float, default=DEFAULT_TIMEOUT)
+    parser.add_argument('--diagnostics', choices=('structure', 'exact'), default='structure')
     options = parser.parse_args()
+    global DIAGNOSTICS
+    DIAGNOSTICS = options.diagnostics
     pins = load_pins()
     target = pins['target']
     if options.reference is None:

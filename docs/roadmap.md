@@ -70,10 +70,17 @@ These are settled. Do not reopen them during the campaign.
 - **SQLite:** part of the port inventory. `libs/sqlite` over `vendor/sqlite3`
   (see `docs/bun-supplement.md`) is the mechanism; XSH's `sqlite` module
   contract is implemented in a `zxsh` adapter (BPOZ-104).
-- **Interactive shell:** the target's default distribution ships a disabled
-  `xshi` stub. The feature-enabled interactive shell is a later, separate
-  campaign. Terminal programs already written in XSH are in the command
-  inventory.
+- **Scope of a full implementation:** `xsh`, `xsht` (test runner, check,
+  lint, fmt, trace and the rest of its subcommands) and the feature-enabled
+  interactive `xshi`, not only the stub the target's default distribution
+  ships, on macOS arm64 and Linux arm64. The interactive shell remains its
+  own later stage after the script and tooling surface.
+- **Diagnostic parity is structural for now:** the paired runner compares a
+  rejection or runtime failure by its diagnostic codes and their
+  line:column, runtime error kinds, `at` ranges and call-path frames, not by
+  wording, labels, excerpts, notes or help. Program output, exit status and
+  effects are still compared exactly. `--diagnostics exact` restores the
+  byte comparison.
 - **Tooling evolves with the campaign:** `tools/ziglint` and the Zig coding
   standard (`~/usr/dotfiles/base/.agents/standards/zig.md`, repository
   `joshuarli/usr`) are in scope. See [Evolving the tooling](#evolving-the-tooling).
@@ -189,7 +196,8 @@ A ticket is done when all of these hold:
 - The library's README states its contract and every known difference from XSH.
 - A `zxsh` ticket's selected XSH tests pass unchanged through the paired runner
   against the compatibility target, including their rejection, failure and
-  cleanup observations, and the isolated product build still passes. A test
+  cleanup observations (diagnostics compared structurally, per the
+  decision above), and the isolated product build still passes. A test
   that cannot run is listed with its reason; none is silently excluded.
 - The coding standards gate passes (`standards select --base <revision>`).
 
