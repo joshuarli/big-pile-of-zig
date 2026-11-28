@@ -1857,7 +1857,7 @@ const Checker = struct {
 
     fn moduleCall(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool) error{OutOfMemory}!Type {
         const module = m.receiver.kind.name;
-        if (std.mem.eql(u8, module, "test") and (std.mem.eql(u8, m.name, "run_script") or std.mem.eql(u8, m.name, "expect"))) {
+        if (std.mem.eql(u8, module, "test") and (std.mem.eql(u8, m.name, "run_script") or std.mem.eql(u8, m.name, "run_xsh") or std.mem.eql(u8, m.name, "expect"))) {
             return self.testScriptType(e, m, propagated);
         }
         if (m.named.len != 0 and isStandardModule(module)) {
@@ -1918,12 +1918,14 @@ const Checker = struct {
         })).?;
     }
 
-    /// `test.run_script(ctx, source[, args])` and `test.expect(ctx, source,
-    /// status:, stdout:, stderr:, args:, name:)`: a script run by the native
-    /// test host in its own process.
+    /// `test.run_script(ctx, source[, args])`, `test.run_xsh(ctx, source)`
+    /// and `test.expect(ctx, source, status:, stdout:, stderr:, args:,
+    /// name:)`: a script run by the native test host in its own process.
+    /// `run_xsh`'s third argument is options for xsh itself, which zxsh has
+    /// none of yet.
     fn testScriptType(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool) error{OutOfMemory}!Type {
         const expect = std.mem.eql(u8, m.name, "expect");
-        const max_positional: usize = if (expect) 2 else 3;
+        const max_positional: usize = if (std.mem.eql(u8, m.name, "run_script")) 3 else 2;
         if (m.args.len < 2 or m.args.len > max_positional or (!expect and m.named.len != 0)) {
             for (m.args) |arg| _ = try self.checkExpr(arg);
             for (m.named) |arg| _ = try self.checkExpr(arg.value);

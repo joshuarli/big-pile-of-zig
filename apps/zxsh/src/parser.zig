@@ -46,12 +46,23 @@ pub fn parseFile(arena: std.mem.Allocator, source: Source, file: @import("source
             },
         };
         try stmts.append(arena, stmt);
+        if (endsWithBlock(stmt)) continue;
         p.expectTerminator(false) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             error.Reported => p.recover(),
         };
     }
     return .{ .stmts = try stmts.toOwnedSlice(arena), .expr_count = p.next_id };
+}
+
+/// Whether a statement ends with its own block, as XSH's compound
+/// statements and declarations do; another statement may follow its `}`
+/// on the same line.
+fn endsWithBlock(stmt: *const ast.Stmt) bool {
+    return switch (stmt.kind) {
+        .@"if", .@"while", .@"for", .guard, .func => true,
+        else => false,
+    };
 }
 
 const Parser = struct {
@@ -155,13 +166,7 @@ const Parser = struct {
             else => {},
         }
         if (self.isIdent("unless") or self.isIdent("when")) return self.unsupported(self.tok.span, "statement modifiers");
-        try self.diags.add(.{
-            .code = "parse.expected-terminator",
-            .message = "expected statement terminator",
-            .span = self.tok.span,
-            .label = "expected statement terminator",
-        });
-        return self.expectedExpression();
+        return self.fail("parse.expected-terminator", "expected statement terminator", self.tok.span, "expected statement terminator");
     }
 
     fn expect(self: *Parser, tag: Tag, what: []const u8) Error!Token {
@@ -605,6 +610,7 @@ const Parser = struct {
                 },
             };
             try stmts.append(self.arena, stmt);
+            if (endsWithBlock(stmt)) continue;
             self.expectTerminator(true) catch |err| switch (err) {
                 error.OutOfMemory => return error.OutOfMemory,
                 error.Reported => self.recoverInBlock(),

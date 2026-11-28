@@ -73,7 +73,8 @@ and 8,192 items) and nothing is live at the end.
   cycle is rejected. Standard modules need no `use`.
 - Native tests: `test NAME [effects] { |ctx| ... }`, run only by
   `zxsht test`; `ctx.name`, `test.skip(message)`, `test.fail(message)`,
-  and `test.run_script(ctx, source, ...)` and `test.expect(ctx, source,
+  `test.run_script(ctx, source, ...)`, `test.run_xsh(ctx, source)` and
+  `test.expect(ctx, source,
   status: N)`, which run the source with the `zxsh` beside `zxsht` in the
   test's temporary root and give back its status, stdout and stderr.
 - Strings: `"""..."""`, `r"..."` and `r"""..."""`, with block layout.
