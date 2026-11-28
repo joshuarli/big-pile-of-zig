@@ -133,8 +133,8 @@ Next: 120
 
 - **Area:** XSH campaign Z2
 - **Where:** apps/zxsh/src; XSH docs/SPEC.md 4.5, 4.6, 4.12, 5.4, 6.6; examples/sqlite-settings.xsh
-- **Problem:** SQLite rows are List[List[Union[Int, Float, Str, Bytes]?]] read through a record field (settings.rows), row[0] indexing, `!= null` and `is Str` narrowing. None of these is representable: the value model has only scalars and lists of Int or Str.
-- **Recommendation:** Generalize the IR type table beyond the fixed enum (nested lists, optionals, unions, anonymous records), then add null, T?, Union with `is`, indexing, iteration over any list, and field access on records, keeping the reference-counted value model. Accept with the unchanged XSH snippets and tests that exercise them through the paired runner.
+- **Problem:** Implemented: an interned type table carried by the IR and checked by the verifier; nested List[T]; xs[i]; list equality; null, T?, ?? and SPEC 5.4 narrowing; anonymous records with field access; scalar unions with `is` narrowing (commits 43360d1f, f50905ae and 4fa7be7e). Remaining for the SQLite row loop: optional unions over the cell type Union[Int, Float, Str, Bytes]? (examples/sqlite-settings.xsh narrows `key != null and key is Str` on API-typed cells, which Rust XSH runs, although its compact runtime refuses some user-declared optional unions with compact.indexed-build), Float and Bytes values, and `row["key"]` record indexing. Unions with list or record members and records compared across shapes (schema-field diagnostics) are also refused.
+- **Recommendation:** Add Float and Bytes values and optional unions of them when BPOZ-118 produces SQLite cells, with witnesses probed against Rust XSH, including which user-declared forms its compact runtime refuses. Accept when the row loop of examples/sqlite-settings.xsh type-checks and runs unchanged, with the unchanged snippets that exercise these features through the paired runner.
 - **Fix with:** reference-parity
 - **Effort:** L
 
