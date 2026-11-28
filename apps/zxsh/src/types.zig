@@ -41,6 +41,10 @@ pub const Desc = union(enum) {
 /// The descriptor of each predefined type, by index.
 const predefined = [_]Desc{ .scalar, .scalar, .scalar, .scalar, .scalar, .scalar };
 
+/// Every allocation a table makes, descriptors and the field and member
+/// slices inside them, comes from the arena passed to its methods; the
+/// table owns none of it and is never deinitialized. Types stay valid as
+/// long as that arena.
 pub const Table = struct {
     descs: std.ArrayList(Desc) = .empty,
 
@@ -93,6 +97,8 @@ pub const Table = struct {
         return self.intern(arena, .{ .@"union" = try arena.dupe(Type, members) });
     }
 
+    /// A view of the descriptors as they are now. Interning a new type may
+    /// move them, which invalidates the view.
     pub fn view(self: Table) View {
         return .{ .descs = self.descs.items };
     }
@@ -115,7 +121,8 @@ pub const Table = struct {
 };
 
 /// Type queries over a table's descriptors, which the indexed program
-/// carries.
+/// carries. A view borrows the descriptors: results that are slices, such as
+/// a record's fields, point into them and live as long as they do.
 pub const View = struct {
     descs: []const Desc,
 
@@ -267,6 +274,7 @@ pub const View = struct {
         }
     }
 
+    /// `format` into a new slice of `arena`, owned by the caller.
     pub fn name(self: View, arena: std.mem.Allocator, t: Type) error{OutOfMemory}![]const u8 {
         var out: std.Io.Writer.Allocating = .init(arena);
         self.format(&out.writer, t) catch return error.OutOfMemory;
