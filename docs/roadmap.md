@@ -90,9 +90,8 @@ to their implementation-driving runners, targets and capabilities; it
 separates fixture validation from behavior execution and records which claims
 remain unqualified. The committed registry in `tests/xsh-contract/registry.tsv`
 names every case's origin and aggregate coverage, and `verify` invokes the
-required runners with negative controls. The last revision-bound CI receipt
-predates `e7e91054`: GitHub Actions has refused to start jobs since then for an
-account billing reason, so BPOZ-98 records a local native macOS receipt.
+required runners with negative controls. Receipts come from local native
+runs of `verify`; BPOZ-98 records the first one for the `zxsh` campaign.
 
 ## Working the campaign
 

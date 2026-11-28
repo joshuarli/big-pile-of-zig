@@ -12,12 +12,12 @@ Next: 107
 - **Fix with:** reference-parity
 - **Effort:** L
 
-### BPOZ-98 · P1 · Z0: no revision-bound native macOS qualification receipt since e7e91054
+### BPOZ-98 · P1 · Z0: no current native macOS qualification receipt
 
 - **Area:** XSH campaign Z0
-- **Where:** .github/workflows/qualification.yml; docs/qualification.md
-- **Problem:** Every qualification workflow run from e7e91054 through c62c2e3c ended within seconds with no steps; the job annotation says the job was not started because account payments failed or the spending limit needs raising. docs/qualification.md also still says 154 cases (143 required) where the registry has 156 (145 required, 11 supplementary).
-- **Recommendation:** Run VERIFY_EXECUTION=native ./zig build verify on native macOS arm64 at the Z0 starting revision and record the revision, compiler and result in docs/qualification.md. Rerun the workflow once the owner restores Actions billing.
+- **Where:** docs/qualification.md
+- **Problem:** No native verify record exists at a revision since the Bun supplement, so the zxsh campaign has no starting receipt. docs/qualification.md also still says 154 cases (143 required) where the registry has 156 (145 required, 11 supplementary).
+- **Recommendation:** Run VERIFY_EXECUTION=native ./zig build verify on native macOS arm64 at the Z0 starting revision, record the revision, compiler and result in docs/qualification.md, and correct the case counts.
 - **Fix with:** root-cause
 - **Effort:** S
 
