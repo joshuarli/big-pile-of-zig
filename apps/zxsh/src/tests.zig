@@ -238,3 +238,18 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
         }
     }
 }
+
+test "a stray closing brace is reported once per brace and parsing continues" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    switch (try zxsh.prepare(arena, "t.xsh", "print \"a\"\n}\n}\nlet = 1\n")) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqual(@as(usize, 3), r.diagnostics.len);
+            try testing.expectEqualStrings("parse.expected-expression", r.diagnostics[0].code);
+            try testing.expectEqualStrings("parse.expected-expression", r.diagnostics[1].code);
+            try testing.expectEqualStrings("parse.expected-ident", r.diagnostics[2].code);
+        },
+    }
+}

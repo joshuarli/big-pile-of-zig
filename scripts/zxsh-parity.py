@@ -53,12 +53,18 @@ DEFAULT_TIMEOUT = 20.0
 # Some swept scripts deliberately run for half a minute (`run sleep 30`).
 SWEEP_TIMEOUT = 60.0
 SYSTEM_PATH = '/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin'
+# Every root whose files are safe to run as scripts: snippets, fixtures, and
+# native test files, whose top level only imports and declares. Core commands,
+# dev tooling, examples and showcases act on the host when run without
+# arguments, so they are not swept.
 SWEEP_ROOTS = (
     'docs/snippets',
     'tests/fixtures/runtime',
     'tests/fixtures/syntax',
     'tests/fixtures/sema',
     'bench/codemode/contexts/checks',
+    'tests/xsh',
+    'core/tests',
 )
 
 
@@ -279,7 +285,11 @@ def refused_unsupported(candidate: Observation) -> bool:
 def sweep(reference: Path, candidate: Path, target: str, run_dir: Path, timeout: float, selected: list[Case]) -> int:
     listed = subprocess.run(['git', '-C', str(XSH_REPO), 'ls-tree', '-r', '--name-only', target, *SWEEP_ROOTS],
                             capture_output=True, text=True, check=True).stdout.split()
-    paths = [path for path in listed if path.endswith('.xsh')]
+    # core/tests/data holds helper scripts that act when run; only the test
+    # files themselves are swept there.
+    paths = [path for path in listed if path.endswith('.xsh')
+             and (not path.startswith('core/tests/') or Path(path).name.startswith('test-'))
+             and not path.startswith('core/tests/data/')]
     verdicts: dict[str, str] = {}
     divergent: list[str] = []
     for path in paths:

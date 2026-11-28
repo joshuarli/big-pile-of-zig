@@ -91,7 +91,9 @@ const Parser = struct {
         while (self.tok.tag == .newline or self.tok.tag == .semicolon) self.advance();
     }
 
-    /// Skips to the start of the next statement after a reported error.
+    /// Skips to the start of the next statement after a reported error. No
+    /// block encloses a top-level statement, so an unmatched `}` is consumed;
+    /// leaving it would report the same token forever.
     fn recover(self: *Parser) void {
         self.bracket_depth = 0;
         self.depth = 0;
@@ -100,7 +102,10 @@ const Parser = struct {
             switch (self.tok.tag) {
                 .lbrace => braces += 1,
                 .rbrace => {
-                    if (braces == 0) return;
+                    if (braces == 0) {
+                        self.advance();
+                        return;
+                    }
                     braces -= 1;
                 },
                 .newline, .semicolon => if (braces == 0) {

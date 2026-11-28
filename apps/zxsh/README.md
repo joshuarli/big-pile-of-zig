@@ -85,11 +85,14 @@ unsupported, not unresolved.
   must pass. It then runs every case in `parity/selection.tsv` under Rust
   XSH, built at the compatibility target, and under zxsh, and compares the
   exit status, normalized stdout and stderr, the files left in the
-  directory, and process cleanup. Last it sweeps every `.xsh` file under
-  XSH's snippet, runtime-fixture, syntax, sema and code-mode check roots at
-  the target: each must match Rust XSH or be refused before running with
-  `zxsh.unsupported`, exit 2 and no effects. A file zxsh runs or rejects
-  differently fails the sweep.
+  directory, and process cleanup. Last it sweeps every `.xsh` file at the
+  target that is safe to run as a script: documentation snippets, runtime,
+  syntax and sema fixtures, code-mode checks, and the native test files under
+  `tests/xsh` and `core/tests` (1,556 files). Each must match Rust XSH, or be
+  refused before running with `zxsh.unsupported`, exit 2 and no effects while
+  Rust XSH finishes cleanly. A file zxsh runs or rejects differently fails
+  the sweep. Core commands, dev tooling, examples and showcases act on the
+  host when run without arguments and are not swept.
 - `./zig build gate-z0` builds zxsh from its exported package closure in a
   sandbox that cannot read this checkout, with fresh caches, then relocated,
   and runs a script that checks, verifies, runs a command and prints.
@@ -101,6 +104,6 @@ The runner is portable. On Linux arm64, in XSH's pinned test image
 (`oci.17166969.xyz/xsh/test`, `dev/images.lock` at the target), with XSH
 built for `aarch64-unknown-linux-musl` and zxsh cross-compiled with
 `-Dtarget=aarch64-linux-musl`, it gives the same results: every control
-verdict, 68 of 68 cases, and a sweep with 52 matches, 493 refusals and no
-divergence. Pass both binaries with `--reference` and `--candidate`, and
+verdict, 68 of 68 cases, and a sweep of 1,556 files with 52 matches, 1,504
+refusals and no divergence. Pass both binaries with `--reference` and `--candidate`, and
 `XSH_REPO` pointing at an XSH clone that has the target.
