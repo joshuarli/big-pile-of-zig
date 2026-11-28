@@ -18,9 +18,12 @@ the affected lanes: none (process 29, extract 7, rootfs 27 tests passed).
 ## Donor
 
 Bun `bun-v1.2.23`, commit `cf1367137da5775dc23cb57f0e4071776e1ff90f` (a
-lightweight tag on that commit), fetched sparsely into `.work/imports/bun`.
-No Bun source is imported: every Bun file is a design reference or a
-test-scenario donor, so no Bun code or notice ships. Original tests were run
+lightweight tag on that commit). No Bun source is imported: every Bun file is
+a design reference or a test-scenario donor, so no Bun code or notice ships.
+Bun is now retired as a donor. Its useful scenarios are translated into BPOZ
+tests (see [Test mining](#test-mining)), and the local snapshot and runtime
+were deleted afterwards. A future question about a Bun file can refetch it
+from that commit; nothing in BPOZ depends on it. Original tests were run
 with the official `bun-darwin-aarch64` 1.2.23 release (SHA-256
 `22f5fa3f…c9005`) against the snapshot's `test/harness.ts`:
 
@@ -71,6 +74,36 @@ Export cost on macOS arm64 (`./zig build export-check`): the `sqlite` plus
 iterates, rolls back and reopens is 2.1 MB in ReleaseSafe and 1.0 MB in
 ReleaseSmall. The unrelated leaf consumers acquire neither package and their
 binaries contain no `sqlite3_open_v2`.
+
+## Test mining
+
+A second pass checked every suite from that commit that overlaps a BPOZ library:
+
+- Bun's tests in `test/js/bun/{spawn,glob,patch,ini,yaml,resolve/toml,http,websocket}`;
+- Bun's tests in `test/js/web/{fetch,websocket,encoding}` and `test/js/node/{fs,child_process,zlib}`;
+- Node's own `test/js/node/test/parallel/test-{fs,child-process,zlib,http-client,http-parser,http2-client}-*`.
+
+Each scenario was compared with the library's README contract and its
+existing tests. A scenario was kept only if it was uncovered and in contract.
+Probes ran under a leak-checking allocator and a lowered descriptor limit.
+Where XSH defines the behavior, the outcome was checked against XSH
+`88c37ad` with `scripts/xsh-oracle.sh`'s baseline binary, not against Bun.
+
+| Library | Donor scenarios | Result |
+| --- | --- | --- |
+| `walk` | readdir types and recursion, `readdir-stack-overflow`, glob `scan.test.ts` | Three defects fixed in `69b77f3c`: every entry path, frame path and root name leaked from the caller's allocator; `diagnostic.path` dangled after a stat failure; one descriptor per level failed a 120-deep tree under 128 descriptors. |
+| `process` | `test-child-process-reject-null-bytes`, `-emfile`, `-exit-code`, `-exec-timeout-not-expired`, spawn errors | Two defects fixed in `84214bc9`: NUL in argv was silently truncated (XSH refuses `nul-argv`); pre-fork pipe failures reported EPIPE's mapping, so descriptor exhaustion was `SystemResources`. |
+| `rootfs` | `test-fs-utimes-y2K38`, `test-fs-stat-date`, copyfile and `cp.test.ts` | No defect. Tests added in `c2065926` for nanosecond and post-2038 timestamps and refusal to replace a hardlink of the source. |
+| `patch` | `patch.test.ts` fixtures | No defect; BPOZ and XSH agree. Test added in `4a72af7e` for mismatched hunk counts (refused), an unspaced blank context line (applied) and a CRLF patch (refused). |
+| `ini`, `yaml`, `toml` | `ini.test.ts`, `yaml.test.ts`, `toml.test.js` | Nothing kept. Bun follows npm `ini` object building and YAML 1.1 booleans; BPOZ follows XSH's duplicate-key policy and YAML 1.2.2. The remaining cases are in the `toml-test` and yaml-test-suite corpora. |
+| `compress`, `encoding` | Node zlib, WHATWG `text-decoder*` | Nothing kept: covered by the 817 compress qualification cases and the WPT and exhaustive differential suites. Node accepts zero bytes after a gzip member; BPOZ's documented contract rejects trailing garbage. |
+| `http`, `websocket` | fetch, `bun/http`, Node http client and parser, WebSocket client and server | Nothing kept. Framing, smuggling, chunked, obs-fold, pipelining and mid-body truncation are covered by unit tests, the h1 corpus and fuzzing. Content decoding, UTF-8 validation and permessage-deflate payloads are outside the documented contracts. |
+
+Not mined:
+
+- `test/js/sql`, which needs a live PostgreSQL or MySQL server;
+- `test/js/node/tls`, which belongs to crypto qualification (BPOZ-11);
+- JS-runtime suites with no BPOZ library: bundler, CSS, shell, FFI, worker threads.
 
 ## Not claimed
 

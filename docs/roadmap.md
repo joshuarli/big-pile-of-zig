@@ -419,9 +419,10 @@ These were inspected and not adopted:
 - `zoptia/zoptia0netlink`: a wire and test donor at most. Its receive path does not
   detect truncation, accumulation has no bound or deadline, and interrupted dumps
   clean up twice.
-- Bun: the current repository is Rust. Frozen Zig-era source (`bun-v1.2.23`,
-  `cf13671`) may donate audited source or test scenarios through the import
-  procedure; see `docs/bun-supplement.md` for what was used and rejected.
+- Bun: retired. Frozen Zig-era source (`bun-v1.2.23`, `cf13671`) was audited
+  and its test suites mined. No code was imported, and the useful scenarios
+  are BPOZ tests now. See `docs/bun-supplement.md`; do not reopen Bun as a
+  donor without a named defect it would address.
 - `werewolf-linux/werewolf`: its mount broker is a reference for mount-descriptor
   operations and credential ordering. Its ACL subset and runit handoff do not cover
   the metadata or PID1 contract.
