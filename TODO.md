@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 96
+Next: 97
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -38,6 +38,15 @@ Next: 96
 - **Recommendation:** Reproduce the failure with the aggregate under a controlled load, retain the failing relay trace, and repair the test or protocol behavior without removing the packet-loss scenario.
 - **Fix with:** root-cause
 - **Effort:** M
+
+### BPOZ-96 · P2 · Mine Bun and Node test suites for gaps in BPOZ libraries
+
+- **Area:** Bun supplement
+- **Where:** libs/walk, libs/rootfs, libs/process, libs/patch, libs/ini, libs/yaml, libs/toml, libs/compress, libs/encoding, libs/http, libs/websocket
+- **Problem:** Bun cf13671 ships its own and Node's tests for process, filesystem, glob, codec, format and protocol behavior. BPOZ libraries cover some of the same behavior without those scenarios.
+- **Recommendation:** Triage each suite against the library contract, translate scenarios that are uncovered and in contract, fix what they expose, record the conclusions in docs/bun-supplement.md, then delete the Bun snapshot.
+- **Fix with:** reference-parity
+- **Effort:** L
 
 ### BPOZ-15 · P3 · Archive-based consumer route with URL and hash is unverified
 

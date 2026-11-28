@@ -11,7 +11,13 @@ license and README are in `donor/`, and `LICENSE` is exported with the package.
   stat goes through the confined descriptor; no pathname is resolved through
   the ambient filesystem after construction. The root entry is returned by
   `rootEntry()`, and `next()` reads one directory batch at a time, so a
-  `where`/`take` consumer pays only for the entries it pulls.
+  `where`/`take` consumer pays only for the entries it pulls. An entry's
+  `path` and `name` stay valid until the next `next` or `deinit`; the walker
+  frees everything it allocates from the caller's allocator. At most
+  `max_open_dirs` (16) directories are open at once: opening another first
+  reads the rest of the oldest open directory into memory and closes it, as
+  XSH's `walkdir` does with `max_open`, so tree depth does not cost a
+  descriptor per level.
 - Entries carry raw-byte `path` and `name` slices. Nothing is decoded as
   UTF-8, and matching is byte-wise and case-sensitive, as in XSH
   `88c37ad65c5261e6b0ca11ace62347496119a425`.
@@ -56,7 +62,15 @@ license and README are in `donor/`, and `LICENSE` is exported with the package.
   global exclude, subtree inheritance and case-sensitivity cases from
   `git_compat_known_gaps.rs`.
 - `tests/api_test.zig` checks laziness, confined symlink handling, glob
-  errors and raw-byte component matching on invalid UTF-8 byte strings.
+  errors and raw-byte component matching on invalid UTF-8 byte strings. It
+  also checks:
+  - that a walk under a leak-checking allocator frees every entry, including
+    skipped ones;
+  - that a 200-level tree walks and globs under a 128-descriptor limit;
+  - that an entry removed after listing is reported by its own path;
+  - that symlinks, including dangling ones, are reported as symlink entries.
+
+  The last three come from Node's and Bun's readdir and glob scenarios.
 
 ## Differences from XSH
 

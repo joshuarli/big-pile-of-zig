@@ -70,11 +70,43 @@ const Scope = struct {
     matcher: GitIgnore,
 };
 
+/// Directories a walk holds open at once. Opening one more first reads the
+/// rest of the oldest open directory into memory and closes it, as XSH's
+/// `walkdir` does with its `max_open` limit, so depth does not cost a
+/// descriptor per level.
+pub const max_open_dirs = 16;
+
+const Pending = struct {
+    name: []const u8,
+    kind: Io.Dir.StatFileError!Kind,
+};
+
+const Source = union(enum) {
+    open: struct { dir: Io.Dir, iter: Io.Dir.Iterator },
+    buffered: struct {
+        items: []Pending,
+        index: usize = 0,
+        failure: ?Io.Dir.Iterator.Error,
+    },
+};
+
 const Frame = struct {
     rel: []const u8,
-    dir: Io.Dir,
-    iter: Io.Dir.Iterator,
+    source: Source,
     scopes: std.ArrayList(*Scope),
+
+    fn deinit(frame: *Frame, backing: Allocator, io: Io) void {
+        switch (frame.source) {
+            .open => |*open| open.dir.close(io),
+            .buffered => |buffered| {
+                for (buffered.items) |item| backing.free(item.name);
+                backing.free(buffered.items);
+            },
+        }
+        frame.scopes.deinit(backing);
+        backing.free(frame.rel);
+        frame.* = undefined;
+    }
 };
 
 fn openDir(root: rootfs.Root, rel: []const u8) !Io.Dir {
@@ -97,6 +129,8 @@ pub const Walker = struct {
     started: bool = false,
     finished: bool = false,
     root_name: []const u8,
+    /// Path of the entry `next` last returned; freed by the following call.
+    current: ?[]const u8 = null,
     diagnostic: Diagnostic = .{},
 
     pub fn init(
@@ -124,11 +158,10 @@ pub const Walker = struct {
     }
 
     pub fn deinit(self: *Walker, backing: Allocator, io: Io) void {
-        for (self.stack.items) |*frame| {
-            frame.dir.close(io);
-            frame.scopes.deinit(backing);
-        }
+        for (self.stack.items) |*frame| frame.deinit(backing, io);
         self.stack.deinit(backing);
+        if (self.current) |path| backing.free(path);
+        backing.free(self.root_name);
         for (self.all_scopes.items) |scope| {
             scope.matcher.deinit();
             backing.destroy(scope);
@@ -149,25 +182,25 @@ pub const Walker = struct {
         const matcher = try self.readIgnore(backing, io, rel, file);
         const scope = try backing.create(Scope);
         errdefer backing.destroy(scope);
-        scope.* = .{ .prefix = prefix, .matcher = matcher };
+        scope.* = .{ .prefix = try self.arena.allocator().dupe(u8, prefix), .matcher = matcher };
         errdefer scope.matcher.deinit();
         try self.all_scopes.append(backing, scope);
         try frame.scopes.append(backing, scope);
     }
 
     fn push(self: *Walker, backing: Allocator, io: Io, rel: []const u8) !void {
+        try self.release(backing, io);
         const owned = try backing.dupe(u8, rel);
-        const dir = try openDir(self.root, owned);
+        const dir = openDir(self.root, owned) catch |err| {
+            backing.free(owned);
+            return err;
+        };
         var frame = Frame{
             .rel = owned,
-            .dir = dir,
-            .iter = dir.iterate(),
+            .source = .{ .open = .{ .dir = dir, .iter = dir.iterate() } },
             .scopes = .empty,
         };
-        errdefer {
-            frame.dir.close(io);
-            backing.free(owned);
-        }
+        errdefer frame.deinit(backing, io);
         if (self.options.sources.gitignore) {
             self.addScope(backing, &frame, owned, ".gitignore", rel, io) catch |err| switch (err) {
                 error.FileNotFound => {},
@@ -187,6 +220,82 @@ pub const Walker = struct {
             };
         }
         try self.stack.append(backing, frame);
+    }
+
+    /// Keep fewer than `max_open_dirs` descriptors open before another open.
+    fn release(self: *Walker, backing: Allocator, io: Io) Allocator.Error!void {
+        var open: usize = 0;
+        for (self.stack.items) |frame| {
+            if (frame.source == .open) open += 1;
+        }
+        if (open < max_open_dirs) return;
+        for (self.stack.items) |*frame| {
+            if (frame.source == .open) return self.drain(backing, io, frame);
+        }
+    }
+
+    fn drain(self: *Walker, backing: Allocator, io: Io, frame: *Frame) Allocator.Error!void {
+        const open = &frame.source.open;
+        var items: std.ArrayList(Pending) = .empty;
+        defer {
+            for (items.items) |item| backing.free(item.name);
+            items.deinit(backing);
+        }
+        var failure: ?Io.Dir.Iterator.Error = null;
+        while (true) {
+            const item = open.iter.next(io) catch |err| {
+                failure = err;
+                break;
+            } orelse break;
+            if (self.skipped(item.name)) continue;
+            const name = try backing.dupe(u8, item.name);
+            items.append(backing, .{ .name = name, .kind = self.statKind(open.dir, io, item.name) }) catch |err| {
+                backing.free(name);
+                return err;
+            };
+        }
+        const owned = try items.toOwnedSlice(backing);
+        open.dir.close(io);
+        frame.source = .{ .buffered = .{ .items = owned, .failure = failure } };
+    }
+
+    fn skipped(self: *const Walker, name: []const u8) bool {
+        return name.len == 0 or (!self.options.hidden and name[0] == '.');
+    }
+
+    fn statKind(self: *const Walker, dir: Io.Dir, io: Io, name: []const u8) Io.Dir.StatFileError!Kind {
+        const stat = try dir.statFile(io, name, .{ .follow_symlinks = self.options.follow_symlinks });
+        return stat.kind;
+    }
+
+    /// The next unskipped entry of `frame`; its name is valid until the
+    /// frame is read or drained again.
+    fn pull(self: *Walker, frame: *Frame, io: Io) Io.Dir.Iterator.Error!?Pending {
+        switch (frame.source) {
+            .open => |*open| while (try open.iter.next(io)) |item| {
+                if (self.skipped(item.name)) continue;
+                return .{ .name = item.name, .kind = self.statKind(open.dir, io, item.name) };
+            } else return null,
+            .buffered => |*buffered| {
+                if (buffered.index == buffered.items.len) {
+                    if (buffered.failure) |err| {
+                        buffered.failure = null;
+                        return err;
+                    }
+                    return null;
+                }
+                defer buffered.index += 1;
+                return buffered.items[buffered.index];
+            },
+        }
+    }
+
+    fn fail(self: *Walker, kind: DiagnosticKind, path: []const u8, err: anyerror) Allocator.Error!void {
+        self.diagnostic = .{
+            .kind = kind,
+            .path = try self.arena.allocator().dupe(u8, path),
+            .message = @errorName(err),
+        };
     }
 
     fn readIgnore(self: *Walker, backing: Allocator, io: Io, rel: []const u8, file: []const u8) !GitIgnore {
@@ -257,54 +366,55 @@ pub const Walker = struct {
         } and self.matchesExt(name);
     }
 
+    /// The next entry in walk order. Its `path` and `name` stay valid until
+    /// the following `next` or `deinit`.
     pub fn next(self: *Walker, backing: Allocator, io: Io) WalkError!?Entry {
+        if (self.current) |path| backing.free(path);
+        self.current = null;
         if (self.finished) return null;
         if (!self.started) {
             self.started = true;
             self.push(backing, io, "") catch |err| {
-                self.diagnostic = .{ .kind = .open, .path = ".", .message = @errorName(err) };
+                try self.fail(.open, ".", err);
                 return error.DescendFailed;
             };
         }
         while (self.stack.items.len != 0) {
-            const depth = self.stack.items.len - 1;
-            const frame = &self.stack.items[depth];
-            const raw = frame.iter.next(io) catch |err| {
-                self.diagnostic = .{ .kind = .read, .path = frame.rel, .message = @errorName(err) };
+            const frame = &self.stack.items[self.stack.items.len - 1];
+            const item = self.pull(frame, io) catch |err| {
+                try self.fail(.read, frame.rel, err);
                 return error.EntryFailed;
-            };
-            if (raw == null) {
+            } orelse {
                 var done = self.stack.pop().?;
-                done.dir.close(io);
-                done.scopes.deinit(backing);
+                done.deinit(backing, io);
                 continue;
-            }
-            const item = raw.?;
-            if (item.name.len == 0) continue;
+            };
             const rel = if (frame.rel.len == 0)
                 try backing.dupe(u8, item.name)
             else
                 try std.fs.path.join(backing, &.{ frame.rel, item.name });
-            errdefer backing.free(rel);
-            if (!self.options.hidden and item.name[0] == '.') continue;
-            const stat = frame.dir.statFile(io, item.name, .{ .follow_symlinks = self.options.follow_symlinks }) catch |err| {
-                self.diagnostic = .{ .kind = .stat, .path = rel, .message = @errorName(err) };
+            var returned = false;
+            defer if (!returned) backing.free(rel);
+            const name = rel[rel.len - item.name.len ..];
+            var kind = item.kind catch |err| {
+                try self.fail(.stat, rel, err);
                 return error.EntryFailed;
             };
-            var kind = stat.kind;
             if (kind == .sym_link and self.options.follow_symlinks) kind = .directory;
-            if (self.verdict(rel, item.name, kind) orelse false) continue;
+            if (self.verdict(rel, name, kind) orelse false) continue;
             const is_dir = kind == .directory;
-            if (is_dir and self.options.skip_git_dir and self.options.sources.gitignore and std.mem.eql(u8, item.name, ".git")) continue;
+            if (is_dir and self.options.skip_git_dir and self.options.sources.gitignore and std.mem.eql(u8, name, ".git")) continue;
             if (is_dir) {
                 self.push(backing, io, rel) catch |err| {
-                    self.diagnostic = .{ .kind = .open, .path = rel, .message = @errorName(err) };
+                    try self.fail(.open, rel, err);
                     return error.DescendFailed;
                 };
             }
             self.next_index += 1;
-            if (!self.emitted(kind, item.name)) continue;
-            return .{ .path = rel, .name = item.name, .kind = kind };
+            if (!self.emitted(kind, name)) continue;
+            returned = true;
+            self.current = rel;
+            return .{ .path = rel, .name = name, .kind = kind };
         }
         self.finished = true;
         return null;

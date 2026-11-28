@@ -22,6 +22,7 @@ fn fixture(alloc: std.mem.Allocator) !Fixture {
     var tmp = std.testing.tmpDir(.{});
     errdefer tmp.cleanup();
     const rel = try std.fs.path.join(alloc, &.{ ".zig-cache", "tmp", &tmp.sub_path });
+    defer alloc.free(rel);
     const abs_z = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, rel, alloc);
     defer alloc.free(abs_z);
     const abs = try alloc.dupe(u8, abs_z);
@@ -113,4 +114,97 @@ test "raw-byte component matching never decodes UTF-8 or folds case" {
     try testing.expect(walk.xsh.componentMatches("[!a].txt", "B.txt"));
     try testing.expect(!walk.xsh.componentMatches("*.txt", "*.TXT"));
     try testing.expect(walk.xsh.componentMatches("[a-c]*", "b\xff"));
+}
+
+test "walk frees entry, frame and root paths it allocates, including skipped entries" {
+    const alloc = testing.allocator;
+    var h = try fixture(alloc);
+    defer h.deinit(alloc);
+    try h.root.write(testing.io, ".hidden", "x", 0o644);
+    try h.root.write(testing.io, ".gitignore", "ignored.txt\n", 0o644);
+    try h.root.write(testing.io, "ignored.txt", "x", 0o644);
+    try h.root.mkdir(testing.io, "d", false, 0o755);
+    try h.root.write(testing.io, "d/b.txt", "x", 0o644);
+    var walker = try walk.xsh.Walker.init(alloc, testing.io, h.root, h.path, .{ .hidden = false });
+    defer walker.deinit(alloc, testing.io);
+    var count: usize = 0;
+    while (try walker.next(alloc, testing.io)) |entry| {
+        try testing.expect(std.mem.endsWith(u8, entry.path, entry.name));
+        count += 1;
+    }
+    try testing.expectEqual(@as(usize, 2), count);
+}
+
+test "walk holds a bounded number of directories open, so depth past the descriptor limit still walks" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    var h = try fixture(alloc);
+    defer h.deinit(alloc);
+    const depth = 200;
+    var path: std.ArrayList(u8) = .empty;
+    for (0..depth) |i| {
+        if (i != 0) try path.append(alloc, '/');
+        try path.append(alloc, 'd');
+        try h.root.mkdir(testing.io, path.items, false, 0o755);
+        if (i == 0) try h.root.write(testing.io, "d/sibling", "x", 0o644);
+    }
+    try path.appendSlice(alloc, "/leaf.txt");
+    try h.root.write(testing.io, path.items, "x", 0o644);
+
+    const old = try std.posix.getrlimit(.NOFILE);
+    try std.posix.setrlimit(.NOFILE, .{ .cur = 128, .max = old.max });
+    defer std.posix.setrlimit(.NOFILE, old) catch {};
+
+    var walker = try walk.xsh.Walker.init(alloc, testing.io, h.root, h.path, .{});
+    defer walker.deinit(alloc, testing.io);
+    var visited: std.ArrayList([]const u8) = .empty;
+    while (try walker.next(alloc, testing.io)) |entry| try visited.append(alloc, try alloc.dupe(u8, entry.path));
+    try testing.expectEqual(@as(usize, depth + 2), visited.items.len);
+    try testing.expect(contains(visited.items, path.items));
+    try testing.expect(contains(visited.items, "d/sibling"));
+
+    const found = try walk.xsh.glob(alloc, testing.io, h.root, "**/leaf.txt", false);
+    try testing.expectEqual(@as(usize, 1), found.len);
+    try testing.expectEqualStrings(path.items, found[0]);
+}
+
+test "walk reports an entry removed after listing with its own path" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    var h = try fixture(alloc);
+    defer h.deinit(alloc);
+    try h.root.write(testing.io, "a", "x", 0o644);
+    try h.root.write(testing.io, "b", "x", 0o644);
+    var walker = try walk.xsh.Walker.init(alloc, testing.io, h.root, h.path, .{});
+    defer walker.deinit(alloc, testing.io);
+    const first = (try walker.next(alloc, testing.io)).?;
+    const other: []const u8 = if (std.mem.eql(u8, first.name, "a")) "b" else "a";
+    try h.root.unlink(testing.io, other);
+    try testing.expectError(error.EntryFailed, walker.next(alloc, testing.io));
+    try testing.expectEqual(walk.xsh.DiagnosticKind.stat, walker.diagnostic.kind);
+    try testing.expectEqualStrings(other, walker.diagnostic.path);
+    try testing.expectEqualStrings("FileNotFound", walker.diagnostic.message);
+}
+
+test "walk reports symlinks, including dangling ones, as symlink entries" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    var h = try fixture(alloc);
+    defer h.deinit(alloc);
+    try h.root.mkdir(testing.io, "real", false, 0o755);
+    try h.root.symLink(testing.io, "real", "alias");
+    try h.root.symLink(testing.io, "missing", "dangling");
+    var walker = try walk.xsh.Walker.init(alloc, testing.io, h.root, h.path, .{});
+    defer walker.deinit(alloc, testing.io);
+    var links: usize = 0;
+    while (try walker.next(alloc, testing.io)) |entry| {
+        if (std.mem.eql(u8, entry.name, "alias") or std.mem.eql(u8, entry.name, "dangling")) {
+            try testing.expectEqual(std.Io.File.Kind.sym_link, entry.kind);
+            links += 1;
+        }
+    }
+    try testing.expectEqual(@as(usize, 2), links);
 }
