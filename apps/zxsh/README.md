@@ -179,10 +179,11 @@ unsupported, not unresolved.
 
 The runner is portable. On Linux arm64, in XSH's pinned test image
 (`oci.17166969.xyz/xsh/test`, `dev/images.lock` at the target), with XSH
-built for `aarch64-unknown-linux-musl` and zxsh cross-compiled with
-`-Dtarget=aarch64-linux-musl`, the runner before receipts, effect-tree
-observation and reference validity gave the same results as on macOS: every
-control verdict, 68 of 68 cases, and 52 matches in the sweep. Its 1,504
-refusals included 412 files whose reference run could not load a sibling
-module, which that runner could not tell from a valid oracle. Pass both binaries with `--reference` and `--candidate`, and
-`XSH_REPO` pointing at an XSH clone that has the target.
+built there for `aarch64-unknown-linux-musl` with its `verification` profile
+and zxsh cross-compiled with `-Dtarget=aarch64-linux-musl`, BPOZ
+`095f4500` gives the same results as macOS in qualifying runs: 20 of 20
+controls, 108 of 108 cases, and a sweep of 1,556 files with 28 executed
+matches, 25 shared rejections, 1,497 refusals, 0 divergent, 0 invalid and 6
+unmeasured. Pass both binaries with `--reference`, `--reference-provenance` and
+`--candidate`, `XSH_REPO` pointing at an XSH clone that has the target, and
+`ZXSH_PARITY_EXECUTION=linux-arm64-container`.

@@ -129,15 +129,6 @@ Next: 120
 - **Fix with:** reference-parity
 - **Effort:** L
 
-### BPOZ-114 · P2 · Z2.1: zxsh cannot run list-append-scaling.xsh: no owned values, List[Int], env.int, ? or effect clauses
-
-- **Area:** XSH campaign Z2
-- **Where:** apps/zxsh/src; XSH tests/fixtures/runtime/list-append-scaling.xsh
-- **Problem:** The first consumer gate needs proc main, an effect clause, env.int with ? propagation, an owned List[Int] grown with +=, len and get. Z1 strings lived in the script arena, so repeated collection versions would grow without bound.
-- **Recommendation:** Reference-counted runtime strings and lists with copy-on-write on shared lists, List[Int] literals, + and +=, len and get under ?, env.int, effect clauses with inference, through check, IR, verification and execution. Accept when the unchanged fixture matches Rust at several sizes and boundary values through the paired runner and unit tests show linear append traffic and nothing live after any run.
-- **Fix with:** reference-parity
-- **Effort:** L
-
 ### BPOZ-115 · P2 · Z2.2: zxsh has no optional or union values, null, is narrowing, indexing or field access
 
 - **Area:** XSH campaign Z2
