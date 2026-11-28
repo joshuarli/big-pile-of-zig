@@ -1,7 +1,61 @@
 Prefix: BPOZ
-Next: 97
+Next: 107
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
+
+### BPOZ-97 · P1 · Z0: zxsh compatibility target is not frozen or inventoried
+
+- **Area:** XSH campaign Z0
+- **Where:** docs/roadmap.md (zxsh campaign); tests/xsh-contract/registry.tsv; ~/repos/laputa-systems/xsh at 95e01dd771da23df72c5e6231a18ddd18e0716b1
+- **Problem:** Rust XSH 95e01dd7 is 108 commits ahead of the foundation oracle 88c37ad6 and adds a SQLite module. No manifest records the zxsh target's public APIs, test IDs, core/*.xsh and core/lib/*.xsh commands, xsht tool surface or per-case platform requirements, and the foundation cases have not been classified against the 88c37ad6..95e01dd7 delta.
+- **Recommendation:** Commit a target manifest under apps/zxsh pinning both revisions and listing the surface with stable IDs and platform requirements. Classify each changed behavior between the pins as unchanged, changed or new for the foundation registry, and update affected cases deliberately with oracle evidence at the new pin, keeping 88c37ad6 provenance for unchanged ones.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-98 · P1 · Z0: no revision-bound native macOS qualification receipt since e7e91054
+
+- **Area:** XSH campaign Z0
+- **Where:** .github/workflows/qualification.yml; docs/qualification.md
+- **Problem:** Every qualification workflow run from e7e91054 through c62c2e3c ended within seconds with no steps; the job annotation says the job was not started because account payments failed or the spending limit needs raising. docs/qualification.md also still says 154 cases (143 required) where the registry has 156 (145 required, 11 supplementary).
+- **Recommendation:** Run VERIFY_EXECUTION=native ./zig build verify on native macOS arm64 at the Z0 starting revision and record the revision, compiler and result in docs/qualification.md. Rerun the workflow once the owner restores Actions billing.
+- **Fix with:** root-cause
+- **Effort:** S
+
+### BPOZ-99 · P1 · Z0: Rust XSH reference run on macOS has no recorded failures and skips
+
+- **Area:** XSH campaign Z0
+- **Where:** scripts/xsh-oracle.sh; ~/repos/laputa-systems/xsh docs/TESTING.md at 95e01dd7
+- **Problem:** The oracle script builds only the foundation baseline 88c37ad6. Nothing records how Rust XSH 95e01dd7's own corpus behaves on this macOS arm64 host, so a reference failure or host skip could later be misattributed to zxsh.
+- **Recommendation:** Build XSH 95e01dd7 in a .work worktree, run its corpus through xsht on native macOS, and commit the per-test pass, fail and skip record with host, toolchain and revision alongside the target manifest. Keep 88c37ad6 buildable for the foundation cases.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-100 · P1 · Z0: apps/zxsh has no build wiring or isolated product build
+
+- **Area:** XSH campaign Z0
+- **Where:** apps/zxsh (new); build.zig; scripts/export.py; libs/sys/build.zig; libs/posix-regex/build.zig; libs/yaml/build.zig
+- **Problem:** No apps/ tree exists. Nothing proves zxsh builds from exported BPOZ packages alone: libs/sys/build.zig carries test-only dependencies and external fixture paths, libs/posix-regex/build.zig reads C inputs outside its package, and YAML's development wiring has not been checked from an export.
+- **Recommendation:** Add apps/zxsh with a minimal executable and a build step that copies it and its selected exported package closure outside the checkout, denies access to the original tree, and builds and runs it with fresh caches. Repair each package's export seam when that package becomes a real zxsh dependency, with an export-check regression. libs/* must never depend on apps/.
+- **Fix with:** root-cause
+- **Effort:** M
+
+### BPOZ-101 · P1 · Z0: no paired runner compares Rust XSH and zxsh on the same case
+
+- **Area:** XSH campaign Z0
+- **Where:** scripts/xsh-oracle.sh; apps/zxsh (new)
+- **Problem:** xsh-oracle.sh records reference observations only. Rust xsht enumerates and runs the corpus but cannot substitute a Zig evaluator, and nested test helpers and shebangs would still invoke the Rust binary.
+- **Recommendation:** Build a runner that gives the reference and candidate equivalent fresh state, a watchdog, bounded output and owned cleanup, and compares stdout, stderr, exit status, file effects and leftover processes and descriptors. Negative controls must show it fails on a wrong result, a missing case, a hang and a nested helper that silently invokes the reference.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-102 · P1 · Z1: zxsh cannot check, lower, verify and execute any XSH program
+
+- **Area:** XSH campaign Z1
+- **Where:** apps/zxsh; ~/repos/laputa-systems/xsh docs/ARCHITECTURE.md at 95e01dd7
+- **Problem:** Rust XSH parses with retained source structure, checks the whole program, publishes semantic facts, lowers them to indexed IR, verifies that IR and executes only the verified program. zxsh has none of these stages.
+- **Recommendation:** Implement all five stages for a small instruction set end to end and grow them together. Acceptance: supported scripts match Rust through the paired runner; a program with an invalid later declaration runs no earlier print or file write; deliberately malformed indexed programs are rejected by the verifier before execution; diagnostics match Rust for the supported rejections.
+- **Fix with:** reference-parity
+- **Effort:** L
 
 ### BPOZ-11 · P2 · Native crypto technical qualification complete; owner production sign-off pending
 
@@ -39,6 +93,33 @@ Next: 97
 - **Fix with:** root-cause
 - **Effort:** M
 
+### BPOZ-103 · P2 · Process capture overflow is only visible after collection ends
+
+- **Area:** XSH campaign Z3
+- **Where:** libs/process/src/root.zig; libs/process/README.md (Differences from XSH)
+- **Problem:** BPOZ keeps draining and discarding output past the capture limit and reports truncation when collection finishes. XSH kills the process group and fails with capture-limit, so a zxsh wrapper that checks the final flag never returns for a child that writes forever. Timeout kill policy and the ENOEXEC fallback through /bin/sh are also absent.
+- **Recommendation:** Add an overflow notification or equivalent bounded mechanism that lets the caller apply XSH's group-kill policy promptly, adapt timeout escalation, and decide ENOEXEC fallback, each with an XSH-witnessed test including an unbounded writer.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-104 · P2 · SQLite wrapper does not implement XSH's sqlite module contract
+
+- **Area:** XSH campaign Z4
+- **Where:** libs/sqlite/src/root.zig; libs/sqlite/README.md; ~/repos/laputa-systems/xsh docs/SPEC.md#sqlite at 95e01dd7; vendor/sqlite3
+- **Problem:** XSH 95e01dd7 defaults to a 5 s busy timeout and enables foreign keys; execute rejects result-producing statements before stepping; whitespace and comments may follow the one statement; results are owned and capped at 1,000,000 cells; a caught statement error does not roll back the transaction; aliases share close state; scope cleanup never commits. libs/sqlite defaults to a 0 ms busy timeout, returns borrowed rows, treats any tail as MultipleStatements, and its engine compile options have not been compared with XSH's bundled SQLite.
+- **Recommendation:** Implement the module in a zxsh adapter over libs/sqlite, changing the wrapper only where a mechanism is missing (for example tail classification), and port XSH's sqlite tests through the paired runner. Compare compile options and record every difference.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-105 · P2 · Verified extraction lacks XSH's formats, codecs, ownership and special files
+
+- **Area:** XSH campaign Z4
+- **Where:** libs/extract/README.md (Differences from XSH); libs/extract/src
+- **Problem:** The verified entry point accepts TAR with plain or gzip input only. ZIP, the other outer codecs, ownership = .apply and special = .create are refused, all of which XSH supports.
+- **Recommendation:** Close each difference with the XSH archive corpus at the zxsh target as the witness, keeping validation before publication.
+- **Fix with:** reference-parity
+- **Effort:** L
+
 ### BPOZ-15 · P3 · Archive-based consumer route with URL and hash is unverified
 
 - **Area:** Consumer exports
@@ -74,4 +155,13 @@ Next: 97
 - **Recommendation:** Port the standalone benchmark to the repository compiler pin while preserving its optimize option and prove that the auxiliary lane installs the benchmark driver.
 - **Fix with:** none
 - **Effort:** S
+
+### BPOZ-106 · P3 · libs/sys lacks XSH's partition writers, block-device discovery and supervisor loop
+
+- **Area:** XSH campaign Z6
+- **Where:** libs/sys/README.md (Differences from XSH); libs/sys/src
+- **Problem:** Device storage commands carry wire layouts and validation but no partition writers, fake-fixture replay or block-device discovery, and the Landlock/PID1 helpers do not fork, exec or own the supervisor's wait loop.
+- **Recommendation:** Implement the operations the zxsh target's Linux scenarios call, cross-compiled and fixture-tested from macOS, and close runtime evidence on a real Linux host with the named capability.
+- **Fix with:** reference-parity
+- **Effort:** L
 

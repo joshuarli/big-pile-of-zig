@@ -98,8 +98,8 @@ observation against this implementation.
 
 ## Differences from XSH and the donors
 
-- The interpreter and its stream types stay outside this tree; callers map
-  captured bytes to XSH values themselves.
+- The interpreter and its stream types stay outside this package; callers
+  map captured bytes to XSH values themselves.
 - Conduit's reactor, aegis scalars, cgroups, supervisor tree and Windows
   backend are not imported. Over `std.Io`, concurrent draining uses
   non-blocking descriptors and the caller's task rather than a second runtime.

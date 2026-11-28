@@ -1,18 +1,47 @@
 # Roadmap
 
-The next campaign makes this repository the library foundation for an
-independent Zig implementation of XSH (`laputa-systems/xsh`). The interpreter
-itself is a separate repository. Parsing, checking, evaluation, XSH values, effects
-and resource semantics never enter this tree. The command corpus written in XSH
-stays XSH source and runs against both implementations.
+This repository is the library foundation for `zxsh`, a Zig implementation of
+XSH (`laputa-systems/xsh`), and from Z0 on it also holds `zxsh` itself under
+`apps/zxsh/`. The two stay separated by dependency direction:
 
-Contract baseline: XSH `88c37ad65c5261e6b0ca11ace62347496119a425`. Only the owner
-moves the baseline.
+- `apps/zxsh` owns syntax, checking, indexed IR, verification, evaluation,
+  XSH values, effects, resource semantics and XSH diagnostics. Its host
+  adapters translate XSH contracts into public BPOZ APIs.
+- `libs/*` own reusable system functionality and never depend on `apps/`.
+  Library gate consumers use only generic library APIs: no XSH AST,
+  evaluator state or `Value` type.
+- `core/*.xsh` and `core/lib/*.xsh` stay XSH source. Running them unchanged is
+  a central success criterion; rewriting a utility in Zig hides a missing
+  interpreter feature and moves policy into the wrong layer.
+
+Co-location buys the ability to land a library repair together with the
+consumer that shows it is needed. The isolated product build (BPOZ-100) keeps
+proving that the library interfaces stand alone.
+
+Two XSH pins, moved only by the owner:
+
+| Pin | Revision | Governs |
+| --- | --- | --- |
+| Foundation oracle | `88c37ad65c5261e6b0ca11ace62347496119a425` | Provenance of the existing `tests/xsh-contract` cases and the M0–M4 library contracts |
+| `zxsh` compatibility target | `95e01dd771da23df72c5e6231a18ddd18e0716b1` | The Rust implementation, standard library, commands and tests being ported |
+
+The target is 108 commits past the foundation oracle and adds a SQLite module.
+The foundation registry (156 cases: 145 required behavior, 11 supplementary
+fixtures) is a set of library contracts, not a denominator for the interpreter;
+report no readiness percentage from it. A foundation case changes only through
+BPOZ-97's classification of the delta between the pins, with oracle evidence at
+the target.
 
 ## Decisions
 
 These are settled. Do not reopen them during the campaign.
 
+- **Co-location:** `zxsh` lives in `apps/zxsh/` with the boundaries above.
+- **Architecture:** `zxsh` keeps current XSH's pipeline from the first slice:
+  parse with retained source structure, check the whole program, publish
+  semantic facts, lower to indexed IR, verify it independently of the
+  checker, and execute only the verified program. Stages grow together; no
+  temporary tree-walking evaluator.
 - **Crypto:** the pure-Zig `native` backend of `libs/tls` is the only production
   backend. No libcrypto ships. OpenSSL, AWS-LC and BoringSSL are allowed only as
   test-lane oracles. `laputa-systems/graviola` is the differential and performance
@@ -22,43 +51,48 @@ These are settled. Do not reopen them during the campaign.
 - **Codecs:** native Zig first. Vendored C codecs are fallbacks and oracles.
 - **macOS trust:** preserve XSH exactly, including that SPKI blocking does not
   apply to native anchors the peer omitted (BPOZ-61).
-- **Gating:** each milestone is gated on its own dependency closure. Interpreter
-  work for a milestone may start when its gate ticket closes.
+- **Gating:** each milestone is gated on its own dependency closure. Unrelated
+  findings outside that closure, such as the QUIC and HTTP/3 tickets, stay
+  visible but do not block it.
 - **Runtime:** `zio` is the only runtime. No donor may bring another scheduler or
   event loop.
-- **Oracle:** Rust XSH built at the baseline is the behavioral oracle. When XSH's
-  observed behavior and a ticket's text disagree, XSH wins.
+- **Oracle:** Rust XSH is the behavioral oracle: the foundation oracle for
+  foundation cases, the compatibility target for `zxsh`. When XSH's observed
+  behavior and a ticket's text disagree, XSH wins.
+- **SQLite:** part of the port inventory. `libs/sqlite` over `vendor/sqlite3`
+  (see `docs/bun-supplement.md`) is the mechanism; XSH's `sqlite` module
+  contract is implemented in a `zxsh` adapter (BPOZ-104).
+- **Interactive shell:** the target's default distribution ships a disabled
+  `xshi` stub. The feature-enabled interactive shell is a later, separate
+  campaign. Terminal programs already written in XSH are in the command
+  inventory.
 - **Tooling evolves with the campaign:** `tools/ziglint` and the Zig coding
   standard (`~/usr/dotfiles/base/.agents/standards/zig.md`, repository
   `joshuarli/usr`) are in scope. See [Evolving the tooling](#evolving-the-tooling).
-- **Bun supplement:** `docs/bun-supplement.md` records bounded repairs to the
-  process, extraction and file-copy paths, and adds SQLite (`libs/sqlite`
-  over `vendor/sqlite3`) as the one new capability. SQLite is optional, has
-  no XSH surface, and is outside every milestone closure and contract count.
 - **Forks:** agents may create `laputa-systems` forks and push draft branches
   there. Opening a pull request outside `joshuarli` and `laputa-systems` needs the
   owner's approval for that pull request.
 
 ## Foundation qualification status
 
-The M0–M4 statuses below record implementation and gate wiring, not production
-qualification. The review of `4626b36e` found concrete defects in rooted
-filesystem confinement, process deadlines, the Linux netlink surface, bounded
-operation ownership, TLS 1.2 record construction and protection, SSH rekey
-interoperability, exported-package completeness and gate scenarios. BPOZ-73
-through BPOZ-83 are the focused repair campaign for those findings; the XSH
-interpreter port stays paused until they are resolved on supported native
-targets. Native crypto production approval (BPOZ-11) is a separate, explicit
-owner step. A milestone being "done" never means its advertised contract was
+The M0–M4 statuses record implementation and gate wiring, not production
+qualification. The review of `4626b36e` found concrete defects behind them;
+the repair campaign BPOZ-73 through BPOZ-87 closed every independently
+actionable finding, so the earlier pause on interpreter work is lifted. What
+remains is integration work the port will exercise (BPOZ-103 through
+BPOZ-106), not a prerequisite for Z0 or Z1. Native crypto production approval
+(BPOZ-11) is a separate, explicit owner step that bounds only the production
+claim. A milestone being "done" never means its advertised contract was
 verified on every supported platform or by an independent peer.
-`docs/qualification.md` is the authoritative per-case map from contract cases to
-their implementation-driving runners, targets and capabilities; it separates
-fixture validation from behavior execution and records which claims remain
-unqualified. The root `test-xsh-contract` lane is no longer a pilot: the
-committed registry in `tests/xsh-contract/registry.tsv` names every case's
-origin and aggregate coverage, `verify` invokes the required runners with
-negative controls, and the active root workflow retains evidence tied to the
-exact revision and compiler identity.
+
+`docs/qualification.md` is the authoritative per-case map from contract cases
+to their implementation-driving runners, targets and capabilities; it
+separates fixture validation from behavior execution and records which claims
+remain unqualified. The committed registry in `tests/xsh-contract/registry.tsv`
+names every case's origin and aggregate coverage, and `verify` invokes the
+required runners with negative controls. The last revision-bound CI receipt
+predates `e7e91054`: GitHub Actions has refused to start jobs since then for an
+account billing reason, so BPOZ-98 records a local native macOS receipt.
 
 ## Working the campaign
 
@@ -71,9 +105,12 @@ exact revision and compiler identity.
    are all closed and that is not blocked. Independent tickets may run in parallel
    lanes, each in its own `.work/wt/<ticket>` worktree, under the `orchestrate`
    skill. Only the integrator edits `TODO.md`.
-3. Write the contract cases first. Port the XSH cases the ticket names into
-   `tests/xsh-contract/<lib>/`, capturing expected observations with
-   `scripts/xsh-oracle.sh` once BPOZ-28 exists. Then implement until they pass.
+3. Write the cases first, then implement until they pass. A library ticket
+   ports the XSH cases it names into `tests/xsh-contract/<lib>/`, recorded
+   with `scripts/xsh-oracle.sh`. A `zxsh` ticket selects existing XSH tests
+   from the target inventory (BPOZ-97) and runs them unchanged through the
+   paired runner (BPOZ-101). When a `zxsh` ticket needs a library repair, land
+   the repair and the `zxsh` use that shows it in the same change.
 4. Import donors with the [import procedure](#import-procedure).
 5. Meet the [definition of done](#definition-of-done), commit with
    `Closes BPOZ-<n>` in the body, push `main`, and run `todo close BPOZ-<n>`.
@@ -92,8 +129,11 @@ is blocked when it needs one of these:
 
 - The owner's production sign-off for the native crypto backend (BPOZ-11).
 - A pull request on a repository outside `joshuarli` and `laputa-systems`.
-- A change of XSH baseline, or a deliberate difference from XSH behavior.
-- A host capability Docker on macOS cannot supply.
+- A change of either XSH pin, or a deliberate difference from XSH behavior.
+- A host capability that native macOS and the Linux arm64 container cannot
+  supply, such as native Linux x86_64 (deferred by the owner), real mounts,
+  namespaces, privilege changes, devices or boot. Write and cross-compile the
+  code anyway; only the runtime evidence waits.
 
 Never weaken an acceptance criterion to close a ticket. If a criterion is wrong,
 amend the ticket with the XSH oracle evidence and say so in the commit body. A
@@ -140,6 +180,10 @@ A ticket is done when all of these hold:
   in the Linux Docker lane (BPOZ-12).
 - An exported library is covered by `./zig build export-check`.
 - The library's README states its contract and every known difference from XSH.
+- A `zxsh` ticket's selected XSH tests pass unchanged through the paired runner
+  against the compatibility target, including their rejection, failure and
+  cleanup observations, and the isolated product build still passes. A test
+  that cannot run is listed with its reason; none is silently excluded.
 - The coding standards gate passes (`standards select --base <revision>`).
 
 ### Evolving the tooling
@@ -247,10 +291,43 @@ close first.
 | BPOZ-70 command execution semantics | BPOZ-67, BPOZ-30 |
 | BPOZ-72 M4 gate | every M4 ticket |
 
+The `zxsh` campaign follows. BPOZ-11 stays open as an owner step; it bounds
+only the Z7 production claim and does not hold back Z0–Z6.
+
+**Z0 — baseline and build.** Status: open. Gate: BPOZ-101 and BPOZ-98: the
+paired runner's negative controls pass and a current native macOS receipt is
+recorded.
+
+| Ticket | After |
+| --- | --- |
+| BPOZ-97 freeze and inventory the compatibility target | — |
+| BPOZ-98 native macOS qualification receipt | — |
+| BPOZ-99 Rust reference run on macOS | BPOZ-97 |
+| BPOZ-100 `apps/zxsh` build wiring and isolated product build | BPOZ-97 |
+| BPOZ-101 paired runner | BPOZ-97, BPOZ-99 |
+
+**Z1 — first verified execution.** Status: open. Gate: BPOZ-102.
+
+| Ticket | After |
+| --- | --- |
+| BPOZ-102 check, lower, verify and execute a first instruction set | BPOZ-100, BPOZ-101 |
+
+**Z2–Z7.** File each milestone's tickets when the previous gate closes, from
+the target inventory and what the earlier slices taught. Integration gaps
+already known are filed now and run in their milestone:
+
+| Ticket | Milestone | After |
+| --- | --- | --- |
+| BPOZ-103 prompt process capture overflow, timeout policy, `ENOEXEC` | Z3 | BPOZ-102 |
+| BPOZ-104 XSH `sqlite` module adapter | Z4 | BPOZ-102 |
+| BPOZ-105 extraction formats, codecs, ownership, special files | Z4 | BPOZ-102 |
+| BPOZ-106 `libs/sys` partition writers, block devices, supervisor | Z6 | BPOZ-102 |
+
 ## Milestones
 
-Each milestone has its own dependency closure and its own gate. A milestone's
-gate is one or more standalone consumer programs. They are built from exported
+The foundation milestones M0–M4 are done; the tables below record what each
+added and where. Each has its own dependency closure and its own gate. A
+milestone's gate is one or more standalone consumer programs. They are built from exported
 packages outside the development checkout and use only generic library APIs: no
 XSH AST, evaluator state or `Value` type.
 
@@ -261,7 +338,7 @@ XSH AST, evaluator state or `Value` type.
 | M2 | Archives and the remaining codecs | Package unpacker: decompress, list, verified rooted extraction |
 | M3 | Network, TLS 1.2 and trust | Package downloader: pooled HTTPS over h2, cancellation, hash check, extraction |
 | M4 | Native SSH | Remote runner: strict host checks, authentication, rekey, uncertain submission |
-| Later | Interactive shell (`xshi`) | Not yet defined |
+| Later | Interactive shell (`xshi`) | A separate campaign after Z7 |
 
 ### M1: local interpreter substrate
 
@@ -341,6 +418,70 @@ fixtures. The shipped client never shells out to either.
 Candidates for the `xshi` profile: `libghostty-vt` (vt-1.0.2) as a terminal
 emulator and test oracle, `libvaxis` for terminal input and rendering, and
 `gmontana/stanza` for line editing.
+
+## zxsh campaign
+
+Dependency milestones, not a requirement to finish every language feature
+before touching a real program. Z2 and Z3 overlap through small vertical
+slices; one unchanged local XSH program drives each next addition. SQLite
+starts once values and managed resources exist, without waiting for the
+network surface. Linux code is written and cross-compiled long before Z6 can
+close its runtime gates.
+
+| Milestone | Deliverable | Evidence to close it |
+| --- | --- | --- |
+| Z0 — baseline and build | Co-location, both pins, target inventory and delta, initial export proof, paired runner | A current native macOS receipt; the runner's negative controls catch a wrong result, a missing case and a hang |
+| Z1 — first verified execution | A small checked script runner: diagnostics, indexed lowering, verification, execution | Matches Rust on the supported scripts; an invalid program produces no effects; malformed IR is rejected |
+| Z2 — language and ownership | Values, functions, modules, errors, effects, inference, resource semantics | The selected positive, negative and ownership tests pass unchanged |
+| Z3 — useful local commands | Files, data transformations, external commands, streams, pipelines | An initial set of unchanged `core` commands works on macOS, including failure and cleanup cases |
+| Z4 — portable adapters | Archive, SQLite, HTTPS, DNS, trust and SSH at the target's surface | Module parity plus composed cancellation, corruption and failure tests |
+| Z5 — portable corpus and tooling | All applicable language, stdlib and `core` coverage; progressive `xsht` replacement | Explicit inventory closure, current tool and API behavior, no silent exclusions |
+| Z6 — Linux application behavior | Linux adapters and the target's service and appliance scenarios | Real Linux execution with named capability, architecture and device requirements |
+| Z7 — product qualification | Offline distributable, bounded resources, comparative performance, platform receipts | Replacement claims tied to the products and platforms actually tested; BPOZ-11 signed off |
+
+### Early semantic witnesses
+
+These can force representation changes if found late, so each gets a test in
+the slice that first touches it:
+
+- Whole-program rejection before effects: an invalid later declaration
+  prevents an earlier print or file write.
+- The verifier rejects deliberately malformed indexed programs on its own,
+  independent of the checker.
+- Collections have value semantics; live resource aliases share identity,
+  close state and cursor state.
+- Module aliases preserve type and error identity.
+- Stream declarations defer their body and defaults until the first pull;
+  other functions returning streams may run immediately.
+- XSH's eager and lazy pipeline distinctions survive the port.
+- Cleanup order and error precedence match Rust.
+- `par-map` is bounded and ordered, and selects a failure deterministically.
+
+### Platforms
+
+| Environment | Establishes |
+| --- | --- |
+| Native macOS arm64 | Language, checker and runtime correctness; the portable corpus; SQLite; codecs; real Darwin processes, files and terminals; available network and SSH fixtures |
+| Linux cross-builds from macOS | Compilation, linking, target layouts and packaging |
+| Linux arm64 container (OrbStack) | Linux kernel behavior for the capabilities the container provides |
+| Emulated Linux x86_64, if usable | Supplementary functional evidence, labelled as such and never a pass |
+| Native Linux x86_64 (owner-deferred) | Architecture-specific runtime, appliance and performance qualification |
+
+XSH's `docs/TESTING.md` at the target documents Darwin-specific process,
+signal and filesystem behavior; the paired runner follows it.
+
+### Completion claims
+
+Each is claimed separately, with the platforms it was tested on:
+
+- **Useful `zxsh` on macOS:** meaningful existing XSH programs run correctly.
+- **Portable XSH compatibility:** the applicable language, stdlib and `core`
+  corpus at the target is accounted for and passing.
+- **Toolchain replacement:** the tracked `xsht` surface is complete.
+- **Linux appliance readiness:** real Linux system and application scenarios
+  pass on the required targets.
+- **Production qualification:** platform receipts, packaging and BPOZ-11's
+  native-crypto approval are all in place.
 
 ## Qualification tooling
 

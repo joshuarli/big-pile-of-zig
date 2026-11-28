@@ -3,8 +3,10 @@
 An optional, synchronous SQLite library: a small Zig wrapper over the
 vendored SQLite 3.54.1 amalgamation in `vendor/sqlite3`, compiled by the
 bundled Zig toolchain. There is no host SQLite, pkg-config discovery,
-build-time download or CLI fallback. XSH has no SQLite surface; this package
-is outside every XSH milestone closure and compatibility count.
+build-time download or CLI fallback. XSH's `sqlite` module (compatibility
+target `95e01dd7`) is implemented above this package by a `zxsh` adapter
+(BPOZ-104); its defaults, owned results and statement rules are not this
+package's contract.
 
 ## Contract
 

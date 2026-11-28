@@ -273,8 +273,9 @@ means fixture validation only.
 The review of `4626b36e` found material defects behind the M0–M4 `done`
 statuses. The focused repair campaign (BPOZ-73…BPOZ-87, plus BPOZ-11's
 technical qualification and BPOZ-14's root CI) closes every independently
-actionable finding. The XSH interpreter port stays paused; this tree qualifies
-a **noninteractive foundation** only.
+actionable finding. This tree qualifies a **noninteractive foundation** only;
+the `zxsh` campaign in `docs/roadmap.md` builds on it without changing that
+verdict.
 
 | Review finding | Fix | Regression / evidence |
 | --- | --- | --- |
