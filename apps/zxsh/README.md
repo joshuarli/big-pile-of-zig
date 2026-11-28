@@ -57,6 +57,22 @@ with an error anywhere has no effects at all.
   unspaced calls; `run` with the same words, which asserts success.
 - Types: `Int`, `Bool`, `Str`, `Unit`, and `List[Str]` for `args`.
 - The final top-level `Int` value is the exit status.
+- Constants: `const` initializers over `Int`, `Bool` and `Str` literals,
+  other constants, unary and binary operators. They are prepared while
+  checking, so an invalid one (`const bad = 1 / 0`) rejects the script
+  before anything runs, and they are visible throughout their scope. A
+  call, runtime binding, `f"..."`, `if` or cycle is refused as XSH refuses
+  it; a constant form XSH accepts that zxsh does not implement, such as a
+  constructor, is unsupported.
+- Script order: a function may be called above the bindings it names, but
+  XSH requires each of them to be initialized when it is called, whether
+  or not the read runs; otherwise the call fails (`runtime.error`, exit 3).
+- `proc main` with fixed `Str` parameters runs after the top-level
+  statements with the script arguments, unless the last statement calls
+  it. An `Int` it returns is the exit status; a parameter of another type
+  is refused, and a wrong argument count fails as XSH's compact runtime
+  does. A `pure main` is not an entry. Script arguments that are not
+  UTF-8 are refused with status 2 before anything runs.
 
 Anything else is refused at check time with `zxsh.unsupported` and exit
 status 2. zxsh never guesses at syntax it does not implement: a name that
@@ -76,9 +92,15 @@ unsupported, not unresolved.
 ## Verification
 
 - `./zig build test-unit -Dmodule=zxsh` runs `src/tests.zig`. It covers a
-  lowered program verifying, the verifier refusing fourteen kinds of
-  malformed IR before execution, whole-program rejection before a print and
-  a `run`, reporting every syntax error, and refusing unsupported syntax.
+  lowered program verifying; the verifier refusing malformed IR before
+  execution, with structural tables, ranges (overflow included) and the
+  entry and global layout checked before any instruction reads another
+  function's metadata; value-dependent checks (`list_get` indexes, `inc`
+  overflow) failing at run time in programs the verifier accepts; a
+  function that accesses a global it does not capture; whole-program
+  rejection before a print and a `run`; reporting every syntax error; and
+  refusing unsupported syntax. `src/verify.zig` states which properties
+  verification proves and which execution checks.
 - `./zig build zxsh-parity` runs `scripts/zxsh-parity.py`: negative
   controls, then the selection, then the sweep. Each interpreter runs in a
   fresh directory with a sanitized environment, in its own session, under a

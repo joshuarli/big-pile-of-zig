@@ -36,7 +36,38 @@ pub const Type = enum(u8) {
 pub const Ref = union(enum) {
     local: u32,
     global: u32,
+    /// A prepared constant, by index into `Facts.constants`. Reading one
+    /// produces its value; it occupies no slot and never runs.
+    constant: u32,
 };
+
+/// The value of a prepared constant.
+pub const ConstValue = union(enum) {
+    int: i64,
+    boolean: bool,
+    str: []const u8,
+
+    fn typeOf(v: ConstValue) Type {
+        return switch (v) {
+            .int => .int,
+            .boolean => .bool,
+            .str => .str,
+        };
+    }
+};
+
+/// A `proc main` the script calls after its top-level statements because
+/// the last of them does not call it.
+pub const Main = struct {
+    func: u32,
+    /// Where an out-of-range `Int` returned by `main` is reported.
+    status_span: Span,
+};
+
+/// XSH reports a check's diagnostics grouped by pass, in this order.
+const phase_constants = 0;
+const phase_grouping = 1;
+const phase_purity = 2;
 
 pub const FuncInfo = struct {
     decl: *const ast.Func,
@@ -44,6 +75,10 @@ pub const FuncInfo = struct {
     ret: Type,
     /// Every local binding the body declares, parameters first.
     locals: std.ArrayList(Type) = .empty,
+    /// The globals the body names, in first-use order. XSH requires each
+    /// to be initialized when the function is called, whether or not the
+    /// read runs.
+    captures: std.ArrayList(u32) = .empty,
 };
 
 pub const Facts = struct {
@@ -55,6 +90,11 @@ pub const Facts = struct {
     func_index: std.AutoHashMapUnmanaged(*const ast.Func, u32) = .empty,
     funcs: []FuncInfo,
     globals: std.ArrayList(Type) = .empty,
+    /// The name of each global, for the failure a read before its
+    /// initializer has run reports.
+    global_names: std.ArrayList([]const u8) = .empty,
+    constants: std.ArrayList(ConstValue) = .empty,
+    main: ?Main = null,
     entry_locals: std.ArrayList(Type) = .empty,
     /// The final top-level statement is an `Int` that becomes the exit status.
     exit_value: bool = false,
@@ -90,6 +130,27 @@ const Binding = struct {
     mutable: bool,
 };
 
+const Constant = struct {
+    stmt: *const ast.Stmt,
+    state: enum { pending, active, ready, failed } = .pending,
+    ty: Type = .poison,
+};
+
+const ConstFailure = struct {
+    span: Span,
+    message: []const u8,
+    code: []const u8 = "check.const",
+};
+
+const ConstResult = union(enum) {
+    value: ConstValue,
+    failed: ConstFailure,
+};
+
+/// XSH's bound on constant preparation: nesting depth and total steps.
+const max_const_depth = 128;
+const max_const_steps = 100_000;
+
 const Context = struct {
     kind: enum { entry, pure, proc },
     func: ?u32,
@@ -104,6 +165,12 @@ const Checker = struct {
     facts: Facts,
     scopes: std.ArrayList(std.ArrayList(Binding)) = .empty,
     funcs_by_name: std.StringHashMapUnmanaged(u32) = .empty,
+    /// Every constant hoisted so far, by `Ref.constant` index.
+    constants: std.ArrayList(Constant) = .empty,
+    const_index: std.AutoHashMapUnmanaged(*const ast.Stmt, u32) = .empty,
+    const_steps: u32 = 0,
+    /// The block whose constants are being prepared, at its entry.
+    hoisting: []const *const ast.Stmt = &.{},
     ctx: Context = .{ .kind = .entry, .func = null, .ret = .unit },
 
     fn run(self: *Checker, program: ast.Program) error{OutOfMemory}!void {
@@ -129,15 +196,18 @@ const Checker = struct {
 
         try self.pushScope();
         try self.facts.globals.append(self.arena, .list_str);
+        try self.facts.global_names.append(self.arena, "args");
         try self.scopes.items[0].append(self.arena, .{ .name = "args", .ref = .{ .global = args_global }, .ty = .list_str, .mutable = false });
+        try self.hoistConstants(program.stmts);
 
+        const implicit_main = self.implicitMain(program.stmts);
         for (program.stmts, 0..) |stmt, i| {
             const last = i + 1 == program.stmts.len;
             if (stmt.kind == .func) {
                 try self.checkFunc(stmt.kind.func);
                 continue;
             }
-            if (last and stmt.kind == .expr) {
+            if (last and stmt.kind == .expr and implicit_main == null) {
                 const ty = try self.checkExpr(stmt.kind.expr);
                 if (ty == .int) {
                     self.facts.exit_value = true;
@@ -148,6 +218,38 @@ const Checker = struct {
             }
             try self.checkStmt(stmt);
         }
+        if (implicit_main) |index| try self.checkMain(index, program.stmts);
+    }
+
+    /// The `proc main` the script calls after its top-level statements:
+    /// one exists and the last statement is not a call to it.
+    fn implicitMain(self: *Checker, stmts: []const *const ast.Stmt) ?u32 {
+        const index = self.funcs_by_name.get("main") orelse return null;
+        if (self.facts.funcs[index].decl.kind != .proc) return null;
+        const last = stmts[stmts.len - 1];
+        if (last.kind == .expr and last.kind.expr.kind == .call and std.mem.eql(u8, last.kind.expr.kind.call.callee, "main")) return null;
+        return index;
+    }
+
+    fn checkMain(self: *Checker, index: u32, stmts: []const *const ast.Stmt) error{OutOfMemory}!void {
+        const info = self.facts.funcs[index];
+        for (info.params) |t| {
+            if (t == .str or t == .poison) continue;
+            const message = "proc main must use the spread form `(...argv: List[Str])` to receive script arguments; a fixed parameter of this type cannot bind script arguments in the compact runtime";
+            const brace: Span = .{ .start = info.decl.body.span.start, .end = info.decl.body.span.start + 1 };
+            return self.err("compact.main-missing-spread", message, brace, message);
+        }
+        // XSH locates an out-of-range status at the script's first
+        // statement: a declaration's own extent, or a statement through the
+        // end of its line.
+        const first = stmts[0];
+        var status_span = first.span;
+        if (first.kind != .func) {
+            const t = self.source.text;
+            while (status_span.end < t.len and t[status_span.end] != '\n') status_span.end += 1;
+            if (status_span.end < t.len) status_span.end += 1;
+        }
+        self.facts.main = .{ .func = index, .status_span = status_span };
     }
 
     // Diagnostics ------------------------------------------------------------
@@ -202,10 +304,21 @@ const Checker = struct {
         const ref: Ref = if (self.ctx.kind == .entry and self.scopes.items.len == 1) blk: {
             const index: u32 = @intCast(self.facts.globals.items.len);
             try self.facts.globals.append(self.arena, ty);
+            try self.facts.global_names.append(self.arena, name);
             break :blk .{ .global = index };
         } else .{ .local = try self.newLocal(ty) };
         try scope.append(self.arena, .{ .name = name, .ref = ref, .ty = ty, .mutable = mutable });
         return ref;
+    }
+
+    fn capture(self: *Checker, ref: Ref) error{OutOfMemory}!void {
+        const f = self.ctx.func orelse return;
+        const global = switch (ref) {
+            .global => |g| g,
+            else => return,
+        };
+        const captures = &self.facts.funcs[f].captures;
+        if (std.mem.indexOfScalar(u32, captures.items, global) == null) try captures.append(self.arena, global);
     }
 
     fn newLocal(self: *Checker, ty: Type) error{OutOfMemory}!u32 {
@@ -259,6 +372,7 @@ const Checker = struct {
     fn checkBody(self: *Checker, body: *const ast.Block, ret: Type) error{OutOfMemory}!void {
         try self.pushScope();
         defer self.popScope();
+        try self.hoistConstants(body.stmts);
         for (body.stmts, 0..) |stmt, i| {
             const last = i + 1 == body.stmts.len;
             if (last and ret != .unit and stmt.kind == .expr) {
@@ -284,6 +398,7 @@ const Checker = struct {
     fn checkBlock(self: *Checker, block: *const ast.Block) error{OutOfMemory}!void {
         try self.pushScope();
         defer self.popScope();
+        try self.hoistConstants(block.stmts);
         for (block.stmts) |stmt| try self.checkStmt(stmt);
     }
 
@@ -311,6 +426,7 @@ const Checker = struct {
         switch (stmt.kind) {
             .expr => |e| try self.statementValue(e, try self.checkExpr(e)),
             .let => |l| {
+                if (l.constant) return self.checkConstant(stmt);
                 var ty = try self.checkExpr(l.value);
                 if (l.ty) |annotation| {
                     const declared = try self.resolveType(annotation);
@@ -340,6 +456,7 @@ const Checker = struct {
                     return self.unsupported(stmt.span, "this compound assignment");
                 }
                 try self.mismatch(a.value.span, binding.ty, value_ty);
+                try self.capture(binding.ref);
                 try self.facts.bindings.put(self.arena, stmt, binding.ref);
             },
             .command => |cmd| try self.checkCommand(stmt, cmd),
@@ -421,7 +538,7 @@ const Checker = struct {
     fn checkCommand(self: *Checker, stmt: *const ast.Stmt, cmd: ast.Command) error{OutOfMemory}!void {
         if (self.ctx.kind == .pure) {
             try self.diags.add(.{
-                .phase = 1,
+                .phase = phase_purity,
                 .code = "check.pure-command",
                 .message = "commands are not allowed in pure functions",
                 .span = stmt.span,
@@ -455,6 +572,214 @@ const Checker = struct {
                 },
             };
         }
+    }
+
+    // Constants --------------------------------------------------------------
+
+    /// Declares a block's constants before its statements, since a constant
+    /// is visible throughout its scope, and prepares each one. Preparation
+    /// happens here, during checking, so an invalid constant rejects the
+    /// whole program before anything runs.
+    fn hoistConstants(self: *Checker, stmts: []const *const ast.Stmt) error{OutOfMemory}!void {
+        const first = self.constants.items.len;
+        for (stmts) |stmt| {
+            const l = switch (stmt.kind) {
+                .let => |l| l,
+                else => continue,
+            };
+            if (!l.constant) continue;
+            const index: u32 = @intCast(self.constants.items.len);
+            try self.constants.append(self.arena, .{ .stmt = stmt });
+            try self.facts.constants.append(self.arena, .{ .int = 0 });
+            try self.const_index.put(self.arena, stmt, index);
+            const name = l.name orelse continue;
+            const scope = &self.scopes.items[self.scopes.items.len - 1];
+            for (scope.items) |b| {
+                if (std.mem.eql(u8, b.name, name)) {
+                    try self.err("check.duplicate-name", "duplicate name in scope", stmt.span, "duplicate name in scope");
+                    break;
+                }
+            }
+            try scope.append(self.arena, .{ .name = name, .ref = .{ .constant = index }, .ty = .poison, .mutable = false });
+        }
+        const saved = self.hoisting;
+        defer self.hoisting = saved;
+        self.hoisting = stmts;
+        for (first..self.constants.items.len) |i| try self.prepareConstant(@intCast(i));
+    }
+
+    /// Whether `name` is a runtime binding the block declares before `at`.
+    /// Constants are prepared at block entry, but XSH resolves their names
+    /// where they are written.
+    fn declaredEarlier(self: *Checker, name: []const u8, at: u32) bool {
+        for (self.hoisting) |stmt| {
+            if (stmt.span.start >= at) return false;
+            const l = switch (stmt.kind) {
+                .let => |l| l,
+                else => continue,
+            };
+            if (!l.constant and l.name != null and std.mem.eql(u8, l.name.?, name)) return true;
+        }
+        return false;
+    }
+
+    /// Prepares one declared constant and reports why it failed. As in XSH,
+    /// only a success is remembered: each constant that depends on a failed
+    /// one reports that failure again.
+    fn prepareConstant(self: *Checker, index: u32) error{OutOfMemory}!void {
+        if (self.constants.items[index].state == .ready) return;
+        switch (try self.constDeclaration(index)) {
+            .value => {},
+            .failed => |f| {
+                self.constants.items[index].state = .failed;
+                const label = if (std.mem.eql(u8, f.code, "check.const")) "constant preparation failed" else "unsupported";
+                try self.diags.add(.{ .phase = phase_constants, .code = f.code, .message = f.message, .span = f.span, .label = label });
+            },
+        }
+    }
+
+    fn constDeclaration(self: *Checker, index: u32) error{OutOfMemory}!ConstResult {
+        const c = &self.constants.items[index];
+        switch (c.state) {
+            .ready => return .{ .value = self.facts.constants.items[index] },
+            .active => return .{ .failed = .{ .span = c.stmt.span, .message = "constant dependency cycle" } },
+            .pending, .failed => {},
+        }
+        const before = c.state;
+        c.state = .active;
+        const result = try self.constExpr(c.stmt.kind.let.value, 0);
+        const done = &self.constants.items[index];
+        switch (result) {
+            .value => |v| {
+                done.state = .ready;
+                done.ty = v.typeOf();
+                self.facts.constants.items[index] = v;
+            },
+            .failed => done.state = before,
+        }
+        return result;
+    }
+
+    fn constExpr(self: *Checker, e: *const ast.Expr, depth: u32) error{OutOfMemory}!ConstResult {
+        self.const_steps += 1;
+        if (depth > max_const_depth or self.const_steps > max_const_steps) {
+            return .{ .failed = .{ .span = e.span, .message = "constant preparation limit exceeded" } };
+        }
+        const outside: ConstResult = .{ .failed = .{ .span = e.span, .message = "expression is outside the bounded constant data subset" } };
+        const invalid: ConstResult = .{ .failed = .{ .span = e.span, .message = "invalid constant operation or arithmetic overflow" } };
+        switch (e.kind) {
+            .int => |v| return .{ .value = .{ .int = v } },
+            .string => |v| return .{ .value = .{ .str = v } },
+            .boolean => |v| return .{ .value = .{ .boolean = v } },
+            .paren => |inner| return self.constExpr(inner, depth + 1),
+            .name => |name| {
+                const binding = self.lookup(name) orelse return .{ .failed = .{
+                    .span = e.span,
+                    .message = if (self.declaredEarlier(name, e.span.start))
+                        "const cannot reference a runtime binding"
+                    else
+                        "const reference must resolve to a const declaration",
+                } };
+                return switch (binding.ref) {
+                    .constant => |index| self.constDeclaration(index),
+                    .local, .global => .{ .failed = .{ .span = e.span, .message = "const cannot reference a runtime binding" } },
+                };
+            },
+            .unary => |u| {
+                const operand = switch (try self.constExpr(u.operand, depth + 1)) {
+                    .value => |v| v,
+                    .failed => |f| return .{ .failed = f },
+                };
+                return switch (u.op) {
+                    .neg => if (operand == .int) .{ .value = .{ .int = std.math.negate(operand.int) catch return outside } } else outside,
+                    .not => if (operand == .boolean) .{ .value = .{ .boolean = !operand.boolean } } else outside,
+                };
+            },
+            .binary => |b| {
+                const lhs = switch (try self.constExpr(b.lhs, depth + 1)) {
+                    .value => |v| v,
+                    .failed => |f| return .{ .failed = f },
+                };
+                const rhs = switch (try self.constExpr(b.rhs, depth + 1)) {
+                    .value => |v| v,
+                    .failed => |f| return .{ .failed = f },
+                };
+                if (b.op.isEquality()) {
+                    if (std.meta.activeTag(lhs) != std.meta.activeTag(rhs)) {
+                        return .{ .failed = .{ .span = e.span, .message = "constant equality operands have incompatible types" } };
+                    }
+                    const same = switch (lhs) {
+                        .int => |v| v == rhs.int,
+                        .boolean => |v| v == rhs.boolean,
+                        .str => |v| std.mem.eql(u8, v, rhs.str),
+                    };
+                    return .{ .value = .{ .boolean = if (b.op == .eq) same else !same } };
+                }
+                return if (try self.foldConstant(b.op, lhs, rhs)) |v| .{ .value = v } else invalid;
+            },
+            .fstring, .if_expr => return outside,
+            .call => |call| {
+                // A call to a declared function is outside the constant
+                // subset. Other callees, such as constructors, may be inside
+                // it and are not implemented.
+                if (self.funcs_by_name.contains(call.callee)) return outside;
+                return .{ .failed = .{
+                    .span = e.span,
+                    .message = "this constant form is not supported by zxsh yet",
+                    .code = "zxsh.unsupported",
+                } };
+            },
+        }
+    }
+
+    fn foldConstant(self: *Checker, op: ast.BinaryOp, lhs: ConstValue, rhs: ConstValue) error{OutOfMemory}!?ConstValue {
+        if (lhs == .int and rhs == .int) {
+            const a = lhs.int;
+            const b = rhs.int;
+            return switch (op) {
+                .add => .{ .int = std.math.add(i64, a, b) catch return null },
+                .sub => .{ .int = std.math.sub(i64, a, b) catch return null },
+                .mul => .{ .int = std.math.mul(i64, a, b) catch return null },
+                .div => if (b == 0) null else .{ .int = std.math.divTrunc(i64, a, b) catch return null },
+                .rem => if (b == 0 or (a == std.math.minInt(i64) and b == -1)) null else .{ .int = @rem(a, b) },
+                .lt => .{ .boolean = a < b },
+                .le => .{ .boolean = a <= b },
+                .gt => .{ .boolean = a > b },
+                .ge => .{ .boolean = a >= b },
+                else => null,
+            };
+        }
+        if (lhs == .str and rhs == .str) {
+            const order = std.mem.order(u8, lhs.str, rhs.str);
+            return switch (op) {
+                .add => .{ .str = try std.mem.concat(self.arena, u8, &.{ lhs.str, rhs.str }) },
+                .lt => .{ .boolean = order == .lt },
+                .le => .{ .boolean = order != .gt },
+                .gt => .{ .boolean = order == .gt },
+                .ge => .{ .boolean = order != .lt },
+                else => null,
+            };
+        }
+        if (lhs == .boolean and rhs == .boolean) {
+            return switch (op) {
+                .@"and" => .{ .boolean = lhs.boolean and rhs.boolean },
+                .@"or" => .{ .boolean = lhs.boolean or rhs.boolean },
+                else => null,
+            };
+        }
+        return null;
+    }
+
+    /// Type-checks a constant's initializer where it is written, as XSH
+    /// does in addition to preparing it. The constant emits no code.
+    fn checkConstant(self: *Checker, stmt: *const ast.Stmt) error{OutOfMemory}!void {
+        const l = stmt.kind.let;
+        const ty = try self.checkExpr(l.value);
+        const annotation = l.ty orelse return;
+        const declared = try self.resolveType(annotation);
+        try self.mismatch(l.value.span, declared, ty);
+        const c = &self.constants.items[self.const_index.get(stmt).?];
+        if (c.state == .ready) c.ty = declared;
     }
 
     // Expressions ------------------------------------------------------------
@@ -495,7 +820,21 @@ const Checker = struct {
                     return .poison;
                 };
                 self.facts.refs[e.id] = binding.ref;
-                return binding.ty;
+                try self.capture(binding.ref);
+                switch (binding.ref) {
+                    .constant => |index| {
+                        const c = self.constants.items[index];
+                        if (c.state == .ready) return c.ty;
+                        // A constant whose preparation failed is unresolved
+                        // where it is read before its declaration ends.
+                        if (e.span.start < c.stmt.span.end) {
+                            const message = try self.diags.fmt("unresolved name `{s}`", .{name});
+                            try self.err("check.unresolved-name", message, e.span, "unresolved name");
+                        }
+                        return .poison;
+                    },
+                    else => return binding.ty,
+                }
             },
             .paren => |inner| return self.checkExpr(inner),
             .unary => |u| {
@@ -525,6 +864,7 @@ const Checker = struct {
         try self.pushScope();
         defer self.popScope();
         if (block.stmts.len == 0) return .unit;
+        try self.hoistConstants(block.stmts);
         for (block.stmts[0 .. block.stmts.len - 1]) |stmt| try self.checkStmt(stmt);
         const tail = block.stmts[block.stmts.len - 1];
         if (isValueIf(tail)) return self.ifValue(tail);
@@ -559,7 +899,7 @@ const Checker = struct {
             for ([_]*ast.Expr{ b.lhs, b.rhs }) |operand| {
                 if (operand.kind == .binary and operand.kind.binary.op.isLogical() and operand.kind.binary.op != b.op) {
                     try self.diags.add(.{
-                        .phase = 0,
+                        .phase = phase_grouping,
                         .code = "check.mixed-logical",
                         .message = "group `and`, `or`, and `??` explicitly when mixing them",
                         .span = operand.span,
@@ -645,7 +985,7 @@ const Checker = struct {
         self.facts.calls[e.id] = index;
         if (self.ctx.kind == .pure and info.decl.kind == .proc) {
             try self.diags.add(.{
-                .phase = 1,
+                .phase = phase_purity,
                 .code = "check.pure-effect",
                 .message = "effectful proc is not allowed in pure functions",
                 .span = e.span,
@@ -681,7 +1021,7 @@ const Checker = struct {
         };
         if (parensRequired(inner, position)) return;
         try self.diags.add(.{
-            .phase = 0,
+            .phase = phase_grouping,
             .code = "check.redundant-parens",
             .message = "parentheses do not change how this expression parses",
             .span = e.span,

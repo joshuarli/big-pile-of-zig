@@ -1,9 +1,18 @@
 //! Authenticates an indexed program independently of the checker that
 //! produced its facts. The evaluator decodes instructions without bounds or
-//! type checks, so every invariant it relies on is established here:
-//! operand ranges, slot types, call signatures, control-flow targets,
-//! terminators, purity, and that no slot is read before it is written on
-//! every path.
+//! type checks, so every structural invariant it relies on is established
+//! here: table and range bounds, the entry and global layout, operand
+//! ranges, slot types, call signatures, control-flow targets, terminators,
+//! purity, and that no slot is read before it is written on every path.
+//!
+//! Verification proves nothing about values. What depends on them is checked
+//! when the instruction runs: arithmetic and `inc` overflow, division by
+//! zero, `list_get` indexes, `main_arity` counts, exit statuses, and whether
+//! a global's initializer has run before a function reads it. Every such
+//! instruction must carry a span to report its failure at.
+//!
+//! Malformed input of any shape is a `failed` result, never a panic: every
+//! table is bounds-checked before anything indexes it.
 
 const std = @import("std");
 const ir = @import("ir.zig");
@@ -22,37 +31,71 @@ pub const Result = union(enum) {
 };
 
 pub fn verify(gpa: std.mem.Allocator, p: ir.Program) error{OutOfMemory}!Result {
-    if (p.functions.len == 0) return fail(0, ir.none, "program has no entry function");
-    const entry = p.functions[0];
-    if (entry.kind != .entry or entry.params != 0 or entry.ret != .unit) {
-        return fail(0, ir.none, "function 0 is not a parameterless entry");
-    }
-    var code_cursor: u32 = 0;
+    if (try structure(p)) |failure| return .{ .failed = failure };
     for (p.functions, 0..) |f, fi| {
         const index: u32 = @intCast(fi);
-        if (fi != 0 and f.kind == .entry) return fail(index, ir.none, "a second entry function");
-        if (f.slots.end() > p.slot_types.len or f.slots.end() < f.slots.start) return fail(index, ir.none, "slot range out of bounds");
-        if (f.code.start != code_cursor) return fail(index, ir.none, "code ranges do not partition the code array");
-        if (f.code.end() > p.code.len or f.code.end() < f.code.start) return fail(index, ir.none, "code range out of bounds");
-        code_cursor = f.code.end();
-        if (f.code.len == 0) return fail(index, ir.none, "function has no code");
-        if (f.params > f.slots.len) return fail(index, ir.none, "more parameters than slots");
-        for (p.slot_types[f.slots.start..][0..f.params]) |t| {
-            if (t == .unit) return fail(index, ir.none, "a Unit parameter");
-        }
         if (!ir.isTerminator(p.code[f.code.end() - 1].op)) {
             return fail(index, f.code.len - 1, "control falls off the end of the function");
         }
         for (p.code[f.code.start..f.code.end()], 0..) |inst, ii| {
-            if (try checkInst(p, index, f, inst)) |reason| return fail(index, @intCast(ii), reason);
+            if (try checkInst(p, f, inst)) |reason| return fail(index, @intCast(ii), reason);
         }
         if (try initialization(gpa, p, f)) |at| return fail(index, at, "a slot is read before it is written on some path");
     }
-    if (code_cursor != p.code.len) return fail(0, ir.none, "code outside every function");
-    for (p.assertions) |a| {
-        if (a.text >= p.strings.len) return fail(0, ir.none, "assertion text out of bounds");
-    }
     return .ok;
+}
+
+/// Whether `r` lies within a table of `len` entries, without overflow.
+fn fits(r: ir.Range, len: usize) bool {
+    return r.start <= len and r.len <= len - r.start;
+}
+
+/// Every table, range and function header, checked before any instruction
+/// is inspected: instruction checks read other functions' metadata.
+fn structure(p: ir.Program) error{OutOfMemory}!?Failure {
+    if (p.functions.len == 0) return .{ .function = 0, .inst = ir.none, .reason = "program has no entry function" };
+    const entry = p.functions[0];
+    if (entry.kind != .entry or entry.params != 0 or entry.ret != .unit) {
+        return .{ .function = 0, .inst = ir.none, .reason = "function 0 is not a parameterless entry" };
+    }
+    if (p.global_types.len == 0 or p.global_types[0] != .list_str) {
+        return .{ .function = 0, .inst = ir.none, .reason = "global 0 is not the List[Str] of script arguments" };
+    }
+    if (p.global_names.len != p.global_types.len) {
+        return .{ .function = 0, .inst = ir.none, .reason = "globals and their names differ in number" };
+    }
+    for (p.global_types) |t| {
+        if (t == .unit) return .{ .function = 0, .inst = ir.none, .reason = "a Unit global" };
+    }
+    var code_cursor: usize = 0;
+    for (p.functions, 0..) |f, fi| {
+        const index: u32 = @intCast(fi);
+        const at = struct {
+            fn failure(i: u32, reason: []const u8) Failure {
+                return .{ .function = i, .inst = ir.none, .reason = reason };
+            }
+        }.failure;
+        if (fi != 0 and f.kind == .entry) return at(index, "a second entry function");
+        if (!fits(f.slots, p.slot_types.len)) return at(index, "slot range out of bounds");
+        if (f.code.start != code_cursor) return at(index, "code ranges do not partition the code array");
+        if (!fits(f.code, p.code.len)) return at(index, "code range out of bounds");
+        code_cursor = f.code.end();
+        if (f.code.len == 0) return at(index, "function has no code");
+        if (f.params > f.slots.len) return at(index, "more parameters than slots");
+        for (p.slot_types[f.slots.start..][0..f.params]) |t| {
+            if (t == .unit) return at(index, "a Unit parameter");
+        }
+        if (!fits(f.captures, p.captures.len)) return at(index, "capture range out of bounds");
+        if (f.kind == .entry and f.captures.len != 0) return at(index, "the entry function captures globals");
+        for (p.captures[f.captures.start..][0..f.captures.len]) |g| {
+            if (g >= p.global_types.len) return at(index, "capture of a global that does not exist");
+        }
+    }
+    if (code_cursor != p.code.len) return .{ .function = 0, .inst = ir.none, .reason = "code outside every function" };
+    for (p.assertions) |a| {
+        if (a.text >= p.strings.len) return .{ .function = 0, .inst = ir.none, .reason = "assertion text out of bounds" };
+    }
+    return null;
 }
 
 fn fail(function: u32, inst: u32, reason: []const u8) Result {
@@ -90,12 +133,12 @@ fn operands(p: ir.Program, index: u32) ?[]const u32 {
     return p.extra[index + 1 ..][0..count];
 }
 
-fn checkInst(p: ir.Program, fi: u32, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[]const u8 {
+fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[]const u8 {
     const s: Slots = .{ .p = p, .f = f };
     const pure = f.kind == .pure;
     if (inst.span != ir.none and inst.span >= p.spans.len) return "span index out of bounds";
     const needs_span = switch (inst.op) {
-        .add, .sub, .mul, .div, .rem, .neg, .call, .run, .assert, .type_error, .exit, .list_get => true,
+        .add, .sub, .mul, .div, .rem, .neg, .inc, .call, .run, .assert, .type_error, .exit, .list_get, .load_global, .main_arity => true,
         else => false,
     };
     if (needs_span and inst.span == ir.none) return "a fallible instruction has no span";
@@ -109,10 +152,12 @@ fn checkInst(p: ir.Program, fi: u32, f: ir.Function, inst: ir.Inst) error{OutOfM
         },
         .load_global => {
             if (inst.b >= p.global_types.len or !s.is(inst.a, p.global_types[inst.b])) return "bad load_global";
+            if (!captured(p, f, inst.b)) return "a function accesses a global it does not capture";
         },
         .store_global => {
             if (pure) return "a pure function writes a global";
             if (inst.a >= p.global_types.len or !s.is(inst.b, p.global_types[inst.a])) return "bad store_global";
+            if (!captured(p, f, inst.a)) return "a function accesses a global it does not capture";
         },
         .add, .sub, .mul, .div, .rem => {
             if (!s.is(inst.a, .int) or !s.is(inst.b, .int) or !s.is(inst.c, .int)) return "arithmetic on non-Int slots";
@@ -184,9 +229,19 @@ fn checkInst(p: ir.Program, fi: u32, f: ir.Function, inst: ir.Inst) error{OutOfM
         },
         .list_len => if (!s.is(inst.a, .int) or !s.is(inst.b, .list_str)) return "bad list_len",
         .list_get => if (!s.is(inst.a, .str) or !s.is(inst.b, .list_str) or !s.is(inst.c, .int)) return "bad list_get",
+        .main_arity => {
+            if (f.kind != .entry) return "main_arity outside the entry function";
+            if (!s.is(inst.a, .list_str)) return "bad main_arity";
+        },
     }
-    _ = fi;
     return null;
+}
+
+/// Whether `f` may access global `g`. The entry function accesses globals
+/// in program order and captures none.
+fn captured(p: ir.Program, f: ir.Function, g: u32) bool {
+    if (f.kind == .entry) return true;
+    return std.mem.indexOfScalar(u32, p.captures[f.captures.start..][0..f.captures.len], g) != null;
 }
 
 /// Slots an instruction reads. `buffer` holds fixed operands; variable
@@ -207,7 +262,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[3]u32) []const u32 {
             buffer[1] = inst.c;
             break :blk buffer[0..2];
         },
-        .branch, .exit, .list_len => blk: {
+        .branch, .exit, .list_len, .main_arity => blk: {
             buffer[0] = if (inst.op == .list_len) inst.b else inst.a;
             break :blk buffer[0..1];
         },

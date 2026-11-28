@@ -23,9 +23,9 @@ pub const Diagnostic = struct {
     note: ?[]const u8 = null,
     help: ?[]const u8 = null,
     /// XSH reports a stage's diagnostics grouped by pass: lexing before
-    /// parsing, grouping before purity before everything else when checking.
-    /// Within a phase they keep source order.
-    phase: u8 = 2,
+    /// parsing; constant preparation, then grouping, then purity, then
+    /// everything else when checking. Within a phase they keep report order.
+    phase: u8 = 3,
 };
 
 pub const List = struct {

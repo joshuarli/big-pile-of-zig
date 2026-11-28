@@ -24,7 +24,8 @@ pub const Op = enum(u8) {
     const_bool,
     /// a = dst, b = src (same type)
     copy,
-    /// a = dst, b = global
+    /// a = dst, b = global. Fails when the global's initializer has not run
+    /// yet, which a function called before it can observe.
     load_global,
     /// a = global, b = src
     store_global,
@@ -78,8 +79,13 @@ pub const Op = enum(u8) {
     list_len,
     /// a = dst (Str), b = list, c = index (Int)
     list_get,
-    /// a = dst (Int), b = src (Int): dst = src + 1, used for loop counters
+    /// a = dst (Int), b = src (Int): dst = src + 1, used for loop counters;
+    /// fails on overflow
     inc,
+    /// a = list (List[Str]), b = parameter count. Fails unless the list has
+    /// exactly that many items: the script's arguments cannot bind to
+    /// `proc main`'s fixed parameters.
+    main_arity,
 };
 
 pub const Inst = struct {
@@ -110,6 +116,9 @@ pub const Function = struct {
     ret: Type,
     slots: Range,
     code: Range,
+    /// Into `Program.captures`: the globals the function may access, each
+    /// of which must be initialized when it is called.
+    captures: Range = .{ .start = 0, .len = 0 },
 };
 
 pub const Assertion = struct {
@@ -127,9 +136,12 @@ pub const Program = struct {
     code: []const Inst,
     slot_types: []const Type,
     global_types: []const Type,
+    /// One per global: the name a failed read reports.
+    global_names: []const []const u8,
     ints: []const i64,
     strings: []const []const u8,
     extra: []const u32,
+    captures: []const u32,
     spans: []const Span,
     assertions: []const Assertion,
 };

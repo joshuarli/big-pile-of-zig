@@ -49,6 +49,10 @@ const Failure = union(enum) {
     assertion: struct { info: u32, span: u32 },
     command: struct { kind: Command, argv: []const []const u8, span: u32 },
     stack_overflow: struct { span: u32, callee: u32 },
+    /// A function read a global whose initializer has not run.
+    uninitialized: struct { global: u32, span: u32 },
+    index: struct { index: i64, span: u32 },
+    main_arity: struct { span: u32 },
 
     const Command = union(enum) {
         exited: u32,
@@ -82,6 +86,8 @@ const Machine = struct {
     host: Host,
     p: ir.Program,
     globals: []Slot = &.{},
+    /// Whether each global's initializer has run.
+    initialized: []bool = &.{},
     frames: std.ArrayList(Frame) = .empty,
     stack: std.ArrayList(Slot) = .empty,
     failure: ?Failure = null,
@@ -104,7 +110,10 @@ const Machine = struct {
 
     fn execute(self: *Machine) (Error || error{Failed})!u8 {
         self.globals = try self.arena.alloc(Slot, self.p.global_types.len);
+        self.initialized = try self.arena.alloc(bool, self.p.global_types.len);
+        @memset(self.initialized, false);
         self.globals[0] = .{ .list = self.host.args };
+        self.initialized[0] = true;
         try self.newFrame(0, ir.none, ir.none);
         while (true) {
             const frame = &self.frames.items[self.frames.items.len - 1];
@@ -117,8 +126,16 @@ const Machine = struct {
                 .const_str => s[inst.a] = .{ .str = self.p.strings[inst.b] },
                 .const_bool => s[inst.a] = .{ .boolean = inst.b == 1 },
                 .copy => s[inst.a] = s[inst.b],
-                .load_global => s[inst.a] = self.globals[inst.b],
-                .store_global => self.globals[inst.a] = s[inst.b],
+                .load_global => {
+                    // Calls check their captures, so this holds unless the
+                    // entry reads a global out of order.
+                    if (!self.initialized[inst.b]) return self.fail(.{ .uninitialized = .{ .global = inst.b, .span = inst.span } });
+                    s[inst.a] = self.globals[inst.b];
+                },
+                .store_global => {
+                    self.globals[inst.a] = s[inst.b];
+                    self.initialized[inst.a] = true;
+                },
                 .add, .sub, .mul, .div, .rem => {
                     const lhs = s[inst.b].int;
                     const rhs = s[inst.c].int;
@@ -139,7 +156,8 @@ const Machine = struct {
                 },
                 .neg => s[inst.a] = .{ .int = std.math.negate(s[inst.b].int) catch
                     return self.fail(.{ .arithmetic = .{ .kind = .overflow, .span = inst.span } }) },
-                .inc => s[inst.a] = .{ .int = s[inst.b].int + 1 },
+                .inc => s[inst.a] = .{ .int = std.math.add(i64, s[inst.b].int, 1) catch
+                    return self.fail(.{ .arithmetic = .{ .kind = .overflow, .span = inst.span } }) },
                 .concat => s[inst.a] = .{ .str = try std.mem.concat(self.arena, u8, &.{ s[inst.b].str, s[inst.c].str }) },
                 .not => s[inst.a] = .{ .boolean = !s[inst.b].boolean },
                 .eq, .ne => {
@@ -162,6 +180,10 @@ const Machine = struct {
                 .call => {
                     if (self.frames.items.len - 1 >= max_call_depth) {
                         return self.fail(.{ .stack_overflow = .{ .span = inst.span, .callee = inst.b } });
+                    }
+                    const callee_info = self.p.functions[inst.b];
+                    for (self.p.captures[callee_info.captures.start..][0..callee_info.captures.len]) |g| {
+                        if (!self.initialized[g]) return self.fail(.{ .uninitialized = .{ .global = g, .span = inst.span } });
                     }
                     const caller = frame.*;
                     try self.newFrame(inst.b, inst.a, inst.span);
@@ -194,7 +216,13 @@ const Machine = struct {
                     return self.exitStatus(s[inst.a].int, "runtime.exit-status", inst.span);
                 },
                 .list_len => s[inst.a] = .{ .int = @intCast(s[inst.b].list.len) },
-                .list_get => s[inst.a] = .{ .str = s[inst.b].list[@intCast(s[inst.c].int)] },
+                .list_get => {
+                    const list = s[inst.b].list;
+                    const index = s[inst.c].int;
+                    if (index < 0 or index >= list.len) return self.fail(.{ .index = .{ .index = index, .span = inst.span } });
+                    s[inst.a] = .{ .str = list[@intCast(index)] };
+                },
+                .main_arity => if (s[inst.a].list.len != inst.b) return self.fail(.{ .main_arity = .{ .span = inst.span } }),
             }
         }
     }
@@ -319,6 +347,23 @@ const Machine = struct {
                 try diag.render(w, source, .{ .code = "runtime.error", .message = message, .span = self.p.spans[t.span], .label = "" });
                 try w.print("err: type-error: {s}\n", .{message});
                 span = t.span;
+            },
+            .uninitialized => |u| {
+                const message = try std.fmt.allocPrint(self.arena, "unknown captured name `{s}`", .{self.p.global_names[u.global]});
+                try diag.render(w, source, .{ .code = "runtime.error", .message = message, .span = self.p.spans[u.span], .label = "" });
+                try w.print("err: unknown-name: {s}\n", .{message});
+                span = u.span;
+            },
+            .index => |x| {
+                try w.print("err: index-out-of-bounds: list index {d} is out of bounds\n", .{x.index});
+                span = x.span;
+                call_path = true;
+            },
+            .main_arity => |m| {
+                const message = "proc main could not run in the compact runtime";
+                try diag.render(w, source, .{ .code = "runtime.compact-unsupported-main", .message = message, .span = self.p.spans[m.span], .label = "" });
+                try w.print("err: compact-unsupported-main: {s}\n", .{message});
+                span = m.span;
             },
             .stack_overflow => |o| {
                 var text: std.Io.Writer.Allocating = .init(self.arena);

@@ -19,6 +19,11 @@ pub fn lower(arena: std.mem.Allocator, source: Source, program: ast.Program, fac
     }
     try l.lowerEntry(top.items);
     for (facts.funcs) |info| try l.lowerFunc(info);
+    var captures: std.ArrayList(u32) = .empty;
+    for (facts.funcs, l.functions.items[1..]) |info, *f| {
+        f.captures = .{ .start = @intCast(captures.items.len), .len = @intCast(info.captures.items.len) };
+        try captures.appendSlice(arena, info.captures.items);
+    }
     const globals = try arena.alloc(ir.Type, facts.globals.items.len);
     for (facts.globals.items, globals) |t, *g| g.* = irType(t);
     return .{
@@ -26,9 +31,11 @@ pub fn lower(arena: std.mem.Allocator, source: Source, program: ast.Program, fac
         .code = l.code.items,
         .slot_types = l.slot_types.items,
         .global_types = globals,
+        .global_names = facts.global_names.items,
         .ints = l.ints.items,
         .strings = l.strings.items,
         .extra = l.extra.items,
+        .captures = captures.items,
         .spans = l.spans.items,
         .assertions = l.assertions.items,
     };
@@ -105,7 +112,35 @@ const Lowerer = struct {
             }
             try self.stmt(s);
         }
+        if (self.facts.main) |main| return self.callMain(main);
         try self.emit(.{ .op = .halt, .a = ir.none });
+        try self.finish("<script>", .entry, 0, .unit);
+    }
+
+    /// Calls `proc main` with the script arguments after the top-level
+    /// statements. An `Int` it returns is the exit status.
+    fn callMain(self: *Lowerer, main: check.Main) Error!void {
+        const info = self.facts.funcs[main.func];
+        const args = try self.read(.{ .global = check.args_global }, .{ .start = 0, .end = 0 });
+        try self.emit(.{ .op = .main_arity, .a = args, .b = @intCast(info.params.len), .span = try self.span(info.decl.span) });
+        var operands: std.ArrayList(u32) = .empty;
+        for (0..info.params.len) |i| {
+            const index = try self.temp(.int);
+            try self.ints.append(self.arena, @intCast(i));
+            try self.emit(.{ .op = .const_int, .a = index, .b = @intCast(self.ints.items.len - 1) });
+            const item = try self.temp(.str);
+            try self.emit(.{ .op = .list_get, .a = item, .b = args, .c = index, .span = try self.span(info.decl.span) });
+            try operands.append(self.arena, item);
+        }
+        const ret = irType(info.ret);
+        const dst = if (ret == .unit) ir.none else try self.temp(ret);
+        // XSH reports the implicit call at the start of the script.
+        try self.emit(.{ .op = .call, .a = dst, .b = main.func + 1, .c = try self.list(operands.items), .span = try self.span(.{ .start = 0, .end = 0 }) });
+        if (ret == .int) {
+            try self.emit(.{ .op = .halt, .a = dst, .span = try self.span(main.status_span) });
+        } else {
+            try self.emit(.{ .op = .halt, .a = ir.none });
+        }
         try self.finish("<script>", .entry, 0, .unit);
     }
 
@@ -190,13 +225,28 @@ const Lowerer = struct {
         return irType(self.facts.types[e.id]);
     }
 
-    fn read(self: *Lowerer, ref: check.Ref) Error!u32 {
+    /// The slot holding a binding's value; `at` is where it is read.
+    fn read(self: *Lowerer, ref: check.Ref, at: Span) Error!u32 {
         switch (ref) {
             .local => |slot| return slot,
             .global => |g| {
                 const slot = try self.temp(irType(self.facts.globals.items[g]));
-                try self.emit(.{ .op = .load_global, .a = slot, .b = g });
+                try self.emit(.{ .op = .load_global, .a = slot, .b = g, .span = try self.span(at) });
                 return slot;
+            },
+            .constant => |index| return switch (self.facts.constants.items[index]) {
+                .int => |v| blk: {
+                    const slot = try self.temp(.int);
+                    try self.ints.append(self.arena, v);
+                    try self.emit(.{ .op = .const_int, .a = slot, .b = @intCast(self.ints.items.len - 1) });
+                    break :blk slot;
+                },
+                .boolean => |v| blk: {
+                    const slot = try self.temp(.bool);
+                    try self.emit(.{ .op = .const_bool, .a = slot, .b = @intFromBool(v) });
+                    break :blk slot;
+                },
+                .str => |v| self.constStr(v),
             },
         }
     }
@@ -205,6 +255,7 @@ const Lowerer = struct {
         switch (ref) {
             .local => |slot| if (slot != value) try self.emit(.{ .op = .copy, .a = slot, .b = value }),
             .global => |g| try self.emit(.{ .op = .store_global, .a = g, .b = value }),
+            .constant => unreachable,
         }
     }
 
@@ -226,6 +277,7 @@ const Lowerer = struct {
         switch (s.kind) {
             .expr => |e| _ = try self.expr(e),
             .let => |l| {
+                if (l.constant) return;
                 const value = try self.expr(l.value);
                 if (self.facts.bindings.get(s)) |ref| try self.write(ref, value);
             },
@@ -233,7 +285,7 @@ const Lowerer = struct {
                 const ref = self.facts.bindings.get(s).?;
                 const value = try self.expr(a.value);
                 if (a.op == .set) return self.write(ref, value);
-                const current = try self.read(ref);
+                const current = try self.read(ref, a.name_span);
                 const t = self.slots.items[current];
                 if (t == .str) {
                     // XSH checks `Str += Str` and refuses it when it runs.
@@ -289,7 +341,7 @@ const Lowerer = struct {
                 try self.loops.append(self.arena, .{ .continue_target = ir.none });
                 try self.block(f.body);
                 const step = self.here();
-                try self.emit(.{ .op = .inc, .a = index, .b = index });
+                try self.emit(.{ .op = .inc, .a = index, .b = index, .span = try self.span(f.iterable.span) });
                 try self.emit(.{ .op = .jump, .a = top });
                 const exit = self.here();
                 self.body.items[branch].c = exit;
@@ -438,7 +490,7 @@ const Lowerer = struct {
                 }
                 return result orelse self.constStr("");
             },
-            .name => return self.read(self.facts.refs[e.id]),
+            .name => return self.read(self.facts.refs[e.id], e.span),
             .paren => |inner| return self.expr(inner),
             .unary => |u| {
                 const operand = try self.expr(u.operand);

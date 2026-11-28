@@ -19,13 +19,23 @@ pub fn main(init: std.process.Init) !u8 {
     const arena = arena_state.allocator();
 
     const argv = try init.minimal.args.toSlice(arena);
-    var rest: []const [:0]const u8 = argv[@min(argv.len, 1)..];
-    if (rest.len != 0 and std.mem.eql(u8, rest[0], "--")) rest = rest[1..];
 
     var out_buffer: [64 * 1024]u8 = undefined;
     var err_buffer: [16 * 1024]u8 = undefined;
     var out = std.Io.File.stdout().writerStreaming(io, &out_buffer);
     var err = std.Io.File.stderr().writerStreaming(io, &err_buffer);
+
+    // POSIX arguments arrive as raw bytes; Zig does not validate them. XSH
+    // refuses a non-UTF-8 argument, script operand included, before running
+    // anything, numbering arguments after the program name.
+    for (argv[@min(argv.len, 1)..], 1..) |arg, number| {
+        if (std.unicode.utf8ValidateSlice(arg)) continue;
+        try err.interface.print("xsh: argument {d} is not valid UTF-8\n", .{number});
+        try err.interface.flush();
+        return 2;
+    }
+    var rest: []const [:0]const u8 = argv[@min(argv.len, 1)..];
+    if (rest.len != 0 and std.mem.eql(u8, rest[0], "--")) rest = rest[1..];
 
     if (rest.len == 0) {
         try err.interface.writeAll("usage: zxsh SCRIPT [ARG...]\n");
