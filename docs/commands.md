@@ -252,7 +252,9 @@ controls, then every case in `apps/zxsh/parity/selection.tsv` under Rust XSH
 built at the compatibility target in `apps/zxsh/compat/pins.json` and under
 zxsh, then sweeps every `.xsh` file at the target that is safe to run as a
 script (snippets, fixtures and native test files), each of which must match
-or be refused as `zxsh.unsupported` before running.
+or be refused as `zxsh.unsupported` before running. Each run writes a
+receipt, and evidence for every case that did not match, under
+`.work/tmp/zxsh-parity/`; `apps/zxsh/README.md` describes the verdicts.
 It builds that XSH in `.work/tmp/xsh-oracle/rev-TARGET` from `$XSH_REPO`
 (default `~/repos/laputa-systems/xsh`).
 

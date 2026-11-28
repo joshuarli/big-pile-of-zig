@@ -2,39 +2,71 @@
 """Run each selected case under Rust XSH and zxsh and compare what they did.
 
 Both interpreters get an equivalent fresh directory, a sanitized environment,
-their own session, a watchdog and bounded output. A case passes only when the
-exit status, normalized stdout and stderr, the files left in the directory,
-and process cleanup all agree. `xsh` and `zxsh` on PATH are tripwires, so a
+their own session, a watchdog and output bounded while they run. A case
+matches only when the termination (exit status or signal), normalized stdout
+and stderr, every file left in the directory and its temporary tree, and
+process cleanup all agree. `xsh` and `zxsh` on PATH are tripwires, so a
 nested helper that silently invokes either interpreter fails the case.
 
-usage: zxsh-parity.py --candidate ZXSH [--reference XSH] [--case ID ...]
-       zxsh-parity.py --sweep --candidate ZXSH [--reference XSH]
-       zxsh-parity.py --self-test [--reference XSH]
+usage: zxsh-parity.py --candidate ZXSH [--reference XSH [--reference-provenance JSON]] [--case ID ...]
+       zxsh-parity.py --sweep --candidate ZXSH [--reference XSH ...]
+       zxsh-parity.py --self-test [--reference XSH ...]
 
---sweep runs every .xsh file under the sweep roots at the target, with a
-60 s watchdog. Each must either match Rust XSH or be refused by zxsh before
-running, with zxsh.unsupported, exit status 2 and no effects, while Rust XSH
-itself finishes cleanly; anything else is a divergence and fails the sweep. Every xsh: case in the selection must match.
+Verdicts:
+  match        the candidate did what the reference did
+  differ       the candidate did something else
+  invalid      the reference's own run cannot serve as an oracle: it timed
+               out, crashed (died by a signal or panicked), overflowed its
+               output, left processes, invoked an interpreter through PATH,
+               or could not load a module the case needs. A nonzero exit a
+               negative language test expects is a valid outcome, not this.
+  unsupported  (--sweep only) zxsh refused the file before running it:
+               exit 2, empty stdout, a zxsh.unsupported diagnostic, no
+               effects, while the reference run is valid
+  unmeasured   (--sweep only) listed in SWEEP_UNMEASURED with a reason: its
+               imports exist only in the Rust test that drives it
+
+--sweep runs every .xsh file under the sweep roots at the target with a 60 s
+watchdog. A file must match or be unsupported; anything else fails the sweep,
+as does a selected xsh: case that does not match. Native test files run as
+scripts: only their top level runs, so a match there executes no test body
+and is counted separately.
 
 Without --reference, Rust XSH is built in a worktree at the compatibility
-target from apps/zxsh/compat/pins.json. --self-test runs negative controls:
-fake candidates that give a wrong result or status, hang, invoke the
-reference through PATH, leave a process or a stray file behind, or name a
-missing case must each fail, and the reference compared with itself must pass.
+target from apps/zxsh/compat/pins.json, and the run qualifies. A supplied
+--reference qualifies only with --reference-provenance, a JSON file whose
+"revision" is the target; otherwise the run is exploratory. A dirty BPOZ
+checkout also makes it exploratory.
+
+Each run writes a receipt (revisions, case-set and binary digests, host and
+execution class, per-case verdicts) to .work/tmp/zxsh-parity/receipts/, and
+bounded evidence for every case that did not match to
+.work/tmp/zxsh-parity/evidence/RUN/. ZXSH_PARITY_EXECUTION names the
+execution class (default `native`), such as `linux-arm64-container`.
+
+--self-test runs negative controls: fake candidates and references whose
+verdict is known in advance. Each must produce it, and the reference compared
+with itself must match.
 
 Ctrl-C kills the running case's process group, removes the run directory and
-exits by SIGINT. Exit status: 0 when every case matched, 1 when any differed,
+exits by SIGINT. Exit status: 0 when every case matched, 1 when any did not,
 2 for a usage or setup error.
 
 example: python3 -I scripts/zxsh-parity.py --candidate apps/zxsh/zig-out/bin/zxsh
 """
 
 import argparse
+import datetime
 import hashlib
 import json
 import os
+import platform
+import posixpath
+import re
+import selectors
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -48,11 +80,20 @@ PINS = APP / 'compat' / 'pins.json'
 SELECTION = APP / 'parity' / 'selection.tsv'
 SCRATCH = ROOT / '.work' / 'tmp' / 'zxsh-parity'
 XSH_REPO = Path(os.environ.get('XSH_REPO', Path.home() / 'repos' / 'laputa-systems' / 'xsh'))
+# Per stream, enforced while the process runs.
 OUTPUT_LIMIT = 4 * 1024 * 1024
 DEFAULT_TIMEOUT = 20.0
 # Some swept scripts deliberately run for half a minute (`run sleep 30`).
 SWEEP_TIMEOUT = 60.0
+# After the interpreter exits, how long its process group may take to go away.
+SETTLE = 1.0
+# Effect observation bounds: entries walked, bytes hashed per regular file.
+SNAPSHOT_ENTRIES = 10_000
+SNAPSHOT_FILE_BYTES = 16 * 1024 * 1024
+# Bytes of each stream kept as evidence for a case that did not match.
+EVIDENCE_BYTES = 64 * 1024
 SYSTEM_PATH = '/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin'
+RESERVED_ENV = ('PATH', 'HOME', 'TMPDIR', 'LANG', 'LC_ALL')
 # Every root whose files are safe to run as scripts: snippets, fixtures, and
 # native test files, whose top level only imports and declares. Core commands,
 # dev tooling, examples and showcases act on the host when run without
@@ -66,6 +107,18 @@ SWEEP_ROOTS = (
     'tests/xsh',
     'core/tests',
 )
+NATIVE_TEST_ROOTS = ('tests/xsh/', 'core/tests/')
+# Swept files whose imports exist only in the Rust test that drives them, so
+# neither interpreter can load them standalone. Each is listed, not run.
+_GUARDED = 'its Rust test resolves imports in tests/fixtures/modules/guarded-requirements'
+SWEEP_UNMEASURED = {
+    'tests/fixtures/runtime/exported-effect-union.xsh': 'imports a module its Rust test writes in memory',
+    'tests/fixtures/runtime/guarded-correspondence.xsh': _GUARDED,
+    'tests/fixtures/runtime/guarded-requirements-forwarding.xsh': _GUARDED,
+    'tests/fixtures/runtime/guarded-requirements-local-forwarding.xsh': _GUARDED,
+    'tests/fixtures/runtime/guarded-requirements-preload.xsh': _GUARDED,
+    'tests/fixtures/runtime/guarded-requirements-render.xsh': _GUARDED,
+}
 
 
 @dataclass(frozen=True)
@@ -73,15 +126,38 @@ class Case:
     case_id: str
     source: str
     args: list[str]
+    env: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Termination:
+    """How a process ended: a normal exit with a status, or death by a signal.
+    The two never compare equal, whatever the shell's 128+N convention says."""
+    kind: str
+    value: int
+
+    def __str__(self) -> str:
+        return f'{self.kind} {self.value}'
 
 
 @dataclass
 class Observation:
-    status: int | None
+    termination: Termination | None
     stdout: bytes
     stderr: bytes
     effects: dict[str, str]
     problems: list[str] = field(default_factory=list)
+
+    def exited(self, status: int) -> bool:
+        return self.termination == Termination('exit', status)
+
+
+@dataclass
+class Outcome:
+    verdict: str
+    differences: list[str]
+    reference: Observation | None = None
+    candidate: Observation | None = None
 
 
 def die(message: str) -> None:
@@ -105,18 +181,23 @@ def load_selection(path: Path) -> list[Case]:
         if not line or line.startswith('#'):
             continue
         fields = line.split('\t')
-        if len(fields) != 3:
-            die(f'{path}:{number}: expected 3 tab-separated fields')
-        case_id, source, args = fields
+        if len(fields) not in (3, 4):
+            die(f'{path}:{number}: expected 3 or 4 tab-separated fields')
+        case_id, source, args = fields[:3]
         if case_id in seen:
             die(f'{path}:{number}: duplicate case id {case_id}')
         seen.add(case_id)
         parsed = json.loads(args)
         if not isinstance(parsed, list) or not all(isinstance(a, str) for a in parsed):
             die(f'{path}:{number}: args must be a JSON array of strings')
+        env = json.loads(fields[3]) if len(fields) == 4 else {}
+        if not isinstance(env, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in env.items()):
+            die(f'{path}:{number}: env must be a JSON object of strings')
+        if any(k in RESERVED_ENV for k in env):
+            die(f'{path}:{number}: env may not override {", ".join(RESERVED_ENV)}')
         if not source.startswith(('xsh:', 'local:')):
             die(f'{path}:{number}: source must start with xsh: or local:')
-        cases.append(Case(case_id, source, parsed))
+        cases.append(Case(case_id, source, parsed, env))
     if not cases:
         die(f'{path}: no cases selected')
     return cases
@@ -128,12 +209,104 @@ def case_bytes(case: Case, target: str) -> bytes | None:
     if kind == 'local':
         path = APP / 'parity' / rel
         return path.read_bytes() if path.is_file() else None
-    shown = subprocess.run(
-        ['git', '-C', str(XSH_REPO), 'show', f'{target}:{rel}'],
-        capture_output=True,
-        check=False,
-    )
-    return shown.stdout if shown.returncode == 0 else None
+    return TargetTree.at(target).read(rel)
+
+
+USE = re.compile(rb'^[ \t]*(?:export[ \t]+)?use[ \t]+([A-Za-z_][A-Za-z0-9_-]*(?:\.[A-Za-z_][A-Za-z0-9_-]*)*)', re.M)
+
+
+class TargetTree:
+    """Files of the XSH repository at one revision, read through git."""
+    trees: dict[str, 'TargetTree'] = {}
+
+    def __init__(self, target: str):
+        self.target = target
+        listed = subprocess.run(['git', '-C', str(XSH_REPO), 'ls-tree', '-r', '--name-only', target],
+                                capture_output=True, text=True, check=True).stdout
+        self.paths = set(listed.splitlines())
+        self.blobs: dict[str, bytes] = {}
+
+    @classmethod
+    def at(cls, target: str) -> 'TargetTree':
+        if target not in cls.trees:
+            cls.trees[target] = TargetTree(target)
+        return cls.trees[target]
+
+    def read(self, rel: str) -> bytes | None:
+        if rel not in self.paths:
+            return None
+        if rel not in self.blobs:
+            self.blobs[rel] = subprocess.run(['git', '-C', str(XSH_REPO), 'show', f'{self.target}:{rel}'],
+                                             capture_output=True, check=True).stdout
+        return self.blobs[rel]
+
+    def project(self, entry: str) -> tuple[str | None, list[str]]:
+        """The nearest xsht-config.ini at or above `entry` and its module roots."""
+        directory = posixpath.dirname(entry)
+        while True:
+            config = posixpath.join(directory, 'xsht-config.ini') if directory else 'xsht-config.ini'
+            if config in self.paths:
+                roots = module_path(self.read(config).decode('utf-8'))
+                return config, [posixpath.normpath(posixpath.join(directory, root)) for root in roots or ['.']]
+            if not directory:
+                return None, []
+            directory = posixpath.dirname(directory)
+
+    def closure(self, entry: str) -> dict[str, bytes]:
+        """Every user module `entry` imports, transitively, resolved as XSH
+        resolves them: beside the importing file, then through the project
+        module roots. XSH_MODULE_PATH is never set. The project config is
+        included when there is one, so the roots resolve the same way."""
+        config, roots = self.project(entry)
+        staged: dict[str, bytes] = {}
+        pending = [entry]
+        while pending:
+            importer = pending.pop()
+            for match in USE.finditer(self.read(importer) or b''):
+                relative = '/'.join(match.group(1).decode().split('.')) + '.xsh'
+                for base in [posixpath.dirname(importer), *roots]:
+                    path = posixpath.normpath(posixpath.join(base, relative))
+                    if path in self.paths:
+                        if path != entry and path not in staged:
+                            staged[path] = self.read(path)
+                            pending.append(path)
+                        break
+        if staged and config is not None:
+            staged[config] = self.read(config)
+        return staged
+
+
+def module_path(config: str) -> list[str]:
+    """The `module_path` entries of a config's top section: one value, then
+    indented continuation lines."""
+    entries: list[str] = []
+    collecting = False
+    for line in config.splitlines():
+        if line.startswith('['):
+            break
+        if collecting and line[:1] in (' ', '\t') and line.strip() and not line.strip().startswith('#'):
+            entries.append(line.strip())
+            continue
+        collecting = False
+        key, separator, value = line.partition('=')
+        if separator and key.strip() == 'module_path':
+            collecting = True
+            if value.strip():
+                entries.append(value.strip())
+    return entries
+
+
+def staging(case: Case, target: str, script: bytes) -> tuple[str, dict[str, bytes]]:
+    """The script operand and every file to stage. A case without user
+    modules is staged under its basename; one with modules keeps its path
+    relative to the repository, with its closure beside it."""
+    kind, _, rel = case.source.partition(':')
+    if kind == 'xsh':
+        modules = TargetTree.at(target).closure(rel)
+        if modules:
+            return rel, {**modules, rel: script}
+    name = Path(rel).name
+    return name, {name: script}
 
 
 def tripwires(directory: Path, log: Path) -> None:
@@ -150,27 +323,69 @@ def tripwires(directory: Path, log: Path) -> None:
         tool.chmod(0o755)
 
 
-def snapshot(directory: Path, script: str) -> dict[str, str]:
+def describe_file(path: str) -> str:
+    """A regular file's digest, read through a descriptor that is checked to
+    be a regular file, so a path swapped for a FIFO is never read."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError as error:
+        return f'unreadable {error.errno}'
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            return 'changed while observed'
+        digest = hashlib.sha256()
+        remaining = SNAPSHOT_FILE_BYTES
+        while remaining > 0:
+            chunk = os.read(fd, min(remaining, 1 << 20))
+            if not chunk:
+                break
+            digest.update(chunk)
+            remaining -= len(chunk)
+        suffix = '' if info.st_size <= SNAPSHOT_FILE_BYTES else f' (first {SNAPSHOT_FILE_BYTES} of {info.st_size} bytes)'
+        return f'file {digest.hexdigest()}{suffix}'
+    finally:
+        os.close(fd)
+
+
+def snapshot(directory: Path, problems: list[str]) -> dict[str, str]:
+    """Every entry under `directory`, including the temporary tree, by kind.
+    Nothing is opened except regular files; symbolic links are not followed."""
     effects: dict[str, str] = {}
-    for path in sorted(directory.rglob('*')):
-        rel = path.relative_to(directory).as_posix()
-        if rel == script or rel == 'tmp' or rel.startswith('tmp/'):
+    pending = [directory]
+    walked = 0
+    while pending:
+        current = pending.pop()
+        try:
+            entries = sorted(os.scandir(current), key=lambda e: e.name)
+        except OSError as error:
+            effects[Path(current).relative_to(directory).as_posix() + '/'] = f'unlistable {error.errno}'
             continue
-        if path.is_symlink():
-            effects[rel] = 'symlink ' + os.readlink(path)
-        elif path.is_dir():
-            effects[rel] = 'dir'
-        else:
-            effects[rel] = 'file ' + hashlib.sha256(path.read_bytes()).hexdigest()
+        for entry in entries:
+            walked += 1
+            if walked > SNAPSHOT_ENTRIES:
+                problems.append(f'left more than {SNAPSHOT_ENTRIES} entries')
+                return effects
+            rel = Path(entry.path).relative_to(directory).as_posix()
+            mode = entry.stat(follow_symlinks=False).st_mode
+            if stat.S_ISLNK(mode):
+                effects[rel] = 'symlink ' + os.readlink(entry.path)
+            elif stat.S_ISDIR(mode):
+                effects[rel] = 'dir'
+                pending.append(Path(entry.path))
+            elif stat.S_ISREG(mode):
+                effects[rel] = describe_file(entry.path)
+            elif stat.S_ISFIFO(mode):
+                effects[rel] = 'fifo'
+            elif stat.S_ISSOCK(mode):
+                effects[rel] = 'socket'
+            elif stat.S_ISCHR(mode):
+                effects[rel] = 'char-device'
+            elif stat.S_ISBLK(mode):
+                effects[rel] = 'block-device'
+            else:
+                effects[rel] = f'other {stat.S_IFMT(mode):o}'
     return effects
-
-
-def read_bounded(stream, problems: list[str], name: str) -> bytes:
-    data = stream.read(OUTPUT_LIMIT + 1)
-    if len(data) > OUTPUT_LIMIT:
-        problems.append(f'{name} exceeded {OUTPUT_LIMIT} bytes')
-        data = data[:OUTPUT_LIMIT]
-    return data
 
 
 def group_alive(pgid: int) -> bool:
@@ -183,154 +398,329 @@ def group_alive(pgid: int) -> bool:
     return True
 
 
-def observe(binary: Path, case: Case, script_name: str, script: bytes, workdir: Path, timeout: float) -> Observation:
+def kill_group(pgid: int) -> None:
+    try:
+        os.killpg(pgid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+
+
+def collect(child: subprocess.Popen, timeout: float, problems: list[str]) -> tuple[int | None, bytes, bytes]:
+    """Reads both streams while the child runs, stopping it as soon as either
+    exceeds OUTPUT_LIMIT or the watchdog fires. Returns its wait status."""
+    buffers = {child.stdout: bytearray(), child.stderr: bytearray()}
+    names = {child.stdout: 'stdout', child.stderr: 'stderr'}
+    selector = selectors.DefaultSelector()
+    for stream in buffers:
+        os.set_blocking(stream.fileno(), False)
+        selector.register(stream, selectors.EVENT_READ)
+    deadline = time.monotonic() + timeout
+    exited_at: float | None = None
+    stopped = False
+
+    def drain(wait: float) -> None:
+        for key, _ in selector.select(wait):
+            stream = key.fileobj
+            try:
+                chunk = os.read(stream.fileno(), 65536)
+            except BlockingIOError:
+                continue
+            if not chunk:
+                selector.unregister(stream)
+                continue
+            room = OUTPUT_LIMIT + 1 - len(buffers[stream])
+            buffers[stream] += chunk[:max(room, 0)]
+
+    try:
+        while True:
+            drain(0.02)
+            if not stopped:
+                for stream, data in buffers.items():
+                    if len(data) > OUTPUT_LIMIT:
+                        problems.append(f'{names[stream]} exceeded {OUTPUT_LIMIT} bytes while running')
+                        kill_group(child.pid)
+                        stopped = True
+                        break
+            now = time.monotonic()
+            if child.poll() is not None and exited_at is None:
+                exited_at = now
+            if not selector.get_map():
+                if exited_at is not None:
+                    break
+            if exited_at is not None and now - exited_at > SETTLE:
+                break
+            if exited_at is None and now > deadline:
+                problems.append(f'timed out after {timeout:g}s')
+                kill_group(child.pid)
+                stopped = True
+                child.wait()
+                exited_at = time.monotonic()
+        settled = time.monotonic() + SETTLE
+        while group_alive(child.pid) and time.monotonic() < settled:
+            drain(0.02)
+        if group_alive(child.pid):
+            problems.append('left processes running after exit')
+            kill_group(child.pid)
+        # Every writer is gone now; whatever is still buffered is bounded.
+        end = time.monotonic() + SETTLE
+        while selector.get_map() and time.monotonic() < end:
+            drain(0.02)
+    except BaseException:
+        kill_group(child.pid)
+        child.wait()
+        raise
+    finally:
+        selector.close()
+        for stream in buffers:
+            stream.close()
+    status = child.wait()
+    return status, bytes(buffers[child.stdout][:OUTPUT_LIMIT]), bytes(buffers[child.stderr][:OUTPUT_LIMIT])
+
+
+def observe(binary: Path, case: Case, operand: str, files: dict[str, bytes], workdir: Path, timeout: float) -> Observation:
+    """Runs `binary operand ARGS` in a fresh `workdir` holding `files`. Its
+    effects are the entries that differ from that staged tree afterwards."""
     workdir.mkdir(parents=True)
     (workdir / 'tmp').mkdir()
-    (workdir / script_name).write_bytes(script)
+    for rel, data in files.items():
+        (workdir / rel).parent.mkdir(parents=True, exist_ok=True)
+        (workdir / rel).write_bytes(data)
+    problems: list[str] = []
+    staged = snapshot(workdir, problems)
     wires = workdir.parent / f'{workdir.name}-path'
     wire_log = workdir.parent / f'{workdir.name}-tripwire.log'
     tripwires(wires, wire_log)
     env = {
+        **case.env,
         'PATH': f'{wires}:{SYSTEM_PATH}',
         'HOME': str(workdir),
         'TMPDIR': str(workdir / 'tmp'),
         'LANG': 'C.UTF-8',
         'LC_ALL': 'C.UTF-8',
     }
-    problems: list[str] = []
-    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
-        child = subprocess.Popen(
-            [str(binary), script_name, *case.args],
-            cwd=workdir,
-            env=env,
-            stdin=subprocess.DEVNULL,
-            stdout=out,
-            stderr=err,
-            start_new_session=True,
-            restore_signals=True,
-        )
-        status: int | None = None
-        try:
-            status = child.wait(timeout=timeout)
-        except subprocess.TimeoutExpired:
-            problems.append(f'timed out after {timeout:g}s')
-            os.killpg(child.pid, signal.SIGKILL)
-            child.wait()
-        except BaseException:
-            os.killpg(child.pid, signal.SIGKILL)
-            child.wait()
-            raise
-        deadline = time.monotonic() + 1.0
-        while group_alive(child.pid) and time.monotonic() < deadline:
-            time.sleep(0.02)
-        if group_alive(child.pid):
-            problems.append('left processes running after exit')
-            os.killpg(child.pid, signal.SIGKILL)
-        out.seek(0)
-        err.seek(0)
-        stdout = read_bounded(out, problems, 'stdout')
-        stderr = read_bounded(err, problems, 'stderr')
+    child = subprocess.Popen(
+        [str(binary), operand, *case.args],
+        cwd=workdir,
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        start_new_session=True,
+        restore_signals=True,
+    )
+    status, stdout, stderr = collect(child, timeout, problems)
     if wire_log.exists():
         problems.append('invoked an interpreter through PATH: ' + wire_log.read_text(encoding='utf-8').strip())
-    if status is not None and status < 0:
-        status = 128 - status
+    termination = None
+    if status is not None:
+        termination = Termination('signal', -status) if status < 0 else Termination('exit', status)
     for needle, replacement in ((str(binary).encode(), b'<xsh-bin>'), (str(workdir).encode(), b'<cwd>')):
         stdout = stdout.replace(needle, replacement)
         stderr = stderr.replace(needle, replacement)
-    return Observation(status, stdout, stderr, snapshot(workdir, script_name), problems)
+    after = snapshot(workdir, problems)
+    effects = {rel: kind for rel, kind in after.items() if staged.get(rel) != kind}
+    effects.update({rel: 'removed' for rel in staged if rel not in after})
+    return Observation(termination, stdout, stderr, effects, problems)
 
 
-def compare(reference: Observation, candidate: Observation) -> list[str]:
-    differences: list[str] = []
-    for problem in reference.problems:
-        differences.append(f'reference {problem}')
-    for problem in candidate.problems:
-        differences.append(f'candidate {problem}')
-    if reference.status != candidate.status:
-        differences.append(f'exit status {reference.status} != {candidate.status}')
+def reference_invalid(reference: Observation) -> list[str]:
+    """Why the reference run cannot serve as an oracle, if it cannot."""
+    reasons = [f'reference {problem}' for problem in reference.problems]
+    if reference.termination is not None and reference.termination.kind == 'signal':
+        reasons.append(f'reference crashed: killed by signal {reference.termination.value}')
+    if reference.exited(101) and b'panicked at' in reference.stderr:
+        reasons.append('reference crashed: it panicked')
+    if b'err[check.unknown-module]' in reference.stderr and b'module search tried' in reference.stderr:
+        reasons.append('reference setup failure: a module the case imports was not staged')
+    return reasons
+
+
+def differences(reference: Observation, candidate: Observation) -> list[str]:
+    found = [f'candidate {problem}' for problem in candidate.problems]
+    if reference.termination != candidate.termination:
+        found.append(f'termination {reference.termination} != {candidate.termination}')
     for name in ('stdout', 'stderr'):
         want = getattr(reference, name)
         got = getattr(candidate, name)
         if want != got:
-            differences.append(f'{name} differs:\n--- reference\n{want.decode(errors="replace")}--- candidate\n{got.decode(errors="replace")}')
+            found.append(f'{name} differs:\n--- reference\n{want.decode(errors="replace")}--- candidate\n{got.decode(errors="replace")}')
     if reference.effects != candidate.effects:
-        differences.append(f'effects differ: {reference.effects} != {candidate.effects}')
-    return differences
-
-
-def run_cases(reference: Path, candidate: Path, cases: list[Case], target: str, run_dir: Path, timeout: float) -> dict[str, list[str]]:
-    results: dict[str, list[str]] = {}
-    for case in cases:
-        script = case_bytes(case, target)
-        if script is None:
-            results[case.case_id] = [f'missing: {case.source} does not exist at {target}']
-            continue
-        name = Path(case.source.partition(':')[2]).name
-        base = run_dir / case.case_id.replace('/', '__')
-        ref = observe(reference, case, name, script, base / 'reference', timeout)
-        cand = observe(candidate, case, name, script, base / 'candidate', timeout)
-        results[case.case_id] = compare(ref, cand)
-    return results
+        found.append(f'effects differ: {reference.effects} != {candidate.effects}')
+    return found
 
 
 def refused_unsupported(candidate: Observation) -> bool:
+    """zxsh refused the file while preparing it: nothing ran."""
     return (
-        candidate.status == 2
+        candidate.exited(2)
+        and candidate.stdout == b''
+        and candidate.stderr.startswith(b'err[')
         and b'err[zxsh.unsupported]' in candidate.stderr
         and not candidate.effects
         and not candidate.problems
     )
 
 
-def sweep(reference: Path, candidate: Path, target: str, run_dir: Path, timeout: float, selected: list[Case]) -> int:
-    listed = subprocess.run(['git', '-C', str(XSH_REPO), 'ls-tree', '-r', '--name-only', target, *SWEEP_ROOTS],
-                            capture_output=True, text=True, check=True).stdout.split()
-    # core/tests/data holds helper scripts that act when run; only the test
-    # files themselves are swept there.
-    paths = [path for path in listed if path.endswith('.xsh')
-             and (not path.startswith('core/tests/') or Path(path).name.startswith('test-'))
-             and not path.startswith('core/tests/data/')]
-    verdicts: dict[str, str] = {}
-    divergent: list[str] = []
-    for path in paths:
+def judge(reference: Observation, candidate: Observation, allow_unsupported: bool) -> Outcome:
+    invalid = reference_invalid(reference)
+    if invalid:
+        return Outcome('invalid', invalid, reference, candidate)
+    found = differences(reference, candidate)
+    if not found:
+        return Outcome('match', [], reference, candidate)
+    if allow_unsupported and refused_unsupported(candidate):
+        return Outcome('unsupported', found, reference, candidate)
+    return Outcome('differ', found, reference, candidate)
+
+
+def run_case(reference: Path, candidate: Path, case: Case, target: str, base: Path, timeout: float,
+             allow_unsupported: bool) -> Outcome:
+    script = case_bytes(case, target)
+    if script is None:
+        return Outcome('invalid', [f'missing: {case.source} does not exist at {target}'])
+    operand, files = staging(case, target, script)
+    ref = observe(reference, case, operand, files, base / 'reference', timeout)
+    cand = observe(candidate, case, operand, files, base / 'candidate', timeout)
+    return judge(ref, cand, allow_unsupported)
+
+
+class Receipt:
+    """What a run compared, with what, and what it found. Written before the
+    run directory is removed; failing evidence is copied beside it."""
+
+    def __init__(self, mode: str, target: str, reference: Path, reference_provenance: dict | None,
+                 candidate: Path | None, case_set: str):
+        self.started = datetime.datetime.now(datetime.timezone.utc)
+        self.run_id = self.started.strftime('%Y%m%dT%H%M%SZ') + f'-{mode}-{os.getpid()}'
+        self.evidence = SCRATCH / 'evidence' / self.run_id
+        revision = git(ROOT, 'rev-parse', 'HEAD')
+        dirty = git(ROOT, 'status', '--porcelain', '--untracked-files=no') != ''
+        qualifies = reference_provenance is not None and reference_provenance.get('revision') == target and not dirty
+        self.data = {
+            'run': self.run_id,
+            'mode': mode,
+            'class': 'qualifying' if qualifies else 'exploratory',
+            'bpoz': {'revision': revision, 'dirty': dirty},
+            'target': target,
+            'case_set': case_set,
+            'host': {'system': platform.system(), 'release': platform.release(), 'machine': platform.machine()},
+            'execution': os.environ.get('ZXSH_PARITY_EXECUTION', 'native'),
+            'reference': {'path': str(reference), 'sha256': digest(reference), 'provenance': reference_provenance},
+            'candidate': None if candidate is None else {'path': str(candidate), 'sha256': digest(candidate)},
+            'counts': {},
+            'cases': [],
+        }
+
+    def record(self, case_id: str, outcome: Outcome) -> None:
+        entry: dict = {'id': case_id, 'verdict': outcome.verdict}
+        if outcome.verdict not in ('match', 'unsupported'):
+            directory = self.evidence / case_id.replace('/', '__')
+            directory.mkdir(parents=True, exist_ok=True)
+            (directory / 'differences.txt').write_text('\n'.join(outcome.differences) + '\n', encoding='utf-8')
+            for label, observation in (('reference', outcome.reference), ('candidate', outcome.candidate)):
+                if observation is None:
+                    continue
+                (directory / f'{label}.stdout').write_bytes(observation.stdout[:EVIDENCE_BYTES])
+                (directory / f'{label}.stderr').write_bytes(observation.stderr[:EVIDENCE_BYTES])
+                (directory / f'{label}.json').write_text(json.dumps({
+                    'termination': str(observation.termination),
+                    'effects': observation.effects,
+                    'problems': observation.problems,
+                }, indent=1) + '\n', encoding='utf-8')
+            entry['evidence'] = str(directory)
+        self.data['cases'].append(entry)
+
+    def write(self, counts: dict) -> Path:
+        self.data['counts'] = counts
+        self.data['finished'] = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        path = SCRATCH / 'receipts' / f'{self.run_id}.json'
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(self.data, indent=1) + '\n', encoding='utf-8')
+        print(f'zxsh-parity: {self.data["class"]} run; receipt {path}')
+        return path
+
+
+def git(directory: Path, *args: str) -> str:
+    return subprocess.run(['git', '-C', str(directory), *args], capture_output=True, text=True, check=True).stdout.strip()
+
+
+def digest(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def print_outcome(label: str, outcome: Outcome) -> None:
+    tag = {'match': 'ok  ', 'differ': 'FAIL', 'invalid': 'INVALID', 'unsupported': 'unsupported'}[outcome.verdict]
+    print(f'{tag} {label}')
+    for difference in outcome.differences if outcome.verdict != 'unsupported' else []:
+        print('  ' + difference.replace('\n', '\n  '))
+
+
+def run_selection(reference: Path, candidate: Path, cases: list[Case], target: str, run_dir: Path, timeout: float,
+                  receipt: Receipt) -> int:
+    counts = {'match': 0, 'differ': 0, 'invalid': 0}
+    for case in cases:
+        outcome = run_case(reference, candidate, case, target, run_dir / case.case_id.replace('/', '__'), timeout, False)
+        counts[outcome.verdict] += 1
+        receipt.record(case.case_id, outcome)
+        print_outcome(case.case_id, outcome)
+    print(f'zxsh-parity: {counts["match"]} of {len(cases)} case(s) matched'
+          f'; {counts["differ"]} differ, {counts["invalid"]} invalid')
+    receipt.write(counts)
+    return 0 if counts['match'] == len(cases) else 1
+
+
+def sweep(reference: Path, candidate: Path, target: str, run_dir: Path, timeout: float, selected: list[Case],
+          receipt: Receipt) -> int:
+    paths = sweep_paths(target)
+    verdicts: dict[str, Outcome] = {}
+    for path, reason in SWEEP_UNMEASURED.items():
+        if path not in paths:
+            die(f'unmeasured sweep file {path} is not in the sweep at {target}')
+        print(f'unmeasured {path}: {reason}')
+        receipt.data['cases'].append({'id': f'xsh/{path.removesuffix(".xsh")}', 'verdict': 'unmeasured', 'reason': reason})
+    for path in (p for p in paths if p not in SWEEP_UNMEASURED):
         case = Case(f'xsh/{path.removesuffix(".xsh")}', f'xsh:{path}', [])
-        script = case_bytes(case, target)
-        assert script is not None
-        base = run_dir / path.replace('/', '__')
-        ref = observe(reference, case, Path(path).name, script, base / 'reference', timeout)
-        cand = observe(candidate, case, Path(path).name, script, base / 'candidate', timeout)
-        differences = compare(ref, cand)
-        if not differences:
-            verdicts[path] = 'match'
-        elif refused_unsupported(cand) and not ref.problems:
-            verdicts[path] = 'unsupported'
-        else:
-            verdicts[path] = 'divergent'
-            divergent.append(f'{path}\n  ' + '\n  '.join(d.replace('\n', '\n  ') for d in differences))
-    unmatched = [c.source for c in selected if c.source.startswith('xsh:') and verdicts.get(c.source[4:]) != 'match'
-                 and c.source[4:] in verdicts and not c.args]
-    for entry in divergent:
-        print(f'DIVERGENT {entry}')
+        outcome = run_case(reference, candidate, case, target, run_dir / path.replace('/', '__'), timeout, True)
+        verdicts[path] = outcome
+        receipt.record(case.case_id, outcome)
+        if outcome.verdict in ('differ', 'invalid'):
+            print_outcome(f'{path}', outcome)
+    unmatched = [c.source for c in selected if c.source.startswith('xsh:') and not c.args and not c.env
+                 and c.source[4:] in verdicts and verdicts[c.source[4:]].verdict != 'match']
     for source in unmatched:
         print(f'SELECTED BUT NOT MATCHING {source}')
-    counts = {name: sum(1 for v in verdicts.values() if v == name) for name in ('match', 'unsupported', 'divergent')}
+
+    def matched(predicate) -> int:
+        return sum(1 for p, o in verdicts.items() if o.verdict == 'match' and predicate(p, o))
+
+    native = lambda p: p.startswith(NATIVE_TEST_ROOTS)
+    counts = {
+        'files': len(paths),
+        'executed': matched(lambda p, o: not native(p) and not o.reference.exited(2)),
+        'rejected': matched(lambda p, o: not native(p) and o.reference.exited(2)),
+        'native_test_files_as_scripts': matched(lambda p, o: native(p)),
+        'native_test_ids_executed': 0,
+        'unsupported': sum(1 for o in verdicts.values() if o.verdict == 'unsupported'),
+        'differ': sum(1 for o in verdicts.values() if o.verdict == 'differ'),
+        'invalid': sum(1 for o in verdicts.values() if o.verdict == 'invalid'),
+        'unmeasured': len(SWEEP_UNMEASURED),
+    }
     print(f'zxsh-parity: sweep of {len(paths)} XSH files at {target}: '
-          f'{counts["match"]} match, {counts["unsupported"]} refused as unsupported, {counts["divergent"]} divergent')
-    return 1 if divergent or unmatched else 0
+          f'{counts["executed"]} executed and matched, {counts["rejected"]} rejected as the reference rejects them, '
+          f'{counts["native_test_files_as_scripts"]} native test files matched as scripts (no test body runs), '
+          f'{counts["unsupported"]} refused as unsupported, {counts["differ"]} divergent, {counts["invalid"]} invalid, '
+          f'{counts["unmeasured"]} unmeasured')
+    receipt.write(counts)
+    return 1 if counts['differ'] or counts['invalid'] or unmatched else 0
 
 
-def report(results: dict[str, list[str]]) -> int:
-    failed = 0
-    for case_id, differences in results.items():
-        if differences:
-            failed += 1
-            print(f'FAIL {case_id}')
-            for difference in differences:
-                print('  ' + difference.replace('\n', '\n  '))
-        else:
-            print(f'ok   {case_id}')
-    print(f'zxsh-parity: {len(results) - failed} of {len(results)} case(s) matched')
-    return 1 if failed else 0
+def sweep_paths(target: str) -> list[str]:
+    listed = sorted(p for p in TargetTree.at(target).paths if p.startswith(tuple(root + '/' for root in SWEEP_ROOTS)))
+    # core/tests/data holds helper scripts that act when run; only the test
+    # files themselves are swept there.
+    return [path for path in listed if path.endswith('.xsh')
+            and (not path.startswith('core/tests/') or Path(path).name.startswith('test-'))
+            and not path.startswith('core/tests/data/')]
 
 
 def reference_binary(target: str) -> Path:
@@ -340,9 +730,11 @@ def reference_binary(target: str) -> Path:
         worktree.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run(['git', '-C', str(XSH_REPO), 'worktree', 'add', '--detach', str(worktree), target], check=True,
                        stdout=subprocess.DEVNULL)
-    head = subprocess.run(['git', '-C', str(worktree), 'rev-parse', 'HEAD'], capture_output=True, text=True, check=True).stdout.strip()
+    head = git(worktree, 'rev-parse', 'HEAD')
     if head != target:
         die(f'reference worktree {worktree} is at {head}, expected {target}')
+    if git(worktree, 'status', '--porcelain', '--untracked-files=no'):
+        die(f'reference worktree {worktree} has local changes')
     rustc = subprocess.run(['rustc', '-vV'], cwd=worktree, capture_output=True, text=True, check=True).stdout
     host = next(line.split(': ', 1)[1] for line in rustc.splitlines() if line.startswith('host: '))
     # The verification profile is the one XSH's own native suite runs.
@@ -358,39 +750,75 @@ def fake(directory: Path, name: str, body: str) -> Path:
     return path
 
 
-def self_test(reference: Path, target: str, run_dir: Path) -> int:
+def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt) -> int:
     """Each control must produce its expected verdict; any other outcome
     means the runner can no longer tell a wrong candidate from a right one."""
     controls = run_dir / 'controls'
     controls.mkdir(parents=True)
     probe = Case('control/hello', 'local:cases/control-hello.xsh', [])
     missing = Case('control/missing', 'xsh:docs/snippets/does-not-exist.xsh', [])
-    candidates = {
-        'identical': (reference, probe, None),
-        'wrong-result': (fake(controls, 'wrong', 'echo wrong\n'), probe, 'stdout differs'),
-        'wrong-status': (fake(controls, 'status', f'"{reference}" "$@"; exit 9\n'), probe, 'exit status'),
-        'hang': (fake(controls, 'hang', 'exec sleep 600\n'), probe, 'timed out'),
-        'nested-reference': (fake(controls, 'nested', 'exec xsh "$@"\n'), probe, 'invoked an interpreter through PATH'),
-        'leftover-process': (fake(controls, 'leftover', f'sleep 600 &\nexec "{reference}" "$@"\n'), probe, 'left processes running'),
-        'stray-effect': (fake(controls, 'effect', f'touch stray\nexec "{reference}" "$@"\n'), probe, 'effects differ'),
-        'missing-case': (reference, missing, 'missing'),
+    with_env = Case('control/env', 'local:cases/control-hello.xsh', [], {'ZXSH_PARITY_CONTROL': 'set'})
+    modules = Case('control/modules', 'xsh:bench/codemode/contexts/checks/candidate/modules.xsh', [])
+    no_module = Case('control/missing-module', 'local:controls/missing-module.xsh', [])
+    refusal = 'echo "err[zxsh.unsupported]: refused" >&2; exit 2\n'
+    exited_143 = fake(controls, 'exit143', 'exit 143\n')
+    crash = fake(controls, 'crash', 'kill -SEGV $$\n')
+    hang = fake(controls, 'hang', 'exec sleep 600\n')
+    # label: (reference, candidate, case, sweep rules, expected verdict, text the differences must contain)
+    table = {
+        'identical': (reference, reference, probe, False, 'match', None),
+        'wrong-result': (reference, fake(controls, 'wrong', 'echo wrong\n'), probe, False, 'differ', 'stdout differs'),
+        'wrong-status': (reference, fake(controls, 'status', f'"{reference}" "$@"; exit 9\n'), probe, False, 'differ', 'termination'),
+        'hang': (reference, hang, probe, False, 'differ', 'timed out'),
+        'nested-reference': (reference, fake(controls, 'nested', 'exec xsh "$@"\n'), probe, False, 'differ',
+                             'invoked an interpreter through PATH'),
+        'leftover-process': (reference, fake(controls, 'leftover', f'sleep 600 &\nexec "{reference}" "$@"\n'), probe, False,
+                             'differ', 'left processes running'),
+        'stray-effect': (reference, fake(controls, 'effect', f'touch stray\nexec "{reference}" "$@"\n'), probe, False,
+                         'differ', 'effects differ'),
+        'missing-case': (reference, reference, missing, False, 'invalid', 'missing'),
+        'module-closure': (reference, reference, modules, False, 'match', None),
+        'missing-module': (reference, reference, no_module, False, 'invalid', 'reference setup failure'),
+        'clean-refusal': (reference, fake(controls, 'refuse', refusal), probe, True, 'unsupported', None),
+        'output-before-refusal': (reference, fake(controls, 'refuse-late', 'echo partial\n' + refusal), probe, True,
+                                  'differ', 'stdout differs'),
+        'effect-before-refusal': (reference, fake(controls, 'refuse-effect', 'touch stray\n' + refusal), probe, True,
+                                  'differ', 'effects differ'),
+        'signal-not-exit-143': (exited_143, fake(controls, 'sigterm', 'kill -TERM $$\n'), probe, False, 'differ',
+                                'termination exit 143 != signal 15'),
+        'tmpdir-residue': (reference, fake(controls, 'tmp', f'touch "$TMPDIR/stray"\nexec "{reference}" "$@"\n'), probe, False,
+                           'differ', "'tmp/stray'"),
+        'fifo-left': (reference, fake(controls, 'fifo', f'mkfifo pipe\nexec "{reference}" "$@"\n'), probe, False, 'differ',
+                      "'pipe': 'fifo'"),
+        'output-flood': (reference, fake(controls, 'flood', 'exec yes\n'), probe, False, 'differ', 'exceeded'),
+        'reference-crash': (crash, crash, probe, False, 'invalid', 'reference crashed'),
+        'reference-timeout': (hang, hang, probe, False, 'invalid', 'reference timed out'),
+        'env-override': (reference, fake(controls, 'env', 'echo "$ZXSH_PARITY_CONTROL"\n'), with_env, False, 'differ',
+                         '--- candidate\nset\n'),
     }
     failures = 0
-    for label, (candidate, case, expected) in candidates.items():
-        results = run_cases(reference, candidate, [case], target, run_dir / label, timeout=3.0)
-        differences = results[case.case_id]
-        joined = '\n'.join(differences)
-        if expected is None:
-            ok = not differences
-        else:
-            ok = expected in joined
-        print(f'{"ok  " if ok else "FAIL"} control {label}: {"match" if not differences else differences[0].splitlines()[0]}')
+    timeout = 3.0
+    for label, (ref, candidate, case, sweep_rules, expected, text) in table.items():
+        started = time.monotonic()
+        outcome = run_case(ref, candidate, case, target, run_dir / label, timeout, sweep_rules)
+        elapsed = time.monotonic() - started
+        joined = '\n'.join(outcome.differences)
+        ok = outcome.verdict == expected and (text is None or text in joined)
+        # Every case is bounded: two watchdogs, two settle periods and the
+        # final drain, with slack for a loaded host.
+        if elapsed > 2 * (timeout + 2 * SETTLE) + 2:
+            ok = False
+            joined = f'took {elapsed:.1f}s, beyond the per-case bound\n' + joined
+        receipt.record(f'control/{label}', outcome)
+        first = joined.splitlines()[0] if joined else 'no differences'
+        print(f'{"ok  " if ok else "FAIL"} control {label}: {outcome.verdict}: {first}')
         if not ok:
             failures += 1
+    receipt.write({'controls': len(table), 'failed': failures})
     if failures:
         print(f'zxsh-parity: {failures} control(s) did not produce their expected verdict', file=sys.stderr)
         return 1
-    print(f'zxsh-parity: all {len(candidates)} controls produced their expected verdicts')
+    print(f'zxsh-parity: all {len(table)} controls produced their expected verdicts')
     return 0
 
 
@@ -398,6 +826,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--candidate', type=Path)
     parser.add_argument('--reference', type=Path)
+    parser.add_argument('--reference-provenance', type=Path)
     parser.add_argument('--selection', type=Path, default=SELECTION)
     parser.add_argument('--case', action='append', default=[])
     parser.add_argument('--self-test', action='store_true')
@@ -406,25 +835,40 @@ def main() -> int:
     options = parser.parse_args()
     pins = load_pins()
     target = pins['target']
-    reference = (options.reference or reference_binary(target)).resolve()
+    if options.reference is None:
+        reference = reference_binary(target).resolve()
+        provenance = {'revision': target, 'built': 'by this runner in .work/tmp/xsh-oracle, verification profile'}
+    else:
+        reference = options.reference.resolve()
+        provenance = None
+        if options.reference_provenance is not None:
+            provenance = json.loads(options.reference_provenance.read_text(encoding='utf-8'))
+    candidate = options.candidate.resolve() if options.candidate else None
+    if not options.self_test and candidate is None:
+        die('--candidate is required')
+    cases = load_selection(options.selection)
+    mode = 'self-test' if options.self_test else 'sweep' if options.sweep else 'selection'
+    if mode == 'sweep':
+        case_set = hashlib.sha256('\n'.join(sweep_paths(target)).encode()).hexdigest()
+    else:
+        case_set = digest(options.selection)
+    if options.case:
+        wanted = set(options.case)
+        unknown = wanted - {c.case_id for c in cases}
+        if unknown:
+            die(f'unknown case id(s): {", ".join(sorted(unknown))}')
+        cases = [c for c in cases if c.case_id in wanted]
+        case_set += ' restricted to ' + ','.join(sorted(wanted))
     SCRATCH.mkdir(parents=True, exist_ok=True)
+    receipt = Receipt(mode, target, reference, provenance, candidate, case_set)
     run_dir = Path(tempfile.mkdtemp(prefix='run.', dir=SCRATCH))
     try:
         if options.self_test:
-            return self_test(reference, target, run_dir)
-        if options.candidate is None:
-            die('--candidate is required')
-        cases = load_selection(options.selection)
+            return self_test(reference, target, run_dir, receipt)
         if options.sweep:
-            return sweep(reference, options.candidate.resolve(), target, run_dir, max(options.timeout, SWEEP_TIMEOUT), cases)
-        if options.case:
-            wanted = set(options.case)
-            unknown = wanted - {c.case_id for c in cases}
-            if unknown:
-                die(f'unknown case id(s): {", ".join(sorted(unknown))}')
-            cases = [c for c in cases if c.case_id in wanted]
-        print(f'zxsh-parity: target {target}; reference {reference}; candidate {options.candidate}')
-        return report(run_cases(reference, options.candidate.resolve(), cases, target, run_dir, options.timeout))
+            return sweep(reference, candidate, target, run_dir, max(options.timeout, SWEEP_TIMEOUT), cases, receipt)
+        print(f'zxsh-parity: target {target}; reference {reference}; candidate {candidate}')
+        return run_selection(reference, candidate, cases, target, run_dir, options.timeout, receipt)
     finally:
         shutil.rmtree(run_dir, ignore_errors=True)
 

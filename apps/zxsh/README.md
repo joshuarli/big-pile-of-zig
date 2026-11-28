@@ -68,8 +68,9 @@ unsupported, not unresolved.
 - Everything outside the subset above is unsupported.
 - Strings created while a script runs live until it exits; there is no
   value ownership yet, so a long loop that builds strings grows memory.
-- `run` inherits the script's stdin, stdout and stderr and starts the child
-  in a new process group; capture, timeouts and pipelines are unsupported.
+- `run` inherits the script's stdin, stdout and stderr and keeps the child
+  in the script's own process group, so a terminal interrupt reaches both;
+  capture, timeouts and pipelines are unsupported.
 - An unreadable or non-UTF-8 script is reported with zxsh's own message.
 
 ## Verification
@@ -78,32 +79,65 @@ unsupported, not unresolved.
   lowered program verifying, the verifier refusing fourteen kinds of
   malformed IR before execution, whole-program rejection before a print and
   a `run`, reporting every syntax error, and refusing unsupported syntax.
-- `./zig build zxsh-parity` runs `scripts/zxsh-parity.py`. It first runs
-  negative controls: candidates that give a wrong result or status, hang,
-  invoke an interpreter through `PATH`, leave a process or a file behind,
-  or name a missing case must each fail, and Rust XSH compared with itself
-  must pass. It then runs every case in `parity/selection.tsv` under Rust
-  XSH, built at the compatibility target, and under zxsh, and compares the
-  exit status, normalized stdout and stderr, the files left in the
-  directory, and process cleanup. Last it sweeps every `.xsh` file at the
-  target that is safe to run as a script: documentation snippets, runtime,
-  syntax and sema fixtures, code-mode checks, and the native test files under
-  `tests/xsh` and `core/tests` (1,556 files). Each must match Rust XSH, or be
-  refused before running with `zxsh.unsupported`, exit 2 and no effects while
-  Rust XSH finishes cleanly. A file zxsh runs or rejects differently fails
-  the sweep. Core commands, dev tooling, examples and showcases act on the
-  host when run without arguments and are not swept.
+- `./zig build zxsh-parity` runs `scripts/zxsh-parity.py`: negative
+  controls, then the selection, then the sweep. Each interpreter runs in a
+  fresh directory with a sanitized environment, in its own session, under a
+  watchdog, with each output stream capped at 4 MiB while it runs. A case
+  matches when the termination (an exit status and death by a signal never
+  compare equal), stdout, stderr, the files left in the directory and in its
+  `TMPDIR`, and process cleanup all agree. Effects are observed by kind
+  without opening anything but regular files, so a FIFO or socket left
+  behind is reported, not read.
+  - A reference run that timed out, crashed, overflowed its output, left
+    processes or could not load a module the case imports is `invalid`:
+    it cannot serve as an oracle. A reference's ordinary nonzero exit,
+    including the rejection a negative test expects, is a valid outcome.
+  - A case that imports user modules is staged at its path in the target
+    with every module it imports, transitively, and the nearest
+    `xsht-config.ini`, so both interpreters resolve imports as XSH does.
+  - The controls are fake candidates and references with known verdicts:
+    wrong output or status, a hang, an interpreter invoked through `PATH`,
+    a leftover process, a stray file in the directory or in `TMPDIR`, a
+    FIFO, output beyond the cap, SIGTERM against an ordinary exit 143,
+    output or a file before an `unsupported` refusal, a reference that
+    crashes or hangs, a missing case, a missing module, module staging and
+    a per-case environment. Each must produce its verdict within a bound.
+  - The selection (`parity/selection.tsv`) holds unchanged XSH files at the
+    target and authored witnesses under `parity/cases/`, with optional
+    arguments and environment. Every case must match.
+  - The sweep runs every `.xsh` file at the target that is safe to run as a
+    script: documentation snippets, runtime, syntax and sema fixtures,
+    code-mode checks, and the native test files under `tests/xsh` and
+    `core/tests` (1,556 files). Each must match, or be refused before
+    running: exit 2, empty stdout, a `zxsh.unsupported` diagnostic and no
+    effects. Six fixtures whose imports exist only inside their Rust tests
+    are listed as unmeasured. The sweep counts files that ran and matched,
+    files both interpreters rejected, and native test files that matched;
+    running a native test file as a script runs only its declarations, so
+    those matches execute no test body, and no native test id is counted
+    as executed. Core commands, dev tooling, examples and showcases act on
+    the host when run without arguments and are not swept.
+  - Each run writes a receipt to `.work/tmp/zxsh-parity/receipts/`: the
+    BPOZ revision and whether the tree was dirty, the target, the case-set
+    and binary digests, host and execution class, per-case verdicts, and
+    paths to bounded evidence for every case that did not match. A run is
+    `qualifying` when its reference was built at the target by the runner,
+    or given with `--reference-provenance` naming the target, and the tree
+    was clean; otherwise it is `exploratory`.
+  - The harness kills each interpreter's process group when the case ends.
+    Children `run` starts stay in that group and are covered. A descendant
+    that moves itself to another process group or session escapes this
+    check; no selected case does that.
 - `./zig build gate-z0` builds zxsh from its exported package closure in a
   sandbox that cannot read this checkout, with fresh caches, then relocated,
   and runs a script that checks, verifies, runs a command and prints.
 
-The selection holds unchanged XSH files at the target that are inside the
-subset, and the authored witnesses under `parity/cases/`.
-
 The runner is portable. On Linux arm64, in XSH's pinned test image
 (`oci.17166969.xyz/xsh/test`, `dev/images.lock` at the target), with XSH
 built for `aarch64-unknown-linux-musl` and zxsh cross-compiled with
-`-Dtarget=aarch64-linux-musl`, it gives the same results: every control
-verdict, 68 of 68 cases, and a sweep of 1,556 files with 52 matches, 1,504
-refusals and no divergence. Pass both binaries with `--reference` and `--candidate`, and
+`-Dtarget=aarch64-linux-musl`, the runner before receipts, effect-tree
+observation and reference validity gave the same results as on macOS: every
+control verdict, 68 of 68 cases, and 52 matches in the sweep. Its 1,504
+refusals included 412 files whose reference run could not load a sibling
+module, which that runner could not tell from a valid oracle. Pass both binaries with `--reference` and `--candidate`, and
 `XSH_REPO` pointing at an XSH clone that has the target.
