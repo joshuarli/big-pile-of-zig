@@ -8,7 +8,15 @@ writes, sorted and tab-separated:
   core.tsv      core commands: name, path, alias target or "-"
   snippets.tsv  documentation snippets: path, kind, expected diagnostic codes
   tests.tsv     native test ids with their recorded macOS outcome
-  api.tsv       standard-library API items from `xsht api`
+  api.jsonl     canonical API metadata, one item per line by id: every
+                module, module function, receiver method, standard record
+                and language item from `xsht api --details full`
+                (signatures, effects, contracts), builtin enums by their
+                registry names, and from the registry source the error
+                families (fields, variants, facets) and managed-resource
+                rules the API export does not carry
+  api.tsv       derived view of api.jsonl: kind, id, one signature per row,
+                effects
   xsht.tsv      xsht subcommands from `xsht --help`
   ../../src/xsh_names.txt
                 every name XSH defines: API modules, functions, methods,
@@ -20,14 +28,14 @@ writes, sorted and tab-separated:
                 observation reproduces at the target, and whether its
                 origin still exists there
 
-tests.tsv, api.tsv and xsht.tsv need an xsht built at the target: pass it
-with --xsht, and the events of a macOS run of the whole native suite
-(`xsht test --events-jsonl EVENTS`) with --macos-events. That run is also
-summarized in ../reference/macos-arm64.json. delta.tsv
+api.jsonl, api.tsv and xsht.tsv need an xsht built at the target: pass it
+with --xsht. tests.tsv also needs the events of a macOS run of the whole
+native suite (`xsht test --events-jsonl EVENTS`), passed with
+--macos-events; that run is also summarized in ../reference/macos-arm64.json. delta.tsv
 needs the output of `XSH_ORACLE_REVISION=TARGET scripts/xsh-oracle.sh check`
 passed with --replay.
 
-usage: zxsh-inventory.py [--xsht XSHT --macos-events EVENTS.jsonl] [--replay LOG]
+usage: zxsh-inventory.py [--xsht XSHT [--macos-events EVENTS.jsonl]] [--replay LOG]
 example: python3 -I scripts/zxsh-inventory.py \\
              --xsht .work/tmp/xsh-oracle/rev-REV/target/aarch64-apple-darwin/verification/xsht \\
              --macos-events EVENTS.jsonl --replay ORACLE.log
@@ -164,25 +172,152 @@ def macos_outcomes(events: Path, revision: str) -> dict[str, str]:
     return outcomes
 
 
-def tool_inventory(xsht: Path, events: Path, revision: str, worktree: Path) -> None:
+def tool_inventory(xsht: Path, events: Path | None, revision: str, worktree: Path) -> None:
     env = {**os.environ, 'TMPDIR': str(ROOT / '.work' / 'tmp')}
-    listed = subprocess.run([str(xsht), 'test', '--list-json'], cwd=worktree, capture_output=True, text=True, check=True, env=env)
-    ids = json.loads(listed.stdout)
-    outcomes = macos_outcomes(events, revision)
-    write('tests.tsv', 'id\tmacos_arm64', [f'{i.replace(chr(9), " ")}\t{outcomes.get(i, "not-recorded")}' for i in ids])
+    if events is not None:
+        listed = subprocess.run([str(xsht), 'test', '--list-json'], cwd=worktree, capture_output=True, text=True, check=True, env=env)
+        ids = json.loads(listed.stdout)
+        outcomes = macos_outcomes(events, revision)
+        write('tests.tsv', 'id\tmacos_arm64', [f'{i.replace(chr(9), " ")}\t{outcomes.get(i, "not-recorded")}' for i in ids])
 
     api = subprocess.run([str(xsht), 'api', 'summary', '--format', 'jsonl'], cwd=worktree, capture_output=True, text=True, check=True, env=env)
     summary = json.loads(api.stdout)
-    items = [f'module\t{m["name"]}' for m in summary['modules']]
-    items += [f'function\t{m["name"]}.{f["name"]}' for m in summary['modules'] for f in m['functions']]
-    for group in summary.get('language_groups', []):
-        items += [f'language:{group["name"]}\t{item}' for item in group['items']]
-    write('api.tsv', 'kind\titem', items)
-    names_inventory(worktree_target(worktree), summary)
+    target = worktree_target(worktree)
+    api_inventory(xsht, worktree, env, summary, target)
+    names_inventory(target, summary)
 
     helped = subprocess.run([str(xsht), '--help'], cwd=worktree, capture_output=True, text=True, check=True, env=env)
     commands = re.findall(r'^([a-z][a-z-]*) \u2014 ', helped.stdout, flags=re.MULTILINE)
     write('xsht.tsv', 'subcommand', commands)
+
+
+# `xsht api summary` lists Path's methods under two display receivers; both
+# query as `Path`.
+RECEIVER_ALIASES = {'Path constructor': 'Path', 'Path methods': 'Path'}
+
+
+def api_inventory(xsht: Path, worktree: Path, env: dict, summary: dict, target: str) -> None:
+    """Writes api.jsonl, the canonical metadata, and api.tsv derived from it.
+    Fails when the export and the summary disagree about an item."""
+    selectors = []
+    constructors = []
+    for module in summary['modules']:
+        selectors.append(f'module:{module["name"]}')
+        selectors += [f'api:{module["name"]}.{f["name"]}' for f in module['functions']]
+    for receiver in summary['method_receivers']:
+        name = RECEIVER_ALIASES.get(receiver['name'], receiver['name'])
+        for method in receiver['methods']:
+            if method['name'].startswith('constructor -> '):
+                constructors.append((name, method['name'].removeprefix('constructor -> ')))
+            else:
+                selectors.append(f'method:{name}.{method["name"]}')
+    selectors += [f'record:{record}' for record in summary['records']]
+    for group in summary['language_groups']:
+        selectors += [f'language:{group["name"]}.{item}' for item in group['items']]
+    enums_source = git('show', f'{target}:crates/xsh-registry/src/enums.rs')
+    selectors += [f'enum:{name}' for name in builtin_enums(enums_source)]
+    queried = subprocess.run([str(xsht), 'api', '--stdin', '--strict', '--format', 'jsonl', '--details', 'full'],
+                             input='\n'.join(dict.fromkeys(selectors)), cwd=worktree, capture_output=True, text=True, check=True, env=env)
+    items: dict[str, dict] = {}
+    for line in queried.stdout.splitlines():
+        for match in json.loads(line)['matches']:
+            items[match['id']] = match
+    for receiver, function in constructors:
+        items[f'constructor.{receiver}.{function}'] = {'id': f'constructor.{receiver}.{function}', 'kind': 'constructor',
+                                                       'receiver': receiver, 'function': function}
+    for family in error_families(git('show', f'{target}:crates/xsh-registry/src/errors.rs')):
+        items[family['id']] = family
+    for rule in resource_rules(git('show', f'{target}:crates/xsh-registry/src/managed_resource.rs')):
+        items[rule['id']] = rule
+    kinds = {item['kind'] for item in items.values()}
+    for required in ('module-function', 'method', 'record', 'enum', 'error-family', 'managed-resource'):
+        if required not in kinds:
+            raise SystemExit(f'zxsh-inventory: the API metadata has no {required} items')
+    OUT.mkdir(parents=True, exist_ok=True)
+    canonical = ''.join(json.dumps(items[key], sort_keys=True, ensure_ascii=False) + '\n' for key in sorted(items))
+    (OUT / 'api.jsonl').write_text(canonical, encoding='utf-8')
+    print(f'zxsh-inventory: api.jsonl: {len(items)} items')
+    rows = []
+    for item in items.values():
+        effects = ','.join(item.get('effects', [])) or '-'
+        signatures = item.get('signatures') or [derived_signature(item)]
+        rows += [f'{item["kind"]}\t{item["id"]}\t{" ".join(signature.split())}\t{effects}' for signature in signatures]
+    write('api.tsv', 'kind\tid\tsignature\teffects', rows)
+
+
+def derived_signature(item: dict) -> str:
+    """A one-line signature for an item the export gives none."""
+    if item['kind'] == 'enum':
+        return ' | '.join(variant['name'] for variant in item['variants'])
+    if item['kind'] == 'error-family':
+        fields = ', '.join(f'{f["name"]}: {f["type"]}' for f in item['fields'])
+        return f'{item["name"]} {{{fields}}} variants ' + ' | '.join(v['name'] for v in item['variants'])
+    if item['kind'] == 'managed-resource':
+        return f'{item["name"]}: {item["resource_kind"]}, consumed by {", ".join(item["consuming"])}; repeat {item["repeat"]}; ' \
+               f'scope release {item["scope_release"]}; with release {item["with_release"] or "-"}'
+    if item['kind'] == 'constructor':
+        return f'{item["receiver"]} <- {item["function"]}'
+    return '-'
+
+
+def builtin_enums(source: str) -> list[str]:
+    """The registry names of the builtin enums in enums.rs."""
+    constants = dict(re.findall(r'pub const ([A-Z_]+): &str = "([^"]+)";', source))
+    table = source[source.index('static BUILTIN_ENUMS'):]
+    names = [constants[name] for name in re.findall(r'BuiltinEnum \{\s*name: ([A-Z_]+),', table)]
+    if not names:
+        raise SystemExit('zxsh-inventory: no builtin enums found in enums.rs')
+    return names
+
+
+def error_families(source: str) -> list[dict]:
+    """Every `ErrorFamily { name, fields, variants }` constructed in errors.rs,
+    with its variants' facets. Whitespace is normalized first, since rustfmt
+    writes a short literal on one line and a long one across several."""
+    flat = ' '.join(source.split())
+    def variants_of(body: str) -> list[dict]:
+        return [{'name': v, 'facets': re.findall(r'ErrorFacet::(\w+)', facets)}
+                for v, facets in re.findall(r'ErrorVariant \{ name: "(\w+)", facets: &\[([^\]]*)\],? \}', body)]
+
+    variant_tables = {name: variants_of(body) for name, body in re.findall(r'pub const ([A-Z_]+): &\[ErrorVariant\] = &\[(.*?)\];', flat)}
+    families = []
+    pattern = r'ErrorFamily \{ name: "(\w+)", fields: vec!\[([^\]]*)\],? variants: (?:([A-Z_]+)|&\[((?:ErrorVariant \{[^}]*\},? ?)+)\]),'
+    for name, fields, table, inline in re.findall(pattern, flat):
+        families.append({
+            'id': f'error.{name}',
+            'kind': 'error-family',
+            'name': name,
+            'fields': [{'name': f, 'type': t.strip()} for f, t in re.findall(r'ErrorField \{ name: "(\w+)", ty: (.*?),? \}', fields)],
+            'variants': variant_tables[table] if table else variants_of(inline),
+            'source': 'crates/xsh-registry/src/errors.rs',
+        })
+    declared = len(re.findall(r'-> ErrorFamily \{', flat))
+    if not families or len(families) != declared:
+        raise SystemExit(f'zxsh-inventory: parsed {len(families)} of {declared} error families in errors.rs')
+    return families
+
+
+def resource_rules(source: str) -> list[dict]:
+    """The rows of the `resource_table!` in managed_resource.rs."""
+    table = source[source.index('resource_table! {'):]
+    rules = []
+    for name, body in re.findall(r'^    (\w+) => \(Type::[^,]*(?:\([^)]*\))?, ResourceRule \{(.*?)^    \}\),', table,
+                                 flags=re.DOTALL | re.MULTILINE):
+        field = lambda key: re.search(rf'{key}: (.*?),\n', body).group(1)
+        rules.append({
+            'id': f'resource.{name}',
+            'kind': 'managed-resource',
+            'name': name,
+            'resource_kind': field('kind').removeprefix('ResourceKind::'),
+            'consuming': re.findall(r'ResourceConsumption::(\w+(?:\(RuntimeOp::\w+\))?)', body),
+            'repeat': field('repeat').removeprefix('ResourceRepeat::'),
+            'scope_release': field('scope_release').removeprefix('ResourceScopeRelease::'),
+            'with_release': None if field('with_release') == 'None' else field('with_release').removeprefix('Some(RuntimeOp::').removesuffix(')'),
+            'source': 'crates/xsh-registry/src/managed_resource.rs',
+        })
+    if not rules:
+        raise SystemExit('zxsh-inventory: no managed-resource rules found in managed_resource.rs')
+    return rules
 
 
 def origin_present(origin: str, target: str, native_ids: set[str]) -> str:
@@ -238,8 +373,8 @@ def main() -> int:
     parser.add_argument('--macos-revision', help='the XSH revision that run tested (default: the target)')
     parser.add_argument('--replay', type=Path, help='xsh-oracle.sh check output at the target')
     options = parser.parse_args()
-    if (options.xsht is None) != (options.macos_events is None):
-        parser.error('--xsht and --macos-events go together')
+    if options.macos_events is not None and options.xsht is None:
+        parser.error('--macos-events needs --xsht')
     target = json.loads((COMPAT / 'pins.json').read_text(encoding='utf-8'))['target']
     try:
         source_inventory(target)
