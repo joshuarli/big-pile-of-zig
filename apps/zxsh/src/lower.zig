@@ -568,6 +568,30 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .list_index, .a = dst, .b = target, .c = index, .span = try self.span(e.span) });
                 return dst;
             },
+            .record => |fields| {
+                // Fields are evaluated in source order and stored in the
+                // type's sorted order.
+                const values = try self.arena.alloc(u32, fields.len);
+                for (fields, values) |f, *v| v.* = try self.expr(f.value);
+                const t = self.typeOf(e);
+                const view = self.facts.table.view();
+                var operands: std.ArrayList(u32) = .empty;
+                for (view.desc(t).record) |sorted| {
+                    for (fields, values) |f, v| {
+                        if (std.mem.eql(u8, f.name, sorted.name)) try operands.append(self.arena, v);
+                    }
+                }
+                const dst = try self.temp(t);
+                try self.emit(.{ .op = .record_new, .a = dst, .b = try self.list(operands.items) });
+                return dst;
+            },
+            .field => |f| {
+                const target = try self.expr(f.target);
+                const index = self.facts.table.view().field(self.slots.items[target], f.name).?;
+                const dst = try self.temp(self.typeOf(e));
+                try self.emit(.{ .op = .field_get, .a = dst, .b = target, .c = index });
+                return dst;
+            },
             .list => |items| {
                 var operands: std.ArrayList(u32) = .empty;
                 for (items) |item| try operands.append(self.arena, try self.expr(item));

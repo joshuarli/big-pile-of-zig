@@ -112,7 +112,17 @@ pub const Expr = struct {
         /// Postfix `?`.
         @"try": *Expr,
         index: struct { target: *Expr, index: *Expr },
+        record: []const RecordField,
+        field: struct { target: *Expr, name: []const u8, name_span: Span },
     };
+};
+
+pub const RecordField = struct {
+    name: []const u8,
+    name_span: Span,
+    value: *Expr,
+    /// From the name through the value.
+    span: Span,
 };
 
 pub const Block = struct {

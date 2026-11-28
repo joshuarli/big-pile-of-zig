@@ -266,6 +266,7 @@ const Parser = struct {
     fn parseLet(self: *Parser, word: []const u8) Error!*ast.Stmt {
         const start = self.tok.span;
         self.advance();
+        if (self.tok.tag == .lbrace or self.tok.tag == .lbracket) return self.unsupported(self.tok.span, "destructuring");
         if (self.tok.tag != .ident or isKeyword(self.text(self.tok.span))) {
             return self.fail("parse.expected-ident", "expected binding name", self.tok.span, "expected binding name");
         }
@@ -682,9 +683,21 @@ const Parser = struct {
         if (end == start + 1 or !isIdentText(t[start + 1 .. end])) {
             return self.unsupported(.{ .start = start, .end = start + 1 }, "this `$` form");
         }
-        if (end < t.len and t[end] == '.') return self.unsupported(.{ .start = start, .end = end + 1 }, "`$name.field`");
+        var e = try self.newExpr(.{ .start = start, .end = end }, .{ .name = t[start + 1 .. end] });
+        // `$name.field.field`: a field path. A method call is not one.
+        while (end < t.len and t[end] == '.') {
+            var field_end = end + 1;
+            while (field_end < t.len and (std.ascii.isAlphanumeric(t[field_end]) or t[field_end] == '_')) field_end += 1;
+            const field = t[end + 1 .. field_end];
+            if (field.len == 0 or !isIdentText(field) or (field_end < t.len and t[field_end] == '(')) {
+                return self.unsupported(.{ .start = start, .end = field_end }, "this `$name.` form");
+            }
+            const name_span: Span = .{ .start = end + 1, .end = field_end };
+            e = try self.newExpr(.{ .start = start, .end = field_end }, .{ .field = .{ .target = e, .name = field, .name_span = name_span } });
+            end = field_end;
+        }
         pos.* = end;
-        return self.newExpr(.{ .start = start, .end = end }, .{ .name = t[start + 1 .. end] });
+        return e;
     }
 
     /// Parses one expression from `start`, stopping at `limit`. With
@@ -927,7 +940,11 @@ const Parser = struct {
                     if (self.tok.tag != .ident or self.tok.span.start != dot.end) return self.unsupported(dot, "this suffix");
                     const name_span = self.tok.span;
                     self.advance();
-                    if (self.tok.tag != .lparen or self.tok.span.start != name_span.end) return self.unsupported(dot.join(name_span), "field access");
+                    if (self.tok.tag != .lparen or self.tok.span.start != name_span.end) {
+                        e = try self.newExpr(e.span.join(name_span), .{ .field = .{ .target = e, .name = self.text(name_span), .name_span = name_span } });
+                        if (self.tok.tag == .lbrace) return self.unsupported(self.tok.span, "a block after a field");
+                        continue;
+                    }
                     const args, const close = try self.parseArgs(name_span);
                     e = try self.newExpr(e.span.join(close), .{ .method = .{
                         .receiver = e,
@@ -958,6 +975,43 @@ const Parser = struct {
                 else => return e,
             }
         }
+    }
+
+    /// `{name: value, ...}`. Map literals, shorthand fields, spreads and the
+    /// empty `{}` are not records zxsh implements.
+    fn parseRecord(self: *Parser) Error!*ast.Expr {
+        const open = self.tok.span;
+        try self.enter(open);
+        defer self.leave();
+        self.advance();
+        const saved_depth = self.bracket_depth;
+        defer self.bracket_depth = saved_depth;
+        self.bracket_depth += 1;
+        self.skipNewlines();
+        if (self.tok.tag == .rbrace) return self.unsupported(open.join(self.tok.span), "an empty `{}`");
+        var fields: std.ArrayList(ast.RecordField) = .empty;
+        while (self.tok.tag != .rbrace) {
+            var probe = self.lex;
+            if (self.tok.tag != .ident or probe.next().tag != .colon) return self.unsupported(self.tok.span, "this record or map literal");
+            const name_span = self.tok.span;
+            self.advance();
+            self.advance();
+            self.skipNewlines();
+            const value = try self.parseExpr();
+            try fields.append(self.arena, .{ .name = self.text(name_span), .name_span = name_span, .value = value, .span = name_span.join(value.span) });
+            self.skipNewlines();
+            if (self.tok.tag == .comma) {
+                self.advance();
+                self.skipNewlines();
+                continue;
+            }
+            if (self.tok.tag != .rbrace) return self.fail("parse.expected-token", "expected `}`", self.tok.span, "expected `}`");
+        }
+        const close = self.tok.span;
+        // The newline after the `}` ends the statement.
+        self.bracket_depth = saved_depth;
+        self.advance();
+        return self.newExpr(open.join(close), .{ .record = try fields.toOwnedSlice(self.arena) });
     }
 
     fn parseList(self: *Parser) Error!*ast.Expr {
@@ -1061,7 +1115,8 @@ const Parser = struct {
                 return self.newExpr(t.span, .{ .name = word });
             },
             .lbracket => return self.parseList(),
-            .number_other, .string_other, .lbrace, .dollar, .at => {
+            .lbrace => return self.parseRecord(),
+            .number_other, .string_other, .dollar, .at => {
                 return self.unsupported(t.span, "this expression");
             },
             else => return self.expectedExpression(),

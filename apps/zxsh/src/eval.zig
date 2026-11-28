@@ -111,6 +111,13 @@ const ListObj = struct {
     items: std.ArrayList(Slot),
 };
 
+const RecordObj = struct {
+    refs: u32,
+    /// The type's fields, for reports; program data.
+    names: []const ir.types.Field,
+    values: []Slot,
+};
+
 /// A value. Its tag says which references it holds, so ownership never
 /// needs the static type. `none` is `null`, and also a slot not yet written.
 const Slot = union(enum) {
@@ -119,6 +126,7 @@ const Slot = union(enum) {
     boolean: bool,
     str: Str,
     list: *ListObj,
+    record: *RecordObj,
 };
 
 const Frame = struct {
@@ -215,6 +223,7 @@ const Machine = struct {
                 o.refs += 1;
             },
             .list => |l| l.refs += 1,
+            .record => |r| r.refs += 1,
             .none, .int, .boolean => {},
         }
         return v;
@@ -235,6 +244,14 @@ const Machine = struct {
                     for (l.items.items) |item| self.release(item);
                     l.items.deinit(self.heap);
                     self.heap.destroy(l);
+                }
+            },
+            .record => |r| {
+                r.refs -= 1;
+                if (r.refs == 0) {
+                    for (r.values) |value| self.release(value);
+                    self.heap.free(r.values);
+                    self.heap.destroy(r);
                 }
             },
             .none, .int, .boolean => {},
@@ -401,7 +418,7 @@ const Machine = struct {
                         .int => |v| try self.ownStr(try std.fmt.allocPrint(self.heap, "{d}", .{v})),
                         .boolean => |v| .{ .str = .{ .bytes = if (v) "true" else "false", .obj = null } },
                         .str => share(s[inst.b]),
-                        .none, .list => unreachable,
+                        .none, .list, .record => unreachable,
                     };
                     self.store(&s[inst.a], shown);
                 },
@@ -473,6 +490,17 @@ const Machine = struct {
                     if (index < 0 or index >= len) return self.fail(.{ .list_index = .{ .span = inst.span } });
                     self.store(&s[inst.a], share(items[@intCast(index)]));
                 },
+                .record_new => {
+                    const t = self.p.slot_types[f.slots.start + inst.a];
+                    const fields: ir.types.View = .{ .descs = self.p.types };
+                    const values = self.operands(inst.b);
+                    const r = try self.heap.create(RecordObj);
+                    errdefer self.heap.destroy(r);
+                    r.* = .{ .refs = 1, .names = fields.desc(t).record, .values = try self.heap.alloc(Slot, values.len) };
+                    for (values, r.values) |op, *v| v.* = share(s[op]);
+                    self.store(&s[inst.a], .{ .record = r });
+                },
+                .field_get => self.store(&s[inst.a], share(s[inst.b].record.values[inst.c])),
                 .list_new => {
                     const items = self.operands(inst.b);
                     const l = try self.newList(&.{}, items.len);
@@ -769,6 +797,15 @@ fn writeDebug(w: *std.Io.Writer, v: Slot) std.Io.Writer.Error!void {
             };
             try w.writeByte('"');
         },
+        .record => |r| {
+            try w.writeByte('{');
+            for (r.names, r.values, 0..) |name, value, i| {
+                if (i != 0) try w.writeAll(", ");
+                try w.print("{s}: ", .{name.name});
+                try writeDebug(w, value);
+            }
+            try w.writeByte('}');
+        },
         .list => |l| {
             try w.writeByte('[');
             for (l.items.items, 0..) |item, i| {
@@ -792,6 +829,9 @@ fn valuesEqual(a: Slot, b: Slot) bool {
         .list => |l| l == b.list or (l.items.items.len == b.list.items.items.len and for (l.items.items, b.list.items.items) |x, y| {
             if (!valuesEqual(x, y)) break false;
         } else true),
+        .record => |r| r == b.record or for (r.values, b.record.values) |x, y| {
+            if (!valuesEqual(x, y)) break false;
+        } else true,
     };
 }
 

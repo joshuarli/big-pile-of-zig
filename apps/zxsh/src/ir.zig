@@ -91,6 +91,11 @@ pub const Op = enum(u8) {
     list_index,
     /// a = dst (list), b = extra index (count, item slots)
     list_new,
+    /// a = dst (record), b = extra index (count, one slot per field in the
+    /// record type's sorted field order)
+    record_new,
+    /// a = dst (field type), b = record, c = field position
+    field_get,
     /// a = dst, b = lhs, c = rhs; one list type
     list_concat,
     /// a = list slot, read and written; b = list of the same type, whose

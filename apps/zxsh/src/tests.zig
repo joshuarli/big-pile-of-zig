@@ -258,7 +258,7 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const cases = [_][]const u8{
-        "let m = {a: 1}\n",
+        "let m = {\"a\": 1}\n",
         "let xs = [1.5]\n",
         "let xs = [1, 2]\nlet r = xs.get(0)\n",
         "match 1 {\n}\n",
@@ -606,6 +606,9 @@ test "every allocation failure during a run leaves nothing allocated" {
         \\}
         \\let alias = names
         \\names += alias
+        \\let row = {label: names[0], cells: [1, 2]}
+        \\let rows = [row, {label: "b", cells: [3]}]
+        \\assert rows[0] == row
         \\proc main() [env, error, io] {
         \\  let size = env.int("XSH_LIST_APPEND_SIZE", 128)?
         \\  var items: List[Int] = []
@@ -680,5 +683,33 @@ test "the verifier refuses malformed null instructions" {
         const null_at = m.find(0, .const_null);
         m.code[null_at].a = m.code[m.find(0, .unwrap)].a;
         try expectRejected(arena, m.program(), "cannot hold null");
+    }
+}
+
+test "the verifier refuses malformed record instructions" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena,
+        \\let r = {name: "a", count: 2}
+        \\print ${r.count}
+        \\
+    );
+    {
+        var m = try Mutable.init(arena, p);
+        m.extra[m.code[m.find(0, .record_new)].b] -= 1;
+        try expectRejected(arena, m.program(), "does not give every field");
+    }
+    {
+        var m = try Mutable.init(arena, p);
+        m.code[m.find(0, .field_get)].c = 7;
+        try expectRejected(arena, m.program(), "bad field_get");
+    }
+    {
+        // Swapping the two field values gives `count` a Str.
+        var m = try Mutable.init(arena, p);
+        const values = m.code[m.find(0, .record_new)].b;
+        std.mem.swap(u32, &m.extra[values + 1], &m.extra[values + 2]);
+        try expectRejected(arena, m.program(), "record_new field of the wrong type");
     }
 }

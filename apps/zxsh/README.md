@@ -75,6 +75,11 @@ and 8,192 items) and nothing is live at the end.
   a neighbouring list), `+`, `+=`, `==`, `xs[i]` with negative indexes from
   the end, `for`, `.len()` and `.get(index)?`. Lists are values: changing
   one never changes an alias of it.
+- Records: anonymous `{name: value, ...}` literals, field access (also
+  `$name.field` in command words) and `==` between records of one shape.
+  Fields are evaluated in source order and stored sorted by name. `type`
+  declarations, destructuring, record update and records compared or
+  assigned across shapes are not implemented.
 - Optionals: `null`, `T?`, `??` (lazy, right-associative), and narrowing as
   SPEC 5.4 states it: `x != null` and `x == null` combined with `!`, `and`
   and `or` narrow in `if`, `else if`, `else`, value `if`, `while`, after

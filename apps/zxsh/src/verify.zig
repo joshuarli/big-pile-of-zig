@@ -154,7 +154,8 @@ const Slots = struct {
     }
 
     /// Whether `==` and assertion reports apply to the two slots: values of
-    /// one type, or an optional beside its type or `Null`.
+    /// one type, or an optional beside its type or `Null`. Records compare
+    /// only with records of their own type.
     fn comparable(self: Slots, a: u32, b: u32) bool {
         const ta = self.typeOf(a) orelse return false;
         const tb = self.typeOf(b) orelse return false;
@@ -290,6 +291,20 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
             const items = operands(p, inst.b) orelse return "list_new operands out of bounds";
             for (items) |item| if (!s.flows(item, s.item(inst.a))) return "list_new item of the wrong type";
         },
+        .record_new => {
+            const t = s.typeOf(inst.a) orelse return "bad record_new";
+            if (!s.table().isRecord(t)) return "record_new into a non-record slot";
+            const fields = s.table().desc(t).record;
+            const values = operands(p, inst.b) orelse return "record_new operands out of bounds";
+            if (values.len != fields.len) return "record_new does not give every field";
+            for (values, fields) |v, field| if (!s.flows(v, field.ty)) return "record_new field of the wrong type";
+        },
+        .field_get => {
+            const t = s.typeOf(inst.b) orelse return "bad field_get";
+            if (!s.table().isRecord(t)) return "field_get on a non-record slot";
+            const fields = s.table().desc(t).record;
+            if (inst.c >= fields.len or !s.is(inst.a, fields[inst.c].ty)) return "bad field_get";
+        },
         .list_concat => {
             if (!s.list(inst.a) or !s.is(inst.b, s.typeOf(inst.a).?) or !s.is(inst.c, s.typeOf(inst.a).?)) return "bad list_concat";
         },
@@ -323,7 +338,7 @@ fn captured(p: ir.Program, f: ir.Function, g: u32) bool {
 fn reads(p: ir.Program, inst: ir.Inst, buffer: *[3]u32) []const u32 {
     return switch (inst.op) {
         .const_int, .const_str, .const_bool, .load_global, .jump, .type_error, .const_null => &.{},
-        .copy, .neg, .not, .display, .inc, .list_extend_global, .is_null, .unwrap => blk: {
+        .copy, .neg, .not, .display, .inc, .list_extend_global, .is_null, .unwrap, .field_get => blk: {
             buffer[0] = inst.b;
             break :blk buffer[0..1];
         },
@@ -350,7 +365,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[3]u32) []const u32 {
             buffer[1] = inst.b;
             break :blk buffer[0..2];
         },
-        .list_new => operands(p, inst.b).?,
+        .list_new, .record_new => operands(p, inst.b).?,
         .ret, .halt => blk: {
             if (inst.a == ir.none) break :blk &.{};
             buffer[0] = inst.a;
@@ -378,7 +393,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[3]u32) []const u32 {
 
 fn writes(inst: ir.Inst) ?u32 {
     return switch (inst.op) {
-        .const_int, .const_str, .const_bool, .copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .eq, .ne, .lt, .le, .gt, .ge, .display, .list_len, .list_get, .inc, .list_get_try, .list_new, .list_concat, .env_int, .list_index, .const_null, .is_null, .unwrap => inst.a,
+        .const_int, .const_str, .const_bool, .copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .eq, .ne, .lt, .le, .gt, .ge, .display, .list_len, .list_get, .inc, .list_get_try, .list_new, .list_concat, .env_int, .list_index, .const_null, .is_null, .unwrap, .record_new, .field_get => inst.a,
         .call => if (inst.a == ir.none) null else inst.a,
         else => null,
     };

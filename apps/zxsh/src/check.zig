@@ -346,7 +346,12 @@ const Checker = struct {
 
     fn mismatch(self: *Checker, span: Span, expected: Type, found: Type) error{OutOfMemory}!void {
         if (self.facts.table.assignable(found, expected)) return;
-        const label = try self.diags.fmt("expected {s}, found {s}", .{ try self.typeName(expected), try self.typeName(found) });
+        const view = self.facts.table.view();
+        if (view.isRecord(expected) and view.isRecord(found) and !sameFieldNames(view, expected, found)) {
+            // XSH reports these field by field as schema errors.
+            return self.unsupported(span, "a record of a different shape here");
+        }
+        const label = try self.diags.fmt("expected {s}, found {s}", .{ try self.typeNameBeside(expected, found), try self.typeNameBeside(found, expected) });
         try self.err("check.type-mismatch", "type mismatch", span, label);
     }
 
@@ -512,6 +517,10 @@ const Checker = struct {
             .list => |items| for (items) |item| {
                 if (self.callsProc(item)) break true;
             } else false,
+            .record => |fields| for (fields) |f| {
+                if (self.callsProc(f.value)) break true;
+            } else false,
+            .field => |f| self.callsProc(f.target),
             .fstring => |parts| for (parts) |part| switch (part) {
                 .expr => |inner| if (self.callsProc(inner)) break true,
                 .text => {},
@@ -571,8 +580,17 @@ const Checker = struct {
         return index;
     }
 
+    /// A type as a diagnostic names it. XSH calls a record `Record`
+    /// except where it is compared with another record.
     fn typeName(self: *Checker, t: Type) error{OutOfMemory}![]const u8 {
+        if (self.facts.table.view().isRecord(t)) return "Record";
         return self.facts.table.name(self.diags.arena, t);
+    }
+
+    fn typeNameBeside(self: *Checker, t: Type, other: Type) error{OutOfMemory}![]const u8 {
+        const view = self.facts.table.view();
+        if (view.isRecord(t) and view.isRecord(other)) return self.facts.table.name(self.diags.arena, t);
+        return self.typeName(t);
     }
 
     fn isList(self: *Checker, t: Type) bool {
@@ -1047,7 +1065,7 @@ const Checker = struct {
                 return if (try self.foldConstant(b.op, lhs, rhs)) |v| .{ .value = v } else invalid;
             },
             .fstring, .if_expr, .method, .@"try", .index => return outside,
-            .list => return .{ .failed = .{
+            .list, .record, .field => return .{ .failed = .{
                 .span = e.span,
                 .message = "this constant form is not supported by zxsh yet",
                 .code = "zxsh.unsupported",
@@ -1181,6 +1199,26 @@ const Checker = struct {
             .list => |items| return self.listType(e, items),
             .method => |m| return self.methodType(e, m, false),
             .@"try" => |inner| return self.tryType(e, inner),
+            .record => |fields| return self.recordType(fields),
+            .field => |f| {
+                try self.redundantParens(f.target, .unary);
+                const target = try self.checkOperand(f.target);
+                if (target == .poison) return .poison;
+                const view = self.facts.table.view();
+                if (view.isRecord(target)) {
+                    if (view.field(target, f.name)) |index| return view.desc(target).record[index].ty;
+                    const message = try self.diags.fmt("unknown field `{s}` on known record type", .{f.name});
+                    try self.err("check.unknown-field", message, e.span, "unknown field on known record type");
+                    return .poison;
+                }
+                if (view.isOptional(target)) {
+                    try self.unsupported(e.span, "field access on an optional value");
+                    return .poison;
+                }
+                const message = "field access requires a record-like value";
+                try self.err("check.field-access", message, e.span, message);
+                return .poison;
+            },
             .index => |x| {
                 try self.redundantParens(x.target, .unary);
                 const target = try self.checkOperand(x.target);
@@ -1201,6 +1239,30 @@ const Checker = struct {
                 return then;
             },
         }
+    }
+
+    fn recordType(self: *Checker, fields: []const ast.RecordField) error{OutOfMemory}!Type {
+        var typed: std.ArrayList(types.Field) = .empty;
+        var poisoned = false;
+        for (fields, 0..) |f, i| {
+            const ty = try self.checkExpr(f.value);
+            const duplicate = for (fields[0..i]) |earlier| {
+                if (std.mem.eql(u8, earlier.name, f.name)) break true;
+            } else false;
+            if (duplicate) {
+                try self.err("check.duplicate-record-field", "duplicate record field", f.span, "duplicate record field");
+                poisoned = true;
+                continue;
+            }
+            if (ty == .poison) poisoned = true;
+            if (ty == .null or ty == .unit) {
+                try self.unsupported(f.value.span, "a record field of this type");
+                poisoned = true;
+            }
+            try typed.append(self.arena, .{ .name = f.name, .ty = ty });
+        }
+        if (poisoned) return .poison;
+        return (try self.facts.table.record(self.arena, typed.items)).?;
     }
 
     fn listType(self: *Checker, e: *const ast.Expr, items: []const *ast.Expr) error{OutOfMemory}!Type {
@@ -1383,7 +1445,6 @@ const Checker = struct {
             if (b.op == .fallback and b.rhs.kind == .list) self.list_expected = self.facts.table.view().present(lhs);
             break :rhs try self.checkOperand(b.rhs);
         };
-        _ = e;
         const view = self.facts.table.view();
         if (!b.op.isEquality() and b.op != .fallback and !b.op.isBoolean()) {
             for ([_]struct { *const ast.Expr, Type }{ .{ b.lhs, lhs }, .{ b.rhs, rhs } }) |operand| {
@@ -1419,6 +1480,11 @@ const Checker = struct {
                 return .bool;
             },
             .eq, .ne => {
+                // XSH compares records of different shapes; zxsh does not.
+                if (view.isRecord(lhs) and view.isRecord(rhs) and lhs != rhs) {
+                    try self.unsupported(e.span, "comparing records of different shapes");
+                    return .poison;
+                }
                 // Either side may be the optional one.
                 if (!self.facts.table.assignable(lhs, rhs)) try self.mismatch(b.rhs.span, lhs, rhs);
                 return .bool;
@@ -1541,6 +1607,14 @@ fn allows(declared: EffectSet, effect: ast.Effect) bool {
         .fs, .net, .process, .env => declared.contains(.io),
         .time, .io, .@"error" => false,
     };
+}
+
+fn sameFieldNames(view: types.View, a: Type, b: Type) bool {
+    const x = view.desc(a).record;
+    const y = view.desc(b).record;
+    if (x.len != y.len) return false;
+    for (x, y) |f, g| if (!std.mem.eql(u8, f.name, g.name)) return false;
+    return true;
 }
 
 fn unparen(e: *const ast.Expr) *const ast.Expr {
