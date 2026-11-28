@@ -61,6 +61,13 @@ const phase_constants = 1;
 const phase_grouping = 2;
 const phase_purity = 3;
 
+/// Where a parameter's or field's value comes from at a call.
+pub const ArgSource = union(enum) {
+    positional: u32,
+    named: u32,
+    default: *const ast.Expr,
+};
+
 /// A builtin operation an expression resolved to.
 pub const Builtin = enum {
     none,
@@ -73,6 +80,8 @@ pub const Builtin = enum {
     module_call,
     /// `alias.name`: an imported module's exported binding.
     module_member,
+    /// `Schema(...)`: a record schema's constructor.
+    construct,
 };
 
 pub const EffectSet = std.EnumSet(ast.Effect);
@@ -90,7 +99,8 @@ pub const FuncInfo = struct {
     /// The name a call path shows: a module's callables are prefixed with
     /// the module's absolute path.
     name: []const u8,
-    params: []const Type,
+    /// Resolved when the declaring module is checked.
+    params: []Type,
     ret: Type,
     /// The declared effect clause, an upper bound on `effects`.
     declared: ?EffectSet = null,
@@ -117,6 +127,12 @@ pub const Facts = struct {
     builtins: []Builtin,
     /// The member each `is` test checks for.
     tested: []Type,
+    /// How each call with named or defaulted arguments fills its
+    /// parameters, by call expression id.
+    call_plans: std.AutoHashMapUnmanaged(u32, []const ArgSource) = .empty,
+    /// How each constructor call fills its record's fields, in the record
+    /// type's sorted field order.
+    constructs: std.AutoHashMapUnmanaged(u32, []const ArgSource) = .empty,
     bindings: std.AutoHashMapUnmanaged(*const ast.Stmt, Ref) = .empty,
     func_index: std.AutoHashMapUnmanaged(*const ast.Func, u32) = .empty,
     funcs: []FuncInfo,
@@ -167,6 +183,25 @@ const Binding = struct {
     ty: Type,
     mutable: bool,
     exported: bool = false,
+};
+
+const SchemaField = struct {
+    name: []const u8,
+    ty: Type,
+    default: ?*const ast.Expr,
+};
+
+const CycleRef = struct { span: Span, name: []const u8 };
+
+const TypeDecl = struct {
+    stmt: *const ast.Stmt,
+    module: u32,
+    exported: bool,
+    /// `cyclic` once its own declaration reported the cycle it is part of.
+    state: enum { pending, active, ready, cyclic } = .pending,
+    ty: Type = .poison,
+    /// A record schema's fields in declaration order; null for an alias.
+    schema: ?[]const SchemaField = null,
 };
 
 const Constant = struct {
@@ -221,6 +256,16 @@ const Checker = struct {
     /// Each module's top-level bindings once it is checked: what an
     /// importer reaches through its namespace.
     module_top: [][]const Binding = &.{},
+    /// Each module's declared types by name, indexing `type_decls`.
+    module_types: []std.StringHashMapUnmanaged(u32) = &.{},
+    type_decls: std.ArrayList(TypeDecl) = .empty,
+    /// Set when resolving a declaration ran into one being resolved.
+    cycle_seen: bool = false,
+    /// Declarations being resolved, outermost first.
+    resolving: u32 = 0,
+    /// The first reference the outermost declaration made that led into a
+    /// cycle: XSH reports the cycle there, once for each declaration in it.
+    cycle_ref: ?CycleRef = null,
     module: u32 = 0,
     /// Every constant hoisted so far, by `Ref.constant` index.
     constants: std.ArrayList(Constant) = .empty,
@@ -246,6 +291,22 @@ const Checker = struct {
         @memset(self.module_funcs, .empty);
         self.module_top = try self.arena.alloc([]const Binding, modules.len);
         @memset(self.module_top, &.{});
+        self.module_types = try self.arena.alloc(std.StringHashMapUnmanaged(u32), modules.len);
+        @memset(self.module_types, .empty);
+        for (modules, 0..) |module, mi| {
+            for (module.program.stmts) |stmt| {
+                const decl = switch (stmt.kind) {
+                    .type_decl => |t| t,
+                    else => continue,
+                };
+                if (self.module_types[mi].contains(decl.name)) {
+                    try self.err("check.duplicate-name", "duplicate name in scope", decl.name_span, "duplicate name in scope");
+                    continue;
+                }
+                try self.module_types[mi].put(self.arena, decl.name, @intCast(self.type_decls.items.len));
+                try self.type_decls.append(self.arena, .{ .stmt = stmt, .module = @intCast(mi), .exported = decl.exported });
+            }
+        }
         var funcs: std.ArrayList(FuncInfo) = .empty;
         for (modules, 0..) |module, mi| {
             self.module = @intCast(mi);
@@ -261,9 +322,10 @@ const Checker = struct {
                 }
                 try self.moduleFuncs().put(self.arena, func.name, index);
                 try self.facts.func_index.put(self.arena, func, index);
+                // Signatures resolve once the module's imports are bound.
                 const params = try self.arena.alloc(Type, func.params.len);
-                for (func.params, params) |param, *slot| slot.* = try self.resolveType(param.ty);
-                const ret = if (func.ret) |r| try self.resolveType(r) else .unit;
+                @memset(params, .poison);
+                const ret: Type = .poison;
                 var declared: ?EffectSet = null;
                 if (func.effects) |effects| {
                     var set: EffectSet = .empty;
@@ -306,6 +368,11 @@ const Checker = struct {
         try self.pushScope();
         try self.scopes.items[0].append(self.arena, .{ .name = "args", .ref = .{ .global = args_global }, .ty = list_str, .mutable = false });
         try self.declareImports(module);
+        for (self.facts.funcs) |*info| {
+            if (info.module != index) continue;
+            for (info.decl.params, info.params) |param, *slot| slot.* = try self.resolveType(param.ty);
+            info.ret = if (info.decl.ret) |r| try self.resolveType(r) else .unit;
+        }
         if (!module.entry) try self.checkDocs(module);
         try self.hoistConstants(stmts);
 
@@ -318,6 +385,10 @@ const Checker = struct {
                     continue;
                 },
                 .use => continue,
+                .type_decl => {
+                    try self.checkTypeDecl(stmt);
+                    continue;
+                },
                 else => {},
             }
             if (!module.entry and !declarative(stmt)) {
@@ -338,6 +409,24 @@ const Checker = struct {
         }
         if (implicit_main) |main| try self.checkMain(main, stmts);
         self.module_top[index] = try self.arena.dupe(Binding, self.scopes.items[0].items);
+    }
+
+    /// Resolves a declaration where it is written and checks its fields'
+    /// defaults: constant data of the field's type.
+    fn checkTypeDecl(self: *Checker, stmt: *const ast.Stmt) error{OutOfMemory}!void {
+        const index = self.module_types[self.module].get(stmt.kind.type_decl.name) orelse return;
+        if (self.type_decls.items[index].stmt != stmt) return;
+        _ = try self.resolveDecl(index, stmt.kind.type_decl.name_span);
+        const schema = self.type_decls.items[index].schema orelse return;
+        for (schema) |field| {
+            const default = field.default orelse continue;
+            if (!constantShaped(default)) {
+                try self.unsupported(default.span, "this field default");
+                continue;
+            }
+            if (default.kind == .list or default.kind == .record) self.list_expected = field.ty;
+            try self.mismatch(default.span, field.ty, try self.checkExpr(default));
+        }
     }
 
     /// Binds each `use` alias to its module, and reports imports that do
@@ -662,7 +751,7 @@ const Checker = struct {
                 };
                 return cmd.kind == .run;
             },
-            .func, .@"break", .@"continue", .use => &.{},
+            .func, .@"break", .@"continue", .use, .type_decl => &.{},
         };
         for (exprs) |maybe| if (maybe) |e| if (self.callsProc(e)) return true;
         return false;
@@ -675,6 +764,7 @@ const Checker = struct {
                     if (self.facts.funcs[index].decl.kind == .proc) break :blk true;
                 }
                 for (c.args) |arg| if (self.callsProc(arg)) break :blk true;
+                for (c.named) |arg| if (self.callsProc(arg.value)) break :blk true;
                 break :blk false;
             },
             .unary => |u| self.callsProc(u.operand),
@@ -758,6 +848,75 @@ const Checker = struct {
 
     /// A type as a diagnostic names it. XSH calls a record `Record`
     /// except where it is compared with another record.
+    fn unsupportedType(self: *Checker, t: *const ast.TypeExpr, what: []const u8) error{OutOfMemory}!Type {
+        try self.unsupported(t.span, what);
+        return .poison;
+    }
+
+    /// The type a declaration names, resolved once, in the declaring
+    /// module. `at` is the reference that asked, where a cycle is reported.
+    fn resolveDecl(self: *Checker, index: u32, at: Span) error{OutOfMemory}!Type {
+        const decl = &self.type_decls.items[index];
+        const name = decl.stmt.kind.type_decl.name;
+        // A direct reference from the declaration being resolved.
+        if (self.resolving == 1 and self.cycle_ref == null and decl.state != .ready) self.cycle_ref = .{ .span = at, .name = name };
+        switch (decl.state) {
+            .ready => return decl.ty,
+            .cyclic, .active => {
+                self.cycle_seen = true;
+                return .poison;
+            },
+            .pending => {},
+        }
+        if (self.resolving == 0) {
+            self.cycle_seen = false;
+            self.cycle_ref = null;
+        }
+        self.resolving += 1;
+        defer self.resolving -= 1;
+        decl.state = .active;
+        const saved_module = self.module;
+        defer self.module = saved_module;
+        self.module = decl.module;
+        const value = decl.stmt.kind.type_decl.value;
+        var ty: Type = .poison;
+        var schema: ?[]const SchemaField = null;
+        if (value.record) |fields| {
+            var typed: std.ArrayList(types.Field) = .empty;
+            var info: std.ArrayList(SchemaField) = .empty;
+            var poisoned = false;
+            for (fields) |f| {
+                const field_ty = try self.resolveType(f.ty);
+                if (field_ty == .poison or field_ty == .unit) poisoned = true;
+                try typed.append(self.arena, .{ .name = f.name, .ty = field_ty });
+                try info.append(self.arena, .{ .name = f.name, .ty = field_ty, .default = f.default });
+            }
+            if (!poisoned) {
+                if (try self.facts.table.record(self.arena, typed.items)) |record| {
+                    ty = record;
+                    schema = info.items;
+                } else try self.err("check.duplicate-record-field", "duplicate record field", value.span, "duplicate record field");
+            }
+        } else ty = try self.resolveType(value);
+        const done = &self.type_decls.items[index];
+        if (self.cycle_seen) {
+            // Only the outermost declaration reports; every declaration in
+            // the cycle is resolved again from its own statement.
+            done.state = .pending;
+            if (self.resolving == 1) {
+                done.state = .cyclic;
+                const ref: CycleRef = self.cycle_ref orelse .{ .span = at, .name = name };
+                const message = try self.diags.fmt("recursive or expanding application of `{s}` is not supported", .{ref.name});
+                try self.err("check.recursive-type", message, ref.span, message);
+            }
+            return .poison;
+        }
+        done.state = .ready;
+        done.ty = ty;
+        done.schema = schema;
+        return ty;
+    }
+
     fn resolveUnion(self: *Checker, t: *const ast.TypeExpr) error{OutOfMemory}!Type {
         var members: std.ArrayList(Type) = .empty;
         for (t.args) |arg| {
@@ -829,6 +988,27 @@ const Checker = struct {
     }
 
     fn resolveBaseType(self: *Checker, t: *const ast.TypeExpr) error{OutOfMemory}!Type {
+        if (t.module) |alias| {
+            const binding = self.lookup(alias);
+            const module = if (binding != null and binding.?.ref == .module) binding.?.ref.module else {
+                try self.err("check.unknown-type", "unknown type namespace", t.span, "unknown type namespace");
+                return .poison;
+            };
+            const index = self.module_types[module].get(t.name) orelse {
+                try self.err("check.unknown-type", "unknown exported type", t.span, "unknown exported type");
+                return .poison;
+            };
+            if (!self.type_decls.items[index].exported) {
+                try self.err("check.unknown-type", "unknown exported type", t.span, "unknown exported type");
+                return .poison;
+            }
+            if (t.args.len != 0) return self.unsupportedType(t, "a generic type");
+            return self.resolveDecl(index, t.span);
+        }
+        if (self.module_types[self.module].get(t.name)) |index| {
+            if (t.args.len != 0) return self.unsupportedType(t, "a generic type");
+            return self.resolveDecl(index, t.span);
+        }
         if (std.mem.eql(u8, t.name, "TestContext") and t.args.len == 0) return self.testContext();
         if (std.mem.eql(u8, t.name, "Union") and t.args.len != 0) return self.resolveUnion(t);
         const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit } };
@@ -865,6 +1045,13 @@ const Checker = struct {
         try self.pushScope();
         try self.scopes.items[0].appendSlice(self.arena, saved_scopes.items[0].items);
         try self.pushScope();
+        for (func.params, info.params) |param, ty| {
+            if (param.default) |default| {
+                if (!constantShaped(default)) {
+                    try self.unsupported(default.span, "this parameter default");
+                } else try self.checkArgAs(default, ty);
+            }
+        }
         for (func.params, info.params) |param, ty| {
             _ = try self.declare(param.name, ty, false, param.span);
         }
@@ -1058,7 +1245,7 @@ const Checker = struct {
                 "declarations are allowed only at the top level of a script or module",
             ),
             .@"break", .@"continue" => if (self.ctx.loops == 0) try self.unsupported(stmt.span, "`break` or `continue` outside a loop"),
-            .use => try self.err(
+            .use, .type_decl => try self.err(
                 "check.nested-declaration",
                 "declarations are allowed only at the top level of a script or module",
                 stmt.span,
@@ -1565,6 +1752,9 @@ const Checker = struct {
         if (m.receiver.kind == .name) {
             const binding = self.lookup(m.receiver.kind.name) orelse return self.moduleCall(e, m, propagated);
             if (binding.ref == .module) {
+                if (self.module_types[binding.ref.module].get(m.name)) |decl| {
+                    if (self.type_decls.items[decl].exported) return self.constructorType(e, decl, m.args, m.named);
+                }
                 const index = self.exportedFunc(binding.ref.module, m.name) orelse {
                     for (m.args) |arg| _ = try self.checkExpr(arg);
                     const message = try self.diags.fmt("unknown method `{s}` on Record", .{m.name});
@@ -1577,8 +1767,14 @@ const Checker = struct {
                     return .poison;
                 }
                 self.facts.builtins[e.id] = .module_call;
-                return self.checkCall(e, index, m.args);
+                return self.checkCall(e, index, m.args, m.named);
             }
+        }
+        if (m.named.len != 0) {
+            _ = try self.checkExpr(m.receiver);
+            for (m.args) |arg| _ = try self.checkExpr(arg);
+            try self.unsupported(e.span, "named arguments to this method");
+            return .poison;
         }
         try self.redundantParens(m.receiver, .unary);
         const receiver = try self.checkOperand(m.receiver);
@@ -1623,6 +1819,13 @@ const Checker = struct {
 
     fn moduleCall(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool) error{OutOfMemory}!Type {
         const module = m.receiver.kind.name;
+        if (m.named.len != 0 and isStandardModule(module)) {
+            for (m.args) |arg| _ = try self.checkExpr(arg);
+            for (m.named) |arg| _ = try self.checkExpr(arg.value);
+            const what = try self.diags.fmt("`{s}.{s}` with named arguments", .{ module, m.name });
+            try self.unsupported(e.span, what);
+            return .poison;
+        }
         if (!isStandardModule(module)) {
             for (m.args) |arg| _ = try self.checkExpr(arg);
             const message = try self.diags.fmt("unresolved name `{s}`", .{module});
@@ -1834,6 +2037,7 @@ const Checker = struct {
 
     fn callType(self: *Checker, e: *const ast.Expr, call: anytype) error{OutOfMemory}!Type {
         const index = self.moduleFuncs().get(call.callee) orelse {
+            if (self.module_types[self.module].get(call.callee)) |decl| return self.constructorType(e, decl, call.args, call.named);
             for (call.args) |arg| _ = try self.checkExpr(arg);
             if (std.mem.eql(u8, call.callee, "abort")) {
                 const args_text = if (call.args.len == 0) "" else self.source.slice(call.args[0].span.join(call.args[call.args.len - 1].span));
@@ -1860,11 +2064,94 @@ const Checker = struct {
             try self.err("check.unresolved-call", message, e.span, "unresolved pure function call");
             return .poison;
         };
-        return self.checkCall(e, index, call.args);
+        return self.checkCall(e, index, call.args, call.named);
+    }
+
+    /// `Schema(args, named...)`: positional arguments fill fields in
+    /// declaration order, named ones fill fields by name, and defaults fill
+    /// the rest (SPEC 4.7).
+    fn constructorType(self: *Checker, e: *const ast.Expr, index: u32, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
+        const ty = try self.resolveDecl(index, e.span);
+        const schema = self.type_decls.items[index].schema orelse {
+            for (args) |arg| _ = try self.checkExpr(arg);
+            for (named) |arg| _ = try self.checkExpr(arg.value);
+            try self.unsupported(e.span, "calling a type alias");
+            return .poison;
+        };
+        if (ty == .poison) return .poison;
+        if (args.len > schema.len) {
+            for (args) |arg| _ = try self.checkExpr(arg);
+            try self.unsupported(e.span, "more positional arguments than fields");
+            return .poison;
+        }
+        // Positional fields must not be able to hold one another's values.
+        const view = self.facts.table.view();
+        outer: for (schema[0..args.len], 0..) |a, i| {
+            for (schema[i + 1 .. args.len]) |b| {
+                if (!shareable(view, a.ty, b.ty)) continue;
+                try self.diags.add(.{
+                    .code = "check.record-constructor",
+                    .message = try self.diags.fmt("fields `{s}` and `{s}` can hold the same value, so they must be passed by name", .{ a.name, b.name }),
+                    .span = e.span,
+                    .label = "positional arguments could be swapped unnoticed",
+                    .note = try self.diags.fmt("write `{s}: ...` and `{s}: ...`; positional constructor fields must have types no single value fits both of", .{ a.name, b.name }),
+                });
+                break :outer;
+            }
+        }
+        const filled = try self.arena.alloc(?ArgSource, schema.len);
+        @memset(filled, null);
+        for (args, 0..) |arg, i| {
+            filled[i] = .{ .positional = @intCast(i) };
+            try self.checkArgAs(arg, schema[i].ty);
+        }
+        for (named, 0..) |arg, k| {
+            const field = for (schema, 0..) |f, fi| {
+                if (std.mem.eql(u8, f.name, arg.name)) break fi;
+            } else {
+                _ = try self.checkExpr(arg.value);
+                try self.err("check.record-constructor", "unknown constructor field", arg.span, "unknown constructor field");
+                continue;
+            };
+            if (filled[field] != null) {
+                _ = try self.checkExpr(arg.value);
+                try self.err("check.record-constructor", "duplicate constructor field", arg.span, "duplicate constructor field");
+                continue;
+            }
+            filled[field] = .{ .named = @intCast(k) };
+            try self.checkArgAs(arg.value, schema[field].ty);
+        }
+        for (schema, filled) |f, *slot| {
+            if (slot.* != null) continue;
+            if (f.default) |default| {
+                slot.* = .{ .default = default };
+                continue;
+            }
+            const message = try self.diags.fmt("missing required constructor field `{s}`", .{f.name});
+            try self.err("check.record-constructor", message, e.span, message);
+        }
+        // The plan in the record type's sorted field order.
+        const record = view.desc(ty).record;
+        const plan = try self.arena.alloc(ArgSource, record.len);
+        for (record, plan) |sorted, *source| {
+            for (schema, filled) |f, maybe| {
+                if (std.mem.eql(u8, f.name, sorted.name)) source.* = maybe orelse .{ .default = undefined };
+            }
+        }
+        self.facts.builtins[e.id] = .construct;
+        try self.facts.constructs.put(self.arena, e.id, plan);
+        return ty;
+    }
+
+    /// Checks an argument against the type it fills; an empty list literal
+    /// takes that type.
+    fn checkArgAs(self: *Checker, arg: *const ast.Expr, want: Type) error{OutOfMemory}!void {
+        if (arg.kind == .list) self.list_expected = want;
+        try self.mismatch(arg.span, want, try self.checkExpr(arg));
     }
 
     /// A call of callable `index` with `args`, wherever it was named.
-    fn checkCall(self: *Checker, e: *const ast.Expr, index: u32, args: []const *ast.Expr) error{OutOfMemory}!Type {
+    fn checkCall(self: *Checker, e: *const ast.Expr, index: u32, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
         const info = self.facts.funcs[index];
         self.facts.calls[e.id] = index;
         const call = .{ .args = args };
@@ -1886,6 +2173,10 @@ const Checker = struct {
                 .label = "effectful proc is not allowed in pure functions",
             });
         }
+        const has_defaults = for (info.decl.params) |param| {
+            if (param.default != null) break true;
+        } else false;
+        if (named.len != 0 or (has_defaults and call.args.len < info.params.len)) return self.checkNamedCall(e, info, call.args, named);
         if (call.args.len != info.params.len) {
             for (call.args) |arg| _ = try self.checkExpr(arg);
             const noun = if (info.params.len == 1) "argument" else "arguments";
@@ -1896,6 +2187,62 @@ const Checker = struct {
         for (call.args, info.params) |arg, want| {
             try self.mismatch(arg.span, want, try self.checkExpr(arg));
         }
+        return info.ret;
+    }
+
+    /// A call with named arguments or omitted defaulted ones: positional
+    /// arguments fill parameters in order, named ones by name, defaults the
+    /// rest.
+    fn checkNamedCall(self: *Checker, e: *const ast.Expr, info: FuncInfo, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
+        const params = info.decl.params;
+        if (args.len > params.len) {
+            for (args) |arg| _ = try self.checkExpr(arg);
+            for (named) |arg| _ = try self.checkExpr(arg.value);
+            const noun = if (params.len == 1) "argument" else "arguments";
+            const message = try self.diags.fmt("incorrect function arity: expected {d} {s}, found {d}", .{ params.len, noun, args.len });
+            try self.err("check.arity", message, e.span, message);
+            return info.ret;
+        }
+        const plan = try self.arena.alloc(ArgSource, params.len);
+        const filled = try self.arena.alloc(bool, params.len);
+        @memset(filled, false);
+        for (args, 0..) |arg, i| {
+            plan[i] = .{ .positional = @intCast(i) };
+            filled[i] = true;
+            try self.checkArgAs(arg, info.params[i]);
+        }
+        for (named, 0..) |arg, k| {
+            const index = for (params, 0..) |param, pi| {
+                if (std.mem.eql(u8, param.name, arg.name)) break pi;
+            } else {
+                _ = try self.checkExpr(arg.value);
+                const message = try self.diags.fmt("unknown parameter `{s}`", .{arg.name});
+                try self.err("check.named-arg", message, arg.span, message);
+                continue;
+            };
+            if (filled[index]) {
+                _ = try self.checkExpr(arg.value);
+                const message = try self.diags.fmt("parameter `{s}` is given twice", .{arg.name});
+                try self.err("check.named-arg", message, arg.span, message);
+                continue;
+            }
+            plan[index] = .{ .named = @intCast(k) };
+            filled[index] = true;
+            try self.checkArgAs(arg.value, info.params[index]);
+        }
+        for (params, filled, plan) |param, done, *source| {
+            if (done) continue;
+            if (param.default) |default| {
+                source.* = .{ .default = default };
+                continue;
+            }
+            // XSH locates it at the arguments written.
+            var at = e.span;
+            if (args.len != 0) at = args[0].span.join(if (named.len != 0) named[named.len - 1].span else args[args.len - 1].span) else if (named.len != 0) at = named[0].span.join(named[named.len - 1].span);
+            const message = try self.diags.fmt("missing required parameter `{s}`", .{param.name});
+            try self.err("check.named-arg", message, at, message);
+        }
+        try self.facts.call_plans.put(self.arena, e.id, plan);
         return info.ret;
     }
 
@@ -1945,9 +2292,25 @@ fn scalarNamed(t: *const ast.TypeExpr) ?Type {
 }
 
 /// Whether a module's top-level statement only declares.
+/// Whether a default is constant data zxsh can evaluate at each use:
+/// literals and lists and records of them.
+fn constantShaped(e: *const ast.Expr) bool {
+    return switch (e.kind) {
+        .int, .string, .boolean, .null => true,
+        .unary => |u| constantShaped(u.operand),
+        .list => |items| for (items) |item| {
+            if (!constantShaped(item)) break false;
+        } else true,
+        .record => |fields| for (fields) |f| {
+            if (!constantShaped(f.value)) break false;
+        } else true,
+        else => false,
+    };
+}
+
 fn declarative(stmt: *const ast.Stmt) bool {
     return switch (stmt.kind) {
-        .let, .func, .use => true,
+        .let, .func, .use, .type_decl => true,
         else => false,
     };
 }
@@ -1962,6 +2325,15 @@ fn docAbove(text: []const u8, offset: u32, file_start: u32) bool {
     while (above_start > file_start and text[above_start - 1] != '\n') above_start -= 1;
     const above = std.mem.trim(u8, text[above_start..above_end], " \t\r");
     return std.mem.startsWith(u8, above, "##") and !std.mem.startsWith(u8, above, "##!");
+}
+
+/// Whether one value could fill fields of both types, which makes passing
+/// them by position ambiguous: equal types, `T` and `T?`, two lists, two
+/// records.
+fn shareable(view: types.View, a: Type, b: Type) bool {
+    if (view.present(a) == view.present(b)) return true;
+    if (view.isList(a) and view.isList(b)) return true;
+    return view.isRecord(a) and view.isRecord(b);
 }
 
 fn sameFieldNames(view: types.View, a: Type, b: Type) bool {

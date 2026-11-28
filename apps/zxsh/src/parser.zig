@@ -154,6 +154,7 @@ const Parser = struct {
             .rbrace => if (in_block) return,
             else => {},
         }
+        if (self.isIdent("unless") or self.isIdent("when")) return self.unsupported(self.tok.span, "statement modifiers");
         try self.diags.add(.{
             .code = "parse.expected-terminator",
             .message = "expected statement terminator",
@@ -209,6 +210,7 @@ const Parser = struct {
             if (eqlAny(word, &.{ "pure", "proc" })) return self.parseFunc(word);
             if (std.mem.eql(u8, word, "test") and self.nextIsIdent()) return self.parseTest();
             if (std.mem.eql(u8, word, "use") and self.nextIsIdent()) return self.parseUse();
+            if (std.mem.eql(u8, word, "type") and self.nextIsIdent()) return self.parseTypeDecl();
             if (std.mem.eql(u8, word, "export") and self.nextIsIdent()) return self.parseExport();
             if (std.mem.eql(u8, word, "if")) return self.parseIf();
             if (std.mem.eql(u8, word, "while")) return self.parseWhile();
@@ -308,9 +310,19 @@ const Parser = struct {
     fn parseType(self: *Parser) Error!*ast.TypeExpr {
         if (self.tok.tag != .ident) return self.fail("parse.expected-ident", "expected type name", self.tok.span, "expected type name");
         const span = self.tok.span;
+        if (eqlAny(self.text(span), &.{ "proc", "pure", "stream" })) return self.unsupported(span, "callable types");
         self.advance();
+        var module: ?[]const u8 = null;
+        var name_span = span;
+        if (self.tok.tag == .dot and self.tok.span.start == span.end) {
+            self.advance();
+            if (self.tok.tag != .ident) return self.fail("parse.expected-ident", "expected type name", self.tok.span, "expected type name");
+            module = self.text(span);
+            name_span = self.tok.span;
+            self.advance();
+        }
         var args: std.ArrayList(*ast.TypeExpr) = .empty;
-        var end = span;
+        var end = name_span;
         if (self.tok.tag == .lbracket) {
             self.advance();
             while (true) {
@@ -331,7 +343,7 @@ const Parser = struct {
             self.advance();
         }
         const t = try self.arena.create(ast.TypeExpr);
-        t.* = .{ .name = self.text(span), .span = span.join(end), .args = try args.toOwnedSlice(self.arena), .optional = optional };
+        t.* = .{ .name = self.text(name_span), .span = span.join(end), .args = try args.toOwnedSlice(self.arena), .optional = optional, .module = module };
         return t;
     }
 
@@ -345,6 +357,7 @@ const Parser = struct {
         self.advance();
         _ = try self.expect(.lparen, "`(`");
         var params: std.ArrayList(ast.Param) = .empty;
+        self.skipNewlines();
         while (self.tok.tag != .rparen) {
             if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this parameter form");
             const pspan = self.tok.span;
@@ -352,10 +365,16 @@ const Parser = struct {
             if (self.tok.tag != .colon) return self.unsupported(pspan, "a parameter without a type");
             self.advance();
             const ty = try self.parseType();
-            if (self.tok.tag == .eq) return self.unsupported(self.tok.span, "default parameter values");
-            try params.append(self.arena, .{ .name = self.text(pspan), .span = pspan, .ty = ty });
+            var default: ?*ast.Expr = null;
+            if (self.tok.tag == .eq) {
+                self.advance();
+                default = try self.parseExpr();
+            }
+            try params.append(self.arena, .{ .name = self.text(pspan), .span = pspan, .ty = ty, .default = default });
+            self.skipNewlines();
             if (self.tok.tag == .comma) {
                 self.advance();
+                self.skipNewlines();
                 continue;
             }
             if (self.tok.tag != .rparen) return self.expectedExpression();
@@ -424,7 +443,7 @@ const Parser = struct {
         const start = self.tok.span;
         self.advance();
         const word = self.text(self.tok.span);
-        if (!eqlAny(word, &.{ "proc", "pure", "const", "let" })) {
+        if (!eqlAny(word, &.{ "proc", "pure", "const", "let", "type" })) {
             const what = try self.diags.fmt("`export {s}`", .{word});
             return self.unsupported(start.join(self.tok.span), what);
         }
@@ -432,11 +451,63 @@ const Parser = struct {
         switch (stmt.kind) {
             .func => |f| f.exported = true,
             .let => |*l| l.exported = true,
+            .type_decl => |*t| t.exported = true,
             else => unreachable,
         }
         stmt.span = start.join(stmt.span);
         if (stmt.kind == .func) stmt.kind.func.span = stmt.span;
         return stmt;
+    }
+
+    /// `type Name = T`, where `T` may be a record schema
+    /// `{field: T = default, ...}`.
+    fn parseTypeDecl(self: *Parser) Error!*ast.Stmt {
+        const start = self.tok.span;
+        self.advance();
+        const name_span = self.tok.span;
+        self.advance();
+        if (self.tok.tag == .lbracket) return self.unsupported(self.tok.span, "generic types");
+        _ = try self.expect(.eq, "`=`");
+        const value = if (self.tok.tag == .lbrace) try self.parseSchema() else try self.parseType();
+        if (self.tok.tag == .ident) return self.unsupported(self.tok.span, "validated types");
+        return self.newStmt(start.join(value.span), .{ .type_decl = .{ .name = self.text(name_span), .name_span = name_span, .value = value } });
+    }
+
+    fn parseSchema(self: *Parser) Error!*ast.TypeExpr {
+        const open = self.tok.span;
+        self.advance();
+        const saved_depth = self.bracket_depth;
+        defer self.bracket_depth = saved_depth;
+        self.bracket_depth += 1;
+        self.skipNewlines();
+        var fields: std.ArrayList(ast.SchemaField) = .empty;
+        while (self.tok.tag != .rbrace) {
+            if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this schema field");
+            const name_span = self.tok.span;
+            self.advance();
+            if (self.tok.tag != .colon) return self.unsupported(name_span, "this schema field");
+            self.advance();
+            const ty = try self.parseType();
+            var default: ?*ast.Expr = null;
+            if (self.tok.tag == .eq) {
+                self.advance();
+                default = try self.parseExpr();
+            }
+            try fields.append(self.arena, .{ .name = self.text(name_span), .span = name_span, .ty = ty, .default = default });
+            self.skipNewlines();
+            if (self.tok.tag == .comma) {
+                self.advance();
+                self.skipNewlines();
+                continue;
+            }
+            if (self.tok.tag != .rbrace) return self.fail("parse.expected-token", "expected `}`", self.tok.span, "expected `}`");
+        }
+        const close = self.tok.span;
+        self.bracket_depth = saved_depth;
+        self.advance();
+        const t = try self.arena.create(ast.TypeExpr);
+        t.* = .{ .name = "", .span = open.join(close), .args = &.{}, .record = try fields.toOwnedSlice(self.arena) };
+        return t;
     }
 
     /// `test NAME [effects] { |ctx| ... }`
@@ -785,7 +856,7 @@ const Parser = struct {
         const t = self.source.text[0..self.lex.limit];
         const start = pos.*;
         if (start + 1 < t.len and t[start + 1] == '{') {
-            const close = matchBrace(t, start + 1) orelse
+            const close = matchBrace(t, start + 1, true) orelse
                 return self.fail("parse.expected-token", "expected `}`", .{ .start = start, .end = start + 2 }, "expected `}`");
             const e = try self.parseEmbedded(start + 2, close, false);
             pos.* = close + 1;
@@ -1072,12 +1143,13 @@ const Parser = struct {
                         if (self.tok.tag == .lbrace) return self.unsupported(self.tok.span, "a block after a field");
                         continue;
                     }
-                    const args, const close = try self.parseArgs(name_span);
-                    e = try self.newExpr(e.span.join(close), .{ .method = .{
+                    const args = try self.parseArgs(name_span);
+                    e = try self.newExpr(e.span.join(args.close), .{ .method = .{
                         .receiver = e,
                         .name = self.text(name_span),
                         .name_span = name_span,
-                        .args = args,
+                        .args = args.positional,
+                        .named = args.named,
                     } });
                 },
                 .question => {
@@ -1153,6 +1225,7 @@ const Parser = struct {
             if (self.tok.tag == .dotdot) return self.unsupported(self.tok.span, "list splicing");
             try items.append(self.arena, try self.parseExpr());
             self.skipNewlines();
+            if (self.isIdent("for")) return self.unsupported(self.tok.span, "comprehensions");
             if (self.tok.tag == .comma) {
                 self.advance();
                 self.skipNewlines();
@@ -1204,6 +1277,7 @@ const Parser = struct {
             .slash => return self.barePath(t.span.start),
             .dot, .dotdot => {
                 if (t.span.end < self.source.text.len and self.source.text[t.span.end] == '/') return self.barePath(t.span.start);
+                if (t.tag == .dot and t.span.end < self.source.text.len and std.ascii.isAlphabetic(self.source.text[t.span.end])) return self.unsupported(t.span, "target-typed variants");
                 return self.expectedExpression();
             },
             .lparen => {
@@ -1266,31 +1340,54 @@ const Parser = struct {
     }
 
     fn parseCall(self: *Parser, callee_span: Span) Error!*ast.Expr {
-        const args, const close = try self.parseArgs(callee_span);
-        return self.newExpr(callee_span.join(close), .{ .call = .{
+        const args = try self.parseArgs(callee_span);
+        return self.newExpr(callee_span.join(args.close), .{ .call = .{
             .callee = self.text(callee_span),
             .callee_span = callee_span,
-            .args = args,
+            .args = args.positional,
+            .named = args.named,
         } });
     }
 
     /// A parenthesized argument list starting at the current `(`, and the
     /// span of its `)`.
-    fn parseArgs(self: *Parser, at: Span) Error!struct { []const *ast.Expr, Span } {
+    const Args = struct {
+        positional: []const *ast.Expr,
+        named: []const ast.NamedArg,
+        close: Span,
+    };
+
+    /// Positional arguments, then named ones (`name: value`, or the pun
+    /// `name:`).
+    fn parseArgs(self: *Parser, at: Span) Error!Args {
         try self.enter(at);
         defer self.leave();
         self.advance();
         self.bracket_depth += 1;
         self.skipNewlines();
         var args: std.ArrayList(*ast.Expr) = .empty;
+        var named: std.ArrayList(ast.NamedArg) = .empty;
         while (self.tok.tag != .rparen) {
-            if (self.tok.tag == .ident) {
-                var probe = self.lex;
-                if (probe.next().tag == .colon) return self.unsupported(self.tok.span, "named arguments");
+            if (self.tok.tag == .dotdot) return self.unsupported(self.tok.span, "argument spreads");
+            var probe = self.lex;
+            if (self.tok.tag == .ident and probe.next().tag == .colon) {
+                const name_span = self.tok.span;
+                self.advance();
+                self.advance();
+                self.skipNewlines();
+                const value = if (self.tok.tag == .comma or self.tok.tag == .rparen)
+                    try self.newExpr(name_span, .{ .name = self.text(name_span) })
+                else
+                    try self.parseExpr();
+                try named.append(self.arena, .{ .name = self.text(name_span), .name_span = name_span, .value = value, .span = name_span.join(value.span) });
+            } else {
+                if (named.items.len != 0) return self.unsupported(self.tok.span, "a positional argument after a named one");
+                try args.append(self.arena, try self.parseExpr());
             }
-            try args.append(self.arena, try self.parseExpr());
+            self.skipNewlines();
             if (self.tok.tag == .comma) {
                 self.advance();
+                self.skipNewlines();
                 continue;
             }
             if (self.tok.tag != .rparen) {
@@ -1301,7 +1398,7 @@ const Parser = struct {
         self.bracket_depth -= 1;
         const close = self.tok.span;
         self.advance();
-        return .{ try args.toOwnedSlice(self.arena), close };
+        return .{ .positional = try args.toOwnedSlice(self.arena), .named = try named.toOwnedSlice(self.arena), .close = close };
     }
 
     fn parseIfExpr(self: *Parser) Error!*ast.Expr {
@@ -1399,7 +1496,7 @@ const Parser = struct {
                 try buffer.append(self.arena, '}');
                 i += 2;
             } else if (c == '{') {
-                const close = matchBrace(t, i) orelse return self.unsupported(.{ .start = i, .end = i + 1 }, "this interpolation");
+                const close = matchBrace(t, i, false) orelse return self.unsupported(.{ .start = i, .end = i + 1 }, "this interpolation");
                 if (std.mem.indexOfScalar(u8, t[i + 1 .. close], ':') != null) {
                     return self.unsupported(.{ .start = i, .end = close + 1 }, "interpolation width specs");
                 }
@@ -1423,7 +1520,7 @@ const Parser = struct {
 };
 
 const unsupported_heads = [_][]const u8{
-    "type",   "enum",  "match",   "loop",  "defer",  "errdefer", "try",
+    "enum",  "match",   "loop",  "defer",  "errdefer", "try",
     "with",   "within", "stream", "cli",   "spawn",   "wait",  "yield",  "fail",
     "retry",  "unless", "until",  "every", "backoff", "atomically", "cd", "env", "tempdir",
     "without", "ctx", "on", "nominal",
@@ -1471,10 +1568,18 @@ fn startsTypedArgument(t: []const u8, at: u32) bool {
     return i < t.len and t[i] == '(';
 }
 
-fn matchBrace(t: []const u8, open: u32) ?u32 {
+/// The `}` closing the `{` at `open`, skipping strings. A command word's
+/// `${...}` may span lines and hold comments; a display string's `{...}`
+/// may not.
+fn matchBrace(t: []const u8, open: u32, multiline: bool) ?u32 {
     var depth: u32 = 0;
     var i = open;
     while (i < t.len) : (i += 1) {
+        if (multiline and t[i] == '#') {
+            while (i < t.len and t[i] != '\n') i += 1;
+            continue;
+        }
+        if (multiline and t[i] == '\n') continue;
         switch (t[i]) {
             '{' => depth += 1,
             '}' => {

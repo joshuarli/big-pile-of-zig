@@ -100,6 +100,7 @@ xsh/tests/fixtures/runtime/list-append-scaling@1024	xsh:tests/fixtures/runtime/l
 xsh/tests/fixtures/runtime/list-append-scaling@zero	xsh:tests/fixtures/runtime/list-append-scaling.xsh	[]	{"XSH_LIST_APPEND_SIZE": "0"}
 xsh/tests/fixtures/runtime/list-append-scaling@not-an-int	xsh:tests/fixtures/runtime/list-append-scaling.xsh	[]	{"XSH_LIST_APPEND_SIZE": "12x"}
 xsh/tests/fixtures/runtime/list-append-scaling@padded	xsh:tests/fixtures/runtime/list-append-scaling.xsh	[]	{"XSH_LIST_APPEND_SIZE": " +5 "}
+xsh/tests/fixtures/syntax/valid/named-argument-forwarding	xsh:tests/fixtures/syntax/valid/named-argument-forwarding.xsh	[]
 local/list-values	local:cases/list-values.xsh	[]
 local/list-global	local:cases/list-global.xsh	[]
 local/effects-violations	local:cases/effects-violations.xsh	[]
@@ -131,3 +132,6 @@ local/modules-rejected	local:cases/modules/modules-rejected.xsh	[]
 local/modules-cycle	local:cases/modules/modules-cycle.xsh	[]
 local/string-literals	local:cases/string-literals.xsh	[]
 local/string-block-margin	local:cases/string-block-margin.xsh	[]
+local/type-schemas	local:cases/type-schemas.xsh	[]
+local/type-rejected	local:cases/type-rejected.xsh	[]
+local/modules-types	local:cases/modules/modules-types.xsh	[]

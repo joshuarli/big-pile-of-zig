@@ -9,6 +9,26 @@ pub const TypeExpr = struct {
     args: []const *TypeExpr,
     /// Written `T?`.
     optional: bool = false,
+    /// `alias.Name`: a type an imported module exports.
+    module: ?[]const u8 = null,
+    /// `{name: T = default, ...}`, written only as a `type` declaration's
+    /// value.
+    record: ?[]const SchemaField = null,
+};
+
+pub const SchemaField = struct {
+    name: []const u8,
+    span: Span,
+    ty: *TypeExpr,
+    default: ?*Expr,
+};
+
+/// `name: value`, or the pun `name:` for `name: name`.
+pub const NamedArg = struct {
+    name: []const u8,
+    name_span: Span,
+    value: *Expr,
+    span: Span,
 };
 
 pub const UnaryOp = enum { neg, not };
@@ -102,13 +122,13 @@ pub const Expr = struct {
         name: []const u8,
         unary: struct { op: UnaryOp, operand: *Expr },
         binary: struct { op: BinaryOp, op_span: Span, lhs: *Expr, rhs: *Expr },
-        call: struct { callee: []const u8, callee_span: Span, args: []const *Expr },
+        call: struct { callee: []const u8, callee_span: Span, args: []const *Expr, named: []const NamedArg = &.{} },
         if_expr: struct { cond: *Expr, then: *Block, otherwise: *Block },
         paren: *Expr,
         list: []const *Expr,
         /// `receiver.name(args)`: a method, or a module function when the
         /// receiver names a standard module.
-        method: struct { receiver: *Expr, name: []const u8, name_span: Span, args: []const *Expr },
+        method: struct { receiver: *Expr, name: []const u8, name_span: Span, args: []const *Expr, named: []const NamedArg = &.{} },
         /// Postfix `?`.
         @"try": *Expr,
         index: struct { target: *Expr, index: *Expr },
@@ -156,6 +176,7 @@ pub const Param = struct {
     name: []const u8,
     span: Span,
     ty: *TypeExpr,
+    default: ?*Expr = null,
 };
 
 /// A `test` is a declaration the test runner calls with its context; a
@@ -221,6 +242,7 @@ pub const Stmt = struct {
         func: *Func,
         /// `use a.b` or `use a.b as alias`.
         use: struct { segments: []const []const u8, alias: []const u8 },
+        type_decl: struct { name: []const u8, name_span: Span, value: *TypeExpr, exported: bool = false },
         @"break",
         @"continue",
     };

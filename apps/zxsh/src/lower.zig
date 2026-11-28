@@ -18,7 +18,7 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
     var top: std.ArrayList(*const ast.Stmt) = .empty;
     for (order) |mi| {
         for (modules[mi].program.stmts) |stmt| {
-            if (stmt.kind != .func and stmt.kind != .use) try top.append(arena, stmt);
+            if (stmt.kind != .func and stmt.kind != .use and stmt.kind != .type_decl) try top.append(arena, stmt);
         }
     }
     const entry = modules[0].program.stmts;
@@ -201,13 +201,36 @@ const Lowerer = struct {
         return index;
     }
 
-    fn callFunc(self: *Lowerer, e: *const ast.Expr, call_args: []const *ast.Expr) Error!u32 {
-        var args: std.ArrayList(u32) = .empty;
-        for (call_args) |arg| try args.append(self.arena, try self.expr(arg));
+    /// Evaluates the written arguments in source order, then lays them out
+    /// as `plan` says, evaluating defaults where it names them.
+    fn arguments(self: *Lowerer, positional: []const *ast.Expr, named: []const ast.NamedArg, plan: ?[]const check.ArgSource) Error![]const u32 {
+        const given = try self.arena.alloc(u32, positional.len);
+        for (positional, given) |arg, *slot| slot.* = try self.expr(arg);
+        const by_name = try self.arena.alloc(u32, named.len);
+        for (named, by_name) |arg, *slot| slot.* = try self.expr(arg.value);
+        const sources = plan orelse return given;
+        const out = try self.arena.alloc(u32, sources.len);
+        for (sources, out) |source, *slot| slot.* = switch (source) {
+            .positional => |i| given[i],
+            .named => |k| by_name[k],
+            .default => |default| try self.expr(default),
+        };
+        return out;
+    }
+
+    fn construct(self: *Lowerer, e: *const ast.Expr, positional: []const *ast.Expr, named: []const ast.NamedArg) Error!u32 {
+        const values = try self.arguments(positional, named, self.facts.constructs.get(e.id).?);
+        const dst = try self.temp(self.typeOf(e));
+        try self.emit(.{ .op = .record_new, .a = dst, .b = try self.list(values) });
+        return dst;
+    }
+
+    fn callFunc(self: *Lowerer, e: *const ast.Expr, call_args: []const *ast.Expr, named: []const ast.NamedArg) Error!u32 {
+        const args = try self.arguments(call_args, named, self.facts.call_plans.get(e.id));
         const index = self.facts.calls[e.id];
         const ret = irType(self.facts.funcs[index].ret);
         const dst = if (ret == .unit) ir.none else try self.temp(ret);
-        try self.emit(.{ .op = .call, .a = dst, .b = index + 1, .c = try self.list(args.items), .span = try self.span(e.span) });
+        try self.emit(.{ .op = .call, .a = dst, .b = index + 1, .c = try self.list(args), .span = try self.span(e.span) });
         return dst;
     }
 
@@ -415,7 +438,7 @@ const Lowerer = struct {
                 try self.block(g.otherwise);
                 self.body.items[branch].b = self.here();
             },
-            .func, .use => {},
+            .func, .use, .type_decl => {},
             .@"break" => {
                 const loop = &self.loops.items[self.loops.items.len - 1];
                 try loop.breaks.append(self.arena, self.here());
@@ -582,7 +605,10 @@ const Lowerer = struct {
                 }
             },
             .binary => |b| return self.binary(e, b),
-            .call => |call| return self.callFunc(e, call.args),
+            .call => |call| {
+                if (self.facts.builtins[e.id] == .construct) return self.construct(e, call.args, call.named);
+                return self.callFunc(e, call.args, call.named);
+            },
             .index => |x| {
                 const target = try self.expr(x.target);
                 const index = try self.expr(x.index);
@@ -630,7 +656,8 @@ const Lowerer = struct {
             },
             .method => |m| {
                 if (self.facts.builtins[e.id] == .test_skip or self.facts.builtins[e.id] == .test_fail) return self.testStop(e, m);
-                if (self.facts.builtins[e.id] == .module_call) return self.callFunc(e, m.args);
+                if (self.facts.builtins[e.id] == .module_call) return self.callFunc(e, m.args, m.named);
+                if (self.facts.builtins[e.id] == .construct) return self.construct(e, m.args, m.named);
                 // Only `len` is a method outside `?`; the checker refused
                 // every other form.
                 const receiver = try self.expr(m.receiver);
@@ -659,7 +686,7 @@ const Lowerer = struct {
                         try self.emit(.{ .op = .env_int, .a = dst, .b = name, .c = fallback, .span = spans });
                     },
                     .test_skip, .test_fail => return self.testStop(inner, m),
-                    .none, .list_len, .module_call, .module_member => unreachable,
+                    .none, .list_len, .module_call, .module_member, .construct => unreachable,
                 }
                 return dst;
             },
