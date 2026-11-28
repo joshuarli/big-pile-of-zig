@@ -8,10 +8,7 @@ The reference `zxsh` is compared with, on the host it is developed on: macOS
 | Run | Revision | Result |
 | --- | --- | --- |
 | Native suite, `xsht test --events-jsonl` | `abfcce22b1770814e60c861ff72731b22055f8b1` (the target) | 15,675 selected: 14,358 passed, 1,317 skipped with named limitations, none failed or timed out (`macos-arm64.json`; per test in `../inventory/tests.tsv`) |
-| `cargo dev test macos --ci` | `ebf12873d48a26726f58737c737beb63b3765f89` | Every Rust lane passed: integration 281, lib 3,140, `xsht` integration 167, `core_compat_extra` 52, soundness 18 and the smaller suites |
-
-The commits after `ebf12873` change only native `.xsh` tests, which the
-first run covers.
+| `cargo dev test macos --ci` | `abfcce22b1770814e60c861ff72731b22055f8b1` (the target) | Exit 0. Every Rust lane passed: integration 281, lib 3,140, `xsht` integration 167, `core_compat_extra` 52, soundness 18 and the smaller suites; its native suite passed 14,358 with 1,317 skipped and none failed |
 
 ## What the target fixed
 

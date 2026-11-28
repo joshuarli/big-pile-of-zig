@@ -11,10 +11,10 @@ usage: zxsh-parity.py --candidate ZXSH [--reference XSH] [--case ID ...]
        zxsh-parity.py --sweep --candidate ZXSH [--reference XSH]
        zxsh-parity.py --self-test [--reference XSH]
 
---sweep runs every .xsh file under the sweep roots at the target. Each must
-either match Rust XSH or be refused by zxsh before running, with
-zxsh.unsupported, exit status 2 and no effects; anything else is a
-divergence and fails the sweep. Every xsh: case in the selection must match.
+--sweep runs every .xsh file under the sweep roots at the target, with a
+60 s watchdog. Each must either match Rust XSH or be refused by zxsh before
+running, with zxsh.unsupported, exit status 2 and no effects, while Rust XSH
+itself finishes cleanly; anything else is a divergence and fails the sweep. Every xsh: case in the selection must match.
 
 Without --reference, Rust XSH is built in a worktree at the compatibility
 target from apps/zxsh/compat/pins.json. --self-test runs negative controls:
@@ -50,6 +50,8 @@ SCRATCH = ROOT / '.work' / 'tmp' / 'zxsh-parity'
 XSH_REPO = Path(os.environ.get('XSH_REPO', Path.home() / 'repos' / 'laputa-systems' / 'xsh'))
 OUTPUT_LIMIT = 4 * 1024 * 1024
 DEFAULT_TIMEOUT = 20.0
+# Some swept scripts deliberately run for half a minute (`run sleep 30`).
+SWEEP_TIMEOUT = 60.0
 SYSTEM_PATH = '/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin'
 SWEEP_ROOTS = (
     'docs/snippets',
@@ -290,9 +292,7 @@ def sweep(reference: Path, candidate: Path, target: str, run_dir: Path, timeout:
         differences = compare(ref, cand)
         if not differences:
             verdicts[path] = 'match'
-        elif refused_unsupported(cand):
-            # A refusal before running is unsupported whatever the reference
-            # does, including a reference that outlives the watchdog.
+        elif refused_unsupported(cand) and not ref.problems:
             verdicts[path] = 'unsupported'
         else:
             verdicts[path] = 'divergent'
@@ -406,7 +406,7 @@ def main() -> int:
             die('--candidate is required')
         cases = load_selection(options.selection)
         if options.sweep:
-            return sweep(reference, options.candidate.resolve(), target, run_dir, options.timeout, cases)
+            return sweep(reference, options.candidate.resolve(), target, run_dir, max(options.timeout, SWEEP_TIMEOUT), cases)
         if options.case:
             wanted = set(options.case)
             unknown = wanted - {c.case_id for c in cases}

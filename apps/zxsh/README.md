@@ -96,3 +96,11 @@ unsupported, not unresolved.
 
 The selection holds unchanged XSH files at the target that are inside the
 subset, and the authored witnesses under `parity/cases/`.
+
+The runner is portable. On Linux arm64, in XSH's pinned test image
+(`oci.17166969.xyz/xsh/test`, `dev/images.lock` at the target), with XSH
+built for `aarch64-unknown-linux-musl` and zxsh cross-compiled with
+`-Dtarget=aarch64-linux-musl`, it gives the same results: every control
+verdict, 68 of 68 cases, and a sweep with 52 matches, 493 refusals and no
+divergence. Pass both binaries with `--reference` and `--candidate`, and
+`XSH_REPO` pointing at an XSH clone that has the target.
