@@ -118,6 +118,7 @@ pub const BinaryOp = enum {
 pub const FPart = union(enum) {
     text: []const u8,
     expr: *Expr,
+    dollar_name: struct { name: []const u8, span: Span },
 };
 
 pub const Expr = struct {

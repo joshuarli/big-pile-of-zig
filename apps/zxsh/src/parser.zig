@@ -1802,7 +1802,20 @@ const Parser = struct {
                 try self.diags.add(.{ .code = "parse.fmt-lone-brace", .message = "unmatched `}` in f-string", .span = .{ .start = i, .end = i + 1 }, .label = "a literal brace is written `}}`", .help = "write `}}` -> }}" });
                 return error.Reported;
             } else if (c == '$') {
-                return self.unsupported(.{ .start = i, .end = i + 1 }, "`$` in a display string");
+                if (i + 1 < end and t[i + 1] == '{' and !(i + 2 < end and t[i + 2] == '{')) {
+                    try self.diags.add(.{ .code = "parse.fmt-dollar-interpolation", .message = "f-strings interpolate with `{expr}`, not `${expr}`", .span = .{ .start = i, .end = i + 2 }, .label = "`${` is command-word interpolation", .note = "a literal `$` before a brace is written `${{`", .help = "write `{` -> {" });
+                    return error.Reported;
+                }
+                if (i + 1 < end and (std.ascii.isAlphabetic(t[i + 1]) or t[i + 1] == '_')) {
+                    const start = i;
+                    i += 2;
+                    while (i < end and (std.ascii.isAlphanumeric(t[i]) or t[i] == '_')) i += 1;
+                    if (buffer.items.len != 0) try parts.append(self.arena, .{ .text = try buffer.toOwnedSlice(self.arena) });
+                    try parts.append(self.arena, .{ .dollar_name = .{ .name = t[start + 1 .. i], .span = .{ .start = start, .end = i } } });
+                } else {
+                    try buffer.append(self.arena, '$');
+                    i += 1;
+                }
             } else if (c == '\\') {
                 const stop = escapeEnd(t, i, end);
                 try self.decodeString(&buffer, .{ .start = i, .end = stop });
@@ -1889,11 +1902,11 @@ fn matchBrace(t: []const u8, open: u32, multiline: bool) ?u32 {
                 if (depth == 0) return i;
             },
             '"' => {
-                i += 1;
-                while (i < t.len and t[i] != '"') : (i += 1) {
-                    if (t[i] == '\\') i += 1;
-                    if (t[i] == '\n') return null;
-                }
+                const prefixed = i > 0 and t[i - 1] == 'f' and (i == 1 or !(std.ascii.isAlphanumeric(t[i - 2]) or t[i - 2] == '_'));
+                var scan = lexer.Lexer.init(t, if (prefixed) i - 1 else i, @intCast(t.len));
+                const token = scan.next();
+                if (token.tag == .invalid or token.tag == .eof) return null;
+                i = token.span.end - 1;
             },
             '\n' => return null,
             else => {},

@@ -339,3 +339,7 @@ local/bpoz121-call-spread-module	local:cases/modules/bpoz121-call-spread-module.
 local/bpoz121-call-spread-effect	local:cases/bpoz121-call-spread-effect.xsh	[]
 local/bpoz121-main-spread	local:cases/bpoz121-main-spread.xsh	["one", "two"]
 local/bpoz121-main-spread-arity	local:cases/bpoz121-main-spread.xsh	["one"]
+local/bpoz121-fstring-dollar	local:cases/bpoz121-fstring-dollar.xsh	[]
+local/bpoz121-fstring-dollar-name	local:cases/bpoz121-fstring-dollar-name.xsh	[]
+local/bpoz121-fstring-dollar-brace	local:cases/bpoz121-fstring-dollar-brace.xsh	[]
+local/bpoz121-fstring-nested-multiline	local:cases/bpoz121-fstring-nested-multiline.xsh	[]

@@ -923,7 +923,7 @@ const Checker = struct {
             .is_type => |x| self.callsProc(x.value),
             .fstring, .fpath => |parts| for (parts) |part| switch (part) {
                 .expr => |inner| if (self.callsProc(inner)) break true,
-                .text => {},
+                .text, .dollar_name => {},
             } else false,
             // A conservative answer for blocks: they may call one.
             .if_expr => true,
@@ -1955,6 +1955,16 @@ const Checker = struct {
             .fstring, .fpath => |parts| {
                 for (parts) |part| switch (part) {
                     .text => {},
+                    .dollar_name => |d| if (self.lookup(d.name) != null) {
+                        try self.diags.add(.{
+                            .code = "check.fmt-dollar-name",
+                            .message = try self.diags.fmt("f-strings interpolate with `{{{s}}}`; `${s}` is literal text", .{ d.name, d.name }),
+                            .span = d.span,
+                            .label = try self.diags.fmt("`{s}` is a binding in scope", .{d.name}),
+                            .note = "write `\\$` for a literal dollar sign",
+                            .help = try self.diags.fmt("interpolate with `{{{s}}}` -> {{{s}}}", .{ d.name, d.name }),
+                        });
+                    },
                     .expr => |inner| {
                         const ty = try self.checkExpr(inner);
                         if (ty != .poison and !ty.isDisplayable()) try self.displayConversion(inner.span, ty, "fmt string");

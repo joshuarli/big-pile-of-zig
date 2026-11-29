@@ -921,6 +921,7 @@ const Lowerer = struct {
                 for (parts) |part| {
                     const piece = switch (part) {
                         .text => |t| try self.constStr(t),
+                        .dollar_name => |d| try self.constStr(self.source.slice(d.span)),
                         .expr => |inner| try self.displayed(inner),
                     };
                     result = if (result) |acc| blk: {
@@ -936,6 +937,7 @@ const Lowerer = struct {
                 for (parts) |part| {
                     const value = switch (part) {
                         .text => |t| try self.constStr(t),
+                        .dollar_name => |d| try self.constStr(self.source.slice(d.span)),
                         .expr => |inner| if (self.typeOf(inner) == .path) try self.expr(inner) else try self.displayed(inner),
                     };
                     try operands.append(self.arena, value);
