@@ -897,6 +897,17 @@ test "the verifier rejects invalid UTF-8 in a string constant" {
     try expectRejected(arena, p, "bad UTF-8 string");
 }
 
+test "the verifier rejects unsigned list checks on other item types" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "let text = [\"x\"]\nlet numbers: List[UInt] = [1]\n");
+    var m = try Mutable.init(arena, p);
+    const check = m.find(0, .require_uint_list);
+    m.code[check].b = m.code[m.find(0, .list_new)].a;
+    try expectRejected(arena, m.program(), "bad require_uint_list");
+}
+
 test "ignored Results report the reference diagnostic" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

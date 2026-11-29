@@ -176,7 +176,7 @@ const Lowerer = struct {
                     .uint, .duration => |n| try std.fmt.allocPrint(self.arena, "{d}", .{n}),
                     .boolean => |b| if (b) "true" else "false",
                     .str, .path => |s| s,
-                    .enum_value, .regex => unreachable,
+                    .enum_value, .regex, .uint_list => unreachable,
                     .null => "null",
                 };
             }
@@ -191,7 +191,7 @@ const Lowerer = struct {
             .boolean => |b| if (b) "true" else "false",
             .str => |s| if (ty == .path) s else try self.cliString(s),
             .path => |s| s,
-            .enum_value, .regex => unreachable,
+            .enum_value, .regex, .uint_list => unreachable,
             .null => "null",
         };
         return self.source.slice(expression.span);
@@ -613,6 +613,18 @@ const Lowerer = struct {
                 .str => |v| self.constStr(v),
                 .path => |v| self.constPath(v),
                 .regex => |v| self.constRegex(v),
+                .uint_list => |v| blk: {
+                    var items: std.ArrayList(u32) = .empty;
+                    for (v.values) |number| {
+                        const slot = try self.temp(.uint);
+                        try self.ints.append(self.arena, @bitCast(number));
+                        try self.emit(.{ .op = .const_unsigned, .a = slot, .b = @intCast(self.ints.items.len - 1) });
+                        try items.append(self.arena, slot);
+                    }
+                    const result = try self.temp(v.ty);
+                    try self.emit(.{ .op = .list_new, .a = result, .b = try self.list(items.items) });
+                    break :blk result;
+                },
             },
         }
     }
@@ -1090,30 +1102,37 @@ const Lowerer = struct {
                 return dst;
             },
             .list => |items| {
+                const source_type = self.facts.uint_list_inputs.get(e.id) orelse self.typeOf(e);
                 var has_spread = false;
                 for (items) |item| if (item.kind == .spread) {
                     has_spread = true;
                     break;
                 };
                 if (has_spread) {
-                    const dst = try self.temp(self.typeOf(e));
+                    const dst = try self.temp(source_type);
                     try self.emit(.{ .op = .list_new, .a = dst, .b = try self.list(&.{}) });
                     for (items) |item| {
                         const piece = if (item.kind == .spread) try self.expr(item.kind.spread) else blk: {
                             const value = try self.expr(item);
-                            const single = try self.temp(self.typeOf(e));
+                            const single = try self.temp(source_type);
                             try self.emit(.{ .op = .list_new, .a = single, .b = try self.list(&.{value}) });
                             break :blk single;
                         };
                         try self.emit(.{ .op = .list_extend, .a = dst, .b = piece });
                     }
-                    return dst;
+                    if (source_type == self.typeOf(e)) return dst;
+                    const checked = try self.temp(self.typeOf(e));
+                    try self.emit(.{ .op = .require_uint_list, .a = checked, .b = dst, .span = try self.span(e.span) });
+                    return checked;
                 }
                 var operands: std.ArrayList(u32) = .empty;
                 for (items) |item| try operands.append(self.arena, try self.expr(item));
-                const dst = try self.temp(self.typeOf(e));
+                const dst = try self.temp(source_type);
                 try self.emit(.{ .op = .list_new, .a = dst, .b = try self.list(operands.items) });
-                return dst;
+                if (source_type == self.typeOf(e)) return dst;
+                const checked = try self.temp(self.typeOf(e));
+                try self.emit(.{ .op = .require_uint_list, .a = checked, .b = dst, .span = try self.span(e.span) });
+                return checked;
             },
             .spread => unreachable,
             .method => |m| {

@@ -217,6 +217,7 @@ const Frame = struct {
 const Failure = union(enum) {
     arithmetic: struct { kind: enum { division_by_zero, overflow, duration_overflow, duration_underflow, duration_negative_factor, duration_divisor, duration_quotient }, span: u32 },
     uint_conversion: struct { span: u32, mode: u32 },
+    uint_list: struct { span: u32 },
     exit_status: struct { code: []const u8, span: u32 },
     type_error: struct { message: u32, span: u32 },
     nul_path: struct { span: u32 },
@@ -807,6 +808,10 @@ const Machine = struct {
                 .require_uint => {
                     if (s[inst.b].int < 0) return self.fail(.{ .uint_conversion = .{ .span = if (inst.c == ir.none) frame.call_span else inst.span, .mode = inst.c } });
                     s[inst.a] = s[inst.b];
+                },
+                .require_uint_list => {
+                    for (s[inst.b].list.items.items) |value| if (value.int < 0) return self.fail(.{ .uint_list = .{ .span = inst.span } });
+                    self.store(&s[inst.a], share(s[inst.b]));
                 },
                 .const_str => {
                     const text: Str = .{ .bytes = self.p.strings[inst.b], .obj = null };
@@ -1415,6 +1420,12 @@ const Machine = struct {
             },
             .uint_conversion => |u| {
                 const message = if (u.mode == 0) "expected UInt, found Int" else if (u.mode == 1) "assignment violates UInt constraint in UInt" else if (u.mode == ir.none) "return violates UInt constraint in UInt" else self.p.strings[u.mode - 2];
+                try diag.render(w, source, .{ .code = "runtime.error", .message = message, .span = self.p.spans[u.span], .label = "" });
+                try w.print("err: type-error: {s}\n", .{message});
+                span = u.span;
+            },
+            .uint_list => |u| {
+                const message = "value violates UInt constraint in List[UInt]";
                 try diag.render(w, source, .{ .code = "runtime.error", .message = message, .span = self.p.spans[u.span], .label = "" });
                 try w.print("err: type-error: {s}\n", .{message});
                 span = u.span;

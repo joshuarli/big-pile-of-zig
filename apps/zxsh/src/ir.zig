@@ -18,6 +18,7 @@ pub const Op = enum(u8) {
     const_float,
     const_unsigned,
     require_uint,
+    require_uint_list,
     result_ok,
     result_fail,
     is_result_fail,

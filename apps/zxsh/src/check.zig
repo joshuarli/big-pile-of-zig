@@ -68,6 +68,7 @@ pub const ConstValue = union(enum) {
     uint: u64,
     duration: u64,
     regex: []const u8,
+    uint_list: struct { ty: Type, values: []const u64 },
     boolean: bool,
     str: []const u8,
     path: []const u8,
@@ -81,6 +82,7 @@ pub const ConstValue = union(enum) {
             .uint => .uint,
             .duration => .duration,
             .regex => .regex,
+            .uint_list => |list| list.ty,
             .boolean => .bool,
             .str => .str,
             .path => .path,
@@ -213,6 +215,7 @@ pub const Facts = struct {
     call_plans: std.AutoHashMapUnmanaged(u32, []const ArgSource) = .empty,
     expanded_calls: std.AutoHashMapUnmanaged(u32, []const *ast.Expr) = .empty,
     main_spreads: std.AutoHashMapUnmanaged(u32, bool) = .empty,
+    uint_list_inputs: std.AutoHashMapUnmanaged(u32, Type) = .empty,
     cli_constants: std.AutoHashMapUnmanaged(u32, ConstValue) = .empty,
     cli_constant_lists: std.AutoHashMapUnmanaged(u32, void) = .empty,
     /// How each constructor call fills its record's fields, in the record
@@ -1688,6 +1691,20 @@ const Checker = struct {
         c.state = .active;
         const expr = c.stmt.kind.let.value;
         var result: ConstResult = result: {
+            if (c.declared) |declared| if (self.isList(declared) and self.itemOf(declared) == .uint and expr.kind == .list) {
+                var values: std.ArrayList(u64) = .empty;
+                for (expr.kind.list) |item| {
+                    const value = try self.constExpr(item, 0);
+                    if (value == .failed) break :result value;
+                    const integer: u64 = switch (value.value) {
+                        .uint => |number| number,
+                        .int => |number| if (number >= 0) @intCast(number) else break :result .{ .failed = .{ .span = item.span, .message = "constant value does not match its expected type" } },
+                        else => break :result .{ .failed = .{ .span = item.span, .message = "constant value does not match its expected type" } },
+                    };
+                    try values.append(self.arena, integer);
+                }
+                break :result .{ .value = .{ .uint_list = .{ .ty = declared, .values = try values.toOwnedSlice(self.arena) } } };
+            };
             if (expr.kind == .variant and c.declared != null) {
                 const ty = self.facts.table.view().present(c.declared.?);
                 if (self.facts.table.desc(ty) == .enumeration) {
@@ -1781,6 +1798,7 @@ const Checker = struct {
                         .uint => |v| v == rhs.uint,
                         .duration => |v| v == rhs.duration,
                         .regex => return outside,
+                        .uint_list => |v| std.mem.eql(u64, v.values, rhs.uint_list.values),
                         .boolean => |v| v == rhs.boolean,
                         .str => |v| std.mem.eql(u8, v, rhs.str),
                         .path => |v| std.mem.eql(u8, v, rhs.path),
@@ -1910,6 +1928,7 @@ const Checker = struct {
     fn checkConstant(self: *Checker, stmt: *const ast.Stmt) error{OutOfMemory}!void {
         const l = stmt.kind.let;
         const declared = self.constants.items[self.const_index.get(stmt).?].declared;
+        if (l.value.kind == .list) self.list_expected = declared;
         if (l.value.kind == .variant) self.variant_expected = declared;
         const ty = try self.checkExpr(l.value);
         if (declared) |want| if (!(want == .uint and ty == .int)) try self.mismatch(l.value.span, want, ty);
@@ -2182,6 +2201,7 @@ const Checker = struct {
         }
         if (expected) |t| if (self.isList(t)) {
             const want = self.itemOf(t);
+            if (want == .uint) try self.facts.uint_list_inputs.put(self.arena, e.id, (try self.listOf(.int)).?);
             for (items) |item| {
                 if (item.kind == .list and self.isList(want)) self.list_expected = want;
                 if (item.kind == .variant) self.variant_expected = want;
@@ -2189,7 +2209,7 @@ const Checker = struct {
                 if (script_argv != null and actual == .path) {
                     try self.unsupported(item.span, script_argv.?);
                 } else {
-                    try self.mismatch(item.span, want, self.pathLiteralAs(item, actual, want));
+                    if (want != .uint or actual != .int) try self.mismatch(item.span, want, self.pathLiteralAs(item, actual, want));
                 }
             }
             return t;
