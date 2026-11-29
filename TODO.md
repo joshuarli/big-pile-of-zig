@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 145
+Next: 147
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -11,6 +11,15 @@ Next: 145
 - **Recommendation:** Match Rust XSH's statement-position `{` disambiguation and block scoping (bindings end at `}`, shadowing, last-expression value if Rust gives one), and shorthand `{name}` record fields. Consumer: tests/xsh/parametric-records.xsh (fewest gaps, most tests, by the closing-set rule); it closes when every test in that file matches. Labels that other tickets own and that this change unmasks are recorded and left to their owners.
 - **Fix with:** reference-parity
 - **Effort:** M
+
+### BPOZ-145 · P1 · Z2: destructuring a refused value cascades unresolved names
+
+- **Area:** XSH campaign Z2
+- **Where:** apps/zxsh/src/check.zig record destructuring
+- **Problem:** When the value of `let {a: p, ..} = r` already failed to check (an unsupported or erroneous initializer), zxsh leaves `p` unbound and reports `check.unresolved-name` at each use. Rust binds the names to an error type and reports only the first error. `let r = undefined_thing(1)\nlet {a: p, ..} = r\nassert p` gives Rust one `check.unresolved-call`; zxsh adds `unresolved name p`. Field access on the same value (`let q = r.a`) does not cascade. This is the `ERR check.unresolved-name` frontier label in parametric-records, stdlib/cli_constants, stdlib/cli_commands_constants, stdlib/test and run-accept-cross-feature (destructuring `test.run_script` results that zxsh refuses).
+- **Recommendation:** Bind every destructured name as poison when the initializer is poison, as BPOZ-143 did for inferred returns; a paired case for the reproduction above and a unit test that the cascade is gone.
+- **Fix with:** reference-parity
+- **Effort:** S
 
 ### BPOZ-11 · P2 · Native crypto technical qualification complete; owner production sign-off pending
 
@@ -173,6 +182,15 @@ Next: 145
 - **Recommendation:** Implement Str.replace with the `with:` named argument as Rust XSH does at the target (probe empty patterns, no match, overlapping and repeated matches first). Then run the file under the frontier and work its unmasked `test:` labels. A label owned by a BPOZ-135 increment other than (8) is out of this slice: stop and report the labels with their frontier rows. Accept when every test id in the file matches its recorded outcome, or at the reported stop. Status 2026-11-29: Str.replace landed (da2f242d). Its test bodies then exposed labels of BPOZ-135 increments 2, 3, 4, 6 and 7 (forward calls, untyped proc parameters, == and - on inferred types, if-let guards, byte_len on an inferred type); resume this slice after those increments land.
 - **Fix with:** reference-parity
 - **Effort:** M
+
+### BPOZ-146 · P2 · Z2: assert in a function without the error effect is accepted
+
+- **Area:** XSH campaign Z2
+- **Where:** apps/zxsh/src/check.zig assert statements and effect checks
+- **Problem:** Rust XSH requires the Error effect for `assert` (docs/SPEC.md: 'Assertions require the ordinary Error permission, including inside deferred actions') and rejects `proc f() [io] {\n  assert true, "m"\n}\nf()` with `err[check.effect-violation]` at 2:3 (message '`?` requires the `error` effect', src/sema/check/types.rs:121 at the pin). zxsh accepts and runs it. Accepting what Rust rejects is a divergence the sweep does not yet see.
+- **Recommendation:** Record Error as a required effect at each assert and report Rust's exact diagnostic, message and span included, for procs and pure functions whose effect list lacks it; paired cases for proc, pure, nested-block and defer positions. Upstream report on the `?` wording: see the ticket once filed.
+- **Fix with:** reference-parity
+- **Effort:** S
 
 ### BPOZ-15 · P3 · Archive-based consumer route with URL and hash is unverified
 
