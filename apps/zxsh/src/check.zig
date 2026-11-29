@@ -3123,10 +3123,6 @@ const Checker = struct {
                 try self.err("check.type-mismatch", "splice item type does not match rest parameter", args[0].span, "splice item type does not match rest parameter");
                 return .poison;
             }
-            if (item != .str and item != .bytes and item != .int and item != .uint and item != .float and item != .bool and item != .duration and item != .path and item != .regex and item != .poison) {
-                try self.unsupported(args[0].span, "this main argument spread");
-                return .poison;
-            }
             for (info.params, info.decl.params) |ty, param| {
                 if ((param.rest and self.isList(ty) and (self.itemOf(ty) == .str or self.itemOf(ty) == item)) or (!param.rest and ty == .str)) continue;
                 try self.unsupported(args[0].span, "this main argument spread");

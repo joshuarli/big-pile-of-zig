@@ -166,6 +166,8 @@ pub const Op = enum(u8) {
     /// exactly that many items: the script's arguments cannot bind to
     /// `proc main`'s fixed parameters.
     main_arity,
+    main_cast_str,
+    main_list_str,
 };
 
 pub const Inst = struct {

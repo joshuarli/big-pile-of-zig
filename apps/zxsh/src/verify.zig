@@ -187,7 +187,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
     const pure = f.kind == .pure;
     if (inst.span != ir.none and inst.span >= p.spans.len) return "span index out of bounds";
     const needs_span = switch (inst.op) {
-        .add, .sub, .mul, .div, .rem, .neg, .inc, .call, .run, .assert, .type_error, .require_uint, .require_uint_list, .exit, .list_get, .load_global, .main_arity, .list_get_try, .env_int, .list_index, .unwrap, .test_script, .path_interpolate, .path_read_text, .path_exists, .path_write, .path_mkdir => true,
+        .add, .sub, .mul, .div, .rem, .neg, .inc, .call, .run, .assert, .type_error, .require_uint, .require_uint_list, .exit, .list_get, .load_global, .main_arity, .main_cast_str, .main_list_str, .list_get_try, .env_int, .list_index, .unwrap, .test_script, .path_interpolate, .path_read_text, .path_exists, .path_write, .path_mkdir => true,
         else => false,
     };
     if (needs_span and inst.span == ir.none) return "a fallible instruction has no span";
@@ -447,6 +447,8 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
             const items = operands(p, inst.b) orelse return "list_new operands out of bounds";
             for (items) |item| if (!s.flows(item, s.item(inst.a))) return "list_new item of the wrong type";
         },
+        .main_cast_str => if (f.kind != .entry or !s.is(inst.a, .str) or s.typeOf(inst.b) == null) return "bad main_cast_str",
+        .main_list_str => if (f.kind != .entry or !s.list(inst.a) or s.item(inst.a) != .str or !s.list(inst.b)) return "bad main_list_str",
         .list_tail => if (!s.list(inst.a) or !s.is(inst.b, s.typeOf(inst.a).?)) return "bad list_tail",
         .cli_value, .cli_present => {
             const params = p.cli orelse return "cli instruction without an entry";
@@ -537,7 +539,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[8]u32) []const u32 {
             buffer[1] = inst.c;
             break :blk buffer[0..2];
         },
-        .sqlite_close, .is_result_fail, .result_unwrap, .result_value, .copy, .require_uint, .require_uint_list, .neg, .not, .display, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .path_mkdir, .inc, .list_extend_global, .is_null, .unwrap, .field_get, .is_type, .list_tail => blk: {
+        .sqlite_close, .is_result_fail, .result_unwrap, .result_value, .copy, .require_uint, .require_uint_list, .neg, .not, .display, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .path_mkdir, .inc, .list_extend_global, .is_null, .unwrap, .field_get, .is_type, .list_tail, .main_cast_str, .main_list_str => blk: {
             buffer[0] = inst.b;
             break :blk buffer[0..1];
         },
@@ -615,7 +617,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[8]u32) []const u32 {
 
 fn writes(inst: ir.Inst) ?u32 {
     return switch (inst.op) {
-        .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .result_ok, .result_fail, .result_unwrap, .result_value, .const_int, .const_float, .const_unsigned, .require_uint, .require_uint_list, .const_str, .regex_matches, .const_bool, .copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .eq, .ne, .lt, .le, .gt, .ge, .display, .path_interpolate, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .list_len, .list_get, .inc, .list_get_try, .list_new, .list_tail, .cli_value, .cli_present, .list_concat, .env_int, .list_index, .const_null, .is_null, .is_result_fail, .unwrap, .record_new, .field_get, .is_type, .contains, .test_script => inst.a,
+        .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .result_ok, .result_fail, .result_unwrap, .result_value, .const_int, .const_float, .const_unsigned, .require_uint, .require_uint_list, .const_str, .regex_matches, .const_bool, .copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .eq, .ne, .lt, .le, .gt, .ge, .display, .path_interpolate, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .list_len, .list_get, .inc, .list_get_try, .list_new, .list_tail, .main_cast_str, .main_list_str, .cli_value, .cli_present, .list_concat, .env_int, .list_index, .const_null, .is_null, .is_result_fail, .unwrap, .record_new, .field_get, .is_type, .contains, .test_script => inst.a,
         .call => if (inst.a == ir.none) null else inst.a,
         else => null,
     };

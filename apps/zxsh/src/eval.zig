@@ -200,6 +200,15 @@ const Slot = union(enum) {
     record: *RecordObj,
 };
 
+fn slotTypeName(slot: Slot) []const u8 {
+    return switch (slot) {
+        .none => "Null", .int => "Int", .float => "Float", .duration => "Duration",
+        .boolean => "Bool", .str => "Str", .bytes => "Bytes", .path => "Path",
+        .regex => "Regex", .database => "SqliteDb", .list => "List", .record => "Record",
+        .result_ok, .result_fail => "Result",
+    };
+}
+
 const Frame = struct {
     func: u32,
     /// Offset of this frame's slots in the machine's value stack.
@@ -236,6 +245,7 @@ const Failure = union(enum) {
     /// `test.expect` found the script's status or output not as required.
     expectation: struct { message: []const u8, span: u32 },
     main_arity: struct { span: u32 },
+    main_cast: struct { span: u32, found: []const u8, list: bool },
     call_arity: struct { span: u32, required: u32, fixed: u32, rest: bool, found: usize },
     /// An `Err` propagated with `?` to the script. `span` is where it arose;
     /// `span + 1` is the `?`.
@@ -1154,6 +1164,17 @@ const Machine = struct {
                     for (items) |op| l.items.appendAssumeCapacity(share(s[op]));
                     self.store(&s[inst.a], .{ .list = l });
                 },
+                .main_cast_str => {
+                    if (s[inst.b] != .str) return self.fail(.{ .main_cast = .{ .span = inst.span, .found = slotTypeName(s[inst.b]), .list = false } });
+                    self.store(&s[inst.a], share(s[inst.b]));
+                },
+                .main_list_str => {
+                    const items = s[inst.b].list.items.items;
+                    const start = @min(inst.c, items.len);
+                    for (items[start..]) |item| if (item != .str) return self.fail(.{ .main_cast = .{ .span = inst.span, .found = "List", .list = true } });
+                    const l = try self.newList(&.{items[start..]}, 0);
+                    self.store(&s[inst.a], .{ .list = l });
+                },
                 .list_tail => {
                     const items = s[inst.b].list.items.items;
                     const start = @min(inst.c, items.len);
@@ -1423,6 +1444,12 @@ const Machine = struct {
                 try diag.render(w, source, .{ .code = "runtime.error", .message = message, .span = self.p.spans[u.span], .label = "" });
                 try w.print("err: type-error: {s}\n", .{message});
                 span = u.span;
+            },
+            .main_cast => |m| {
+                const message = try std.fmt.allocPrint(self.arena, "lowered call expected {s}, found {s}", .{ if (m.list) "List[Str]" else "Str", m.found });
+                try diag.render(w, source, .{ .code = "runtime.error", .message = message, .span = self.p.spans[m.span], .label = "" });
+                try w.print("err: type-error: {s}\n", .{message});
+                span = m.span;
             },
             .uint_list => |u| {
                 const message = "value violates UInt constraint in List[UInt]";
