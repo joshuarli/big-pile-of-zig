@@ -174,15 +174,6 @@ Next: 144
 - **Fix with:** reference-parity
 - **Effort:** M
 
-### BPOZ-141 · P2 · zxsh-parity: detect spurious passes of expected-error native tests
-
-- **Area:** XSH campaign Z2
-- **Where:** scripts/zxsh-parity.py (native and frontier modes)
-- **Problem:** An XSH test like `test.expect(ctx, src, status: 2, stderr: ["[check.type-mismatch]"])` passes whenever zxsh emits that code anywhere. tests/xsh/full-inference-row-flow.xsh::test_full_inference_whole_row_write_invalidates_null_refinement sat in the ratchet because zxsh wrongly rejected an unrelated record literal on line 12 with check.type-mismatch, while Rust's diagnostic is on line 6. The ratchet cannot tell such a pass from a real one, so a correct fix looks like a regression and wrong rejections stay hidden.
-- **Recommendation:** For each passing native test whose nested script is expected to fail, rerun the nested source (captured from the test run, as the BPOZ-127 test runs already stage fixtures) under the target xsh and zxsh and compare diagnostic codes and primary spans. Report mismatches as a `spurious` count in the native summary, fail a qualifying run when a ratchet id is spurious, and add a control proving the detection (a candidate that emits the right code on the wrong line). Witness: the row-flow id above against main at 94d6b0a3.
-- **Fix with:** reference-parity
-- **Effort:** M
-
 ### BPOZ-15 · P3 · Archive-based consumer route with URL and hash is unverified
 
 - **Area:** Consumer exports
