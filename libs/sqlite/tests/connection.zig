@@ -358,3 +358,15 @@ test "connection limits refuse oversized values and SQL" {
     try fits.bind(1, .{ .text = &@as([4096]u8, @splat('y')) });
     try testing.expectEqual(@as(i64, 4096), (try (try fits.step()).?.column(0)).integer);
 }
+
+test "parameter names distinguish positional and named bindings" {
+    var db = try Connection.openMemory(.{});
+    defer db.close() catch unreachable;
+    var statement = try db.prepare("SELECT ?, ?2, :named");
+    defer statement.finalize();
+    try testing.expectEqual(@as(?[]const u8, null), statement.parameterName(0));
+    try testing.expectEqual(@as(?[]const u8, null), statement.parameterName(1));
+    try testing.expectEqualStrings("?2", statement.parameterName(2).?);
+    try testing.expectEqualStrings(":named", statement.parameterName(3).?);
+    try testing.expectEqual(@as(?[]const u8, null), statement.parameterName(4));
+}

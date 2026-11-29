@@ -448,8 +448,8 @@ const empty_env: std.process.Environ.Map = .{ .array_hash_map = .empty, .allocat
 
 /// The type table of the hand-built programs: the predefined types, then
 /// `List[Str]`.
-const hand_types = [_]ir.types.Desc{ .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .{ .list = .str } };
-const list_str: ir.Type = @enumFromInt(9);
+const hand_types = [_]ir.types.Desc{ .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .{ .list = .str } };
+const list_str: ir.Type = @enumFromInt(10);
 
 /// A hand-built entry function over the given slots and code, with the
 /// argument global and one span covering the whole source.

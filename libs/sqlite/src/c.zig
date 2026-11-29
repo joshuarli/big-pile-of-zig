@@ -85,6 +85,7 @@ pub extern fn sqlite3_reset(stmt: *Stmt) c_int;
 pub extern fn sqlite3_clear_bindings(stmt: *Stmt) c_int;
 pub extern fn sqlite3_step(stmt: *Stmt) c_int;
 pub extern fn sqlite3_bind_parameter_count(stmt: *Stmt) c_int;
+pub extern fn sqlite3_bind_parameter_name(stmt: *Stmt, index: c_int) ?[*:0]const u8;
 pub extern fn sqlite3_bind_null(stmt: *Stmt, index: c_int) c_int;
 pub extern fn sqlite3_bind_int64(stmt: *Stmt, index: c_int, value: i64) c_int;
 pub extern fn sqlite3_bind_double(stmt: *Stmt, index: c_int, value: f64) c_int;

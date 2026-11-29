@@ -152,7 +152,7 @@ const Slots = struct {
 
     fn scalar(self: Slots, slot: u32) bool {
         const t = self.typeOf(slot) orelse return false;
-        return t == .int or t == .bool or t == .str or t == .path;
+        return t == .int or t == .bool or t == .str or t == .path or t == .float;
     }
 
     /// Whether a value of the slot's type may be stored where `want` is
@@ -204,6 +204,39 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
         .sqlite_close => {
             const t = s.typeOf(inst.a) orelse return "bad sqlite result";
             if (pure or s.table().desc(t) != .result or s.table().desc(t).result != .unit or !s.is(inst.b, .sqlite_db)) return "bad sqlite close";
+        },
+        .sqlite_execute, .sqlite_query => {
+            const t = s.typeOf(inst.a) orelse return "bad sqlite result";
+            if (pure or !s.is(inst.b, .sqlite_db) or s.table().desc(t) != .result) return "bad sqlite statement";
+            const item = s.table().desc(t).result;
+            if (inst.op == .sqlite_execute and item != .int) return "bad sqlite execute result";
+            if (inst.op == .sqlite_query) {
+                if (!s.table().isRecord(item)) return "bad sqlite query result";
+                const fields = s.table().desc(item).record;
+                if (fields.len != 2 or !std.mem.eql(u8, fields[0].name, "columns") or !std.mem.eql(u8, fields[1].name, "rows")) return "bad sqlite query result";
+                if (!s.table().isList(fields[0].ty) or s.table().item(fields[0].ty) != .str or !s.table().isList(fields[1].ty)) return "bad sqlite query result";
+                const row = s.table().item(fields[1].ty);
+                if (!s.table().isList(row)) return "bad sqlite query row";
+                const cell = s.table().item(row);
+                if (!s.table().isOptional(cell)) return "bad sqlite query cell";
+                const present = s.table().present(cell);
+                if (!s.table().isUnion(present)) return "bad sqlite query cell";
+                const members = s.table().desc(present).@"union";
+                if (!std.mem.eql(ir.Type, members, &.{ .int, .float, .str, .bytes })) return "bad sqlite query cell";
+            }
+            const args = operands(p, inst.c) orelse return "bad sqlite operands";
+            if (args.len != 2 or !s.is(args[0], .str) or (args[1] != ir.none and !s.list(args[1]))) return "bad sqlite operands";
+        },
+        .sqlite_begin, .sqlite_commit, .sqlite_rollback => {
+            const t = s.typeOf(inst.a) orelse return "bad sqlite result";
+            if (pure or !s.is(inst.b, .sqlite_db) or s.table().desc(t) != .result or s.table().desc(t).result != .unit) return "bad sqlite transaction";
+            if (inst.c != ir.none) {
+                const mode = s.typeOf(inst.c) orelse return "bad sqlite mode";
+                if (inst.op != .sqlite_begin or s.table().desc(mode) != .enumeration) return "bad sqlite mode";
+                const enumeration = s.table().desc(mode).enumeration;
+                if (!std.mem.eql(u8, enumeration.name, "sqlite.TransactionMode") or enumeration.variants.len != 3) return "bad sqlite mode";
+                if (!std.mem.eql(u8, enumeration.variants[0], "Deferred") or !std.mem.eql(u8, enumeration.variants[1], "Immediate") or !std.mem.eql(u8, enumeration.variants[2], "Exclusive")) return "bad sqlite mode";
+            }
         },
         .result_ok => {
             const t = s.typeOf(inst.a) orelse return "bad result destination";
@@ -358,7 +391,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
             const from = s.typeOf(inst.b) orelse return "bad unwrap";
             const to = s.typeOf(inst.a) orelse return "bad unwrap";
             const view = s.table();
-            const narrows = if (view.isOptional(from)) to == view.present(from) else view.isUnion(from) and to != from and view.within(to, from);
+            const narrows = if (view.isOptional(from)) view.within(to, view.present(from)) else view.isUnion(from) and to != from and view.within(to, from);
             if (!narrows) return "bad unwrap";
         },
         .test_script => {
@@ -462,6 +495,20 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[8]u32) []const u32 {
             buffer[0] = inst.b;
             break :blk buffer[0..1];
         },
+        .sqlite_execute, .sqlite_query => blk: {
+            const args = operands(p, inst.c).?;
+            buffer[0] = inst.b;
+            buffer[1] = args[0];
+            if (args[1] == ir.none) break :blk buffer[0..2];
+            buffer[2] = args[1];
+            break :blk buffer[0..3];
+        },
+        .sqlite_begin, .sqlite_commit, .sqlite_rollback => blk: {
+            buffer[0] = inst.b;
+            if (inst.c == ir.none) break :blk buffer[0..1];
+            buffer[1] = inst.c;
+            break :blk buffer[0..2];
+        },
         .result_ok => blk: {
             if (inst.b == ir.none) break :blk &.{};
             buffer[0] = inst.b;
@@ -550,7 +597,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[8]u32) []const u32 {
 
 fn writes(inst: ir.Inst) ?u32 {
     return switch (inst.op) {
-        .sqlite_open, .sqlite_close, .result_ok, .result_fail, .result_unwrap, .result_value, .const_int, .const_str, .const_bool, .copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .eq, .ne, .lt, .le, .gt, .ge, .display, .path_interpolate, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .list_len, .list_get, .inc, .list_get_try, .list_new, .list_tail, .cli_value, .cli_present, .list_concat, .env_int, .list_index, .const_null, .is_null, .is_result_fail, .unwrap, .record_new, .field_get, .is_type, .contains, .test_script => inst.a,
+        .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .result_ok, .result_fail, .result_unwrap, .result_value, .const_int, .const_str, .const_bool, .copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .eq, .ne, .lt, .le, .gt, .ge, .display, .path_interpolate, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .list_len, .list_get, .inc, .list_get_try, .list_new, .list_tail, .cli_value, .cli_present, .list_concat, .env_int, .list_index, .const_null, .is_null, .is_result_fail, .unwrap, .record_new, .field_get, .is_type, .contains, .test_script => inst.a,
         .call => if (inst.a == ir.none) null else inst.a,
         else => null,
     };

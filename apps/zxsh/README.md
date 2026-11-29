@@ -5,7 +5,7 @@ compatibility target in `compat/pins.json`. The campaign, its milestones and
 its completion claims are in `docs/roadmap.md`.
 
 `zxsh` is an application. It depends on public BPOZ libraries (`process`,
-`zio`) and no library depends on it. It owns syntax, checking, indexed IR,
+`sqlite`, `zio`) and no library depends on it. It owns syntax, checking, indexed IR,
 verification, evaluation, values and XSH diagnostics.
 
 ## Commands
@@ -82,6 +82,16 @@ and 8,192 items) and nothing is live at the end.
   and display, `.name()`, `.parent()`, `.normalize()`, `.exists()?`,
   `.read_text()?`, `.write()`, `.write_atomic()` and `.mkdir()`. Native test
   contexts expose `file` and `temp_root` as paths.
+- SQLite: `sqlite.open(path)` and `sqlite.memory()` return shared database
+  handles. `with name = handle { ... }` closes the handle on scope exit,
+  including early return and failure; aliases observe the same close state.
+  `execute`, `query`, `begin(mode:)`, `commit`, `rollback` and `close` cover
+  the settings example. Connections enable foreign keys and wait up to five
+  seconds for a lock. Query rows are owned and limited to one million cells
+  and 16 MiB of column names, text and blob data. Unfinished transactions roll
+  back when the handle closes. The vendored SQLite build lacks Rust XSH's FTS3,
+  FTS5, RTree, `dbstat`, `soundex` and `sqlite_stat4`; it rejects double-quoted
+  string literals and treats blobs differently under `LIKE`.
 - Statements: `let`, `var`, `const`, the discard `let _ =`, assignment and
   `+= -= *= /= %=`, `if`/`else if`/`else`, `while`, `for NAME in args`,
   `break`, `continue`, `guard ... else`, `return`, `assert` (with an
@@ -122,11 +132,12 @@ and 8,192 items) and nothing is live at the end.
   supplied by name or use defaults. The implicit `main` entry supports
   `List[Str]` rest arguments and a sole `List[Bytes]` rest parameter for raw
   script arguments.
-- Unions: `Union[...]` of two or more of `Int`, `Bool` and `Str`, in
+- Unions: `Union[...]` of two or more supported scalar members, in
   written order (unions with the same members are interchangeable), and
   `value is T` tests, which narrow to the member where they pass and to the
-  remaining members where they fail. Optional unions and unions with list
-  or record members are not implemented.
+  remaining members where they fail. SQLite query cells use an optional union
+  of `Int`, `Float`, `Str` and `Bytes`; user-declared optional unions and
+  unions with list or record members are not implemented.
 - Optionals: `null`, `T?`, `??` (lazy, right-associative), and narrowing as
   SPEC 5.4 states it: `x != null` and `x == null` combined with `!`, `and`
   and `or` narrow in `if`, `else if`, `else`, value `if`, `while`, after
@@ -136,7 +147,8 @@ and 8,192 items) and nothing is live at the end.
 - Results: user callables can return `Result[T]`, construct success with
   `Ok` in a declared Result-returning body, and return a message failure
   with `fail`. A statement-position
-  `Result[Unit]` propagates failure; postfix `?` unwraps user-call results.
+  `Result[Unit]` propagates failure; postfix `?` unwraps user-call results,
+  and `??` supplies a fallback for a failed Result.
   `env.int` and `list.get` still require postfix `?`. Inferred non-Unit
   Result return types, Result conditions and declared error families are
   unsupported. A failed command or assertion

@@ -23,6 +23,11 @@ pub const Op = enum(u8) {
     resource_leave,
     sqlite_open,
     sqlite_close,
+    sqlite_execute,
+    sqlite_query,
+    sqlite_begin,
+    sqlite_commit,
+    sqlite_rollback,
     /// a = dst, b = string pool index
     const_str,
     path_interpolate,

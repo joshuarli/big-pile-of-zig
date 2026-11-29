@@ -17,14 +17,15 @@ pub const Type = enum(u32) {
     bytes,
     path,
     sqlite_db,
+    float,
     _,
 
     pub fn isScalar(t: Type) bool {
-        return t == .int or t == .bool or t == .str or t == .bytes or t == .path;
+        return t == .int or t == .bool or t == .str or t == .bytes or t == .path or t == .float;
     }
 
     pub fn isDisplayable(t: Type) bool {
-        return t == .int or t == .bool or t == .str or t == .path;
+        return t == .int or t == .bool or t == .str or t == .path or t == .float;
     }
 };
 
@@ -48,7 +49,7 @@ pub const Desc = union(enum) {
 };
 
 /// The descriptor of each predefined type, by index.
-const predefined = [_]Desc{ .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar };
+const predefined = [_]Desc{ .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar };
 
 /// Every allocation a table makes, descriptors and the field and member
 /// slices inside them, comes from the arena passed to its methods; the
@@ -269,6 +270,7 @@ pub const View = struct {
             .bytes => return w.writeAll("Bytes"),
             .path => return w.writeAll("Path"),
             .sqlite_db => return w.writeAll("SqliteDb"),
+            .float => return w.writeAll("Float"),
             _ => {},
         }
         switch (self.desc(t)) {

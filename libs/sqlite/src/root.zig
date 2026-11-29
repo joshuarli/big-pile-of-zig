@@ -468,6 +468,14 @@ pub const Statement = struct {
         return @intCast(c.sqlite3_bind_parameter_count(self.stmt));
     }
 
+    /// Returns a parameter's name, borrowed until the statement is finalized.
+    /// Unnamed and out-of-range parameters return null.
+    pub fn parameterName(self: *const Statement, index: usize) ?[]const u8 {
+        if (index == 0 or index > self.parameterCount()) return null;
+        const name = c.sqlite3_bind_parameter_name(self.stmt, @intCast(index)) orelse return null;
+        return std.mem.span(name);
+    }
+
     pub fn bind(self: *Statement, index: usize, value: Value) BindError!void {
         if (index == 0 or index > self.parameterCount()) return error.ParameterIndex;
         const at: c_int = @intCast(index);

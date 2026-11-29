@@ -124,6 +124,11 @@ pub const Builtin = enum {
     sqlite_memory,
     sqlite_open,
     sqlite_close,
+    sqlite_execute,
+    sqlite_query,
+    sqlite_begin,
+    sqlite_commit,
+    sqlite_rollback,
     test_skip,
     test_fail,
     /// `alias.f(...)`: a call to an imported module's exported callable.
@@ -726,6 +731,15 @@ const Checker = struct {
         return binding.ty;
     }
 
+    fn narrowedBy(self: *Checker, binding: Binding, facts: []const Narrowing) Type {
+        var i = facts.len;
+        while (i > 0) {
+            i -= 1;
+            if (std.meta.eql(facts[i].ref, binding.ref)) return facts[i].ty;
+        }
+        return self.narrowed(binding);
+    }
+
     /// The facts `cond` proves when it evaluates to `outcome`: `x != null`,
     /// or `x == null` failing, narrows an optional `x`; `!`, `and` and `or`
     /// combine them.
@@ -752,7 +766,7 @@ const Checker = struct {
                     };
                     const binding = self.lookup(name) orelse return;
                     if (binding.ref == .constant) return;
-                    const current = self.narrowed(binding);
+                    const current = self.narrowedBy(binding, out.items);
                     const view = self.facts.table.view();
                     if (!view.isOptional(current)) return;
                     try out.append(self.arena, .{ .ref = binding.ref, .ty = view.present(current), .declared = binding.ty, .mutable = binding.mutable });
@@ -766,7 +780,7 @@ const Checker = struct {
                 };
                 const binding = self.lookup(name) orelse return;
                 if (binding.ref == .constant) return;
-                const current = self.narrowed(binding);
+                const current = self.narrowedBy(binding, out.items);
                 const view = self.facts.table.view();
                 if (!view.isUnion(current)) return;
                 const tested = scalarNamed(x.ty) orelse return;
@@ -1130,7 +1144,7 @@ const Checker = struct {
         }
         if (std.mem.eql(u8, t.name, "TestContext") and t.args.len == 0) return self.testContext();
         if (std.mem.eql(u8, t.name, "Union") and t.args.len != 0) return self.resolveUnion(t);
-        const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit }, .{ "Bytes", .bytes }, .{ "Path", .path }, .{ "SqliteDb", .sqlite_db } };
+        const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit }, .{ "Bytes", .bytes }, .{ "Path", .path }, .{ "SqliteDb", .sqlite_db }, .{ "Float", .float } };
         if (t.args.len == 0) {
             for (simple) |entry| if (std.mem.eql(u8, t.name, entry[0])) return entry[1];
         }
@@ -1909,6 +1923,14 @@ const Checker = struct {
                 const tested = try self.resolveType(x.ty);
                 if (value == .poison or tested == .poison) return .bool;
                 const view = self.facts.table.view();
+                if (self.ctx.kind == .entry and x.value.kind == .name) {
+                    if (self.lookup(x.value.kind.name)) |binding| {
+                        if (binding.ref == .local and view.isOptional(binding.ty) and view.isUnion(view.present(binding.ty)) and view.isUnion(value)) {
+                            try self.err("compact.indexed-build", "indexed IR could not encode full_ir_verification", .{ .start = 0, .end = 1 }, "indexed IR could not encode full_ir_verification");
+                            return .bool;
+                        }
+                    }
+                }
                 if (!view.isUnion(value)) {
                     const message = "type patterns require a dynamic value";
                     try self.err("check.pattern-type", message, x.ty.span, message);
@@ -2046,6 +2068,26 @@ const Checker = struct {
 
     /// A method call, or a standard module function. `propagated` is true
     /// under `?`, the only place zxsh accepts a `Result` yet.
+    fn sqliteTable(self: *Checker) error{OutOfMemory}!Type {
+        const member = try self.facts.table.@"union"(self.arena, &.{ .int, .float, .str, .bytes });
+        const cell = try self.facts.table.optional(self.arena, member);
+        const row = try self.facts.table.list(self.arena, cell);
+        const rows = try self.facts.table.list(self.arena, row);
+        const columns = try self.facts.table.list(self.arena, .str);
+        return (try self.facts.table.record(self.arena, &.{ .{ .name = "columns", .ty = columns }, .{ .name = "rows", .ty = rows } })).?;
+    }
+
+    fn narrowedOptionalUnion(self: *Checker, value: *const ast.Expr) bool {
+        if (value.kind != .name) return false;
+        const binding = self.lookup(value.kind.name) orelse return false;
+        const view = self.facts.table.view();
+        return binding.ref == .local and view.isOptional(binding.ty) and view.isUnion(view.present(binding.ty)) and self.narrowed(binding) != binding.ty;
+    }
+
+    fn compactGroundFailure(self: *Checker) error{OutOfMemory}!void {
+        try self.err("compact.indexed-build", "indexed IR could not encode full_ir_verification", .{ .start = 0, .end = 1 }, "indexed IR could not encode full_ir_verification");
+    }
+
     fn methodType(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool) error{OutOfMemory}!Type {
         if (m.receiver.kind == .name) {
             const binding = self.lookup(m.receiver.kind.name) orelse return self.moduleCall(e, m, propagated);
@@ -2078,6 +2120,52 @@ const Checker = struct {
                 if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
                 try self.requireEffect(.fs, e.span, "sqlite operation requires the `fs` effect");
                 self.facts.builtins[e.id] = .sqlite_close;
+                return self.facts.table.result(self.arena, .unit);
+            }
+            if (receiver == .sqlite_db and (std.mem.eql(u8, m.name, "execute") or std.mem.eql(u8, m.name, "query")) and m.args.len >= 1 and m.args.len <= 2 and m.named.len == 0) {
+                try self.mismatch(m.args[0].span, .str, try self.checkExpr(m.args[0]));
+                if (m.args.len == 2) {
+                    if (m.args[1].kind == .list) for (m.args[1].kind.list) |item| {
+                        if (self.narrowedOptionalUnion(item)) {
+                            try self.compactGroundFailure();
+                            break;
+                        }
+                    };
+                    const member = try self.facts.table.@"union"(self.arena, &.{ .int, .float, .str, .bytes, .bool });
+                    const cell = try self.facts.table.optional(self.arena, member);
+                    const list = try self.facts.table.list(self.arena, cell);
+                    self.list_expected = list;
+                    const actual = try self.checkExpr(m.args[1]);
+                    try self.mismatch(m.args[1].span, list, actual);
+                }
+                if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
+                try self.requireEffect(.fs, e.span, "sqlite operation requires the `fs` effect");
+                const query = std.mem.eql(u8, m.name, "query");
+                self.facts.builtins[e.id] = if (query) .sqlite_query else .sqlite_execute;
+                const result_type = if (query) try self.sqliteTable() else Type.int;
+                return self.facts.table.result(self.arena, result_type);
+            }
+            if (receiver == .sqlite_db and std.mem.eql(u8, m.name, "begin") and m.args.len == 0 and m.named.len <= 1) {
+                if (m.named.len == 1) {
+                    const arg = m.named[0];
+                    if (!std.mem.eql(u8, arg.name, "mode")) {
+                        _ = try self.checkExpr(arg.value);
+                        try self.unsupported(e.span, "these named arguments to this method");
+                        return .poison;
+                    }
+                    const mode = try self.facts.table.enumeration(self.arena, std.math.maxInt(u32), "sqlite.TransactionMode", &.{ "Deferred", "Immediate", "Exclusive" });
+                    self.variant_expected = mode;
+                    try self.mismatch(arg.value.span, mode, try self.checkExpr(arg.value));
+                }
+                if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
+                try self.requireEffect(.fs, e.span, "sqlite operation requires the `fs` effect");
+                self.facts.builtins[e.id] = .sqlite_begin;
+                return self.facts.table.result(self.arena, .unit);
+            }
+            if (receiver == .sqlite_db and (std.mem.eql(u8, m.name, "commit") or std.mem.eql(u8, m.name, "rollback")) and m.args.len == 0 and m.named.len == 0) {
+                if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
+                try self.requireEffect(.fs, e.span, "sqlite operation requires the `fs` effect");
+                self.facts.builtins[e.id] = if (std.mem.eql(u8, m.name, "commit")) .sqlite_commit else .sqlite_rollback;
                 return self.facts.table.result(self.arena, .unit);
             }
         }
@@ -2476,6 +2564,7 @@ const Checker = struct {
             }
             break :rhs if (right_first) |ty| ty else try self.checkOperand(b.rhs);
         };
+        if (b.op.isEquality() and ((lhs == .bytes and self.narrowedOptionalUnion(b.lhs)) or (rhs == .bytes and self.narrowedOptionalUnion(b.rhs)))) try self.compactGroundFailure();
         if (b.op.isEquality()) {
             lhs = self.pathLiteralAs(b.lhs, lhs, rhs);
             rhs = self.pathLiteralAs(b.rhs, rhs, lhs);
@@ -2932,7 +3021,7 @@ fn allows(declared: EffectSet, effect: ast.Effect) bool {
 /// reported when the test itself was checked.
 fn scalarNamed(t: *const ast.TypeExpr) ?Type {
     if (t.optional or t.args.len != 0) return null;
-    const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Bytes", .bytes } };
+    const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Bytes", .bytes }, .{ "Float", .float } };
     for (simple) |entry| if (std.mem.eql(u8, t.name, entry[0])) return entry[1];
     return null;
 }
@@ -3100,6 +3189,7 @@ fn diverges(block: *const ast.Block) bool {
     return switch (block.stmts[block.stmts.len - 1].kind) {
         .exit, .@"return", .@"fail", .@"break", .@"continue" => true,
         .@"with" => |scope| diverges(scope.body),
+        .@"if" => alwaysReturns(block.stmts[block.stmts.len - 1]),
         else => false,
     };
 }

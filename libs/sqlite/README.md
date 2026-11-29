@@ -27,6 +27,8 @@ package's contract.
   conversion.
 - Parameters are 1-based. A parameter never bound, or cleared, is NULL, as
   in SQLite; `bindAll` instead requires exactly one value per parameter.
+  `parameterName` reports the SQLite name of a 1-based parameter, borrowing
+  it until the statement is finalized; unnamed or out-of-range indexes return null.
   SQLite copies bound text and blobs, so the caller's bytes may be freed once
   `bind` returns. `reset` rewinds and keeps bindings; `clearBindings` makes
   them NULL.

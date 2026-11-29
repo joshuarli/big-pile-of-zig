@@ -75,6 +75,7 @@ const Parser = struct {
     /// Open parentheses inside the current expression; newlines inside them
     /// are insignificant.
     bracket_depth: u32 = 0,
+    field_before_block: bool = false,
     depth: u32 = 0,
     /// Where the next block stores a leading `|name|` parameter, when it
     /// may have one.
@@ -743,7 +744,12 @@ const Parser = struct {
         self.advance();
         if (!self.isIdent("in")) return self.unsupported(self.tok.span, "this `for` form");
         self.advance();
-        const iterable = try self.parseExpr();
+        const iterable = blk: {
+            const previous = self.field_before_block;
+            self.field_before_block = true;
+            defer self.field_before_block = previous;
+            break :blk try self.parseExpr();
+        };
         const body = try self.parseBlock();
         return self.newStmt(start.join(body.span), .{ .@"for" = .{
             .name = self.text(name_span),
@@ -1292,7 +1298,7 @@ const Parser = struct {
                     self.advance();
                     if (self.tok.tag != .lparen or self.tok.span.start != name_span.end) {
                         e = try self.newExpr(e.span.join(name_span), .{ .field = .{ .target = e, .name = self.text(name_span), .name_span = name_span } });
-                        if (self.tok.tag == .lbrace) return self.unsupported(self.tok.span, "a block after a field");
+                        if (self.tok.tag == .lbrace and !self.field_before_block) return self.unsupported(self.tok.span, "a block after a field");
                         continue;
                     }
                     const args = try self.parseArgs(name_span);
