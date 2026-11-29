@@ -638,6 +638,12 @@ const Checker = struct {
 
         const implicit_main = if (module.entry) self.implicitMain(stmts) else null;
         for (stmts, 0..) |stmt, i| {
+            const diagnostic_start = self.diags.items.items.len;
+            defer if (module.entry and stmt.kind != .func) {
+                for (self.diags.items.items[diagnostic_start..]) |*diagnostic| {
+                    if (diagnostic.phase == 4) diagnostic.phase = 5;
+                }
+            };
             const last = i + 1 == stmts.len;
             switch (stmt.kind) {
                 .func => {
@@ -1279,13 +1285,26 @@ const Checker = struct {
     }
 
     fn typeName(self: *Checker, t: Type) error{OutOfMemory}![]const u8 {
-        if (self.facts.table.view().isRecord(t)) return "Record";
+        const view = self.facts.table.view();
+        if (view.isRecord(t)) return "Record";
+        if (view.desc(t) == .map and view.desc(t).map.key == .str) {
+            return self.diags.fmt("Map[{s}]", .{try self.typeName(view.desc(t).map.value)});
+        }
         return self.facts.table.name(self.diags.arena, t);
     }
 
     fn typeNameBeside(self: *Checker, t: Type, other: Type) error{OutOfMemory}![]const u8 {
         const view = self.facts.table.view();
-        if (view.isRecord(t) and view.isRecord(other)) return self.facts.table.name(self.diags.arena, t);
+        if (view.isRecord(t) and view.isRecord(other)) {
+            var output: std.Io.Writer.Allocating = .init(self.diags.arena);
+            output.writer.writeByte('{') catch return error.OutOfMemory;
+            for (view.desc(t).record, 0..) |field, i| {
+                if (i != 0) output.writer.writeAll(", ") catch return error.OutOfMemory;
+                output.writer.print("{s}: {s}", .{ field.name, try self.typeName(field.ty) }) catch return error.OutOfMemory;
+            }
+            output.writer.writeByte('}') catch return error.OutOfMemory;
+            return output.written();
+        }
         return self.typeName(t);
     }
 
@@ -2526,8 +2545,8 @@ const Checker = struct {
                     const actual_key = try self.checkExpr(entry.key);
                     const actual_value = try self.checkExpr(entry.value);
                     if (i == 0 and want == null) { key = actual_key; value = actual_value; }
-                    try self.mismatch(entry.key.span, key, actual_key);
-                    try self.mismatch(entry.value.span, value, actual_value);
+                    if (key != .uint or actual_key != .int) try self.mismatch(entry.span, key, actual_key);
+                    try self.mismatch(entry.span, value, actual_value);
                 }
                 if (key == .poison or value == .poison) return .poison;
                 if (!mapKeyType(key)) {
@@ -2699,7 +2718,10 @@ const Checker = struct {
             for (items) |item| {
                 if (item.kind == .list and self.isList(want)) self.list_expected = want;
                 if (item.kind == .variant) self.variant_expected = want;
-                const actual = try self.listItemType(item, want);
+                const actual = if (item.kind == .record and self.facts.table.view().isRecord(want)) blk: {
+                    try self.checkArgAs(item, want);
+                    break :blk self.facts.types[item.id];
+                } else try self.listItemType(item, want);
                 if (script_argv != null and actual == .path) {
                     try self.unsupported(item.span, script_argv.?);
                 } else {
@@ -3179,7 +3201,7 @@ const Checker = struct {
     fn moduleCall(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool) error{OutOfMemory}!Type {
         const module = m.receiver.kind.name;
         if (std.mem.eql(u8, module, "bytes") and std.mem.eql(u8, m.name, "from_text") and m.args.len == 1 and m.named.len == 0 and !propagated) {
-            try self.mismatch(m.args[0].span, .str, try self.checkExpr(m.args[0]));
+            try self.checkArgAs(m.args[0], .str);
             self.facts.builtins[e.id] = .bytes_from_text;
             return .bytes;
         }
@@ -3496,7 +3518,7 @@ const Checker = struct {
         // XSH locates an operand's type error inside its parentheses.
         const lhs_span = unparen(b.lhs).span;
         const rhs_span = unparen(b.rhs).span;
-        if (lhs == .duration or rhs == .duration) {
+        if ((lhs == .duration or rhs == .duration) and !b.op.isMembership()) {
             if (b.op.isEquality()) {
                 try self.mismatch(rhs_span, lhs, rhs);
                 return .bool;
@@ -3525,6 +3547,11 @@ const Checker = struct {
                 }
                 if (view.isList(rhs)) {
                     if (!view.assignable(lhs, view.item(rhs))) try self.mismatch(lhs_span, view.item(rhs), lhs);
+                    return .bool;
+                }
+                if (view.desc(rhs) == .map) {
+                    const key = view.desc(rhs).map.key;
+                    if (key != .uint or lhs != .int) try self.mismatch(lhs_span, key, lhs);
                     return .bool;
                 }
                 const message = "membership requires List, Set, Map, Record, Str, Bytes, Path, or env.PATH";
@@ -3727,7 +3754,15 @@ const Checker = struct {
     /// Checks an argument against the type it fills; an empty list literal
     /// takes that type.
     fn checkArgAs(self: *Checker, arg: *const ast.Expr, want: Type) error{OutOfMemory}!void {
-        if (self.splice_checked.get(arg.id)) |actual| return self.mismatch(arg.span, want, self.pathLiteralAs(arg, actual, want));
+        _ = try self.checkArgType(arg, want);
+    }
+
+    fn checkArgType(self: *Checker, arg: *const ast.Expr, want: Type) error{OutOfMemory}!Type {
+        if (self.splice_checked.get(arg.id)) |actual| {
+            const found = self.pathLiteralAs(arg, actual, want);
+            try self.mismatch(arg.span, want, found);
+            return found;
+        }
         const view = self.facts.table.view();
         if (arg.kind == .record and view.isRecord(want)) {
             const fields = arg.kind.record;
@@ -3740,14 +3775,18 @@ const Checker = struct {
                 };
             }
             if (matching) {
+                var actual_fields: std.ArrayList(types.Field) = .empty;
                 for (fields) |field| {
                     const field_type = for (expected) |item| {
                         if (std.mem.eql(u8, field.name, item.name)) break item.ty;
                     } else unreachable;
-                    try self.checkArgAs(field.value, field_type);
+                    const actual = try self.checkArgType(field.value, field_type);
+                    try actual_fields.append(self.arena, .{ .name = field.name, .ty = if (self.facts.table.assignable(actual, field_type)) field_type else actual });
                 }
+                const actual = (try self.facts.table.record(self.arena, actual_fields.items)).?;
+                try self.mismatch(arg.span, want, actual);
                 self.facts.types[arg.id] = want;
-                return;
+                return actual;
             }
         }
         if (arg.kind == .list or arg.kind == .map) self.list_expected = want;
@@ -3756,11 +3795,14 @@ const Checker = struct {
         if (self.facts.table.isOpen(want) or self.facts.table.isOpen(actual)) {
             if (self.facts.table.view().isOptional(want) and self.facts.table.isOpen(actual)) {
                 try self.unsupported(arg.span, "an open argument to a nullable parameter");
-                return;
+                return actual;
             }
-            return self.unifyTypes(want, actual, arg.span);
+            try self.unifyTypes(want, actual, arg.span);
+            return actual;
         }
-        try self.mismatch(arg.span, want, self.pathLiteralAs(arg, actual, want));
+        const found = self.pathLiteralAs(arg, actual, want);
+        try self.mismatch(arg.span, want, found);
+        return found;
     }
 
     fn checkUintArgAs(self: *Checker, arg: *const ast.Expr, want: Type) error{OutOfMemory}!void {

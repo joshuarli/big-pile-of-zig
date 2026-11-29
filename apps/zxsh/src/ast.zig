@@ -162,7 +162,7 @@ pub const Expr = struct {
     };
 };
 
-pub const MapEntry = struct { key: *Expr, value: *Expr };
+pub const MapEntry = struct { key: *Expr, value: *Expr, span: Span };
 
 pub const RecordField = struct {
     name: []const u8,

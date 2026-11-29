@@ -1464,12 +1464,13 @@ const Parser = struct {
         if (self.tok.tag == .lbracket) {
             var entries: std.ArrayList(ast.MapEntry) = .empty;
             while (self.tok.tag == .lbracket) {
+                const entry_start = self.tok.span;
                 self.advance();
                 const key = try self.parseExpr();
                 _ = try self.expect(.rbracket, "`]`");
                 _ = try self.expect(.colon, "`:`");
                 const value = try self.parseExpr();
-                try entries.append(self.arena, .{ .key = key, .value = value });
+                try entries.append(self.arena, .{ .key = key, .value = value, .span = entry_start.join(value.span) });
                 if (self.tok.tag != .comma) break;
                 self.advance();
             }

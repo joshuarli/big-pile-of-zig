@@ -99,7 +99,8 @@ and 8,192 items) and nothing is live at the end.
   with an optional return type. `proc` parameters need types. `pure`
   parameters can omit them where the inference rules below apply.
 - Expressions: `Int`, `Bool`, `Str` and `b"..."` `Bytes` literals with the
-  standard escapes, `\xHH` and `\u{...}`; `in` and `not in` on strings;
+  standard escapes, `\xHH` and `\u{...}`; `in` and `not in` on strings,
+  lists and maps;
   `f"..."` display strings; names; calls; `if` expressions; prefix `!` and
   `-`; `+ - * / %` with checked overflow and truncating division; ordering
   and equality; short-circuit `and`/`or`. An `if` statement whose branches
@@ -119,7 +120,8 @@ and 8,192 items) and nothing is live at the end.
   one never changes an alias of it.
 - Records: anonymous `{name: value, ...}` literals, field access (also
   `$name.field` in command words) and `==` between records of one shape.
-  Fields are evaluated in source order and stored sorted by name.
+  Declared record types supply field types to literals. Fields are evaluated
+  in source order and stored sorted by name.
   Destructuring, record update and records compared or assigned across
   shapes are not implemented.
 - Types: `type Name = T` and `export type`, hoisted, with record schemas

@@ -225,6 +225,7 @@ const Frame = struct {
 const Failure = union(enum) {
     arithmetic: struct { kind: enum { division_by_zero, overflow, duration_overflow, duration_underflow, duration_negative_factor, duration_divisor, duration_quotient }, span: u32 },
     uint_conversion: struct { span: u32, mode: u32 },
+    uint_schema: u32,
     uint_list: struct { span: u32 },
     exit_status: struct { code: []const u8, span: u32 },
     type_error: struct { message: u32, span: u32 },
@@ -818,6 +819,10 @@ const Machine = struct {
                     if (s[inst.b].int < 0) return self.fail(.{ .uint_conversion = .{ .span = if (inst.c == ir.none) frame.call_span else inst.span, .mode = inst.c } });
                     s[inst.a] = s[inst.b];
                 },
+                .require_uint_schema => {
+                    if (s[inst.b].int < 0) return self.fail(.{ .uint_schema = inst.span });
+                    s[inst.a] = s[inst.b];
+                },
                 .require_uint_list => {
                     for (s[inst.b].list.items.items) |value| if (value.int < 0) return self.fail(.{ .uint_list = .{ .span = inst.span } });
                     self.store(&s[inst.a], share(s[inst.b]));
@@ -1125,6 +1130,13 @@ const Machine = struct {
                     .list => |l| for (l.items.items) |item| {
                         if (valuesEqual(item, s[inst.b])) break true;
                     } else false,
+                    .map => |map| blk: {
+                        var i: usize = 0;
+                        while (i < map.items.items.len) : (i += 2) {
+                            if (valuesEqual(map.items.items[i], s[inst.b])) break :blk true;
+                        }
+                        break :blk false;
+                    },
                     else => unreachable,
                 } },
                 .is_null => s[inst.a] = .{ .boolean = s[inst.b] == .none },
@@ -1591,6 +1603,10 @@ const Machine = struct {
                 try diag.render(w, source, .{ .code = "runtime.error", .message = message, .span = self.p.spans[u.span], .label = "" });
                 try w.print("err: type-error: {s}\n", .{message});
                 span = u.span;
+            },
+            .uint_schema => |at| {
+                try w.writeAll("err: schema: schema check failed: expected UInt, found Int\n");
+                span = at;
             },
             .main_cast => |m| {
                 const message = try std.fmt.allocPrint(self.arena, "lowered call expected {s}, found {s}", .{ if (m.list) "List[Str]" else "Str", m.found });

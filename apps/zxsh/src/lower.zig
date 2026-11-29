@@ -902,7 +902,7 @@ const Lowerer = struct {
             .binary => |b| if (b.op.isEquality() or b.op.isOrdering() or b.op.isMembership()) blk: {
                 left = try self.expr(b.lhs);
                 right = try self.expr(b.rhs);
-                break :blk try self.compare(b.op, left, right);
+                break :blk try self.compare(b.op, left, right, b.lhs.span);
             } else try self.expr(cond_expr),
             else => try self.expr(cond_expr),
         };
@@ -925,7 +925,7 @@ const Lowerer = struct {
         const comparison = operand.kind.binary;
         const left = try self.expr(comparison.lhs);
         const right = try self.expr(comparison.rhs);
-        return .{ .slot = try self.compare(comparison.op, left, right), .detail = .{ .left = left, .right = right, .operator = try self.string(comparison.op.text()), .ordering = comparison.op.isOrdering() } };
+        return .{ .slot = try self.compare(comparison.op, left, right, comparison.lhs.span), .detail = .{ .left = left, .right = right, .operator = try self.string(comparison.op.text()), .ordering = comparison.op.isOrdering() } };
     }
 
     fn failLogicalAssertion(self: *Lowerer, cond: *const ast.Expr, message: ?*const ast.Expr, first: ir.AssertionComparison, second: ?ir.AssertionComparison, skipped: bool) Error!void {
@@ -1187,6 +1187,12 @@ const Lowerer = struct {
                 const values = try self.arena.alloc(u32, entries.len * 2);
                 for (entries, 0..) |entry, i| {
                     values[i * 2] = try self.expr(entry.key);
+                    const map = self.facts.table.view().desc(self.typeOf(e)).map;
+                    if (map.key == .uint and self.slots.items[values[i * 2]] == .int) {
+                        const converted = try self.temp(.uint);
+                        try self.emit(.{ .op = .require_uint_schema, .a = converted, .b = values[i * 2], .span = try self.span(entry.key.span) });
+                        values[i * 2] = converted;
+                    }
                     values[i * 2 + 1] = try self.expr(entry.value);
                 }
                 const dst = try self.temp(self.typeOf(e));
@@ -1492,10 +1498,16 @@ const Lowerer = struct {
         return dst;
     }
 
-    fn compare(self: *Lowerer, op: ast.BinaryOp, lhs: u32, rhs: u32) Error!u32 {
+    fn compare(self: *Lowerer, op: ast.BinaryOp, lhs: u32, rhs: u32, lhs_span: Span) Error!u32 {
         const slot = try self.temp(.bool);
         if (op.isMembership()) {
-            try self.emit(.{ .op = .contains, .a = slot, .b = lhs, .c = rhs });
+            var needle = lhs;
+            const view = self.facts.table.view();
+            if (view.desc(self.slots.items[rhs]) == .map and view.desc(self.slots.items[rhs]).map.key == .uint and self.slots.items[lhs] == .int) {
+                needle = try self.temp(.uint);
+                try self.emit(.{ .op = .require_uint_schema, .a = needle, .b = lhs, .span = try self.span(lhs_span) });
+            }
+            try self.emit(.{ .op = .contains, .a = slot, .b = needle, .c = rhs });
             if (op == .in) return slot;
             const negated = try self.temp(.bool);
             try self.emit(.{ .op = .not, .a = negated, .b = slot });
@@ -1565,7 +1577,7 @@ const Lowerer = struct {
         if (b.op == .fallback) return self.lowerFallback(e, b.lhs, b.rhs);
         const lhs = try self.expr(b.lhs);
         const rhs = try self.expr(b.rhs);
-        if (b.op.isEquality() or b.op.isOrdering() or b.op.isMembership()) return self.compare(b.op, lhs, rhs);
+        if (b.op.isEquality() or b.op.isOrdering() or b.op.isMembership()) return self.compare(b.op, lhs, rhs, b.lhs.span);
         const t = self.typeOf(e);
         const slot = try self.temp(t);
         if (t == .str) {

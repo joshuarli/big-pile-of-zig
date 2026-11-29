@@ -28,7 +28,6 @@ tests/xsh/full-inference-projected-fallback.xsh::test_guarded_fallback_keeps_inv
 tests/xsh/full-inference-relational-constraints.xsh::test_full_inference_line_loop_items_remain_valid_generic_arguments
 tests/xsh/full-inference-relational-constraints.xsh::test_full_inference_nullable_target_keeps_any_validation_boundary
 tests/xsh/full-inference-row-flow.xsh::test_full_inference_optional_join_instantiates_int_and_str_independently
-tests/xsh/full-inference-row-flow.xsh::test_full_inference_whole_row_write_invalidates_null_refinement
 tests/xsh/full-inference-safety.xsh::test_full_inference_iteration_input_relationship_rejects_noniterable_instance
 tests/xsh/full-inference-safety.xsh::test_full_inference_iteration_rejects_nested_result_sources
 tests/xsh/generic-comprehension-list-builds.xsh::generic_comprehension_list_builds_reject_unproven_nonempty
