@@ -3,15 +3,6 @@ Next: 144
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
-### BPOZ-142 · P1 · zxsh rejects an Int literal for a UInt record field Rust accepts
-
-- **Area:** XSH campaign Z2
-- **Where:** apps/zxsh/src/check.zig (record literal against a declared record type; checkArgType), lower.zig require_uint
-- **Problem:** `type R = {x: UInt}` / `let r: R = {x: 1}` / `print (r.x)` prints 1 in Rust XSH at the target and exits 2 in zxsh with `check.type-mismatch: expected {x: UInt}, found {x: Int}` at 2:12. BPOZ-140 found it outside its 17 labels and left it open. A literal or Int expression in a UInt field must follow the same rule as a UInt let or argument.
-- **Recommendation:** Probe Rust for a UInt field set from a literal, a negative literal, an Int variable, an Int expression and a nested record, in let, var assignment, argument and return positions, plus List[UInt] fields; match acceptance, the runtime UInt conversion error and its diagnostic. Reuse the existing require_uint / require_uint_schema lowering. Paired cases for each accepted shape and each diagnostic.
-- **Fix with:** reference-parity
-- **Effort:** S
-
 ### BPOZ-11 · P2 · Native crypto technical qualification complete; owner production sign-off pending
 
 - **Area:** XSH campaign M3
