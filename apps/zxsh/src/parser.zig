@@ -1225,6 +1225,7 @@ const Parser = struct {
                 return self.fail("parse.unsupported-boolean-operator", "use `or` and `and` for Boolean operators", self.tok.span, "unsupported Boolean operator");
             }
             if (self.tok.tag == .pipe_gt) return self.unsupported(self.tok.span, "the `|>` operator");
+            if (self.tok.tag == .pipe or self.tok.tag == .amp) return self.unsupported(self.tok.span, "set operators");
             if (self.isIdent("is") and min_level <= ast.BinaryOp.eq.level()) {
                 self.advance();
                 if (self.tok.tag != .ident or !std.ascii.isUpper(self.text(self.tok.span)[0])) return self.unsupported(self.tok.span, "this `is` pattern");
@@ -1319,7 +1320,11 @@ const Parser = struct {
                 }
             }
             switch (self.tok.tag) {
-                .lparen => if (e.kind == .variant) return self.unsupported(self.tok.span, "a target-typed variant with a payload") else return e,
+                .lparen => {
+                    if (e.kind == .variant) return self.unsupported(self.tok.span, "a target-typed variant with a payload");
+                    if (e.kind == .index) return self.unsupported(self.tok.span, "calling an indexed value");
+                    return e;
+                },
                 .dot => {
                     const dot = self.tok.span;
                     self.advance();

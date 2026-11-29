@@ -678,12 +678,12 @@ tests/xsh/frame-format-spans.xsh	0
 tests/xsh/fresh-result-context.xsh	6	test: `?` on this expression	test: `Err`	test: `defer`	test: `error.failure`	test: `error` declarations	test: `match`
 tests/xsh/frontend-indexed.xsh	1	an empty `{}`
 tests/xsh/fs-path-frame-oracles.xsh	2	`tempdir`	comprehensions
-tests/xsh/full-inference-argument-closure.xsh	9	test: ERR check.type-mismatch	test: `if let`	test: `loop`	test: `match`	test: a parameter without a type	test: a record field of this type	test: an empty list without a declared type	test: comprehensions	test: this record or map literal
+tests/xsh/full-inference-argument-closure.xsh	7	test: `if let`	test: `loop`	test: `match`	test: a parameter without a type	test: an empty list without a declared type	test: comprehensions	test: this record or map literal
 tests/xsh/full-inference-bodies.xsh	5	`match`	a parameter without a type	an empty `{}`	this `for` binding	this record or map literal
-tests/xsh/full-inference-callable-lists.xsh	3	test: ERR parse.expected-terminator	test: a parameter without a type	test: callable types
+tests/xsh/full-inference-callable-lists.xsh	3	test: a parameter without a type	test: callable types	test: calling an indexed value
 tests/xsh/full-inference-callable-relays.xsh	2	`test.run_xsh` with these arguments	`test.temp_dir` with named arguments
 tests/xsh/full-inference-callables.xsh	2	`test.run_xsh` with these arguments	`test.temp_dir` with named arguments
-tests/xsh/full-inference-captured-callables.xsh	7	test: ERR check.unresolved-name	test: `?` on this expression	test: a parameter without a type	test: assignment to this target	test: callable types	test: calling a local value	test: this command argument
+tests/xsh/full-inference-captured-callables.xsh	7	test: `?` on this expression	test: a function used as a value	test: a parameter without a type	test: assignment to this target	test: callable types	test: calling a local value	test: this command argument
 tests/xsh/full-inference-closed-callbacks.xsh	2	`test.run_xsh` with these arguments	`test.temp_dir` with named arguments
 tests/xsh/full-inference-collect-expressions.xsh	3	test: `match`	test: `stream`	test: a parameter without a type
 tests/xsh/full-inference-completion-index.xsh	5	test: `error` declarations	test: `if let`	test: a parameter without a type	test: this `is` pattern	test: this record or map literal
@@ -718,10 +718,10 @@ tests/xsh/full-inference-record-constructors.xsh	6	test: `error` declarations	te
 tests/xsh/full-inference-record-erasure.xsh	1	an empty `{}`
 tests/xsh/full-inference-record-get.xsh	2	`test.expect` with Path arguments	`test.temp_dir` with named arguments
 tests/xsh/full-inference-recursive-components.xsh	1	this method
-tests/xsh/full-inference-relational-constraints.xsh	8	test: ERR check.type-mismatch	test: `if let`	test: `when` clauses	test: a parameter without a type	test: an inferred return type	test: binding a `Unit` value	test: field access on an optional value	test: this type
+tests/xsh/full-inference-relational-constraints.xsh	7	test: `if let`	test: `when` clauses	test: a parameter without a type	test: an inferred return type	test: binding a `Unit` value	test: field access on an optional value	test: this type
 tests/xsh/full-inference-result-storage.xsh	2	test: `error` declarations	test: a parameter without a type
 tests/xsh/full-inference-row-flow.xsh	1	test: a parameter without a type
-tests/xsh/full-inference-safety.xsh	13	test: ERR check.unresolved-name	test: `?` on this expression	test: `collect`	test: `env.get`	test: `error` declarations	test: `match`	test: `stream`	test: `try`	test: a parameter without a type	test: callable types	test: calling a local value	test: this `$name.` form	test: this record or map literal
+tests/xsh/full-inference-safety.xsh	13	test: `?` on this expression	test: `collect`	test: `env.get`	test: `error` declarations	test: `match`	test: `stream`	test: `try`	test: a function used as a value	test: a parameter without a type	test: callable types	test: calling a local value	test: this `$name.` form	test: this record or map literal
 tests/xsh/full-inference-signal-iteration.xsh	2	test: `if let`	test: a value block that does not end in an expression
 tests/xsh/full-inference-stream-effects.xsh	6	test: `error` declarations	test: `stream`	test: `try`	test: a parameter without a type	test: comprehensions	test: this record or map literal
 tests/xsh/full-inference-uint-arithmetic.xsh	2	test: `defer`	test: a parameter without a type
@@ -885,7 +885,7 @@ tests/xsh/run.xsh	16	`cd`	`collect`	`defer`	`env`	`if let`	`match`	`run`	`run` f
 tests/xsh/runtime-type-contracts.xsh	9	`env`	`if let`	`try`	a module type	an empty `{}`	the `|>` operator	this `is` pattern	this record or map literal	validated types
 tests/xsh/scalar-iteration.xsh	8	`collect`	`error` declarations	`if let`	`try`	a target-typed variant with a payload	comprehensions	slicing	this record or map literal
 tests/xsh/schema-validation-boundaries.xsh	2	ERR parse.expected-token	this record or map literal
-tests/xsh/set.xsh	9	ERR parse.expected-expression	ERR parse.expected-terminator	ERR parse.expected-token	`run`	`run` forms	comprehensions	the `|>` operator	this `is` pattern	this record or map literal
+tests/xsh/set.xsh	7	`run`	`run` forms	comprehensions	set operators	the `|>` operator	this `is` pattern	this record or map literal
 tests/xsh/signal-hooks.xsh	5	`defer`	`if let`	`spawn`	an empty `{}`	comprehensions
 tests/xsh/signature-cli-metadata.xsh	1	this `for` binding
 tests/xsh/signature-cli-subcommands.xsh	2	`run`	this `for` binding
@@ -1040,11 +1040,11 @@ tests/xsh/tooling-trace.xsh	3	`run`	the `as` operator	the `|>` operator
 tests/xsh/try-capture.xsh	1	this record or map literal
 tests/xsh/try-run.xsh	4	`if let`	`match`	`run`	`try`
 tests/xsh/typed-callable-verifier.xsh	5	`defer`	a parameter without a type	an empty `{}`	argument spreads	callable types
-tests/xsh/typed-callables.xsh	18	ERR parse.expected-terminator	`cd` scopes	`error` declarations	`if let`	`loop`	`match`	`try`	`within`	a parameter without a type	a target-typed variant with a payload	an empty `{}`	argument spreads	assignment to this target	callable types	interpolation width specs	the `|>` operator	this `is` pattern	this record or map literal
+tests/xsh/typed-callables.xsh	19	ERR parse.expected-terminator	`cd` scopes	`error` declarations	`if let`	`loop`	`match`	`try`	`within`	a parameter without a type	a target-typed variant with a payload	an empty `{}`	argument spreads	assignment to this target	callable types	calling an indexed value	interpolation width specs	the `|>` operator	this `is` pattern	this record or map literal
 tests/xsh/typed-causes.xsh	1	this record or map literal
 tests/xsh/typed-map-keys.xsh	5	an empty `{}`	assignment to this target	comprehensions	the `as` operator	this record or map literal
 tests/xsh/typed-scalar-route-oracles.xsh	1	destructuring
-tests/xsh/typed-set-producers.xsh	5	test: ERR parse.expected-expression	test: ERR parse.expected-terminator	test: `defer`	test: `try`	test: this `is` pattern
+tests/xsh/typed-set-producers.xsh	4	test: `defer`	test: `try`	test: set operators	test: this `is` pattern
 tests/xsh/typing-capability-witnesses.xsh	2	`run`	an empty `{}`
 tests/xsh/typing-generic-body.xsh	4	test: `match`	test: a parameter without a type	test: callable types	test: comprehensions
 tests/xsh/typing-generic-comprehensions.xsh	2	`test.run_xsh` with these arguments	`test.temp_dir` with named arguments
@@ -1055,7 +1055,7 @@ tests/xsh/union-types.xsh	10	`if let`	`match`	`run`	`when` clauses	an enum varia
 tests/xsh/unix-spawn-ownership.xsh	5	`system.uname`	`test.expect` with Path arguments	`test.expect` with `env:`	`test.temp_dir` with named arguments	this method
 tests/xsh/value-blocks.xsh	6	`match`	`retry`	an enum variant with a payload	destructuring	the `|>` operator	this record or map literal
 tests/xsh/value-pipeline-holes.xsh	4	an empty `{}`	destructuring	the `|>` operator	this record or map literal
-tests/xsh/verifier-corpus-witnesses.xsh	14	ERR parse.expected-terminator	`if let`	`match`	`retry`	`run`	`try`	`when` clauses	an empty `{}`	assignment to this target	callable types	the `|>` operator	this `is` pattern	this record or map literal	validated types
+tests/xsh/verifier-corpus-witnesses.xsh	14	`if let`	`match`	`retry`	`run`	`try`	`when` clauses	an empty `{}`	assignment to this target	callable types	calling an indexed value	the `|>` operator	this `is` pattern	this record or map literal	validated types
 tests/xsh/wait-until.xsh	9	`defer`	`match`	`retry`	`run`	`try`	`wait`	`when` clauses	statement modifiers	this `is` pattern
 tests/xsh/wire-enums.xsh	1	this record or map literal
 tests/xsh/with-resource.xsh	14	ERR parse.expected-expression	ERR parse.expected-terminator	`defer`	`if let`	`match`	`run`	`try`	`with`	a parameter without a type	statement modifiers	the `|>` operator	this `is` pattern	this `with` binding	this record or map literal

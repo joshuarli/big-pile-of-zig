@@ -405,3 +405,6 @@ local/bpoz121-main-spread-nested	local:cases/bpoz121-main-spread-nested-probe.xs
 local/print-bare-dotted	local:cases/print-bare-dotted.xsh	[]
 local/print-bare-hyphenated	local:cases/print-bare-hyphenated.xsh	[]
 local/print-bare-text	local:cases/print-bare-text.xsh	[]
+local/bpoz128-optional-uint	local:cases/bpoz128-optional-uint.xsh	[]
+local/bpoz128-optional-record	local:cases/bpoz128-optional-record.xsh	[]
+local/bpoz128-optional-uint-positive	local:cases/bpoz128-optional-uint-positive.xsh	[]

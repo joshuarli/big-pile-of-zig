@@ -500,8 +500,8 @@ const Lowerer = struct {
         } else try self.arguments(positional, named, self.facts.call_plans.get(e.id));
         const args = try self.arena.dupe(u32, initial_args);
         for (args, self.facts.funcs[index].params) |*arg, param| {
-            if (param != .uint or self.slots.items[arg.*] != .int) continue;
-            const message = try self.string("lowered call expected UInt, found Int");
+            if (self.facts.table.view().present(param) != .uint or self.slots.items[arg.*] != .int) continue;
+            const message = try self.string(if (param == .uint) "lowered call expected UInt, found Int" else "lowered call expected UInt?, found Int");
             const converted = try self.temp(.uint);
             try self.emit(.{ .op = .require_uint, .a = converted, .b = arg.*, .c = message + 2, .span = try self.span(e.span) });
             arg.* = converted;

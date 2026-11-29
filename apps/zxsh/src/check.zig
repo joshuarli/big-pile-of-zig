@@ -2051,6 +2051,10 @@ const Checker = struct {
                         self.facts.builtins[e.id] = .enum_variant;
                         return ty;
                     }
+                    if (self.module_funcs[self.module].contains(name)) {
+                        try self.unsupported(e.span, "a function used as a value");
+                        return .poison;
+                    }
                     const message = try self.diags.fmt("unresolved name `{s}`", .{name});
                     try self.err("check.unresolved-name", message, e.span, "unresolved name");
                     return .poison;
@@ -3081,6 +3085,28 @@ const Checker = struct {
     /// takes that type.
     fn checkArgAs(self: *Checker, arg: *const ast.Expr, want: Type) error{OutOfMemory}!void {
         if (self.splice_checked.get(arg.id)) |actual| return self.mismatch(arg.span, want, self.pathLiteralAs(arg, actual, want));
+        const view = self.facts.table.view();
+        if (arg.kind == .record and view.isRecord(want)) {
+            const fields = arg.kind.record;
+            const expected = view.desc(want).record;
+            var matching = fields.len == expected.len;
+            for (fields, 0..) |field, i| {
+                if (view.field(want, field.name) == null) matching = false;
+                for (fields[0..i]) |earlier| if (std.mem.eql(u8, field.name, earlier.name)) {
+                    matching = false;
+                };
+            }
+            if (matching) {
+                for (fields) |field| {
+                    const field_type = for (expected) |item| {
+                        if (std.mem.eql(u8, field.name, item.name)) break item.ty;
+                    } else unreachable;
+                    try self.checkArgAs(field.value, field_type);
+                }
+                self.facts.types[arg.id] = want;
+                return;
+            }
+        }
         if (arg.kind == .list) self.list_expected = want;
         if (arg.kind == .variant) self.variant_expected = want;
         const actual = try self.checkExpr(arg);
@@ -3088,7 +3114,7 @@ const Checker = struct {
     }
 
     fn checkUintArgAs(self: *Checker, arg: *const ast.Expr, want: Type) error{OutOfMemory}!void {
-        if (want != .uint) return self.checkArgAs(arg, want);
+        if (self.facts.table.view().present(want) != .uint) return self.checkArgAs(arg, want);
         const actual = self.splice_checked.get(arg.id) orelse try self.checkExpr(arg);
         if (actual != .int) try self.mismatch(arg.span, want, actual);
     }
