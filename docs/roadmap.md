@@ -554,7 +554,7 @@ added here in the commit that first meets it, or to BPOZ-122 when none does.
 | Owner | Frontier labels |
 | --- | --- |
 | BPOZ-107 | the `|>` operator, `collect`, comprehensions, slicing, an empty `{}`, an empty list without a declared type, this record or map literal, destructuring, argument spreads, `set.*` |
-| BPOZ-108 | this method, `?` on this expression, a record field of this type, assignment to this target, a block after a field, this TestContext field, `<name>` on a module value, `env.PATH`, `test.expect` with Path arguments, `test.run_script` with Path arguments, `test.expect` with `env:`, `test.temp_dir` with named arguments, `test.run_xsh` with these arguments, `test.run_script` with these arguments, every other `<module>.<function>` label |
+| BPOZ-108 | this method, `Regex.<method>`, `?` on this expression, a record field of this type, assignment to this target, a block after a field, this TestContext field, `<name>` on a module value, `env.PATH`, `test.expect` with Path arguments, `test.run_script` with Path arguments, `test.expect` with `env:`, `test.temp_dir` with named arguments, `test.run_xsh` with these arguments, `test.run_script` with these arguments, every other `<module>.<function>` label |
 | BPOZ-109 | this type, `enum`, an enum variant with a payload, a target-typed variant with a payload, this `is` pattern |
 | BPOZ-117 | target-typed variants, named arguments to this method |
 | BPOZ-110 | `error` declarations, `match`, `if let`, `when` clauses, `try`, `retry`, a `Result` value that is not propagated with `?` |
@@ -563,8 +563,8 @@ added here in the commit that first meets it, or to BPOZ-122 when none does.
 | BPOZ-116 | this `p"` string literal, this `fp"` string literal |
 | BPOZ-124 | cli subcommands |
 | BPOZ-125 | `stream`, `yield`, `@` after `yield` |
-| BPOZ-121 | this float literal, this `<suffix>` number literal, this `f"""` string literal, this `rx"` string literal, this `@` expression |
-| BPOZ-122 | every `ERR parse.*` and `ERR check.*` label |
+| BPOZ-121 | this float literal, this `<suffix>` number literal, this `f"""` string literal, this `rx"` string literal, this regex pattern, this `@` expression |
+| BPOZ-122 | regex equality, every `ERR parse.*` and `ERR check.*` label |
 
 Progress is measured by the [progress ratchet](#progress-ratchet). Passes
 are the lagging indicator. Native tests are integration tests: most run a

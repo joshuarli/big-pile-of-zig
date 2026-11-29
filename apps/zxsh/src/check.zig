@@ -67,6 +67,7 @@ pub const ConstValue = union(enum) {
     float: f64,
     uint: u64,
     duration: u64,
+    regex: []const u8,
     boolean: bool,
     str: []const u8,
     path: []const u8,
@@ -79,6 +80,7 @@ pub const ConstValue = union(enum) {
             .float => .float,
             .uint => .uint,
             .duration => .duration,
+            .regex => .regex,
             .boolean => .bool,
             .str => .str,
             .path => .path,
@@ -114,6 +116,7 @@ pub const ArgSource = union(enum) {
 /// A builtin operation an expression resolved to.
 pub const Builtin = enum {
     none,
+    regex_matches,
     list_len,
     list_get,
     path_display,
@@ -927,7 +930,7 @@ const Checker = struct {
             } else false,
             // A conservative answer for blocks: they may call one.
             .if_expr => true,
-            .int, .float, .uint, .duration, .string, .path, .bytes, .boolean, .null, .name, .variant => false,
+            .int, .float, .uint, .duration, .regex, .string, .path, .bytes, .boolean, .null, .name, .variant => false,
         };
     }
 
@@ -1152,7 +1155,7 @@ const Checker = struct {
         }
         if (std.mem.eql(u8, t.name, "TestContext") and t.args.len == 0) return self.testContext();
         if (std.mem.eql(u8, t.name, "Union") and t.args.len != 0) return self.resolveUnion(t);
-        const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "UInt", .uint }, .{ "Duration", .duration }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit }, .{ "Bytes", .bytes }, .{ "Path", .path }, .{ "SqliteDb", .sqlite_db }, .{ "Float", .float } };
+        const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "UInt", .uint }, .{ "Duration", .duration }, .{ "Regex", .regex }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit }, .{ "Bytes", .bytes }, .{ "Path", .path }, .{ "SqliteDb", .sqlite_db }, .{ "Float", .float } };
         if (t.args.len == 0) {
             for (simple) |entry| if (std.mem.eql(u8, t.name, entry[0])) return entry[1];
         }
@@ -1715,6 +1718,7 @@ const Checker = struct {
             .float => |v| return .{ .value = .{ .float = v } },
             .uint => |v| return .{ .value = .{ .uint = v } },
             .duration => |v| return .{ .value = .{ .duration = v } },
+            .regex => |v| return .{ .value = .{ .regex = v } },
             .string => |v| return .{ .value = .{ .str = v } },
             .path => |v| return .{ .value = .{ .path = v } },
             .boolean => |v| return .{ .value = .{ .boolean = v } },
@@ -1768,6 +1772,7 @@ const Checker = struct {
                         .float => |v| v == rhs.float,
                         .uint => |v| v == rhs.uint,
                         .duration => |v| v == rhs.duration,
+                        .regex => return outside,
                         .boolean => |v| v == rhs.boolean,
                         .str => |v| std.mem.eql(u8, v, rhs.str),
                         .path => |v| std.mem.eql(u8, v, rhs.path),
@@ -1924,6 +1929,7 @@ const Checker = struct {
             .float => return .float,
             .uint => return .uint,
             .duration => return .duration,
+            .regex => return .regex,
             .variant => |name| {
                 const expected = self.variant_expected;
                 self.variant_expected = null;
@@ -2398,6 +2404,27 @@ const Checker = struct {
         }
         try self.redundantParens(m.receiver, .unary);
         const receiver = try self.checkOperand(m.receiver);
+        if (receiver == .regex and !propagated) {
+            if (!std.mem.eql(u8, m.name, "matches")) {
+                for (m.args) |arg| _ = try self.checkExpr(arg);
+                try self.unsupported(e.span, try self.diags.fmt("`Regex.{s}`", .{m.name}));
+                return .poison;
+            }
+            for (m.args) |arg| _ = try self.checkExpr(arg);
+            if (m.args.len == 0) {
+                const message = "missing required parameter `text`";
+                try self.err("check.arity", message, e.span, message);
+                return .poison;
+            }
+            if (m.args.len > 1) {
+                const message = "too many positional arguments";
+                try self.err("check.arity", message, m.args[1].span, message);
+                return .poison;
+            }
+            try self.mismatch(m.args[0].span, .str, self.facts.types[m.args[0].id]);
+            self.facts.builtins[e.id] = .regex_matches;
+            return .bool;
+        }
         if (receiver == .path and std.mem.eql(u8, m.name, "display") and m.args.len == 0 and !propagated) {
             self.facts.builtins[e.id] = .path_display;
             return .str;
@@ -2743,6 +2770,10 @@ const Checker = struct {
             break :rhs if (right_first) |ty| ty else try self.checkOperand(b.rhs);
         };
         if (b.op.isEquality() and ((lhs == .bytes and self.narrowedOptionalUnion(b.lhs)) or (rhs == .bytes and self.narrowedOptionalUnion(b.rhs)))) try self.compactGroundFailure();
+        if (b.op.isEquality() and (lhs == .regex or rhs == .regex)) {
+            try self.unsupported(e.span, "regex equality");
+            return .poison;
+        }
         if (b.op.isEquality()) {
             lhs = self.pathLiteralAs(b.lhs, lhs, rhs);
             rhs = self.pathLiteralAs(b.rhs, rhs, lhs);
@@ -3317,7 +3348,7 @@ fn allows(declared: EffectSet, effect: ast.Effect) bool {
 /// reported when the test itself was checked.
 fn scalarNamed(t: *const ast.TypeExpr) ?Type {
     if (t.optional or t.args.len != 0) return null;
-    const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "UInt", .uint }, .{ "Duration", .duration }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Bytes", .bytes }, .{ "Float", .float } };
+    const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "UInt", .uint }, .{ "Duration", .duration }, .{ "Regex", .regex }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Bytes", .bytes }, .{ "Float", .float } };
     for (simple) |entry| if (std.mem.eql(u8, t.name, entry[0])) return entry[1];
     return null;
 }
@@ -3327,7 +3358,7 @@ fn scalarNamed(t: *const ast.TypeExpr) ?Type {
 /// literals and lists and records of them.
 fn constantShaped(e: *const ast.Expr) bool {
     return switch (e.kind) {
-        .int, .float, .uint, .duration, .string, .path, .boolean, .null => true,
+        .int, .float, .uint, .duration, .regex, .string, .path, .boolean, .null => true,
         .unary => |u| constantShaped(u.operand),
         .list => |items| for (items) |item| {
             if (!constantShaped(item)) break false;

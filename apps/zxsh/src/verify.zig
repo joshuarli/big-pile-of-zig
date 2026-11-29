@@ -278,7 +278,11 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
             if (s.is(inst.a, .uint) and p.ints[inst.b] < 0) return "bad const_unsigned";
         },
         .require_uint => if (!s.is(inst.a, .uint) or !s.is(inst.b, .int) or (inst.c == ir.none and (f.ret != .uint or f.kind == .entry or f.kind == .@"test")) or (inst.c != ir.none and inst.c >= 2 and inst.c - 2 >= p.strings.len)) return "bad require_uint",
-        .const_str => if (!(s.is(inst.a, .str) or s.is(inst.a, .bytes) or s.is(inst.a, .path)) or inst.b >= p.strings.len) return "bad const_str",
+        .const_str => {
+            if (!(s.is(inst.a, .str) or s.is(inst.a, .bytes) or s.is(inst.a, .path) or s.is(inst.a, .regex)) or inst.b >= p.strings.len) return "bad const_str";
+            if (s.is(inst.a, .regex) and @import("regex_literal.zig").validate(p.strings[inst.b]) != .valid) return "bad regex pattern";
+        },
+        .regex_matches => if (!s.is(inst.a, .bool) or !s.is(inst.b, .regex) or !s.is(inst.c, .str)) return "bad regex match",
         .path_interpolate => {
             if (!s.is(inst.a, .path)) return "bad path interpolation destination";
             const args = operands(p, inst.b) orelse return "path interpolation operands out of bounds";
@@ -545,7 +549,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[8]u32) []const u32 {
             buffer[0] = inst.b;
             break :blk buffer[0..1];
         },
-        .add, .sub, .mul, .div, .rem, .concat, .eq, .ne, .lt, .le, .gt, .ge, .list_concat, .list_get_try, .env_int, .list_index, .contains => blk: {
+        .add, .sub, .mul, .div, .rem, .concat, .eq, .ne, .lt, .le, .gt, .ge, .list_concat, .list_get_try, .env_int, .list_index, .contains, .regex_matches => blk: {
             buffer[0] = inst.b;
             buffer[1] = inst.c;
             break :blk buffer[0..2];
@@ -607,7 +611,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[8]u32) []const u32 {
 
 fn writes(inst: ir.Inst) ?u32 {
     return switch (inst.op) {
-        .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .result_ok, .result_fail, .result_unwrap, .result_value, .const_int, .const_float, .const_unsigned, .require_uint, .const_str, .const_bool, .copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .eq, .ne, .lt, .le, .gt, .ge, .display, .path_interpolate, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .list_len, .list_get, .inc, .list_get_try, .list_new, .list_tail, .cli_value, .cli_present, .list_concat, .env_int, .list_index, .const_null, .is_null, .is_result_fail, .unwrap, .record_new, .field_get, .is_type, .contains, .test_script => inst.a,
+        .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .result_ok, .result_fail, .result_unwrap, .result_value, .const_int, .const_float, .const_unsigned, .require_uint, .const_str, .regex_matches, .const_bool, .copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .eq, .ne, .lt, .le, .gt, .ge, .display, .path_interpolate, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .list_len, .list_get, .inc, .list_get_try, .list_new, .list_tail, .cli_value, .cli_present, .list_concat, .env_int, .list_index, .const_null, .is_null, .is_result_fail, .unwrap, .record_new, .field_get, .is_type, .contains, .test_script => inst.a,
         .call => if (inst.a == ir.none) null else inst.a,
         else => null,
     };

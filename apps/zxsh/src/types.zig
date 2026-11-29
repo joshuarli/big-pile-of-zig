@@ -20,10 +20,11 @@ pub const Type = enum(u32) {
     float,
     uint,
     duration,
+    regex,
     _,
 
     pub fn isScalar(t: Type) bool {
-        return t == .int or t == .uint or t == .duration or t == .bool or t == .str or t == .bytes or t == .path or t == .float;
+        return t == .int or t == .uint or t == .duration or t == .bool or t == .str or t == .bytes or t == .path or t == .float or t == .regex;
     }
 
     pub fn isDisplayable(t: Type) bool {
@@ -51,7 +52,7 @@ pub const Desc = union(enum) {
 };
 
 /// The descriptor of each predefined type, by index.
-const predefined = [_]Desc{ .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar };
+const predefined = [_]Desc{ .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar };
 
 /// Every allocation a table makes, descriptors and the field and member
 /// slices inside them, comes from the arena passed to its methods; the
@@ -274,6 +275,7 @@ pub const View = struct {
             .path => return w.writeAll("Path"),
             .sqlite_db => return w.writeAll("SqliteDb"),
             .float => return w.writeAll("Float"),
+            .regex => return w.writeAll("Regex"),
             .uint => return w.writeAll("UInt"),
             .duration => return w.writeAll("Duration"),
             _ => {},

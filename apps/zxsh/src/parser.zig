@@ -1455,6 +1455,16 @@ const Parser = struct {
             },
             .string_other => {
                 const literal = self.text(t.span);
+                if (std.mem.startsWith(u8, literal, "rx\"") and !std.mem.startsWith(u8, literal, "rx\"\"\"")) {
+                    const pattern = literal[3 .. literal.len - 1];
+                    switch (@import("regex_literal.zig").validate(pattern)) {
+                        .valid => {},
+                        .unsupported => return self.unsupported(t.span, "this regex pattern"),
+                        .unclosed_class => return self.fail("check.regex-literal", "invalid regex literal: found unclosed character class", t.span, "invalid regular expression"),
+                    }
+                    self.advance();
+                    return self.newExpr(t.span, .{ .regex = pattern });
+                }
                 if (std.mem.startsWith(u8, literal, "fp\"") and !std.mem.startsWith(u8, literal, "fp\"\"\"")) {
                     self.advance();
                     return self.parseFString(t.span, true);

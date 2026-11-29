@@ -33,6 +33,7 @@ pub const Op = enum(u8) {
     sqlite_rollback,
     /// a = dst, b = string pool index
     const_str,
+    regex_matches,
     path_interpolate,
     path_parent,
     path_normalize,

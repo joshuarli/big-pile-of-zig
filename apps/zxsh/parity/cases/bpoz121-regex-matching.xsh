@@ -1,0 +1,9 @@
+print ${rx"".matches("")}
+print ${rx"^$".matches("x")}
+print ${rx"a*b".matches("xxaaabzz")}
+print ${rx"a+b".matches("b")}
+print ${rx"a?b".matches("xxb")}
+print ${rx"^[a-zA-Z0-9]+$".matches("A9z")}
+print ${rx"^[a-z]+$".matches("é")}
+print ${rx"ab$".matches("aab")}
+print ${rx"ab$".matches("ab\n")}

@@ -474,6 +474,9 @@ test "an unsupported literal, sigil or operator is named by its form" {
         .{ .source = "let g = g\"*.txt\"\n", .message = "this `g\"` string literal is not supported by zxsh yet" },
         .{ .source = "let e = e\"x\"\n", .message = "this `e\"` string literal is not supported by zxsh yet" },
         .{ .source = "let s = rx\"\"\"a\"\"\"\n", .message = "this `rx\"\"\"` string literal is not supported by zxsh yet" },
+        .{ .source = "let r = rx\"a{2}\"\n", .message = "this regex pattern is not supported by zxsh yet" },
+        .{ .source = "let r = rx\"a\".find(\"a\")\n", .message = "`Regex.find` is not supported by zxsh yet" },
+        .{ .source = "let equal = rx\"a\" == rx\"b\"\n", .message = "regex equality is not supported by zxsh yet" },
         .{ .source = "let d = 5fortnight\n", .message = "this `fortnight` number literal is not supported by zxsh yet" },
         .{ .source = "let x = 1ticks\n", .message = "this `ticks` number literal is not supported by zxsh yet" },
         .{ .source = "let a = @args\n", .message = "this `@` expression is not supported by zxsh yet" },
@@ -516,8 +519,8 @@ const empty_env: std.process.Environ.Map = .{ .array_hash_map = .empty, .allocat
 
 /// The type table of the hand-built programs: the predefined types, then
 /// `List[Str]`.
-const hand_types = [_]ir.types.Desc{ .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .{ .list = .str } };
-const list_str: ir.Type = @enumFromInt(12);
+const hand_types = [_]ir.types.Desc{ .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .{ .list = .str } };
+const list_str: ir.Type = @enumFromInt(@intFromEnum(ir.Type.regex) + 1);
 
 /// A hand-built entry function over the given slots and code, with the
 /// argument global and one span covering the whole source.
@@ -870,6 +873,17 @@ test "the verifier refuses a malformed type table" {
         m.types = p.types[0..3];
         try expectRejected(arena, m, "lacks the predefined types");
     }
+}
+
+test "the verifier rejects a malformed regex constant" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var p = try prepared(arena, "let r = rx\"a\"\n");
+    const strings = try arena.dupe([]const u8, p.strings);
+    for (strings) |*item| if (std.mem.eql(u8, item.*, "a")) { item.* = "["; };
+    p.strings = strings;
+    try expectRejected(arena, p, "bad regex pattern");
 }
 
 test "ignored Results report the reference diagnostic" {

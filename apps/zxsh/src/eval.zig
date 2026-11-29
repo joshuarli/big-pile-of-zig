@@ -194,6 +194,7 @@ const Slot = union(enum) {
     str: Str,
     bytes: Str,
     path: Str,
+    regex: Str,
     database: *Database,
     list: *ListObj,
     record: *RecordObj,
@@ -333,7 +334,7 @@ const Machine = struct {
     /// `v` with one more reference, for a second slot to hold.
     fn share(v: Slot) Slot {
         switch (v) {
-            .str, .bytes, .path => |text| if (text.obj) |o| {
+            .str, .bytes, .path, .regex => |text| if (text.obj) |o| {
                 o.refs += 1;
             },
             .list => |l| l.refs += 1,
@@ -347,7 +348,7 @@ const Machine = struct {
 
     fn release(self: *Machine, v: Slot) void {
         switch (v) {
-            .str, .bytes, .path => |text| if (text.obj) |o| {
+            .str, .bytes, .path, .regex => |text| if (text.obj) |o| {
                 o.refs -= 1;
                 if (o.refs == 0) {
                     self.heap.free(o.bytes);
@@ -809,8 +810,9 @@ const Machine = struct {
                 .const_str => {
                     const text: Str = .{ .bytes = self.p.strings[inst.b], .obj = null };
                     const slot_type = self.p.slot_types[f.slots.start + inst.a];
-                    self.store(&s[inst.a], if (slot_type == .path) .{ .path = text } else if (slot_type == .bytes) .{ .bytes = text } else .{ .str = text });
+                    self.store(&s[inst.a], if (slot_type == .path) .{ .path = text } else if (slot_type == .bytes) .{ .bytes = text } else if (slot_type == .regex) .{ .regex = text } else .{ .str = text });
                 },
+                .regex_matches => s[inst.a] = .{ .boolean = try @import("regex_literal.zig").matches(self.heap, s[inst.b].regex.bytes, s[inst.c].str.bytes) },
                 .path_interpolate => {
                     var bytes: std.ArrayList(u8) = .empty;
                     defer bytes.deinit(self.heap);
@@ -992,7 +994,7 @@ const Machine = struct {
                             const shared = share(.{ .path = value });
                             break :blk .{ .str = shared.path };
                         },
-                        .none, .result_ok, .result_fail, .bytes, .database, .list, .record => unreachable,
+                        .none, .result_ok, .result_fail, .bytes, .regex, .database, .list, .record => unreachable,
                     };
                     self.store(&s[inst.a], shown);
                 },
@@ -1198,6 +1200,7 @@ const Machine = struct {
             .bool => v == .boolean,
             .str => v == .str,
             .bytes => v == .bytes,
+            .regex => v == .regex,
             .path => v == .path,
             .null => v == .none,
             .unit, .poison => false,
@@ -1633,6 +1636,7 @@ fn durationText(arena: std.mem.Allocator, value: u64) std.mem.Allocator.Error![]
 fn writeDebug(w: *std.Io.Writer, v: Slot) std.Io.Writer.Error!void {
     switch (v) {
         .result_ok, .result_fail, .database => unreachable,
+        .regex => try w.writeAll("Regex"),
         .none => try w.writeAll("null"),
         .int => |n| try w.print("{d}", .{n}),
         .float => |n| if (specialFloat(n)) |text| try w.writeAll(text) else try w.print("{d}", .{n}),
@@ -1757,6 +1761,7 @@ fn valuesEqual(a: Slot, b: Slot) bool {
         .bytes => |v| std.mem.eql(u8, v.bytes, b.bytes.bytes),
         .database => |db| db == b.database,
         .path => |v| std.mem.eql(u8, v.bytes, b.path.bytes),
+        .regex => |v| std.mem.eql(u8, v.bytes, b.regex.bytes),
         .list => |l| l.items.items.len == b.list.items.items.len and for (l.items.items, b.list.items.items) |x, y| {
             if (!valuesEqual(x, y)) break false;
         } else true,

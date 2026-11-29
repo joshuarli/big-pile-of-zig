@@ -176,7 +176,7 @@ const Lowerer = struct {
                     .uint, .duration => |n| try std.fmt.allocPrint(self.arena, "{d}", .{n}),
                     .boolean => |b| if (b) "true" else "false",
                     .str, .path => |s| s,
-                    .enum_value => unreachable,
+                    .enum_value, .regex => unreachable,
                     .null => "null",
                 };
             }
@@ -191,7 +191,7 @@ const Lowerer = struct {
             .boolean => |b| if (b) "true" else "false",
             .str => |s| if (ty == .path) s else try self.cliString(s),
             .path => |s| s,
-            .enum_value => unreachable,
+            .enum_value, .regex => unreachable,
             .null => "null",
         };
         return self.source.slice(expression.span);
@@ -550,6 +550,12 @@ const Lowerer = struct {
         return slot;
     }
 
+    fn constRegex(self: *Lowerer, bytes: []const u8) Error!u32 {
+        const slot = try self.temp(.regex);
+        try self.emit(.{ .op = .const_str, .a = slot, .b = try self.string(bytes) });
+        return slot;
+    }
+
     fn typeOf(self: *Lowerer, e: *const ast.Expr) ir.Type {
         return irType(self.facts.types[e.id]);
     }
@@ -602,6 +608,7 @@ const Lowerer = struct {
                 },
                 .str => |v| self.constStr(v),
                 .path => |v| self.constPath(v),
+                .regex => |v| self.constRegex(v),
             },
         }
     }
@@ -922,6 +929,7 @@ const Lowerer = struct {
                 return slot;
             },
             .string => |bytes| return if (self.typeOf(e) == .path) self.constPath(bytes) else self.constStr(bytes),
+            .regex => |bytes| return self.constRegex(bytes),
             .path => |bytes| return self.constPath(bytes),
             .bytes => |bytes| {
                 const slot = try self.temp(.bytes);
@@ -1115,6 +1123,12 @@ const Lowerer = struct {
                     return dst;
                 }
                 const receiver = try self.expr(m.receiver);
+                if (self.facts.builtins[e.id] == .regex_matches) {
+                    const argument = try self.expr(m.args[0]);
+                    const dst = try self.temp(.bool);
+                    try self.emit(.{ .op = .regex_matches, .a = dst, .b = receiver, .c = argument });
+                    return dst;
+                }
                 if (self.facts.builtins[e.id] == .sqlite_close) {
                     const dst = try self.temp(self.typeOf(e));
                     try self.emit(.{ .op = .sqlite_close, .a = dst, .b = receiver });
@@ -1231,7 +1245,7 @@ const Lowerer = struct {
                         }
                         try self.emit(.{ .op = .test_script, .a = dst, .b = try self.list(&operands), .c = @intFromBool(plan.expect), .span = spans });
                     },
-                    .none, .list_len, .path_display, .path_parent, .path_normalize, .path_name, .path_write, .path_write_atomic, .path_mkdir, .path_construct, .module_call, .module_member, .construct, .result_ok, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => unreachable,
+                    .none, .regex_matches, .list_len, .path_display, .path_parent, .path_normalize, .path_name, .path_write, .path_write_atomic, .path_mkdir, .path_construct, .module_call, .module_member, .construct, .result_ok, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => unreachable,
                 }
                 return dst;
             },
