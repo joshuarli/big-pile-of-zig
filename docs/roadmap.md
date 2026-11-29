@@ -177,6 +177,14 @@ wait for the next [gate review](#milestone-gates), which unparks or re-scopes
 each one. Infrastructure a ticket names as its own deliverable (a runner, a
 ratchet, a witness) is exempt; say so in each such commit body.
 
+A test that asserts zxsh refuses a construct as `zxsh.unsupported` (in
+`apps/zxsh/src/tests.zig`) uses that construct as an example of the
+refusal path. When a ticket implements the construct, it turns the case
+into a test of the construct's behavior and replaces it in the refusal test
+with a construct still unsupported, of the same kind where the test is about
+a kind (a literal form, an operator). That is not weakening a test; deleting
+the refusal case without a replacement is.
+
 Never weaken an acceptance criterion to close a ticket. If a criterion is wrong,
 amend the ticket with the XSH oracle evidence and say so in the commit body. A
 donor that fails its own tests, has a non-permissive license, or cannot meet the
