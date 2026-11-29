@@ -803,6 +803,27 @@ test "the verifier refuses a malformed type table" {
     }
 }
 
+test "ignored Results report the reference diagnostic" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source =
+        \\pure value() -> Result[Int] { 1 }
+        \\value()
+        \\print "later"
+        \\
+    ;
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
+            try testing.expectEqualStrings("check.ignored-result", r.diagnostics[0].code);
+            try testing.expectEqualStrings("ignored Result value", r.diagnostics[0].message);
+            try testing.expectEqualStrings("this Result[Int, Error] is dropped; handle it with `?` or `??`, or discard it with `let _ = ...`", r.diagnostics[0].label);
+            try testing.expect(r.diagnostics[0].help == null);
+        },
+    }
+}
+
 test "the verifier rejects invalid Result construction and propagation" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

@@ -271,7 +271,7 @@ pub const View = struct {
             .result => |inner| {
                 try w.writeAll("Result[");
                 try self.format(w, inner);
-                try w.writeByte(']');
+                try w.writeAll(", Error]");
             },
             .list => |inner| {
                 try w.writeAll("List[");

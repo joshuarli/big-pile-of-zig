@@ -1213,8 +1213,10 @@ const Checker = struct {
                     try self.statementValue(stmt.kind.expr, ty);
                     continue;
                 }
-                const expected = if (self.facts.table.desc(ret) == .result and ty != ret) self.facts.table.desc(ret).result else ret;
-                try self.mismatch(stmt.kind.expr.span, expected, self.pathLiteralAs(stmt.kind.expr, ty, expected));
+                const candidate = if (self.facts.table.desc(ret) == .result and ty != ret) self.facts.table.desc(ret).result else ret;
+                const actual = self.pathLiteralAs(stmt.kind.expr, ty, candidate);
+                const expected = if (candidate != ret and !self.facts.table.assignable(actual, candidate)) ret else candidate;
+                try self.mismatch(stmt.kind.expr.span, expected, actual);
                 continue;
             }
             if (last and ret != .unit and isValueIf(stmt)) {
@@ -1246,6 +1248,11 @@ const Checker = struct {
                 try self.err("check.try-context", message, e.span, message);
             }
             try self.requireEffect(.@"error", e.span, "statement failure propagation requires the `error` effect");
+            return;
+        }
+        if (self.facts.table.desc(ty) == .result) {
+            const label = try self.diags.fmt("this {s} is dropped; handle it with `?` or `??`, or discard it with `let _ = ...`", .{try self.typeName(ty)});
+            try self.err("check.ignored-result", "ignored Result value", e.span, label);
             return;
         }
         switch (ty) {
@@ -1379,8 +1386,10 @@ const Checker = struct {
                     if (v.kind == .variant) self.variant_expected = if (self.facts.table.desc(self.ctx.ret) == .result) self.facts.table.desc(self.ctx.ret).result else self.ctx.ret;
                     const ty = try self.checkExpr(v);
                     if (self.ctx.inferred_ret and ty != .unit and ty != .poison) return self.unsupported(stmt.span, "an inferred return type");
-                    const expected = if (self.facts.table.desc(self.ctx.ret) == .result and ty != self.ctx.ret) self.facts.table.desc(self.ctx.ret).result else self.ctx.ret;
-                    try self.mismatch(v.span, expected, self.pathLiteralAs(v, ty, expected));
+                    const candidate = if (self.facts.table.desc(self.ctx.ret) == .result and ty != self.ctx.ret) self.facts.table.desc(self.ctx.ret).result else self.ctx.ret;
+                    const actual = self.pathLiteralAs(v, ty, candidate);
+                    const expected = if (candidate != self.ctx.ret and !self.facts.table.assignable(actual, candidate)) self.ctx.ret else candidate;
+                    try self.mismatch(v.span, expected, actual);
                 } else {
                     const expected = if (self.facts.table.desc(self.ctx.ret) == .result) self.facts.table.desc(self.ctx.ret).result else self.ctx.ret;
                     try self.mismatch(stmt.span, expected, .unit);
@@ -1389,7 +1398,11 @@ const Checker = struct {
             .@"fail" => |value| {
                 if (self.ctx.kind == .entry) return self.err("check.return-outside-callable", "`return` is valid only inside a callable body", stmt.span, "`return` is valid only inside a callable body");
                 try self.mismatch(value.span, .str, try self.checkExpr(value));
-                if (self.facts.table.desc(self.ctx.ret) != .result) try self.unsupported(stmt.span, "`fail` outside a Result-returning function");
+                if (self.facts.table.desc(self.ctx.ret) != .result and self.ctx.ret != .poison) {
+                    const keyword: Span = .{ .start = stmt.span.start, .end = stmt.span.start + 4 };
+                    const label = try self.diags.fmt("expected {s}, found Result[<unknown>, Error]", .{try self.typeName(self.ctx.ret)});
+                    try self.err("check.type-mismatch", "type mismatch", keyword, label);
+                }
             },
             .assert => |a| {
                 if (self.ctx.kind == .pure) {
@@ -2021,6 +2034,13 @@ const Checker = struct {
         if (m.named.len != 0) {
             const receiver = try self.checkExpr(m.receiver);
             if (self.isList(receiver) and std.mem.eql(u8, m.name, "get") and m.args.len <= 1) {
+                if (m.args.len == 1 and m.named[0].span.start < m.args[0].span.start and std.mem.eql(u8, m.named[0].name, "index")) {
+                    _ = try self.checkExpr(m.named[0].value);
+                    _ = try self.checkExpr(m.args[0]);
+                    const message = "too many positional arguments";
+                    try self.err("check.arity", message, m.args[0].span, message);
+                    return .poison;
+                }
                 var given = m.args.len != 0;
                 for (m.args) |arg| try self.mismatch(arg.span, .int, try self.checkExpr(arg));
                 for (m.named) |arg| {
@@ -2043,10 +2063,24 @@ const Checker = struct {
                 self.facts.builtins[e.id] = .list_get;
                 return self.itemOf(receiver);
             }
-            if (receiver == .path and (std.mem.eql(u8, m.name, "write") or std.mem.eql(u8, m.name, "write_atomic")) and m.args.len == 0 and m.named.len == 1) {
+            if (receiver == .path and (std.mem.eql(u8, m.name, "write") or std.mem.eql(u8, m.name, "write_atomic")) and (m.args.len == 0 or (m.args.len == 1 and m.args[0].span.start < m.named[0].span.start))) {
+                if (m.named.len > 1 or m.args.len != 0) {
+                    for (m.args) |positional| _ = try self.checkExpr(positional);
+                    for (m.named) |named| _ = try self.checkExpr(named.value);
+                    for (m.named) |named| if (!std.mem.eql(u8, named.name, "data")) {
+                        try self.unsupported(e.span, "these named arguments to this method");
+                        return .poison;
+                    };
+                    const duplicate = if (m.args.len != 0) m.named[0] else m.named[1];
+                    try self.err("check.named-arg", "unexpected named parameter", e.span, "unexpected named parameter");
+                    const message = try self.diags.fmt("parameter `{s}` supplied more than once", .{duplicate.name});
+                    try self.err("check.named-arg", message, duplicate.span, message);
+                    return .poison;
+                }
                 const arg = m.named[0];
                 if (!std.mem.eql(u8, arg.name, "data")) {
                     _ = try self.checkExpr(arg.value);
+                    try self.err("check.named-arg", "unexpected named parameter", arg.span, "unexpected named parameter");
                     const message = try self.diags.fmt("unknown named parameter `{s}`", .{arg.name});
                     try self.err("check.named-arg", message, arg.span, message);
                     return .poison;
