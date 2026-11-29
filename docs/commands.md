@@ -1,8 +1,8 @@
 # Commands
 
-All commands run through the repository launcher. It extracts the pinned compiler
-into `.work/toolchain/` and passes the matching `ZIG_LIB_DIR` and `ZIG_EXE` to every
-child process.
+All commands run through the repository launcher. By default, it extracts the
+pinned compiler into `.work/toolchain/`. It passes the selected compiler's
+`ZIG_LIB_DIR` and `ZIG_EXE` to every child process.
 
 ```
 ./zig version
@@ -57,6 +57,26 @@ QUALIFY_OPTIMIZE=ReleaseFast ./zig build qualification-bench
 QUALIFY_OPTIMIZE=ReleaseFast ./zig build qualification-handshake
 ./zig build qualification-all
 ```
+
+To qualify an owned Zig 0.17.1 candidate, verify its archive against a trusted
+producer manifest and extract it into a private directory. Use the absolute
+installation prefix containing `bin/zig` and `lib/zig`. Record the payload
+digest from that verified extraction before running the checks.
+
+```sh
+export ZIG_CANDIDATE_PREFIX=/absolute/path/to/extracted-zig
+export ZIG_CANDIDATE_PAYLOAD_SHA256=$(
+    cd "$ZIG_CANDIDATE_PREFIX" &&
+    find . -type f -exec sha256sum {} + | LC_ALL=C sort | sha256sum | awk '{print $1}'
+)
+./zig version
+./zig build check
+```
+
+On macOS without `sha256sum`, use `shasum -a 256` for both hash commands. Keep
+the extraction unchanged while using it. The launcher checks the candidate's
+file contents and compiler version on each invocation. Unset both
+variables to select the bundled toolchain again.
 
 The TLS conformance subproject invokes the same launcher by relative path. Its
 TLS 1.2 client-mode tlsfuzzer conversations require `tlslite-ng` and

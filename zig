@@ -52,33 +52,12 @@ if command -v sha256sum >/dev/null 2>&1; then
 elif command -v shasum >/dev/null 2>&1; then
     sha256_tool=shasum
 else
-    die "need shasum -a 256 or sha256sum to verify the bundled archive"
+    die "need shasum -a 256 or sha256sum to verify the toolchain"
 fi
 
 sha256_file() {
     if [ "$sha256_tool" = sha256sum ]; then sha256sum "$@"; else shasum -a 256 "$@"; fi
 }
-
-sums_file="$toolchain_dir/SHA256SUMS"
-[ -f "$sums_file" ] || die "missing $sums_file"
-expected=$(awk -v n="$archive" '$2 == n { print $1; exit }' "$sums_file")
-case "$expected" in
-    ''|*[!0-9a-f]*) die "no valid sha256 for $archive in $sums_file" ;;
-esac
-[ "${#expected}" -eq 64 ] || die "no valid sha256 for $archive in $sums_file"
-
-archive_path="$toolchain_dir/$archive"
-[ -f "$archive_path" ] || die "missing bundled compiler archive: $archive_path"
-
-actual=$(sha256_file "$archive_path" | awk '{ print $1 }')
-[ "$actual" = "$expected" ] || die "sha256 mismatch for $archive: expected $expected, got $actual"
-
-key_file="$toolchain_dir/zig.minisign.pub"
-if command -v minisign >/dev/null 2>&1; then
-    [ -f "$key_file" ] || die "minisign is installed but $key_file is missing"
-    minisign -V -m "$archive_path" -x "$archive_path.minisig" -p "$key_file" >/dev/null 2>&1 ||
-        die "minisign verification failed for $archive"
-fi
 
 has_payload() {
     [ ! -L "$1" ] && [ -x "$1/zig" ] && [ -f "$1/lib/std/std.zig" ]
@@ -101,6 +80,16 @@ verify_payload() {
     [ "${sums%% *}" = "$payload_digest" ] || return 1
     rm -r "$payload_checks" || return 1
     payload_checks=
+}
+
+launch() {
+    ZIG_EXE=$1
+    ZIG_LIB_DIR=$2
+    shift 2
+    export ZIG_EXE ZIG_LIB_DIR
+    reported=$("$ZIG_EXE" version 2>/dev/null) || die "cannot execute compiler at $ZIG_EXE"
+    [ "$reported" = "$version" ] || die "$ZIG_EXE reports version '$reported', expected '$version'"
+    exec "$ZIG_EXE" "$@"
 }
 
 verify_tree() {
@@ -171,6 +160,46 @@ acquire_lock() {
     done
 }
 
+if [ "${ZIG_CANDIDATE_PREFIX+x}${ZIG_CANDIDATE_PAYLOAD_SHA256+x}" ]; then
+    candidate=${ZIG_CANDIDATE_PREFIX-}
+    payload_digest=${ZIG_CANDIDATE_PAYLOAD_SHA256-}
+    case "$candidate" in
+        /*) ;;
+        *) die "ZIG_CANDIDATE_PREFIX must be an absolute path" ;;
+    esac
+    case "$payload_digest" in
+        ''|*[!0-9a-f]*) die "ZIG_CANDIDATE_PAYLOAD_SHA256 must be a lowercase SHA-256 digest" ;;
+    esac
+    [ "${#payload_digest}" -eq 64 ] || die "ZIG_CANDIDATE_PAYLOAD_SHA256 must be a lowercase SHA-256 digest"
+    [ ! -L "$candidate" ] && [ -x "$candidate/bin/zig" ] &&
+        [ -f "$candidate/lib/zig/std/std.zig" ] && [ ! -e "$candidate/.zig-toolchain" ] ||
+        die "$candidate does not contain a Zig candidate installation"
+    mkdir -p "$work_dir" || die "cannot create $work_dir"
+    verify_payload "$candidate" || die "candidate payload does not match ZIG_CANDIDATE_PAYLOAD_SHA256"
+    launch "$candidate/bin/zig" "$candidate/lib/zig" "$@"
+fi
+
+sums_file="$toolchain_dir/SHA256SUMS"
+[ -f "$sums_file" ] || die "missing $sums_file"
+expected=$(awk -v n="$archive" '$2 == n { print $1; exit }' "$sums_file")
+case "$expected" in
+    ''|*[!0-9a-f]*) die "no valid sha256 for $archive in $sums_file" ;;
+esac
+[ "${#expected}" -eq 64 ] || die "no valid sha256 for $archive in $sums_file"
+
+archive_path="$toolchain_dir/$archive"
+[ -f "$archive_path" ] || die "missing bundled compiler archive: $archive_path"
+
+actual=$(sha256_file "$archive_path" | awk '{ print $1 }')
+[ "$actual" = "$expected" ] || die "sha256 mismatch for $archive: expected $expected, got $actual"
+
+key_file="$toolchain_dir/zig.minisign.pub"
+if command -v minisign >/dev/null 2>&1; then
+    [ -f "$key_file" ] || die "minisign is installed but $key_file is missing"
+    minisign -V -m "$archive_path" -x "$archive_path.minisig" -p "$key_file" >/dev/null 2>&1 ||
+        die "minisign verification failed for $archive"
+fi
+
 mkdir -p "$work_dir" || die "cannot create $work_dir"
 
 if [ -e "$target" ]; then
@@ -203,12 +232,4 @@ else
     release_lock
 fi
 
-zig_exe="$target/zig"
-reported=$("$zig_exe" version 2>/dev/null) || die "cannot execute bundled compiler at $zig_exe"
-[ "$reported" = "$version" ] || die "$zig_exe reports version '$reported', expected '$version'"
-
-ZIG_LIB_DIR="$target/lib"
-export ZIG_LIB_DIR
-ZIG_EXE="$zig_exe"
-export ZIG_EXE
-exec "$zig_exe" "$@"
+launch "$target/zig" "$target/lib" "$@"
