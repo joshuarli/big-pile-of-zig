@@ -424,3 +424,7 @@ local/bpoz129-record-require-missing	local:cases/bpoz129-record-require-missing.
 local/bpoz129-record-require-type	local:cases/bpoz129-record-require-type.xsh	[]
 xsh/docs/snippets/spec/rejected/12-any-navigation	xsh:docs/snippets/spec/rejected/12-any-navigation.xsh	[]
 xsh/docs/snippets/spec/rejected/25-pure-statement-propagation	xsh:docs/snippets/spec/rejected/25-pure-statement-propagation.xsh	[]
+local/bpoz130-pure-assert	local:cases/bpoz130-pure-assert.xsh	[]
+local/bpoz130-proc-assert	local:cases/bpoz130-proc-assert.xsh	[]
+local/bpoz130-fn	local:cases/bpoz130-fn.xsh	[]
+local/bpoz130-require	local:cases/bpoz130-require.xsh	[]

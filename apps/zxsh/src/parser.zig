@@ -254,6 +254,10 @@ const Parser = struct {
         if (self.tok.tag == .pipe_gt) return self.unsupported(start, "the `|>` operator");
         if (self.tok.tag == .ident) {
             const word = self.text(start);
+            if (std.mem.eql(u8, word, "fn") and self.nextIsFunctionHead()) {
+                try self.diags.add(.{ .code = "parse.foreign-syntax", .message = "XSH declares functions with `proc` (or `pure`), not `fn`", .span = start, .label = "write `proc name(param: Type) { ... }`", .help = "replace with `proc` -> proc" });
+                return error.Reported;
+            }
             if (eqlAny(word, &.{ "let", "var", "const" })) return self.parseLet(word);
             if (eqlAny(word, &.{ "pure", "proc", "cli" })) return self.parseFunc(word);
             if (std.mem.eql(u8, word, "test") and self.nextIsIdent()) return self.parseTest();
@@ -327,6 +331,13 @@ const Parser = struct {
     fn nextIsIdent(self: *Parser) bool {
         var probe = self.lex;
         return probe.next().tag == .ident;
+    }
+
+    fn nextIsFunctionHead(self: *Parser) bool {
+        var probe = self.lex;
+        if (probe.next().tag != .ident) return false;
+        const tag = probe.next().tag;
+        return tag == .lparen or tag == .lbrace;
     }
 
     fn operandFollowsOnLine(self: *Parser) bool {

@@ -216,9 +216,6 @@ const Frame = struct {
     /// Offset of this frame's slots in the machine's value stack.
     base: u32,
     pc: u32,
-    /// Caller slot receiving the return value, or `ir.none`. A failure that
-    /// unwinds through a call with a result slot is reported with a
-    /// `runtime.error` header, as XSH reports it.
     ret_slot: u32,
     /// Span index of the call that created this frame.
     call_span: u32,
@@ -1640,10 +1637,6 @@ const Machine = struct {
             },
             .assertion => |a| {
                 const body = try self.assertionBody(a.info);
-                if (crossed) {
-                    try w.print("err[runtime.error]: {s}", .{body});
-                    try diag.excerpt(w, source, self.p.spans[a.span], "");
-                }
                 try w.print("err: AssertionError.Failed: {s}", .{body});
                 span = a.span;
                 call_path = true;
@@ -1702,10 +1695,6 @@ const Machine = struct {
                 return;
             },
             .propagated => |e| {
-                if (crossed) {
-                    try w.print("err[runtime.error]: {s}\n", .{e.message});
-                    try diag.excerpt(w, source, self.p.spans[e.span], "");
-                }
                 try w.print("err: {s}: {s}\n", .{ e.kind, e.message });
                 span = e.span + 1;
                 call_path = true;
@@ -1718,10 +1707,10 @@ const Machine = struct {
             var listed: u32 = 0;
             for (self.frames.items[1..]) |frame| {
                 const f = self.p.functions[frame.func];
-                if (f.kind != .proc) continue;
+                if (f.kind != .proc and f.kind != .pure) continue;
                 if (listed == 0) try w.writeAll("call path:\n");
                 listed += 1;
-                try w.print("  {d}. proc {s} at ", .{ listed, f.name });
+                try w.print("  {d}. {s} {s} at ", .{ listed, @tagName(f.kind), f.name });
                 try diag.writeRange(w, source, self.p.spans[frame.call_span]);
                 try w.writeByte('\n');
             }
