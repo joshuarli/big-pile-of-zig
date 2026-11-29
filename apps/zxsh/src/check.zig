@@ -1513,7 +1513,10 @@ const Checker = struct {
             }
             if (last and ret != .unit and stmt.kind == .expr) {
                 if (stmt.kind.expr.kind == .variant) self.variant_expected = if (self.facts.table.desc(ret) == .result) self.facts.table.desc(ret).result else ret;
-                const ty = try self.checkExpr(stmt.kind.expr);
+                const ty = if (stmt.kind.expr.kind == .record and self.facts.table.view().isRecord(ret)) blk: {
+                    try self.checkArgAs(stmt.kind.expr, ret);
+                    break :blk self.facts.types[stmt.kind.expr.id];
+                } else try self.checkExpr(stmt.kind.expr);
                 if (self.facts.table.desc(ret) == .result and self.facts.funcs[self.ctx.func.?].decl.ret == null and ty != .unit and ty != ret and ty != .poison) {
                     try self.unsupported(stmt.kind.expr.span, "an inferred non-Unit Result return type");
                     continue;
@@ -1638,10 +1641,13 @@ const Checker = struct {
                 if (l.constant) return self.checkConstant(stmt);
                 // A list literal takes its type from the annotation, so an
                 // empty one has a type.
-                const early: ?Type = if (l.ty != null and (l.value.kind == .list or l.value.kind == .map or l.value.kind == .variant)) try self.resolveType(l.ty.?) else null;
+                const early: ?Type = if (l.ty != null and (l.value.kind == .list or l.value.kind == .map or l.value.kind == .variant or l.value.kind == .record)) try self.resolveType(l.ty.?) else null;
                 self.list_expected = early;
                 if (l.value.kind == .variant) self.variant_expected = early;
-                var ty = try self.checkExpr(l.value);
+                var ty = if (l.value.kind == .record and early != null and self.facts.table.view().isRecord(early.?)) blk: {
+                    try self.checkArgAs(l.value, early.?);
+                    break :blk self.facts.types[l.value.id];
+                } else try self.checkExpr(l.value);
                 if (l.fields) |fields| {
                     if (self.facts.table.isOpen(ty)) return self.unsupported(l.value.span, "destructuring an inferred type");
                     try self.checkBindingFields(fields, ty, stmt.span);
@@ -1673,7 +1679,10 @@ const Checker = struct {
                 if (a.value.kind == .list) {
                     if (self.lookup(a.name)) |target| self.list_expected = target.ty;
                 }
-                const value_ty = try self.checkExpr(a.value);
+                const value_ty = if (a.op == .set and a.value.kind == .record and self.lookup(a.name) != null and self.facts.table.view().isRecord(self.lookup(a.name).?.ty)) blk: {
+                    try self.checkArgAs(a.value, self.lookup(a.name).?.ty);
+                    break :blk self.facts.types[a.value.id];
+                } else try self.checkExpr(a.value);
                 var binding = self.lookup(a.name) orelse {
                     const message = try self.diags.fmt("unresolved name `{s}`", .{a.name});
                     return self.err("check.unresolved-name", message, a.name_span, "unresolved name");
@@ -1787,7 +1796,10 @@ const Checker = struct {
                 }
                 if (value) |v| {
                     if (v.kind == .variant) self.variant_expected = if (self.facts.table.desc(self.ctx.ret) == .result) self.facts.table.desc(self.ctx.ret).result else self.ctx.ret;
-                    const ty = try self.checkExpr(v);
+                    const ty = if (v.kind == .record and self.facts.table.view().isRecord(self.ctx.ret)) blk: {
+                        try self.checkArgAs(v, self.ctx.ret);
+                        break :blk self.facts.types[v.id];
+                    } else try self.checkExpr(v);
                     if (self.ctx.inferred_pure) return self.joinReturn(ty);
                     if (self.ctx.inferred_ret and ty != .unit and ty != .poison) return self.unsupported(stmt.span, "an inferred return type");
                     if (self.facts.table.desc(self.ctx.ret) == .result and self.facts.funcs[self.ctx.func.?].decl.ret == null and ty != .unit and ty != self.ctx.ret and ty != .poison) return self.unsupported(v.span, "an inferred non-Unit Result return type");
@@ -3738,7 +3750,7 @@ const Checker = struct {
                 return;
             }
         }
-        if (arg.kind == .list) self.list_expected = want;
+        if (arg.kind == .list or arg.kind == .map) self.list_expected = want;
         if (arg.kind == .variant) self.variant_expected = want;
         const actual = try self.checkExpr(arg);
         if (self.facts.table.isOpen(want) or self.facts.table.isOpen(actual)) {
