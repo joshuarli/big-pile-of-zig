@@ -116,7 +116,9 @@ and 8,192 items) and nothing is live at the end.
   callable types are not implemented.
 - Calls: named arguments, puns and parameter defaults using supported
   expressions for user callables. Supplied arguments evaluate once in source
-  order, then omitted defaults evaluate in parameter order.
+  order, then omitted defaults evaluate in parameter order. A final typed rest
+  parameter collects trailing positional arguments when fixed arguments are
+  positional. The implicit `main` entry supports `List[Str]` rest arguments.
 - Unions: `Union[...]` of two or more of `Int`, `Bool` and `Str`, in
   written order (unions with the same members are interchangeable), and
   `value is T` tests, which narrow to the member where they pass and to the

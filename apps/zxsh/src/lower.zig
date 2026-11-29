@@ -124,17 +124,24 @@ const Lowerer = struct {
     fn callMain(self: *Lowerer, main: check.Main) Error!void {
         const info = self.facts.funcs[main.func];
         const args = try self.read(.{ .global = check.args_global }, .{ .start = 0, .end = 0 });
+        const has_rest = info.decl.params.len != 0 and info.decl.params[info.decl.params.len - 1].rest;
+        const fixed = info.params.len - @intFromBool(has_rest);
         // XSH locates a failure to bind the arguments where it locates an
         // out-of-range status: at the script's first statement.
-        try self.emit(.{ .op = .main_arity, .a = args, .b = @intCast(info.params.len), .span = try self.span(main.status_span) });
+        try self.emit(.{ .op = .main_arity, .a = args, .b = @intCast(fixed), .c = @intFromBool(has_rest), .span = try self.span(main.status_span) });
         var operands: std.ArrayList(u32) = .empty;
-        for (0..info.params.len) |i| {
+        for (0..fixed) |i| {
             const index = try self.temp(.int);
             try self.ints.append(self.arena, @intCast(i));
             try self.emit(.{ .op = .const_int, .a = index, .b = @intCast(self.ints.items.len - 1) });
             const item = try self.temp(.str);
             try self.emit(.{ .op = .list_get, .a = item, .b = args, .c = index, .span = try self.span(info.decl.span) });
             try operands.append(self.arena, item);
+        }
+        if (has_rest) {
+            const tail = try self.temp(irType(info.params[fixed]));
+            try self.emit(.{ .op = .list_tail, .a = tail, .b = args, .c = @intCast(fixed) });
+            try operands.append(self.arena, tail);
         }
         const ret = irType(info.ret);
         const dst = if (ret == .unit) ir.none else try self.temp(ret);
@@ -226,8 +233,18 @@ const Lowerer = struct {
     }
 
     fn callFunc(self: *Lowerer, e: *const ast.Expr, call_args: []const *ast.Expr, named: []const ast.NamedArg) Error!u32 {
-        const args = try self.arguments(call_args, named, self.facts.call_plans.get(e.id));
         const index = self.facts.calls[e.id];
+        const info = self.facts.funcs[index];
+        var args = try self.arguments(call_args, named, self.facts.call_plans.get(e.id));
+        if (info.decl.params.len != 0 and info.decl.params[info.decl.params.len - 1].rest) {
+            const fixed = info.params.len - 1;
+            const rest_slot = try self.temp(irType(info.params[fixed]));
+            try self.emit(.{ .op = .list_new, .a = rest_slot, .b = try self.list(args[fixed..]) });
+            const bound = try self.arena.alloc(u32, info.params.len);
+            @memcpy(bound[0..fixed], args[0..fixed]);
+            bound[fixed] = rest_slot;
+            args = bound;
+        }
         const ret = irType(self.facts.funcs[index].ret);
         const dst = if (ret == .unit) ir.none else try self.temp(ret);
         try self.emit(.{ .op = .call, .a = dst, .b = index + 1, .c = try self.list(args), .span = try self.span(e.span) });

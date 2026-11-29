@@ -583,7 +583,12 @@ const Checker = struct {
 
     fn checkMain(self: *Checker, index: u32, stmts: []const *const ast.Stmt) error{OutOfMemory}!void {
         const info = self.facts.funcs[index];
-        for (info.params) |t| {
+        for (info.params, info.decl.params) |t, param| {
+            if (param.rest and self.isList(t)) {
+                if (self.itemOf(t) == .str) continue;
+                try self.unsupported(param.span, "this main rest parameter type");
+                return;
+            }
             if (t == .str or t == .poison) continue;
             const message = "proc main must use the spread form `(...argv: List[Str])` to receive script arguments; a fixed parameter of this type cannot bind script arguments in the compact runtime";
             const brace: Span = .{ .start = info.decl.body.span.start, .end = info.decl.body.span.start + 1 };
@@ -1085,6 +1090,7 @@ const Checker = struct {
         try self.scopes.items[0].appendSlice(self.arena, saved_scopes.items[0].items);
         try self.pushScope();
         for (func.params, info.params) |param, ty| {
+            if (param.rest and (!self.isList(ty) or param.default != null)) try self.unsupported(param.span, "this rest parameter");
             if (param.default) |default| {
                 try self.checkArgAs(default, ty);
             }
@@ -2383,6 +2389,19 @@ const Checker = struct {
                 .span = e.span,
                 .label = "effectful proc is not allowed in pure functions",
             });
+        }
+        if (info.decl.params.len != 0 and info.decl.params[info.decl.params.len - 1].rest) {
+            const fixed = info.params.len - 1;
+            if (named.len != 0 or args.len < fixed) {
+                for (args) |arg| _ = try self.checkExpr(arg);
+                for (named) |arg| _ = try self.checkExpr(arg.value);
+                try self.unsupported(e.span, "this rest argument form");
+                return info.ret;
+            }
+            const rest_ty = info.params[fixed];
+            if (!self.isList(rest_ty)) return .poison;
+            for (args, 0..) |arg, i| try self.checkArgAs(arg, if (i < fixed) info.params[i] else self.itemOf(rest_ty));
+            return info.ret;
         }
         const has_defaults = for (info.decl.params) |param| {
             if (param.default != null) break true;

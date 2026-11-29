@@ -117,6 +117,7 @@ pub const Op = enum(u8) {
     list_index,
     /// a = dst (list), b = extra index (count, item slots)
     list_new,
+    list_tail,
     /// a = dst (record), b = extra index (count, one slot per field in the
     /// record type's sorted field order)
     record_new,

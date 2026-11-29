@@ -384,6 +384,11 @@ const Parser = struct {
         var params: std.ArrayList(ast.Param) = .empty;
         self.skipNewlines();
         while (self.tok.tag != .rparen) {
+            const rest = self.tok.tag == .dotdot;
+            if (rest) {
+                self.advance();
+                _ = try self.expect(.dot, "`.`");
+            }
             if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this parameter form");
             const pspan = self.tok.span;
             self.advance();
@@ -395,8 +400,9 @@ const Parser = struct {
                 self.advance();
                 default = try self.parseExpr();
             }
-            try params.append(self.arena, .{ .name = self.text(pspan), .span = pspan, .ty = ty, .default = default });
+            try params.append(self.arena, .{ .name = self.text(pspan), .span = pspan, .ty = ty, .default = default, .rest = rest });
             self.skipNewlines();
+            if (rest and self.tok.tag != .rparen) return self.unsupported(self.tok.span, "a non-final rest parameter");
             if (self.tok.tag == .comma) {
                 self.advance();
                 self.skipNewlines();

@@ -111,6 +111,17 @@ test "the verifier rejects a path interpolation with a non-string operand" {
     try expectRejected(arena, m.program(), "bad path interpolation operand");
 }
 
+test "the verifier rejects a rest argument list of the wrong type" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "let number = 1\nproc main(...argv: List[Str]) {}\n");
+    var m = try Mutable.init(arena, p);
+    const inst = m.find(0, .list_tail);
+    m.code[inst].a = m.code[m.find(0, .const_int)].a;
+    try expectRejected(arena, m.program(), "bad list_tail");
+}
+
 test "the verifier rejects malformed indexed programs before execution" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -270,6 +281,7 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const cases = [_][]const u8{
+        "proc main(...argv: List[Bytes]) {}\n",
         "let m = {\"a\": 1}\n",
         "let xs = [1.5]\n",
         "let xs = [1, 2]\nlet r = xs.get(0)\n",

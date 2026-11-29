@@ -684,6 +684,12 @@ const Machine = struct {
                     for (items) |op| l.items.appendAssumeCapacity(share(s[op]));
                     self.store(&s[inst.a], .{ .list = l });
                 },
+                .list_tail => {
+                    const items = s[inst.b].list.items.items;
+                    const start = @min(inst.c, items.len);
+                    const l = try self.newList(&.{items[start..]}, 0);
+                    self.store(&s[inst.a], .{ .list = l });
+                },
                 .list_concat => {
                     const l = try self.newList(&.{ s[inst.b].list.items.items, s[inst.c].list.items.items }, 0);
                     self.store(&s[inst.a], .{ .list = l });
@@ -698,7 +704,7 @@ const Machine = struct {
                     try self.extend(&self.globals[inst.a], other, other.items.items.len);
                 },
                 .env_int => s[inst.a] = .{ .int = try self.envInt(s[inst.b].str.bytes, s[inst.c].int, inst.span) },
-                .main_arity => if (s[inst.a].list.items.items.len != inst.b) return self.fail(.{ .main_arity = .{ .span = inst.span } }),
+                .main_arity => if (s[inst.a].list.items.items.len < inst.b or (inst.c == 0 and s[inst.a].list.items.items.len != inst.b)) return self.fail(.{ .main_arity = .{ .span = inst.span } }),
             }
         }
     }

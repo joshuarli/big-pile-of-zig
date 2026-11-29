@@ -346,6 +346,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
             const items = operands(p, inst.b) orelse return "list_new operands out of bounds";
             for (items) |item| if (!s.flows(item, s.item(inst.a))) return "list_new item of the wrong type";
         },
+        .list_tail => if (!s.list(inst.a) or !s.is(inst.b, s.typeOf(inst.a).?)) return "bad list_tail",
         .record_new => {
             const t = s.typeOf(inst.a) orelse return "bad record_new";
             if (!s.table().isRecord(t)) return "record_new into a non-record slot";
@@ -375,6 +376,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
         },
         .main_arity => {
             if (f.kind != .entry) return "main_arity outside the entry function";
+            if (inst.c > 1) return "bad main_arity mode";
             if (!s.list(inst.a) or s.item(inst.a) != .str) return "bad main_arity";
         },
     }
@@ -398,7 +400,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[8]u32) []const u32 {
             buffer[1] = inst.c;
             break :blk buffer[0..2];
         },
-        .copy, .neg, .not, .display, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .path_mkdir, .inc, .list_extend_global, .is_null, .unwrap, .field_get, .is_type => blk: {
+        .copy, .neg, .not, .display, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .path_mkdir, .inc, .list_extend_global, .is_null, .unwrap, .field_get, .is_type, .list_tail => blk: {
             buffer[0] = inst.b;
             break :blk buffer[0..1];
         },
@@ -468,7 +470,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[8]u32) []const u32 {
 
 fn writes(inst: ir.Inst) ?u32 {
     return switch (inst.op) {
-        .const_int, .const_str, .const_bool, .copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .eq, .ne, .lt, .le, .gt, .ge, .display, .path_interpolate, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .list_len, .list_get, .inc, .list_get_try, .list_new, .list_concat, .env_int, .list_index, .const_null, .is_null, .unwrap, .record_new, .field_get, .is_type, .contains, .test_script => inst.a,
+        .const_int, .const_str, .const_bool, .copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .eq, .ne, .lt, .le, .gt, .ge, .display, .path_interpolate, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .list_len, .list_get, .inc, .list_get_try, .list_new, .list_tail, .list_concat, .env_int, .list_index, .const_null, .is_null, .unwrap, .record_new, .field_get, .is_type, .contains, .test_script => inst.a,
         .call => if (inst.a == ir.none) null else inst.a,
         else => null,
     };

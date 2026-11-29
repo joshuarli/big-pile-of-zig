@@ -191,6 +191,7 @@ pub const Param = struct {
     span: Span,
     ty: *TypeExpr,
     default: ?*Expr = null,
+    rest: bool = false,
 };
 
 /// A `test` is a declaration the test runner calls with its context; a

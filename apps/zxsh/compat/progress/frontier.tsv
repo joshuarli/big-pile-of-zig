@@ -557,7 +557,7 @@ dev/tests/test-ratchets.xsh	15	ERR parse.expected-expression	`collect`	`else if`
 dev/tests/test-repository-contracts.xsh	2	this `@` expression	this `s` number literal
 dev/tests/test-source-metrics.xsh	14	ERR parse.expected-expression	`collect`	`else if` in an expression	`export error`	`fail`	`if let`	`match`	`when` clauses	a block after a field	an empty `{}`	assignment to this target	statement modifiers	the `|>` operator	this `@` expression
 dev/tests/test-stage-runner.xsh	5	ERR parse.expected-expression	ERR parse.expected-terminator	`env`	a module type	this `f"""` string literal
-dev/tests/test-targets.xsh	37	ERR parse.expected-expression	ERR parse.expected-terminator	`$` in a display string	`cd`	`collect`	`ctx`	`defer`	`else if` in an expression	`else`	`enum`	`env`	`export enum`	`export error`	`if let`	`match`	`run`	`try`	`when`	`when` clauses	a block after a field	a module type	a parameter without a type	an empty `{}`	assignment to this target	comprehensions	interpolation width specs	slicing	statement modifiers	target-typed variants	the `as` operator	the `|>` operator	this `@` expression	this `f"""` string literal	this `for` binding	this `ms` number literal	this parameter form	this record or map literal
+dev/tests/test-targets.xsh	36	ERR parse.expected-expression	ERR parse.expected-terminator	`$` in a display string	`cd`	`collect`	`ctx`	`defer`	`else if` in an expression	`else`	`enum`	`env`	`export enum`	`export error`	`if let`	`match`	`run`	`try`	`when`	`when` clauses	a block after a field	a module type	a parameter without a type	an empty `{}`	assignment to this target	comprehensions	interpolation width specs	slicing	statement modifiers	target-typed variants	the `as` operator	the `|>` operator	this `@` expression	this `f"""` string literal	this `for` binding	this `ms` number literal	this record or map literal
 dev/tests/test-tour-html.xsh	13	ERR parse.expected-expression	ERR parse.expected-token	`collect`	`enum`	`export error`	`if let`	`match`	`run`	`when` clauses	comprehensions	slicing	this `rx"""` string literal	this `rx"` string literal
 dev/tests/test-verification.xsh	32	ERR parse.expected-expression	ERR parse.expected-terminator	`cd`	`collect`	`ctx`	`defer`	`else if` in an expression	`else`	`enum`	`env`	`export enum`	`export error`	`if let`	`match`	`run`	`try`	`when`	`when` clauses	a block after a field	a module function called in command style	a module type	a parameter without a type	an empty `{}`	comprehensions	slicing	statement modifiers	target-typed variants	the `|>` operator	this `@` expression	this `f"""` string literal	this `ms` number literal	this record or map literal
 showcase/tests/test-archive-unpack.xsh	9	ERR parse.expected-expression	ERR parse.expected-terminator	`run`	`run` forms	`spawn`	`wait`	statement modifiers	target-typed variants	this `ms` number literal
@@ -817,7 +817,7 @@ tests/xsh/match-else.xsh	5	ERR parse.expected-expression	ERR parse.expected-toke
 tests/xsh/match-exhaustive.xsh	6	ERR parse.expected-terminator	`enum`	`error` declarations	`match`	a parameter without a type	target-typed variants
 tests/xsh/mistakes.xsh	2	`run`	comprehensions
 tests/xsh/module-command-contracts.xsh	0
-tests/xsh/named-argument-spreading.xsh	15	ERR parse.expected-expression	ERR parse.expected-terminator	`collect`	`error` declarations	`if let`	a module type	a parameter without a type	an empty `{}`	argument spreads	target-typed variants	the `|>` operator	this `is` pattern	this `s` number literal	this parameter form	this record or map literal
+tests/xsh/named-argument-spreading.xsh	15	ERR parse.expected-expression	ERR parse.expected-terminator	`collect`	`error` declarations	`if let`	a module type	a parameter without a type	an empty `{}`	argument spreads	target-typed variants	the `|>` operator	this `@` expression	this `is` pattern	this `s` number literal	this record or map literal
 tests/xsh/named-arguments.xsh	5	ERR parse.expected-expression	`run`	a parameter without a type	destructuring	this record or map literal
 tests/xsh/narrowing-loop-back-edges.xsh	1	this `for` binding
 tests/xsh/negative-index.xsh	9	ERR parse.expected-expression	`fail`	`match`	`run`	comprehensions	slicing	the `|>` operator	this `f"""` string literal	this `is` pattern
@@ -826,7 +826,7 @@ tests/xsh/nested-machine-bounds.xsh	4	`defer`	the `as` operator	this `is` patter
 tests/xsh/nominal-types.xsh	10	ERR parse.expected-expression	`fail`	`match`	`nominal`	`when` clauses	comprehensions	destructuring	the `|>` operator	this `is` pattern	this record or map literal
 tests/xsh/non-empty.xsh	13	ERR parse.expected-token	`enum`	`if let`	`match`	`run`	`try`	assignment to this target	comprehensions	slicing	the `|>` operator	this `@` expression	this `for` form	this `is` pattern
 tests/xsh/numeric-aggregate-regressions.xsh	0
-tests/xsh/opaque-any.xsh	7	`if let`	comprehensions	slicing	the `|>` operator	this `@` expression	this `for` binding	this parameter form
+tests/xsh/opaque-any.xsh	6	`if let`	comprehensions	slicing	the `|>` operator	this `@` expression	this `for` binding
 tests/xsh/operand-order-collections.xsh	4	ERR parse.expected-expression	ERR parse.expected-terminator	destructuring	this `f"""` string literal
 tests/xsh/operand-order-control-oracles.xsh	3	ERR parse.expected-expression	ERR parse.expected-terminator	this `f"""` string literal
 tests/xsh/operand-order-host.xsh	3	ERR parse.expected-expression	ERR parse.expected-terminator	this `f"""` string literal
@@ -1039,7 +1039,7 @@ tests/xsh/tooling-test.xsh	9	ERR parse.expected-expression	ERR parse.expected-te
 tests/xsh/tooling-trace.xsh	3	`run`	the `as` operator	the `|>` operator
 tests/xsh/try-capture.xsh	2	ERR parse.expected-expression	this record or map literal
 tests/xsh/try-run.xsh	4	`if let`	`match`	`run`	`try`
-tests/xsh/typed-callable-verifier.xsh	7	ERR parse.expected-expression	`defer`	a parameter without a type	an empty `{}`	argument spreads	callable types	this parameter form
+tests/xsh/typed-callable-verifier.xsh	6	ERR parse.expected-expression	`defer`	a parameter without a type	an empty `{}`	argument spreads	callable types
 tests/xsh/typed-callables.xsh	21	ERR parse.expected-expression	ERR parse.expected-terminator	`cd` scopes	`error` declarations	`fail`	`if let`	`loop`	`match`	`try`	`within`	a parameter without a type	an empty `{}`	argument spreads	assignment to this target	callable types	interpolation width specs	the `|>` operator	this `@` expression	this `is` pattern	this float literal	this record or map literal
 tests/xsh/typed-causes.xsh	2	ERR parse.expected-expression	this record or map literal
 tests/xsh/typed-map-keys.xsh	9	ERR parse.expected-expression	ERR parse.expected-token	an empty `{}`	assignment to this target	comprehensions	the `as` operator	this `f"""` string literal	this `ms` number literal	this record or map literal
