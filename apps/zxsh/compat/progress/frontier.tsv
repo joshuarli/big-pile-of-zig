@@ -116,7 +116,7 @@ core/tests/test-coreutils.xsh	1	the `as` operator
 core/tests/test-cp.xsh	10	`cd`	`defer`	`if let`	`run`	`run` forms	`when` clauses	a parameter without a type	an empty `{}`	slicing	the `as` operator
 core/tests/test-cpio.xsh	9	`collect`	`match`	`when` clauses	a parameter without a type	assignment to this target	comprehensions	slicing	the `as` operator	the `|>` operator
 core/tests/test-csplit.xsh	5	`if let`	a parameter without a type	comprehensions	the `as` operator	the `|>` operator
-core/tests/test-curl.xsh	17	`defer`	`else if` in an expression	`export error`	`if let`	`match`	`run`	`spawn`	`try`	`when` clauses	a block after a field	a parameter without a type	comprehensions	interpolation width specs	statement modifiers	this `is` pattern	this record or map literal	this regex pattern
+core/tests/test-curl.xsh	16	`defer`	`else if` in an expression	`export error`	`if let`	`match`	`run`	`spawn`	`try`	`when` clauses	a block after a field	a parameter without a type	comprehensions	interpolation width specs	statement modifiers	this `is` pattern	this record or map literal
 core/tests/test-cut.xsh	3	`if let`	`run`	the `as` operator
 core/tests/test-date.xsh	13	`else if` in an expression	`error` declarations	`if let`	`match`	`run`	`when` clauses	a parameter without a type	comprehensions	statement modifiers	the `as` operator	the `|>` operator	this `is` pattern	this regex pattern
 core/tests/test-dd.xsh	9	`defer`	`if let`	`spawn`	`wait`	a block after a field	a parameter without a type	comprehensions	slicing	the `as` operator
@@ -150,7 +150,7 @@ core/tests/test-expand.xsh	3	`if let`	`run`	the `as` operator
 core/tests/test-expr.xsh	3	`if let`	comprehensions	the `as` operator
 core/tests/test-factor.xsh	2	a parameter without a type	comprehensions
 core/tests/test-false.xsh	1	a parameter without a type
-core/tests/test-fatlabel.xsh	15	`collect`	`else if` in an expression	`if let`	`match`	`when` clauses	a block after a field	a parameter without a type	assignment to this target	comprehensions	slicing	statement modifiers	the `as` operator	this `for` binding	this record or map literal	this regex pattern
+core/tests/test-fatlabel.xsh	14	`collect`	`else if` in an expression	`if let`	`match`	`when` clauses	a block after a field	a parameter without a type	assignment to this target	comprehensions	slicing	statement modifiers	the `as` operator	this `for` binding	this record or map literal
 core/tests/test-fd.xsh	1	`run`
 core/tests/test-fdu-delete.xsh	14	`collect`	`else if` in an expression	`export enum`	`if let`	`match`	`when` clauses	a block after a field	a parameter without a type	assignment to this target	comprehensions	interpolation width specs	slicing	statement modifiers	this record or map literal
 core/tests/test-fdu-scan.xsh	15	`collect`	`else if` in an expression	`export enum`	`if let`	`match`	`when` clauses	a block after a field	a parameter without a type	assignment to this target	comprehensions	interpolation width specs	slicing	statement modifiers	the `as` operator	this record or map literal
@@ -161,7 +161,7 @@ core/tests/test-find.xsh	14	`collect`	`defer`	`else if` in an expression	`if let
 core/tests/test-flock.xsh	1	`defer`
 core/tests/test-fmt.xsh	3	`if let`	`run`	the `as` operator
 core/tests/test-fold.xsh	2	`run`	comprehensions
-core/tests/test-fsck.fat.xsh	16	`collect`	`else if` in an expression	`if let`	`match`	`when` clauses	a block after a field	a parameter without a type	assignment to this target	comprehensions	slicing	statement modifiers	the `as` operator	this `for` binding	this `is` pattern	this record or map literal	this regex pattern
+core/tests/test-fsck.fat.xsh	15	`collect`	`else if` in an expression	`if let`	`match`	`when` clauses	a block after a field	a parameter without a type	assignment to this target	comprehensions	slicing	statement modifiers	the `as` operator	this `for` binding	this `is` pattern	this record or map literal
 core/tests/test-getcap.xsh	11	`collect`	`else if` in an expression	`export enum`	`export error`	`match`	`when` clauses	a block after a field	slicing	the `as` operator	this `is` pattern	this regex pattern
 core/tests/test-getent.xsh	2	a parameter without a type	an empty `{}`
 core/tests/test-getfacl.xsh	14	`collect`	`else if` in an expression	`export enum`	`export error`	`if let`	`match`	`when` clauses	a parameter without a type	argument spreads	slicing	statement modifiers	the `as` operator	this `is` pattern	this regex pattern
@@ -179,7 +179,7 @@ core/tests/test-gnu-cut.xsh	8	`defer`	`if let`	`when` clauses	a parameter withou
 core/tests/test-gnu-date.xsh	9	`defer`	`if let`	`match`	`when` clauses	a parameter without a type	an empty `{}`	comprehensions	slicing	the `as` operator
 core/tests/test-gnu-dd.xsh	12	`defer`	`if let`	`run`	`spawn`	`wait`	`when` clauses	a block after a field	a parameter without a type	an empty `{}`	comprehensions	slicing	the `as` operator
 core/tests/test-gnu-df.xsh	8	`defer`	`if let`	`when` clauses	a parameter without a type	an empty `{}`	slicing	the `as` operator	this regex pattern
-core/tests/test-gnu-du.xsh	12	`collect`	`defer`	`if let`	`run`	`when` clauses	a parameter without a type	an empty `{}`	comprehensions	slicing	the `as` operator	the `|>` operator	this regex pattern
+core/tests/test-gnu-du.xsh	11	`collect`	`defer`	`if let`	`run`	`when` clauses	a parameter without a type	an empty `{}`	comprehensions	slicing	the `as` operator	the `|>` operator
 core/tests/test-gnu-env.xsh	8	`collect`	`defer`	`if let`	`when` clauses	a parameter without a type	an empty `{}`	comprehensions	slicing
 core/tests/test-gnu-expand.xsh	6	`defer`	`if let`	`when` clauses	a parameter without a type	an empty `{}`	slicing
 core/tests/test-gnu-expr.xsh	8	`collect`	`defer`	`if let`	`when` clauses	a parameter without a type	an empty `{}`	comprehensions	slicing
@@ -235,7 +235,7 @@ core/tests/test-gunzip.xsh	1	a parameter without a type
 core/tests/test-halt.xsh	4	`test.linux_fake`	`test.run_script` with these arguments	`test.temp_path` with named arguments	this TestContext field
 core/tests/test-head.xsh	6	`if let`	`run`	a parameter without a type	comprehensions	slicing	the `as` operator
 core/tests/test-host.xsh	1	`run`
-core/tests/test-hostid.xsh	2	a parameter without a type	this regex pattern
+core/tests/test-hostid.xsh	1	a parameter without a type
 core/tests/test-hostname.xsh	2	`if let`	a parameter without a type
 core/tests/test-hwclock.xsh	4	`test.linux_fake`	`test.run_script` with these arguments	`test.temp_path` with named arguments	this TestContext field
 core/tests/test-id.xsh	2	`run`	a parameter without a type
@@ -256,19 +256,19 @@ core/tests/test-login.xsh	2	a parameter without a type	an empty `{}`
 core/tests/test-logname.xsh	1	a parameter without a type
 core/tests/test-ls.xsh	17	`collect`	`defer`	`else if` in an expression	`export enum`	`export error`	`if let`	`match`	`when` clauses	a block after a field	a parameter without a type	argument spreads	comprehensions	slicing	statement modifiers	the `as` operator	this `is` pattern	this regex pattern
 core/tests/test-lsattr.xsh	1	a parameter without a type
-core/tests/test-lscpu.xsh	26	`collect`	`defer`	`else if` in an expression	`error` declarations	`export enum`	`export error`	`if let`	`match`	`when` clauses	a block after a field	a module type	a parameter without a type	a target-typed variant with a payload	an empty `{}`	assignment to this target	comprehensions	destructuring	generic types	interpolation width specs	slicing	statement modifiers	the `as` operator	the `|>` operator	this `is` pattern	this record or map literal	this regex pattern
+core/tests/test-lscpu.xsh	25	`collect`	`defer`	`else if` in an expression	`error` declarations	`export enum`	`export error`	`if let`	`match`	`when` clauses	a block after a field	a module type	a parameter without a type	a target-typed variant with a payload	an empty `{}`	assignment to this target	comprehensions	destructuring	generic types	interpolation width specs	slicing	statement modifiers	the `as` operator	the `|>` operator	this `is` pattern	this record or map literal
 core/tests/test-lsipc.xsh	19	`defer`	`else if` in an expression	`export enum`	`if let`	`match`	`run`	`spawn`	`when`	`when` clauses	a block after a field	a parameter without a type	an empty `{}`	comprehensions	interpolation width specs	slicing	statement modifiers	the `as` operator	this `e"` string literal	this record or map literal
 core/tests/test-lslocks.xsh	18	`defer`	`else if` in an expression	`export enum`	`if let`	`match`	`run`	`spawn`	`when` clauses	a parameter without a type	an empty `{}`	comprehensions	interpolation width specs	slicing	statement modifiers	the `as` operator	the `|>` operator	this `e"` string literal	this record or map literal
 core/tests/test-lsmem.xsh	16	`defer`	`export enum`	`if let`	`match`	`run`	`spawn`	`when` clauses	a parameter without a type	an empty `{}`	comprehensions	interpolation width specs	slicing	statement modifiers	the `as` operator	this `e"` string literal	this record or map literal
 core/tests/test-lsmod.xsh	5	`test.linux_fake`	`test.run_script` with these arguments	`test.temp_file` with named arguments	this TestContext field	this method
-core/tests/test-lsns.xsh	4	`if let`	comprehensions	slicing	this regex pattern
-core/tests/test-lspci.xsh	26	`collect`	`defer`	`else if` in an expression	`error` declarations	`export enum`	`export error`	`if let`	`match`	`when` clauses	a block after a field	a module type	a parameter without a type	a target-typed variant with a payload	an empty `{}`	assignment to this target	comprehensions	destructuring	generic types	interpolation width specs	slicing	statement modifiers	the `as` operator	the `|>` operator	this `is` pattern	this record or map literal	this regex pattern
-core/tests/test-lsusb.xsh	26	`collect`	`defer`	`else if` in an expression	`error` declarations	`export enum`	`export error`	`if let`	`match`	`when` clauses	a block after a field	a module type	a parameter without a type	a target-typed variant with a payload	an empty `{}`	assignment to this target	comprehensions	destructuring	generic types	interpolation width specs	slicing	statement modifiers	the `as` operator	the `|>` operator	this `is` pattern	this record or map literal	this regex pattern
+core/tests/test-lsns.xsh	3	`if let`	comprehensions	slicing
+core/tests/test-lspci.xsh	25	`collect`	`defer`	`else if` in an expression	`error` declarations	`export enum`	`export error`	`if let`	`match`	`when` clauses	a block after a field	a module type	a parameter without a type	a target-typed variant with a payload	an empty `{}`	assignment to this target	comprehensions	destructuring	generic types	interpolation width specs	slicing	statement modifiers	the `as` operator	the `|>` operator	this `is` pattern	this record or map literal
+core/tests/test-lsusb.xsh	25	`collect`	`defer`	`else if` in an expression	`error` declarations	`export enum`	`export error`	`if let`	`match`	`when` clauses	a block after a field	a module type	a parameter without a type	a target-typed variant with a payload	an empty `{}`	assignment to this target	comprehensions	destructuring	generic types	interpolation width specs	slicing	statement modifiers	the `as` operator	the `|>` operator	this `is` pattern	this record or map literal
 core/tests/test-md5sum.xsh	2	`if let`	the `as` operator
 core/tests/test-mdev.xsh	8	`defer`	`env`	`if let`	`loop`	`run`	`spawn`	an empty `{}`	the `as` operator
 core/tests/test-mkdir.xsh	6	`if let`	`run`	`run` forms	`when` clauses	a parameter without a type	slicing
 core/tests/test-mkfifo.xsh	1	a parameter without a type
-core/tests/test-mkfs.fat.xsh	16	`collect`	`else if` in an expression	`if let`	`match`	`when` clauses	a block after a field	a parameter without a type	assignment to this target	comprehensions	slicing	statement modifiers	the `as` operator	this `for` binding	this `is` pattern	this record or map literal	this regex pattern
+core/tests/test-mkfs.fat.xsh	15	`collect`	`else if` in an expression	`if let`	`match`	`when` clauses	a block after a field	a parameter without a type	assignment to this target	comprehensions	slicing	statement modifiers	the `as` operator	this `for` binding	this `is` pattern	this record or map literal
 core/tests/test-mknod.xsh	1	a parameter without a type
 core/tests/test-mktemp.xsh	5	`collect`	`if let`	a parameter without a type	slicing	the `as` operator
 core/tests/test-modinfo.xsh	10	`process.command_argv`	`process.run`	`system.uname`	`test.expect` with `env:`	`test.expect` with `stdin:`	`test.linux_fake`	`test.run_script` with these arguments	`test.temp_dir` with named arguments	`test.temp_file` with named arguments	this TestContext field
@@ -299,11 +299,11 @@ core/tests/test-ping6.xsh	4	`defer`	`if let`	`match`	this regex pattern
 core/tests/test-pinky.xsh	4	`defer`	a parameter without a type	comprehensions	interpolation width specs
 core/tests/test-pivot_root.xsh	4	`test.linux_fake`	`test.run_script` with these arguments	`test.temp_path` with named arguments	this TestContext field
 core/tests/test-poweroff.xsh	4	`test.linux_fake`	`test.run_script` with these arguments	`test.temp_path` with named arguments	this TestContext field
-core/tests/test-pr.xsh	4	`else if` in an expression	`run`	comprehensions	this regex pattern
+core/tests/test-pr.xsh	3	`else if` in an expression	`run`	comprehensions
 core/tests/test-printenv.xsh	2	a parameter without a type	the `as` operator
 core/tests/test-printf.xsh	5	`else if` in an expression	`match`	`run`	`when` clauses	a parameter without a type
 core/tests/test-prlimit.xsh	3	`defer`	`if let`	`spawn`
-core/tests/test-procps.xsh	19	`collect`	`defer`	`else if` in an expression	`if let`	`run`	`run` forms	`spawn`	`wait`	`when` clauses	a block after a field	a parameter without a type	comprehensions	interpolation width specs	statement modifiers	the `as` operator	the `|>` operator	this `is` pattern	this record or map literal	this regex pattern
+core/tests/test-procps.xsh	18	`collect`	`defer`	`else if` in an expression	`if let`	`run`	`run` forms	`spawn`	`wait`	`when` clauses	a block after a field	a parameter without a type	comprehensions	interpolation width specs	statement modifiers	the `as` operator	the `|>` operator	this `is` pattern	this record or map literal
 core/tests/test-pstree.xsh	4	`run`	`spawn`	`when` clauses	the `|>` operator
 core/tests/test-ptx.xsh	1	a parameter without a type
 core/tests/test-pwd.xsh	2	`run`	a parameter without a type
@@ -312,14 +312,14 @@ core/tests/test-realpath.xsh	4	`if let`	`run`	a parameter without a type	the `as
 core/tests/test-reboot.xsh	4	`test.linux_fake`	`test.run_script` with these arguments	`test.temp_path` with named arguments	this TestContext field
 core/tests/test-reset.xsh	1	a parameter without a type
 core/tests/test-rev.xsh	2	a parameter without a type	the `as` operator
-core/tests/test-rfkill.xsh	26	`collect`	`defer`	`else if` in an expression	`error` declarations	`export enum`	`export error`	`if let`	`match`	`when` clauses	a block after a field	a module type	a parameter without a type	a target-typed variant with a payload	an empty `{}`	assignment to this target	comprehensions	destructuring	generic types	interpolation width specs	slicing	statement modifiers	the `as` operator	the `|>` operator	this `is` pattern	this record or map literal	this regex pattern
+core/tests/test-rfkill.xsh	25	`collect`	`defer`	`else if` in an expression	`error` declarations	`export enum`	`export error`	`if let`	`match`	`when` clauses	a block after a field	a module type	a parameter without a type	a target-typed variant with a payload	an empty `{}`	assignment to this target	comprehensions	destructuring	generic types	interpolation width specs	slicing	statement modifiers	the `as` operator	the `|>` operator	this `is` pattern	this record or map literal
 core/tests/test-rg.xsh	1	`run`
 core/tests/test-rm.xsh	7	`if let`	`run`	`run` forms	comprehensions	the `as` operator	the `|>` operator	this `is` pattern
 core/tests/test-rmdir.xsh	2	`run`	`run` forms
 core/tests/test-rmmod.xsh	4	`test.linux_fake`	`test.run_script` with these arguments	`test.temp_file` with named arguments	this TestContext field
 core/tests/test-route.xsh	14	`collect`	`defer`	`if let`	`match`	`when`	`when` clauses	a block after a field	an empty `{}`	comprehensions	interpolation width specs	slicing	statement modifiers	this `for` form	this record or map literal
 core/tests/test-sed.xsh	7	`collect`	`if let`	`run`	`when` clauses	an empty `{}`	statement modifiers	the `as` operator
-core/tests/test-sensors.xsh	26	`collect`	`defer`	`else if` in an expression	`error` declarations	`export enum`	`export error`	`if let`	`match`	`when` clauses	a block after a field	a module type	a parameter without a type	a target-typed variant with a payload	an empty `{}`	assignment to this target	comprehensions	destructuring	generic types	interpolation width specs	slicing	statement modifiers	the `as` operator	the `|>` operator	this `is` pattern	this record or map literal	this regex pattern
+core/tests/test-sensors.xsh	25	`collect`	`defer`	`else if` in an expression	`error` declarations	`export enum`	`export error`	`if let`	`match`	`when` clauses	a block after a field	a module type	a parameter without a type	a target-typed variant with a payload	an empty `{}`	assignment to this target	comprehensions	destructuring	generic types	interpolation width specs	slicing	statement modifiers	the `as` operator	the `|>` operator	this `is` pattern	this record or map literal
 core/tests/test-seq.xsh	3	`else if` in an expression	`if let`	the `as` operator
 core/tests/test-setcap.xsh	10	`collect`	`export enum`	`export error`	`match`	`when` clauses	a block after a field	slicing	the `as` operator	this `is` pattern	this regex pattern
 core/tests/test-setfacl.xsh	14	`collect`	`else if` in an expression	`export enum`	`export error`	`if let`	`match`	`when` clauses	a parameter without a type	argument spreads	slicing	statement modifiers	the `as` operator	this `is` pattern	this regex pattern
@@ -370,7 +370,7 @@ core/tests/test-test.xsh	4	`if let`	a parameter without a type	slicing	the `as` 
 core/tests/test-timeout.xsh	5	`defer`	`if let`	`spawn`	an empty `{}`	this record or map literal
 core/tests/test-touch.xsh	7	`cd`	`if let`	`run`	`run` forms	an empty `{}`	the `as` operator	this `is` pattern
 core/tests/test-tr.xsh	2	`run`	comprehensions
-core/tests/test-tracepath.xsh	5	`defer`	`if let`	comprehensions	this record or map literal	this regex pattern
+core/tests/test-tracepath.xsh	4	`defer`	`if let`	comprehensions	this record or map literal
 core/tests/test-traceroute.xsh	6	`collect`	`defer`	`if let`	`match`	comprehensions	the `as` operator
 core/tests/test-tree.xsh	1	`run`
 core/tests/test-true.xsh	1	a parameter without a type
@@ -433,7 +433,7 @@ core/tests/test-uu-dir.xsh	10	`defer`	`if let`	`spawn`	`wait`	`when` clauses	a p
 core/tests/test-uu-dircolors.xsh	8	`defer`	`if let`	`when` clauses	a parameter without a type	an empty `{}`	destructuring	slicing	the `as` operator
 core/tests/test-uu-dirname.xsh	7	`defer`	`if let`	`when` clauses	a parameter without a type	an empty `{}`	slicing	the `as` operator
 core/tests/test-uu-du-1.xsh	10	`defer`	`if let`	`when` clauses	a block after a field	a parameter without a type	an empty `{}`	comprehensions	slicing	the `as` operator	this regex pattern
-core/tests/test-uu-du-2.xsh	10	`defer`	`if let`	`when` clauses	a parameter without a type	an empty `{}`	comprehensions	slicing	the `as` operator	this record or map literal	this regex pattern
+core/tests/test-uu-du-2.xsh	9	`defer`	`if let`	`when` clauses	a parameter without a type	an empty `{}`	comprehensions	slicing	the `as` operator	this record or map literal
 core/tests/test-uu-echo.xsh	7	`defer`	`if let`	`when` clauses	a parameter without a type	an empty `{}`	slicing	the `as` operator
 core/tests/test-uu-env-1.xsh	10	`defer`	`if let`	`spawn`	`when` clauses	a parameter without a type	an empty `{}`	comprehensions	slicing	the `as` operator	the `|>` operator
 core/tests/test-uu-expand.xsh	7	`defer`	`if let`	`when` clauses	a parameter without a type	an empty `{}`	slicing	the `as` operator
@@ -538,7 +538,7 @@ core/tests/test-uu-whoami.xsh	7	`defer`	`env`	`if let`	`when` clauses	a paramete
 core/tests/test-uu-yes.xsh	9	`defer`	`if let`	`spawn`	`when` clauses	a parameter without a type	an empty `{}`	comprehensions	slicing	the `as` operator
 core/tests/test-vdir.xsh	1	a parameter without a type
 core/tests/test-wc.xsh	6	`if let`	`match`	`when` clauses	a parameter without a type	comprehensions	slicing
-core/tests/test-wget.xsh	10	`defer`	`if let`	`run`	`spawn`	`try`	a block after a field	a parameter without a type	comprehensions	this `is` pattern	this regex pattern
+core/tests/test-wget.xsh	9	`defer`	`if let`	`run`	`spawn`	`try`	a block after a field	a parameter without a type	comprehensions	this `is` pattern
 core/tests/test-which.xsh	1	`run`
 core/tests/test-who.xsh	3	`defer`	a parameter without a type	interpolation width specs
 core/tests/test-whoami.xsh	1	a parameter without a type
@@ -996,7 +996,7 @@ tests/xsh/stdlib/rel_path.xsh	9	`if let`	`match`	`run`	an empty `{}`	assignment 
 tests/xsh/stdlib/remove_default.xsh	2	`run`	this `is` pattern
 tests/xsh/stdlib/set.xsh	3	`set.empty`	`set.from`	this type
 tests/xsh/stdlib/shlex.xsh	3	`shlex.join`	`shlex.quote`	an empty list without a declared type
-tests/xsh/stdlib/source_locks.xsh	8	ERR parse.expected-token	`defer`	`if let`	`match`	`when` clauses	statement modifiers	this `is` pattern	this regex pattern
+tests/xsh/stdlib/source_locks.xsh	7	ERR parse.expected-token	`defer`	`if let`	`match`	`when` clauses	statement modifiers	this `is` pattern
 tests/xsh/stdlib/sqlite.xsh	5	`cd`	`with`	`within`	the `|>` operator	this `is` pattern
 tests/xsh/stdlib/stage-engine-oracles.xsh	3	comprehensions	the `|>` operator	this record or map literal
 tests/xsh/stdlib/stage-result-contracts.xsh	1	this record or map literal

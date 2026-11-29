@@ -2,7 +2,7 @@ const std = @import("std");
 
 pub const Validity = enum { valid, unsupported, unclosed_class };
 
-const Atom = struct { end: usize, quantifier: u8 };
+const Atom = struct { end: usize, base_end: usize, quantifier: u8, minimum: u16 = 0, maximum: ?u16 = null };
 const Character = struct { end: usize, value: u21 };
 
 fn character(pattern: []const u8, start: usize) ?Character {
@@ -29,8 +29,25 @@ fn atom(pattern: []const u8, start: usize) ?Atom {
         if (start + length > pattern.len or !std.unicode.utf8ValidateSlice(pattern[start .. start + length])) return null;
         end = start + length;
     } else if (std.mem.indexOfScalar(u8, "[]()|{}*+?^$", c) != null) return null;
+    const base_end = end;
+    if (end < pattern.len and pattern[end] == '{') {
+        end += 1;
+        const lower_start = end;
+        while (end < pattern.len and std.ascii.isDigit(pattern[end])) : (end += 1) {}
+        if (end == lower_start) return null;
+        const minimum = std.fmt.parseInt(u16, pattern[lower_start..end], 10) catch return null;
+        var maximum: ?u16 = minimum;
+        if (end < pattern.len and pattern[end] == ',') {
+            end += 1;
+            const upper_start = end;
+            while (end < pattern.len and std.ascii.isDigit(pattern[end])) : (end += 1) {}
+            maximum = if (end == upper_start) null else std.fmt.parseInt(u16, pattern[upper_start..end], 10) catch return null;
+        }
+        if (end == pattern.len or pattern[end] != '}' or minimum > 256 or (maximum != null and (maximum.? < minimum or maximum.? > 256))) return null;
+        return .{ .end = end + 1, .base_end = base_end, .quantifier = '{', .minimum = minimum, .maximum = maximum };
+    }
     const quantifier: u8 = if (end < pattern.len and std.mem.indexOfScalar(u8, "*+?", pattern[end]) != null) pattern[end] else 0;
-    return .{ .end = end + @intFromBool(quantifier != 0), .quantifier = quantifier };
+    return .{ .end = end + @intFromBool(quantifier != 0), .base_end = base_end, .quantifier = quantifier };
 }
 
 pub fn validate(pattern: []const u8) Validity {
@@ -97,10 +114,31 @@ pub fn matches(allocator: std.mem.Allocator, pattern: []const u8, input: []const
     const start: usize = @intFromBool(anchored);
     const end_anchored = pattern.len > start and pattern[pattern.len - 1] == '$';
     const end = pattern.len - @intFromBool(end_anchored);
-    const body = pattern[0..end];
-    var current = try allocator.alloc(bool, end + 1);
+    var expanded: std.ArrayList(u8) = .empty;
+    defer expanded.deinit(allocator);
+    if (anchored) try expanded.append(allocator, '^');
+    var at = start;
+    while (at < end) {
+        const a = atom(pattern[0..end], at).?;
+        if (a.quantifier == '{') {
+            for (0..a.minimum) |_| try expanded.appendSlice(allocator, pattern[at..a.base_end]);
+            if (a.maximum) |maximum| {
+                for (a.minimum..maximum) |_| {
+                    try expanded.appendSlice(allocator, pattern[at..a.base_end]);
+                    try expanded.append(allocator, '?');
+                }
+            } else {
+                try expanded.appendSlice(allocator, pattern[at..a.base_end]);
+                try expanded.append(allocator, '*');
+            }
+        } else try expanded.appendSlice(allocator, pattern[at..a.end]);
+        at = a.end;
+    }
+    const body = expanded.items;
+    const match_end = body.len;
+    var current = try allocator.alloc(bool, match_end + 1);
     defer allocator.free(current);
-    var next = try allocator.alloc(bool, end + 1);
+    var next = try allocator.alloc(bool, match_end + 1);
     defer allocator.free(next);
     @memset(current, false);
     current[start] = true;
@@ -109,16 +147,16 @@ pub fn matches(allocator: std.mem.Allocator, pattern: []const u8, input: []const
         const value = chars.nextCodepoint();
         if (!anchored) current[start] = true;
         var i = start;
-        while (i < end) {
+        while (i < match_end) {
             const a = atom(body, i).?;
             if (current[i] and (a.quantifier == '*' or a.quantifier == '?')) current[a.end] = true;
             i = a.end;
         }
-        if (current[end] and (!end_anchored or value == null)) return true;
+        if (current[match_end] and (!end_anchored or value == null)) return true;
         if (value == null) break;
         @memset(next, false);
         i = start;
-        while (i < end) {
+        while (i < match_end) {
             const a = atom(body, i).?;
             if (current[i] and accepts(body, i, value.?)) {
                 next[a.end] = true;
