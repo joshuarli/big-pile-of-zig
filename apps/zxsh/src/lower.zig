@@ -11,6 +11,8 @@ const Span = @import("source.zig").Span;
 
 pub const Error = error{OutOfMemory};
 
+const SelectedBinding = struct { ref: check.Ref, slot: u32 };
+
 /// Lowers the modules in `order`. The entry function runs every imported
 /// module's top level, imports first, then the entry script's.
 pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Module, order: []const u32, facts: *const check.Facts) Error!ir.Program {
@@ -671,6 +673,16 @@ const Lowerer = struct {
             .let => |l| {
                 if (l.constant) return;
                 var value = try self.expr(l.value);
+                if (value == ir.none and self.facts.types[l.value.id] == .unit) {
+                    value = try self.temp(.any);
+                    try self.emit(.{ .op = .const_unit, .a = value });
+                }
+                if (l.fields) |fields| {
+                    var selected: std.ArrayList(SelectedBinding) = .empty;
+                    try self.bindingFields(fields, value, &selected);
+                    for (selected.items) |item| try self.write(item.ref, item.slot);
+                    return;
+                }
                 if (self.facts.bindings.get(s)) |ref| {
                     const wanted = switch (ref) {
                         .local => |slot| self.slots.items[slot],
@@ -856,6 +868,7 @@ const Lowerer = struct {
     }
 
     fn assertStmt(self: *Lowerer, cond_expr: *const ast.Expr, message: ?*const ast.Expr) Error!void {
+        if (cond_expr.kind == .binary and cond_expr.kind.binary.op.isBoolean()) return self.logicalAssertion(cond_expr, message);
         var left: u32 = ir.none;
         var right: u32 = ir.none;
         const cond = switch (cond_expr.kind) {
@@ -881,13 +894,50 @@ const Lowerer = struct {
         self.body.items[branch].b = self.here();
     }
 
+    fn comparisonAssertion(self: *Lowerer, operand: *const ast.Expr) Error!struct { slot: u32, detail: ir.AssertionComparison } {
+        const comparison = operand.kind.binary;
+        const left = try self.expr(comparison.lhs);
+        const right = try self.expr(comparison.rhs);
+        return .{ .slot = try self.compare(comparison.op, left, right), .detail = .{ .left = left, .right = right, .operator = try self.string(comparison.op.text()), .ordering = comparison.op.isOrdering() } };
+    }
+
+    fn failLogicalAssertion(self: *Lowerer, cond: *const ast.Expr, message: ?*const ast.Expr, first: ir.AssertionComparison, second: ?ir.AssertionComparison, skipped: bool) Error!void {
+        const message_slot = if (message) |m| try self.expr(m) else ir.none;
+        const info: u32 = @intCast(self.assertions.items.len);
+        try self.assertions.append(self.arena, .{ .text = try self.string(self.source.slice(cond.span)), .left = ir.none, .right = ir.none, .message = message_slot, .detail = first, .second = second, .skipped = skipped });
+        try self.emit(.{ .op = .assert, .b = info, .span = try self.span(cond.span) });
+    }
+
+    fn logicalAssertion(self: *Lowerer, cond: *const ast.Expr, message: ?*const ast.Expr) Error!void {
+        const operation = cond.kind.binary;
+        const first = try self.comparisonAssertion(operation.lhs);
+        const branch = self.here();
+        try self.emit(.{ .op = .branch, .a = first.slot });
+        if (operation.op == .@"and") {
+            self.body.items[branch].c = self.here();
+            try self.failLogicalAssertion(cond, message, first.detail, null, true);
+            self.body.items[branch].b = self.here();
+        } else self.body.items[branch].c = self.here();
+        const second = try self.comparisonAssertion(operation.rhs);
+        const last = self.here();
+        try self.emit(.{ .op = .branch, .a = second.slot });
+        self.body.items[last].c = self.here();
+        if (operation.op == .@"and") {
+            try self.failLogicalAssertion(cond, message, second.detail, null, false);
+        } else {
+            try self.failLogicalAssertion(cond, message, first.detail, second.detail, false);
+        }
+        self.body.items[last].b = self.here();
+        if (operation.op == .@"or") self.body.items[branch].b = self.here();
+    }
+
     fn command(self: *Lowerer, s: *const ast.Stmt, cmd: ast.Command) Error!void {
         var args: std.ArrayList(u32) = .empty;
         for (cmd.words) |word| try args.append(self.arena, try self.wordText(word));
         const operands = try self.list(args.items);
         switch (cmd.kind) {
-            .print => try self.emit(.{ .op = .print, .a = 0, .b = operands }),
-            .eprint => try self.emit(.{ .op = .print, .a = 1, .b = operands }),
+            .print => try self.emit(.{ .op = .print, .a = 0, .b = operands, .c = @intFromBool(cmd.flush) }),
+            .eprint => try self.emit(.{ .op = .print, .a = 1, .b = operands, .c = @intFromBool(cmd.flush) }),
             .run => try self.emit(.{ .op = .run, .a = operands, .span = try self.span(s.span) }),
         }
     }
@@ -920,6 +970,18 @@ const Lowerer = struct {
 
     /// Lowers an expression and returns the slot holding its value, or
     /// `ir.none` for a Unit call.
+    fn bindingFields(self: *Lowerer, fields: []const ast.BindingField, source: u32, selected: *std.ArrayList(SelectedBinding)) Error!void {
+        for (fields) |*field| {
+            const fact = self.facts.binding_fields.get(field).?;
+            const value = try self.temp(irType(fact.ty));
+            try self.emit(.{ .op = .field_get, .a = value, .b = source, .c = fact.index });
+            switch (field.target) {
+                .name => if (fact.ref) |ref| try selected.append(self.arena, .{ .ref = ref, .slot = value }),
+                .record => |nested| try self.bindingFields(nested, value, selected),
+            }
+        }
+    }
+
     fn expr(self: *Lowerer, e: *const ast.Expr) Error!u32 {
         switch (e.kind) {
             .variant => |name| {
@@ -1094,6 +1156,16 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .record_new, .a = dst, .b = try self.list(operands.items) });
                 return dst;
             },
+            .map => |entries| {
+                const values = try self.arena.alloc(u32, entries.len * 2);
+                for (entries, 0..) |entry, i| {
+                    values[i * 2] = try self.expr(entry.key);
+                    values[i * 2 + 1] = try self.expr(entry.value);
+                }
+                const dst = try self.temp(self.typeOf(e));
+                try self.emit(.{ .op = .map_new, .a = dst, .b = try self.list(values) });
+                return dst;
+            },
             .is_type => |x| {
                 const value = try self.expr(x.value);
                 const dst = try self.temp(.bool);
@@ -1144,6 +1216,12 @@ const Lowerer = struct {
             .spread => unreachable,
             .method => |m| {
                 if (self.facts.builtins[e.id] == .test_skip or self.facts.builtins[e.id] == .test_fail) return self.testStop(e, m);
+                if (self.facts.builtins[e.id] == .bytes_from_text) {
+                    const source = try self.expr(m.args[0]);
+                    const dst = try self.temp(.bytes);
+                    try self.emit(.{ .op = .bytes_from_text, .a = dst, .b = source });
+                    return dst;
+                }
                 if (self.facts.builtins[e.id] == .module_call) return self.callFunc(e, m.args, m.named);
                 if (self.facts.builtins[e.id] == .construct) return self.construct(e, m.args, m.named);
                 if (self.facts.builtins[e.id] == .sqlite_open or self.facts.builtins[e.id] == .sqlite_memory) {
@@ -1153,6 +1231,20 @@ const Lowerer = struct {
                     return dst;
                 }
                 const receiver = try self.expr(m.receiver);
+                const string_op: ?ir.Op = switch (self.facts.builtins[e.id]) {
+                    .str_byte_len => .str_byte_len,
+                    .str_count_lines => .str_count_lines,
+                    .str_byte_at => .str_byte_at,
+                    .str_starts_with => .str_starts_with,
+                    .str_trim => .str_trim,
+                    else => null,
+                };
+                if (string_op) |op| {
+                    const dst = try self.temp(self.typeOf(e));
+                    const arg = if (m.args.len == 0) ir.none else try self.expr(m.args[0]);
+                    try self.emit(.{ .op = op, .a = dst, .b = receiver, .c = arg });
+                    return dst;
+                }
                 if (self.facts.builtins[e.id] == .regex_matches) {
                     const argument = try self.expr(m.args[0]);
                     const dst = try self.temp(.bool);
@@ -1219,6 +1311,25 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .result_unwrap, .a = dst, .b = value, .span = origin });
                     return dst;
                 }
+                if (inner.kind == .method and self.facts.builtins[inner.id] == .any_require) {
+                    const source = try self.expr(inner.kind.method.receiver);
+                    const dst = try self.temp(self.typeOf(e));
+                    try self.emit(.{ .op = .any_require, .a = dst, .b = source, .span = try self.spanPair(inner.span, e.span) });
+                    return dst;
+                }
+                if (inner.kind == .method and self.facts.builtins[inner.id] == .map_get) {
+                    const receiver = try self.expr(inner.kind.method.receiver);
+                    const key = try self.expr(inner.kind.method.args[0]);
+                    const dst = try self.temp(self.typeOf(e));
+                    try self.emit(.{ .op = .map_get, .a = dst, .b = receiver, .c = key, .span = try self.spanPair(inner.span, e.span) });
+                    return dst;
+                }
+                if (inner.kind == .method and self.facts.builtins[inner.id] == .str_parse_int) {
+                    const source = try self.expr(inner.kind.method.receiver);
+                    const dst = try self.temp(.int);
+                    try self.emit(.{ .op = .str_parse_int, .a = dst, .b = source, .span = try self.spanPair(inner.span, e.span) });
+                    return dst;
+                }
                 if (inner.kind == .call) {
                     const value = try self.expr(inner);
                     const origin = try self.span(inner.span);
@@ -1275,7 +1386,7 @@ const Lowerer = struct {
                         }
                         try self.emit(.{ .op = .test_script, .a = dst, .b = try self.list(&operands), .c = @intFromBool(plan.expect), .span = spans });
                     },
-                    .none, .regex_matches, .list_len, .path_display, .path_parent, .path_normalize, .path_name, .path_write, .path_write_atomic, .path_mkdir, .path_construct, .module_call, .module_member, .construct, .result_ok, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => unreachable,
+                    .none, .regex_matches, .str_byte_len, .str_count_lines, .str_byte_at, .str_starts_with, .str_trim, .str_parse_int, .any_require, .bytes_from_text, .map_get, .list_len, .path_display, .path_parent, .path_normalize, .path_name, .path_write, .path_write_atomic, .path_mkdir, .path_construct, .module_call, .module_member, .construct, .result_ok, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => unreachable,
                 }
                 return dst;
             },

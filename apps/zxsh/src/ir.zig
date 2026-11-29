@@ -37,6 +37,17 @@ pub const Op = enum(u8) {
     /// a = dst, b = string pool index
     const_str,
     regex_matches,
+    str_byte_len,
+    str_count_lines,
+    str_byte_at,
+    str_starts_with,
+    str_trim,
+    const_unit,
+    any_require,
+    bytes_from_text,
+    map_new,
+    map_get,
+    str_parse_int,
     path_interpolate,
     path_parent,
     path_normalize,
@@ -212,7 +223,12 @@ pub const Assertion = struct {
     right: u32,
     /// Message slot (Str), or `none`.
     message: u32,
+    detail: ?AssertionComparison = null,
+    second: ?AssertionComparison = null,
+    skipped: bool = false,
 };
+
+pub const AssertionComparison = struct { left: u32, right: u32, operator: u32, ordering: bool };
 
 pub const CliParam = struct {
     name: []const u8,

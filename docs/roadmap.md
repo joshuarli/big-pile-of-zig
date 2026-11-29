@@ -567,9 +567,9 @@ it, or to BPOZ-126 when none does.
 
 | Owner | Frontier labels |
 | --- | --- |
-| BPOZ-107 | the `|>` operator, `collect`, comprehensions, slicing, an empty `{}`, an empty list without a declared type, this record or map literal, destructuring, argument spreads, `set.*`, set operators |
+| BPOZ-107 | the `|>` operator, `collect`, comprehensions, slicing, an empty `{}`, an empty list without a declared type, this record or map literal, this map type, destructuring, argument spreads, `set.*`, set operators |
 | BPOZ-108 | this method, `Regex.<method>`, `?` on this expression, a record field of this type, assignment to this target, a block after a field, this TestContext field, `<name>` on a module value, `env.PATH`, `test.expect` with Path arguments, `test.run_script` with Path arguments, `test.expect` with `env:`, `test.temp_dir` with named arguments, `test.run_xsh` with these arguments, `test.run_script` with these arguments, every other `<module>.<function>` label |
-| BPOZ-109 | this type, `enum`, an enum variant with a payload, a target-typed variant with a payload, this `is` pattern |
+| BPOZ-109 | this type, a generic schema argument, a non-scalar schema argument, a record schema with a non-scalar field, a non-scalar type pattern, `enum`, an enum variant with a payload, a target-typed variant with a payload, this `is` pattern |
 | BPOZ-117 | target-typed variants, named arguments to this method |
 | BPOZ-110 | `error` declarations, `match`, `if let`, `when` clauses, `try`, `retry`, a `Result` value that is not propagated with `?` |
 | BPOZ-111 | a parameter without a type, this `for` binding, statement modifiers, `else if` in an expression, an `and` or `or` assertion |

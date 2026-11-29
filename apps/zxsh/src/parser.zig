@@ -341,7 +341,21 @@ const Parser = struct {
     fn parseLet(self: *Parser, word: []const u8) Error!*ast.Stmt {
         const start = self.tok.span;
         self.advance();
-        if (self.tok.tag == .lbrace or self.tok.tag == .lbracket) return self.unsupported(self.tok.span, "destructuring");
+        if (self.tok.tag == .lbracket or (self.tok.tag == .lbrace and std.mem.eql(u8, word, "const"))) return self.unsupported(self.tok.span, "destructuring");
+        if (self.tok.tag == .lbrace) {
+            const fields = try self.parseBindingFields();
+            _ = try self.expect(.eq, "`=` in binding");
+            const value = try self.parseExpr();
+            return self.newStmt(start.join(value.span), .{ .let = .{
+                .mutable = std.mem.eql(u8, word, "var"),
+                .constant = false,
+                .name = null,
+                .name_span = start,
+                .fields = fields,
+                .ty = null,
+                .value = value,
+            } });
+        }
         if (self.tok.tag != .ident or isKeyword(self.text(self.tok.span))) {
             return self.fail("parse.expected-ident", "expected binding name", self.tok.span, "expected binding name");
         }
@@ -364,6 +378,45 @@ const Parser = struct {
             .ty = ty,
             .value = value,
         } });
+    }
+
+    fn parseBindingFields(self: *Parser) Error![]const ast.BindingField {
+        try self.enter(self.tok.span);
+        defer self.leave();
+        const saved_depth = self.bracket_depth;
+        defer self.bracket_depth = saved_depth;
+        self.bracket_depth += 1;
+        _ = try self.expect(.lbrace, "`{`");
+        var fields: std.ArrayList(ast.BindingField) = .empty;
+        while (self.tok.tag != .rbrace) {
+            if (self.tok.tag == .dotdot) {
+                self.advance();
+                if (self.tok.tag == .comma) self.advance();
+                break;
+            }
+            if (self.tok.tag != .ident) return self.fail("parse.expected-ident", "expected field name", self.tok.span, "expected field name");
+            const span = self.tok.span;
+            const name = self.text(span);
+            self.advance();
+            var target: @FieldType(ast.BindingField, "target") = .{ .name = name };
+            if (self.tok.tag == .colon) {
+                self.advance();
+                if (self.tok.tag == .lbrace) {
+                    target = .{ .record = try self.parseBindingFields() };
+                } else {
+                    if (self.tok.tag != .ident or isKeyword(self.text(self.tok.span))) return self.fail("parse.expected-ident", "expected binding name", self.tok.span, "expected binding name");
+                    const binding = self.text(self.tok.span);
+                    target = .{ .name = if (std.mem.eql(u8, binding, "_")) null else binding };
+                    self.advance();
+                }
+            } else if (isKeyword(name)) return self.fail("parse.expected-ident", "expected binding name", span, "expected binding name");
+            try fields.append(self.arena, .{ .name = name, .span = span, .target = target });
+            if (self.tok.tag != .comma) break;
+            self.advance();
+        }
+        self.bracket_depth = saved_depth;
+        _ = try self.expect(.rbrace, "`}`");
+        return fields.toOwnedSlice(self.arena);
     }
 
     fn parseType(self: *Parser) Error!*ast.TypeExpr {
@@ -885,6 +938,7 @@ const Parser = struct {
         var words: std.ArrayList(ast.Word) = .empty;
         var pos = head.end;
         var end = head;
+        var flush = false;
         while (true) {
             while (pos < text_all.len and (text_all[pos] == ' ' or text_all[pos] == '\t')) pos += 1;
             if (pos >= text_all.len) break;
@@ -904,6 +958,10 @@ const Parser = struct {
             }
             const word = try self.parseWord(&pos);
             end = word.span;
+            if (kind != .run and words.items.len == 0 and !flush and std.mem.eql(u8, self.text(word.span), "--flush")) {
+                flush = true;
+                continue;
+            }
             try words.append(self.arena, word);
         }
         if (kind == .run and words.items.len == 0) return self.unsupported(head, "`run` without a command");
@@ -912,6 +970,7 @@ const Parser = struct {
         return self.newStmt(head.join(end), .{ .command = .{
             .kind = kind,
             .words = try words.toOwnedSlice(self.arena),
+            .flush = flush,
         } });
     }
 
@@ -1337,6 +1396,11 @@ const Parser = struct {
                         if (self.tok.tag == .lbrace and !self.field_before_block) return self.unsupported(self.tok.span, "a block after a field");
                         continue;
                     }
+                    if (std.mem.eql(u8, self.text(name_span), "require")) {
+                        var probe = self.lex;
+                        const first = probe.next();
+                        if (first.tag == .ident and probe.next().tag == .lbracket) return self.unsupported(first.span, "a generic schema argument");
+                    }
                     const args = try self.parseArgs(name_span);
                     e = try self.newExpr(e.span.join(args.close), .{ .method = .{
                         .receiver = e,
@@ -1371,8 +1435,6 @@ const Parser = struct {
         }
     }
 
-    /// `{name: value, ...}`. Map literals, shorthand fields, spreads and the
-    /// empty `{}` are not records zxsh implements.
     fn parseRecord(self: *Parser) Error!*ast.Expr {
         const open = self.tok.span;
         try self.enter(open);
@@ -1383,6 +1445,22 @@ const Parser = struct {
         self.bracket_depth += 1;
         self.skipNewlines();
         if (self.tok.tag == .rbrace) return self.unsupported(open.join(self.tok.span), "an empty `{}`");
+        if (self.tok.tag == .lbracket) {
+            var entries: std.ArrayList(ast.MapEntry) = .empty;
+            while (self.tok.tag == .lbracket) {
+                self.advance();
+                const key = try self.parseExpr();
+                _ = try self.expect(.rbracket, "`]`");
+                _ = try self.expect(.colon, "`:`");
+                const value = try self.parseExpr();
+                try entries.append(self.arena, .{ .key = key, .value = value });
+                if (self.tok.tag != .comma) break;
+                self.advance();
+            }
+            self.bracket_depth = saved_depth;
+            const close = (try self.expect(.rbrace, "`}`")).span;
+            return self.newExpr(open.join(close), .{ .map = try entries.toOwnedSlice(self.arena) });
+        }
         var fields: std.ArrayList(ast.RecordField) = .empty;
         while (self.tok.tag != .rbrace) {
             var probe = self.lex;

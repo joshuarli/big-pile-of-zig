@@ -21,6 +21,7 @@ pub const Type = enum(u32) {
     uint,
     duration,
     regex,
+    any,
     _,
 
     pub fn isScalar(t: Type) bool {
@@ -40,6 +41,7 @@ pub const Field = struct {
 pub const Desc = union(enum) {
     scalar,
     list: Type,
+    map: struct { key: Type, value: Type },
     result: Type,
     enumeration: struct { module: u32, name: []const u8, variants: []const []const u8 },
     /// `T?`, whose `T` is neither optional nor `Null`.
@@ -52,7 +54,7 @@ pub const Desc = union(enum) {
 };
 
 /// The descriptor of each predefined type, by index.
-const predefined = [_]Desc{ .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar };
+const predefined = [_]Desc{ .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar };
 
 /// Every allocation a table makes, descriptors and the field and member
 /// slices inside them, comes from the arena passed to its methods; the
@@ -90,6 +92,10 @@ pub const Table = struct {
 
     pub fn list(self: *Table, arena: std.mem.Allocator, of: Type) error{OutOfMemory}!Type {
         return self.intern(arena, .{ .list = of });
+    }
+
+    pub fn map(self: *Table, arena: std.mem.Allocator, key: Type, value: Type) error{OutOfMemory}!Type {
+        return self.intern(arena, .{ .map = .{ .key = key, .value = value } });
     }
 
     /// `t?`. Optionality is idempotent, and `Null?` is `Null`.
@@ -171,6 +177,7 @@ pub const View = struct {
                 },
                 .result => |t| if (!earlier(t, i)) return "a result of an invalid type",
                 .list => |t| if (!earlier(t, i) or t == .unit) return "a list of an invalid item type",
+                .map => |m| if (!earlier(m.key, i) or !earlier(m.value, i) or m.key == .unit or m.value == .unit) return "a map of invalid types",
                 .optional => |t| {
                     if (!earlier(t, i) or t == .unit or t == .null) return "an optional of an invalid type";
                     if (self.descs[@intFromEnum(t)] == .optional) return "a nested optional";
@@ -232,6 +239,7 @@ pub const View = struct {
     /// Whether `t` is `u` or one of its members.
     pub fn within(self: View, t: Type, u: Type) bool {
         if (t == u) return true;
+        if (u == .any) return true;
         if (self.isUnion(t)) {
             for (self.desc(t).@"union") |m| if (!self.within(m, u)) return false;
             return true;
@@ -245,6 +253,7 @@ pub const View = struct {
     /// union of members where a union is expected.
     pub fn assignable(self: View, from: Type, to: Type) bool {
         if (from == to or from == .poison or to == .poison) return true;
+        if (to == .any) return true;
         if (from == .uint and to == .int) return true;
         if (self.isUnion(to)) return self.within(from, to);
         const wanted = switch (self.desc(to)) {
@@ -278,6 +287,7 @@ pub const View = struct {
             .regex => return w.writeAll("Regex"),
             .uint => return w.writeAll("UInt"),
             .duration => return w.writeAll("Duration"),
+            .any => return w.writeAll("Any"),
             _ => {},
         }
         switch (self.desc(t)) {
@@ -291,6 +301,13 @@ pub const View = struct {
             .list => |inner| {
                 try w.writeAll("List[");
                 try self.format(w, inner);
+                try w.writeByte(']');
+            },
+            .map => |m| {
+                try w.writeAll("Map[");
+                try self.format(w, m.key);
+                try w.writeAll(", ");
+                try self.format(w, m.value);
                 try w.writeByte(']');
             },
             .optional => |inner| {
@@ -330,6 +347,7 @@ fn equalDesc(a: Desc, b: Desc) bool {
     return switch (a) {
         .scalar => false,
         .list => |t| t == b.list,
+        .map => |m| m.key == b.map.key and m.value == b.map.value,
         .result => |t| t == b.result,
         .enumeration => |e| e.module == b.enumeration.module and std.mem.eql(u8, e.name, b.enumeration.name),
         .optional => |t| t == b.optional,

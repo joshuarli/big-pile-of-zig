@@ -431,6 +431,66 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
     }
 }
 
+test "generic schema arguments are named as unsupported" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "let value: Any = 1\nlet _ = value.require(Map[Str, Int])?\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+            try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, "a generic schema argument") != null);
+        },
+    }
+}
+
+test "map types with Unit values are named as unsupported" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "type Dict = Map[Int, Unit]\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+            try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, "this map type") != null);
+        },
+    }
+}
+
+test "record schema requirements are named as unsupported" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "type I = {a: Int}\ntype R = {inner: I}\nlet x: Any = {inner: {a: 1}}\nlet _ = x.require(R)?\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+            try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, "a record schema with a non-scalar field") != null);
+        },
+    }
+}
+
+test "list schema requirements are named as unsupported" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "type T = List[Int]\nlet x: Any = [1]\nlet _ = x.require(T)?\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+            try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, "a non-scalar schema argument") != null);
+        },
+    }
+}
+
+test "record type patterns on Any are named as unsupported" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "type R = {a: Int}\nlet x: Any = {a: 1}\nassert x is R\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+            try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, "a non-scalar type pattern") != null);
+        },
+    }
+}
+
 test "a refused record in a block does not create a stray brace diagnostic" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -521,10 +581,8 @@ test "a stray closing brace is reported once per brace and parsing continues" {
 
 const empty_env: std.process.Environ.Map = .{ .array_hash_map = .empty, .allocator = testing.failing_allocator };
 
-/// The type table of the hand-built programs: the predefined types, then
-/// `List[Str]`.
-const hand_types = [_]ir.types.Desc{ .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .{ .list = .str } };
-const list_str: ir.Type = @enumFromInt(@intFromEnum(ir.Type.regex) + 1);
+const hand_types = [_]ir.types.Desc{ .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .{ .list = .str } };
+const list_str: ir.Type = @enumFromInt(@intFromEnum(ir.Type.any) + 1);
 
 /// A hand-built entry function over the given slots and code, with the
 /// argument global and one span covering the whole source.

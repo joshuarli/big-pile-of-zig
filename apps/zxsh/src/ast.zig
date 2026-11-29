@@ -155,11 +155,14 @@ pub const Expr = struct {
         @"try": *Expr,
         index: struct { target: *Expr, index: *Expr },
         record: []const RecordField,
+        map: []const MapEntry,
         field: struct { target: *Expr, name: []const u8, name_span: Span },
         /// `value is Type`
         is_type: struct { value: *Expr, ty: *TypeExpr },
     };
 };
+
+pub const MapEntry = struct { key: *Expr, value: *Expr };
 
 pub const RecordField = struct {
     name: []const u8,
@@ -167,6 +170,15 @@ pub const RecordField = struct {
     value: *Expr,
     /// From the name through the value.
     span: Span,
+};
+
+pub const BindingField = struct {
+    name: []const u8,
+    span: Span,
+    target: union(enum) {
+        name: ?[]const u8,
+        record: []const BindingField,
+    },
 };
 
 pub const Block = struct {
@@ -195,6 +207,7 @@ pub const CommandKind = enum { print, eprint, run };
 pub const Command = struct {
     kind: CommandKind,
     words: []const Word,
+    flush: bool = false,
 };
 
 pub const Param = struct {
@@ -253,6 +266,7 @@ pub const Stmt = struct {
             /// `null` for the discard pattern `_`.
             name: ?[]const u8,
             name_span: Span,
+            fields: ?[]const BindingField = null,
             ty: ?*TypeExpr,
             value: *Expr,
         },

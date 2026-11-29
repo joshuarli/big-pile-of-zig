@@ -119,6 +119,15 @@ pub const ArgSource = union(enum) {
 pub const Builtin = enum {
     none,
     regex_matches,
+    str_byte_len,
+    str_count_lines,
+    str_byte_at,
+    str_starts_with,
+    str_trim,
+    any_require,
+    bytes_from_text,
+    map_get,
+    str_parse_int,
     list_len,
     list_get,
     path_display,
@@ -223,6 +232,7 @@ pub const Facts = struct {
     constructs: std.AutoHashMapUnmanaged(u32, []const ArgSource) = .empty,
     test_scripts: std.AutoHashMapUnmanaged(u32, TestScript) = .empty,
     bindings: std.AutoHashMapUnmanaged(*const ast.Stmt, Ref) = .empty,
+    binding_fields: std.AutoHashMapUnmanaged(*const ast.BindingField, BindingField) = .empty,
     func_index: std.AutoHashMapUnmanaged(*const ast.Func, u32) = .empty,
     funcs: []FuncInfo,
     globals: std.ArrayList(Type) = .empty,
@@ -237,6 +247,12 @@ pub const Facts = struct {
     /// `if` statements in value position: a body's tail, which XSH reads as
     /// an `if` expression.
     value_ifs: std.AutoHashMapUnmanaged(*const ast.Stmt, Type) = .empty,
+};
+
+pub const BindingField = struct {
+    index: u32,
+    ty: Type,
+    ref: ?Ref = null,
 };
 
 /// The predeclared script argument list is always global 0.
@@ -526,7 +542,7 @@ const Checker = struct {
                 try self.unsupported(default.span, "this field default");
                 continue;
             }
-            if (default.kind == .list or default.kind == .record) self.list_expected = field.ty;
+            if (default.kind == .list or default.kind == .record or default.kind == .map) self.list_expected = field.ty;
             const actual = try self.checkExpr(default);
             if (!(field.ty == .uint and actual == .int)) try self.mismatch(default.span, field.ty, actual);
         }
@@ -718,6 +734,12 @@ const Checker = struct {
 
     fn mismatch(self: *Checker, span: Span, expected: Type, found: Type) error{OutOfMemory}!void {
         if (self.facts.table.assignable(found, expected)) return;
+        if (found == .any) {
+            const name = try self.typeName(expected);
+            const message = try self.diags.fmt("unchecked Any cannot establish {s}; validate with `.require(Type)` or use a checked type pattern", .{name});
+            try self.diags.add(.{ .code = "check.dynamic-boundary", .message = message, .span = span, .label = message, .help = try self.diags.fmt("validate the dynamic value as {s} -> .require()?", .{name}) });
+            return;
+        }
         const view = self.facts.table.view();
         if (view.isRecord(expected) and view.isRecord(found) and !sameFieldNames(view, expected, found)) {
             // XSH reports these field by field as schema errors.
@@ -932,6 +954,9 @@ const Checker = struct {
             } else false,
             .record => |fields| for (fields) |f| {
                 if (self.callsProc(f.value)) break true;
+            } else false,
+            .map => |entries| for (entries) |entry| {
+                if (self.callsProc(entry.key) or self.callsProc(entry.value)) break true;
             } else false,
             .field => |f| self.callsProc(f.target),
             .is_type => |x| self.callsProc(x.value),
@@ -1166,7 +1191,7 @@ const Checker = struct {
         }
         if (std.mem.eql(u8, t.name, "TestContext") and t.args.len == 0) return self.testContext();
         if (std.mem.eql(u8, t.name, "Union") and t.args.len != 0) return self.resolveUnion(t);
-        const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "UInt", .uint }, .{ "Duration", .duration }, .{ "Regex", .regex }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit }, .{ "Bytes", .bytes }, .{ "Path", .path }, .{ "SqliteDb", .sqlite_db }, .{ "Float", .float } };
+        const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "UInt", .uint }, .{ "Duration", .duration }, .{ "Regex", .regex }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit }, .{ "Null", .null }, .{ "Any", .any }, .{ "Bytes", .bytes }, .{ "Path", .path }, .{ "SqliteDb", .sqlite_db }, .{ "Float", .float } };
         if (t.args.len == 0) {
             for (simple) |entry| if (std.mem.eql(u8, t.name, entry[0])) return entry[1];
         }
@@ -1174,6 +1199,18 @@ const Checker = struct {
             const item = try self.resolveType(t.args[0]);
             if (item == .poison) return .poison;
             return self.facts.table.result(self.arena, item);
+        }
+        if (std.mem.eql(u8, t.name, "Map") and t.args.len == 2) {
+            const key = try self.resolveType(t.args[0]);
+            const value = try self.resolveType(t.args[1]);
+            if (key == .poison or value == .poison) return .poison;
+            if (!mapKeyType(key)) {
+                const message = "Map keys require Str, Int, UInt, Bool, Bytes, Path, or Duration";
+                try self.err("check.map-key-type", message, t.span, message);
+                return .poison;
+            }
+            if (value == .unit) return self.unsupportedType(t, "this map type");
+            return self.facts.table.map(self.arena, key, value);
         }
         if (std.mem.eql(u8, t.name, "List") and t.args.len == 1) {
             const item = try self.resolveType(t.args[0]);
@@ -1338,13 +1375,19 @@ const Checker = struct {
                 try self.statementValue(e, ty);
             },
             .let => |l| {
+                if (l.exported and l.fields != null) return self.err("check.export-destructure", "destructured exports are not supported", stmt.span, "destructured exports are not supported");
                 if (l.constant) return self.checkConstant(stmt);
                 // A list literal takes its type from the annotation, so an
                 // empty one has a type.
-                const early: ?Type = if (l.ty != null and (l.value.kind == .list or l.value.kind == .variant)) try self.resolveType(l.ty.?) else null;
+                const early: ?Type = if (l.ty != null and (l.value.kind == .list or l.value.kind == .map or l.value.kind == .variant)) try self.resolveType(l.ty.?) else null;
                 self.list_expected = early;
                 if (l.value.kind == .variant) self.variant_expected = early;
                 var ty = try self.checkExpr(l.value);
+                if (l.fields) |fields| {
+                    try self.checkBindingFields(fields, ty, stmt.span);
+                    try self.declareBindingFields(fields, l.mutable);
+                    return;
+                }
                 if (l.ty) |annotation| {
                     const declared = early orelse try self.resolveType(annotation);
                     ty = self.pathLiteralAs(l.value, ty, declared);
@@ -1495,11 +1538,14 @@ const Checker = struct {
                 }
             },
             .assert => |a| {
-                if (self.ctx.kind == .pure) {
+                if (self.ctx.kind == .pure and self.facts.table.desc(self.ctx.ret) != .result) {
                     return self.err("check.try-context", "`?` requires a Result-returning context", stmt.span, "`?` requires a Result-returning context");
                 }
                 if (a.cond.kind == .binary and a.cond.kind.binary.op.isLogical()) {
-                    return self.unsupported(a.cond.span, "an `and` or `or` assertion");
+                    const b = a.cond.kind.binary;
+                    if (!b.op.isBoolean() or b.lhs.kind != .binary or b.rhs.kind != .binary or
+                        !(b.lhs.kind.binary.op.isEquality() or b.lhs.kind.binary.op.isOrdering()) or
+                        !(b.rhs.kind.binary.op.isEquality() or b.rhs.kind.binary.op.isOrdering())) return self.unsupported(a.cond.span, "an `and` or `or` assertion");
                 }
                 try self.mismatch(a.cond.span, .bool, try self.checkExpr(a.cond));
                 if (a.message) |m| try self.mismatch(m.span, .str, try self.checkExpr(m));
@@ -1528,6 +1574,38 @@ const Checker = struct {
                 stmt.span,
                 "declarations are allowed only at the top level of a script or module",
             ),
+        }
+    }
+
+    fn checkBindingFields(self: *Checker, fields: []const ast.BindingField, ty: Type, span: Span) error{OutOfMemory}!void {
+        if (ty == .poison) return;
+        const view = self.facts.table.view();
+        if (!view.isRecord(ty)) return self.err("check.destructure-type", "record destructuring requires a record value", span, "record destructuring requires a record value");
+        for (fields, 0..) |*field, i| {
+            for (fields[0..i]) |previous| {
+                if (std.mem.eql(u8, previous.name, field.name)) try self.err("check.destructure-field", "duplicate destructured field", field.span, "duplicate destructured field");
+            }
+            const index = view.field(ty, field.name) orelse {
+                try self.err("check.destructure-field", "unknown destructured field", field.span, "unknown destructured field");
+                continue;
+            };
+            const field_ty = view.desc(ty).record[index].ty;
+            try self.facts.binding_fields.put(self.arena, field, .{ .index = index, .ty = field_ty });
+            if (field.target == .record) try self.checkBindingFields(field.target.record, field_ty, field.span);
+        }
+    }
+
+    fn declareBindingFields(self: *Checker, fields: []const ast.BindingField, mutable: bool) error{OutOfMemory}!void {
+        for (fields) |*field| {
+            const fact = self.facts.binding_fields.getPtr(field) orelse continue;
+            switch (field.target) {
+                .name => |name| if (name) |binding| {
+                    const ty = fact.ty;
+                    const ref = try self.declare(binding, ty, mutable, field.span);
+                    self.facts.binding_fields.getPtr(field).?.ref = ref;
+                },
+                .record => |nested| try self.declareBindingFields(nested, mutable),
+            }
         }
     }
 
@@ -1834,7 +1912,7 @@ const Checker = struct {
                 return if (try self.foldConstant(b.op, lhs, rhs)) |v| .{ .value = v } else invalid;
             },
             .fstring, .fpath, .if_expr, .method, .@"try", .index, .spread => return outside,
-            .list, .record, .field, .is_type, .bytes, .variant => return .{ .failed = .{
+            .list, .record, .map, .field, .is_type, .bytes, .variant => return .{ .failed = .{
                 .span = e.span,
                 .message = "this constant form is not supported by zxsh yet",
                 .code = "zxsh.unsupported",
@@ -2099,11 +2177,40 @@ const Checker = struct {
             .method => |m| return self.methodType(e, m, false),
             .@"try" => |inner| return self.tryType(e, inner),
             .record => |fields| return self.recordType(fields),
+            .map => |entries| {
+                const expected = self.list_expected;
+                self.list_expected = null;
+                const want = if (expected) |t| if (self.facts.table.desc(t) == .map) self.facts.table.desc(t).map else null else null;
+                var key: Type = if (want) |m| m.key else .poison;
+                var value: Type = if (want) |m| m.value else .poison;
+                for (entries, 0..) |entry, i| {
+                    const actual_key = try self.checkExpr(entry.key);
+                    const actual_value = try self.checkExpr(entry.value);
+                    if (i == 0 and want == null) { key = actual_key; value = actual_value; }
+                    try self.mismatch(entry.key.span, key, actual_key);
+                    try self.mismatch(entry.value.span, value, actual_value);
+                }
+                if (key == .poison or value == .poison) return .poison;
+                if (!mapKeyType(key)) {
+                    const message = "Map keys require Str, Int, UInt, Bool, Bytes, Path, or Duration";
+                    try self.err("check.map-key-type", message, e.span, message);
+                    return .poison;
+                }
+                if (value == .unit or value == .null) {
+                    try self.unsupported(e.span, "this type");
+                    return .poison;
+                }
+                return self.facts.table.map(self.arena, key, value);
+            },
             .is_type => |x| {
                 const value = try self.checkExpr(x.value);
                 const tested = try self.resolveType(x.ty);
                 if (value == .poison or tested == .poison) return .bool;
                 const view = self.facts.table.view();
+                if (value == .any and tested != .null and tested != .unit and !tested.isScalar()) {
+                    try self.unsupported(x.ty.span, "a non-scalar type pattern");
+                    return .bool;
+                }
                 if (self.ctx.kind == .entry and x.value.kind == .name) {
                     if (self.lookup(x.value.kind.name)) |binding| {
                         if (binding.ref == .local and view.isOptional(binding.ty) and view.isUnion(view.present(binding.ty)) and view.isUnion(value)) {
@@ -2112,7 +2219,7 @@ const Checker = struct {
                         }
                     }
                 }
-                if (!view.isUnion(value)) {
+                if (!view.isUnion(value) and value != .any) {
                     const message = "type patterns require a dynamic value";
                     try self.err("check.pattern-type", message, x.ty.span, message);
                     return .bool;
@@ -2136,6 +2243,11 @@ const Checker = struct {
                 try self.redundantParens(f.target, .unary);
                 const target = try self.checkOperand(f.target);
                 if (target == .poison) return .poison;
+                if (target == .any) {
+                    const message = "unchecked Any used as a field receiver must be validated; validate with `.require(Type)` or use a checked type pattern";
+                    try self.err("check.dynamic-boundary", message, f.target.span, message);
+                    return .poison;
+                }
                 const view = self.facts.table.view();
                 if (view.isRecord(target)) {
                     if (view.field(target, f.name)) |index| return view.desc(target).record[index].ty;
@@ -2471,6 +2583,63 @@ const Checker = struct {
         }
         try self.redundantParens(m.receiver, .unary);
         const receiver = try self.checkOperand(m.receiver);
+        if (receiver == .str and std.mem.eql(u8, m.name, "parse_int") and m.args.len == 0 and m.named.len == 0) {
+            if (!propagated) return self.resultValue(e);
+            self.facts.builtins[e.id] = .str_parse_int;
+            return .int;
+        }
+        if (self.facts.table.desc(receiver) == .map and std.mem.eql(u8, m.name, "get") and m.args.len == 1 and m.named.len == 0) {
+            const map = self.facts.table.desc(receiver).map;
+            try self.mismatch(m.args[0].span, map.key, try self.checkExpr(m.args[0]));
+            if (!propagated) return self.resultValue(e);
+            self.facts.builtins[e.id] = .map_get;
+            return map.value;
+        }
+        if (receiver == .any and std.mem.eql(u8, m.name, "require") and m.args.len == 1 and m.args[0].kind == .name and m.named.len == 0) {
+            if (!propagated) return self.resultValue(e);
+            const type_expr: ast.TypeExpr = .{ .name = m.args[0].kind.name, .span = m.args[0].span, .args = &.{} };
+            const wanted = try self.resolveType(&type_expr);
+            if (wanted == .poison) return .poison;
+            if (self.facts.table.view().isRecord(wanted)) {
+                for (self.facts.table.desc(wanted).record) |field| {
+                    if (!field.ty.isScalar()) {
+                        try self.unsupported(m.args[0].span, "a record schema with a non-scalar field");
+                        return .poison;
+                    }
+                }
+            } else if (!wanted.isScalar()) {
+                try self.unsupported(m.args[0].span, "a non-scalar schema argument");
+                return .poison;
+            }
+            self.facts.builtins[e.id] = .any_require;
+            return wanted;
+        }
+        if (receiver == .str and !propagated and m.named.len == 0) {
+            if (m.args.len == 0) {
+                if (std.mem.eql(u8, m.name, "byte_len")) {
+                    self.facts.builtins[e.id] = .str_byte_len;
+                    return .int;
+                }
+                if (std.mem.eql(u8, m.name, "count_lines")) {
+                    self.facts.builtins[e.id] = .str_count_lines;
+                    return .int;
+                }
+                if (std.mem.eql(u8, m.name, "trim")) {
+                    self.facts.builtins[e.id] = .str_trim;
+                    return .str;
+                }
+            }
+            if (m.args.len == 1 and std.mem.eql(u8, m.name, "byte_at")) {
+                try self.mismatch(m.args[0].span, .int, try self.checkExpr(m.args[0]));
+                self.facts.builtins[e.id] = .str_byte_at;
+                return self.facts.table.optional(self.arena, .int);
+            }
+            if (m.args.len == 1 and std.mem.eql(u8, m.name, "starts_with")) {
+                try self.mismatch(m.args[0].span, .str, try self.checkExpr(m.args[0]));
+                self.facts.builtins[e.id] = .str_starts_with;
+                return .bool;
+            }
+        }
         if (receiver == .regex and !propagated) {
             if (!std.mem.eql(u8, m.name, "matches")) {
                 for (m.args) |arg| _ = try self.checkExpr(arg);
@@ -2580,6 +2749,11 @@ const Checker = struct {
 
     fn moduleCall(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool) error{OutOfMemory}!Type {
         const module = m.receiver.kind.name;
+        if (std.mem.eql(u8, module, "bytes") and std.mem.eql(u8, m.name, "from_text") and m.args.len == 1 and m.named.len == 0 and !propagated) {
+            try self.mismatch(m.args[0].span, .str, try self.checkExpr(m.args[0]));
+            self.facts.builtins[e.id] = .bytes_from_text;
+            return .bytes;
+        }
         if (std.mem.eql(u8, module, "sqlite") and m.named.len == 0 and
             ((std.mem.eql(u8, m.name, "memory") and m.args.len == 0) or (std.mem.eql(u8, m.name, "open") and m.args.len == 1)))
         {
@@ -3436,8 +3610,13 @@ fn allows(declared: EffectSet, effect: ast.Effect) bool {
     };
 }
 
-/// The scalar type a pattern names, for narrowing; its diagnostics were
-/// reported when the test itself was checked.
+fn mapKeyType(t: Type) bool {
+    return switch (t) {
+        .str, .int, .uint, .bool, .bytes, .path, .duration => true,
+        else => false,
+    };
+}
+
 fn scalarNamed(t: *const ast.TypeExpr) ?Type {
     if (t.optional or t.args.len != 0) return null;
     const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "UInt", .uint }, .{ "Duration", .duration }, .{ "Regex", .regex }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Bytes", .bytes }, .{ "Float", .float } };
@@ -3457,6 +3636,9 @@ fn constantShaped(e: *const ast.Expr) bool {
         } else true,
         .record => |fields| for (fields) |f| {
             if (!constantShaped(f.value)) break false;
+        } else true,
+        .map => |entries| for (entries) |entry| {
+            if (!constantShaped(entry.key) or !constantShaped(entry.value)) break false;
         } else true,
         else => false,
     };

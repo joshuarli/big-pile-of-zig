@@ -285,6 +285,17 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
             if (s.is(inst.a, .regex) and @import("regex_literal.zig").validate(p.strings[inst.b]) != .valid) return "bad regex pattern";
         },
         .regex_matches => if (!s.is(inst.a, .bool) or !s.is(inst.b, .regex) or !s.is(inst.c, .str)) return "bad regex match",
+        .str_byte_len, .str_count_lines => if (!s.is(inst.a, .int) or !s.is(inst.b, .str)) return "bad string count",
+        .str_trim => if (!s.is(inst.a, .str) or !s.is(inst.b, .str)) return "bad string trim",
+        .str_starts_with => if (!s.is(inst.a, .bool) or !s.is(inst.b, .str) or !s.is(inst.c, .str)) return "bad string prefix",
+        .str_byte_at => {
+            const result = s.typeOf(inst.a) orelse return "bad string byte";
+            if (!s.table().isOptional(result) or s.table().present(result) != .int or !s.is(inst.b, .str) or !s.is(inst.c, .int)) return "bad string byte";
+        },
+        .const_unit => if (!s.is(inst.a, .any)) return "bad unit value",
+        .bytes_from_text => if (!s.is(inst.a, .bytes) or !s.is(inst.b, .str)) return "bad bytes conversion",
+        .str_parse_int => if (!s.is(inst.a, .int) or !s.is(inst.b, .str) or inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad integer parse",
+        .any_require => if (!s.is(inst.b, .any) or s.typeOf(inst.a) == null or s.is(inst.a, .unit) or inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad Any requirement",
         .path_interpolate => {
             if (!s.is(inst.a, .path)) return "bad path interpolation destination";
             const args = operands(p, inst.b) orelse return "path interpolation operands out of bounds";
@@ -357,6 +368,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
         .print => {
             if (pure) return "a pure function prints";
             if (inst.a > 1) return "print stream is neither stdout nor stderr";
+            if (inst.c > 1) return "bad print flush flag";
             const args = operands(p, inst.b) orelse return "print operands out of bounds";
             for (args) |arg| if (!s.is(arg, .str)) return "print argument is not Str";
         },
@@ -367,7 +379,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
             for (args) |arg| if (!s.is(arg, .str)) return "run argument is not Str";
         },
         .assert => {
-            if (pure) return "a pure function asserts";
+            if (pure and s.table().desc(f.ret) != .result) return "a pure function asserts without a Result";
             if (inst.b >= p.assertions.len) return "bad assert";
             const a = p.assertions[inst.b];
             if ((a.left == ir.none) != (a.right == ir.none)) return "assertion has one comparison operand";
@@ -376,6 +388,9 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
                 const right = s.typeOf(a.right) orelse return "bad assertion operands";
                 if (left == .unit or right == .unit) return "bad assertion operands";
             }
+            for ([_]?ir.AssertionComparison{ a.detail, a.second }) |maybe| if (maybe) |detail| {
+                if (s.typeOf(detail.left) == null or s.typeOf(detail.right) == null or detail.operator >= p.strings.len) return "bad assertion detail";
+            };
             if (a.message != ir.none and !s.is(a.message, .str)) return "assertion message is not Str";
         },
         .type_error => if (inst.b >= p.strings.len) return "type error message out of bounds",
@@ -435,9 +450,10 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
         },
         .is_type => {
             const from = s.typeOf(inst.b) orelse return "bad is_type";
-            if (!s.is(inst.a, .bool) or !s.table().isUnion(from)) return "bad is_type";
+            if (!s.is(inst.a, .bool) or (!s.table().isUnion(from) and from != .any)) return "bad is_type";
             const member: ir.Type = @enumFromInt(inst.c);
-            if (std.mem.indexOfScalar(ir.Type, s.table().desc(from).@"union", member) == null) return "is_type tests for a type that is not a member";
+            if (!s.table().valid(member)) return "bad is_type member";
+            if (from != .any and std.mem.indexOfScalar(ir.Type, s.table().desc(from).@"union", member) == null) return "is_type tests for a type that is not a member";
         },
         .list_get, .list_get_try, .list_index => {
             if (!s.list(inst.b) or !s.is(inst.a, s.item(inst.b)) or !s.is(inst.c, .int)) return "bad list_get";
@@ -446,6 +462,23 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
             if (!s.list(inst.a)) return "list_new into a non-list slot";
             const items = operands(p, inst.b) orelse return "list_new operands out of bounds";
             for (items) |item| if (!s.flows(item, s.item(inst.a))) return "list_new item of the wrong type";
+        },
+        .map_new => {
+            const ty = s.typeOf(inst.a) orelse return "bad map destination";
+            if (s.table().desc(ty) != .map) return "bad map destination";
+            const entries = operands(p, inst.b) orelse return "map operands out of bounds";
+            if (entries.len % 2 != 0) return "bad map entries";
+            const map = s.table().desc(ty).map;
+            var i: usize = 0;
+            while (i < entries.len) : (i += 2) {
+                if (!s.flows(entries[i], map.key) or !s.flows(entries[i + 1], map.value)) return "bad map entry type";
+            }
+        },
+        .map_get => {
+            const ty = s.typeOf(inst.b) orelse return "bad map get";
+            if (s.table().desc(ty) != .map) return "bad map get";
+            const map = s.table().desc(ty).map;
+            if (!s.is(inst.a, map.value) or !s.flows(inst.c, map.key) or inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad map get";
         },
         .main_cast_str => if (f.kind != .entry or !s.is(inst.a, .str) or s.typeOf(inst.b) == null) return "bad main_cast_str",
         .main_list_str => if (f.kind != .entry or !s.list(inst.a) or s.item(inst.a) != .str or !s.list(inst.b)) return "bad main_list_str",
@@ -505,7 +538,7 @@ fn captured(p: ir.Program, f: ir.Function, g: u32) bool {
 /// operand lists come from the extra pool.
 fn reads(p: ir.Program, inst: ir.Inst, buffer: *[8]u32) []const u32 {
     return switch (inst.op) {
-        .const_int, .const_float, .const_unsigned, .const_str, .const_bool, .load_global, .jump, .type_error, .const_null, .cli_value, .cli_present, .resource_leave => &.{},
+        .const_int, .const_float, .const_unsigned, .const_unit, .const_str, .const_bool, .load_global, .jump, .type_error, .const_null, .cli_value, .cli_present, .resource_leave => &.{},
         .resource_enter => blk: {
             buffer[0] = inst.a;
             break :blk buffer[0..1];
@@ -539,7 +572,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[8]u32) []const u32 {
             buffer[1] = inst.c;
             break :blk buffer[0..2];
         },
-        .sqlite_close, .is_result_fail, .result_unwrap, .result_value, .copy, .require_uint, .require_uint_list, .neg, .not, .display, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .path_mkdir, .inc, .list_extend_global, .is_null, .unwrap, .field_get, .is_type, .list_tail, .main_cast_str, .main_list_str => blk: {
+        .sqlite_close, .is_result_fail, .result_unwrap, .result_value, .copy, .require_uint, .require_uint_list, .any_require, .bytes_from_text, .str_parse_int, .neg, .not, .display, .str_byte_len, .str_count_lines, .str_trim, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .path_mkdir, .inc, .list_extend_global, .is_null, .unwrap, .field_get, .is_type, .list_tail, .main_cast_str, .main_list_str => blk: {
             buffer[0] = inst.b;
             break :blk buffer[0..1];
         },
@@ -555,7 +588,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[8]u32) []const u32 {
             buffer[0] = inst.b;
             break :blk buffer[0..1];
         },
-        .add, .sub, .mul, .div, .rem, .concat, .eq, .ne, .lt, .le, .gt, .ge, .list_concat, .list_get_try, .env_int, .list_index, .contains, .regex_matches => blk: {
+        .add, .sub, .mul, .div, .rem, .concat, .eq, .ne, .lt, .le, .gt, .ge, .list_concat, .list_get_try, .map_get, .env_int, .list_index, .contains, .regex_matches, .str_byte_at, .str_starts_with => blk: {
             buffer[0] = inst.b;
             buffer[1] = inst.c;
             break :blk buffer[0..2];
@@ -574,7 +607,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[8]u32) []const u32 {
             buffer[1] = inst.b;
             break :blk buffer[0..2];
         },
-        .list_new, .record_new, .path_interpolate => operands(p, inst.b).?,
+        .list_new, .map_new, .record_new, .path_interpolate => operands(p, inst.b).?,
         .test_script => blk: {
             var n: usize = 0;
             for (operands(p, inst.b).?) |arg| {
@@ -606,6 +639,11 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[8]u32) []const u32 {
                 buffer[1] = a.right;
                 n = 2;
             }
+            for ([_]?ir.AssertionComparison{ a.detail, a.second }) |maybe| if (maybe) |detail| {
+                buffer[n] = detail.left;
+                buffer[n + 1] = detail.right;
+                n += 2;
+            };
             if (a.message != ir.none) {
                 buffer[n] = a.message;
                 n += 1;
@@ -617,7 +655,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[8]u32) []const u32 {
 
 fn writes(inst: ir.Inst) ?u32 {
     return switch (inst.op) {
-        .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .result_ok, .result_fail, .result_unwrap, .result_value, .const_int, .const_float, .const_unsigned, .require_uint, .require_uint_list, .const_str, .regex_matches, .const_bool, .copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .eq, .ne, .lt, .le, .gt, .ge, .display, .path_interpolate, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .list_len, .list_get, .inc, .list_get_try, .list_new, .list_tail, .main_cast_str, .main_list_str, .cli_value, .cli_present, .list_concat, .env_int, .list_index, .const_null, .is_null, .is_result_fail, .unwrap, .record_new, .field_get, .is_type, .contains, .test_script => inst.a,
+        .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .result_ok, .result_fail, .result_unwrap, .result_value, .const_int, .const_float, .const_unsigned, .const_unit, .any_require, .bytes_from_text, .str_parse_int, .require_uint, .require_uint_list, .const_str, .regex_matches, .str_byte_len, .str_count_lines, .str_byte_at, .str_starts_with, .str_trim, .const_bool, .copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .eq, .ne, .lt, .le, .gt, .ge, .display, .path_interpolate, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .list_len, .list_get, .inc, .list_get_try, .list_new, .map_new, .map_get, .list_tail, .main_cast_str, .main_list_str, .cli_value, .cli_present, .list_concat, .env_int, .list_index, .const_null, .is_null, .is_result_fail, .unwrap, .record_new, .field_get, .is_type, .contains, .test_script => inst.a,
         .call => if (inst.a == ir.none) null else inst.a,
         else => null,
     };

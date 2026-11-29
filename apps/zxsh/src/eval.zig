@@ -185,6 +185,7 @@ const ResultCall = struct { func: u32, span: u32 };
 
 const Slot = union(enum) {
     none,
+    unit,
     result_ok: ?*ResultSuccess,
     result_fail: *ResultFailure,
     int: i64,
@@ -197,14 +198,15 @@ const Slot = union(enum) {
     regex: Str,
     database: *Database,
     list: *ListObj,
+    map: *ListObj,
     record: *RecordObj,
 };
 
 fn slotTypeName(slot: Slot) []const u8 {
     return switch (slot) {
-        .none => "Null", .int => "Int", .float => "Float", .duration => "Duration",
+        .none => "Null", .unit => "Unit", .int => "Int", .float => "Float", .duration => "Duration",
         .boolean => "Bool", .str => "Str", .bytes => "Bytes", .path => "Path",
-        .regex => "Regex", .database => "SqliteDb", .list => "List", .record => "Record",
+        .regex => "Regex", .database => "SqliteDb", .list => "List", .map => "Map", .record => "Record",
         .result_ok, .result_fail => "Result",
     };
 }
@@ -349,11 +351,11 @@ const Machine = struct {
             .str, .bytes, .path, .regex => |text| if (text.obj) |o| {
                 o.refs += 1;
             },
-            .list => |l| l.refs += 1,
+            .list, .map => |l| l.refs += 1,
             .record => |r| r.refs += 1,
             .database => |db| db.refs += 1,
             .result_ok => |result| if (result) |value| { value.refs += 1; },
-            .none, .result_fail, .int, .float, .duration, .boolean => {},
+            .none, .unit, .result_fail, .int, .float, .duration, .boolean => {},
         }
         return v;
     }
@@ -367,7 +369,7 @@ const Machine = struct {
                     self.heap.destroy(o);
                 }
             },
-            .list => |l| {
+            .list, .map => |l| {
                 l.refs -= 1;
                 if (l.refs == 0) {
                     for (l.items.items) |item| self.release(item);
@@ -397,7 +399,7 @@ const Machine = struct {
                     self.heap.destroy(value);
                 }
             },
-            .none, .result_fail, .int, .float, .duration, .boolean => {},
+            .none, .unit, .result_fail, .int, .float, .duration, .boolean => {},
         }
     }
 
@@ -829,6 +831,60 @@ const Machine = struct {
                     self.store(&s[inst.a], if (slot_type == .path) .{ .path = text } else if (slot_type == .bytes) .{ .bytes = text } else if (slot_type == .regex) .{ .regex = text } else .{ .str = text });
                 },
                 .regex_matches => s[inst.a] = .{ .boolean = try @import("regex_literal.zig").matches(self.heap, s[inst.b].regex.bytes, s[inst.c].str.bytes) },
+                .const_unit => self.store(&s[inst.a], .unit),
+                .bytes_from_text => {
+                    const shared = share(s[inst.b]);
+                    self.store(&s[inst.a], .{ .bytes = shared.str });
+                },
+                .str_parse_int => {
+                    const text = s[inst.b].str.bytes;
+                    const number = std.fmt.parseInt(i64, trimWhitespace(text), 0) catch {
+                        const message = try std.fmt.allocPrint(self.arena, "invalid integer `{s}`", .{text});
+                        return self.propagate("parse-int", message, inst.span);
+                    };
+                    s[inst.a] = .{ .int = number };
+                },
+                .any_require => {
+                    const wanted = self.p.slot_types[f.slots.start + inst.a];
+                    const view: ir.types.View = .{ .descs = self.p.types };
+                    if (view.isRecord(wanted) and s[inst.b] == .record) {
+                        const record = s[inst.b].record;
+                        for (view.desc(wanted).record) |field| {
+                            const index = for (record.names, 0..) |actual, i| {
+                                if (std.mem.eql(u8, field.name, actual.name)) break i;
+                            } else {
+                                const message = try std.fmt.allocPrint(self.arena, "schema check failed at $: missing required field {s}", .{field.name});
+                                return self.propagate("schema", message, inst.span);
+                            };
+                            if (!self.holds(record.values[index], field.ty)) {
+                                const name = try view.name(self.arena, field.ty);
+                                const message = try std.fmt.allocPrint(self.arena, "schema check failed at {s}: expected {s}, found {s}", .{ field.name, name, slotTypeName(record.values[index]) });
+                                return self.propagate("schema", message, inst.span);
+                            }
+                        }
+                    }
+                    if (!self.holds(s[inst.b], wanted)) {
+                        const name = try view.name(self.arena, wanted);
+                        const message = try std.fmt.allocPrint(self.arena, "schema check failed at $: expected {s}, found {s}", .{ name, slotTypeName(s[inst.b]) });
+                        return self.propagate("schema", message, inst.span);
+                    }
+                    self.store(&s[inst.a], share(s[inst.b]));
+                },
+                .str_byte_len => s[inst.a] = .{ .int = @intCast(s[inst.b].str.bytes.len) },
+                .str_count_lines => {
+                    const bytes = s[inst.b].str.bytes;
+                    var count: i64 = 0;
+                    for (bytes) |byte| if (byte == '\n') { count += 1; };
+                    if (bytes.len != 0 and bytes[bytes.len - 1] != '\n') count += 1;
+                    s[inst.a] = .{ .int = count };
+                },
+                .str_byte_at => {
+                    const bytes = s[inst.b].str.bytes;
+                    const index = s[inst.c].int;
+                    s[inst.a] = if (index >= 0 and @as(u64, @intCast(index)) < bytes.len) .{ .int = bytes[@intCast(index)] } else .none;
+                },
+                .str_starts_with => s[inst.a] = .{ .boolean = std.mem.startsWith(u8, s[inst.b].str.bytes, s[inst.c].str.bytes) },
+                .str_trim => self.store(&s[inst.a], try self.ownStr(try self.heap.dupe(u8, trimWhitespace(s[inst.b].str.bytes)))),
                 .path_interpolate => {
                     var bytes: std.ArrayList(u8) = .empty;
                     defer bytes.deinit(self.heap);
@@ -1010,7 +1066,7 @@ const Machine = struct {
                             const shared = share(.{ .path = value });
                             break :blk .{ .str = shared.path };
                         },
-                        .none, .result_ok, .result_fail, .bytes, .regex, .database, .list, .record => unreachable,
+                        .none, .unit, .result_ok, .result_fail, .bytes, .regex, .database, .list, .map, .record => unreachable,
                     };
                     self.store(&s[inst.a], shown);
                 },
@@ -1119,6 +1175,7 @@ const Machine = struct {
                         try w.writeAll(s[arg].str.bytes);
                     }
                     try w.writeByte('\n');
+                    if (inst.c == 1) try w.flush();
                 },
                 .run => try self.runCommand(s, inst),
                 .assert => return self.fail(.{ .assertion = .{ .info = inst.b, .span = inst.span } }),
@@ -1157,12 +1214,52 @@ const Machine = struct {
                     for (values, r.values) |op, *v| v.* = share(s[op]);
                     self.store(&s[inst.a], .{ .record = r });
                 },
-                .field_get => self.store(&s[inst.a], share(s[inst.b].record.values[inst.c])),
+                .field_get => {
+                    const view: ir.types.View = .{ .descs = self.p.types };
+                    const static_type = self.p.slot_types[f.slots.start + inst.b];
+                    const name = view.desc(static_type).record[inst.c].name;
+                    const record = s[inst.b].record;
+                    const index = for (record.names, 0..) |field, i| {
+                        if (std.mem.eql(u8, field.name, name)) break i;
+                    } else unreachable;
+                    self.store(&s[inst.a], share(record.values[index]));
+                },
                 .list_new => {
                     const items = self.operands(inst.b);
                     const l = try self.newList(&.{}, items.len);
                     for (items) |op| l.items.appendAssumeCapacity(share(s[op]));
                     self.store(&s[inst.a], .{ .list = l });
+                },
+                .map_new => {
+                    const items = self.operands(inst.b);
+                    const map = try self.newList(&.{}, items.len);
+                    var i: usize = 0;
+                    while (i < items.len) : (i += 2) {
+                        var pos: usize = 0;
+                        while (pos < map.items.items.len) : (pos += 2) {
+                            if (valuesEqual(map.items.items[pos], s[items[i]])) break;
+                        }
+                        if (pos == map.items.items.len) {
+                            map.items.appendAssumeCapacity(share(s[items[i]]));
+                            map.items.appendAssumeCapacity(share(s[items[i + 1]]));
+                        } else self.store(&map.items.items[pos + 1], share(s[items[i + 1]]));
+                    }
+                    self.store(&s[inst.a], .{ .map = map });
+                },
+                .map_get => {
+                    const items = s[inst.b].map.items.items;
+                    var pos = items.len;
+                    while (pos != 0) {
+                        pos -= 2;
+                        if (valuesEqual(items[pos], s[inst.c])) break;
+                    } else {
+                        var output: std.Io.Writer.Allocating = .init(self.arena);
+                        try output.writer.print("map has no key {s}(", .{slotTypeName(s[inst.c])});
+                        try writeDebug(&output.writer, s[inst.c]);
+                        try output.writer.writeByte(')');
+                        return self.propagate("map-missing", output.written(), inst.span);
+                    }
+                    self.store(&s[inst.a], share(items[pos + 1]));
                 },
                 .main_cast_str => {
                     if (s[inst.b] != .str) return self.fail(.{ .main_cast = .{ .span = inst.span, .found = slotTypeName(s[inst.b]), .list = false } });
@@ -1234,7 +1331,9 @@ const Machine = struct {
             .regex => v == .regex,
             .path => v == .path,
             .null => v == .none,
-            .unit, .poison => false,
+            .unit => v == .unit,
+            .any => true,
+            .poison => false,
             .sqlite_db => v == .database,
             _ => switch (view.desc(t)) {
                 .@"union" => |members| for (members) |m| {
@@ -1243,6 +1342,7 @@ const Machine = struct {
                 .enumeration => v == .int,
                 .result => v == .result_ok or v == .result_fail,
                 .list => v == .list,
+                .map => v == .map,
                 .record => v == .record,
                 .optional => |inner| v == .none or self.holds(v, inner),
                 .scalar => unreachable,
@@ -1640,10 +1740,16 @@ const Machine = struct {
         try w.print("assertion failed: {s}", .{text[0..scalarPrefix(text, 512)]});
         if (info.message != ir.none) {
             try w.print(": {s}", .{self.slotsOf(frame)[info.message].str.bytes});
-        } else if (info.left == ir.none) {
+        } else if (info.left == ir.none and info.detail == null) {
             try w.writeAll(": evaluated to false");
         }
         try w.writeByte('\n');
+        if (info.detail) |detail| {
+            try w.print("{s}comparison failed: {s} {s} {s}", .{ if (detail.ordering) "ordering " else "", try self.debug(frame, detail.left), self.p.strings[detail.operator], try self.debug(frame, detail.right) });
+            if (info.skipped) try w.writeAll(" (right operand skipped)");
+            if (info.second) |second| try w.print("; {s}comparison failed: {s} {s} {s}", .{ if (second.ordering) "ordering " else "", try self.debug(frame, second.left), self.p.strings[second.operator], try self.debug(frame, second.right) });
+            try w.writeByte('\n');
+        }
         if (info.left != ir.none) {
             try w.print("left: {s}\nright: {s}\n", .{ try self.debug(frame, info.left), try self.debug(frame, info.right) });
             if (self.slotsOf(frame)[info.left] == .str and self.slotsOf(frame)[info.right] == .str) {
@@ -1692,6 +1798,7 @@ fn writeDebug(w: *std.Io.Writer, v: Slot) std.Io.Writer.Error!void {
         .result_ok, .result_fail, .database => unreachable,
         .regex => try w.writeAll("Regex"),
         .none => try w.writeAll("null"),
+        .unit => try w.writeAll("()"),
         .int => |n| try w.print("{d}", .{n}),
         .float => |n| if (specialFloat(n)) |text| try w.writeAll(text) else try w.print("{d}", .{n}),
         .duration => |n| {
@@ -1735,6 +1842,17 @@ fn writeDebug(w: *std.Io.Writer, v: Slot) std.Io.Writer.Error!void {
                 try writeDebug(w, item);
             }
             try w.writeByte(']');
+        },
+        .map => |m| {
+            try w.writeByte('{');
+            var i: usize = 0;
+            while (i < m.items.items.len) : (i += 2) {
+                if (i != 0) try w.writeAll(", ");
+                try writeDebug(w, m.items.items[i]);
+                try w.writeAll(": ");
+                try writeDebug(w, m.items.items[i + 1]);
+            }
+            try w.writeByte('}');
         },
     }
 }
@@ -1804,7 +1922,7 @@ fn normalizePath(allocator: std.mem.Allocator, path: []const u8) error{OutOfMemo
 fn valuesEqual(a: Slot, b: Slot) bool {
     if (std.meta.activeTag(a) != std.meta.activeTag(b)) return false;
     return switch (a) {
-        .none => true,
+        .none, .unit => true,
         .result_ok => |v| if (v) |value| if (b.result_ok) |other| valuesEqual(value.value, other.value) else false else b.result_ok == null,
         .result_fail => |v| std.mem.eql(u8, v.message, b.result_fail.message),
         .int => |v| v == b.int,
@@ -1819,9 +1937,26 @@ fn valuesEqual(a: Slot, b: Slot) bool {
         .list => |l| l.items.items.len == b.list.items.items.len and for (l.items.items, b.list.items.items) |x, y| {
             if (!valuesEqual(x, y)) break false;
         } else true,
-        .record => |r| for (r.values, b.record.values) |x, y| {
-            if (!valuesEqual(x, y)) break false;
-        } else true,
+        .map => |m| blk: {
+            const left = m.items.items;
+            const right = b.map.items.items;
+            if (left.len != right.len) break :blk false;
+            var i: usize = 0;
+            while (i < left.len) : (i += 2) {
+                var j: usize = 0;
+                while (j < right.len) : (j += 2) if (valuesEqual(left[i], right[j])) break;
+                if (j == right.len or !valuesEqual(left[i + 1], right[j + 1])) break :blk false;
+            }
+            break :blk true;
+        },
+        .record => |r| blk: {
+            const other = b.record;
+            if (r.names.len != other.names.len) break :blk false;
+            for (r.names, other.names, r.values, other.values) |left_name, right_name, x, y| {
+                if (!std.mem.eql(u8, left_name.name, right_name.name) or !valuesEqual(x, y)) break :blk false;
+            }
+            break :blk true;
+        },
     };
 }
 
