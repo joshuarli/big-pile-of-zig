@@ -397,7 +397,13 @@ const Lowerer = struct {
         var ni: usize = 0;
         while (pi < positional.len or ni < named.len) {
             if (ni == named.len or (pi < positional.len and positional[pi].span.start < named[ni].span.start)) {
-                given[pi] = try self.expr(positional[pi]);
+                const arg = positional[pi];
+                if (arg.kind == .spread) {
+                    const source = try self.expr(arg.kind.spread);
+                    const snapshot = try self.temp(self.slots.items[source]);
+                    try self.copyInto(snapshot, source);
+                    given[pi] = snapshot;
+                } else given[pi] = try self.expr(arg);
                 pi += 1;
             } else {
                 by_name[ni] = try self.expr(named[ni].value);
@@ -412,7 +418,22 @@ const Lowerer = struct {
             .default => |default| try self.expr(default),
             .rest => |rest| blk: {
                 const rest_slot = try self.temp(irType(rest.ty));
-                try self.emit(.{ .op = .list_new, .a = rest_slot, .b = try self.list(given[rest.start..]) });
+                var has_spread = false;
+                for (positional[rest.start..]) |arg| if (arg.kind == .spread) {
+                    has_spread = true;
+                    break;
+                };
+                if (has_spread) {
+                    try self.emit(.{ .op = .list_new, .a = rest_slot, .b = try self.list(&.{}) });
+                    for (positional[rest.start..], given[rest.start..]) |arg, value| {
+                        const piece = if (arg.kind == .spread) value else piece: {
+                            const single = try self.temp(irType(rest.ty));
+                            try self.emit(.{ .op = .list_new, .a = single, .b = try self.list(&.{value}) });
+                            break :piece single;
+                        };
+                        try self.emit(.{ .op = .list_extend, .a = rest_slot, .b = piece });
+                    }
+                } else try self.emit(.{ .op = .list_new, .a = rest_slot, .b = try self.list(given[rest.start..]) });
                 break :blk rest_slot;
             },
         };
@@ -441,7 +462,8 @@ const Lowerer = struct {
 
     fn callFunc(self: *Lowerer, e: *const ast.Expr, call_args: []const *ast.Expr, named: []const ast.NamedArg) Error!u32 {
         const index = self.facts.calls[e.id];
-        const args = try self.arguments(call_args, named, self.facts.call_plans.get(e.id));
+        const positional = self.facts.expanded_calls.get(e.id) orelse call_args;
+        const args = try self.arguments(positional, named, self.facts.call_plans.get(e.id));
         const ret = irType(self.facts.funcs[index].ret);
         const dst = if (ret == .unit) ir.none else try self.temp(ret);
         try self.emit(.{ .op = .call, .a = dst, .b = index + 1, .c = try self.list(args), .span = try self.span(e.span) });

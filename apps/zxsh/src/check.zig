@@ -208,6 +208,7 @@ pub const Facts = struct {
     /// How each call with named or defaulted arguments fills its
     /// parameters, by call expression id.
     call_plans: std.AutoHashMapUnmanaged(u32, []const ArgSource) = .empty,
+    expanded_calls: std.AutoHashMapUnmanaged(u32, []const *ast.Expr) = .empty,
     cli_constants: std.AutoHashMapUnmanaged(u32, ConstValue) = .empty,
     cli_constant_lists: std.AutoHashMapUnmanaged(u32, void) = .empty,
     /// How each constructor call fills its record's fields, in the record
@@ -331,6 +332,7 @@ const Context = struct {
 
 const Checker = struct {
     arena: std.mem.Allocator,
+    splice_checked: std.AutoHashMapUnmanaged(u32, Type) = .empty,
     source: Source,
     diags: *diag.List,
     facts: Facts,
@@ -2017,7 +2019,11 @@ const Checker = struct {
             .binary => |b| return self.binaryType(e, b),
             .call => |call| return self.callType(e, call),
             .list => |items| return self.listType(e, items),
-            .spread => unreachable,
+            .spread => |inner| {
+                _ = try self.checkExpr(inner);
+                try self.unsupported(e.span, "argument spreads");
+                return .poison;
+            },
             .method => |m| return self.methodType(e, m, false),
             .@"try" => |inner| return self.tryType(e, inner),
             .record => |fields| return self.recordType(fields),
@@ -2221,7 +2227,14 @@ const Checker = struct {
 
     fn methodType(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool) error{OutOfMemory}!Type {
         if (m.receiver.kind == .name) {
-            const binding = self.lookup(m.receiver.kind.name) orelse return self.moduleCall(e, m, propagated);
+            const binding = self.lookup(m.receiver.kind.name) orelse {
+                for (m.args) |arg| if (arg.kind == .spread) {
+                    _ = try self.checkExpr(arg.kind.spread);
+                    try self.unsupported(arg.span, "argument spreads");
+                    return .poison;
+                };
+                return self.moduleCall(e, m, propagated);
+            };
             if (binding.ref == .module) {
                 if (self.module_types[binding.ref.module].get(m.name)) |decl| {
                     if (self.type_decls.items[decl].exported) return self.constructorType(e, decl, m.args, m.named);
@@ -2245,6 +2258,11 @@ const Checker = struct {
                 return self.checkCall(e, index, m.args, m.named);
             }
         }
+        for (m.args) |arg| if (arg.kind == .spread) {
+            _ = try self.checkExpr(arg.kind.spread);
+            try self.unsupported(arg.span, "argument spreads");
+            return .poison;
+        };
         if (m.receiver.kind == .name and self.lookup(m.receiver.kind.name) != null and self.lookup(m.receiver.kind.name).?.ty == .sqlite_db) {
             const receiver = try self.checkOperand(m.receiver);
             if (receiver == .sqlite_db and std.mem.eql(u8, m.name, "close") and m.args.len == 0 and m.named.len == 0) {
@@ -2877,6 +2895,11 @@ const Checker = struct {
     /// declaration order, named ones fill fields by name, and defaults fill
     /// the rest (SPEC 4.7).
     fn constructorType(self: *Checker, e: *const ast.Expr, index: u32, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
+        for (args) |arg| if (arg.kind == .spread) {
+            _ = try self.checkExpr(arg.kind.spread);
+            try self.unsupported(arg.span, "argument spreads");
+            return .poison;
+        };
         const ty = try self.resolveDecl(index, e.span);
         const schema = self.type_decls.items[index].schema orelse {
             for (args) |arg| _ = try self.checkExpr(arg);
@@ -2952,6 +2975,7 @@ const Checker = struct {
     /// Checks an argument against the type it fills; an empty list literal
     /// takes that type.
     fn checkArgAs(self: *Checker, arg: *const ast.Expr, want: Type) error{OutOfMemory}!void {
+        if (self.splice_checked.get(arg.id)) |actual| return self.mismatch(arg.span, want, self.pathLiteralAs(arg, actual, want));
         if (arg.kind == .list) self.list_expected = want;
         if (arg.kind == .variant) self.variant_expected = want;
         const actual = try self.checkExpr(arg);
@@ -2973,6 +2997,42 @@ const Checker = struct {
 
     /// A call of callable `index` with `args`, wherever it was named.
     fn checkCall(self: *Checker, e: *const ast.Expr, index: u32, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
+        var expanded: std.ArrayList(*ast.Expr) = .empty;
+        var changed = false;
+        for (args) |arg| {
+            if (arg.kind == .spread and arg.kind.spread.kind == .list) {
+                const items = arg.kind.spread.kind.list;
+                const nested = for (items) |item| {
+                    if (item.kind == .spread) break true;
+                } else false;
+                if (!nested) {
+                    if (items.len != 0) {
+                        const before = self.diags.items.items.len;
+                        _ = try self.listType(arg.kind.spread, items);
+                        if (self.diags.items.items.len != before) {
+                            const first = self.facts.types[items[0].id];
+                            const params = self.facts.funcs[index].params;
+                            for (items, expanded.items.len..) |item, position| {
+                                if (position >= params.len) break;
+                                const want = params[position];
+                                if (self.facts.types[item.id] == want and !self.facts.table.assignable(first, want)) try self.mismatch(item.span, want, first);
+                            }
+                            return .poison;
+                        }
+                        for (items) |item| try self.splice_checked.put(self.arena, item.id, self.facts.types[item.id]);
+                    }
+                    try expanded.appendSlice(self.arena, items);
+                    changed = true;
+                    continue;
+                }
+            }
+            try expanded.append(self.arena, arg);
+        }
+        if (changed) {
+            const flattened = try expanded.toOwnedSlice(self.arena);
+            try self.facts.expanded_calls.put(self.arena, e.id, flattened);
+            return self.checkCall(e, index, flattened, named);
+        }
         const info = self.facts.funcs[index];
         self.facts.calls[e.id] = index;
         if (info.decl.cli) {
@@ -3015,12 +3075,25 @@ const Checker = struct {
                         if (!done) break i;
                     } else null;
                     if (slot) |i| {
+                        if (args[pi].kind == .spread) {
+                            const item = try self.checkCallSpread(args[pi]);
+                            if (item != .poison) {
+                                const message = "a positional splice of unknown length fills only the final rest parameter";
+                                try self.err("check.splice-target", message, args[pi].span, message);
+                            }
+                            invalid_named = true;
+                            pi += 1;
+                            continue;
+                        }
                         plan[i] = .{ .positional = @intCast(pi) };
                         filled[i] = true;
                         try self.checkArgAs(args[pi], info.params[i]);
                     } else {
                         rest_start = @min(rest_start, pi);
-                        try self.checkArgAs(args[pi], self.itemOf(rest_ty));
+                        if (args[pi].kind == .spread) {
+                            const item = try self.checkCallSpread(args[pi]);
+                            try self.mismatch(args[pi].span, self.itemOf(rest_ty), item);
+                        } else try self.checkArgAs(args[pi], self.itemOf(rest_ty));
                     }
                     pi += 1;
                     continue;
@@ -3063,6 +3136,17 @@ const Checker = struct {
             try self.facts.call_plans.put(self.arena, e.id, plan);
             return info.ret;
         }
+        for (args) |arg| if (arg.kind == .spread) {
+            const item = try self.checkCallSpread(arg);
+            if (item == .poison) return .poison;
+            if (arg.kind.spread.kind == .list) {
+                try self.unsupported(arg.span, "argument spreads");
+            } else {
+                const message = "a positional splice of unknown length fills only the final rest parameter";
+                try self.err("check.splice-target", message, arg.span, message);
+            }
+            return .poison;
+        };
         const has_defaults = for (info.decl.params) |param| {
             if (param.default != null) break true;
         } else false;
@@ -3078,6 +3162,17 @@ const Checker = struct {
             try self.checkArgAs(arg, want);
         }
         return info.ret;
+    }
+
+    fn checkCallSpread(self: *Checker, arg: *const ast.Expr) error{OutOfMemory}!Type {
+        const ty = try self.checkExpr(arg.kind.spread);
+        if (ty == .poison) return .poison;
+        if (!self.isList(ty)) {
+            const message = "`@` splices require List values";
+            try self.err("check.splice-target", message, arg.span, message);
+            return .poison;
+        }
+        return self.itemOf(ty);
     }
 
     /// A call with named arguments or omitted defaulted ones: positional

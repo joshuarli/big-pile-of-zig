@@ -826,7 +826,7 @@ tests/xsh/nested-machine-bounds.xsh	3	`defer`	the `as` operator	this `is` patter
 tests/xsh/nominal-types.xsh	8	`match`	`nominal`	`when` clauses	comprehensions	destructuring	the `|>` operator	this `is` pattern	this record or map literal
 tests/xsh/non-empty.xsh	12	ERR parse.expected-token	`if let`	`match`	`run`	`try`	an enum with a backing type	assignment to this target	comprehensions	slicing	the `|>` operator	this `for` form	this `is` pattern
 tests/xsh/numeric-aggregate-regressions.xsh	0
-tests/xsh/opaque-any.xsh	6	`if let`	comprehensions	slicing	the `|>` operator	this `@` expression	this `for` binding
+tests/xsh/opaque-any.xsh	5	`if let`	comprehensions	slicing	the `|>` operator	this `for` binding
 tests/xsh/operand-order-collections.xsh	1	destructuring
 tests/xsh/operand-order-control-oracles.xsh	1	`$` in a display string
 tests/xsh/operand-order-host.xsh	1	`$` in a display string

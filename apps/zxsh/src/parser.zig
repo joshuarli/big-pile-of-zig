@@ -1633,6 +1633,11 @@ const Parser = struct {
                 else
                     try self.parseExpr();
                 try named.append(self.arena, .{ .name = self.text(name_span), .name_span = name_span, .value = value, .span = name_span.join(value.span) });
+            } else if (self.tok.tag == .at) {
+                const start = self.tok.span;
+                self.advance();
+                const operand = try self.parseExpr();
+                try args.append(self.arena, try self.newExpr(start.join(operand.span), .{ .spread = operand }));
             } else {
                 try args.append(self.arena, try self.parseExpr());
             }
