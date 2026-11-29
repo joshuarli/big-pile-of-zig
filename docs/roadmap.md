@@ -557,6 +557,7 @@ the plan.
 | BPOZ-131 an empty `{}` | `tests/xsh/assertions.xsh`, moved to Z3 before work began | BPOZ-107 | BPOZ-130 |
 | BPOZ-132 parameters without a type | `tests/xsh/full-inference-order.xsh` | BPOZ-111 | BPOZ-130 |
 | BPOZ-133 `test.temp_dir` named arguments | `tests/xsh/operand-order-collections.xsh`, moved to Z3 before work began | BPOZ-108 | BPOZ-130 |
+| BPOZ-134 Str methods | `tests/xsh/lowered-scanners.xsh` | BPOZ-108 | BPOZ-130 |
 
 | Parent | After |
 | --- | --- |
