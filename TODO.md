@@ -3,15 +3,6 @@ Next: 130
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
-### BPOZ-128 · P1 · Z2: zxsh rejects nested scripts Rust XSH accepts
-
-- **Area:** XSH campaign Z2
-- **Where:** apps/zxsh/src/check.zig, parser.zig; frontier `test: ERR` labels
-- **Problem:** Tests run nested scripts that Rust XSH accepts, and zxsh rejects them with real check or parse errors instead of a named refusal. At 84d6ed84 the frontier shows `test: ERR check.type-mismatch` (`if flag { 7 } else { null }` as an `Int?` body, `Ok(Ok(11))` for `Result[Result[Int]]`, a diverging `return` branch typed `Unit`), `check.redundant-parens` on `(nested()?)?`, `check.display-conversion` and `check.ignored-result` after inferred returns, `check.result-fallback`, `check.unresolved-name`, and `parse.expected-*` for calling an indexed value (`operations[0](42)`) and the set operators `|` and `&`. The sweep never runs nested script text, so it reports 0 divergent.
-- **Recommendation:** Probe each snippet against Rust XSH at the target. Where Rust accepts and zxsh supports the construct, fix the check. Where zxsh lacks the construct, make it a named `zxsh.unsupported` refusal for the owning ticket. Add a paired case per fix. Accept when no Z2 closing-set row in frontier.tsv carries a `test: ERR` label.
-- **Fix with:** reference-parity
-- **Effort:** M
-
 ### BPOZ-11 · P2 · Native crypto technical qualification complete; owner production sign-off pending
 
 - **Area:** XSH campaign M3
