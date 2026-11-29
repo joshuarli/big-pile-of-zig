@@ -228,7 +228,7 @@ const Parser = struct {
         if (self.tok.tag == .ident) {
             const word = self.text(start);
             if (eqlAny(word, &.{ "let", "var", "const" })) return self.parseLet(word);
-            if (eqlAny(word, &.{ "pure", "proc" })) return self.parseFunc(word);
+            if (eqlAny(word, &.{ "pure", "proc", "cli" })) return self.parseFunc(word);
             if (std.mem.eql(u8, word, "test") and self.nextIsIdent()) return self.parseTest();
             if (std.mem.eql(u8, word, "use") and self.nextIsIdent()) return self.parseUse();
             if (std.mem.eql(u8, word, "type") and self.nextIsIdent()) return self.parseTypeDecl();
@@ -379,7 +379,9 @@ const Parser = struct {
             return self.fail("parse.expected-ident", "expected function name", self.tok.span, "expected function name");
         }
         const name_span = self.tok.span;
+        if (std.mem.eql(u8, word, "cli") and !std.mem.eql(u8, self.text(name_span), "main")) return self.unsupported(name_span, "this cli entry");
         self.advance();
+        if (std.mem.eql(u8, word, "cli") and self.tok.tag != .lparen) return self.unsupported(self.tok.span, "cli subcommands");
         _ = try self.expect(.lparen, "`(`");
         var params: std.ArrayList(ast.Param) = .empty;
         self.skipNewlines();
@@ -392,15 +394,29 @@ const Parser = struct {
             if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this parameter form");
             const pspan = self.tok.span;
             self.advance();
-            if (self.tok.tag != .colon) return self.unsupported(pspan, "a parameter without a type");
-            self.advance();
-            const ty = try self.parseType();
+            var ty: ?*ast.TypeExpr = null;
+            if (self.tok.tag == .colon) {
+                self.advance();
+                ty = try self.parseType();
+            } else if (!std.mem.eql(u8, word, "cli")) return self.unsupported(pspan, "a parameter without a type");
             var default: ?*ast.Expr = null;
             if (self.tok.tag == .eq) {
                 self.advance();
                 default = try self.parseExpr();
             }
-            try params.append(self.arena, .{ .name = self.text(pspan), .span = pspan, .ty = ty, .default = default, .rest = rest });
+            if (ty == null) {
+                const value = default orelse return self.unsupported(pspan, "a parameter without a type");
+                const name: []const u8 = switch (value.kind) {
+                    .boolean => "Bool",
+                    .int => "Int",
+                    .string => "Str",
+                    .path => "Path",
+                    else => return self.unsupported(pspan, "a parameter without a type"),
+                };
+                ty = try self.arena.create(ast.TypeExpr);
+                ty.?.* = .{ .name = name, .span = pspan, .args = &.{} };
+            }
+            try params.append(self.arena, .{ .name = self.text(pspan), .span = pspan, .ty = ty.?, .default = default, .rest = rest });
             self.skipNewlines();
             if (rest and self.tok.tag != .rparen) return self.unsupported(self.tok.span, "a non-final rest parameter");
             if (self.tok.tag == .comma) {
@@ -414,7 +430,7 @@ const Parser = struct {
         var effects: ?[]const ast.Effect = null;
         // Only a proc declares effects; after a pure function's parameters
         // a `[` is where its body should start.
-        if (self.tok.tag == .lbracket and std.mem.eql(u8, word, "proc")) effects = try self.parseEffects();
+        if (self.tok.tag == .lbracket and !std.mem.eql(u8, word, "pure")) effects = try self.parseEffects();
         var ret: ?*ast.TypeExpr = null;
         if (self.tok.tag == .arrow) {
             self.advance();
@@ -424,6 +440,7 @@ const Parser = struct {
         const func = try self.arena.create(ast.Func);
         func.* = .{
             .kind = if (std.mem.eql(u8, word, "pure")) .pure else .proc,
+            .cli = std.mem.eql(u8, word, "cli"),
             .name = self.text(name_span),
             .name_span = name_span,
             .params = try params.toOwnedSlice(self.arena),

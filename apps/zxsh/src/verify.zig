@@ -58,6 +58,14 @@ fn fits(r: ir.Range, len: usize) bool {
 fn structure(p: ir.Program) error{OutOfMemory}!?Failure {
     const table: ir.types.View = .{ .descs = p.types };
     if (table.malformed()) |reason| return .{ .function = 0, .inst = ir.none, .reason = reason };
+    if (p.cli) |params| for (params, 0..) |param, i| {
+        if (!table.valid(param.ty)) return .{ .function = 0, .inst = ir.none, .reason = "bad cli parameter type" };
+        if (param.rest and (param.item == null or i + 1 != params.len or param.default_text != null)) return .{ .function = 0, .inst = ir.none, .reason = "bad cli rest parameter" };
+        if (param.item) |item| {
+            if ((item != .str and item != .path and item != .int and item != .bool) or !table.isList(param.ty) or table.item(param.ty) != item) return .{ .function = 0, .inst = ir.none, .reason = "bad cli parameter type" };
+            if (param.rest and item != .str and item != .path) return .{ .function = 0, .inst = ir.none, .reason = "bad cli rest parameter" };
+        } else if (param.ty != .str and param.ty != .path and param.ty != .int and param.ty != .bool) return .{ .function = 0, .inst = ir.none, .reason = "bad cli parameter type" };
+    };
     for (p.slot_types) |t| if (!table.valid(t)) return .{ .function = 0, .inst = ir.none, .reason = "a slot type outside the type table" };
     for (p.global_types) |t| if (!table.valid(t)) return .{ .function = 0, .inst = ir.none, .reason = "a global type outside the type table" };
     for (p.functions) |f| if (!table.valid(f.ret)) return .{ .function = 0, .inst = ir.none, .reason = "a return type outside the type table" };
@@ -66,7 +74,7 @@ fn structure(p: ir.Program) error{OutOfMemory}!?Failure {
     if (entry.kind != .entry or entry.params != 0 or entry.ret != .unit) {
         return .{ .function = 0, .inst = ir.none, .reason = "function 0 is not a parameterless entry" };
     }
-    if (p.global_types.len == 0 or !table.isList(p.global_types[0]) or table.item(p.global_types[0]) != .str) {
+    if (p.global_types.len == 0 or !table.isList(p.global_types[0]) or (table.item(p.global_types[0]) != .str and table.item(p.global_types[0]) != .bytes)) {
         return .{ .function = 0, .inst = ir.none, .reason = "global 0 is not the List[Str] of script arguments" };
     }
     if (p.global_names.len != p.global_types.len) {
@@ -347,6 +355,12 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
             for (items) |item| if (!s.flows(item, s.item(inst.a))) return "list_new item of the wrong type";
         },
         .list_tail => if (!s.list(inst.a) or !s.is(inst.b, s.typeOf(inst.a).?)) return "bad list_tail",
+        .cli_value, .cli_present => {
+            const params = p.cli orelse return "cli instruction without an entry";
+            if (f.kind != .entry or inst.b >= params.len) return "bad cli parameter index";
+            const want = if (inst.op == .cli_present) ir.Type.bool else params[inst.b].ty;
+            if (!s.is(inst.a, want)) return "bad cli destination";
+        },
         .record_new => {
             const t = s.typeOf(inst.a) orelse return "bad record_new";
             if (!s.table().isRecord(t)) return "record_new into a non-record slot";
@@ -376,8 +390,8 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
         },
         .main_arity => {
             if (f.kind != .entry) return "main_arity outside the entry function";
-            if (inst.c > 1) return "bad main_arity mode";
-            if (!s.list(inst.a) or s.item(inst.a) != .str) return "bad main_arity";
+            if (inst.c >= 2 and inst.c - 2 < inst.b) return "bad main_arity mode";
+            if (!s.list(inst.a) or (s.item(inst.a) != .str and s.item(inst.a) != .bytes)) return "bad main_arity";
         },
     }
     return null;
@@ -394,7 +408,7 @@ fn captured(p: ir.Program, f: ir.Function, g: u32) bool {
 /// operand lists come from the extra pool.
 fn reads(p: ir.Program, inst: ir.Inst, buffer: *[8]u32) []const u32 {
     return switch (inst.op) {
-        .const_int, .const_str, .const_bool, .load_global, .jump, .type_error, .const_null => &.{},
+        .const_int, .const_str, .const_bool, .load_global, .jump, .type_error, .const_null, .cli_value, .cli_present => &.{},
         .path_write => blk: {
             buffer[0] = inst.b;
             buffer[1] = inst.c;
@@ -470,7 +484,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[8]u32) []const u32 {
 
 fn writes(inst: ir.Inst) ?u32 {
     return switch (inst.op) {
-        .const_int, .const_str, .const_bool, .copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .eq, .ne, .lt, .le, .gt, .ge, .display, .path_interpolate, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .list_len, .list_get, .inc, .list_get_try, .list_new, .list_tail, .list_concat, .env_int, .list_index, .const_null, .is_null, .unwrap, .record_new, .field_get, .is_type, .contains, .test_script => inst.a,
+        .const_int, .const_str, .const_bool, .copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .eq, .ne, .lt, .le, .gt, .ge, .display, .path_interpolate, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .list_len, .list_get, .inc, .list_get_try, .list_new, .list_tail, .cli_value, .cli_present, .list_concat, .env_int, .list_index, .const_null, .is_null, .unwrap, .record_new, .field_get, .is_type, .contains, .test_script => inst.a,
         .call => if (inst.a == ir.none) null else inst.a,
         else => null,
     };

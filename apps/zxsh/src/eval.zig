@@ -15,6 +15,7 @@ const process = @import("process");
 const diag = @import("diag.zig");
 const textdiff = @import("textdiff.zig");
 const ir = @import("ir.zig");
+const cli = @import("cli.zig");
 const Source = @import("source.zig").Source;
 
 /// Open calls allowed beyond the script itself, as in XSH.
@@ -196,8 +197,12 @@ pub const Error = error{ OutOfMemory, WriteFailed };
 
 /// Runs the program and returns the script's exit status.
 pub fn run(arena: std.mem.Allocator, host: Host, p: ir.Program) Error!u8 {
+    const cli_values = if (p.cli) |params| switch (try cli.parse(arena, params, p.cli_description, host.source.path, host.args, host.out, host.err)) {
+        .status => |status| return status,
+        .values => |values| values,
+    } else &.{};
     var counting: Counting = .{ .child = host.gpa };
-    var m: Machine = .{ .arena = arena, .heap = counting.allocator(), .host = host, .p = p };
+    var m: Machine = .{ .arena = arena, .heap = counting.allocator(), .host = host, .p = p, .cli_values = cli_values };
     defer if (host.stats) |stats| {
         stats.* = counting.stats;
     };
@@ -246,6 +251,7 @@ const Machine = struct {
     heap: std.mem.Allocator,
     host: Host,
     p: ir.Program,
+    cli_values: []const cli.Value = &.{},
     globals: []Slot = &.{},
     /// Whether each global's initializer has run.
     initialized: []bool = &.{},
@@ -451,6 +457,37 @@ const Machine = struct {
             frame.pc += 1;
             const s = self.slotsOf(frame.*);
             switch (inst.op) {
+                .cli_present => s[inst.a] = .{ .boolean = self.cli_values[inst.b] != .missing },
+                .cli_value => {
+                    const value = self.cli_values[inst.b];
+                    const ty = self.p.cli.?[inst.b].ty;
+                    const slot: Slot = switch (value) {
+                        .missing => if (self.p.cli.?[inst.b].item != null) .{ .list = try self.newList(&.{}, 0) } else switch (ty) {
+                            .str => .{ .str = .{ .bytes = "", .obj = null } },
+                            .path => .{ .path = .{ .bytes = "", .obj = null } },
+                            .int => .{ .int = 0 },
+                            .bool => .{ .boolean = false },
+                            else => unreachable,
+                        },
+                        .text => |text| if (ty == .path) .{ .path = .{ .bytes = text, .obj = null } } else .{ .str = .{ .bytes = text, .obj = null } },
+                        .list => |items| blk: {
+                            const list = try self.newList(&.{}, items.len);
+                            for (items) |item| {
+                                const element: Slot = switch (item) {
+                                    .text => |text| if (self.p.cli.?[inst.b].item.? == .path) .{ .path = .{ .bytes = text, .obj = null } } else .{ .str = .{ .bytes = text, .obj = null } },
+                                    .int => |number| .{ .int = number },
+                                    .boolean => |boolean| .{ .boolean = boolean },
+                                    .missing, .list => unreachable,
+                                };
+                                list.items.appendAssumeCapacity(element);
+                            }
+                            break :blk .{ .list = list };
+                        },
+                        .int => |number| .{ .int = number },
+                        .boolean => |boolean| .{ .boolean = boolean },
+                    };
+                    self.store(&s[inst.a], slot);
+                },
                 .const_int => s[inst.a] = .{ .int = self.p.ints[inst.b] },
                 .const_str => {
                     const text: Str = .{ .bytes = self.p.strings[inst.b], .obj = null };
@@ -704,7 +741,10 @@ const Machine = struct {
                     try self.extend(&self.globals[inst.a], other, other.items.items.len);
                 },
                 .env_int => s[inst.a] = .{ .int = try self.envInt(s[inst.b].str.bytes, s[inst.c].int, inst.span) },
-                .main_arity => if (s[inst.a].list.items.items.len < inst.b or (inst.c == 0 and s[inst.a].list.items.items.len != inst.b)) return self.fail(.{ .main_arity = .{ .span = inst.span } }),
+                .main_arity => {
+                    const count = s[inst.a].list.items.items.len;
+                    if (count < inst.b or (inst.c == 0 and count != inst.b) or (inst.c >= 2 and count > inst.c - 2)) return self.fail(.{ .main_arity = .{ .span = inst.span } });
+                },
             }
         }
     }

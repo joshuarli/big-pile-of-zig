@@ -122,6 +122,40 @@ test "the verifier rejects a rest argument list of the wrong type" {
     try expectRejected(arena, m.program(), "bad list_tail");
 }
 
+test "the verifier rejects an out of range cli parameter" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "cli main(name: Str) { print $name }\n");
+    var m = try Mutable.init(arena, p);
+    const inst = m.find(0, .cli_value);
+    m.code[inst].b = 1;
+    try expectRejected(arena, m.program(), "bad cli parameter index");
+}
+
+test "a byte rest entry receives raw script arguments" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const source = "proc main(...argv: List[Bytes]) { let count = argv.len()\nprint $count }\n";
+    const p = try prepared(arena, source);
+    var out: std.Io.Writer.Allocating = .init(arena);
+    var err: std.Io.Writer.Allocating = .init(arena);
+    const status = try zxsh.eval.run(arena, .{
+        .gpa = testing.allocator,
+        .io = testing.io,
+        .out = &out.writer,
+        .err = &err.writer,
+        .executable = "zxsh",
+        .args = &.{"\xff"},
+        .env = &empty_env,
+        .source = try zxsh.Source.init(arena, "raw.xsh", source),
+    }, p);
+    try testing.expectEqual(@as(u8, 0), status);
+    try testing.expectEqualStrings("1\n", out.written());
+    try testing.expectEqualStrings("", err.written());
+}
+
 test "the verifier rejects malformed indexed programs before execution" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -281,7 +315,7 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const cases = [_][]const u8{
-        "proc main(...argv: List[Bytes]) {}\n",
+        "pure f(...items: List[Int]) -> Int { 1 }\nlet values = [1, 2]\nprint f(@values)\n",
         "let m = {\"a\": 1}\n",
         "let xs = [1.5]\n",
         "let xs = [1, 2]\nlet r = xs.get(0)\n",

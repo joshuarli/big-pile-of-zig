@@ -117,8 +117,10 @@ and 8,192 items) and nothing is live at the end.
 - Calls: named arguments, puns and parameter defaults using supported
   expressions for user callables. Supplied arguments evaluate once in source
   order, then omitted defaults evaluate in parameter order. A final typed rest
-  parameter collects trailing positional arguments when fixed arguments are
-  positional. The implicit `main` entry supports `List[Str]` rest arguments.
+  parameter collects trailing positional arguments. Fixed arguments can be
+  supplied by name or use defaults. The implicit `main` entry supports
+  `List[Str]` rest arguments and a sole `List[Bytes]` rest parameter for raw
+  script arguments.
 - Unions: `Union[...]` of two or more of `Int`, `Bool` and `Str`, in
   written order (unions with the same members are interchangeable), and
   `value is T` tests, which narrow to the member where they pass and to the
@@ -149,12 +151,19 @@ and 8,192 items) and nothing is live at the end.
 - Script order: a function may be called above the bindings it names, but
   XSH requires each of them to be initialized when it is called, whether
   or not the read runs; otherwise the call fails (`runtime.error`, exit 3).
-- `proc main` with fixed `Str` parameters runs after the top-level
-  statements with the script arguments, unless the last statement calls
-  it. An `Int` it returns is the exit status; a parameter of another type
+- `proc main` with fixed `Str` parameters and an optional final `List[Str]`
+  rest parameter runs after the top-level statements with the script
+  arguments, unless the last statement calls it. An `Int` it returns is the
+  exit status; a parameter of another type
   is refused, and a wrong argument count fails as XSH's compact runtime
-  does. A `pure main` is not an entry. Script arguments that are not
-  UTF-8 are refused with status 2 before anything runs.
+  does. A `pure main` is not an entry. Text script arguments that are not
+  UTF-8 are refused with status 2 before anything runs; a sole `List[Bytes]`
+  rest parameter receives the original bytes instead.
+- `cli main` accepts `Str`, `Path`, `Int` and `Bool` parameters and defaulted
+  lists of those types as options, and a final rest list of strings or paths.
+  It parses arguments and emits help or usage errors before top-level
+  statements; omitted defaults run afterward. Subcommands and other parameter
+  types are unsupported.
 
 Anything else is refused at check time with `zxsh.unsupported` and exit
 status 2. zxsh never guesses at syntax it does not implement: a name that

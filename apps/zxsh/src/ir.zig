@@ -118,6 +118,8 @@ pub const Op = enum(u8) {
     /// a = dst (list), b = extra index (count, item slots)
     list_new,
     list_tail,
+    cli_value,
+    cli_present,
     /// a = dst (record), b = extra index (count, one slot per field in the
     /// record type's sorted field order)
     record_new,
@@ -188,7 +190,17 @@ pub const Assertion = struct {
     message: u32,
 };
 
+pub const CliParam = struct {
+    name: []const u8,
+    ty: Type,
+    default_text: ?[]const u8,
+    item: ?Type = null,
+    rest: bool = false,
+};
+
 pub const Program = struct {
+    cli: ?[]const CliParam = null,
+    cli_description: []const u8 = "",
     /// Descriptors by type index; `verify` checks the table is well formed.
     types: []const types.Desc,
     functions: []const Function,

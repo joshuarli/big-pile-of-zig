@@ -211,6 +211,7 @@ pub const Effect = enum {
 
 pub const Func = struct {
     kind: FuncKind,
+    cli: bool = false,
     name: []const u8,
     name_span: Span,
     params: []const Param,

@@ -29,6 +29,38 @@ pub const Module = struct {
     entry: bool,
 };
 
+const ResolvedSyntax = struct { module: u32, ty: *const ast.TypeExpr };
+
+fn resolveSyntax(modules: []const Module, initial: ResolvedSyntax) ?ResolvedSyntax {
+    var current = initial;
+    for (0..128) |_| {
+        const module = modules[current.module];
+        var target = current.module;
+        if (current.ty.module) |alias| {
+            var import_index: usize = 0;
+            target = for (module.program.stmts) |stmt| {
+                if (stmt.kind != .use) continue;
+                const imported = module.file.imports[import_index];
+                import_index += 1;
+                if (!std.mem.eql(u8, stmt.kind.use.alias, alias)) continue;
+                break switch (imported) { .module => |index| index, else => return null };
+            } else return null;
+        } else if (current.ty.args.len != 0 or std.mem.eql(u8, current.ty.name, "Bytes")) return current;
+        const next = for (modules[target].program.stmts) |stmt| {
+            if (stmt.kind == .type_decl and std.mem.eql(u8, stmt.kind.type_decl.name, current.ty.name)) break stmt.kind.type_decl.value;
+        } else return current;
+        current = .{ .module = target, .ty = next };
+    }
+    return null;
+}
+
+fn rawArgumentType(modules: []const Module, ty: *const ast.TypeExpr) bool {
+    const list = resolveSyntax(modules, .{ .module = 0, .ty = ty }) orelse return false;
+    if (!std.mem.eql(u8, list.ty.name, "List") or list.ty.args.len != 1) return false;
+    const item = resolveSyntax(modules, .{ .module = list.module, .ty = list.ty.args[0] }) orelse return false;
+    return item.ty.module == null and item.ty.args.len == 0 and std.mem.eql(u8, item.ty.name, "Bytes");
+}
+
 /// The value of a prepared constant.
 pub const ConstValue = union(enum) {
     int: i64,
@@ -68,6 +100,7 @@ pub const ArgSource = union(enum) {
     positional: u32,
     named: u32,
     default: *const ast.Expr,
+    rest: struct { start: u32, ty: Type },
 };
 
 /// A builtin operation an expression resolved to.
@@ -157,6 +190,8 @@ pub const Facts = struct {
     /// How each call with named or defaulted arguments fills its
     /// parameters, by call expression id.
     call_plans: std.AutoHashMapUnmanaged(u32, []const ArgSource) = .empty,
+    cli_constants: std.AutoHashMapUnmanaged(u32, ConstValue) = .empty,
+    cli_constant_lists: std.AutoHashMapUnmanaged(u32, void) = .empty,
     /// How each constructor call fills its record's fields, in the record
     /// type's sorted field order.
     constructs: std.AutoHashMapUnmanaged(u32, []const ArgSource) = .empty,
@@ -384,7 +419,12 @@ const Checker = struct {
         }
         if (cycles) return;
 
-        const list_str = try self.facts.table.list(self.arena, .str);
+        const raw_args = for (self.facts.funcs) |info| {
+            if (info.module != 0 or info.decl.cli or info.decl.kind != .proc or !std.mem.eql(u8, info.decl.name, "main") or info.decl.params.len != 1) continue;
+            const param = info.decl.params[0];
+            if (param.rest and rawArgumentType(modules, param.ty)) break true;
+        } else false;
+        const list_str = try self.facts.table.list(self.arena, if (raw_args) .bytes else .str);
         try self.facts.globals.append(self.arena, list_str);
         try self.facts.global_names.append(self.arena, "args");
         for (order) |mi| try self.checkModule(modules[mi], mi, list_str);
@@ -413,6 +453,7 @@ const Checker = struct {
             const last = i + 1 == stmts.len;
             switch (stmt.kind) {
                 .func => {
+                    if (stmt.kind.func.cli and !module.entry) try self.unsupported(stmt.span, "a cli entry in an imported module");
                     try self.checkFunc(stmt.kind.func);
                     continue;
                 },
@@ -583,9 +624,28 @@ const Checker = struct {
 
     fn checkMain(self: *Checker, index: u32, stmts: []const *const ast.Stmt) error{OutOfMemory}!void {
         const info = self.facts.funcs[index];
+        var default_seen = false;
         for (info.params, info.decl.params) |t, param| {
+            if (info.decl.cli) {
+                if (param.default != null) default_seen = true else if (default_seen and !param.rest) {
+                    const span = param.span.join(param.ty.span);
+                    const message = "required parameters cannot follow defaulted parameters";
+                    try self.err("check.default-param", message, span, message);
+                    try self.err("check.cli-entry", "required CLI positionals must precede defaulted options", span, "required CLI positionals must precede defaulted options");
+                }
+                if (self.isList(t)) {
+                    const item = self.itemOf(t);
+                    if (!param.rest and param.default == null) {
+                        const message = "CLI parameters require a supported scalar, a defaulted scalar List, or a final rest List[Str]/List[Path]";
+                        try self.err("check.cli-entry", message, param.span.join(param.ty.span), message);
+                    }
+                    if (item != .str and item != .path and item != .int and item != .bool) try self.unsupported(param.span, "this cli parameter type");
+                    if (param.rest and item != .str and item != .path) try self.unsupported(param.span, "this cli rest parameter type");
+                } else if (t != .str and t != .int and t != .bool and t != .path) try self.unsupported(param.span, "this cli parameter type");
+                continue;
+            }
             if (param.rest and self.isList(t)) {
-                if (self.itemOf(t) == .str) continue;
+                if (self.itemOf(t) == .str or (self.itemOf(t) == .bytes and info.params.len == 1 and self.itemOf(self.facts.globals.items[args_global]) == .bytes)) continue;
                 try self.unsupported(param.span, "this main rest parameter type");
                 return;
             }
@@ -1093,6 +1153,21 @@ const Checker = struct {
             if (param.rest and (!self.isList(ty) or param.default != null)) try self.unsupported(param.span, "this rest parameter");
             if (param.default) |default| {
                 try self.checkArgAs(default, ty);
+                if (func.cli) {
+                    const steps = self.const_steps;
+                    self.const_steps = 0;
+                    const result = try self.constExpr(default, 0);
+                    if (result == .value) try self.facts.cli_constants.put(self.arena, default.id, result.value);
+                    if (default.kind == .list) {
+                        var all_constant = true;
+                        for (default.kind.list) |element| {
+                            const item = try self.constExpr(element, 0);
+                            if (item == .value) try self.facts.cli_constants.put(self.arena, element.id, item.value) else all_constant = false;
+                        }
+                        if (all_constant) try self.facts.cli_constant_lists.put(self.arena, default.id, {});
+                    }
+                    self.const_steps = steps;
+                }
             }
         }
         for (func.params, info.params) |param, ty| {
@@ -2371,6 +2446,10 @@ const Checker = struct {
     fn checkCall(self: *Checker, e: *const ast.Expr, index: u32, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
         const info = self.facts.funcs[index];
         self.facts.calls[e.id] = index;
+        if (info.decl.cli) {
+            try self.unsupported(e.span, "calling a cli entry");
+            return .poison;
+        }
         const call = .{ .args = args };
         if (info.decl.kind == .@"test") {
             for (call.args) |arg| _ = try self.checkExpr(arg);
@@ -2392,15 +2471,46 @@ const Checker = struct {
         }
         if (info.decl.params.len != 0 and info.decl.params[info.decl.params.len - 1].rest) {
             const fixed = info.params.len - 1;
-            if (named.len != 0 or args.len < fixed) {
-                for (args) |arg| _ = try self.checkExpr(arg);
-                for (named) |arg| _ = try self.checkExpr(arg.value);
-                try self.unsupported(e.span, "this rest argument form");
-                return info.ret;
-            }
             const rest_ty = info.params[fixed];
             if (!self.isList(rest_ty)) return .poison;
+            const plan = try self.arena.alloc(ArgSource, info.params.len);
+            const filled = try self.arena.alloc(bool, fixed);
+            @memset(filled, false);
             for (args, 0..) |arg, i| try self.checkArgAs(arg, if (i < fixed) info.params[i] else self.itemOf(rest_ty));
+            for (0..@min(args.len, fixed)) |i| {
+                plan[i] = .{ .positional = @intCast(i) };
+                filled[i] = true;
+            }
+            for (named, 0..) |arg, i| {
+                const slot = for (info.decl.params[0..fixed], 0..) |param, j| {
+                    if (std.mem.eql(u8, param.name, arg.name)) break j;
+                } else {
+                    _ = try self.checkExpr(arg.value);
+                    const message = try self.diags.fmt("unknown named parameter `{s}`", .{arg.name});
+                    try self.err("check.named-arg", message, arg.span, message);
+                    continue;
+                };
+                if (filled[slot]) {
+                    _ = try self.checkExpr(arg.value);
+                    const message = try self.diags.fmt("parameter `{s}` is given twice", .{arg.name});
+                    try self.err("check.named-arg", message, arg.span, message);
+                    continue;
+                }
+                try self.checkArgAs(arg.value, info.params[slot]);
+                plan[slot] = .{ .named = @intCast(i) };
+                filled[slot] = true;
+            }
+            for (info.decl.params[0..fixed], filled, 0..) |param, done, i| {
+                if (done) continue;
+                if (param.default) |default| {
+                    plan[i] = .{ .default = default };
+                } else {
+                    const message = try self.diags.fmt("missing required parameter `{s}`", .{param.name});
+                    try self.err("check.named-arg", message, e.span, message);
+                }
+            }
+            plan[fixed] = .{ .rest = .{ .start = @intCast(@min(args.len, fixed)), .ty = rest_ty } };
+            try self.facts.call_plans.put(self.arena, e.id, plan);
             return info.ret;
         }
         const has_defaults = for (info.decl.params) |param| {

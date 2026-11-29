@@ -23,6 +23,7 @@ pub const Options = struct {
     err: *std.Io.Writer,
     path: []const u8,
     args: []const []const u8,
+    arg_number_start: usize = 2,
     env: *const std.process.Environ.Map,
 };
 
@@ -99,6 +100,15 @@ pub fn runScript(options: Options) !u8 {
             return 2;
         },
         .program => |p| {
+            const types: ir.types.View = .{ .descs = p.ir.types };
+            if (types.item(p.ir.global_types[0]) != .bytes) {
+                for (options.args, options.arg_number_start..) |arg, number| {
+                    if (std.unicode.utf8ValidateSlice(arg)) continue;
+                    try w.print("xsh: argument {d} is not valid UTF-8\n", .{number});
+                    try w.flush();
+                    return 2;
+                }
+            }
             const executable = std.process.executablePathAlloc(options.io, options.arena) catch "zxsh";
             return eval.run(options.arena, .{
                 .gpa = options.gpa,

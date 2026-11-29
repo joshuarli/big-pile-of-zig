@@ -44,6 +44,8 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
         .captures = captures.items,
         .spans = l.spans.items,
         .assertions = l.assertions.items,
+        .cli = l.cli_params,
+        .cli_description = l.cli_description,
     };
 }
 
@@ -72,6 +74,8 @@ const Lowerer = struct {
     extra: std.ArrayList(u32) = .empty,
     spans: std.ArrayList(Span) = .empty,
     assertions: std.ArrayList(ir.Assertion) = .empty,
+    cli_params: ?[]const ir.CliParam = null,
+    cli_description: []const u8 = "",
 
     body: std.ArrayList(ir.Inst) = .empty,
     slots: std.ArrayList(ir.Type) = .empty,
@@ -103,6 +107,17 @@ const Lowerer = struct {
     /// out-of-range final status.
     fn lowerEntry(self: *Lowerer, stmts: []const *const ast.Stmt, first: ?*const ast.Stmt) Error!void {
         try self.begin(self.facts.entry_locals.items);
+        if (self.facts.main) |main| {
+            const info = self.facts.funcs[main.func];
+            if (info.decl.cli) {
+                const params = try self.arena.alloc(ir.CliParam, info.params.len);
+                for (info.decl.params, info.params, params) |param, ty, *out| {
+                    out.* = .{ .name = param.name, .ty = irType(ty), .default_text = if (param.default) |d| try self.cliDefault(d, ty) else null, .item = if (self.facts.table.isList(ty)) self.facts.table.item(ty) else null, .rest = param.rest };
+                }
+                self.cli_params = params;
+                self.cli_description = try self.cliDescription(info.decl.span.start);
+            }
+        }
         for (stmts, 0..) |s, i| {
             const last = i + 1 == stmts.len;
             if (last and self.facts.exit_value) {
@@ -119,23 +134,108 @@ const Lowerer = struct {
         try self.finish("<script>", .entry, 0, .unit);
     }
 
+    fn cliDefault(self: *Lowerer, expression: *const ast.Expr, ty: check.Type) Error![]const u8 {
+        if (expression.kind == .list and self.facts.cli_constant_lists.contains(expression.id)) {
+            const items = try self.arena.alloc([]const u8, expression.kind.list.len);
+            for (expression.kind.list, items) |item, *out| {
+                const value = self.facts.cli_constants.get(item.id).?;
+                out.* = switch (value) {
+                    .int => |n| try std.fmt.allocPrint(self.arena, "{d}", .{n}),
+                    .boolean => |b| if (b) "true" else "false",
+                    .str, .path => |s| s,
+                    .null => "null",
+                };
+            }
+            return std.fmt.allocPrint(self.arena, "[{s}]", .{try std.mem.join(self.arena, ", ", items)});
+        }
+        if (expression.kind == .string and ty == .path) return expression.kind.string;
+        if (expression.kind == .path) return expression.kind.path;
+        if (self.facts.cli_constants.get(expression.id)) |value| return switch (value) {
+            .int => |n| try std.fmt.allocPrint(self.arena, "{d}", .{n}),
+            .boolean => |b| if (b) "true" else "false",
+            .str => |s| if (ty == .path) s else try self.cliString(s),
+            .path => |s| s,
+            .null => "null",
+        };
+        return self.source.slice(expression.span);
+    }
+
+    fn cliString(self: *Lowerer, text: []const u8) Error![]const u8 {
+        var result: std.ArrayList(u8) = .empty;
+        try result.append(self.arena, '"');
+        for (text) |c| switch (c) {
+            '"' => try result.appendSlice(self.arena, "\\\""),
+            '\\' => try result.appendSlice(self.arena, "\\\\"),
+            '\n' => try result.appendSlice(self.arena, "\\n"),
+            '\r' => try result.appendSlice(self.arena, "\\r"),
+            '\t' => try result.appendSlice(self.arena, "\\t"),
+            else => try result.append(self.arena, c),
+        };
+        try result.append(self.arena, '"');
+        return result.toOwnedSlice(self.arena);
+    }
+
+    fn cliDescription(self: *Lowerer, at: u32) Error![]const u8 {
+        const text = self.source.text;
+        var start: usize = at;
+        while (start > 0 and text[start - 1] != '\n') : (start -= 1) {}
+        var first = start;
+        while (first > 0) {
+            const end = first - 1;
+            var line_start = end;
+            while (line_start > 0 and text[line_start - 1] != '\n') : (line_start -= 1) {}
+            if (!std.mem.startsWith(u8, std.mem.trimStart(u8, text[line_start..end], " \t"), "##")) break;
+            first = line_start;
+        }
+        if (first == start) return "";
+        var lines = std.mem.splitScalar(u8, text[first..start], '\n');
+        var result: std.ArrayList(u8) = .empty;
+        while (lines.next()) |line| {
+            const trimmed = std.mem.trim(u8, line, " \t\r");
+            if (!std.mem.startsWith(u8, trimmed, "##")) continue;
+            if (result.items.len != 0) try result.append(self.arena, '\n');
+            const body = if (std.mem.startsWith(u8, trimmed, "##!")) trimmed[3..] else trimmed[2..];
+            try result.appendSlice(self.arena, std.mem.trimStart(u8, body, " \t"));
+        }
+        return result.toOwnedSlice(self.arena);
+    }
+
     /// Calls `proc main` with the script arguments after the top-level
     /// statements. An `Int` it returns is the exit status.
     fn callMain(self: *Lowerer, main: check.Main) Error!void {
         const info = self.facts.funcs[main.func];
+        if (info.decl.cli) return self.callCli(main);
         const args = try self.read(.{ .global = check.args_global }, .{ .start = 0, .end = 0 });
         const has_rest = info.decl.params.len != 0 and info.decl.params[info.decl.params.len - 1].rest;
         const fixed = info.params.len - @intFromBool(has_rest);
+        var required: usize = 0;
+        for (info.decl.params[0..fixed]) |param| if (param.default == null) {
+            required += 1;
+        };
         // XSH locates a failure to bind the arguments where it locates an
         // out-of-range status: at the script's first statement.
-        try self.emit(.{ .op = .main_arity, .a = args, .b = @intCast(fixed), .c = @intFromBool(has_rest), .span = try self.span(main.status_span) });
+        try self.emit(.{ .op = .main_arity, .a = args, .b = @intCast(required), .c = if (has_rest) 1 else if (required != fixed) @intCast(fixed + 2) else 0, .span = try self.span(main.status_span) });
         var operands: std.ArrayList(u32) = .empty;
         for (0..fixed) |i| {
             const index = try self.temp(.int);
             try self.ints.append(self.arena, @intCast(i));
             try self.emit(.{ .op = .const_int, .a = index, .b = @intCast(self.ints.items.len - 1) });
             const item = try self.temp(.str);
-            try self.emit(.{ .op = .list_get, .a = item, .b = args, .c = index, .span = try self.span(info.decl.span) });
+            if (info.decl.params[i].default) |default| {
+                const count = try self.temp(.int);
+                const present = try self.temp(.bool);
+                try self.emit(.{ .op = .list_len, .a = count, .b = args });
+                try self.emit(.{ .op = .lt, .a = present, .b = index, .c = count });
+                const branch = self.here();
+                try self.emit(.{ .op = .branch, .a = present });
+                self.body.items[branch].b = self.here();
+                try self.emit(.{ .op = .list_get, .a = item, .b = args, .c = index, .span = try self.span(info.decl.span) });
+                const skip = self.here();
+                try self.emit(.{ .op = .jump });
+                self.body.items[branch].c = self.here();
+                try self.copyInto(item, try self.expr(default));
+                self.patchTarget(skip, self.here());
+            } else try self.emit(.{ .op = .list_get, .a = item, .b = args, .c = index, .span = try self.span(info.decl.span) });
             try operands.append(self.arena, item);
         }
         if (has_rest) {
@@ -152,6 +252,40 @@ const Lowerer = struct {
         } else {
             try self.emit(.{ .op = .halt, .a = ir.none });
         }
+        try self.finish("<script>", .entry, 0, .unit);
+    }
+
+    fn callCli(self: *Lowerer, main: check.Main) Error!void {
+        const info = self.facts.funcs[main.func];
+        var values: std.ArrayList(u32) = .empty;
+        for (info.decl.params, info.params, 0..) |param, ty, index| {
+            const value = try self.temp(irType(ty));
+            try self.emit(.{ .op = .cli_value, .a = value, .b = @intCast(index) });
+            if (param.default) |default| {
+                if (self.facts.cli_constant_lists.contains(default.id)) {
+                    const base = try self.expr(default);
+                    const combined = try self.temp(irType(ty));
+                    try self.emit(.{ .op = .list_concat, .a = combined, .b = base, .c = value });
+                    try values.append(self.arena, combined);
+                    continue;
+                }
+                const present = try self.temp(.bool);
+                try self.emit(.{ .op = .cli_present, .a = present, .b = @intCast(index) });
+                const branch = self.here();
+                try self.emit(.{ .op = .branch, .a = present });
+                self.body.items[branch].b = self.here();
+                const skip = self.here();
+                try self.emit(.{ .op = .jump });
+                self.body.items[branch].c = self.here();
+                try self.copyInto(value, try self.expr(default));
+                self.patchTarget(skip, self.here());
+            }
+            try values.append(self.arena, value);
+        }
+        const ret = irType(info.ret);
+        const dst = if (ret == .unit) ir.none else try self.temp(ret);
+        try self.emit(.{ .op = .call, .a = dst, .b = main.func + 1, .c = try self.list(values.items), .span = try self.span(.{ .start = 0, .end = 0 }) });
+        try self.emit(.{ .op = .halt, .a = if (ret == .int) dst else ir.none, .span = try self.span(main.status_span) });
         try self.finish("<script>", .entry, 0, .unit);
     }
 
@@ -221,6 +355,11 @@ const Lowerer = struct {
             .positional => |i| given[i],
             .named => |k| by_name[k],
             .default => |default| try self.expr(default),
+            .rest => |rest| blk: {
+                const rest_slot = try self.temp(irType(rest.ty));
+                try self.emit(.{ .op = .list_new, .a = rest_slot, .b = try self.list(given[rest.start..]) });
+                break :blk rest_slot;
+            },
         };
         return out;
     }
@@ -234,17 +373,7 @@ const Lowerer = struct {
 
     fn callFunc(self: *Lowerer, e: *const ast.Expr, call_args: []const *ast.Expr, named: []const ast.NamedArg) Error!u32 {
         const index = self.facts.calls[e.id];
-        const info = self.facts.funcs[index];
-        var args = try self.arguments(call_args, named, self.facts.call_plans.get(e.id));
-        if (info.decl.params.len != 0 and info.decl.params[info.decl.params.len - 1].rest) {
-            const fixed = info.params.len - 1;
-            const rest_slot = try self.temp(irType(info.params[fixed]));
-            try self.emit(.{ .op = .list_new, .a = rest_slot, .b = try self.list(args[fixed..]) });
-            const bound = try self.arena.alloc(u32, info.params.len);
-            @memcpy(bound[0..fixed], args[0..fixed]);
-            bound[fixed] = rest_slot;
-            args = bound;
-        }
+        const args = try self.arguments(call_args, named, self.facts.call_plans.get(e.id));
         const ret = irType(self.facts.funcs[index].ret);
         const dst = if (ret == .unit) ir.none else try self.temp(ret);
         try self.emit(.{ .op = .call, .a = dst, .b = index + 1, .c = try self.list(args), .span = try self.span(e.span) });
