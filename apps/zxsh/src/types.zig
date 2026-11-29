@@ -377,6 +377,28 @@ fn ViewFor(comptime Descriptor: type) type {
         return from == .null or self.within(from, wanted);
     }
 
+    pub fn recordUintConvertible(self: Self, from: Type, to: Type) bool {
+        return self.recordUintConvertibleAt(from, to, 0);
+    }
+
+    fn recordUintConvertibleAt(self: Self, from: Type, to: Type, depth: usize) bool {
+        std.debug.assert(depth <= max_type_depth + 1);
+        if (depth > max_type_depth) return false;
+        if (!self.isRecord(from) or !self.isRecord(to)) return false;
+        const source = self.desc(from).record;
+        const target = self.desc(to).record;
+        if (source.len != target.len) return false;
+        for (source, target) |a, b| {
+            if (!std.mem.eql(u8, a.name, b.name)) return false;
+            if (self.assignable(a.ty, b.ty)) continue;
+            if (a.ty == .int and self.present(b.ty) == .uint) continue;
+            if (a.ty == .uint and self.present(b.ty) == .int) continue;
+            if (self.recordUintConvertibleAt(a.ty, b.ty, depth + 1)) continue;
+            return false;
+        }
+        return true;
+    }
+
     /// The field of record type `t` named `name`, by position.
     pub fn field(self: Self, t: Type, wanted: []const u8) ?u32 {
         for (self.desc(t).record, 0..) |f, i| {

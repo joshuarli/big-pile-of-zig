@@ -410,9 +410,22 @@ const Lowerer = struct {
     }
 
     fn returnUint(self: *Lowerer, slot: u32, at: Span) Error!u32 {
+        if (slot != ir.none and self.slots.items[slot] != self.current_return and self.facts.table.view().recordUintConvertible(self.slots.items[slot], self.current_return)) {
+            const converted = try self.temp(self.current_return);
+            try self.emit(.{ .op = .require_uint_record, .a = converted, .b = slot, .c = ir.none, .span = try self.span(at) });
+            return converted;
+        }
         if (self.current_return != .uint or slot == ir.none or self.slots.items[slot] != .int) return slot;
         const converted = try self.temp(.uint);
         try self.emit(.{ .op = .require_uint, .a = converted, .b = slot, .c = ir.none, .span = try self.span(at) });
+        return converted;
+    }
+
+    fn listRecordItem(self: *Lowerer, slot: u32, wanted: ir.Type, at: Span) Error!u32 {
+        if (self.slots.items[slot] == wanted or !self.facts.table.view().recordUintConvertible(self.slots.items[slot], wanted)) return slot;
+        const converted = try self.temp(wanted);
+        const message = try self.string("value violates UInt constraint in List[Record]");
+        try self.emit(.{ .op = .require_uint_record, .a = converted, .b = slot, .c = message, .span = try self.span(at) });
         return converted;
     }
 
@@ -523,7 +536,14 @@ const Lowerer = struct {
             break :blk try self.mainArguments(self.facts.funcs[index], source, if (script_args) self.entry_status_span else e.span, !script_args);
         } else try self.arguments(positional, named, self.facts.call_plans.get(e.id));
         const args = try self.arena.dupe(u32, initial_args);
-        for (args, callee.params) |*arg, param| {
+        for (args, callee.params, 0..) |*arg, param, i| {
+            if (self.slots.items[arg.*] != param and self.facts.table.view().recordUintConvertible(self.slots.items[arg.*], param)) {
+                const name = if (self.facts.funcs[index].decl.params[i].ty) |ty| ty.name else "Record";
+                const message = try self.string(try std.fmt.allocPrint(self.arena, "lowered call expected {s}, found Record", .{name}));
+                const converted = try self.temp(param);
+                try self.emit(.{ .op = .require_uint_record, .a = converted, .b = arg.*, .c = message, .span = try self.span(e.span) });
+                arg.* = converted;
+            }
             if (self.facts.table.view().present(param) != .uint or self.slots.items[arg.*] != .int) continue;
             const message = try self.string(if (param == .uint) "lowered call expected UInt, found Int" else "lowered call expected UInt?, found Int");
             const converted = try self.temp(.uint);
@@ -721,6 +741,13 @@ const Lowerer = struct {
                         try self.emit(.{ .op = .require_uint, .a = converted, .b = value, .span = try self.span(l.value.span) });
                         value = converted;
                     }
+                    if (self.slots.items[value] != wanted and self.facts.table.view().recordUintConvertible(self.slots.items[value], wanted)) {
+                        const name = l.ty.?.name;
+                        const message = try self.string(try std.fmt.allocPrint(self.arena, "expected {s}, found Record", .{name}));
+                        const converted = try self.temp(wanted);
+                        try self.emit(.{ .op = .require_uint_record, .a = converted, .b = value, .c = message, .span = try self.span(l.value.span) });
+                        value = converted;
+                    }
                     try self.write(ref, value);
                 }
             },
@@ -733,6 +760,12 @@ const Lowerer = struct {
                     .constant, .module => unreachable,
                 };
                 if (a.op == .set) {
+                    if (self.slots.items[value] != target_type and self.facts.table.view().recordUintConvertible(self.slots.items[value], target_type)) {
+                        const message = try self.string("assignment violates UInt constraint in Record");
+                        const converted = try self.temp(target_type);
+                        try self.emit(.{ .op = .require_uint_record, .a = converted, .b = value, .c = message, .span = try self.spanThroughLine(s.span) });
+                        return self.write(ref, converted);
+                    }
                     if (target_type == .uint and self.slots.items[value] == .int) {
                         const converted = try self.temp(.uint);
                         try self.emit(.{ .op = .require_uint, .a = converted, .b = value, .c = 1, .span = try self.spanThroughLine(s.span) });
@@ -1167,11 +1200,9 @@ const Lowerer = struct {
                 return dst;
             },
             .record => |fields| {
-                // Fields are evaluated in source order and stored in the
-                // type's sorted order.
                 const values = try self.arena.alloc(u32, fields.len);
                 for (fields, values) |f, *v| v.* = try self.expr(f.value);
-                const t = self.typeOf(e);
+                const t = self.facts.uint_record_inputs.get(e.id) orelse self.typeOf(e);
                 const view = self.facts.table.view();
                 var operands: std.ArrayList(u32) = .empty;
                 for (view.desc(t).record) |sorted| {
@@ -1225,7 +1256,7 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .list_new, .a = dst, .b = try self.list(&.{}) });
                     for (items) |item| {
                         const piece = if (item.kind == .spread) try self.expr(item.kind.spread) else blk: {
-                            const value = try self.expr(item);
+                            const value = try self.listRecordItem(try self.expr(item), self.facts.table.item(source_type), e.span);
                             const single = try self.temp(source_type);
                             try self.emit(.{ .op = .list_new, .a = single, .b = try self.list(&.{value}) });
                             break :blk single;
@@ -1239,6 +1270,7 @@ const Lowerer = struct {
                 }
                 var operands: std.ArrayList(u32) = .empty;
                 for (items) |item| try operands.append(self.arena, try self.expr(item));
+                for (operands.items) |*value| value.* = try self.listRecordItem(value.*, self.facts.table.item(source_type), e.span);
                 const dst = try self.temp(source_type);
                 try self.emit(.{ .op = .list_new, .a = dst, .b = try self.list(operands.items) });
                 if (source_type == self.typeOf(e)) return dst;

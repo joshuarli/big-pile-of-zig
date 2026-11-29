@@ -255,6 +255,7 @@ pub const Facts = struct {
     expanded_calls: std.AutoHashMapUnmanaged(u32, []const *ast.Expr) = .empty,
     main_spreads: std.AutoHashMapUnmanaged(u32, bool) = .empty,
     uint_list_inputs: std.AutoHashMapUnmanaged(u32, Type) = .empty,
+    uint_record_inputs: std.AutoHashMapUnmanaged(u32, Type) = .empty,
     cli_constants: std.AutoHashMapUnmanaged(u32, ConstValue) = .empty,
     cli_constant_lists: std.AutoHashMapUnmanaged(u32, void) = .empty,
     /// How each constructor call fills its record's fields, in the record
@@ -1557,7 +1558,7 @@ const Checker = struct {
                     if (self.facts.table.view().isOptional(expected)) {
                         try self.unsupported(stmt.kind.expr.span, "an inferred value in nullable storage");
                     } else try self.unifyTypes(expected, actual, stmt.kind.expr.span);
-                } else if (expected != .uint or actual != .int) try self.mismatch(stmt.kind.expr.span, expected, actual);
+                } else if ((expected != .uint or actual != .int) and !self.facts.table.view().recordUintConvertible(actual, expected)) try self.mismatch(stmt.kind.expr.span, expected, actual);
                 continue;
             }
             if (last and ret != .unit and isValueIf(stmt)) {
@@ -1686,7 +1687,7 @@ const Checker = struct {
                         if (self.facts.table.view().isOptional(declared)) {
                             try self.unsupported(l.value.span, "an inferred value in nullable storage");
                         } else try self.unifyTypes(declared, ty, l.value.span);
-                    } else if (!(declared == .uint and ty == .int)) try self.mismatch(l.value.span, declared, ty);
+                    } else if (!(declared == .uint and ty == .int) and !self.facts.table.view().recordUintConvertible(ty, declared)) try self.mismatch(l.value.span, declared, ty);
                     ty = declared;
                 }
                 if (ty == .unit) try self.unsupported(l.value.span, "a Unit value used as data");
@@ -1749,7 +1750,8 @@ const Checker = struct {
                 if (a.op != .set and !(binding.ty == .int or (binding.ty == .float and a.op != .rem) or (a.op == .add and (binding.ty == .str or self.isList(binding.ty))))) {
                     return self.unsupported(stmt.span, "this compound assignment");
                 }
-                try self.mismatch(a.value.span, binding.ty, self.pathLiteralAs(a.value, value_ty, binding.ty));
+                const found = self.pathLiteralAs(a.value, value_ty, binding.ty);
+                if (!self.facts.table.view().recordUintConvertible(found, binding.ty)) try self.mismatch(a.value.span, binding.ty, found);
                 self.invalidate(binding.ref);
                 try self.capture(binding.ref);
                 try self.facts.bindings.put(self.arena, stmt, binding.ref);
@@ -1835,7 +1837,7 @@ const Checker = struct {
                         if (self.facts.table.view().isOptional(expected)) {
                             try self.unsupported(v.span, "an inferred value in nullable storage");
                         } else try self.unifyTypes(expected, actual, v.span);
-                    } else if (expected != .uint or actual != .int) try self.mismatch(v.span, expected, actual);
+                    } else if ((expected != .uint or actual != .int) and !self.facts.table.view().recordUintConvertible(actual, expected)) try self.mismatch(v.span, expected, actual);
                 } else {
                     if (self.ctx.inferred_pure) return self.joinReturn(.unit);
                     const expected = if (self.facts.table.desc(self.ctx.ret) == .result) self.facts.table.desc(self.ctx.ret).result else self.ctx.ret;
@@ -3780,15 +3782,34 @@ const Checker = struct {
             }
             if (matching) {
                 var actual_fields: std.ArrayList(types.Field) = .empty;
+                var input_fields: std.ArrayList(types.Field) = .empty;
                 for (fields) |field| {
                     const field_type = for (expected) |item| {
                         if (std.mem.eql(u8, field.name, item.name)) break item.ty;
                     } else unreachable;
-                    const actual = try self.checkArgType(field.value, field_type);
-                    try actual_fields.append(self.arena, .{ .name = field.name, .ty = if (self.facts.table.assignable(actual, field_type)) field_type else actual });
+                    const present = self.facts.table.view().present(field_type);
+                    const numeric = present == .uint or (present == .int and self.facts.table.view().isOptional(field_type));
+                    const actual = if (numeric) blk: {
+                        const found = try self.checkExpr(field.value);
+                        const converted = (present == .uint and found == .int) or (present == .int and found == .uint);
+                        if (self.facts.table.isOpen(found)) {
+                            if (self.facts.table.view().isOptional(field_type)) {
+                                try self.unsupported(field.value.span, "an open argument to a nullable parameter");
+                            } else try self.unifyTypes(field_type, found, field.value.span);
+                        } else if (!converted) try self.mismatch(field.value.span, field_type, found);
+                        break :blk found;
+                    } else try self.checkArgType(field.value, field_type);
+                    const converted = !self.facts.table.assignable(actual, field_type) and ((present == .uint and actual == .int) or (present == .int and actual == .uint));
+                    const record_conversion = self.facts.table.view().recordUintConvertible(actual, field_type);
+                    const accepted = self.facts.table.assignable(actual, field_type) or converted or record_conversion;
+                    try actual_fields.append(self.arena, .{ .name = field.name, .ty = if (accepted) field_type else actual });
+                    const input = if (converted or (record_conversion and actual != field_type)) actual else self.facts.uint_record_inputs.get(field.value.id) orelse if (accepted) field_type else actual;
+                    try input_fields.append(self.arena, .{ .name = field.name, .ty = input });
                 }
                 const actual = (try self.facts.table.record(self.arena, actual_fields.items)).?;
                 try self.mismatch(arg.span, want, actual);
+                const input = (try self.facts.table.record(self.arena, input_fields.items)).?;
+                if (input != want and self.facts.table.view().recordUintConvertible(input, want)) try self.facts.uint_record_inputs.put(self.arena, arg.id, input);
                 self.facts.types[arg.id] = want;
                 return actual;
             }
@@ -3805,7 +3826,7 @@ const Checker = struct {
             return actual;
         }
         const found = self.pathLiteralAs(arg, actual, want);
-        try self.mismatch(arg.span, want, found);
+        if (!self.facts.table.view().recordUintConvertible(found, want)) try self.mismatch(arg.span, want, found);
         return found;
     }
 

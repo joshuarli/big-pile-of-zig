@@ -121,7 +121,9 @@ and 8,192 items) and nothing is live at the end.
 - Records: anonymous `{name: value, ...}` literals, field access (also
   `$name.field` in command words) and `==` between records of one shape.
   Declared record types supply field types to literals. Fields are evaluated
-  in source order and stored sorted by name.
+  in source order and stored sorted by name. An `Int` may fill a `UInt` or
+  `UInt?` field, including in nested records; a negative value fails at the
+  typed boundary. A `List[Int]` variable is not a `List[UInt]` field.
   Destructuring, record update and records compared or assigned across
   shapes are not implemented.
 - Types: `type Name = T` and `export type`, hoisted, with record schemas

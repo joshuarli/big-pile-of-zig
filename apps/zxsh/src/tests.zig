@@ -1000,6 +1000,28 @@ test "the verifier rejects unsigned list checks on other item types" {
     try expectRejected(arena, m.program(), "bad require_uint_list");
 }
 
+test "the verifier rejects unsigned record checks on unrelated types" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "type R = {x: UInt}\nlet text = \"x\"\nlet r: R = {x: 1}\n");
+    var m = try Mutable.init(arena, p);
+    const check = m.find(0, .require_uint_record);
+    m.code[check].b = m.code[m.find(0, .const_str)].a;
+    try expectRejected(arena, m.program(), "bad require_uint_record");
+}
+
+test "the verifier rejects incompatible unsigned record fields" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "type R = {x: UInt}\nlet text = {x: \"x\"}\nlet r: R = {x: 1}\n");
+    var m = try Mutable.init(arena, p);
+    const check = m.find(0, .require_uint_record);
+    m.code[check].b = m.code[m.find(0, .record_new)].a;
+    try expectRejected(arena, m.program(), "bad require_uint_record");
+}
+
 test "ignored Results report the reference diagnostic" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

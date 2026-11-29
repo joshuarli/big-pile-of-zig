@@ -26,6 +26,7 @@ pub const Op = enum(u8) {
     require_uint,
     require_uint_schema,
     require_uint_list,
+    require_uint_record,
     result_ok,
     result_fail,
     is_result_fail,

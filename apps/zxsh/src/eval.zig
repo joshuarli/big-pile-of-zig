@@ -245,6 +245,7 @@ const Failure = union(enum) {
     uint_conversion: struct { span: u32, mode: u32 },
     uint_schema: u32,
     uint_list: struct { span: u32 },
+    uint_record: struct { span: u32, message: u32 },
     exit_status: struct { code: []const u8, span: u32 },
     type_error: struct { message: u32, span: u32 },
     nul_path: struct { span: u32 },
@@ -845,6 +846,12 @@ const Machine = struct {
                     for (s[inst.b].list.items.items) |value| if (value.int < 0) return self.fail(.{ .uint_list = .{ .span = inst.span } });
                     self.store(&s[inst.a], share(s[inst.b]));
                 },
+                .require_uint_record => {
+                    const wanted = self.p.slot_types[f.slots.start + inst.a];
+                    const input = self.p.slot_types[f.slots.start + inst.b];
+                    if (!self.uintRecordHolds(s[inst.b], input, wanted, 0)) return self.fail(.{ .uint_record = .{ .span = if (inst.c == ir.none) frame.call_span else inst.span, .message = inst.c } });
+                    self.store(&s[inst.a], share(s[inst.b]));
+                },
                 .const_str => {
                     const text: Str = .{ .bytes = self.p.strings[inst.b], .obj = null };
                     const slot_type = self.p.slot_types[f.slots.start + inst.a];
@@ -1395,8 +1402,22 @@ const Machine = struct {
         return parseDecimal(trimWhitespace(value)) orelse self.propagate("env-int", "environment value is not an integer", span);
     }
 
-    /// Whether `v` is a value of type `t`, judged by its tag. Used where a
-    /// value's static type is a union or optional and `t` is narrower.
+    fn uintRecordHolds(self: *Machine, value: Slot, input: ir.Type, wanted: ir.Type, depth: usize) bool {
+        std.debug.assert(depth <= @import("types.zig").max_type_depth);
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const record = value.record;
+        for (view.desc(input).record, view.desc(wanted).record) |source, target| {
+            if (source.ty == target.ty) continue;
+            const index = for (record.names, 0..) |field, i| {
+                if (std.mem.eql(u8, field.name, source.name)) break i;
+            } else unreachable;
+            const item = record.values[index];
+            if (source.ty == .int and view.present(target.ty) == .uint and item.int < 0) return false;
+            if (view.isRecord(source.ty) and view.isRecord(target.ty) and !self.uintRecordHolds(item, source.ty, target.ty, depth + 1)) return false;
+        }
+        return true;
+    }
+
     fn holds(self: *Machine, v: Slot, t: ir.Type) bool {
         const view: ir.types.View = .{ .descs = self.p.types };
         return switch (t) {
@@ -1657,6 +1678,12 @@ const Machine = struct {
             },
             .uint_list => |u| {
                 const message = "value violates UInt constraint in List[UInt]";
+                try diag.render(w, source, .{ .code = "runtime.error", .message = message, .span = self.p.spans[u.span], .label = "" });
+                try w.print("err: type-error: {s}\n", .{message});
+                span = u.span;
+            },
+            .uint_record => |u| {
+                const message = if (u.message == ir.none) "return violates UInt constraint in Record" else self.p.strings[u.message];
                 try diag.render(w, source, .{ .code = "runtime.error", .message = message, .span = self.p.spans[u.span], .label = "" });
                 try w.print("err: type-error: {s}\n", .{message});
                 span = u.span;
