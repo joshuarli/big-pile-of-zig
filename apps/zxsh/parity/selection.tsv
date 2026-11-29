@@ -375,3 +375,7 @@ local/bpoz121-main-spread-size-type	local:cases/bpoz121-main-spread-size-type.xs
 local/bpoz121-main-spread-rest-type	local:cases/bpoz121-main-spread-rest-type.xsh	[]
 local/bpoz121-main-spread-rest-only-type	local:cases/bpoz121-main-spread-rest-only-type.xsh	[]
 local/bpoz121-regex-unicode	local:cases/bpoz121-regex-unicode.xsh	[]
+local/bpoz121-regex-spread	local:cases/bpoz121-regex-spread-probe.xsh	[]
+local/bpoz121-method-spread	local:cases/bpoz121-method-spread-probe.xsh	[]
+local/bpoz121-regex-spread-unresolved	local:cases/bpoz121-regex-spread-unresolved.xsh	[]
+local/bpoz121-regex-spread-variable	local:cases/bpoz121-regex-spread-variable.xsh	[]

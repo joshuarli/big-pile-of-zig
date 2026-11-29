@@ -2284,6 +2284,17 @@ const Checker = struct {
             }
         }
         for (m.args) |arg| if (arg.kind == .spread) {
+            if (m.args.len == 1 and m.named.len == 0) {
+                const receiver = try self.checkOperand(m.receiver);
+                if ((receiver == .regex and std.mem.eql(u8, m.name, "matches")) or (self.isList(receiver) and std.mem.eql(u8, m.name, "len"))) {
+                    const code = if (receiver == .regex) "check.named-arg" else "check.arity";
+                    const message = if (receiver == .regex) "positional splice must bind a rest parameter when combined with named spreading" else "too many positional arguments";
+                    try self.err(code, message, arg.span, message);
+                    try self.err("check.call-splice", "`@` splice is not valid here", arg.span, "`@` splice is not valid here");
+                    if (arg.kind.spread.kind != .list or arg.kind.spread.kind.list.len != 0) _ = try self.checkExpr(arg.kind.spread);
+                    return .poison;
+                }
+            }
             _ = try self.checkExpr(arg.kind.spread);
             try self.unsupported(arg.span, "argument spreads");
             return .poison;
