@@ -583,6 +583,7 @@ the plan.
 | BPOZ-143 no cascade after a refused inferred body | the projected-fallback witness in the ticket | BPOZ-111 | BPOZ-140 |
 | BPOZ-138 a bound on type depth | the witnesses in the ticket | BPOZ-111 | BPOZ-132 |
 | BPOZ-137 `Str.replace`, then the file's unmasked test labels | `tests/xsh/full-inference-recursive-components.xsh` | BPOZ-108, BPOZ-111 | BPOZ-138; the rest after BPOZ-135 increments 2-7 |
+| BPOZ-144 block statements and record field shorthand | `tests/xsh/parametric-records.xsh` | BPOZ-107 | BPOZ-142 |
 
 | Parent | After |
 | --- | --- |

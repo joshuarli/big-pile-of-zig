@@ -1,7 +1,16 @@
 Prefix: BPOZ
-Next: 144
+Next: 145
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
+
+### BPOZ-144 · P1 · Z2: block statements and record field shorthand
+
+- **Area:** XSH campaign Z2
+- **Where:** apps/zxsh/src/parser.zig:1484 and the statement parser; check.zig, lower.zig scopes; Rust src/syntax/parser
+- **Problem:** zxsh parses `{` at statement position as a record literal and refuses `{ let ... }` scope blocks and `{root, source}` shorthand fields as `this record or map literal`. The label is in 219 native test files, 34 of them in the Z2 closing set, and is the only gap in eight closing-set files (parametric-records, yield-delegation, stdlib/stage-result-contracts, stdlib/cli_constants, stdlib/cli_commands_constants, stdlib/text, stdlib/fold-callbacks, full-inference-effect-union).
+- **Recommendation:** Match Rust XSH's statement-position `{` disambiguation and block scoping (bindings end at `}`, shadowing, last-expression value if Rust gives one), and shorthand `{name}` record fields. Consumer: tests/xsh/parametric-records.xsh (fewest gaps, most tests, by the closing-set rule); it closes when every test in that file matches. Labels that other tickets own and that this change unmasks are recorded and left to their owners.
+- **Fix with:** reference-parity
+- **Effort:** M
 
 ### BPOZ-11 · P2 · Native crypto technical qualification complete; owner production sign-off pending
 
