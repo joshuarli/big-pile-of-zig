@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 121
+Next: 123
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -71,7 +71,7 @@ Next: 121
 - **Area:** XSH campaign Z2
 - **Where:** apps/zxsh/src; XSH docs/SPEC.md 4.5, 6.4, 6.6, 7
 - **Problem:** List, Map, Record and Set literals, indexing, slicing, destructuring and element assignment are unsupported; collection and path expressions are the first unsupported construct in 137 of the 493 unchanged XSH files the Z1 sweep refused.
-- **Recommendation:** Add collection values with XSH value semantics (an update copies; earlier aliases keep their contents) through check, indexed IR, verification and execution. Accept when the newly supported unchanged XSH files and the value-semantics witness in docs/roadmap.md pass through ./zig build zxsh-parity.
+- **Recommendation:** Add collection values with XSH value semantics (an update copies; earlier aliases keep their contents) through check, indexed IR, verification and execution. Accept when no file in apps/zxsh/compat/progress/Z2.closing.txt has a frontier label this ticket owns in the docs/roadmap.md gap owners table, and the value-semantics witness in docs/roadmap.md passes through ./zig build zxsh-parity.
 - **Fix with:** reference-parity
 - **Effort:** L
 
@@ -80,7 +80,7 @@ Next: 121
 - **Area:** XSH campaign Z2
 - **Where:** apps/zxsh/src/parser.zig parsePostfix; XSH xsht api summary (204 methods on 22 receivers)
 - **Problem:** Method calls, field access, indexing suffixes and postfix ? are unsupported; a suffix is the first unsupported construct in 53 refused unchanged XSH files.
-- **Recommendation:** Implement receiver methods from the registry inventory (apps/zxsh/compat/inventory/api.tsv) in slices, starting with Str, Int and List, each with its checked signature. Accept when the files they unblock pass unchanged through the paired runner.
+- **Recommendation:** Implement receiver methods and module functions from the registry inventory (apps/zxsh/compat/inventory/api.tsv) in slices, starting with Str, Int and List, each with its checked signature. Accept when no file in apps/zxsh/compat/progress/Z2.closing.txt has a frontier label this ticket owns in the docs/roadmap.md gap owners table.
 - **Fix with:** reference-parity
 - **Effort:** L
 
@@ -89,7 +89,7 @@ Next: 121
 - **Area:** XSH campaign Z2
 - **Where:** apps/zxsh/src/check.zig; XSH docs/SPEC.md 4.7, 4.8, 4.12, 4.13
 - **Problem:** type, record schema, enum, optional and union types are unsupported; a type declaration is the first unsupported construct in 65 refused files and enums in 15 more.
-- **Recommendation:** Add declared types, constructors and optional types with XSH's assignability and narrowing rules. Accept with the unchanged positive and rejected snippets that exercise them through the paired runner.
+- **Recommendation:** Add declared types, constructors and optional types with XSH's assignability and narrowing rules. Accept when no file in apps/zxsh/compat/progress/Z2.closing.txt has a frontier label this ticket owns in the docs/roadmap.md gap owners table, with the unchanged positive and rejected snippets that exercise them passing through the paired runner.
 - **Fix with:** reference-parity
 - **Effort:** L
 
@@ -98,7 +98,7 @@ Next: 121
 - **Area:** XSH campaign Z2
 - **Where:** apps/zxsh/src; XSH docs/SPEC.md 4.10, 6.8, 6.10, 8.3-8.5, 8.8
 - **Problem:** Result, ?, ??, error declarations, match and patterns, try and fail are unsupported; error declarations alone are first in 26 refused files.
-- **Recommendation:** Implement errors with XSH's propagation boundaries, error identity and precedence. Accept with unchanged error and pattern tests, including cleanup order and error precedence witnesses.
+- **Recommendation:** Implement errors with XSH's propagation boundaries, error identity and precedence. Accept when no file in apps/zxsh/compat/progress/Z2.closing.txt has a frontier label this ticket owns in the docs/roadmap.md gap owners table, and the cleanup-order and error-precedence witnesses pass.
 - **Fix with:** reference-parity
 - **Effort:** L
 
@@ -107,7 +107,7 @@ Next: 121
 - **Area:** XSH campaign Z2
 - **Where:** apps/zxsh/src/check.zig; XSH docs/SPEC.md 5, 9.2, 9.6
 - **Problem:** Effect lists are unsupported (first in 46 refused files), as are untyped parameters with inferred types, defaults, named arguments and rest parameters.
-- **Recommendation:** Add effect lists and effect checking, local and parameter inference, and the parameter forms. Accept with the unchanged effect and inference tests and snippets.
+- **Recommendation:** Add effect lists and effect checking, local and parameter inference, and the parameter forms. Accept when no file in apps/zxsh/compat/progress/Z2.closing.txt has a frontier label this ticket owns in the docs/roadmap.md gap owners table, with the unchanged effect and inference snippets passing through the paired runner.
 - **Fix with:** reference-parity
 - **Effort:** L
 
@@ -143,7 +143,7 @@ Next: 121
 - **Area:** XSH campaign Z2
 - **Where:** apps/zxsh/src; XSH docs/SPEC.md 3.2, 4.4; examples/sqlite-settings.xsh
 - **Problem:** `cli main(database = p"settings.sqlite")` needs Path values, p-string literals, defaults and generated option parsing and help; `proc main(...argv: List[Str])` rest parameters are also refused.
-- **Recommendation:** Add Path values and literals, parameter defaults and rest parameters, and cli main's single-entry parsing, help and usage errors before any top-level statement runs. Accept with the cli fixtures and snippets at the target through the paired runner.
+- **Recommendation:** Add Path values and literals, parameter defaults and rest parameters, and cli main's single-entry parsing, help and usage errors before any top-level statement runs. Accept with the cli fixtures and snippets at the target through the paired runner, and when no file in apps/zxsh/compat/progress/Z2.closing.txt has a frontier label this ticket owns in the docs/roadmap.md gap owners table.
 - **Fix with:** reference-parity
 - **Effort:** L
 
@@ -171,6 +171,24 @@ Next: 121
 - **Where:** apps/zxsh/src/eval.zig runCommand; XSH docs/SPEC.md 12.1-12.3
 - **Problem:** runCommand waits on its child with no signal owner. SIGTERM delivered to the zxsh process alone ends it while the `run` child, in the same process group, keeps running; XSH's cancellation and exit-status rules are not implemented. Found by the standards review of 6a3f294f.
 - **Recommendation:** Probe the oracle's behavior for SIGTERM and SIGINT during `run` (delivery to the process versus its group, the child's fate, the exit status), then give the evaluator one signal owner that cancels and reaps the child and exits as XSH does, with paired-runner witnesses.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-121 · P2 · Z2: zxsh refuses float, suffixed number, triple f-string, regex and @ literal forms
+
+- **Area:** XSH campaign Z2
+- **Where:** apps/zxsh/src/lexer.zig, parser.zig; XSH docs/SPEC.md literals
+- **Problem:** zxsh refuses `1.5`, number literals with a unit suffix (`5ms`, `10s`), `f"""..."""`, `rx"..."` and `@` expressions. Each refusal is a frontier label owned by this ticket in docs/roadmap.md "Z2 gap owners"; they block Z2 closing-set files.
+- **Recommendation:** Add each literal form with XSH's value and type: Float, durations and sizes as XSH defines them, triple-quoted f-strings, regex literals as values the regex module can consume later. Probe each against Rust XSH at the target first. Accept when no Z2 closing-set file has a frontier label this ticket owns, with the unchanged snippets that exercise them passing through the paired runner.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-122 · P2 · Z2: zxsh rejects syntax Rust XSH accepts with parse errors instead of naming it unsupported
+
+- **Area:** XSH campaign Z2
+- **Where:** apps/zxsh/src/parser.zig, check.zig; apps/zxsh/compat/progress/frontier.tsv
+- **Problem:** In the Z2 closing set, `ERR parse.expected-expression`, `ERR parse.expected-terminator` and `ERR parse.expected-token` appear on files Rust XSH runs. zxsh does not recognize the construct, so it reports a syntax error instead of a named `zxsh.unsupported` refusal. The frontier then counts parse noise, not missing features, and the construct has no owning ticket.
+- **Recommendation:** For each `ERR parse.*` or `ERR check.*` label on a Z2 closing-set file, find the construct in the source, and either implement it under the ticket that owns it or make the parser or checker refuse it as `zxsh.unsupported` with a label naming the construct, added to the gap owners table in docs/roadmap.md. Accept when no Z2 closing-set file has an `ERR` label in frontier.tsv.
 - **Fix with:** reference-parity
 - **Effort:** M
 

@@ -113,12 +113,16 @@ runs of `verify`; BPOZ-98 records the first one for the `zxsh` campaign.
 "Continue the campaign" means this loop:
 
 1. Run `todo list --json`. The current milestone is the first one in
-   [Sequence](#sequence) with an open ticket that is not blocked. A milestone
-   whose remaining tickets are all blocked does not hold back the next one.
+   [Sequence](#sequence) with an open ticket that is not blocked or parked.
+   A milestone whose remaining tickets are all blocked or parked does not hold
+   back the next one. A milestone whose status is `proposed` is not started:
+   it waits for the owner (see [Milestone gates](#milestone-gates)).
 2. Pick the first open ticket in that milestone's sequence whose `after` tickets
-   are all closed and that is not blocked. Independent tickets may run in parallel
+   are all closed and that is not blocked or parked. Independent tickets may run in parallel
    lanes, each in its own `.work/wt/<ticket>` worktree, under the `orchestrate`
-   skill. Only the integrator edits `TODO.md`.
+   skill. Only the integrator edits `TODO.md`. When a `zxsh` milestone has no
+   such ticket but its closing set is not yet met, file the next slice by the
+   rule in [Closing sets](#closing-sets) and work it.
 3. Write the cases first, then implement until they pass. A library ticket
    ports the XSH cases it names into `tests/xsh-contract/<lib>/`, recorded
    with `scripts/xsh-oracle.sh`. A `zxsh` ticket selects existing XSH tests
@@ -128,8 +132,11 @@ runs of `verify`; BPOZ-98 records the first one for the `zxsh` campaign.
 4. Import donors with the [import procedure](#import-procedure).
 5. Meet the [definition of done](#definition-of-done), commit with
    `Closes BPOZ-<n>` in the body, push `main`, and run `todo close BPOZ-<n>`.
-6. When a milestone's gate ticket closes, set that milestone's status in
-   [Sequence](#sequence) to done.
+   A `zxsh` commit that is not a ticket's last still passes
+   `./zig build zxsh-progress` and records its progress (see
+   [Progress ratchet](#progress-ratchet)).
+6. When a milestone's closing evidence holds, run its
+   [gate](#milestone-gates) instead of picking more work.
 7. Repeat.
 
 Work outside the sequence is out of scope. Other `TODO.md` tickets are done only
@@ -149,6 +156,23 @@ is blocked when it needs one of these:
   namespaces, privilege changes, devices or boot. Write and cross-compile the
   code anyway; only the runtime evidence waits.
 
+When Rust XSH at the target refuses an input it is documented to accept,
+crashes on it, or contradicts its own docs (BPOZ-115 met its compact runtime
+refusing some user-declared optional unions with `compact.indexed-build`),
+zxsh matches what Rust XSH observably does, and the ticket records the input,
+Rust's output and the doc it contradicts. Accepting what Rust refuses is a
+deliberate difference from XSH behavior, so it blocks.
+
+Park a ticket that is not moving. A commit moves the ratchet when it adds ids
+to `apps/zxsh/compat/progress/passing.txt` or lowers the total gap count of
+`apps/zxsh/compat/progress/frontier.tsv`. After three consecutive commits for
+one ticket that move neither, stop working it: edit its problem to begin with
+`Parked:`, followed by what was tried, what each attempt showed and the
+smallest open question, then continue with the next ticket. Parked tickets
+wait for the next [gate review](#milestone-gates), which unparks or re-scopes
+each one. Infrastructure a ticket names as its own deliverable (a runner, a
+ratchet, a witness) is exempt; say so in each such commit body.
+
 Never weaken an acceptance criterion to close a ticket. If a criterion is wrong,
 amend the ticket with the XSH oracle evidence and say so in the commit body. A
 donor that fails its own tests, has a non-permissive license, or cannot meet the
@@ -156,8 +180,9 @@ runtime decision is replaced by another candidate or by new code; record why in
 the commit body. A new donor not listed below is allowed with the same import
 procedure and a rationale in the commit body.
 
-Stop the loop when every remaining ticket is blocked. Report the blocked tickets
-and what unblocks each one.
+Stop the loop when every remaining ticket is blocked or parked, or when the
+next milestone is `proposed`. Report the blocked and parked tickets and what
+unblocks each one.
 
 ### Import procedure
 
@@ -199,7 +224,90 @@ A ticket is done when all of these hold:
   cleanup observations (diagnostics compared structurally, per the
   decision above), and the isolated product build still passes. A test
   that cannot run is listed with its reason; none is silently excluded.
+- A `zxsh` change passes `./zig build zxsh-progress`, with any progress it
+  made recorded in the same commit (see [Progress ratchet](#progress-ratchet)).
 - The coding standards gate passes (`standards select --base <revision>`).
+
+### Progress ratchet
+
+Progress is recorded in `apps/zxsh/compat/progress/`, never in prose:
+
+| File | Holds |
+| --- | --- |
+| `passing.txt` | Every native test id that matches its recorded macOS outcome |
+| `frontier.tsv` | Per native test file, the distinct constructs `zxsht check` refuses on that file and its module closure: each `zxsh.unsupported` label, and `ERR <code>` for any other error |
+| `Z<n>.closing.txt` | A milestone's closing set (see [Closing sets](#closing-sets)) |
+
+`./zig build zxsh-progress` builds `zxsh` and `zxsht` and runs both checks
+(about a minute; `./zig build zxsh-parity` runs them too):
+
+```
+python3 -I scripts/zxsh-parity.py --native apps/zxsh/zig-out/bin/zxsht
+python3 -I scripts/zxsh-parity.py --frontier apps/zxsh/zig-out/bin/zxsht
+```
+
+Each fails when its run differs from the committed file: a lost pass, a
+file whose gap set changed, or a crashing check. After a change that makes
+progress, record it in the same commit by rerunning both commands with
+`--update-baseline`. The update refuses to record a lost pass or a file
+that checked clean and no longer does; fix the regression instead. A file
+can legitimately gain gaps when a construct that hid later ones becomes
+supported; the update prints each such file, and the commit body lists
+them with the construct that unmasked them. Never edit these files by hand.
+`--self-test` holds negative controls for both ratchets.
+
+`--native` prints each closing set's progress; `--milestone Z<n>` fails
+unless every test id in that milestone's closing set matches.
+
+### Closing sets
+
+A `zxsh` milestone closes on a fixed list of native test files, committed
+before its work starts, plus the milestone's own tickets and witnesses. A
+file is in milestone Z<n>'s closing set when, at the frontier baseline the
+set was drawn from, all of these hold:
+
+- It is a language test under `tests/xsh/` for Z2. Core command tests under
+  `core/tests/`, showcases and dev tests join from Z3 on.
+- Its tests pass on macOS in the reference (`tests.tsv`).
+- Its source, including nested script text, calls no module owned by a later
+  milestone. Z2 allows `bytes`, `cli`, `env`, `error`, `map`, `module`,
+  `path`, `random`, `set`, `test`, `time` and `utils`. Each later milestone's
+  proposal names the modules it adds.
+- Its frontier labels include none owned by a later milestone. For Z2 these
+  are the process, directory and pipeline forms: `run`, `run` forms,
+  `spawn`, `wait`, `cd`, `cd` scopes, `env` scopes, `retry` and the `|>`
+  operator.
+
+The set changes only in two ways. A file moves to a later milestone's set
+when a commit cites the refusal or failure that shows it needs a capability
+owned by that milestone. A file is added when the owner says so. Nothing is
+removed otherwise.
+
+When a milestone's sequence has no open ticket to pick and its closing set
+is not met, file the next slice. Choose the closing-set file with the
+fewest gaps in `frontier.tsv` (ties: more test ids, then path order). The
+slice's consumer is that file, it advances the tickets that own its labels,
+and it closes when the file's tests all match.
+
+### Milestone gates
+
+When a milestone's closing evidence holds (its gate command passes and its
+tickets are closed or blocked), do these in order, then stop the loop:
+
+1. **Independent review.** Run the `review` skill in a fresh-context
+   reviewer at the expert tier of `orchestrate`. Review the diff since the
+   previous gate, the value representation, IR and verifier, and the early
+   semantic witnesses against Rust XSH at the target. Each finding becomes a
+   ticket in the next milestone, ahead of its other work. Each parked ticket
+   is unparked, re-scoped or recorded as blocked.
+2. **Close.** Set the milestone's status to `done`.
+3. **Propose the next milestone.** File its tickets from the target
+   inventory, draw its closing set by the rule above into
+   `apps/zxsh/compat/progress/Z<n>.closing.txt`, and set its status in
+   [Sequence](#sequence) to `proposed`, with the counts the proposal covers.
+4. **Stop** and report the review findings and the proposal.
+
+Only the owner changes a status from `proposed` to `open`.
 
 ### Evolving the tooling
 
@@ -327,7 +435,16 @@ recorded.
 | --- | --- |
 | BPOZ-102 check, lower, verify and execute a first instruction set | BPOZ-100, BPOZ-101 |
 
-**Z2 — language and ownership.** Status: open. BPOZ-107 through BPOZ-113 are
+**Z2 — language and ownership.** Status: open. Gate:
+`python3 -I scripts/zxsh-parity.py --native apps/zxsh/zig-out/bin/zxsht
+--milestone Z2` passes, every Z2 ticket is closed or blocked, and the early
+semantic witnesses each have a passing test. The closing set,
+`apps/zxsh/compat/progress/Z2.closing.txt`, was drawn on 2026-11-28 by the
+rule in [Closing sets](#closing-sets): 144 files, 1,025 test ids, 29 of them
+matching. It is an agent proposal the owner has not yet reviewed; it binds
+until the owner amends it.
+
+BPOZ-107 through BPOZ-113 are
 parent goals filed from the Z1 corpus sweep, which ranks the first unsupported
 construct in each refused unchanged XSH file. They share one value
 representation, checker facts, IR and verifier, so they are not worked as
@@ -354,34 +471,42 @@ the plan.
 | BPOZ-111 effect lists, inference and parameter forms | BPOZ-102 |
 | BPOZ-112 modules | BPOZ-102 |
 | BPOZ-113 managed resources and cleanup | BPOZ-102 |
+| BPOZ-121 literal forms | BPOZ-102 |
+| BPOZ-122 syntax refused without a name | BPOZ-102 |
 
-Progress is measured by native tests: `python3 -I scripts/zxsh-parity.py
---native apps/zxsh/zig-out/bin/zxsht` runs every native test file of the
-inventory through `zxsht test` and compares each test id with its recorded
-macOS outcome (`apps/zxsh/compat/inventory/tests.tsv`, 15,675 ids in 1,063
-files). A file zxsh refuses counts its tests as unsupported; any test that
-runs and disagrees fails the run.
+Each frontier label in a Z2 closing-set file belongs to one ticket, and a
+parent ticket's acceptance includes that no closing-set file still has a
+label it owns. A label not listed goes to the ticket whose scope covers it,
+added here in the commit that first meets it, or to BPOZ-122 when none does.
 
-The count is a lagging indicator. Native tests are integration tests: most
-run a nested script or a core applet through `test.run_xsh`,
-`test.run_script` or `run`, so a test passes only when its file, its nested
-sources and everything they reach are supported. Passes therefore stay near
-zero while the language core is incomplete and rise only once Path values,
+| Owner | Frontier labels |
+| --- | --- |
+| BPOZ-107 | `collect`, comprehensions, slicing, an empty `{}`, an empty list without a declared type, this record or map literal, destructuring, argument spreads, `set.*` |
+| BPOZ-108 | this method, named arguments to this method, `?` on this expression, a record field of this type, assignment to this target, a block after a field, every other `<module>.<function>` label |
+| BPOZ-109 | this type, `enum`, target-typed variants, this `is` pattern |
+| BPOZ-110 | `error` declarations, `match`, `if let`, `when` clauses, `try`, a `Result` value that is not propagated with `?` |
+| BPOZ-111 | a parameter without a type, this `for` binding, statement modifiers, `else if` in an expression, an `and` or `or` assertion |
+| BPOZ-116 | this `p"` string literal, this `fp"` string literal |
+| BPOZ-121 | this float literal, this `<suffix>` number literal, this `f"""` string literal, this `rx"` string literal, this `@` expression |
+| BPOZ-122 | every `ERR parse.*` and `ERR check.*` label |
+
+Progress is measured by the [progress ratchet](#progress-ratchet). Passes
+are the lagging indicator. Native tests are integration tests: most run a
+nested script or a core applet through `test.run_xsh`, `test.run_script` or
+`run`. A test passes only when its file, its nested sources and everything
+they reach are supported, so passes stay near zero until Path values,
 `Result` and error declarations, `match`, maps, parameter inference and the
-`run` forms exist together. The leading indicator is how many features each
-native file still lacks: run `zxsht check` on every native file at the
-target and count the distinct `zxsh.unsupported` refusals per file. When
-`test.run_xsh` landed, 48 files checked, 134 lacked one feature, 94 lacked
-two, and 92 lacked eleven or more. The most common sole gaps were `fp"..."`
-paths (43 files) and `run` forms (29), mostly core and showcase applet tests.
+`run` forms exist together. The leading indicator is `frontier.tsv`: the
+distinct constructs each native file still lacks.
 
 `core/true` is not an easy first command: it imports `core/lib/gnu.xsh`, and
 the whole module closure must check unchanged. A command is chosen from its
 real dependency closure.
 
-**Z3–Z7.** File each milestone's tickets when the previous gate closes, from
-the target inventory and what the earlier slices taught. Integration gaps
-already known are filed now and run in their milestone:
+**Z3–Z7.** Each is proposed at the previous milestone's
+[gate](#milestone-gates), from the target inventory and what the earlier
+slices taught, and starts when the owner opens it. Integration gaps already
+known are filed now and run in their milestone:
 
 | Ticket | Milestone | After |
 | --- | --- | --- |
@@ -499,7 +624,7 @@ close its runtime gates.
 | --- | --- | --- |
 | Z0 — baseline and build | Co-location, both pins, target inventory and delta, initial export proof, paired runner | A current native macOS receipt; the runner's negative controls catch a wrong result, a missing case and a hang |
 | Z1 — first verified execution | A small checked script runner: diagnostics, indexed lowering, verification, execution | Matches Rust on the supported scripts; an invalid program produces no effects; malformed IR is rejected |
-| Z2 — language and ownership | Values, functions, modules, errors, effects, inference, resource semantics | The selected positive, negative and ownership tests pass unchanged |
+| Z2 — language and ownership | Values, functions, modules, errors, effects, inference, resource semantics | Every test id in the Z2 closing set matches, and the ownership witnesses pass |
 | Z3 — useful local commands | Files, data transformations, external commands, streams, pipelines | An initial set of unchanged `core` commands works on macOS, including failure and cleanup cases |
 | Z4 — portable adapters | Archive, SQLite, HTTPS, DNS, trust and SSH at the target's surface | Module parity plus composed cancellation, corruption and failure tests |
 | Z5 — portable corpus and tooling | All applicable language, stdlib and `core` coverage; progressive `xsht` replacement | Explicit inventory closure, current tool and API behavior, no silent exclusions |
