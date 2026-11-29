@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 126
+Next: 127
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -138,15 +138,6 @@ Next: 126
 - **Fix with:** reference-parity
 - **Effort:** M
 
-### BPOZ-121 · P2 · Z2: zxsh refuses float, suffixed number, triple f-string, regex and @ literal forms
-
-- **Area:** XSH campaign Z2
-- **Where:** apps/zxsh/src/lexer.zig, parser.zig; XSH docs/SPEC.md literals
-- **Problem:** zxsh refuses `1.5`, number literals with a unit suffix (`5ms`, `10s`), `f"""..."""`, `rx"..."` and `@` expressions. Each refusal is a frontier label owned by this ticket in docs/roadmap.md "Z2 gap owners"; they block Z2 closing-set files.
-- **Recommendation:** Add each literal form with XSH's value and type: Float, durations and sizes as XSH defines them, triple-quoted f-strings, regex literals as values the regex module can consume later. Probe each against Rust XSH at the target first. Accept when no Z2 closing-set file has a frontier label this ticket owns, with the unchanged snippets that exercise them passing through the paired runner. Float values (arithmetic, comparison, display and equality as XSH defines them) come with the float literal; BPOZ-115 left them here.
-- **Fix with:** reference-parity
-- **Effort:** L
-
 ### BPOZ-125 · P2 · zxsh has no streams
 
 - **Area:** XSH campaign Z2
@@ -225,6 +216,15 @@ Next: 126
 - **Where:** apps/zxsh/src/parser.zig (`cli subcommands` refusal); XSH docs/SPEC.md cli entries; tests/xsh/signature-cli-subcommands.xsh
 - **Problem:** `cli main(...)` single entries parse options, help and usage errors (BPOZ-116), but a `cli` block declaring subcommands is refused with the frontier label `cli subcommands`. No Z2 closing-set file carries that label at abfcce22.
 - **Recommendation:** Add cli subcommand declarations, dispatch, per-subcommand help and usage errors as the reference does. Accept with tests/xsh/signature-cli-subcommands.xsh's cli forms through authored paired cases, and when no closing-set file has the `cli subcommands` label.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-126 · P3 · Z2: own the frontier labels no other ticket covers
+
+- **Area:** XSH campaign Z2
+- **Where:** apps/zxsh/src/parser.zig, check.zig; docs/roadmap.md "Z2 gap owners"
+- **Problem:** Some frontier labels fall outside every Z2 ticket's scope. Today they are `this regex pattern` (patterns the regex matcher does not implement, such as `(?i)`), `regex equality` and this `$` expression. None appears in a Z2 closing-set file at b8319c10. BPOZ-122 owned such labels and is closed.
+- **Recommendation:** Own every label the gap-owners table does not assign. When one appears in a closing-set file, move it to the ticket whose scope covers it or implement it here against Rust XSH at the target with paired cases. Accept when no closing-set file carries a label this ticket owns.
 - **Fix with:** reference-parity
 - **Effort:** M
 
