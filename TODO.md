@@ -156,15 +156,6 @@ Next: 136
 - **Fix with:** reference-parity
 - **Effort:** L
 
-### BPOZ-134 · P2 · Z2 slice: string methods for lowered-scanners.xsh
-
-- **Area:** XSH campaign Z2
-- **Where:** apps/zxsh/src/check.zig, lower.zig, eval.zig
-- **Problem:** `tests/xsh/lowered-scanners.xsh` (14 tests) is the next Z2 closing-set file at 1 gap that does not depend on parameter inference (BPOZ-132, in design). Its gap is `this method`, at `text.lines()` (line 4) and `text.count_lines()` (line 12).
-- **Recommendation:** Support the Str methods the file uses as Rust XSH defines them, probing against Rust first. Then work the file's remaining gaps. A construct another ticket owns is recorded with that owner, not a stop; an untyped parameter goes to BPOZ-132. Accept when every test id in the file matches its recorded macOS outcome through `--native`.
-- **Fix with:** reference-parity
-- **Effort:** M
-
 ### BPOZ-135 · P2 · Z2: parameter inference increments after BPOZ-132
 
 - **Area:** XSH campaign Z2
