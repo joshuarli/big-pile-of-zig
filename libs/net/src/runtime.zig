@@ -327,15 +327,18 @@ pub const Runtime = struct {
     }
 
     fn releaseRef(self: *Runtime, op: *Operation, io: Io) void {
-        const previous = op.refs.fetchSub(1, .acq_rel);
-        std.debug.assert(previous != 0);
-        if (previous != 1) return;
-        self.maybeReclaim(op, io);
-    }
-
-    fn maybeReclaim(self: *Runtime, op: *Operation, io: Io) void {
         self.mutex.lockUncancelable(io);
         defer self.mutex.unlock(io);
+        const previous = op.refs.fetchSub(1, .acq_rel);
+        std.debug.assert(previous != 0);
+        if (previous == 1) _ = self.reclaimEligibleLocked(op);
+    }
+
+    fn drainOperation(self: *Runtime, op: *Operation, io: Io) void {
+        self.mutex.lockUncancelable(io);
+        defer self.mutex.unlock(io);
+        op.drained.store(true, .release);
+        _ = self.in_flight.fetchSub(1, .acq_rel);
         _ = self.reclaimEligibleLocked(op);
     }
 
@@ -404,11 +407,7 @@ pub const Runtime = struct {
     };
 
     fn runOperation(self: *Runtime, op: *Operation, io: Io) void {
-        defer {
-            op.drained.store(true, .release);
-            _ = self.in_flight.fetchSub(1, .acq_rel);
-            self.maybeReclaim(op, io);
-        }
+        defer self.drainOperation(op, io);
         var results: [3]Race = undefined;
         var race: Io.Select(Race) = .init(io, &results);
 
