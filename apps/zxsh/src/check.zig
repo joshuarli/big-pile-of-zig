@@ -1086,9 +1086,7 @@ const Checker = struct {
         try self.pushScope();
         for (func.params, info.params) |param, ty| {
             if (param.default) |default| {
-                if (!constantShaped(default)) {
-                    try self.unsupported(default.span, "this parameter default");
-                } else try self.checkArgAs(default, ty);
+                try self.checkArgAs(default, ty);
             }
         }
         for (func.params, info.params) |param, ty| {

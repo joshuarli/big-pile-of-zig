@@ -114,8 +114,9 @@ and 8,192 items) and nothing is live at the end.
   order (refused where one value could fill two of them), then named ones
   and puns, with constant defaults. Generic, nominal, validated and
   callable types are not implemented.
-- Calls: named arguments, puns and constant parameter defaults for user
-  callables. Arguments evaluate once, in source order.
+- Calls: named arguments, puns and parameter defaults using supported
+  expressions for user callables. Supplied arguments evaluate once in source
+  order, then omitted defaults evaluate in parameter order.
 - Unions: `Union[...]` of two or more of `Int`, `Bool` and `Str`, in
   written order (unions with the same members are interchangeable), and
   `value is T` tests, which narrow to the member where they pass and to the

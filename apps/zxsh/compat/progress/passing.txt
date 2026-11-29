@@ -24,6 +24,7 @@ tests/xsh/statement-route-oracles.xsh::test_stmt_assign_bool
 tests/xsh/statement-route-oracles.xsh::test_stmt_assign_int
 tests/xsh/statement-route-oracles.xsh::test_stmt_break
 tests/xsh/statement-route-oracles.xsh::test_stmt_continue
+tests/xsh/statement-route-oracles.xsh::test_stmt_default_parameter
 tests/xsh/statement-route-oracles.xsh::test_stmt_expr
 tests/xsh/statement-route-oracles.xsh::test_stmt_for
 tests/xsh/statement-route-oracles.xsh::test_stmt_if
@@ -37,5 +38,6 @@ tests/xsh/statement-route-oracles.xsh::test_stmt_while
 tests/xsh/statement-route-oracles.xsh::test_stmt_while_bool
 tests/xsh/statement-value-contracts.xsh::annotated_default_parameter_scope_rejected
 tests/xsh/statement-value-contracts.xsh::annotated_value_result_statement_rejected
+tests/xsh/statement-value-contracts.xsh::default_order_and_outer_scope
 tests/xsh/statement-value-contracts.xsh::final_top_level_int_is_the_exit_status
 tests/xsh/typed-set-producers.xsh::typed_set_producers_reject_incompatible_domains
