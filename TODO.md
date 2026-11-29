@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 143
+Next: 144
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -10,6 +10,15 @@ Next: 143
 - **Problem:** `type R = {x: UInt}` / `let r: R = {x: 1}` / `print (r.x)` prints 1 in Rust XSH at the target and exits 2 in zxsh with `check.type-mismatch: expected {x: UInt}, found {x: Int}` at 2:12. BPOZ-140 found it outside its 17 labels and left it open. A literal or Int expression in a UInt field must follow the same rule as a UInt let or argument.
 - **Recommendation:** Probe Rust for a UInt field set from a literal, a negative literal, an Int variable, an Int expression and a nested record, in let, var assignment, argument and return positions, plus List[UInt] fields; match acceptance, the runtime UInt conversion error and its diagnostic. Reuse the existing require_uint / require_uint_schema lowering. Paired cases for each accepted shape and each diagnostic.
 - **Fix with:** reference-parity
+- **Effort:** S
+
+### BPOZ-143 · P1 · zxsh reports cascading type mismatches after refusing an inferred body
+
+- **Area:** XSH campaign Z2
+- **Where:** apps/zxsh/src/check.zig (inferred pure return after a zxsh.unsupported refusal in its body)
+- **Problem:** In tests/xsh/full-inference-projected-fallback.xsh::test_guarded_fallback_keeps_invariant_record_fields, zxsh refuses `field access on an inferred type` inside `pure finish(settings)`, then takes finish's return type as Unit and reports two further check.type-mismatch errors (5:61 expected Unit, found Str; 5:3 expected Str, found Unit). Rust's only diagnostic is check.type-mismatch at 5:35. The cascade makes that expected-failure test pass spuriously, and it blocks BPOZ-141's spurious-pass detector from landing.
+- **Recommendation:** When a refusal (or any error) in an inferred function's body leaves its return type undetermined, give the function a poison return so callers report nothing further, as zxsh already does for poisoned expressions. Unit-test that the refused program reports only the refusals. The id then fails honestly: drop it with `--update-baseline --drop` and the record the roadmap requires (it passes again once BPOZ-135 increment 5 supports field access on inferred types). Check every other closing-set `test: ERR` label the worker classed (c) for the same cascade.
+- **Fix with:** root-cause
 - **Effort:** S
 
 ### BPOZ-11 · P2 · Native crypto technical qualification complete; owner production sign-off pending
