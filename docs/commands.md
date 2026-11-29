@@ -248,6 +248,9 @@ exported closure (`process`, `zio`, `zxsh`) with the same snapshot isolation,
 sandbox and fresh/relocated cache proof, then runs a script that checks,
 verifies, runs a command and prints the success line.
 
+`scripts/zxsh-parity.py` needs Python 3.11 or later as `python3`; macOS's
+`/usr/bin/python3` (3.9) is refused with a message.
+
 `./zig build zxsh-parity` runs `scripts/zxsh-parity.py`: its negative
 controls, then every case in `apps/zxsh/parity/selection.tsv` under Rust XSH
 built at the compatibility target in `apps/zxsh/compat/pins.json` and under

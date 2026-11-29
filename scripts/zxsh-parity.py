@@ -74,6 +74,9 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+if sys.version_info < (3, 11):
+    sys.exit(f'zxsh-parity: needs Python 3.11 or later; {sys.executable} is {platform.python_version()}')
+
 ROOT = Path(__file__).resolve().parent.parent
 APP = ROOT / 'apps' / 'zxsh'
 PINS = APP / 'compat' / 'pins.json'

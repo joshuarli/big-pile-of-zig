@@ -236,6 +236,12 @@ A ticket is done when all of these hold:
   cleanup observations (diagnostics compared structurally, per the
   decision above), and the isolated product build still passes. A test
   that cannot run is listed with its reason; none is silently excluded.
+- When a ticket accepts on "the unchanged files" exercising its features,
+  that means the files whose remaining refusals are all owned by that
+  ticket in the Z2 gap owners table (or the milestone's equivalent). A file
+  that also needs another ticket's construct is listed with that label and
+  owner, not worked around; an authored case is the witness where no
+  unchanged file qualifies.
 - A `zxsh` change passes `./zig build zxsh-progress`, with any progress it
   made recorded in the same commit (see [Progress ratchet](#progress-ratchet)).
 - The coding standards gate passes (`standards select --base <revision>`).
