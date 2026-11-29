@@ -168,9 +168,12 @@ Rust's output and the doc it contradicts. Accepting what Rust refuses is a
 deliberate difference from XSH behavior, so it blocks.
 
 Park a ticket that is not moving. A commit moves the ratchet when it adds ids
-to `apps/zxsh/compat/progress/passing.txt` or lowers the total gap count of
-`apps/zxsh/compat/progress/frontier.tsv`. After three consecutive commits for
-one ticket that move neither, stop working it: edit its problem to begin with
+to `apps/zxsh/compat/progress/passing.txt`, lowers the total gap count of
+`apps/zxsh/compat/progress/frontier.tsv`, or makes a paired case that the
+ticket's acceptance names match Rust for the first time. Only commits that
+change zxsh or a library it repairs count; build wiring, gate tooling and
+ticket records do not. After three consecutive counted commits for one
+ticket that move none of these, stop working it: edit its problem to begin with
 `Parked:`, followed by what was tried, what each attempt showed and the
 smallest open question, then continue with the next ticket. Parked tickets
 wait for the next [gate review](#milestone-gates), which unparks or re-scopes
