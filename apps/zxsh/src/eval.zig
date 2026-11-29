@@ -795,6 +795,7 @@ const Machine = struct {
                     self.store(&s[inst.a], slot);
                 },
                 .const_int => s[inst.a] = .{ .int = self.p.ints[inst.b] },
+                .const_float => s[inst.a] = .{ .float = @bitCast(self.p.ints[inst.b]) },
                 .const_str => {
                     const text: Str = .{ .bytes = self.p.strings[inst.b], .obj = null };
                     const slot_type = self.p.slot_types[f.slots.start + inst.a];
@@ -874,6 +875,18 @@ const Machine = struct {
                     self.initialized[inst.a] = true;
                 },
                 .add, .sub, .mul, .div, .rem => {
+                    if (s[inst.b] == .float) {
+                        const lhs = s[inst.b].float;
+                        const rhs = s[inst.c].float;
+                        s[inst.a] = .{ .float = switch (inst.op) {
+                            .add => lhs + rhs,
+                            .sub => lhs - rhs,
+                            .mul => lhs * rhs,
+                            .div => lhs / rhs,
+                            else => unreachable,
+                        } };
+                        continue;
+                    }
                     const lhs = s[inst.b].int;
                     const rhs = s[inst.c].int;
                     const result = switch (inst.op) {
@@ -891,8 +904,12 @@ const Machine = struct {
                     } });
                     s[inst.a] = .{ .int = result };
                 },
-                .neg => s[inst.a] = .{ .int = std.math.negate(s[inst.b].int) catch
-                    return self.fail(.{ .arithmetic = .{ .kind = .overflow, .span = inst.span } }) },
+                .neg => if (s[inst.b] == .float) {
+                    s[inst.a] = .{ .float = -s[inst.b].float };
+                } else {
+                    s[inst.a] = .{ .int = std.math.negate(s[inst.b].int) catch
+                        return self.fail(.{ .arithmetic = .{ .kind = .overflow, .span = inst.span } }) };
+                },
                 .inc => s[inst.a] = .{ .int = std.math.add(i64, s[inst.b].int, 1) catch
                     return self.fail(.{ .arithmetic = .{ .kind = .overflow, .span = inst.span } }) },
                 .concat => {
@@ -905,6 +922,18 @@ const Machine = struct {
                     s[inst.a] = .{ .boolean = if (inst.op == .eq) same else !same };
                 },
                 .lt, .le, .gt, .ge => {
+                    if (s[inst.b] == .float) {
+                        const lhs = s[inst.b].float;
+                        const rhs = s[inst.c].float;
+                        s[inst.a] = .{ .boolean = switch (inst.op) {
+                            .lt => lhs < rhs,
+                            .le => lhs <= rhs,
+                            .gt => lhs > rhs,
+                            .ge => lhs >= rhs,
+                            else => unreachable,
+                        } };
+                        continue;
+                    }
                     const ordering = self.order(frame.*, inst.b, inst.c);
                     s[inst.a] = .{ .boolean = switch (inst.op) {
                         .lt => ordering == .lt,
@@ -917,7 +946,7 @@ const Machine = struct {
                 .display => {
                     const shown: Slot = switch (s[inst.b]) {
                         .int => |v| try self.ownStr(try std.fmt.allocPrint(self.heap, "{d}", .{v})),
-                        .float => |v| try self.ownStr(try std.fmt.allocPrint(self.heap, "{d}", .{v})),
+                        .float => |v| try self.ownStr(try floatText(self.heap, v)),
                         .boolean => |v| .{ .str = .{ .bytes = if (v) "true" else "false", .obj = null } },
                         .str => share(s[inst.b]),
                         .path => |value| blk: {
@@ -1523,12 +1552,18 @@ const Machine = struct {
 
 /// A value as an assertion report shows it: strings quoted and escaped,
 /// lists bracketed.
+fn floatText(arena: std.mem.Allocator, value: f64) std.mem.Allocator.Error![]u8 {
+    if (std.math.isNan(value)) return arena.dupe(u8, "NaN");
+    if (std.math.isInf(value)) return arena.dupe(u8, if (value < 0) "-Infinity" else "Infinity");
+    return std.fmt.allocPrint(arena, "{d}", .{value});
+}
+
 fn writeDebug(w: *std.Io.Writer, v: Slot) std.Io.Writer.Error!void {
     switch (v) {
         .result_ok, .result_fail, .database => unreachable,
         .none => try w.writeAll("null"),
         .int => |n| try w.print("{d}", .{n}),
-        .float => |n| try w.print("{d}", .{n}),
+        .float => |n| if (std.math.isNan(n)) try w.writeAll("NaN") else if (std.math.isInf(n)) try w.writeAll(if (n < 0) "-Infinity" else "Infinity") else try w.print("{d}", .{n}),
         .boolean => |b| try w.writeAll(if (b) "true" else "false"),
         .bytes => |text| {
             try w.writeByte('b');
@@ -1645,10 +1680,10 @@ fn valuesEqual(a: Slot, b: Slot) bool {
         .bytes => |v| std.mem.eql(u8, v.bytes, b.bytes.bytes),
         .database => |db| db == b.database,
         .path => |v| std.mem.eql(u8, v.bytes, b.path.bytes),
-        .list => |l| l == b.list or (l.items.items.len == b.list.items.items.len and for (l.items.items, b.list.items.items) |x, y| {
+        .list => |l| l.items.items.len == b.list.items.items.len and for (l.items.items, b.list.items.items) |x, y| {
             if (!valuesEqual(x, y)) break false;
-        } else true),
-        .record => |r| r == b.record or for (r.values, b.record.values) |x, y| {
+        } else true,
+        .record => |r| for (r.values, b.record.values) |x, y| {
             if (!valuesEqual(x, y)) break false;
         } else true,
     };

@@ -81,24 +81,24 @@ core/tests/test-bb-wget.xsh	9	`defer`	`if let`	`spawn`	`when` clauses	a paramete
 core/tests/test-bb-xargs.xsh	8	`defer`	`if let`	`when` clauses	a parameter without a type	an empty `{}`	comprehensions	slicing	this `s` number literal
 core/tests/test-boot-clock.xsh	2	`export nominal`	a block after a field
 core/tests/test-btop-cli.xsh	2	`defer`	comprehensions
-core/tests/test-btop-color.xsh	17	`$` in a display string	`collect`	`defer`	`else if` in an expression	`export enum`	`if let`	`match`	`when` clauses	a block after a field	a parameter without a type	comprehensions	interpolation width specs	slicing	statement modifiers	this `is` pattern	this float literal	this record or map literal
+core/tests/test-btop-color.xsh	16	`$` in a display string	`collect`	`defer`	`else if` in an expression	`export enum`	`if let`	`match`	`when` clauses	a block after a field	a parameter without a type	comprehensions	interpolation width specs	slicing	statement modifiers	this `is` pattern	this record or map literal
 core/tests/test-btop-defaults.xsh	1	a block after a field
-core/tests/test-btop-disks.xsh	24	`collect`	`defer`	`else if` in an expression	`error` declarations	`export enum`	`export error`	`if let`	`match`	`when` clauses	a block after a field	a parameter without a type	a target-typed variant with a payload	an empty `{}`	assignment to this target	comprehensions	destructuring	slicing	statement modifiers	the `as` operator	the `|>` operator	this `is` pattern	this `rx"` string literal	this float literal	this record or map literal
-core/tests/test-btop-graph.xsh	14	`$` in a display string	`defer`	`else if` in an expression	`export enum`	`if let`	`when` clauses	a block after a field	a parameter without a type	slicing	statement modifiers	the `|>` operator	this `is` pattern	this float literal	this record or map literal
-core/tests/test-btop-graphs.xsh	25	`$` in a display string	`collect`	`defer`	`else if` in an expression	`error` declarations	`export enum`	`export error`	`if let`	`match`	`when` clauses	a block after a field	a parameter without a type	a target-typed variant with a payload	an empty `{}`	assignment to this target	comprehensions	destructuring	slicing	statement modifiers	the `as` operator	the `|>` operator	this `is` pattern	this `rx"` string literal	this float literal	this record or map literal
+core/tests/test-btop-disks.xsh	24	`collect`	`defer`	`else if` in an expression	`error` declarations	`export enum`	`export error`	`if let`	`match`	`when` clauses	a block after a field	a parameter without a type	a target-typed variant with a payload	an empty `{}`	assignment to this target	comprehensions	destructuring	interpolation width specs	slicing	statement modifiers	the `as` operator	the `|>` operator	this `is` pattern	this `rx"` string literal	this record or map literal
+core/tests/test-btop-graph.xsh	13	`$` in a display string	`defer`	`else if` in an expression	`export enum`	`if let`	`when` clauses	a block after a field	a parameter without a type	slicing	statement modifiers	the `|>` operator	this `is` pattern	this record or map literal
+core/tests/test-btop-graphs.xsh	25	`$` in a display string	`collect`	`defer`	`else if` in an expression	`error` declarations	`export enum`	`export error`	`if let`	`match`	`when` clauses	a block after a field	a parameter without a type	a target-typed variant with a payload	an empty `{}`	assignment to this target	comprehensions	destructuring	interpolation width specs	slicing	statement modifiers	the `as` operator	the `|>` operator	this `is` pattern	this `rx"` string literal	this record or map literal
 core/tests/test-btop-input.xsh	9	`collect`	`export enum`	`match`	`when` clauses	a block after a field	a target-typed variant with a payload	comprehensions	slicing	this record or map literal
 core/tests/test-btop-loop.xsh	3	`when` clauses	a block after a field	this `is` pattern
-core/tests/test-btop-model.xsh	27	`$` in a display string	`collect`	`defer`	`else if` in an expression	`error` declarations	`export enum`	`export error`	`if let`	`match`	`when` clauses	a block after a field	a parameter without a type	a target-typed variant with a payload	an empty `{}`	assignment to this target	comprehensions	destructuring	interpolation width specs	slicing	statement modifiers	the `as` operator	the `|>` operator	this `@` expression	this `is` pattern	this `rx"` string literal	this float literal	this record or map literal
-core/tests/test-btop-performance.xsh	27	`$` in a display string	`collect`	`defer`	`else if` in an expression	`error` declarations	`export enum`	`export error`	`if let`	`match`	`when` clauses	a block after a field	a parameter without a type	a target-typed variant with a payload	an empty `{}`	assignment to this target	comprehensions	destructuring	interpolation width specs	slicing	statement modifiers	the `as` operator	the `|>` operator	this `@` expression	this `is` pattern	this `rx"` string literal	this float literal	this record or map literal
-core/tests/test-btop-process-tree.xsh	23	`collect`	`else if` in an expression	`error` declarations	`export enum`	`export error`	`if let`	`match`	`when` clauses	a block after a field	a parameter without a type	a target-typed variant with a payload	an empty `{}`	assignment to this target	comprehensions	destructuring	slicing	statement modifiers	the `as` operator	the `|>` operator	this `is` pattern	this `rx"` string literal	this float literal	this record or map literal
-core/tests/test-btop-render.xsh	27	`$` in a display string	`collect`	`defer`	`else if` in an expression	`error` declarations	`export enum`	`export error`	`if let`	`match`	`when` clauses	a block after a field	a parameter without a type	a target-typed variant with a payload	an empty `{}`	assignment to this target	comprehensions	destructuring	interpolation width specs	slicing	statement modifiers	the `as` operator	the `|>` operator	this `@` expression	this `is` pattern	this `rx"` string literal	this float literal	this record or map literal
-core/tests/test-btop-replay.xsh	25	`$` in a display string	`collect`	`defer`	`else if` in an expression	`error` declarations	`export enum`	`export error`	`if let`	`match`	`when` clauses	a block after a field	a parameter without a type	a target-typed variant with a payload	an empty `{}`	assignment to this target	comprehensions	destructuring	slicing	statement modifiers	the `as` operator	the `|>` operator	this `is` pattern	this `rx"` string literal	this float literal	this record or map literal
+core/tests/test-btop-model.xsh	26	`$` in a display string	`collect`	`defer`	`else if` in an expression	`error` declarations	`export enum`	`export error`	`if let`	`match`	`when` clauses	a block after a field	a parameter without a type	a target-typed variant with a payload	an empty `{}`	assignment to this target	comprehensions	destructuring	interpolation width specs	slicing	statement modifiers	the `as` operator	the `|>` operator	this `@` expression	this `is` pattern	this `rx"` string literal	this record or map literal
+core/tests/test-btop-performance.xsh	26	`$` in a display string	`collect`	`defer`	`else if` in an expression	`error` declarations	`export enum`	`export error`	`if let`	`match`	`when` clauses	a block after a field	a parameter without a type	a target-typed variant with a payload	an empty `{}`	assignment to this target	comprehensions	destructuring	interpolation width specs	slicing	statement modifiers	the `as` operator	the `|>` operator	this `@` expression	this `is` pattern	this `rx"` string literal	this record or map literal
+core/tests/test-btop-process-tree.xsh	23	`collect`	`else if` in an expression	`error` declarations	`export enum`	`export error`	`if let`	`match`	`when` clauses	a block after a field	a parameter without a type	a target-typed variant with a payload	an empty `{}`	assignment to this target	comprehensions	destructuring	interpolation width specs	slicing	statement modifiers	the `as` operator	the `|>` operator	this `is` pattern	this `rx"` string literal	this record or map literal
+core/tests/test-btop-render.xsh	26	`$` in a display string	`collect`	`defer`	`else if` in an expression	`error` declarations	`export enum`	`export error`	`if let`	`match`	`when` clauses	a block after a field	a parameter without a type	a target-typed variant with a payload	an empty `{}`	assignment to this target	comprehensions	destructuring	interpolation width specs	slicing	statement modifiers	the `as` operator	the `|>` operator	this `@` expression	this `is` pattern	this `rx"` string literal	this record or map literal
+core/tests/test-btop-replay.xsh	25	`$` in a display string	`collect`	`defer`	`else if` in an expression	`error` declarations	`export enum`	`export error`	`if let`	`match`	`when` clauses	a block after a field	a parameter without a type	a target-typed variant with a payload	an empty `{}`	assignment to this target	comprehensions	destructuring	interpolation width specs	slicing	statement modifiers	the `as` operator	the `|>` operator	this `is` pattern	this `rx"` string literal	this record or map literal
 core/tests/test-btop-schedule.xsh	6	`collect`	`export enum`	`match`	a block after a field	the `|>` operator	this `is` pattern
-core/tests/test-btop-sensors.xsh	27	`$` in a display string	`collect`	`defer`	`else if` in an expression	`error` declarations	`export enum`	`export error`	`if let`	`match`	`when` clauses	a block after a field	a parameter without a type	a target-typed variant with a payload	an empty `{}`	assignment to this target	comprehensions	destructuring	interpolation width specs	slicing	statement modifiers	the `as` operator	the `|>` operator	this `@` expression	this `is` pattern	this `rx"` string literal	this float literal	this record or map literal
-core/tests/test-btop-sources.xsh	28	`$` in a display string	`collect`	`defer`	`else if` in an expression	`error` declarations	`export enum`	`export error`	`if let`	`match`	`when` clauses	a block after a field	a parameter without a type	a target-typed variant with a payload	an empty `{}`	assignment to this target	comprehensions	destructuring	interpolation width specs	slicing	statement modifiers	the `as` operator	the `|>` operator	this `@` expression	this `KiB` number literal	this `is` pattern	this `rx"` string literal	this float literal	this record or map literal
-core/tests/test-btop-surface.xsh	17	`$` in a display string	`collect`	`defer`	`else if` in an expression	`export enum`	`if let`	`match`	`when` clauses	a block after a field	a parameter without a type	comprehensions	interpolation width specs	slicing	statement modifiers	this `is` pattern	this float literal	this record or map literal
+core/tests/test-btop-sensors.xsh	26	`$` in a display string	`collect`	`defer`	`else if` in an expression	`error` declarations	`export enum`	`export error`	`if let`	`match`	`when` clauses	a block after a field	a parameter without a type	a target-typed variant with a payload	an empty `{}`	assignment to this target	comprehensions	destructuring	interpolation width specs	slicing	statement modifiers	the `as` operator	the `|>` operator	this `@` expression	this `is` pattern	this `rx"` string literal	this record or map literal
+core/tests/test-btop-sources.xsh	27	`$` in a display string	`collect`	`defer`	`else if` in an expression	`error` declarations	`export enum`	`export error`	`if let`	`match`	`when` clauses	a block after a field	a parameter without a type	a target-typed variant with a payload	an empty `{}`	assignment to this target	comprehensions	destructuring	interpolation width specs	slicing	statement modifiers	the `as` operator	the `|>` operator	this `@` expression	this `KiB` number literal	this `is` pattern	this `rx"` string literal	this record or map literal
+core/tests/test-btop-surface.xsh	16	`$` in a display string	`collect`	`defer`	`else if` in an expression	`export enum`	`if let`	`match`	`when` clauses	a block after a field	a parameter without a type	comprehensions	interpolation width specs	slicing	statement modifiers	this `is` pattern	this record or map literal
 core/tests/test-btop-terminal.xsh	9	`$` in a display string	`defer`	`else if` in an expression	`export enum`	`if let`	`when` clauses	a parameter without a type	slicing	this `is` pattern
-core/tests/test-btop-ui.xsh	24	`collect`	`defer`	`else if` in an expression	`error` declarations	`export enum`	`export error`	`if let`	`match`	`when` clauses	a block after a field	a parameter without a type	a target-typed variant with a payload	an empty `{}`	assignment to this target	comprehensions	destructuring	slicing	statement modifiers	the `as` operator	the `|>` operator	this `is` pattern	this `rx"` string literal	this float literal	this record or map literal
+core/tests/test-btop-ui.xsh	24	`collect`	`defer`	`else if` in an expression	`error` declarations	`export enum`	`export error`	`if let`	`match`	`when` clauses	a block after a field	a parameter without a type	a target-typed variant with a payload	an empty `{}`	assignment to this target	comprehensions	destructuring	interpolation width specs	slicing	statement modifiers	the `as` operator	the `|>` operator	this `is` pattern	this `rx"` string literal	this record or map literal
 core/tests/test-bunzip2.xsh	1	a parameter without a type
 core/tests/test-cat.xsh	6	`cd`	`if let`	a parameter without a type	comprehensions	the `as` operator	this `s` number literal
 core/tests/test-chattr.xsh	2	`if let`	an empty `{}`
@@ -152,8 +152,8 @@ core/tests/test-factor.xsh	2	a parameter without a type	comprehensions
 core/tests/test-false.xsh	1	a parameter without a type
 core/tests/test-fatlabel.xsh	16	`$` in a display string	`collect`	`else if` in an expression	`if let`	`match`	`when` clauses	a block after a field	a parameter without a type	assignment to this target	comprehensions	slicing	statement modifiers	the `as` operator	this `for` binding	this `rx"` string literal	this record or map literal
 core/tests/test-fd.xsh	1	`run`
-core/tests/test-fdu-delete.xsh	15	`collect`	`else if` in an expression	`export enum`	`if let`	`match`	`when` clauses	a block after a field	a parameter without a type	assignment to this target	comprehensions	interpolation width specs	slicing	statement modifiers	this float literal	this record or map literal
-core/tests/test-fdu-scan.xsh	16	`collect`	`else if` in an expression	`export enum`	`if let`	`match`	`when` clauses	a block after a field	a parameter without a type	assignment to this target	comprehensions	interpolation width specs	slicing	statement modifiers	the `as` operator	this float literal	this record or map literal
+core/tests/test-fdu-delete.xsh	14	`collect`	`else if` in an expression	`export enum`	`if let`	`match`	`when` clauses	a block after a field	a parameter without a type	assignment to this target	comprehensions	interpolation width specs	slicing	statement modifiers	this record or map literal
+core/tests/test-fdu-scan.xsh	15	`collect`	`else if` in an expression	`export enum`	`if let`	`match`	`when` clauses	a block after a field	a parameter without a type	assignment to this target	comprehensions	interpolation width specs	slicing	statement modifiers	the `as` operator	this record or map literal
 core/tests/test-fgrep.xsh	1	`run`
 core/tests/test-file.xsh	1	a parameter without a type
 core/tests/test-find-fixture.xsh	13	`$` in a display string	`collect`	`else if` in an expression	`if let`	`when` clauses	a block after a field	a parameter without a type	assignment to this target	slicing	statement modifiers	the `as` operator	the `|>` operator	this `@` expression
@@ -303,7 +303,7 @@ core/tests/test-pr.xsh	4	`else if` in an expression	`run`	comprehensions	this `r
 core/tests/test-printenv.xsh	2	a parameter without a type	the `as` operator
 core/tests/test-printf.xsh	5	`else if` in an expression	`match`	`run`	`when` clauses	a parameter without a type
 core/tests/test-prlimit.xsh	4	`defer`	`if let`	`spawn`	this `ms` number literal
-core/tests/test-procps.xsh	22	`$` in a display string	`collect`	`defer`	`else if` in an expression	`if let`	`run`	`run` forms	`spawn`	`wait`	`when` clauses	a block after a field	a parameter without a type	comprehensions	interpolation width specs	statement modifiers	the `as` operator	the `|>` operator	this `is` pattern	this `ms` number literal	this `rx"` string literal	this float literal	this record or map literal
+core/tests/test-procps.xsh	21	`$` in a display string	`collect`	`defer`	`else if` in an expression	`if let`	`run`	`run` forms	`spawn`	`wait`	`when` clauses	a block after a field	a parameter without a type	comprehensions	interpolation width specs	statement modifiers	the `as` operator	the `|>` operator	this `is` pattern	this `ms` number literal	this `rx"` string literal	this record or map literal
 core/tests/test-pstree.xsh	6	`run`	`spawn`	`when` clauses	the `|>` operator	this `ms` number literal	this `s` number literal
 core/tests/test-ptx.xsh	1	a parameter without a type
 core/tests/test-pwd.xsh	2	`run`	a parameter without a type
@@ -319,7 +319,7 @@ core/tests/test-rmdir.xsh	2	`run`	`run` forms
 core/tests/test-rmmod.xsh	4	`test.linux_fake`	`test.run_script` with these arguments	`test.temp_file` with named arguments	this TestContext field
 core/tests/test-route.xsh	16	`collect`	`defer`	`if let`	`match`	`when`	`when` clauses	a block after a field	an empty `{}`	comprehensions	interpolation width specs	slicing	statement modifiers	this `@` expression	this `for` form	this `s` number literal	this record or map literal
 core/tests/test-sed.xsh	8	`collect`	`if let`	`run`	`when` clauses	an empty `{}`	statement modifiers	the `as` operator	this `s` number literal
-core/tests/test-sensors.xsh	29	`$` in a display string	`collect`	`defer`	`else if` in an expression	`error` declarations	`export enum`	`export error`	`if let`	`match`	`when` clauses	a block after a field	a module type	a parameter without a type	a target-typed variant with a payload	an empty `{}`	assignment to this target	comprehensions	destructuring	generic types	interpolation width specs	slicing	statement modifiers	the `as` operator	the `|>` operator	this `@` expression	this `is` pattern	this `rx"` string literal	this float literal	this record or map literal
+core/tests/test-sensors.xsh	28	`$` in a display string	`collect`	`defer`	`else if` in an expression	`error` declarations	`export enum`	`export error`	`if let`	`match`	`when` clauses	a block after a field	a module type	a parameter without a type	a target-typed variant with a payload	an empty `{}`	assignment to this target	comprehensions	destructuring	generic types	interpolation width specs	slicing	statement modifiers	the `as` operator	the `|>` operator	this `@` expression	this `is` pattern	this `rx"` string literal	this record or map literal
 core/tests/test-seq.xsh	4	`else if` in an expression	`if let`	the `as` operator	this `s` number literal
 core/tests/test-setcap.xsh	9	`collect`	`export enum`	`export error`	`match`	`when` clauses	a block after a field	slicing	this `is` pattern	this `rx"` string literal
 core/tests/test-setfacl.xsh	15	`$` in a display string	`collect`	`else if` in an expression	`export enum`	`export error`	`if let`	`match`	`when` clauses	a parameter without a type	argument spreads	slicing	statement modifiers	the `as` operator	this `is` pattern	this `rx"` string literal
@@ -380,7 +380,7 @@ core/tests/test-tty.xsh	3	`spawn`	`wait`	a parameter without a type
 core/tests/test-tui-browser.xsh	9	`collect`	`export enum`	`if let`	`match`	`when` clauses	a block after a field	a target-typed variant with a payload	slicing	this record or map literal
 core/tests/test-tui-colors.xsh	9	`export enum`	`if let`	`match`	`when` clauses	a block after a field	a target-typed variant with a payload	slicing	statement modifiers	this record or map literal
 core/tests/test-tui-input.xsh	8	`collect`	`export enum`	`match`	`when` clauses	a block after a field	a target-typed variant with a payload	slicing	this record or map literal
-core/tests/test-tui-surface.xsh	13	`collect`	`export enum`	`if let`	`match`	`when` clauses	a block after a field	a parameter without a type	comprehensions	interpolation width specs	slicing	statement modifiers	this float literal	this record or map literal
+core/tests/test-tui-surface.xsh	13	`collect`	`else if` in an expression	`export enum`	`if let`	`match`	`when` clauses	a block after a field	a parameter without a type	comprehensions	interpolation width specs	slicing	statement modifiers	this record or map literal
 core/tests/test-tui-terminal.xsh	6	`$` in a display string	`defer`	`if let`	`when` clauses	a parameter without a type	slicing
 core/tests/test-udevadm.xsh	3	an empty `{}`	the `|>` operator	this `s` number literal
 core/tests/test-uname.xsh	1	a parameter without a type
@@ -604,12 +604,12 @@ tests/xsh/assertion-merge.xsh	0
 tests/xsh/assertion-tail-context.xsh	0
 tests/xsh/assertions.xsh	1	an empty `{}`
 tests/xsh/atomically.xsh	6	`atomically`	`match`	`run`	`try`	the `|>` operator	this `is` pattern
-tests/xsh/basic.xsh	8	`$` in a display string	`else if` in an expression	`if let`	`when` clauses	comprehensions	interpolation width specs	the `|>` operator	this float literal
+tests/xsh/basic.xsh	7	`$` in a display string	`else if` in an expression	`if let`	`when` clauses	comprehensions	interpolation width specs	the `|>` operator
 tests/xsh/binding-defects.xsh	5	`error` declarations	`if let`	`match`	`when` clauses	a target-typed variant with a payload
 tests/xsh/block-parameters.xsh	2	`run`	this `for` binding
 tests/xsh/block-strings.xsh	10	ERR lex.invalid-escape	ERR lex.unterminated-string	ERR parse.block-string-margin	ERR parse.expected-expression	ERR parse.expected-terminator	ERR parse.expected-token	`run`	this `fp"""` string literal	this backslash	this record or map literal
 tests/xsh/boolean-guards.xsh	3	`match`	`run`	this `for` binding
-tests/xsh/bounded-types.xsh	12	`match`	`run`	`try`	comprehensions	interpolation width specs	slicing	the `as` operator	the `|>` operator	this `KiB` number literal	this `is` pattern	this float literal	validated types
+tests/xsh/bounded-types.xsh	11	`match`	`run`	`try`	comprehensions	interpolation width specs	slicing	the `as` operator	the `|>` operator	this `KiB` number literal	this `is` pattern	validated types
 tests/xsh/branch-mismatch.xsh	2	an `and` or `or` assertion	this method
 tests/xsh/builtin-templates.xsh	1	`run`
 tests/xsh/bytes-length-scalar.xsh	1	slicing
@@ -634,7 +634,7 @@ tests/xsh/compatibility-vocabulary.xsh	4	`run`	destructuring	the `|>` operator	t
 tests/xsh/condition-propagation.xsh	1	`run`
 tests/xsh/constant-key-projections.xsh	2	a module type	argument spreads
 tests/xsh/constant-resolution.xsh	2	`test.expect` with `env:`	`test.temp_dir` with named arguments
-tests/xsh/constants.xsh	9	an enum variant with a payload	argument spreads	assignment to this target	destructuring	this `ms` number literal	this `rx"` string literal	this `s` number literal	this float literal	this record or map literal
+tests/xsh/constants.xsh	8	an enum variant with a payload	argument spreads	assignment to this target	destructuring	this `ms` number literal	this `rx"` string literal	this `s` number literal	this record or map literal
 tests/xsh/constructor-application-boundaries.xsh	1	`run`
 tests/xsh/context-scopes.xsh	7	`cd` scopes	`env`	`env` scopes	`try`	destructuring	this `is` pattern	this record or map literal
 tests/xsh/coverage-tool.xsh	2	`env`	destructuring
@@ -669,7 +669,7 @@ tests/xsh/expression-route-oracles.xsh	2	`match`	this record or map literal
 tests/xsh/fail.xsh	6	`error` declarations	`match`	`run`	a target-typed variant with a payload	comprehensions	statement modifiers
 tests/xsh/fallback-blocks.xsh	6	`error` declarations	`run`	`when` clauses	a target-typed variant with a payload	this `for` binding	this record or map literal
 tests/xsh/field-labels.xsh	7	`else if` in an expression	`error` declarations	`if let`	`run`	assignment to this target	destructuring	this record or map literal
-tests/xsh/float-equality.xsh	4	`error` declarations	`match`	the `|>` operator	this float literal
+tests/xsh/float-equality.xsh	3	`error` declarations	`match`	the `|>` operator
 tests/xsh/for-index.xsh	3	`collect`	`run`	this `for` form
 tests/xsh/formatter-layout.xsh	1	`run`
 tests/xsh/formatter.xsh	1	`run`
@@ -845,7 +845,7 @@ tests/xsh/parser-diagnostics.xsh	2	`run`	this `for` binding
 tests/xsh/parser-forms.xsh	3	`run`	this `for` binding	this `rx"` string literal
 tests/xsh/pattern-aliases.xsh	6	`if let`	`match`	an enum variant with a payload	destructuring	this `is` pattern	this record or map literal
 tests/xsh/pattern-conditionals.xsh	8	`collect`	`error` declarations	`if let`	`match`	`run`	an enum variant with a payload	destructuring	this record or map literal
-tests/xsh/pattern-tests.xsh	10	`error` declarations	`match`	`run`	a target-typed variant with a payload	an enum variant with a payload	comprehensions	the `|>` operator	this `is` pattern	this float literal	this record or map literal
+tests/xsh/pattern-tests.xsh	9	`error` declarations	`match`	`run`	a target-typed variant with a payload	an enum variant with a payload	comprehensions	the `|>` operator	this `is` pattern	this record or map literal
 tests/xsh/private-error-alias.xsh	3	`test.expect` with `env:`	`test.run_script` with these arguments	`test.temp_dir` with named arguments
 tests/xsh/private-proc-effects.xsh	2	`run`	this `for` binding
 tests/xsh/private-proc-returns.xsh	7	`match`	`run`	`try`	the `as` operator	this `is` pattern	this command argument	this record or map literal
@@ -908,7 +908,7 @@ tests/xsh/stdlib/archive.xsh	8	`cd`	`match`	`run`	comprehensions	interpolation w
 tests/xsh/stdlib/args.xsh	2	`match`	this `s` number literal
 tests/xsh/stdlib/argument_label.xsh	3	`run`	argument spreads	this `rx"` string literal
 tests/xsh/stdlib/auth.xsh	9	`collect`	`export error`	`if let`	`match`	`when` clauses	a module type	statement modifiers	the `as` operator	the `|>` operator
-tests/xsh/stdlib/bytes.xsh	8	`if let`	slicing	the `as` operator	this `GiB` number literal	this `KiB` number literal	this `MiB` number literal	this `is` pattern	this float literal
+tests/xsh/stdlib/bytes.xsh	7	`if let`	slicing	the `as` operator	this `GiB` number literal	this `KiB` number literal	this `MiB` number literal	this `is` pattern
 tests/xsh/stdlib/bytes_files.xsh	3	`cd`	this `is` pattern	this `s` number literal
 tests/xsh/stdlib/bytes_views.xsh	2	a parameter without a type	slicing
 tests/xsh/stdlib/cli.xsh	5	`if let`	`match`	an empty `{}`	this `ms` number literal	this record or map literal
@@ -918,10 +918,10 @@ tests/xsh/stdlib/cli_gnu.xsh	4	`match`	`run`	an empty `{}`	this record or map li
 tests/xsh/stdlib/codec-file-context.xsh	5	`defer`	`match`	`try`	the `as` operator	the `|>` operator
 tests/xsh/stdlib/codec-sequences.xsh	2	`match`	the `|>` operator
 tests/xsh/stdlib/codec-table.xsh	1	`match`
-tests/xsh/stdlib/codec-typed.xsh	6	ERR parse.expected-token	`match`	an enum with a backing type	generic types	this float literal	validated types
+tests/xsh/stdlib/codec-typed.xsh	5	ERR parse.expected-token	`match`	an enum with a backing type	generic types	validated types
 tests/xsh/stdlib/codec.xsh	1	`match`
 tests/xsh/stdlib/compression.xsh	1	an empty `{}`
-tests/xsh/stdlib/config-codecs.xsh	1	this float literal
+tests/xsh/stdlib/config-codecs.xsh	20	ERR check.type-mismatch	ERR check.unresolved-name	`ini.decode`	`json.decode`	`json.encode`	`json.get`	`test.error_kind`	`test.temp_path` with named arguments	`toml.decode`	`toml.encode`	`toml.read`	`toml.write`	`yaml.decode`	`yaml.encode`	`yaml.read`	`yaml.write`	a list starting with `null` without a declared type	a record field of this type	an empty list without a declared type	this type
 tests/xsh/stdlib/cpu.xsh	1	`cpu.count`
 tests/xsh/stdlib/crypto.xsh	1	slicing
 tests/xsh/stdlib/diff.xsh	2	`diff.unified` with named arguments	`test.temp_dir` with named arguments
@@ -949,7 +949,7 @@ tests/xsh/stdlib/group.xsh	1	`run`
 tests/xsh/stdlib/hash.xsh	1	`match`
 tests/xsh/stdlib/ini.xsh	2	an empty `{}`	this record or map literal
 tests/xsh/stdlib/io.xsh	1	`run`
-tests/xsh/stdlib/json.xsh	5	`match`	an empty `{}`	the `|>` operator	this float literal	this record or map literal
+tests/xsh/stdlib/json.xsh	4	`match`	an empty `{}`	the `|>` operator	this record or map literal
 tests/xsh/stdlib/linux.xsh	11	`match`	`spawn`	`wait`	statement modifiers	the `as` operator	the `|>` operator	this `GiB` number literal	this `MiB` number literal	this `is` pattern	this `ms` number literal	this record or map literal
 tests/xsh/stdlib/linux_block_control.xsh	3	`match`	slicing	this `is` pattern
 tests/xsh/stdlib/linux_capabilities.xsh	5	`collect`	`if let`	a block after a field	comprehensions	this `is` pattern
@@ -966,7 +966,7 @@ tests/xsh/stdlib/linux_storage.xsh	4	`match`	a parameter without a type	an empty
 tests/xsh/stdlib/locale.xsh	5	ERR check.redundant-parens	`system.locale_numeric_info`	`system.locale_time_info`	`system.uname`	`test.error_kind`
 tests/xsh/stdlib/map.xsh	11	`collect`	`error` declarations	`if let`	`match`	a parameter without a type	a target-typed variant with a payload	an empty `{}`	assignment to this target	comprehensions	this `for` binding	this record or map literal
 tests/xsh/stdlib/method_effects.xsh	0
-tests/xsh/stdlib/methods.xsh	7	`error` declarations	`if let`	`run`	assignment to this target	the `as` operator	this float literal	this record or map literal
+tests/xsh/stdlib/methods.xsh	6	`error` declarations	`if let`	`run`	assignment to this target	the `as` operator	this record or map literal
 tests/xsh/stdlib/mime.xsh	1	`if let`
 tests/xsh/stdlib/module.xsh	9	`$` in a display string	`cd`	`env`	`match`	`run`	a module type	this `for` binding	this record or map literal	validated types
 tests/xsh/stdlib/net.xsh	8	`match`	`within`	comprehensions	redirections and pipelines	the `as` operator	this `ms` number literal	this `s` number literal	this record or map literal
@@ -997,18 +997,18 @@ tests/xsh/stdlib/remove_default.xsh	2	`run`	this `is` pattern
 tests/xsh/stdlib/set.xsh	3	`set.empty`	`set.from`	this type
 tests/xsh/stdlib/shlex.xsh	3	`shlex.join`	`shlex.quote`	an empty list without a declared type
 tests/xsh/stdlib/source_locks.xsh	9	ERR parse.expected-token	`defer`	`if let`	`match`	`when` clauses	statement modifiers	this `@` expression	this `is` pattern	this `rx"` string literal
-tests/xsh/stdlib/sqlite.xsh	7	`cd`	`with`	`within`	the `|>` operator	this `is` pattern	this `ms` number literal	this float literal
+tests/xsh/stdlib/sqlite.xsh	6	`cd`	`with`	`within`	the `|>` operator	this `is` pattern	this `ms` number literal
 tests/xsh/stdlib/stage-engine-oracles.xsh	3	comprehensions	the `|>` operator	this record or map literal
 tests/xsh/stdlib/stage-result-contracts.xsh	1	this record or map literal
 tests/xsh/stdlib/streams.xsh	9	`$` in a display string	`cd`	`collect`	`run`	an empty `{}`	comprehensions	redirections and pipelines	the `|>` operator	this record or map literal
 tests/xsh/stdlib/system.xsh	6	`system.execution_units`	`system.hostname`	`system.memory`	`system.os_release`	`system.uname`	an `and` or `or` assertion
-tests/xsh/stdlib/template.xsh	3	`collect`	`match`	this float literal
+tests/xsh/stdlib/template.xsh	3	`collect`	`match`	an empty `{}`
 tests/xsh/stdlib/test.xsh	1	this record or map literal
 tests/xsh/stdlib/test_expect.xsh	2	`match`	`try`
-tests/xsh/stdlib/text.xsh	2	this float literal	this record or map literal
+tests/xsh/stdlib/text.xsh	1	this record or map literal
 tests/xsh/stdlib/time.xsh	3	this `is` pattern	this `ms` number literal	this `s` number literal
-tests/xsh/stdlib/time_boottime.xsh	3	the `as` operator	this `ms` number literal	this float literal
-tests/xsh/stdlib/tty_prims.xsh	10	`defer`	`else if` in an expression	`if let`	`match`	a block after a field	assignment to this target	comprehensions	this `is` pattern	this float literal	this record or map literal
+tests/xsh/stdlib/time_boottime.xsh	2	the `as` operator	this `ms` number literal
+tests/xsh/stdlib/tty_prims.xsh	9	`defer`	`else if` in an expression	`if let`	`match`	a block after a field	assignment to this target	comprehensions	this `is` pattern	this record or map literal
 tests/xsh/stdlib/tui.xsh	1	`run`
 tests/xsh/stdlib/unix.xsh	4	`match`	`spawn`	this `ms` number literal	this `s` number literal
 tests/xsh/stdlib/unix_daemon.xsh	3	`test.expect` with Path arguments	`test.temp_dir`	`test.temp_path` with named arguments
@@ -1040,7 +1040,7 @@ tests/xsh/tooling-trace.xsh	3	`run`	the `as` operator	the `|>` operator
 tests/xsh/try-capture.xsh	1	this record or map literal
 tests/xsh/try-run.xsh	4	`if let`	`match`	`run`	`try`
 tests/xsh/typed-callable-verifier.xsh	5	`defer`	a parameter without a type	an empty `{}`	argument spreads	callable types
-tests/xsh/typed-callables.xsh	20	ERR parse.expected-terminator	`cd` scopes	`error` declarations	`if let`	`loop`	`match`	`try`	`within`	a parameter without a type	a target-typed variant with a payload	an empty `{}`	argument spreads	assignment to this target	callable types	interpolation width specs	the `|>` operator	this `@` expression	this `is` pattern	this float literal	this record or map literal
+tests/xsh/typed-callables.xsh	19	ERR parse.expected-terminator	`cd` scopes	`error` declarations	`if let`	`loop`	`match`	`try`	`within`	a parameter without a type	a target-typed variant with a payload	an empty `{}`	argument spreads	assignment to this target	callable types	interpolation width specs	the `|>` operator	this `@` expression	this `is` pattern	this record or map literal
 tests/xsh/typed-causes.xsh	1	this record or map literal
 tests/xsh/typed-map-keys.xsh	6	an empty `{}`	assignment to this target	comprehensions	the `as` operator	this `ms` number literal	this record or map literal
 tests/xsh/typed-scalar-route-oracles.xsh	1	destructuring
@@ -1051,11 +1051,11 @@ tests/xsh/typing-generic-comprehensions.xsh	2	`test.run_xsh` with these argument
 tests/xsh/typing-higher-order-contracts.xsh	1	`test.run_xsh` with these arguments
 tests/xsh/typing-imported-pure.xsh	2	`test.run_xsh` with these arguments	`test.temp_dir` with named arguments
 tests/xsh/uint-mutation.xsh	3	assignment to this target	destructuring	this record or map literal
-tests/xsh/union-types.xsh	11	`if let`	`match`	`run`	`when` clauses	an enum variant with a payload	an enum with a backing type	assignment to this target	comprehensions	statement modifiers	this `is` pattern	this float literal
+tests/xsh/union-types.xsh	10	`if let`	`match`	`run`	`when` clauses	an enum variant with a payload	an enum with a backing type	assignment to this target	comprehensions	statement modifiers	this `is` pattern
 tests/xsh/unix-spawn-ownership.xsh	5	`system.uname`	`test.expect` with Path arguments	`test.expect` with `env:`	`test.temp_dir` with named arguments	this method
 tests/xsh/value-blocks.xsh	6	`match`	`retry`	an enum variant with a payload	destructuring	the `|>` operator	this record or map literal
 tests/xsh/value-pipeline-holes.xsh	4	an empty `{}`	destructuring	the `|>` operator	this record or map literal
-tests/xsh/verifier-corpus-witnesses.xsh	18	ERR parse.expected-terminator	`if let`	`match`	`retry`	`run`	`try`	`when` clauses	an empty `{}`	assignment to this target	callable types	the `|>` operator	this `@` expression	this `is` pattern	this `ms` number literal	this `s` number literal	this float literal	this record or map literal	validated types
+tests/xsh/verifier-corpus-witnesses.xsh	17	ERR parse.expected-terminator	`if let`	`match`	`retry`	`run`	`try`	`when` clauses	an empty `{}`	assignment to this target	callable types	the `|>` operator	this `@` expression	this `is` pattern	this `ms` number literal	this `s` number literal	this record or map literal	validated types
 tests/xsh/wait-until.xsh	11	`defer`	`match`	`retry`	`run`	`try`	`wait`	`when` clauses	statement modifiers	this `is` pattern	this `ms` number literal	this `s` number literal
 tests/xsh/wire-enums.xsh	1	this record or map literal
 tests/xsh/with-resource.xsh	13	ERR parse.expected-terminator	`defer`	`if let`	`match`	`run`	`try`	`with`	a parameter without a type	statement modifiers	the `|>` operator	this `is` pattern	this `with` binding	this record or map literal

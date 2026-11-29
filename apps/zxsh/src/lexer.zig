@@ -11,7 +11,6 @@ pub const Tag = enum {
     semicolon,
     ident,
     int,
-    /// A number form zxsh does not support yet: floats, durations, sizes.
     number_other,
     string,
     /// `f"..."`; the parser splits its parts.
@@ -150,6 +149,7 @@ pub const Lexer = struct {
             } else if (std.ascii.isAlphabetic(b)) {
                 other = true;
                 self.pos += 1;
+                if ((b == 'e' or b == 'E') and (self.peekByte(0) == '+' or self.peekByte(0) == '-')) self.pos += 1;
             } else break;
         }
         return if (other) .number_other else .int;

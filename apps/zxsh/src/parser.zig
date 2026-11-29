@@ -1551,7 +1551,16 @@ const Parser = struct {
             },
             .lbracket => return self.parseList(),
             .lbrace => return self.parseRecord(),
-            .number_other => return self.unsupportedLiteral(t.span),
+            .number_other => {
+                const literal = self.text(t.span);
+                if (std.mem.indexOfAny(u8, literal, ".eE") != null) {
+                    if (std.mem.indexOfScalar(u8, literal, '_') != null) return self.unsupportedLiteral(t.span);
+                    const value = std.fmt.parseFloat(f64, literal) catch return self.unsupportedLiteral(t.span);
+                    self.advance();
+                    return self.newExpr(t.span, .{ .float = value });
+                }
+                return self.unsupportedLiteral(t.span);
+            },
             .dollar => return self.unsupported(t.span, "this `$` expression"),
             .at => return self.unsupported(t.span, "this `@` expression"),
             else => return self.expectedExpression(),

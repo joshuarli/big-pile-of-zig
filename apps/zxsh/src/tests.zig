@@ -99,6 +99,20 @@ test "a lowered program verifies" {
     try testing.expectEqual(verify.Result.ok, try verify.verify(arena, p));
 }
 
+test "the verifier rejects a float constant with an invalid pool index or destination" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "let value = 1.5\nlet number = 1\n");
+    var bad_index = try Mutable.init(arena, p);
+    bad_index.code[bad_index.find(0, .const_float)].b = @intCast(p.ints.len);
+    try expectRejected(arena, bad_index.program(), "bad const_float");
+    var bad_type = try Mutable.init(arena, p);
+    const int_slot = bad_type.code[bad_type.find(0, .const_int)].a;
+    bad_type.code[bad_type.find(0, .const_float)].a = int_slot;
+    try expectRejected(arena, bad_type.program(), "bad const_float");
+}
+
 test "the verifier rejects a path interpolation with a non-string operand" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -206,7 +220,7 @@ test "the verifier rejects malformed indexed programs before execution" {
     {
         var m = try Mutable.init(arena, p);
         m.code[m.find(1, .add)].b = m.functions[1].slots.len;
-        try expectRejected(arena, m.program(), "arithmetic on non-Int slots");
+        try expectRejected(arena, m.program(), "arithmetic on incompatible slots");
     }
     {
         var m = try Mutable.init(arena, p);
@@ -358,7 +372,7 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
     const cases = [_][]const u8{
         "pure f(...items: List[Int]) -> Int { 1 }\nlet values = [1, 2]\nprint f(@values)\n",
         "let m = {\"a\": 1}\n",
-        "let xs = [1.5]\n",
+        "let xs = [1ticks]\n",
         "let xs = [1, 2]\nlet r = xs.get(0)\n",
         "match 1 {\n}\n",
         "let g = g\"*.txt\"\n",
@@ -366,7 +380,7 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
         "proc f(rel: RelPath) {\n}\n",
         "run.text ls\n",
         "print @args\n",
-        "let x = 1.5\n",
+        "let x = 2ms\n",
         "let v = Err(1)\n",
         "proc choose(bad: Bool) { if bad { fail \"bad\" }; 7 }\nprint ${choose(false)?}\n",
     };
@@ -425,7 +439,7 @@ test "an unsupported literal, sigil or operator is named by its form" {
         .{ .source = "let e = e\"x\"\n", .message = "this `e\"` string literal is not supported by zxsh yet" },
         .{ .source = "let s = rx\"\"\"a\"\"\"\n", .message = "this `rx\"\"\"` string literal is not supported by zxsh yet" },
         .{ .source = "let d = 5ms\n", .message = "this `ms` number literal is not supported by zxsh yet" },
-        .{ .source = "let x = 1.5\n", .message = "this float literal is not supported by zxsh yet" },
+        .{ .source = "let x = 1ticks\n", .message = "this `ticks` number literal is not supported by zxsh yet" },
         .{ .source = "let a = @args\n", .message = "this `@` expression is not supported by zxsh yet" },
         .{ .source = "proc f() [env, error] { let a = env.PATH.pop() }\n", .message = "`env.PATH` is not supported by zxsh yet" },
         .{ .source = "let a = 1\nlet b = a as Int\n", .message = "the `as` operator is not supported by zxsh yet" },

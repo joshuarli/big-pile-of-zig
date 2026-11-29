@@ -272,6 +272,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
                 if (desc != .enumeration or p.ints[inst.b] < 0 or p.ints[inst.b] >= desc.enumeration.variants.len) return "bad const_int";
             }
         },
+        .const_float => if (!s.is(inst.a, .float) or inst.b >= p.ints.len) return "bad const_float",
         .const_str => if (!(s.is(inst.a, .str) or s.is(inst.a, .bytes) or s.is(inst.a, .path)) or inst.b >= p.strings.len) return "bad const_str",
         .path_interpolate => {
             if (!s.is(inst.a, .path)) return "bad path interpolation destination";
@@ -299,9 +300,11 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
             if (!captured(p, f, inst.a)) return "a function accesses a global it does not capture";
         },
         .add, .sub, .mul, .div, .rem => {
-            if (!s.is(inst.a, .int) or !s.is(inst.b, .int) or !s.is(inst.c, .int)) return "arithmetic on non-Int slots";
+            const t = s.typeOf(inst.a) orelse return "bad arithmetic destination";
+            if ((t != .int and (t != .float or inst.op == .rem)) or !s.is(inst.b, t) or !s.is(inst.c, t)) return "arithmetic on incompatible slots";
         },
-        .neg, .inc => if (!s.is(inst.a, .int) or !s.is(inst.b, .int)) return "bad Int unary operand",
+        .neg => if (!(s.is(inst.a, .int) and s.is(inst.b, .int)) and !(s.is(inst.a, .float) and s.is(inst.b, .float))) return "bad numeric unary operand",
+        .inc => if (!s.is(inst.a, .int) or !s.is(inst.b, .int)) return "bad Int unary operand",
         .concat => if (!s.is(inst.a, .str) or !s.is(inst.b, .str) or !s.is(inst.c, .str)) return "concat on non-Str slots",
         .not => if (!s.is(inst.a, .bool) or !s.is(inst.b, .bool)) return "not on a non-Bool slot",
         .eq, .ne => {
@@ -309,7 +312,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
         },
         .lt, .le, .gt, .ge => {
             const t = s.typeOf(inst.b) orelse return "bad ordering operand";
-            if (!s.is(inst.a, .bool) or (t != .int and t != .str) or !s.is(inst.c, t)) return "bad ordering operands";
+            if (!s.is(inst.a, .bool) or (t != .int and t != .float and t != .str) or !s.is(inst.c, t)) return "bad ordering operands";
         },
         .display => if (!s.is(inst.a, .str) or !s.scalar(inst.b)) return "bad display",
         .jump => if (inst.a >= f.code.len) return "jump target out of bounds",
@@ -485,7 +488,7 @@ fn captured(p: ir.Program, f: ir.Function, g: u32) bool {
 /// operand lists come from the extra pool.
 fn reads(p: ir.Program, inst: ir.Inst, buffer: *[8]u32) []const u32 {
     return switch (inst.op) {
-        .const_int, .const_str, .const_bool, .load_global, .jump, .type_error, .const_null, .cli_value, .cli_present, .resource_leave => &.{},
+        .const_int, .const_float, .const_str, .const_bool, .load_global, .jump, .type_error, .const_null, .cli_value, .cli_present, .resource_leave => &.{},
         .resource_enter => blk: {
             buffer[0] = inst.a;
             break :blk buffer[0..1];
@@ -597,7 +600,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[8]u32) []const u32 {
 
 fn writes(inst: ir.Inst) ?u32 {
     return switch (inst.op) {
-        .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .result_ok, .result_fail, .result_unwrap, .result_value, .const_int, .const_str, .const_bool, .copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .eq, .ne, .lt, .le, .gt, .ge, .display, .path_interpolate, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .list_len, .list_get, .inc, .list_get_try, .list_new, .list_tail, .cli_value, .cli_present, .list_concat, .env_int, .list_index, .const_null, .is_null, .is_result_fail, .unwrap, .record_new, .field_get, .is_type, .contains, .test_script => inst.a,
+        .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .result_ok, .result_fail, .result_unwrap, .result_value, .const_int, .const_float, .const_str, .const_bool, .copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .eq, .ne, .lt, .le, .gt, .ge, .display, .path_interpolate, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .list_len, .list_get, .inc, .list_get_try, .list_new, .list_tail, .cli_value, .cli_present, .list_concat, .env_int, .list_index, .const_null, .is_null, .is_result_fail, .unwrap, .record_new, .field_get, .is_type, .contains, .test_script => inst.a,
         .call => if (inst.a == ir.none) null else inst.a,
         else => null,
     };

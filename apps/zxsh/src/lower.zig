@@ -162,6 +162,7 @@ const Lowerer = struct {
                 const value = self.facts.cli_constants.get(item.id).?;
                 out.* = switch (value) {
                     .int => |n| try std.fmt.allocPrint(self.arena, "{d}", .{n}),
+                    .float => |n| try std.fmt.allocPrint(self.arena, "{d}", .{n}),
                     .boolean => |b| if (b) "true" else "false",
                     .str, .path => |s| s,
                     .enum_value => unreachable,
@@ -174,6 +175,7 @@ const Lowerer = struct {
         if (expression.kind == .path) return expression.kind.path;
         if (self.facts.cli_constants.get(expression.id)) |value| return switch (value) {
             .int => |n| try std.fmt.allocPrint(self.arena, "{d}", .{n}),
+            .float => |n| try std.fmt.allocPrint(self.arena, "{d}", .{n}),
             .boolean => |b| if (b) "true" else "false",
             .str => |s| if (ty == .path) s else try self.cliString(s),
             .path => |s| s,
@@ -512,6 +514,12 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .const_int, .a = slot, .b = @intCast(self.ints.items.len - 1) });
                     break :blk slot;
                 },
+                .float => |v| blk: {
+                    const slot = try self.temp(.float);
+                    try self.ints.append(self.arena, @bitCast(v));
+                    try self.emit(.{ .op = .const_float, .a = slot, .b = @intCast(self.ints.items.len - 1) });
+                    break :blk slot;
+                },
                 .boolean => |v| blk: {
                     const slot = try self.temp(.bool);
                     try self.emit(.{ .op = .const_bool, .a = slot, .b = @intFromBool(v) });
@@ -797,6 +805,12 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .const_int, .a = slot, .b = @intCast(self.ints.items.len - 1) });
                 return slot;
             },
+            .float => |v| {
+                const slot = try self.temp(.float);
+                try self.ints.append(self.arena, @bitCast(v));
+                try self.emit(.{ .op = .const_float, .a = slot, .b = @intCast(self.ints.items.len - 1) });
+                return slot;
+            },
             .string => |bytes| return if (self.typeOf(e) == .path) self.constPath(bytes) else self.constStr(bytes),
             .path => |bytes| return self.constPath(bytes),
             .bytes => |bytes| {
@@ -879,7 +893,7 @@ const Lowerer = struct {
                 const operand = try self.expr(u.operand);
                 switch (u.op) {
                     .neg => {
-                        const slot = try self.temp(.int);
+                        const slot = try self.temp(self.typeOf(e));
                         try self.emit(.{ .op = .neg, .a = slot, .b = operand, .span = try self.span(e.span) });
                         return slot;
                     },
