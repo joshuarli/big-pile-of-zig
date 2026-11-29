@@ -285,7 +285,7 @@ Progress is recorded in `apps/zxsh/compat/progress/`, never in prose:
 | File | Holds |
 | --- | --- |
 | `passing.txt` | Every native test id that matches its recorded macOS outcome |
-| `frontier.tsv` | Per native test file, the distinct constructs `zxsht check` refuses on that file and its module closure: each `zxsh.unsupported` label, and `ERR <code>` for any other error |
+| `frontier.tsv` | Per native test file, the distinct constructs `zxsht check` refuses on that file and its module closure: each `zxsh.unsupported` label, and `ERR <code>` for any other error; `test: ` prefixes labels from failed test reports in check-clean files |
 | `Z<n>.closing.txt` | A milestone's closing set (see [Closing sets](#closing-sets)) |
 
 `./zig build zxsh-progress` builds `zxsh` and `zxsht` and runs both checks
@@ -304,6 +304,10 @@ that checked clean and no longer does; fix the regression instead. A file
 can legitimately gain gaps when a construct that hid later ones becomes
 supported; the update prints each such file, and the commit body lists
 them with the construct that unmasked them. Never edit these files by hand.
+
+For check-clean files, the frontier also runs tests and prefixes each failed
+test report label with `test: `. A failure without a diagnostic has the label
+`test: FAIL without a diagnostic`. The check-clean guard uses check labels only.
 
 The frontier is a lower bound. After a refusal, the parser skips the rest
 of that statement, so a statement shows only its first refused construct;
@@ -553,8 +557,8 @@ the plan.
 
 Each frontier label in a Z2 closing-set file belongs to one ticket, and a
 parent ticket's acceptance includes that no closing-set file still has a
-label it owns. A label not listed goes to the ticket whose scope covers it,
-added here in the commit that first meets it, or to BPOZ-126 when none does.
+label it owns. A `test: X` label has the same owner as `X`. A label not
+listed goes to the ticket whose scope covers it, added here in the commit that first meets it, or to BPOZ-126 when none does.
 
 | Owner | Frontier labels |
 | --- | --- |

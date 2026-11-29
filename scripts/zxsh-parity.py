@@ -87,6 +87,7 @@ FRONTIER = PROGRESS / 'frontier.tsv'
 PASSING = PROGRESS / 'passing.txt'
 # How long `zxsht check` may take on one native file and its closure.
 CHECK_TIMEOUT = 60.0
+TEST_TIMEOUT = 60.0
 UNSUPPORTED_SUFFIX = ' is not supported by zxsh yet'
 SCRATCH = ROOT / '.work' / 'tmp' / 'zxsh-parity'
 XSH_REPO = Path(os.environ.get('XSH_REPO', Path.home() / 'repos' / 'laputa-systems' / 'xsh'))
@@ -943,10 +944,8 @@ def closing_report(recorded: dict[str, dict[str, str]], as_recorded: set[str], m
     return complete
 
 
-def gaps(tool: Path, tree: 'TargetTree', path: str, workdir: Path) -> list[str]:
-    """The distinct constructs `zxsht check` refuses in one native file and
-    the modules it reaches: each zxsh.unsupported label, and the code of any
-    other error, which marks syntax or checks zxsh does not recognize yet."""
+def gaps(tool: Path, tree: 'TargetTree', path: str, workdir: Path) -> tuple[list[str], list[str], bool]:
+    """Collect check labels and, for a check-clean file, failed test labels."""
     shutil.rmtree(workdir, ignore_errors=True)
     for rel, data in {**tree.closure(path), path: tree.read(path)}.items():
         (workdir / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -956,9 +955,9 @@ def gaps(tool: Path, tree: 'TargetTree', path: str, workdir: Path) -> list[str]:
         result = subprocess.run([str(tool), 'check', path], cwd=workdir, env=env, stdin=subprocess.DEVNULL,
                                 capture_output=True, timeout=CHECK_TIMEOUT)
     except subprocess.TimeoutExpired:
-        return ['CRASH timed out']
+        return ['CRASH timed out'], [], False
     if result.returncode < 0:
-        return [f'CRASH signal {-result.returncode}']
+        return [f'CRASH signal {-result.returncode}'], [], False
     kinds = set()
     for line in result.stderr.decode('utf-8', 'replace').splitlines():
         match = re.match(r'err\[([^\]]+)\]: (.*)', line)
@@ -968,7 +967,45 @@ def gaps(tool: Path, tree: 'TargetTree', path: str, workdir: Path) -> list[str]:
         kinds.add(message.removesuffix(UNSUPPORTED_SUFFIX) if code == 'zxsh.unsupported' else f'ERR {code}')
     if result.returncode != 0 and not kinds:
         kinds.add(f'CRASH exit {result.returncode} without a diagnostic')
-    return sorted(kinds)
+    if kinds:
+        return sorted(kinds), [], False
+    try:
+        result = subprocess.run([str(tool), 'test', path], cwd=workdir, env=env, stdin=subprocess.DEVNULL,
+                                capture_output=True, timeout=TEST_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        return [], ['CRASH timed out'], False
+    if result.returncode < 0:
+        return [], [f'CRASH signal {-result.returncode}'], False
+    test_kinds = set()
+    failed = False
+    diagnostic = False
+    failures = 0
+    passed = False
+    for line in result.stdout.decode('utf-8', 'replace').splitlines():
+        if line.startswith(path + '::') and re.search(r' \.\.\. (?:FAILED|ok|skipped:.*)$', line):
+            if failed and not diagnostic:
+                test_kinds.add('test: FAIL without a diagnostic')
+            failed = line.endswith(' ... FAILED')
+            failures += int(failed)
+            diagnostic = False
+        elif line.startswith('test result: '):
+            if failed and not diagnostic:
+                test_kinds.add('test: FAIL without a diagnostic')
+            failed = False
+            summary = re.fullmatch(r'test result: ok\. (\d+) passed; 0 failed; 0 skipped', line)
+            passed = result.returncode == 0 and summary is not None and int(summary.group(1)) > 0
+        elif failed:
+            match = re.match(r'err\[([^\]]+)\]: (.*)', line)
+            if match:
+                code, message = match.groups()
+                label = message.removesuffix(UNSUPPORTED_SUFFIX) if code == 'zxsh.unsupported' else f'ERR {code}'
+                test_kinds.add(f'test: {label}')
+                diagnostic = True
+    if failed and not diagnostic:
+        test_kinds.add('test: FAIL without a diagnostic')
+    if result.returncode != (1 if failures else 0):
+        test_kinds.add(f'CRASH unexpected exit {result.returncode}')
+    return [], sorted(test_kinds), passed
 
 
 def native_paths() -> list[str]:
@@ -982,30 +1019,34 @@ def frontier(tool: Path, target: str, run_dir: Path, update: bool, paths: list[s
     refused when a file that checked clean no longer does; files that gained
     gaps are printed so the commit can explain them."""
     tree = TargetTree.at(target)
-    now = {path: gaps(tool, tree, path, run_dir / 'check') for path in paths}
+    results = {path: gaps(tool, tree, path, run_dir / 'check') for path in paths}
+    checks = {path: result[0] for path, result in results.items()}
+    now = {path: sorted(set(result[0] + result[1])) for path, result in results.items()}
     before: dict[str, list[str]] = {}
     for line in read_lines(baseline_path):
         path, _, *kinds = line.split('\t')
         before[path] = kinds
     crashed = sorted(path for path, kinds in now.items() if any(k.startswith('CRASH') for k in kinds))
-    regressed_clean = sorted(path for path in now if before.get(path) == [] and now[path])
+    before_checks = {path: [k for k in kinds if not k.startswith('test: ')] for path, kinds in before.items()}
+    regressed_clean = sorted(path for path in checks if before_checks.get(path) == [] and checks[path])
     grew = sorted(path for path in now if path in before and len(now[path]) > len(before[path]))
     shrank = sorted(path for path in now if path in before and len(now[path]) < len(before[path]))
     for path in crashed:
-        print(f'zxsh-parity: frontier: zxsht check crashed on {path}: {now[path]}')
+        print(f'zxsh-parity: frontier: zxsht crashed on {path}: {now[path]}')
     for path in grew:
         added = sorted(set(now[path]) - set(before[path]))
         print(f'zxsh-parity: frontier: {path}: {len(before[path])} -> {len(now[path])} gaps; new: {added}')
     histogram: dict[int, int] = {}
     for kinds in now.values():
         histogram[min(len(kinds), 11)] = histogram.get(min(len(kinds), 11), 0) + 1
-    clean_before = sum(1 for kinds in before.values() if not kinds)
-    clean_now = sum(1 for kinds in now.values() if not kinds)
+    clean_before = sum(1 for kinds in before_checks.values() if not kinds)
+    clean_now = sum(1 for kinds in checks.values() if not kinds)
     print(f'zxsh-parity: frontier: {len(paths)} native files; files by gap count (11 means 11 or more): '
           + ', '.join(f'{k}: {v}' for k, v in sorted(histogram.items())))
     print(f'zxsh-parity: frontier: {clean_now} check clean (baseline {clean_before}); '
           f'{sum(len(k) for k in now.values())} gaps in total (baseline {sum(len(k) for k in before.values())}); '
           f'{len(shrank)} files fewer, {len(grew)} files more')
+    print(f'zxsh-parity: frontier: {sum(result[2] for result in results.values())} files with all tests passed')
     if crashed or regressed_clean:
         for path in regressed_clean:
             print(f'zxsh-parity: frontier: {path} checked clean in the baseline and now refuses {now[path]}')
@@ -1182,6 +1223,19 @@ def ratchet_controls(target: str, directory: Path) -> tuple[int, int]:
         'clean-first': fake(directory, 'clean-first', clean_first + one),
         'crash': fake(directory, 'check-crash', 'kill -SEGV $$\n'),
         'silent-failure': fake(directory, 'silent', 'exit 1\n'),
+        'test-gap': fake(directory, 'test-gap',
+                         'if [ "$1" = check ]; then exit 0; fi\n'
+                         'echo "$2::one ... FAILED"\n'
+                         'echo "err[zxsh.unsupported]: \\`a\\` is not supported by zxsh yet"\n'
+                         'echo "$2::two ... ok"\n'
+                         'echo "err[ignored]: ignored"\n'
+                         'echo "test result: FAILED. 1 passed; 1 failed; 0 skipped"; exit 1\n'),
+        'test-silent': fake(directory, 'test-silent',
+                            'if [ "$1" = check ]; then exit 0; fi\n'
+                            'echo "$2::one ... FAILED"\n'
+                            'echo "$2::two ... FAILED"\n'
+                            'echo "err[check.type-mismatch]: mismatch"\n'
+                            'echo "test result: FAILED. 0 passed; 2 failed; 0 skipped"; exit 1\n'),
     }
     def baseline(name: str, rows: dict[str, list[str]]) -> Path:
         path = directory / f'{name}.tsv'
@@ -1210,6 +1264,11 @@ def ratchet_controls(target: str, directory: Path) -> tuple[int, int]:
         'frontier-crash': (run('crash', {first: a, second: a}, update=True), 1),
         'frontier-silent-failure': (run('silent-failure', {first: a, second: a}, update=True), 1),
         'frontier-file-missing': (run('one', {first: a}), 1),
+        'frontier-test-gap': (run('test-gap', {first: ['test: `a`'], second: ['test: `a`']}), 0),
+        'frontier-test-silent': (run('test-silent', {first: ['test: ERR check.type-mismatch', 'test: FAIL without a diagnostic'],
+                                                    second: ['test: ERR check.type-mismatch', 'test: FAIL without a diagnostic']}), 0),
+        'frontier-test-gain-recorded': (run('test-gap', {first: [], second: []}, update=True), 0),
+        'frontier-test-clean-regression': (run('one', {first: ['test: `a`'], second: a}, update=True), 1),
     }
     passing = directory / 'passing.txt'
     passing.write_text(f'{first}::t1\n{first}::t2\n', encoding='utf-8')
