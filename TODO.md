@@ -1,7 +1,16 @@
 Prefix: BPOZ
-Next: 140
+Next: 141
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
+
+### BPOZ-140 · P1 · zxsh wrongly rejects nested scripts Rust accepts (test: ERR labels, round 2)
+
+- **Area:** XSH campaign Z2
+- **Where:** apps/zxsh/src/check.zig, types.zig; the `test: ERR` rows in apps/zxsh/compat/progress/frontier.tsv
+- **Problem:** A `test: ERR <code>` frontier label means a native test failed and zxsh's output carried a check diagnostic. Since BPOZ-128 closed, these rose from 4 to 17 frontier lines; 11 Z2 closing-set files carry `test: ERR check.type-mismatch` and others carry check.display-conversion, check.infer-return, check.membership-type and check.operator-type. At least one is a wrong answer, not a gap: `type Input = {x: Str?}` then `let present: Input = {x: "hi"}` then `print (present.x ?? "none")` prints `hi` in Rust at the target and exits 2 in zxsh with `check.type-mismatch: expected {x: Str?}, found {x: Str}` (from tests/xsh/full-inference-equality.xsh:6). The script sweep cannot see these because they live inside test.run_xsh sources.
+- **Recommendation:** For each `test: ERR` label in a Z2 closing-set file, extract the nested source, run it under the target xsh and zxsh, and classify: zxsh diagnoses what Rust accepts (fix it to match Rust, with a paired case), zxsh's diagnostic differs from Rust's (match code and message), or Rust also rejects (the label is a secondary symptom of a refusal; record it). Fix the record-literal case first: a record literal checked against a declared record type must accept a field whose type is assignable to the declared field type. Accept when no closing-set file has a `test: ERR` label whose nested source Rust accepts, with ratchet 0 lost.
+- **Fix with:** reference-parity
+- **Effort:** M
 
 ### BPOZ-11 · P2 · Native crypto technical qualification complete; owner production sign-off pending
 

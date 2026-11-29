@@ -559,6 +559,7 @@ the plan.
 | BPOZ-133 `test.temp_dir` named arguments | `tests/xsh/operand-order-collections.xsh`, moved to Z3 before work began | BPOZ-108 | BPOZ-130 |
 | BPOZ-134 Str methods | `tests/xsh/lowered-scanners.xsh` | BPOZ-108 | BPOZ-130 |
 | BPOZ-135 the later parameter inference increments, one slice each | the closing-set file each increment's rule pick names | BPOZ-111 | BPOZ-132 |
+| BPOZ-140 nested scripts zxsh wrongly rejects, round 2 | the `test: ERR` labels on Z2 closing-set files | — | BPOZ-138 |
 | BPOZ-138 a bound on type depth | the witnesses in the ticket | BPOZ-111 | BPOZ-132 |
 | BPOZ-137 `Str.replace`, then the file's unmasked test labels | `tests/xsh/full-inference-recursive-components.xsh` | BPOZ-108, BPOZ-111 | BPOZ-138 |
 
@@ -575,7 +576,7 @@ the plan.
 Each frontier label in a Z2 closing-set file belongs to one ticket, and a
 parent ticket's acceptance includes that no closing-set file still has a
 label it owns. A `test: X` label has the same owner as `X`, except that
-BPOZ-128 owns every `test: ERR` label. A label not listed goes to the
+BPOZ-140 owns every `test: ERR` label (BPOZ-128 held them until it closed). A label not listed goes to the
 ticket whose scope covers it, added here in the commit that first meets
 it, or to BPOZ-126 when none does.
 
@@ -593,7 +594,7 @@ it, or to BPOZ-126 when none does.
 | BPOZ-125 | `stream`, `yield`, `@` after `yield` |
 | BPOZ-121 | this float literal, this `<suffix>` number literal, this `f"""` string literal, this `rx"` string literal, this `@` expression, this main argument spread |
 | BPOZ-122 | every `ERR parse.*` and `ERR check.*` label |
-| BPOZ-128 | every `test: ERR` label |
+| BPOZ-140 | every `test: ERR` label |
 | BPOZ-126 | this regex pattern, regex equality, this `$` expression, calling an indexed value, a function used as a value, every label no other row lists |
 
 Progress is measured by the [progress ratchet](#progress-ratchet). Passes
