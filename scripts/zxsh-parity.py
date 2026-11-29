@@ -78,6 +78,13 @@ ROOT = Path(__file__).resolve().parent.parent
 APP = ROOT / 'apps' / 'zxsh'
 PINS = APP / 'compat' / 'pins.json'
 SELECTION = APP / 'parity' / 'selection.tsv'
+# Committed progress baselines, rewritten only by --update-baseline.
+PROGRESS = APP / 'compat' / 'progress'
+FRONTIER = PROGRESS / 'frontier.tsv'
+PASSING = PROGRESS / 'passing.txt'
+# How long `zxsht check` may take on one native file and its closure.
+CHECK_TIMEOUT = 60.0
+UNSUPPORTED_SUFFIX = ' is not supported by zxsh yet'
 SCRATCH = ROOT / '.work' / 'tmp' / 'zxsh-parity'
 XSH_REPO = Path(os.environ.get('XSH_REPO', Path.home() / 'repos' / 'laputa-systems' / 'xsh'))
 # Per stream, enforced while the process runs.
@@ -775,7 +782,8 @@ TESTS = APP / 'compat' / 'inventory' / 'tests.tsv'
 NATIVE_TIMEOUT = 120.0
 
 
-def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[str]) -> int:
+def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[str], update: bool,
+           milestone: str | None) -> int:
     """Runs every native test file of the inventory through `zxsht test`
     and compares each test id's outcome with the outcome the reference
     recorded on macOS (tests.tsv). A file zxsh refuses as unsupported counts
@@ -791,6 +799,7 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
     tree = TargetTree.at(target)
     counts = {'files': len(paths), 'tests': 0, 'passed': 0, 'skipped': 0, 'unsupported': 0, 'differ': 0,
               'rejected': 0, 'missing': 0, 'extra': 0}
+    as_recorded: set[str] = set()
     for path in paths:
         expected = recorded[path]
         counts['tests'] += len(expected)
@@ -836,6 +845,7 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
                 verdicts[case_id] = 'extra'
         for verdict in verdicts.values():
             counts[verdict] += 1
+        as_recorded.update(case_id for case_id, verdict in verdicts.items() if verdict in ('passed', 'skipped'))
         bad = [v for v in verdicts.values() if v in ('differ', 'rejected', 'missing', 'extra')]
         outcome = Outcome('match' if not bad else 'differ',
                           [f'{case_id}: {verdict}' for case_id, verdict in sorted(verdicts.items())
@@ -848,8 +858,143 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
           f'{counts["files"]} files: {counts["passed"]} passed as recorded, {counts["skipped"]} skipped as recorded, '
           f'{counts["unsupported"]} in files refused as unsupported, {counts["differ"]} differ, {counts["rejected"]} '
           f'in rejected files, {counts["missing"]} missing, {counts["extra"]} extra')
+    disagreed = bool(counts['differ'] or counts['rejected'] or counts['missing'] or counts['extra'])
+    ratchet = passing_ratchet(as_recorded, paths, only, update and not disagreed)
+    closing = closing_report(recorded, as_recorded, milestone)
+    counts['ratchet'] = ratchet
     receipt.write(counts)
-    return 1 if counts['differ'] or counts['rejected'] or counts['missing'] or counts['extra'] else 0
+    return 1 if disagreed or ratchet != 'held' or not closing else 0
+
+
+def read_lines(path: Path) -> list[str]:
+    return [line for line in path.read_text(encoding='utf-8').splitlines() if line and not line.startswith('#')]
+
+
+def passing_ratchet(as_recorded: set[str], paths: list[str], only: list[str], update: bool,
+                    baseline_path: Path = PASSING) -> str:
+    """Fails when a test id that matched its recorded macOS outcome in the
+    committed baseline no longer does. --update-baseline records new ones,
+    and is refused on a partial run or when the run lost any."""
+    baseline = set(read_lines(baseline_path))
+    in_scope = {case_id for case_id in baseline if case_id.partition('::')[0] in set(paths)}
+    lost = sorted(in_scope - as_recorded)
+    gained = sorted(as_recorded - baseline)
+    for case_id in lost:
+        print(f'zxsh-parity: ratchet: {case_id} matched its recorded outcome in {baseline_path.name} '
+              f'and no longer does')
+    print(f'zxsh-parity: ratchet: {len(baseline)} ids in the baseline, {len(lost)} lost, {len(gained)} new')
+    if lost:
+        return 'lost'
+    if not update:
+        return 'held' if not gained else 'new'
+    if only:
+        die('--update-baseline needs a full native run, without --native-only')
+    baseline_path.write_text(f'# Native test ids that match their recorded macOS outcome. Written by\n'
+                       f'# `scripts/zxsh-parity.py --native ZXSHT --update-baseline`; never edit by hand.\n'
+                       + ''.join(f'{case_id}\n' for case_id in sorted(as_recorded)), encoding='utf-8')
+    print(f'zxsh-parity: ratchet: wrote {len(as_recorded)} ids to {baseline_path}')
+    return 'held'
+
+
+def closing_report(recorded: dict[str, dict[str, str]], as_recorded: set[str], milestone: str | None) -> bool:
+    """Prints each milestone closing set's progress. With a milestone named,
+    true only when every test id in its closing files matched."""
+    complete = True
+    for path in sorted(PROGRESS.glob('Z*.closing.txt')):
+        name = path.name.removesuffix('.closing.txt')
+        files = read_lines(path)
+        unknown = [f for f in files if f not in recorded]
+        if unknown:
+            die(f'{path.relative_to(ROOT)} names files with no recorded tests: {", ".join(unknown)}')
+        ids = [case_id for f in files for case_id in recorded[f]]
+        done = sum(1 for case_id in ids if case_id in as_recorded)
+        whole = sum(1 for f in files if all(case_id in as_recorded for case_id in recorded[f]))
+        print(f'zxsh-parity: {name} closing set: {done} of {len(ids)} tests and {whole} of {len(files)} files match')
+        if name == milestone and done != len(ids):
+            complete = False
+    if milestone is not None and not (PROGRESS / f'{milestone}.closing.txt').exists():
+        die(f'no closing set for {milestone} in {PROGRESS.relative_to(ROOT)}')
+    return complete
+
+
+def gaps(tool: Path, tree: 'TargetTree', path: str, workdir: Path) -> list[str]:
+    """The distinct constructs `zxsht check` refuses in one native file and
+    the modules it reaches: each zxsh.unsupported label, and the code of any
+    other error, which marks syntax or checks zxsh does not recognize yet."""
+    shutil.rmtree(workdir, ignore_errors=True)
+    for rel, data in {**tree.closure(path), path: tree.read(path)}.items():
+        (workdir / rel).parent.mkdir(parents=True, exist_ok=True)
+        (workdir / rel).write_bytes(data)
+    env = {'PATH': SYSTEM_PATH, 'HOME': str(workdir), 'TMPDIR': str(workdir), 'LANG': 'C.UTF-8', 'LC_ALL': 'C.UTF-8'}
+    try:
+        result = subprocess.run([str(tool), 'check', path], cwd=workdir, env=env, stdin=subprocess.DEVNULL,
+                                capture_output=True, timeout=CHECK_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        return ['CRASH timed out']
+    if result.returncode < 0:
+        return [f'CRASH signal {-result.returncode}']
+    kinds = set()
+    for line in result.stderr.decode('utf-8', 'replace').splitlines():
+        match = re.match(r'err\[([^\]]+)\]: (.*)', line)
+        if match is None:
+            continue
+        code, message = match.groups()
+        kinds.add(message.removesuffix(UNSUPPORTED_SUFFIX) if code == 'zxsh.unsupported' else f'ERR {code}')
+    if result.returncode != 0 and not kinds:
+        kinds.add(f'CRASH exit {result.returncode} without a diagnostic')
+    return sorted(kinds)
+
+
+def native_paths() -> list[str]:
+    return sorted({line.split('\t', 1)[0].partition('::')[0] for line in TESTS.read_text(encoding='utf-8').splitlines()[1:]})
+
+
+def frontier(tool: Path, target: str, run_dir: Path, update: bool, paths: list[str], baseline_path: Path = FRONTIER) -> int:
+    """The leading indicator: per native test file, the distinct constructs
+    zxsh still refuses. Fails when the run differs from the committed
+    baseline or check crashes. --update-baseline records the run, and is
+    refused when a file that checked clean no longer does; files that gained
+    gaps are printed so the commit can explain them."""
+    tree = TargetTree.at(target)
+    now = {path: gaps(tool, tree, path, run_dir / 'check') for path in paths}
+    before: dict[str, list[str]] = {}
+    for line in read_lines(baseline_path):
+        path, _, *kinds = line.split('\t')
+        before[path] = kinds
+    crashed = sorted(path for path, kinds in now.items() if any(k.startswith('CRASH') for k in kinds))
+    regressed_clean = sorted(path for path in now if before.get(path) == [] and now[path])
+    grew = sorted(path for path in now if path in before and len(now[path]) > len(before[path]))
+    shrank = sorted(path for path in now if path in before and len(now[path]) < len(before[path]))
+    for path in crashed:
+        print(f'zxsh-parity: frontier: zxsht check crashed on {path}: {now[path]}')
+    for path in grew:
+        added = sorted(set(now[path]) - set(before[path]))
+        print(f'zxsh-parity: frontier: {path}: {len(before[path])} -> {len(now[path])} gaps; new: {added}')
+    histogram: dict[int, int] = {}
+    for kinds in now.values():
+        histogram[min(len(kinds), 11)] = histogram.get(min(len(kinds), 11), 0) + 1
+    clean_before = sum(1 for kinds in before.values() if not kinds)
+    clean_now = sum(1 for kinds in now.values() if not kinds)
+    print(f'zxsh-parity: frontier: {len(paths)} native files; files by gap count (11 means 11 or more): '
+          + ', '.join(f'{k}: {v}' for k, v in sorted(histogram.items())))
+    print(f'zxsh-parity: frontier: {clean_now} check clean (baseline {clean_before}); '
+          f'{sum(len(k) for k in now.values())} gaps in total (baseline {sum(len(k) for k in before.values())}); '
+          f'{len(shrank)} files fewer, {len(grew)} files more')
+    if crashed or regressed_clean:
+        for path in regressed_clean:
+            print(f'zxsh-parity: frontier: {path} checked clean in the baseline and now refuses {now[path]}')
+        return 1
+    if update:
+        baseline_path.write_text('# Distinct constructs zxsh refuses per native test file: path, count, labels.\n'
+                            '# Written by `scripts/zxsh-parity.py --frontier ZXSHT --update-baseline`; never edit by hand.\n'
+                            + ''.join('\t'.join([path, str(len(kinds)), *kinds]) + '\n' for path, kinds in sorted(now.items())),
+                            encoding='utf-8')
+        print(f'zxsh-parity: frontier: wrote {baseline_path}')
+        return 0
+    if now != before:
+        print('zxsh-parity: frontier: the baseline does not match this run; record it with --update-baseline')
+        return 1
+    return 0
 
 
 def observe_tool(binary: Path, argv: list[str], case: Case, files: dict[str, bytes], workdir: Path, timeout: float) -> Observation:
@@ -984,12 +1129,79 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt) -> 
         print(f'{"ok  " if ok else "FAIL"} control {label}: {outcome.verdict}: {first}')
         if not ok:
             failures += 1
-    receipt.write({'controls': len(table), 'failed': failures})
+    ratchets, ratchet_failures = ratchet_controls(target, run_dir / 'ratchets')
+    failures += ratchet_failures
+    receipt.write({'controls': len(table) + ratchets, 'failed': failures})
     if failures:
         print(f'zxsh-parity: {failures} control(s) did not produce their expected verdict', file=sys.stderr)
         return 1
-    print(f'zxsh-parity: all {len(table)} controls produced their expected verdicts')
+    print(f'zxsh-parity: all {len(table) + ratchets} controls produced their expected verdicts')
     return 0
+
+
+def ratchet_controls(target: str, directory: Path) -> tuple[int, int]:
+    """The progress ratchets must fail on a lost pass, a file that stops
+    checking clean, a file that gains a gap and a crashing check, and must
+    refuse to record a loss."""
+    directory.mkdir(parents=True)
+    paths = native_paths()[:2]
+    first, second = paths
+    one = 'echo "err[zxsh.unsupported]: \\`a\\` is not supported by zxsh yet" >&2; exit 2\n'
+    two = 'echo "err[zxsh.unsupported]: \\`a\\` is not supported by zxsh yet" >&2\n' \
+          'echo "err[parse.expected-expression]: expected expression" >&2; exit 2\n'
+    clean_first = f'case "$2" in {first}) exit 0;; esac\n'
+    tools = {
+        'one': fake(directory, 'one', one),
+        'two': fake(directory, 'two', two),
+        'clean-first': fake(directory, 'clean-first', clean_first + one),
+        'crash': fake(directory, 'check-crash', 'kill -SEGV $$\n'),
+        'silent-failure': fake(directory, 'silent', 'exit 1\n'),
+    }
+    def baseline(name: str, rows: dict[str, list[str]]) -> Path:
+        path = directory / f'{name}.tsv'
+        path.write_text(''.join('\t'.join([p, str(len(k)), *k]) + '\n' for p, k in rows.items()), encoding='utf-8')
+        return path
+    def quietly(call):
+        stdout = sys.stdout
+        sys.stdout = open(os.devnull, 'w')
+        try:
+            return call()
+        finally:
+            sys.stdout.close()
+            sys.stdout = stdout
+    a = ['`a`']
+    run = lambda tool, rows, update=False: quietly(lambda: frontier(tools[tool], target, directory / 'work', update, paths,
+                                                                  baseline(tool, rows)))
+    # label: (outcome, expected)
+    table = {
+        'frontier-holds': (run('one', {first: a, second: a}), 0),
+        'frontier-progress-unrecorded': (run('clean-first', {first: a, second: a}), 1),
+        'frontier-progress-recorded': (run('clean-first', {first: a, second: a}, update=True), 0),
+        'frontier-clean-regression': (run('one', {first: [], second: a}), 1),
+        'frontier-clean-regression-not-recorded': (run('one', {first: [], second: a}, update=True), 1),
+        'frontier-gap-gained': (run('two', {first: a, second: a}), 1),
+        'frontier-gap-gained-recorded': (run('two', {first: a, second: a}, update=True), 0),
+        'frontier-crash': (run('crash', {first: a, second: a}, update=True), 1),
+        'frontier-silent-failure': (run('silent-failure', {first: a, second: a}, update=True), 1),
+        'frontier-file-missing': (run('one', {first: a}), 1),
+    }
+    passing = directory / 'passing.txt'
+    passing.write_text(f'{first}::t1\n{first}::t2\n', encoding='utf-8')
+    ratchet = lambda ids, update=False: quietly(lambda: passing_ratchet(ids, [first], [], update, passing))
+    table['passing-holds'] = (ratchet({f'{first}::t1', f'{first}::t2'}), 'held')
+    table['passing-new-unrecorded'] = (ratchet({f'{first}::t1', f'{first}::t2', f'{first}::t3'}), 'new')
+    table['passing-lost'] = (ratchet({f'{first}::t1'}), 'lost')
+    table['passing-lost-not-recorded'] = (ratchet({f'{first}::t1'}, update=True), 'lost')
+    kept = passing.read_text(encoding='utf-8')
+    failures = 0
+    for label, (outcome, expected) in table.items():
+        ok = outcome == expected
+        print(f'{"ok  " if ok else "FAIL"} control {label}: {outcome}')
+        failures += 0 if ok else 1
+    if kept != f'{first}::t1\n{first}::t2\n':
+        print('FAIL control passing-lost-not-recorded: the baseline was rewritten')
+        failures += 1
+    return len(table), failures
 
 
 def main() -> int:
@@ -1003,6 +1215,10 @@ def main() -> int:
     parser.add_argument('--sweep', action='store_true')
     parser.add_argument('--native', type=Path, metavar='ZXSHT', help='run native tests with this zxsht')
     parser.add_argument('--native-only', action='append', default=[], metavar='PREFIX')
+    parser.add_argument('--frontier', type=Path, metavar='ZXSHT', help='count what zxsht check refuses per native file')
+    parser.add_argument('--update-baseline', action='store_true',
+                        help='with --native or --frontier: record this run in apps/zxsh/compat/progress')
+    parser.add_argument('--milestone', metavar='NAME', help="with --native: fail unless NAME's closing set matches")
     parser.add_argument('--timeout', type=float, default=DEFAULT_TIMEOUT)
     parser.add_argument('--diagnostics', choices=('structure', 'exact'), default='structure')
     options = parser.parse_args()
@@ -1010,6 +1226,17 @@ def main() -> int:
     DIAGNOSTICS = options.diagnostics
     pins = load_pins()
     target = pins['target']
+    if options.update_baseline and options.native is None and options.frontier is None:
+        die('--update-baseline needs --native or --frontier')
+    if options.milestone is not None and options.native is None:
+        die('--milestone needs --native')
+    if options.frontier is not None:
+        SCRATCH.mkdir(parents=True, exist_ok=True)
+        run_dir = Path(tempfile.mkdtemp(prefix='run.', dir=SCRATCH))
+        try:
+            return frontier(options.frontier.resolve(), target, run_dir, options.update_baseline, native_paths())
+        finally:
+            shutil.rmtree(run_dir, ignore_errors=True)
     if options.reference is None:
         reference = reference_binary(target).resolve()
         provenance = {'revision': target, 'built': 'by this runner in .work/tmp/xsh-oracle, verification profile'}
@@ -1022,11 +1249,13 @@ def main() -> int:
     if options.native is not None:
         SCRATCH.mkdir(parents=True, exist_ok=True)
         tool = options.native.resolve()
+        if not (tool.parent / 'zxsh').is_file():
+            die(f'{tool} runs nested scripts with the zxsh beside it, and {tool.parent} has none')
         case_set = digest(TESTS) + (' restricted to ' + ','.join(options.native_only) if options.native_only else '')
         receipt = Receipt('native', target, reference, provenance, tool, case_set)
         run_dir = Path(tempfile.mkdtemp(prefix='run.', dir=SCRATCH))
         try:
-            return native(tool, target, run_dir, receipt, options.native_only)
+            return native(tool, target, run_dir, receipt, options.native_only, options.update_baseline, options.milestone)
         finally:
             shutil.rmtree(run_dir, ignore_errors=True)
     if not options.self_test and candidate is None:

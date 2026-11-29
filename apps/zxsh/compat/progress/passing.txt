@@ -1,0 +1,36 @@
+# Native test ids that match their recorded macOS outcome. Written by
+# `scripts/zxsh-parity.py --native ZXSHT --update-baseline`; never edit by hand.
+tests/xsh/frame-format-spans.xsh::test_formatted_runtime_error_uses_interpolation_span
+tests/xsh/full-inference-constructors.xsh::test_full_inference_conditional_constructor_rejects_incompatible_branches
+tests/xsh/full-inference-ground-captures.xsh::test_top_level_initializer_calls_a_later_function_that_reads_no_globals
+tests/xsh/full-inference-safety.xsh::test_full_inference_iteration_input_relationship_rejects_noniterable_instance
+tests/xsh/full-inference-safety.xsh::test_full_inference_iteration_rejects_nested_result_sources
+tests/xsh/operand-order-scalars.xsh::test_operand_order_bool_and_skips_or_reaches_right
+tests/xsh/operand-order-scalars.xsh::test_operand_order_bool_int_compare_is_left_to_right
+tests/xsh/operand-order-scalars.xsh::test_operand_order_bool_not_uses_its_membership_value
+tests/xsh/operand-order-scalars.xsh::test_operand_order_bool_or_skips_or_reaches_right
+tests/xsh/operand-order-scalars.xsh::test_operand_order_int_binary_is_left_to_right
+tests/xsh/operand-order-scalars.xsh::test_operand_order_int_list_index_evaluates_index
+tests/xsh/operand-order-simple-statements.xsh::test_assert_statement_orders_and_selects_its_message
+tests/xsh/operand-order-simple-statements.xsh::test_print_statement_evaluates_arguments_left_to_right_once
+tests/xsh/operand-order-simple-statements.xsh::test_run_statement_evaluates_arguments_left_to_right_once
+tests/xsh/optional-access-diagnostics.xsh::test_optional_index_diagnostic_keeps_its_recovery
+tests/xsh/statement-route-oracles.xsh::test_stmt_assert
+tests/xsh/statement-route-oracles.xsh::test_stmt_assign_bool
+tests/xsh/statement-route-oracles.xsh::test_stmt_assign_int
+tests/xsh/statement-route-oracles.xsh::test_stmt_break
+tests/xsh/statement-route-oracles.xsh::test_stmt_continue
+tests/xsh/statement-route-oracles.xsh::test_stmt_expr
+tests/xsh/statement-route-oracles.xsh::test_stmt_for
+tests/xsh/statement-route-oracles.xsh::test_stmt_if
+tests/xsh/statement-route-oracles.xsh::test_stmt_if_bool
+tests/xsh/statement-route-oracles.xsh::test_stmt_let_bool
+tests/xsh/statement-route-oracles.xsh::test_stmt_let_int
+tests/xsh/statement-route-oracles.xsh::test_stmt_print
+tests/xsh/statement-route-oracles.xsh::test_stmt_return
+tests/xsh/statement-route-oracles.xsh::test_stmt_run
+tests/xsh/statement-route-oracles.xsh::test_stmt_while
+tests/xsh/statement-route-oracles.xsh::test_stmt_while_bool
+tests/xsh/statement-value-contracts.xsh::annotated_default_parameter_scope_rejected
+tests/xsh/statement-value-contracts.xsh::annotated_value_result_statement_rejected
+tests/xsh/statement-value-contracts.xsh::final_top_level_int_is_the_exit_status

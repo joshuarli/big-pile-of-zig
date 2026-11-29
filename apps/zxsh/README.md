@@ -229,6 +229,19 @@ unsupported, not unresolved.
     Children `run` starts stay in that group and are covered. A descendant
     that moves itself to another process group or session escapes this
     check; no selected case does that.
+- `./zig build zxsh-progress` (also run by `zxsh-parity`) checks progress
+  against the baselines in `compat/progress/`. `--native` runs every native
+  test file through `zxsht test` and fails when a test id in `passing.txt`
+  no longer matches its recorded macOS outcome. `--frontier` runs
+  `zxsht check` on every native file and its module closure and fails when
+  any file's set of refused constructs differs from `frontier.tsv`. The
+  parser names each refused literal, sigil and operator by its form, so
+  those labels count features. `--update-baseline` records a run and refuses
+  to record a lost pass or a file that no longer checks clean. `zxsht` runs
+  nested scripts with the `zxsh` beside it, so `--native` refuses a
+  `zxsht` with no `zxsh` in its directory. The self-test's ratchet
+  controls prove each failure. `docs/roadmap.md` "Progress ratchet" gives
+  the workflow.
 - `./zig build gate-z0` builds zxsh from its exported package closure in a
   sandbox that cannot read this checkout, with fresh caches, then relocated,
   and runs a script that checks, verifies, runs a command and prints.

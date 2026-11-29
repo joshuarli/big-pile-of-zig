@@ -279,6 +279,31 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
     }
 }
 
+test "an unsupported literal, sigil or operator is named by its form" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const cases = [_]struct { source: []const u8, message: []const u8 }{
+        .{ .source = "let p = fp\"/a\"\n", .message = "this `fp\"` string literal is not supported by zxsh yet" },
+        .{ .source = "let p = p\"/a\"\n", .message = "this `p\"` string literal is not supported by zxsh yet" },
+        .{ .source = "let s = f\"\"\"a\"\"\"\n", .message = "this `f\"\"\"` string literal is not supported by zxsh yet" },
+        .{ .source = "let d = 5ms\n", .message = "this `ms` number literal is not supported by zxsh yet" },
+        .{ .source = "let x = 1.5\n", .message = "this float literal is not supported by zxsh yet" },
+        .{ .source = "let a = @args\n", .message = "this `@` expression is not supported by zxsh yet" },
+        .{ .source = "let a = 1\nlet b = a as Int\n", .message = "the `as` operator is not supported by zxsh yet" },
+        .{ .source = "let a = 1\nlet b = a |> f\n", .message = "the `|>` operator is not supported by zxsh yet" },
+    };
+    for (cases) |case| {
+        switch (try zxsh.prepare(arena, "t.xsh", case.source)) {
+            .program => return error.TestUnexpectedResult,
+            .rejected => |r| {
+                try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+                try testing.expectEqualStrings(case.message, r.diagnostics[0].message);
+            },
+        }
+    }
+}
+
 test "a stray closing brace is reported once per brace and parsing continues" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

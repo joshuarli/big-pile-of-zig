@@ -105,6 +105,22 @@ const Parser = struct {
         return self.fail("zxsh.unsupported", message, span, "unsupported");
     }
 
+    /// Names a refused literal by its form, so refusals of different
+    /// literal kinds are counted apart.
+    fn unsupportedLiteral(self: *Parser, span: Span) Error {
+        const literal = self.text(span);
+        const what = if (std.mem.indexOfScalar(u8, literal, '"')) |quote| blk: {
+            const triple = std.mem.startsWith(u8, literal[quote..], "\"\"\"");
+            break :blk try self.diags.fmt("this `{s}{s}` string literal", .{ literal[0..quote], if (triple) "\"\"\"" else "\"" });
+        } else blk: {
+            var end = literal.len;
+            while (end > 0 and std.ascii.isAlphabetic(literal[end - 1])) end -= 1;
+            if (end == literal.len) break :blk try self.diags.fmt("this float literal", .{});
+            break :blk try self.diags.fmt("this `{s}` number literal", .{literal[end..]});
+        };
+        return self.unsupported(span, what);
+    }
+
     fn expectedExpression(self: *Parser) Error {
         return self.fail("parse.expected-expression", "expected expression", self.tok.span, "expected expression");
     }
@@ -1094,12 +1110,12 @@ const Parser = struct {
             if (self.tok.tag == .pipe_pipe or self.tok.tag == .amp_amp) {
                 return self.fail("parse.unsupported-boolean-operator", "use `or` and `and` for Boolean operators", self.tok.span, "unsupported Boolean operator");
             }
-            if (self.tok.tag == .pipe_gt) return self.unsupported(self.tok.span, "this operator");
+            if (self.tok.tag == .pipe_gt) return self.unsupported(self.tok.span, "the `|>` operator");
             if (self.isIdent("is") and min_level <= ast.BinaryOp.eq.level()) {
                 self.advance();
-                if (self.tok.tag != .ident or !std.ascii.isUpper(self.text(self.tok.span)[0])) return self.unsupported(self.tok.span, "this pattern");
+                if (self.tok.tag != .ident or !std.ascii.isUpper(self.text(self.tok.span)[0])) return self.unsupported(self.tok.span, "this `is` pattern");
                 const ty = try self.parseType();
-                if (self.tok.tag == .lparen or self.tok.tag == .pipe) return self.unsupported(self.tok.span, "this pattern");
+                if (self.tok.tag == .lparen or self.tok.tag == .pipe) return self.unsupported(self.tok.span, "this `is` pattern");
                 lhs = try self.newExpr(lhs.span.join(ty.span), .{ .is_type = .{ .value = lhs, .ty = ty } });
                 continue;
             }
@@ -1111,7 +1127,8 @@ const Parser = struct {
                 if (next.tag == .ident and std.mem.eql(u8, self.source.slice(next.span), "in")) membership = .not_in;
             }
             if (membership == null and (self.isIdent("as") or self.isIdent("is") or self.isIdent("not"))) {
-                return self.unsupported(self.tok.span, "this operator");
+                const what = try self.diags.fmt("the `{s}` operator", .{self.text(self.tok.span)});
+                return self.unsupported(self.tok.span, what);
             }
             const op = membership orelse self.binaryOp() orelse return lhs;
             const level = op.level();
@@ -1321,7 +1338,7 @@ const Parser = struct {
                     try self.decodeBytes(&decoded, self.source.text[0 .. t.span.end - 1], t.span.start + 2);
                     return self.newExpr(t.span, .{ .bytes = try decoded.toOwnedSlice(self.arena) });
                 }
-                return self.unsupported(t.span, "this expression");
+                return self.unsupportedLiteral(t.span);
             },
             .invalid => {
                 const first = self.source.text[t.span.start];
@@ -1387,9 +1404,9 @@ const Parser = struct {
             },
             .lbracket => return self.parseList(),
             .lbrace => return self.parseRecord(),
-            .number_other, .dollar, .at => {
-                return self.unsupported(t.span, "this expression");
-            },
+            .number_other => return self.unsupportedLiteral(t.span),
+            .dollar => return self.unsupported(t.span, "this `$` expression"),
+            .at => return self.unsupported(t.span, "this `@` expression"),
             else => return self.expectedExpression(),
         }
     }

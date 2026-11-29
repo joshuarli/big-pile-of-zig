@@ -45,6 +45,7 @@ child process.
 ./zig build gate-m4
 ./zig build gate-z0
 ./zig build zxsh-parity
+./zig build zxsh-progress
 ./zig build offline-check
 VERIFY_EXECUTION=native ./zig build verify
 (cd libs/tls/conformance && ../../../zig build tls12-client -Dcrypto=native)
@@ -257,6 +258,12 @@ receipt, and evidence for every case that did not match, under
 `.work/tmp/zxsh-parity/`; `apps/zxsh/README.md` describes the verdicts.
 It builds that XSH in `.work/tmp/xsh-oracle/rev-TARGET` from `$XSH_REPO`
 (default `~/repos/laputa-systems/xsh`).
+
+`./zig build zxsh-progress` checks native passes and per-file gaps against
+`apps/zxsh/compat/progress/`; `zxsh-parity` runs it too. Record progress with
+`python3 -I scripts/zxsh-parity.py --native apps/zxsh/zig-out/bin/zxsht
+--update-baseline` and the same with `--frontier`; `docs/roadmap.md`
+"Progress ratchet" has the rules.
 
 The exporter copies each package's complete production inputs, including
 `compress`'s `donor/aegis` source tree and donor license, so the milestone gates

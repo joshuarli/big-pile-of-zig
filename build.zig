@@ -105,6 +105,22 @@ pub fn build(b: *std.Build) void {
     parity_sweep.step.dependOn(&parity_run.step);
     parity_step.dependOn(&parity_sweep.step);
 
+    const progress_step = b.step("zxsh-progress", "Check zxsh's native passes and per-file gaps against the committed baselines");
+    // zxsht runs nested scripts with the zxsh installed beside it.
+    const zxsh_dep = b.dependency("zxsh", .{ .target = target, .optimize = optimize });
+    const zxsh_bin = b.addWriteFiles();
+    _ = zxsh_bin.addCopyFile(zxsh_dep.artifact("zxsh").getEmittedBin(), "zxsh");
+    const zxsht = zxsh_bin.addCopyFile(zxsh_dep.artifact("zxsht").getEmittedBin(), "zxsht");
+    const progress_native = b.addSystemCommand(&.{ "python3", "-I", "./scripts/zxsh-parity.py", "--native" });
+    progress_native.setCwd(b.path("."));
+    progress_native.addFileArg(zxsht);
+    const progress_frontier = b.addSystemCommand(&.{ "python3", "-I", "./scripts/zxsh-parity.py", "--frontier" });
+    progress_frontier.setCwd(b.path("."));
+    progress_frontier.addFileArg(zxsht);
+    progress_frontier.step.dependOn(&progress_native.step);
+    progress_step.dependOn(&progress_frontier.step);
+    parity_sweep.step.dependOn(&progress_frontier.step);
+
     const lint_proof_step = b.step("lint-proof", "Prove root lint reports injected violations");
     const lint_proof_run = b.addSystemCommand(&.{"./scripts/lint-proof.sh"});
     lint_proof_run.setCwd(b.path("."));
