@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 123
+Next: 125
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -129,21 +129,12 @@ Next: 123
 - **Fix with:** reference-parity
 - **Effort:** L
 
-### BPOZ-116 · P2 · Z2.3: zxsh has no Path values or cli main
-
-- **Area:** XSH campaign Z2
-- **Where:** apps/zxsh/src; XSH docs/SPEC.md 3.2, 4.4; examples/sqlite-settings.xsh
-- **Problem:** Implemented (07ae9a22, 5cad8d08): Path values with p"..." and fp"..." literals, Path(...), display, equality, interpolation, parent, name, normalize, read_text, exists, write, write_atomic, mkdir, NUL rejection, and TestContext file and temp_root; no Z2 closing-set file keeps a p" or fp" label. Remaining: parameter defaults beyond constant-shaped expressions (check.zig restricts them), `...rest` parameters, and `cli main` option parsing, help and usage errors before any top-level statement runs.
-- **Recommendation:** Add Path values and literals, parameter defaults and rest parameters, and cli main's single-entry parsing, help and usage errors before any top-level statement runs. Accept with the cli fixtures and snippets at the target through the paired runner, and when no file in apps/zxsh/compat/progress/Z2.closing.txt has a frontier label this ticket owns in the docs/roadmap.md gap owners table.
-- **Fix with:** reference-parity
-- **Effort:** L
-
 ### BPOZ-117 · P2 · Z2.4: zxsh lacks statement Result calls, named arguments, target-typed variants and fail
 
 - **Area:** XSH campaign Z2
 - **Where:** apps/zxsh/src; XSH docs/SPEC.md 5.5, 6.3, 8.1, 8.3, 8.8
 - **Problem:** A Result outside ? is refused, so db.begin(mode: .Immediate) and db.commit() as statements, named arguments, `.Variant` read against an expected enum and `fail` cannot be expressed.
-- **Recommendation:** Represent Result values in the IR and verifier, propagate statement-position Results, and add named arguments, target-typed enum variants and fail, with XSH's diagnostics. Accept with the unchanged error and call tests that exercise them through the paired runner.
+- **Recommendation:** Represent Result values in the IR and verifier, propagate statement-position Results, and add named arguments, target-typed enum variants and fail, with XSH's diagnostics. Accept when (1) no file in apps/zxsh/compat/progress/Z2.closing.txt has the frontier label `target-typed variants` or `named arguments to this method`, except files that also need another ticket's construct, listed with that label and owner; (2) authored paired cases under apps/zxsh/parity/cases/ cover a statement-position Result call that succeeds and one that fails, named arguments in order and out of order with a wrong-name diagnostic, a `.Variant` against an expected enum, and `fail` at top level and inside a proc, all matching through the paired runner; (3) the checks in docs/roadmap.md "Checks for a zxsh change" pass with the progress ratchet updated.
 - **Fix with:** reference-parity
 - **Effort:** L
 
@@ -234,6 +225,24 @@ Next: 123
 - **Where:** apps/zxsh/src/main_xsht.zig runFile; apps/zxsh/src/eval.zig runTest; XSH docs/TESTING.md 'default native timeout'
 - **Problem:** zxsht kills a nested test.run_script/test.expect child at the test's 120 s limit, but a test whose own code loops forever, or a top-level run child, holds the runner indefinitely. XSH cancels the test at its limit, reports outcome timed_out with the limit, and supports test.timeout.
 - **Recommendation:** Give the evaluator a cancellation checkpoint at loop back-edges and calls that fails the test with XSH's timed_out outcome and event detail, cancel run children through the same owner, then implement test.timeout; witness each with a native test whose recorded outcome is timed_out.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-123 · P3 · zxsht test reports an invalid test file as a rejected file, not a failed case
+
+- **Area:** XSH campaign Z2
+- **Where:** apps/zxsh/src/main_xsht.zig runFile; target crates/xsht/src/xsht/test.rs discover_native_test_entry
+- **Problem:** When a test file fails to parse, check, or pass check.test-top-level, XSH's test runner reports one failed case whose id is the file path, prints the diagnostics under `failures:`, and exits 1. zxsht emits a file_rejected event, prints the diagnostics to stderr and exits 2. No native test file at the target is invalid, so the native comparison does not see it, but any script driving `xsht test` on a broken file does.
+- **Recommendation:** Report an invalid test file (not one refused as zxsh.unsupported) as XSH does: one case_finished event with outcome failed and the file path as case id, the same output layout and exit 1. Witness with an authored paired case for a test-top-level and a type error file.
+- **Fix with:** reference-parity
+- **Effort:** S
+
+### BPOZ-124 · P3 · zxsh has no cli subcommands
+
+- **Area:** XSH campaign Z2
+- **Where:** apps/zxsh/src/parser.zig (`cli subcommands` refusal); XSH docs/SPEC.md cli entries; tests/xsh/signature-cli-subcommands.xsh
+- **Problem:** `cli main(...)` single entries parse options, help and usage errors (BPOZ-116), but a `cli` block declaring subcommands is refused with the frontier label `cli subcommands`. No Z2 closing-set file carries that label at abfcce22.
+- **Recommendation:** Add cli subcommand declarations, dispatch, per-subcommand help and usage errors as the reference does. Accept with tests/xsh/signature-cli-subcommands.xsh's cli forms through authored paired cases, and when no closing-set file has the `cli subcommands` label.
 - **Fix with:** reference-parity
 - **Effort:** M
 

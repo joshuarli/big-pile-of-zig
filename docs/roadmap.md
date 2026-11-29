@@ -536,12 +536,14 @@ added here in the commit that first meets it, or to BPOZ-122 when none does.
 | Owner | Frontier labels |
 | --- | --- |
 | BPOZ-107 | the `|>` operator, `collect`, comprehensions, slicing, an empty `{}`, an empty list without a declared type, this record or map literal, destructuring, argument spreads, `set.*` |
-| BPOZ-108 | this method, named arguments to this method, `?` on this expression, a record field of this type, assignment to this target, a block after a field, this TestContext field, `<name>` on a module value, every other `<module>.<function>` label |
-| BPOZ-109 | this type, `enum`, target-typed variants, this `is` pattern |
+| BPOZ-108 | this method, `?` on this expression, a record field of this type, assignment to this target, a block after a field, this TestContext field, `<name>` on a module value, every other `<module>.<function>` label |
+| BPOZ-109 | this type, `enum`, this `is` pattern |
+| BPOZ-117 | target-typed variants, named arguments to this method |
 | BPOZ-110 | `error` declarations, `match`, `if let`, `when` clauses, `try`, `retry`, a `Result` value that is not propagated with `?` |
 | BPOZ-111 | a parameter without a type, this `for` binding, statement modifiers, `else if` in an expression, an `and` or `or` assertion |
 | BPOZ-112 | a module type |
 | BPOZ-116 | this `p"` string literal, this `fp"` string literal |
+| BPOZ-124 | cli subcommands |
 | BPOZ-121 | this float literal, this `<suffix>` number literal, this `f"""` string literal, this `rx"` string literal, this `@` expression |
 | BPOZ-122 | every `ERR parse.*` and `ERR check.*` label |
 
