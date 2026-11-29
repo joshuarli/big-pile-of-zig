@@ -537,7 +537,7 @@ added here in the commit that first meets it, or to BPOZ-122 when none does.
 | --- | --- |
 | BPOZ-107 | the `|>` operator, `collect`, comprehensions, slicing, an empty `{}`, an empty list without a declared type, this record or map literal, destructuring, argument spreads, `set.*` |
 | BPOZ-108 | this method, `?` on this expression, a record field of this type, assignment to this target, a block after a field, this TestContext field, `<name>` on a module value, every other `<module>.<function>` label |
-| BPOZ-109 | this type, `enum`, this `is` pattern |
+| BPOZ-109 | this type, `enum`, an enum variant with a payload, a target-typed variant with a payload, this `is` pattern |
 | BPOZ-117 | target-typed variants, named arguments to this method |
 | BPOZ-110 | `error` declarations, `match`, `if let`, `when` clauses, `try`, `retry`, a `Result` value that is not propagated with `?` |
 | BPOZ-111 | a parameter without a type, this `for` binding, statement modifiers, `else if` in an expression, an `and` or `or` assertion |
