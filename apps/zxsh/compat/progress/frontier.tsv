@@ -340,7 +340,7 @@ core/tests/test-split.xsh	6	`defer`	`if let`	`spawn`	a parameter without a type	
 core/tests/test-ss.xsh	14	`collect`	`defer`	`else if` in an expression	`if let`	`match`	`when` clauses	a parameter without a type	an empty `{}`	comprehensions	slicing	statement modifiers	the `as` operator	the `|>` operator	this regex pattern
 core/tests/test-stat.xsh	6	`defer`	`if let`	`loop`	`run`	slicing	the `as` operator
 core/tests/test-stdbuf.xsh	5	`process.command_argv`	`process.run`	`test.temp_dir` with named arguments	this TestContext field	this method
-core/tests/test-storage.xsh	22	`collect`	`defer`	`else if` in an expression	`export enum`	`export error`	`if let`	`match`	`when`	`when` clauses	a block after a field	a parameter without a type	a target-typed variant with a payload	an empty `{}`	assignment to this target	comprehensions	slicing	statement modifiers	the `as` operator	the `|>` operator	this `is` pattern	this record or map literal	this regex pattern
+core/tests/test-storage.xsh	21	`collect`	`defer`	`else if` in an expression	`export enum`	`export error`	`if let`	`match`	`when`	`when` clauses	a block after a field	a parameter without a type	a target-typed variant with a payload	an empty `{}`	assignment to this target	comprehensions	slicing	statement modifiers	the `as` operator	the `|>` operator	this `is` pattern	this record or map literal
 core/tests/test-strings.xsh	1	`run`
 core/tests/test-stty.xsh	5	`defer`	a parameter without a type	comprehensions	slicing	this regex pattern
 core/tests/test-su.xsh	3	ERR parse.expected-terminator	`run`	this `$` expression
@@ -354,7 +354,7 @@ core/tests/test-sys-pci.xsh	17	`collect`	`defer`	`else if` in an expression	`exp
 core/tests/test-sys-source.xsh	13	`collect`	`defer`	`export enum`	`export error`	`if let`	`match`	`when` clauses	a block after a field	a parameter without a type	a target-typed variant with a payload	comprehensions	the `|>` operator	this record or map literal
 core/tests/test-sys-usb.xsh	19	`collect`	`defer`	`else if` in an expression	`export enum`	`export error`	`if let`	`match`	`when` clauses	a block after a field	a parameter without a type	a target-typed variant with a payload	an empty `{}`	comprehensions	slicing	statement modifiers	the `as` operator	the `|>` operator	this `is` pattern	this record or map literal
 core/tests/test-sysctl.xsh	5	`test.linux_fake`	`test.run_script` with these arguments	`test.temp_dir` with named arguments	`test.temp_path` with named arguments	this TestContext field
-core/tests/test-syslog-kmsg-device.xsh	9	`defer`	`if let`	`spawn`	`wait`	`when` clauses	a parameter without a type	comprehensions	the `as` operator	this regex pattern
+core/tests/test-syslog-kmsg-device.xsh	8	`defer`	`if let`	`spawn`	`wait`	`when` clauses	a parameter without a type	comprehensions	the `as` operator
 core/tests/test-syslog-kmsg.xsh	8	`defer`	`export enum`	`if let`	`match`	`when` clauses	callable types	this record or map literal	this regex pattern
 core/tests/test-syslog-libc.xsh	5	`if let`	`match`	comprehensions	this `e"` string literal	this regex pattern
 core/tests/test-syslog-limit.xsh	8	`export enum`	`match`	`when` clauses	a block after a field	an empty `{}`	assignment to this target	this `is` pattern	this record or map literal
@@ -646,7 +646,7 @@ tests/xsh/defer-blocks.xsh	3	`test.run_script` with these arguments	`test.temp_d
 tests/xsh/desugar.xsh	2	`run`	interpolation width specs
 tests/xsh/diagnostic-cascades.xsh	1	this `for` binding
 tests/xsh/diagnostic-rendering.xsh	1	comprehensions
-tests/xsh/discovery.xsh	3	`cd`	`run`	this regex pattern
+tests/xsh/discovery.xsh	2	`cd`	`run`
 tests/xsh/display-strings.xsh	6	ERR lex.invalid-escape	ERR parse.expected-token	interpolation width specs	slicing	the `as` operator	this record or map literal
 tests/xsh/duration-arithmetic.xsh	2	`retry`	a parameter without a type
 tests/xsh/dynamic-boundaries.xsh	2	`run`	this `is` pattern

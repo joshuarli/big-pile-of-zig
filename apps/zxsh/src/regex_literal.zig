@@ -52,6 +52,7 @@ fn atom(pattern: []const u8, start: usize) ?Atom {
 
 fn alternativeEnd(pattern: []const u8, start: usize) usize {
     var in_class = false;
+    var depth: usize = 0;
     var i = start;
     while (i < pattern.len) : (i += 1) {
         if (pattern[i] == '\\') {
@@ -60,18 +61,69 @@ fn alternativeEnd(pattern: []const u8, start: usize) usize {
             in_class = true;
         } else if (pattern[i] == ']') {
             in_class = false;
-        } else if (pattern[i] == '|' and !in_class) return i;
+        } else if (!in_class and pattern[i] == '(') {
+            depth += 1;
+        } else if (!in_class and pattern[i] == ')' and depth != 0) {
+            depth -= 1;
+        } else if (pattern[i] == '|' and !in_class and depth == 0) return i;
     }
     return pattern.len;
+}
+
+const Group = struct { open: usize, close: usize };
+
+fn group(pattern: []const u8) ?Group {
+    var open: ?usize = null;
+    var close: ?usize = null;
+    var in_class = false;
+    var i: usize = 0;
+    while (i < pattern.len) : (i += 1) {
+        if (pattern[i] == '\\') {
+            if (i + 1 < pattern.len) i += 1;
+        } else if (pattern[i] == '[') {
+            in_class = true;
+        } else if (pattern[i] == ']') {
+            in_class = false;
+        } else if (!in_class and pattern[i] == '(') {
+            if (open != null) return null;
+            open = i;
+        } else if (!in_class and pattern[i] == ')') {
+            if (open == null or close != null) return null;
+            close = i;
+        }
+    }
+    return if (open != null and close != null) .{ .open = open.?, .close = close.? } else null;
 }
 
 pub fn validate(pattern: []const u8) Validity {
     var start: usize = 0;
     while (true) {
         const end = alternativeEnd(pattern, start);
-        const validity = validateAlternative(pattern[start..end]);
+        const validity = validateGroupedAlternative(pattern[start..end]);
         if (validity != .valid) return validity;
         if (end == pattern.len) return .valid;
+        start = end + 1;
+    }
+}
+
+fn validateGroupedAlternative(pattern: []const u8) Validity {
+    const g = group(pattern) orelse return validateAlternative(pattern);
+    const prefix = pattern[0..g.open];
+    const suffix = pattern[g.close + 1 ..];
+    if (std.mem.endsWith(u8, prefix, "$") or std.mem.startsWith(u8, suffix, "^")) return .unsupported;
+    const before = validateAlternative(prefix);
+    if (before != .valid) return before;
+    const after = validateAlternative(suffix);
+    if (after != .valid) return after;
+    const contents = pattern[g.open + 1 .. g.close];
+    var start: usize = 0;
+    while (true) {
+        const end = alternativeEnd(contents, start);
+        const branch = contents[start..end];
+        if (std.mem.startsWith(u8, branch, "^") or std.mem.endsWith(u8, branch, "$")) return .unsupported;
+        const validity = validateAlternative(branch);
+        if (validity != .valid) return validity;
+        if (end == contents.len) return .valid;
         start = end + 1;
     }
 }
@@ -146,6 +198,21 @@ pub fn matches(allocator: std.mem.Allocator, pattern: []const u8, input: []const
 }
 
 fn matchAlternative(allocator: std.mem.Allocator, pattern: []const u8, input: []const u8) error{OutOfMemory}!bool {
+    if (group(pattern)) |g| {
+        const contents = pattern[g.open + 1 .. g.close];
+        var start: usize = 0;
+        while (true) {
+            const end = alternativeEnd(contents, start);
+            var expanded_group: std.ArrayList(u8) = .empty;
+            defer expanded_group.deinit(allocator);
+            try expanded_group.appendSlice(allocator, pattern[0..g.open]);
+            try expanded_group.appendSlice(allocator, contents[start..end]);
+            try expanded_group.appendSlice(allocator, pattern[g.close + 1 ..]);
+            if (try matchAlternative(allocator, expanded_group.items, input)) return true;
+            if (end == contents.len) return false;
+            start = end + 1;
+        }
+    }
     const anchored = pattern.len != 0 and pattern[0] == '^';
     const start: usize = @intFromBool(anchored);
     const end_anchored = pattern.len > start and pattern[pattern.len - 1] == '$';
