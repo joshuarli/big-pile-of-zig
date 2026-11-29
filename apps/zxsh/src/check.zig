@@ -3757,8 +3757,6 @@ const Checker = struct {
         return ty;
     }
 
-    /// Checks an argument against the type it fills; an empty list literal
-    /// takes that type.
     fn checkArgAs(self: *Checker, arg: *const ast.Expr, want: Type) error{OutOfMemory}!void {
         _ = try self.checkArgType(arg, want);
     }
