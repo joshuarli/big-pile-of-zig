@@ -845,10 +845,7 @@ def captured_differences(reference: Path, roots: Path, finished: list[dict]) -> 
             source = Path(record['source'])
             candidate_stderr = bytes.fromhex(record['stderr_hex'])
             candidate_diagnostics = primary_diagnostics(candidate_stderr, root)
-            headers = candidate_stderr.decode('utf-8', 'replace').splitlines()
-            codes = {d[0] for d in candidate_diagnostics if d[0] != 'zxsh.unsupported' and
-                     any(fragment in line for fragment in record['expected_stderr'] for line in headers
-                         if line.startswith(f'err[{d[0]}]:'))}
+            codes = {d[0] for d in candidate_diagnostics if d[0] != 'zxsh.unsupported'}
             started = time.monotonic()
             child = subprocess.Popen([str(reference), str(source), *record['argv']], cwd=root, env=env,
                                      stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -1231,7 +1228,8 @@ def fake(directory: Path, name: str, body: str) -> Path:
 def capture_controls(directory: Path) -> tuple[int, int]:
     directory.mkdir(parents=True)
     cases = [('matching', 6, False, True, 2), ('wrong-line', 12, True, True, 2),
-             ('unobserved-code', 12, False, False, 2), ('runtime-wrong-line', 12, True, True, 1)]
+             ('unobserved-code', 12, False, False, 2), ('runtime-wrong-line', 12, True, True, 1),
+             ('message-only', 12, True, True, 2)]
     failures = 0
     for name, line, expected, checks_code, status in cases:
         base = directory / name
@@ -1241,8 +1239,8 @@ def capture_controls(directory: Path) -> tuple[int, int]:
         source.write_text('invalid\n')
         stderr = f'err[check.type-mismatch]: mismatch\n  {source}:{line}:3\n'.encode()
         record = {'source': str(source), 'argv': ['required argument'], 'termination': 'exit', 'status': status,
-                  'stderr_hex': stderr.hex(), 'expected_status': status,
-                  'expected_stderr': ['check.type-mismatch'] if checks_code else ['other']}
+                  'stderr_hex': stderr.hex(), 'expected_status': status if checks_code else None,
+                  'expected_stderr': ['mismatch'] if name == 'message-only' else (['check.type-mismatch'] if checks_code else [])}
         (root / 'zxsh-invocations.json').write_text(json.dumps([record]), encoding='utf-8')
         reference = fake(base, 'xsh', f'[ "$2" = "required argument" ] || exit 99\nprintf "err[check.type-mismatch]: mismatch\n  %s:6:3\nerr[check.type-mismatch]: mismatch\n  %s:9:3\n" "$1" "$1" >&2\nexit {status}\n')
         differences, _ = captured_differences(reference, root.parent,
