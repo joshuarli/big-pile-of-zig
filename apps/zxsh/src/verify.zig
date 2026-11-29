@@ -152,7 +152,7 @@ const Slots = struct {
 
     fn scalar(self: Slots, slot: u32) bool {
         const t = self.typeOf(slot) orelse return false;
-        return t == .int or t == .bool or t == .str or t == .path or t == .float;
+        return t == .int or t == .uint or t == .duration or t == .bool or t == .str or t == .path or t == .float;
     }
 
     /// Whether a value of the slot's type may be stored where `want` is
@@ -187,7 +187,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
     const pure = f.kind == .pure;
     if (inst.span != ir.none and inst.span >= p.spans.len) return "span index out of bounds";
     const needs_span = switch (inst.op) {
-        .add, .sub, .mul, .div, .rem, .neg, .inc, .call, .run, .assert, .type_error, .exit, .list_get, .load_global, .main_arity, .list_get_try, .env_int, .list_index, .unwrap, .test_script, .path_interpolate, .path_read_text, .path_exists, .path_write, .path_mkdir => true,
+        .add, .sub, .mul, .div, .rem, .neg, .inc, .call, .run, .assert, .type_error, .require_uint, .exit, .list_get, .load_global, .main_arity, .list_get_try, .env_int, .list_index, .unwrap, .test_script, .path_interpolate, .path_read_text, .path_exists, .path_write, .path_mkdir => true,
         else => false,
     };
     if (needs_span and inst.span == ir.none) return "a fallible instruction has no span";
@@ -273,6 +273,11 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
             }
         },
         .const_float => if (!s.is(inst.a, .float) or inst.b >= p.ints.len) return "bad const_float",
+        .const_unsigned => {
+            if (!(s.is(inst.a, .uint) or s.is(inst.a, .duration)) or inst.b >= p.ints.len) return "bad const_unsigned";
+            if (s.is(inst.a, .uint) and p.ints[inst.b] < 0) return "bad const_unsigned";
+        },
+        .require_uint => if (!s.is(inst.a, .uint) or !s.is(inst.b, .int) or (inst.c >= 2 and inst.c - 2 >= p.strings.len)) return "bad require_uint",
         .const_str => if (!(s.is(inst.a, .str) or s.is(inst.a, .bytes) or s.is(inst.a, .path)) or inst.b >= p.strings.len) return "bad const_str",
         .path_interpolate => {
             if (!s.is(inst.a, .path)) return "bad path interpolation destination";
@@ -301,9 +306,11 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
         },
         .add, .sub, .mul, .div, .rem => {
             const t = s.typeOf(inst.a) orelse return "bad arithmetic destination";
-            if ((t != .int and (t != .float or inst.op == .rem)) or !s.is(inst.b, t) or !s.is(inst.c, t)) return "arithmetic on incompatible slots";
+            const duration_arithmetic = (t == .duration and ((inst.op == .add or inst.op == .sub) and s.is(inst.b, .duration) and s.is(inst.c, .duration) or inst.op == .mul and ((s.is(inst.b, .duration) and s.is(inst.c, .int)) or (s.is(inst.b, .int) and s.is(inst.c, .duration))) or inst.op == .div and s.is(inst.b, .duration) and s.is(inst.c, .int))) or (t == .int and inst.op == .div and s.is(inst.b, .duration) and s.is(inst.c, .duration));
+            const integer_arithmetic = t == .int and (s.is(inst.b, .int) or s.is(inst.b, .uint)) and (s.is(inst.c, .int) or s.is(inst.c, .uint));
+            if (!duration_arithmetic and !integer_arithmetic and (t != .float or inst.op == .rem or !s.is(inst.b, .float) or !s.is(inst.c, .float))) return "arithmetic on incompatible slots";
         },
-        .neg => if (!(s.is(inst.a, .int) and s.is(inst.b, .int)) and !(s.is(inst.a, .float) and s.is(inst.b, .float))) return "bad numeric unary operand",
+        .neg => if (!(s.is(inst.a, .int) and (s.is(inst.b, .int) or s.is(inst.b, .uint))) and !(s.is(inst.a, .float) and s.is(inst.b, .float))) return "bad numeric unary operand",
         .inc => if (!s.is(inst.a, .int) or !s.is(inst.b, .int)) return "bad Int unary operand",
         .concat => if (!s.is(inst.a, .str) or !s.is(inst.b, .str) or !s.is(inst.c, .str)) return "concat on non-Str slots",
         .not => if (!s.is(inst.a, .bool) or !s.is(inst.b, .bool)) return "not on a non-Bool slot",
@@ -312,7 +319,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
         },
         .lt, .le, .gt, .ge => {
             const t = s.typeOf(inst.b) orelse return "bad ordering operand";
-            if (!s.is(inst.a, .bool) or (t != .int and t != .float and t != .str) or !s.is(inst.c, t)) return "bad ordering operands";
+            if (!s.is(inst.a, .bool) or (t != .int and t != .uint and t != .duration and t != .float and t != .str) or !(s.is(inst.c, t) or (t == .uint and s.is(inst.c, .int)) or (t == .int and s.is(inst.c, .uint)))) return "bad ordering operands";
         },
         .display => if (!s.is(inst.a, .str) or !s.scalar(inst.b)) return "bad display",
         .jump => if (inst.a >= f.code.len) return "jump target out of bounds",
@@ -488,7 +495,7 @@ fn captured(p: ir.Program, f: ir.Function, g: u32) bool {
 /// operand lists come from the extra pool.
 fn reads(p: ir.Program, inst: ir.Inst, buffer: *[8]u32) []const u32 {
     return switch (inst.op) {
-        .const_int, .const_float, .const_str, .const_bool, .load_global, .jump, .type_error, .const_null, .cli_value, .cli_present, .resource_leave => &.{},
+        .const_int, .const_float, .const_unsigned, .const_str, .const_bool, .load_global, .jump, .type_error, .const_null, .cli_value, .cli_present, .resource_leave => &.{},
         .resource_enter => blk: {
             buffer[0] = inst.a;
             break :blk buffer[0..1];
@@ -522,7 +529,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[8]u32) []const u32 {
             buffer[1] = inst.c;
             break :blk buffer[0..2];
         },
-        .sqlite_close, .is_result_fail, .result_unwrap, .result_value, .copy, .neg, .not, .display, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .path_mkdir, .inc, .list_extend_global, .is_null, .unwrap, .field_get, .is_type, .list_tail => blk: {
+        .sqlite_close, .is_result_fail, .result_unwrap, .result_value, .copy, .require_uint, .neg, .not, .display, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .path_mkdir, .inc, .list_extend_global, .is_null, .unwrap, .field_get, .is_type, .list_tail => blk: {
             buffer[0] = inst.b;
             break :blk buffer[0..1];
         },
@@ -600,7 +607,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[8]u32) []const u32 {
 
 fn writes(inst: ir.Inst) ?u32 {
     return switch (inst.op) {
-        .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .result_ok, .result_fail, .result_unwrap, .result_value, .const_int, .const_float, .const_str, .const_bool, .copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .eq, .ne, .lt, .le, .gt, .ge, .display, .path_interpolate, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .list_len, .list_get, .inc, .list_get_try, .list_new, .list_tail, .cli_value, .cli_present, .list_concat, .env_int, .list_index, .const_null, .is_null, .is_result_fail, .unwrap, .record_new, .field_get, .is_type, .contains, .test_script => inst.a,
+        .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .result_ok, .result_fail, .result_unwrap, .result_value, .const_int, .const_float, .const_unsigned, .require_uint, .const_str, .const_bool, .copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .eq, .ne, .lt, .le, .gt, .ge, .display, .path_interpolate, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .list_len, .list_get, .inc, .list_get_try, .list_new, .list_tail, .cli_value, .cli_present, .list_concat, .env_int, .list_index, .const_null, .is_null, .is_result_fail, .unwrap, .record_new, .field_get, .is_type, .contains, .test_script => inst.a,
         .call => if (inst.a == ir.none) null else inst.a,
         else => null,
     };

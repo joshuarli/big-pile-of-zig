@@ -130,6 +130,25 @@ test "the verifier rejects a list spread with incompatible items" {
     try expectRejected(arena, m.program(), "bad list_extend");
 }
 
+test "the verifier rejects a size constant outside the Int range" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "let delay = 18446744073709551615ms\nlet size = 1KiB\n");
+    var m = try Mutable.init(arena, p);
+    const f = m.functions[0];
+    var duration_index: ?u32 = null;
+    var size_inst: ?usize = null;
+    for (m.code[f.code.start..f.code.end()], f.code.start..) |inst, at| {
+        if (inst.op != .const_unsigned) continue;
+        const ty = p.slot_types[f.slots.start + inst.a];
+        if (ty == .duration) duration_index = inst.b;
+        if (ty == .uint) size_inst = at;
+    }
+    m.code[size_inst orelse return error.TestUnexpectedResult].b = duration_index orelse return error.TestUnexpectedResult;
+    try expectRejected(arena, m.program(), "bad const_unsigned");
+}
+
 test "the verifier rejects a path interpolation with a non-string operand" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -397,7 +416,7 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
         "proc f(rel: RelPath) {\n}\n",
         "run.text ls\n",
         "print @args\n",
-        "let x = 2ms\n",
+        "let x = 2fortnight\n",
         "let v = Err(1)\n",
         "proc choose(bad: Bool) { if bad { fail \"bad\" }; 7 }\nprint ${choose(false)?}\n",
     };
@@ -455,7 +474,7 @@ test "an unsupported literal, sigil or operator is named by its form" {
         .{ .source = "let g = g\"*.txt\"\n", .message = "this `g\"` string literal is not supported by zxsh yet" },
         .{ .source = "let e = e\"x\"\n", .message = "this `e\"` string literal is not supported by zxsh yet" },
         .{ .source = "let s = rx\"\"\"a\"\"\"\n", .message = "this `rx\"\"\"` string literal is not supported by zxsh yet" },
-        .{ .source = "let d = 5ms\n", .message = "this `ms` number literal is not supported by zxsh yet" },
+        .{ .source = "let d = 5fortnight\n", .message = "this `fortnight` number literal is not supported by zxsh yet" },
         .{ .source = "let x = 1ticks\n", .message = "this `ticks` number literal is not supported by zxsh yet" },
         .{ .source = "let a = @args\n", .message = "this `@` expression is not supported by zxsh yet" },
         .{ .source = "proc f() [env, error] { let a = env.PATH.pop() }\n", .message = "`env.PATH` is not supported by zxsh yet" },
@@ -497,8 +516,8 @@ const empty_env: std.process.Environ.Map = .{ .array_hash_map = .empty, .allocat
 
 /// The type table of the hand-built programs: the predefined types, then
 /// `List[Str]`.
-const hand_types = [_]ir.types.Desc{ .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .{ .list = .str } };
-const list_str: ir.Type = @enumFromInt(10);
+const hand_types = [_]ir.types.Desc{ .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .{ .list = .str } };
+const list_str: ir.Type = @enumFromInt(12);
 
 /// A hand-built entry function over the given slots and code, with the
 /// argument global and one span covering the whole source.

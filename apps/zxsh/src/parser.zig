@@ -1560,6 +1560,24 @@ const Parser = struct {
             .lbrace => return self.parseRecord(),
             .number_other => {
                 const literal = self.text(t.span);
+                var digits: usize = 0;
+                while (digits < literal.len and std.ascii.isDigit(literal[digits])) : (digits += 1) {}
+                const suffix = literal[digits..];
+                const units = [_]struct { []const u8, u64, bool }{
+                    .{ "ms", 1, true }, .{ "s", 1000, true }, .{ "m", 60000, true }, .{ "h", 3600000, true },
+                    .{ "KiB", 1024, false }, .{ "MiB", 1048576, false }, .{ "GiB", 1073741824, false },
+                    .{ "KB", 1000, false }, .{ "MB", 1000000, false }, .{ "GB", 1000000000, false },
+                };
+                for (units) |unit| {
+                    if (!std.mem.eql(u8, suffix, unit[0])) continue;
+                    const message = if (unit[2]) "duration literal exceeds 18446744073709551615ms" else "size literal exceeds 9223372036854775807 bytes";
+                    const code = if (unit[2]) "check.duration-literal" else "check.size-literal";
+                    const amount = std.fmt.parseInt(u64, literal[0..digits], 10) catch return self.fail(code, message, t.span, message);
+                    const value = std.math.mul(u64, amount, unit[1]) catch return self.fail(code, message, t.span, message);
+                    if (!unit[2] and value > std.math.maxInt(i64)) return self.fail(code, message, t.span, message);
+                    self.advance();
+                    return self.newExpr(t.span, if (unit[2]) .{ .duration = value } else .{ .uint = value });
+                }
                 if (std.mem.indexOfAny(u8, literal, ".eE") != null) {
                     if (std.mem.indexOfScalar(u8, literal, '_') != null) return self.unsupportedLiteral(t.span);
                     const value = std.fmt.parseFloat(f64, literal) catch return self.unsupportedLiteral(t.span);

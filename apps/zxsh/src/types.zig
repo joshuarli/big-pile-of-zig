@@ -18,14 +18,16 @@ pub const Type = enum(u32) {
     path,
     sqlite_db,
     float,
+    uint,
+    duration,
     _,
 
     pub fn isScalar(t: Type) bool {
-        return t == .int or t == .bool or t == .str or t == .bytes or t == .path or t == .float;
+        return t == .int or t == .uint or t == .duration or t == .bool or t == .str or t == .bytes or t == .path or t == .float;
     }
 
     pub fn isDisplayable(t: Type) bool {
-        return t == .int or t == .bool or t == .str or t == .path or t == .float;
+        return t == .int or t == .uint or t == .duration or t == .bool or t == .str or t == .path or t == .float;
     }
 };
 
@@ -49,7 +51,7 @@ pub const Desc = union(enum) {
 };
 
 /// The descriptor of each predefined type, by index.
-const predefined = [_]Desc{ .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar };
+const predefined = [_]Desc{ .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar };
 
 /// Every allocation a table makes, descriptors and the field and member
 /// slices inside them, comes from the arena passed to its methods; the
@@ -242,6 +244,7 @@ pub const View = struct {
     /// union of members where a union is expected.
     pub fn assignable(self: View, from: Type, to: Type) bool {
         if (from == to or from == .poison or to == .poison) return true;
+        if (from == .uint and to == .int) return true;
         if (self.isUnion(to)) return self.within(from, to);
         const wanted = switch (self.desc(to)) {
             .optional => |inner| inner,
@@ -271,6 +274,8 @@ pub const View = struct {
             .path => return w.writeAll("Path"),
             .sqlite_db => return w.writeAll("SqliteDb"),
             .float => return w.writeAll("Float"),
+            .uint => return w.writeAll("UInt"),
+            .duration => return w.writeAll("Duration"),
             _ => {},
         }
         switch (self.desc(t)) {

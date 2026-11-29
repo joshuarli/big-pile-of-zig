@@ -128,6 +128,8 @@ pub const Expr = struct {
     pub const Kind = union(enum) {
         int: i64,
         float: f64,
+        uint: u64,
+        duration: u64,
         string: []const u8,
         path: []const u8,
         bytes: []const u8,

@@ -65,6 +65,8 @@ fn rawArgumentType(modules: []const Module, ty: *const ast.TypeExpr) bool {
 pub const ConstValue = union(enum) {
     int: i64,
     float: f64,
+    uint: u64,
+    duration: u64,
     boolean: bool,
     str: []const u8,
     path: []const u8,
@@ -75,6 +77,8 @@ pub const ConstValue = union(enum) {
         return switch (v) {
             .int => .int,
             .float => .float,
+            .uint => .uint,
+            .duration => .duration,
             .boolean => .bool,
             .str => .str,
             .path => .path,
@@ -514,7 +518,8 @@ const Checker = struct {
                 continue;
             }
             if (default.kind == .list or default.kind == .record) self.list_expected = field.ty;
-            try self.mismatch(default.span, field.ty, try self.checkExpr(default));
+            const actual = try self.checkExpr(default);
+            if (!(field.ty == .uint and actual == .int)) try self.mismatch(default.span, field.ty, actual);
         }
     }
 
@@ -919,7 +924,7 @@ const Checker = struct {
             } else false,
             // A conservative answer for blocks: they may call one.
             .if_expr => true,
-            .int, .float, .string, .path, .bytes, .boolean, .null, .name, .variant => false,
+            .int, .float, .uint, .duration, .string, .path, .bytes, .boolean, .null, .name, .variant => false,
         };
     }
 
@@ -1144,7 +1149,7 @@ const Checker = struct {
         }
         if (std.mem.eql(u8, t.name, "TestContext") and t.args.len == 0) return self.testContext();
         if (std.mem.eql(u8, t.name, "Union") and t.args.len != 0) return self.resolveUnion(t);
-        const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit }, .{ "Bytes", .bytes }, .{ "Path", .path }, .{ "SqliteDb", .sqlite_db }, .{ "Float", .float } };
+        const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "UInt", .uint }, .{ "Duration", .duration }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit }, .{ "Bytes", .bytes }, .{ "Path", .path }, .{ "SqliteDb", .sqlite_db }, .{ "Float", .float } };
         if (t.args.len == 0) {
             for (simple) |entry| if (std.mem.eql(u8, t.name, entry[0])) return entry[1];
         }
@@ -1326,7 +1331,7 @@ const Checker = struct {
                 if (l.ty) |annotation| {
                     const declared = early orelse try self.resolveType(annotation);
                     ty = self.pathLiteralAs(l.value, ty, declared);
-                    try self.mismatch(l.value.span, declared, ty);
+                    if (!(declared == .uint and ty == .int)) try self.mismatch(l.value.span, declared, ty);
                     ty = declared;
                 }
                 if (ty == .unit) try self.unsupported(l.value.span, "binding a `Unit` value");
@@ -1356,8 +1361,27 @@ const Checker = struct {
                 if (self.ctx.kind == .pure and binding.ref == .global) {
                     return self.unsupported(stmt.span, "assignment to a module binding from a pure function");
                 }
+                if (binding.ty == .uint) {
+                    if (value_ty != .int and value_ty != .uint) try self.mismatch(a.value.span, .uint, value_ty);
+                    self.invalidate(binding.ref);
+                    try self.capture(binding.ref);
+                    try self.facts.bindings.put(self.arena, stmt, binding.ref);
+                    return;
+                }
                 if (binding.ty == .float and a.op == .rem) {
                     return self.err("check.operator-type", "`%=` is not defined for Float", stmt.span, "compound assignment requires Int or Float operands");
+                }
+                if (binding.ty == .duration and a.op != .set) {
+                    const want: Type = switch (a.op) {
+                        .add, .sub => .duration,
+                        .mul, .div => .int,
+                        else => return self.unsupported(stmt.span, "this Duration compound assignment"),
+                    };
+                    try self.mismatch(a.value.span, want, value_ty);
+                    self.invalidate(binding.ref);
+                    try self.capture(binding.ref);
+                    try self.facts.bindings.put(self.arena, stmt, binding.ref);
+                    return;
                 }
                 if (a.op != .set and !(binding.ty == .int or (binding.ty == .float and a.op != .rem) or (a.op == .add and (binding.ty == .str or self.isList(binding.ty))))) {
                     return self.unsupported(stmt.span, "this compound assignment");
@@ -1649,7 +1673,7 @@ const Checker = struct {
         const before = c.state;
         c.state = .active;
         const expr = c.stmt.kind.let.value;
-        const result: ConstResult = result: {
+        var result: ConstResult = result: {
             if (expr.kind == .variant and c.declared != null) {
                 const ty = self.facts.table.view().present(c.declared.?);
                 if (self.facts.table.desc(ty) == .enumeration) {
@@ -1660,6 +1684,10 @@ const Checker = struct {
             }
             break :result try self.constExpr(expr, 0);
         };
+        if (c.declared == .uint and result == .value and result.value == .int) {
+            const value = result.value.int;
+            result = if (value < 0) .{ .failed = .{ .span = expr.span, .message = "constant value does not match its expected type" } } else .{ .value = .{ .uint = @intCast(value) } };
+        }
         const done = &self.constants.items[index];
         switch (result) {
             .value => |v| {
@@ -1682,6 +1710,8 @@ const Checker = struct {
         switch (e.kind) {
             .int => |v| return .{ .value = .{ .int = v } },
             .float => |v| return .{ .value = .{ .float = v } },
+            .uint => |v| return .{ .value = .{ .uint = v } },
+            .duration => |v| return .{ .value = .{ .duration = v } },
             .string => |v| return .{ .value = .{ .str = v } },
             .path => |v| return .{ .value = .{ .path = v } },
             .boolean => |v| return .{ .value = .{ .boolean = v } },
@@ -1707,7 +1737,7 @@ const Checker = struct {
                     .failed => |f| return .{ .failed = f },
                 };
                 return switch (u.op) {
-                    .neg => if (operand == .int) .{ .value = .{ .int = std.math.negate(operand.int) catch return outside } } else if (operand == .float) .{ .value = .{ .float = -operand.float } } else outside,
+                    .neg => if (operand == .int) .{ .value = .{ .int = std.math.negate(operand.int) catch return outside } } else if (operand == .uint) .{ .value = .{ .int = -@as(i64, @intCast(operand.uint)) } } else if (operand == .float) .{ .value = .{ .float = -operand.float } } else outside,
                     .not => if (operand == .boolean) .{ .value = .{ .boolean = !operand.boolean } } else outside,
                 };
             },
@@ -1721,12 +1751,20 @@ const Checker = struct {
                     .failed => |f| return .{ .failed = f },
                 };
                 if (b.op.isEquality()) {
-                    if (std.meta.activeTag(lhs) != std.meta.activeTag(rhs)) {
+                    if (std.meta.activeTag(lhs) != std.meta.activeTag(rhs) and !((lhs == .int or lhs == .uint) and (rhs == .int or rhs == .uint))) {
                         return .{ .failed = .{ .span = e.span, .message = "constant equality operands have incompatible types" } };
+                    }
+                    if ((lhs == .int or lhs == .uint) and (rhs == .int or rhs == .uint)) {
+                        const left = if (lhs == .int) lhs.int else @as(i64, @intCast(lhs.uint));
+                        const right = if (rhs == .int) rhs.int else @as(i64, @intCast(rhs.uint));
+                        const same = left == right;
+                        return .{ .value = .{ .boolean = if (b.op == .eq) same else !same } };
                     }
                     const same = switch (lhs) {
                         .int => |v| v == rhs.int,
                         .float => |v| v == rhs.float,
+                        .uint => |v| v == rhs.uint,
+                        .duration => |v| v == rhs.duration,
                         .boolean => |v| v == rhs.boolean,
                         .str => |v| std.mem.eql(u8, v, rhs.str),
                         .path => |v| std.mem.eql(u8, v, rhs.path),
@@ -1758,6 +1796,47 @@ const Checker = struct {
     }
 
     fn foldConstant(self: *Checker, op: ast.BinaryOp, lhs: ConstValue, rhs: ConstValue) error{OutOfMemory}!?ConstValue {
+        if ((lhs == .uint or rhs == .uint) and (lhs == .int or lhs == .uint) and (rhs == .int or rhs == .uint)) {
+            const a = if (lhs == .int) lhs.int else @as(i64, @intCast(lhs.uint));
+            const b = if (rhs == .int) rhs.int else @as(i64, @intCast(rhs.uint));
+            return switch (op) {
+                .add => .{ .int = std.math.add(i64, a, b) catch return null },
+                .sub => .{ .int = std.math.sub(i64, a, b) catch return null },
+                .mul => .{ .int = std.math.mul(i64, a, b) catch return null },
+                .div => if (b == 0) null else .{ .int = std.math.divTrunc(i64, a, b) catch return null },
+                .rem => if (b == 0 or (a == std.math.minInt(i64) and b == -1)) null else .{ .int = @rem(a, b) },
+                .lt => .{ .boolean = a < b },
+                .le => .{ .boolean = a <= b },
+                .gt => .{ .boolean = a > b },
+                .ge => .{ .boolean = a >= b },
+                else => null,
+            };
+        }
+        if (lhs == .duration and rhs == .duration) {
+            const a = lhs.duration;
+            const b = rhs.duration;
+            return switch (op) {
+                .add => .{ .duration = std.math.add(u64, a, b) catch return null },
+                .sub => .{ .duration = std.math.sub(u64, a, b) catch return null },
+                .div => if (b == 0 or a / b > std.math.maxInt(i64)) null else .{ .int = @intCast(a / b) },
+                .lt => .{ .boolean = a < b },
+                .le => .{ .boolean = a <= b },
+                .gt => .{ .boolean = a > b },
+                .ge => .{ .boolean = a >= b },
+                else => null,
+            };
+        }
+        if ((lhs == .duration and rhs == .int) or (lhs == .int and rhs == .duration)) {
+            const duration = if (lhs == .duration) lhs.duration else rhs.duration;
+            const factor = if (lhs == .int) lhs.int else rhs.int;
+            if (factor < 0) return null;
+            const number: u64 = @intCast(factor);
+            return switch (op) {
+                .mul => .{ .duration = std.math.mul(u64, duration, number) catch return null },
+                .div => if (lhs != .duration or number == 0) null else .{ .duration = duration / number },
+                else => null,
+            };
+        }
         if (lhs == .float and rhs == .float) {
             const a = lhs.float;
             const b = rhs.float;
@@ -1817,7 +1896,7 @@ const Checker = struct {
         const declared = self.constants.items[self.const_index.get(stmt).?].declared;
         if (l.value.kind == .variant) self.variant_expected = declared;
         const ty = try self.checkExpr(l.value);
-        if (declared) |want| try self.mismatch(l.value.span, want, ty);
+        if (declared) |want| if (!(want == .uint and ty == .int)) try self.mismatch(l.value.span, want, ty);
     }
 
     // Expressions ------------------------------------------------------------
@@ -1840,6 +1919,8 @@ const Checker = struct {
         switch (e.kind) {
             .int => return .int,
             .float => return .float,
+            .uint => return .uint,
+            .duration => return .duration,
             .variant => |name| {
                 const expected = self.variant_expected;
                 self.variant_expected = null;
@@ -2655,6 +2736,26 @@ const Checker = struct {
         // XSH locates an operand's type error inside its parentheses.
         const lhs_span = unparen(b.lhs).span;
         const rhs_span = unparen(b.rhs).span;
+        if (lhs == .duration or rhs == .duration) {
+            if (b.op.isEquality()) {
+                try self.mismatch(rhs_span, lhs, rhs);
+                return .bool;
+            }
+            if (b.op.isOrdering() and lhs == .duration and rhs == .duration) return .bool;
+            if ((b.op == .add or b.op == .sub) and lhs == .duration and rhs == .duration) return .duration;
+            if (b.op == .mul and ((lhs == .duration and rhs == .int) or (lhs == .int and rhs == .duration))) return .duration;
+            if (b.op == .div and lhs == .duration and rhs == .int) return .duration;
+            if (b.op == .div and lhs == .duration and rhs == .duration) return .int;
+            try self.err("check.operator-type", "invalid Duration arithmetic dimensions", lhs_span, "invalid Duration arithmetic dimensions");
+            return .poison;
+        }
+        if ((lhs == .uint or rhs == .uint) and (lhs == .int or lhs == .uint) and (rhs == .int or rhs == .uint)) {
+            switch (b.op) {
+                .eq, .ne, .lt, .le, .gt, .ge => return .bool,
+                .add, .sub, .mul, .div, .rem => return .int,
+                else => {},
+            }
+        }
         switch (b.op) {
             .in, .not_in => {
                 if (lhs == .poison or rhs == .poison) return .bool;
@@ -2701,7 +2802,7 @@ const Checker = struct {
                 return .bool;
             },
             .lt, .le, .gt, .ge => {
-                if (lhs != .int and lhs != .float and lhs != .str and lhs != .poison) {
+                if (lhs != .int and lhs != .uint and lhs != .float and lhs != .str and lhs != .poison) {
                     try self.mismatch(b.lhs.span, .int, lhs);
                     return .bool;
                 }
@@ -2713,7 +2814,7 @@ const Checker = struct {
                     try self.mismatch(b.rhs.span, lhs, rhs);
                     return lhs;
                 }
-                if (lhs != .int and lhs != .float and lhs != .str and lhs != .poison) {
+                if (lhs != .int and lhs != .uint and lhs != .float and lhs != .str and lhs != .poison) {
                     try self.mismatch(b.lhs.span, .int, lhs);
                     return .poison;
                 }
@@ -2721,7 +2822,7 @@ const Checker = struct {
                 return lhs;
             },
             .sub, .mul, .div, .rem => {
-                const want: Type = if (b.op != .rem and lhs == .float) .float else .int;
+                const want: Type = if (b.op != .rem and lhs == .float) .float else if (lhs == .uint) .uint else .int;
                 try self.mismatch(b.lhs.span, want, lhs);
                 if (lhs == want or lhs == .poison or (b.op == .rem and lhs == .float)) try self.mismatch(b.rhs.span, want, rhs);
                 return want;
@@ -2808,7 +2909,7 @@ const Checker = struct {
         @memset(filled, null);
         for (args, 0..) |arg, i| {
             filled[i] = .{ .positional = @intCast(i) };
-            try self.checkArgAs(arg, schema[i].ty);
+            try self.checkRecordArgAs(arg, schema[i].ty);
         }
         for (named, 0..) |arg, k| {
             const field = for (schema, 0..) |f, fi| {
@@ -2824,7 +2925,7 @@ const Checker = struct {
                 continue;
             }
             filled[field] = .{ .named = @intCast(k) };
-            try self.checkArgAs(arg.value, schema[field].ty);
+            try self.checkRecordArgAs(arg.value, schema[field].ty);
         }
         for (schema, filled) |f, *slot| {
             if (slot.* != null) continue;
@@ -2855,6 +2956,12 @@ const Checker = struct {
         if (arg.kind == .variant) self.variant_expected = want;
         const actual = try self.checkExpr(arg);
         try self.mismatch(arg.span, want, self.pathLiteralAs(arg, actual, want));
+    }
+
+    fn checkRecordArgAs(self: *Checker, arg: *const ast.Expr, want: Type) error{OutOfMemory}!void {
+        if (want != .uint) return self.checkArgAs(arg, want);
+        const actual = try self.checkExpr(arg);
+        if (actual != .int) try self.mismatch(arg.span, want, actual);
     }
 
     fn pathLiteralAs(self: *Checker, expr: *const ast.Expr, actual: Type, expected: Type) Type {
@@ -3090,7 +3197,7 @@ fn allows(declared: EffectSet, effect: ast.Effect) bool {
 /// reported when the test itself was checked.
 fn scalarNamed(t: *const ast.TypeExpr) ?Type {
     if (t.optional or t.args.len != 0) return null;
-    const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Bytes", .bytes }, .{ "Float", .float } };
+    const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "UInt", .uint }, .{ "Duration", .duration }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Bytes", .bytes }, .{ "Float", .float } };
     for (simple) |entry| if (std.mem.eql(u8, t.name, entry[0])) return entry[1];
     return null;
 }
@@ -3100,7 +3207,7 @@ fn scalarNamed(t: *const ast.TypeExpr) ?Type {
 /// literals and lists and records of them.
 fn constantShaped(e: *const ast.Expr) bool {
     return switch (e.kind) {
-        .int, .float, .string, .path, .boolean, .null => true,
+        .int, .float, .uint, .duration, .string, .path, .boolean, .null => true,
         .unary => |u| constantShaped(u.operand),
         .list => |items| for (items) |item| {
             if (!constantShaped(item)) break false;

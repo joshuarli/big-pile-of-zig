@@ -189,6 +189,7 @@ const Slot = union(enum) {
     result_fail: *ResultFailure,
     int: i64,
     float: f64,
+    duration: u64,
     boolean: bool,
     str: Str,
     bytes: Str,
@@ -213,7 +214,8 @@ const Frame = struct {
 };
 
 const Failure = union(enum) {
-    arithmetic: struct { kind: enum { division_by_zero, overflow }, span: u32 },
+    arithmetic: struct { kind: enum { division_by_zero, overflow, duration_overflow, duration_underflow, duration_negative_factor, duration_divisor, duration_quotient }, span: u32 },
+    uint_conversion: struct { span: u32, mode: u32 },
     exit_status: struct { code: []const u8, span: u32 },
     type_error: struct { message: u32, span: u32 },
     nul_path: struct { span: u32 },
@@ -338,7 +340,7 @@ const Machine = struct {
             .record => |r| r.refs += 1,
             .database => |db| db.refs += 1,
             .result_ok => |result| if (result) |value| { value.refs += 1; },
-            .none, .result_fail, .int, .float, .boolean => {},
+            .none, .result_fail, .int, .float, .duration, .boolean => {},
         }
         return v;
     }
@@ -382,7 +384,7 @@ const Machine = struct {
                     self.heap.destroy(value);
                 }
             },
-            .none, .result_fail, .int, .float, .boolean => {},
+            .none, .result_fail, .int, .float, .duration, .boolean => {},
         }
     }
 
@@ -796,6 +798,14 @@ const Machine = struct {
                 },
                 .const_int => s[inst.a] = .{ .int = self.p.ints[inst.b] },
                 .const_float => s[inst.a] = .{ .float = @bitCast(self.p.ints[inst.b]) },
+                .const_unsigned => {
+                    const value: u64 = @bitCast(self.p.ints[inst.b]);
+                    s[inst.a] = if (self.p.slot_types[f.slots.start + inst.a] == .duration) .{ .duration = value } else .{ .int = @intCast(value) };
+                },
+                .require_uint => {
+                    if (s[inst.b].int < 0) return self.fail(.{ .uint_conversion = .{ .span = inst.span, .mode = inst.c } });
+                    s[inst.a] = s[inst.b];
+                },
                 .const_str => {
                     const text: Str = .{ .bytes = self.p.strings[inst.b], .obj = null };
                     const slot_type = self.p.slot_types[f.slots.start + inst.a];
@@ -875,6 +885,34 @@ const Machine = struct {
                     self.initialized[inst.a] = true;
                 },
                 .add, .sub, .mul, .div, .rem => {
+                    if (s[inst.b] == .duration or s[inst.c] == .duration) {
+                        const lhs = s[inst.b];
+                        const rhs = s[inst.c];
+                        const kind = struct {
+                            fn failure(machine: *Machine, value: @FieldType(@FieldType(Failure, "arithmetic"), "kind"), at: u32) error{Failed} {
+                                return machine.fail(.{ .arithmetic = .{ .kind = value, .span = at } });
+                            }
+                        }.failure;
+                        if (inst.op == .add or inst.op == .sub) {
+                            const result = if (inst.op == .add) std.math.add(u64, lhs.duration, rhs.duration) catch return kind(self, .duration_overflow, inst.span) else std.math.sub(u64, lhs.duration, rhs.duration) catch return kind(self, .duration_underflow, inst.span);
+                            s[inst.a] = .{ .duration = result };
+                        } else if (inst.op == .mul) {
+                            const value = if (lhs == .duration) lhs.duration else rhs.duration;
+                            const factor = if (lhs == .int) lhs.int else rhs.int;
+                            if (factor < 0) return kind(self, .duration_negative_factor, inst.span);
+                            const result = std.math.mul(u64, value, @intCast(factor)) catch return kind(self, .duration_overflow, inst.span);
+                            s[inst.a] = .{ .duration = result };
+                        } else if (rhs == .duration) {
+                            if (rhs.duration == 0) return kind(self, .duration_divisor, inst.span);
+                            const result = lhs.duration / rhs.duration;
+                            if (result > std.math.maxInt(i64)) return kind(self, .duration_quotient, inst.span);
+                            s[inst.a] = .{ .int = @intCast(result) };
+                        } else {
+                            if (rhs.int <= 0) return kind(self, .duration_divisor, inst.span);
+                            s[inst.a] = .{ .duration = lhs.duration / @as(u64, @intCast(rhs.int)) };
+                        }
+                        continue;
+                    }
                     if (s[inst.b] == .float) {
                         const lhs = s[inst.b].float;
                         const rhs = s[inst.c].float;
@@ -947,6 +985,7 @@ const Machine = struct {
                     const shown: Slot = switch (s[inst.b]) {
                         .int => |v| try self.ownStr(try std.fmt.allocPrint(self.heap, "{d}", .{v})),
                         .float => |v| try self.ownStr(try floatText(self.heap, v)),
+                        .duration => |v| try self.ownStr(try durationText(self.heap, v)),
                         .boolean => |v| .{ .str = .{ .bytes = if (v) "true" else "false", .obj = null } },
                         .str => share(s[inst.b]),
                         .path => |value| blk: {
@@ -1154,6 +1193,8 @@ const Machine = struct {
         return switch (t) {
             .int => v == .int,
             .float => v == .float,
+            .uint => v == .int and v.int >= 0,
+            .duration => v == .duration,
             .bool => v == .boolean,
             .str => v == .str,
             .bytes => v == .bytes,
@@ -1290,6 +1331,7 @@ const Machine = struct {
         const s = self.slotsOf(frame);
         return switch (s[a]) {
             .int => |v| std.math.order(v, s[b].int),
+            .duration => |v| std.math.order(v, s[b].duration),
             .str => |v| std.mem.order(u8, v.bytes, s[b].str.bytes),
             else => unreachable,
         };
@@ -1350,11 +1392,24 @@ const Machine = struct {
         var span: u32 = undefined;
         switch (failure) {
             .arithmetic => |a| {
-                const message = if (a.kind == .division_by_zero) "division by zero" else "integer overflow";
-                const kind = if (a.kind == .division_by_zero) "division-by-zero" else "integer-overflow";
+                const message, const kind = switch (a.kind) {
+                    .division_by_zero => .{ "division by zero", "division-by-zero" },
+                    .overflow => .{ "integer overflow", "integer-overflow" },
+                    .duration_overflow => .{ "Duration arithmetic exceeds representable milliseconds", "duration-overflow" },
+                    .duration_underflow => .{ "Duration subtraction would be negative", "duration-underflow" },
+                    .duration_negative_factor => .{ "Duration multiplier must be nonnegative", "duration-negative-factor" },
+                    .duration_divisor => .{ "Duration divisor must be positive", "division-by-zero" },
+                    .duration_quotient => .{ "Duration interval count exceeds Int", "integer-overflow" },
+                };
                 try diag.render(w, source, .{ .code = "runtime.error", .message = message, .span = self.p.spans[a.span], .label = "" });
                 try w.print("err: {s}: {s}\n", .{ kind, message });
                 span = a.span;
+            },
+            .uint_conversion => |u| {
+                const message = if (u.mode == 0) "expected UInt, found Int" else if (u.mode == 1) "assignment violates UInt constraint in UInt" else self.p.strings[u.mode - 2];
+                try diag.render(w, source, .{ .code = "runtime.error", .message = message, .span = self.p.spans[u.span], .label = "" });
+                try w.print("err: type-error: {s}\n", .{message});
+                span = u.span;
             },
             .exit_status => |e| {
                 const message = "script exit status must be an integer from 0 to 255";
@@ -1553,9 +1608,26 @@ const Machine = struct {
 /// A value as an assertion report shows it: strings quoted and escaped,
 /// lists bracketed.
 fn floatText(arena: std.mem.Allocator, value: f64) std.mem.Allocator.Error![]u8 {
-    if (std.math.isNan(value)) return arena.dupe(u8, "NaN");
-    if (std.math.isInf(value)) return arena.dupe(u8, if (value < 0) "-Infinity" else "Infinity");
+    if (specialFloat(value)) |text| return arena.dupe(u8, text);
     return std.fmt.allocPrint(arena, "{d}", .{value});
+}
+
+fn specialFloat(value: f64) ?[]const u8 {
+    if (std.math.isNan(value)) return "NaN";
+    if (std.math.isInf(value)) return if (value < 0) "-Infinity" else "Infinity";
+    return null;
+}
+
+fn durationParts(value: u64) struct { u64, []const u8 } {
+    for ([_]struct { u64, []const u8 }{ .{ 3600000, "h" }, .{ 60000, "m" }, .{ 1000, "s" } }) |unit| {
+        if (value % unit[0] == 0) return .{ value / unit[0], unit[1] };
+    }
+    return .{ value, "ms" };
+}
+
+fn durationText(arena: std.mem.Allocator, value: u64) std.mem.Allocator.Error![]u8 {
+    const number, const suffix = durationParts(value);
+    return std.fmt.allocPrint(arena, "{d}{s}", .{ number, suffix });
 }
 
 fn writeDebug(w: *std.Io.Writer, v: Slot) std.Io.Writer.Error!void {
@@ -1563,7 +1635,11 @@ fn writeDebug(w: *std.Io.Writer, v: Slot) std.Io.Writer.Error!void {
         .result_ok, .result_fail, .database => unreachable,
         .none => try w.writeAll("null"),
         .int => |n| try w.print("{d}", .{n}),
-        .float => |n| if (std.math.isNan(n)) try w.writeAll("NaN") else if (std.math.isInf(n)) try w.writeAll(if (n < 0) "-Infinity" else "Infinity") else try w.print("{d}", .{n}),
+        .float => |n| if (specialFloat(n)) |text| try w.writeAll(text) else try w.print("{d}", .{n}),
+        .duration => |n| {
+            const number, const suffix = durationParts(n);
+            try w.print("{d}{s}", .{ number, suffix });
+        },
         .boolean => |b| try w.writeAll(if (b) "true" else "false"),
         .bytes => |text| {
             try w.writeByte('b');
@@ -1675,6 +1751,7 @@ fn valuesEqual(a: Slot, b: Slot) bool {
         .result_fail => |v| std.mem.eql(u8, v.message, b.result_fail.message),
         .int => |v| v == b.int,
         .float => |v| v == b.float,
+        .duration => |v| v == b.duration,
         .boolean => |v| v == b.boolean,
         .str => |v| std.mem.eql(u8, v.bytes, b.str.bytes),
         .bytes => |v| std.mem.eql(u8, v.bytes, b.bytes.bytes),

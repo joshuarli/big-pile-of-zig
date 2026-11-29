@@ -163,6 +163,7 @@ const Lowerer = struct {
                 out.* = switch (value) {
                     .int => |n| try std.fmt.allocPrint(self.arena, "{d}", .{n}),
                     .float => |n| try std.fmt.allocPrint(self.arena, "{d}", .{n}),
+                    .uint, .duration => |n| try std.fmt.allocPrint(self.arena, "{d}", .{n}),
                     .boolean => |b| if (b) "true" else "false",
                     .str, .path => |s| s,
                     .enum_value => unreachable,
@@ -176,6 +177,7 @@ const Lowerer = struct {
         if (self.facts.cli_constants.get(expression.id)) |value| return switch (value) {
             .int => |n| try std.fmt.allocPrint(self.arena, "{d}", .{n}),
             .float => |n| try std.fmt.allocPrint(self.arena, "{d}", .{n}),
+            .uint, .duration => |n| try std.fmt.allocPrint(self.arena, "{d}", .{n}),
             .boolean => |b| if (b) "true" else "false",
             .str => |s| if (ty == .path) s else try self.cliString(s),
             .path => |s| s,
@@ -418,8 +420,21 @@ const Lowerer = struct {
     }
 
     fn construct(self: *Lowerer, e: *const ast.Expr, positional: []const *ast.Expr, named: []const ast.NamedArg) Error!u32 {
-        const values = try self.arguments(positional, named, self.facts.constructs.get(e.id).?);
+        const values = try self.arena.dupe(u32, try self.arguments(positional, named, self.facts.constructs.get(e.id).?));
         const dst = try self.temp(self.typeOf(e));
+        const fields = self.facts.table.desc(self.typeOf(e)).record;
+        for (values, fields) |*value, field| {
+            if (field.ty != .uint or self.slots.items[value.*] != .int) continue;
+            const name = switch (e.kind) {
+                .call => |call| call.callee,
+                .method => |method| method.name,
+                else => unreachable,
+            };
+            const message = try self.string(try std.fmt.allocPrint(self.arena, "value violates UInt constraint in {s}", .{name}));
+            const converted = try self.temp(.uint);
+            try self.emit(.{ .op = .require_uint, .a = converted, .b = value.*, .c = message + 2, .span = try self.span(e.span) });
+            value.* = converted;
+        }
         try self.emit(.{ .op = .record_new, .a = dst, .b = try self.list(values) });
         return dst;
     }
@@ -520,6 +535,13 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .const_float, .a = slot, .b = @intCast(self.ints.items.len - 1) });
                     break :blk slot;
                 },
+                .uint, .duration => |v| blk: {
+                    const ty: ir.Type = if (self.facts.constants.items[index] == .uint) .uint else .duration;
+                    const slot = try self.temp(ty);
+                    try self.ints.append(self.arena, @bitCast(v));
+                    try self.emit(.{ .op = .const_unsigned, .a = slot, .b = @intCast(self.ints.items.len - 1) });
+                    break :blk slot;
+                },
                 .boolean => |v| blk: {
                     const slot = try self.temp(.bool);
                     try self.emit(.{ .op = .const_bool, .a = slot, .b = @intFromBool(v) });
@@ -565,13 +587,37 @@ const Lowerer = struct {
             },
             .let => |l| {
                 if (l.constant) return;
-                const value = try self.expr(l.value);
-                if (self.facts.bindings.get(s)) |ref| try self.write(ref, value);
+                var value = try self.expr(l.value);
+                if (self.facts.bindings.get(s)) |ref| {
+                    const wanted = switch (ref) {
+                        .local => |slot| self.slots.items[slot],
+                        .global => |g| irType(self.facts.globals.items[g]),
+                        .constant, .module => unreachable,
+                    };
+                    if (wanted == .uint and self.slots.items[value] == .int) {
+                        const converted = try self.temp(.uint);
+                        try self.emit(.{ .op = .require_uint, .a = converted, .b = value, .span = try self.span(l.value.span) });
+                        value = converted;
+                    }
+                    try self.write(ref, value);
+                }
             },
             .assign => |a| {
                 const ref = self.facts.bindings.get(s).?;
                 const value = try self.expr(a.value);
-                if (a.op == .set) return self.write(ref, value);
+                const target_type = switch (ref) {
+                    .local => |slot| self.slots.items[slot],
+                    .global => |g| irType(self.facts.globals.items[g]),
+                    .constant, .module => unreachable,
+                };
+                if (a.op == .set) {
+                    if (target_type == .uint and self.slots.items[value] == .int) {
+                        const converted = try self.temp(.uint);
+                        try self.emit(.{ .op = .require_uint, .a = converted, .b = value, .c = 1, .span = try self.spanThroughLine(s.span) });
+                        return self.write(ref, converted);
+                    }
+                    return self.write(ref, value);
+                }
                 if (self.facts.table.isList(self.typeOf(a.value))) {
                     return switch (ref) {
                         .local => |slot| self.emit(.{ .op = .list_extend, .a = slot, .b = value }),
@@ -586,7 +632,7 @@ const Lowerer = struct {
                     const message = try self.string("+= assignment cannot combine Str and Str");
                     return self.emit(.{ .op = .type_error, .b = message, .span = try self.spanThroughLine(s.span) });
                 }
-                const result = try self.temp(t);
+                const result = try self.temp(if (t == .uint) .int else t);
                 const op: ir.Op = switch (a.op) {
                     .add => .add,
                     .sub => .sub,
@@ -596,7 +642,11 @@ const Lowerer = struct {
                     .set => unreachable,
                 };
                 try self.emit(.{ .op = op, .a = result, .b = current, .c = value, .span = try self.span(s.span) });
-                try self.write(ref, result);
+                if (t == .uint) {
+                    const converted = try self.temp(.uint);
+                    try self.emit(.{ .op = .require_uint, .a = converted, .b = result, .c = 1, .span = try self.spanThroughLine(s.span) });
+                    try self.write(ref, converted);
+                } else try self.write(ref, result);
             },
             .command => |cmd| try self.command(s, cmd),
             .@"if" => |i| try self.ifStmt(i.cond, i.then, i.otherwise),
@@ -809,6 +859,12 @@ const Lowerer = struct {
                 const slot = try self.temp(.float);
                 try self.ints.append(self.arena, @bitCast(v));
                 try self.emit(.{ .op = .const_float, .a = slot, .b = @intCast(self.ints.items.len - 1) });
+                return slot;
+            },
+            .uint, .duration => |v| {
+                const slot = try self.temp(if (e.kind == .uint) .uint else .duration);
+                try self.ints.append(self.arena, @bitCast(v));
+                try self.emit(.{ .op = .const_unsigned, .a = slot, .b = @intCast(self.ints.items.len - 1) });
                 return slot;
             },
             .string => |bytes| return if (self.typeOf(e) == .path) self.constPath(bytes) else self.constStr(bytes),
