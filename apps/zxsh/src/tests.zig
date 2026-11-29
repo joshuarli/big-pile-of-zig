@@ -1762,3 +1762,13 @@ test "type formatting preserves nested compound shapes" {
     const union_type = try table.@"union"(arena, &.{ .int, .str });
     try testing.expectEqualStrings("Union[Int, Str]", try table.name(arena, union_type));
 }
+
+test "test runner recognizes options and rejects unknown options" {
+    const xsht = @import("main_xsht.zig");
+    try testing.expectEqual(xsht.TestOption.keep_temp, xsht.testOption("--keep-temp"));
+    try testing.expectEqual(xsht.TestOption.timeout, xsht.testOption("--timeout"));
+    try testing.expectEqual(xsht.TestOption.events_jsonl, xsht.testOption("--events-jsonl"));
+    try testing.expectEqual(xsht.TestOption.file, xsht.testOption("file.xsh"));
+    try testing.expectEqual(xsht.TestOption.unknown, xsht.testOption("--bogus"));
+    try testing.expectEqual(xsht.TestOption.unknown, xsht.testOption("-x"));
+}

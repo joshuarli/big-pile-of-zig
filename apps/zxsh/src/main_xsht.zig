@@ -12,7 +12,16 @@ const zxsh = @import("zxsh.zig");
 
 pub const std_options: std.Options = .{ .log_level = .err };
 
-const usage = "usage: zxsht test [--events-jsonl PATH] [--timeout DURATION] FILE...\n       zxsht check FILE...\n";
+const usage = "usage: zxsht test [--keep-temp] [--events-jsonl PATH] [--timeout DURATION] FILE...\n       zxsht check FILE...\n";
+
+pub const TestOption = enum { keep_temp, events_jsonl, timeout, unknown, file };
+
+pub fn testOption(arg: []const u8) TestOption {
+    if (std.mem.eql(u8, arg, "--keep-temp")) return .keep_temp;
+    if (std.mem.eql(u8, arg, "--events-jsonl")) return .events_jsonl;
+    if (std.mem.eql(u8, arg, "--timeout")) return .timeout;
+    return if (std.mem.startsWith(u8, arg, "-")) .unknown else .file;
+}
 
 const Totals = struct {
     passed: u32 = 0,
@@ -45,11 +54,21 @@ pub fn main(init: std.process.Init) !u8 {
         return 2;
     }
     var events_path: ?[]const u8 = null;
+    var keep_temp = false;
     var limit = default_test_limit;
     var files: std.ArrayList([]const u8) = .empty;
     var i: usize = 2;
     while (i < argv.len) : (i += 1) {
-        if (std.mem.eql(u8, argv[i], "--events-jsonl")) {
+        const option = testOption(argv[i]);
+        if (option == .keep_temp) {
+            keep_temp = true;
+            continue;
+        }
+        if (option == .unknown) {
+            try err.interface.print("xsht: unknown `xsht test` option '{s}'\n", .{argv[i]});
+            return 2;
+        }
+        if (option == .events_jsonl) {
             i += 1;
             if (i == argv.len) {
                 try err.interface.writeAll(usage);
@@ -58,7 +77,7 @@ pub fn main(init: std.process.Init) !u8 {
             events_path = argv[i];
             continue;
         }
-        if (std.mem.eql(u8, argv[i], "--timeout")) {
+        if (option == .timeout) {
             i += 1;
             limit = if (i == argv.len) null else parseDuration(argv[i]);
             if (limit == null) {
@@ -80,6 +99,7 @@ pub fn main(init: std.process.Init) !u8 {
     const xsh_bin = try std.fs.path.join(arena, &.{ std.fs.path.dirname(executable) orelse ".", "zxsh" });
     const temp_base = init.environ_map.get("TMPDIR") orelse "/tmp";
     var totals: Totals = .{};
+    const run_nanos = std.Io.Timestamp.now(io, .real).toNanoseconds();
     for (files.items) |path| {
         try runFile(.{
             .gpa = gpa,
@@ -93,6 +113,8 @@ pub fn main(init: std.process.Init) !u8 {
             .xsh_bin = xsh_bin,
             .temp_base = temp_base,
             .test_limit = limit.?,
+            .keep_temp = keep_temp,
+            .run_nanos = run_nanos,
         }, path, &totals);
     }
     const verdict = if (totals.failed == 0 and totals.rejected_files == 0) "ok" else "FAILED";
@@ -153,6 +175,8 @@ const Run = struct {
     /// Where each test's temporary root is made.
     temp_base: []const u8,
     test_limit: std.Io.Duration,
+    keep_temp: bool,
+    run_nanos: i96,
 };
 
 /// XSH's default time limit for one native test.
@@ -175,10 +199,10 @@ fn parseDuration(text: []const u8) ?std.Io.Duration {
 var next_temp: u32 = 0;
 
 /// A fresh, empty temporary root for one test.
-fn makeTempRoot(run: Run) ![]const u8 {
+fn makeTempRoot(run: Run, test_name: []const u8) ![]const u8 {
     while (true) {
+        const name = try std.fmt.allocPrint(run.arena, "xsh-test-{d}-{d}-{d}-{s}", .{ std.c.getpid(), run.run_nanos, next_temp, test_name });
         next_temp += 1;
-        const name = try std.fmt.allocPrint(run.arena, "zxsht-{d}-{d}", .{ std.c.getpid(), next_temp });
         const path = try std.fs.path.join(run.arena, &.{ run.temp_base, name });
         std.Io.Dir.cwd().createDir(run.io, path, .default_dir) catch |e| switch (e) {
             error.PathAlreadyExists => continue,
@@ -226,10 +250,10 @@ fn runFile(run: Run, path: []const u8, totals: *Totals) !void {
             defer captured_out.deinit();
             var captured_err: std.Io.Writer.Allocating = .init(run.gpa);
             defer captured_err.deinit();
-            const temp_root = try makeTempRoot(run);
+            const temp_root = try makeTempRoot(run, f.name);
             // Removing the root is best effort: a test may leave it unremovable,
             // and its outcome is already decided.
-            defer std.Io.Dir.cwd().deleteTree(run.io, temp_root) catch {};
+            defer if (!run.keep_temp) { std.Io.Dir.cwd().deleteTree(run.io, temp_root) catch {}; };
             const outcome = try zxsh.eval.runTest(run.arena, .{
                 .gpa = run.gpa,
                 .io = run.io,

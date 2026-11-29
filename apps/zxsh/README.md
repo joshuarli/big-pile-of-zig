@@ -13,13 +13,13 @@ verification, evaluation, values and XSH diagnostics.
 `zxsh [--] SCRIPT [ARG...]` runs a script. `ARG`s become the predeclared
 `args: List[Str]`.
 
-`zxsht test [--events-jsonl PATH] [--timeout DURATION] FILE...` runs the
+`zxsht test [--keep-temp] [--events-jsonl PATH] [--timeout DURATION] FILE...` runs the
 native tests the files declare, each in a fresh evaluator after its file's
 top level, and reports each `FILE::name` as passed, failed or skipped, with
 xsht's `case_finished` events. A nested script still running when its
 test's time limit ends (120 s, or `--timeout` as whole `ms` or `s`) is
 killed with its process group and the test fails; the time limit does not
-yet stop a test's own code. `zxsht check FILE...` checks files without running them. Discovery
+yet stop a test's own code. `--keep-temp` preserves each test's temporary root under `TMPDIR`. `zxsht check FILE...` checks files without running them. Discovery
 through `xsht-config.ini` and xsht's other options are not implemented.
 
 | Exit status | Meaning |
