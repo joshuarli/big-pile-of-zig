@@ -19,7 +19,7 @@ pub const Type = enum(u32) {
     _,
 
     pub fn isScalar(t: Type) bool {
-        return t == .int or t == .bool or t == .str or t == .path;
+        return t == .int or t == .bool or t == .str or t == .bytes or t == .path;
     }
 };
 

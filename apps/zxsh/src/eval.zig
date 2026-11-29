@@ -155,6 +155,7 @@ const Slot = union(enum) {
     int: i64,
     boolean: bool,
     str: Str,
+    bytes: Str,
     path: Str,
     list: *ListObj,
     record: *RecordObj,
@@ -290,7 +291,7 @@ const Machine = struct {
     /// `v` with one more reference, for a second slot to hold.
     fn share(v: Slot) Slot {
         switch (v) {
-            .str, .path => |text| if (text.obj) |o| {
+            .str, .bytes, .path => |text| if (text.obj) |o| {
                 o.refs += 1;
             },
             .list => |l| l.refs += 1,
@@ -303,7 +304,7 @@ const Machine = struct {
 
     fn release(self: *Machine, v: Slot) void {
         switch (v) {
-            .str, .path => |text| if (text.obj) |o| {
+            .str, .bytes, .path => |text| if (text.obj) |o| {
                 o.refs -= 1;
                 if (o.refs == 0) {
                     self.heap.free(o.bytes);
@@ -390,7 +391,10 @@ const Machine = struct {
         const l = try self.heap.create(ListObj);
         errdefer self.heap.destroy(l);
         l.* = .{ .refs = 1, .items = try .initCapacity(self.heap, self.host.args.len) };
-        for (self.host.args) |arg| l.items.appendAssumeCapacity(.{ .str = .{ .bytes = arg, .obj = null } });
+        for (self.host.args) |arg| {
+            const text: Str = .{ .bytes = arg, .obj = null };
+            l.items.appendAssumeCapacity(if ((ir.types.View{ .descs = self.p.types }).item(self.p.global_types[0]) == .bytes) .{ .bytes = text } else .{ .str = text });
+        }
         return .{ .list = l };
     }
 
@@ -513,7 +517,7 @@ const Machine = struct {
                 .const_str => {
                     const text: Str = .{ .bytes = self.p.strings[inst.b], .obj = null };
                     const slot_type = self.p.slot_types[f.slots.start + inst.a];
-                    self.store(&s[inst.a], if (slot_type == .path) .{ .path = text } else .{ .str = text });
+                    self.store(&s[inst.a], if (slot_type == .path) .{ .path = text } else if (slot_type == .bytes) .{ .bytes = text } else .{ .str = text });
                 },
                 .path_interpolate => {
                     var bytes: std.ArrayList(u8) = .empty;
@@ -561,7 +565,7 @@ const Machine = struct {
                 },
                 .path_write => {
                     const path = s[inst.b].path.bytes;
-                    const data = s[inst.c].str.bytes;
+                    const data = switch (s[inst.c]) { .str => |v| v.bytes, .bytes => |v| v.bytes, else => unreachable };
                     if (inst.a == 0) {
                         std.Io.Dir.cwd().writeFile(self.host.io, .{ .sub_path = path, .data = data }) catch |err| return self.propagate("fs-write", @errorName(err), inst.span);
                     } else {
@@ -638,7 +642,7 @@ const Machine = struct {
                             const shared = share(.{ .path = value });
                             break :blk .{ .str = shared.path };
                         },
-                        .none, .result_ok, .result_fail, .list, .record => unreachable,
+                        .none, .result_ok, .result_fail, .bytes, .list, .record => unreachable,
                     };
                     self.store(&s[inst.a], shown);
                 },
@@ -825,7 +829,8 @@ const Machine = struct {
         return switch (t) {
             .int => v == .int,
             .bool => v == .boolean,
-            .str, .bytes => v == .str,
+            .str => v == .str,
+            .bytes => v == .bytes,
             .path => v == .path,
             .null => v == .none,
             .unit, .poison => false,
@@ -1226,6 +1231,10 @@ fn writeDebug(w: *std.Io.Writer, v: Slot) std.Io.Writer.Error!void {
         .none => try w.writeAll("null"),
         .int => |n| try w.print("{d}", .{n}),
         .boolean => |b| try w.writeAll(if (b) "true" else "false"),
+        .bytes => |text| {
+            try w.writeByte('b');
+            try writeDebug(w, .{ .str = text });
+        },
         .path => |text| {
             try w.writeByte('p');
             try writeDebug(w, .{ .str = text });
@@ -1333,6 +1342,7 @@ fn valuesEqual(a: Slot, b: Slot) bool {
         .int => |v| v == b.int,
         .boolean => |v| v == b.boolean,
         .str => |v| std.mem.eql(u8, v.bytes, b.str.bytes),
+        .bytes => |v| std.mem.eql(u8, v.bytes, b.bytes.bytes),
         .path => |v| std.mem.eql(u8, v.bytes, b.path.bytes),
         .list => |l| l == b.list or (l.items.items.len == b.list.items.items.len and for (l.items.items, b.list.items.items) |x, y| {
             if (!valuesEqual(x, y)) break false;
