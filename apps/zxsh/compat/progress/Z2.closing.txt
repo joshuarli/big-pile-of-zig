@@ -111,7 +111,6 @@ tests/xsh/par-map-result.xsh
 tests/xsh/parametric-records.xsh
 tests/xsh/private-error-alias.xsh
 tests/xsh/private-pure-inference.xsh
-tests/xsh/process-stream-proof.xsh
 tests/xsh/proof-provenance.xsh
 tests/xsh/pure-error-return-domains.xsh
 tests/xsh/rank1-inference.xsh
@@ -126,7 +125,6 @@ tests/xsh/scalar-iteration.xsh
 tests/xsh/signature-cli-metadata.xsh
 tests/xsh/slicing.xsh
 tests/xsh/stage-engine-oracles.xsh
-tests/xsh/statement-value-contracts.xsh
 tests/xsh/stdlib/cli_commands_constants.xsh
 tests/xsh/stdlib/cli_constants.xsh
 tests/xsh/stdlib/fold-callbacks.xsh

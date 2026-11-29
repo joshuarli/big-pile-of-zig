@@ -335,8 +335,8 @@ set was drawn from, all of these hold:
   are the process and directory forms: `run`, `run` forms, `spawn`, `wait`,
   `cd`, `cd` scopes and `env` scopes.
 - Its source outside comment lines, including nested script text, uses none
-  of those forms as a command: no `run`, `spawn`, `wait` or `cd` followed by
-  an operand. Stage pipelines over values (`[1, 2] |> where(keep)`) and
+  of those forms as a command: no `run`, `run.<form>`, `spawn`, `wait` or
+  `cd` followed by an operand. Stage pipelines over values (`[1, 2] |> where(keep)`) and
   `retry` are language, not process forms.
 
 The set changes only in two ways. A file moves to a later milestone's set
@@ -510,6 +510,11 @@ rule in [Closing sets](#closing-sets): 145 files, 951 test ids, 13 of them
 matching. The owner delegated its review on 2026-11-28; the review moved
 `|>` stages and `retry` into Z2 and excluded files whose nested scripts run
 processes. It changes only as [Closing sets](#closing-sets) allows.
+On 2026-11-29 two files moved to Z3's set because their nested scripts run
+processes through `run.<form>`, which the draw did not match:
+`tests/xsh/process-stream-proof.xsh` (`run.stream`) and
+`tests/xsh/statement-value-contracts.xsh` (`run.status`). The set is now 143
+files and 921 test ids.
 
 Work comes from the slice table, in order. Parent tickets are never picked
 directly: after each slice, close every parent whose acceptance now holds.
@@ -582,7 +587,8 @@ real dependency closure.
 
 **Z3–Z7.** Each is proposed at the previous milestone's
 [gate](#milestone-gates), from the target inventory and what the earlier
-slices taught, and starts when the owner opens it. Integration gaps already
+slices taught, and starts when the owner opens it. Z3's closing set
+includes the files Z2's set moved to it. Integration gaps already
 known are filed now and run in their milestone:
 
 | Ticket | Milestone | After |
