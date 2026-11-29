@@ -458,7 +458,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
         .list_concat => {
             if (!s.list(inst.a) or !s.is(inst.b, s.typeOf(inst.a).?) or !s.is(inst.c, s.typeOf(inst.a).?)) return "bad list_concat";
         },
-        .list_extend => if (!s.list(inst.a) or !s.is(inst.b, s.typeOf(inst.a).?)) return "bad list_extend",
+        .list_extend => if (!s.list(inst.a) or !s.list(inst.b) or !s.table().assignable(s.item(inst.b), s.item(inst.a))) return "bad list_extend",
         .list_extend_global => {
             if (pure) return "a pure function writes a global";
             if (inst.a >= p.global_types.len or !s.table().isList(p.global_types[inst.a]) or !s.is(inst.b, p.global_types[inst.a])) return "bad list_extend_global";

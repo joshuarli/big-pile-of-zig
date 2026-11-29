@@ -1408,7 +1408,14 @@ const Parser = struct {
         var items: std.ArrayList(*ast.Expr) = .empty;
         while (self.tok.tag != .rbracket) {
             if (self.tok.tag == .dotdot) return self.unsupported(self.tok.span, "list splicing");
-            try items.append(self.arena, try self.parseExpr());
+            if (self.tok.tag == .at) {
+                const start = self.tok.span;
+                self.advance();
+                const operand = try self.parseExpr();
+                try items.append(self.arena, try self.newExpr(start.join(operand.span), .{ .spread = operand }));
+            } else {
+                try items.append(self.arena, try self.parseExpr());
+            }
             self.skipNewlines();
             if (self.isIdent("for")) return self.unsupported(self.tok.span, "comprehensions");
             if (self.tok.tag == .comma) {

@@ -143,6 +143,7 @@ pub const Expr = struct {
         if_expr: struct { cond: *Expr, then: *Block, otherwise: *Block },
         paren: *Expr,
         list: []const *Expr,
+        spread: *Expr,
         /// `receiver.name(args)`: a method, or a module function when the
         /// receiver names a standard module.
         method: struct { receiver: *Expr, name: []const u8, name_span: Span, args: []const *Expr, named: []const NamedArg = &.{} },

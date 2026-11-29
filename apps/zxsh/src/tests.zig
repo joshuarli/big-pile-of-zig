@@ -113,6 +113,23 @@ test "the verifier rejects a float constant with an invalid pool index or destin
     try expectRejected(arena, bad_type.program(), "bad const_float");
 }
 
+test "the verifier rejects a list spread with incompatible items" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "let xs = [1]\nlet ys = [\"x\"]\nlet joined = [@xs]\n");
+    var m = try Mutable.init(arena, p);
+    const f = m.functions[0];
+    const view: ir.types.View = .{ .descs = p.types };
+    const string_list = for (m.code[f.code.start..f.code.end()]) |inst| {
+        if (inst.op != .list_new) continue;
+        const ty = p.slot_types[f.slots.start + inst.a];
+        if (view.isList(ty) and view.item(ty) == .str) break inst.a;
+    } else return error.TestUnexpectedResult;
+    m.code[m.find(0, .list_extend)].b = string_list;
+    try expectRejected(arena, m.program(), "bad list_extend");
+}
+
 test "the verifier rejects a path interpolation with a non-string operand" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

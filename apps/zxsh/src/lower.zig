@@ -966,12 +966,32 @@ const Lowerer = struct {
                 return dst;
             },
             .list => |items| {
+                var has_spread = false;
+                for (items) |item| if (item.kind == .spread) {
+                    has_spread = true;
+                    break;
+                };
+                if (has_spread) {
+                    const dst = try self.temp(self.typeOf(e));
+                    try self.emit(.{ .op = .list_new, .a = dst, .b = try self.list(&.{}) });
+                    for (items) |item| {
+                        const piece = if (item.kind == .spread) try self.expr(item.kind.spread) else blk: {
+                            const value = try self.expr(item);
+                            const single = try self.temp(self.typeOf(e));
+                            try self.emit(.{ .op = .list_new, .a = single, .b = try self.list(&.{value}) });
+                            break :blk single;
+                        };
+                        try self.emit(.{ .op = .list_extend, .a = dst, .b = piece });
+                    }
+                    return dst;
+                }
                 var operands: std.ArrayList(u32) = .empty;
                 for (items) |item| try operands.append(self.arena, try self.expr(item));
                 const dst = try self.temp(self.typeOf(e));
                 try self.emit(.{ .op = .list_new, .a = dst, .b = try self.list(operands.items) });
                 return dst;
             },
+            .spread => unreachable,
             .method => |m| {
                 if (self.facts.builtins[e.id] == .test_skip or self.facts.builtins[e.id] == .test_fail) return self.testStop(e, m);
                 if (self.facts.builtins[e.id] == .module_call) return self.callFunc(e, m.args, m.named);

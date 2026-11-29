@@ -893,6 +893,7 @@ const Checker = struct {
                 break :blk false;
             },
             .unary => |u| self.callsProc(u.operand),
+            .spread => |inner| self.callsProc(inner),
             .binary => |b| self.callsProc(b.lhs) or self.callsProc(b.rhs),
             .paren, .@"try" => |inner| self.callsProc(inner),
             .index => |x| self.callsProc(x.target) or self.callsProc(x.index),
@@ -1736,7 +1737,7 @@ const Checker = struct {
                 }
                 return if (try self.foldConstant(b.op, lhs, rhs)) |v| .{ .value = v } else invalid;
             },
-            .fstring, .fpath, .if_expr, .method, .@"try", .index => return outside,
+            .fstring, .fpath, .if_expr, .method, .@"try", .index, .spread => return outside,
             .list, .record, .field, .is_type, .bytes, .variant => return .{ .failed = .{
                 .span = e.span,
                 .message = "this constant form is not supported by zxsh yet",
@@ -1935,6 +1936,7 @@ const Checker = struct {
             .binary => |b| return self.binaryType(e, b),
             .call => |call| return self.callType(e, call),
             .list => |items| return self.listType(e, items),
+            .spread => unreachable,
             .method => |m| return self.methodType(e, m, false),
             .@"try" => |inner| return self.tryType(e, inner),
             .record => |fields| return self.recordType(fields),
@@ -2071,7 +2073,7 @@ const Checker = struct {
             for (items) |item| {
                 if (item.kind == .list and self.isList(want)) self.list_expected = want;
                 if (item.kind == .variant) self.variant_expected = want;
-                const actual = try self.checkExpr(item);
+                const actual = try self.listItemType(item, want);
                 if (script_argv != null and actual == .path) {
                     try self.unsupported(item.span, script_argv.?);
                 } else {
@@ -2080,20 +2082,38 @@ const Checker = struct {
             }
             return t;
         };
-        const first = try self.checkExpr(items[0]);
+        const first = try self.listItemType(items[0], null);
         if (first == .null) {
             try self.unsupported(items[0].span, "a list starting with `null` without a declared type");
             return .poison;
         }
         for (items[1..]) |item| {
             if (item.kind == .list) self.list_expected = first;
-            try self.mismatch(item.span, first, try self.checkExpr(item));
+            try self.mismatch(item.span, first, try self.listItemType(item, first));
         }
         if (first == .poison) return .poison;
         return try self.listOf(first) orelse {
             try self.unsupported(items[0].span, "a list of this type");
             return .poison;
         };
+    }
+
+    fn listItemType(self: *Checker, item: *const ast.Expr, expected: ?Type) error{OutOfMemory}!Type {
+        if (item.kind != .spread) return self.checkExpr(item);
+        const operand = item.kind.spread;
+        if (operand.kind == .list and operand.kind.list.len == 0) {
+            if (expected) |ty| self.list_expected = try self.listOf(ty);
+        }
+        const actual = try self.checkExpr(operand);
+        if (actual == .poison) return .poison;
+        if (!self.isList(actual)) {
+            const message = "list literal splice requires List; handle Results explicitly and collect Streams explicitly";
+            try self.err("check.list-splice-type", message, item.span, message);
+            return .poison;
+        }
+        const ty = self.itemOf(actual);
+        self.facts.types[item.id] = ty;
+        return ty;
     }
 
     /// A method call, or a standard module function. `propagated` is true
