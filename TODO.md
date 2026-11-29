@@ -12,15 +12,6 @@ Next: 147
 - **Fix with:** reference-parity
 - **Effort:** M
 
-### BPOZ-145 · P1 · Z2: destructuring a refused value cascades unresolved names
-
-- **Area:** XSH campaign Z2
-- **Where:** apps/zxsh/src/check.zig record destructuring
-- **Problem:** When the value of `let {a: p, ..} = r` already failed to check (an unsupported or erroneous initializer), zxsh leaves `p` unbound and reports `check.unresolved-name` at each use. Rust binds the names to an error type and reports only the first error. `let r = undefined_thing(1)\nlet {a: p, ..} = r\nassert p` gives Rust one `check.unresolved-call`; zxsh adds `unresolved name p`. Field access on the same value (`let q = r.a`) does not cascade. This is the `ERR check.unresolved-name` frontier label in parametric-records, stdlib/cli_constants, stdlib/cli_commands_constants, stdlib/test and run-accept-cross-feature (destructuring `test.run_script` results that zxsh refuses).
-- **Recommendation:** Bind every destructured name as poison when the initializer is poison, as BPOZ-143 did for inferred returns; a paired case for the reproduction above and a unit test that the cascade is gone.
-- **Fix with:** reference-parity
-- **Effort:** S
-
 ### BPOZ-11 · P2 · Native crypto technical qualification complete; owner production sign-off pending
 
 - **Area:** XSH campaign M3
