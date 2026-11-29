@@ -133,7 +133,7 @@ Next: 123
 
 - **Area:** XSH campaign Z2
 - **Where:** apps/zxsh/src; XSH docs/SPEC.md 3.2, 4.4; examples/sqlite-settings.xsh
-- **Problem:** `cli main(database = p"settings.sqlite")` needs Path values, p-string literals, defaults and generated option parsing and help; `proc main(...argv: List[Str])` rest parameters are also refused.
+- **Problem:** Implemented (07ae9a22, 5cad8d08): Path values with p"..." and fp"..." literals, Path(...), display, equality, interpolation, parent, name, normalize, read_text, exists, write, write_atomic, mkdir, NUL rejection, and TestContext file and temp_root; no Z2 closing-set file keeps a p" or fp" label. Remaining: parameter defaults beyond constant-shaped expressions (check.zig restricts them), `...rest` parameters, and `cli main` option parsing, help and usage errors before any top-level statement runs.
 - **Recommendation:** Add Path values and literals, parameter defaults and rest parameters, and cli main's single-entry parsing, help and usage errors before any top-level statement runs. Accept with the cli fixtures and snippets at the target through the paired runner, and when no file in apps/zxsh/compat/progress/Z2.closing.txt has a frontier label this ticket owns in the docs/roadmap.md gap owners table.
 - **Fix with:** reference-parity
 - **Effort:** L
