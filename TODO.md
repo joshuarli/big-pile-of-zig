@@ -147,15 +147,6 @@ Next: 125
 - **Fix with:** reference-parity
 - **Effort:** L
 
-### BPOZ-122 · P2 · Z2: zxsh rejects syntax Rust XSH accepts with parse errors instead of naming it unsupported
-
-- **Area:** XSH campaign Z2
-- **Where:** apps/zxsh/src/parser.zig, check.zig; apps/zxsh/compat/progress/frontier.tsv
-- **Problem:** In the Z2 closing set, `ERR parse.expected-expression`, `ERR parse.expected-terminator` and `ERR parse.expected-token` appear on files Rust XSH runs. zxsh does not recognize the construct, so it reports a syntax error instead of a named `zxsh.unsupported` refusal. The frontier then counts parse noise, not missing features, and the construct has no owning ticket.
-- **Recommendation:** For each `ERR parse.*` or `ERR check.*` label on a Z2 closing-set file, find the construct in the source, and either implement it under the ticket that owns it or make the parser or checker refuse it as `zxsh.unsupported` with a label naming the construct, added to the gap owners table in docs/roadmap.md. Accept when no Z2 closing-set file has an `ERR` label in frontier.tsv.
-- **Fix with:** reference-parity
-- **Effort:** M
-
 ### BPOZ-15 · P3 · Archive-based consumer route with URL and hash is unverified
 
 - **Area:** Consumer exports
