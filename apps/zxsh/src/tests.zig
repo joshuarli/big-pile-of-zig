@@ -368,6 +368,7 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
         "print @args\n",
         "let x = 1.5\n",
         "let v = Err(1)\n",
+        "proc choose(bad: Bool) { if bad { fail \"bad\" }; 7 }\nprint ${choose(false)?}\n",
     };
     for (cases) |text| {
         switch (try zxsh.prepare(arena, "t.xsh", text, .run)) {

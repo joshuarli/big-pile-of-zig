@@ -137,8 +137,9 @@ and 8,192 items) and nothing is live at the end.
   `Ok` in a declared Result-returning body, and return a message failure
   with `fail`. A statement-position
   `Result[Unit]` propagates failure; postfix `?` unwraps user-call results.
-  `env.int` and `list.get` still require postfix `?`. Result conditions and
-  declared error families are unsupported. A failed command or assertion
+  `env.int` and `list.get` still require postfix `?`. Inferred non-Unit
+  Result return types, Result conditions and declared error families are
+  unsupported. A failed command or assertion
   that leaves a call whose result is used is reported with XSH's
   `runtime.error` header.
 - Effect clauses on `proc`, with inference over the call graph: `run`

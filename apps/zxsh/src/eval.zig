@@ -2,8 +2,8 @@
 //! `verify` established; nothing here re-checks operand ranges or types.
 //!
 //! Lifetimes: the program (IR, source, string pool) lives as long as the
-//! script, and the evaluator never allocates in it except to report the
-//! failure that ends a run. Runtime strings and lists are reference-counted
+//! script. Result failures and reports use the supplied arena. Runtime strings
+//! and lists are reference-counted
 //! on the host allocator: a value is released when the last slot holding it
 //! is overwritten, when its frame returns, and when the run ends, however it
 //! ends. A list is copied only when it is changed while something else holds
