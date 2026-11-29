@@ -1513,11 +1513,9 @@ const Machine = struct {
         try out.flush();
         const source = self.host.source;
         const failure = self.failure.?;
-        // A failure that unwinds through a call whose result was wanted
-        // ends that call as a runtime error; XSH then reports it with a
-        // `runtime.error` header before the traceback.
         const crossed = for (self.frames.items[1..]) |frame| {
-            if (frame.ret_slot != ir.none) break true;
+            const f = self.p.functions[frame.func];
+            if (frame.ret_slot != ir.none and self.p.types[@intFromEnum(f.ret)] != .result) break true;
         } else false;
         var call_path = false;
         var span: u32 = undefined;
@@ -1637,6 +1635,10 @@ const Machine = struct {
             },
             .assertion => |a| {
                 const body = try self.assertionBody(a.info);
+                if (crossed) {
+                    try w.print("err[runtime.error]: {s}", .{body});
+                    try diag.excerpt(w, source, self.p.spans[a.span], "");
+                }
                 try w.print("err: AssertionError.Failed: {s}", .{body});
                 span = a.span;
                 call_path = true;
@@ -1695,6 +1697,10 @@ const Machine = struct {
                 return;
             },
             .propagated => |e| {
+                if (crossed) {
+                    try w.print("err[runtime.error]: {s}\n", .{e.message});
+                    try diag.excerpt(w, source, self.p.spans[e.span], "");
+                }
                 try w.print("err: {s}: {s}\n", .{ e.kind, e.message });
                 span = e.span + 1;
                 call_path = true;
