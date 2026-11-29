@@ -584,7 +584,7 @@ it, or to BPOZ-126 when none does.
 | BPOZ-109 | this type, a generic schema argument, a non-scalar schema argument, a record schema with a non-scalar field, a non-scalar type pattern, `enum`, an enum variant with a payload, a target-typed variant with a payload, this `is` pattern |
 | BPOZ-117 | target-typed variants, named arguments to this method |
 | BPOZ-110 | `error` declarations, `match`, `if let`, `when` clauses, `try`, `retry`, a `Result` value that is not propagated with `?` |
-| BPOZ-111 | a parameter without a type, this `for` binding, statement modifiers, `else if` in an expression, an `and` or `or` assertion |
+| BPOZ-111 | a parameter without a type, an untyped proc parameter, an untyped entry parameter, an inferred parameter with a default, an inferred rest parameter, an inferred return variable absent from the parameters, an inferred type left unbound by a concrete call, an inferred nested or null optional type, an inferred value in nullable storage, an open argument to a nullable parameter, a var store involving an inferred type, field access on an inferred type, indexing an inferred type, iteration over an inferred type, destructuring an inferred type, display of an inferred type, an inferred assertion operand, a boolean use of an inferred compound type, negation of an inferred type, `<operator>` on an inferred type, method `<name>` on an inferred type, a generic function used as a value, a call before an inferred signature declaration, recursion with an inferred signature, this `for` binding, statement modifiers, `else if` in an expression, an `and` or `or` assertion |
 | BPOZ-112 | a module type |
 | BPOZ-116 | this `p"` string literal, this `fp"` string literal |
 | BPOZ-124 | cli subcommands |

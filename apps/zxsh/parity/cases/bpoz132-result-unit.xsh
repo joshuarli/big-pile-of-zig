@@ -1,0 +1,2 @@
+pure success() { Ok() }
+success()?

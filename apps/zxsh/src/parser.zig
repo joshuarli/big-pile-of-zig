@@ -496,13 +496,18 @@ const Parser = struct {
             if (self.tok.tag == .colon) {
                 self.advance();
                 ty = try self.parseType();
-            } else if (!std.mem.eql(u8, word, "cli")) return self.unsupported(pspan, "a parameter without a type");
+            } else if (!std.mem.eql(u8, word, "cli") and !std.mem.eql(u8, word, "pure")) {
+                return self.unsupported(pspan, if (std.mem.eql(u8, self.text(name_span), "main")) "an untyped entry parameter" else "an untyped proc parameter");
+            }
             var default: ?*ast.Expr = null;
             if (self.tok.tag == .eq) {
                 self.advance();
                 default = try self.parseExpr();
             }
-            if (ty == null) {
+            if (ty == null and std.mem.eql(u8, self.text(name_span), "main") and (!std.mem.eql(u8, word, "cli") or default == null)) return self.unsupported(pspan, "an untyped entry parameter");
+            if (ty == null and default != null and std.mem.eql(u8, word, "pure")) return self.unsupported(pspan, "an inferred parameter with a default");
+            if (ty == null and rest and std.mem.eql(u8, word, "pure")) return self.unsupported(pspan, "an inferred rest parameter");
+            if (ty == null and !std.mem.eql(u8, word, "pure")) {
                 const value = default orelse return self.unsupported(pspan, "a parameter without a type");
                 const name: []const u8 = switch (value.kind) {
                     .boolean => "Bool",
@@ -514,7 +519,7 @@ const Parser = struct {
                 ty = try self.arena.create(ast.TypeExpr);
                 ty.?.* = .{ .name = name, .span = pspan, .args = &.{} };
             }
-            try params.append(self.arena, .{ .name = self.text(pspan), .span = pspan, .ty = ty.?, .default = default, .rest = rest });
+            try params.append(self.arena, .{ .name = self.text(pspan), .span = pspan, .ty = ty, .default = default, .rest = rest });
             self.skipNewlines();
             if (rest and self.tok.tag != .rparen) return self.unsupported(self.tok.span, "a non-final rest parameter");
             if (self.tok.tag == .comma) {

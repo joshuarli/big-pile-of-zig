@@ -40,6 +40,7 @@ pub const Field = struct {
 
 pub const Desc = union(enum) {
     scalar,
+    variable: u32,
     list: Type,
     map: struct { key: Type, value: Type },
     result: Type,
@@ -53,6 +54,17 @@ pub const Desc = union(enum) {
     @"union": []const Type,
 };
 
+pub const RuntimeDesc = union(enum) {
+    scalar,
+    list: Type,
+    map: struct { key: Type, value: Type },
+    result: Type,
+    enumeration: struct { module: u32, name: []const u8, variants: []const []const u8 },
+    optional: Type,
+    record: []const Field,
+    @"union": []const Type,
+};
+
 /// The descriptor of each predefined type, by index.
 const predefined = [_]Desc{ .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar };
 
@@ -60,8 +72,11 @@ const predefined = [_]Desc{ .scalar, .scalar, .scalar, .scalar, .scalar, .scalar
 /// slices inside them, comes from the arena passed to its methods; the
 /// table owns none of it and is never deinitialized. Types stay valid as
 /// long as that arena.
+const open_bit: u32 = 1 << 31;
+
 pub const Table = struct {
     descs: std.ArrayList(Desc) = .empty,
+    open_descs: std.ArrayList(Desc) = .empty,
 
     pub fn init(arena: std.mem.Allocator) error{OutOfMemory}!Table {
         var table: Table = .{};
@@ -70,16 +85,48 @@ pub const Table = struct {
     }
 
     pub fn desc(self: Table, t: Type) Desc {
-        return self.descs.items[@intFromEnum(t)];
+        const index = @intFromEnum(t);
+        return if (index & open_bit != 0) self.open_descs.items[index & ~open_bit] else self.descs.items[index];
     }
 
     fn intern(self: *Table, arena: std.mem.Allocator, d: Desc) error{OutOfMemory}!Type {
+        const open = switch (d) {
+            .variable => true,
+            .list, .result, .optional => |t| self.isOpen(t),
+            .map => |m| self.isOpen(m.key) or self.isOpen(m.value),
+            .record => |fields| for (fields) |f| {
+                if (self.isOpen(f.ty)) break true;
+            } else false,
+            .@"union" => |members| for (members) |t| {
+                if (self.isOpen(t)) break true;
+            } else false,
+            else => false,
+        };
+        if (open) {
+            for (self.open_descs.items, 0..) |existing, i| {
+                if (equalDesc(existing, d)) return @enumFromInt(open_bit | @as(u32, @intCast(i)));
+            }
+            const index: u32 = @intCast(self.open_descs.items.len);
+            std.debug.assert(index < open_bit);
+            try self.open_descs.append(arena, d);
+            return @enumFromInt(open_bit | index);
+        }
         for (self.descs.items[predefined.len..], predefined.len..) |existing, i| {
             if (equalDesc(existing, d)) return @enumFromInt(i);
         }
         const index: u32 = @intCast(self.descs.items.len);
+        std.debug.assert(index < open_bit);
         try self.descs.append(arena, d);
         return @enumFromInt(index);
+    }
+
+    pub fn isOpen(self: Table, t: Type) bool {
+        _ = self;
+        return @intFromEnum(t) & open_bit != 0;
+    }
+
+    pub fn variable(self: *Table, arena: std.mem.Allocator, id: u32) error{OutOfMemory}!Type {
+        return self.intern(arena, .{ .variable = id });
     }
 
     pub fn enumeration(self: *Table, arena: std.mem.Allocator, module: u32, enum_name: []const u8, variants: []const []const u8) error{OutOfMemory}!Type {
@@ -127,7 +174,7 @@ pub const Table = struct {
     /// A view of the descriptors as they are now. Interning a new type may
     /// move them, which invalidates the view.
     pub fn view(self: Table) View {
-        return .{ .descs = self.descs.items };
+        return .{ .descs = self.descs.items, .open_descs = self.open_descs.items };
     }
 
     pub fn isList(self: Table, t: Type) bool {
@@ -150,14 +197,31 @@ pub const Table = struct {
 /// Type queries over a table's descriptors, which the indexed program
 /// carries. A view borrows the descriptors: results that are slices, such as
 /// a record's fields, point into them and live as long as they do.
-pub const View = struct {
-    descs: []const Desc,
+fn ViewFor(comptime Descriptor: type) type {
+    return struct {
+    const Self = @This();
+    descs: []const Descriptor,
+    open_descs: []const Descriptor = &.{},
+
+    fn asDesc(d: Descriptor) Desc {
+        if (Descriptor == Desc) return d;
+        return switch (d) {
+            .scalar => .scalar,
+            .list => |t| .{ .list = t },
+            .result => |t| .{ .result = t },
+            .optional => |t| .{ .optional = t },
+            .map => |m| .{ .map = .{ .key = m.key, .value = m.value } },
+            .record => |fields| .{ .record = fields },
+            .@"union" => |members| .{ .@"union" = members },
+            .enumeration => |e| .{ .enumeration = .{ .module = e.module, .name = e.name, .variants = e.variants } },
+        };
+    }
 
     /// Why the descriptors are not a table interning could have built, or
     /// null: the predefined entries first, every component an earlier
     /// non-poison type, optionals not nested, record fields sorted and
     /// unique. Components that precede their types make the table acyclic.
-    pub fn malformed(self: View) ?[]const u8 {
+    pub fn malformed(self: Self) ?[]const u8 {
         if (self.descs.len < predefined.len) return "the type table lacks the predefined types";
         for (self.descs[0..predefined.len]) |d| if (d != .scalar) return "a predefined type is not scalar";
         for (self.descs[predefined.len..], predefined.len..) |d, i| {
@@ -166,8 +230,9 @@ pub const View = struct {
                     return @intFromEnum(t) < at and t != .poison;
                 }
             }.check;
-            switch (d) {
+            switch (asDesc(d)) {
                 .scalar => return "a compound type is marked scalar",
+                .variable => return "an unresolved inference type",
                 .enumeration => |e| {
                     if (e.variants.len == 0) return "an enum without variants";
                     for (e.variants, 0..) |variant, vi| {
@@ -199,45 +264,48 @@ pub const View = struct {
     }
 
     /// Whether `t` names an entry of the table that may hold a value.
-    pub fn valid(self: View, t: Type) bool {
-        return @intFromEnum(t) < self.descs.len and t != .poison;
+    pub fn valid(self: Self, t: Type) bool {
+        const index = @intFromEnum(t);
+        if (index & open_bit != 0) return index & ~open_bit < self.open_descs.len;
+        return index < self.descs.len and t != .poison;
     }
 
-    pub fn desc(self: View, t: Type) Desc {
-        return self.descs[@intFromEnum(t)];
+    pub fn desc(self: Self, t: Type) Descriptor {
+        const index = @intFromEnum(t);
+        return if (index & open_bit != 0) self.open_descs[index & ~open_bit] else self.descs[index];
     }
 
-    pub fn isList(self: View, t: Type) bool {
+    pub fn isList(self: Self, t: Type) bool {
         return self.desc(t) == .list;
     }
 
-    pub fn isOptional(self: View, t: Type) bool {
+    pub fn isOptional(self: Self, t: Type) bool {
         return self.desc(t) == .optional;
     }
 
-    pub fn isRecord(self: View, t: Type) bool {
+    pub fn isRecord(self: Self, t: Type) bool {
         return self.desc(t) == .record;
     }
 
     /// A list's item type.
-    pub fn item(self: View, t: Type) Type {
+    pub fn item(self: Self, t: Type) Type {
         return self.desc(t).list;
     }
 
     /// `t` without optionality.
-    pub fn present(self: View, t: Type) Type {
+    pub fn present(self: Self, t: Type) Type {
         return switch (self.desc(t)) {
             .optional => |inner| inner,
             else => t,
         };
     }
 
-    pub fn isUnion(self: View, t: Type) bool {
+    pub fn isUnion(self: Self, t: Type) bool {
         return self.desc(t) == .@"union";
     }
 
     /// Whether `t` is `u` or one of its members.
-    pub fn within(self: View, t: Type, u: Type) bool {
+    pub fn within(self: Self, t: Type, u: Type) bool {
         if (t == u) return true;
         if (u == .any) return true;
         if (self.isUnion(t)) {
@@ -251,7 +319,7 @@ pub const View = struct {
     /// Whether a value of type `from` may be used where `to` is expected:
     /// equal types, `null` or a `T` where a `T?` is expected, a member or a
     /// union of members where a union is expected.
-    pub fn assignable(self: View, from: Type, to: Type) bool {
+    pub fn assignable(self: Self, from: Type, to: Type) bool {
         if (from == to or from == .poison or to == .poison) return true;
         if (to == .any) return true;
         if (from == .uint and to == .int) return true;
@@ -264,7 +332,7 @@ pub const View = struct {
     }
 
     /// The field of record type `t` named `name`, by position.
-    pub fn field(self: View, t: Type, wanted: []const u8) ?u32 {
+    pub fn field(self: Self, t: Type, wanted: []const u8) ?u32 {
         for (self.desc(t).record, 0..) |f, i| {
             if (std.mem.eql(u8, f.name, wanted)) return @intCast(i);
         }
@@ -272,7 +340,7 @@ pub const View = struct {
     }
 
     /// XSH's spelling of a type, as diagnostics show it.
-    pub fn format(self: View, w: *std.Io.Writer, t: Type) std.Io.Writer.Error!void {
+    pub fn format(self: Self, w: *std.Io.Writer, t: Type) std.Io.Writer.Error!void {
         switch (t) {
             .unit => return w.writeAll("Unit"),
             .int => return w.writeAll("Int"),
@@ -290,8 +358,9 @@ pub const View = struct {
             .any => return w.writeAll("Any"),
             _ => {},
         }
-        switch (self.desc(t)) {
+        switch (asDesc(self.desc(t))) {
             .scalar => unreachable,
+            .variable => try w.writeAll("<type needs an annotation>"),
             .enumeration => |e| try w.writeAll(e.name),
             .result => |inner| {
                 try w.writeAll("Result[");
@@ -335,17 +404,22 @@ pub const View = struct {
     }
 
     /// `format` into a new slice of `arena`, owned by the caller.
-    pub fn name(self: View, arena: std.mem.Allocator, t: Type) error{OutOfMemory}![]const u8 {
+    pub fn name(self: Self, arena: std.mem.Allocator, t: Type) error{OutOfMemory}![]const u8 {
         var out: std.Io.Writer.Allocating = .init(arena);
         self.format(&out.writer, t) catch return error.OutOfMemory;
         return out.written();
     }
-};
+    };
+}
+
+pub const View = ViewFor(Desc);
+pub const RuntimeView = ViewFor(RuntimeDesc);
 
 fn equalDesc(a: Desc, b: Desc) bool {
     if (std.meta.activeTag(a) != std.meta.activeTag(b)) return false;
     return switch (a) {
         .scalar => false,
+        .variable => |v| v == b.variable,
         .list => |t| t == b.list,
         .map => |m| m.key == b.map.key and m.value == b.map.value,
         .result => |t| t == b.result,

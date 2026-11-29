@@ -1251,8 +1251,9 @@ test "inferred returns refuse forward calls and recursion by name" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const cases = [_]struct { source: []const u8, refusal: []const u8 }{
-        .{ .source = "let _ = later()\npure later() { 1 }\n", .refusal = "a call before an inferred return declaration" },
-        .{ .source = "pure again() { again() }\n", .refusal = "recursion with an inferred return" },
+        .{ .source = "let _ = later()\npure later() { 1 }\n", .refusal = "a call before an inferred signature declaration" },
+        .{ .source = "pure again() { again() }\n", .refusal = "recursion with an inferred signature" },
+        .{ .source = "pure again(value) -> Int { again(value) }\n", .refusal = "recursion with an inferred signature" },
     };
     for (cases) |case| {
         switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", case.source, .run)) {
@@ -1260,6 +1261,339 @@ test "inferred returns refuse forward calls and recursion by name" {
             .rejected => |r| {
                 try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
                 try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, case.refusal) != null);
+            },
+        }
+    }
+}
+
+test "inference preserves conflict locations and rejects recursive types" {
+    const types = @import("types.zig");
+    const infer = @import("infer.zig");
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var table = try types.Table.init(arena);
+    var solver: infer.Solver = .{ .arena = arena, .table = &table };
+    const origin: @import("source.zig").Span = .{ .start = 1, .end = 2 };
+    const established: @import("source.zig").Span = .{ .start = 3, .end = 4 };
+    const variable = try solver.fresh(origin);
+    try testing.expect(table.isOpen(variable));
+    const list = try table.list(arena, variable);
+    try testing.expect(table.isOpen(list));
+    try testing.expectEqual(.conflict, std.meta.activeTag(try solver.unify(variable, list, established)));
+    try testing.expectEqual(.ok, std.meta.activeTag(try solver.unify(variable, .int, established)));
+    const conflict = try solver.unify(variable, .str, .{ .start = 5, .end = 6 });
+    try testing.expectEqual(.conflict, std.meta.activeTag(conflict));
+    try testing.expectEqual(origin.start, conflict.conflict.origin.start);
+    try testing.expectEqual(established.start, conflict.conflict.established.start);
+    try testing.expectEqual(types.Type.int, solver.resolve(variable));
+    const unanchored = try solver.fresh(.{ .start = 7, .end = 8 });
+    var concrete_params = [_]types.Type{.int};
+    try testing.expectError(error.UnanchoredVariable, solver.generalize(&concrete_params, unanchored));
+    try testing.expectEqual(@as(?types.Type, null), try solver.concrete(unanchored, &.{}, &.{}));
+    try testing.expectEqual(@as(?types.Type, .str), try solver.concrete(unanchored, &.{unanchored}, &.{.str}));
+}
+
+
+test "field access on an inferred type is named as unsupported" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "pure field(value) { value.name }\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+            try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, "field access on an inferred type") != null);
+        },
+    }
+}
+
+
+test "operators on inferred types are named as unsupported" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const cases = [_]struct { source: []const u8, refusal: []const u8 }{
+        .{ .source = "pure f(value) { value == 1 }\n", .refusal = "`==` on an inferred type" },
+        .{ .source = "pure f(value) { value + 1 }\n", .refusal = "`+` on an inferred type" },
+        .{ .source = "pure f(value) { value ?? 1 }\n", .refusal = "`??` on an inferred type" },
+        .{ .source = "pure f(value) { 1 in value }\n", .refusal = "`in` on an inferred type" },
+    };
+    for (cases) |case| {
+        switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", case.source, .run)) {
+            .program => return error.TestUnexpectedResult,
+            .rejected => |r| {
+                try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+                try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, case.refusal) != null);
+            },
+        }
+    }
+}
+
+
+test "a var store involving an inferred type is named as unsupported" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "pure store(value) { var local = value; local = 1; local }\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+            try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, "a var store involving an inferred type") != null);
+        },
+    }
+}
+
+
+test "inferred values in nullable storage and parameters are named as unsupported" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const cases = [_]struct { source: []const u8, refusal: []const u8 }{
+        .{ .source = "pure f(value) { let item: Str? = value; item }\n", .refusal = "an inferred value in nullable storage" },
+        .{ .source = "pure f(value) -> Str? { value }\n", .refusal = "an inferred value in nullable storage" },
+        .{ .source = "pure want(value: UInt?) -> Int { 1 }\npure f(value) { want(value) }\n", .refusal = "an open argument to a nullable parameter" },
+    };
+    for (cases) |case| {
+        switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", case.source, .run)) {
+            .program => return error.TestUnexpectedResult,
+            .rejected => |r| {
+                try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+                try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, case.refusal) != null);
+            },
+        }
+    }
+}
+
+
+test "methods that require inferred receiver constraints are named as unsupported" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const cases = [_]struct { source: []const u8, refusal: []const u8 }{
+        .{ .source = "pure f(value) { value.trim() }\n", .refusal = "method `trim` on an inferred type" },
+        .{ .source = "pure f(value) { value.parent() }\n", .refusal = "method `parent` on an inferred type" },
+        .{ .source = "pure f(value) { value.trim(mode: 1) }\n", .refusal = "method `trim` on an inferred type" },
+    };
+    for (cases) |case| {
+        switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", case.source, .run)) {
+            .program => return error.TestUnexpectedResult,
+            .rejected => |r| {
+                try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+                try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, case.refusal) != null);
+            },
+        }
+    }
+}
+
+
+test "negation of an inferred type is named as unsupported" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "pure f(value) { -value }\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+            try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, "negation of an inferred type") != null);
+        },
+    }
+}
+
+
+test "indexing an inferred type is named as unsupported" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "pure first(values) { values[0] }\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+            try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, "indexing an inferred type") != null);
+        },
+    }
+}
+
+
+test "an inferred parameter with a default is named as unsupported" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "pure f(value = 1) { value }\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+            try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, "an inferred parameter with a default") != null);
+        },
+    }
+}
+
+
+test "untyped entry parameters are named as unsupported" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    for ([_][]const u8{
+        "pure main(value) { value }\n",
+        "proc main(value) {}\n",
+        "cli main(value) {}\n",
+    }) |source| {
+        switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
+            .program => return error.TestUnexpectedResult,
+            .rejected => |r| {
+                try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+                try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, "an untyped entry parameter") != null);
+            },
+        }
+    }
+}
+
+
+test "untyped proc parameters are named as unsupported" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "proc save(value) {}\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+            try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, "an untyped proc parameter") != null);
+        },
+    }
+}
+
+
+test "a generic function used as a value is named as unsupported" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "pure identity(value) { value }\nlet f = identity\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+            try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, "a generic function used as a value") != null);
+        },
+    }
+}
+
+
+test "an inferred rest parameter is named as unsupported" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "pure f(...values) { values }\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+            try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, "an inferred rest parameter") != null);
+        },
+    }
+}
+
+
+test "iteration over an inferred type is named as unsupported" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "pure f(values) { for value in values { let _ = value }; 1 }\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+            try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, "iteration over an inferred type") != null);
+        },
+    }
+}
+
+
+test "display of an inferred type is named as unsupported" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    for ([_][]const u8{
+        "pure f(value) { f\"{value}\" }\n",
+        "pure f(value) { print $value }\n",
+    }) |source| {
+        switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
+            .program => return error.TestUnexpectedResult,
+            .rejected => |r| {
+                var found = false;
+                for (r.diagnostics) |d| {
+                    if (std.mem.eql(u8, d.code, "zxsh.unsupported") and std.mem.indexOf(u8, d.message, "display of an inferred type") != null) found = true;
+                }
+                try testing.expect(found);
+            },
+        }
+    }
+}
+
+
+test "destructuring an inferred type is named as unsupported" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "pure unpack(x) { let {value} = {value: x}; value }\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+            try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, "destructuring an inferred type") != null);
+        },
+    }
+}
+
+
+test "an inferred assertion operand is named as unsupported" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "pure f(value) -> Result[Int] { assert value; 1 }\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+            try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, "an inferred assertion operand") != null);
+        },
+    }
+}
+
+
+test "inferred nested or null optional types are named as unsupported" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const prefix = "pure maybe(flag, value) { if flag { value } else { null } }\n";
+    for ([_][]const u8{
+        "let value: Str? = \"x\"\nlet result = maybe(true, value)\n",
+        "let result = maybe(true, null)\n",
+        "pure hide(value) { let _ = maybe(true, value); 1 }\nlet value: Str? = \"x\"\nlet result = hide(value)\n",
+    }) |tail| {
+        const source = try std.mem.concat(arena_state.allocator(), u8, &.{ prefix, tail });
+        switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
+            .program => return error.TestUnexpectedResult,
+            .rejected => |r| {
+                try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+                try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, "an inferred nested or null optional type") != null);
+            },
+        }
+    }
+}
+
+test "Unit values used as inferred data are named as unsupported" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    for ([_][]const u8{
+        "pure unit() -> Unit {}\npure maybe(flag: Bool) { if flag { unit() } else { null } }\nlet a = maybe(true)\n",
+        "pure unit() -> Unit {}\npure box(value) { [value] }\nlet result = box(unit())\n",
+        "pure unit() -> Unit {}\npure identity(value) { value }\nlet result = identity(unit())\n",
+        "pure unit() -> Unit {}\npure maybe(flag, value) { if flag { value } else { null } }\nlet result = maybe(true, unit())\n",
+        "pure unit() -> Unit {}\npure pack(value) { {value: value} }\nlet result = pack(unit())\n",
+    }) |source| {
+        switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
+            .program => return error.TestUnexpectedResult,
+            .rejected => |r| {
+                try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+                try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, "a Unit value used as data") != null);
+                for (r.diagnostics) |d| try testing.expect(!std.mem.startsWith(u8, d.code, "check."));
+            },
+        }
+    }
+}
+
+
+test "boolean uses of an inferred compound type are named as unsupported" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    for ([_][]const u8{
+        "pure f(value) { if [value] { 1 } else { 2 } }\n",
+        "pure f(value) { ![value] }\n",
+        "pure f(value) { [value] and true }\n",
+    }) |source| {
+        switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
+            .program => return error.TestUnexpectedResult,
+            .rejected => |r| {
+                try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+                try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, "a boolean use of an inferred compound type") != null);
             },
         }
     }

@@ -14,12 +14,15 @@ const Source = @import("source.zig").Source;
 const Span = @import("source.zig").Span;
 const scalarCount = @import("source.zig").scalarCount;
 
+pub const Secondary = struct { span: Span, label: []const u8 };
+
 pub const Diagnostic = struct {
     code: []const u8,
     message: []const u8,
     span: Span,
     /// Text after the marker; empty for runtime failures, which print none.
     label: []const u8,
+    secondary: []const Secondary = &.{},
     note: ?[]const u8 = null,
     help: ?[]const u8 = null,
     /// XSH reports a stage's diagnostics grouped by pass: lexing before
@@ -58,7 +61,14 @@ pub const List = struct {
 
 pub fn render(w: *std.Io.Writer, source: Source, d: Diagnostic) std.Io.Writer.Error!void {
     try w.print("err[{s}]: {s}\n", .{ d.code, d.message });
-    try excerpt(w, source, d.span, d.label);
+    if (d.secondary.len == 0) {
+        try excerpt(w, source, d.span, d.label);
+    } else {
+        const pos = source.position(d.span.start);
+        try w.print("  {s}:{d}:{d}\n", .{ source.pathAt(d.span.start), pos.line, pos.column });
+        for (d.secondary) |secondary| try marker(w, source, secondary.span, secondary.label, '-');
+        try marker(w, source, d.span, d.label, '^');
+    }
     if (d.note) |note| try w.print("note: {s}\n", .{note});
     if (d.help) |help| try w.print("help: {s}\n", .{help});
 }
@@ -67,6 +77,11 @@ pub fn render(w: *std.Io.Writer, source: Source, d: Diagnostic) std.Io.Writer.Er
 pub fn excerpt(w: *std.Io.Writer, source: Source, span: Span, label: []const u8) std.Io.Writer.Error!void {
     const pos = source.position(span.start);
     try w.print("  {s}:{d}:{d}\n", .{ source.pathAt(span.start), pos.line, pos.column });
+    try marker(w, source, span, label, '^');
+}
+
+fn marker(w: *std.Io.Writer, source: Source, span: Span, label: []const u8, symbol: u8) std.Io.Writer.Error!void {
+    const pos = source.position(span.start);
     const line_index = source.lineIndex(span.start);
     const line = source.lineText(line_index);
     try w.print("  {s}\n", .{line});
@@ -76,7 +91,7 @@ pub fn excerpt(w: *std.Io.Writer, source: Source, span: Span, label: []const u8)
     const width = @max(scalarCount(source.text[span.start..marked_end]), 1);
     try w.writeAll("  ");
     try w.splatByteAll(' ', pos.column - 1);
-    try w.splatByteAll('^', width);
+    try w.splatByteAll(symbol, width);
     if (label.len != 0) try w.print(" {s}", .{label});
     try w.writeByte('\n');
 }

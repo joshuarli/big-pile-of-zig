@@ -25,16 +25,29 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
     }
     const entry = modules[0].program.stmts;
     try l.lowerEntry(top.items, if (entry.len != 0) entry[0] else null);
-    for (facts.funcs) |info| try l.lowerFunc(info);
+    for (facts.instances.items) |*instance| try l.lowerFunc(facts.funcs[instance.func], instance);
     var captures: std.ArrayList(u32) = .empty;
-    for (facts.funcs, l.functions.items[1..]) |info, *f| {
+    for (facts.instances.items, l.functions.items[1..]) |instance, *f| {
+        const info = facts.funcs[instance.func];
         f.captures = .{ .start = @intCast(captures.items.len), .len = @intCast(info.captures.items.len) };
         try captures.appendSlice(arena, info.captures.items);
     }
+    const runtime_types = try arena.alloc(ir.types.Desc, facts.table.descs.items.len);
+    for (facts.table.descs.items, runtime_types) |desc, *out| out.* = switch (desc) {
+        .scalar => .scalar,
+        .variable => unreachable,
+        .list => |t| .{ .list = t },
+        .result => |t| .{ .result = t },
+        .optional => |t| .{ .optional = t },
+        .map => |m| .{ .map = .{ .key = m.key, .value = m.value } },
+        .record => |fields| .{ .record = fields },
+        .@"union" => |members| .{ .@"union" = members },
+        .enumeration => |e| .{ .enumeration = .{ .module = e.module, .name = e.name, .variants = e.variants } },
+    };
     const globals = try arena.alloc(ir.Type, facts.globals.items.len);
     for (facts.globals.items, globals) |t, *g| g.* = irType(t);
     return .{
-        .types = facts.table.descs.items,
+        .types = runtime_types,
         .functions = l.functions.items,
         .code = l.code.items,
         .slot_types = l.slot_types.items,
@@ -57,8 +70,8 @@ fn irType(t: check.Type) ir.Type {
 }
 
 fn blockReturns(block: *const ast.Block) bool {
-    if (block.stmts.len == 0) return false;
-    return statementReturns(block.stmts[block.stmts.len - 1]);
+    for (block.stmts) |stmt| if (statementReturns(stmt)) return true;
+    return false;
 }
 
 fn statementReturns(stmt: *const ast.Stmt) bool {
@@ -98,6 +111,7 @@ const Lowerer = struct {
     cli_description: []const u8 = "",
     entry_status_span: Span = .{ .start = 0, .end = 0 },
 
+    instance: ?*const check.Instance = null,
     current_return: ir.Type = .unit,
     body: std.ArrayList(ir.Inst) = .empty,
     slots: std.ArrayList(ir.Type) = .empty,
@@ -248,7 +262,7 @@ const Lowerer = struct {
         const operands = try self.mainArguments(info, args, main.status_span, false);
         const ret = irType(info.ret);
         const dst = if (ret == .unit) ir.none else try self.temp(ret);
-        try self.emit(.{ .op = .call, .a = dst, .b = main.func + 1, .c = try self.list(operands), .span = try self.span(.{ .start = 0, .end = 0 }) });
+        try self.emit(.{ .op = .call, .a = dst, .b = self.facts.function_instances[main.func] + 1, .c = try self.list(operands), .span = try self.span(.{ .start = 0, .end = 0 }) });
         if (self.facts.table.desc(ret) == .result) try self.emit(.{ .op = .result_propagate, .a = dst, .span = try self.spanPair(.{ .start = 0, .end = 0 }, .{ .start = 0, .end = 0 }) });
         if (ret == .int) {
             try self.emit(.{ .op = .halt, .a = dst, .span = try self.span(main.status_span) });
@@ -337,15 +351,17 @@ const Lowerer = struct {
         }
         const ret = irType(info.ret);
         const dst = if (ret == .unit) ir.none else try self.temp(ret);
-        try self.emit(.{ .op = .call, .a = dst, .b = main.func + 1, .c = try self.list(values.items), .span = try self.span(.{ .start = 0, .end = 0 }) });
+        try self.emit(.{ .op = .call, .a = dst, .b = self.facts.function_instances[main.func] + 1, .c = try self.list(values.items), .span = try self.span(.{ .start = 0, .end = 0 }) });
         if (self.facts.table.desc(ret) == .result) try self.emit(.{ .op = .result_propagate, .a = dst, .span = try self.spanPair(.{ .start = 0, .end = 0 }, .{ .start = 0, .end = 0 }) });
         try self.emit(.{ .op = .halt, .a = if (ret == .int) dst else ir.none, .span = try self.span(main.status_span) });
         try self.finish("<script>", .entry, 0, .unit);
     }
 
-    fn lowerFunc(self: *Lowerer, info: check.FuncInfo) Error!void {
-        try self.begin(info.locals.items);
-        const ret = irType(info.ret);
+    fn lowerFunc(self: *Lowerer, info: check.FuncInfo, instance: *const check.Instance) Error!void {
+        self.instance = instance;
+        defer self.instance = null;
+        try self.begin(instance.locals);
+        const ret = irType(instance.ret);
         self.current_return = ret;
         const stmts = info.decl.body.stmts;
         for (stmts, 0..) |s, i| {
@@ -390,7 +406,7 @@ const Lowerer = struct {
             .proc => .proc,
             .@"test" => .@"test",
         };
-        try self.finish(info.name, kind, @intCast(info.params.len), ret);
+        try self.finish(info.name, kind, @intCast(instance.params.len), ret);
     }
 
     fn returnUint(self: *Lowerer, slot: u32, at: Span) Error!u32 {
@@ -496,22 +512,27 @@ const Lowerer = struct {
 
     fn callFunc(self: *Lowerer, e: *const ast.Expr, call_args: []const *ast.Expr, named: []const ast.NamedArg) Error!u32 {
         const index = self.facts.calls[e.id];
+        const target = if (self.facts.generic_calls.contains(e.id))
+            if (self.instance) |instance| instance.calls.get(e.id) orelse self.facts.entry_instances.get(e.id).? else self.facts.entry_instances.get(e.id).?
+        else
+            self.facts.function_instances[index];
+        const callee = self.facts.instances.items[target];
         const positional = self.facts.expanded_calls.get(e.id) orelse call_args;
         const initial_args = if (self.facts.main_spreads.get(e.id)) |script_args| blk: {
             const source = try self.expr(positional[0].kind.spread);
             break :blk try self.mainArguments(self.facts.funcs[index], source, if (script_args) self.entry_status_span else e.span, !script_args);
         } else try self.arguments(positional, named, self.facts.call_plans.get(e.id));
         const args = try self.arena.dupe(u32, initial_args);
-        for (args, self.facts.funcs[index].params) |*arg, param| {
+        for (args, callee.params) |*arg, param| {
             if (self.facts.table.view().present(param) != .uint or self.slots.items[arg.*] != .int) continue;
             const message = try self.string(if (param == .uint) "lowered call expected UInt, found Int" else "lowered call expected UInt?, found Int");
             const converted = try self.temp(.uint);
             try self.emit(.{ .op = .require_uint, .a = converted, .b = arg.*, .c = message + 2, .span = try self.span(e.span) });
             arg.* = converted;
         }
-        const ret = irType(self.facts.funcs[index].ret);
+        const ret = irType(callee.ret);
         const dst = if (ret == .unit) ir.none else try self.temp(ret);
-        try self.emit(.{ .op = .call, .a = dst, .b = index + 1, .c = try self.list(args), .span = try self.span(e.span) });
+        try self.emit(.{ .op = .call, .a = dst, .b = target + 1, .c = try self.list(args), .span = try self.span(e.span) });
         return dst;
     }
 
@@ -571,7 +592,9 @@ const Lowerer = struct {
     }
 
     fn typeOf(self: *Lowerer, e: *const ast.Expr) ir.Type {
-        return irType(self.facts.types[e.id]);
+        const ty = if (self.instance) |instance| instance.types.get(e.id) orelse self.facts.types[e.id] else self.facts.types[e.id];
+        std.debug.assert(!self.facts.table.isOpen(ty));
+        return irType(ty);
     }
 
     /// The slot holding a binding's value; `at` is where it is read.
@@ -658,7 +681,10 @@ const Lowerer = struct {
     // Statements -------------------------------------------------------------
 
     fn block(self: *Lowerer, b: *const ast.Block) Error!void {
-        for (b.stmts) |s| try self.stmt(s);
+        for (b.stmts) |s| {
+            try self.stmt(s);
+            if (statementReturns(s)) break;
+        }
     }
 
     fn stmt(self: *Lowerer, s: *const ast.Stmt) Error!void {
@@ -1112,7 +1138,7 @@ const Lowerer = struct {
             },
             .binary => |b| return self.binary(e, b),
             .call => |call| {
-                if (self.facts.builtins[e.id] == .result_ok) {
+                if (self.facts.builtins[e.id] == .result_ok or self.facts.generic_ok.contains(e.id)) {
                     const dst = try self.temp(self.typeOf(e));
                     const item = if (call.args.len == 0) ir.none else try self.expr(call.args[0]);
                     try self.emit(.{ .op = .result_ok, .a = dst, .b = item });
@@ -1223,7 +1249,7 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .bytes_from_text, .a = dst, .b = source });
                     return dst;
                 }
-                if (self.facts.builtins[e.id] == .module_call) return self.callFunc(e, m.args, m.named);
+                if (self.facts.builtins[e.id] == .module_call or self.facts.generic_module_calls.contains(e.id)) return self.callFunc(e, m.args, m.named);
                 if (self.facts.builtins[e.id] == .construct) return self.construct(e, m.args, m.named);
                 if (self.facts.builtins[e.id] == .sqlite_open or self.facts.builtins[e.id] == .sqlite_memory) {
                     const dst = try self.temp(self.typeOf(e));
@@ -1422,7 +1448,9 @@ const Lowerer = struct {
 
     fn ifValue(self: *Lowerer, s: *const ast.Stmt) Error!u32 {
         const i = s.kind.@"if";
-        const dst = try self.temp(irType(self.facts.value_ifs.get(s).?));
+        const ty = if (self.instance) |instance| instance.value_ifs.get(s) orelse self.facts.value_ifs.get(s).? else self.facts.value_ifs.get(s).?;
+        std.debug.assert(!self.facts.table.isOpen(ty));
+        const dst = try self.temp(irType(ty));
         const cond = try self.expr(i.cond);
         const branch = self.here();
         try self.emit(.{ .op = .branch, .a = cond });

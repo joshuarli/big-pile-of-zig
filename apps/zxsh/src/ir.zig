@@ -5,7 +5,13 @@
 const std = @import("std");
 const Span = @import("source.zig").Span;
 
-pub const types = @import("types.zig");
+pub const types = struct {
+    const source = @import("types.zig");
+    pub const Type = source.Type;
+    pub const Field = source.Field;
+    pub const Desc = source.RuntimeDesc;
+    pub const View = source.RuntimeView;
+};
 pub const Type = types.Type;
 
 pub const none: u32 = std.math.maxInt(u32);

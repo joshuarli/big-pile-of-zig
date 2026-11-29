@@ -213,7 +213,7 @@ pub const Command = struct {
 pub const Param = struct {
     name: []const u8,
     span: Span,
-    ty: *TypeExpr,
+    ty: ?*TypeExpr,
     default: ?*Expr = null,
     rest: bool = false,
 };

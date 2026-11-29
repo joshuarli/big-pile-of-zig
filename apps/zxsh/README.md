@@ -96,7 +96,8 @@ and 8,192 items) and nothing is live at the end.
   `+= -= *= /= %=`, `if`/`else if`/`else`, `while`, `for NAME in args`,
   `break`, `continue`, `guard ... else`, `return`, `assert` (with an
   optional message), `exit`, and top-level `pure` and `proc` declarations
-  with typed parameters and an optional return type.
+  with an optional return type. `proc` parameters need types. `pure`
+  parameters can omit them where the inference rules below apply.
 - Expressions: `Int`, `Bool`, `Str` and `b"..."` `Bytes` literals with the
   standard escapes, `\xHH` and `\u{...}`; `in` and `not in` on strings;
   `f"..."` display strings; names; calls; `if` expressions; prefix `!` and
@@ -106,9 +107,9 @@ and 8,192 items) and nothing is live at the end.
 - Commands: `print` and `eprint` with words built from bare text, quoted
   strings, `$name`, `${expr}`, typed arguments `(expr)`, `f"..."` and
   unspaced calls; `run` with the same words, which asserts success.
-- Types: `Int`, `Bool`, `Str`, `Path`, `Unit`, `List[T]` of any of them, nested,
-  and `T?`. Types are interned in one table that the checker builds and the
-  indexed program carries; the verifier checks the table is well formed.
+- Types: `Int`, `Bool`, `Str`, `Path`, `Unit`, `List[T]` of value types, nested,
+  and `T?`. The checker interns closed types in the indexed program and
+  keeps open inference types separately. The verifier checks the closed table.
 - Lists: literals (an empty one takes its type from a declaration or from
   a neighbouring list), `+`, `+=`, `==`, `xs[i]` with negative indexes from
   the end, `for`, `.len()` and `.get(index)?`. Lists are values: changing
@@ -145,13 +146,13 @@ and 8,192 items) and nothing is live at the end.
   Assigning a binding ends its facts; calling a proc ends facts about
   global `var`s, and a loop ends the facts its body could end.
 - Results: user callables can return `Result[T]`, construct success with
-  `Ok` in a declared Result-returning body, and return a message failure
+  `Ok` in a Result-returning body, and return a message failure
   with `fail`. A statement-position
   `Result[Unit]` propagates failure; postfix `?` unwraps user-call results,
   and `??` supplies a fallback for a failed Result.
-  `env.int` and `list.get` still require postfix `?`. Inferred non-Unit
-  Result return types, Result conditions and declared error families are
-  unsupported. A failed command or assertion
+  `env.int` and `list.get` still require postfix `?`. Pure functions can
+  infer Result return types. Inferred non-Unit proc Result returns, Result
+  conditions and declared error families are unsupported. A failed command or assertion
   that leaves a call whose result is used is reported with XSH's
   `runtime.error` header.
 - Effect clauses on `proc`, with inference over the call graph: `run`
@@ -187,6 +188,28 @@ Anything else is refused at check time with `zxsh.unsupported` and exit
 status 2. zxsh never guesses at syntax it does not implement: a name that
 XSH's registry defines (`src/xsh_names.txt`) or a capitalized constructor is
 unsupported, not unresolved.
+
+## Inference
+
+A `pure` function can omit parameter and return types. The checker checks its
+body once, joins reachable returns with the tail value, and generalizes free
+parameter types. A `null` return joined with `T` gives `T?`. Incompatible
+returns report `check.infer-return`. Each concrete call instantiates the
+signature, and lowering emits a function for each reachable instantiation.
+The evaluator receives only closed types.
+
+The checker unifies open types at non-null typed parameters, typed bindings,
+declared returns, `if` value joins, list literals, boolean conditions and
+operands, schema fields, and the `Path.name()` and `Path.display()` receivers.
+Known record fields and known list iteration retain their open item types.
+The checker refuses uses that need a deferred requirement, including equality,
+arithmetic, field access or iteration on an unknown receiver, other methods,
+mutable stores and nullable destinations. It also
+refuses recursion and forward calls when a signature needs inference, generic
+functions used as values, and calls that leave an inferred type unbound. It
+also refuses an instantiation that would produce a nested optional or `Null?`,
+and a `Unit` value used as data, including in a list, optional or parameter.
+`proc` parameter inference is unsupported.
 
 ## Differences from XSH
 
