@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 136
+Next: 137
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -243,6 +243,15 @@ Next: 136
 - **Where:** apps/zxsh/src/parser.zig, check.zig; docs/roadmap.md "Z2 gap owners"
 - **Problem:** Some frontier labels fall outside every Z2 ticket's scope. Today they are `this regex pattern` (patterns the regex matcher does not implement, such as `(?i)`), `regex equality` and this `$` expression. None appears in a Z2 closing-set file at b8319c10. BPOZ-122 owned such labels and is closed.
 - **Recommendation:** Own every label the gap-owners table does not assign. When one appears in a closing-set file, move it to the ticket whose scope covers it or implement it here against Rust XSH at the target with paired cases. Accept when no closing-set file carries a label this ticket owns.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-136 · P3 · zxsh: Unit values as data (Unit?, List[Unit], Unit arguments)
+
+- **Area:** XSH campaign Z2
+- **Where:** apps/zxsh/src/types.zig:244-247, verify.zig:103,160,359, infer.zig
+- **Problem:** Rust XSH types Unit as an ordinary value: `pure maybe(flag: Bool) { if flag { unit() } else { null } }` infers `Unit?`, and `pure box(value) { [value] }` accepts `box(unit())`. zxsh's typed IR rejects Unit in optionals and lists, and the verifier rejects Unit parameters, Unit value flow and Unit-call destinations. BPOZ-132 refuses these uses by name as `zxsh.unsupported` (a Unit value used as data).
+- **Recommendation:** Give Unit a value representation in the typed IR and verifier (a zero-size value with a destination), then drop BPOZ-132's refusal. This changes the IR/verifier contract, so land it with verifier unit tests for each newly admitted shape. Start only when a closing-set file's frontier row names the refusal; until then it blocks nothing.
 - **Fix with:** reference-parity
 - **Effort:** M
 
