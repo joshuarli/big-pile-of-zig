@@ -195,6 +195,16 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
         if (inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "a propagating instruction lacks its pair of spans";
     }
     switch (inst.op) {
+        .resource_enter => if (pure or !s.is(inst.a, .sqlite_db)) return "bad resource entry",
+        .resource_leave => if (pure or inst.span == ir.none or inst.span >= p.spans.len) return "bad resource exit",
+        .sqlite_open => {
+            const t = s.typeOf(inst.a) orelse return "bad sqlite result";
+            if (pure or s.table().desc(t) != .result or s.table().desc(t).result != .sqlite_db or (inst.b != ir.none and !s.is(inst.b, .path))) return "bad sqlite open";
+        },
+        .sqlite_close => {
+            const t = s.typeOf(inst.a) orelse return "bad sqlite result";
+            if (pure or s.table().desc(t) != .result or s.table().desc(t).result != .unit or !s.is(inst.b, .sqlite_db)) return "bad sqlite close";
+        },
         .result_ok => {
             const t = s.typeOf(inst.a) orelse return "bad result destination";
             if (s.table().desc(t) != .result) return "bad result destination";
@@ -207,10 +217,14 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
             const t = s.typeOf(inst.a) orelse return "bad result destination";
             if (s.table().desc(t) != .result or !s.is(inst.b, .str)) return "bad result failure";
         },
-        .result_unwrap => {
+        .is_result_fail => {
+            const t = s.typeOf(inst.b) orelse return "bad result operand";
+            if (!s.is(inst.a, .bool) or s.table().desc(t) != .result) return "bad result test";
+        },
+        .result_unwrap, .result_value => {
             const t = s.typeOf(inst.b) orelse return "bad result operand";
             if (s.table().desc(t) != .result or s.table().desc(t).result == .unit or !s.is(inst.a, s.table().desc(t).result) or inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad result unwrapping";
-            if (pure and s.table().desc(f.ret) != .result) return "a pure function propagates without a Result";
+            if (inst.op == .result_unwrap and pure and s.table().desc(f.ret) != .result) return "a pure function propagates without a Result";
         },
         .result_propagate => {
             const t = s.typeOf(inst.a) orelse return "bad result operand";
@@ -438,7 +452,16 @@ fn captured(p: ir.Program, f: ir.Function, g: u32) bool {
 /// operand lists come from the extra pool.
 fn reads(p: ir.Program, inst: ir.Inst, buffer: *[8]u32) []const u32 {
     return switch (inst.op) {
-        .const_int, .const_str, .const_bool, .load_global, .jump, .type_error, .const_null, .cli_value, .cli_present => &.{},
+        .const_int, .const_str, .const_bool, .load_global, .jump, .type_error, .const_null, .cli_value, .cli_present, .resource_leave => &.{},
+        .resource_enter => blk: {
+            buffer[0] = inst.a;
+            break :blk buffer[0..1];
+        },
+        .sqlite_open => blk: {
+            if (inst.b == ir.none) break :blk &.{};
+            buffer[0] = inst.b;
+            break :blk buffer[0..1];
+        },
         .result_ok => blk: {
             if (inst.b == ir.none) break :blk &.{};
             buffer[0] = inst.b;
@@ -449,7 +472,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[8]u32) []const u32 {
             buffer[1] = inst.c;
             break :blk buffer[0..2];
         },
-        .result_unwrap, .copy, .neg, .not, .display, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .path_mkdir, .inc, .list_extend_global, .is_null, .unwrap, .field_get, .is_type, .list_tail => blk: {
+        .sqlite_close, .is_result_fail, .result_unwrap, .result_value, .copy, .neg, .not, .display, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .path_mkdir, .inc, .list_extend_global, .is_null, .unwrap, .field_get, .is_type, .list_tail => blk: {
             buffer[0] = inst.b;
             break :blk buffer[0..1];
         },
@@ -527,7 +550,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[8]u32) []const u32 {
 
 fn writes(inst: ir.Inst) ?u32 {
     return switch (inst.op) {
-        .result_ok, .result_fail, .result_unwrap, .const_int, .const_str, .const_bool, .copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .eq, .ne, .lt, .le, .gt, .ge, .display, .path_interpolate, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .list_len, .list_get, .inc, .list_get_try, .list_new, .list_tail, .cli_value, .cli_present, .list_concat, .env_int, .list_index, .const_null, .is_null, .unwrap, .record_new, .field_get, .is_type, .contains, .test_script => inst.a,
+        .sqlite_open, .sqlite_close, .result_ok, .result_fail, .result_unwrap, .result_value, .const_int, .const_str, .const_bool, .copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .eq, .ne, .lt, .le, .gt, .ge, .display, .path_interpolate, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .list_len, .list_get, .inc, .list_get_try, .list_new, .list_tail, .cli_value, .cli_present, .list_concat, .env_int, .list_index, .const_null, .is_null, .is_result_fail, .unwrap, .record_new, .field_get, .is_type, .contains, .test_script => inst.a,
         .call => if (inst.a == ir.none) null else inst.a,
         else => null,
     };

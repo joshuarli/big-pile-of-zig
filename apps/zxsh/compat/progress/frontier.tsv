@@ -893,10 +893,10 @@ tests/xsh/signature-cli.xsh	7	ERR parse.expected-expression	ERR parse.expected-t
 tests/xsh/size-literals.xsh	6	`match`	`run`	this `GiB` number literal	this `KB` number literal	this `KiB` number literal	this `MiB` number literal
 tests/xsh/slicing.xsh	4	ERR parse.expected-expression	destructuring	slicing	this record or map literal
 tests/xsh/socket-effects.xsh	1	a parameter without a type
-tests/xsh/ssh-argv.xsh	4	`match`	`with`	the `|>` operator	this `@` expression
-tests/xsh/ssh-connect.xsh	7	ERR parse.expected-expression	`match`	`with`	an empty `{}`	the `|>` operator	this `is` pattern	this record or map literal
-tests/xsh/ssh-exec.xsh	2	`match`	`with`
-tests/xsh/ssh-session.xsh	2	`match`	`with`
+tests/xsh/ssh-argv.xsh	6	ERR parse.expected-expression	`match`	an empty `{}`	the `as` operator	the `|>` operator	this `@` expression
+tests/xsh/ssh-connect.xsh	6	ERR parse.expected-expression	`match`	an empty `{}`	the `|>` operator	this `is` pattern	this record or map literal
+tests/xsh/ssh-exec.xsh	11	ERR parse.expected-expression	`match`	`spawn`	`wait`	an empty `{}`	the `as` operator	the `|>` operator	this `is` pattern	this `ms` number literal	this `s` number literal	this record or map literal
+tests/xsh/ssh-session.xsh	5	ERR parse.expected-expression	`match`	an empty `{}`	the `|>` operator	this `is` pattern
 tests/xsh/stage-engine-oracles.xsh	0
 tests/xsh/stage-functions.xsh	3	ERR parse.expected-expression	`run`	this record or map literal
 tests/xsh/stage-list-stream-parity.xsh	3	ERR parse.expected-expression	`stream`	the `|>` operator
@@ -997,7 +997,7 @@ tests/xsh/stdlib/remove_default.xsh	2	`run`	this `is` pattern
 tests/xsh/stdlib/set.xsh	3	`set.empty`	`set.from`	this type
 tests/xsh/stdlib/shlex.xsh	3	`shlex.join`	`shlex.quote`	an empty list without a declared type
 tests/xsh/stdlib/source_locks.xsh	10	ERR parse.expected-token	`defer`	`if let`	`match`	`when` clauses	a block after a field	statement modifiers	this `@` expression	this `is` pattern	this `rx"` string literal
-tests/xsh/stdlib/sqlite.xsh	4	`cd`	`with`	the `|>` operator	this `is` pattern
+tests/xsh/stdlib/sqlite.xsh	7	`cd`	`with`	`within`	the `|>` operator	this `is` pattern	this `ms` number literal	this float literal
 tests/xsh/stdlib/stage-engine-oracles.xsh	6	ERR parse.expected-expression	ERR parse.expected-terminator	comprehensions	the `|>` operator	this `f"""` string literal	this record or map literal
 tests/xsh/stdlib/stage-result-contracts.xsh	2	ERR parse.expected-expression	this record or map literal
 tests/xsh/stdlib/streams.xsh	11	ERR parse.expected-expression	ERR parse.expected-terminator	`cd`	`collect`	`run`	an empty `{}`	comprehensions	redirections and pipelines	the `|>` operator	this `f"""` string literal	this record or map literal
@@ -1058,7 +1058,7 @@ tests/xsh/value-pipeline-holes.xsh	6	ERR parse.expected-expression	ERR parse.exp
 tests/xsh/verifier-corpus-witnesses.xsh	19	ERR parse.expected-expression	ERR parse.expected-terminator	`if let`	`match`	`retry`	`run`	`try`	`when` clauses	an empty `{}`	assignment to this target	callable types	the `|>` operator	this `@` expression	this `is` pattern	this `ms` number literal	this `s` number literal	this float literal	this record or map literal	validated types
 tests/xsh/wait-until.xsh	12	ERR parse.expected-expression	`defer`	`match`	`retry`	`run`	`try`	`wait`	`when` clauses	statement modifiers	this `is` pattern	this `ms` number literal	this `s` number literal
 tests/xsh/wire-enums.xsh	2	ERR parse.expected-expression	this record or map literal
-tests/xsh/with-resource.xsh	11	ERR parse.expected-expression	ERR parse.expected-terminator	`if let`	`match`	`run`	`try`	`with`	a parameter without a type	the `|>` operator	this `is` pattern	this record or map literal
+tests/xsh/with-resource.xsh	14	ERR parse.expected-expression	ERR parse.expected-terminator	`defer`	`if let`	`match`	`run`	`try`	`with`	a parameter without a type	statement modifiers	the `|>` operator	this `is` pattern	this `with` binding	this record or map literal
 tests/xsh/within.xsh	10	`defer`	`match`	`run`	`spawn`	`within`	a block after a field	slicing	this `is` pattern	this `ms` number literal	this `s` number literal
 tests/xsh/without.xsh	2	`run`	`without`
 tests/xsh/xsh-cli.xsh	1	`run`

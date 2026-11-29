@@ -12,6 +12,7 @@
 
 const std = @import("std");
 const process = @import("process");
+const sqlite = @import("sqlite");
 const diag = @import("diag.zig");
 const textdiff = @import("textdiff.zig");
 const ir = @import("ir.zig");
@@ -140,8 +141,14 @@ const RecordObj = struct {
 /// needs the static type. `none` is `null`, and also a slot not yet written.
 const ResultSuccess = struct { refs: u32, value: Slot };
 
+const Database = struct {
+    refs: u32,
+    connection: ?sqlite.Connection,
+};
+
 const ResultFailure = struct {
     message: []const u8,
+    kind: []const u8 = "validation",
     origin: ?u32 = null,
     calls: []const ResultCall = &.{},
 };
@@ -157,6 +164,7 @@ const Slot = union(enum) {
     str: Str,
     bytes: Str,
     path: Str,
+    database: *Database,
     list: *ListObj,
     record: *RecordObj,
 };
@@ -172,6 +180,7 @@ const Frame = struct {
     ret_slot: u32,
     /// Span index of the call that created this frame.
     call_span: u32,
+    resource_base: usize,
 };
 
 const Failure = union(enum) {
@@ -271,6 +280,7 @@ const Machine = struct {
     initialized: []bool = &.{},
     frames: std.ArrayList(Frame) = .empty,
     stack: std.ArrayList(Slot) = .empty,
+    resources: std.ArrayList(*Database) = .empty,
     failure: ?Failure = null,
     /// How many temporary paths the running test has named.
     temp_paths: u32 = 0,
@@ -283,6 +293,7 @@ const Machine = struct {
         self.heap.free(self.initialized);
         self.frames.deinit(self.heap);
         self.stack.deinit(self.heap);
+        self.resources.deinit(self.heap);
         self.* = undefined;
     }
 
@@ -296,6 +307,7 @@ const Machine = struct {
             },
             .list => |l| l.refs += 1,
             .record => |r| r.refs += 1,
+            .database => |db| db.refs += 1,
             .result_ok => |result| if (result) |value| { value.refs += 1; },
             .none, .result_fail, .int, .boolean => {},
         }
@@ -325,6 +337,13 @@ const Machine = struct {
                     for (r.values) |value| self.release(value);
                     self.heap.free(r.values);
                     self.heap.destroy(r);
+                }
+            },
+            .database => |db| {
+                db.refs -= 1;
+                if (db.refs == 0) {
+                    if (db.connection) |*connection| connection.close() catch unreachable;
+                    self.heap.destroy(db);
                 }
             },
             .result_ok => |result| if (result) |value| {
@@ -405,13 +424,65 @@ const Machine = struct {
         const base: u32 = @intCast(self.stack.items.len);
         const slots = try self.stack.addManyAsSlice(self.heap, f.slots.len);
         @memset(slots, .none);
-        try self.frames.append(self.heap, .{ .func = func, .base = base, .pc = 0, .ret_slot = ret_slot, .call_span = call_span });
+        try self.frames.append(self.heap, .{ .func = func, .base = base, .pc = 0, .ret_slot = ret_slot, .call_span = call_span, .resource_base = self.resources.items.len });
     }
 
     fn popFrame(self: *Machine) void {
         const frame = self.frames.pop().?;
+        while (self.resources.items.len > frame.resource_base) self.closeResource();
         for (self.slotsOf(frame)) |slot| self.release(slot);
         self.stack.shrinkRetainingCapacity(frame.base);
+    }
+
+    fn closeResource(self: *Machine) void {
+        const db = self.resources.pop().?;
+        if (db.connection) |*connection| {
+            connection.close() catch unreachable;
+            db.connection = null;
+        }
+        self.release(.{ .database = db });
+    }
+
+    fn databaseFailure(self: *Machine, operation: []const u8, kind: []const u8, detail: []const u8) Error!Slot {
+        const failure = try self.arena.create(ResultFailure);
+        failure.* = .{ .kind = kind, .message = try std.fmt.allocPrint(self.arena, "sqlite.{s}: {s}", .{ operation, detail }) };
+        return .{ .result_fail = failure };
+    }
+
+    fn openDatabase(self: *Machine, slots: []Slot, inst: ir.Inst) Error!void {
+        var diagnostic: sqlite.Diagnostic = .{};
+        const options: sqlite.OpenOptions = .{ .busy_timeout_ms = 5000, .diagnostic = &diagnostic };
+        var connection = (if (inst.b == ir.none) sqlite.Connection.openMemory(options) else sqlite.Connection.open(slots[inst.b].path.bytes, options)) catch |err| {
+            const detail = if (diagnostic.message().len != 0) diagnostic.message() else @errorName(err);
+            self.store(&slots[inst.a], try self.databaseFailure("open", "SqliteError.Open", detail));
+            return;
+        };
+        errdefer connection.close() catch unreachable;
+        connection.exec("PRAGMA foreign_keys = ON") catch |err| {
+            const detail = if (connection.diagnostic.message().len != 0) connection.diagnostic.message() else @errorName(err);
+            const failure = try self.databaseFailure("open", "SqliteError.Open", detail);
+            connection.close() catch unreachable;
+            self.store(&slots[inst.a], failure);
+            return;
+        };
+        const db = try self.heap.create(Database);
+        errdefer self.heap.destroy(db);
+        db.* = .{ .refs = 1, .connection = connection };
+        const result = try self.heap.create(ResultSuccess);
+        result.* = .{ .refs = 1, .value = .{ .database = db } };
+        self.store(&slots[inst.a], .{ .result_ok = result });
+    }
+
+    fn closeDatabase(self: *Machine, slots: []Slot, inst: ir.Inst) Error!void {
+        const db = slots[inst.b].database;
+        if (db.connection) |*connection| {
+            connection.close() catch |err| {
+                self.store(&slots[inst.a], try self.databaseFailure("close", "SqliteError.Closed", @errorName(err)));
+                return;
+            };
+            db.connection = null;
+            self.store(&slots[inst.a], .{ .result_ok = null });
+        } else self.store(&slots[inst.a], try self.databaseFailure("close", "SqliteError.Closed", "database handle is closed or belongs to another evaluator"));
     }
 
     fn slotsOf(self: *Machine, frame: Frame) []Slot {
@@ -642,7 +713,7 @@ const Machine = struct {
                             const shared = share(.{ .path = value });
                             break :blk .{ .str = shared.path };
                         },
-                        .none, .result_ok, .result_fail, .bytes, .list, .record => unreachable,
+                        .none, .result_ok, .result_fail, .bytes, .database, .list, .record => unreachable,
                     };
                     self.store(&s[inst.a], shown);
                 },
@@ -655,6 +726,18 @@ const Machine = struct {
                     else => unreachable,
                 } },
                 .is_null => s[inst.a] = .{ .boolean = s[inst.b] == .none },
+                .is_result_fail => s[inst.a] = .{ .boolean = s[inst.b] == .result_fail },
+                .sqlite_open => try self.openDatabase(s, inst),
+                .sqlite_close => try self.closeDatabase(s, inst),
+                .resource_enter => {
+                    const db = s[inst.a].database;
+                    try self.resources.append(self.heap, db);
+                    db.refs += 1;
+                },
+                .resource_leave => {
+                    if (self.resources.items.len <= frame.resource_base) return self.fail(.{ .null_unwrapped = .{ .span = inst.span } });
+                    self.closeResource();
+                },
                 .unwrap => {
                     const to = self.p.slot_types[f.slots.start + inst.a];
                     if (!self.holds(s[inst.b], to)) return self.fail(.{ .null_unwrapped = .{ .span = inst.span } });
@@ -674,7 +757,7 @@ const Machine = struct {
                     failure.* = .{ .message = try self.arena.dupe(u8, s[inst.b].str.bytes) };
                     self.store(&s[inst.a], .{ .result_fail = failure });
                 },
-                .result_propagate, .result_unwrap => {
+                .result_propagate, .result_unwrap, .result_value => {
                     const result = if (inst.op == .result_propagate) s[inst.a] else s[inst.b];
                     if (result == .result_fail) {
                         const prior = result.result_fail;
@@ -693,7 +776,7 @@ const Machine = struct {
                             const caller = self.frames.items[self.frames.items.len - 1];
                             self.store(&self.slotsOf(caller)[finished.ret_slot], .{ .result_fail = failure });
                         } else return self.fail(.{ .result_failure = failure });
-                    } else if (inst.op == .result_unwrap) {
+                    } else if (inst.op == .result_unwrap or inst.op == .result_value) {
                         self.store(&s[inst.a], share(result.result_ok.?.value));
                     }
                 },
@@ -834,6 +917,7 @@ const Machine = struct {
             .path => v == .path,
             .null => v == .none,
             .unit, .poison => false,
+            .sqlite_db => v == .database,
             _ => switch (view.desc(t)) {
                 .@"union" => |members| for (members) |m| {
                     if (self.holds(v, m)) break true;
@@ -911,9 +995,9 @@ const Machine = struct {
         }
         values[0] = .{ .int = status };
         values[1] = try self.ownStr(try self.heap.dupe(u8, output.stderr));
-        values[2] = try self.ownStr(try self.heap.dupe(u8, output.stderr));
+        values[2] = .{ .bytes = (try self.ownStr(try self.heap.dupe(u8, output.stderr))).str };
         values[3] = try self.ownStr(try self.heap.dupe(u8, output.stdout));
-        values[4] = try self.ownStr(try self.heap.dupe(u8, output.stdout));
+        values[4] = .{ .bytes = (try self.ownStr(try self.heap.dupe(u8, output.stdout))).str };
         values[5] = .{ .boolean = status == 0 };
         const r = try self.heap.create(RecordObj);
         r.* = .{ .refs = 1, .names = view.desc(t).record, .values = values };
@@ -1140,7 +1224,7 @@ const Machine = struct {
                 call_path = true;
             },
             .result_failure => |e| {
-                try w.print("err: validation: {s}\nexecutable: {s}\nat ", .{ e.message, self.host.executable });
+                try w.print("err: {s}: {s}\nexecutable: {s}\nat ", .{ e.kind, e.message, self.host.executable });
                 try diag.writeRange(w, source, self.p.spans[e.origin.?]);
                 try w.writeByte('\n');
                 var listed: usize = 0;
@@ -1227,7 +1311,7 @@ const Machine = struct {
 /// lists bracketed.
 fn writeDebug(w: *std.Io.Writer, v: Slot) std.Io.Writer.Error!void {
     switch (v) {
-        .result_ok, .result_fail => unreachable,
+        .result_ok, .result_fail, .database => unreachable,
         .none => try w.writeAll("null"),
         .int => |n| try w.print("{d}", .{n}),
         .boolean => |b| try w.writeAll(if (b) "true" else "false"),
@@ -1343,6 +1427,7 @@ fn valuesEqual(a: Slot, b: Slot) bool {
         .boolean => |v| v == b.boolean,
         .str => |v| std.mem.eql(u8, v.bytes, b.str.bytes),
         .bytes => |v| std.mem.eql(u8, v.bytes, b.bytes.bytes),
+        .database => |db| db == b.database,
         .path => |v| std.mem.eql(u8, v.bytes, b.path.bytes),
         .list => |l| l == b.list or (l.items.items.len == b.list.items.items.len and for (l.items.items, b.list.items.items) |x, y| {
             if (!valuesEqual(x, y)) break false;

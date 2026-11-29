@@ -60,7 +60,7 @@ pub fn parseFile(arena: std.mem.Allocator, source: Source, file: @import("source
 /// on the same line.
 fn endsWithBlock(stmt: *const ast.Stmt) bool {
     return switch (stmt.kind) {
-        .@"if", .@"while", .@"for", .guard, .func => true,
+        .@"if", .@"while", .@"for", .@"with", .guard, .func => true,
         else => false,
     };
 }
@@ -237,6 +237,7 @@ const Parser = struct {
             if (std.mem.eql(u8, word, "if")) return self.parseIf();
             if (std.mem.eql(u8, word, "while")) return self.parseWhile();
             if (std.mem.eql(u8, word, "for")) return self.parseFor();
+            if (std.mem.eql(u8, word, "with")) return self.parseWith();
             if (std.mem.eql(u8, word, "return")) return self.parseReturn();
             if (std.mem.eql(u8, word, "fail") and self.operandFollowsOnLine() and start.end < self.source.text.len and (self.source.text[start.end] == ' ' or self.source.text[start.end] == '\t')) {
                 self.advance();
@@ -748,6 +749,25 @@ const Parser = struct {
             .name = self.text(name_span),
             .name_span = name_span,
             .iterable = iterable,
+            .body = body,
+        } });
+    }
+
+    fn parseWith(self: *Parser) Error!*ast.Stmt {
+        const start = self.tok.span;
+        self.advance();
+        if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this `with` binding");
+        const name_span = self.tok.span;
+        self.advance();
+        if (self.tok.tag != .eq) return self.unsupported(self.tok.span, "this `with` form");
+        self.advance();
+        const value = try self.parseExpr();
+        const body = try self.parseBlock();
+        if (self.isIdent("else")) return self.unsupported(self.tok.span, "`with` with `else`");
+        return self.newStmt(start.join(body.span), .{ .@"with" = .{
+            .name = self.text(name_span),
+            .name_span = name_span,
+            .value = value,
             .body = body,
         } });
     }

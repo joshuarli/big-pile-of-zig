@@ -253,6 +253,7 @@ pub const Stmt = struct {
         @"if": struct { cond: *Expr, then: *Block, otherwise: ?Else },
         @"while": struct { cond: *Expr, body: *Block },
         @"for": struct { name: []const u8, name_span: Span, iterable: *Expr, body: *Block },
+        @"with": struct { name: []const u8, name_span: Span, value: *Expr, body: *Block },
         @"return": ?*Expr,
         @"fail": *Expr,
         assert: struct { cond: *Expr, message: ?*Expr },

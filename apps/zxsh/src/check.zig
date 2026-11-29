@@ -121,6 +121,9 @@ pub const Builtin = enum {
     path_mkdir,
     path_construct,
     env_int,
+    sqlite_memory,
+    sqlite_open,
+    sqlite_close,
     test_skip,
     test_fail,
     /// `alias.f(...)`: a call to an imported module's exported callable.
@@ -825,6 +828,7 @@ const Checker = struct {
                 },
                 .@"while" => |w| self.scanAssignments(w.body, calls_proc),
                 .@"for" => |f| self.scanAssignments(f.body, calls_proc),
+                .@"with" => |w| self.scanAssignments(w.body, calls_proc),
                 .guard => |g| self.scanAssignments(g.otherwise, calls_proc),
                 else => {},
             }
@@ -842,6 +846,7 @@ const Checker = struct {
             .@"if" => |i| &.{i.cond},
             .@"while" => |w| &.{w.cond},
             .@"for" => |f| &.{f.iterable},
+            .@"with" => |w| &.{w.value},
             .@"return" => |v| &.{v},
             .@"fail" => |v| &.{v},
             .assert => |a| &.{ a.cond, a.message },
@@ -1125,7 +1130,7 @@ const Checker = struct {
         }
         if (std.mem.eql(u8, t.name, "TestContext") and t.args.len == 0) return self.testContext();
         if (std.mem.eql(u8, t.name, "Union") and t.args.len != 0) return self.resolveUnion(t);
-        const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit }, .{ "Bytes", .bytes }, .{ "Path", .path } };
+        const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit }, .{ "Bytes", .bytes }, .{ "Path", .path }, .{ "SqliteDb", .sqlite_db } };
         if (t.args.len == 0) {
             for (simple) |entry| if (std.mem.eql(u8, t.name, entry[0])) return entry[1];
         }
@@ -1229,6 +1234,16 @@ const Checker = struct {
                 continue;
             }
             try self.checkStmt(stmt);
+            if (last and stmt.kind == .@"with" and self.facts.table.desc(ret) == .result and self.facts.table.desc(ret).result != .unit) {
+                const scope = stmt.kind.@"with".body;
+                if (scope.stmts.len != 0) {
+                    const tail = scope.stmts[scope.stmts.len - 1];
+                    if (tail.kind == .@"with" and diverges(tail.kind.@"with".body)) {
+                        try self.err("check.type-mismatch", "type mismatch", tail.span, "with scope has a Result value");
+                        continue;
+                    }
+                }
+            }
             if (last and ret != .unit and !alwaysReturns(stmt) and !(self.facts.table.desc(ret) == .result and self.facts.table.desc(ret).result == .unit)) {
                 try self.mismatch(stmt.span, ret, .unit);
             }
@@ -1364,6 +1379,18 @@ const Checker = struct {
                 self.ctx.loops += 1;
                 defer self.ctx.loops -= 1;
                 try self.checkBlockAssuming(w.body, w.cond, true);
+            },
+            .@"with" => |w| {
+                const ty = try self.checkExpr(w.value);
+                if (ty != .sqlite_db and ty != .poison) {
+                    try self.err("check.with-resource", "with requires a resource", w.value.span, "with requires a resource");
+                    return;
+                }
+                try self.pushScope();
+                defer self.popScope();
+                const ref = try self.declare(w.name, ty, false, stmt.span);
+                try self.facts.bindings.put(self.arena, stmt, ref);
+                try self.checkBlock(w.body);
             },
             .@"for" => |f| {
                 const ty = try self.checkExpr(f.iterable);
@@ -1519,7 +1546,7 @@ const Checker = struct {
                 .text => {},
                 .value => |e| {
                     const ty = try self.checkExpr(e);
-                    if (ty == .poison or ty.isScalar()) continue;
+                    if (ty == .poison or ty.isDisplayable()) continue;
                     if (cmd.kind == .run or word.parts.len != 1) {
                         try self.unsupported(e.span, "this command argument type");
                         continue;
@@ -1811,7 +1838,7 @@ const Checker = struct {
                     .text => {},
                     .expr => |inner| {
                         const ty = try self.checkExpr(inner);
-                        if (ty != .poison and !ty.isScalar()) try self.displayConversion(inner.span, ty, "fmt string");
+                        if (ty != .poison and !ty.isDisplayable()) try self.displayConversion(inner.span, ty, "fmt string");
                     },
                 };
                 return if (e.kind == .fpath) .path else .str;
@@ -2045,6 +2072,15 @@ const Checker = struct {
                 return self.checkCall(e, index, m.args, m.named);
             }
         }
+        if (m.receiver.kind == .name and self.lookup(m.receiver.kind.name) != null and self.lookup(m.receiver.kind.name).?.ty == .sqlite_db) {
+            const receiver = try self.checkOperand(m.receiver);
+            if (receiver == .sqlite_db and std.mem.eql(u8, m.name, "close") and m.args.len == 0 and m.named.len == 0) {
+                if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
+                try self.requireEffect(.fs, e.span, "sqlite operation requires the `fs` effect");
+                self.facts.builtins[e.id] = .sqlite_close;
+                return self.facts.table.result(self.arena, .unit);
+            }
+        }
         if (m.named.len != 0) {
             const receiver = try self.checkExpr(m.receiver);
             if (self.isList(receiver) and std.mem.eql(u8, m.name, "get") and m.args.len <= 1) {
@@ -2202,6 +2238,15 @@ const Checker = struct {
 
     fn moduleCall(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool) error{OutOfMemory}!Type {
         const module = m.receiver.kind.name;
+        if (std.mem.eql(u8, module, "sqlite") and m.named.len == 0 and
+            ((std.mem.eql(u8, m.name, "memory") and m.args.len == 0) or (std.mem.eql(u8, m.name, "open") and m.args.len == 1)))
+        {
+            if (m.args.len == 1) try self.mismatch(m.args[0].span, .path, try self.checkExpr(m.args[0]));
+            if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful module API is not allowed in pure functions", e.span, "effectful module API is not allowed in pure functions");
+            try self.requireEffect(.fs, e.span, "sqlite operation requires the `fs` effect");
+            self.facts.builtins[e.id] = if (m.args.len == 0) .sqlite_memory else .sqlite_open;
+            return self.facts.table.result(self.arena, .sqlite_db);
+        }
         if (std.mem.eql(u8, module, "test") and (std.mem.eql(u8, m.name, "run_script") or std.mem.eql(u8, m.name, "run_xsh") or std.mem.eql(u8, m.name, "expect"))) {
             return self.testScriptType(e, m, propagated);
         }
@@ -2343,6 +2388,7 @@ const Checker = struct {
             try self.err("check.try-context", "`?` requires a Result-returning context", e.span, "`?` requires a Result-returning context");
         }
         try self.requireEffect(.@"error", e.span, "`?` requires the `error` effect");
+        if (self.facts.table.desc(ty) == .result) return self.facts.table.desc(ty).result;
         return ty;
     }
 
@@ -2424,7 +2470,10 @@ const Checker = struct {
             defer self.popScope();
             if (b.op == .@"and") try self.assume(b.lhs, true);
             if (b.op == .@"or") try self.assume(b.lhs, false);
-            if (b.op == .fallback and b.rhs.kind == .list) self.list_expected = self.facts.table.view().present(lhs);
+            if (b.op == .fallback and b.rhs.kind == .list) {
+                const view = self.facts.table.view();
+                self.list_expected = if (view.desc(lhs) == .result) view.desc(lhs).result else view.present(lhs);
+            }
             break :rhs if (right_first) |ty| ty else try self.checkOperand(b.rhs);
         };
         if (b.op.isEquality()) {
@@ -2466,6 +2515,11 @@ const Checker = struct {
             },
             .fallback => {
                 if (lhs == .poison) return .poison;
+                if (view.desc(lhs) == .result) {
+                    const item = view.desc(lhs).result;
+                    try self.mismatch(rhs_span, item, rhs);
+                    return item;
+                }
                 if (!view.isOptional(lhs)) {
                     const message = "`??` requires a Result or Optional value";
                     try self.err("check.result-fallback", message, b.lhs.span, message);
@@ -2878,7 +2932,7 @@ fn allows(declared: EffectSet, effect: ast.Effect) bool {
 /// reported when the test itself was checked.
 fn scalarNamed(t: *const ast.TypeExpr) ?Type {
     if (t.optional or t.args.len != 0) return null;
-    const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "Bool", .bool }, .{ "Str", .str } };
+    const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Bytes", .bytes } };
     for (simple) |entry| if (std.mem.eql(u8, t.name, entry[0])) return entry[1];
     return null;
 }
@@ -3007,6 +3061,7 @@ fn containsFail(block: *const ast.Block) bool {
             },
             .@"while" => |loop| if (containsFail(loop.body)) return true,
             .@"for" => |loop| if (containsFail(loop.body)) return true,
+            .@"with" => |scope| if (containsFail(scope.body)) return true,
             .guard => |guard| if (containsFail(guard.otherwise)) return true,
             else => {},
         }
@@ -3027,6 +3082,7 @@ fn containsFailStatement(stmt: *const ast.Stmt) bool {
 fn alwaysReturns(stmt: *const ast.Stmt) bool {
     return switch (stmt.kind) {
         .@"return", .@"fail", .exit => true,
+        .@"with" => |scope| diverges(scope.body),
         .@"if" => |i| {
             const otherwise = i.otherwise orelse return false;
             if (!diverges(i.then)) return false;
@@ -3043,6 +3099,7 @@ fn diverges(block: *const ast.Block) bool {
     if (block.stmts.len == 0) return false;
     return switch (block.stmts[block.stmts.len - 1].kind) {
         .exit, .@"return", .@"fail", .@"break", .@"continue" => true,
+        .@"with" => |scope| diverges(scope.body),
         else => false,
     };
 }

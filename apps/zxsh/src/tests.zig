@@ -448,8 +448,8 @@ const empty_env: std.process.Environ.Map = .{ .array_hash_map = .empty, .allocat
 
 /// The type table of the hand-built programs: the predefined types, then
 /// `List[Str]`.
-const hand_types = [_]ir.types.Desc{ .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .{ .list = .str } };
-const list_str: ir.Type = @enumFromInt(8);
+const hand_types = [_]ir.types.Desc{ .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .{ .list = .str } };
+const list_str: ir.Type = @enumFromInt(9);
 
 /// A hand-built entry function over the given slots and code, with the
 /// argument global and one span covering the whole source.
@@ -1046,4 +1046,21 @@ test "a nested script still running at the test's time limit is killed and the t
     try testing.expect(outcomes[0] == .failed);
     const elapsed = started.untilNow(testing.io).raw.toNanoseconds();
     try testing.expect(elapsed < 10 * std.time.ns_per_s);
+}
+
+test "nested script byte output retains its bytes type" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const outcomes = try runScriptTests(arena,
+        \\test t_bytes { |ctx|
+        \\  let result = test.run_script(ctx, "printf x")?
+        \\  assert result.stdout_bytes == b"x"
+        \\}
+        \\
+    , root, .fromSeconds(60));
+    try testing.expect(outcomes[0] == .passed);
 }

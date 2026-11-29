@@ -6,6 +6,7 @@ pub fn build(b: *std.Build) void {
     const args = .{ .target = target, .optimize = optimize };
     const process = b.dependency("process", args).module("process");
     const zio = b.dependency("zio", args).module("zio");
+    const sqlite = b.dependency("sqlite", args).module("sqlite");
 
     const root = b.createModule(.{
         .root_source_file = b.path("src/main.zig"),
@@ -14,6 +15,7 @@ pub fn build(b: *std.Build) void {
         .imports = &.{
             .{ .name = "process", .module = process },
             .{ .name = "zio", .module = zio },
+            .{ .name = "sqlite", .module = sqlite },
         },
     });
     const exe = b.addExecutable(.{ .name = "zxsh", .root_module = root });
@@ -26,6 +28,7 @@ pub fn build(b: *std.Build) void {
         .imports = &.{
             .{ .name = "process", .module = process },
             .{ .name = "zio", .module = zio },
+            .{ .name = "sqlite", .module = sqlite },
         },
     }) });
     b.installArtifact(tool);
@@ -37,6 +40,7 @@ pub fn build(b: *std.Build) void {
         .imports = &.{
             .{ .name = "process", .module = process },
             .{ .name = "zio", .module = zio },
+            .{ .name = "sqlite", .module = sqlite },
         },
     }) });
     b.step("test", "Run zxsh unit tests").dependOn(&b.addRunArtifact(tests).step);
