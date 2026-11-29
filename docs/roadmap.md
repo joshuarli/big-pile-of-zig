@@ -576,6 +576,7 @@ the plan.
 | BPOZ-134 Str methods | `tests/xsh/lowered-scanners.xsh` | BPOZ-108 | BPOZ-130 |
 | BPOZ-135 the later parameter inference increments, one slice each | the closing-set file each increment's rule pick names | BPOZ-111 | BPOZ-132 |
 | BPOZ-140 nested scripts zxsh wrongly rejects, round 2 | the `test: ERR` labels on Z2 closing-set files | — | BPOZ-138 |
+| BPOZ-142 an Int literal for a UInt record field | the probes in the ticket | BPOZ-107 | BPOZ-140 |
 | BPOZ-138 a bound on type depth | the witnesses in the ticket | BPOZ-111 | BPOZ-132 |
 | BPOZ-137 `Str.replace`, then the file's unmasked test labels | `tests/xsh/full-inference-recursive-components.xsh` | BPOZ-108, BPOZ-111 | BPOZ-138; the rest after BPOZ-135 increments 2-7 |
 

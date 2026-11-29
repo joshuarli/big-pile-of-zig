@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 142
+Next: 143
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -11,6 +11,15 @@ Next: 142
 - **Recommendation:** For each `test: ERR` label in a Z2 closing-set file, extract the nested source, run it under the target xsh and zxsh, and classify: zxsh diagnoses what Rust accepts (fix it to match Rust, with a paired case), zxsh's diagnostic differs from Rust's (match code and message), or Rust also rejects (the label is a secondary symptom of a refusal; record it). Fix the record-literal case first: a record literal checked against a declared record type must accept a field whose type is assignable to the declared field type. Accept when no closing-set file has a `test: ERR` label whose nested source Rust accepts, with ratchet 0 lost.
 - **Fix with:** reference-parity
 - **Effort:** M
+
+### BPOZ-142 · P1 · zxsh rejects an Int literal for a UInt record field Rust accepts
+
+- **Area:** XSH campaign Z2
+- **Where:** apps/zxsh/src/check.zig (record literal against a declared record type; checkArgType), lower.zig require_uint
+- **Problem:** `type R = {x: UInt}` / `let r: R = {x: 1}` / `print (r.x)` prints 1 in Rust XSH at the target and exits 2 in zxsh with `check.type-mismatch: expected {x: UInt}, found {x: Int}` at 2:12. BPOZ-140 found it outside its 17 labels and left it open. A literal or Int expression in a UInt field must follow the same rule as a UInt let or argument.
+- **Recommendation:** Probe Rust for a UInt field set from a literal, a negative literal, an Int variable, an Int expression and a nested record, in let, var assignment, argument and return positions, plus List[UInt] fields; match acceptance, the runtime UInt conversion error and its diagnostic. Reuse the existing require_uint / require_uint_schema lowering. Paired cases for each accepted shape and each diagnostic.
+- **Fix with:** reference-parity
+- **Effort:** S
 
 ### BPOZ-11 · P2 · Native crypto technical qualification complete; owner production sign-off pending
 
