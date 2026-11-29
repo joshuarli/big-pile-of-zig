@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 139
+Next: 140
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -263,4 +263,13 @@ Next: 139
 - **Recommendation:** Give Unit a value representation in the typed IR and verifier (a zero-size value with a destination), then drop BPOZ-132's refusal. This changes the IR/verifier contract, so land it with verifier unit tests for each newly admitted shape. Start only when a closing-set file's frontier row names the refusal; until then it blocks nothing.
 - **Fix with:** reference-parity
 - **Effort:** M
+
+### BPOZ-139 · P3 · zxsh accepts generic calls past Rust's indexed-build materialization work bound
+
+- **Area:** XSH campaign Z2
+- **Where:** apps/zxsh/src/infer.zig, lower.zig; Rust src/runtime/eval/indexed/full/verify_schemes.rs:258
+- **Problem:** Rust XSH rejects a generic call whose type materialization exceeds a work bound, separate from MAX_TYPE_DEPTH: 119 literal `let vN = [vN-1]` layers followed by one `let v119 = wrap(v118)` through `pure wrap(x) { [x] }` exits 2 with `err[compact.indexed-build]: indexed IR could not encode full_ir_verification: generic call type materialization exceeds its work bound`; the 120-layer literal chain alone exits 0. zxsh exits 0 for both.
+- **Recommendation:** Read Rust's work-bound formula at verify_schemes.rs:258 and refuse by name (zxsh.unsupported) any instantiation that exceeds it, unit-tested at the boundary. Reproduce with the generator in this ticket's problem against the target xsh. Start when a closing-set file's frontier row needs it, or with the Z2 gate review's findings.
+- **Fix with:** reference-parity
+- **Effort:** S
 
