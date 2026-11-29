@@ -129,15 +129,6 @@ Next: 125
 - **Fix with:** reference-parity
 - **Effort:** L
 
-### BPOZ-118 · P2 · Z2.5: zxsh cannot run examples/sqlite-settings.xsh: no with scopes or sqlite module
-
-- **Area:** XSH campaign Z2
-- **Where:** apps/zxsh/src; libs/sqlite; XSH examples/sqlite-settings.xsh, docs/SPEC.md 4.11, 10.4, 15 SQLite
-- **Problem:** The practical SQLite consumer needs a managed SqliteDb with `with` scope release, transactions, execute and query results, and its errors, through the zxsh adapter that BPOZ-104 specifies.
-- **Recommendation:** Add managed resources whose aliases share identity and close state, with XSH's cleanup order, and the part of the BPOZ-104 adapter over libs/sqlite the example uses, with transaction, result, alias and cleanup tests. Accept when the unchanged example matches Rust through the paired runner, database file included. This includes what BPOZ-115 left for SQLite cells: optional unions over the cell type Union[Int, Float, Str, Bytes]? with the key != null and key is Str narrowing the example uses, row["key"] record indexing, and Bytes cell values, each probed against Rust XSH first (its compact runtime refuses some user-declared optional unions with compact.indexed-build; match that).
-- **Fix with:** reference-parity
-- **Effort:** L
-
 ### BPOZ-119 · P2 · zxsh does not relay SIGTERM to a running command or clean up on cancellation
 
 - **Area:** XSH campaign Z3
