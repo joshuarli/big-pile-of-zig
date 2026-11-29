@@ -306,6 +306,15 @@ can legitimately gain gaps when a construct that hid later ones becomes
 supported; the update prints each such file, and the commit body lists
 them with the construct that unmasked them. Never edit these files by hand.
 
+A pass can be spurious: an expected-failure test passes because zxsh emits
+the expected code for the wrong reason. A ratchet id may leave
+`passing.txt` only when the commit shows its pass rested on a diagnostic
+that diverges from Rust and that the commit removes. Record it with
+`--native ZXSHT --update-baseline --drop ID`, which refuses an id the run
+did not lose and still fails on any other loss. The commit body names the
+id, zxsh's wrong diagnostic, Rust's diagnostic, and the ticket that will
+make it pass again.
+
 For check-clean files, the frontier also runs tests and prefixes each failed
 test report label with `test: `. A failure without a diagnostic has the label
 `test: FAIL without a diagnostic`. The check-clean guard uses check labels only.

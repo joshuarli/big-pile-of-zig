@@ -810,7 +810,7 @@ NATIVE_TIMEOUT = 120.0
 
 
 def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[str], update: bool,
-           milestone: str | None) -> int:
+           milestone: str | None, drop: frozenset[str] = frozenset()) -> int:
     """Runs every native test file of the inventory through `zxsht test`
     and compares each test id's outcome with the outcome the reference
     recorded on macOS (tests.tsv). A file zxsh refuses as unsupported counts
@@ -886,7 +886,7 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
           f'{counts["unsupported"]} in files refused as unsupported, {counts["differ"]} differ, {counts["rejected"]} '
           f'in rejected files, {counts["missing"]} missing, {counts["extra"]} extra')
     disagreed = bool(counts['differ'] or counts['rejected'] or counts['missing'] or counts['extra'])
-    ratchet = passing_ratchet(as_recorded, paths, only, update and not disagreed)
+    ratchet = passing_ratchet(as_recorded, paths, only, update and not disagreed, drop=drop)
     closing = closing_report(recorded, as_recorded, milestone)
     counts['ratchet'] = ratchet
     receipt.write(counts)
@@ -898,19 +898,28 @@ def read_lines(path: Path) -> list[str]:
 
 
 def passing_ratchet(as_recorded: set[str], paths: list[str], only: list[str], update: bool,
-                    baseline_path: Path = PASSING) -> str:
+                    baseline_path: Path = PASSING, drop: frozenset[str] = frozenset()) -> str:
     """Fails when a test id that matched its recorded macOS outcome in the
     committed baseline no longer does. --update-baseline records new ones,
-    and is refused on a partial run or when the run lost any."""
+    and is refused on a partial run or when the run lost any id not named
+    by --drop. Each --drop id must be in the baseline and lost by this run."""
     baseline = set(read_lines(baseline_path))
     in_scope = {case_id for case_id in baseline if case_id.partition('::')[0] in set(paths)}
     lost = sorted(in_scope - as_recorded)
     gained = sorted(as_recorded - baseline)
     for case_id in lost:
+        named = ' (named by --drop)' if case_id in drop else ''
         print(f'zxsh-parity: ratchet: {case_id} matched its recorded outcome in {baseline_path.name} '
-              f'and no longer does')
+              f'and no longer does{named}')
     print(f'zxsh-parity: ratchet: {len(baseline)} ids in the baseline, {len(lost)} lost, {len(gained)} new')
-    if lost:
+    if not update:
+        drop = frozenset()
+    unlost = sorted(drop - set(lost))
+    for case_id in unlost:
+        print(f'zxsh-parity: ratchet: --drop {case_id} is not an id this run lost')
+    if unlost:
+        return 'bad-drop'
+    if set(lost) - drop:
         return 'lost'
     if not update:
         return 'held' if not gained else 'new'
@@ -1291,7 +1300,15 @@ def ratchet_controls(target: str, directory: Path) -> tuple[int, int]:
     table['passing-new-unrecorded'] = (ratchet({f'{first}::t1', f'{first}::t2', f'{first}::t3'}), 'new')
     table['passing-lost'] = (ratchet({f'{first}::t1'}), 'lost')
     table['passing-lost-not-recorded'] = (ratchet({f'{first}::t1'}, update=True), 'lost')
+    drop = lambda ids, names: quietly(lambda: passing_ratchet(ids, [first], [], True, passing, frozenset(names)))
+    table['passing-drop-unlost'] = (drop({f'{first}::t1', f'{first}::t2'}, [f'{first}::t2']), 'bad-drop')
+    table['passing-drop-without-update'] = (quietly(lambda: passing_ratchet({f'{first}::t1'}, [first], [], False, passing, frozenset([f'{first}::t2']))), 'lost')
+    table['passing-drop-other-lost'] = (drop({f'{first}::t3'}, [f'{first}::t2']), 'lost')
     kept = passing.read_text(encoding='utf-8')
+    table['passing-drop-named'] = (drop({f'{first}::t1'}, [f'{first}::t2']), 'held')
+    dropped = passing.read_text(encoding='utf-8').endswith(f'{first}::t1\n') and f'{first}::t2' not in passing.read_text(encoding='utf-8')
+    table['passing-drop-written'] = ('dropped' if dropped else 'kept', 'dropped')
+    passing.write_text(kept, encoding='utf-8')
     failures = 0
     for label, (outcome, expected) in table.items():
         ok = outcome == expected
@@ -1317,6 +1334,8 @@ def main() -> int:
     parser.add_argument('--frontier', type=Path, metavar='ZXSHT', help='count what zxsht check refuses per native file')
     parser.add_argument('--update-baseline', action='store_true',
                         help='with --native or --frontier: record this run in apps/zxsh/compat/progress')
+    parser.add_argument('--drop', action='append', default=[], metavar='ID',
+                        help='with --native --update-baseline: let this lost ratchet id leave passing.txt')
     parser.add_argument('--milestone', metavar='NAME', help="with --native: fail unless NAME's closing set matches")
     parser.add_argument('--timeout', type=float, default=DEFAULT_TIMEOUT)
     parser.add_argument('--diagnostics', choices=('structure', 'exact'), default='structure')
@@ -1327,6 +1346,8 @@ def main() -> int:
     target = pins['target']
     if options.update_baseline and options.native is None and options.frontier is None:
         die('--update-baseline needs --native or --frontier')
+    if options.drop and (options.native is None or not options.update_baseline):
+        die('--drop needs --native and --update-baseline')
     if options.milestone is not None and options.native is None:
         die('--milestone needs --native')
     if options.frontier is not None:
@@ -1354,7 +1375,8 @@ def main() -> int:
         receipt = Receipt('native', target, reference, provenance, tool, case_set)
         run_dir = Path(tempfile.mkdtemp(prefix='run.', dir=SCRATCH))
         try:
-            return native(tool, target, run_dir, receipt, options.native_only, options.update_baseline, options.milestone)
+            return native(tool, target, run_dir, receipt, options.native_only, options.update_baseline, options.milestone,
+                          frozenset(options.drop))
         finally:
             shutil.rmtree(run_dir, ignore_errors=True)
     if not options.self_test and candidate is None:
