@@ -493,6 +493,7 @@ const Parser = struct {
         self.advance();
         if (self.tok.tag == .lbracket) return self.unsupported(self.tok.span, "generic types");
         _ = try self.expect(.eq, "`=`");
+        if (self.isIdent("module")) return self.unsupported(self.tok.span, "a module type");
         const value = if (self.tok.tag == .lbrace) try self.parseSchema() else try self.parseType();
         if (self.tok.tag == .ident) return self.unsupported(self.tok.span, "validated types");
         return self.newStmt(start.join(value.span), .{ .type_decl = .{ .name = self.text(name_span), .name_span = name_span, .value = value } });

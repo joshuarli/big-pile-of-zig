@@ -347,6 +347,7 @@ const Checker = struct {
                     else => continue,
                 };
                 const index: u32 = @intCast(funcs.items.len);
+                try self.checkModuleShadow(func.name, stmt.span);
                 if (self.moduleFuncs().contains(func.name)) {
                     try self.err("check.duplicate-name", "duplicate name in scope", func.name_span, "duplicate name in scope");
                     continue;
@@ -842,7 +843,16 @@ const Checker = struct {
         return null;
     }
 
+    /// XSH rejects any binding, parameter or function named like a
+    /// standard module.
+    fn checkModuleShadow(self: *Checker, name: []const u8, span: Span) error{OutOfMemory}!void {
+        if (!isStandardModule(name)) return;
+        const message = try self.diags.fmt("name `{s}` shadows the standard module `{s}`", .{ name, name });
+        try self.err("check.standard-module-shadow", message, span, message);
+    }
+
     fn declare(self: *Checker, name: []const u8, ty: Type, mutable: bool, span: Span) error{OutOfMemory}!Ref {
+        try self.checkModuleShadow(name, span);
         const scope = &self.scopes.items[self.scopes.items.len - 1];
         for (scope.items) |b| {
             if (std.mem.eql(u8, b.name, name)) {
@@ -1236,7 +1246,7 @@ const Checker = struct {
                 if (!self.isList(ty) and ty != .poison) try self.unsupported(f.iterable.span, "iterating this value");
                 try self.pushScope();
                 defer self.popScope();
-                const ref = try self.declare(f.name, if (self.isList(ty)) self.itemOf(ty) else .poison, false, f.name_span);
+                const ref = try self.declare(f.name, if (self.isList(ty)) self.itemOf(ty) else .poison, false, stmt.span);
                 try self.facts.bindings.put(self.arena, stmt, ref);
                 self.ctx.loops += 1;
                 defer self.ctx.loops -= 1;
@@ -2661,5 +2671,5 @@ fn isXshTypeName(name: []const u8) bool {
         "Stream", "UInt",    "Union",         "Set",
     };
     for (names) |n| if (std.mem.eql(u8, name, n)) return true;
-    return false;
+    return name.len != 0 and std.ascii.isUpper(name[0]) and isXshName(name);
 }

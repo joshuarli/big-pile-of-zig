@@ -103,7 +103,7 @@ test "the verifier rejects a path interpolation with a non-string operand" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const p = try prepared(arena, "let value = 1\nlet path = fp\"{value}\"\n");
+    const p = try prepared(arena, "let value = 1\nlet target = fp\"{value}\"\n");
     var m = try Mutable.init(arena, p);
     const inst = m.find(0, .path_interpolate);
     const int = m.code[m.find(0, .const_int)].a;
@@ -275,6 +275,8 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
         "let xs = [1, 2]\nlet r = xs.get(0)\n",
         "match 1 {\n}\n",
         "let g = g\"*.txt\"\n",
+        "type Plugin = module {\n  proc run()\n}\n",
+        "proc f(rel: RelPath) {\n}\n",
         "run.text ls\n",
         "print @args\n",
         "let x = 1.5\n",
@@ -287,6 +289,29 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
                 return error.TestUnexpectedResult;
             },
             .rejected => |r| try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code),
+        }
+    }
+}
+
+test "a binding, parameter, loop variable or function named like a standard module is rejected" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const cases = [_]struct { source: []const u8, line: u32, column: u32 }{
+        .{ .source = "let path = 1\n", .line = 1, .column = 1 },
+        .{ .source = "proc path() {\n}\n", .line = 1, .column = 1 },
+        .{ .source = "for map in [1] {\n}\n", .line = 1, .column = 1 },
+        .{ .source = "proc f(path: Int) {\n}\n", .line = 1, .column = 8 },
+    };
+    for (cases) |case| {
+        switch (try zxsh.prepare(arena, "t.xsh", case.source)) {
+            .program => return error.TestUnexpectedResult,
+            .rejected => |r| {
+                try testing.expectEqualStrings("check.standard-module-shadow", r.diagnostics[0].code);
+                const at = r.source.position(r.diagnostics[0].span.start);
+                try testing.expectEqual(case.line, at.line);
+                try testing.expectEqual(case.column, at.column);
+            },
         }
     }
 }
