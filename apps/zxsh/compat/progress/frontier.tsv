@@ -840,7 +840,7 @@ tests/xsh/par-map-claim.xsh	2	`match`	the `|>` operator
 tests/xsh/par-map-result.xsh	4	`error` declarations	`if let`	`when` clauses	the `|>` operator
 tests/xsh/par-map-stop.xsh	7	`cd`	`collect`	`match`	`run`	`within`	the `|>` operator	this `for` binding
 tests/xsh/par-map-worker-propagation.xsh	7	`defer`	`env`	`error` declarations	`if let`	`when`	a target-typed variant with a payload	the `|>` operator
-tests/xsh/parametric-records.xsh	4	ERR check.unresolved-name	`test.run_script` with these arguments	`test.temp_dir` with named arguments	an empty list without a declared type
+tests/xsh/parametric-records.xsh	3	`test.run_script` with these arguments	`test.temp_dir` with named arguments	an empty list without a declared type
 tests/xsh/parser-diagnostics.xsh	2	`run`	this `for` binding
 tests/xsh/parser-forms.xsh	3	`run`	this `for` binding	this regex pattern
 tests/xsh/pattern-aliases.xsh	4	`if let`	`match`	an enum variant with a payload	this `is` pattern
@@ -876,7 +876,7 @@ tests/xsh/result-contexts.xsh	4	test: `error` declarations	test: `match`	test: a
 tests/xsh/retry-no-completion.xsh	3	test: `loop`	test: `match`	test: `retry`
 tests/xsh/retry.xsh	2	`retry`	`run`
 tests/xsh/root-binding-publication.xsh	1	this method
-tests/xsh/run-accept-cross-feature.xsh	4	ERR check.unresolved-name	`test.run_script` with these arguments	`test.run_xsht_trace`	`test.temp_dir` with named arguments
+tests/xsh/run-accept-cross-feature.xsh	3	`test.run_script` with these arguments	`test.run_xsht_trace`	`test.temp_dir` with named arguments
 tests/xsh/run-accept-stream-capture.xsh	6	`collect`	`match`	`run`	comprehensions	the `as` operator	this `$` expression
 tests/xsh/run-accept.xsh	7	`match`	`run`	`spawn`	`try`	`wait`	assignment to this target	this command argument
 tests/xsh/run-argv.xsh	6	`match`	`run`	`spawn`	`try`	`wait`	this `is` pattern
@@ -912,7 +912,7 @@ tests/xsh/stdlib/bytes.xsh	4	`if let`	slicing	the `as` operator	this `is` patter
 tests/xsh/stdlib/bytes_files.xsh	2	`cd`	this `is` pattern
 tests/xsh/stdlib/bytes_views.xsh	2	an untyped proc parameter	slicing
 tests/xsh/stdlib/cli.xsh	4	`if let`	`match`	a generic schema argument	this record or map literal
-tests/xsh/stdlib/cli_commands_constants.xsh	4	ERR check.unresolved-name	`test.run_script` with these arguments	`test.temp_dir` with named arguments	an empty list without a declared type
+tests/xsh/stdlib/cli_commands_constants.xsh	3	`test.run_script` with these arguments	`test.temp_dir` with named arguments	an empty list without a declared type
 tests/xsh/stdlib/cli_constants.xsh	10	ERR check.unresolved-name	`cli.applet`	`cli.parse_full`	`cli.parse`	`test.error_kind`	`test.run_script` with these arguments	`test.temp_dir` with named arguments	an empty list without a declared type	this constant form	this type
 tests/xsh/stdlib/cli_gnu.xsh	3	`match`	`run`	this record or map literal
 tests/xsh/stdlib/codec-file-context.xsh	5	`defer`	`match`	`try`	the `as` operator	the `|>` operator
@@ -1003,7 +1003,7 @@ tests/xsh/stdlib/stage-result-contracts.xsh	6	test: `defer`	test: `error` declar
 tests/xsh/stdlib/streams.xsh	6	`cd`	`collect`	`run`	comprehensions	redirections and pipelines	the `|>` operator
 tests/xsh/stdlib/system.xsh	5	`system.execution_units`	`system.hostname`	`system.memory`	`system.os_release`	`system.uname`
 tests/xsh/stdlib/template.xsh	2	`collect`	`match`
-tests/xsh/stdlib/test.xsh	7	ERR check.unresolved-name	`error.fail`	`test.error_kind`	`test.run_script` with these arguments	`test.run_xsh` with these arguments	`test.run_xsht_trace`	an empty list without a declared type
+tests/xsh/stdlib/test.xsh	6	`error.fail`	`test.error_kind`	`test.run_script` with these arguments	`test.run_xsh` with these arguments	`test.run_xsht_trace`	an empty list without a declared type
 tests/xsh/stdlib/test_expect.xsh	2	`match`	`try`
 tests/xsh/stdlib/text.xsh	4	ERR check.redundant-parens	`test.error_kind`	an empty list without a declared type	this method
 tests/xsh/stdlib/time.xsh	1	this `is` pattern
@@ -1016,7 +1016,7 @@ tests/xsh/stdlib/unix_poll.xsh	1	comprehensions
 tests/xsh/stdlib/unix_process.xsh	4	`defer`	`if let`	this `is` pattern	this record or map literal
 tests/xsh/stdlib/unix_sessions.xsh	3	`if let`	`match`	this `is` pattern
 tests/xsh/stdlib/user.xsh	6	`collect`	`if let`	`run`	comprehensions	the `|>` operator	this `$` expression
-tests/xsh/stdlib/utils.xsh	4	ERR check.unresolved-name	`test.run_xsht_trace`	`utils.cache`	a function used as a value
+tests/xsh/stdlib/utils.xsh	3	`test.run_xsht_trace`	`utils.cache`	a function used as a value
 tests/xsh/stream-loop-bindings.xsh	1	this method
 tests/xsh/stream-options.xsh	1	`run`
 tests/xsh/stream-producers.xsh	7	`defer`	`run`	interpolation width specs	statement modifiers	the `as` operator	this `for` binding	this `is` pattern
@@ -1037,7 +1037,7 @@ tests/xsh/tooling-lint-migrations.xsh	4	`cd`	`collect`	this `for` form	this reco
 tests/xsh/tooling-lint.xsh	5	`cd`	`collect`	`run`	this record or map literal	this regex pattern
 tests/xsh/tooling-test.xsh	6	`cd`	`defer`	`run`	comprehensions	interpolation width specs	this record or map literal
 tests/xsh/tooling-trace.xsh	3	`run`	the `as` operator	the `|>` operator
-tests/xsh/try-capture.xsh	2	ERR check.unresolved-name	`test.run_xsht_trace`
+tests/xsh/try-capture.xsh	1	`test.run_xsht_trace`
 tests/xsh/try-run.xsh	4	`if let`	`match`	`run`	`try`
 tests/xsh/typed-callable-verifier.xsh	4	`defer`	an inferred rest parameter	argument spreads	callable types
 tests/xsh/typed-callables.xsh	19	ERR parse.expected-terminator	`cd` scopes	`error` declarations	`if let`	`loop`	`match`	`try`	`within`	a block with parameters	a target-typed variant with a payload	an untyped proc parameter	argument spreads	assignment to this target	callable types	calling an indexed value	interpolation width specs	the `|>` operator	this `is` pattern	this record or map literal
@@ -1057,7 +1057,7 @@ tests/xsh/value-blocks.xsh	4	`match`	`retry`	an enum variant with a payload	the 
 tests/xsh/value-pipeline-holes.xsh	1	the `|>` operator
 tests/xsh/verifier-corpus-witnesses.xsh	13	`if let`	`match`	`retry`	`run`	`try`	`when` clauses	a block with parameters	assignment to this target	callable types	calling an indexed value	the `|>` operator	this `is` pattern	validated types
 tests/xsh/wait-until.xsh	9	`defer`	`match`	`retry`	`run`	`try`	`wait`	`when` clauses	statement modifiers	this `is` pattern
-tests/xsh/wire-enums.xsh	5	ERR check.unresolved-name	`test.run_script` with Path arguments	`test.run_script` with these arguments	`test.temp_dir` with named arguments	an empty list without a declared type
+tests/xsh/wire-enums.xsh	4	`test.run_script` with Path arguments	`test.run_script` with these arguments	`test.temp_dir` with named arguments	an empty list without a declared type
 tests/xsh/with-resource.xsh	13	ERR parse.expected-expression	ERR parse.expected-terminator	`defer`	`if let`	`match`	`run`	`try`	`with`	an untyped proc parameter	statement modifiers	the `|>` operator	this `is` pattern	this `with` binding
 tests/xsh/within.xsh	8	`defer`	`match`	`run`	`spawn`	`within`	a block after a field	slicing	this `is` pattern
 tests/xsh/without.xsh	2	`run`	`without`

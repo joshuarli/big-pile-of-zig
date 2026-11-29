@@ -1907,21 +1907,32 @@ const Checker = struct {
     }
 
     fn checkBindingFields(self: *Checker, fields: []const ast.BindingField, ty: Type, span: Span) error{OutOfMemory}!void {
-        if (ty == .poison) return;
+        if (ty == .poison) return self.poisonBindingFields(fields);
         std.debug.assert(!self.facts.table.isOpen(ty));
         const view = self.facts.table.view();
-        if (!view.isRecord(ty)) return self.err("check.destructure-type", "record destructuring requires a record value", span, "record destructuring requires a record value");
+        if (!view.isRecord(ty)) {
+            try self.err("check.destructure-type", "record destructuring requires a record value", span, "record destructuring requires a record value");
+            return self.poisonBindingFields(fields);
+        }
         for (fields, 0..) |*field, i| {
             for (fields[0..i]) |previous| {
                 if (std.mem.eql(u8, previous.name, field.name)) try self.err("check.destructure-field", "duplicate destructured field", field.span, "duplicate destructured field");
             }
             const index = view.field(ty, field.name) orelse {
                 try self.err("check.destructure-field", "unknown destructured field", field.span, "unknown destructured field");
+                try self.poisonBindingFields(field[0..1]);
                 continue;
             };
             const field_ty = view.desc(ty).record[index].ty;
             try self.facts.binding_fields.put(self.arena, field, .{ .index = index, .ty = field_ty });
             if (field.target == .record) try self.checkBindingFields(field.target.record, field_ty, field.span);
+        }
+    }
+
+    fn poisonBindingFields(self: *Checker, fields: []const ast.BindingField) error{OutOfMemory}!void {
+        for (fields) |*field| {
+            try self.facts.binding_fields.put(self.arena, field, .{ .index = 0, .ty = .poison });
+            if (field.target == .record) try self.poisonBindingFields(field.target.record);
         }
     }
 

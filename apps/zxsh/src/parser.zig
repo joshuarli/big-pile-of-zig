@@ -354,7 +354,7 @@ const Parser = struct {
         self.advance();
         if (self.tok.tag == .lbracket or (self.tok.tag == .lbrace and std.mem.eql(u8, word, "const"))) return self.unsupported(self.tok.span, "destructuring");
         if (self.tok.tag == .lbrace) {
-            const fields = try self.parseBindingFields();
+            const fields = (try self.parseBindingFields()).fields;
             _ = try self.expect(.eq, "`=` in binding");
             const value = try self.parseExpr();
             return self.newStmt(start.join(value.span), .{ .let = .{
@@ -391,7 +391,9 @@ const Parser = struct {
         } });
     }
 
-    fn parseBindingFields(self: *Parser) Error![]const ast.BindingField {
+    const BindingFields = struct { fields: []const ast.BindingField, close: Span };
+
+    fn parseBindingFields(self: *Parser) Error!BindingFields {
         try self.enter(self.tok.span);
         defer self.leave();
         const saved_depth = self.bracket_depth;
@@ -410,24 +412,28 @@ const Parser = struct {
             const name = self.text(span);
             self.advance();
             var target: @FieldType(ast.BindingField, "target") = .{ .name = name };
+            var end = span;
             if (self.tok.tag == .colon) {
                 self.advance();
                 if (self.tok.tag == .lbrace) {
-                    target = .{ .record = try self.parseBindingFields() };
+                    const nested = try self.parseBindingFields();
+                    target = .{ .record = nested.fields };
+                    end = nested.close;
                 } else {
                     if (self.tok.tag != .ident or isKeyword(self.text(self.tok.span))) return self.fail("parse.expected-ident", "expected binding name", self.tok.span, "expected binding name");
                     const binding = self.text(self.tok.span);
                     target = .{ .name = if (std.mem.eql(u8, binding, "_")) null else binding };
+                    end = self.tok.span;
                     self.advance();
                 }
             } else if (isKeyword(name)) return self.fail("parse.expected-ident", "expected binding name", span, "expected binding name");
-            try fields.append(self.arena, .{ .name = name, .span = span, .target = target });
+            try fields.append(self.arena, .{ .name = name, .span = span.join(end), .target = target });
             if (self.tok.tag != .comma) break;
             self.advance();
         }
         self.bracket_depth = saved_depth;
-        _ = try self.expect(.rbrace, "`}`");
-        return fields.toOwnedSlice(self.arena);
+        const close = (try self.expect(.rbrace, "`}`")).span;
+        return .{ .fields = try fields.toOwnedSlice(self.arena), .close = close };
     }
 
     fn parseType(self: *Parser) Error!*ast.TypeExpr {

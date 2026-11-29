@@ -538,6 +538,25 @@ test "a refused record in a block does not create a stray brace diagnostic" {
     }
 }
 
+test "destructuring a refused value reports only the refusal" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const sources = [_][]const u8{
+        "let r = [1].bogus_method()\nlet {a: p, ..} = r\nassert p\n",
+        "let r = [1].bogus_method()\n{\n  let {a: {b: p}, c} = r\n  assert p, c\n}\n",
+    };
+    for (sources) |source| {
+        switch (try zxsh.prepare(arena, "t.xsh", source, .run)) {
+            .program => return error.TestUnexpectedResult,
+            .rejected => |r| {
+                try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
+                try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+            },
+        }
+    }
+}
+
 test "a binding, parameter, loop variable or function named like a standard module is rejected" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
