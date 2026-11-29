@@ -1,7 +1,16 @@
 Prefix: BPOZ
-Next: 127
+Next: 128
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
+
+### BPOZ-127 · P1 · Z2: the frontier does not count refusals inside nested script text
+
+- **Area:** XSH campaign Z2
+- **Where:** scripts/zxsh-parity.py gaps() and frontier(); apps/zxsh/compat/progress/frontier.tsv; docs/roadmap.md
+- **Problem:** The frontier runs only `zxsht check FILE`. Scripts that a test passes to `test.run_xsh` or `test.expect` are checked only when the test runs, so their refusals never reach frontier.tsv. At 74393a58, 64 Z2 closing-set files show 0 gaps, but `zxsht test` on them passes 21 of 284 tests. The failures carry 680 `zxsh.unsupported` diagnostics (305 are `a parameter without a type`) and some wrong rejections (`check.type-mismatch`, `check.redundant-parens`). The closing-set slice rule (fewest gaps) therefore ranks heavily failing files as finished.
+- **Recommendation:** For each file `zxsht check` passes, also run `zxsht test FILE` in the same work tree and environment with a bounded timeout. Record each distinct diagnostic printed under a FAILED test as a `test: <label>` gap, using the label rules check uses, and a `test: FAIL without a diagnostic` gap for a failing test with none. Keep the check-clean regression guard on check labels only. Add self-test controls for both new gap kinds, rerecord the baseline, and document the prefix in the roadmap's frontier and gap-owners text. Accept when `./zig build zxsh-parity` passes with the new baseline and the commit states the before and after totals as a recount.
+- **Fix with:** reference-parity
+- **Effort:** M
 
 ### BPOZ-11 · P2 · Native crypto technical qualification complete; owner production sign-off pending
 
