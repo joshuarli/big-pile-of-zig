@@ -136,8 +136,8 @@ and 8,192 items) and nothing is live at the end.
   written order (unions with the same members are interchangeable), and
   `value is T` tests, which narrow to the member where they pass and to the
   remaining members where they fail. SQLite query cells use an optional union
-  of `Int`, `Float`, `Str` and `Bytes`; user-declared optional unions and
-  unions with list or record members are not implemented.
+  of `Int`, `Float`, `Str` and `Bytes`; unions with list or record members are
+  not implemented.
 - Optionals: `null`, `T?`, `??` (lazy, right-associative), and narrowing as
   SPEC 5.4 states it: `x != null` and `x == null` combined with `!`, `and`
   and `or` narrow in `if`, `else if`, `else`, value `if`, `while`, after

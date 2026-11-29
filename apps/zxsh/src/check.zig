@@ -1109,10 +1109,6 @@ const Checker = struct {
             try self.unsupported(t.span, "an optional `Unit`");
             return .poison;
         }
-        if (self.facts.table.view().isUnion(base)) {
-            try self.unsupported(t.span, "an optional union");
-            return .poison;
-        }
         return self.facts.table.optional(self.arena, base);
     }
 
