@@ -947,7 +947,7 @@ def closing_report(recorded: dict[str, dict[str, str]], as_recorded: set[str], m
 def gaps(tool: Path, tree: 'TargetTree', path: str, workdir: Path) -> tuple[list[str], list[str], bool]:
     """Collect check labels and, for a check-clean file, failed test labels."""
     shutil.rmtree(workdir, ignore_errors=True)
-    for rel, data in {**tree.closure(path), path: tree.read(path)}.items():
+    for rel, data in {**tree.fixtures(path), **tree.closure(path), path: tree.read(path)}.items():
         (workdir / rel).parent.mkdir(parents=True, exist_ok=True)
         (workdir / rel).write_bytes(data)
     env = {'PATH': SYSTEM_PATH, 'HOME': str(workdir), 'TMPDIR': str(workdir), 'LANG': 'C.UTF-8', 'LC_ALL': 'C.UTF-8'}
@@ -995,10 +995,15 @@ def gaps(tool: Path, tree: 'TargetTree', path: str, workdir: Path) -> tuple[list
             summary = re.fullmatch(r'test result: ok\. (\d+) passed; 0 failed; 0 skipped', line)
             passed = result.returncode == 0 and summary is not None and int(summary.group(1)) > 0
         elif failed:
-            match = re.match(r'err\[([^\]]+)\]: (.*)', line)
-            if match:
-                code, message = match.groups()
-                label = message.removesuffix(UNSUPPORTED_SUFFIX) if code == 'zxsh.unsupported' else f'ERR {code}'
+            for match in re.finditer(r'err\[([a-z0-9._-]+)\]: ', line):
+                code = match.group(1)
+                if code == 'zxsh.unsupported':
+                    end = line.find(UNSUPPORTED_SUFFIX, match.end())
+                    if end < 0:
+                        continue
+                    label = line[match.end():end]
+                else:
+                    label = f'ERR {code}'
                 test_kinds.add(f'test: {label}')
                 diagnostic = True
     if failed and not diagnostic:
@@ -1227,9 +1232,11 @@ def ratchet_controls(target: str, directory: Path) -> tuple[int, int]:
                          'if [ "$1" = check ]; then exit 0; fi\n'
                          'echo "$2::one ... FAILED"\n'
                          'echo "err[zxsh.unsupported]: \\`a\\` is not supported by zxsh yet"\n'
+                         'echo "$2::three ... FAILED"\n'
+                         'echo "err: assertion failed: \\"err[check.\\" in output.stderr: err[zxsh.unsupported]: \\`b\\` is not supported by zxsh yet"\n'
                          'echo "$2::two ... ok"\n'
                          'echo "err[ignored]: ignored"\n'
-                         'echo "test result: FAILED. 1 passed; 1 failed; 0 skipped"; exit 1\n'),
+                         'echo "test result: FAILED. 1 passed; 2 failed; 0 skipped"; exit 1\n'),
         'test-silent': fake(directory, 'test-silent',
                             'if [ "$1" = check ]; then exit 0; fi\n'
                             'echo "$2::one ... FAILED"\n'
@@ -1264,7 +1271,7 @@ def ratchet_controls(target: str, directory: Path) -> tuple[int, int]:
         'frontier-crash': (run('crash', {first: a, second: a}, update=True), 1),
         'frontier-silent-failure': (run('silent-failure', {first: a, second: a}, update=True), 1),
         'frontier-file-missing': (run('one', {first: a}), 1),
-        'frontier-test-gap': (run('test-gap', {first: ['test: `a`'], second: ['test: `a`']}), 0),
+        'frontier-test-gap': (run('test-gap', {first: ['test: `a`', 'test: `b`'], second: ['test: `a`', 'test: `b`']}), 0),
         'frontier-test-silent': (run('test-silent', {first: ['test: ERR check.type-mismatch', 'test: FAIL without a diagnostic'],
                                                     second: ['test: ERR check.type-mismatch', 'test: FAIL without a diagnostic']}), 0),
         'frontier-test-gain-recorded': (run('test-gap', {first: [], second: []}, update=True), 0),

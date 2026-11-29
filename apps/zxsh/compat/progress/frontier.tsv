@@ -601,7 +601,7 @@ tests/xsh/api-tool.xsh	3	`run`	comprehensions	the `|>` operator
 tests/xsh/as-conversion.xsh	6	`atomically`	`match`	`run`	`try`	the `as` operator	this `is` pattern
 tests/xsh/assert.xsh	1	this method
 tests/xsh/assertion-merge.xsh	6	test: `error` declarations	test: `keys` on a module value	test: `match`	test: `retry`	test: `try`	test: this record or map literal
-tests/xsh/assertion-tail-context.xsh	4	test: FAIL without a diagnostic	test: `defer`	test: `match`	test: `try`
+tests/xsh/assertion-tail-context.xsh	4	test: `defer`	test: `match`	test: `try`	test: a `Result` value that is not propagated with `?`
 tests/xsh/assertions.xsh	1	an empty `{}`
 tests/xsh/atomically.xsh	6	`atomically`	`match`	`run`	`try`	the `|>` operator	this `is` pattern
 tests/xsh/basic.xsh	6	`else if` in an expression	`if let`	`when` clauses	comprehensions	interpolation width specs	the `|>` operator
@@ -650,7 +650,7 @@ tests/xsh/discovery.xsh	2	`cd`	`run`
 tests/xsh/display-strings.xsh	6	ERR lex.invalid-escape	ERR parse.expected-token	interpolation width specs	slicing	the `as` operator	this record or map literal
 tests/xsh/duration-arithmetic.xsh	2	`retry`	a parameter without a type
 tests/xsh/dynamic-boundaries.xsh	2	`run`	this `is` pattern
-tests/xsh/dynamic-error-boundary.xsh	2	test: FAIL without a diagnostic	test: `match`
+tests/xsh/dynamic-error-boundary.xsh	2	test: `error` declarations	test: `match`
 tests/xsh/dynamic-module-imports.xsh	3	`match`	`run`	a module type
 tests/xsh/effects.xsh	3	`run`	`run` forms	this record or map literal
 tests/xsh/empty-membership.xsh	2	an empty list without a declared type	this method
@@ -675,86 +675,86 @@ tests/xsh/formatter-layout.xsh	1	`run`
 tests/xsh/formatter.xsh	1	`run`
 tests/xsh/frame-apply-oracles.xsh	1	`test.expect` with `env:`
 tests/xsh/frame-format-spans.xsh	0
-tests/xsh/fresh-result-context.xsh	4	test: FAIL without a diagnostic	test: `?` on this expression	test: `Err`	test: `error.failure`
+tests/xsh/fresh-result-context.xsh	6	test: `?` on this expression	test: `Err`	test: `defer`	test: `error.failure`	test: `error` declarations	test: `match`
 tests/xsh/frontend-indexed.xsh	1	an empty `{}`
 tests/xsh/fs-path-frame-oracles.xsh	2	`tempdir`	comprehensions
-tests/xsh/full-inference-argument-closure.xsh	6	test: FAIL without a diagnostic	test: `loop`	test: a parameter without a type	test: a record field of this type	test: an empty list without a declared type	test: this record or map literal
+tests/xsh/full-inference-argument-closure.xsh	9	test: ERR check.type-mismatch	test: `if let`	test: `loop`	test: `match`	test: a parameter without a type	test: a record field of this type	test: an empty list without a declared type	test: comprehensions	test: this record or map literal
 tests/xsh/full-inference-bodies.xsh	5	`match`	a parameter without a type	an empty `{}`	this `for` binding	this record or map literal
 tests/xsh/full-inference-callable-lists.xsh	3	test: ERR parse.expected-terminator	test: a parameter without a type	test: callable types
 tests/xsh/full-inference-callable-relays.xsh	2	`test.run_xsh` with these arguments	`test.temp_dir` with named arguments
 tests/xsh/full-inference-callables.xsh	2	`test.run_xsh` with these arguments	`test.temp_dir` with named arguments
-tests/xsh/full-inference-captured-callables.xsh	6	test: FAIL without a diagnostic	test: `?` on this expression	test: a parameter without a type	test: assignment to this target	test: calling a local value	test: this command argument
+tests/xsh/full-inference-captured-callables.xsh	7	test: ERR check.unresolved-name	test: `?` on this expression	test: a parameter without a type	test: assignment to this target	test: callable types	test: calling a local value	test: this command argument
 tests/xsh/full-inference-closed-callbacks.xsh	2	`test.run_xsh` with these arguments	`test.temp_dir` with named arguments
 tests/xsh/full-inference-collect-expressions.xsh	3	test: `match`	test: `stream`	test: a parameter without a type
-tests/xsh/full-inference-completion-index.xsh	4	test: `if let`	test: a parameter without a type	test: this `is` pattern	test: this record or map literal
-tests/xsh/full-inference-constructors.xsh	2	test: FAIL without a diagnostic	test: a parameter without a type
-tests/xsh/full-inference-conversions.xsh	3	test: FAIL without a diagnostic	test: `match`	test: a parameter without a type
-tests/xsh/full-inference-defaults.xsh	3	test: FAIL without a diagnostic	test: `stream`	test: a parameter without a type
+tests/xsh/full-inference-completion-index.xsh	5	test: `error` declarations	test: `if let`	test: a parameter without a type	test: this `is` pattern	test: this record or map literal
+tests/xsh/full-inference-constructors.xsh	1	test: a parameter without a type
+tests/xsh/full-inference-conversions.xsh	3	test: `match`	test: a parameter without a type	test: the `as` operator
+tests/xsh/full-inference-defaults.xsh	2	test: `stream`	test: a parameter without a type
 tests/xsh/full-inference-deferred-effects.xsh	2	test: `defer`	test: a parameter without a type
 tests/xsh/full-inference-deferred-fallback.xsh	1	test: a parameter without a type
 tests/xsh/full-inference-effect-union.xsh	1	this record or map literal
-tests/xsh/full-inference-equality.xsh	3	test: FAIL without a diagnostic	test: `if let`	test: a parameter without a type
+tests/xsh/full-inference-equality.xsh	2	test: `if let`	test: a parameter without a type
 tests/xsh/full-inference-error-projections.xsh	4	test: `error` declarations	test: a parameter without a type	test: an empty `{}`	test: this type
-tests/xsh/full-inference-fsroot-calls.xsh	3	test: FAIL without a diagnostic	test: `defer`	test: a parameter without a type
+tests/xsh/full-inference-fsroot-calls.xsh	3	test: `defer`	test: `tempdir`	test: a parameter without a type
 tests/xsh/full-inference-generated.xsh	3	`test.run_xsh` with these arguments	`test.temp_dir` with named arguments	an `and` or `or` assertion
-tests/xsh/full-inference-ground-captures.xsh	3	test: FAIL without a diagnostic	test: `if let`	test: assignment to this target
+tests/xsh/full-inference-ground-captures.xsh	3	test: `if let`	test: assignment to this target	test: callable types
 tests/xsh/full-inference-ground-producers.xsh	1	an empty `{}`
-tests/xsh/full-inference-hidden-resources.xsh	3	test: ERR check.unresolved-name	test: `match`	test: this type
+tests/xsh/full-inference-hidden-resources.xsh	5	test: ERR check.unresolved-name	test: `fs.tempdir`	test: `match`	test: an enum variant with a payload	test: this type
 tests/xsh/full-inference-host-results.xsh	1	`test.run_xsh` with these arguments
-tests/xsh/full-inference-index-conversion.xsh	3	test: an empty `{}`	test: the `as` operator	test: this `$name.` form
-tests/xsh/full-inference-lines-chain.xsh	4	test: FAIL without a diagnostic	test: comprehensions	test: slicing	test: this method
-tests/xsh/full-inference-membership.xsh	7	test: FAIL without a diagnostic	test: `env`	test: `match`	test: `try`	test: a parameter without a type	test: an enum with a backing type	test: this record or map literal
+tests/xsh/full-inference-index-conversion.xsh	4	test: a parameter without a type	test: an empty `{}`	test: the `as` operator	test: this `$name.` form
+tests/xsh/full-inference-lines-chain.xsh	4	test: a parameter without a type	test: comprehensions	test: slicing	test: this method
+tests/xsh/full-inference-membership.xsh	6	test: `env`	test: `match`	test: `try`	test: a parameter without a type	test: an enum with a backing type	test: this record or map literal
 tests/xsh/full-inference-metamorphic.xsh	3	`test.run_xsh` with these arguments	`test.temp_dir` with named arguments	this method
 tests/xsh/full-inference-null-arguments.xsh	1	test: a parameter without a type
-tests/xsh/full-inference-operation-boundaries.xsh	2	test: FAIL without a diagnostic	test: a parameter without a type
-tests/xsh/full-inference-order.xsh	2	test: FAIL without a diagnostic	test: a parameter without a type
+tests/xsh/full-inference-operation-boundaries.xsh	1	test: a parameter without a type
+tests/xsh/full-inference-order.xsh	1	test: a parameter without a type
 tests/xsh/full-inference-owner-optional.xsh	1	an empty `{}`
 tests/xsh/full-inference-pattern-guards.xsh	1	this method
-tests/xsh/full-inference-pipeline-inputs.xsh	5	test: FAIL without a diagnostic	test: `match`	test: `stream`	test: a parameter without a type	test: the `|>` operator
+tests/xsh/full-inference-pipeline-inputs.xsh	4	test: `match`	test: `stream`	test: a parameter without a type	test: the `|>` operator
 tests/xsh/full-inference-procedures.xsh	1	this `for` binding
-tests/xsh/full-inference-producers.xsh	4	test: FAIL without a diagnostic	test: `stream`	test: a parameter without a type	test: the `|>` operator
+tests/xsh/full-inference-producers.xsh	3	test: `stream`	test: a parameter without a type	test: the `|>` operator
 tests/xsh/full-inference-projected-fallback.xsh	1	test: a parameter without a type
-tests/xsh/full-inference-record-constructors.xsh	5	test: `match`	test: `nominal`	test: a parameter without a type	test: generic types	test: this record or map literal
+tests/xsh/full-inference-record-constructors.xsh	6	test: `error` declarations	test: `match`	test: `nominal`	test: a parameter without a type	test: generic types	test: this record or map literal
 tests/xsh/full-inference-record-erasure.xsh	1	an empty `{}`
 tests/xsh/full-inference-record-get.xsh	2	`test.expect` with Path arguments	`test.temp_dir` with named arguments
 tests/xsh/full-inference-recursive-components.xsh	1	this method
-tests/xsh/full-inference-relational-constraints.xsh	7	test: ERR check.type-mismatch	test: FAIL without a diagnostic	test: a parameter without a type	test: an inferred return type	test: binding a `Unit` value	test: field access on an optional value	test: this type
+tests/xsh/full-inference-relational-constraints.xsh	8	test: ERR check.type-mismatch	test: `if let`	test: `when` clauses	test: a parameter without a type	test: an inferred return type	test: binding a `Unit` value	test: field access on an optional value	test: this type
 tests/xsh/full-inference-result-storage.xsh	2	test: `error` declarations	test: a parameter without a type
-tests/xsh/full-inference-row-flow.xsh	2	test: FAIL without a diagnostic	test: a parameter without a type
-tests/xsh/full-inference-safety.xsh	14	test: ERR check.unresolved-name	test: FAIL without a diagnostic	test: `?` on this expression	test: `collect`	test: `env.get`	test: `error` declarations	test: `match`	test: `stream`	test: `try`	test: a parameter without a type	test: callable types	test: calling a local value	test: this `$name.` form	test: this record or map literal
+tests/xsh/full-inference-row-flow.xsh	1	test: a parameter without a type
+tests/xsh/full-inference-safety.xsh	13	test: ERR check.unresolved-name	test: `?` on this expression	test: `collect`	test: `env.get`	test: `error` declarations	test: `match`	test: `stream`	test: `try`	test: a parameter without a type	test: callable types	test: calling a local value	test: this `$name.` form	test: this record or map literal
 tests/xsh/full-inference-signal-iteration.xsh	2	test: `if let`	test: a value block that does not end in an expression
-tests/xsh/full-inference-stream-effects.xsh	7	test: FAIL without a diagnostic	test: `error` declarations	test: `stream`	test: `try`	test: a parameter without a type	test: comprehensions	test: this record or map literal
+tests/xsh/full-inference-stream-effects.xsh	6	test: `error` declarations	test: `stream`	test: `try`	test: a parameter without a type	test: comprehensions	test: this record or map literal
 tests/xsh/full-inference-uint-arithmetic.xsh	2	test: `defer`	test: a parameter without a type
-tests/xsh/generic-comprehension-list-builds.xsh	1	test: FAIL without a diagnostic
+tests/xsh/generic-comprehension-list-builds.xsh	5	test: `defer`	test: `try`	test: a parameter without a type	test: this `is` pattern	test: this record or map literal
 tests/xsh/generic-constructors.xsh	2	`test.expect` with `env:`	`test.temp_dir` with named arguments
-tests/xsh/generic-env-values.xsh	1	test: FAIL without a diagnostic
+tests/xsh/generic-env-values.xsh	4	test: `stream`	test: `try`	test: a parameter without a type	test: this `is` pattern
 tests/xsh/generic-nullary-variants.xsh	3	a parameter without a type	an enum with a backing type	the `|>` operator
 tests/xsh/generic-optional-returns.xsh	2	`match`	a parameter without a type
 tests/xsh/generic-path-transforms.xsh	1	a parameter without a type
 tests/xsh/generic-pattern-conditions.xsh	5	`error` declarations	`if let`	a parameter without a type	a target-typed variant with a payload	this record or map literal
-tests/xsh/generic-pipeline-adapters.xsh	1	test: FAIL without a diagnostic
-tests/xsh/generic-pipeline-aggregates.xsh	2	test: FAIL without a diagnostic	test: a parameter without a type
-tests/xsh/generic-pipeline-callbacks.xsh	1	test: FAIL without a diagnostic
-tests/xsh/generic-pipeline-completion.xsh	1	test: FAIL without a diagnostic
-tests/xsh/generic-pipeline-folds.xsh	1	test: FAIL without a diagnostic
-tests/xsh/generic-pipeline-key-domains.xsh	1	test: FAIL without a diagnostic
-tests/xsh/generic-pipeline-keys.xsh	1	test: FAIL without a diagnostic
-tests/xsh/generic-pipeline-observers.xsh	1	test: FAIL without a diagnostic
-tests/xsh/generic-pipeline-parallel.xsh	1	test: FAIL without a diagnostic
-tests/xsh/generic-pipeline-reduce-by.xsh	1	test: FAIL without a diagnostic
-tests/xsh/generic-pipeline-shapes.xsh	1	test: FAIL without a diagnostic
+tests/xsh/generic-pipeline-adapters.xsh	1	test: a parameter without a type
+tests/xsh/generic-pipeline-aggregates.xsh	5	test: `error` declarations	test: `match`	test: `stream`	test: a parameter without a type	test: the `|>` operator
+tests/xsh/generic-pipeline-callbacks.xsh	3	test: `match`	test: `stream`	test: a parameter without a type
+tests/xsh/generic-pipeline-completion.xsh	2	test: a parameter without a type	test: the `|>` operator
+tests/xsh/generic-pipeline-folds.xsh	3	test: `match`	test: `stream`	test: a parameter without a type
+tests/xsh/generic-pipeline-key-domains.xsh	4	test: `match`	test: `stream`	test: a parameter without a type	test: the `|>` operator
+tests/xsh/generic-pipeline-keys.xsh	3	test: `match`	test: `stream`	test: a parameter without a type
+tests/xsh/generic-pipeline-observers.xsh	7	test: `error` declarations	test: `match`	test: `stream`	test: `try`	test: a parameter without a type	test: the `|>` operator	test: this `is` pattern
+tests/xsh/generic-pipeline-parallel.xsh	3	test: `match`	test: `stream`	test: a parameter without a type
+tests/xsh/generic-pipeline-reduce-by.xsh	5	test: `match`	test: `stream`	test: a parameter without a type	test: the `|>` operator	test: this record or map literal
+tests/xsh/generic-pipeline-shapes.xsh	5	test: `error` declarations	test: `match`	test: `stream`	test: a parameter without a type	test: the `|>` operator
 tests/xsh/generic-pipeline-table.xsh	1	this method
 tests/xsh/generic-proc-bare-returns.xsh	1	a parameter without a type
 tests/xsh/generic-proc-statement-bodies.xsh	1	a parameter without a type
 tests/xsh/generic-record-field-guards.xsh	1	an `and` or `or` assertion
 tests/xsh/grep-tool.xsh	4	`cd` scopes	`run`	the `|>` operator	this `for` binding
-tests/xsh/ground-producer-contracts.xsh	10	test: FAIL without a diagnostic	test: `ctx`	test: `match`	test: `try`	test: a target-typed variant with a payload	test: an empty `{}`	test: an empty list without a declared type	test: an enum variant with a payload	test: this `is` pattern	test: this record or map literal
+tests/xsh/ground-producer-contracts.xsh	11	test: `ctx`	test: `match`	test: `run`	test: `try`	test: a target-typed variant with a payload	test: an empty `{}`	test: an empty list without a declared type	test: an enum variant with a payload	test: an enum with a backing type	test: this `is` pattern	test: this record or map literal
 tests/xsh/guarded-control-proofs.xsh	2	`run`	destructuring
 tests/xsh/guarded-control.xsh	2	`when` clauses	statement modifiers
 tests/xsh/guarded-correspondence.xsh	2	`test.expect` with `env:`	`test.temp_dir` with named arguments
-tests/xsh/guarded-opaque-records.xsh	1	test: FAIL without a diagnostic
+tests/xsh/guarded-opaque-records.xsh	1	test: a parameter without a type
 tests/xsh/guarded-requirements.xsh	3	`test.run_xsh` with these arguments	`test.temp_dir` with named arguments	this method
-tests/xsh/guarded-row-null-input.xsh	1	test: FAIL without a diagnostic
+tests/xsh/guarded-row-null-input.xsh	2	test: a parameter without a type	test: this record or map literal
 tests/xsh/guarded-statements.xsh	4	`match`	`run`	assignment to this target	statement modifiers
 tests/xsh/handled-error-tracebacks.xsh	8	test: `defer`	test: `error` declarations	test: `match`	test: `when` clauses	test: statement modifiers	test: the `as` operator	test: the `|>` operator	test: this `$name.` form
 tests/xsh/implicit-result-return.xsh	7	`error` declarations	`if let`	a parameter without a type	an empty `{}`	destructuring	the `|>` operator	this record or map literal
@@ -765,12 +765,12 @@ tests/xsh/inferred-proc-return.xsh	1	`run`
 tests/xsh/inferred-pure-result-completions.xsh	5	`error` declarations	`when` clauses	a target-typed variant with a payload	statement modifiers	this `is` pattern
 tests/xsh/inferred-require.xsh	6	`if let`	a parameter without a type	argument spreads	destructuring	this `is` pattern	this record or map literal
 tests/xsh/inferred-sort-keys.xsh	2	the `|>` operator	this record or map literal
-tests/xsh/inferred-stream-reassignment.xsh	1	test: FAIL without a diagnostic
+tests/xsh/inferred-stream-reassignment.xsh	1	test: `stream`
 tests/xsh/int-arithmetic-routes.xsh	2	`else if` in an expression	`when` clauses
 tests/xsh/ir-coverage-tool.xsh	3	`run`	comprehensions	generic types
 tests/xsh/is-empty.xsh	4	`run`	an empty `{}`	comprehensions	slicing
 tests/xsh/item-shorthand.xsh	5	`error` declarations	a target-typed variant with a payload	the `|>` operator	this `for` binding	this record or map literal
-tests/xsh/known-tag-pattern-relationships.xsh	1	test: FAIL without a diagnostic
+tests/xsh/known-tag-pattern-relationships.xsh	4	test: `if let`	test: a parameter without a type	test: an enum variant with a payload	test: this record or map literal
 tests/xsh/lexical-blocks.xsh	3	`run`	destructuring	this record or map literal
 tests/xsh/lexical-effect-bounds.xsh	2	`stream`	`without`
 tests/xsh/lint-annotations.xsh	2	`run`	`run` forms
@@ -805,9 +805,9 @@ tests/xsh/lint2-recovery.xsh	2	`cd` scopes	`run`
 tests/xsh/lint2-statements.xsh	3	`cd` scopes	`collect`	`run`
 tests/xsh/lint2-values.xsh	2	`cd` scopes	`run`
 tests/xsh/list-assignment.xsh	3	an empty `{}`	assignment to this target	destructuring
-tests/xsh/list-inference-proof.xsh	1	test: FAIL without a diagnostic
+tests/xsh/list-inference-proof.xsh	1	test: comprehensions
 tests/xsh/list-pattern.xsh	4	`if let`	`match`	destructuring	this `is` pattern
-tests/xsh/list-splice-proof.xsh	1	test: FAIL without a diagnostic
+tests/xsh/list-splice-proof.xsh	2	test: an empty list without a declared type	test: this type
 tests/xsh/llvm-lines-repeat-offenders.xsh	1	destructuring
 tests/xsh/local-inference.xsh	4	`test.expect` with `env:`	`test.run_script` with these arguments	`test.temp_dir` with named arguments	an empty list without a declared type
 tests/xsh/lowered-scanners.xsh	1	this method
@@ -816,7 +816,7 @@ tests/xsh/main-callable-path.xsh	4	`test.expect` with Path arguments	`test.run_s
 tests/xsh/match-else.xsh	3	`match`	`run`	an enum variant with a payload
 tests/xsh/match-exhaustive.xsh	6	`error` declarations	`match`	a parameter without a type	a target-typed variant with a payload	an enum variant with a payload	an enum with a backing type
 tests/xsh/mistakes.xsh	2	`run`	comprehensions
-tests/xsh/module-command-contracts.xsh	2	test: FAIL without a diagnostic	test: `defer`
+tests/xsh/module-command-contracts.xsh	2	test: `defer`	test: a module function called in command style
 tests/xsh/named-argument-spreading.xsh	10	`collect`	`error` declarations	`if let`	a module type	a parameter without a type	an empty `{}`	argument spreads	the `|>` operator	this `is` pattern	this record or map literal
 tests/xsh/named-arguments.xsh	4	`run`	a parameter without a type	destructuring	this record or map literal
 tests/xsh/narrowing-loop-back-edges.xsh	1	this `for` binding
@@ -833,7 +833,7 @@ tests/xsh/operand-order-host.xsh	3	`test.temp_dir` with named arguments	this Tes
 tests/xsh/operand-order-resume-oracles.xsh	1	`test.temp_dir` with named arguments
 tests/xsh/operand-order-scalars.xsh	1	test: this method
 tests/xsh/operand-order-simple-statements.xsh	4	test: `cd`	test: `env`	test: assignment to this target	test: destructuring
-tests/xsh/optional-access-diagnostics.xsh	2	test: FAIL without a diagnostic	test: `?` on this expression
+tests/xsh/optional-access-diagnostics.xsh	3	test: `?` on this expression	test: `cd`	test: field access on an optional value
 tests/xsh/optional-binding.xsh	8	ERR lex.invalid-escape	`collect`	`error` declarations	`if let`	`run`	`when` clauses	a target-typed variant with a payload	this `is` pattern
 tests/xsh/optional-postfix.xsh	6	`collect`	`error` declarations	`when` clauses	an empty `{}`	slicing	this record or map literal
 tests/xsh/par-map-claim.xsh	2	`match`	the `|>` operator
@@ -862,18 +862,18 @@ tests/xsh/record-constructors.xsh	4	`run`	an empty `{}`	assignment to this targe
 tests/xsh/record-contract-removal.xsh	1	`run`
 tests/xsh/record-exactness.xsh	7	ERR parse.expected-token	`match`	`nominal`	`run`	an enum with a backing type	this `is` pattern	this record or map literal
 tests/xsh/record-field-arithmetic.xsh	2	a block after a field	assignment to this target
-tests/xsh/record-list-conditionals.xsh	1	test: FAIL without a diagnostic
+tests/xsh/record-list-conditionals.xsh	3	test: `match`	test: an empty `{}`	test: comprehensions
 tests/xsh/record-update.xsh	3	destructuring	this `for` binding	this record or map literal
 tests/xsh/record_binding.xsh	6	`if let`	assignment to this target	comprehensions	destructuring	this `for` binding	this record or map literal
 tests/xsh/regex-literals.xsh	4	ERR lex.invalid-escape	a parameter without a type	this `rx"""` string literal	this regex pattern
 tests/xsh/repeat.xsh	5	`match`	`run`	comprehensions	statement modifiers	the `|>` operator
 tests/xsh/resource-ownership.xsh	17	`collect`	`defer`	`error` declarations	`export error`	`export stream`	`if let`	`loop`	`match`	`spawn`	`stream`	`try`	`when` clauses	the `as` operator	the `|>` operator	this `for` binding	this `is` pattern	this record or map literal
-tests/xsh/resource-scope-failure-tail.xsh	1	test: FAIL without a diagnostic
-tests/xsh/resource-scope-return.xsh	1	test: FAIL without a diagnostic
+tests/xsh/resource-scope-failure-tail.xsh	2	test: `defer`	test: `tempdir`
+tests/xsh/resource-scope-return.xsh	5	test: `defer`	test: `loop`	test: `tempdir`	test: `with`	test: the `|>` operator
 tests/xsh/result-annotation-lint.xsh	1	`run`
 tests/xsh/result-chaining.xsh	5	`match`	`run`	slicing	statement modifiers	this `is` pattern
 tests/xsh/result-contexts.xsh	1	this record or map literal
-tests/xsh/retry-no-completion.xsh	1	test: FAIL without a diagnostic
+tests/xsh/retry-no-completion.xsh	3	test: `loop`	test: `match`	test: `retry`
 tests/xsh/retry.xsh	3	`retry`	`run`	this record or map literal
 tests/xsh/root-binding-publication.xsh	1	this method
 tests/xsh/run-accept-cross-feature.xsh	1	this record or map literal
@@ -903,7 +903,7 @@ tests/xsh/stage-list-stream-parity.xsh	2	`stream`	the `|>` operator
 tests/xsh/statement-frame-oracles.xsh	3	`test.run_xsht_trace`	`test.temp_dir` with named arguments	`test.temp_file` with named arguments
 tests/xsh/statement-propagation.xsh	4	`run`	`when` clauses	an empty `{}`	slicing
 tests/xsh/statement-route-oracles.xsh	11	test: `defer`	test: `if let`	test: `loop`	test: `match`	test: `retry`	test: `stream`	test: assignment to this target	test: destructuring	test: this `for` binding	test: this command argument	test: this method
-tests/xsh/statement-value-contracts.xsh	20	test: ERR check.display-conversion	test: ERR check.ignored-result	test: ERR check.redundant-parens	test: ERR check.result-fallback	test: ERR check.type-mismatch	test: FAIL without a diagnostic	test: `?` on this expression	test: `Ok`	test: `defer`	test: `error` declarations	test: `retry`	test: `run`	test: `stream`	test: `try`	test: an inferred return type	test: binding a `Unit` value	test: the `|>` operator	test: this `is` pattern	test: this method	test: this record or map literal
+tests/xsh/statement-value-contracts.xsh	20	test: ERR check.display-conversion	test: ERR check.ignored-result	test: ERR check.redundant-parens	test: ERR check.result-fallback	test: ERR check.type-mismatch	test: `?` on this expression	test: `Ok`	test: `defer`	test: `error` declarations	test: `retry`	test: `run`	test: `stream`	test: `time.now`	test: `try`	test: an inferred return type	test: binding a `Unit` value	test: the `|>` operator	test: this `is` pattern	test: this method	test: this record or map literal
 tests/xsh/stdlib/archive.xsh	8	`cd`	`match`	`run`	comprehensions	interpolation width specs	slicing	the `|>` operator	this `is` pattern
 tests/xsh/stdlib/args.xsh	1	`match`
 tests/xsh/stdlib/argument_label.xsh	2	`run`	argument spreads
@@ -940,7 +940,7 @@ tests/xsh/stdlib/fs_root_command.xsh	2	`spawn`	`wait`
 tests/xsh/stdlib/fs_root_lifetime.xsh	2	`defer`	`match`
 tests/xsh/stdlib/fs_root_methods.xsh	7	`defer`	`if let`	the `as` operator	the `|>` operator	this `for` form	this `is` pattern	this record or map literal
 tests/xsh/stdlib/fs_root_readlink_result.xsh	3	ERR check.unresolved-name	`fs.tempdir`	this method
-tests/xsh/stdlib/fs_root_symlink_labels.xsh	3	test: FAIL without a diagnostic	test: `defer`	test: argument spreads
+tests/xsh/stdlib/fs_root_symlink_labels.xsh	4	test: `defer`	test: `fs.tempdir`	test: argument spreads	test: this method
 tests/xsh/stdlib/fs_root_write_atomic.xsh	2	`match`	an empty `{}`
 tests/xsh/stdlib/fs_virtual_bytes.xsh	3	`fs.open_root`	`system.uname`	this method
 tests/xsh/stdlib/fs_write_mode.xsh	1	`run`
@@ -965,7 +965,7 @@ tests/xsh/stdlib/linux_sampling.xsh	1	the `|>` operator
 tests/xsh/stdlib/linux_storage.xsh	4	`match`	a parameter without a type	an empty `{}`	comprehensions
 tests/xsh/stdlib/locale.xsh	5	ERR check.redundant-parens	`system.locale_numeric_info`	`system.locale_time_info`	`system.uname`	`test.error_kind`
 tests/xsh/stdlib/map.xsh	11	`collect`	`error` declarations	`if let`	`match`	a parameter without a type	a target-typed variant with a payload	an empty `{}`	assignment to this target	comprehensions	this `for` binding	this record or map literal
-tests/xsh/stdlib/method_effects.xsh	1	test: FAIL without a diagnostic
+tests/xsh/stdlib/method_effects.xsh	2	test: `env.PATH`	test: this method
 tests/xsh/stdlib/methods.xsh	6	`error` declarations	`if let`	`run`	assignment to this target	the `as` operator	this record or map literal
 tests/xsh/stdlib/mime.xsh	1	`if let`
 tests/xsh/stdlib/module.xsh	8	`cd`	`env`	`match`	`run`	a module type	this `for` binding	this record or map literal	validated types
@@ -1044,9 +1044,9 @@ tests/xsh/typed-callables.xsh	18	ERR parse.expected-terminator	`cd` scopes	`erro
 tests/xsh/typed-causes.xsh	1	this record or map literal
 tests/xsh/typed-map-keys.xsh	5	an empty `{}`	assignment to this target	comprehensions	the `as` operator	this record or map literal
 tests/xsh/typed-scalar-route-oracles.xsh	1	destructuring
-tests/xsh/typed-set-producers.xsh	1	test: FAIL without a diagnostic
+tests/xsh/typed-set-producers.xsh	5	test: ERR parse.expected-expression	test: ERR parse.expected-terminator	test: `defer`	test: `try`	test: this `is` pattern
 tests/xsh/typing-capability-witnesses.xsh	2	`run`	an empty `{}`
-tests/xsh/typing-generic-body.xsh	5	test: FAIL without a diagnostic	test: `match`	test: a parameter without a type	test: callable types	test: comprehensions
+tests/xsh/typing-generic-body.xsh	4	test: `match`	test: a parameter without a type	test: callable types	test: comprehensions
 tests/xsh/typing-generic-comprehensions.xsh	2	`test.run_xsh` with these arguments	`test.temp_dir` with named arguments
 tests/xsh/typing-higher-order-contracts.xsh	1	`test.run_xsh` with these arguments
 tests/xsh/typing-imported-pure.xsh	2	`test.run_xsh` with these arguments	`test.temp_dir` with named arguments
