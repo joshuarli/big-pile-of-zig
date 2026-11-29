@@ -1234,6 +1234,7 @@ const Lowerer = struct {
                 const string_op: ?ir.Op = switch (self.facts.builtins[e.id]) {
                     .str_byte_len => .str_byte_len,
                     .str_count_lines => .str_count_lines,
+                    .str_lines => .str_lines,
                     .str_byte_at => .str_byte_at,
                     .str_starts_with => .str_starts_with,
                     .str_trim => .str_trim,
@@ -1386,7 +1387,7 @@ const Lowerer = struct {
                         }
                         try self.emit(.{ .op = .test_script, .a = dst, .b = try self.list(&operands), .c = @intFromBool(plan.expect), .span = spans });
                     },
-                    .none, .regex_matches, .str_byte_len, .str_count_lines, .str_byte_at, .str_starts_with, .str_trim, .str_parse_int, .any_require, .bytes_from_text, .map_get, .list_len, .path_display, .path_parent, .path_normalize, .path_name, .path_write, .path_write_atomic, .path_mkdir, .path_construct, .module_call, .module_member, .construct, .result_ok, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => unreachable,
+                    .none, .regex_matches, .str_byte_len, .str_count_lines, .str_lines, .str_byte_at, .str_starts_with, .str_trim, .str_parse_int, .any_require, .bytes_from_text, .map_get, .list_len, .path_display, .path_parent, .path_normalize, .path_name, .path_write, .path_write_atomic, .path_mkdir, .path_construct, .module_call, .module_member, .construct, .result_ok, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => unreachable,
                 }
                 return dst;
             },

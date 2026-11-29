@@ -867,21 +867,41 @@ const Machine = struct {
                     }
                     self.store(&s[inst.a], share(s[inst.b]));
                 },
-                .str_byte_len => s[inst.a] = .{ .int = @intCast(s[inst.b].str.bytes.len) },
+                .str_byte_len => s[inst.a] = .{ .int = @intCast(textBytes(s[inst.b]).len) },
                 .str_count_lines => {
-                    const bytes = s[inst.b].str.bytes;
+                    const bytes = textBytes(s[inst.b]);
                     var count: i64 = 0;
                     for (bytes) |byte| if (byte == '\n') { count += 1; };
                     if (bytes.len != 0 and bytes[bytes.len - 1] != '\n') count += 1;
                     s[inst.a] = .{ .int = count };
                 },
+                .str_lines => {
+                    const bytes = textBytes(s[inst.b]);
+                    const list = try self.newList(&.{}, 0);
+                    errdefer self.release(.{ .list = list });
+                    var start: usize = 0;
+                    while (start < bytes.len) {
+                        const end = std.mem.indexOfScalarPos(u8, bytes, start, '\n') orelse bytes.len;
+                        const line_end = if ((end < bytes.len or s[inst.b] == .bytes) and end > start and bytes[end - 1] == '\r') end - 1 else end;
+                        const text = try self.ownStr(try self.heap.dupe(u8, bytes[start..line_end]));
+                        errdefer self.release(text);
+                        try list.items.append(self.heap, if (s[inst.b] == .bytes) .{ .bytes = text.str } else text);
+                        start = if (end < bytes.len) end + 1 else end;
+                    }
+                    self.store(&s[inst.a], .{ .list = list });
+                },
                 .str_byte_at => {
-                    const bytes = s[inst.b].str.bytes;
+                    const bytes = textBytes(s[inst.b]);
                     const index = s[inst.c].int;
                     s[inst.a] = if (index >= 0 and @as(u64, @intCast(index)) < bytes.len) .{ .int = bytes[@intCast(index)] } else .none;
                 },
-                .str_starts_with => s[inst.a] = .{ .boolean = std.mem.startsWith(u8, s[inst.b].str.bytes, s[inst.c].str.bytes) },
-                .str_trim => self.store(&s[inst.a], try self.ownStr(try self.heap.dupe(u8, trimWhitespace(s[inst.b].str.bytes)))),
+                .str_starts_with => s[inst.a] = .{ .boolean = std.mem.startsWith(u8, textBytes(s[inst.b]), textBytes(s[inst.c])) },
+                .str_trim => {
+                    const bytes = textBytes(s[inst.b]);
+                    const trimmed = if (s[inst.b] == .bytes) trimBytes(bytes) else trimWhitespace(bytes);
+                    const text = try self.ownStr(try self.heap.dupe(u8, trimmed));
+                    self.store(&s[inst.a], if (s[inst.b] == .bytes) .{ .bytes = text.str } else text);
+                },
                 .path_interpolate => {
                     var bytes: std.ArrayList(u8) = .empty;
                     defer bytes.deinit(self.heap);
@@ -2021,4 +2041,30 @@ fn writeQuoted(w: *std.Io.Writer, arg: []const u8) std.Io.Writer.Error!void {
         if (c == '\'') try w.writeAll("'\"'\"'") else try w.writeByte(c);
     }
     try w.writeByte('\'');
+}
+
+fn textBytes(value: Slot) []const u8 {
+    return switch (value) { .str => |text| text.bytes, .bytes => |text| text.bytes, else => unreachable };
+}
+
+fn trimBytes(bytes: []const u8) []const u8 {
+    const ascii = for (bytes) |byte| {
+        if (byte >= 0x80) break false;
+    } else true;
+    var first: ?usize = null;
+    var last: usize = 0;
+    var index: usize = 0;
+    while (index < bytes.len) {
+        const start = index;
+        const length = std.unicode.utf8ByteSequenceLength(bytes[index]) catch 1;
+        const end = index + @min(length, bytes.len - index);
+        const codepoint = std.unicode.utf8Decode(bytes[index..end]) catch 0xFFFD;
+        index = if (codepoint == 0xFFFD) start + 1 else end;
+        const space = if (ascii) codepoint == 0x20 or (codepoint >= 9 and codepoint <= 13 and codepoint != 11) else isWhiteSpace(codepoint);
+        if (!space) {
+            if (first == null) first = start;
+            last = index;
+        }
+    }
+    return if (first) |start| bytes[start..last] else bytes[0..0];
 }

@@ -390,7 +390,7 @@ core/tests/test-unlink.xsh	6	`if let`	`run`	`run` forms	an empty `{}`	the `as` o
 core/tests/test-unlzma.xsh	1	a parameter without a type
 core/tests/test-unshare.xsh	3	`if let`	a parameter without a type	the `as` operator
 core/tests/test-uptime.xsh	3	`if let`	the `as` operator	this regex pattern
-core/tests/test-users.xsh	12	`?` on this expression	`bytes.concat`	`bytes.pack_le`	`bytes.zero`	`process.command_argv`	`process.run`	`system.uname`	`test.temp_dir` with named arguments	a `Result` value that is not propagated with `?`	this TestContext field	this method	this type
+core/tests/test-users.xsh	11	`?` on this expression	`bytes.concat`	`bytes.pack_le`	`bytes.zero`	`process.command_argv`	`process.run`	`system.uname`	`test.temp_dir` with named arguments	a `Result` value that is not propagated with `?`	this TestContext field	this type
 core/tests/test-util-linux-contexts.xsh	17	`defer`	`export enum`	`if let`	`match`	`run`	`spawn`	`when` clauses	a generic schema argument	a parameter without a type	an empty `{}`	comprehensions	interpolation width specs	slicing	statement modifiers	the `as` operator	this `e"` string literal	this record or map literal
 core/tests/test-util-linux-io-boundaries.xsh	19	`defer`	`export enum`	`if let`	`match`	`run`	`spawn`	`when` clauses	a block after a field	a generic schema argument	a parameter without a type	a target-typed variant with a payload	an empty `{}`	comprehensions	interpolation width specs	slicing	statement modifiers	the `as` operator	this `e"` string literal	this record or map literal
 core/tests/test-util-linux-ipc-waiters.xsh	17	`defer`	`export enum`	`if let`	`match`	`run`	`spawn`	`when` clauses	a generic schema argument	a parameter without a type	an empty `{}`	comprehensions	interpolation width specs	slicing	statement modifiers	the `as` operator	this `e"` string literal	this record or map literal
@@ -810,7 +810,7 @@ tests/xsh/list-pattern.xsh	3	`if let`	`match`	this `is` pattern
 tests/xsh/list-splice-proof.xsh	2	test: ERR check.type-mismatch	test: an empty list without a declared type
 tests/xsh/llvm-lines-repeat-offenders.xsh	8	ERR check.type-mismatch	ERR check.unresolved-name	`fs.cwd`	`json.decode`	`test.expect` with Path arguments	`test.run_script` with these arguments	`test.temp_dir` with named arguments	this method
 tests/xsh/local-inference.xsh	4	`test.expect` with `env:`	`test.run_script` with these arguments	`test.temp_dir` with named arguments	an empty list without a declared type
-tests/xsh/lowered-scanners.xsh	1	this method
+tests/xsh/lowered-scanners.xsh	0
 tests/xsh/lowering-coverage.xsh	3	`test.expect` with `env:`	`test.temp_dir` with named arguments	this method
 tests/xsh/main-callable-path.xsh	4	`test.expect` with Path arguments	`test.run_script` with these arguments	`test.temp_dir` with named arguments	an empty list without a declared type
 tests/xsh/match-else.xsh	3	`match`	`run`	an enum variant with a payload
@@ -902,7 +902,7 @@ tests/xsh/stage-functions.xsh	2	`run`	this record or map literal
 tests/xsh/stage-list-stream-parity.xsh	2	`stream`	the `|>` operator
 tests/xsh/statement-frame-oracles.xsh	3	`test.run_xsht_trace`	`test.temp_dir` with named arguments	`test.temp_file` with named arguments
 tests/xsh/statement-propagation.xsh	4	`run`	`when` clauses	an empty `{}`	slicing
-tests/xsh/statement-route-oracles.xsh	10	test: `defer`	test: `if let`	test: `loop`	test: `match`	test: `retry`	test: `stream`	test: assignment to this target	test: this `for` binding	test: this command argument	test: this method
+tests/xsh/statement-route-oracles.xsh	9	test: `defer`	test: `if let`	test: `loop`	test: `match`	test: `retry`	test: `stream`	test: assignment to this target	test: this `for` binding	test: this command argument
 tests/xsh/statement-value-contracts.xsh	19	test: ERR check.display-conversion	test: ERR check.ignored-result	test: ERR check.redundant-parens	test: ERR check.result-fallback	test: ERR check.type-mismatch	test: `?` on this expression	test: `Ok`	test: `defer`	test: `error` declarations	test: `retry`	test: `run`	test: `stream`	test: `time.now`	test: `try`	test: an inferred return type	test: binding a `Unit` value	test: the `|>` operator	test: this `is` pattern	test: this record or map literal
 tests/xsh/stdlib/archive.xsh	8	`cd`	`match`	`run`	comprehensions	interpolation width specs	slicing	the `|>` operator	this `is` pattern
 tests/xsh/stdlib/args.xsh	1	`match`
@@ -926,7 +926,7 @@ tests/xsh/stdlib/cpu.xsh	1	`cpu.count`
 tests/xsh/stdlib/crypto.xsh	1	slicing
 tests/xsh/stdlib/diff.xsh	2	`diff.unified` with named arguments	`test.temp_dir` with named arguments
 tests/xsh/stdlib/dns.xsh	1	an empty `{}`
-tests/xsh/stdlib/elf.xsh	9	`bytes.pack_le`	`bytes.write_at`	`bytes.zero`	`elf.inspect`	`range`	`test.error_kind`	`test.temp_file` with named arguments	`test.temp_path` with named arguments	this method
+tests/xsh/stdlib/elf.xsh	8	`bytes.pack_le`	`bytes.write_at`	`bytes.zero`	`elf.inspect`	`range`	`test.error_kind`	`test.temp_file` with named arguments	`test.temp_path` with named arguments
 tests/xsh/stdlib/embedded_sealing.xsh	2	`cd`	this record or map literal
 tests/xsh/stdlib/env.xsh	5	`env`	`match`	`run`	the `as` operator	this `e"` string literal
 tests/xsh/stdlib/env_path_list.xsh	4	`env`	`env` scopes	`run`	the `as` operator

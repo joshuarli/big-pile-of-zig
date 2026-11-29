@@ -39,6 +39,7 @@ pub const Op = enum(u8) {
     regex_matches,
     str_byte_len,
     str_count_lines,
+    str_lines,
     str_byte_at,
     str_starts_with,
     str_trim,

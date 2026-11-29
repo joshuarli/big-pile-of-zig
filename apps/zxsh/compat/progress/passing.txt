@@ -22,6 +22,20 @@ tests/xsh/full-inference-safety.xsh::test_full_inference_iteration_rejects_neste
 tests/xsh/generic-comprehension-list-builds.xsh::generic_comprehension_list_builds_reject_unproven_nonempty
 tests/xsh/generic-env-values.xsh::generic_environment_values_reject_unconverted_domains
 tests/xsh/list-inference-proof.xsh::test_inferred_lists_do_not_invent_unvalidated_any_fields
+tests/xsh/lowered-scanners.xsh::test_scan_depth_update
+tests/xsh/lowered-scanners.xsh::test_scan_else_effect
+tests/xsh/lowered-scanners.xsh::test_scan_extra_block
+tests/xsh/lowered-scanners.xsh::test_scan_extra_block_canonical
+tests/xsh/lowered-scanners.xsh::test_scan_extra_line_comment
+tests/xsh/lowered-scanners.xsh::test_scan_extra_quote
+tests/xsh/lowered-scanners.xsh::test_scan_index_after
+tests/xsh/lowered-scanners.xsh::test_scan_initial_flag
+tests/xsh/lowered-scanners.xsh::test_scan_initial_index
+tests/xsh/lowered-scanners.xsh::test_scan_line_limit
+tests/xsh/lowered-scanners.xsh::test_scan_nested_depth
+tests/xsh/lowered-scanners.xsh::test_scan_statement_cohort_runs_on_forced_frames
+tests/xsh/lowered-scanners.xsh::test_scan_step_three
+tests/xsh/lowered-scanners.xsh::test_scan_str_lines
 tests/xsh/operand-order-scalars.xsh::test_operand_order_bool_and_skips_or_reaches_right
 tests/xsh/operand-order-scalars.xsh::test_operand_order_bool_int_compare_is_left_to_right
 tests/xsh/operand-order-scalars.xsh::test_operand_order_bool_not_uses_its_membership_value
@@ -42,6 +56,7 @@ tests/xsh/statement-route-oracles.xsh::test_stmt_continue
 tests/xsh/statement-route-oracles.xsh::test_stmt_default_parameter
 tests/xsh/statement-route-oracles.xsh::test_stmt_expr
 tests/xsh/statement-route-oracles.xsh::test_stmt_for
+tests/xsh/statement-route-oracles.xsh::test_stmt_for_str_lines
 tests/xsh/statement-route-oracles.xsh::test_stmt_if
 tests/xsh/statement-route-oracles.xsh::test_stmt_if_bool
 tests/xsh/statement-route-oracles.xsh::test_stmt_let_bool
@@ -50,6 +65,8 @@ tests/xsh/statement-route-oracles.xsh::test_stmt_let_record
 tests/xsh/statement-route-oracles.xsh::test_stmt_print
 tests/xsh/statement-route-oracles.xsh::test_stmt_return
 tests/xsh/statement-route-oracles.xsh::test_stmt_run
+tests/xsh/statement-route-oracles.xsh::test_stmt_scan_bytes
+tests/xsh/statement-route-oracles.xsh::test_stmt_scan_lines
 tests/xsh/statement-route-oracles.xsh::test_stmt_while
 tests/xsh/statement-route-oracles.xsh::test_stmt_while_bool
 tests/xsh/statement-value-contracts.xsh::annotated_default_parameter_scope_rejected

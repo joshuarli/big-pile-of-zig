@@ -121,6 +121,7 @@ pub const Builtin = enum {
     regex_matches,
     str_byte_len,
     str_count_lines,
+    str_lines,
     str_byte_at,
     str_starts_with,
     str_trim,
@@ -2614,11 +2615,15 @@ const Checker = struct {
             self.facts.builtins[e.id] = .any_require;
             return wanted;
         }
-        if (receiver == .str and !propagated and m.named.len == 0) {
+        if ((receiver == .str or receiver == .bytes) and !propagated and m.named.len == 0) {
             if (m.args.len == 0) {
-                if (std.mem.eql(u8, m.name, "byte_len")) {
+                if ((receiver == .str and std.mem.eql(u8, m.name, "byte_len")) or (receiver == .bytes and std.mem.eql(u8, m.name, "len"))) {
                     self.facts.builtins[e.id] = .str_byte_len;
                     return .int;
+                }
+                if (std.mem.eql(u8, m.name, "lines")) {
+                    self.facts.builtins[e.id] = .str_lines;
+                    return self.facts.table.list(self.arena, receiver);
                 }
                 if (std.mem.eql(u8, m.name, "count_lines")) {
                     self.facts.builtins[e.id] = .str_count_lines;
@@ -2626,7 +2631,7 @@ const Checker = struct {
                 }
                 if (std.mem.eql(u8, m.name, "trim")) {
                     self.facts.builtins[e.id] = .str_trim;
-                    return .str;
+                    return receiver;
                 }
             }
             if (m.args.len == 1 and std.mem.eql(u8, m.name, "byte_at")) {
@@ -2635,7 +2640,7 @@ const Checker = struct {
                 return self.facts.table.optional(self.arena, .int);
             }
             if (m.args.len == 1 and std.mem.eql(u8, m.name, "starts_with")) {
-                try self.mismatch(m.args[0].span, .str, try self.checkExpr(m.args[0]));
+                try self.mismatch(m.args[0].span, receiver, try self.checkExpr(m.args[0]));
                 self.facts.builtins[e.id] = .str_starts_with;
                 return .bool;
             }
