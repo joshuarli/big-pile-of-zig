@@ -547,6 +547,8 @@ the plan.
 | BPOZ-121 float values and literals, suffixed number, triple f-string, regex and `@` literals | the Z2 closing-set files that use them | — | BPOZ-115 |
 | BPOZ-128 nested scripts zxsh wrongly rejects | the `test: ERR` labels on Z2 closing-set files | — | BPOZ-127 |
 | BPOZ-129 record destructuring | `tests/xsh/typed-scalar-route-oracles.xsh` | BPOZ-107 | BPOZ-128 |
+| BPOZ-130 assertion failures in Result functions, `fn` | the probes in the ticket | — | BPOZ-129 |
+| BPOZ-131 an empty `{}` | `tests/xsh/assertions.xsh` | BPOZ-107 | BPOZ-130 |
 
 | Parent | After |
 | --- | --- |
