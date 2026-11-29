@@ -174,6 +174,13 @@ zxsh matches what Rust XSH observably does, and the ticket records the input,
 Rust's output and the doc it contradicts. Accepting what Rust refuses is a
 deliberate difference from XSH behavior, so it blocks.
 
+File every defect found in Rust XSH as an issue in `laputa-systems/xsh`,
+following the `bug-report` skill: confirmed at the tip of its default
+branch, minimal and self-contained, one defect per issue. A wrong or
+internal-only diagnostic, a crash, a hang, or a contradiction with its own
+docs is a defect; a deliberate limit is not. The zxsh ticket links the
+issue. zxsh still matches the pinned target until the pin moves.
+
 Park a ticket that is not moving. A commit moves the ratchet when it adds ids
 to `apps/zxsh/compat/progress/passing.txt`, lowers the total gap count of
 `apps/zxsh/compat/progress/frontier.tsv`, or makes a paired case that the
