@@ -297,6 +297,14 @@ that checked clean and no longer does; fix the regression instead. A file
 can legitimately gain gaps when a construct that hid later ones becomes
 supported; the update prints each such file, and the commit body lists
 them with the construct that unmasked them. Never edit these files by hand.
+
+The frontier is a lower bound. After a refusal, the parser skips the rest
+of that statement, so a statement shows only its first refused construct;
+`zxsht check` on the file is the full list. A change to how zxsh recovers
+or reports (not to what it supports) moves the gap total without progress.
+Its commit body states the old and new totals and how much is noise
+removed versus constructs now hidden, and it does not count as movement
+for the park rule.
 `--self-test` holds negative controls for both ratchets.
 
 `--native` prints each closing set's progress; `--milestone Z<n>` fails
