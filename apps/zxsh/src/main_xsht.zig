@@ -122,7 +122,7 @@ fn check(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.M
             status = 2;
             continue;
         }
-        switch (zxsh.prepareScript(arena, io, env, path, text) catch |e| switch (e) {
+        switch (zxsh.prepareScript(arena, io, env, path, text, .run) catch |e| switch (e) {
             error.VerificationFailed => {
                 try err.print("zxsht: internal error: {s} failed verification\n", .{path});
                 status = 2;
@@ -201,7 +201,7 @@ fn runFile(run: Run, path: []const u8, totals: *Totals) !void {
         try event(run.events, .{ .event = "file_rejected", .file = path, .reason = "invalid-utf8" });
         return;
     }
-    const prepared = zxsh.prepareScript(run.arena, run.io, run.env, path, text) catch |e| switch (e) {
+    const prepared = zxsh.prepareScript(run.arena, run.io, run.env, path, text, .tests) catch |e| switch (e) {
         error.VerificationFailed => {
             try run.err.print("zxsht: internal error: {s} failed verification\n", .{path});
             totals.rejected_files += 1;

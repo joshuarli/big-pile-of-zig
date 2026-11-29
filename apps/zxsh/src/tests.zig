@@ -25,7 +25,7 @@ const sample =
 ;
 
 fn prepared(arena: std.mem.Allocator, text: []const u8) !ir.Program {
-    return switch (try zxsh.prepare(arena, "t.xsh", text)) {
+    return switch (try zxsh.prepare(arena, "t.xsh", text, .run)) {
         .program => |p| p.ir,
         .rejected => |r| {
             for (r.diagnostics) |d| std.debug.print("unexpected diagnostic {s}: {s}\n", .{ d.code, d.message });
@@ -131,6 +131,47 @@ test "the verifier rejects an out of range cli parameter" {
     const inst = m.find(0, .cli_value);
     m.code[inst].b = 1;
     try expectRejected(arena, m.program(), "bad cli parameter index");
+}
+
+test "a test file may only declare at its top level" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const body = "test works { |ctx|\n  assert true\n}\n";
+    const allowed = "use json\nlet a = 1\nconst b = 2\ntype T = Int\nproc f() {}\n";
+    switch (try zxsh.prepare(arena, "t_test.xsh", try std.mem.concat(arena, u8, &.{ allowed, body }), .tests)) {
+        .program => {},
+        .rejected => |r| {
+            for (r.diagnostics) |d| std.debug.print("unexpected diagnostic {s}: {s}\n", .{ d.code, d.message });
+            return error.TestUnexpectedResult;
+        },
+    }
+    for ([_][]const u8{ "cli main(name: Str = \"x\") { print $name }\n", "print \"top\"\n", "var v = 1\n", "if true { print \"x\" }\n" }) |line| {
+        const text = try std.mem.concat(arena, u8, &.{ line, body });
+        switch (try zxsh.prepare(arena, "t_test.xsh", text, .tests)) {
+            .program => return error.TestUnexpectedResult,
+            .rejected => |r| {
+                try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
+                try testing.expectEqualStrings("check.test-top-level", r.diagnostics[0].code);
+            },
+        }
+        switch (try zxsh.prepare(arena, "t.xsh", text, .run)) {
+            .program => {},
+            .rejected => return error.TestUnexpectedResult,
+        }
+    }
+}
+
+test "the verifier rejects a required cli list without a rest parameter" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "cli main(names: List[Str] = []) {}\n");
+    const params = try arena.dupe(ir.CliParam, p.cli.?);
+    params[0].default_text = null;
+    var malformed = p;
+    malformed.cli = params;
+    try expectRejected(arena, malformed, "bad cli parameter type");
 }
 
 test "a byte rest entry receives raw script arguments" {
@@ -291,7 +332,7 @@ test "an invalid later declaration rejects the whole program before any effect" 
         \\}
         \\
     ;
-    switch (try zxsh.prepare(arena, "t.xsh", text)) {
+    switch (try zxsh.prepare(arena, "t.xsh", text, .run)) {
         .program => return error.TestUnexpectedResult,
         .rejected => |r| {
             try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
@@ -304,7 +345,7 @@ test "every syntax error is reported, not only the first" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    switch (try zxsh.prepare(arena, "t.xsh", "let = 1\nproc p() {\n  let = 2\n}\nlet = 3\n")) {
+    switch (try zxsh.prepare(arena, "t.xsh", "let = 1\nproc p() {\n  let = 2\n}\nlet = 3\n", .run)) {
         .program => return error.TestUnexpectedResult,
         .rejected => |r| try testing.expectEqual(@as(usize, 3), r.diagnostics.len),
     }
@@ -329,7 +370,7 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
         "let v = Ok(1)\n",
     };
     for (cases) |text| {
-        switch (try zxsh.prepare(arena, "t.xsh", text)) {
+        switch (try zxsh.prepare(arena, "t.xsh", text, .run)) {
             .program => {
                 std.debug.print("accepted unsupported source: {s}\n", .{text});
                 return error.TestUnexpectedResult;
@@ -350,7 +391,7 @@ test "a binding, parameter, loop variable or function named like a standard modu
         .{ .source = "proc f(path: Int) {\n}\n", .line = 1, .column = 8 },
     };
     for (cases) |case| {
-        switch (try zxsh.prepare(arena, "t.xsh", case.source)) {
+        switch (try zxsh.prepare(arena, "t.xsh", case.source, .run)) {
             .program => return error.TestUnexpectedResult,
             .rejected => |r| {
                 try testing.expectEqualStrings("check.standard-module-shadow", r.diagnostics[0].code);
@@ -377,7 +418,7 @@ test "an unsupported literal, sigil or operator is named by its form" {
         .{ .source = "let a = 1\nlet b = a |> f\n", .message = "the `|>` operator is not supported by zxsh yet" },
     };
     for (cases) |case| {
-        switch (try zxsh.prepare(arena, "t.xsh", case.source)) {
+        switch (try zxsh.prepare(arena, "t.xsh", case.source, .run)) {
             .program => return error.TestUnexpectedResult,
             .rejected => |r| {
                 try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
@@ -391,7 +432,7 @@ test "a stray closing brace is reported once per brace and parsing continues" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    switch (try zxsh.prepare(arena, "t.xsh", "print \"a\"\n}\n}\nlet = 1\n")) {
+    switch (try zxsh.prepare(arena, "t.xsh", "print \"a\"\n}\n}\nlet = 1\n", .run)) {
         .program => return error.TestUnexpectedResult,
         .rejected => |r| {
             try testing.expectEqual(@as(usize, 3), r.diagnostics.len);
@@ -505,7 +546,7 @@ const Ran = struct {
 /// Prepares and runs `text` with `env` as its whole environment, counting
 /// what the run allocates. The test allocator also fails the test on a leak.
 fn runCounted(arena: std.mem.Allocator, text: []const u8, env: []const [2][]const u8) !Ran {
-    const p = switch (try zxsh.prepare(arena, "t.xsh", text)) {
+    const p = switch (try zxsh.prepare(arena, "t.xsh", text, .run)) {
         .program => |p| p,
         .rejected => |r| {
             for (r.diagnostics) |d| std.debug.print("unexpected diagnostic {s}: {s}\n", .{ d.code, d.message });
@@ -729,7 +770,7 @@ test "every allocation failure during a run leaves nothing allocated" {
         \\}
         \\
     ;
-    const p = try zxsh.prepare(arena_state.allocator(), "t.xsh", text);
+    const p = try zxsh.prepare(arena_state.allocator(), "t.xsh", text, .run);
     try testing.expect(p == .program);
     try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{p});
 }
@@ -865,7 +906,7 @@ test "the test runner reports a pass, a failure and a skip per test, each after 
         \\}
         \\
     ;
-    const p = switch (try zxsh.prepare(arena, "t.xsh", text)) {
+    const p = switch (try zxsh.prepare(arena, "t.xsh", text, .run)) {
         .program => |p| p,
         .rejected => return error.TestUnexpectedResult,
     };
@@ -894,7 +935,7 @@ test "the test runner reports a pass, a failure and a skip per test, each after 
 /// Runs each test of `text` with `/bin/sh` standing in for zxsh, in a fresh
 /// temporary root under `root`, with time limit `limit`.
 fn runScriptTests(arena: std.mem.Allocator, text: []const u8, root: []const u8, limit: std.Io.Duration) ![]zxsh.eval.TestOutcome {
-    const p = switch (try zxsh.prepare(arena, "t.xsh", text)) {
+    const p = switch (try zxsh.prepare(arena, "t.xsh", text, .run)) {
         .program => |p| p,
         .rejected => return error.TestUnexpectedResult,
     };

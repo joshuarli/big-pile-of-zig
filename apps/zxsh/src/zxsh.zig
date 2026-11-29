@@ -32,22 +32,26 @@ pub const Prepared = union(enum) {
     rejected: struct { source: Source, diagnostics: []const diag.Diagnostic },
 };
 
+/// What a prepared program is for. A test file may only declare at its top
+/// level, as XSH's test runner requires.
+pub const Purpose = enum { run, tests };
+
 /// Parses, checks, lowers and verifies `text` alone: a `use` of anything but
 /// a standard module is unresolved. A verification failure is an internal
 /// error: lowering produced a program the verifier refuses.
-pub fn prepare(arena: std.mem.Allocator, path: []const u8, text: []const u8) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!Prepared {
-    return prepareLoaded(arena, try loader.alone(arena, path, text));
+pub fn prepare(arena: std.mem.Allocator, path: []const u8, text: []const u8, purpose: Purpose) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!Prepared {
+    return prepareLoaded(arena, try loader.alone(arena, path, text), purpose);
 }
 
 /// Finds the modules `text` imports on the host, then prepares them with it.
-pub fn prepareScript(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, path: []const u8, text: []const u8) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!Prepared {
+pub fn prepareScript(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, path: []const u8, text: []const u8, purpose: Purpose) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!Prepared {
     const cwd = std.process.currentPathAlloc(io, arena) catch ".";
-    return prepareLoaded(arena, try loader.load(arena, io, cwd, path, text, env.get("XSH_MODULE_PATH")));
+    return prepareLoaded(arena, try loader.load(arena, io, cwd, path, text, env.get("XSH_MODULE_PATH")), purpose);
 }
 
 /// Prepares a script and the modules `loader.load` found for it, as one
 /// program.
-pub fn prepareLoaded(arena: std.mem.Allocator, loaded: loader.Loaded) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!Prepared {
+pub fn prepareLoaded(arena: std.mem.Allocator, loaded: loader.Loaded, purpose: Purpose) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!Prepared {
     const inputs = try arena.alloc(@import("source.zig").Input, loaded.files.len);
     for (loaded.files, inputs) |file, *input| input.* = .{ .path = file.display, .text = file.text };
     const source = try Source.initFiles(arena, inputs);
@@ -60,6 +64,14 @@ pub fn prepareLoaded(arena: std.mem.Allocator, loaded: loader.Loaded) error{ Out
         module.* = .{ .program = program, .file = file, .entry = i == 0 };
     }
     if (diags.has()) return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered() } };
+    if (purpose == .tests) {
+        for (modules[0].program.stmts) |stmt| {
+            if (testTopLevelAllowed(stmt)) continue;
+            const message = "test files cannot run top-level commands, mutation, or control flow";
+            try diags.add(.{ .code = "check.test-top-level", .message = message, .span = stmt.span, .label = "not allowed at test file top level" });
+        }
+        if (diags.has()) return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered() } };
+    }
     const facts = try check.check(arena, source, modules, loaded.order, next_id, &diags);
     if (diags.has()) return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered() } };
     const lowered = try lower.lower(arena, source, modules, loaded.order, &facts);
@@ -71,6 +83,15 @@ pub fn prepareLoaded(arena: std.mem.Allocator, loaded: loader.Loaded) error{ Out
         },
     }
     return .{ .program = .{ .source = source, .ir = lowered } };
+}
+
+fn testTopLevelAllowed(stmt: *const ast.Stmt) bool {
+    return switch (stmt.kind) {
+        .let => |l| !l.mutable,
+        .func => |f| !f.cli,
+        .use, .type_decl => true,
+        else => false,
+    };
 }
 
 pub fn runScript(options: Options) !u8 {
@@ -85,7 +106,7 @@ pub fn runScript(options: Options) !u8 {
         try w.flush();
         return 2;
     }
-    const prepared = prepareScript(options.arena, options.io, options.env, options.path, text) catch |err| switch (err) {
+    const prepared = prepareScript(options.arena, options.io, options.env, options.path, text, .run) catch |err| switch (err) {
         error.VerificationFailed => {
             try w.writeAll("err: zxsh internal error: the indexed program failed verification\n");
             try w.flush();

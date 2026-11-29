@@ -163,7 +163,7 @@ and 8,192 items) and nothing is live at the end.
   lists of those types as options, and a final rest list of strings or paths.
   It parses arguments and emits help or usage errors before top-level
   statements; omitted defaults run afterward. Subcommands and other parameter
-  types are unsupported.
+  types are unsupported. Test files cannot declare a CLI entry.
 
 Anything else is refused at check time with `zxsh.unsupported` and exit
 status 2. zxsh never guesses at syntax it does not implement: a name that

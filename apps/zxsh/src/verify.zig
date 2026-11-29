@@ -62,6 +62,7 @@ fn structure(p: ir.Program) error{OutOfMemory}!?Failure {
         if (!table.valid(param.ty)) return .{ .function = 0, .inst = ir.none, .reason = "bad cli parameter type" };
         if (param.rest and (param.item == null or i + 1 != params.len or param.default_text != null)) return .{ .function = 0, .inst = ir.none, .reason = "bad cli rest parameter" };
         if (param.item) |item| {
+            if (!param.rest and param.default_text == null) return .{ .function = 0, .inst = ir.none, .reason = "bad cli parameter type" };
             if ((item != .str and item != .path and item != .int and item != .bool) or !table.isList(param.ty) or table.item(param.ty) != item) return .{ .function = 0, .inst = ir.none, .reason = "bad cli parameter type" };
             if (param.rest and item != .str and item != .path) return .{ .function = 0, .inst = ir.none, .reason = "bad cli rest parameter" };
         } else if (param.ty != .str and param.ty != .path and param.ty != .int and param.ty != .bool) return .{ .function = 0, .inst = ir.none, .reason = "bad cli parameter type" };
