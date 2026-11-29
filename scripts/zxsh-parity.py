@@ -969,13 +969,15 @@ def gaps(tool: Path, tree: 'TargetTree', path: str, workdir: Path) -> tuple[list
         kinds.add(f'CRASH exit {result.returncode} without a diagnostic')
     if kinds:
         return sorted(kinds), [], False
-    try:
-        result = subprocess.run([str(tool), 'test', path], cwd=workdir, env=env, stdin=subprocess.DEVNULL,
-                                capture_output=True, timeout=TEST_TIMEOUT)
-    except subprocess.TimeoutExpired:
-        return [], ['CRASH timed out'], False
-    if result.returncode < 0:
-        return [], [f'CRASH signal {-result.returncode}'], False
+    child = subprocess.Popen([str(tool), 'test', path], cwd=workdir, env=env, stdin=subprocess.DEVNULL,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True, restore_signals=True)
+    problems: list[str] = []
+    status, stdout, _ = collect(child, TEST_TIMEOUT, problems)
+    if problems:
+        return [], [f'CRASH {problems[0]}'], False
+    if status < 0:
+        return [], [f'CRASH signal {-status}'], False
+    result = subprocess.CompletedProcess(child.args, status, stdout, b'')
     test_kinds = set()
     failed = False
     diagnostic = False
@@ -1237,6 +1239,10 @@ def ratchet_controls(target: str, directory: Path) -> tuple[int, int]:
                          'echo "$2::two ... ok"\n'
                          'echo "err[ignored]: ignored"\n'
                          'echo "test result: FAILED. 1 passed; 2 failed; 0 skipped"; exit 1\n'),
+        'test-leftover': fake(directory, 'test-leftover',
+                              'if [ "$1" = check ]; then exit 0; fi\n'
+                              'sleep 30 >/dev/null 2>&1 &\n'
+                              'echo "test result: ok. 1 passed; 0 failed; 0 skipped"\n'),
         'test-silent': fake(directory, 'test-silent',
                             'if [ "$1" = check ]; then exit 0; fi\n'
                             'echo "$2::one ... FAILED"\n'
@@ -1275,6 +1281,7 @@ def ratchet_controls(target: str, directory: Path) -> tuple[int, int]:
         'frontier-test-silent': (run('test-silent', {first: ['test: ERR check.type-mismatch', 'test: FAIL without a diagnostic'],
                                                     second: ['test: ERR check.type-mismatch', 'test: FAIL without a diagnostic']}), 0),
         'frontier-test-gain-recorded': (run('test-gap', {first: [], second: []}, update=True), 0),
+        'frontier-test-leftover': (run('test-leftover', {first: [], second: []}, update=True), 1),
         'frontier-test-clean-regression': (run('one', {first: ['test: `a`'], second: a}, update=True), 1),
     }
     passing = directory / 'passing.txt'
