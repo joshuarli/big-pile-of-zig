@@ -278,7 +278,7 @@ Next: 142
 - **Area:** XSH campaign Z2
 - **Where:** apps/zxsh/src/infer.zig, lower.zig; Rust src/runtime/eval/indexed/full/verify_schemes.rs:258
 - **Problem:** Rust XSH rejects a generic call whose type materialization exceeds a work bound, separate from MAX_TYPE_DEPTH: 119 literal `let vN = [vN-1]` layers followed by one `let v119 = wrap(v118)` through `pure wrap(x) { [x] }` exits 2 with `err[compact.indexed-build]: indexed IR could not encode full_ir_verification: generic call type materialization exceeds its work bound`; the 120-layer literal chain alone exits 0. zxsh exits 0 for both.
-- **Recommendation:** Read Rust's work-bound formula at verify_schemes.rs:258 and refuse by name (zxsh.unsupported) any instantiation that exceeds it, unit-tested at the boundary. Reproduce with the generator in this ticket's problem against the target xsh. Start when a closing-set file's frontier row needs it, or with the Z2 gate review's findings.
+- **Recommendation:** Read Rust's work-bound formula at verify_schemes.rs:258 and refuse by name (zxsh.unsupported) any instantiation that exceeds it, unit-tested at the boundary. Reproduce with the generator in this ticket's problem against the target xsh. Start when a closing-set file's frontier row needs it, or with the Z2 gate review's findings. Upstream: laputa-systems/xsh#18 (the bound fires on `len()` over a 59-deep list at xsh 84c0f6dc, 67 at the pinned target, with an internal-stage diagnostic at 1:1) and laputa-systems/xsh#19 (the depth-257 inferred chain reports stream provenance in stream-free code). zxsh matches the pinned target until the pin moves.
 - **Fix with:** reference-parity
 - **Effort:** S
 
