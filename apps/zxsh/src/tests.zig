@@ -886,6 +886,17 @@ test "the verifier rejects a malformed regex constant" {
     try expectRejected(arena, p, "bad regex pattern");
 }
 
+test "the verifier rejects invalid UTF-8 in a string constant" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var p = try prepared(arena, "let s = \"x\"\n");
+    const strings = try arena.dupe([]const u8, p.strings);
+    for (strings) |*item| if (std.mem.eql(u8, item.*, "x")) { item.* = "\xff"; };
+    p.strings = strings;
+    try expectRejected(arena, p, "bad UTF-8 string");
+}
+
 test "ignored Results report the reference diagnostic" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

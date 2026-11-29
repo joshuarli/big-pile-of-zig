@@ -280,6 +280,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
         .require_uint => if (!s.is(inst.a, .uint) or !s.is(inst.b, .int) or (inst.c == ir.none and (f.ret != .uint or f.kind == .entry or f.kind == .@"test")) or (inst.c != ir.none and inst.c >= 2 and inst.c - 2 >= p.strings.len)) return "bad require_uint",
         .const_str => {
             if (!(s.is(inst.a, .str) or s.is(inst.a, .bytes) or s.is(inst.a, .path) or s.is(inst.a, .regex)) or inst.b >= p.strings.len) return "bad const_str";
+            if (s.is(inst.a, .str) and !std.unicode.utf8ValidateSlice(p.strings[inst.b])) return "bad UTF-8 string";
             if (s.is(inst.a, .regex) and @import("regex_literal.zig").validate(p.strings[inst.b]) != .valid) return "bad regex pattern";
         },
         .regex_matches => if (!s.is(inst.a, .bool) or !s.is(inst.b, .regex) or !s.is(inst.c, .str)) return "bad regex match",

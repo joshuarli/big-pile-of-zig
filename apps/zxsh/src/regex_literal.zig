@@ -12,7 +12,14 @@ fn atom(pattern: []const u8, start: usize) ?Atom {
         while (end < pattern.len and pattern[end] != ']') : (end += 1) {}
         if (end == pattern.len or end == start + 1) return null;
         end += 1;
-    } else if (c >= 128 or std.mem.indexOfScalar(u8, "\\[]().|{}*+?^$", c) != null) return null;
+    } else if (c == '\\') {
+        if (end >= pattern.len or std.mem.indexOfScalar(u8, "\\.[](){}*+?|^$-nrt", pattern[end]) == null) return null;
+        end += 1;
+    } else if (c >= 128) {
+        const length = std.unicode.utf8ByteSequenceLength(c) catch return null;
+        if (start + length > pattern.len or !std.unicode.utf8ValidateSlice(pattern[start .. start + length])) return null;
+        end = start + length;
+    } else if (std.mem.indexOfScalar(u8, "[]()|{}*+?^$", c) != null) return null;
     const quantifier: u8 = if (end < pattern.len and std.mem.indexOfScalar(u8, "*+?", pattern[end]) != null) pattern[end] else 0;
     return .{ .end = end + @intFromBool(quantifier != 0), .quantifier = quantifier };
 }
@@ -42,16 +49,25 @@ pub fn validate(pattern: []const u8) Validity {
     return .valid;
 }
 
-fn accepts(pattern: []const u8, start: usize, byte: u8) bool {
-    if (pattern[start] != '[') return pattern[start] == byte;
+fn accepts(pattern: []const u8, start: usize, value: u21) bool {
+    if (pattern[start] == '.') return value != '\n';
+    if (pattern[start] == '\\') {
+        const escaped: u21 = switch (pattern[start + 1]) { 'n' => '\n', 'r' => '\r', 't' => '\t', else => pattern[start + 1] };
+        return escaped == value;
+    }
+    if (pattern[start] >= 128) {
+        const length = std.unicode.utf8ByteSequenceLength(pattern[start]) catch unreachable;
+        return (std.unicode.utf8Decode(pattern[start .. start + length]) catch unreachable) == value;
+    }
+    if (pattern[start] != '[') return pattern[start] == value;
     var i = start + 1;
     while (pattern[i] != ']') {
         const first = pattern[i];
         if (pattern[i + 1] == '-') {
-            if (first <= byte and byte <= pattern[i + 2]) return true;
+            if (first <= value and value <= pattern[i + 2]) return true;
             i += 3;
         } else {
-            if (first == byte) return true;
+            if (first == value) return true;
             i += 1;
         }
     }
@@ -70,7 +86,9 @@ pub fn matches(allocator: std.mem.Allocator, pattern: []const u8, input: []const
     defer allocator.free(next);
     @memset(current, false);
     current[start] = true;
-    for (0..input.len + 1) |offset| {
+    var chars = (std.unicode.Utf8View.init(input) catch unreachable).iterator();
+    while (true) {
+        const value = chars.nextCodepoint();
         if (!anchored) current[start] = true;
         var i = start;
         while (i < end) {
@@ -78,13 +96,13 @@ pub fn matches(allocator: std.mem.Allocator, pattern: []const u8, input: []const
             if (current[i] and (a.quantifier == '*' or a.quantifier == '?')) current[a.end] = true;
             i = a.end;
         }
-        if (current[end] and (!end_anchored or offset == input.len)) return true;
-        if (offset == input.len) break;
+        if (current[end] and (!end_anchored or value == null)) return true;
+        if (value == null) break;
         @memset(next, false);
         i = start;
         while (i < end) {
             const a = atom(body, i).?;
-            if (current[i] and accepts(body, i, input[offset])) {
+            if (current[i] and accepts(body, i, value.?)) {
                 next[a.end] = true;
                 if (a.quantifier == '*' or a.quantifier == '+') next[i] = true;
             }

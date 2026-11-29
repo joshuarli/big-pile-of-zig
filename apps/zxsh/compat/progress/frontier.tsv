@@ -34,8 +34,8 @@ core/tests/test-bb-grep.xsh	6	`defer`	`if let`	`when` clauses	a parameter withou
 core/tests/test-bb-gunzip.xsh	6	`defer`	`if let`	`when` clauses	a parameter without a type	an empty `{}`	slicing
 core/tests/test-bb-gzip.xsh	6	`defer`	`if let`	`when` clauses	a parameter without a type	an empty `{}`	slicing
 core/tests/test-bb-head.xsh	6	`defer`	`if let`	`when` clauses	a parameter without a type	an empty `{}`	slicing
-core/tests/test-bb-hostid.xsh	7	`defer`	`if let`	`when` clauses	a parameter without a type	an empty `{}`	slicing	this regex pattern
-core/tests/test-bb-hostname.xsh	8	`defer`	`if let`	`match`	`when` clauses	a parameter without a type	an empty `{}`	slicing	this regex pattern
+core/tests/test-bb-hostid.xsh	7	`defer`	`if let`	`when` clauses	a parameter without a type	an empty `{}`	slicing	the `as` operator
+core/tests/test-bb-hostname.xsh	9	`defer`	`if let`	`match`	`when` clauses	a parameter without a type	an empty `{}`	slicing	the `as` operator	this regex pattern
 core/tests/test-bb-id.xsh	6	`defer`	`if let`	`when` clauses	a parameter without a type	an empty `{}`	slicing
 core/tests/test-bb-ln.xsh	6	`defer`	`if let`	`when` clauses	a parameter without a type	an empty `{}`	slicing
 core/tests/test-bb-ls.xsh	14	`collect`	`defer`	`else if` in an expression	`error` declarations	`if let`	`match`	`when` clauses	a parameter without a type	an empty `{}`	destructuring	interpolation width specs	slicing	the `as` operator	this regex pattern
@@ -177,7 +177,7 @@ core/tests/test-gnu-cp.xsh	17	`collect`	`defer`	`else if` in an expression	`if l
 core/tests/test-gnu-csplit.xsh	8	`defer`	`if let`	`when` clauses	a parameter without a type	an empty `{}`	comprehensions	slicing	the `|>` operator
 core/tests/test-gnu-cut.xsh	8	`defer`	`if let`	`when` clauses	a parameter without a type	an empty `{}`	comprehensions	slicing	the `as` operator
 core/tests/test-gnu-date.xsh	9	`defer`	`if let`	`match`	`when` clauses	a parameter without a type	an empty `{}`	comprehensions	slicing	the `as` operator
-core/tests/test-gnu-dd.xsh	13	`defer`	`if let`	`run`	`spawn`	`wait`	`when` clauses	a block after a field	a parameter without a type	an empty `{}`	comprehensions	slicing	the `as` operator	this regex pattern
+core/tests/test-gnu-dd.xsh	12	`defer`	`if let`	`run`	`spawn`	`wait`	`when` clauses	a block after a field	a parameter without a type	an empty `{}`	comprehensions	slicing	the `as` operator
 core/tests/test-gnu-df.xsh	8	`defer`	`if let`	`when` clauses	a parameter without a type	an empty `{}`	slicing	the `as` operator	this regex pattern
 core/tests/test-gnu-du.xsh	12	`collect`	`defer`	`if let`	`run`	`when` clauses	a parameter without a type	an empty `{}`	comprehensions	slicing	the `as` operator	the `|>` operator	this regex pattern
 core/tests/test-gnu-env.xsh	8	`collect`	`defer`	`if let`	`when` clauses	a parameter without a type	an empty `{}`	comprehensions	slicing
@@ -227,7 +227,7 @@ core/tests/test-gnu-truncate.xsh	8	`defer`	`if let`	`run`	`when` clauses	a param
 core/tests/test-gnu-tty.xsh	7	`defer`	`if let`	`when` clauses	a parameter without a type	an empty `{}`	comprehensions	slicing
 core/tests/test-gnu-unexpand.xsh	7	`defer`	`if let`	`when` clauses	a parameter without a type	an empty `{}`	comprehensions	slicing
 core/tests/test-gnu-uniq.xsh	6	`defer`	`if let`	`when` clauses	a parameter without a type	an empty `{}`	slicing
-core/tests/test-gnu-wc.xsh	12	`collect`	`defer`	`if let`	`match`	`when` clauses	a block after a field	a parameter without a type	an empty `{}`	comprehensions	slicing	this record or map literal	this regex pattern
+core/tests/test-gnu-wc.xsh	12	`collect`	`defer`	`if let`	`match`	`when` clauses	a block after a field	a parameter without a type	an empty `{}`	comprehensions	slicing	the `as` operator	this record or map literal
 core/tests/test-gnu.xsh	1	a parameter without a type
 core/tests/test-grep.xsh	8	`collect`	`run`	`when`	a block after a field	an empty `{}`	statement modifiers	the `|>` operator	this record or map literal
 core/tests/test-groups.xsh	1	a parameter without a type
