@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 132
+Next: 133
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -147,14 +147,14 @@ Next: 132
 - **Fix with:** reference-parity
 - **Effort:** L
 
-### BPOZ-131 · P2 · Z2 slice: an empty `{}` for assertions.xsh
+### BPOZ-132 · P2 · Z2 slice: untyped parameters for full-inference-order.xsh
 
 - **Area:** XSH campaign Z2
-- **Where:** apps/zxsh/src/parser.zig, check.zig; XSH docs/SPEC.md
-- **Problem:** `tests/xsh/assertions.xsh` (22 tests) is the Z2 closing-set file with the fewest frontier gaps at af167c59 (ties broken by path order). Its only gap is `an empty `{}``. Its nested-script gaps stay hidden until the file checks clean.
-- **Recommendation:** Implement the empty `{}` as Rust XSH types it in each position the file uses, probing against Rust at the target first. Then work the file's remaining gaps; a construct another ticket owns is recorded with that owner, not a stop. Accept when every test id in the file matches its recorded macOS outcome through `--native`.
+- **Where:** apps/zxsh/src/parser.zig, check.zig; XSH docs/SPEC.md full inference
+- **Problem:** `tests/xsh/full-inference-order.xsh` (22 tests) is the Z2 closing-set file with the fewest frontier gaps at 44c0ea5f. Its only gap is `test: a parameter without a type`, which nested scripts in the file hit. That label is the most common blocker in the closing set: 29 files carried it at 84d6ed84.
+- **Recommendation:** Implement parameters without a declared type as Rust XSH infers them, in the order and with the diagnostics its full-inference rules give, probing against Rust at the target first. Then work the file's remaining gaps; a construct another ticket owns is recorded with that owner, not a stop. Accept when every test id in the file matches its recorded macOS outcome through `--native`.
 - **Fix with:** reference-parity
-- **Effort:** M
+- **Effort:** L
 
 ### BPOZ-15 · P3 · Archive-based consumer route with URL and hash is unverified
 

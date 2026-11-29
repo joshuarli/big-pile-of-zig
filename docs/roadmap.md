@@ -518,8 +518,13 @@ processes. It changes only as [Closing sets](#closing-sets) allows.
 On 2026-11-29 two files moved to Z3's set because their nested scripts run
 processes through `run.<form>`, which the draw did not match:
 `tests/xsh/process-stream-proof.xsh` (`run.stream`) and
-`tests/xsh/statement-value-contracts.xsh` (`run.status`). The set is now 143
-files and 921 test ids.
+`tests/xsh/statement-value-contracts.xsh` (`run.status`). A scan of every
+remaining file's source for `run.<form>` then moved five more:
+`tests/xsh/assertions.xsh` and `tests/xsh/sugar-conditionals.xsh`
+(`run.status`), and `tests/xsh/enum-declarations.xsh`,
+`tests/xsh/generic-proc-statement-bodies.xsh` and
+`tests/xsh/guarded-control.xsh` (`run.text`). The set is now 138 files and
+876 test ids.
 
 Work comes from the slice table, in order. Parent tickets are never picked
 directly: after each slice, close every parent whose acceptance now holds.
@@ -548,7 +553,8 @@ the plan.
 | BPOZ-128 nested scripts zxsh wrongly rejects | the `test: ERR` labels on Z2 closing-set files | — | BPOZ-127 |
 | BPOZ-129 record destructuring | `tests/xsh/typed-scalar-route-oracles.xsh` | BPOZ-107 | BPOZ-128 |
 | BPOZ-130 assertion failures in Result functions, `fn` | the probes in the ticket | — | BPOZ-129 |
-| BPOZ-131 an empty `{}` | `tests/xsh/assertions.xsh` | BPOZ-107 | BPOZ-130 |
+| BPOZ-131 an empty `{}` | `tests/xsh/assertions.xsh`, moved to Z3 before work began | BPOZ-107 | BPOZ-130 |
+| BPOZ-132 parameters without a type | `tests/xsh/full-inference-order.xsh` | BPOZ-111 | BPOZ-130 |
 
 | Parent | After |
 | --- | --- |

@@ -4,7 +4,6 @@
 tests/xsh/absence-lookups.xsh
 tests/xsh/assertion-merge.xsh
 tests/xsh/assertion-tail-context.xsh
-tests/xsh/assertions.xsh
 tests/xsh/binding-defects.xsh
 tests/xsh/branch-mismatch.xsh
 tests/xsh/bytes-length-scalar.xsh
@@ -17,7 +16,6 @@ tests/xsh/decoder-pattern-coverage.xsh
 tests/xsh/default-parameters.xsh
 tests/xsh/diagnostic-rendering.xsh
 tests/xsh/empty-membership.xsh
-tests/xsh/enum-declarations.xsh
 tests/xsh/ergonomics-extended.xsh
 tests/xsh/ergonomics.xsh
 tests/xsh/error-context-blocks.xsh
@@ -79,9 +77,7 @@ tests/xsh/generic-pipeline-reduce-by.xsh
 tests/xsh/generic-pipeline-shapes.xsh
 tests/xsh/generic-pipeline-table.xsh
 tests/xsh/generic-proc-bare-returns.xsh
-tests/xsh/generic-proc-statement-bodies.xsh
 tests/xsh/generic-record-field-guards.xsh
-tests/xsh/guarded-control.xsh
 tests/xsh/guarded-correspondence.xsh
 tests/xsh/guarded-opaque-records.xsh
 tests/xsh/guarded-requirements.xsh
@@ -135,7 +131,6 @@ tests/xsh/stdlib/set.xsh
 tests/xsh/stdlib/stage-result-contracts.xsh
 tests/xsh/stdlib/text.xsh
 tests/xsh/stream-loop-bindings.xsh
-tests/xsh/sugar-conditionals.xsh
 tests/xsh/typed-scalar-route-oracles.xsh
 tests/xsh/typed-set-producers.xsh
 tests/xsh/typing-generic-comprehensions.xsh
