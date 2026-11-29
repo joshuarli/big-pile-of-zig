@@ -40,24 +40,17 @@ esac
 EOF
 chmod +x "$prefix/bin/zig"
 
-sha256() {
-    if command -v sha256sum >/dev/null 2>&1; then
-        sha256sum "$@"
-    else
-        shasum -a 256 "$@"
-    fi
-}
-
 (
     cd "$prefix"
-    sha256 ./bin/zig ./lib/zig/std/std.zig > "$work/files"
+    sha256sum ./bin/zig ./lib/zig/std/std.zig > "$work/files"
 )
 LC_ALL=C sort "$work/files" > "$work/sorted"
-digest=$(sha256 "$work/sorted")
+digest=$(sha256sum "$work/sorted")
 
 export ZIG_CANDIDATE_PREFIX="$prefix"
 export ZIG_CANDIDATE_PAYLOAD_SHA256="${digest%% *}"
-test "$("$launcher" probe 'two words')" = 'two words'
+probe_output=$("$launcher" probe 'two words')
+test "$probe_output" = 'two words'
 
 reject() {
     diagnostic=$1
@@ -66,9 +59,10 @@ reject() {
         printf '%s\n' 'expected the launcher to reject the candidate' >&2
         exit 1
     fi
-    case "$(cat "$work/output")" in
+    output=$(cat "$work/output")
+    case "$output" in
         *"$diagnostic"*) ;;
-        *) cat "$work/output" >&2; exit 1 ;;
+        *) printf '%s\n' "$output" >&2; exit 1 ;;
     esac
 }
 
