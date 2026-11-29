@@ -1,5 +1,6 @@
 const std = @import("std");
 const zxsh = @import("zxsh.zig");
+const types = @import("types.zig");
 const ir = zxsh.ir;
 const verify = zxsh.verify;
 
@@ -1267,7 +1268,6 @@ test "inferred returns refuse forward calls and recursion by name" {
 }
 
 test "inference preserves conflict locations and rejects recursive types" {
-    const types = @import("types.zig");
     const infer = @import("infer.zig");
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -1597,4 +1597,80 @@ test "boolean uses of an inferred compound type are named as unsupported" {
             },
         }
     }
+}
+
+fn nestedListChain(arena: std.mem.Allocator, count: usize, inferred: bool) ![]const u8 {
+    var source: std.Io.Writer.Allocating = .init(arena);
+    const w = &source.writer;
+    if (inferred) try w.writeAll("pure wrap(x) { [x] }\n");
+    for (0..count) |i| {
+        try w.print("let v{d} = ", .{i});
+        if (inferred) try w.writeAll("wrap(") else try w.writeByte('[');
+        if (i == 0) try w.writeByte('1') else try w.print("v{d}", .{i - 1});
+        if (inferred) try w.writeAll(")\n") else try w.writeAll("]\n");
+    }
+    try w.print("print (v{d} == v{d})\n", .{ count - 1, count - 1 });
+    return source.written();
+}
+
+test "nested literal and inferred types respect the depth limit" {
+    for ([_]bool{ false, true }) |inferred| {
+        for ([_]usize{ 256, 257, if (inferred) 2000 else 300 }) |count| {
+            var state: std.heap.ArenaAllocator = .init(testing.allocator);
+            defer state.deinit();
+            const arena = state.allocator();
+            const source = try nestedListChain(arena, count, inferred);
+            switch (try zxsh.prepare(arena, "t.xsh", source, .run)) {
+                .program => if (count != 256) return error.TestUnexpectedResult,
+                .rejected => |r| {
+                    if (count == 256) return error.TestUnexpectedResult;
+                    try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
+                    var found = false;
+                    for (r.diagnostics) |d| {
+                        if (std.mem.eql(u8, d.code, "zxsh.unsupported") and std.mem.indexOf(u8, d.message, "a type nested deeper than 256 levels") != null) {
+                            try testing.expectEqual(@as(u32, if (inferred) 258 else 257), r.source.position(d.span.start).line);
+                            found = true;
+                        }
+                    }
+                    try testing.expect(found);
+                },
+            }
+        }
+    }
+}
+
+test "formatting a verified type table does not recurse on its depth" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var descs: std.ArrayList(ir.types.Desc) = .empty;
+    try descs.appendNTimes(arena, .scalar, @intFromEnum(ir.Type.any) + 1);
+    var ty: ir.Type = .int;
+    var expected: std.Io.Writer.Allocating = .init(arena);
+    for (0..300) |_| {
+        const next: ir.Type = @enumFromInt(descs.items.len);
+        try descs.append(arena, .{ .list = ty });
+        ty = next;
+        try expected.writer.writeAll("List[");
+    }
+    try expected.writer.writeAll("Int");
+    for (0..300) |_| try expected.writer.writeByte(']');
+    const view: ir.types.View = .{ .descs = descs.items };
+    try testing.expect(view.malformed() == null);
+    try testing.expectEqualStrings(expected.written(), try view.name(arena, ty));
+}
+
+test "type formatting preserves nested compound shapes" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var table = try types.Table.init(arena);
+    const list = try table.list(arena, .int);
+    const map = try table.map(arena, .str, list);
+    const optional = try table.optional(arena, .bool);
+    const record = (try table.record(arena, &.{ .{ .name = "b", .ty = optional }, .{ .name = "a", .ty = map } })).?;
+    const result = try table.result(arena, record);
+    try testing.expectEqualStrings("Result[{a: Map[Str, List[Int]], b: Bool?}, Error]", try table.name(arena, result));
+    const union_type = try table.@"union"(arena, &.{ .int, .str });
+    try testing.expectEqualStrings("Union[Int, Str]", try table.name(arena, union_type));
 }

@@ -388,6 +388,7 @@ const Context = struct {
 
 const Checker = struct {
     solver: infer.Solver = undefined,
+    depth_refused: bool = false,
     arena: std.mem.Allocator,
     splice_checked: std.AutoHashMapUnmanaged(u32, Type) = .empty,
     source: Source,
@@ -549,15 +550,18 @@ const Checker = struct {
                 try self.unsupported(call.span, "a Unit value used as data");
                 return null;
             }
+            if (try self.refuseDepth(call.span)) return null;
             if (self.solver.needsNestedOptional(argument, variables, arguments)) {
                 try self.unsupported(call.span, "an inferred nested or null optional type");
                 return null;
             }
+            if (try self.refuseDepth(call.span)) return null;
             out.* = (try self.solver.concrete(argument, variables, arguments)) orelse {
                 try self.unsupported(call.span, "an inferred type left unbound by a concrete call");
                 return null;
             };
         }
+        if (try self.refuseDepth(call.span)) return null;
         const info = self.facts.funcs[call.callee];
         const parameters = info.scheme.?.variables;
         for (info.expressions.items) |id| {
@@ -565,12 +569,15 @@ const Checker = struct {
                 try self.unsupported(call.span, "a Unit value used as data");
                 return null;
             }
+            if (try self.refuseDepth(call.span)) return null;
             if (self.solver.needsNestedOptional(self.facts.types[id], parameters, actual)) {
                 try self.unsupported(call.span, "an inferred nested or null optional type");
                 return null;
             }
         }
+        if (try self.refuseDepth(call.span)) return null;
         const instance = try self.addInstance(call.callee, actual);
+        if (try self.refuseDepth(call.span)) return null;
         return instance;
     }
 
@@ -860,6 +867,14 @@ const Checker = struct {
 
     fn err(self: *Checker, code: []const u8, message: []const u8, span: Span, label: []const u8) error{OutOfMemory}!void {
         try self.diags.add(.{ .code = code, .message = message, .span = span, .label = label });
+    }
+
+    fn refuseDepth(self: *Checker, span: Span) error{OutOfMemory}!bool {
+        if (!self.facts.table.depth_exceeded) return false;
+        self.facts.table.depth_exceeded = false;
+        self.depth_refused = true;
+        try self.unsupported(span, std.fmt.comptimePrint("a type nested deeper than {d} levels", .{types.max_type_depth}));
+        return true;
     }
 
     fn unsupported(self: *Checker, span: Span, what: []const u8) error{OutOfMemory}!void {
@@ -1289,6 +1304,12 @@ const Checker = struct {
     }
 
     fn resolveType(self: *Checker, t: *const ast.TypeExpr) error{OutOfMemory}!Type {
+        const result = try self.resolveTypeInner(t);
+        if (try self.refuseDepth(t.span)) return .poison;
+        return result;
+    }
+
+    fn resolveTypeInner(self: *Checker, t: *const ast.TypeExpr) error{OutOfMemory}!Type {
         const base = try self.resolveBaseType(t);
         if (!t.optional or base == .poison) return base;
         if (base == .unit) {
@@ -1420,6 +1441,7 @@ const Checker = struct {
                 return;
             },
         };
+        if (try self.refuseDepth(info.decl.body.span)) return;
         info.ret = scheme.result;
         if (scheme.variables.len != 0) info.scheme = scheme;
     }
@@ -1597,6 +1619,11 @@ const Checker = struct {
     }
 
     fn checkStmt(self: *Checker, stmt: *const ast.Stmt) error{OutOfMemory}!void {
+        try self.checkStmtInner(stmt);
+        _ = try self.refuseDepth(stmt.span);
+    }
+
+    fn checkStmtInner(self: *Checker, stmt: *const ast.Stmt) error{OutOfMemory}!void {
         switch (stmt.kind) {
             .expr => |e| {
                 const ty = try self.checkExpr(e);
@@ -2316,17 +2343,21 @@ const Checker = struct {
     /// Checks an operand whose parentheses its operator already judged.
     fn checkOperand(self: *Checker, e: *const ast.Expr) error{OutOfMemory}!Type {
         const raw = try self.exprType(e);
+        if (try self.refuseDepth(e.span)) return .poison;
         if (self.solver.needsUnitData(raw, &.{}, &.{}, false)) {
             self.facts.types[e.id] = .poison;
             try self.unsupported(e.span, "a Unit value used as data");
             return .poison;
         }
+        if (try self.refuseDepth(e.span)) return .poison;
         if (self.solver.needsNestedOptional(raw, &.{}, &.{})) {
             self.facts.types[e.id] = .poison;
             try self.unsupported(e.span, "an inferred nested or null optional type");
             return .poison;
         }
+        if (try self.refuseDepth(e.span)) return .poison;
         const ty = try self.solver.substitute(raw, &.{}, &.{});
+        if (try self.refuseDepth(e.span)) return .poison;
         if (self.facts.table.isOpen(ty)) std.debug.assert(self.facts.builtins[e.id] == .none);
         self.facts.types[e.id] = ty;
         if (self.ctx.func) |index| try self.facts.funcs[index].expressions.append(self.arena, e.id);
@@ -3887,9 +3918,12 @@ const Checker = struct {
             try self.err("check.arity", message, e.span, message);
             return info.ret;
         }
+        var poisoned = false;
         for (call.args, info.params) |arg, want| {
             try self.checkUintArgAs(arg, want);
+            if (self.facts.types[arg.id] == .poison) poisoned = true;
         }
+        if (poisoned and info.scheme != null and self.depth_refused) return .poison;
         return info.ret;
     }
 
@@ -3978,6 +4012,10 @@ const Checker = struct {
             try self.err("check.named-arg", message, at, message);
         }
         try self.facts.call_plans.put(self.arena, e.id, plan);
+        if (info.scheme != null and self.depth_refused) {
+            for (args) |arg| if (self.facts.types[arg.id] == .poison) return .poison;
+            for (named) |arg| if (self.facts.types[arg.value.id] == .poison) return .poison;
+        }
         return info.ret;
     }
 

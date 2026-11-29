@@ -47,23 +47,39 @@ pub const Solver = struct {
         return current;
     }
 
+    fn withinDepth(self: *const Solver, depth: usize) bool {
+        if (depth <= types.max_type_depth) return true;
+        self.table.depth_exceeded = true;
+        return false;
+    }
+
     pub fn occurs(self: *const Solver, variable: Type, t: Type) bool {
+        return self.occursAt(variable, t, 0);
+    }
+
+    fn occursAt(self: *const Solver, variable: Type, t: Type, depth: usize) bool {
+        if (!self.withinDepth(depth)) return false;
         const resolved = self.resolve(t);
         if (variable == resolved) return true;
         return switch (self.table.desc(resolved)) {
-            .list, .result, .optional => |inner| self.occurs(variable, inner),
-            .map => |m| self.occurs(variable, m.key) or self.occurs(variable, m.value),
+            .list, .result, .optional => |inner| self.occursAt(variable, inner, depth + 1),
+            .map => |m| self.occursAt(variable, m.key, depth + 1) or self.occursAt(variable, m.value, depth + 1),
             .record => |fields| for (fields) |field| {
-                if (self.occurs(variable, field.ty)) break true;
+                if (self.occursAt(variable, field.ty, depth + 1)) break true;
             } else false,
             .@"union" => |members| for (members) |member| {
-                if (self.occurs(variable, member)) break true;
+                if (self.occursAt(variable, member, depth + 1)) break true;
             } else false,
             else => false,
         };
     }
 
     pub fn unify(self: *Solver, left: Type, right: Type, span: Span) error{OutOfMemory}!Outcome {
+        return self.unifyAt(left, right, span, 0);
+    }
+
+    fn unifyAt(self: *Solver, left: Type, right: Type, span: Span, depth: usize) error{OutOfMemory}!Outcome {
+        if (!self.withinDepth(depth)) return .ok;
         const a = self.resolve(left);
         const b = self.resolve(right);
         if (a == b or a == .poison or b == .poison) return .ok;
@@ -73,19 +89,19 @@ pub const Solver = struct {
         if (bd == .variable) return self.bind(b, a, span);
         if (std.meta.activeTag(ad) == std.meta.activeTag(bd)) {
             switch (ad) {
-                .list => |inner| return self.unify(inner, bd.list, span),
-                .result => |inner| return self.unify(inner, bd.result, span),
-                .optional => |inner| return self.unify(inner, bd.optional, span),
+                .list => |inner| return self.unifyAt(inner, bd.list, span, depth + 1),
+                .result => |inner| return self.unifyAt(inner, bd.result, span, depth + 1),
+                .optional => |inner| return self.unifyAt(inner, bd.optional, span, depth + 1),
                 .map => |m| {
-                    const first = try self.unify(m.key, bd.map.key, span);
+                    const first = try self.unifyAt(m.key, bd.map.key, span, depth + 1);
                     if (first != .ok) return first;
-                    return self.unify(m.value, bd.map.value, span);
+                    return self.unifyAt(m.value, bd.map.value, span, depth + 1);
                 },
                 .record => |fields| {
                     if (fields.len == bd.record.len) {
                         for (fields, bd.record) |x, y| {
                             if (!std.mem.eql(u8, x.name, y.name)) return self.conflict(left, right, span);
-                            const result = try self.unify(x.ty, y.ty, span);
+                            const result = try self.unifyAt(x.ty, y.ty, span, depth + 1);
                             if (result != .ok) return result;
                         }
                         return .ok;
@@ -99,6 +115,7 @@ pub const Solver = struct {
 
     fn bind(self: *Solver, variable: Type, value: Type, span: Span) Outcome {
         if (self.occurs(variable, value)) return self.conflict(variable, value, span);
+        if (self.table.depth_exceeded) return .ok;
         const id = self.table.desc(variable).variable;
         self.variables.items[id].binding = value;
         self.variables.items[id].established = span;
@@ -113,18 +130,23 @@ pub const Solver = struct {
     }
 
     pub fn collect(self: *Solver, t: Type, variables: *std.ArrayList(Type)) error{OutOfMemory}!void {
+        return self.collectAt(t, variables, 0);
+    }
+
+    fn collectAt(self: *Solver, t: Type, variables: *std.ArrayList(Type), depth: usize) error{OutOfMemory}!void {
+        if (!self.withinDepth(depth)) return;
         const resolved = self.resolve(t);
         switch (self.table.desc(resolved)) {
             .variable => {
                 if (std.mem.indexOfScalar(Type, variables.items, resolved) == null) try variables.append(self.arena, resolved);
             },
-            .list, .result, .optional => |inner| try self.collect(inner, variables),
+            .list, .result, .optional => |inner| try self.collectAt(inner, variables, depth + 1),
             .map => |m| {
-                try self.collect(m.key, variables);
-                try self.collect(m.value, variables);
+                try self.collectAt(m.key, variables, depth + 1);
+                try self.collectAt(m.value, variables, depth + 1);
             },
-            .record => |fields| for (fields) |field| try self.collect(field.ty, variables),
-            .@"union" => |members| for (members) |member| try self.collect(member, variables),
+            .record => |fields| for (fields) |field| try self.collectAt(field.ty, variables, depth + 1),
+            .@"union" => |members| for (members) |member| try self.collectAt(member, variables, depth + 1),
             else => {},
         }
     }
@@ -153,37 +175,47 @@ pub const Solver = struct {
     }
 
     pub fn needsUnitData(self: *const Solver, t: Type, variables: []const Type, replacements: []const Type, value_position: bool) bool {
+        return self.needsUnitDataAt(t, variables, replacements, value_position, 0);
+    }
+
+    fn needsUnitDataAt(self: *const Solver, t: Type, variables: []const Type, replacements: []const Type, value_position: bool, depth: usize) bool {
+        if (!self.withinDepth(depth)) return false;
         const resolved = self.mapped(t, variables, replacements);
         if (resolved == .unit) return value_position;
         return switch (self.table.desc(resolved)) {
-            .list, .optional => |inner| self.needsUnitData(inner, variables, replacements, true),
-            .result => |inner| self.needsUnitData(inner, variables, replacements, false),
-            .map => |m| self.needsUnitData(m.key, variables, replacements, true) or self.needsUnitData(m.value, variables, replacements, true),
+            .list, .optional => |inner| self.needsUnitDataAt(inner, variables, replacements, true, depth + 1),
+            .result => |inner| self.needsUnitDataAt(inner, variables, replacements, false, depth + 1),
+            .map => |m| self.needsUnitDataAt(m.key, variables, replacements, true, depth + 1) or self.needsUnitDataAt(m.value, variables, replacements, true, depth + 1),
             .record => |fields| for (fields) |field| {
-                if (self.needsUnitData(field.ty, variables, replacements, true)) break true;
+                if (self.needsUnitDataAt(field.ty, variables, replacements, true, depth + 1)) break true;
             } else false,
             .@"union" => |members| for (members) |member| {
-                if (self.needsUnitData(member, variables, replacements, true)) break true;
+                if (self.needsUnitDataAt(member, variables, replacements, true, depth + 1)) break true;
             } else false,
             else => false,
         };
     }
 
     pub fn needsNestedOptional(self: *const Solver, t: Type, variables: []const Type, replacements: []const Type) bool {
+        return self.needsNestedOptionalAt(t, variables, replacements, 0);
+    }
+
+    fn needsNestedOptionalAt(self: *const Solver, t: Type, variables: []const Type, replacements: []const Type, depth: usize) bool {
+        if (!self.withinDepth(depth)) return false;
         const resolved = self.mapped(t, variables, replacements);
         return switch (self.table.desc(resolved)) {
             .optional => |inner| blk: {
                 const item = self.mapped(inner, variables, replacements);
                 if (self.table.isOpen(inner) and (item == .null or self.table.desc(item) == .optional)) break :blk true;
-                break :blk self.needsNestedOptional(item, variables, replacements);
+                break :blk self.needsNestedOptionalAt(item, variables, replacements, depth + 1);
             },
-            .list, .result => |inner| self.needsNestedOptional(inner, variables, replacements),
-            .map => |m| self.needsNestedOptional(m.key, variables, replacements) or self.needsNestedOptional(m.value, variables, replacements),
+            .list, .result => |inner| self.needsNestedOptionalAt(inner, variables, replacements, depth + 1),
+            .map => |m| self.needsNestedOptionalAt(m.key, variables, replacements, depth + 1) or self.needsNestedOptionalAt(m.value, variables, replacements, depth + 1),
             .record => |fields| for (fields) |field| {
-                if (self.needsNestedOptional(field.ty, variables, replacements)) break true;
+                if (self.needsNestedOptionalAt(field.ty, variables, replacements, depth + 1)) break true;
             } else false,
             .@"union" => |members| for (members) |member| {
-                if (self.needsNestedOptional(member, variables, replacements)) break true;
+                if (self.needsNestedOptionalAt(member, variables, replacements, depth + 1)) break true;
             } else false,
             else => false,
         };
@@ -195,17 +227,22 @@ pub const Solver = struct {
     }
 
     pub fn substitute(self: *Solver, t: Type, variables: []const Type, replacements: []const Type) error{OutOfMemory}!Type {
+        return self.substituteAt(t, variables, replacements, 0);
+    }
+
+    fn substituteAt(self: *Solver, t: Type, variables: []const Type, replacements: []const Type, depth: usize) error{OutOfMemory}!Type {
+        if (!self.withinDepth(depth)) return .poison;
         const resolved = self.resolve(t);
         for (variables, replacements) |variable, replacement| if (resolved == variable) return replacement;
         const desc = self.table.desc(resolved);
         return switch (desc) {
-            .list => |inner| try self.table.list(self.arena, try self.substitute(inner, variables, replacements)),
-            .result => |inner| try self.table.result(self.arena, try self.substitute(inner, variables, replacements)),
-            .optional => |inner| try self.table.optional(self.arena, try self.substitute(inner, variables, replacements)),
-            .map => |m| try self.table.map(self.arena, try self.substitute(m.key, variables, replacements), try self.substitute(m.value, variables, replacements)),
+            .list => |inner| try self.table.list(self.arena, try self.substituteAt(inner, variables, replacements, depth + 1)),
+            .result => |inner| try self.table.result(self.arena, try self.substituteAt(inner, variables, replacements, depth + 1)),
+            .optional => |inner| try self.table.optional(self.arena, try self.substituteAt(inner, variables, replacements, depth + 1)),
+            .map => |m| try self.table.map(self.arena, try self.substituteAt(m.key, variables, replacements, depth + 1), try self.substituteAt(m.value, variables, replacements, depth + 1)),
             .record => |fields| blk: {
                 const out = try self.arena.alloc(types.Field, fields.len);
-                for (fields, out) |field, *target| target.* = .{ .name = field.name, .ty = try self.substitute(field.ty, variables, replacements) };
+                for (fields, out) |field, *target| target.* = .{ .name = field.name, .ty = try self.substituteAt(field.ty, variables, replacements, depth + 1) };
                 break :blk (try self.table.record(self.arena, out)).?;
             },
             else => resolved,

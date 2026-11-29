@@ -72,15 +72,21 @@ const predefined = [_]Desc{ .scalar, .scalar, .scalar, .scalar, .scalar, .scalar
 /// slices inside them, comes from the arena passed to its methods; the
 /// table owns none of it and is never deinitialized. Types stay valid as
 /// long as that arena.
+pub const max_type_depth: usize = 256;
+
 const open_bit: u32 = 1 << 31;
 
 pub const Table = struct {
     descs: std.ArrayList(Desc) = .empty,
     open_descs: std.ArrayList(Desc) = .empty,
+    depths: std.ArrayList(u16) = .empty,
+    open_depths: std.ArrayList(u16) = .empty,
+    depth_exceeded: bool = false,
 
     pub fn init(arena: std.mem.Allocator) error{OutOfMemory}!Table {
         var table: Table = .{};
         try table.descs.appendSlice(arena, &predefined);
+        try table.depths.appendNTimes(arena, 0, predefined.len);
         return table;
     }
 
@@ -89,7 +95,42 @@ pub const Table = struct {
         return if (index & open_bit != 0) self.open_descs.items[index & ~open_bit] else self.descs.items[index];
     }
 
+    fn depthOf(self: Table, t: Type) usize {
+        const index = @intFromEnum(t);
+        return if (index & open_bit != 0) self.open_depths.items[index & ~open_bit] else self.depths.items[index];
+    }
+
     fn intern(self: *Table, arena: std.mem.Allocator, d: Desc) error{OutOfMemory}!Type {
+        var depth: usize = 0;
+        switch (d) {
+            .list, .result, .optional => |t| {
+                if (t == .poison) return .poison;
+                depth = self.depthOf(t) + 1;
+            },
+            .map => |m| {
+                if (m.key == .poison or m.value == .poison) return .poison;
+                depth = @max(self.depthOf(m.key), self.depthOf(m.value)) + 1;
+            },
+            .record => |fields| {
+                depth = 1;
+                for (fields) |f| {
+                    if (f.ty == .poison) return .poison;
+                    depth = @max(depth, self.depthOf(f.ty) + 1);
+                }
+            },
+            .@"union" => |members| {
+                depth = 1;
+                for (members) |t| {
+                    if (t == .poison) return .poison;
+                    depth = @max(depth, self.depthOf(t) + 1);
+                }
+            },
+            else => {},
+        }
+        if (depth > max_type_depth) {
+            self.depth_exceeded = true;
+            return .poison;
+        }
         const open = switch (d) {
             .variable => true,
             .list, .result, .optional => |t| self.isOpen(t),
@@ -109,6 +150,7 @@ pub const Table = struct {
             const index: u32 = @intCast(self.open_descs.items.len);
             std.debug.assert(index < open_bit);
             try self.open_descs.append(arena, d);
+            try self.open_depths.append(arena, @intCast(depth));
             return @enumFromInt(open_bit | index);
         }
         for (self.descs.items[predefined.len..], predefined.len..) |existing, i| {
@@ -117,6 +159,7 @@ pub const Table = struct {
         const index: u32 = @intCast(self.descs.items.len);
         std.debug.assert(index < open_bit);
         try self.descs.append(arena, d);
+        try self.depths.append(arena, @intCast(depth));
         return @enumFromInt(index);
     }
 
@@ -309,7 +352,10 @@ fn ViewFor(comptime Descriptor: type) type {
         if (t == u) return true;
         if (u == .any) return true;
         if (self.isUnion(t)) {
-            for (self.desc(t).@"union") |m| if (!self.within(m, u)) return false;
+            for (self.desc(t).@"union") |m| {
+                if (m == u) continue;
+                if (!self.isUnion(u) or std.mem.indexOfScalar(Type, self.desc(u).@"union", m) == null) return false;
+            }
             return true;
         }
         if (!self.isUnion(u)) return false;
@@ -341,65 +387,92 @@ fn ViewFor(comptime Descriptor: type) type {
 
     /// XSH's spelling of a type, as diagnostics show it.
     pub fn format(self: Self, w: *std.Io.Writer, t: Type) std.Io.Writer.Error!void {
-        switch (t) {
-            .unit => return w.writeAll("Unit"),
-            .int => return w.writeAll("Int"),
-            .bool => return w.writeAll("Bool"),
-            .str => return w.writeAll("Str"),
-            .null => return w.writeAll("Null"),
-            .poison => return w.writeAll("<error>"),
-            .bytes => return w.writeAll("Bytes"),
-            .path => return w.writeAll("Path"),
-            .sqlite_db => return w.writeAll("SqliteDb"),
-            .float => return w.writeAll("Float"),
-            .regex => return w.writeAll("Regex"),
-            .uint => return w.writeAll("UInt"),
-            .duration => return w.writeAll("Duration"),
-            .any => return w.writeAll("Any"),
-            _ => {},
+        const Part = union(enum) { ty: Type, text: []const u8, byte: u8 };
+        var nodes: usize = 1;
+        for ([_][]const Descriptor{ self.descs, self.open_descs }) |descs| {
+            for (descs) |desc_item| {
+                nodes = std.math.add(usize, nodes, 1) catch return error.WriteFailed;
+                const children = switch (asDesc(desc_item)) {
+                    .record => |fields| fields.len,
+                    .@"union" => |members| members.len,
+                    else => 0,
+                };
+                nodes = std.math.add(usize, nodes, children) catch return error.WriteFailed;
+            }
         }
-        switch (asDesc(self.desc(t))) {
-            .scalar => unreachable,
-            .variable => try w.writeAll("<type needs an annotation>"),
-            .enumeration => |e| try w.writeAll(e.name),
-            .result => |inner| {
-                try w.writeAll("Result[");
-                try self.format(w, inner);
-                try w.writeAll(", Error]");
-            },
-            .list => |inner| {
-                try w.writeAll("List[");
-                try self.format(w, inner);
-                try w.writeByte(']');
-            },
-            .map => |m| {
-                try w.writeAll("Map[");
-                try self.format(w, m.key);
-                try w.writeAll(", ");
-                try self.format(w, m.value);
-                try w.writeByte(']');
-            },
-            .optional => |inner| {
-                try self.format(w, inner);
-                try w.writeByte('?');
-            },
-            .record => |fields| {
-                try w.writeByte('{');
-                for (fields, 0..) |f, i| {
-                    if (i != 0) try w.writeAll(", ");
-                    try w.print("{s}: ", .{f.name});
-                    try self.format(w, f.ty);
-                }
-                try w.writeByte('}');
-            },
-            .@"union" => |members| {
-                try w.writeAll("Union[");
-                for (members, 0..) |m, i| {
-                    if (i != 0) try w.writeAll(", ");
-                    try self.format(w, m);
-                }
-                try w.writeByte(']');
-            },
+        const limit = std.math.mul(usize, nodes, 4) catch return error.WriteFailed;
+        const allocator = std.heap.page_allocator;
+        var pending: std.ArrayList(Part) = .empty;
+        defer pending.deinit(allocator);
+        pending.append(allocator, .{ .ty = t }) catch return error.WriteFailed;
+        while (pending.items.len != 0) {
+            if (pending.items.len > limit) return error.WriteFailed;
+            const part = pending.pop().?;
+            switch (part) {
+                .text => |text| try w.writeAll(text),
+                .byte => |byte| try w.writeByte(byte),
+                .ty => |ty| {
+                    const scalar: ?[]const u8 = switch (ty) {
+                        .unit => "Unit", .int => "Int", .bool => "Bool", .str => "Str",
+                        .null => "Null", .poison => "<error>", .bytes => "Bytes",
+                        .path => "Path", .sqlite_db => "SqliteDb", .float => "Float",
+                        .regex => "Regex", .uint => "UInt", .duration => "Duration",
+                        .any => "Any", _ => null,
+                    };
+                    if (scalar) |name_text| {
+                        try w.writeAll(name_text);
+                        continue;
+                    }
+                    switch (asDesc(self.desc(ty))) {
+                        .scalar => unreachable,
+                        .variable => try w.writeAll("<type needs an annotation>"),
+                        .enumeration => |e| try w.writeAll(e.name),
+                        .result => |inner| {
+                            try w.writeAll("Result[");
+                            pending.append(allocator, .{ .text = ", Error]" }) catch return error.WriteFailed;
+                            pending.append(allocator, .{ .ty = inner }) catch return error.WriteFailed;
+                        },
+                        .list => |inner| {
+                            try w.writeAll("List[");
+                            pending.append(allocator, .{ .byte = ']' }) catch return error.WriteFailed;
+                            pending.append(allocator, .{ .ty = inner }) catch return error.WriteFailed;
+                        },
+                        .map => |m| {
+                            try w.writeAll("Map[");
+                            pending.append(allocator, .{ .byte = ']' }) catch return error.WriteFailed;
+                            pending.append(allocator, .{ .ty = m.value }) catch return error.WriteFailed;
+                            pending.append(allocator, .{ .text = ", " }) catch return error.WriteFailed;
+                            pending.append(allocator, .{ .ty = m.key }) catch return error.WriteFailed;
+                        },
+                        .optional => |inner| {
+                            pending.append(allocator, .{ .byte = '?' }) catch return error.WriteFailed;
+                            pending.append(allocator, .{ .ty = inner }) catch return error.WriteFailed;
+                        },
+                        .record => |fields| {
+                            try w.writeByte('{');
+                            pending.append(allocator, .{ .byte = '}' }) catch return error.WriteFailed;
+                            var i = fields.len;
+                            while (i > 0) {
+                                i -= 1;
+                                pending.append(allocator, .{ .ty = fields[i].ty }) catch return error.WriteFailed;
+                                pending.append(allocator, .{ .text = ": " }) catch return error.WriteFailed;
+                                pending.append(allocator, .{ .text = fields[i].name }) catch return error.WriteFailed;
+                                if (i != 0) pending.append(allocator, .{ .text = ", " }) catch return error.WriteFailed;
+                            }
+                        },
+                        .@"union" => |members| {
+                            try w.writeAll("Union[");
+                            pending.append(allocator, .{ .byte = ']' }) catch return error.WriteFailed;
+                            var i = members.len;
+                            while (i > 0) {
+                                i -= 1;
+                                pending.append(allocator, .{ .ty = members[i] }) catch return error.WriteFailed;
+                                if (i != 0) pending.append(allocator, .{ .text = ", " }) catch return error.WriteFailed;
+                            }
+                        },
+                    }
+                },
+            }
         }
     }
 
