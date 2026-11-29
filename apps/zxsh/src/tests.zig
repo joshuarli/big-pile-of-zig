@@ -1232,3 +1232,35 @@ test "nested script byte output retains its bytes type" {
     , root, .fromSeconds(60));
     try testing.expect(outcomes[0] == .passed);
 }
+
+
+test "a value branch paired with an early return is named as unsupported" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source = "pure branch(flag: Bool) -> Int { if flag { return 8 } else { 9 } }\n";
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+            try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, "a value branch paired with an early return") != null);
+        },
+    }
+}
+
+test "inferred returns refuse forward calls and recursion by name" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const cases = [_]struct { source: []const u8, refusal: []const u8 }{
+        .{ .source = "let _ = later()\npure later() { 1 }\n", .refusal = "a call before an inferred return declaration" },
+        .{ .source = "pure again() { again() }\n", .refusal = "recursion with an inferred return" },
+    };
+    for (cases) |case| {
+        switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", case.source, .run)) {
+            .program => return error.TestUnexpectedResult,
+            .rejected => |r| {
+                try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+                try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, case.refusal) != null);
+            },
+        }
+    }
+}

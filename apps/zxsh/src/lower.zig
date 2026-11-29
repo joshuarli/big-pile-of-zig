@@ -368,6 +368,7 @@ const Lowerer = struct {
                 break;
             }
             try self.stmt(s);
+            if (statementReturns(s)) break;
         } else {
             if (ret == .unit) {
                 try self.emit(.{ .op = .ret, .a = ir.none });
@@ -1426,16 +1427,25 @@ const Lowerer = struct {
         const branch = self.here();
         try self.emit(.{ .op = .branch, .a = cond });
         self.body.items[branch].b = self.here();
-        try self.copyInto(dst, try self.blockValue(i.then));
-        const skip = self.here();
-        try self.emit(.{ .op = .jump });
-        self.body.items[branch].c = self.here();
-        const otherwise = switch (i.otherwise.?) {
-            .block => |b| try self.blockValue(b),
-            .@"if" => |nested| try self.ifValue(nested),
+        const skip = if (blockReturns(i.then)) blk: {
+            try self.block(i.then);
+            break :blk null;
+        } else blk: {
+            try self.copyInto(dst, try self.blockValue(i.then));
+            const at = self.here();
+            try self.emit(.{ .op = .jump });
+            break :blk at;
         };
-        try self.copyInto(dst, otherwise);
-        self.patchTarget(skip, self.here());
+        self.body.items[branch].c = self.here();
+        switch (i.otherwise.?) {
+            .block => |b| if (blockReturns(b)) {
+                try self.block(b);
+            } else {
+                try self.copyInto(dst, try self.blockValue(b));
+            },
+            .@"if" => |nested| try self.copyInto(dst, try self.ifValue(nested)),
+        }
+        if (skip) |at| self.patchTarget(at, self.here());
         return dst;
     }
 

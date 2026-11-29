@@ -718,7 +718,7 @@ tests/xsh/full-inference-record-constructors.xsh	6	test: `error` declarations	te
 tests/xsh/full-inference-record-erasure.xsh	1	an empty `{}`
 tests/xsh/full-inference-record-get.xsh	2	`test.expect` with Path arguments	`test.temp_dir` with named arguments
 tests/xsh/full-inference-recursive-components.xsh	1	this method
-tests/xsh/full-inference-relational-constraints.xsh	6	test: `if let`	test: `when` clauses	test: a parameter without a type	test: an inferred return type	test: binding a `Unit` value	test: field access on an optional value
+tests/xsh/full-inference-relational-constraints.xsh	4	test: `if let`	test: `when` clauses	test: a parameter without a type	test: field access on an optional value
 tests/xsh/full-inference-result-storage.xsh	2	test: `error` declarations	test: a parameter without a type
 tests/xsh/full-inference-row-flow.xsh	1	test: a parameter without a type
 tests/xsh/full-inference-safety.xsh	12	test: `?` on this expression	test: `collect`	test: `env.get`	test: `error` declarations	test: `match`	test: `stream`	test: `try`	test: a function used as a value	test: a parameter without a type	test: callable types	test: calling a local value	test: this `$name.` form
@@ -903,7 +903,7 @@ tests/xsh/stage-list-stream-parity.xsh	2	`stream`	the `|>` operator
 tests/xsh/statement-frame-oracles.xsh	3	`test.run_xsht_trace`	`test.temp_dir` with named arguments	`test.temp_file` with named arguments
 tests/xsh/statement-propagation.xsh	4	`run`	`when` clauses	an empty `{}`	slicing
 tests/xsh/statement-route-oracles.xsh	9	test: `defer`	test: `if let`	test: `loop`	test: `match`	test: `retry`	test: `stream`	test: assignment to this target	test: this `for` binding	test: this command argument
-tests/xsh/statement-value-contracts.xsh	19	test: ERR check.display-conversion	test: ERR check.ignored-result	test: ERR check.redundant-parens	test: ERR check.result-fallback	test: ERR check.type-mismatch	test: `?` on this expression	test: `Ok`	test: `defer`	test: `error` declarations	test: `retry`	test: `run`	test: `stream`	test: `time.now`	test: `try`	test: an inferred return type	test: binding a `Unit` value	test: the `|>` operator	test: this `is` pattern	test: this record or map literal
+tests/xsh/statement-value-contracts.xsh	17	test: ERR check.redundant-parens	test: ERR check.type-mismatch	test: `?` on this expression	test: `Ok`	test: `defer`	test: `error` declarations	test: `retry`	test: `run`	test: `stream`	test: `time.now`	test: `try`	test: a value branch paired with an early return	test: an inferred return type	test: binding a `Unit` value	test: the `|>` operator	test: this `is` pattern	test: this record or map literal
 tests/xsh/stdlib/archive.xsh	8	`cd`	`match`	`run`	comprehensions	interpolation width specs	slicing	the `|>` operator	this `is` pattern
 tests/xsh/stdlib/args.xsh	1	`match`
 tests/xsh/stdlib/argument_label.xsh	2	`run`	argument spreads
