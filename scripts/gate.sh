@@ -42,7 +42,7 @@ case "$milestone" in
     Z0)
         # The product is zxsh itself, built from its exported closure.
         consumers="zxsh"
-        packages="process zio zxsh"
+        packages="process sqlite sqlite3 zio zxsh"
         ;;
 esac
 
@@ -177,7 +177,7 @@ if [ "$milestone" = M4 ]; then
     set -- "$@" tests/peers/ssh
 fi
 if [ "$milestone" = Z0 ]; then
-    set -- "$@" apps
+    set -- "$@" apps vendor/sqlite3
 fi
 if ! run_child git -C "$repo" archive --format=tar -o "$snapshot_archive" HEAD -- "$@"; then
     echo "gate: git archive failed" >&2
