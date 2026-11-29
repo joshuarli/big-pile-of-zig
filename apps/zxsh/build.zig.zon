@@ -5,6 +5,7 @@
     .minimum_zig_version = "0.17.1",
     .dependencies = .{
         .process = .{ .path = "../../libs/process" },
+        .sqlite = .{ .path = "../../libs/sqlite" },
         .zio = .{ .path = "../../vendor/zio" },
     },
     .paths = .{ "build.zig", "build.zig.zon", "src" },

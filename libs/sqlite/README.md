@@ -17,7 +17,8 @@ package's contract.
   statement it fails with `error.StatementsOutstanding` and the connection
   stays open and usable.
 - `prepare` compiles exactly one statement and returns a caller-owned
-  `Statement`; a second statement in the text is `error.MultipleStatements`
+  `Statement`; whitespace, semicolons and comments may follow it, while other
+  trailing text is `error.MultipleStatements`
   and whitespace alone is `error.EmptyStatement`. `exec` runs one
   parameterless statement to completion. Nothing is cached.
 - Values are `null`, `integer: i64`, `real: f64`, length-delimited `text`

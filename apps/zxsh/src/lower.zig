@@ -872,6 +872,12 @@ const Lowerer = struct {
             },
             .index => |x| {
                 const target = try self.expr(x.target);
+                if (self.facts.table.view().isRecord(self.slots.items[target])) {
+                    const index = self.facts.table.view().field(self.slots.items[target], x.index.kind.string).?;
+                    const dst = try self.temp(self.typeOf(e));
+                    try self.emit(.{ .op = .field_get, .a = dst, .b = target, .c = index });
+                    return dst;
+                }
                 const index = try self.expr(x.index);
                 const dst = try self.temp(self.typeOf(e));
                 try self.emit(.{ .op = .list_index, .a = dst, .b = target, .c = index, .span = try self.span(e.span) });

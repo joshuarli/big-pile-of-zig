@@ -1,6 +1,7 @@
 # Z1 paired-runner selection. Columns: case id, source, JSON argv.
 # xsh:PATH is read unchanged from the compatibility target in compat/pins.json;
 # local:PATH is under apps/zxsh/parity/. Every case must match Rust XSH.
+local/bpoz118-record-index	local:cases/bpoz118-record-index.xsh	[]
 xsh/bench/codemode/contexts/checks/candidate/bare-print	xsh:bench/codemode/contexts/checks/candidate/bare-print.xsh	[]
 xsh/bench/codemode/contexts/checks/candidate/implicit-conversion	xsh:bench/codemode/contexts/checks/candidate/implicit-conversion.xsh	[]
 xsh/bench/codemode/contexts/checks/candidate/inline-record	xsh:bench/codemode/contexts/checks/candidate/inline-record.xsh	[]

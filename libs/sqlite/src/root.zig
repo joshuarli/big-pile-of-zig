@@ -278,8 +278,7 @@ pub const Connection = struct {
         if (rc != c.OK) return self.failure(rc);
         const stmt = handle orelse return error.EmptyStatement;
         const consumed = if (tail) |end| @intFromPtr(end) - @intFromPtr(sql.ptr) else sql.len;
-        const rest = std.mem.trim(u8, sql[consumed..], " \t\r\n;");
-        if (rest.len != 0) {
+        if (!trailingSqlIsEmpty(sql[consumed..])) {
             _ = c.sqlite3_finalize(stmt);
             return error.MultipleStatements;
         }
@@ -349,6 +348,20 @@ pub const Connection = struct {
         return mapCode(self.diagnostic.code, self.watch);
     }
 };
+
+fn trailingSqlIsEmpty(sql: []const u8) bool {
+    var i: usize = 0;
+    while (i < sql.len) {
+        if (std.mem.indexOfScalar(u8, " \t\r\n;\x0b\x0c", sql[i]) != null) {
+            i += 1;
+        } else if (std.mem.startsWith(u8, sql[i..], "--")) {
+            i = if (std.mem.indexOfScalarPos(u8, sql, i + 2, '\n')) |end| end + 1 else sql.len;
+        } else if (std.mem.startsWith(u8, sql[i..], "/*")) {
+            i = if (std.mem.indexOfPos(u8, sql, i + 2, "*/")) |end| end + 2 else sql.len;
+        } else return false;
+    }
+    return true;
+}
 
 fn narrowPrepare(err: PrepareError) OpenError {
     return switch (err) {

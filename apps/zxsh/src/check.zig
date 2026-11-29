@@ -1924,6 +1924,15 @@ const Checker = struct {
             .index => |x| {
                 try self.redundantParens(x.target, .unary);
                 const target = try self.checkOperand(x.target);
+                if (target != .poison and self.facts.table.view().isRecord(target)) {
+                    try self.mismatch(x.index.span, .str, try self.checkExpr(x.index));
+                    if (x.index.kind == .string) {
+                        const view = self.facts.table.view();
+                        if (view.field(target, x.index.kind.string)) |index| return view.desc(target).record[index].ty;
+                    }
+                    try self.unsupported(e.span, "dynamic record indexing");
+                    return .poison;
+                }
                 if (target != .poison and self.facts.table.view().isOptional(target)) {
                     const inner = try self.facts.table.name(self.diags.arena, self.facts.table.view().present(target));
                     const message = try self.diags.fmt("indexing needs a present value, found {s}?", .{inner});

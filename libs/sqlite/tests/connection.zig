@@ -177,6 +177,9 @@ test "Bun: whitespace-only, multiple and malformed statements fail with diagnost
     try testing.expectError(error.MultipleStatements, db.prepare("SELECT 1; SELECT 2"));
     var trailing = try db.prepare("SELECT 1;  \n");
     trailing.finalize();
+    var comments = try db.prepare("SELECT 1; -- comment\n /* comment */ \n");
+    comments.finalize();
+    try testing.expectError(error.MultipleStatements, db.prepare("SELECT 1; /* comment */ SELECT 2"));
     try testing.expectError(error.Sql, db.prepare("SELEC 1"));
     try testing.expect(std.mem.indexOf(u8, db.diagnostic.message(), "syntax error") != null);
     try testing.expectError(error.Sql, db.prepare("SELECT \"no such column\""));
