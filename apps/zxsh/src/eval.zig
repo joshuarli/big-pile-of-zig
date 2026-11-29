@@ -142,6 +142,7 @@ const Slot = union(enum) {
     int: i64,
     boolean: bool,
     str: Str,
+    path: Str,
     list: *ListObj,
     record: *RecordObj,
 };
@@ -163,6 +164,7 @@ const Failure = union(enum) {
     arithmetic: struct { kind: enum { division_by_zero, overflow }, span: u32 },
     exit_status: struct { code: []const u8, span: u32 },
     type_error: struct { message: u32, span: u32 },
+    nul_path: struct { span: u32 },
     assertion: struct { info: u32, span: u32 },
     command: struct { kind: Command, argv: []const []const u8, span: u32 },
     stack_overflow: struct { span: u32, callee: u32 },
@@ -269,7 +271,7 @@ const Machine = struct {
     /// `v` with one more reference, for a second slot to hold.
     fn share(v: Slot) Slot {
         switch (v) {
-            .str => |text| if (text.obj) |o| {
+            .str, .path => |text| if (text.obj) |o| {
                 o.refs += 1;
             },
             .list => |l| l.refs += 1,
@@ -281,7 +283,7 @@ const Machine = struct {
 
     fn release(self: *Machine, v: Slot) void {
         switch (v) {
-            .str => |text| if (text.obj) |o| {
+            .str, .path => |text| if (text.obj) |o| {
                 o.refs -= 1;
                 if (o.refs == 0) {
                     self.heap.free(o.bytes);
@@ -321,6 +323,11 @@ const Machine = struct {
         const obj = try self.heap.create(StrObj);
         obj.* = .{ .refs = 1, .bytes = bytes };
         return .{ .str = .{ .bytes = bytes, .obj = obj } };
+    }
+
+    fn ownPath(self: *Machine, bytes: []u8) Error!Slot {
+        const value = try self.ownStr(bytes);
+        return .{ .path = value.str };
     }
 
     /// A new list holding one more reference to each of `parts`' items, in
@@ -420,8 +427,15 @@ const Machine = struct {
             const context = view.desc(self.p.slot_types[f.slots.start]).record;
             const r = try self.heap.create(RecordObj);
             errdefer self.heap.destroy(r);
-            r.* = .{ .refs = 1, .names = context, .values = try self.heap.alloc(Slot, 1) };
-            r.values[0] = .{ .str = .{ .bytes = name, .obj = null } };
+            r.* = .{ .refs = 1, .names = context, .values = try self.heap.alloc(Slot, context.len) };
+            for (context, r.values) |field, *value| {
+                value.* = if (std.mem.eql(u8, field.name, "file"))
+                    .{ .path = .{ .bytes = self.host.source.path, .obj = null } }
+                else if (std.mem.eql(u8, field.name, "temp_root"))
+                    .{ .path = .{ .bytes = if (self.host.scripts) |scripts| scripts.temp_root else "", .obj = null } }
+                else
+                    .{ .str = .{ .bytes = name, .obj = null } };
+            }
             self.stack.items[self.frames.items[0].base] = .{ .record = r };
         }
         _ = try self.loop();
@@ -438,7 +452,70 @@ const Machine = struct {
             const s = self.slotsOf(frame.*);
             switch (inst.op) {
                 .const_int => s[inst.a] = .{ .int = self.p.ints[inst.b] },
-                .const_str => self.store(&s[inst.a], .{ .str = .{ .bytes = self.p.strings[inst.b], .obj = null } }),
+                .const_str => {
+                    const text: Str = .{ .bytes = self.p.strings[inst.b], .obj = null };
+                    const slot_type = self.p.slot_types[f.slots.start + inst.a];
+                    self.store(&s[inst.a], if (slot_type == .path) .{ .path = text } else .{ .str = text });
+                },
+                .path_interpolate => {
+                    var bytes: std.ArrayList(u8) = .empty;
+                    defer bytes.deinit(self.heap);
+                    for (self.operands(inst.b)) |arg| {
+                        const fragment = switch (s[arg]) {
+                            .str => |value| value.bytes,
+                            .path => |value| value.bytes,
+                            else => unreachable,
+                        };
+                        try bytes.appendSlice(self.heap, fragment);
+                    }
+                    if (std.mem.indexOfScalar(u8, bytes.items, 0) != null) return self.fail(.{ .nul_path = .{ .span = inst.span } });
+                    self.store(&s[inst.a], try self.ownPath(try bytes.toOwnedSlice(self.heap)));
+                },
+                .path_parent => {
+                    const parent = pathParent(s[inst.b].path.bytes);
+                    self.store(&s[inst.a], try self.ownPath(try self.heap.dupe(u8, parent)));
+                },
+                .path_normalize => {
+                    const normalized = try normalizePath(self.heap, s[inst.b].path.bytes);
+                    self.store(&s[inst.a], try self.ownPath(normalized));
+                },
+                .path_name => {
+                    const name = pathName(s[inst.b].path.bytes);
+                    self.store(&s[inst.a], try self.ownStr(try self.heap.dupe(u8, name)));
+                },
+                .path_read_text => {
+                    const data = std.Io.Dir.cwd().readFileAlloc(self.host.io, s[inst.b].path.bytes, self.heap, .unlimited) catch |err| switch (err) {
+                        error.OutOfMemory => return error.OutOfMemory,
+                        else => return self.propagate("fs-read", @errorName(err), inst.span),
+                    };
+                    if (!std.unicode.utf8ValidateSlice(data)) {
+                        self.heap.free(data);
+                        return self.propagate("fs-read", "file is not valid UTF-8", inst.span);
+                    }
+                    self.store(&s[inst.a], try self.ownStr(data));
+                },
+                .path_exists => {
+                    const exists = if (std.Io.Dir.cwd().statFile(self.host.io, s[inst.b].path.bytes, .{})) |_| true else |err| switch (err) {
+                        error.FileNotFound, error.NotDir => false,
+                        else => return self.propagate("fs-exists", @errorName(err), inst.span),
+                    };
+                    s[inst.a] = .{ .boolean = exists };
+                },
+                .path_write => {
+                    const path = s[inst.b].path.bytes;
+                    const data = s[inst.c].str.bytes;
+                    if (inst.a == 0) {
+                        std.Io.Dir.cwd().writeFile(self.host.io, .{ .sub_path = path, .data = data }) catch |err| return self.propagate("fs-write", @errorName(err), inst.span);
+                    } else {
+                        var file = std.Io.Dir.cwd().createFileAtomic(self.host.io, path, .{ .replace = true }) catch |err| return self.propagate("fs-write", @errorName(err), inst.span);
+                        defer file.deinit(self.host.io);
+                        file.file.writeStreamingAll(self.host.io, data) catch |err| return self.propagate("fs-write", @errorName(err), inst.span);
+                        file.replace(self.host.io) catch |err| return self.propagate("fs-write", @errorName(err), inst.span);
+                    }
+                },
+                .path_mkdir => {
+                    std.Io.Dir.cwd().createDirPath(self.host.io, s[inst.b].path.bytes) catch |err| return self.propagate("fs-mkdir", @errorName(err), inst.span);
+                },
                 .const_bool => s[inst.a] = .{ .boolean = inst.b == 1 },
                 .copy => {
                     self.store(&s[inst.a], share(s[inst.b]));
@@ -499,6 +576,10 @@ const Machine = struct {
                         .int => |v| try self.ownStr(try std.fmt.allocPrint(self.heap, "{d}", .{v})),
                         .boolean => |v| .{ .str = .{ .bytes = if (v) "true" else "false", .obj = null } },
                         .str => share(s[inst.b]),
+                        .path => |value| blk: {
+                            const shared = share(.{ .path = value });
+                            break :blk .{ .str = shared.path };
+                        },
                         .none, .list, .record => unreachable,
                     };
                     self.store(&s[inst.a], shown);
@@ -642,6 +723,7 @@ const Machine = struct {
             .int => v == .int,
             .bool => v == .boolean,
             .str, .bytes => v == .str,
+            .path => v == .path,
             .null => v == .none,
             .unit, .poison => false,
             _ => switch (view.desc(t)) {
@@ -849,6 +931,12 @@ const Machine = struct {
                 try w.print("err: type-error: {s}\n", .{message});
                 span = t.span;
             },
+            .nul_path => |p| {
+                const message = "paths cannot contain NUL bytes";
+                try diag.render(w, source, .{ .code = "runtime.error", .message = message, .span = self.p.spans[p.span], .label = "" });
+                try w.print("err: nul-path: {s}\n", .{message});
+                span = p.span;
+            },
             .stack_overflow => |o| {
                 var text: std.Io.Writer.Allocating = .init(self.arena);
                 try text.writer.print("more than {d} calls are open; the innermost are ", .{max_call_depth});
@@ -1009,6 +1097,10 @@ fn writeDebug(w: *std.Io.Writer, v: Slot) std.Io.Writer.Error!void {
         .none => try w.writeAll("null"),
         .int => |n| try w.print("{d}", .{n}),
         .boolean => |b| try w.writeAll(if (b) "true" else "false"),
+        .path => |text| {
+            try w.writeByte('p');
+            try writeDebug(w, .{ .str = text });
+        },
         .str => |text| {
             try w.writeByte('"');
             for (text.bytes) |c| switch (c) {
@@ -1041,8 +1133,68 @@ fn writeDebug(w: *std.Io.Writer, v: Slot) std.Io.Writer.Error!void {
     }
 }
 
-/// Structural equality; `null` equals only `null`. Values compared by `==`
-/// have one static type, so their tags agree unless one side is `null`.
+fn pathName(path: []const u8) []const u8 {
+    const end = pathComponentEnd(path, path.len);
+    var start = end;
+    while (start > 0 and path[start - 1] != '/') start -= 1;
+    const name = path[start..end];
+    return if (std.mem.eql(u8, name, ".") or std.mem.eql(u8, name, "..")) "" else name;
+}
+
+fn pathComponentEnd(path: []const u8, initial_end: usize) usize {
+    var end = initial_end;
+    while (true) {
+        while (end > 0 and path[end - 1] == '/') end -= 1;
+        var start = end;
+        while (start > 0 and path[start - 1] != '/') start -= 1;
+        if (std.mem.eql(u8, path[start..end], ".")) {
+            end = start;
+            continue;
+        }
+        return end;
+    }
+}
+
+fn pathParent(path: []const u8) []const u8 {
+    var end = pathComponentEnd(path, path.len);
+    while (end > 0 and path[end - 1] != '/') end -= 1;
+    while (end > 0) {
+        while (end > 0 and path[end - 1] == '/') end -= 1;
+        if (end == 0) break;
+        const component_end = end;
+        while (end > 0 and path[end - 1] != '/') end -= 1;
+        if (!std.mem.eql(u8, path[end..component_end], ".")) return path[0..component_end];
+    }
+    return if (path.len > 0 and path[0] == '/') "/" else ".";
+}
+
+fn normalizePath(allocator: std.mem.Allocator, path: []const u8) error{OutOfMemory}![]u8 {
+    var parts: std.ArrayList([]const u8) = .empty;
+    defer parts.deinit(allocator);
+    const absolute = path.len > 0 and path[0] == '/';
+    var iter = std.mem.tokenizeScalar(u8, path, '/');
+    while (iter.next()) |part| {
+        if (std.mem.eql(u8, part, ".")) continue;
+        if (std.mem.eql(u8, part, "..")) {
+            if (parts.items.len > 0 and !std.mem.eql(u8, parts.items[parts.items.len - 1], "..")) {
+                _ = parts.pop();
+                continue;
+            }
+            if (absolute) continue;
+        }
+        try parts.append(allocator, part);
+    }
+    var result: std.ArrayList(u8) = .empty;
+    errdefer result.deinit(allocator);
+    if (absolute) try result.append(allocator, '/');
+    for (parts.items, 0..) |part, i| {
+        if (i > 0) try result.append(allocator, '/');
+        try result.appendSlice(allocator, part);
+    }
+    if (result.items.len == 0) try result.append(allocator, '.');
+    return result.toOwnedSlice(allocator);
+}
+
 fn valuesEqual(a: Slot, b: Slot) bool {
     if (std.meta.activeTag(a) != std.meta.activeTag(b)) return false;
     return switch (a) {
@@ -1050,6 +1202,7 @@ fn valuesEqual(a: Slot, b: Slot) bool {
         .int => |v| v == b.int,
         .boolean => |v| v == b.boolean,
         .str => |v| std.mem.eql(u8, v.bytes, b.str.bytes),
+        .path => |v| std.mem.eql(u8, v.bytes, b.path.bytes),
         .list => |l| l == b.list or (l.items.items.len == b.list.items.items.len and for (l.items.items, b.list.items.items) |x, y| {
             if (!valuesEqual(x, y)) break false;
         } else true),

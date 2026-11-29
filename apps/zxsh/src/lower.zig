@@ -277,6 +277,12 @@ const Lowerer = struct {
         return slot;
     }
 
+    fn constPath(self: *Lowerer, bytes: []const u8) Error!u32 {
+        const slot = try self.temp(.path);
+        try self.emit(.{ .op = .const_str, .a = slot, .b = try self.string(bytes) });
+        return slot;
+    }
+
     fn typeOf(self: *Lowerer, e: *const ast.Expr) ir.Type {
         return irType(self.facts.types[e.id]);
     }
@@ -309,6 +315,7 @@ const Lowerer = struct {
                     break :blk slot;
                 },
                 .str => |v| self.constStr(v),
+                .path => |v| self.constPath(v),
             },
         }
     }
@@ -541,7 +548,8 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .const_int, .a = slot, .b = @intCast(self.ints.items.len - 1) });
                 return slot;
             },
-            .string => |bytes| return self.constStr(bytes),
+            .string => |bytes| return if (self.typeOf(e) == .path) self.constPath(bytes) else self.constStr(bytes),
+            .path => |bytes| return self.constPath(bytes),
             .bytes => |bytes| {
                 const slot = try self.temp(.bytes);
                 try self.emit(.{ .op = .const_str, .a = slot, .b = try self.string(bytes) });
@@ -566,6 +574,19 @@ const Lowerer = struct {
                     } else piece;
                 }
                 return result orelse self.constStr("");
+            },
+            .fpath => |parts| {
+                var operands: std.ArrayList(u32) = .empty;
+                for (parts) |part| {
+                    const value = switch (part) {
+                        .text => |t| try self.constStr(t),
+                        .expr => |inner| if (self.typeOf(inner) == .path) try self.expr(inner) else try self.displayed(inner),
+                    };
+                    try operands.append(self.arena, value);
+                }
+                const dst = try self.temp(.path);
+                try self.emit(.{ .op = .path_interpolate, .a = dst, .b = try self.list(operands.items), .span = try self.span(e.span) });
+                return dst;
             },
             .name => {
                 const ref = self.facts.refs[e.id];
@@ -612,6 +633,12 @@ const Lowerer = struct {
             .binary => |b| return self.binary(e, b),
             .call => |call| {
                 if (self.facts.builtins[e.id] == .construct) return self.construct(e, call.args, call.named);
+                if (self.facts.builtins[e.id] == .path_construct) {
+                    const input = try self.expr(call.args[0]);
+                    const dst = try self.temp(.path);
+                    try self.emit(.{ .op = .path_interpolate, .a = dst, .b = try self.list(&.{input}), .span = try self.span(e.span) });
+                    return dst;
+                }
                 return self.callFunc(e, call.args, call.named);
             },
             .index => |x| {
@@ -663,9 +690,31 @@ const Lowerer = struct {
                 if (self.facts.builtins[e.id] == .test_skip or self.facts.builtins[e.id] == .test_fail) return self.testStop(e, m);
                 if (self.facts.builtins[e.id] == .module_call) return self.callFunc(e, m.args, m.named);
                 if (self.facts.builtins[e.id] == .construct) return self.construct(e, m.args, m.named);
-                // Only `len` is a method outside `?`; the checker refused
-                // every other form.
                 const receiver = try self.expr(m.receiver);
+                if (self.facts.builtins[e.id] == .path_mkdir) {
+                    try self.emit(.{ .op = .path_mkdir, .b = receiver, .span = try self.spanPair(e.span, e.span) });
+                    return ir.none;
+                }
+                if (self.facts.builtins[e.id] == .path_write or self.facts.builtins[e.id] == .path_write_atomic) {
+                    const data = try self.expr(m.args[0]);
+                    try self.emit(.{ .op = .path_write, .a = @intFromBool(self.facts.builtins[e.id] == .path_write_atomic), .b = receiver, .c = data, .span = try self.spanPair(e.span, e.span) });
+                    return ir.none;
+                }
+                if (self.facts.builtins[e.id] == .path_display) {
+                    const dst = try self.temp(.str);
+                    try self.emit(.{ .op = .display, .a = dst, .b = receiver });
+                    return dst;
+                }
+                if (self.facts.builtins[e.id] == .path_parent or self.facts.builtins[e.id] == .path_normalize) {
+                    const dst = try self.temp(.path);
+                    try self.emit(.{ .op = if (self.facts.builtins[e.id] == .path_parent) .path_parent else .path_normalize, .a = dst, .b = receiver });
+                    return dst;
+                }
+                if (self.facts.builtins[e.id] == .path_name) {
+                    const dst = try self.temp(.str);
+                    try self.emit(.{ .op = .path_name, .a = dst, .b = receiver });
+                    return dst;
+                }
                 const dst = try self.temp(.int);
                 try self.emit(.{ .op = .list_len, .a = dst, .b = receiver });
                 return dst;
@@ -673,12 +722,27 @@ const Lowerer = struct {
             .@"try" => |inner| {
                 const m = inner.kind.method;
                 const spans = try self.spanPair(inner.span, e.span);
+                if (self.facts.builtins[inner.id] == .path_mkdir) {
+                    const receiver = try self.expr(m.receiver);
+                    try self.emit(.{ .op = .path_mkdir, .b = receiver, .span = spans });
+                    return ir.none;
+                }
+                if (self.facts.builtins[inner.id] == .path_write or self.facts.builtins[inner.id] == .path_write_atomic) {
+                    const receiver = try self.expr(m.receiver);
+                    const data = try self.expr(m.args[0]);
+                    try self.emit(.{ .op = .path_write, .a = @intFromBool(self.facts.builtins[inner.id] == .path_write_atomic), .b = receiver, .c = data, .span = spans });
+                    return ir.none;
+                }
                 const dst = try self.temp(self.typeOf(e));
                 switch (self.facts.builtins[inner.id]) {
                     .list_get => {
                         const receiver = try self.expr(m.receiver);
                         const index = try self.expr(m.args[0]);
                         try self.emit(.{ .op = .list_get_try, .a = dst, .b = receiver, .c = index, .span = spans });
+                    },
+                    .path_read_text, .path_exists => |builtin| {
+                        const receiver = try self.expr(m.receiver);
+                        try self.emit(.{ .op = if (builtin == .path_read_text) .path_read_text else .path_exists, .a = dst, .b = receiver, .span = spans });
                     },
                     .env_int => {
                         const name = try self.expr(m.args[0]);
@@ -699,7 +763,7 @@ const Lowerer = struct {
                         }
                         try self.emit(.{ .op = .test_script, .a = dst, .b = try self.list(&operands), .c = @intFromBool(plan.expect), .span = spans });
                     },
-                    .none, .list_len, .module_call, .module_member, .construct => unreachable,
+                    .none, .list_len, .path_display, .path_parent, .path_normalize, .path_name, .path_write, .path_write_atomic, .path_mkdir, .path_construct, .module_call, .module_member, .construct => unreachable,
                 }
                 return dst;
             },

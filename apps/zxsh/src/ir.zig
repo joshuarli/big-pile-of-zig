@@ -15,6 +15,14 @@ pub const Op = enum(u8) {
     const_int,
     /// a = dst, b = string pool index
     const_str,
+    path_interpolate,
+    path_parent,
+    path_normalize,
+    path_name,
+    path_read_text,
+    path_exists,
+    path_write,
+    path_mkdir,
     /// a = dst, b = 0 or 1
     const_bool,
     /// a = dst, b = src (same type)

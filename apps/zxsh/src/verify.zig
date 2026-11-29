@@ -143,7 +143,7 @@ const Slots = struct {
 
     fn scalar(self: Slots, slot: u32) bool {
         const t = self.typeOf(slot) orelse return false;
-        return t == .int or t == .bool or t == .str;
+        return t == .int or t == .bool or t == .str or t == .path;
     }
 
     /// Whether a value of the slot's type may be stored where `want` is
@@ -178,16 +178,27 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
     const pure = f.kind == .pure;
     if (inst.span != ir.none and inst.span >= p.spans.len) return "span index out of bounds";
     const needs_span = switch (inst.op) {
-        .add, .sub, .mul, .div, .rem, .neg, .inc, .call, .run, .assert, .type_error, .exit, .list_get, .load_global, .main_arity, .list_get_try, .env_int, .list_index, .unwrap, .test_script => true,
+        .add, .sub, .mul, .div, .rem, .neg, .inc, .call, .run, .assert, .type_error, .exit, .list_get, .load_global, .main_arity, .list_get_try, .env_int, .list_index, .unwrap, .test_script, .path_interpolate, .path_read_text, .path_exists, .path_write, .path_mkdir => true,
         else => false,
     };
     if (needs_span and inst.span == ir.none) return "a fallible instruction has no span";
-    if (inst.op == .list_get_try or inst.op == .env_int or inst.op == .test_script) {
+    if (inst.op == .list_get_try or inst.op == .env_int or inst.op == .test_script or inst.op == .path_read_text or inst.op == .path_exists or inst.op == .path_write or inst.op == .path_mkdir) {
         if (inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "a propagating instruction lacks its pair of spans";
     }
     switch (inst.op) {
         .const_int => if (!s.is(inst.a, .int) or inst.b >= p.ints.len) return "bad const_int",
-        .const_str => if (!(s.is(inst.a, .str) or s.is(inst.a, .bytes)) or inst.b >= p.strings.len) return "bad const_str",
+        .const_str => if (!(s.is(inst.a, .str) or s.is(inst.a, .bytes) or s.is(inst.a, .path)) or inst.b >= p.strings.len) return "bad const_str",
+        .path_interpolate => {
+            if (!s.is(inst.a, .path)) return "bad path interpolation destination";
+            const args = operands(p, inst.b) orelse return "path interpolation operands out of bounds";
+            for (args) |arg| if (!s.is(arg, .str) and !s.is(arg, .path)) return "bad path interpolation operand";
+        },
+        .path_parent, .path_normalize => if (!s.is(inst.a, .path) or !s.is(inst.b, .path)) return "bad path operation",
+        .path_name => if (!s.is(inst.a, .str) or !s.is(inst.b, .path)) return "bad path name",
+        .path_read_text => if (pure or !s.is(inst.a, .str) or !s.is(inst.b, .path)) return "bad path read",
+        .path_exists => if (pure or !s.is(inst.a, .bool) or !s.is(inst.b, .path)) return "bad path existence check",
+        .path_write => if (pure or inst.a > 1 or !s.is(inst.b, .path) or !(s.is(inst.c, .str) or s.is(inst.c, .bytes))) return "bad path write",
+        .path_mkdir => if (pure or !s.is(inst.b, .path)) return "bad path mkdir",
         .const_bool => if (!s.is(inst.a, .bool) or inst.b > 1) return "bad const_bool",
         .copy => {
             const t = s.typeOf(inst.b) orelse return "bad copy source";
@@ -382,7 +393,12 @@ fn captured(p: ir.Program, f: ir.Function, g: u32) bool {
 fn reads(p: ir.Program, inst: ir.Inst, buffer: *[8]u32) []const u32 {
     return switch (inst.op) {
         .const_int, .const_str, .const_bool, .load_global, .jump, .type_error, .const_null => &.{},
-        .copy, .neg, .not, .display, .inc, .list_extend_global, .is_null, .unwrap, .field_get, .is_type => blk: {
+        .path_write => blk: {
+            buffer[0] = inst.b;
+            buffer[1] = inst.c;
+            break :blk buffer[0..2];
+        },
+        .copy, .neg, .not, .display, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .path_mkdir, .inc, .list_extend_global, .is_null, .unwrap, .field_get, .is_type => blk: {
             buffer[0] = inst.b;
             break :blk buffer[0..1];
         },
@@ -409,7 +425,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[8]u32) []const u32 {
             buffer[1] = inst.b;
             break :blk buffer[0..2];
         },
-        .list_new, .record_new => operands(p, inst.b).?,
+        .list_new, .record_new, .path_interpolate => operands(p, inst.b).?,
         .test_script => blk: {
             var n: usize = 0;
             for (operands(p, inst.b).?) |arg| {
@@ -452,7 +468,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[8]u32) []const u32 {
 
 fn writes(inst: ir.Inst) ?u32 {
     return switch (inst.op) {
-        .const_int, .const_str, .const_bool, .copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .eq, .ne, .lt, .le, .gt, .ge, .display, .list_len, .list_get, .inc, .list_get_try, .list_new, .list_concat, .env_int, .list_index, .const_null, .is_null, .unwrap, .record_new, .field_get, .is_type, .contains, .test_script => inst.a,
+        .const_int, .const_str, .const_bool, .copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .eq, .ne, .lt, .le, .gt, .ge, .display, .path_interpolate, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .list_len, .list_get, .inc, .list_get_try, .list_new, .list_concat, .env_int, .list_index, .const_null, .is_null, .unwrap, .record_new, .field_get, .is_type, .contains, .test_script => inst.a,
         .call => if (inst.a == ir.none) null else inst.a,
         else => null,
     };

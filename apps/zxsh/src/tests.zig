@@ -99,6 +99,18 @@ test "a lowered program verifies" {
     try testing.expectEqual(verify.Result.ok, try verify.verify(arena, p));
 }
 
+test "the verifier rejects a path interpolation with a non-string operand" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "let value = 1\nlet path = fp\"{value}\"\n");
+    var m = try Mutable.init(arena, p);
+    const inst = m.find(0, .path_interpolate);
+    const int = m.code[m.find(0, .const_int)].a;
+    m.extra[m.code[inst].b + 1] = int;
+    try expectRejected(arena, m.program(), "bad path interpolation operand");
+}
+
 test "the verifier rejects malformed indexed programs before execution" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -262,7 +274,7 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
         "let xs = [1.5]\n",
         "let xs = [1, 2]\nlet r = xs.get(0)\n",
         "match 1 {\n}\n",
-        "let p = p\"/tmp\"\n",
+        "let g = g\"*.txt\"\n",
         "run.text ls\n",
         "print @args\n",
         "let x = 1.5\n",
@@ -284,8 +296,8 @@ test "an unsupported literal, sigil or operator is named by its form" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const cases = [_]struct { source: []const u8, message: []const u8 }{
-        .{ .source = "let p = fp\"/a\"\n", .message = "this `fp\"` string literal is not supported by zxsh yet" },
-        .{ .source = "let p = p\"/a\"\n", .message = "this `p\"` string literal is not supported by zxsh yet" },
+        .{ .source = "let g = g\"*.txt\"\n", .message = "this `g\"` string literal is not supported by zxsh yet" },
+        .{ .source = "let e = e\"x\"\n", .message = "this `e\"` string literal is not supported by zxsh yet" },
         .{ .source = "let s = f\"\"\"a\"\"\"\n", .message = "this `f\"\"\"` string literal is not supported by zxsh yet" },
         .{ .source = "let d = 5ms\n", .message = "this `ms` number literal is not supported by zxsh yet" },
         .{ .source = "let x = 1.5\n", .message = "this float literal is not supported by zxsh yet" },
@@ -323,8 +335,8 @@ const empty_env: std.process.Environ.Map = .{ .array_hash_map = .empty, .allocat
 
 /// The type table of the hand-built programs: the predefined types, then
 /// `List[Str]`.
-const hand_types = [_]ir.types.Desc{ .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .{ .list = .str } };
-const list_str: ir.Type = @enumFromInt(7);
+const hand_types = [_]ir.types.Desc{ .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .{ .list = .str } };
+const list_str: ir.Type = @enumFromInt(8);
 
 /// A hand-built entry function over the given slots and code, with the
 /// argument global and one span covering the whole source.

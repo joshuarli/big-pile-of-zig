@@ -127,10 +127,12 @@ pub const Expr = struct {
     pub const Kind = union(enum) {
         int: i64,
         string: []const u8,
+        path: []const u8,
         bytes: []const u8,
         null,
         boolean: bool,
         fstring: []const FPart,
+        fpath: []const FPart,
         name: []const u8,
         unary: struct { op: UnaryOp, operand: *Expr },
         binary: struct { op: BinaryOp, op_span: Span, lhs: *Expr, rhs: *Expr },

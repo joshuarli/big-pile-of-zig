@@ -78,6 +78,10 @@ and 8,192 items) and nothing is live at the end.
   `zxsh` beside `zxsht` in the test's temporary root and give back its
   status, stdout and stderr.
 - Strings: `"""..."""`, `r"..."` and `r"""..."""`, with block layout.
+- Paths: `p"..."`, interpolated `fp"..."`, `Path(text)`, bytewise equality
+  and display, `.name()`, `.parent()`, `.normalize()`, `.exists()?`,
+  `.read_text()?`, `.write()`, `.write_atomic()` and `.mkdir()`. Native test
+  contexts expose `file` and `temp_root` as paths.
 - Statements: `let`, `var`, `const`, the discard `let _ =`, assignment and
   `+= -= *= /= %=`, `if`/`else if`/`else`, `while`, `for NAME in args`,
   `break`, `continue`, `guard ... else`, `return`, `assert` (with an
@@ -92,7 +96,7 @@ and 8,192 items) and nothing is live at the end.
 - Commands: `print` and `eprint` with words built from bare text, quoted
   strings, `$name`, `${expr}`, typed arguments `(expr)`, `f"..."` and
   unspaced calls; `run` with the same words, which asserts success.
-- Types: `Int`, `Bool`, `Str`, `Unit`, `List[T]` of any of them, nested,
+- Types: `Int`, `Bool`, `Str`, `Path`, `Unit`, `List[T]` of any of them, nested,
   and `T?`. Types are interned in one table that the checker builds and the
   indexed program carries; the verifier checks the table is well formed.
 - Lists: literals (an empty one takes its type from a declaration or from

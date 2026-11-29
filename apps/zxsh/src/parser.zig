@@ -1324,10 +1324,31 @@ const Parser = struct {
             },
             .fstring => {
                 self.advance();
-                return self.parseFString(t.span);
+                return self.parseFString(t.span, false);
             },
             .string_other => {
                 const literal = self.text(t.span);
+                if (std.mem.startsWith(u8, literal, "fp\"") and !std.mem.startsWith(u8, literal, "fp\"\"\"")) {
+                    self.advance();
+                    return self.parseFString(t.span, true);
+                }
+                if (std.mem.startsWith(u8, literal, "p\"") and !std.mem.startsWith(u8, literal, "p\"\"\"")) {
+                    self.advance();
+                    var i = t.span.start + 2;
+                    while (i < t.span.end - 1) {
+                        if (self.source.text[i] == '\\') {
+                            i = escapeEnd(self.source.text, i, t.span.end - 1);
+                        } else if (self.source.text[i] == '$' and i + 1 < t.span.end - 1 and self.source.text[i + 1] == '{') {
+                            return self.fail("parse.path-string-interpolation", "p-strings do not interpolate", t.span, "use `fp\"...\"` for an interpolated path");
+                        } else {
+                            i += 1;
+                        }
+                    }
+                    var buffer: std.ArrayList(u8) = .empty;
+                    try self.decodeString(&buffer, .{ .start = t.span.start + 2, .end = t.span.end - 1 });
+                    if (!std.unicode.utf8ValidateSlice(buffer.items) or std.mem.indexOfScalar(u8, buffer.items, 0) != null) return self.unsupported(t.span, "this path literal");
+                    return self.newExpr(t.span, .{ .path = try buffer.toOwnedSlice(self.arena) });
+                }
                 if (std.mem.startsWith(u8, literal, "\"\"\"") or std.mem.startsWith(u8, literal, "r\"")) {
                     self.advance();
                     return self.parseStringLiteral(t.span);
@@ -1553,11 +1574,11 @@ const Parser = struct {
         return out.items;
     }
 
-    fn parseFString(self: *Parser, span: Span) Error!*ast.Expr {
+    fn parseFString(self: *Parser, span: Span, path: bool) Error!*ast.Expr {
         const t = self.source.text;
         var parts: std.ArrayList(ast.FPart) = .empty;
         var buffer: std.ArrayList(u8) = .empty;
-        var i = span.start + 2;
+        var i = span.start + if (path) @as(u32, 3) else @as(u32, 2);
         const end = span.end - 1;
         while (i < end) {
             const c = t[i];
@@ -1588,7 +1609,8 @@ const Parser = struct {
             }
         }
         if (buffer.items.len != 0) try parts.append(self.arena, .{ .text = try buffer.toOwnedSlice(self.arena) });
-        return self.newExpr(span, .{ .fstring = try parts.toOwnedSlice(self.arena) });
+        const result = try parts.toOwnedSlice(self.arena);
+        return self.newExpr(span, if (path) .{ .fpath = result } else .{ .fstring = result });
     }
 };
 
@@ -1635,6 +1657,8 @@ fn isWordEnd(c: u8) bool {
 fn startsTypedArgument(t: []const u8, at: u32) bool {
     if (t[at] == '(') return true;
     if (at + 1 < t.len and t[at] == 'f' and t[at + 1] == '"') return true;
+    if (at + 1 < t.len and t[at] == 'p' and t[at + 1] == '"') return true;
+    if (at + 2 < t.len and t[at] == 'f' and t[at + 1] == 'p' and t[at + 2] == '"') return true;
     if (!std.ascii.isAlphabetic(t[at]) and t[at] != '_') return false;
     var i = at + 1;
     while (i < t.len and (std.ascii.isAlphanumeric(t[i]) or t[i] == '_')) i += 1;

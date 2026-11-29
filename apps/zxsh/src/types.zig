@@ -15,10 +15,11 @@ pub const Type = enum(u32) {
     /// Never reaches the indexed program.
     poison,
     bytes,
+    path,
     _,
 
     pub fn isScalar(t: Type) bool {
-        return t == .int or t == .bool or t == .str;
+        return t == .int or t == .bool or t == .str or t == .path;
     }
 };
 
@@ -40,7 +41,7 @@ pub const Desc = union(enum) {
 };
 
 /// The descriptor of each predefined type, by index.
-const predefined = [_]Desc{ .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar };
+const predefined = [_]Desc{ .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar };
 
 /// Every allocation a table makes, descriptors and the field and member
 /// slices inside them, comes from the arena passed to its methods; the
@@ -243,6 +244,7 @@ pub const View = struct {
             .null => return w.writeAll("Null"),
             .poison => return w.writeAll("<error>"),
             .bytes => return w.writeAll("Bytes"),
+            .path => return w.writeAll("Path"),
             _ => {},
         }
         switch (self.desc(t)) {

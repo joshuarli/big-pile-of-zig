@@ -167,9 +167,9 @@ pub const Lexer = struct {
             if (std.mem.eql(u8, prefix, k)) {
                 self.pos += 1;
                 const raw = std.mem.eql(u8, prefix, "r") or std.mem.eql(u8, prefix, "rx");
-                const tag = if (std.mem.eql(u8, prefix, "f")) self.fstringBody() else if (raw) self.rawString() else self.string();
+                const tag = if (std.mem.eql(u8, prefix, "f") or std.mem.eql(u8, prefix, "fp")) self.fstringBody() else if (raw) self.rawString() else self.string();
                 if (tag == .invalid) return .invalid;
-                return if (tag == .fstring) .fstring else .string_other;
+                return if (tag == .fstring and std.mem.eql(u8, prefix, "f")) .fstring else .string_other;
             }
         }
         return .ident;

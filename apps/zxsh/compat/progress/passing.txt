@@ -5,12 +5,16 @@ tests/xsh/full-inference-constructors.xsh::test_full_inference_conditional_const
 tests/xsh/full-inference-ground-captures.xsh::test_top_level_initializer_calls_a_later_function_that_reads_no_globals
 tests/xsh/full-inference-safety.xsh::test_full_inference_iteration_input_relationship_rejects_noniterable_instance
 tests/xsh/full-inference-safety.xsh::test_full_inference_iteration_rejects_nested_result_sources
+tests/xsh/generic-comprehension-list-builds.xsh::generic_comprehension_list_builds_reject_unproven_nonempty
+tests/xsh/generic-env-values.xsh::generic_environment_values_reject_unconverted_domains
+tests/xsh/list-inference-proof.xsh::test_inferred_lists_do_not_invent_unvalidated_any_fields
 tests/xsh/operand-order-scalars.xsh::test_operand_order_bool_and_skips_or_reaches_right
 tests/xsh/operand-order-scalars.xsh::test_operand_order_bool_int_compare_is_left_to_right
 tests/xsh/operand-order-scalars.xsh::test_operand_order_bool_not_uses_its_membership_value
 tests/xsh/operand-order-scalars.xsh::test_operand_order_bool_or_skips_or_reaches_right
 tests/xsh/operand-order-scalars.xsh::test_operand_order_int_binary_is_left_to_right
 tests/xsh/operand-order-scalars.xsh::test_operand_order_int_list_index_evaluates_index
+tests/xsh/operand-order-scalars.xsh::test_operand_order_path_from_evaluates_its_value_once
 tests/xsh/operand-order-simple-statements.xsh::test_assert_statement_orders_and_selects_its_message
 tests/xsh/operand-order-simple-statements.xsh::test_print_statement_evaluates_arguments_left_to_right_once
 tests/xsh/operand-order-simple-statements.xsh::test_run_statement_evaluates_arguments_left_to_right_once
@@ -34,3 +38,4 @@ tests/xsh/statement-route-oracles.xsh::test_stmt_while_bool
 tests/xsh/statement-value-contracts.xsh::annotated_default_parameter_scope_rejected
 tests/xsh/statement-value-contracts.xsh::annotated_value_result_statement_rejected
 tests/xsh/statement-value-contracts.xsh::final_top_level_int_is_the_exit_status
+tests/xsh/typed-set-producers.xsh::typed_set_producers_reject_incompatible_domains

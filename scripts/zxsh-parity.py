@@ -224,6 +224,8 @@ def case_bytes(case: Case, target: str) -> bytes | None:
 
 
 USE = re.compile(rb'^[ \t]*(?:export[ \t]+)?use[ \t]+([A-Za-z_][A-Za-z0-9_-]*(?:\.[A-Za-z_][A-Za-z0-9_-]*)*)', re.M)
+# A relative `p"..."` or `fp"..."` literal; only those naming target files are staged.
+PATH_LITERAL = re.compile(rb'(?<![A-Za-z0-9_])f?p"([^"/\n][^"\n]*)"')
 
 
 class TargetTree:
@@ -284,6 +286,27 @@ class TargetTree:
                         break
         if staged and config is not None:
             staged[config] = self.read(config)
+        return staged
+
+    def fixtures(self, entry: str) -> dict[str, bytes]:
+        """Files a native test reads through repository-relative path
+        literals, which XSH's runner finds because it runs from the
+        repository root: each named file, every file under a directory a
+        literal names or interpolates into, and the modules each imports."""
+        staged: dict[str, bytes] = {}
+        for match in PATH_LITERAL.finditer(self.read(entry) or b''):
+            literal = match.group(1).decode('utf-8', 'replace')
+            prefix = literal.split('{', 1)[0]
+            if literal != prefix or prefix.endswith('/'):
+                directory = prefix.rsplit('/', 1)[0] + '/'
+                named = [path for path in self.paths if path.startswith(directory)]
+            else:
+                named = [prefix] if prefix in self.paths else [path for path in self.paths if path.startswith(prefix + '/')]
+            for path in named:
+                if path != entry and path not in staged:
+                    staged[path] = self.read(path)
+                    if path.endswith('.xsh'):
+                        staged.update(self.closure(path))
         return staged
 
 
@@ -807,7 +830,7 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
         if script is None:
             die(f'native test file {path} is not at {target}')
         base = run_dir / path.replace('/', '__')
-        files = {**tree.closure(path), path: script}
+        files = {**tree.fixtures(path), **tree.closure(path), path: script}
         events = base / 'events.jsonl'
         case = Case(f'native/{path}', f'xsh:{path}', [])
         observation = observe_tool(tool, ['test', '--events-jsonl', str(events), path], case, files, base / 'work', NATIVE_TIMEOUT)

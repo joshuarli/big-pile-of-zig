@@ -34,6 +34,7 @@ pub const ConstValue = union(enum) {
     int: i64,
     boolean: bool,
     str: []const u8,
+    path: []const u8,
     null,
 
     fn typeOf(v: ConstValue) Type {
@@ -41,6 +42,7 @@ pub const ConstValue = union(enum) {
             .int => .int,
             .boolean => .bool,
             .str => .str,
+            .path => .path,
             .null => .null,
         };
     }
@@ -73,6 +75,16 @@ pub const Builtin = enum {
     none,
     list_len,
     list_get,
+    path_display,
+    path_parent,
+    path_normalize,
+    path_name,
+    path_read_text,
+    path_exists,
+    path_write,
+    path_write_atomic,
+    path_mkdir,
+    path_construct,
     env_int,
     test_skip,
     test_fail,
@@ -806,13 +818,13 @@ const Checker = struct {
             } else false,
             .field => |f| self.callsProc(f.target),
             .is_type => |x| self.callsProc(x.value),
-            .fstring => |parts| for (parts) |part| switch (part) {
+            .fstring, .fpath => |parts| for (parts) |part| switch (part) {
                 .expr => |inner| if (self.callsProc(inner)) break true,
                 .text => {},
             } else false,
             // A conservative answer for blocks: they may call one.
             .if_expr => true,
-            .int, .string, .bytes, .boolean, .null, .name => false,
+            .int, .string, .path, .bytes, .boolean, .null, .name => false,
         };
     }
 
@@ -1000,10 +1012,8 @@ const Checker = struct {
         return self.facts.table.optional(self.arena, base);
     }
 
-    /// The context a test receives. zxsh gives it only `name`; reading
-    /// another of XSH's TestContext fields is unsupported.
     fn testContext(self: *Checker) error{OutOfMemory}!Type {
-        return (try self.facts.table.record(self.arena, &.{.{ .name = "name", .ty = .str }})).?;
+        return (try self.facts.table.record(self.arena, &.{ .{ .name = "file", .ty = .path }, .{ .name = "name", .ty = .str }, .{ .name = "temp_root", .ty = .path } })).?;
     }
 
     fn resolveBaseType(self: *Checker, t: *const ast.TypeExpr) error{OutOfMemory}!Type {
@@ -1030,7 +1040,7 @@ const Checker = struct {
         }
         if (std.mem.eql(u8, t.name, "TestContext") and t.args.len == 0) return self.testContext();
         if (std.mem.eql(u8, t.name, "Union") and t.args.len != 0) return self.resolveUnion(t);
-        const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit }, .{ "Bytes", .bytes } };
+        const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit }, .{ "Bytes", .bytes }, .{ "Path", .path } };
         if (t.args.len == 0) {
             for (simple) |entry| if (std.mem.eql(u8, t.name, entry[0])) return entry[1];
         }
@@ -1090,7 +1100,7 @@ const Checker = struct {
             }
             if (last and ret != .unit and stmt.kind == .expr) {
                 const ty = try self.checkExpr(stmt.kind.expr);
-                try self.mismatch(stmt.kind.expr.span, ret, ty);
+                try self.mismatch(stmt.kind.expr.span, ret, self.pathLiteralAs(stmt.kind.expr, ty, ret));
                 continue;
             }
             if (last and ret != .unit and isValueIf(stmt)) {
@@ -1152,6 +1162,7 @@ const Checker = struct {
                 var ty = try self.checkExpr(l.value);
                 if (l.ty) |annotation| {
                     const declared = early orelse try self.resolveType(annotation);
+                    ty = self.pathLiteralAs(l.value, ty, declared);
                     try self.mismatch(l.value.span, declared, ty);
                     ty = declared;
                 }
@@ -1185,7 +1196,7 @@ const Checker = struct {
                 if (a.op != .set and !(binding.ty == .int or (a.op == .add and (binding.ty == .str or self.isList(binding.ty))))) {
                     return self.unsupported(stmt.span, "this compound assignment");
                 }
-                try self.mismatch(a.value.span, binding.ty, value_ty);
+                try self.mismatch(a.value.span, binding.ty, self.pathLiteralAs(a.value, value_ty, binding.ty));
                 self.invalidate(binding.ref);
                 try self.capture(binding.ref);
                 try self.facts.bindings.put(self.arena, stmt, binding.ref);
@@ -1244,7 +1255,7 @@ const Checker = struct {
                 if (value) |v| {
                     const ty = try self.checkExpr(v);
                     if (self.ctx.inferred_ret and ty != .unit and ty != .poison) return self.unsupported(stmt.span, "an inferred return type");
-                    try self.mismatch(v.span, self.ctx.ret, ty);
+                    try self.mismatch(v.span, self.ctx.ret, self.pathLiteralAs(v, ty, self.ctx.ret));
                 } else try self.mismatch(stmt.span, self.ctx.ret, .unit);
             },
             .assert => |a| {
@@ -1464,6 +1475,7 @@ const Checker = struct {
         switch (e.kind) {
             .int => |v| return .{ .value = .{ .int = v } },
             .string => |v| return .{ .value = .{ .str = v } },
+            .path => |v| return .{ .value = .{ .path = v } },
             .boolean => |v| return .{ .value = .{ .boolean = v } },
             .null => return .{ .value = .null },
             .paren => |inner| return self.constExpr(inner, depth + 1),
@@ -1508,13 +1520,14 @@ const Checker = struct {
                         .int => |v| v == rhs.int,
                         .boolean => |v| v == rhs.boolean,
                         .str => |v| std.mem.eql(u8, v, rhs.str),
+                        .path => |v| std.mem.eql(u8, v, rhs.path),
                         .null => true,
                     };
                     return .{ .value = .{ .boolean = if (b.op == .eq) same else !same } };
                 }
                 return if (try self.foldConstant(b.op, lhs, rhs)) |v| .{ .value = v } else invalid;
             },
-            .fstring, .if_expr, .method, .@"try", .index => return outside,
+            .fstring, .fpath, .if_expr, .method, .@"try", .index => return outside,
             .list, .record, .field, .is_type, .bytes => return .{ .failed = .{
                 .span = e.span,
                 .message = "this constant form is not supported by zxsh yet",
@@ -1602,9 +1615,10 @@ const Checker = struct {
             .int => return .int,
             .null => return .null,
             .string => return .str,
+            .path => return .path,
             .bytes => return .bytes,
             .boolean => return .bool,
-            .fstring => |parts| {
+            .fstring, .fpath => |parts| {
                 for (parts) |part| switch (part) {
                     .text => {},
                     .expr => |inner| {
@@ -1612,7 +1626,7 @@ const Checker = struct {
                         if (ty != .poison and !ty.isScalar()) try self.displayConversion(inner.span, ty, "fmt string");
                     },
                 };
-                return .str;
+                return if (e.kind == .fpath) .path else .str;
             },
             .name => |name| {
                 const binding = self.lookup(name) orelse {
@@ -1764,7 +1778,8 @@ const Checker = struct {
             const want = self.itemOf(t);
             for (items) |item| {
                 if (item.kind == .list and self.isList(want)) self.list_expected = want;
-                try self.mismatch(item.span, want, try self.checkExpr(item));
+                const actual = try self.checkExpr(item);
+                try self.mismatch(item.span, want, self.pathLiteralAs(item, actual, want));
             }
             return t;
         };
@@ -1795,6 +1810,10 @@ const Checker = struct {
                 }
                 const index = self.exportedFunc(binding.ref.module, m.name) orelse {
                     for (m.args) |arg| _ = try self.checkExpr(arg);
+                    if (isXshName(m.name)) {
+                        try self.unsupported(e.span, try self.diags.fmt("`{s}` on a module value", .{m.name}));
+                        return .poison;
+                    }
                     const message = try self.diags.fmt("unknown method `{s}` on Record", .{m.name});
                     try self.err("check.unknown-method", message, e.span, try self.diags.fmt("`{s}` is not defined for Record", .{m.name}));
                     return .poison;
@@ -1816,6 +1835,53 @@ const Checker = struct {
         }
         try self.redundantParens(m.receiver, .unary);
         const receiver = try self.checkOperand(m.receiver);
+        if (receiver == .path and std.mem.eql(u8, m.name, "display") and m.args.len == 0 and !propagated) {
+            self.facts.builtins[e.id] = .path_display;
+            return .str;
+        }
+        if (receiver == .path and m.args.len == 0 and !propagated) {
+            if (std.mem.eql(u8, m.name, "parent")) {
+                self.facts.builtins[e.id] = .path_parent;
+                return .path;
+            }
+            if (std.mem.eql(u8, m.name, "normalize")) {
+                self.facts.builtins[e.id] = .path_normalize;
+                return .path;
+            }
+            if (std.mem.eql(u8, m.name, "name")) {
+                self.facts.builtins[e.id] = .path_name;
+                return .str;
+            }
+        }
+        if (receiver == .path and m.args.len == 0 and (std.mem.eql(u8, m.name, "read_text") or std.mem.eql(u8, m.name, "exists"))) {
+            if (self.ctx.kind == .pure) {
+                try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
+            }
+            try self.requireEffect(.fs, e.span, "path operation requires the `fs` effect");
+            if (!propagated) return self.resultValue(e);
+            if (std.mem.eql(u8, m.name, "read_text")) {
+                self.facts.builtins[e.id] = .path_read_text;
+                return .str;
+            }
+            self.facts.builtins[e.id] = .path_exists;
+            return .bool;
+        }
+        if (receiver == .path and m.args.len == 1 and (std.mem.eql(u8, m.name, "write") or std.mem.eql(u8, m.name, "write_atomic"))) {
+            const data = try self.checkExpr(m.args[0]);
+            if (data != .str and data != .bytes and data != .poison) try self.mismatch(m.args[0].span, .str, data);
+            if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
+            try self.requireEffect(.fs, e.span, "path operation requires the `fs` effect");
+            try self.requireEffect(.@"error", e.span, "path operation requires the `error` effect");
+            self.facts.builtins[e.id] = if (std.mem.eql(u8, m.name, "write")) .path_write else .path_write_atomic;
+            return .unit;
+        }
+        if (receiver == .path and m.args.len == 0 and std.mem.eql(u8, m.name, "mkdir")) {
+            if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
+            try self.requireEffect(.fs, e.span, "path operation requires the `fs` effect");
+            try self.requireEffect(.@"error", e.span, "path operation requires the `error` effect");
+            self.facts.builtins[e.id] = .path_mkdir;
+            return .unit;
+        }
         if (self.isList(receiver)) {
             if (std.mem.eql(u8, m.name, "len") and m.args.len == 0 and !propagated) {
                 self.facts.builtins[e.id] = .list_len;
@@ -2056,12 +2122,12 @@ const Checker = struct {
         }
         try self.redundantParens(b.lhs, .{ .lhs = b.op });
         try self.redundantParens(b.rhs, .{ .rhs = b.op });
-        const lhs = try self.checkOperand(b.lhs);
+        var lhs = try self.checkOperand(b.lhs);
         // An empty list beside a list takes that list's type.
         if (b.rhs.kind == .list and self.isList(lhs)) self.list_expected = lhs;
         // The right operand of `and` runs only where the left held, and of
         // `or` only where it failed, so it sees those facts.
-        const rhs = rhs: {
+        var rhs = rhs: {
             try self.pushScope();
             defer self.popScope();
             if (b.op == .@"and") try self.assume(b.lhs, true);
@@ -2069,6 +2135,10 @@ const Checker = struct {
             if (b.op == .fallback and b.rhs.kind == .list) self.list_expected = self.facts.table.view().present(lhs);
             break :rhs try self.checkOperand(b.rhs);
         };
+        if (b.op.isEquality()) {
+            lhs = self.pathLiteralAs(b.lhs, lhs, rhs);
+            rhs = self.pathLiteralAs(b.rhs, rhs, lhs);
+        }
         const view = self.facts.table.view();
         if (!b.op.isEquality() and b.op != .fallback and !b.op.isBoolean() and !b.op.isMembership()) {
             for ([_]struct { *const ast.Expr, Type }{ .{ b.lhs, lhs }, .{ b.rhs, rhs } }) |operand| {
@@ -2156,6 +2226,11 @@ const Checker = struct {
     }
 
     fn callType(self: *Checker, e: *const ast.Expr, call: anytype) error{OutOfMemory}!Type {
+        if (std.mem.eql(u8, call.callee, "Path") and call.args.len == 1 and call.named.len == 0) {
+            try self.checkArgAs(call.args[0], .str);
+            self.facts.builtins[e.id] = .path_construct;
+            return .path;
+        }
         const index = self.moduleFuncs().get(call.callee) orelse {
             if (self.module_types[self.module].get(call.callee)) |decl| return self.constructorType(e, decl, call.args, call.named);
             for (call.args) |arg| _ = try self.checkExpr(arg);
@@ -2267,7 +2342,15 @@ const Checker = struct {
     /// takes that type.
     fn checkArgAs(self: *Checker, arg: *const ast.Expr, want: Type) error{OutOfMemory}!void {
         if (arg.kind == .list) self.list_expected = want;
-        try self.mismatch(arg.span, want, try self.checkExpr(arg));
+        const actual = try self.checkExpr(arg);
+        try self.mismatch(arg.span, want, self.pathLiteralAs(arg, actual, want));
+    }
+
+    fn pathLiteralAs(self: *Checker, expr: *const ast.Expr, actual: Type, expected: Type) Type {
+        if (actual != .str or self.facts.table.view().present(expected) != .path or expr.kind != .string) return actual;
+        if (std.mem.indexOfScalar(u8, expr.kind.string, 0) != null) return actual;
+        self.facts.types[expr.id] = .path;
+        return .path;
     }
 
     /// A call of callable `index` with `args`, wherever it was named.
@@ -2305,7 +2388,7 @@ const Checker = struct {
             return info.ret;
         }
         for (call.args, info.params) |arg, want| {
-            try self.mismatch(arg.span, want, try self.checkExpr(arg));
+            try self.checkArgAs(arg, want);
         }
         return info.ret;
     }
@@ -2416,7 +2499,7 @@ fn scalarNamed(t: *const ast.TypeExpr) ?Type {
 /// literals and lists and records of them.
 fn constantShaped(e: *const ast.Expr) bool {
     return switch (e.kind) {
-        .int, .string, .boolean, .null => true,
+        .int, .string, .path, .boolean, .null => true,
         .unary => |u| constantShaped(u.operand),
         .list => |items| for (items) |item| {
             if (!constantShaped(item)) break false;
