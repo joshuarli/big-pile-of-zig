@@ -803,7 +803,7 @@ const Machine = struct {
                     s[inst.a] = if (self.p.slot_types[f.slots.start + inst.a] == .duration) .{ .duration = value } else .{ .int = @intCast(value) };
                 },
                 .require_uint => {
-                    if (s[inst.b].int < 0) return self.fail(.{ .uint_conversion = .{ .span = inst.span, .mode = inst.c } });
+                    if (s[inst.b].int < 0) return self.fail(.{ .uint_conversion = .{ .span = if (inst.c == ir.none) frame.call_span else inst.span, .mode = inst.c } });
                     s[inst.a] = s[inst.b];
                 },
                 .const_str => {
@@ -1406,7 +1406,7 @@ const Machine = struct {
                 span = a.span;
             },
             .uint_conversion => |u| {
-                const message = if (u.mode == 0) "expected UInt, found Int" else if (u.mode == 1) "assignment violates UInt constraint in UInt" else self.p.strings[u.mode - 2];
+                const message = if (u.mode == 0) "expected UInt, found Int" else if (u.mode == 1) "assignment violates UInt constraint in UInt" else if (u.mode == ir.none) "return violates UInt constraint in UInt" else self.p.strings[u.mode - 2];
                 try diag.render(w, source, .{ .code = "runtime.error", .message = message, .span = self.p.spans[u.span], .label = "" });
                 try w.print("err: type-error: {s}\n", .{message});
                 span = u.span;

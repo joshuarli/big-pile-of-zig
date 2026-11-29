@@ -277,7 +277,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
             if (!(s.is(inst.a, .uint) or s.is(inst.a, .duration)) or inst.b >= p.ints.len) return "bad const_unsigned";
             if (s.is(inst.a, .uint) and p.ints[inst.b] < 0) return "bad const_unsigned";
         },
-        .require_uint => if (!s.is(inst.a, .uint) or !s.is(inst.b, .int) or (inst.c >= 2 and inst.c - 2 >= p.strings.len)) return "bad require_uint",
+        .require_uint => if (!s.is(inst.a, .uint) or !s.is(inst.b, .int) or (inst.c == ir.none and (f.ret != .uint or f.kind == .entry or f.kind == .@"test")) or (inst.c != ir.none and inst.c >= 2 and inst.c - 2 >= p.strings.len)) return "bad require_uint",
         .const_str => if (!(s.is(inst.a, .str) or s.is(inst.a, .bytes) or s.is(inst.a, .path)) or inst.b >= p.strings.len) return "bad const_str",
         .path_interpolate => {
             if (!s.is(inst.a, .path)) return "bad path interpolation destination";

@@ -1194,7 +1194,7 @@ const Checker = struct {
         for (func.params, info.params) |param, ty| {
             if (param.rest and (!self.isList(ty) or param.default != null)) try self.unsupported(param.span, "this rest parameter");
             if (param.default) |default| {
-                try self.checkArgAs(default, ty);
+                try self.checkUintArgAs(default, ty);
                 if (func.cli) {
                     const steps = self.const_steps;
                     self.const_steps = 0;
@@ -1247,7 +1247,7 @@ const Checker = struct {
                 const candidate = if (self.facts.table.desc(ret) == .result and ty != ret) self.facts.table.desc(ret).result else ret;
                 const actual = self.pathLiteralAs(stmt.kind.expr, ty, candidate);
                 const expected = if (candidate != ret and !self.facts.table.assignable(actual, candidate)) ret else candidate;
-                try self.mismatch(stmt.kind.expr.span, expected, actual);
+                if (expected != .uint or actual != .int) try self.mismatch(stmt.kind.expr.span, expected, actual);
                 continue;
             }
             if (last and ret != .unit and isValueIf(stmt)) {
@@ -1465,7 +1465,7 @@ const Checker = struct {
                     const candidate = if (self.facts.table.desc(self.ctx.ret) == .result and ty != self.ctx.ret) self.facts.table.desc(self.ctx.ret).result else self.ctx.ret;
                     const actual = self.pathLiteralAs(v, ty, candidate);
                     const expected = if (candidate != self.ctx.ret and !self.facts.table.assignable(actual, candidate)) self.ctx.ret else candidate;
-                    try self.mismatch(v.span, expected, actual);
+                    if (expected != .uint or actual != .int) try self.mismatch(v.span, expected, actual);
                 } else {
                     const expected = if (self.facts.table.desc(self.ctx.ret) == .result) self.facts.table.desc(self.ctx.ret).result else self.ctx.ret;
                     try self.mismatch(stmt.span, expected, .unit);
@@ -2943,7 +2943,7 @@ const Checker = struct {
         @memset(filled, null);
         for (args, 0..) |arg, i| {
             filled[i] = .{ .positional = @intCast(i) };
-            try self.checkRecordArgAs(arg, schema[i].ty);
+            try self.checkUintArgAs(arg, schema[i].ty);
         }
         for (named, 0..) |arg, k| {
             const field = for (schema, 0..) |f, fi| {
@@ -2959,7 +2959,7 @@ const Checker = struct {
                 continue;
             }
             filled[field] = .{ .named = @intCast(k) };
-            try self.checkRecordArgAs(arg.value, schema[field].ty);
+            try self.checkUintArgAs(arg.value, schema[field].ty);
         }
         for (schema, filled) |f, *slot| {
             if (slot.* != null) continue;
@@ -2993,9 +2993,9 @@ const Checker = struct {
         try self.mismatch(arg.span, want, self.pathLiteralAs(arg, actual, want));
     }
 
-    fn checkRecordArgAs(self: *Checker, arg: *const ast.Expr, want: Type) error{OutOfMemory}!void {
+    fn checkUintArgAs(self: *Checker, arg: *const ast.Expr, want: Type) error{OutOfMemory}!void {
         if (want != .uint) return self.checkArgAs(arg, want);
-        const actual = try self.checkExpr(arg);
+        const actual = self.splice_checked.get(arg.id) orelse try self.checkExpr(arg);
         if (actual != .int) try self.mismatch(arg.span, want, actual);
     }
 
@@ -3112,7 +3112,7 @@ const Checker = struct {
                         }
                         plan[i] = .{ .positional = @intCast(pi) };
                         filled[i] = true;
-                        try self.checkArgAs(args[pi], info.params[i]);
+                        try self.checkUintArgAs(args[pi], info.params[i]);
                     } else {
                         rest_start = @min(rest_start, pi);
                         if (args[pi].kind == .spread) {
@@ -3142,7 +3142,7 @@ const Checker = struct {
                     ni += 1;
                     continue;
                 }
-                try self.checkArgAs(arg.value, info.params[slot]);
+                try self.checkUintArgAs(arg.value, info.params[slot]);
                 plan[slot] = .{ .named = @intCast(ni) };
                 filled[slot] = true;
                 ni += 1;
@@ -3184,7 +3184,7 @@ const Checker = struct {
             return info.ret;
         }
         for (call.args, info.params) |arg, want| {
-            try self.checkArgAs(arg, want);
+            try self.checkUintArgAs(arg, want);
         }
         return info.ret;
     }
@@ -3232,7 +3232,7 @@ const Checker = struct {
                 };
                 plan[index] = .{ .positional = @intCast(pi) };
                 filled[index] = true;
-                try self.checkArgAs(args[pi], info.params[index]);
+                try self.checkUintArgAs(args[pi], info.params[index]);
                 pi += 1;
                 continue;
             }
@@ -3257,7 +3257,7 @@ const Checker = struct {
             }
             plan[index] = .{ .named = @intCast(ni) };
             filled[index] = true;
-            try self.checkArgAs(arg.value, info.params[index]);
+            try self.checkUintArgAs(arg.value, info.params[index]);
             ni += 1;
         }
         if (invalid_named) return info.ret;

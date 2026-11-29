@@ -338,13 +338,14 @@ const Lowerer = struct {
         for (stmts, 0..) |s, i| {
             const last = i + 1 == stmts.len;
             if (last and ret != .unit and s.kind == .expr) {
-                const slot = try self.expr(s.kind.expr);
+                var slot = try self.expr(s.kind.expr);
                 if (self.facts.table.desc(ret) == .result and self.typeOf(s.kind.expr) != ret) {
                     const result = try self.temp(ret);
                     try self.emit(.{ .op = .result_ok, .a = result, .b = slot });
                     try self.emit(.{ .op = .ret, .a = result });
                     break;
                 }
+                slot = try self.returnUint(slot, s.kind.expr.span);
                 try self.emit(.{ .op = .ret, .a = slot });
                 break;
             }
@@ -376,6 +377,13 @@ const Lowerer = struct {
             .@"test" => .@"test",
         };
         try self.finish(info.name, kind, @intCast(info.params.len), ret);
+    }
+
+    fn returnUint(self: *Lowerer, slot: u32, at: Span) Error!u32 {
+        if (self.current_return != .uint or slot == ir.none or self.slots.items[slot] != .int) return slot;
+        const converted = try self.temp(.uint);
+        try self.emit(.{ .op = .require_uint, .a = converted, .b = slot, .c = ir.none, .span = try self.span(at) });
+        return converted;
     }
 
     // Emission ---------------------------------------------------------------
@@ -475,10 +483,18 @@ const Lowerer = struct {
     fn callFunc(self: *Lowerer, e: *const ast.Expr, call_args: []const *ast.Expr, named: []const ast.NamedArg) Error!u32 {
         const index = self.facts.calls[e.id];
         const positional = self.facts.expanded_calls.get(e.id) orelse call_args;
-        const args = if (self.facts.main_spreads.contains(e.id)) blk: {
+        const initial_args = if (self.facts.main_spreads.contains(e.id)) blk: {
             const source = try self.expr(positional[0].kind.spread);
             break :blk try self.mainArguments(self.facts.funcs[index], source, self.entry_status_span);
         } else try self.arguments(positional, named, self.facts.call_plans.get(e.id));
+        const args = try self.arena.dupe(u32, initial_args);
+        for (args, self.facts.funcs[index].params) |*arg, param| {
+            if (param != .uint or self.slots.items[arg.*] != .int) continue;
+            const message = try self.string("lowered call expected UInt, found Int");
+            const converted = try self.temp(.uint);
+            try self.emit(.{ .op = .require_uint, .a = converted, .b = arg.*, .c = message + 2, .span = try self.span(e.span) });
+            arg.* = converted;
+        }
         const ret = irType(self.facts.funcs[index].ret);
         const dst = if (ret == .unit) ir.none else try self.temp(ret);
         try self.emit(.{ .op = .call, .a = dst, .b = index + 1, .c = try self.list(args), .span = try self.span(e.span) });
@@ -752,6 +768,7 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .result_ok, .a = result, .b = slot });
                     slot = result;
                 }
+                if (value) |v| slot = try self.returnUint(slot, v.span);
                 try self.emit(.{ .op = .ret, .a = slot });
             },
             .@"fail" => |value| {
