@@ -209,6 +209,7 @@ pub const Facts = struct {
     /// parameters, by call expression id.
     call_plans: std.AutoHashMapUnmanaged(u32, []const ArgSource) = .empty,
     expanded_calls: std.AutoHashMapUnmanaged(u32, []const *ast.Expr) = .empty,
+    main_spreads: std.AutoHashMapUnmanaged(u32, void) = .empty,
     cli_constants: std.AutoHashMapUnmanaged(u32, ConstValue) = .empty,
     cli_constant_lists: std.AutoHashMapUnmanaged(u32, void) = .empty,
     /// How each constructor call fills its record's fields, in the record
@@ -3035,6 +3036,20 @@ const Checker = struct {
         }
         const info = self.facts.funcs[index];
         self.facts.calls[e.id] = index;
+        if (self.ctx.kind == .entry and info.decl.kind == .proc and std.mem.eql(u8, info.name, "main") and args.len == 1 and named.len == 0 and args[0].kind == .spread and args[0].kind.spread.kind == .name and std.mem.eql(u8, args[0].kind.spread.kind.name, "args")) {
+            const item = try self.checkCallSpread(args[0]);
+            if (item != .str and item != .bytes and item != .poison) {
+                try self.unsupported(args[0].span, "this main argument spread");
+                return .poison;
+            }
+            for (info.params, info.decl.params) |ty, param| {
+                if ((param.rest and self.isList(ty) and self.itemOf(ty) == item) or (!param.rest and ty == .str)) continue;
+                try self.unsupported(args[0].span, "this main argument spread");
+                return .poison;
+            }
+            try self.facts.main_spreads.put(self.arena, e.id, {});
+            return info.ret;
+        }
         if (info.decl.cli) {
             try self.unsupported(e.span, "calling a cli entry");
             return .poison;

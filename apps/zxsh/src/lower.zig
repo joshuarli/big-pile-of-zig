@@ -94,6 +94,7 @@ const Lowerer = struct {
     assertions: std.ArrayList(ir.Assertion) = .empty,
     cli_params: ?[]const ir.CliParam = null,
     cli_description: []const u8 = "",
+    entry_status_span: Span = .{ .start = 0, .end = 0 },
 
     current_return: ir.Type = .unit,
     body: std.ArrayList(ir.Inst) = .empty,
@@ -128,6 +129,15 @@ const Lowerer = struct {
     /// out-of-range final status.
     fn lowerEntry(self: *Lowerer, stmts: []const *const ast.Stmt, first: ?*const ast.Stmt) Error!void {
         try self.begin(self.facts.entry_locals.items);
+        if (first) |s| {
+            self.entry_status_span = s.span;
+            if (s.kind != .func) {
+                var end = s.span.end;
+                while (end < self.source.text.len and self.source.text[end] != '\n') end += 1;
+                if (end < self.source.text.len) end += 1;
+                self.entry_status_span.end = end;
+            }
+        }
         if (self.facts.main) |main| {
             const info = self.facts.funcs[main.func];
             if (info.decl.cli) {
@@ -233,15 +243,27 @@ const Lowerer = struct {
         const info = self.facts.funcs[main.func];
         if (info.decl.cli) return self.callCli(main);
         const args = try self.read(.{ .global = check.args_global }, .{ .start = 0, .end = 0 });
+        const operands = try self.mainArguments(info, args, main.status_span);
+        const ret = irType(info.ret);
+        const dst = if (ret == .unit) ir.none else try self.temp(ret);
+        try self.emit(.{ .op = .call, .a = dst, .b = main.func + 1, .c = try self.list(operands), .span = try self.span(.{ .start = 0, .end = 0 }) });
+        if (self.facts.table.desc(ret) == .result) try self.emit(.{ .op = .result_propagate, .a = dst, .span = try self.spanPair(.{ .start = 0, .end = 0 }, .{ .start = 0, .end = 0 }) });
+        if (ret == .int) {
+            try self.emit(.{ .op = .halt, .a = dst, .span = try self.span(main.status_span) });
+        } else {
+            try self.emit(.{ .op = .halt, .a = ir.none });
+        }
+        try self.finish("<script>", .entry, 0, .unit);
+    }
+
+    fn mainArguments(self: *Lowerer, info: check.FuncInfo, args: u32, status_span: Span) Error![]const u32 {
         const has_rest = info.decl.params.len != 0 and info.decl.params[info.decl.params.len - 1].rest;
         const fixed = info.params.len - @intFromBool(has_rest);
         var required: usize = 0;
         for (info.decl.params[0..fixed]) |param| if (param.default == null) {
             required += 1;
         };
-        // XSH locates a failure to bind the arguments where it locates an
-        // out-of-range status: at the script's first statement.
-        try self.emit(.{ .op = .main_arity, .a = args, .b = @intCast(required), .c = if (has_rest) 1 else if (required != fixed) @intCast(fixed + 2) else 0, .span = try self.span(main.status_span) });
+        try self.emit(.{ .op = .main_arity, .a = args, .b = @intCast(required), .c = if (has_rest) 1 else if (required != fixed) @intCast(fixed + 2) else 0, .span = try self.span(status_span) });
         var operands: std.ArrayList(u32) = .empty;
         for (0..fixed) |i| {
             const index = try self.temp(.int);
@@ -270,17 +292,7 @@ const Lowerer = struct {
             try self.emit(.{ .op = .list_tail, .a = tail, .b = args, .c = @intCast(fixed) });
             try operands.append(self.arena, tail);
         }
-        const ret = irType(info.ret);
-        const dst = if (ret == .unit) ir.none else try self.temp(ret);
-        // XSH reports the implicit call at the start of the script.
-        try self.emit(.{ .op = .call, .a = dst, .b = main.func + 1, .c = try self.list(operands.items), .span = try self.span(.{ .start = 0, .end = 0 }) });
-        if (self.facts.table.desc(ret) == .result) try self.emit(.{ .op = .result_propagate, .a = dst, .span = try self.spanPair(.{ .start = 0, .end = 0 }, .{ .start = 0, .end = 0 }) });
-        if (ret == .int) {
-            try self.emit(.{ .op = .halt, .a = dst, .span = try self.span(main.status_span) });
-        } else {
-            try self.emit(.{ .op = .halt, .a = ir.none });
-        }
-        try self.finish("<script>", .entry, 0, .unit);
+        return operands.items;
     }
 
     fn callCli(self: *Lowerer, main: check.Main) Error!void {
@@ -463,7 +475,10 @@ const Lowerer = struct {
     fn callFunc(self: *Lowerer, e: *const ast.Expr, call_args: []const *ast.Expr, named: []const ast.NamedArg) Error!u32 {
         const index = self.facts.calls[e.id];
         const positional = self.facts.expanded_calls.get(e.id) orelse call_args;
-        const args = try self.arguments(positional, named, self.facts.call_plans.get(e.id));
+        const args = if (self.facts.main_spreads.contains(e.id)) blk: {
+            const source = try self.expr(positional[0].kind.spread);
+            break :blk try self.mainArguments(self.facts.funcs[index], source, self.entry_status_span);
+        } else try self.arguments(positional, named, self.facts.call_plans.get(e.id));
         const ret = irType(self.facts.funcs[index].ret);
         const dst = if (ret == .unit) ir.none else try self.temp(ret);
         try self.emit(.{ .op = .call, .a = dst, .b = index + 1, .c = try self.list(args), .span = try self.span(e.span) });
