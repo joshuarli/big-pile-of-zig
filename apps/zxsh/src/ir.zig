@@ -9,6 +9,8 @@ pub const types = @import("types.zig");
 pub const Type = types.Type;
 
 pub const none: u32 = std.math.maxInt(u32);
+pub const main_call_arity: u32 = 1 << 31;
+pub const main_rest_arity: u32 = 1 << 30;
 
 pub const Op = enum(u8) {
     /// a = dst, b = int pool index

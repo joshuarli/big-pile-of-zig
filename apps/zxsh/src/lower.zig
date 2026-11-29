@@ -243,7 +243,7 @@ const Lowerer = struct {
         const info = self.facts.funcs[main.func];
         if (info.decl.cli) return self.callCli(main);
         const args = try self.read(.{ .global = check.args_global }, .{ .start = 0, .end = 0 });
-        const operands = try self.mainArguments(info, args, main.status_span);
+        const operands = try self.mainArguments(info, args, main.status_span, false);
         const ret = irType(info.ret);
         const dst = if (ret == .unit) ir.none else try self.temp(ret);
         try self.emit(.{ .op = .call, .a = dst, .b = main.func + 1, .c = try self.list(operands), .span = try self.span(.{ .start = 0, .end = 0 }) });
@@ -256,14 +256,18 @@ const Lowerer = struct {
         try self.finish("<script>", .entry, 0, .unit);
     }
 
-    fn mainArguments(self: *Lowerer, info: check.FuncInfo, args: u32, status_span: Span) Error![]const u32 {
+    fn mainArguments(self: *Lowerer, info: check.FuncInfo, args: u32, status_span: Span, direct_call: bool) Error![]const u32 {
         const has_rest = info.decl.params.len != 0 and info.decl.params[info.decl.params.len - 1].rest;
         const fixed = info.params.len - @intFromBool(has_rest);
         var required: usize = 0;
         for (info.decl.params[0..fixed]) |param| if (param.default == null) {
             required += 1;
         };
-        try self.emit(.{ .op = .main_arity, .a = args, .b = @intCast(required), .c = if (has_rest) 1 else if (required != fixed) @intCast(fixed + 2) else 0, .span = try self.span(status_span) });
+        const mode: u32 = if (direct_call) ir.main_call_arity | (if (has_rest) ir.main_rest_arity else @as(u32, 0)) | @as(u32, @intCast(fixed)) else if (has_rest) 1 else if (required != fixed) @intCast(fixed + 2) else 0;
+        try self.emit(.{ .op = .main_arity, .a = args, .b = @intCast(required), .c = mode, .span = try self.span(status_span) });
+        const source_item = self.facts.table.item(self.slots.items[args]);
+        const incompatible = source_item != .str and !(has_rest and fixed == 0 and source_item == self.facts.table.item(info.params[fixed]));
+        const mismatch = if (incompatible) try self.string(try std.fmt.allocPrint(self.arena, "lowered call expected Str, found {s}", .{try self.facts.table.name(self.arena, if (source_item == .uint) .int else source_item)})) else ir.none;
         var operands: std.ArrayList(u32) = .empty;
         for (0..fixed) |i| {
             const index = try self.temp(.int);
@@ -278,18 +282,18 @@ const Lowerer = struct {
                 const branch = self.here();
                 try self.emit(.{ .op = .branch, .a = present });
                 self.body.items[branch].b = self.here();
-                try self.emit(.{ .op = .list_get, .a = item, .b = args, .c = index, .span = try self.span(info.decl.span) });
+                if (incompatible) try self.emit(.{ .op = .type_error, .b = mismatch, .span = try self.span(status_span) }) else try self.emit(.{ .op = .list_get, .a = item, .b = args, .c = index, .span = try self.span(info.decl.span) });
                 const skip = self.here();
                 try self.emit(.{ .op = .jump });
                 self.body.items[branch].c = self.here();
                 try self.copyInto(item, try self.expr(default));
                 self.patchTarget(skip, self.here());
-            } else try self.emit(.{ .op = .list_get, .a = item, .b = args, .c = index, .span = try self.span(info.decl.span) });
+            } else if (incompatible) try self.emit(.{ .op = .type_error, .b = mismatch, .span = try self.span(status_span) }) else try self.emit(.{ .op = .list_get, .a = item, .b = args, .c = index, .span = try self.span(info.decl.span) });
             try operands.append(self.arena, item);
         }
         if (has_rest) {
             const tail = try self.temp(irType(info.params[fixed]));
-            try self.emit(.{ .op = .list_tail, .a = tail, .b = args, .c = @intCast(fixed) });
+            if (incompatible) try self.emit(.{ .op = .list_new, .a = tail, .b = try self.list(&.{}) }) else try self.emit(.{ .op = .list_tail, .a = tail, .b = args, .c = @intCast(fixed) });
             try operands.append(self.arena, tail);
         }
         return operands.items;
@@ -483,9 +487,9 @@ const Lowerer = struct {
     fn callFunc(self: *Lowerer, e: *const ast.Expr, call_args: []const *ast.Expr, named: []const ast.NamedArg) Error!u32 {
         const index = self.facts.calls[e.id];
         const positional = self.facts.expanded_calls.get(e.id) orelse call_args;
-        const initial_args = if (self.facts.main_spreads.contains(e.id)) blk: {
+        const initial_args = if (self.facts.main_spreads.get(e.id)) |script_args| blk: {
             const source = try self.expr(positional[0].kind.spread);
-            break :blk try self.mainArguments(self.facts.funcs[index], source, self.entry_status_span);
+            break :blk try self.mainArguments(self.facts.funcs[index], source, if (script_args) self.entry_status_span else e.span, !script_args);
         } else try self.arguments(positional, named, self.facts.call_plans.get(e.id));
         const args = try self.arena.dupe(u32, initial_args);
         for (args, self.facts.funcs[index].params) |*arg, param| {

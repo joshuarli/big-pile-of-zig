@@ -481,8 +481,10 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
         },
         .main_arity => {
             if (f.kind != .entry) return "main_arity outside the entry function";
-            if (inst.c >= 2 and inst.c - 2 < inst.b) return "bad main_arity mode";
-            if (!s.list(inst.a) or (s.item(inst.a) != .str and s.item(inst.a) != .bytes)) return "bad main_arity";
+            if (inst.c & ir.main_call_arity != 0) {
+                if ((inst.c & ~(ir.main_call_arity | ir.main_rest_arity)) < inst.b) return "bad main_arity mode";
+            } else if (inst.c >= 2 and inst.c - 2 < inst.b) return "bad main_arity mode";
+            if (!s.list(inst.a) or (inst.c & ir.main_call_arity == 0 and s.item(inst.a) != .str and s.item(inst.a) != .bytes)) return "bad main_arity";
         },
     }
     return null;

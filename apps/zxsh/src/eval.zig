@@ -235,6 +235,7 @@ const Failure = union(enum) {
     /// `test.expect` found the script's status or output not as required.
     expectation: struct { message: []const u8, span: u32 },
     main_arity: struct { span: u32 },
+    call_arity: struct { span: u32, required: u32, fixed: u32, rest: bool, found: usize },
     /// An `Err` propagated with `?` to the script. `span` is where it arose;
     /// `span + 1` is the `?`.
     propagated: struct { kind: []const u8, message: []const u8, span: u32 },
@@ -1170,7 +1171,11 @@ const Machine = struct {
                 .env_int => s[inst.a] = .{ .int = try self.envInt(s[inst.b].str.bytes, s[inst.c].int, inst.span) },
                 .main_arity => {
                     const count = s[inst.a].list.items.items.len;
-                    if (count < inst.b or (inst.c == 0 and count != inst.b) or (inst.c >= 2 and count > inst.c - 2)) return self.fail(.{ .main_arity = .{ .span = inst.span } });
+                    if (inst.c & ir.main_call_arity != 0) {
+                        const rest = inst.c & ir.main_rest_arity != 0;
+                        const fixed = inst.c & ~(ir.main_call_arity | ir.main_rest_arity);
+                        if (count < inst.b or (!rest and count > fixed)) return self.fail(.{ .call_arity = .{ .span = inst.span, .required = inst.b, .fixed = fixed, .rest = rest, .found = count } });
+                    } else if (count < inst.b or (inst.c == 0 and count != inst.b) or (inst.c >= 2 and count > inst.c - 2)) return self.fail(.{ .main_arity = .{ .span = inst.span } });
                 },
             }
         }
@@ -1483,6 +1488,17 @@ const Machine = struct {
                 try diag.render(w, source, .{ .code = "runtime.compact-unsupported-main", .message = message, .span = self.p.spans[m.span], .label = "" });
                 try w.print("err: compact-unsupported-main: {s}\n", .{message});
                 span = m.span;
+            },
+            .call_arity => |a| {
+                const message = if (a.rest)
+                    try std.fmt.allocPrint(self.arena, "expected at least {d} and up to rest parameter {d} arguments, found {d}", .{ a.required, a.fixed, a.found })
+                else if (a.required == a.fixed)
+                    try std.fmt.allocPrint(self.arena, "expected {d} arguments, found {d}", .{ a.fixed, a.found })
+                else
+                    try std.fmt.allocPrint(self.arena, "expected {d} to {d} arguments, found {d}", .{ a.required, a.fixed, a.found });
+                try diag.render(w, source, .{ .code = "runtime.error", .message = message, .span = self.p.spans[a.span], .label = "" });
+                try w.print("err: arity: {s}\n", .{message});
+                span = a.span;
             },
             .assertion => |a| {
                 const body = try self.assertionBody(a.info);

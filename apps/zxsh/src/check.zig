@@ -212,7 +212,7 @@ pub const Facts = struct {
     /// parameters, by call expression id.
     call_plans: std.AutoHashMapUnmanaged(u32, []const ArgSource) = .empty,
     expanded_calls: std.AutoHashMapUnmanaged(u32, []const *ast.Expr) = .empty,
-    main_spreads: std.AutoHashMapUnmanaged(u32, void) = .empty,
+    main_spreads: std.AutoHashMapUnmanaged(u32, bool) = .empty,
     cli_constants: std.AutoHashMapUnmanaged(u32, ConstValue) = .empty,
     cli_constant_lists: std.AutoHashMapUnmanaged(u32, void) = .empty,
     /// How each constructor call fills its record's fields, in the record
@@ -645,7 +645,15 @@ const Checker = struct {
         const index = self.moduleFuncs().get("main") orelse return null;
         if (self.facts.funcs[index].decl.kind != .proc) return null;
         const last = stmts[stmts.len - 1];
-        if (last.kind == .expr and last.kind.expr.kind == .call and std.mem.eql(u8, last.kind.expr.kind.call.callee, "main")) return null;
+        if (last.kind == .expr and last.kind.expr.kind == .call and std.mem.eql(u8, last.kind.expr.kind.call.callee, "main")) {
+            const args = last.kind.expr.kind.call.args;
+            const other_spread = for (args) |arg| {
+                if (arg.kind != .spread) continue;
+                const source = arg.kind.spread;
+                if (source.kind != .name or !std.mem.eql(u8, source.kind.name, "args")) break true;
+            } else false;
+            if (!other_spread) return null;
+        }
         return index;
     }
 
@@ -3077,18 +3085,25 @@ const Checker = struct {
         }
         const info = self.facts.funcs[index];
         self.facts.calls[e.id] = index;
-        if (self.ctx.kind == .entry and info.decl.kind == .proc and std.mem.eql(u8, info.name, "main") and args.len == 1 and named.len == 0 and args[0].kind == .spread and args[0].kind.spread.kind == .name and std.mem.eql(u8, args[0].kind.spread.kind.name, "args")) {
+        if (self.ctx.kind == .entry and info.decl.kind == .proc and std.mem.eql(u8, info.name, "main") and args.len == 1 and named.len == 0 and args[0].kind == .spread) {
             const item = try self.checkCallSpread(args[0]);
-            if (item != .str and item != .bytes and item != .poison) {
+            const rest_only = info.params.len == 1 and info.decl.params[0].rest;
+            if (rest_only and self.isList(info.params[0]) and item != self.itemOf(info.params[0]) and item != .poison) {
+                try self.err("check.type-mismatch", "splice item type does not match rest parameter", args[0].span, "splice item type does not match rest parameter");
+                return .poison;
+            }
+            if (item != .str and item != .bytes and item != .int and item != .uint and item != .float and item != .bool and item != .duration and item != .path and item != .regex and item != .poison) {
                 try self.unsupported(args[0].span, "this main argument spread");
                 return .poison;
             }
             for (info.params, info.decl.params) |ty, param| {
-                if ((param.rest and self.isList(ty) and self.itemOf(ty) == item) or (!param.rest and ty == .str)) continue;
+                if ((param.rest and self.isList(ty) and (self.itemOf(ty) == .str or self.itemOf(ty) == item)) or (!param.rest and ty == .str)) continue;
                 try self.unsupported(args[0].span, "this main argument spread");
                 return .poison;
             }
-            try self.facts.main_spreads.put(self.arena, e.id, {});
+            const source = args[0].kind.spread;
+            const script_args = source.kind == .name and std.mem.eql(u8, source.kind.name, "args");
+            try self.facts.main_spreads.put(self.arena, e.id, script_args);
             return info.ret;
         }
         if (info.decl.cli) {

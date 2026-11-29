@@ -563,7 +563,7 @@ added here in the commit that first meets it, or to BPOZ-122 when none does.
 | BPOZ-116 | this `p"` string literal, this `fp"` string literal |
 | BPOZ-124 | cli subcommands |
 | BPOZ-125 | `stream`, `yield`, `@` after `yield` |
-| BPOZ-121 | this float literal, this `<suffix>` number literal, this `f"""` string literal, this `rx"` string literal, this regex pattern, this `@` expression |
+| BPOZ-121 | this float literal, this `<suffix>` number literal, this `f"""` string literal, this `rx"` string literal, this regex pattern, this `@` expression, this main argument spread |
 | BPOZ-122 | regex equality, every `ERR parse.*` and `ERR check.*` label |
 
 Progress is measured by the [progress ratchet](#progress-ratchet). Passes
