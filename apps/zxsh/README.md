@@ -104,6 +104,8 @@ and 8,192 items) and nothing is live at the end.
   `-`; `+ - * / %` with checked overflow and truncating division; ordering
   and equality; short-circuit `and`/`or`. An `if` statement whose branches
   all end in a value is a value at the tail of a body.
+  `Str.replace(from, with: replacement)` replaces non-overlapping matches; an
+  empty pattern inserts the replacement at Unicode scalar boundaries.
 - Commands: `print` and `eprint` with words built from bare text, quoted
   strings, `$name`, `${expr}`, typed arguments `(expr)`, `f"..."` and
   unspaced calls; `run` with the same words, which asserts success.

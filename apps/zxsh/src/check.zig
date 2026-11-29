@@ -125,6 +125,7 @@ pub const Builtin = enum {
     str_lines,
     str_byte_at,
     str_starts_with,
+    str_replace,
     str_trim,
     any_require,
     bytes_from_text,
@@ -2808,6 +2809,52 @@ const Checker = struct {
             try self.unsupported(arg.span, "argument spreads");
             return .poison;
         };
+        if (std.mem.eql(u8, m.name, "replace") and !propagated) {
+            const receiver = try self.checkOperand(m.receiver);
+            if (receiver == .str) {
+                var from: ?*const ast.Expr = null;
+                var with: ?*const ast.Expr = null;
+                var binding_error = false;
+                for (m.args, 0..) |arg, i| {
+                    _ = try self.checkExpr(arg);
+                    if (i == 0) {
+                        from = arg;
+                        try self.mismatch(arg.span, .str, self.facts.types[arg.id]);
+                    } else {
+                        binding_error = true;
+                        const message = if (i == 1) "this argument is passed by position; it takes the label `with`" else "too many positional arguments";
+                        try self.err(if (i == 1) "check.named-arg" else "check.arity", message, arg.span, message);
+                    }
+                }
+                for (m.named) |arg| {
+                    const ty = try self.checkExpr(arg.value);
+                    const target = if (std.mem.eql(u8, arg.name, "from")) &from else if (std.mem.eql(u8, arg.name, "with")) &with else {
+                        binding_error = true;
+                        const message = try self.diags.fmt("unknown named parameter `{s}`", .{arg.name});
+                        try self.err("check.named-arg", message, arg.span, message);
+                        continue;
+                    };
+                    if (target.* != null) {
+                        binding_error = true;
+                        const message = try self.diags.fmt("parameter `{s}` supplied more than once", .{arg.name});
+                        try self.err("check.arity", message, arg.span, message);
+                    } else target.* = arg.value;
+                    try self.mismatch(arg.span, .str, ty);
+                }
+                if (!binding_error) {
+                    if (from == null) {
+                        const message = "missing required parameter `from`";
+                        try self.err("check.arity", message, e.span, message);
+                    } else if (with == null) {
+                        const message = "missing required parameter `with`";
+                        try self.err("check.arity", message, e.span, message);
+                    }
+                }
+                if (binding_error or from == null or with == null) return .poison;
+                self.facts.builtins[e.id] = .str_replace;
+                return .str;
+            }
+        }
         if (m.receiver.kind == .name and self.lookup(m.receiver.kind.name) != null and self.lookup(m.receiver.kind.name).?.ty == .sqlite_db) {
             const receiver = try self.checkOperand(m.receiver);
             if (receiver == .sqlite_db and std.mem.eql(u8, m.name, "close") and m.args.len == 0 and m.named.len == 0) {

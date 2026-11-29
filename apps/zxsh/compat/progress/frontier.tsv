@@ -709,7 +709,7 @@ tests/xsh/full-inference-null-arguments.xsh	8	test: `==` on an inferred type	tes
 tests/xsh/full-inference-operation-boundaries.xsh	7	test: ERR check.display-conversion	test: ERR check.type-mismatch	test: a Unit value used as data	test: a record schema with a non-scalar field	test: an untyped proc parameter	test: field access on an inferred type	test: method `byte_at` on an inferred type
 tests/xsh/full-inference-order.xsh	12	test: ERR check.type-mismatch	test: `!=` on an inferred type	test: `?` on this expression	test: `if let`	test: a binding whose only value is `null`	test: a var store involving an inferred type	test: an `and` or `or` assertion	test: an empty list without a declared type	test: an inferred value in nullable storage	test: an open argument to a nullable parameter	test: an untyped proc parameter	test: this record or map literal
 tests/xsh/full-inference-owner-optional.xsh	1	an empty `{}`
-tests/xsh/full-inference-pattern-guards.xsh	1	this method
+tests/xsh/full-inference-pattern-guards.xsh	13	test: ERR check.display-conversion	test: ERR check.type-mismatch	test: `error` declarations	test: `if let`	test: `match`	test: `range`	test: a binding whose only value is `null`	test: a block after a field	test: a record field of this type	test: a var store involving an inferred type	test: an untyped proc parameter	test: field access on an inferred type	test: this command argument
 tests/xsh/full-inference-pipeline-inputs.xsh	3	test: `match`	test: `stream`	test: the `|>` operator
 tests/xsh/full-inference-procedures.xsh	1	this `for` binding
 tests/xsh/full-inference-producers.xsh	8	test: ERR check.type-mismatch	test: `+` on an inferred type	test: `-` on an inferred type	test: `<=` on an inferred type	test: `stream`	test: a call before an inferred signature declaration	test: recursion with an inferred signature	test: the `|>` operator
@@ -717,7 +717,7 @@ tests/xsh/full-inference-projected-fallback.xsh	3	test: ERR check.type-mismatch	
 tests/xsh/full-inference-record-constructors.xsh	9	test: ERR check.type-mismatch	test: `??` on an inferred type	test: `error` declarations	test: `match`	test: `nominal`	test: an open argument to a nullable parameter	test: an untyped proc parameter	test: generic types	test: this record or map literal
 tests/xsh/full-inference-record-erasure.xsh	1	an empty `{}`
 tests/xsh/full-inference-record-get.xsh	2	`test.expect` with Path arguments	`test.temp_dir` with named arguments
-tests/xsh/full-inference-recursive-components.xsh	1	this method
+tests/xsh/full-inference-recursive-components.xsh	14	test: ERR check.display-conversion	test: ERR check.infer-return	test: ERR check.type-mismatch	test: `-` on an inferred type	test: `==` on an inferred type	test: `if let`	test: a Unit value used as data	test: a call before an inferred signature declaration	test: a function used as a value	test: an untyped proc parameter	test: calling a local value	test: indexing an inferred type	test: method `byte_len` on an inferred type	test: recursion with an inferred signature
 tests/xsh/full-inference-relational-constraints.xsh	15	test: ERR check.type-mismatch	test: `!=` on an inferred type	test: `+` on an inferred type	test: `==` on an inferred type	test: `??` on an inferred type	test: `Err`	test: `if let`	test: `when` clauses	test: a Unit value used as data	test: a generic function used as a value	test: an open argument to a nullable parameter	test: calling a local value	test: field access on an inferred type	test: field access on an optional value	test: this type
 tests/xsh/full-inference-result-storage.xsh	6	test: `==` on an inferred type	test: `Err`	test: `error` declarations	test: a var store involving an inferred type	test: an inferred return variable absent from the parameters	test: this type
 tests/xsh/full-inference-row-flow.xsh	1	test: assignment to this target
@@ -753,7 +753,7 @@ tests/xsh/guarded-control-proofs.xsh	1	`run`
 tests/xsh/guarded-control.xsh	2	`when` clauses	statement modifiers
 tests/xsh/guarded-correspondence.xsh	2	`test.expect` with `env:`	`test.temp_dir` with named arguments
 tests/xsh/guarded-opaque-records.xsh	0
-tests/xsh/guarded-requirements.xsh	3	`test.run_xsh` with these arguments	`test.temp_dir` with named arguments	this method
+tests/xsh/guarded-requirements.xsh	2	`test.run_xsh` with these arguments	`test.temp_dir` with named arguments
 tests/xsh/guarded-row-null-input.xsh	2	test: an untyped proc parameter	test: this record or map literal
 tests/xsh/guarded-statements.xsh	4	`match`	`run`	assignment to this target	statement modifiers
 tests/xsh/handled-error-tracebacks.xsh	8	test: `defer`	test: `error` declarations	test: `match`	test: `when` clauses	test: statement modifiers	test: the `as` operator	test: the `|>` operator	test: this `$name.` form
@@ -808,7 +808,7 @@ tests/xsh/list-assignment.xsh	2	an empty `{}`	assignment to this target
 tests/xsh/list-inference-proof.xsh	1	test: comprehensions
 tests/xsh/list-pattern.xsh	3	`if let`	`match`	this `is` pattern
 tests/xsh/list-splice-proof.xsh	2	test: ERR check.type-mismatch	test: an empty list without a declared type
-tests/xsh/llvm-lines-repeat-offenders.xsh	8	ERR check.type-mismatch	ERR check.unresolved-name	`fs.cwd`	`json.decode`	`test.expect` with Path arguments	`test.run_script` with these arguments	`test.temp_dir` with named arguments	this method
+tests/xsh/llvm-lines-repeat-offenders.xsh	7	ERR check.type-mismatch	ERR check.unresolved-name	`fs.cwd`	`json.decode`	`test.expect` with Path arguments	`test.run_script` with these arguments	`test.temp_dir` with named arguments
 tests/xsh/local-inference.xsh	4	`test.expect` with `env:`	`test.run_script` with these arguments	`test.temp_dir` with named arguments	an empty list without a declared type
 tests/xsh/lowered-scanners.xsh	0
 tests/xsh/lowering-coverage.xsh	3	`test.expect` with `env:`	`test.temp_dir` with named arguments	this method

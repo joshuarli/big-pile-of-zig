@@ -1,0 +1,8 @@
+assert "abc".replace("", with: "-") == "-a-b-c-"
+assert "é🙂".replace("", with: "-") == "-é-🙂-"
+assert "".replace("", with: "x") == "x"
+assert "abc".replace("z", with: "!") == "abc"
+assert "aaaaa".replace("aa", with: "x") == "xxa"
+assert "banana".replace("a", with: "oo") == "boonoonoo"
+assert "abc".replace(from: "b", with: "") == "ac"
+assert "abc".replace(with: "x", "a") == "xbc"

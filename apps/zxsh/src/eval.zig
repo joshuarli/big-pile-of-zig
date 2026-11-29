@@ -896,6 +896,38 @@ const Machine = struct {
                     s[inst.a] = if (index >= 0 and @as(u64, @intCast(index)) < bytes.len) .{ .int = bytes[@intCast(index)] } else .none;
                 },
                 .str_starts_with => s[inst.a] = .{ .boolean = std.mem.startsWith(u8, textBytes(s[inst.b]), textBytes(s[inst.c])) },
+                .str_replace => {
+                    const args = self.operands(inst.c);
+                    const input = textBytes(s[inst.b]);
+                    const from = textBytes(s[args[0]]);
+                    const with = textBytes(s[args[1]]);
+                    var result: std.ArrayList(u8) = .empty;
+                    defer result.deinit(self.heap);
+                    if (from.len == 0) {
+                        try result.appendSlice(self.heap, with);
+                        var pos: usize = 0;
+                        for (input, 0..) |byte, index| {
+                            if (index != 0 and byte & 0xc0 != 0x80) {
+                                try result.appendSlice(self.heap, input[pos..index]);
+                                try result.appendSlice(self.heap, with);
+                                pos = index;
+                            }
+                        }
+                        if (input.len != 0) {
+                            try result.appendSlice(self.heap, input[pos..]);
+                            try result.appendSlice(self.heap, with);
+                        }
+                    } else {
+                        var pos: usize = 0;
+                        while (std.mem.indexOfPos(u8, input, pos, from)) |match| {
+                            try result.appendSlice(self.heap, input[pos..match]);
+                            try result.appendSlice(self.heap, with);
+                            pos = match + from.len;
+                        }
+                        try result.appendSlice(self.heap, input[pos..]);
+                    }
+                    self.store(&s[inst.a], try self.ownStr(try result.toOwnedSlice(self.heap)));
+                },
                 .str_trim => {
                     const bytes = textBytes(s[inst.b]);
                     const trimmed = if (s[inst.b] == .bytes) trimBytes(bytes) else trimWhitespace(bytes);

@@ -1258,6 +1258,21 @@ const Lowerer = struct {
                     return dst;
                 }
                 const receiver = try self.expr(m.receiver);
+                if (self.facts.builtins[e.id] == .str_replace) {
+                    var from: ?*const ast.Expr = if (m.args.len == 1) m.args[0] else null;
+                    var with: ?*const ast.Expr = null;
+                    for (m.named) |arg| {
+                        if (std.mem.eql(u8, arg.name, "from")) from = arg.value else if (std.mem.eql(u8, arg.name, "with")) with = arg.value;
+                    }
+                    const first = if (from.?.span.start < with.?.span.start) from.? else with.?;
+                    const second = if (first == from.?) with.? else from.?;
+                    const first_slot = try self.expr(first);
+                    const second_slot = try self.expr(second);
+                    const dst = try self.temp(.str);
+                    const args = if (first == from.?) [2]u32{ first_slot, second_slot } else [2]u32{ second_slot, first_slot };
+                    try self.emit(.{ .op = .str_replace, .a = dst, .b = receiver, .c = try self.list(&args) });
+                    return dst;
+                }
                 const string_op: ?ir.Op = switch (self.facts.builtins[e.id]) {
                     .str_byte_len => .str_byte_len,
                     .str_count_lines => .str_count_lines,
@@ -1414,7 +1429,7 @@ const Lowerer = struct {
                         }
                         try self.emit(.{ .op = .test_script, .a = dst, .b = try self.list(&operands), .c = @intFromBool(plan.expect), .span = spans });
                     },
-                    .none, .regex_matches, .str_byte_len, .str_count_lines, .str_lines, .str_byte_at, .str_starts_with, .str_trim, .str_parse_int, .any_require, .bytes_from_text, .map_get, .list_len, .path_display, .path_parent, .path_normalize, .path_name, .path_write, .path_write_atomic, .path_mkdir, .path_construct, .module_call, .module_member, .construct, .result_ok, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => unreachable,
+                    .none, .str_replace, .regex_matches, .str_byte_len, .str_count_lines, .str_lines, .str_byte_at, .str_starts_with, .str_trim, .str_parse_int, .any_require, .bytes_from_text, .map_get, .list_len, .path_display, .path_parent, .path_normalize, .path_name, .path_write, .path_write_atomic, .path_mkdir, .path_construct, .module_call, .module_member, .construct, .result_ok, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => unreachable,
                 }
                 return dst;
             },

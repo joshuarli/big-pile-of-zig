@@ -100,6 +100,31 @@ test "a lowered program verifies" {
     try testing.expectEqual(verify.Result.ok, try verify.verify(arena, p));
 }
 
+test "the verifier checks replacement operands and their initialization" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "let result = \"abc\".replace(\"a\", with: \"b\")\nlet number = 1\n");
+    {
+        var m = try Mutable.init(arena, p);
+        const replacement = m.find(0, .str_replace);
+        m.code[replacement].c = @intCast(m.extra.len);
+        try expectRejected(arena, m.program(), "bad string replacement operands");
+    }
+    {
+        var m = try Mutable.init(arena, p);
+        const replacement = m.find(0, .str_replace);
+        m.extra[m.code[replacement].c + 1] = m.code[m.find(0, .const_int)].a;
+        try expectRejected(arena, m.program(), "bad string replacement");
+    }
+    {
+        var m = try Mutable.init(arena, p);
+        const replacement = m.find(0, .str_replace);
+        m.extra[m.code[replacement].c + 2] = m.code[replacement].a;
+        try expectRejected(arena, m.program(), "read before it is written");
+    }
+}
+
 test "the verifier rejects a float constant with an invalid pool index or destination" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
