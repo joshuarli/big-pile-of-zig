@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 125
+Next: 126
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -144,6 +144,15 @@ Next: 125
 - **Where:** apps/zxsh/src/lexer.zig, parser.zig; XSH docs/SPEC.md literals
 - **Problem:** zxsh refuses `1.5`, number literals with a unit suffix (`5ms`, `10s`), `f"""..."""`, `rx"..."` and `@` expressions. Each refusal is a frontier label owned by this ticket in docs/roadmap.md "Z2 gap owners"; they block Z2 closing-set files.
 - **Recommendation:** Add each literal form with XSH's value and type: Float, durations and sizes as XSH defines them, triple-quoted f-strings, regex literals as values the regex module can consume later. Probe each against Rust XSH at the target first. Accept when no Z2 closing-set file has a frontier label this ticket owns, with the unchanged snippets that exercise them passing through the paired runner. Float values (arithmetic, comparison, display and equality as XSH defines them) come with the float literal; BPOZ-115 left them here.
+- **Fix with:** reference-parity
+- **Effort:** L
+
+### BPOZ-125 · P2 · zxsh has no streams
+
+- **Area:** XSH campaign Z2
+- **Where:** apps/zxsh/src (parser refuses `stream` and `yield` as statement heads); XSH docs/SPEC.md streams; tests/xsh/ergonomics-extended.xsh:70
+- **Problem:** `stream NAME() -> Stream[T] { yield ... }` definitions, `yield`, and stream delegation `yield @child()` are refused with the frontier labels `stream` and `yield`. Five Z2 closing-set files carry them at 29c8d423. Consuming a stream (`|> collect`) also needs BPOZ-107's pipelines.
+- **Recommendation:** Add stream definitions, `yield`, `yield @stream` delegation and the stream consumption the closing-set files use, with XSH's laziness, ordering and diagnostics; probe each against Rust XSH first. Accept when no file in apps/zxsh/compat/progress/Z2.closing.txt has a frontier label this ticket owns in the docs/roadmap.md gap owners table, with authored paired cases for definition, yield, delegation and early exit matching through the paired runner.
 - **Fix with:** reference-parity
 - **Effort:** L
 

@@ -555,6 +555,7 @@ added here in the commit that first meets it, or to BPOZ-122 when none does.
 | BPOZ-112 | a module type |
 | BPOZ-116 | this `p"` string literal, this `fp"` string literal |
 | BPOZ-124 | cli subcommands |
+| BPOZ-125 | `stream`, `yield`, `@` after `yield` |
 | BPOZ-121 | this float literal, this `<suffix>` number literal, this `f"""` string literal, this `rx"` string literal, this `@` expression |
 | BPOZ-122 | every `ERR parse.*` and `ERR check.*` label |
 
