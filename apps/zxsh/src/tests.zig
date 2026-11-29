@@ -1409,6 +1409,67 @@ test "methods that require inferred receiver constraints are named as unsupporte
 }
 
 
+test "a refused inferred return does not cause caller mismatches" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source =
+        \\type Settings = {write_out: Str?, items: List[Str?]}
+        \\pure consume(items: List[Str]) { items.len() }
+        \\pure finish(settings) { let _ = consume(settings.items); settings.write_out ?? "" }
+        \\pure caller(settings: Settings) -> Str {
+        \\  if settings.write_out != null { finish(settings) } else { "empty" }
+        \\}
+        \\let settings: Settings = {write_out: "yes", items: [null]}
+        \\let _ = caller(settings)
+    ;
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqual(@as(usize, 2), r.diagnostics.len);
+            for (r.diagnostics) |d| {
+                try testing.expectEqualStrings("zxsh.unsupported", d.code);
+                try testing.expect(std.mem.indexOf(u8, d.message, "field access on an inferred type") != null);
+            }
+        },
+    }
+}
+
+test "a refused inferred return preserves independent diagnostics" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source =
+        \\pure broken(value) { value.missing }
+        \\pure caller() -> Int { broken(1) }
+        \\pure independent() -> Str { 1 }
+    ;
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqual(@as(usize, 2), r.diagnostics.len);
+            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+            try testing.expectEqualStrings("check.type-mismatch", r.diagnostics[1].code);
+        },
+    }
+}
+
+test "an errored inferred return does not cause caller mismatches" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source =
+        \\pure broken() { missing }
+        \\pure caller() -> Str { broken() }
+        \\pure independent() -> Str { 1 }
+    ;
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqual(@as(usize, 2), r.diagnostics.len);
+            try testing.expectEqualStrings("check.unresolved-name", r.diagnostics[0].code);
+            try testing.expectEqualStrings("check.type-mismatch", r.diagnostics[1].code);
+        },
+    }
+}
+
 test "negation of an inferred type is named as unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

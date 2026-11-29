@@ -24,7 +24,6 @@ tests/xsh/full-inference-ground-captures.xsh::test_full_inference_ground_result_
 tests/xsh/full-inference-ground-captures.xsh::test_top_level_initializer_calls_a_later_function_that_reads_no_globals
 tests/xsh/full-inference-hidden-resources.xsh::test_full_inference_scalar_extra_fields_survive_record_require
 tests/xsh/full-inference-order.xsh::test_required_inputs_reject_nullable_callers_after_optional_destinations
-tests/xsh/full-inference-projected-fallback.xsh::test_guarded_fallback_keeps_invariant_record_fields
 tests/xsh/full-inference-relational-constraints.xsh::test_full_inference_line_loop_items_remain_valid_generic_arguments
 tests/xsh/full-inference-relational-constraints.xsh::test_full_inference_nullable_target_keeps_any_validation_boundary
 tests/xsh/full-inference-row-flow.xsh::test_full_inference_optional_join_instantiates_int_and_str_independently

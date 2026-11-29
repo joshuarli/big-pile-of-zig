@@ -381,6 +381,7 @@ const Context = struct {
     inferred_ret: bool = false,
     inferred_pure: bool = false,
     inferred_type: ?Type = null,
+    inferred_poison: bool = false,
     inferred_conflict: bool = false,
     in_default: bool = false,
     return_reachable: bool = true,
@@ -1447,7 +1448,7 @@ const Checker = struct {
         }
         try self.checkBody(func.body, info.ret);
         if (info.signature == .active) {
-            if (func.ret == null) info.ret = self.ctx.inferred_type orelse .unit;
+            if (func.ret == null) info.ret = self.ctx.inferred_type orelse if (self.ctx.inferred_poison) .poison else .unit;
             try self.generalize(info);
             info.signature = .inferred;
         }
@@ -1504,7 +1505,12 @@ const Checker = struct {
     }
 
     fn joinReturn(self: *Checker, ty: Type) error{OutOfMemory}!void {
-        if (ty == .poison or self.ctx.inferred_conflict or !self.ctx.return_reachable) return;
+        if (!self.ctx.return_reachable) return;
+        if (ty == .poison) {
+            self.ctx.inferred_poison = true;
+            return;
+        }
+        if (self.ctx.inferred_conflict) return;
         const prior = self.ctx.inferred_type orelse {
             self.ctx.inferred_type = ty;
             return;
