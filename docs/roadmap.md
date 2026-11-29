@@ -559,7 +559,8 @@ the plan.
 | BPOZ-133 `test.temp_dir` named arguments | `tests/xsh/operand-order-collections.xsh`, moved to Z3 before work began | BPOZ-108 | BPOZ-130 |
 | BPOZ-134 Str methods | `tests/xsh/lowered-scanners.xsh` | BPOZ-108 | BPOZ-130 |
 | BPOZ-135 the later parameter inference increments, one slice each | the closing-set file each increment's rule pick names | BPOZ-111 | BPOZ-132 |
-| BPOZ-137 `Str.replace`, then the file's unmasked test labels | `tests/xsh/full-inference-recursive-components.xsh` | BPOZ-108, BPOZ-111 | BPOZ-132 |
+| BPOZ-138 a bound on type depth | the witnesses in the ticket | BPOZ-111 | BPOZ-132 |
+| BPOZ-137 `Str.replace`, then the file's unmasked test labels | `tests/xsh/full-inference-recursive-components.xsh` | BPOZ-108, BPOZ-111 | BPOZ-138 |
 
 | Parent | After |
 | --- | --- |

@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 138
+Next: 139
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -164,6 +164,15 @@ Next: 138
 - **Recommendation:** Implement Str.replace with the `with:` named argument as Rust XSH does at the target (probe empty patterns, no match, overlapping and repeated matches first). Then run the file under the frontier and work its unmasked `test:` labels. A label owned by a BPOZ-135 increment other than (8) is out of this slice: stop and report the labels with their frontier rows. Accept when every test id in the file matches its recorded outcome, or at the reported stop.
 - **Fix with:** reference-parity
 - **Effort:** M
+
+### BPOZ-138 · P2 · zxsh accepts types nested deeper than Rust's MAX_TYPE_DEPTH
+
+- **Area:** XSH campaign Z2
+- **Where:** apps/zxsh/src/types.zig, infer.zig, check.zig; Rust src/sema/constraints.rs:49 (MAX_TYPE_DEPTH = 256)
+- **Problem:** Rust XSH rejects any type nested deeper than 256 levels with check.local-inference. A chain `let v0 = [1]; let v1 = [v0]; ...` of 300 lets exits 2 in Rust (`type inference cannot publish this contract` at the 257th) and 0 in zxsh; the same chain through an inferred `pure wrap(x) { [x] }` exits 2 in Rust at n=2000 in 1.9s and 0 in zxsh after 46s. Every recursive walk over types (types.zig format and assignable, infer.zig occurs, collect and substitute) is unbounded, which the 2026-11-29 standards-gate scout flagged against the Zig standard.
+- **Recommendation:** Refuse by name (zxsh.unsupported, `a type nested deeper than 256 levels`) at the use that would build a type deeper than Rust's MAX_TYPE_DEPTH, before lowering, so every later type walk is bounded; assert the bound in the recursive walks. Unit-test both witnesses in tests.zig. Matching Rust's per-site check.local-inference messages is out of scope: a refusal is not a divergence. Confirm with --native that ratchet loses no id.
+- **Fix with:** reference-parity
+- **Effort:** S
 
 ### BPOZ-15 · P3 · Archive-based consumer route with URL and hash is unverified
 
