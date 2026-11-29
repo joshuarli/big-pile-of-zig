@@ -86,6 +86,7 @@ tests/xsh/statement-value-contracts.xsh::default_order_and_outer_scope
 tests/xsh/statement-value-contracts.xsh::explicit_propagation_failure
 tests/xsh/statement-value-contracts.xsh::final_top_level_int_is_the_exit_status
 tests/xsh/statement-value-contracts.xsh::omitted_private_pure_payloads
+tests/xsh/stdlib/stage-result-contracts.xsh::test_par_map_runtime_faults_remain_outside_local_capture
 tests/xsh/typed-scalar-route-oracles.xsh::test_bool_and
 tests/xsh/typed-scalar-route-oracles.xsh::test_bool_bool
 tests/xsh/typed-scalar-route-oracles.xsh::test_bool_contains_slot

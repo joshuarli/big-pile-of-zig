@@ -710,6 +710,7 @@ const Lowerer = struct {
     fn stmt(self: *Lowerer, s: *const ast.Stmt) Error!void {
         switch (s.kind) {
             .expr => |e| {
+                if (e.kind == .block) return self.block(e.kind.block);
                 const value = try self.expr(e);
                 if (self.facts.table.desc(self.typeOf(e)) == .result) {
                     const origin = try self.span(e.span);
@@ -1471,6 +1472,7 @@ const Lowerer = struct {
                 }
                 return dst;
             },
+            .block => |b| return self.blockValue(b),
             .if_expr => |i| {
                 const dst = try self.temp(self.typeOf(e));
                 const cond = try self.expr(i.cond);
@@ -1493,9 +1495,14 @@ const Lowerer = struct {
     }
 
     fn blockValue(self: *Lowerer, b: *const ast.Block) Error!u32 {
+        if (b.stmts.len == 0) return ir.none;
         for (b.stmts[0 .. b.stmts.len - 1]) |s| try self.stmt(s);
         const tail = b.stmts[b.stmts.len - 1];
         if (self.facts.value_ifs.contains(tail)) return self.ifValue(tail);
+        if (tail.kind != .expr) {
+            try self.stmt(tail);
+            return ir.none;
+        }
         return self.expr(tail.kind.expr);
     }
 

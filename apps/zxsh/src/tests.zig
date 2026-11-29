@@ -434,6 +434,15 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
     const cases = [_][]const u8{
         "pure f(a: Int) -> Int { a }\nlet values = {a: 1}\nprint ${f(...values)}\n",
         "let m = {\"a\": 1}\n",
+        "let r = {...other, a: 1}\n",
+        "let s = {1, 2}\n",
+        "let s = {(1 + 2), 3}\n",
+        "let s = {1 +\n 2, 3}\n",
+        "let x = 1\nlet s = {x + 1, 2}\n",
+        "let x = 1\nlet s = {x, 2}\n",
+        "let x = 1\nlet s = {x, true}\n",
+        "let s = {a.b: 1}\n",
+        "let x = source ?? { |failure| failure }\n",
         "let xs = [b\"\"\"abc\"\"\"]\n",
         "let xs = [1, 2]\nlet r = xs.get(0)\n",
         "match 1 {\n}\n",
@@ -520,7 +529,7 @@ test "record type patterns on Any are named as unsupported" {
 test "a refused record in a block does not create a stray brace diagnostic" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "test example {\n  let x = {}\n  print 1\n}\n", .run)) {
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "test example {\n  let x = {\"key\": 1}\n  print 1\n}\n", .run)) {
         .program => return error.TestUnexpectedResult,
         .rejected => |r| {
             try testing.expectEqual(@as(usize, 1), r.diagnostics.len);

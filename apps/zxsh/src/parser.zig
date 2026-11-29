@@ -1451,6 +1451,126 @@ const Parser = struct {
         }
     }
 
+    const BraceForm = enum { record, set, block };
+
+    fn nextBraceToken(probe: *lexer.Lexer) Token {
+        var token = probe.next();
+        while (token.tag == .newline) token = probe.next();
+        return token;
+    }
+
+    fn braceForm(self: *Parser) BraceForm {
+        var probe = self.lex;
+        const first = nextBraceToken(&probe);
+        if (first.tag == .rbrace or first.tag == .dotdot) return .record;
+        if (first.tag == .lbracket) {
+            var depth: usize = 1;
+            while (depth != 0) {
+                const token = probe.next();
+                switch (token.tag) {
+                    .lbracket => depth += 1,
+                    .rbracket => depth -= 1,
+                    .eof => return .block,
+                    else => {},
+                }
+            }
+            if (nextBraceToken(&probe).tag == .colon) return .record;
+        } else if (first.tag == .ident or first.tag == .string) {
+            var next = nextBraceToken(&probe);
+            var dotted = false;
+            while (next.tag == .dot) {
+                const label = probe.next();
+                if (label.tag != .ident) break;
+                dotted = true;
+                next = nextBraceToken(&probe);
+            }
+            if (next.tag == .colon) return .record;
+            const block_only = first.tag == .ident and eqlAny(self.text(first.span), &.{ "true", "false", "null", "return", "break", "continue" });
+            if (first.tag == .ident and !dotted and !block_only and (next.tag == .comma or next.tag == .rbrace)) return .record;
+        }
+        return if (self.braceStartsSet(first)) .set else .block;
+    }
+
+    fn braceStartsSet(self: *Parser, first: Token) bool {
+        var probe = self.lex;
+        var token = nextBraceToken(&probe);
+        if (first.tag == .ident) {
+            const word = self.text(first.span);
+            if (!eqlAny(word, &.{ "true", "false", "null", "not", "if", "match" })) {
+                if (isKeyword(word)) return false;
+                var following = probe;
+                const next = nextBraceToken(&following);
+                const expression = switch (next.tag) {
+                    .lparen, .lbracket, .dot, .question => next.span.start == first.span.end,
+                    .minus => blk: {
+                        const after = following.next();
+                        break :blk next.span.start == first.span.end or after.span.start != next.span.end;
+                    },
+                    .plus, .star, .slash, .percent, .eqeq, .neq, .lt, .le, .gt, .ge, .qq, .pipe, .amp => true,
+                    .ident => eqlAny(self.text(next.span), &.{ "and", "or", "not", "in", "is", "as", "for" }),
+                    else => false,
+                };
+                if (!expression) return false;
+                if (next.tag == .dot) {
+                    var last = first;
+                    var part = next;
+                    var members = following;
+                    while (part.tag == .dot and part.span.start == last.span.end) {
+                        const name = members.next();
+                        if (name.tag != .ident) break;
+                        last = name;
+                        part = members.next();
+                    }
+                    if (last.span.start != first.span.start and part.span.start != last.span.end) {
+                        const command_argument = switch (part.tag) {
+                            .newline, .semicolon, .rbrace, .eof, .pipe_gt, .plus, .minus, .star, .slash, .percent, .eqeq, .neq, .lt, .le, .gt, .ge, .qq => false,
+                            .ident => !eqlAny(self.text(part.span), &.{ "and", "or", "not", "in", "is", "as", "when", "unless", "for" }),
+                            else => true,
+                        };
+                        if (command_argument) return false;
+                    }
+                }
+            }
+        } else switch (first.tag) {
+            .string, .string_other, .fstring, .int, .number_other, .invalid_octal, .lparen, .minus, .bang => {},
+            else => return false,
+        }
+        var depth: usize = 0;
+        var previous: Tag = .eof;
+        while (true) {
+            switch (token.tag) {
+                .lparen, .lbracket, .lbrace => depth += 1,
+                .rparen, .rbracket, .rbrace => {
+                    if (depth == 0) return false;
+                    depth -= 1;
+                },
+                .comma => if (depth == 0) return true,
+                .ident => if (depth == 0 and token.span.start != first.span.start and std.mem.eql(u8, self.text(token.span), "for")) return true,
+                .semicolon, .eq => if (depth == 0) return false,
+                .eof => return false,
+                .newline => if (depth == 0) {
+                    const next = nextBraceToken(&probe);
+                    if (next.tag == .comma or (next.tag == .ident and std.mem.eql(u8, self.text(next.span), "for"))) return true;
+                    const continues = switch (previous) {
+                        .plus, .minus, .star, .slash, .percent, .eqeq, .neq, .lt, .le, .gt, .ge, .qq, .pipe, .amp, .backslash => true,
+                        else => false,
+                    };
+                    const next_continues = switch (next.tag) {
+                        .plus, .star, .percent, .eqeq, .neq, .lt, .le, .gt, .ge, .qq => true,
+                        .ident => eqlAny(self.text(next.span), &.{ "and", "or", "in", "is", "as" }),
+                        else => false,
+                    };
+                    if (!continues and !next_continues) return false;
+                    token = next;
+                    continue;
+                },
+                else => {},
+            }
+            if (token.tag != .newline) previous = token.tag;
+            token = probe.next();
+        }
+    }
+
     fn parseRecord(self: *Parser) Error!*ast.Expr {
         const open = self.tok.span;
         try self.enter(open);
@@ -1460,7 +1580,7 @@ const Parser = struct {
         defer self.bracket_depth = saved_depth;
         self.bracket_depth += 1;
         self.skipNewlines();
-        if (self.tok.tag == .rbrace) return self.unsupported(open.join(self.tok.span), "an empty `{}`");
+
         if (self.tok.tag == .lbracket) {
             var entries: std.ArrayList(ast.MapEntry) = .empty;
             while (self.tok.tag == .lbracket) {
@@ -1480,13 +1600,17 @@ const Parser = struct {
         }
         var fields: std.ArrayList(ast.RecordField) = .empty;
         while (self.tok.tag != .rbrace) {
-            var probe = self.lex;
-            if (self.tok.tag != .ident or probe.next().tag != .colon) return self.unsupported(self.tok.span, "this record or map literal");
+            if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this record or map literal");
             const name_span = self.tok.span;
             self.advance();
-            self.advance();
-            self.skipNewlines();
-            const value = try self.parseExpr();
+            const value = if (self.tok.tag == .colon) blk: {
+                self.advance();
+                self.skipNewlines();
+                break :blk try self.parseExpr();
+            } else if (self.tok.tag == .comma or self.tok.tag == .rbrace) blk: {
+                if (eqlAny(self.text(name_span), &.{ "true", "false", "null" })) return self.unsupported(name_span, "set literals");
+                break :blk try self.newExpr(name_span, .{ .name = self.text(name_span) });
+            } else return self.unsupported(name_span, "this record or map literal");
             try fields.append(self.arena, .{ .name = self.text(name_span), .name_span = name_span, .value = value, .span = name_span.join(value.span) });
             self.skipNewlines();
             if (self.isIdent("for")) return self.unsupported(self.tok.span, "comprehensions");
@@ -1679,7 +1803,18 @@ const Parser = struct {
                 return self.newExpr(t.span, .{ .name = word });
             },
             .lbracket => return self.parseList(),
-            .lbrace => return self.parseRecord(),
+            .lbrace => {
+                var probe = self.lex;
+                if (probe.next().tag == .pipe) return self.unsupported(t.span, "a block with parameters");
+                switch (self.braceForm()) {
+                    .record => return self.parseRecord(),
+                    .set => return self.unsupported(t.span, "set literals"),
+                    .block => {
+                        const block = try self.parseBlock();
+                        return self.newExpr(block.span, .{ .block = block });
+                    },
+                }
+            },
             .number_other => {
                 const literal = self.text(t.span);
                 var digits: usize = 0;

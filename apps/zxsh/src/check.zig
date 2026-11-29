@@ -665,7 +665,7 @@ const Checker = struct {
                 try self.err("check.module-top-level", message, stmt.span, message);
                 continue;
             }
-            if (module.entry and last and stmt.kind == .expr and implicit_main == null) {
+            if (module.entry and last and stmt.kind == .expr and stmt.kind.expr.kind != .block and implicit_main == null) {
                 const ty = try self.checkExpr(stmt.kind.expr);
                 if (ty == .int) {
                     self.facts.exit_value = true;
@@ -1124,7 +1124,7 @@ const Checker = struct {
                 .text, .dollar_name => {},
             } else false,
             // A conservative answer for blocks: they may call one.
-            .if_expr => true,
+            .if_expr, .block => true,
             .int, .float, .uint, .duration, .regex, .string, .path, .bytes, .boolean, .null, .name, .variant => false,
         };
     }
@@ -1656,6 +1656,11 @@ const Checker = struct {
     fn checkStmtInner(self: *Checker, stmt: *const ast.Stmt) error{OutOfMemory}!void {
         switch (stmt.kind) {
             .expr => |e| {
+                if (e.kind == .block) {
+                    try self.checkBlock(e.kind.block);
+                    self.facts.types[e.id] = .unit;
+                    return;
+                }
                 const ty = try self.checkExpr(e);
                 if (self.ctx.inferred_pure and !self.ctx.return_reachable) return;
                 // `test.expect(...)?`'s record is discardable.
@@ -2246,7 +2251,7 @@ const Checker = struct {
                 }
                 return if (try self.foldConstant(b.op, lhs, rhs)) |v| .{ .value = v } else invalid;
             },
-            .fstring, .fpath, .if_expr, .method, .@"try", .index, .spread => return outside,
+            .fstring, .fpath, .if_expr, .block, .method, .@"try", .index, .spread => return outside,
             .list, .record, .map, .field, .is_type, .bytes, .variant => return .{ .failed = .{
                 .span = e.span,
                 .message = "this constant form is not supported by zxsh yet",
@@ -2667,6 +2672,7 @@ const Checker = struct {
                 try self.err("check.index-type", "indexing requires List or Record", e.span, "indexing requires List or Record");
                 return .poison;
             },
+            .block => |b| return self.blockValue(b),
             .if_expr => |i| {
                 try self.condition(i.cond, "check.if-condition");
                 const then = try self.blockValueAssuming(i.then, i.cond, true);
@@ -3405,10 +3411,12 @@ const Checker = struct {
         const tail = block.stmts[block.stmts.len - 1];
         if (isValueIf(tail)) return self.ifValue(tail);
         if (tail.kind != .expr) {
-            try self.unsupported(tail.span, "a value block that does not end in an expression");
-            return .poison;
+            try self.checkStmt(tail);
+            return .unit;
         }
-        return self.checkExpr(tail.kind.expr);
+        const expression = tail.kind.expr;
+        if (block.stmts.len == 1 and expression.kind == .paren and expression.kind.paren.kind == .name) return self.checkOperand(expression);
+        return self.checkExpr(expression);
     }
 
     fn ifValue(self: *Checker, stmt: *const ast.Stmt) error{OutOfMemory}!Type {

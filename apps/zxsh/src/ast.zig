@@ -145,6 +145,7 @@ pub const Expr = struct {
         binary: struct { op: BinaryOp, op_span: Span, lhs: *Expr, rhs: *Expr },
         call: struct { callee: []const u8, callee_span: Span, args: []const *Expr, named: []const NamedArg = &.{} },
         if_expr: struct { cond: *Expr, then: *Block, otherwise: *Block },
+        block: *Block,
         paren: *Expr,
         list: []const *Expr,
         spread: *Expr,
