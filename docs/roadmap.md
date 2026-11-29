@@ -555,9 +555,10 @@ the plan.
 | BPOZ-129 record destructuring | `tests/xsh/typed-scalar-route-oracles.xsh` | BPOZ-107 | BPOZ-128 |
 | BPOZ-130 assertion failures in Result functions, `fn` | the probes in the ticket | — | BPOZ-129 |
 | BPOZ-131 an empty `{}` | `tests/xsh/assertions.xsh`, moved to Z3 before work began | BPOZ-107 | BPOZ-130 |
-| BPOZ-132 parameters without a type | `tests/xsh/full-inference-order.xsh` | BPOZ-111 | BPOZ-130 |
+| BPOZ-132 inferred returns, quantified parameters without a type | `tests/xsh/full-inference-constructors.xsh` | BPOZ-111 | BPOZ-134 |
 | BPOZ-133 `test.temp_dir` named arguments | `tests/xsh/operand-order-collections.xsh`, moved to Z3 before work began | BPOZ-108 | BPOZ-130 |
 | BPOZ-134 Str methods | `tests/xsh/lowered-scanners.xsh` | BPOZ-108 | BPOZ-130 |
+| BPOZ-135 the later parameter inference increments, one slice each | the closing-set file each increment's rule pick names | BPOZ-111 | BPOZ-132 |
 
 | Parent | After |
 | --- | --- |

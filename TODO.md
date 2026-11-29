@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 135
+Next: 136
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -147,12 +147,12 @@ Next: 135
 - **Fix with:** reference-parity
 - **Effort:** L
 
-### BPOZ-132 · P2 · Z2 slice: untyped parameters for full-inference-order.xsh
+### BPOZ-132 · P2 · Z2 slice: inferred returns and quantified untyped parameters for full-inference-constructors.xsh
 
 - **Area:** XSH campaign Z2
-- **Where:** apps/zxsh/src/parser.zig, check.zig; XSH docs/SPEC.md full inference
-- **Problem:** `tests/xsh/full-inference-order.xsh` (22 tests) is the Z2 closing-set file with the fewest frontier gaps at 44c0ea5f. Its only gap is `test: a parameter without a type`, which nested scripts in the file hit. That label is the most common blocker in the closing set: 29 files carried it at 84d6ed84.
-- **Recommendation:** Implement parameters without a declared type as Rust XSH infers them, in the order and with the diagnostics its full-inference rules give, probing against Rust at the target first. Then work the file's remaining gaps; a construct another ticket owns is recorded with that owner, not a stop. Accept when every test id in the file matches its recorded macOS outcome through `--native`.
+- **Where:** apps/zxsh/src/types.zig, a new infer.zig, check.zig, lower.zig, diag.zig, parser.zig; Rust src/sema/constraints.rs, check/decl.rs, check/infer_param.rs, schemes.rs
+- **Problem:** zxsh refuses parameters without a type, the most common blocker in the Z2 closing set. Rust (decl.rs:2094-2104) gives each one a fresh type variable and checks the whole body. It then generalizes (decl.rs:549, constraints.rs:1080): resolved variables make the signature concrete, and free ones become forall parameters with recorded requirements. Each direct call instantiates the scheme. An expert design pass on 2026-11-29 found that `full-inference-order.xsh` needs later increments (order independence, requirements, guards). `full-inference-constructors.xsh` is the right first consumer: with annotations zxsh already runs its nested script exactly as Rust does.
+- **Recommendation:** Increment 0: inferred concrete returns for pure functions with typed parameters. The return joins the tail and every `return`; `null` plus T gives T?; incompatible paths report check.infer-return at the body. Calls before the declaration and recursion are refused by name. Increment 1: type variables and requirement-free schemes for `pure` functions, with per-instance lowering. - types.zig: `Desc.variable`, plus an open bit set at interning. - infer.zig: fresh/resolve/unify (conflict with origin and established spans), occurs check, substitute, Scheme. - FuncInfo signature states declared, pending, active and inferred. A `generalize` step runs after the body. - Calls instantiate the scheme and unify arguments. `closeInstances` builds every instance reachable from concrete calls. - lower.zig iterates instances, reading a per-instance type overlay. The verifier and evaluator stay unchanged. - diag.zig gets secondary labels ("type inference started here", "type established here"). Unresolved types display as `<type needs an annotation>`. - Never re-check a body per instance: Rust reports errors in functions that are never called. Only sinks a probe shows Rust unifying may unify: passing to a non-null typed parameter, a typed let, a declared return, if/else join, a list literal, and `Path` methods. Every other use of an open type is refused by name, never approximated. Rust records a requirement instead for ==, operators, var stores, nullable parameters, print, field access, methods, if let and ??. A shape that would make zxsh concrete where Rust stays generic must be refused. Also refuse by name: a quantified variable absent from the parameters, a variable left unbound after a concrete call, recursion, main or cli parameters without a type, procs, and a generic function used as a value. Assert that type-directed facts (builtins, field positions, operator choice) are never recorded for an open expression. Probes are in `.work/tmp/inference-probes/` if present; they must be rerun against Rust in the lane. Accept when every test id in `tests/xsh/full-inference-constructors.xsh` matches through `--native`, the README describes the inference model, and `./zig build zxsh-parity` passes.
 - **Fix with:** reference-parity
 - **Effort:** L
 
@@ -164,6 +164,15 @@ Next: 135
 - **Recommendation:** Support the Str methods the file uses as Rust XSH defines them, probing against Rust first. Then work the file's remaining gaps. A construct another ticket owns is recorded with that owner, not a stop; an untyped parameter goes to BPOZ-132. Accept when every test id in the file matches its recorded macOS outcome through `--native`.
 - **Fix with:** reference-parity
 - **Effort:** M
+
+### BPOZ-135 · P2 · Z2: parameter inference increments after BPOZ-132
+
+- **Area:** XSH campaign Z2
+- **Where:** apps/zxsh/src/infer.zig, check.zig, lower.zig; Rust src/sema/constraints/*, guarded_requirements.rs, callable_application.rs, recursive_components.rs
+- **Problem:** BPOZ-132 lands type variables and requirement-free schemes for pure functions. The rest of Rust XSH's parameter inference, from the 2026-11-29 expert design, blocks the remaining inference files in the Z2 closing set.
+- **Recommendation:** Work these as slices in order; each lands with all checks green and drops named refusals as it goes. (2) Order independence: check a function on demand at its first forward reference, in its declaration's scope, and refuse a body that reads a global not yet checked (full-inference-order, operation-boundaries). (3) Procs with the Result[T, Error] envelope and a finite effect contract, and defaulted parameters without a type, check.infer-param (full-inference-deferred-effects, generic-proc-bare-returns). (4) The requirement framework, solved after the body: equality, Display conversion, arithmetic, ordering, negation and store-value first, with codes as Rust check/args.rs:349-388 and operator choice in the instance overlay (full-inference-uint-arithmetic, full-inference-result-storage, full-inference-equality). (5) Row variables and field requirements (full-inference-equality, inferred-compound-list-append, full-inference-row-flow). (6) Known-arguments, non-null guards (guarded_requirements.rs:84,349), the ?? fallback, optional chaining and nullable storage bounds (full-inference-order, deferred-fallback, projected-fallback, guarded-row-null-input). (7) Method families and single-receiver anchoring (generic-path-transforms, operation-boundaries test 1). (8) Recursive components (decl.rs:1225-1279), callbacks, generic functions as values, and iteration (null-arguments, operation-boundaries tests 3 and 4, generic-pipeline-*). The order follows from the frontier rows for these files. Re-pick each slice's consumer by the closing-set rule when it starts.
+- **Fix with:** reference-parity
+- **Effort:** L
 
 ### BPOZ-15 · P3 · Archive-based consumer route with URL and hash is unverified
 
