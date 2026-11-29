@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 137
+Next: 138
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -155,6 +155,15 @@ Next: 137
 - **Recommendation:** Work these as slices in order; each lands with all checks green and drops named refusals as it goes. (2) Order independence: check a function on demand at its first forward reference, in its declaration's scope, and refuse a body that reads a global not yet checked (full-inference-order, operation-boundaries). (3) Procs with the Result[T, Error] envelope and a finite effect contract, and defaulted parameters without a type, check.infer-param (full-inference-deferred-effects, generic-proc-bare-returns). (4) The requirement framework, solved after the body: equality, Display conversion, arithmetic, ordering, negation and store-value first, with codes as Rust check/args.rs:349-388 and operator choice in the instance overlay (full-inference-uint-arithmetic, full-inference-result-storage, full-inference-equality). (5) Row variables and field requirements (full-inference-equality, inferred-compound-list-append, full-inference-row-flow). (6) Known-arguments, non-null guards (guarded_requirements.rs:84,349), the ?? fallback, optional chaining and nullable storage bounds (full-inference-order, deferred-fallback, projected-fallback, guarded-row-null-input). (7) Method families and single-receiver anchoring (generic-path-transforms, operation-boundaries test 1). (8) Recursive components (decl.rs:1225-1279), callbacks, generic functions as values, and iteration (null-arguments, operation-boundaries tests 3 and 4, generic-pipeline-*). The order follows from the frontier rows for these files. Re-pick each slice's consumer by the closing-set rule when it starts.
 - **Fix with:** reference-parity
 - **Effort:** L
+
+### BPOZ-137 · P2 · Z2: Str.replace and the tests of full-inference-recursive-components.xsh
+
+- **Area:** XSH campaign Z2
+- **Where:** apps/zxsh/src/check.zig, lower.zig, eval; tests/xsh/full-inference-recursive-components.xsh at the target
+- **Problem:** The closing-set rule picks tests/xsh/full-inference-recursive-components.xsh (1 gap, 21 ids). Its only check gap is `this method`: `Str.replace(old, with: new)` building nested sources for test.run_xsh. Once it checks, its test bodies run nested scripts that exercise recursive inferred components, whose labels are not yet known.
+- **Recommendation:** Implement Str.replace with the `with:` named argument as Rust XSH does at the target (probe empty patterns, no match, overlapping and repeated matches first). Then run the file under the frontier and work its unmasked `test:` labels. A label owned by a BPOZ-135 increment other than (8) is out of this slice: stop and report the labels with their frontier rows. Accept when every test id in the file matches its recorded outcome, or at the reported stop.
+- **Fix with:** reference-parity
+- **Effort:** M
 
 ### BPOZ-15 · P3 · Archive-based consumer route with URL and hash is unverified
 
