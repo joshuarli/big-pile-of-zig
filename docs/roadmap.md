@@ -564,7 +564,7 @@ added here in the commit that first meets it, or to BPOZ-122 when none does.
 | BPOZ-124 | cli subcommands |
 | BPOZ-125 | `stream`, `yield`, `@` after `yield` |
 | BPOZ-121 | this float literal, this `<suffix>` number literal, this `f"""` string literal, this `rx"` string literal, this regex pattern, this `@` expression, this main argument spread |
-| BPOZ-122 | regex equality, every `ERR parse.*` and `ERR check.*` label |
+| BPOZ-122 | regex equality, this `$` expression, every `ERR parse.*` and `ERR check.*` label |
 
 Progress is measured by the [progress ratchet](#progress-ratchet). Passes
 are the lagging indicator. Native tests are integration tests: most run a

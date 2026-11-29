@@ -408,7 +408,7 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
     const cases = [_][]const u8{
         "pure f(a: Int) -> Int { a }\nlet values = {a: 1}\nprint ${f(...values)}\n",
         "let m = {\"a\": 1}\n",
-        "let xs = [1ticks]\n",
+        "let xs = [b\"\"\"abc\"\"\"]\n",
         "let xs = [1, 2]\nlet r = xs.get(0)\n",
         "match 1 {\n}\n",
         "let g = g\"*.txt\"\n",
@@ -416,7 +416,7 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
         "proc f(rel: RelPath) {\n}\n",
         "run.text ls\n",
         "print @args\n",
-        "let x = 2fortnight\n",
+        "let x = fp\"\"\"abc\"\"\"\n",
         "let v = Err(1)\n",
         "proc choose(bad: Bool) { if bad { fail \"bad\" }; 7 }\nprint ${choose(false)?}\n",
     };
@@ -477,8 +477,8 @@ test "an unsupported literal, sigil or operator is named by its form" {
         .{ .source = "let r = rx\"a{2}\"\n", .message = "this regex pattern is not supported by zxsh yet" },
         .{ .source = "let r = rx\"a\".find(\"a\")\n", .message = "`Regex.find` is not supported by zxsh yet" },
         .{ .source = "let equal = rx\"a\" == rx\"b\"\n", .message = "regex equality is not supported by zxsh yet" },
-        .{ .source = "let d = 5fortnight\n", .message = "this `fortnight` number literal is not supported by zxsh yet" },
-        .{ .source = "let x = 1ticks\n", .message = "this `ticks` number literal is not supported by zxsh yet" },
+        .{ .source = "let d = b\"\"\"abc\"\"\"\n", .message = "this `b\"\"\"` string literal is not supported by zxsh yet" },
+        .{ .source = "let x = fp\"\"\"abc\"\"\"\n", .message = "this `fp\"\"\"` string literal is not supported by zxsh yet" },
         .{ .source = "let a = @args\n", .message = "this `@` expression is not supported by zxsh yet" },
         .{ .source = "proc f() [env, error] { let a = env.PATH.pop() }\n", .message = "`env.PATH` is not supported by zxsh yet" },
         .{ .source = "let a = 1\nlet b = a as Int\n", .message = "the `as` operator is not supported by zxsh yet" },

@@ -557,7 +557,7 @@ dev/tests/test-ratchets.xsh	13	`collect`	`else if` in an expression	`export erro
 dev/tests/test-repository-contracts.xsh	3	`process.command_argv`	`process.run`	`test.timeout`
 dev/tests/test-source-metrics.xsh	12	`collect`	`else if` in an expression	`export error`	`if let`	`match`	`when` clauses	a block after a field	a target-typed variant with a payload	an empty `{}`	assignment to this target	statement modifiers	the `|>` operator
 dev/tests/test-stage-runner.xsh	1	a module type
-dev/tests/test-targets.xsh	28	ERR parse.expected-terminator	`cd`	`collect`	`ctx`	`defer`	`else if` in an expression	`env`	`export enum`	`export error`	`if let`	`match`	`run`	`try`	`when`	`when` clauses	a block after a field	a module type	a parameter without a type	an empty `{}`	assignment to this target	comprehensions	interpolation width specs	slicing	statement modifiers	the `as` operator	the `|>` operator	this `for` binding	this record or map literal
+dev/tests/test-targets.xsh	29	ERR parse.expected-terminator	`cd`	`collect`	`ctx`	`defer`	`else if` in an expression	`env`	`export enum`	`export error`	`if let`	`match`	`run`	`try`	`when`	`when` clauses	a block after a field	a module type	a parameter without a type	an empty `{}`	assignment to this target	comprehensions	interpolation width specs	slicing	statement modifiers	the `as` operator	the `|>` operator	this `$` expression	this `for` binding	this record or map literal
 dev/tests/test-tour-html.xsh	11	`collect`	`export error`	`if let`	`match`	`run`	`when` clauses	an enum variant with a payload	comprehensions	slicing	this `rx"""` string literal	this regex pattern
 dev/tests/test-verification.xsh	23	`cd`	`collect`	`ctx`	`defer`	`else if` in an expression	`env`	`export enum`	`export error`	`if let`	`match`	`run`	`try`	`when`	`when` clauses	a block after a field	a module type	a parameter without a type	an empty `{}`	comprehensions	slicing	statement modifiers	the `|>` operator	this record or map literal
 showcase/tests/test-archive-unpack.xsh	5	`run`	`run` forms	`spawn`	`wait`	statement modifiers
@@ -607,7 +607,7 @@ tests/xsh/atomically.xsh	6	`atomically`	`match`	`run`	`try`	the `|>` operator	th
 tests/xsh/basic.xsh	6	`else if` in an expression	`if let`	`when` clauses	comprehensions	interpolation width specs	the `|>` operator
 tests/xsh/binding-defects.xsh	5	`error` declarations	`if let`	`match`	`when` clauses	a target-typed variant with a payload
 tests/xsh/block-parameters.xsh	2	`run`	this `for` binding
-tests/xsh/block-strings.xsh	10	ERR lex.invalid-escape	ERR lex.unterminated-string	ERR parse.block-string-margin	ERR parse.expected-expression	ERR parse.expected-terminator	ERR parse.expected-token	`run`	this `fp"""` string literal	this backslash	this record or map literal
+tests/xsh/block-strings.xsh	11	ERR lex.invalid-escape	ERR lex.unterminated-string	ERR parse.block-string-margin	ERR parse.expected-expression	ERR parse.expected-terminator	ERR parse.expected-token	`run`	this `$` expression	this `fp"""` string literal	this backslash	this record or map literal
 tests/xsh/boolean-guards.xsh	3	`match`	`run`	this `for` binding
 tests/xsh/bounded-types.xsh	10	`match`	`run`	`try`	comprehensions	interpolation width specs	slicing	the `as` operator	the `|>` operator	this `is` pattern	validated types
 tests/xsh/branch-mismatch.xsh	2	an `and` or `or` assertion	this method
@@ -885,7 +885,7 @@ tests/xsh/run.xsh	16	`cd`	`collect`	`defer`	`env`	`if let`	`match`	`run`	`run` f
 tests/xsh/runtime-type-contracts.xsh	9	`env`	`if let`	`try`	a module type	an empty `{}`	the `|>` operator	this `is` pattern	this record or map literal	validated types
 tests/xsh/scalar-iteration.xsh	8	`collect`	`error` declarations	`if let`	`try`	a target-typed variant with a payload	comprehensions	slicing	this record or map literal
 tests/xsh/schema-validation-boundaries.xsh	2	ERR parse.expected-token	this record or map literal
-tests/xsh/set.xsh	8	ERR parse.expected-terminator	ERR parse.expected-token	`run`	`run` forms	comprehensions	the `|>` operator	this `is` pattern	this record or map literal
+tests/xsh/set.xsh	9	ERR parse.expected-expression	ERR parse.expected-terminator	ERR parse.expected-token	`run`	`run` forms	comprehensions	the `|>` operator	this `is` pattern	this record or map literal
 tests/xsh/signal-hooks.xsh	5	`defer`	`if let`	`spawn`	an empty `{}`	comprehensions
 tests/xsh/signature-cli-metadata.xsh	1	this `for` binding
 tests/xsh/signature-cli-subcommands.xsh	2	`run`	this `for` binding
@@ -1025,8 +1025,8 @@ tests/xsh/sugar-conditionals.xsh	1	`when` clauses
 tests/xsh/system-report-collect.xsh	14	`collect`	`defer`	`export enum`	`export error`	`if let`	`match`	`when` clauses	a block after a field	a module type	a parameter without a type	a target-typed variant with a payload	comprehensions	the `|>` operator	this record or map literal
 tests/xsh/system-report.xsh	18	ERR parse.expected-terminator	`collect`	`defer`	`export enum`	`export error`	`if let`	`match`	`run`	`when` clauses	a block after a field	a module type	a parameter without a type	a target-typed variant with a payload	comprehensions	the `as` operator	the `|>` operator	this `$` expression	this record or map literal
 tests/xsh/target-typed-variants.xsh	2	`run`	this `for` binding
-tests/xsh/tempdir-scopes.xsh	6	ERR parse.expected-terminator	`run`	`tempdir`	`try`	this `for` binding	this `is` pattern
-tests/xsh/tempdir.xsh	7	ERR parse.expected-terminator	`match`	`run`	`tempdir`	`try`	the `|>` operator	this `is` pattern
+tests/xsh/tempdir-scopes.xsh	7	ERR parse.expected-terminator	`run`	`tempdir`	`try`	this `for` binding	this `is` pattern	this record or map literal
+tests/xsh/tempdir.xsh	8	ERR parse.expected-terminator	`match`	`run`	`tempdir`	`try`	the `|>` operator	this `is` pattern	this record or map literal
 tests/xsh/test-declarations.xsh	2	`test.run_xsh` with these arguments	`test.temp_dir` with named arguments
 tests/xsh/tooling-check-session.xsh	2	`cd`	`cd` scopes
 tests/xsh/tooling-check.xsh	5	`cd`	`env`	`run`	this record or map literal	this regex pattern
@@ -1058,7 +1058,7 @@ tests/xsh/value-pipeline-holes.xsh	4	an empty `{}`	destructuring	the `|>` operat
 tests/xsh/verifier-corpus-witnesses.xsh	14	ERR parse.expected-terminator	`if let`	`match`	`retry`	`run`	`try`	`when` clauses	an empty `{}`	assignment to this target	callable types	the `|>` operator	this `is` pattern	this record or map literal	validated types
 tests/xsh/wait-until.xsh	9	`defer`	`match`	`retry`	`run`	`try`	`wait`	`when` clauses	statement modifiers	this `is` pattern
 tests/xsh/wire-enums.xsh	1	this record or map literal
-tests/xsh/with-resource.xsh	13	ERR parse.expected-terminator	`defer`	`if let`	`match`	`run`	`try`	`with`	a parameter without a type	statement modifiers	the `|>` operator	this `is` pattern	this `with` binding	this record or map literal
+tests/xsh/with-resource.xsh	14	ERR parse.expected-expression	ERR parse.expected-terminator	`defer`	`if let`	`match`	`run`	`try`	`with`	a parameter without a type	statement modifiers	the `|>` operator	this `is` pattern	this `with` binding	this record or map literal
 tests/xsh/within.xsh	8	`defer`	`match`	`run`	`spawn`	`within`	a block after a field	slicing	this `is` pattern
 tests/xsh/without.xsh	2	`run`	`without`
 tests/xsh/xsh-cli.xsh	1	`run`

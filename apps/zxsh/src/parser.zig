@@ -53,7 +53,7 @@ pub fn parseFile(arena: std.mem.Allocator, source: Source, file: @import("source
         if (endsWithBlock(stmt)) continue;
         p.expectTerminator(false) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
-            error.Reported => p.recover(),
+            error.Reported => if (!p.resumeAfterTerminator()) p.recover(),
         };
     }
     return .{ .stmts = try stmts.toOwnedSlice(arena), .expr_count = p.next_id };
@@ -128,6 +128,11 @@ const Parser = struct {
 
     fn expectedExpression(self: *Parser) Error {
         return self.fail("parse.expected-expression", "expected expression", self.tok.span, "expected expression");
+    }
+
+    fn resumeAfterTerminator(self: *Parser) bool {
+        const items = self.diags.items.items;
+        return items.len != 0 and std.mem.eql(u8, items[items.len - 1].code, "parse.expected-terminator");
     }
 
     fn skipTerminators(self: *Parser) void {
@@ -714,7 +719,7 @@ const Parser = struct {
             if (endsWithBlock(stmt)) continue;
             self.expectTerminator(true) catch |err| switch (err) {
                 error.OutOfMemory => return error.OutOfMemory,
-                error.Reported => self.recoverInBlock(),
+                error.Reported => if (!self.resumeAfterTerminator()) self.recoverInBlock(),
             };
         }
         const close = self.tok.span;
@@ -1318,7 +1323,8 @@ const Parser = struct {
                 .dot => {
                     const dot = self.tok.span;
                     self.advance();
-                    if (self.tok.tag != .ident or self.tok.span.start != dot.end) return self.unsupported(dot, "this suffix");
+                    if (self.tok.tag != .ident) return self.fail("parse.expected-ident", "expected field name after `.`", self.tok.span, "expected field name after `.`");
+                    if (self.tok.span.start != dot.end) return self.unsupported(dot, "this suffix");
                     const name_span = self.tok.span;
                     self.advance();
                     if (self.tok.tag != .lparen or self.tok.span.start != name_span.end) {
@@ -1437,6 +1443,12 @@ const Parser = struct {
     fn parsePrimary(self: *Parser) Error!*ast.Expr {
         const t = self.tok;
         switch (t.tag) {
+            .invalid_octal => {
+                const label = if (self.text(t.span).len == 2) "expected octal digits after 0o" else "octal literals use digits 0 through 7";
+                try self.diags.add(.{ .code = "lex.invalid-octal", .message = "invalid octal integer literal", .span = t.span, .label = label });
+                self.advance();
+                return self.newExpr(t.span, .{ .int = 0 });
+            },
             .int => {
                 self.advance();
                 const value = parseInt(self.text(t.span)) orelse return self.unsupported(t.span, "this integer literal");
@@ -1593,7 +1605,11 @@ const Parser = struct {
                     if (std.mem.indexOfAny(u8, literal, "eE")) |exponent| {
                         var digits_start = exponent + 1;
                         if (digits_start < literal.len and (literal[digits_start] == '+' or literal[digits_start] == '-')) digits_start += 1;
-                        if (digits_start == literal.len) return self.fail("lex.invalid-float", "invalid float literal", t.span, "expected exponent digits");
+                        if (digits_start == literal.len) {
+                            try self.diags.add(.{ .code = "lex.invalid-float", .message = "invalid float literal", .span = t.span, .label = "expected exponent digits" });
+                            self.advance();
+                            return self.newExpr(t.span, .{ .float = 0 });
+                        }
                     }
                     const value = std.fmt.parseFloat(f64, literal) catch return self.unsupportedLiteral(t.span);
                     self.advance();

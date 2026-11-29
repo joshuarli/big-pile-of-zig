@@ -12,6 +12,7 @@ pub const Tag = enum {
     ident,
     int,
     number_other,
+    invalid_octal,
     string,
     /// `f"..."`; the parser splits its parts.
     fstring,
@@ -137,6 +138,16 @@ pub const Lexer = struct {
     }
 
     fn number(self: *Lexer) Tag {
+        if (self.text[self.pos - 1] == '0' and self.peekByte(0) == 'o') {
+            self.pos += 1;
+            const start = self.pos;
+            while (self.peekByte(0) >= '0' and self.peekByte(0) <= '7') self.pos += 1;
+            if (std.ascii.isAlphanumeric(self.peekByte(0)) or self.peekByte(0) == '_') {
+                while (std.ascii.isAlphanumeric(self.peekByte(0)) or self.peekByte(0) == '_') self.pos += 1;
+                return .invalid_octal;
+            }
+            return if (self.pos == start) .invalid_octal else .int;
+        }
         var float_end = self.pos;
         while (float_end < self.limit and std.ascii.isDigit(self.text[float_end])) : (float_end += 1) {}
         var is_float = false;
@@ -155,22 +166,22 @@ pub const Lexer = struct {
             self.pos = float_end;
             return .number_other;
         }
-        var other = false;
-        if (self.text[self.pos - 1] == '0' and self.peekByte(0) == 'o') self.pos += 1;
-        while (true) {
-            const b = self.peekByte(0);
-            if (std.ascii.isDigit(b) or b == '_') {
-                self.pos += 1;
-            } else if (b == '.' and std.ascii.isDigit(self.peekByte(1))) {
-                other = true;
-                self.pos += 1;
-            } else if (std.ascii.isAlphabetic(b)) {
-                other = true;
-                self.pos += 1;
-                if ((b == 'e' or b == 'E') and (self.peekByte(0) == '+' or self.peekByte(0) == '-')) self.pos += 1;
-            } else break;
+        self.pos = float_end;
+        const remaining = self.text[self.pos..self.limit];
+        for ([_][]const u8{ "ms", "s", "m", "h" }) |suffix| {
+            if (std.mem.startsWith(u8, remaining, suffix)) {
+                self.pos += @intCast(suffix.len);
+                return .number_other;
+            }
         }
-        return if (other) .number_other else .int;
+        for ([_][]const u8{ "KiB", "MiB", "GiB", "KB", "MB", "GB" }) |suffix| {
+            if (!std.mem.startsWith(u8, remaining, suffix)) continue;
+            const after = if (remaining.len > suffix.len) remaining[suffix.len] else 0;
+            if (std.ascii.isAlphanumeric(after) or after == '_') continue;
+            self.pos += @intCast(suffix.len);
+            return .number_other;
+        }
+        return .int;
     }
 
     fn identOrPrefixedString(self: *Lexer, start: u32) Tag {
