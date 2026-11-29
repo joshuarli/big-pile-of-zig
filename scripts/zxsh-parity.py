@@ -970,7 +970,7 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
           f'{counts["unsupported"]} in files refused as unsupported, {counts["differ"]} differ, {counts["rejected"]} '
           f'in rejected files, {counts["missing"]} missing, {counts["extra"]} extra, {counts["spurious"]} spurious')
     print(f'zxsh-parity: nested reference runs: {reference_time:.2f}s wall time')
-    disagreed = bool(counts['differ'] or counts['rejected'] or counts['missing'] or counts['extra'])
+    disagreed = bool(counts['differ'] or counts['rejected'] or counts['missing'] or counts['extra'] or counts['spurious'])
     ratchet = passing_ratchet(as_recorded, paths, only, update and not disagreed, drop=drop)
     closing = closing_report(recorded, as_recorded, milestone)
     counts['ratchet'] = ratchet
