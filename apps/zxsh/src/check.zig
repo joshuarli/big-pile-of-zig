@@ -351,6 +351,7 @@ const Checker = struct {
     const_steps: u32 = 0,
     /// The declared type an empty list literal about to be checked takes.
     list_expected: ?Type = null,
+    script_argv: ?[]const u8 = null,
     variant_expected: ?Type = null,
     /// Narrowing facts in force, innermost last: a binding read as a
     /// narrower type than it was declared with. A scope removes the facts
@@ -2031,6 +2032,8 @@ const Checker = struct {
     fn listType(self: *Checker, e: *const ast.Expr, items: []const *ast.Expr) error{OutOfMemory}!Type {
         const expected = self.list_expected;
         self.list_expected = null;
+        const script_argv = self.script_argv;
+        self.script_argv = null;
         if (items.len == 0) {
             if (expected) |t| if (self.isList(t)) return t;
             try self.unsupported(e.span, "an empty list without a declared type");
@@ -2042,7 +2045,11 @@ const Checker = struct {
                 if (item.kind == .list and self.isList(want)) self.list_expected = want;
                 if (item.kind == .variant) self.variant_expected = want;
                 const actual = try self.checkExpr(item);
-                try self.mismatch(item.span, want, self.pathLiteralAs(item, actual, want));
+                if (script_argv != null and actual == .path) {
+                    try self.unsupported(item.span, script_argv.?);
+                } else {
+                    try self.mismatch(item.span, want, self.pathLiteralAs(item, actual, want));
+                }
             }
             return t;
         };
@@ -2413,7 +2420,7 @@ const Checker = struct {
         const list_str = try self.facts.table.list(self.arena, .str);
         if (m.args.len == 3) {
             plan.args = m.args[2];
-            try self.checkArgAs(m.args[2], list_str);
+            try self.checkScriptArgv(m.args[2], list_str, m.name);
         }
         for (m.named) |arg| {
             const want: Type, const slot: *?*const ast.Expr = if (std.mem.eql(u8, arg.name, "status"))
@@ -2433,7 +2440,11 @@ const Checker = struct {
                 continue;
             };
             slot.* = arg.value;
-            try self.checkArgAs(arg.value, want);
+            if (std.mem.eql(u8, arg.name, "args")) {
+                try self.checkScriptArgv(arg.value, want, m.name);
+            } else {
+                try self.checkArgAs(arg.value, want);
+            }
         }
         if (expect and plan.status == null) {
             try self.unsupported(e.span, "`test.expect` without `status:`");
@@ -2443,6 +2454,20 @@ const Checker = struct {
         self.facts.builtins[e.id] = .test_script;
         try self.facts.test_scripts.put(self.arena, e.id, plan);
         return self.scriptOutput();
+    }
+
+    fn checkScriptArgv(self: *Checker, arg: *const ast.Expr, want: Type, name: []const u8) error{OutOfMemory}!void {
+        const label = try self.diags.fmt("`test.{s}` with Path arguments", .{name});
+        if (arg.kind == .list) {
+            self.list_expected = want;
+            self.script_argv = label;
+        }
+        const actual = try self.checkExpr(arg);
+        if (self.isList(actual) and self.itemOf(actual) == .path) {
+            try self.unsupported(arg.span, label);
+        } else {
+            try self.mismatch(arg.span, want, actual);
+        }
     }
 
     fn resultValue(self: *Checker, e: *const ast.Expr) error{OutOfMemory}!Type {

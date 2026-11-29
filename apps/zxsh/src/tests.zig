@@ -381,6 +381,18 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
     }
 }
 
+test "a refused record in a block does not create a stray brace diagnostic" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "test example {\n  let x = {}\n  print 1\n}\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
+            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+        },
+    }
+}
+
 test "a binding, parameter, loop variable or function named like a standard module is rejected" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -417,6 +429,11 @@ test "an unsupported literal, sigil or operator is named by its form" {
         .{ .source = "let a = @args\n", .message = "this `@` expression is not supported by zxsh yet" },
         .{ .source = "let a = 1\nlet b = a as Int\n", .message = "the `as` operator is not supported by zxsh yet" },
         .{ .source = "let a = 1\nlet b = a |> f\n", .message = "the `|>` operator is not supported by zxsh yet" },
+        .{ .source = "let a = [1]\nlet b = a[..1]\n", .message = "slicing is not supported by zxsh yet" },
+        .{ .source = "let a = {key: value for value in [1]}\n", .message = "comprehensions is not supported by zxsh yet" },
+        .{ .source = "let a = [1]\n  |> collect()\n", .message = "the `|>` operator is not supported by zxsh yet" },
+        .{ .source = "test example { |ctx| let input = p\"x\"; test.expect(ctx, \"\", status: 0, args: [input])? }\n", .message = "`test.expect` with Path arguments is not supported by zxsh yet" },
+        .{ .source = "test example { |ctx| let input = p\"x\"; let output = test.run_script(ctx, \"\", [input])? }\n", .message = "`test.run_script` with Path arguments is not supported by zxsh yet" },
     };
     for (cases) |case| {
         switch (try zxsh.prepare(arena, "t.xsh", case.source, .run)) {

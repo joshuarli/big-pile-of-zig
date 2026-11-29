@@ -38,9 +38,13 @@ pub fn parseFile(arena: std.mem.Allocator, source: Source, file: @import("source
     while (true) {
         p.skipTerminators();
         if (p.tok.tag == .eof) break;
+        const statement_tok = p.tok;
+        const statement_lex = p.lex;
         const stmt = p.parseStmt() catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             error.Reported => {
+                p.tok = statement_tok;
+                p.lex = statement_lex;
                 p.recover();
                 continue;
             },
@@ -137,9 +141,16 @@ const Parser = struct {
         self.bracket_depth = 0;
         self.depth = 0;
         var braces: u32 = 0;
+        var brackets: u32 = 0;
+        var parens: u32 = 0;
+        var previous: Tag = .eof;
         while (self.tok.tag != .eof) {
             switch (self.tok.tag) {
                 .lbrace => braces += 1,
+                .lbracket => brackets += 1,
+                .rbracket => if (brackets > 0) { brackets -= 1; },
+                .lparen => parens += 1,
+                .rparen => if (parens > 0) { parens -= 1; },
                 .rbrace => {
                     if (braces == 0) {
                         self.advance();
@@ -147,12 +158,15 @@ const Parser = struct {
                     }
                     braces -= 1;
                 },
-                .newline, .semicolon => if (braces == 0) {
-                    self.advance();
-                    return;
+                .newline, .semicolon => if (braces == 0 and brackets == 0 and parens == 0) {
+                    if (self.tok.tag == .semicolon or (previous != .eq and previous != .pipe)) {
+                        self.advance();
+                        return;
+                    }
                 },
                 else => {},
             }
+            if (self.tok.tag != .newline) previous = self.tok.tag;
             self.advance();
         }
     }
@@ -162,14 +176,20 @@ const Parser = struct {
     fn recoverInBlock(self: *Parser) void {
         self.bracket_depth = 0;
         var braces: u32 = 0;
+        var brackets: u32 = 0;
+        var parens: u32 = 0;
         while (self.tok.tag != .eof) {
             switch (self.tok.tag) {
                 .lbrace => braces += 1,
+                .lbracket => brackets += 1,
+                .rbracket => if (brackets > 0) { brackets -= 1; },
+                .lparen => parens += 1,
+                .rparen => if (parens > 0) { parens -= 1; },
                 .rbrace => {
                     if (braces == 0) return;
                     braces -= 1;
                 },
-                .newline, .semicolon => if (braces == 0) return,
+                .newline, .semicolon => if (braces == 0 and brackets == 0 and parens == 0) return,
                 else => {},
             }
             self.advance();
@@ -226,6 +246,7 @@ const Parser = struct {
         try self.enter(self.tok.span);
         defer self.leave();
         const start = self.tok.span;
+        if (self.tok.tag == .pipe_gt) return self.unsupported(start, "the `|>` operator");
         if (self.tok.tag == .ident) {
             const word = self.text(start);
             if (eqlAny(word, &.{ "let", "var", "const" })) return self.parseLet(word);
@@ -678,9 +699,13 @@ const Parser = struct {
             if (self.tok.tag == .eof) {
                 return self.fail("parse.expected-token", "expected `}` to close block", self.tok.span, "expected `}` to close block");
             }
+            const statement_tok = self.tok;
+            const statement_lex = self.lex;
             const stmt = self.parseStmt() catch |err| switch (err) {
                 error.OutOfMemory => return error.OutOfMemory,
                 error.Reported => {
+                    self.tok = statement_tok;
+                    self.lex = statement_lex;
                     self.recoverInBlock();
                     continue;
                 },
@@ -1321,6 +1346,7 @@ const Parser = struct {
                     defer self.leave();
                     self.advance();
                     self.bracket_depth += 1;
+                    if (self.tok.tag == .dotdot) return self.unsupported(self.tok.span, "slicing");
                     const index = try self.parseExpr();
                     self.bracket_depth -= 1;
                     if (self.tok.tag == .dotdot) return self.unsupported(self.tok.span, "slicing");
@@ -1357,6 +1383,7 @@ const Parser = struct {
             const value = try self.parseExpr();
             try fields.append(self.arena, .{ .name = self.text(name_span), .name_span = name_span, .value = value, .span = name_span.join(value.span) });
             self.skipNewlines();
+            if (self.isIdent("for")) return self.unsupported(self.tok.span, "comprehensions");
             if (self.tok.tag == .comma) {
                 self.advance();
                 self.skipNewlines();
