@@ -50,7 +50,33 @@ fn atom(pattern: []const u8, start: usize) ?Atom {
     return .{ .end = end + @intFromBool(quantifier != 0), .base_end = base_end, .quantifier = quantifier };
 }
 
+fn alternativeEnd(pattern: []const u8, start: usize) usize {
+    var in_class = false;
+    var i = start;
+    while (i < pattern.len) : (i += 1) {
+        if (pattern[i] == '\\') {
+            if (i + 1 < pattern.len) i += 1;
+        } else if (pattern[i] == '[') {
+            in_class = true;
+        } else if (pattern[i] == ']') {
+            in_class = false;
+        } else if (pattern[i] == '|' and !in_class) return i;
+    }
+    return pattern.len;
+}
+
 pub fn validate(pattern: []const u8) Validity {
+    var start: usize = 0;
+    while (true) {
+        const end = alternativeEnd(pattern, start);
+        const validity = validateAlternative(pattern[start..end]);
+        if (validity != .valid) return validity;
+        if (end == pattern.len) return .valid;
+        start = end + 1;
+    }
+}
+
+fn validateAlternative(pattern: []const u8) Validity {
     const start: usize = @intFromBool(pattern.len != 0 and pattern[0] == '^');
     const end = pattern.len - @intFromBool(pattern.len > start and pattern[pattern.len - 1] == '$');
     const body = pattern[0..end];
@@ -110,6 +136,16 @@ fn accepts(pattern: []const u8, start: usize, value: u21) bool {
 }
 
 pub fn matches(allocator: std.mem.Allocator, pattern: []const u8, input: []const u8) error{OutOfMemory}!bool {
+    var start: usize = 0;
+    while (true) {
+        const end = alternativeEnd(pattern, start);
+        if (try matchAlternative(allocator, pattern[start..end], input)) return true;
+        if (end == pattern.len) return false;
+        start = end + 1;
+    }
+}
+
+fn matchAlternative(allocator: std.mem.Allocator, pattern: []const u8, input: []const u8) error{OutOfMemory}!bool {
     const anchored = pattern.len != 0 and pattern[0] == '^';
     const start: usize = @intFromBool(anchored);
     const end_anchored = pattern.len > start and pattern[pattern.len - 1] == '$';

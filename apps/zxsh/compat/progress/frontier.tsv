@@ -173,7 +173,7 @@ core/tests/test-gnu-chmod.xsh	8	`defer`	`else if` in an expression	`if let`	`whe
 core/tests/test-gnu-chown.xsh	9	`defer`	`if let`	`when` clauses	a parameter without a type	an empty `{}`	comprehensions	slicing	the `as` operator	this `rx"""` string literal
 core/tests/test-gnu-chroot.xsh	6	`defer`	`if let`	`when` clauses	a parameter without a type	an empty `{}`	slicing
 core/tests/test-gnu-cksum.xsh	10	`collect`	`defer`	`else if` in an expression	`if let`	`when` clauses	a parameter without a type	an empty `{}`	comprehensions	slicing	the `as` operator
-core/tests/test-gnu-cp.xsh	17	`collect`	`defer`	`else if` in an expression	`if let`	`match`	`spawn`	`when` clauses	a block after a field	a parameter without a type	an empty `{}`	comprehensions	slicing	statement modifiers	the `as` operator	the `|>` operator	this `is` pattern	this regex pattern
+core/tests/test-gnu-cp.xsh	16	`collect`	`defer`	`else if` in an expression	`if let`	`match`	`spawn`	`when` clauses	a block after a field	a parameter without a type	an empty `{}`	comprehensions	slicing	statement modifiers	the `as` operator	the `|>` operator	this `is` pattern
 core/tests/test-gnu-csplit.xsh	8	`defer`	`if let`	`when` clauses	a parameter without a type	an empty `{}`	comprehensions	slicing	the `|>` operator
 core/tests/test-gnu-cut.xsh	8	`defer`	`if let`	`when` clauses	a parameter without a type	an empty `{}`	comprehensions	slicing	the `as` operator
 core/tests/test-gnu-date.xsh	9	`defer`	`if let`	`match`	`when` clauses	a parameter without a type	an empty `{}`	comprehensions	slicing	the `as` operator
