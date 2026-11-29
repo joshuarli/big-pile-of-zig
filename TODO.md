@@ -156,15 +156,6 @@ Next: 134
 - **Fix with:** reference-parity
 - **Effort:** L
 
-### BPOZ-133 · P2 · Z2 slice: `test.temp_dir` named arguments for operand-order-collections.xsh
-
-- **Area:** XSH campaign Z2
-- **Where:** apps/zxsh/src/check.zig, eval.zig; XSH test module
-- **Problem:** `tests/xsh/operand-order-collections.xsh` (21 tests) is the next Z2 closing-set file at 1 gap that does not depend on parameter inference (BPOZ-132, in design). Its only gap is `test.temp_dir` with named arguments; its nested-script gaps stay hidden until that is supported.
-- **Recommendation:** Support `test.temp_dir` with the named arguments the file uses, as Rust XSH defines them, probing against Rust first. Then work the file's remaining gaps. A construct another ticket owns is recorded with that owner, not a stop; an untyped parameter goes to BPOZ-132. Accept when every test id in the file matches its recorded macOS outcome through `--native`.
-- **Fix with:** reference-parity
-- **Effort:** M
-
 ### BPOZ-15 · P3 · Archive-based consumer route with URL and hash is unverified
 
 - **Area:** Consumer exports

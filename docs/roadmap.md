@@ -523,8 +523,9 @@ remaining file's source for `run.<form>` then moved five more:
 `tests/xsh/assertions.xsh` and `tests/xsh/sugar-conditionals.xsh`
 (`run.status`), and `tests/xsh/enum-declarations.xsh`,
 `tests/xsh/generic-proc-statement-bodies.xsh` and
-`tests/xsh/guarded-control.xsh` (`run.text`). The set is now 138 files and
-876 test ids.
+`tests/xsh/guarded-control.xsh` (`run.text`), and a scan for every process
+form followed by an operand moved `tests/xsh/operand-order-collections.xsh`
+(`cd (root) {`). The set is now 137 files and 855 test ids.
 
 Work comes from the slice table, in order. Parent tickets are never picked
 directly: after each slice, close every parent whose acceptance now holds.
@@ -555,7 +556,7 @@ the plan.
 | BPOZ-130 assertion failures in Result functions, `fn` | the probes in the ticket | — | BPOZ-129 |
 | BPOZ-131 an empty `{}` | `tests/xsh/assertions.xsh`, moved to Z3 before work began | BPOZ-107 | BPOZ-130 |
 | BPOZ-132 parameters without a type | `tests/xsh/full-inference-order.xsh` | BPOZ-111 | BPOZ-130 |
-| BPOZ-133 `test.temp_dir` named arguments | `tests/xsh/operand-order-collections.xsh` | BPOZ-108 | BPOZ-130 |
+| BPOZ-133 `test.temp_dir` named arguments | `tests/xsh/operand-order-collections.xsh`, moved to Z3 before work began | BPOZ-108 | BPOZ-130 |
 
 | Parent | After |
 | --- | --- |
