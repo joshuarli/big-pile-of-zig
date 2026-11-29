@@ -402,3 +402,6 @@ local/bpoz121-main-spread-union-rest-failure	local:cases/bpoz121-main-spread-uni
 local/bpoz121-main-spread-union-rest	local:cases/bpoz121-main-spread-union-rest.xsh	[]
 local/bpoz121-main-spread-union-rest-only	local:cases/bpoz121-main-spread-union-rest-only.xsh	[]
 local/bpoz121-main-spread-nested	local:cases/bpoz121-main-spread-nested-probe.xsh	[]
+local/print-bare-dotted	local:cases/print-bare-dotted.xsh	[]
+local/print-bare-hyphenated	local:cases/print-bare-hyphenated.xsh	[]
+local/print-bare-text	local:cases/print-bare-text.xsh	[]

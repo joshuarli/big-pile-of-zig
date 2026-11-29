@@ -1586,18 +1586,42 @@ const Checker = struct {
             try self.requireEffect(.@"error", stmt.span, "statement failure propagation requires the `error` effect");
         }
         for (cmd.words) |word| {
-            if (word.bare_ident and cmd.kind != .run) {
-                const name = self.source.slice(word.span);
-                if (self.lookup(name) != null) {
-                    const message = "bare identifiers in print are ambiguous; use `$ident` to dereference or `\"text\"` for a literal";
-                    try self.diags.add(.{
-                        .code = "check.bare-print-ident",
-                        .message = message,
-                        .span = word.span,
-                        .label = message,
-                        .help = try self.diags.fmt("use `$` shorthand -> ${s}", .{name}),
-                    });
-                    continue;
+            if (cmd.kind != .run) {
+                const text = self.source.slice(word.span);
+                switch (word.bare) {
+                    .other => {},
+                    .ident => if (self.lookup(text) != null) {
+                        const message = "bare identifiers in print are ambiguous; use `$ident` to dereference or `\"text\"` for a literal";
+                        try self.diags.add(.{
+                            .code = "check.bare-print-ident",
+                            .message = message,
+                            .span = word.span,
+                            .label = message,
+                            .help = try self.diags.fmt("use `$` shorthand -> ${s}", .{text}),
+                        });
+                        continue;
+                    },
+                    .hyphenated => {
+                        try self.diags.add(.{
+                            .code = "check.bare-print-ident",
+                            .message = "bare words in print should be quoted string literals",
+                            .span = word.span,
+                            .label = "hyphenated bare words in print are ambiguous; use `\"text\"` for a literal",
+                            .help = try self.diags.fmt("quote as string literal -> \"{s}\"", .{text}),
+                        });
+                        continue;
+                    },
+                    .dotted => {
+                        const message = "field access and indexing in print require `$`; use `$ident.field` or `${expr}`";
+                        try self.diags.add(.{
+                            .code = "check.bare-print-ident",
+                            .message = message,
+                            .span = word.span,
+                            .label = message,
+                            .help = try self.diags.fmt("use `$` shorthand -> ${s}", .{text}),
+                        });
+                        continue;
+                    },
                 }
             }
             for (word.parts) |part| switch (part) {

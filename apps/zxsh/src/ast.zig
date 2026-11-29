@@ -182,10 +182,13 @@ pub const WordPart = union(enum) {
 pub const Word = struct {
     span: Span,
     parts: []const WordPart,
-    /// The word is one unquoted identifier, which `print` must not take
-    /// as text when it names a binding.
-    bare_ident: bool,
+    bare: BareWord,
 };
+
+/// How `print` must treat an unquoted word with no interpolation: an
+/// identifier naming a binding, a hyphenated identifier, and a word with a
+/// `.` are ambiguous, and every other word is text.
+pub const BareWord = enum { other, ident, hyphenated, dotted };
 
 pub const CommandKind = enum { print, eprint, run };
 

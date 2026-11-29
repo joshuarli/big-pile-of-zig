@@ -931,7 +931,7 @@ const Parser = struct {
             };
             if (pos.* < t.len and !isWordEnd(t[pos.*])) return self.unsupported(.{ .start = pos.*, .end = pos.* + 1 }, "text after a typed argument");
             try parts.append(self.arena, .{ .value = e });
-            return .{ .span = typed.span, .parts = try parts.toOwnedSlice(self.arena), .bare_ident = false };
+            return .{ .span = typed.span, .parts = try parts.toOwnedSlice(self.arena), .bare = .other };
         }
 
         while (pos.* < t.len and !isWordEnd(t[pos.*])) {
@@ -989,7 +989,7 @@ const Parser = struct {
         return .{
             .span = span,
             .parts = try parts.toOwnedSlice(self.arena),
-            .bare_ident = only_bare and isIdentText(word_text),
+            .bare = if (only_bare) bareWord(word_text) else .other,
         };
     }
 
@@ -1892,6 +1892,15 @@ fn isIdentText(word: []const u8) bool {
     if (!std.ascii.isAlphabetic(word[0]) and word[0] != '_') return false;
     for (word[1..]) |c| if (!std.ascii.isAlphanumeric(c) and c != '_') return false;
     return true;
+}
+
+fn bareWord(word: []const u8) ast.BareWord {
+    if (isIdentText(word)) return .ident;
+    if (std.mem.indexOfScalar(u8, word, '.') != null) return .dotted;
+    if (std.mem.indexOfScalar(u8, word, '-') == null) return .other;
+    if (!std.ascii.isAlphabetic(word[0]) and word[0] != '_') return .other;
+    for (word) |c| if (!std.ascii.isAlphanumeric(c) and c != '_' and c != '-') return .other;
+    return .hyphenated;
 }
 
 fn isWordEnd(c: u8) bool {
