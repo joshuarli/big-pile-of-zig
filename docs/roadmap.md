@@ -135,8 +135,9 @@ runs of `verify`; BPOZ-98 records the first one for the `zxsh` campaign.
    A `zxsh` commit that is not a ticket's last still passes
    `./zig build zxsh-progress` and records its progress (see
    [Progress ratchet](#progress-ratchet)).
-6. When a milestone's closing evidence holds, run its
-   [gate](#milestone-gates) instead of picking more work.
+6. When a milestone's gate command passes and each of its tickets is
+   closed or blocked, run its [gate procedure](#milestone-gates) instead of
+   picking more work.
 7. Repeat.
 
 Work outside the sequence is out of scope. Other `TODO.md` tickets are done only
@@ -151,6 +152,9 @@ is blocked when it needs one of these:
 - The owner's production sign-off for the native crypto backend (BPOZ-11).
 - A pull request on a repository outside `joshuarli` and `laputa-systems`.
 - A change of either XSH pin, or a deliberate difference from XSH behavior.
+  Editing `apps/zxsh/compat/pins.json` or anything under
+  `apps/zxsh/compat/inventory/` is a pin change: the recorded outcomes are
+  the oracle, so no ticket changes them.
 - A host capability that native macOS and the Linux arm64 container cannot
   supply, such as native Linux x86_64 (deferred by the owner), real mounts,
   namespaces, privilege changes, devices or boot. Write and cross-compile the
@@ -228,6 +232,28 @@ A ticket is done when all of these hold:
   made recorded in the same commit (see [Progress ratchet](#progress-ratchet)).
 - The coding standards gate passes (`standards select --base <revision>`).
 
+### Checks for a `zxsh` change
+
+Before each `zxsh` commit, with `<base>` the revision before your work:
+
+```
+./zig build check
+./zig build lint
+(cd apps/zxsh && ../../zig build test)
+./zig build gate-z0
+./zig build zxsh-parity
+standards select --base <base>
+```
+
+`zxsh-parity` runs the negative controls, the selection, the sweep and
+the [progress ratchet](#progress-ratchet): about three and a half minutes
+on native macOS, and `gate-z0` about two. A
+`zxsh`-only change has no `test-unit -Dmodule` lane; a library repair it
+carries runs that library's. A script that exits 2 hit a setup error (a
+missing binary, a reference that did not build): fix the environment and
+rerun. Never record a baseline from such a run. Exit 1 is a disagreement:
+a regression to fix, or progress to record.
+
 ### Progress ratchet
 
 Progress is recorded in `apps/zxsh/compat/progress/`, never in prose:
@@ -291,20 +317,25 @@ and it closes when the file's tests all match.
 
 ### Milestone gates
 
-When a milestone's closing evidence holds (its gate command passes and its
-tickets are closed or blocked), do these in order, then stop the loop:
+A milestone's tickets are those whose `area` is `XSH campaign Z<n>`. When
+its gate command passes and each of them is closed or blocked, do these in
+order, then stop the loop:
 
 1. **Independent review.** Run the `review` skill in a fresh-context
    reviewer at the expert tier of `orchestrate`. Review the diff since the
    previous gate, the value representation, IR and verifier, and the early
    semantic witnesses against Rust XSH at the target. Each finding becomes a
    ticket in the next milestone, ahead of its other work. Each parked ticket
-   is unparked, re-scoped or recorded as blocked.
+   is unparked, re-scoped or recorded as blocked. The reviewer also confirms
+   that `git diff <previous gate>..HEAD -- apps/zxsh/compat/pins.json
+   apps/zxsh/compat/inventory apps/zxsh/compat/progress/*.closing.txt` is
+   empty, or that every change in it follows the closing-set rules.
 2. **Close.** Set the milestone's status to `done`.
 3. **Propose the next milestone.** File its tickets from the target
    inventory, draw its closing set by the rule above into
    `apps/zxsh/compat/progress/Z<n>.closing.txt`, and set its status in
-   [Sequence](#sequence) to `proposed`, with the counts the proposal covers.
+   [Sequence](#sequence) to `proposed`. State the closing set's file count,
+   test id count and how many ids already match.
 4. **Stop** and report the review findings and the proposal.
 
 Only the owner changes a status from `proposed` to `open`.
@@ -441,8 +472,14 @@ recorded.
 semantic witnesses each have a passing test. The closing set,
 `apps/zxsh/compat/progress/Z2.closing.txt`, was drawn on 2026-11-28 by the
 rule in [Closing sets](#closing-sets): 144 files, 1,025 test ids, 29 of them
-matching. It is an agent proposal the owner has not yet reviewed; it binds
-until the owner amends it.
+matching. It is an agent proposal the owner has not yet reviewed. It binds
+until the owner amends it, and changes otherwise only as
+[Closing sets](#closing-sets) allows.
+
+Work comes from the slice table, in order. Parent tickets are never picked
+directly: after each slice, close every parent whose acceptance now holds.
+A closed slice stays listed as a record. When no slice is open, file the
+next one by the rule in [Closing sets](#closing-sets).
 
 BPOZ-107 through BPOZ-113 are
 parent goals filed from the Z1 corpus sweep, which ranks the first unsupported
@@ -461,6 +498,8 @@ the plan.
 | BPOZ-116 `Path` values and `cli main` | the entry of `examples/sqlite-settings.xsh` | BPOZ-111 | BPOZ-114 |
 | BPOZ-117 statement `Result` calls, named arguments, target-typed variants, `fail` | the transaction calls in `examples/sqlite-settings.xsh` | BPOZ-108, BPOZ-110, BPOZ-111 | BPOZ-115 |
 | BPOZ-118 `with` scopes and the `sqlite` module | `examples/sqlite-settings.xsh` | BPOZ-113, BPOZ-104 | BPOZ-115, BPOZ-116, BPOZ-117 |
+| BPOZ-122 name every syntax refusal | the `ERR` labels on Z2 closing-set files | — | BPOZ-102 |
+| BPOZ-121 float, suffixed number, triple f-string, regex and `@` literals | the Z2 closing-set files that use them | — | BPOZ-115 |
 
 | Parent | After |
 | --- | --- |
@@ -471,8 +510,6 @@ the plan.
 | BPOZ-111 effect lists, inference and parameter forms | BPOZ-102 |
 | BPOZ-112 modules | BPOZ-102 |
 | BPOZ-113 managed resources and cleanup | BPOZ-102 |
-| BPOZ-121 literal forms | BPOZ-102 |
-| BPOZ-122 syntax refused without a name | BPOZ-102 |
 
 Each frontier label in a Z2 closing-set file belongs to one ticket, and a
 parent ticket's acceptance includes that no closing-set file still has a
