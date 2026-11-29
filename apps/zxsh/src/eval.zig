@@ -138,8 +138,20 @@ const RecordObj = struct {
 
 /// A value. Its tag says which references it holds, so ownership never
 /// needs the static type. `none` is `null`, and also a slot not yet written.
+const ResultSuccess = struct { refs: u32, value: Slot };
+
+const ResultFailure = struct {
+    message: []const u8,
+    origin: ?u32 = null,
+    calls: []const ResultCall = &.{},
+};
+
+const ResultCall = struct { func: u32, span: u32 };
+
 const Slot = union(enum) {
     none,
+    result_ok: ?*ResultSuccess,
+    result_fail: *ResultFailure,
     int: i64,
     boolean: bool,
     str: Str,
@@ -184,6 +196,7 @@ const Failure = union(enum) {
     /// An `Err` propagated with `?` to the script. `span` is where it arose;
     /// `span + 1` is the `?`.
     propagated: struct { kind: []const u8, message: []const u8, span: u32 },
+    result_failure: *ResultFailure,
 
     const Command = union(enum) {
         exited: u32,
@@ -282,7 +295,8 @@ const Machine = struct {
             },
             .list => |l| l.refs += 1,
             .record => |r| r.refs += 1,
-            .none, .int, .boolean => {},
+            .result_ok => |result| if (result) |value| { value.refs += 1; },
+            .none, .result_fail, .int, .boolean => {},
         }
         return v;
     }
@@ -312,7 +326,14 @@ const Machine = struct {
                     self.heap.destroy(r);
                 }
             },
-            .none, .int, .boolean => {},
+            .result_ok => |result| if (result) |value| {
+                value.refs -= 1;
+                if (value.refs == 0) {
+                    self.release(value.value);
+                    self.heap.destroy(value);
+                }
+            },
+            .none, .result_fail, .int, .boolean => {},
         }
     }
 
@@ -617,7 +638,7 @@ const Machine = struct {
                             const shared = share(.{ .path = value });
                             break :blk .{ .str = shared.path };
                         },
-                        .none, .list, .record => unreachable,
+                        .none, .result_ok, .result_fail, .list, .record => unreachable,
                     };
                     self.store(&s[inst.a], shown);
                 },
@@ -636,6 +657,42 @@ const Machine = struct {
                     self.store(&s[inst.a], share(s[inst.b]));
                 },
                 .test_script => try self.testScript(s, inst),
+                .result_ok => {
+                    const result: ?*ResultSuccess = if (inst.b == ir.none) null else blk: {
+                        const value = try self.heap.create(ResultSuccess);
+                        value.* = .{ .refs = 1, .value = share(s[inst.b]) };
+                        break :blk value;
+                    };
+                    self.store(&s[inst.a], .{ .result_ok = result });
+                },
+                .result_fail => {
+                    const failure = try self.arena.create(ResultFailure);
+                    failure.* = .{ .message = try self.arena.dupe(u8, s[inst.b].str.bytes) };
+                    self.store(&s[inst.a], .{ .result_fail = failure });
+                },
+                .result_propagate, .result_unwrap => {
+                    const result = if (inst.op == .result_propagate) s[inst.a] else s[inst.b];
+                    if (result == .result_fail) {
+                        const prior = result.result_fail;
+                        const failure = try self.arena.create(ResultFailure);
+                        failure.* = prior.*;
+                        if (failure.origin == null) failure.origin = inst.span + 1;
+                        if (self.p.types[@intFromEnum(f.ret)] == .result) {
+                            const finished = frame.*;
+                            if (f.kind == .proc) {
+                                const calls = try self.arena.alloc(ResultCall, prior.calls.len + 1);
+                                calls[0] = .{ .func = finished.func, .span = finished.call_span };
+                                @memcpy(calls[1..], prior.calls);
+                                failure.calls = calls;
+                            }
+                            self.popFrame();
+                            const caller = self.frames.items[self.frames.items.len - 1];
+                            self.store(&self.slotsOf(caller)[finished.ret_slot], .{ .result_fail = failure });
+                        } else return self.fail(.{ .result_failure = failure });
+                    } else if (inst.op == .result_unwrap) {
+                        self.store(&s[inst.a], share(result.result_ok.?.value));
+                    }
+                },
                 .test_stop => {
                     const message = if (inst.a != ir.none) try self.arena.dupe(u8, s[inst.a].str.bytes) else "";
                     return self.fail(.{ .test_stop = .{ .skip = inst.b == 0, .message = message } });
@@ -776,6 +833,8 @@ const Machine = struct {
                 .@"union" => |members| for (members) |m| {
                     if (self.holds(v, m)) break true;
                 } else false,
+                .enumeration => v == .int,
+                .result => v == .result_ok or v == .result_fail,
                 .list => v == .list,
                 .record => v == .record,
                 .optional => |inner| v == .none or self.holds(v, inner),
@@ -1075,6 +1134,29 @@ const Machine = struct {
                 span = c.span;
                 call_path = true;
             },
+            .result_failure => |e| {
+                try w.print("err: validation: {s}\nexecutable: {s}\nat ", .{ e.message, self.host.executable });
+                try diag.writeRange(w, source, self.p.spans[e.origin.?]);
+                try w.writeByte('\n');
+                var listed: usize = 0;
+                for (self.frames.items[1..]) |call| {
+                    if (self.p.functions[call.func].kind != .proc) continue;
+                    if (listed == 0) try w.writeAll("call path:\n");
+                    listed += 1;
+                    try w.print("  {d}. proc {s} at ", .{ listed, self.p.functions[call.func].name });
+                    try diag.writeRange(w, source, self.p.spans[call.call_span]);
+                    try w.writeByte('\n');
+                }
+                for (e.calls) |call| {
+                    if (listed == 0) try w.writeAll("call path:\n");
+                    listed += 1;
+                    try w.print("  {d}. proc {s} at ", .{ listed, self.p.functions[call.func].name });
+                    try diag.writeRange(w, source, self.p.spans[call.span]);
+                    try w.writeByte('\n');
+                }
+                try w.flush();
+                return;
+            },
             .propagated => |e| {
                 if (crossed) {
                     try w.print("err[runtime.error]: {s}\n", .{e.message});
@@ -1140,6 +1222,7 @@ const Machine = struct {
 /// lists bracketed.
 fn writeDebug(w: *std.Io.Writer, v: Slot) std.Io.Writer.Error!void {
     switch (v) {
+        .result_ok, .result_fail => unreachable,
         .none => try w.writeAll("null"),
         .int => |n| try w.print("{d}", .{n}),
         .boolean => |b| try w.writeAll(if (b) "true" else "false"),
@@ -1245,6 +1328,8 @@ fn valuesEqual(a: Slot, b: Slot) bool {
     if (std.meta.activeTag(a) != std.meta.activeTag(b)) return false;
     return switch (a) {
         .none => true,
+        .result_ok => |v| if (v) |value| if (b.result_ok) |other| valuesEqual(value.value, other.value) else false else b.result_ok == null,
+        .result_fail => |v| std.mem.eql(u8, v.message, b.result_fail.message),
         .int => |v| v == b.int,
         .boolean => |v| v == b.boolean,
         .str => |v| std.mem.eql(u8, v.bytes, b.str.bytes),

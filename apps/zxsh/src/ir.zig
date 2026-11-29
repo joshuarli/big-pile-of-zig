@@ -13,6 +13,10 @@ pub const none: u32 = std.math.maxInt(u32);
 pub const Op = enum(u8) {
     /// a = dst, b = int pool index
     const_int,
+    result_ok,
+    result_fail,
+    result_propagate,
+    result_unwrap,
     /// a = dst, b = string pool index
     const_str,
     path_interpolate,

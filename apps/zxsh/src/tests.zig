@@ -367,7 +367,7 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
         "run.text ls\n",
         "print @args\n",
         "let x = 1.5\n",
-        "let v = Ok(1)\n",
+        "let v = Err(1)\n",
     };
     for (cases) |text| {
         switch (try zxsh.prepare(arena, "t.xsh", text, .run)) {
@@ -758,7 +758,9 @@ test "every allocation failure during a run leaves nothing allocated" {
         \\let row = {label: names[0], cells: [1, 2]}
         \\let rows = [row, {label: "b", cells: [3]}]
         \\assert rows[0] == row
+        \\pure wrapped() -> Result[List[Int]] { [1, 2] }
         \\proc main() [env, error, io] {
+        \\  let _ = wrapped()?
         \\  let size = env.int("XSH_LIST_APPEND_SIZE", 128)?
         \\  var items: List[Int] = []
         \\  var index = 0
@@ -798,6 +800,29 @@ test "the verifier refuses a malformed type table" {
         var m = p;
         m.types = p.types[0..3];
         try expectRejected(arena, m, "lacks the predefined types");
+    }
+}
+
+test "the verifier rejects invalid Result construction and propagation" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena,
+        \\pure value() -> Result[Int] { 2 }
+        \\print ${value()?}
+        \\
+    );
+    {
+        var m = try Mutable.init(arena, p);
+        const at = m.find(1, .result_ok);
+        m.code[at].b = ir.none;
+        try expectRejected(arena, m.program(), "bad result success");
+    }
+    {
+        var m = try Mutable.init(arena, p);
+        const at = m.find(0, .result_unwrap);
+        m.code[at].span = @intCast(p.spans.len - 1);
+        try expectRejected(arena, m.program(), "bad result unwrapping");
     }
 }
 

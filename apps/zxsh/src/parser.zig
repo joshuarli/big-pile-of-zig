@@ -232,11 +232,17 @@ const Parser = struct {
             if (std.mem.eql(u8, word, "test") and self.nextIsIdent()) return self.parseTest();
             if (std.mem.eql(u8, word, "use") and self.nextIsIdent()) return self.parseUse();
             if (std.mem.eql(u8, word, "type") and self.nextIsIdent()) return self.parseTypeDecl();
+            if (std.mem.eql(u8, word, "enum") and self.nextIsIdent()) return self.parseEnum();
             if (std.mem.eql(u8, word, "export") and self.nextIsIdent()) return self.parseExport();
             if (std.mem.eql(u8, word, "if")) return self.parseIf();
             if (std.mem.eql(u8, word, "while")) return self.parseWhile();
             if (std.mem.eql(u8, word, "for")) return self.parseFor();
             if (std.mem.eql(u8, word, "return")) return self.parseReturn();
+            if (std.mem.eql(u8, word, "fail") and self.operandFollowsOnLine() and start.end < self.source.text.len and (self.source.text[start.end] == ' ' or self.source.text[start.end] == '\t')) {
+                self.advance();
+                const value = try self.parseExpr();
+                return self.newStmt(start.join(value.span), .{ .@"fail" = value });
+            }
             if (std.mem.eql(u8, word, "assert")) return self.parseAssert();
             if (std.mem.eql(u8, word, "guard")) return self.parseGuard();
             if (std.mem.eql(u8, word, "break")) {
@@ -507,8 +513,36 @@ const Parser = struct {
         return stmt;
     }
 
-    /// `type Name = T`, where `T` may be a record schema
-    /// `{field: T = default, ...}`.
+    fn parseEnum(self: *Parser) Error!*ast.Stmt {
+        const start = self.tok.span;
+        self.advance();
+        const name = self.tok.span;
+        self.advance();
+        if (self.tok.tag == .colon) return self.unsupported(self.tok.span, "an enum with a backing type");
+        _ = try self.expect(.lbrace, "`{`");
+        self.bracket_depth += 1;
+        self.skipNewlines();
+        var variants: std.ArrayList([]const u8) = .empty;
+        while (self.tok.tag != .rbrace) {
+            if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this enum variant");
+            for (variants.items) |earlier| if (std.mem.eql(u8, earlier, self.text(self.tok.span))) return self.fail("check.duplicate-name", "duplicate enum constructor name", self.tok.span, "duplicate enum constructor name");
+            try variants.append(self.arena, self.text(self.tok.span));
+            self.advance();
+            if (self.tok.tag == .lparen) return self.unsupported(self.tok.span, "an enum variant with a payload");
+            self.skipNewlines();
+            if (self.tok.tag == .comma) {
+                self.advance();
+                self.skipNewlines();
+            } else if (self.tok.tag != .rbrace) return self.fail("parse.expected-token", "expected `}`", self.tok.span, "expected `}`");
+        }
+        const end = self.tok.span;
+        self.bracket_depth -= 1;
+        self.advance();
+        const value = try self.arena.create(ast.TypeExpr);
+        value.* = .{ .name = self.text(name), .span = start.join(end), .args = &.{}, .variants = try variants.toOwnedSlice(self.arena) };
+        return self.newStmt(start.join(end), .{ .type_decl = .{ .name = self.text(name), .name_span = name, .value = value } });
+    }
+
     fn parseTypeDecl(self: *Parser) Error!*ast.Stmt {
         const start = self.tok.span;
         self.advance();
@@ -1220,7 +1254,16 @@ const Parser = struct {
     fn parsePostfix(self: *Parser) Error!*ast.Expr {
         var e = try self.parsePrimary();
         while (true) {
+            if (self.tok.tag == .newline) {
+                var probe = self.lex;
+                const dot = probe.next();
+                if (dot.tag == .dot) {
+                    const name = probe.next();
+                    if (name.tag == .ident and name.span.start == dot.span.end) self.advance();
+                }
+            }
             switch (self.tok.tag) {
+                .lparen => if (e.kind == .variant) return self.unsupported(self.tok.span, "a target-typed variant with a payload") else return e,
                 .dot => {
                     const dot = self.tok.span;
                     self.advance();
@@ -1394,7 +1437,13 @@ const Parser = struct {
             .slash => return self.barePath(t.span.start),
             .dot, .dotdot => {
                 if (t.span.end < self.source.text.len and self.source.text[t.span.end] == '/') return self.barePath(t.span.start);
-                if (t.tag == .dot and t.span.end < self.source.text.len and std.ascii.isAlphabetic(self.source.text[t.span.end])) return self.unsupported(t.span, "target-typed variants");
+                if (t.tag == .dot and t.span.end < self.source.text.len and std.ascii.isAlphabetic(self.source.text[t.span.end])) {
+                    self.advance();
+                    const name = self.tok.span;
+                    if (self.tok.tag != .ident) return self.expectedExpression();
+                    self.advance();
+                    return self.newExpr(t.span.join(name), .{ .variant = self.text(name) });
+                }
                 return self.expectedExpression();
             },
             .lparen => {
@@ -1498,7 +1547,6 @@ const Parser = struct {
                     try self.parseExpr();
                 try named.append(self.arena, .{ .name = self.text(name_span), .name_span = name_span, .value = value, .span = name_span.join(value.span) });
             } else {
-                if (named.items.len != 0) return self.unsupported(self.tok.span, "a positional argument after a named one");
                 try args.append(self.arena, try self.parseExpr());
             }
             self.skipNewlines();
@@ -1640,7 +1688,7 @@ const Parser = struct {
 
 const unsupported_heads = [_][]const u8{
     "enum",  "match",   "loop",  "defer",  "errdefer", "try",
-    "with",   "within", "stream", "cli",   "spawn",   "wait",  "yield",  "fail",
+    "with",   "within", "stream", "cli",   "spawn",   "wait",  "yield",
     "retry",  "unless", "until",  "every", "backoff", "atomically", "cd", "env", "tempdir",
     "without", "ctx", "on", "nominal",
 };

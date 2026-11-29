@@ -112,8 +112,9 @@ and 8,192 items) and nothing is live at the end.
   `{field: T = default}`, aliases and module-qualified `alias.Name`;
   schemas are structural. Constructors take positional arguments in field
   order (refused where one value could fill two of them), then named ones
-  and puns, with constant defaults. Generic, nominal, validated and
-  callable types are not implemented.
+  and puns, with constant defaults. Payload-free enum declarations and their
+  bare or target-typed variants are supported; backing types and payload
+  variants are not. Generic, validated and callable types are not implemented.
 - Calls: named arguments, puns and parameter defaults using supported
   expressions for user callables. Supplied arguments evaluate once in source
   order, then omitted defaults evaluate in parameter order. A final typed rest
@@ -132,10 +133,14 @@ and 8,192 items) and nothing is live at the end.
   `guard` and `assert`, and after an `if` whose other branch leaves.
   Assigning a binding ends its facts; calling a proc ends facts about
   global `var`s, and a loop ends the facts its body could end.
-- Results: `env.int(name)` and `env.int(name, fallback)`, and `list.get`,
-  only under postfix `?`, which propagates an `Err` to the script. An `Err`
-  or failed command or assertion that leaves a call whose result is used
-  is reported with XSH's `runtime.error` header.
+- Results: user callables can return `Result[T]`, construct success with
+  `Ok` in a declared Result-returning body, and return a message failure
+  with `fail`. A statement-position
+  `Result[Unit]` propagates failure; postfix `?` unwraps user-call results.
+  `env.int` and `list.get` still require postfix `?`. Result conditions and
+  declared error families are unsupported. A failed command or assertion
+  that leaves a call whose result is used is reported with XSH's
+  `runtime.error` header.
 - Effect clauses on `proc`, with inference over the call graph: `run`
   needs `process` and `error`, `?` needs `error`, `env.int` needs `env`,
   `io` implies the host effects, and a clause bounds the body and its

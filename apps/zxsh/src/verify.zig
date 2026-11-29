@@ -195,7 +195,36 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
         if (inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "a propagating instruction lacks its pair of spans";
     }
     switch (inst.op) {
-        .const_int => if (!s.is(inst.a, .int) or inst.b >= p.ints.len) return "bad const_int",
+        .result_ok => {
+            const t = s.typeOf(inst.a) orelse return "bad result destination";
+            if (s.table().desc(t) != .result) return "bad result destination";
+            const item = s.table().desc(t).result;
+            if (item == .unit) {
+                if (inst.b != ir.none) return "bad result success";
+            } else if (!s.flows(inst.b, item)) return "bad result success";
+        },
+        .result_fail => {
+            const t = s.typeOf(inst.a) orelse return "bad result destination";
+            if (s.table().desc(t) != .result or !s.is(inst.b, .str)) return "bad result failure";
+        },
+        .result_unwrap => {
+            const t = s.typeOf(inst.b) orelse return "bad result operand";
+            if (s.table().desc(t) != .result or s.table().desc(t).result == .unit or !s.is(inst.a, s.table().desc(t).result) or inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad result unwrapping";
+            if (pure and s.table().desc(f.ret) != .result) return "a pure function propagates without a Result";
+        },
+        .result_propagate => {
+            const t = s.typeOf(inst.a) orelse return "bad result operand";
+            if (s.table().desc(t) != .result or (s.table().desc(t).result != .unit and f.kind != .entry) or inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad result propagation";
+            if (pure and s.table().desc(f.ret) != .result) return "a pure function propagates without a Result";
+        },
+        .const_int => {
+            const t = s.typeOf(inst.a) orelse return "bad const_int";
+            if (inst.b >= p.ints.len) return "bad const_int";
+            if (t != .int) {
+                const desc = s.table().desc(t);
+                if (desc != .enumeration or p.ints[inst.b] < 0 or p.ints[inst.b] >= desc.enumeration.variants.len) return "bad const_int";
+            }
+        },
         .const_str => if (!(s.is(inst.a, .str) or s.is(inst.a, .bytes) or s.is(inst.a, .path)) or inst.b >= p.strings.len) return "bad const_str",
         .path_interpolate => {
             if (!s.is(inst.a, .path)) return "bad path interpolation destination";
@@ -410,13 +439,26 @@ fn captured(p: ir.Program, f: ir.Function, g: u32) bool {
 fn reads(p: ir.Program, inst: ir.Inst, buffer: *[8]u32) []const u32 {
     return switch (inst.op) {
         .const_int, .const_str, .const_bool, .load_global, .jump, .type_error, .const_null, .cli_value, .cli_present => &.{},
+        .result_ok => blk: {
+            if (inst.b == ir.none) break :blk &.{};
+            buffer[0] = inst.b;
+            break :blk buffer[0..1];
+        },
         .path_write => blk: {
             buffer[0] = inst.b;
             buffer[1] = inst.c;
             break :blk buffer[0..2];
         },
-        .copy, .neg, .not, .display, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .path_mkdir, .inc, .list_extend_global, .is_null, .unwrap, .field_get, .is_type, .list_tail => blk: {
+        .result_unwrap, .copy, .neg, .not, .display, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .path_mkdir, .inc, .list_extend_global, .is_null, .unwrap, .field_get, .is_type, .list_tail => blk: {
             buffer[0] = inst.b;
+            break :blk buffer[0..1];
+        },
+        .result_fail => blk: {
+            buffer[0] = inst.b;
+            break :blk buffer[0..1];
+        },
+        .result_propagate => blk: {
+            buffer[0] = inst.a;
             break :blk buffer[0..1];
         },
         .store_global => blk: {
@@ -485,7 +527,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[8]u32) []const u32 {
 
 fn writes(inst: ir.Inst) ?u32 {
     return switch (inst.op) {
-        .const_int, .const_str, .const_bool, .copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .eq, .ne, .lt, .le, .gt, .ge, .display, .path_interpolate, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .list_len, .list_get, .inc, .list_get_try, .list_new, .list_tail, .cli_value, .cli_present, .list_concat, .env_int, .list_index, .const_null, .is_null, .unwrap, .record_new, .field_get, .is_type, .contains, .test_script => inst.a,
+        .result_ok, .result_fail, .result_unwrap, .const_int, .const_str, .const_bool, .copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .eq, .ne, .lt, .le, .gt, .ge, .display, .path_interpolate, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .list_len, .list_get, .inc, .list_get_try, .list_new, .list_tail, .cli_value, .cli_present, .list_concat, .env_int, .list_index, .const_null, .is_null, .unwrap, .record_new, .field_get, .is_type, .contains, .test_script => inst.a,
         .call => if (inst.a == ir.none) null else inst.a,
         else => null,
     };

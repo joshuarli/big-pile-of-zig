@@ -14,6 +14,7 @@ pub const TypeExpr = struct {
     /// `{name: T = default, ...}`, written only as a `type` declaration's
     /// value.
     record: ?[]const SchemaField = null,
+    variants: ?[]const []const u8 = null,
 };
 
 pub const SchemaField = struct {
@@ -134,6 +135,7 @@ pub const Expr = struct {
         fstring: []const FPart,
         fpath: []const FPart,
         name: []const u8,
+        variant: []const u8,
         unary: struct { op: UnaryOp, operand: *Expr },
         binary: struct { op: BinaryOp, op_span: Span, lhs: *Expr, rhs: *Expr },
         call: struct { callee: []const u8, callee_span: Span, args: []const *Expr, named: []const NamedArg = &.{} },
@@ -252,6 +254,7 @@ pub const Stmt = struct {
         @"while": struct { cond: *Expr, body: *Block },
         @"for": struct { name: []const u8, name_span: Span, iterable: *Expr, body: *Block },
         @"return": ?*Expr,
+        @"fail": *Expr,
         assert: struct { cond: *Expr, message: ?*Expr },
         exit: *Expr,
         guard: struct { cond: *Expr, otherwise: *Block },

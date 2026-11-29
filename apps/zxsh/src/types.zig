@@ -31,6 +31,8 @@ pub const Field = struct {
 pub const Desc = union(enum) {
     scalar,
     list: Type,
+    result: Type,
+    enumeration: struct { module: u32, name: []const u8, variants: []const []const u8 },
     /// `T?`, whose `T` is neither optional nor `Null`.
     optional: Type,
     /// An anonymous record; fields sorted by name, names unique.
@@ -67,6 +69,14 @@ pub const Table = struct {
         const index: u32 = @intCast(self.descs.items.len);
         try self.descs.append(arena, d);
         return @enumFromInt(index);
+    }
+
+    pub fn enumeration(self: *Table, arena: std.mem.Allocator, module: u32, enum_name: []const u8, variants: []const []const u8) error{OutOfMemory}!Type {
+        return self.intern(arena, .{ .enumeration = .{ .module = module, .name = enum_name, .variants = variants } });
+    }
+
+    pub fn result(self: *Table, arena: std.mem.Allocator, of: Type) error{OutOfMemory}!Type {
+        return self.intern(arena, .{ .result = of });
     }
 
     pub fn list(self: *Table, arena: std.mem.Allocator, of: Type) error{OutOfMemory}!Type {
@@ -143,6 +153,14 @@ pub const View = struct {
             }.check;
             switch (d) {
                 .scalar => return "a compound type is marked scalar",
+                .enumeration => |e| {
+                    if (e.variants.len == 0) return "an enum without variants";
+                    for (e.variants, 0..) |variant, vi| {
+                        if (variant.len == 0) return "an enum variant without a name";
+                        for (e.variants[0..vi]) |prior| if (std.mem.eql(u8, variant, prior)) return "a repeated enum variant";
+                    }
+                },
+                .result => |t| if (!earlier(t, i)) return "a result of an invalid type",
                 .list => |t| if (!earlier(t, i) or t == .unit) return "a list of an invalid item type",
                 .optional => |t| {
                     if (!earlier(t, i) or t == .unit or t == .null) return "an optional of an invalid type";
@@ -249,6 +267,12 @@ pub const View = struct {
         }
         switch (self.desc(t)) {
             .scalar => unreachable,
+            .enumeration => |e| try w.writeAll(e.name),
+            .result => |inner| {
+                try w.writeAll("Result[");
+                try self.format(w, inner);
+                try w.writeByte(']');
+            },
             .list => |inner| {
                 try w.writeAll("List[");
                 try self.format(w, inner);
@@ -291,6 +315,8 @@ fn equalDesc(a: Desc, b: Desc) bool {
     return switch (a) {
         .scalar => false,
         .list => |t| t == b.list,
+        .result => |t| t == b.result,
+        .enumeration => |e| e.module == b.enumeration.module and std.mem.eql(u8, e.name, b.enumeration.name),
         .optional => |t| t == b.optional,
         .record => |fields| fields.len == b.record.len and for (fields, b.record) |x, y| {
             if (x.ty != y.ty or !std.mem.eql(u8, x.name, y.name)) break false;

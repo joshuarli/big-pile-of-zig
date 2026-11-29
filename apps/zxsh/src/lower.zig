@@ -77,6 +77,7 @@ const Lowerer = struct {
     cli_params: ?[]const ir.CliParam = null,
     cli_description: []const u8 = "",
 
+    current_return: ir.Type = .unit,
     body: std.ArrayList(ir.Inst) = .empty,
     slots: std.ArrayList(ir.Type) = .empty,
     loops: std.ArrayList(Loop) = .empty,
@@ -143,6 +144,7 @@ const Lowerer = struct {
                     .int => |n| try std.fmt.allocPrint(self.arena, "{d}", .{n}),
                     .boolean => |b| if (b) "true" else "false",
                     .str, .path => |s| s,
+                    .enum_value => unreachable,
                     .null => "null",
                 };
             }
@@ -155,6 +157,7 @@ const Lowerer = struct {
             .boolean => |b| if (b) "true" else "false",
             .str => |s| if (ty == .path) s else try self.cliString(s),
             .path => |s| s,
+            .enum_value => unreachable,
             .null => "null",
         };
         return self.source.slice(expression.span);
@@ -247,6 +250,7 @@ const Lowerer = struct {
         const dst = if (ret == .unit) ir.none else try self.temp(ret);
         // XSH reports the implicit call at the start of the script.
         try self.emit(.{ .op = .call, .a = dst, .b = main.func + 1, .c = try self.list(operands.items), .span = try self.span(.{ .start = 0, .end = 0 }) });
+        if (self.facts.table.desc(ret) == .result) try self.emit(.{ .op = .result_propagate, .a = dst, .span = try self.spanPair(.{ .start = 0, .end = 0 }, .{ .start = 0, .end = 0 }) });
         if (ret == .int) {
             try self.emit(.{ .op = .halt, .a = dst, .span = try self.span(main.status_span) });
         } else {
@@ -285,6 +289,7 @@ const Lowerer = struct {
         const ret = irType(info.ret);
         const dst = if (ret == .unit) ir.none else try self.temp(ret);
         try self.emit(.{ .op = .call, .a = dst, .b = main.func + 1, .c = try self.list(values.items), .span = try self.span(.{ .start = 0, .end = 0 }) });
+        if (self.facts.table.desc(ret) == .result) try self.emit(.{ .op = .result_propagate, .a = dst, .span = try self.spanPair(.{ .start = 0, .end = 0 }, .{ .start = 0, .end = 0 }) });
         try self.emit(.{ .op = .halt, .a = if (ret == .int) dst else ir.none, .span = try self.span(main.status_span) });
         try self.finish("<script>", .entry, 0, .unit);
     }
@@ -292,11 +297,18 @@ const Lowerer = struct {
     fn lowerFunc(self: *Lowerer, info: check.FuncInfo) Error!void {
         try self.begin(info.locals.items);
         const ret = irType(info.ret);
+        self.current_return = ret;
         const stmts = info.decl.body.stmts;
         for (stmts, 0..) |s, i| {
             const last = i + 1 == stmts.len;
             if (last and ret != .unit and s.kind == .expr) {
                 const slot = try self.expr(s.kind.expr);
+                if (self.facts.table.desc(ret) == .result and self.typeOf(s.kind.expr) != ret) {
+                    const result = try self.temp(ret);
+                    try self.emit(.{ .op = .result_ok, .a = result, .b = slot });
+                    try self.emit(.{ .op = .ret, .a = result });
+                    break;
+                }
                 try self.emit(.{ .op = .ret, .a = slot });
                 break;
             }
@@ -307,10 +319,20 @@ const Lowerer = struct {
             }
             try self.stmt(s);
         } else {
-            if (ret == .unit) try self.emit(.{ .op = .ret, .a = ir.none });
+            if (ret == .unit) {
+                try self.emit(.{ .op = .ret, .a = ir.none });
+            } else if (self.facts.table.desc(ret) == .result and self.facts.table.desc(ret).result == .unit) {
+                const result = try self.temp(ret);
+                try self.emit(.{ .op = .result_ok, .a = result, .b = ir.none });
+                try self.emit(.{ .op = .ret, .a = result });
+            }
         }
         if (self.body.items.len == 0 or !ir.isTerminator(self.body.items[self.body.items.len - 1].op)) {
-            try self.emit(.{ .op = .ret, .a = ir.none });
+            if (self.facts.table.desc(ret) == .result and self.facts.table.desc(ret).result == .unit) {
+                const result = try self.temp(ret);
+                try self.emit(.{ .op = .result_ok, .a = result, .b = ir.none });
+                try self.emit(.{ .op = .ret, .a = result });
+            } else try self.emit(.{ .op = .ret, .a = ir.none });
         }
         const kind: ir.FuncKind = switch (info.decl.kind) {
             .pure => .pure,
@@ -346,9 +368,18 @@ const Lowerer = struct {
     /// as `plan` says, evaluating defaults where it names them.
     fn arguments(self: *Lowerer, positional: []const *ast.Expr, named: []const ast.NamedArg, plan: ?[]const check.ArgSource) Error![]const u32 {
         const given = try self.arena.alloc(u32, positional.len);
-        for (positional, given) |arg, *slot| slot.* = try self.expr(arg);
         const by_name = try self.arena.alloc(u32, named.len);
-        for (named, by_name) |arg, *slot| slot.* = try self.expr(arg.value);
+        var pi: usize = 0;
+        var ni: usize = 0;
+        while (pi < positional.len or ni < named.len) {
+            if (ni == named.len or (pi < positional.len and positional[pi].span.start < named[ni].span.start)) {
+                given[pi] = try self.expr(positional[pi]);
+                pi += 1;
+            } else {
+                by_name[ni] = try self.expr(named[ni].value);
+                ni += 1;
+            }
+        }
         const sources = plan orelse return given;
         const out = try self.arena.alloc(u32, sources.len);
         for (sources, out) |source, *slot| slot.* = switch (source) {
@@ -444,6 +475,12 @@ const Lowerer = struct {
                 return slot;
             },
             .constant => |index| return switch (self.facts.constants.items[index]) {
+                .enum_value => |v| blk: {
+                    const slot = try self.temp(v.ty);
+                    try self.ints.append(self.arena, v.index);
+                    try self.emit(.{ .op = .const_int, .a = slot, .b = @intCast(self.ints.items.len - 1) });
+                    break :blk slot;
+                },
                 .null => blk: {
                     const slot = try self.temp(.null);
                     try self.emit(.{ .op = .const_null, .a = slot });
@@ -490,7 +527,14 @@ const Lowerer = struct {
 
     fn stmt(self: *Lowerer, s: *const ast.Stmt) Error!void {
         switch (s.kind) {
-            .expr => |e| _ = try self.expr(e),
+            .expr => |e| {
+                const value = try self.expr(e);
+                if (self.facts.table.desc(self.typeOf(e)) == .result) {
+                    const origin = try self.span(e.span);
+                    _ = try self.spanThroughLine(e.span);
+                    try self.emit(.{ .op = .result_propagate, .a = value, .span = origin });
+                }
+            },
             .let => |l| {
                 if (l.constant) return;
                 const value = try self.expr(l.value);
@@ -575,8 +619,19 @@ const Lowerer = struct {
                 for (loop.continues.items) |at| self.patchTarget(at, step);
             },
             .@"return" => |value| {
-                const slot = if (value) |v| try self.expr(v) else ir.none;
+                var slot = if (value) |v| try self.expr(v) else ir.none;
+                if (self.facts.table.desc(self.current_return) == .result and (value == null or self.typeOf(value.?) != self.current_return)) {
+                    const result = try self.temp(self.current_return);
+                    try self.emit(.{ .op = .result_ok, .a = result, .b = slot });
+                    slot = result;
+                }
                 try self.emit(.{ .op = .ret, .a = slot });
+            },
+            .@"fail" => |value| {
+                const message = try self.expr(value);
+                const result = try self.temp(self.current_return);
+                try self.emit(.{ .op = .result_fail, .a = result, .b = message });
+                try self.emit(.{ .op = .ret, .a = result });
             },
             .assert => |a| try self.assertStmt(a.cond, a.message),
             .exit => |e| {
@@ -688,6 +743,17 @@ const Lowerer = struct {
     /// `ir.none` for a Unit call.
     fn expr(self: *Lowerer, e: *const ast.Expr) Error!u32 {
         switch (e.kind) {
+            .variant => |name| {
+                const ty = self.typeOf(e);
+                const variants = self.facts.table.desc(ty).enumeration.variants;
+                const index = for (variants, 0..) |variant, i| {
+                    if (std.mem.eql(u8, variant, name)) break i;
+                } else unreachable;
+                const slot = try self.temp(ty);
+                try self.ints.append(self.arena, @intCast(index));
+                try self.emit(.{ .op = .const_int, .a = slot, .b = @intCast(self.ints.items.len - 1) });
+                return slot;
+            },
             .int => |v| {
                 const slot = try self.temp(.int);
                 try self.ints.append(self.arena, v);
@@ -734,7 +800,18 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .path_interpolate, .a = dst, .b = try self.list(operands.items), .span = try self.span(e.span) });
                 return dst;
             },
-            .name => {
+            .name => |name| {
+                if (self.facts.builtins[e.id] == .enum_variant) {
+                    const ty = self.typeOf(e);
+                    const variants = self.facts.table.desc(ty).enumeration.variants;
+                    const index = for (variants, 0..) |variant, i| {
+                        if (std.mem.eql(u8, variant, name)) break i;
+                    } else unreachable;
+                    const slot = try self.temp(ty);
+                    try self.ints.append(self.arena, @intCast(index));
+                    try self.emit(.{ .op = .const_int, .a = slot, .b = @intCast(self.ints.items.len - 1) });
+                    return slot;
+                }
                 const ref = self.facts.refs[e.id];
                 // A null constant is read at the optional type it was
                 // declared with.
@@ -778,6 +855,12 @@ const Lowerer = struct {
             },
             .binary => |b| return self.binary(e, b),
             .call => |call| {
+                if (self.facts.builtins[e.id] == .result_ok) {
+                    const dst = try self.temp(self.typeOf(e));
+                    const item = if (call.args.len == 0) ir.none else try self.expr(call.args[0]);
+                    try self.emit(.{ .op = .result_ok, .a = dst, .b = item });
+                    return dst;
+                }
                 if (self.facts.builtins[e.id] == .construct) return self.construct(e, call.args, call.named);
                 if (self.facts.builtins[e.id] == .path_construct) {
                     const input = try self.expr(call.args[0]);
@@ -842,7 +925,7 @@ const Lowerer = struct {
                     return ir.none;
                 }
                 if (self.facts.builtins[e.id] == .path_write or self.facts.builtins[e.id] == .path_write_atomic) {
-                    const data = try self.expr(m.args[0]);
+                    const data = try self.expr(if (m.args.len != 0) m.args[0] else m.named[0].value);
                     try self.emit(.{ .op = .path_write, .a = @intFromBool(self.facts.builtins[e.id] == .path_write_atomic), .b = receiver, .c = data, .span = try self.spanPair(e.span, e.span) });
                     return ir.none;
                 }
@@ -866,6 +949,19 @@ const Lowerer = struct {
                 return dst;
             },
             .@"try" => |inner| {
+                if (inner.kind == .call) {
+                    const value = try self.expr(inner);
+                    const origin = try self.span(inner.span);
+                    _ = try self.span(e.span);
+                    const item = self.typeOf(e);
+                    if (item == .unit) {
+                        try self.emit(.{ .op = .result_propagate, .a = value, .span = origin });
+                        return ir.none;
+                    }
+                    const dst = try self.temp(item);
+                    try self.emit(.{ .op = .result_unwrap, .a = dst, .b = value, .span = origin });
+                    return dst;
+                }
                 const m = inner.kind.method;
                 const spans = try self.spanPair(inner.span, e.span);
                 if (self.facts.builtins[inner.id] == .path_mkdir) {
@@ -875,7 +971,7 @@ const Lowerer = struct {
                 }
                 if (self.facts.builtins[inner.id] == .path_write or self.facts.builtins[inner.id] == .path_write_atomic) {
                     const receiver = try self.expr(m.receiver);
-                    const data = try self.expr(m.args[0]);
+                    const data = try self.expr(if (m.args.len != 0) m.args[0] else m.named[0].value);
                     try self.emit(.{ .op = .path_write, .a = @intFromBool(self.facts.builtins[inner.id] == .path_write_atomic), .b = receiver, .c = data, .span = spans });
                     return ir.none;
                 }
@@ -883,7 +979,7 @@ const Lowerer = struct {
                 switch (self.facts.builtins[inner.id]) {
                     .list_get => {
                         const receiver = try self.expr(m.receiver);
-                        const index = try self.expr(m.args[0]);
+                        const index = try self.expr(if (m.args.len != 0) m.args[0] else m.named[0].value);
                         try self.emit(.{ .op = .list_get_try, .a = dst, .b = receiver, .c = index, .span = spans });
                     },
                     .path_read_text, .path_exists => |builtin| {
@@ -909,7 +1005,7 @@ const Lowerer = struct {
                         }
                         try self.emit(.{ .op = .test_script, .a = dst, .b = try self.list(&operands), .c = @intFromBool(plan.expect), .span = spans });
                     },
-                    .none, .list_len, .path_display, .path_parent, .path_normalize, .path_name, .path_write, .path_write_atomic, .path_mkdir, .path_construct, .module_call, .module_member, .construct => unreachable,
+                    .none, .list_len, .path_display, .path_parent, .path_normalize, .path_name, .path_write, .path_write_atomic, .path_mkdir, .path_construct, .module_call, .module_member, .construct, .result_ok, .enum_variant => unreachable,
                 }
                 return dst;
             },

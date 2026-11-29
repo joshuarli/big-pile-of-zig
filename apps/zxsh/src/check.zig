@@ -67,6 +67,7 @@ pub const ConstValue = union(enum) {
     boolean: bool,
     str: []const u8,
     path: []const u8,
+    enum_value: struct { ty: Type, index: u32 },
     null,
 
     fn typeOf(v: ConstValue) Type {
@@ -75,6 +76,7 @@ pub const ConstValue = union(enum) {
             .boolean => .bool,
             .str => .str,
             .path => .path,
+            .enum_value => |item| item.ty,
             .null => .null,
         };
     }
@@ -127,6 +129,8 @@ pub const Builtin = enum {
     module_member,
     /// `Schema(...)`: a record schema's constructor.
     construct,
+    result_ok,
+    enum_variant,
     /// `test.run_script(...)?` or `test.expect(...)?`.
     test_script,
 };
@@ -339,6 +343,7 @@ const Checker = struct {
     const_steps: u32 = 0,
     /// The declared type an empty list literal about to be checked takes.
     list_expected: ?Type = null,
+    variant_expected: ?Type = null,
     /// Narrowing facts in force, innermost last: a binding read as a
     /// narrower type than it was declared with. A scope removes the facts
     /// added inside it when it ends.
@@ -443,7 +448,7 @@ const Checker = struct {
         for (self.facts.funcs) |*info| {
             if (info.module != index) continue;
             for (info.decl.params, info.params) |param, *slot| slot.* = try self.resolveType(param.ty);
-            info.ret = if (info.decl.ret) |r| try self.resolveType(r) else .unit;
+            info.ret = if (info.decl.ret) |r| try self.resolveType(r) else if (containsFail(info.decl.body)) try self.facts.table.result(self.arena, .unit) else .unit;
         }
         if (!module.entry) try self.checkDocs(module);
         try self.hoistConstants(stmts);
@@ -838,6 +843,7 @@ const Checker = struct {
             .@"while" => |w| &.{w.cond},
             .@"for" => |f| &.{f.iterable},
             .@"return" => |v| &.{v},
+            .@"fail" => |v| &.{v},
             .assert => |a| &.{ a.cond, a.message },
             .exit => |e| &.{e},
             .guard => |g| &.{g.cond},
@@ -890,7 +896,7 @@ const Checker = struct {
             } else false,
             // A conservative answer for blocks: they may call one.
             .if_expr => true,
-            .int, .string, .path, .bytes, .boolean, .null, .name => false,
+            .int, .string, .path, .bytes, .boolean, .null, .name, .variant => false,
         };
     }
 
@@ -987,7 +993,11 @@ const Checker = struct {
         const value = decl.stmt.kind.type_decl.value;
         var ty: Type = .poison;
         var schema: ?[]const SchemaField = null;
-        if (value.record) |fields| {
+        if (value.variants) |variants| {
+            if (variants.len == 0) {
+                try self.unsupported(value.span, "an empty enum");
+            } else ty = try self.facts.table.enumeration(self.arena, self.module, name, variants);
+        } else if (value.record) |fields| {
             var typed: std.ArrayList(types.Field) = .empty;
             var info: std.ArrayList(SchemaField) = .empty;
             var poisoned = false;
@@ -1119,6 +1129,11 @@ const Checker = struct {
         if (t.args.len == 0) {
             for (simple) |entry| if (std.mem.eql(u8, t.name, entry[0])) return entry[1];
         }
+        if (std.mem.eql(u8, t.name, "Result") and t.args.len == 1) {
+            const item = try self.resolveType(t.args[0]);
+            if (item == .poison) return .poison;
+            return self.facts.table.result(self.arena, item);
+        }
         if (std.mem.eql(u8, t.name, "List") and t.args.len == 1) {
             const item = try self.resolveType(t.args[0]);
             if (item == .poison) return .poison;
@@ -1143,7 +1158,7 @@ const Checker = struct {
             self.ctx = saved_ctx;
             self.scopes = saved_scopes;
         }
-        self.ctx = .{ .kind = if (func.kind == .pure) .pure else .proc, .func = index, .ret = info.ret, .in_test = func.kind == .@"test", .inferred_ret = func.ret == null and func.kind != .@"test" };
+        self.ctx = .{ .kind = if (func.kind == .pure) .pure else .proc, .func = index, .ret = info.ret, .in_test = func.kind == .@"test", .inferred_ret = func.ret == null and func.kind != .@"test" and info.ret == .unit };
         // A body sees the globals declared before it, then its parameters.
         self.scopes = .empty;
         try self.pushScope();
@@ -1184,12 +1199,22 @@ const Checker = struct {
             const last = i + 1 == body.stmts.len;
             if (last and self.ctx.inferred_ret and (stmt.kind == .expr or isValueIf(stmt))) {
                 const ty = if (stmt.kind == .expr) try self.checkExpr(stmt.kind.expr) else try self.ifValue(stmt);
+                if (stmt.kind == .expr and self.facts.table.desc(ty) == .result and self.facts.table.desc(ty).result == .unit) {
+                    try self.statementValue(stmt.kind.expr, ty);
+                    continue;
+                }
                 if (ty != .unit and ty != .poison) try self.unsupported(stmt.span, "an inferred return type");
                 continue;
             }
             if (last and ret != .unit and stmt.kind == .expr) {
+                if (stmt.kind.expr.kind == .variant) self.variant_expected = if (self.facts.table.desc(ret) == .result) self.facts.table.desc(ret).result else ret;
                 const ty = try self.checkExpr(stmt.kind.expr);
-                try self.mismatch(stmt.kind.expr.span, ret, self.pathLiteralAs(stmt.kind.expr, ty, ret));
+                if (self.facts.table.desc(ret) == .result and self.facts.table.desc(ret).result == .unit and ty == .bool) {
+                    try self.statementValue(stmt.kind.expr, ty);
+                    continue;
+                }
+                const expected = if (self.facts.table.desc(ret) == .result and ty != ret) self.facts.table.desc(ret).result else ret;
+                try self.mismatch(stmt.kind.expr.span, expected, self.pathLiteralAs(stmt.kind.expr, ty, expected));
                 continue;
             }
             if (last and ret != .unit and isValueIf(stmt)) {
@@ -1198,11 +1223,11 @@ const Checker = struct {
                 continue;
             }
             try self.checkStmt(stmt);
-            if (last and ret != .unit and !alwaysReturns(stmt)) {
+            if (last and ret != .unit and !alwaysReturns(stmt) and !(self.facts.table.desc(ret) == .result and self.facts.table.desc(ret).result == .unit)) {
                 try self.mismatch(stmt.span, ret, .unit);
             }
         }
-        if (body.stmts.len == 0 and ret != .unit) try self.mismatch(body.span, ret, .unit);
+        if (body.stmts.len == 0 and ret != .unit and !(self.facts.table.desc(ret) == .result and self.facts.table.desc(ret).result == .unit)) try self.mismatch(body.span, ret, .unit);
     }
 
     // Statements -------------------------------------------------------------
@@ -1215,6 +1240,14 @@ const Checker = struct {
     }
 
     fn statementValue(self: *Checker, e: *const ast.Expr, ty: Type) error{OutOfMemory}!void {
+        if (self.facts.table.desc(ty) == .result and self.facts.table.desc(ty).result == .unit) {
+            if (self.ctx.kind == .pure and self.facts.table.desc(self.ctx.ret) != .result) {
+                const message = "a statement-position `Result[Unit]` propagates its failure, which requires a Result-returning context";
+                try self.err("check.try-context", message, e.span, message);
+            }
+            try self.requireEffect(.@"error", e.span, "statement failure propagation requires the `error` effect");
+            return;
+        }
         switch (ty) {
             .unit, .poison => {},
             .bool => try self.diags.add(.{
@@ -1246,8 +1279,9 @@ const Checker = struct {
                 if (l.constant) return self.checkConstant(stmt);
                 // A list literal takes its type from the annotation, so an
                 // empty one has a type.
-                const early: ?Type = if (l.ty != null and l.value.kind == .list) try self.resolveType(l.ty.?) else null;
+                const early: ?Type = if (l.ty != null and (l.value.kind == .list or l.value.kind == .variant)) try self.resolveType(l.ty.?) else null;
                 self.list_expected = early;
+                if (l.value.kind == .variant) self.variant_expected = early;
                 var ty = try self.checkExpr(l.value);
                 if (l.ty) |annotation| {
                     const declared = early orelse try self.resolveType(annotation);
@@ -1342,10 +1376,20 @@ const Checker = struct {
                     );
                 }
                 if (value) |v| {
+                    if (v.kind == .variant) self.variant_expected = if (self.facts.table.desc(self.ctx.ret) == .result) self.facts.table.desc(self.ctx.ret).result else self.ctx.ret;
                     const ty = try self.checkExpr(v);
                     if (self.ctx.inferred_ret and ty != .unit and ty != .poison) return self.unsupported(stmt.span, "an inferred return type");
-                    try self.mismatch(v.span, self.ctx.ret, self.pathLiteralAs(v, ty, self.ctx.ret));
-                } else try self.mismatch(stmt.span, self.ctx.ret, .unit);
+                    const expected = if (self.facts.table.desc(self.ctx.ret) == .result and ty != self.ctx.ret) self.facts.table.desc(self.ctx.ret).result else self.ctx.ret;
+                    try self.mismatch(v.span, expected, self.pathLiteralAs(v, ty, expected));
+                } else {
+                    const expected = if (self.facts.table.desc(self.ctx.ret) == .result) self.facts.table.desc(self.ctx.ret).result else self.ctx.ret;
+                    try self.mismatch(stmt.span, expected, .unit);
+                }
+            },
+            .@"fail" => |value| {
+                if (self.ctx.kind == .entry) return self.err("check.return-outside-callable", "`return` is valid only inside a callable body", stmt.span, "`return` is valid only inside a callable body");
+                try self.mismatch(value.span, .str, try self.checkExpr(value));
+                if (self.facts.table.desc(self.ctx.ret) != .result) try self.unsupported(stmt.span, "`fail` outside a Result-returning function");
             },
             .assert => |a| {
                 if (self.ctx.kind == .pure) {
@@ -1415,6 +1459,7 @@ const Checker = struct {
     fn condition(self: *Checker, cond: *const ast.Expr, code: []const u8) error{OutOfMemory}!void {
         const ty = try self.checkExpr(cond);
         if (ty == .bool or ty == .poison) return;
+        if (self.facts.table.desc(ty) == .result) return self.unsupported(cond.span, "a `Result` condition");
         const label = try self.diags.fmt("found {s}", .{try self.typeName(ty)});
         try self.err(code, "condition must be Bool or Status", cond.span, label);
     }
@@ -1541,7 +1586,18 @@ const Checker = struct {
         }
         const before = c.state;
         c.state = .active;
-        const result = try self.constExpr(c.stmt.kind.let.value, 0);
+        const expr = c.stmt.kind.let.value;
+        const result: ConstResult = result: {
+            if (expr.kind == .variant and c.declared != null) {
+                const ty = self.facts.table.view().present(c.declared.?);
+                if (self.facts.table.desc(ty) == .enumeration) {
+                    for (self.facts.table.desc(ty).enumeration.variants, 0..) |variant, i| {
+                        if (std.mem.eql(u8, variant, expr.kind.variant)) break :result .{ .value = .{ .enum_value = .{ .ty = ty, .index = @intCast(i) } } };
+                    }
+                }
+            }
+            break :result try self.constExpr(expr, 0);
+        };
         const done = &self.constants.items[index];
         switch (result) {
             .value => |v| {
@@ -1610,6 +1666,7 @@ const Checker = struct {
                         .boolean => |v| v == rhs.boolean,
                         .str => |v| std.mem.eql(u8, v, rhs.str),
                         .path => |v| std.mem.eql(u8, v, rhs.path),
+                        .enum_value => |v| v.ty == rhs.enum_value.ty and v.index == rhs.enum_value.index,
                         .null => true,
                     };
                     return .{ .value = .{ .boolean = if (b.op == .eq) same else !same } };
@@ -1617,7 +1674,7 @@ const Checker = struct {
                 return if (try self.foldConstant(b.op, lhs, rhs)) |v| .{ .value = v } else invalid;
             },
             .fstring, .fpath, .if_expr, .method, .@"try", .index => return outside,
-            .list, .record, .field, .is_type, .bytes => return .{ .failed = .{
+            .list, .record, .field, .is_type, .bytes, .variant => return .{ .failed = .{
                 .span = e.span,
                 .message = "this constant form is not supported by zxsh yet",
                 .code = "zxsh.unsupported",
@@ -1678,9 +1735,10 @@ const Checker = struct {
     /// does in addition to preparing it. The constant emits no code.
     fn checkConstant(self: *Checker, stmt: *const ast.Stmt) error{OutOfMemory}!void {
         const l = stmt.kind.let;
+        const declared = self.constants.items[self.const_index.get(stmt).?].declared;
+        if (l.value.kind == .variant) self.variant_expected = declared;
         const ty = try self.checkExpr(l.value);
-        const declared = self.constants.items[self.const_index.get(stmt).?].declared orelse return;
-        try self.mismatch(l.value.span, declared, ty);
+        if (declared) |want| try self.mismatch(l.value.span, want, ty);
     }
 
     // Expressions ------------------------------------------------------------
@@ -1702,6 +1760,29 @@ const Checker = struct {
     fn exprType(self: *Checker, e: *const ast.Expr) error{OutOfMemory}!Type {
         switch (e.kind) {
             .int => return .int,
+            .variant => |name| {
+                const expected = self.variant_expected;
+                self.variant_expected = null;
+                if (expected) |want| {
+                    const actual = self.facts.table.view().present(want);
+                    const desc = self.facts.table.desc(actual);
+                    if (desc == .enumeration) {
+                        for (desc.enumeration.variants) |variant| if (std.mem.eql(u8, name, variant)) return actual;
+                        var note: std.Io.Writer.Allocating = .init(self.diags.arena);
+                        note.writer.writeAll("its variants are ") catch return error.OutOfMemory;
+                        for (desc.enumeration.variants, 0..) |variant, i| {
+                            if (i != 0) note.writer.writeAll(", ") catch return error.OutOfMemory;
+                            note.writer.print("`{s}`", .{variant}) catch return error.OutOfMemory;
+                        }
+                        const message = try self.diags.fmt("`{s}` has no variant `{s}`", .{ desc.enumeration.name, name });
+                        try self.diags.add(.{ .code = "check.inferred-variant", .message = message, .span = e.span, .label = "target-typed variant", .note = note.written() });
+                        return .poison;
+                    }
+                }
+                const message = try self.diags.fmt("`.{s}` has no expected enum or error family type to select a variant from", .{name});
+                try self.diags.add(.{ .code = "check.inferred-variant", .message = message, .span = e.span, .label = "target-typed variant", .note = "give the target a type (an annotation, a parameter, or a declared return type), or qualify the variant where it is not the operand of `fail`; `.name` reads an item only inside a stream stage block" });
+                return .poison;
+            },
             .null => return .null,
             .string => return .str,
             .path => return .path,
@@ -1719,6 +1800,26 @@ const Checker = struct {
             },
             .name => |name| {
                 const binding = self.lookup(name) orelse {
+                    var found: ?Type = null;
+                    var declarations = self.module_types[self.module].iterator();
+                    while (declarations.next()) |entry| {
+                        const decl = self.type_decls.items[entry.value_ptr.*];
+                        if (decl.stmt.kind.type_decl.value.variants == null) continue;
+                        const ty = try self.resolveDecl(entry.value_ptr.*, e.span);
+                        if (ty == .poison) continue;
+                        for (self.facts.table.desc(ty).enumeration.variants) |variant| {
+                            if (!std.mem.eql(u8, variant, name)) continue;
+                            if (found != null) {
+                                try self.unsupported(e.span, "an ambiguous enum variant");
+                                return .poison;
+                            }
+                            found = ty;
+                        }
+                    }
+                    if (found) |ty| {
+                        self.facts.builtins[e.id] = .enum_variant;
+                        return ty;
+                    }
                     const message = try self.diags.fmt("unresolved name `{s}`", .{name});
                     try self.err("check.unresolved-name", message, e.span, "unresolved name");
                     return .poison;
@@ -1867,6 +1968,7 @@ const Checker = struct {
             const want = self.itemOf(t);
             for (items) |item| {
                 if (item.kind == .list and self.isList(want)) self.list_expected = want;
+                if (item.kind == .variant) self.variant_expected = want;
                 const actual = try self.checkExpr(item);
                 try self.mismatch(item.span, want, self.pathLiteralAs(item, actual, want));
             }
@@ -1917,9 +2019,49 @@ const Checker = struct {
             }
         }
         if (m.named.len != 0) {
-            _ = try self.checkExpr(m.receiver);
+            const receiver = try self.checkExpr(m.receiver);
+            if (self.isList(receiver) and std.mem.eql(u8, m.name, "get") and m.args.len <= 1) {
+                var given = m.args.len != 0;
+                for (m.args) |arg| try self.mismatch(arg.span, .int, try self.checkExpr(arg));
+                for (m.named) |arg| {
+                    if (!std.mem.eql(u8, arg.name, "index")) {
+                        _ = try self.checkExpr(arg.value);
+                        const message = try self.diags.fmt("unknown named parameter `{s}`", .{arg.name});
+                        try self.err("check.named-arg", message, arg.span, message);
+                        return .poison;
+                    }
+                    if (given) {
+                        _ = try self.checkExpr(arg.value);
+                        const message = "parameter `index` supplied more than once";
+                        try self.err("check.arity", message, arg.span, message);
+                        return .poison;
+                    }
+                    given = true;
+                    try self.mismatch(arg.value.span, .int, try self.checkExpr(arg.value));
+                }
+                if (!propagated) return self.resultValue(e);
+                self.facts.builtins[e.id] = .list_get;
+                return self.itemOf(receiver);
+            }
+            if (receiver == .path and (std.mem.eql(u8, m.name, "write") or std.mem.eql(u8, m.name, "write_atomic")) and m.args.len == 0 and m.named.len == 1) {
+                const arg = m.named[0];
+                if (!std.mem.eql(u8, arg.name, "data")) {
+                    _ = try self.checkExpr(arg.value);
+                    const message = try self.diags.fmt("unknown named parameter `{s}`", .{arg.name});
+                    try self.err("check.named-arg", message, arg.span, message);
+                    return .poison;
+                }
+                const data = try self.checkExpr(arg.value);
+                if (data != .str and data != .bytes and data != .poison) try self.mismatch(arg.value.span, .str, data);
+                if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
+                try self.requireEffect(.fs, e.span, "path operation requires the `fs` effect");
+                try self.requireEffect(.@"error", e.span, "path operation requires the `error` effect");
+                self.facts.builtins[e.id] = if (std.mem.eql(u8, m.name, "write")) .path_write else .path_write_atomic;
+                return .unit;
+            }
             for (m.args) |arg| _ = try self.checkExpr(arg);
-            try self.unsupported(e.span, "named arguments to this method");
+            for (m.named) |arg| _ = try self.checkExpr(arg.value);
+            try self.unsupported(e.span, if ((self.isList(receiver) and std.mem.eql(u8, m.name, "get")) or (receiver == .path and (std.mem.eql(u8, m.name, "write") or std.mem.eql(u8, m.name, "write_atomic")))) "named arguments to this method" else "this method");
             return .poison;
         }
         try self.redundantParens(m.receiver, .unary);
@@ -2132,6 +2274,16 @@ const Checker = struct {
     }
 
     fn tryType(self: *Checker, e: *const ast.Expr, inner: *const ast.Expr) error{OutOfMemory}!Type {
+        if (inner.kind == .call) {
+            const ty = try self.checkExpr(inner);
+            if (self.facts.table.desc(ty) == .result) {
+                if (self.ctx.kind == .pure and self.facts.table.desc(self.ctx.ret) != .result) try self.err("check.try-context", "`?` requires a Result-returning context", e.span, "`?` requires a Result-returning context");
+                try self.requireEffect(.@"error", e.span, "`?` requires the `error` effect");
+                return self.facts.table.desc(ty).result;
+            }
+            try self.unsupported(e.span, "`?` on this expression");
+            return .poison;
+        }
         if (inner.kind != .method) {
             _ = try self.checkExpr(inner);
             try self.unsupported(e.span, "`?` on this expression");
@@ -2211,9 +2363,12 @@ const Checker = struct {
         }
         try self.redundantParens(b.lhs, .{ .lhs = b.op });
         try self.redundantParens(b.rhs, .{ .rhs = b.op });
+        const right_first: ?Type = if (b.lhs.kind == .variant and b.op.isEquality()) try self.checkOperand(b.rhs) else null;
+        if (right_first) |ty| self.variant_expected = ty;
         var lhs = try self.checkOperand(b.lhs);
         // An empty list beside a list takes that list's type.
         if (b.rhs.kind == .list and self.isList(lhs)) self.list_expected = lhs;
+        if (b.rhs.kind == .variant and b.op.isEquality()) self.variant_expected = lhs;
         // The right operand of `and` runs only where the left held, and of
         // `or` only where it failed, so it sees those facts.
         var rhs = rhs: {
@@ -2222,7 +2377,7 @@ const Checker = struct {
             if (b.op == .@"and") try self.assume(b.lhs, true);
             if (b.op == .@"or") try self.assume(b.lhs, false);
             if (b.op == .fallback and b.rhs.kind == .list) self.list_expected = self.facts.table.view().present(lhs);
-            break :rhs try self.checkOperand(b.rhs);
+            break :rhs if (right_first) |ty| ty else try self.checkOperand(b.rhs);
         };
         if (b.op.isEquality()) {
             lhs = self.pathLiteralAs(b.lhs, lhs, rhs);
@@ -2315,6 +2470,12 @@ const Checker = struct {
     }
 
     fn callType(self: *Checker, e: *const ast.Expr, call: anytype) error{OutOfMemory}!Type {
+        if (std.mem.eql(u8, call.callee, "Ok") and call.named.len == 0 and call.args.len <= 1 and self.facts.table.desc(self.ctx.ret) == .result) {
+            const item = self.facts.table.desc(self.ctx.ret).result;
+            if (call.args.len == 1) try self.checkArgAs(call.args[0], item) else try self.mismatch(e.span, item, .unit);
+            self.facts.builtins[e.id] = .result_ok;
+            return self.ctx.ret;
+        }
         if (std.mem.eql(u8, call.callee, "Path") and call.args.len == 1 and call.named.len == 0) {
             try self.checkArgAs(call.args[0], .str);
             self.facts.builtins[e.id] = .path_construct;
@@ -2431,6 +2592,7 @@ const Checker = struct {
     /// takes that type.
     fn checkArgAs(self: *Checker, arg: *const ast.Expr, want: Type) error{OutOfMemory}!void {
         if (arg.kind == .list) self.list_expected = want;
+        if (arg.kind == .variant) self.variant_expected = want;
         const actual = try self.checkExpr(arg);
         try self.mismatch(arg.span, want, self.pathLiteralAs(arg, actual, want));
     }
@@ -2476,30 +2638,51 @@ const Checker = struct {
             const plan = try self.arena.alloc(ArgSource, info.params.len);
             const filled = try self.arena.alloc(bool, fixed);
             @memset(filled, false);
-            for (args, 0..) |arg, i| try self.checkArgAs(arg, if (i < fixed) info.params[i] else self.itemOf(rest_ty));
-            for (0..@min(args.len, fixed)) |i| {
-                plan[i] = .{ .positional = @intCast(i) };
-                filled[i] = true;
-            }
-            for (named, 0..) |arg, i| {
+            var pi: usize = 0;
+            var ni: usize = 0;
+            var rest_start = args.len;
+            var invalid_named = false;
+            while (pi < args.len or ni < named.len) {
+                if (ni == named.len or (pi < args.len and args[pi].span.start < named[ni].span.start)) {
+                    const slot: ?usize = for (filled, 0..) |done, i| {
+                        if (!done) break i;
+                    } else null;
+                    if (slot) |i| {
+                        plan[i] = .{ .positional = @intCast(pi) };
+                        filled[i] = true;
+                        try self.checkArgAs(args[pi], info.params[i]);
+                    } else {
+                        rest_start = @min(rest_start, pi);
+                        try self.checkArgAs(args[pi], self.itemOf(rest_ty));
+                    }
+                    pi += 1;
+                    continue;
+                }
+                const arg = named[ni];
                 const slot = for (info.decl.params[0..fixed], 0..) |param, j| {
                     if (std.mem.eql(u8, param.name, arg.name)) break j;
                 } else {
                     _ = try self.checkExpr(arg.value);
                     const message = try self.diags.fmt("unknown named parameter `{s}`", .{arg.name});
                     try self.err("check.named-arg", message, arg.span, message);
+                    invalid_named = true;
+                    ni += 1;
                     continue;
                 };
                 if (filled[slot]) {
                     _ = try self.checkExpr(arg.value);
-                    const message = try self.diags.fmt("parameter `{s}` is given twice", .{arg.name});
+                    const message = try self.diags.fmt("parameter `{s}` supplied more than once", .{arg.name});
                     try self.err("check.named-arg", message, arg.span, message);
+                    invalid_named = true;
+                    ni += 1;
                     continue;
                 }
                 try self.checkArgAs(arg.value, info.params[slot]);
-                plan[slot] = .{ .named = @intCast(i) };
+                plan[slot] = .{ .named = @intCast(ni) };
                 filled[slot] = true;
+                ni += 1;
             }
+            if (invalid_named) return info.ret;
             for (info.decl.params[0..fixed], filled, 0..) |param, done, i| {
                 if (done) continue;
                 if (param.default) |default| {
@@ -2509,7 +2692,7 @@ const Checker = struct {
                     try self.err("check.named-arg", message, e.span, message);
                 }
             }
-            plan[fixed] = .{ .rest = .{ .start = @intCast(@min(args.len, fixed)), .ty = rest_ty } };
+            plan[fixed] = .{ .rest = .{ .start = @intCast(rest_start), .ty = rest_ty } };
             try self.facts.call_plans.put(self.arena, e.id, plan);
             return info.ret;
         }
@@ -2546,30 +2729,51 @@ const Checker = struct {
         const plan = try self.arena.alloc(ArgSource, params.len);
         const filled = try self.arena.alloc(bool, params.len);
         @memset(filled, false);
-        for (args, 0..) |arg, i| {
-            plan[i] = .{ .positional = @intCast(i) };
-            filled[i] = true;
-            try self.checkArgAs(arg, info.params[i]);
-        }
-        for (named, 0..) |arg, k| {
-            const index = for (params, 0..) |param, pi| {
-                if (std.mem.eql(u8, param.name, arg.name)) break pi;
+        var invalid_named = false;
+        var pi: usize = 0;
+        var ni: usize = 0;
+        while (pi < args.len or ni < named.len) {
+            if (ni == named.len or (pi < args.len and args[pi].span.start < named[ni].span.start)) {
+                const index = for (filled, 0..) |done, i| {
+                    if (!done) break i;
+                } else {
+                    _ = try self.checkExpr(args[pi]);
+                    try self.unsupported(args[pi].span, "this positional argument");
+                    invalid_named = true;
+                    pi += 1;
+                    continue;
+                };
+                plan[index] = .{ .positional = @intCast(pi) };
+                filled[index] = true;
+                try self.checkArgAs(args[pi], info.params[index]);
+                pi += 1;
+                continue;
+            }
+            const arg = named[ni];
+            const index = for (params, 0..) |param, i| {
+                if (std.mem.eql(u8, param.name, arg.name)) break i;
             } else {
                 _ = try self.checkExpr(arg.value);
-                const message = try self.diags.fmt("unknown parameter `{s}`", .{arg.name});
+                const message = try self.diags.fmt("unknown named parameter `{s}`", .{arg.name});
                 try self.err("check.named-arg", message, arg.span, message);
+                invalid_named = true;
+                ni += 1;
                 continue;
             };
             if (filled[index]) {
                 _ = try self.checkExpr(arg.value);
-                const message = try self.diags.fmt("parameter `{s}` is given twice", .{arg.name});
+                const message = try self.diags.fmt("parameter `{s}` supplied more than once", .{arg.name});
                 try self.err("check.named-arg", message, arg.span, message);
+                invalid_named = true;
+                ni += 1;
                 continue;
             }
-            plan[index] = .{ .named = @intCast(k) };
+            plan[index] = .{ .named = @intCast(ni) };
             filled[index] = true;
             try self.checkArgAs(arg.value, info.params[index]);
+            ni += 1;
         }
+        if (invalid_named) return info.ret;
         for (params, filled, plan) |param, done, *source| {
             if (done) continue;
             if (param.default) |default| {
@@ -2742,10 +2946,39 @@ fn endsInValue(block: *const ast.Block) bool {
     return tail.kind == .expr or isValueIf(tail);
 }
 
-/// A statement after which control never reaches the next one.
+fn containsFail(block: *const ast.Block) bool {
+    for (block.stmts) |stmt| {
+        switch (stmt.kind) {
+            .@"fail" => return true,
+            .@"if" => |branch| {
+                if (containsFail(branch.then)) return true;
+                if (branch.otherwise) |otherwise| switch (otherwise) {
+                    .block => |body| if (containsFail(body)) return true,
+                    .@"if" => |nested| if (containsFailStatement(nested)) return true,
+                };
+            },
+            .@"while" => |loop| if (containsFail(loop.body)) return true,
+            .@"for" => |loop| if (containsFail(loop.body)) return true,
+            .guard => |guard| if (containsFail(guard.otherwise)) return true,
+            else => {},
+        }
+    }
+    return false;
+}
+
+fn containsFailStatement(stmt: *const ast.Stmt) bool {
+    return switch (stmt.kind) {
+        .@"if" => |branch| containsFail(branch.then) or if (branch.otherwise) |otherwise| switch (otherwise) {
+            .block => |body| containsFail(body),
+            .@"if" => |nested| containsFailStatement(nested),
+        } else false,
+        else => false,
+    };
+}
+
 fn alwaysReturns(stmt: *const ast.Stmt) bool {
     return switch (stmt.kind) {
-        .@"return", .exit => true,
+        .@"return", .@"fail", .exit => true,
         .@"if" => |i| {
             const otherwise = i.otherwise orelse return false;
             if (!diverges(i.then)) return false;
@@ -2761,7 +2994,7 @@ fn alwaysReturns(stmt: *const ast.Stmt) bool {
 fn diverges(block: *const ast.Block) bool {
     if (block.stmts.len == 0) return false;
     return switch (block.stmts[block.stmts.len - 1].kind) {
-        .exit, .@"return", .@"break", .@"continue" => true,
+        .exit, .@"return", .@"fail", .@"break", .@"continue" => true,
         else => false,
     };
 }
