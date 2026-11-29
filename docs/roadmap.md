@@ -189,7 +189,8 @@ ratchet, a witness) is exempt; say so in each such commit body.
 
 A test that asserts zxsh refuses a construct as `zxsh.unsupported` (in
 `apps/zxsh/src/tests.zig`) uses that construct as an example of the
-refusal path. When a ticket implements the construct, it turns the case
+refusal path. A new refusal is tested there, never as a paired case: Rust
+accepts the construct, so a paired case cannot match. When a ticket implements the construct, it turns the case
 into a test of the construct's behavior and replaces it in the refusal test
 with a construct still unsupported, of the same kind where the test is about
 a kind (a literal form, an operator). That is not weakening a test; deleting
