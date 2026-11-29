@@ -129,15 +129,6 @@ Next: 123
 - **Fix with:** reference-parity
 - **Effort:** L
 
-### BPOZ-115 · P2 · Z2.2: zxsh has no optional or union values, null, is narrowing, indexing or field access
-
-- **Area:** XSH campaign Z2
-- **Where:** apps/zxsh/src; XSH docs/SPEC.md 4.5, 4.6, 4.12, 5.4, 6.6; examples/sqlite-settings.xsh
-- **Problem:** Implemented: an interned type table carried by the IR and checked by the verifier; nested List[T]; xs[i]; list equality; null, T?, ?? and SPEC 5.4 narrowing; anonymous records with field access; scalar unions with `is` narrowing (commits 43360d1f, f50905ae and 4fa7be7e). Remaining for the SQLite row loop: optional unions over the cell type Union[Int, Float, Str, Bytes]? (examples/sqlite-settings.xsh narrows `key != null and key is Str` on API-typed cells, which Rust XSH runs, although its compact runtime refuses some user-declared optional unions with compact.indexed-build), Float and Bytes values, and `row["key"]` record indexing. Unions with list or record members and records compared across shapes (schema-field diagnostics) are also refused.
-- **Recommendation:** Add Float and Bytes values and optional unions of them when BPOZ-118 produces SQLite cells, with witnesses probed against Rust XSH, including which user-declared forms its compact runtime refuses. Accept when the row loop of examples/sqlite-settings.xsh type-checks and runs unchanged, with the unchanged snippets that exercise these features through the paired runner.
-- **Fix with:** reference-parity
-- **Effort:** L
-
 ### BPOZ-116 · P2 · Z2.3: zxsh has no Path values or cli main
 
 - **Area:** XSH campaign Z2
@@ -161,7 +152,7 @@ Next: 123
 - **Area:** XSH campaign Z2
 - **Where:** apps/zxsh/src; libs/sqlite; XSH examples/sqlite-settings.xsh, docs/SPEC.md 4.11, 10.4, 15 SQLite
 - **Problem:** The practical SQLite consumer needs a managed SqliteDb with `with` scope release, transactions, execute and query results, and its errors, through the zxsh adapter that BPOZ-104 specifies.
-- **Recommendation:** Add managed resources whose aliases share identity and close state, with XSH's cleanup order, and the part of the BPOZ-104 adapter over libs/sqlite the example uses, with transaction, result, alias and cleanup tests. Accept when the unchanged example matches Rust through the paired runner, database file included.
+- **Recommendation:** Add managed resources whose aliases share identity and close state, with XSH's cleanup order, and the part of the BPOZ-104 adapter over libs/sqlite the example uses, with transaction, result, alias and cleanup tests. Accept when the unchanged example matches Rust through the paired runner, database file included. This includes what BPOZ-115 left for SQLite cells: optional unions over the cell type Union[Int, Float, Str, Bytes]? with the key != null and key is Str narrowing the example uses, row["key"] record indexing, and Bytes cell values, each probed against Rust XSH first (its compact runtime refuses some user-declared optional unions with compact.indexed-build; match that).
 - **Fix with:** reference-parity
 - **Effort:** L
 
@@ -179,7 +170,7 @@ Next: 123
 - **Area:** XSH campaign Z2
 - **Where:** apps/zxsh/src/lexer.zig, parser.zig; XSH docs/SPEC.md literals
 - **Problem:** zxsh refuses `1.5`, number literals with a unit suffix (`5ms`, `10s`), `f"""..."""`, `rx"..."` and `@` expressions. Each refusal is a frontier label owned by this ticket in docs/roadmap.md "Z2 gap owners"; they block Z2 closing-set files.
-- **Recommendation:** Add each literal form with XSH's value and type: Float, durations and sizes as XSH defines them, triple-quoted f-strings, regex literals as values the regex module can consume later. Probe each against Rust XSH at the target first. Accept when no Z2 closing-set file has a frontier label this ticket owns, with the unchanged snippets that exercise them passing through the paired runner.
+- **Recommendation:** Add each literal form with XSH's value and type: Float, durations and sizes as XSH defines them, triple-quoted f-strings, regex literals as values the regex module can consume later. Probe each against Rust XSH at the target first. Accept when no Z2 closing-set file has a frontier label this ticket owns, with the unchanged snippets that exercise them passing through the paired runner. Float values (arithmetic, comparison, display and equality as XSH defines them) come with the float literal; BPOZ-115 left them here.
 - **Fix with:** reference-parity
 - **Effort:** L
 

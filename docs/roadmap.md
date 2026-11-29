@@ -300,9 +300,12 @@ set was drawn from, all of these hold:
   `path`, `random`, `set`, `test`, `time` and `utils`. Each later milestone's
   proposal names the modules it adds.
 - Its frontier labels include none owned by a later milestone. For Z2 these
-  are the process, directory and pipeline forms: `run`, `run` forms,
-  `spawn`, `wait`, `cd`, `cd` scopes, `env` scopes, `retry` and the `|>`
-  operator.
+  are the process and directory forms: `run`, `run` forms, `spawn`, `wait`,
+  `cd`, `cd` scopes and `env` scopes.
+- Its source outside comment lines, including nested script text, uses none
+  of those forms as a command: no `run`, `spawn`, `wait` or `cd` followed by
+  an operand. Stage pipelines over values (`[1, 2] |> where(keep)`) and
+  `retry` are language, not process forms.
 
 The set changes only in two ways. A file moves to a later milestone's set
 when a commit cites the refusal or failure that shows it needs a capability
@@ -471,10 +474,10 @@ recorded.
 --milestone Z2` passes, every Z2 ticket is closed or blocked, and the early
 semantic witnesses each have a passing test. The closing set,
 `apps/zxsh/compat/progress/Z2.closing.txt`, was drawn on 2026-11-28 by the
-rule in [Closing sets](#closing-sets): 144 files, 1,025 test ids, 29 of them
-matching. It is an agent proposal the owner has not yet reviewed. It binds
-until the owner amends it, and changes otherwise only as
-[Closing sets](#closing-sets) allows.
+rule in [Closing sets](#closing-sets): 145 files, 951 test ids, 13 of them
+matching. The owner delegated its review on 2026-11-28; the review moved
+`|>` stages and `retry` into Z2 and excluded files whose nested scripts run
+processes. It changes only as [Closing sets](#closing-sets) allows.
 
 Work comes from the slice table, in order. Parent tickets are never picked
 directly: after each slice, close every parent whose acceptance now holds.
@@ -499,7 +502,7 @@ the plan.
 | BPOZ-117 statement `Result` calls, named arguments, target-typed variants, `fail` | the transaction calls in `examples/sqlite-settings.xsh` | BPOZ-108, BPOZ-110, BPOZ-111 | BPOZ-115 |
 | BPOZ-118 `with` scopes and the `sqlite` module | `examples/sqlite-settings.xsh` | BPOZ-113, BPOZ-104 | BPOZ-115, BPOZ-116, BPOZ-117 |
 | BPOZ-122 name every syntax refusal | the `ERR` labels on Z2 closing-set files | — | BPOZ-102 |
-| BPOZ-121 float, suffixed number, triple f-string, regex and `@` literals | the Z2 closing-set files that use them | — | BPOZ-115 |
+| BPOZ-121 float values and literals, suffixed number, triple f-string, regex and `@` literals | the Z2 closing-set files that use them | — | BPOZ-115 |
 
 | Parent | After |
 | --- | --- |
@@ -518,10 +521,10 @@ added here in the commit that first meets it, or to BPOZ-122 when none does.
 
 | Owner | Frontier labels |
 | --- | --- |
-| BPOZ-107 | `collect`, comprehensions, slicing, an empty `{}`, an empty list without a declared type, this record or map literal, destructuring, argument spreads, `set.*` |
+| BPOZ-107 | the `|>` operator, `collect`, comprehensions, slicing, an empty `{}`, an empty list without a declared type, this record or map literal, destructuring, argument spreads, `set.*` |
 | BPOZ-108 | this method, named arguments to this method, `?` on this expression, a record field of this type, assignment to this target, a block after a field, every other `<module>.<function>` label |
 | BPOZ-109 | this type, `enum`, target-typed variants, this `is` pattern |
-| BPOZ-110 | `error` declarations, `match`, `if let`, `when` clauses, `try`, a `Result` value that is not propagated with `?` |
+| BPOZ-110 | `error` declarations, `match`, `if let`, `when` clauses, `try`, `retry`, a `Result` value that is not propagated with `?` |
 | BPOZ-111 | a parameter without a type, this `for` binding, statement modifiers, `else if` in an expression, an `and` or `or` assertion |
 | BPOZ-116 | this `p"` string literal, this `fp"` string literal |
 | BPOZ-121 | this float literal, this `<suffix>` number literal, this `f"""` string literal, this `rx"` string literal, this `@` expression |
