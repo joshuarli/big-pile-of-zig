@@ -915,6 +915,8 @@ test "every allocation failure during a run leaves nothing allocated" {
         \\}
         \\assert "a\nb".lines() == ["a", "b"]
         \\assert b" a\nb ".trim().lines() == [b"a", b"b"]
+        \\assert "aaaaa".replace("aa", with: "x") == "xxa"
+        \\assert "é€".replace("", with: "|") == "|é|€|"
         \\let alias = names
         \\names += alias
         \\let row = {label: names[0], cells: [1, 2]}
