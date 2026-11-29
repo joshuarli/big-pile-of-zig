@@ -3,15 +3,6 @@ Next: 132
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
-### BPOZ-130 · P1 · Z2: zxsh diverges from Rust on assertion failures in Result functions and on `fn`
-
-- **Area:** XSH campaign Z2
-- **Where:** apps/zxsh/src/eval.zig failure rendering; parser.zig declarations
-- **Problem:** Found by probes at af167c59; the sweep has no file that shows them. (1) A failed `assert` inside a Result-returning `proc` or `pure` function that propagates through `?` makes zxsh print an extra `err[runtime.error]: assertion failed ...` block with a source excerpt before the `err: AssertionError.Failed` report. Rust prints only the report. (2) For a `pure` function, zxsh's report omits the `call path:` section that Rust prints (`1. pure f at FILE:L:C-L:C`). (3) `fn f(...)` gets `parse.expected-terminator`, where Rust reports `parse.foreign-syntax` ("XSH declares functions with `proc` (or `pure`), not `fn`") with a replacement hint. Repro: `pure f(x: Int) -> Result[Int] {\n  assert x > 0\n  Ok(x)\n}\nprint ${f(0)?}` and the same with `proc f(x: Int) [error]`.
-- **Recommendation:** Match Rust's stderr and status for each case, with a paired case per case. Also check whether other runtime failures propagated through `?` print the same extra block. Accept when the paired cases match and `./zig build zxsh-parity` passes.
-- **Fix with:** reference-parity
-- **Effort:** S
-
 ### BPOZ-11 · P2 · Native crypto technical qualification complete; owner production sign-off pending
 
 - **Area:** XSH campaign M3
