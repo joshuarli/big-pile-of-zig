@@ -825,8 +825,8 @@ def primary_diagnostics(stderr: bytes, root: Path) -> set[tuple[str, str, int, i
     return found
 
 
-def captured_differences(reference: Path, candidate: Path, roots: Path, finished: list[dict]) -> tuple[dict[str, list[tuple[str, str, list[str]]]], float, float]:
-    differences_by_id: dict[str, list[tuple[str, str, list[str]]]] = {}
+def captured_differences(reference: Path, roots: Path, finished: list[dict]) -> tuple[dict[str, list[str]], float]:
+    differences_by_id: dict[str, list[str]] = {}
     elapsed = 0.0
     for root in sorted(roots.iterdir()):
         match = re.fullmatch(r'xsh-test-\d+-\d+-(\d+)-(.+)', root.name)
@@ -838,66 +838,43 @@ def captured_differences(reference: Path, candidate: Path, roots: Path, finished
         workdir = roots.parent
         env = {'PATH': f'{workdir.parent / (workdir.name + "-path")}:{SYSTEM_PATH}', 'HOME': str(workdir),
                'TMPDIR': str(roots), 'LANG': 'C.UTF-8', 'LC_ALL': 'C.UTF-8'}
-        for source in sorted(root.iterdir()):
-            if not source.is_file() or not re.search(r'-[0-9]+$', source.name):
+        records = json.loads((root / 'zxsh-invocations.json').read_text(encoding='utf-8'))
+        for record in records:
+            if record['expected_status'] is None or record['expected_status'] == 0:
                 continue
-            diagnostics = []
-            statuses = []
-            for binary in (candidate, reference):
-                started = time.monotonic()
-                child = subprocess.Popen([str(binary), str(source)], cwd=root, env=env,
-                                         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                         start_new_session=True, restore_signals=True)
-                problems: list[str] = []
-                status, _, stderr = collect(child, DEFAULT_TIMEOUT, problems)
-                elapsed += time.monotonic() - started
-                if status is None or problems:
-                    raise ValueError(f'{case["case_id"]}: diagnostic replay failed: {problems}')
-                if binary == reference:
-                    termination = Termination('signal', -status) if status < 0 else Termination('exit', status)
-                    invalid = reference_invalid(Observation(termination, b'', stderr, {}, problems))
-                    wire_log = workdir.parent / f'{workdir.name}-tripwire.log'
-                    if wire_log.exists():
-                        invalid.append('reference invoked an interpreter through PATH: ' + wire_log.read_text(encoding='utf-8').strip())
-                    if invalid:
-                        raise ValueError(f'{case["case_id"]}: reference failed while comparing diagnostics: {invalid}')
-                statuses.append(status)
-                diagnostics.append(primary_diagnostics(stderr, root))
-            candidate_diagnostics, reference_diagnostics = diagnostics
-            if statuses[0] <= 0:
-                continue
-            for code in sorted({d[0] for d in candidate_diagnostics if d[0] != 'zxsh.unsupported'}):
+            source = Path(record['source'])
+            candidate_stderr = bytes.fromhex(record['stderr_hex'])
+            candidate_diagnostics = primary_diagnostics(candidate_stderr, root)
+            headers = candidate_stderr.decode('utf-8', 'replace').splitlines()
+            codes = {d[0] for d in candidate_diagnostics if d[0] != 'zxsh.unsupported' and
+                     any(fragment in line for fragment in record['expected_stderr'] for line in headers
+                         if line.startswith(f'err[{d[0]}]:'))}
+            started = time.monotonic()
+            child = subprocess.Popen([str(reference), str(source), *record['argv']], cwd=root, env=env,
+                                     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                     start_new_session=True, restore_signals=True)
+            problems: list[str] = []
+            status, _, stderr = collect(child, DEFAULT_TIMEOUT, problems)
+            elapsed += time.monotonic() - started
+            if status is None or problems:
+                raise ValueError(f'{case["case_id"]}: diagnostic replay failed: {problems}')
+            termination = Termination('signal', -status) if status < 0 else Termination('exit', status)
+            invalid = reference_invalid(Observation(termination, b'', stderr, {}, problems))
+            wire_log = workdir.parent / f'{workdir.name}-tripwire.log'
+            if wire_log.exists():
+                invalid.append('reference invoked an interpreter through PATH: ' + wire_log.read_text(encoding='utf-8').strip())
+            if invalid:
+                raise ValueError(f'{case["case_id"]}: reference failed while comparing diagnostics: {invalid}')
+            reference_diagnostics = primary_diagnostics(stderr, root)
+            for code in sorted(codes):
                 candidate_code = {d for d in candidate_diagnostics if d[0] == code}
                 reference_code = {d for d in reference_diagnostics if d[0] == code}
                 if candidate_code.isdisjoint(reference_code):
                     reference_detail = (str(sorted(reference_code or reference_diagnostics))
-                                        if reference_diagnostics else f'exit {statuses[1]}, no primary diagnostic')
+                                        if reference_diagnostics else f'exit {status}, no primary diagnostic')
                     differences_by_id.setdefault(case['case_id'], []).append(
-                        (f'zxsh {sorted(candidate_code)}; Rust {reference_detail}', source.name, [code]))
-    return differences_by_id, elapsed, 0.0
-
-
-def relies_on_diagnostics(runner: Path, case_id: str, path: str, files: dict[str, bytes], base: Path,
-                         details: list[tuple[str, str, list[str]]]) -> bool:
-    base.mkdir(parents=True)
-    events = base / 'events.jsonl'
-    changed = dict(files)
-    source = changed[path]
-    for _, _, codes in details:
-        for code in codes:
-            old = code.encode()
-            source = source.replace(old, old + b'_parity_control')
-    changed[path] = source
-    observation = observe_tool(runner, ['test', '--events-jsonl', str(events), path],
-                               Case(f'native-control/{path}', f'xsh:{path}', []), changed,
-                               base / 'work', NATIVE_TIMEOUT)
-    if observation.problems or not events.exists():
-        raise ValueError(f'{case_id}: diagnostic control failed: {observation.problems}')
-    outcomes = [item for item in map(json.loads, events.read_text(encoding='utf-8').splitlines())
-                if item['event'] == 'case_finished' and item['case_id'] == case_id]
-    if len(outcomes) != 1 or outcomes[0]['outcome'] not in ('passed', 'failed'):
-        raise ValueError(f'{case_id}: diagnostic control has no valid outcome: {outcomes}')
-    return outcomes[0]['outcome'] == 'failed'
+                        f'zxsh {sorted(candidate_code)}; Rust {reference_detail}')
+    return differences_by_id, elapsed
 
 
 def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[str], update: bool,
@@ -921,8 +898,6 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
     runner = tool
     reference = Path(receipt.data['reference']['path'])
     reference_time = 0.0
-    capture_time = 0.0
-    mutation_time = 0.0
     for path in paths:
         expected = recorded[path]
         counts['tests'] += len(expected)
@@ -969,40 +944,16 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
             for case_id in got.keys() - expected.keys():
                 verdicts[case_id] = 'extra'
         try:
-            spurious, spent, captured = captured_differences(reference, tool.parent / 'zxsh', base / 'work' / 'tmp', finished)
+            spurious, spent = captured_differences(reference, base / 'work' / 'tmp', finished)
         except (OSError, ValueError) as error:
             raise ValueError(f'{path}: cannot compare nested diagnostics: {error}') from error
         reference_time += spent
-        capture_time += captured
-        for number, (case_id, details) in enumerate(sorted(spurious.items())):
+        for case_id, details in sorted(spurious.items()):
             if verdicts.get(case_id) != 'passed':
                 continue
-            required_details = []
-            if len(details) > 1:
-                started = time.monotonic()
-                try:
-                    required = relies_on_diagnostics(runner, case_id, path, files, base / f'mutation-{number}', details)
-                except (OSError, ValueError) as error:
-                    raise ValueError(f'{case_id}: cannot check diagnostic dependence: {error}') from error
-                mutation_time += time.monotonic() - started
-                if not required:
-                    spurious[case_id] = []
-                    continue
-            for index, detail in enumerate(details):
-                started = time.monotonic()
-                try:
-                    required = relies_on_diagnostics(runner, case_id, path, files,
-                                                      base / f'mutation-{number}-{index}', [detail])
-                except (OSError, ValueError) as error:
-                    raise ValueError(f'{case_id}: cannot check diagnostic dependence: {error}') from error
-                mutation_time += time.monotonic() - started
-                if required:
-                    required_details.append(detail)
-            spurious[case_id] = required_details
-            if required_details:
-                verdicts[case_id] = 'spurious'
-                for detail, _, _ in required_details:
-                    print(f'zxsh-parity: spurious: {case_id}: {detail}')
+            verdicts[case_id] = 'spurious'
+            for detail in details:
+                print(f'zxsh-parity: spurious: {case_id}: {detail}')
         for verdict in verdicts.values():
             counts[verdict] += 1
         as_recorded.update(case_id for case_id, verdict in verdicts.items() if verdict in ('passed', 'skipped'))
@@ -1011,7 +962,7 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
                           [f'{case_id}: {verdict}' for case_id, verdict in sorted(verdicts.items())
                            if verdict in ('differ', 'rejected', 'missing', 'extra', 'spurious')]
                           + [f'{case_id}: {detail}' for case_id, details in sorted(spurious.items())
-                             if verdicts.get(case_id) == 'spurious' for detail, _, _ in details]
+                             if verdicts.get(case_id) == 'spurious' for detail in details]
                           + observation.problems,
                           None, observation)
         if bad:
@@ -1021,9 +972,7 @@ def native(tool: Path, target: str, run_dir: Path, receipt: Receipt, only: list[
           f'{counts["files"]} files: {counts["passed"]} passed as recorded, {counts["skipped"]} skipped as recorded, '
           f'{counts["unsupported"]} in files refused as unsupported, {counts["differ"]} differ, {counts["rejected"]} '
           f'in rejected files, {counts["missing"]} missing, {counts["extra"]} extra, {counts["spurious"]} spurious')
-    print(f'zxsh-parity: nested reference runs: {reference_time:.2f}s wall time; '
-          f'retained roots: {capture_time:.2f}s; '
-          f'diagnostic controls: {mutation_time:.2f}s')
+    print(f'zxsh-parity: nested reference runs: {reference_time:.2f}s wall time')
     disagreed = bool(counts['differ'] or counts['rejected'] or counts['missing'] or counts['extra'])
     ratchet = passing_ratchet(as_recorded, paths, only, update and not disagreed, drop=drop)
     closing = closing_report(recorded, as_recorded, milestone)
@@ -1282,28 +1231,25 @@ def fake(directory: Path, name: str, body: str) -> Path:
 def capture_controls(directory: Path) -> tuple[int, int]:
     directory.mkdir(parents=True)
     cases = [('matching', 6, False, True, 2), ('wrong-line', 12, True, True, 2),
-             ('unobserved-code', 12, True, False, 2), ('runtime-wrong-line', 12, True, True, 1)]
+             ('unobserved-code', 12, False, False, 2), ('runtime-wrong-line', 12, True, True, 1)]
     failures = 0
     for name, line, expected, checks_code, status in cases:
         base = directory / name
         root = base / 'work' / 'tmp' / 'xsh-test-123-456-0-test'
         root.mkdir(parents=True)
-        (root / 'script.xsh-1').write_text('invalid\n')
-        candidate = fake(base, 'zxsh', f'printf "err[check.type-mismatch]: mismatch\\n  %s:{line}:3\\n" "$1" >&2\nexit {status}\n')
-        reference = fake(base, 'xsh', f'printf "err[check.type-mismatch]: mismatch\\n  %s:6:3\\nerr[check.type-mismatch]: mismatch\\n  %s:9:3\\n" "$1" "$1" >&2\nexit {status}\n')
-        differences, _, _ = captured_differences(reference, candidate, root.parent,
+        source = root / 'script.xsh-1'
+        source.write_text('invalid\n')
+        stderr = f'err[check.type-mismatch]: mismatch\n  {source}:{line}:3\n'.encode()
+        record = {'source': str(source), 'argv': ['required argument'], 'termination': 'exit', 'status': status,
+                  'stderr_hex': stderr.hex(), 'expected_status': status,
+                  'expected_stderr': ['check.type-mismatch'] if checks_code else ['other']}
+        (root / 'zxsh-invocations.json').write_text(json.dumps([record]), encoding='utf-8')
+        reference = fake(base, 'xsh', f'[ "$2" = "required argument" ] || exit 99\nprintf "err[check.type-mismatch]: mismatch\n  %s:6:3\nerr[check.type-mismatch]: mismatch\n  %s:9:3\n" "$1" "$1" >&2\nexit {status}\n')
+        differences, _ = captured_differences(reference, root.parent,
                                                [{'case_id': 'control::test', 'outcome': 'passed'}])
-        required = False
-        ok = bool(differences) == expected
-        if differences:
-            runner = fake(base, 'zxsht', f'output=$("{candidate}" control 2>&1)\n'
-                          + ('case "$output" in *"$(cat control)"*) outcome=passed;; *) outcome=failed;; esac\n' if checks_code else 'outcome=passed\n')
-                          + 'printf "{\\"event\\":\\"case_finished\\",\\"case_id\\":\\"control::test\\",\\"outcome\\":\\"%s\\"}\\n" "$outcome" > "$3"\n')
-            required = relies_on_diagnostics(runner, 'control::test', 'control',
-                                              {'control': b'check.type-mismatch'}, base / 'mutation',
-                                              differences['control::test'])
-            ok = ok and required == checks_code
-        print(f'{"ok  " if ok else "FAIL"} control capture-{name}: {"spurious" if required else "match"}')
+        detected = bool(differences)
+        ok = detected == expected
+        print(f'{"ok  " if ok else "FAIL"} control capture-{name}: {"spurious" if detected else "match"}')
         failures += not ok
     return len(cases), failures
 

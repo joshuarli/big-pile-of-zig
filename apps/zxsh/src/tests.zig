@@ -1178,6 +1178,10 @@ test "the test runner reports a pass, a failure and a skip per test, each after 
 /// Runs each test of `text` with `/bin/sh` standing in for zxsh, in a fresh
 /// temporary root under `root`, with time limit `limit`.
 fn runScriptTests(arena: std.mem.Allocator, text: []const u8, root: []const u8, limit: std.Io.Duration) ![]zxsh.eval.TestOutcome {
+    return runScriptTestsRecording(arena, text, root, limit, null);
+}
+
+fn runScriptTestsRecording(arena: std.mem.Allocator, text: []const u8, root: []const u8, limit: std.Io.Duration, records: ?*std.ArrayList(zxsh.eval.InvocationRecord)) ![]zxsh.eval.TestOutcome {
     const p = switch (try zxsh.prepare(arena, "t.xsh", text, .run)) {
         .program => |p| p,
         .rejected => return error.TestUnexpectedResult,
@@ -1199,11 +1203,45 @@ fn runScriptTests(arena: std.mem.Allocator, text: []const u8, root: []const u8, 
             .scripts = .{
                 .xsh_bin = "/bin/sh",
                 .temp_root = root,
+                .records = records,
                 .deadline = (std.Io.Timeout{ .duration = .{ .raw = limit, .clock = .awake } }).toDeadline(testing.io),
             },
         }, p.ir, @intCast(index), f.name));
     }
     return outcomes.items;
+}
+
+test "nested invocation recording is optional and preserves arguments and stderr bytes" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const text =
+        \\test t_record { |ctx|
+        \\  let r = test.expect(ctx, "printf '\\377%s' \"$1\" >&2; exit 2", status: 2, args: ["hello world"])?
+        \\  assert r.status == 2
+        \\}
+        \\
+    ;
+    const off = try runScriptTests(arena, text, root, .fromSeconds(60));
+    try testing.expect(off[0] == .passed);
+    try testing.expectError(error.FileNotFound, tmp.dir.access(testing.io, "zxsh-invocations.json", .{}));
+    var records: std.ArrayList(zxsh.eval.InvocationRecord) = .empty;
+    const on = try runScriptTestsRecording(arena, text, root, .fromSeconds(60), &records);
+    try testing.expect(on[0] == .passed);
+    try testing.expectEqual(@as(usize, 1), records.items.len);
+    try testing.expectEqualStrings("hello world", records.items[0].argv[0]);
+    try testing.expectEqualStrings("ff68656c6c6f20776f726c64", records.items[0].stderr_hex);
+    try testing.expectEqual(@as(i64, 2), records.items[0].status);
+    try zxsh.eval.writeInvocationRecords(arena, testing.io, root, records.items);
+    const data = try tmp.dir.readFileAlloc(testing.io, "zxsh-invocations.json", arena, .limited(4096));
+    const decoded = try std.json.parseFromSlice([]zxsh.eval.InvocationRecord, arena, data, .{});
+    try testing.expectEqualStrings("hello world", decoded.value[0].argv[0]);
+    try testing.expectEqualStrings("ff68656c6c6f20776f726c64", decoded.value[0].stderr_hex);
+    try testing.expectEqual(@as(i64, 2), decoded.value[0].status);
+
 }
 
 test "a nested script's name cannot place it outside the test's temporary root" {

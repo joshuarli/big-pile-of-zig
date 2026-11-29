@@ -41,7 +41,25 @@ pub const Host = struct {
     scripts: ?ScriptHost = null,
 };
 
+pub const InvocationRecord = struct {
+    source: []const u8,
+    argv: []const []const u8,
+    termination: []const u8,
+    status: i64,
+    stderr_hex: []const u8,
+    expected_status: ?i64,
+    expected_stderr: []const []const u8,
+};
+
+pub fn writeInvocationRecords(arena: std.mem.Allocator, io: std.Io, root: []const u8, records: []const InvocationRecord) !void {
+    var json: std.Io.Writer.Allocating = .init(arena);
+    try std.json.Stringify.value(records, .{}, &json.writer);
+    const path = try std.fs.path.join(arena, &.{ root, "zxsh-invocations.json" });
+    try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = path, .data = json.written() });
+}
+
 pub const ScriptHost = struct {
+    records: ?*std.ArrayList(InvocationRecord) = null,
     /// The zxsh that runs each nested script.
     xsh_bin: []const u8,
     /// The running test's temporary root: where the script is written and
@@ -1455,14 +1473,37 @@ const Machine = struct {
             return self.propagate("test-run-xsh", "failed to collect the script's output", inst.span);
         defer output.deinit(self.host.gpa);
         if (output.timed_out) {
-            _ = child.cancelGroup(self.host.io, .fromSeconds(1)) catch
-                return self.propagate("test-run-xsh", "the script outlived the test's time limit and could not be stopped", inst.span);
-            return self.propagate("test-run-xsh", "the script did not finish within the test's time limit", inst.span);
+            if (child.cancelGroup(self.host.io, .fromSeconds(1)) catch
+                return self.propagate("test-run-xsh", "the script outlived the test's time limit and could not be stopped", inst.span)) |term| output.term = term;
         }
         const status: i64 = switch (output.term) {
             .exited => |code| code,
             .signal, .stopped => |signal| 128 + @as(i64, signal),
         };
+        if (host.records) |records| {
+            const args = try self.arena.alloc([]const u8, argv.items.len - 2);
+            for (argv.items[2..], 0..) |arg, i| args[i] = try self.arena.dupe(u8, arg);
+            const hex = try self.arena.alloc(u8, output.stderr.len * 2);
+            const digits = "0123456789abcdef";
+            for (output.stderr, 0..) |byte, i| {
+                hex[i * 2] = digits[byte >> 4];
+                hex[i * 2 + 1] = digits[byte & 15];
+            }
+            var expected: std.ArrayList([]const u8) = .empty;
+            if (inst.c == 1 and ops[4] != ir.none) {
+                for (s[ops[4]].list.items.items) |fragment| try expected.append(self.arena, try self.arena.dupe(u8, fragment.str.bytes));
+            }
+            try records.append(self.arena, .{
+                .source = path,
+                .argv = args,
+                .termination = switch (output.term) { .exited => "exit", .signal => "signal", .stopped => "stopped" },
+                .status = switch (output.term) { .exited => |code| code, .signal, .stopped => |signal| signal },
+                .stderr_hex = hex,
+                .expected_status = if (inst.c == 1) s[ops[2]].int else null,
+                .expected_stderr = try expected.toOwnedSlice(self.arena),
+            });
+        }
+        if (output.timed_out) return self.propagate("test-run-xsh", "the script did not finish within the test's time limit", inst.span);
         if (inst.c == 1) try self.checkExpectation(s, ops, status, output.stdout, output.stderr, inst.span);
         const t = self.p.slot_types[self.p.functions[self.frames.items[self.frames.items.len - 1].func].slots.start + inst.a];
         const view: ir.types.View = .{ .descs = self.p.types };

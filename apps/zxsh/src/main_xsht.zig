@@ -254,6 +254,7 @@ fn runFile(run: Run, path: []const u8, totals: *Totals) !void {
             // Removing the root is best effort: a test may leave it unremovable,
             // and its outcome is already decided.
             defer if (!run.keep_temp) { std.Io.Dir.cwd().deleteTree(run.io, temp_root) catch {}; };
+            var records: std.ArrayList(zxsh.eval.InvocationRecord) = .empty;
             const outcome = try zxsh.eval.runTest(run.arena, .{
                 .gpa = run.gpa,
                 .io = run.io,
@@ -266,9 +267,11 @@ fn runFile(run: Run, path: []const u8, totals: *Totals) !void {
                 .scripts = .{
                     .xsh_bin = run.xsh_bin,
                     .temp_root = temp_root,
+                    .records = if (run.keep_temp) &records else null,
                     .deadline = (std.Io.Timeout{ .duration = .{ .raw = run.test_limit, .clock = .awake } }).toDeadline(run.io),
                 },
             }, p.ir, @intCast(index), f.name);
+            if (run.keep_temp) try zxsh.eval.writeInvocationRecords(run.arena, run.io, temp_root, records.items);
             switch (outcome) {
                 .passed => {
                     totals.passed += 1;
