@@ -337,6 +337,9 @@ for the park rule.
 
 `--native` prints each closing set's progress; `--milestone Z<n>` fails
 unless every test id in that milestone's closing set matches.
+For a passing native test with a failing nested script, `--native` compares
+the diagnostic codes and primary locations with Rust. When a test depends on
+an unmatched code, its pass is spurious and cannot satisfy the passing ratchet.
 
 ### Closing sets
 
