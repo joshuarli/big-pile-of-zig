@@ -218,17 +218,19 @@ pub const Lexer = struct {
         return .invalid;
     }
 
-    /// Scans an `f"..."` body, skipping nested strings inside interpolations.
     fn fstringBody(self: *Lexer) Tag {
-        if (self.peekByte(0) == '"' and self.peekByte(1) == '"') return self.string();
+        const triple = self.peekByte(0) == '"' and self.peekByte(1) == '"';
+        if (triple) self.pos += 2;
         var depth: u32 = 0;
         while (self.pos < self.limit) {
             const b = self.text[self.pos];
-            if (b == '\n') return .invalid;
+            if (b == '\n' and !triple) return .invalid;
             if (depth == 0) {
                 if (b == '"') {
-                    self.pos += 1;
-                    return .fstring;
+                    if (!triple or (self.peekByte(1) == '"' and self.peekByte(2) == '"')) {
+                        self.pos += if (triple) 3 else 1;
+                        return .fstring;
+                    }
                 }
                 if (b == '\\') {
                     self.pos += 2;
@@ -249,6 +251,10 @@ pub const Lexer = struct {
             switch (b) {
                 '{' => depth += 1,
                 '}' => depth -= 1,
+                '#' => {
+                    while (self.pos < self.limit and self.text[self.pos] != '\n') self.pos += 1;
+                    continue;
+                },
                 '"' => {
                     self.pos += 1;
                     if (self.string() == .invalid) return .invalid;

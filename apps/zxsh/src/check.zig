@@ -1944,6 +1944,10 @@ const Checker = struct {
             .field => |f| {
                 if (f.target.kind == .name) {
                     if (self.lookup(f.target.kind.name)) |binding| if (binding.ref == .module) return self.moduleMember(e, binding.ref.module, f.name);
+                    if (std.mem.eql(u8, f.target.kind.name, "env") and std.mem.eql(u8, f.name, "PATH") and self.lookup("env") == null) {
+                        try self.unsupported(e.span, "`env.PATH`");
+                        return .poison;
+                    }
                 }
                 try self.redundantParens(f.target, .unary);
                 const target = try self.checkOperand(f.target);

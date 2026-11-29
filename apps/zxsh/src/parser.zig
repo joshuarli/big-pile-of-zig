@@ -1704,8 +1704,28 @@ const Parser = struct {
         var parts: std.ArrayList(ast.FPart) = .empty;
         var buffer: std.ArrayList(u8) = .empty;
         var i = span.start + if (path) @as(u32, 3) else @as(u32, 2);
-        const end = span.end - 1;
+        const triple = !path and std.mem.startsWith(u8, t[span.start..span.end], "f\"\"\"");
+        if (triple) i += 2;
+        var end = span.end - if (triple) @as(u32, 3) else @as(u32, 1);
+        var margin: ?[]const u8 = null;
+        if (triple and end > i and t[i] == '\n') {
+            const body = t[i..end];
+            if (try self.blockLayout(body) != null) {
+                const last_break: u32 = @intCast(std.mem.lastIndexOfScalar(u8, body, '\n').?);
+                margin = body[last_break + 1 ..];
+                end = i + last_break;
+                i += 1;
+            }
+        }
+        var line_start = margin != null;
         while (i < end) {
+            if (line_start) {
+                const prefix = margin.?;
+                var cut: usize = 0;
+                while (cut < prefix.len and i < end and t[i] == prefix[cut]) : (cut += 1) i += 1;
+                if (i >= end) break;
+                line_start = false;
+            }
             const c = t[i];
             if (c == '{' and i + 1 < end and t[i + 1] == '{') {
                 try buffer.append(self.arena, '{');
@@ -1714,7 +1734,24 @@ const Parser = struct {
                 try buffer.append(self.arena, '}');
                 i += 2;
             } else if (c == '{') {
-                const close = matchBrace(t, i, false) orelse return self.unsupported(.{ .start = i, .end = i + 1 }, "this interpolation");
+                const close = matchBrace(t, i, triple) orelse return self.unsupported(.{ .start = i, .end = i + 1 }, "this interpolation");
+                const expression = t[i + 1 .. close];
+                if (std.mem.trim(u8, expression, " \t\r\n").len == 0) {
+                    try self.diags.add(.{ .code = "parse.fmt-empty-interpolation", .message = "empty interpolation in f-string", .span = .{ .start = i, .end = close + 1 }, .label = "expected an expression inside `{}`", .note = "literal braces are written `{{}}`" });
+                    return error.Reported;
+                }
+                var inner = lexer.Lexer.init(t, i + 1, close);
+                while (inner.pos < close) {
+                    const before = inner.pos;
+                    _ = inner.next();
+                    var at = before;
+                    while (at < inner.pos and (t[at] == ' ' or t[at] == '\t' or t[at] == '\r' or t[at] == '\n')) : (at += 1) {}
+                    if (at < inner.pos and t[at] == '#') {
+                        var comment_end = at;
+                        while (comment_end < close and t[comment_end] != '\n') : (comment_end += 1) {}
+                        return self.fail("parse.fmt-interpolation-comment", "comments are not allowed inside an f-string interpolation", .{ .start = at, .end = comment_end }, "comment inside `{...}`");
+                    }
+                }
                 if (std.mem.indexOfScalar(u8, t[i + 1 .. close], ':') != null) {
                     return self.unsupported(.{ .start = i, .end = close + 1 }, "interpolation width specs");
                 }
@@ -1722,6 +1759,9 @@ const Parser = struct {
                 const e = try self.parseEmbedded(i + 1, close, false);
                 try parts.append(self.arena, .{ .expr = e });
                 i = close + 1;
+            } else if (c == '}') {
+                try self.diags.add(.{ .code = "parse.fmt-lone-brace", .message = "unmatched `}` in f-string", .span = .{ .start = i, .end = i + 1 }, .label = "a literal brace is written `}}`", .help = "write `}}` -> }}" });
+                return error.Reported;
             } else if (c == '$') {
                 return self.unsupported(.{ .start = i, .end = i + 1 }, "`$` in a display string");
             } else if (c == '\\') {
@@ -1731,6 +1771,7 @@ const Parser = struct {
             } else {
                 try buffer.append(self.arena, c);
                 i += 1;
+                if (c == '\n' and margin != null) line_start = true;
             }
         }
         if (buffer.items.len != 0) try parts.append(self.arena, .{ .text = try buffer.toOwnedSlice(self.arena) });

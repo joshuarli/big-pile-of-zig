@@ -423,10 +423,11 @@ test "an unsupported literal, sigil or operator is named by its form" {
     const cases = [_]struct { source: []const u8, message: []const u8 }{
         .{ .source = "let g = g\"*.txt\"\n", .message = "this `g\"` string literal is not supported by zxsh yet" },
         .{ .source = "let e = e\"x\"\n", .message = "this `e\"` string literal is not supported by zxsh yet" },
-        .{ .source = "let s = f\"\"\"a\"\"\"\n", .message = "this `f\"\"\"` string literal is not supported by zxsh yet" },
+        .{ .source = "let s = rx\"\"\"a\"\"\"\n", .message = "this `rx\"\"\"` string literal is not supported by zxsh yet" },
         .{ .source = "let d = 5ms\n", .message = "this `ms` number literal is not supported by zxsh yet" },
         .{ .source = "let x = 1.5\n", .message = "this float literal is not supported by zxsh yet" },
         .{ .source = "let a = @args\n", .message = "this `@` expression is not supported by zxsh yet" },
+        .{ .source = "proc f() [env, error] { let a = env.PATH.pop() }\n", .message = "`env.PATH` is not supported by zxsh yet" },
         .{ .source = "let a = 1\nlet b = a as Int\n", .message = "the `as` operator is not supported by zxsh yet" },
         .{ .source = "let a = 1\nlet b = a |> f\n", .message = "the `|>` operator is not supported by zxsh yet" },
         .{ .source = "let a = [1]\nlet b = a[..1]\n", .message = "slicing is not supported by zxsh yet" },
