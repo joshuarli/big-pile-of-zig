@@ -544,6 +544,8 @@ the plan.
 | BPOZ-118 `with` scopes and the `sqlite` module | `examples/sqlite-settings.xsh` | BPOZ-113, BPOZ-104 | BPOZ-115, BPOZ-116, BPOZ-117 |
 | BPOZ-122 name every syntax refusal | the `ERR` labels on Z2 closing-set files | — | BPOZ-102 |
 | BPOZ-121 float values and literals, suffixed number, triple f-string, regex and `@` literals | the Z2 closing-set files that use them | — | BPOZ-115 |
+| BPOZ-128 nested scripts zxsh wrongly rejects | the `test: ERR` labels on Z2 closing-set files | — | BPOZ-127 |
+| BPOZ-129 record destructuring | `tests/xsh/typed-scalar-route-oracles.xsh` | BPOZ-107 | BPOZ-128 |
 
 | Parent | After |
 | --- | --- |
@@ -557,8 +559,10 @@ the plan.
 
 Each frontier label in a Z2 closing-set file belongs to one ticket, and a
 parent ticket's acceptance includes that no closing-set file still has a
-label it owns. A `test: X` label has the same owner as `X`. A label not
-listed goes to the ticket whose scope covers it, added here in the commit that first meets it, or to BPOZ-126 when none does.
+label it owns. A `test: X` label has the same owner as `X`, except that
+BPOZ-128 owns every `test: ERR` label. A label not listed goes to the
+ticket whose scope covers it, added here in the commit that first meets
+it, or to BPOZ-126 when none does.
 
 | Owner | Frontier labels |
 | --- | --- |
@@ -574,6 +578,7 @@ listed goes to the ticket whose scope covers it, added here in the commit that f
 | BPOZ-125 | `stream`, `yield`, `@` after `yield` |
 | BPOZ-121 | this float literal, this `<suffix>` number literal, this `f"""` string literal, this `rx"` string literal, this `@` expression, this main argument spread |
 | BPOZ-122 | every `ERR parse.*` and `ERR check.*` label |
+| BPOZ-128 | every `test: ERR` label |
 | BPOZ-126 | this regex pattern, regex equality, this `$` expression, every label no other row lists |
 
 Progress is measured by the [progress ratchet](#progress-ratchet). Passes

@@ -1,14 +1,14 @@
 Prefix: BPOZ
-Next: 128
+Next: 130
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
-### BPOZ-127 · P1 · Z2: the frontier does not count refusals inside nested script text
+### BPOZ-128 · P1 · Z2: zxsh rejects nested scripts Rust XSH accepts
 
 - **Area:** XSH campaign Z2
-- **Where:** scripts/zxsh-parity.py gaps() and frontier(); apps/zxsh/compat/progress/frontier.tsv; docs/roadmap.md
-- **Problem:** The frontier runs only `zxsht check FILE`. Scripts that a test passes to `test.run_xsh` or `test.expect` are checked only when the test runs, so their refusals never reach frontier.tsv. At 74393a58, 64 Z2 closing-set files show 0 gaps, but `zxsht test` on them passes 21 of 284 tests. The failures carry 680 `zxsh.unsupported` diagnostics (305 are `a parameter without a type`) and some wrong rejections (`check.type-mismatch`, `check.redundant-parens`). The closing-set slice rule (fewest gaps) therefore ranks heavily failing files as finished.
-- **Recommendation:** For each file `zxsht check` passes, also run `zxsht test FILE` in the same work tree and environment with a bounded timeout. Record each distinct diagnostic printed under a FAILED test as a `test: <label>` gap, using the label rules check uses, and a `test: FAIL without a diagnostic` gap for a failing test with none. Keep the check-clean regression guard on check labels only. Add self-test controls for both new gap kinds, rerecord the baseline, and document the prefix in the roadmap's frontier and gap-owners text. Accept when `./zig build zxsh-parity` passes with the new baseline and the commit states the before and after totals as a recount.
+- **Where:** apps/zxsh/src/check.zig, parser.zig; frontier `test: ERR` labels
+- **Problem:** Tests run nested scripts that Rust XSH accepts, and zxsh rejects them with real check or parse errors instead of a named refusal. At 84d6ed84 the frontier shows `test: ERR check.type-mismatch` (`if flag { 7 } else { null }` as an `Int?` body, `Ok(Ok(11))` for `Result[Result[Int]]`, a diverging `return` branch typed `Unit`), `check.redundant-parens` on `(nested()?)?`, `check.display-conversion` and `check.ignored-result` after inferred returns, `check.result-fallback`, `check.unresolved-name`, and `parse.expected-*` for calling an indexed value (`operations[0](42)`) and the set operators `|` and `&`. The sweep never runs nested script text, so it reports 0 divergent.
+- **Recommendation:** Probe each snippet against Rust XSH at the target. Where Rust accepts and zxsh supports the construct, fix the check. Where zxsh lacks the construct, make it a named `zxsh.unsupported` refusal for the owning ticket. Add a paired case per fix. Accept when no Z2 closing-set row in frontier.tsv carries a `test: ERR` label.
 - **Fix with:** reference-parity
 - **Effort:** M
 
@@ -155,6 +155,15 @@ Next: 128
 - **Recommendation:** Add stream definitions, `yield`, `yield @stream` delegation and the stream consumption the closing-set files use, with XSH's laziness, ordering and diagnostics; probe each against Rust XSH first. Accept when no file in apps/zxsh/compat/progress/Z2.closing.txt has a frontier label this ticket owns in the docs/roadmap.md gap owners table, with authored paired cases for definition, yield, delegation and early exit matching through the paired runner.
 - **Fix with:** reference-parity
 - **Effort:** L
+
+### BPOZ-129 · P2 · Z2 slice: record destructuring for typed-scalar-route-oracles.xsh
+
+- **Area:** XSH campaign Z2
+- **Where:** apps/zxsh/src/parser.zig, check.zig, lower.zig; XSH docs/SPEC.md destructuring
+- **Problem:** `tests/xsh/typed-scalar-route-oracles.xsh` (34 tests) is the Z2 closing-set file with the fewest frontier gaps at 84d6ed84. Its only check gap is `destructuring`, at line 434: `let {success: succeeded, stderr: failure_details, ..} = output`. Its nested-script gaps stay hidden until the file checks clean.
+- **Recommendation:** Implement record destructuring in `let` as Rust XSH defines it, including renamed fields and `..`, probing against Rust at the target first. Then work the file's remaining gaps; a construct another ticket owns is recorded with that owner, not a stop. Accept when every test id in the file matches its recorded macOS outcome through `--native`.
+- **Fix with:** reference-parity
+- **Effort:** M
 
 ### BPOZ-15 · P3 · Archive-based consumer route with URL and hash is unverified
 
