@@ -385,3 +385,4 @@ local/bpoz121-duration-suffix-invalid	local:cases/bpoz121-duration-suffix-invali
 local/bpoz121-octal-invalid	local:cases/bpoz121-octal-invalid.xsh	[]
 local/bpoz121-octal-empty	local:cases/bpoz121-octal-empty.xsh	[]
 local/bpoz121-float-exponent-tail	local:cases/bpoz121-float-exponent-tail.xsh	[]
+local/bpoz121-regex-classes	local:cases/bpoz121-regex-classes.xsh	[]

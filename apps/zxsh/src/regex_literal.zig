@@ -3,6 +3,15 @@ const std = @import("std");
 pub const Validity = enum { valid, unsupported, unclosed_class };
 
 const Atom = struct { end: usize, quantifier: u8 };
+const Character = struct { end: usize, value: u21 };
+
+fn character(pattern: []const u8, start: usize) ?Character {
+    if (start >= pattern.len) return null;
+    const length = std.unicode.utf8ByteSequenceLength(pattern[start]) catch return null;
+    if (start + length > pattern.len) return null;
+    const value = std.unicode.utf8Decode(pattern[start .. start + length]) catch return null;
+    return .{ .end = start + length, .value = value };
+}
 
 fn atom(pattern: []const u8, start: usize) ?Atom {
     if (start >= pattern.len) return null;
@@ -32,15 +41,20 @@ pub fn validate(pattern: []const u8) Validity {
     while (i < body.len) {
         if (body[i] == '[') {
             const close = std.mem.indexOfScalarPos(u8, body, i + 1, ']') orelse return .unclosed_class;
-            if (close == i + 1) return .unsupported;
             var j = i + 1;
+            if (j < close and body[j] == '^') j += 1;
+            if (j == close) return .unsupported;
             while (j < close) {
-                const c = body[j];
-                if (c >= 128 or std.mem.indexOfScalar(u8, "\\[]^-&~", c) != null) return .unsupported;
-                if (j + 1 < close and body[j + 1] == '-') {
-                    if (j + 2 >= close or body[j + 2] >= 128 or body[j + 2] < c or std.mem.indexOfScalar(u8, "\\[]^-&~", body[j + 2]) != null) return .unsupported;
-                    j += 3;
-                } else j += 1;
+                if (std.mem.indexOfScalar(u8, "\\[]^-&~", body[j]) != null) return .unsupported;
+                const first = character(body[0..close], j) orelse return .unsupported;
+                j = first.end;
+                if (j < close and body[j] == '-') {
+                    j += 1;
+                    if (j == close or std.mem.indexOfScalar(u8, "\\[]^-&~", body[j]) != null) return .unsupported;
+                    const last = character(body[0..close], j) orelse return .unsupported;
+                    if (last.value < first.value) return .unsupported;
+                    j = last.end;
+                }
             }
         }
         const a = atom(body, i) orelse return .unsupported;
@@ -61,17 +75,21 @@ fn accepts(pattern: []const u8, start: usize, value: u21) bool {
     }
     if (pattern[start] != '[') return pattern[start] == value;
     var i = start + 1;
+    const negated = pattern[i] == '^';
+    if (negated) i += 1;
+    var found = false;
     while (pattern[i] != ']') {
-        const first = pattern[i];
-        if (pattern[i + 1] == '-') {
-            if (first <= value and value <= pattern[i + 2]) return true;
-            i += 3;
+        const first = character(pattern, i).?;
+        i = first.end;
+        if (pattern[i] == '-') {
+            const last = character(pattern, i + 1).?;
+            if (first.value <= value and value <= last.value) found = true;
+            i = last.end;
         } else {
-            if (first == value) return true;
-            i += 1;
+            if (first.value == value) found = true;
         }
     }
-    return false;
+    return if (negated) !found else found;
 }
 
 pub fn matches(allocator: std.mem.Allocator, pattern: []const u8, input: []const u8) error{OutOfMemory}!bool {

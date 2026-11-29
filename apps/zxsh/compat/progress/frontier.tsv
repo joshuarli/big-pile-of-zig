@@ -35,7 +35,7 @@ core/tests/test-bb-gunzip.xsh	6	`defer`	`if let`	`when` clauses	a parameter with
 core/tests/test-bb-gzip.xsh	6	`defer`	`if let`	`when` clauses	a parameter without a type	an empty `{}`	slicing
 core/tests/test-bb-head.xsh	6	`defer`	`if let`	`when` clauses	a parameter without a type	an empty `{}`	slicing
 core/tests/test-bb-hostid.xsh	7	`defer`	`if let`	`when` clauses	a parameter without a type	an empty `{}`	slicing	the `as` operator
-core/tests/test-bb-hostname.xsh	9	`defer`	`if let`	`match`	`when` clauses	a parameter without a type	an empty `{}`	slicing	the `as` operator	this regex pattern
+core/tests/test-bb-hostname.xsh	8	`defer`	`if let`	`match`	`when` clauses	a parameter without a type	an empty `{}`	slicing	the `as` operator
 core/tests/test-bb-id.xsh	6	`defer`	`if let`	`when` clauses	a parameter without a type	an empty `{}`	slicing
 core/tests/test-bb-ln.xsh	6	`defer`	`if let`	`when` clauses	a parameter without a type	an empty `{}`	slicing
 core/tests/test-bb-ls.xsh	14	`collect`	`defer`	`else if` in an expression	`error` declarations	`if let`	`match`	`when` clauses	a parameter without a type	an empty `{}`	destructuring	interpolation width specs	slicing	the `as` operator	this regex pattern
