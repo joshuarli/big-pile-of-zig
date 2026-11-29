@@ -145,6 +145,13 @@ when they block a campaign ticket.
 
 ### When to stop or skip
 
+These are not stops: a construct another ticket owns (record the file, the
+label and that owner, and continue), a reference contradiction the
+reference-limits rule below decides, and build wiring or gate plumbing the
+change needs (do it in the same lane). A lane brief lists its stop
+conditions as plain conditions; an instruction to record and continue is
+never written as one.
+
 Skip a blocked ticket and continue with the next unblocked one. Record the block
 by editing the ticket's problem to begin with `Blocked:` and the reason. A ticket
 is blocked when it needs one of these:
