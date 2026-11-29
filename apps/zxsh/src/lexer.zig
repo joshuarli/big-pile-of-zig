@@ -137,6 +137,24 @@ pub const Lexer = struct {
     }
 
     fn number(self: *Lexer) Tag {
+        var float_end = self.pos;
+        while (float_end < self.limit and std.ascii.isDigit(self.text[float_end])) : (float_end += 1) {}
+        var is_float = false;
+        if (float_end + 1 < self.limit and self.text[float_end] == '.' and std.ascii.isDigit(self.text[float_end + 1])) {
+            is_float = true;
+            float_end += 1;
+            while (float_end < self.limit and std.ascii.isDigit(self.text[float_end])) : (float_end += 1) {}
+        }
+        if (float_end < self.limit and (self.text[float_end] == 'e' or self.text[float_end] == 'E')) {
+            is_float = true;
+            float_end += 1;
+            if (float_end < self.limit and (self.text[float_end] == '+' or self.text[float_end] == '-')) float_end += 1;
+            while (float_end < self.limit and std.ascii.isDigit(self.text[float_end])) : (float_end += 1) {}
+        }
+        if (is_float) {
+            self.pos = float_end;
+            return .number_other;
+        }
         var other = false;
         if (self.text[self.pos - 1] == '0' and self.peekByte(0) == 'o') self.pos += 1;
         while (true) {

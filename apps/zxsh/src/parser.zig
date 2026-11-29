@@ -1580,6 +1580,11 @@ const Parser = struct {
                 }
                 if (std.mem.indexOfAny(u8, literal, ".eE") != null) {
                     if (std.mem.indexOfScalar(u8, literal, '_') != null) return self.unsupportedLiteral(t.span);
+                    if (std.mem.indexOfAny(u8, literal, "eE")) |exponent| {
+                        var digits_start = exponent + 1;
+                        if (digits_start < literal.len and (literal[digits_start] == '+' or literal[digits_start] == '-')) digits_start += 1;
+                        if (digits_start == literal.len) return self.fail("lex.invalid-float", "invalid float literal", t.span, "expected exponent digits");
+                    }
                     const value = std.fmt.parseFloat(f64, literal) catch return self.unsupportedLiteral(t.span);
                     self.advance();
                     return self.newExpr(t.span, .{ .float = value });
