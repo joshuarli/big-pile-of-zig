@@ -2,7 +2,15 @@
 
 ## Status
 
-winding down 2026-11-30: the Z2 campaign is closing out at the owner's request; no lane starts.
+paused 2026-11-30 in the zxsh campaign, milestone Z2. Resume prompt: "resume the roadmap"; first command `todo list --json`, then follow [Working the campaign](#working-the-campaign).
+
+- Last accepted revision: the `docs(roadmap): pause` commit on `main`, on top of `5f250a1d` (pin moved to XSH `4f9f9569`). Green there: `./zig build check`, `lint`, `(cd apps/zxsh && ../../zig build test)`, `gate-z0`, `zxsh-parity` (166 native ids, 0 lost/spurious/differ; 608/608 paired cases; sweep 0 divergent).
+- Parked branches: none. No lane, worktree or worker is running.
+- Next slice: by the closing-set rule, `tests/xsh/default-parameters.xsh` (one gap, `range`, 24 tests), owned by BPOZ-126; skip `callable-aliases.xsh`, which waits on BPOZ-147.
+- Open slice tickets: BPOZ-144, BPOZ-148 and BPOZ-150 landed progress; each consumer is blocked only by labels other tickets own. BPOZ-147 (P2) holds the module-loading design and slices S0-S1.
+- Workers: Codex `worker` lanes often stop on the first turn without a listed stop condition; resume once with a concrete plan (joshuarli/usr#59 asks the bridge to do it).
+- Docker: the default context is `ctrs`, which is not running; upstream reproductions use `docker --context orbstack`.
+- Moving the pin again: follow `apps/zxsh/compat/reference/README.md` "Reproducing"; its host requirements are part of the evidence.
 
 This repository is the library foundation for `zxsh`, a Zig implementation of
 XSH (`laputa-systems/xsh`), and from Z0 on it also holds `zxsh` itself under
