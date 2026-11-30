@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 149
+Next: 150
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -12,15 +12,6 @@ Next: 149
 - **Fix with:** reference-parity
 - **Effort:** M
 
-### BPOZ-147 · P1 · Z2: module types and module.load(...).require
-
-- **Area:** XSH campaign Z2
-- **Where:** apps/zxsh/src/parser.zig:656 (`a module type`), check.zig, the module loader; Rust src/sema (module types), the `module` stdlib
-- **Problem:** Blocked: needs a design for calling exports of a module loaded at run time (zxsh IR has only statically resolved calls, lower.zig:526, verify.zig:362); an expert design lane is running. zxsh refuses `type AliasApi = module { export pure format(value: Str, prefix: Str = "label:") -> Str }` as `a module type`. The label is in 23 native test files, 3 in the Z2 closing set, and is the only gap in tests/xsh/callable-aliases.xsh (14 tests), which loads a module at run time with `module.load(path)?.require(AliasApi)` and calls its exports.
-- **Recommendation:** Consumer: tests/xsh/callable-aliases.xsh (fewest gaps, most tests, by the closing-set rule); it closes when every test there matches. Port module type declarations, `module.load` and `.require` against a module type, and calls through the required value, matching Rust's diagnostics for missing or mismatched exports. Labels other tickets own that this unmasks are recorded and left to them.
-- **Fix with:** reference-parity
-- **Effort:** M
-
 ### BPOZ-148 · P1 · Z2: assignment to record fields and list indexes
 
 - **Area:** XSH campaign Z2
@@ -29,6 +20,15 @@ Next: 149
 - **Recommendation:** Consumer: tests/xsh/proof-provenance.xsh (fewest gaps, most tests after BPOZ-147, which waits on a design); it closes when every test there matches. Match Rust's rules for which targets are assignable (field of a `var` record, nested fields, list index, compound operators on them), value semantics of the update (does it copy-on-write a shared record or list?), and its diagnostics for assignment through a `let` binding, an unknown field or a type mismatch. A new typed IR op with its own verifier rule is allowed.
 - **Fix with:** reference-parity
 - **Effort:** M
+
+### BPOZ-149 · P1 · Z2: an export alias of a function reports a wrong unknown-field
+
+- **Area:** XSH campaign Z2
+- **Where:** apps/zxsh/src/check.zig:3230
+- **Problem:** `export let format = implementation.render` (a module re-exporting another module's function) makes zxsh report `err[check.unknown-field]: unknown export on known module contract` at the alias, where Rust accepts the module and `api.format(value: "x")` prints `x`. A real diagnostic on a construct Rust accepts can produce spurious passes in expected-failure tests and hides that callable values are unsupported. Seen in tests/xsh/callable-aliases.xsh.
+- **Recommendation:** Refuse a module member used as a value (`a function used as a value`, the label BPOZ-126 owns) instead of reporting unknown-field; a unit test for the alias module and a check that no native id or paired case changes.
+- **Fix with:** reference-parity
+- **Effort:** S
 
 ### BPOZ-11 · P2 · Native crypto technical qualification complete; owner production sign-off pending
 
@@ -189,6 +189,15 @@ Next: 149
 - **Where:** apps/zxsh/src/check.zig, lower.zig, eval; tests/xsh/full-inference-recursive-components.xsh at the target
 - **Problem:** The closing-set rule picks tests/xsh/full-inference-recursive-components.xsh (1 gap, 21 ids). Its only check gap is `this method`: `Str.replace(old, with: new)` building nested sources for test.run_xsh. Once it checks, its test bodies run nested scripts that exercise recursive inferred components, whose labels are not yet known.
 - **Recommendation:** Implement Str.replace with the `with:` named argument as Rust XSH does at the target (probe empty patterns, no match, overlapping and repeated matches first). Then run the file under the frontier and work its unmasked `test:` labels. A label owned by a BPOZ-135 increment other than (8) is out of this slice: stop and report the labels with their frontier rows. Accept when every test id in the file matches its recorded outcome, or at the reported stop. Status 2026-11-29: Str.replace landed (da2f242d). Its test bodies then exposed labels of BPOZ-135 increments 2, 3, 4, 6 and 7 (forward calls, untyped proc parameters, == and - on inferred types, if-let guards, byte_len on an inferred type); resume this slice after those increments land.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-147 · P2 · Z2: module types and module.load(...).require
+
+- **Area:** XSH campaign Z2
+- **Where:** apps/zxsh/src/parser.zig:656 (`a module type`), check.zig, the module loader; Rust src/sema (module types), the `module` stdlib
+- **Problem:** zxsh refuses `type Api = module { ... }` (parser.zig:656, `a module type`; `exact module` is mislabeled `validated types`) and has no `module.load`. The label is in 23 native test files, 3 in the Z2 closing set. tests/xsh/callable-aliases.xsh cannot close under this ticket: behind its module type sit BPOZ-107/108 labels (`test.expect` env:/stdin:, `range`, `test.temp_dir` named arguments, run_xsh/run_script forms, empty lists, methods) and callable values (`a function used as a value`, `calling a local value`, `export let format = implementation.render`).
+- **Recommendation:** Design (2026-11-29 expert lane), option A: each `module.load` compiles and verifies the module as its own child Program (compiler callback on Host, child Machine sharing the heap, module state in the child globals, cached by path and bytes like Rust lowered_run.rs:7658). New typed ops only: `module_require` (fused `module.load(p)?.require(C)?`, Rust module_contract.rs:63-308 messages and facets, defaults never compared) and `module_call` (export index plus arguments, `none` for omitted ones filled by the callee`s defaults as Rust indexed_run/calls.rs:122-150), each with its own verifier rule typing the call by the contract. Slices: S0 checker only: parse `module {}` and `exact module {}`, static satisfaction `let r: C = static_module` with Rust`s type-mismatch and `missing export` notes, calls lowered to the existing `call`; consumer dev/tests/test-stage-runner.xsh. S1 `module_require` and `module_call`; consumer private-pure-inference.xsh::test_private_pure_inference_module_private_capture after BPOZ-108 lands `test.temp_dir` with `name:`, plus authored witnesses for missing, mismatch, exact, load failure and callee defaults; unfused load, `.get`, optional entries and Result/enum/callable exports stay refused. S2 callable values (a callable Slot kind and `call_value`): changes the value representation, so an owner decision, taken when a closing-set file needs it. Rust defects found: wrong span for errors inside a loaded module, an internal compact.indexed-build diagnostic for `let f = m.identity`, and `.require` accepting a contract default the export lacks; see the upstream issues once filed.
 - **Fix with:** reference-parity
 - **Effort:** M
 

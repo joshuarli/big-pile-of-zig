@@ -590,7 +590,8 @@ the plan.
 | BPOZ-144 block statements and record field shorthand | `tests/xsh/parametric-records.xsh` | BPOZ-107 | BPOZ-142 |
 | BPOZ-145 destructuring after a failed initializer | the probes in the ticket | BPOZ-107 | BPOZ-144 |
 | BPOZ-146 `assert` requires the error effect | the probes in the ticket | BPOZ-111 | BPOZ-145 |
-| BPOZ-147 module types and `module.load(...).require` | `tests/xsh/callable-aliases.xsh` | BPOZ-112 | BPOZ-146 |
+| BPOZ-147 module types and `module.load(...).require`, slices S0-S1 in the ticket | `dev/tests/test-stage-runner.xsh`, then the ticket's S1 witnesses | BPOZ-112 | BPOZ-146; S1 after BPOZ-108's `test.temp_dir` named arguments |
+| BPOZ-149 an export alias of a function is refused, not unknown-field | the probe in the ticket | BPOZ-112 | BPOZ-148 |
 | BPOZ-148 assignment to record fields and list indexes | `tests/xsh/proof-provenance.xsh` | BPOZ-107 | BPOZ-146 |
 
 | Parent | After |
