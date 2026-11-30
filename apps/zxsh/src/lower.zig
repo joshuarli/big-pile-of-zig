@@ -556,6 +556,24 @@ const Lowerer = struct {
         return dst;
     }
 
+    fn testTemp(self: *Lowerer, e: *const ast.Expr, dst: u32, spans: u32) Error!void {
+        const plan = self.facts.test_temps.get(e.id).?;
+        var operands: [3]u32 = @splat(ir.none);
+        var remaining = plan.args;
+        for (0..3) |_| {
+            var next: ?usize = null;
+            for (remaining, 0..) |arg, i| {
+                if (arg) |a| {
+                    if (next == null or a.span.start < remaining[next.?].?.span.start) next = i;
+                }
+            }
+            const i = next orelse break;
+            operands[i] = try self.expr(remaining[i].?);
+            remaining[i] = null;
+        }
+        try self.emit(.{ .op = .test_temp, .a = dst, .b = try self.list(&operands), .c = @intFromEnum(plan.kind), .span = spans });
+    }
+
     fn testStop(self: *Lowerer, e: *const ast.Expr, m: anytype) Error!u32 {
         const message = if (m.args.len == 1) try self.expr(m.args[0]) else ir.none;
         const fails: u32 = @intFromBool(self.facts.builtins[e.id] == .test_fail);
@@ -1386,6 +1404,11 @@ const Lowerer = struct {
             .spread => unreachable,
             .method => |m| {
                 if (self.facts.builtins[e.id] == .test_skip or self.facts.builtins[e.id] == .test_fail) return self.testStop(e, m);
+                if (self.facts.builtins[e.id] == .test_temp) {
+                    const dst = try self.temp(.path);
+                    try self.testTemp(e, dst, try self.spanPair(e.span, e.span));
+                    return dst;
+                }
                 if (self.facts.builtins[e.id] == .bytes_from_text) {
                     const source = try self.expr(m.args[0]);
                     const dst = try self.temp(.bytes);
@@ -1566,12 +1589,24 @@ const Lowerer = struct {
                     .test_skip, .test_fail => return self.testStop(inner, m),
                     .test_script => {
                         const plan = self.facts.test_scripts.get(inner.id).?;
-                        var operands: [7]u32 = @splat(ir.none);
-                        for ([_]?*const ast.Expr{ plan.ctx, plan.source, plan.status, plan.stdout, plan.stderr, plan.args, plan.name }, &operands) |arg, *slot| {
-                            if (arg) |a| slot.* = try self.expr(a);
+                        var operands: [9]u32 = @splat(ir.none);
+                        var remaining = [_]?*const ast.Expr{ plan.ctx, plan.source, plan.status, plan.stdout, plan.stderr, plan.args, plan.name, plan.env, plan.stdin };
+                        for (0..remaining.len) |_| {
+                            var next: ?usize = null;
+                            for (remaining, 0..) |arg, i| {
+                                if (arg) |a| if (next == null or a.span.start < remaining[next.?].?.span.start) {
+                                    next = i;
+                                };
+                            }
+                            const i = next orelse break;
+                            operands[i] = try self.expr(remaining[i].?);
+                            remaining[i] = null;
                         }
-                        try self.emit(.{ .op = .test_script, .a = dst, .b = try self.list(&operands), .c = @intFromBool(plan.expect), .span = spans });
+                        const extended = plan.env != null or plan.stdin != null;
+                        const kind: u32 = if (plan.expect) 1 else if (extended and plan.xsh) 2 else 0;
+                        try self.emit(.{ .op = if (extended) .test_script_io else .test_script, .a = dst, .b = try self.list(if (extended) &operands else operands[0..7]), .c = kind, .span = spans });
                     },
+                    .test_temp => try self.testTemp(inner, dst, spans),
                     .none, .str_replace, .regex_matches, .str_byte_len, .str_count_lines, .str_lines, .str_byte_at, .str_starts_with, .str_trim, .str_parse_int, .any_require, .bytes_from_text, .map_get, .list_len, .path_display, .path_parent, .path_normalize, .path_name, .path_write, .path_write_atomic, .path_mkdir, .path_construct, .module_call, .module_member, .construct, .result_ok, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => unreachable,
                 }
                 return dst;

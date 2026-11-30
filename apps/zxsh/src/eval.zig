@@ -248,6 +248,7 @@ const Failure = union(enum) {
     uint_record: struct { span: u32, message: u32 },
     exit_status: struct { code: []const u8, span: u32 },
     type_error: struct { message: u32, span: u32 },
+    test_argument: struct { kind: []const u8, message: []const u8, span: u32 },
     nul_path: struct { span: u32 },
     assertion: struct { info: u32, span: u32 },
     command: struct { kind: Command, argv: []const []const u8, span: u32 },
@@ -1185,6 +1186,8 @@ const Machine = struct {
                     self.store(&s[inst.a], share(s[inst.b]));
                 },
                 .test_script => try self.testScript(s, inst),
+                .test_script_io => try self.testScript(s, inst),
+                .test_temp => try self.testTemp(s, inst),
                 .result_ok => {
                     const result: ?*ResultSuccess = if (inst.b == ir.none) null else blk: {
                         const value = try self.heap.create(ResultSuccess);
@@ -1481,11 +1484,8 @@ const Machine = struct {
         };
     }
 
-    /// Where a nested script named `name` is written, as XSH names it: the
-    /// name with `/`, `\`, `:` and NUL replaced by `_`, so it stays inside
-    /// `root`, then `-N` for the test's Nth temporary path.
     fn scriptPath(self: *Machine, root: []const u8, name: []const u8) error{OutOfMemory}![]const u8 {
-        const safe = try self.arena.dupe(u8, name);
+        const safe = try self.arena.dupe(u8, if (trimWhitespace(name).len == 0) "tmp" else name);
         for (safe) |*c| switch (c.*) {
             '/', '\\', ':', 0 => c.* = '_',
             else => {},
@@ -1495,6 +1495,25 @@ const Machine = struct {
         return std.fs.path.join(self.arena, &.{ root, file });
     }
 
+    fn testTemp(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{Failed})!void {
+        const ops = self.operands(inst.b);
+        const context = s[ops[0]].record;
+        const root_index = for (context.names, 0..) |field, i| {
+            if (std.mem.eql(u8, field.name, "temp_root")) break i;
+        } else unreachable;
+        const root = context.values[root_index].path.bytes;
+        const name = if (ops[1] == ir.none) "" else s[ops[1]].str.bytes;
+        const path = try self.scriptPath(root, name);
+        if (inst.c == 1) {
+            std.Io.Dir.cwd().createDirPath(self.host.io, path) catch |err| return self.propagate("test-temp", @errorName(err), inst.span);
+        } else if (inst.c == 2) {
+            std.Io.Dir.cwd().createDirPath(self.host.io, root) catch |err| return self.propagate("test-temp", @errorName(err), inst.span);
+            const contents = if (ops[2] == ir.none) "" else s[ops[2]].bytes.bytes;
+            std.Io.Dir.cwd().writeFile(self.host.io, .{ .sub_path = path, .data = contents }) catch |err| return self.propagate("test-temp", @errorName(err), inst.span);
+        }
+        self.store(&s[inst.a], try self.ownPath(try self.heap.dupe(u8, path)));
+    }
+
     /// `test.run_script` or `test.expect`: writes the source into the test's
     /// temporary root, runs it with the host's zxsh there, and builds the
     /// output record in its sorted field order (status, stderr,
@@ -1502,6 +1521,29 @@ const Machine = struct {
     fn testScript(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{Failed})!void {
         const ops = self.operands(inst.b);
         const host = self.host.scripts orelse return self.propagate("test-run-xsh", "native test host is not installed", inst.span);
+        var environment: ?std.process.Environ.Map = if (inst.op == .test_script_io and ops[7] != ir.none) try self.host.env.clone(self.heap) else null;
+        defer if (environment) |*env| env.deinit();
+        if (inst.op == .test_script_io and ops[7] != ir.none) {
+            const record = s[ops[7]].record;
+            for (record.names, record.values) |field, value| {
+                const text = switch (value) {
+                    .str => |v| v.bytes,
+                    .path => |v| v.bytes,
+                    .list => |list| blk: {
+                        var entries: std.ArrayList([]const u8) = .empty;
+                        defer entries.deinit(self.heap);
+                        for (list.items.items, 0..) |item, i| {
+                            if (item != .path) return self.fail(.{ .test_argument = .{ .kind = "env-value", .message = try std.fmt.allocPrint(self.arena, "an environment list value must be a List[Path], found an item of type {s}", .{slotTypeName(item)}), .span = inst.span } });
+                            if (std.mem.indexOfScalar(u8, item.path.bytes, ':') != null) return self.fail(.{ .test_argument = .{ .kind = "env-value", .message = try std.fmt.allocPrint(self.arena, "environment path list entry {d} contains the separator `:`", .{i}), .span = inst.span } });
+                            try entries.append(self.heap, item.path.bytes);
+                        }
+                        break :blk try std.mem.join(self.arena, ":", entries.items);
+                    },
+                    else => return self.fail(.{ .test_argument = .{ .kind = "type-error", .message = try std.fmt.allocPrint(self.arena, "test.{s} env field `{s}` expected Str or Path, found {s}", .{ if (inst.c == 1) "expect" else if (inst.c == 2) "run_xsh" else "run_script", field.name, slotTypeName(value) }), .span = inst.span } }),
+                };
+                try environment.?.put(field.name, text);
+            }
+        }
         const written = if (ops[6] != ir.none) s[ops[6]].str.bytes else "";
         const path = try self.scriptPath(host.temp_root, if (written.len == 0) "script.xsh" else written);
         std.Io.Dir.cwd().writeFile(self.host.io, .{ .sub_path = path, .data = s[ops[1]].str.bytes }) catch
@@ -1512,16 +1554,20 @@ const Machine = struct {
         if (ops[5] != ir.none) for (s[ops[5]].list.items.items) |arg| try argv.append(self.heap, arg.str.bytes);
         try self.host.out.flush();
         try self.host.err.flush();
-        var child = process.Child.spawn(self.host.gpa, self.host.io, .{
+        var child_arena: std.heap.ArenaAllocator = .init(self.host.gpa);
+        defer child_arena.deinit();
+        var child = process.Child.spawn(if (environment != null) child_arena.allocator() else self.host.gpa, self.host.io, .{
             .argv = argv.items,
+            .environ_map = if (environment) |*env| env else null,
             .cwd = host.temp_root,
-            .stdin = .ignore,
+            .stdin = if (inst.op == .test_script_io and ops[8] != ir.none) .pipe else .ignore,
             .stdout = .pipe,
             .stderr = .pipe,
             .process_group = .new,
         }) catch return self.propagate("test-run-xsh", "failed to start the script", inst.span);
         defer child.deinit(self.host.io);
-        var output = child.output(self.host.gpa, self.host.io, .{ .max_bytes = script_output_limit, .timeout = host.deadline }) catch
+        const input = if (inst.op == .test_script_io and ops[8] != ir.none) s[ops[8]].bytes.bytes else null;
+        var output = (if (input) |bytes| child.exchange(self.host.gpa, self.host.io, bytes, .{ .max_bytes = script_output_limit, .timeout = host.deadline }) else child.output(self.host.gpa, self.host.io, .{ .max_bytes = script_output_limit, .timeout = host.deadline })) catch
             return self.propagate("test-run-xsh", "failed to collect the script's output", inst.span);
         defer output.deinit(self.host.gpa);
         if (output.timed_out) {
@@ -1729,6 +1775,11 @@ const Machine = struct {
                 const message = self.p.strings[t.message];
                 try diag.render(w, source, .{ .code = "runtime.error", .message = message, .span = self.p.spans[t.span], .label = "" });
                 try w.print("err: type-error: {s}\n", .{message});
+                span = t.span;
+            },
+            .test_argument => |t| {
+                try diag.render(w, source, .{ .code = "runtime.error", .message = t.message, .span = self.p.spans[t.span], .label = "" });
+                try w.print("err: {s}: {s}\n", .{ t.kind, t.message });
                 span = t.span;
             },
             .nul_path => |p| {

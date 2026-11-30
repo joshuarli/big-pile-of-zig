@@ -187,11 +187,14 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
     const pure = f.kind == .pure;
     if (inst.span != ir.none and inst.span >= p.spans.len) return "span index out of bounds";
     const needs_span = switch (inst.op) {
+        .test_temp, .test_script_io => true,
         .require_uint_record => true,
         .add, .sub, .mul, .div, .rem, .neg, .inc, .call, .run, .assert, .type_error, .require_uint, .require_uint_schema, .require_uint_list, .exit, .list_get, .load_global, .main_arity, .main_cast_str, .main_list_str, .list_get_try, .env_int, .list_index, .list_place_get, .list_set, .unwrap, .test_script, .path_interpolate, .path_read_text, .path_exists, .path_write, .path_mkdir => true,
         else => false,
     };
     if (needs_span and inst.span == ir.none) return "a fallible instruction has no span";
+    if (inst.op == .test_temp and (inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2)) return "a test temporary instruction lacks its pair of spans";
+    if (inst.op == .test_script_io and (inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2)) return "a test script instruction lacks its pair of spans";
     if (inst.op == .list_get_try or inst.op == .env_int or inst.op == .test_script or inst.op == .path_read_text or inst.op == .path_exists or inst.op == .path_write or inst.op == .path_mkdir) {
         if (inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "a propagating instruction lacks its pair of spans";
     }
@@ -442,6 +445,46 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
             const narrows = if (view.isOptional(from)) view.within(to, view.present(from)) else view.isUnion(from) and to != from and view.within(to, from);
             if (!narrows) return "bad unwrap";
         },
+        .test_script_io => {
+            if (pure or !s.table().isRecord(s.typeOf(inst.a) orelse return "bad test script result") or inst.c > 2) return "bad test script with input";
+            const fields = s.table().desc(s.typeOf(inst.a).?).record;
+            const expected = [_]ir.types.Field{
+                .{ .name = "status", .ty = .int }, .{ .name = "stderr", .ty = .str }, .{ .name = "stderr_bytes", .ty = .bytes },
+                .{ .name = "stdout", .ty = .str }, .{ .name = "stdout_bytes", .ty = .bytes }, .{ .name = "success", .ty = .bool },
+            };
+            if (fields.len != expected.len) return "bad test script result fields";
+            for (fields, expected) |field, want| {
+                if (!std.mem.eql(u8, field.name, want.name) or field.ty != want.ty) return "bad test script result fields";
+            }
+            const args = operands(p, inst.b) orelse return "test script operands out of bounds";
+            if (args.len != 9) return "test script takes nine operands";
+            if (inst.c == 1 and args[2] == ir.none) return "test expectation lacks status";
+            const wants = [_]?ir.Type{ null, .str, .int, null, null, null, .str, null, .bytes };
+            for (args, wants, 0..) |arg, want, i| {
+                if (arg == ir.none) {
+                    if (i < 2) return "test script lacks its context or source";
+                    continue;
+                }
+                const t = s.typeOf(arg) orelse return "test script operand out of bounds";
+                if (want) |w| {
+                    if (t != w) return "test script operand of the wrong type";
+                } else if (i == 0 or i == 7) {
+                    if (!s.table().isRecord(t)) return "test script record operand has wrong type";
+                } else if (!s.list(arg) or s.item(arg) != .str) return "test script list operand is not List[Str]";
+            }
+        },
+        .test_temp => {
+            if (pure or !s.is(inst.a, .path) or inst.c > 2) return "bad test temporary operation";
+            const args = operands(p, inst.b) orelse return "test temporary operands out of bounds";
+            if (args.len != 3) return "test temporary operation takes three operands";
+            const context = s.typeOf(args[0]) orelse return "test temporary context out of bounds";
+            const view = s.table();
+            if (!view.isRecord(context)) return "test temporary context is not a record";
+            const root = view.field(context, "temp_root") orelse return "test temporary context lacks temp_root";
+            if (view.desc(context).record[root].ty != .path) return "test temporary root is not a path";
+            if (args[1] != ir.none and !s.is(args[1], .str)) return "test temporary name is not a string";
+            if (args[2] != ir.none and (inst.c != 2 or !s.is(args[2], .bytes))) return "test temporary contents are not bytes";
+        },
         .test_script => {
             if (pure) return "a pure function runs a script";
             if (!s.table().isRecord(s.typeOf(inst.a) orelse return "bad test_script") or inst.c > 1) return "bad test_script";
@@ -568,7 +611,7 @@ fn captured(p: ir.Program, f: ir.Function, g: u32) bool {
 
 /// Slots an instruction reads. `buffer` holds fixed operands; variable
 /// operand lists come from the extra pool.
-fn reads(p: ir.Program, inst: ir.Inst, buffer: *[8]u32) []const u32 {
+fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
     return switch (inst.op) {
         .require_uint_record => blk: {
             buffer[0] = inst.b;
@@ -651,7 +694,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[8]u32) []const u32 {
             break :blk buffer[0..2];
         },
         .list_new, .list_set, .field_set, .map_new, .record_new, .path_interpolate => operands(p, inst.b).?,
-        .test_script => blk: {
+        .test_temp, .test_script, .test_script_io => blk: {
             var n: usize = 0;
             for (operands(p, inst.b).?) |arg| {
                 if (arg == ir.none) continue;
@@ -698,6 +741,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[8]u32) []const u32 {
 
 fn writes(inst: ir.Inst) ?u32 {
     return switch (inst.op) {
+        .test_temp, .test_script_io => inst.a,
         .require_uint_record, .list_set, .field_set, .list_place_get => inst.a,
         .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .result_ok, .result_fail, .result_unwrap, .result_value, .const_int, .const_float, .const_unsigned, .const_unit, .any_require, .bytes_from_text, .str_parse_int, .require_uint, .require_uint_schema, .require_uint_list, .const_str, .regex_matches, .str_replace, .str_byte_len, .str_count_lines, .str_lines, .str_byte_at, .str_starts_with, .str_trim, .const_bool, .copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .eq, .ne, .lt, .le, .gt, .ge, .display, .path_interpolate, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .list_len, .list_get, .inc, .list_get_try, .list_new, .map_new, .map_get, .list_tail, .main_cast_str, .main_list_str, .cli_value, .cli_present, .list_concat, .env_int, .list_index, .const_null, .is_null, .is_result_fail, .unwrap, .record_new, .field_get, .is_type, .contains, .test_script => inst.a,
         .call => if (inst.a == ir.none) null else inst.a,
@@ -736,7 +780,7 @@ fn initialization(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function) error{O
         const inst = code[at];
         current.unsetAll();
         current.setUnion(states[at]);
-        var buffer: [8]u32 = undefined;
+        var buffer: [9]u32 = undefined;
         for (reads(p, inst, &buffer)) |slot| {
             if (!current.isSet(slot)) return at;
         }

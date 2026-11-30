@@ -123,6 +123,8 @@ pub const Op = enum(u8) {
     /// failures propagate with a pair of spans; an unmet expectation fails
     /// like an assertion.
     test_script,
+    test_script_io,
+    test_temp,
     /// a = target instruction, relative to the function's code
     jump,
     /// a = cond (Bool), b = target if true, c = target if false

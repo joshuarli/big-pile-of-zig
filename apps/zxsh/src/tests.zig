@@ -694,6 +694,7 @@ test "an unsupported literal, sigil or operator is named by its form" {
         .{ .source = "let a = [1]\n  |> collect()\n", .message = "the `|>` operator is not supported by zxsh yet" },
         .{ .source = "test example { |ctx| let input = p\"x\"; test.expect(ctx, \"\", status: 0, args: [input])? }\n", .message = "`test.expect` with Path arguments is not supported by zxsh yet" },
         .{ .source = "test example { |ctx| let input = p\"x\"; let output = test.run_script(ctx, \"\", [input])? }\n", .message = "`test.run_script` with Path arguments is not supported by zxsh yet" },
+        .{ .source = "test example { |ctx| let input = p\"x\"; let output = test.run_xsh(ctx, \"\", script_args: [input])? }\n", .message = "`test.run_xsh` with Path arguments is not supported by zxsh yet" },
     };
     for (cases) |case| {
         switch (try zxsh.prepare(arena, "t.xsh", case.source, .run)) {
@@ -1378,6 +1379,192 @@ fn runScriptTestsRecording(arena: std.mem.Allocator, text: []const u8, root: []c
         }, p.ir, @intCast(index), f.name));
     }
     return outcomes.items;
+}
+
+test "test temporary helpers name and create resources like xsh" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const outcomes = try runScriptTests(arena,
+        \\test temp_helpers { |ctx|
+        \\  let a = test.temp_path(ctx)
+        \\  let b = test.temp_path(ctx, name: "a/b:c")
+        \\  let c = test.temp_dir(ctx, name: "dir")?
+        \\  let d = test.temp_file(ctx, name: "file", contents: b"hello")?
+        \\  assert a.name() == "tmp-1"
+        \\  assert b.name() == "a_b_c-2"
+        \\  assert c.name() == "dir-3"
+        \\  assert d.name() == "file-4"
+        \\  assert d.read_text()? == "hello"
+        \\}
+        \\test temp_defaults { |ctx|
+        \\  let a = test.temp_dir(ctx)?
+        \\  let b = test.temp_file(ctx)?
+        \\  let c = test.temp_path(ctx, "  ")
+        \\  let d = test.temp_file(ctx, "positional", b"data")?
+        \\  assert a.name() == "tmp-1"
+        \\  assert b.name() == "tmp-2"
+        \\  assert b.read_text()? == ""
+        \\  assert c.name() == "tmp-3"
+        \\  assert d.name() == "positional-4"
+        \\  assert d.read_text()? == "data"
+        \\}
+        \\
+    , root, .fromSeconds(60));
+    try testing.expectEqual(@as(usize, 2), outcomes.len);
+    try testing.expect(outcomes[0] == .passed);
+    try testing.expect(outcomes[1] == .passed);
+}
+
+test "test temporary helper named arguments report xsh diagnostics" {
+    const cases = [_]struct { text: []const u8, code: []const u8, message: []const u8 }{
+        .{ .text = "test bad { |ctx| let p = test.temp_path(ctx, wrong: \"x\") }\n", .code = "check.named-arg", .message = "unknown named parameter `wrong`" },
+        .{ .text = "test bad { |ctx| let p = test.temp_path(ctx, name: 42) }\n", .code = "check.type-mismatch", .message = "type mismatch" },
+        .{ .text = "test bad { |ctx| let p = test.temp_file(ctx, contents: 42)? }\n", .code = "check.type-mismatch", .message = "type mismatch" },
+    };
+    for (cases) |case| {
+        var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer arena_state.deinit();
+        switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", case.text, .run)) {
+            .program => return error.TestUnexpectedResult,
+            .rejected => |r| {
+                try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
+                try testing.expectEqualStrings(case.code, r.diagnostics[0].code);
+                try testing.expectEqualStrings(case.message, r.diagnostics[0].message);
+            },
+        }
+    }
+}
+
+test "test expect supplies environment and stdin to the child" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const outcomes = try runScriptTests(arena,
+        \\test env_and_stdin { |ctx|
+        \\  let r = test.expect(ctx, r"""printf '%s\n' "$BPOZ_VALUE"; cat; printf '\n'""", status: 0, env: {BPOZ_VALUE: "hello"}, stdin: b"world")?
+        \\  assert r.stdout == "hello\nworld\n"
+        \\}
+        \\
+    , root, .fromSeconds(60));
+    try testing.expectEqual(@as(usize, 1), outcomes.len);
+    try testing.expect(outcomes[0] == .passed);
+}
+
+test "test script helpers bind named and positional arguments" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const outcomes = try runScriptTests(arena,
+        \\test named_script_args { |ctx|
+        \\  let a = test.run_script(ctx, r"""printf '%s\n' "$1"; :""", args: ["one"])?
+        \\  let b = test.run_xsh(ctx, r"""printf '%s\n' "$1"; :""", xsh_args: [], script_args: ["two"])?
+        \\  assert a.stdout == "one\n"
+        \\  assert b.stdout == "two\n"
+        \\}
+        \\test positional_expect { |ctx|
+        \\  let output = test.expect(ctx, r"printf '7\n'", 0, [], ["7"])?
+        \\  assert output.stdout == "7\n"
+        \\}
+        \\
+    , root, .fromSeconds(60));
+    try testing.expectEqual(@as(usize, 2), outcomes.len);
+    try testing.expect(outcomes[0] == .passed);
+    try testing.expect(outcomes[1] == .passed);
+}
+
+test "test script helper rejects unsupported xsh options by name" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "test t { |ctx| let r = test.run_xsh(ctx, \"\", xsh_args: [\"--check\"])? }\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
+            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+            try testing.expectEqualStrings("`test.run_xsh` with `xsh_args:` is not supported by zxsh yet", r.diagnostics[0].message);
+        },
+    }
+}
+
+test "test script helpers report invalid named arguments" {
+    const cases = [_]struct { text: []const u8, code: []const u8, message: []const u8, label: []const u8 }{
+        .{ .text = "test t { |ctx| test.expect(ctx, \"\", status: 0, stdin: \"x\")? }\n", .code = "check.type-mismatch", .message = "type mismatch", .label = "expected Bytes, found Str" },
+        .{ .text = "test t { |ctx| test.expect(ctx, \"\", status: 0, env: 1)? }\n", .code = "check.type-mismatch", .message = "type mismatch", .label = "expected Record, found Int" },
+        .{ .text = "test t { |ctx| test.run_script(ctx, \"\", bogus: 1)? }\n", .code = "check.named-arg", .message = "unknown named parameter `bogus`", .label = "unknown named parameter `bogus`" },
+        .{ .text = "test t { |ctx| let r = test.run_xsh(ctx, \"\", xsh_args: 1)? }\n", .code = "check.type-mismatch", .message = "type mismatch", .label = "expected List[Str], found Int" },
+    };
+    for (cases) |case| {
+        var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer arena_state.deinit();
+        switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", case.text, .run)) {
+            .program => return error.TestUnexpectedResult,
+            .rejected => |r| {
+                try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
+                try testing.expectEqualStrings(case.code, r.diagnostics[0].code);
+                try testing.expectEqualStrings(case.message, r.diagnostics[0].message);
+                try testing.expectEqualStrings(case.label, r.diagnostics[0].label);
+            },
+        }
+    }
+}
+
+test "test script environment fields report Rust runtime type errors" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const p = switch (try zxsh.prepare(arena, "t.xsh", "test invalid_env { |ctx| test.expect(ctx, \"\", status: 0, env: {BAD: 42})? }\n", .run)) {
+        .program => |program| program,
+        .rejected => return error.TestUnexpectedResult,
+    };
+    var out: std.Io.Writer.Allocating = .init(arena);
+    var err: std.Io.Writer.Allocating = .init(arena);
+    const outcome = try zxsh.eval.runTest(arena, .{
+        .gpa = testing.allocator,
+        .io = testing.io,
+        .out = &out.writer,
+        .err = &err.writer,
+        .executable = "zxsht",
+        .args = &.{},
+        .env = &empty_env,
+        .source = p.source,
+        .scripts = .{ .xsh_bin = "/bin/sh", .temp_root = root, .deadline = .none },
+    }, p.ir, 1, "invalid_env");
+    try testing.expect(outcome == .failed);
+    try testing.expect(std.mem.indexOf(u8, err.written(), "err[runtime.error]: test.expect env field `BAD` expected Str or Path, found Int\n") != null);
+    try testing.expect(std.mem.indexOf(u8, err.written(), "err: type-error: test.expect env field `BAD` expected Str or Path, found Int\n") != null);
+}
+
+test "verifier rejects malformed test helper instructions" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena,
+        \\test t { |ctx|
+        \\  let file_path = test.temp_path(ctx, name: "x")
+        \\  let result = test.expect(ctx, "", status: 0, stdin: b"")?
+        \\}
+        \\
+    );
+    var m = try Mutable.init(arena, p);
+    const temp = m.find(1, .test_temp);
+    m.code[temp].c = 3;
+    try expectRejected(arena, m.program(), "bad test temporary operation");
+    m.code[temp].c = 0;
+    const script = m.find(1, .test_script_io);
+    m.extra[m.code[script].b + 3] = ir.none;
+    try expectRejected(arena, m.program(), "test expectation lacks status");
 }
 
 test "nested invocation recording is optional and preserves arguments and stderr bytes" {

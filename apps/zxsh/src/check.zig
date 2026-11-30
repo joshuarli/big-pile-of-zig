@@ -154,6 +154,7 @@ pub const Builtin = enum {
     sqlite_rollback,
     test_skip,
     test_fail,
+    test_temp,
     /// `alias.f(...)`: a call to an imported module's exported callable.
     module_call,
     /// `alias.name`: an imported module's exported binding.
@@ -170,6 +171,7 @@ pub const Builtin = enum {
 /// null when omitted.
 pub const TestScript = struct {
     expect: bool,
+    xsh: bool,
     ctx: *const ast.Expr,
     source: *const ast.Expr,
     status: ?*const ast.Expr = null,
@@ -177,6 +179,13 @@ pub const TestScript = struct {
     stderr: ?*const ast.Expr = null,
     args: ?*const ast.Expr = null,
     name: ?*const ast.Expr = null,
+    env: ?*const ast.Expr = null,
+    stdin: ?*const ast.Expr = null,
+};
+
+pub const TestTemp = struct {
+    kind: enum { path, dir, file },
+    args: [3]?*const ast.Expr = @splat(null),
 };
 
 pub const EffectSet = std.EnumSet(ast.Effect);
@@ -262,6 +271,7 @@ pub const Facts = struct {
     /// type's sorted field order.
     constructs: std.AutoHashMapUnmanaged(u32, []const ArgSource) = .empty,
     test_scripts: std.AutoHashMapUnmanaged(u32, TestScript) = .empty,
+    test_temps: std.AutoHashMapUnmanaged(u32, TestTemp) = .empty,
     bindings: std.AutoHashMapUnmanaged(*const ast.Stmt, Ref) = .empty,
     binding_fields: std.AutoHashMapUnmanaged(*const ast.BindingField, BindingField) = .empty,
     func_index: std.AutoHashMapUnmanaged(*const ast.Func, u32) = .empty,
@@ -3577,6 +3587,9 @@ const Checker = struct {
         if (std.mem.eql(u8, module, "test") and (std.mem.eql(u8, m.name, "run_script") or std.mem.eql(u8, m.name, "run_xsh") or std.mem.eql(u8, m.name, "expect"))) {
             return self.testScriptType(e, m, propagated);
         }
+        if (std.mem.eql(u8, module, "test") and (std.mem.eql(u8, m.name, "temp_path") or std.mem.eql(u8, m.name, "temp_dir") or std.mem.eql(u8, m.name, "temp_file"))) {
+            return self.testTempType(e, m, propagated);
+        }
         if (m.named.len != 0 and isStandardModule(module)) {
             for (m.args) |arg| _ = try self.checkExpr(arg);
             for (m.named) |arg| _ = try self.checkExpr(arg.value);
@@ -3623,6 +3636,66 @@ const Checker = struct {
         return .poison;
     }
 
+    fn testTempType(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool) error{OutOfMemory}!Type {
+        var plan: TestTemp = .{ .kind = if (std.mem.eql(u8, m.name, "temp_path")) .path else if (std.mem.eql(u8, m.name, "temp_dir")) .dir else .file };
+        const names = [_][]const u8{ "ctx", "name", "contents" };
+        const count: usize = if (plan.kind == .file) 3 else 2;
+        const wants = [_]Type{ try self.testContext(), .str, .bytes };
+        var pi: usize = 0;
+        var ni: usize = 0;
+        var invalid = false;
+        while (pi < m.args.len or ni < m.named.len) {
+            if (ni == m.named.len or (pi < m.args.len and m.args[pi].span.start < m.named[ni].span.start)) {
+                const arg = m.args[pi];
+                const index = for (plan.args[0..count], 0..) |slot, i| {
+                    if (slot == null) break i;
+                } else {
+                    _ = try self.checkExpr(arg);
+                    if (!invalid) try self.err("check.arity", "too many positional arguments", arg.span, "too many positional arguments");
+                    invalid = true;
+                    pi += 1;
+                    continue;
+                };
+                plan.args[index] = arg;
+                try self.mismatch(arg.span, wants[index], try self.checkExpr(arg));
+                pi += 1;
+            } else {
+                const arg = m.named[ni];
+                const index = for (names[0..count], 0..) |name, i| {
+                    if (std.mem.eql(u8, arg.name, name)) break i;
+                } else {
+                    _ = try self.checkExpr(arg.value);
+                    const message = try self.diags.fmt("unknown named parameter `{s}`", .{arg.name});
+                    try self.err("check.named-arg", message, arg.span, message);
+                    invalid = true;
+                    ni += 1;
+                    continue;
+                };
+                if (plan.args[index] != null) {
+                    _ = try self.checkExpr(arg.value);
+                    const message = try self.diags.fmt("parameter `{s}` supplied more than once", .{arg.name});
+                    try self.err("check.named-arg", message, arg.span, message);
+                    invalid = true;
+                } else {
+                    plan.args[index] = arg.value;
+                    try self.mismatch(arg.span, wants[index], try self.checkExpr(arg.value));
+                }
+                ni += 1;
+            }
+        }
+        if (plan.args[0] == null and !invalid) {
+            const message = "missing required parameter `ctx`";
+            const at = if (m.args.len != 0) m.args[0].span.join(if (m.named.len != 0) m.named[m.named.len - 1].span else m.args[m.args.len - 1].span) else if (m.named.len != 0) m.named[0].span.join(m.named[m.named.len - 1].span) else e.span;
+            try self.err("check.named-arg", message, at, message);
+            return .poison;
+        }
+        if (invalid) return .poison;
+        if (plan.kind != .path and !propagated) return self.resultValue(e);
+        self.facts.builtins[e.id] = .test_temp;
+        try self.facts.test_temps.put(self.arena, e.id, plan);
+        return .path;
+    }
+
     /// The record `test.run_script` and `test.expect` return.
     pub fn scriptOutput(self: *Checker) error{OutOfMemory}!Type {
         return (try self.facts.table.record(self.arena, &.{
@@ -3642,49 +3715,82 @@ const Checker = struct {
     /// none of yet.
     fn testScriptType(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool) error{OutOfMemory}!Type {
         const expect = std.mem.eql(u8, m.name, "expect");
-        const max_positional: usize = if (std.mem.eql(u8, m.name, "run_script")) 3 else 2;
-        if (m.args.len < 2 or m.args.len > max_positional or (!expect and m.named.len != 0)) {
-            for (m.args) |arg| _ = try self.checkExpr(arg);
-            for (m.named) |arg| _ = try self.checkExpr(arg.value);
-            const what = try self.diags.fmt("`test.{s}` with these arguments", .{m.name});
-            try self.unsupported(e.span, what);
-            return .poison;
-        }
-        var plan: TestScript = .{ .expect = expect, .ctx = m.args[0], .source = m.args[1] };
-        try self.mismatch(m.args[0].span, try self.testContext(), try self.checkExpr(m.args[0]));
-        try self.mismatch(m.args[1].span, .str, try self.checkExpr(m.args[1]));
+        const xsh = std.mem.eql(u8, m.name, "run_xsh");
+        const names: []const []const u8 = if (expect)
+            &.{ "ctx", "source", "status", "stderr", "stdout", "args", "env", "stdin", "name" }
+        else if (xsh)
+            &.{ "ctx", "source", "xsh_args", "script_args", "env", "stdin", "name" }
+        else
+            &.{ "ctx", "source", "args", "env", "stdin", "name" };
+        var values: [9]?*const ast.Expr = @splat(null);
         const list_str = try self.facts.table.list(self.arena, .str);
-        if (m.args.len == 3) {
-            plan.args = m.args[2];
-            try self.checkScriptArgv(m.args[2], list_str, m.name);
-        }
-        for (m.named) |arg| {
-            const want: Type, const slot: *?*const ast.Expr = if (std.mem.eql(u8, arg.name, "status"))
-                .{ .int, &plan.status }
-            else if (std.mem.eql(u8, arg.name, "stdout"))
-                .{ list_str, &plan.stdout }
-            else if (std.mem.eql(u8, arg.name, "stderr"))
-                .{ list_str, &plan.stderr }
-            else if (std.mem.eql(u8, arg.name, "args"))
-                .{ list_str, &plan.args }
-            else if (std.mem.eql(u8, arg.name, "name"))
-                .{ .str, &plan.name }
-            else {
-                _ = try self.checkExpr(arg.value);
-                const what = try self.diags.fmt("`test.expect` with `{s}:`", .{arg.name});
-                try self.unsupported(arg.span, what);
-                continue;
-            };
-            slot.* = arg.value;
-            if (std.mem.eql(u8, arg.name, "args")) {
-                try self.checkScriptArgv(arg.value, want, m.name);
+        var pi: usize = 0;
+        var ni: usize = 0;
+        var invalid = false;
+        while (pi < m.args.len or ni < m.named.len) {
+            const positional = ni == m.named.len or (pi < m.args.len and m.args[pi].span.start < m.named[ni].span.start);
+            const arg = if (positional) m.args[pi] else m.named[ni].value;
+            const span = if (positional) arg.span else m.named[ni].span;
+            const index = if (positional) for (values[0..names.len], 0..) |slot, i| {
+                if (slot == null) break i;
+            } else names.len else for (names, 0..) |name, i| {
+                if (std.mem.eql(u8, name, m.named[ni].name)) break i;
+            } else names.len;
+            if (index == names.len) {
+                _ = try self.checkExpr(arg);
+                if (positional) {
+                    if (!invalid) try self.err("check.arity", "too many positional arguments", span, "too many positional arguments");
+                } else {
+                    const message = try self.diags.fmt("unknown named parameter `{s}`", .{m.named[ni].name});
+                    try self.err("check.named-arg", message, span, message);
+                }
+                invalid = true;
+            } else if (values[index] != null) {
+                _ = try self.checkExpr(arg);
+                const message = try self.diags.fmt("parameter `{s}` supplied more than once", .{names[index]});
+                try self.err("check.named-arg", message, span, message);
+                invalid = true;
             } else {
-                try self.checkArgAs(arg.value, want);
+                values[index] = arg;
+                const name = names[index];
+                if (std.mem.eql(u8, name, "env")) {
+                    const actual = try self.checkExpr(arg);
+                    if (actual != .poison and !self.facts.table.view().isRecord(actual)) {
+                        const label = try self.diags.fmt("expected Record, found {s}", .{try self.typeName(actual)});
+                        try self.err("check.type-mismatch", "type mismatch", span, label);
+                    }
+                } else if (std.mem.eql(u8, name, "args") or std.mem.eql(u8, name, "script_args")) {
+                    try self.checkScriptArgv(arg, list_str, m.name, span);
+                } else if (std.mem.eql(u8, name, "xsh_args")) {
+                    const before = self.diags.items.items.len;
+                    if (arg.kind == .list) try self.checkArgAs(arg, list_str) else try self.mismatch(span, list_str, try self.checkExpr(arg));
+                    if (self.diags.items.items.len == before and (arg.kind != .list or arg.kind.list.len != 0)) try self.unsupported(span, "`test.run_xsh` with `xsh_args:`");
+                } else if (std.mem.eql(u8, name, "stdout") or std.mem.eql(u8, name, "stderr")) {
+                    if (arg.kind == .list) try self.checkArgAs(arg, list_str) else try self.mismatch(span, list_str, try self.checkExpr(arg));
+                } else {
+                    const want: Type = if (std.mem.eql(u8, name, "ctx")) try self.testContext() else if (std.mem.eql(u8, name, "status")) .int else if (std.mem.eql(u8, name, "stdin")) .bytes else .str;
+                    try self.mismatch(span, want, try self.checkExpr(arg));
+                }
+            }
+            if (positional) pi += 1 else ni += 1;
+        }
+        if (invalid) return .poison;
+        for (names[0..if (expect) 3 else 2], 0..) |name, i| {
+            if (values[i] == null) {
+                const at = if (m.args.len != 0) m.args[0].span.join(if (m.named.len != 0) m.named[m.named.len - 1].span else m.args[m.args.len - 1].span) else if (m.named.len != 0) m.named[0].span.join(m.named[m.named.len - 1].span) else e.span;
+                const message = try self.diags.fmt("missing required parameter `{s}`", .{name});
+                try self.err("check.named-arg", message, at, message);
+                return .poison;
             }
         }
-        if (expect and plan.status == null) {
-            try self.unsupported(e.span, "`test.expect` without `status:`");
-            return .poison;
+        var plan: TestScript = .{ .expect = expect, .xsh = xsh, .ctx = values[0].?, .source = values[1].? };
+        if (expect) {
+            plan.status = values[2]; plan.stderr = values[3]; plan.stdout = values[4];
+            plan.args = values[5]; plan.env = values[6]; plan.stdin = values[7]; plan.name = values[8];
+        } else if (xsh) {
+            plan.args = values[3]; plan.env = values[4]; plan.stdin = values[5]; plan.name = values[6];
+        } else {
+            plan.args = values[2]; plan.env = values[3]; plan.stdin = values[4]; plan.name = values[5];
         }
         if (!propagated) return self.resultValue(e);
         self.facts.builtins[e.id] = .test_script;
@@ -3692,7 +3798,7 @@ const Checker = struct {
         return self.scriptOutput();
     }
 
-    fn checkScriptArgv(self: *Checker, arg: *const ast.Expr, want: Type, name: []const u8) error{OutOfMemory}!void {
+    fn checkScriptArgv(self: *Checker, arg: *const ast.Expr, want: Type, name: []const u8, span: Span) error{OutOfMemory}!void {
         const label = try self.diags.fmt("`test.{s}` with Path arguments", .{name});
         if (arg.kind == .list) {
             self.list_expected = want;
@@ -3702,7 +3808,7 @@ const Checker = struct {
         if (self.isList(actual) and self.itemOf(actual) == .path) {
             try self.unsupported(arg.span, label);
         } else {
-            try self.mismatch(arg.span, want, actual);
+            try self.mismatch(span, want, actual);
         }
     }
 
