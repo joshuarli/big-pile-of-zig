@@ -319,6 +319,8 @@ const Binding = struct {
     ref: Ref,
     ty: Type,
     mutable: bool,
+    proofs: []Narrowing = &.{},
+    driver_optional_comparison: bool = false,
     exported: bool = false,
 };
 
@@ -366,6 +368,7 @@ const max_const_steps = 100_000;
 
 const Narrowing = struct {
     ref: Ref,
+    path: []const []const u8 = &.{},
     ty: Type,
     /// The binding's declared type, restored when an assignment ends the
     /// fact.
@@ -427,6 +430,9 @@ const Checker = struct {
     /// added inside it when it ends.
     narrowings: std.ArrayList(Narrowing) = .empty,
     narrowing_marks: std.ArrayList(usize) = .empty,
+    driver_control_flow: bool = false,
+    driver_aliased_optional_field: bool = false,
+    checking_aliased_boolean_rhs: bool = false,
     /// The block whose constants are being prepared, at its entry.
     hoisting: []const *const ast.Stmt = &.{},
     ctx: Context = .{ .kind = .entry, .func = null, .ret = .unit },
@@ -512,6 +518,10 @@ const Checker = struct {
         try self.facts.global_names.append(self.arena, "args");
         for (order) |mi| try self.checkModule(modules[mi], mi, list_str);
         try self.checkEffects();
+        if (!self.diags.has() and self.driver_control_flow and self.driver_aliased_optional_field) {
+            const message = "indexed IR could not encode `full_ir_verification`: checked optional field receiver has no non-null branch proof";
+            try self.err("compact.indexed-build", message, .{ .start = 0, .end = 1 }, message);
+        }
         if (!self.diags.has()) try self.closeInstances();
     }
 
@@ -942,26 +952,105 @@ const Checker = struct {
         while (i > 0) {
             i -= 1;
             const n = self.narrowings.items[i];
-            if (std.meta.eql(n.ref, binding.ref)) return n.ty;
+            if (n.path.len == 0 and std.meta.eql(n.ref, binding.ref)) return n.ty;
         }
         return binding.ty;
     }
 
-    fn narrowedBy(self: *Checker, binding: Binding, facts: []const Narrowing) Type {
-        var i = facts.len;
-        while (i > 0) {
-            i -= 1;
-            if (std.meta.eql(facts[i].ref, binding.ref)) return facts[i].ty;
+    const Projection = struct { ref: Ref, path: []const []const u8, mutable: bool };
+
+    fn projection(self: *Checker, expr: *const ast.Expr) error{OutOfMemory}!?Projection {
+        var names: std.ArrayList([]const u8) = .empty;
+        var cursor = expr;
+        while (cursor.kind == .field) {
+            try names.append(self.arena, cursor.kind.field.name);
+            cursor = cursor.kind.field.target;
         }
-        return self.narrowed(binding);
+        if (cursor.kind != .name) return null;
+        const binding = self.lookup(cursor.kind.name) orelse return null;
+        if (binding.ref == .constant or binding.ref == .module) return null;
+        std.mem.reverse([]const u8, names.items);
+        return .{ .ref = binding.ref, .path = try names.toOwnedSlice(self.arena), .mutable = binding.mutable };
     }
 
-    /// The facts `cond` proves when it evaluates to `outcome`: `x != null`,
-    /// or `x == null` failing, narrows an optional `x`; `!`, `and` and `or`
-    /// combine them.
+    fn samePath(a: []const []const u8, b: []const []const u8) bool {
+        if (a.len != b.len) return false;
+        for (a, b) |x, y| if (!std.mem.eql(u8, x, y)) return false;
+        return true;
+    }
+
+    fn addNarrowing(self: *Checker, out: *std.ArrayList(Narrowing), fact: Narrowing) error{OutOfMemory}!void {
+        for (out.items) |*existing| {
+            if (std.meta.eql(existing.ref, fact.ref) and samePath(existing.path, fact.path)) {
+                existing.* = fact;
+                return;
+            }
+        }
+        try out.append(self.arena, fact);
+    }
+
+    fn driverComparisonAlias(self: *Checker, expr: *const ast.Expr) bool {
+        var current = expr;
+        while (true) {
+            current = switch (current.kind) {
+                .paren => |inner| inner,
+                .unary => |unary| if (unary.op == .not) unary.operand else return false,
+                .name => |name| return if (self.lookup(name)) |binding| binding.driver_optional_comparison else false,
+                else => return false,
+            };
+        }
+    }
+
+    fn driverComparisonProof(self: *Checker, expr: *const ast.Expr, proofs: []const Narrowing) error{OutOfMemory}!bool {
+        if (self.driverComparisonAlias(expr)) return true;
+        if (expr.kind != .binary or expr.kind.binary.op != .@"and") return false;
+        const rhs = expr.kind.binary.rhs;
+        if (rhs.kind != .binary or !rhs.kind.binary.op.isEquality()) return false;
+        for ([_]*const ast.Expr{ rhs.kind.binary.lhs, rhs.kind.binary.rhs }) |operand| {
+            if (operand.kind != .field) continue;
+            const place = (try self.projection(operand)) orelse continue;
+            for (proofs) |fact| {
+                if (std.meta.eql(fact.ref, place.ref) and samePath(fact.path, place.path) and self.facts.table.view().isOptional(fact.declared)) return true;
+            }
+        }
+        return false;
+    }
+
+    fn narrowedProjection(self: *Checker, expr: *const ast.Expr, declared: Type) error{OutOfMemory}!Type {
+        const place = (try self.projection(expr)) orelse return declared;
+        var i = self.narrowings.items.len;
+        while (i > 0) {
+            i -= 1;
+            const fact = self.narrowings.items[i];
+            if (std.meta.eql(fact.ref, place.ref) and samePath(fact.path, place.path)) {
+                if (self.ctx.kind == .entry and self.checking_aliased_boolean_rhs and fact.ty != declared and self.facts.table.view().isOptional(declared)) self.driver_aliased_optional_field = true;
+                return fact.ty;
+            }
+        }
+        return declared;
+    }
+
+    fn projectionDeclared(self: *Checker, expr: *const ast.Expr) Type {
+        return switch (expr.kind) {
+            .name => |name| if (self.lookup(name)) |binding| binding.ty else .poison,
+            .field => |field| blk: {
+                const parent = self.facts.types[field.target.id];
+                const view = self.facts.table.view();
+                if (!view.isRecord(parent)) break :blk .poison;
+                const index = view.field(parent, field.name) orelse break :blk .poison;
+                break :blk view.desc(parent).record[index].ty;
+            },
+            else => .poison,
+        };
+    }
+
     fn factsOf(self: *Checker, cond: *const ast.Expr, outcome: bool, out: *std.ArrayList(Narrowing)) error{OutOfMemory}!void {
         switch (cond.kind) {
             .paren => |inner| try self.factsOf(inner, outcome, out),
+            .name => |name| if (outcome) {
+                const binding = self.lookup(name) orelse return;
+                for (binding.proofs) |fact| if (fact.ty != fact.declared) try self.addNarrowing(out, fact);
+            },
             .unary => |u| if (u.op == .not) try self.factsOf(u.operand, !outcome, out),
             .binary => |b| switch (b.op) {
                 .@"and" => if (outcome) {
@@ -976,45 +1065,38 @@ const Checker = struct {
                     const proves_present = (b.op == .ne) == outcome;
                     if (!proves_present) return;
                     const tested = if (b.rhs.kind == .null) b.lhs else if (b.lhs.kind == .null) b.rhs else return;
-                    const name = switch (tested.kind) {
-                        .name => |n| n,
-                        else => return,
-                    };
-                    const binding = self.lookup(name) orelse return;
-                    if (binding.ref == .constant) return;
-                    const current = self.narrowedBy(binding, out.items);
+                    const place = (try self.projection(tested)) orelse return;
+                    const current = self.facts.types[tested.id];
                     const view = self.facts.table.view();
                     if (!view.isOptional(current)) return;
-                    try out.append(self.arena, .{ .ref = binding.ref, .ty = view.present(current), .declared = binding.ty, .mutable = binding.mutable });
+                    try self.addNarrowing(out, .{ .ref = place.ref, .path = place.path, .ty = view.present(current), .declared = self.projectionDeclared(tested), .mutable = place.mutable });
                 },
                 else => {},
             },
             .is_type => |x| {
-                const name = switch (x.value.kind) {
-                    .name => |n| n,
-                    else => return,
-                };
-                const binding = self.lookup(name) orelse return;
-                if (binding.ref == .constant) return;
-                const current = self.narrowedBy(binding, out.items);
+                const place = (try self.projection(x.value)) orelse return;
+                const current = self.facts.types[x.value.id];
                 const view = self.facts.table.view();
-                if (!view.isUnion(current)) return;
+                if (!view.isUnion(current) and current != .any) return;
                 const tested = scalarNamed(x.ty) orelse return;
-                if (!view.within(tested, current)) return;
+                if (current != .any and !view.within(tested, current)) return;
                 const narrowed_to = if (outcome) tested else blk: {
+                    if (current == .any) return;
                     var rest: std.ArrayList(Type) = .empty;
                     for (view.desc(current).@"union") |m| if (m != tested) try rest.append(self.arena, m);
                     if (rest.items.len == 1) break :blk rest.items[0];
                     break :blk try self.facts.table.@"union"(self.arena, rest.items);
                 };
-                try out.append(self.arena, .{ .ref = binding.ref, .ty = narrowed_to, .declared = binding.ty, .mutable = binding.mutable });
+                try self.addNarrowing(out, .{ .ref = place.ref, .path = place.path, .ty = narrowed_to, .declared = self.projectionDeclared(x.value), .mutable = place.mutable });
             },
             else => {},
         }
     }
 
     fn assume(self: *Checker, cond: *const ast.Expr, outcome: bool) error{OutOfMemory}!void {
-        try self.factsOf(cond, outcome, &self.narrowings);
+        var facts: std.ArrayList(Narrowing) = .empty;
+        try self.factsOf(cond, outcome, &facts);
+        try self.narrowings.appendSlice(self.arena, facts.items);
     }
 
     /// An assignment to `ref` ends every fact about it, in every scope.
@@ -1022,6 +1104,73 @@ const Checker = struct {
         for (self.narrowings.items) |*n| {
             if (std.meta.eql(n.ref, ref)) n.ty = n.declared;
         }
+        for (self.scopes.items) |*scope| for (scope.items) |*binding| {
+            for (binding.proofs) |*fact| if (std.meta.eql(fact.ref, ref)) {
+                fact.ty = fact.declared;
+            };
+        };
+    }
+
+    fn overlaps(a: []const []const u8, b: []const []const u8) bool {
+        for (a[0..@min(a.len, b.len)], b[0..@min(a.len, b.len)]) |x, y| {
+            if (!std.mem.eql(u8, x, y)) return false;
+        }
+        return true;
+    }
+
+    fn invalidateProjection(self: *Checker, place: Projection) void {
+        for (self.narrowings.items) |*fact| {
+            if (std.meta.eql(fact.ref, place.ref) and overlaps(fact.path, place.path)) fact.ty = fact.declared;
+        }
+        for (self.scopes.items) |*scope| for (scope.items) |*binding| {
+            for (binding.proofs) |*fact| if (std.meta.eql(fact.ref, place.ref) and overlaps(fact.path, place.path)) {
+                fact.ty = fact.declared;
+            };
+        };
+    }
+
+    const SavedProof = struct { slot: *Type, value: Type };
+    const ProofState = struct {
+        narrowings: []Type,
+        aliases: []const SavedProof,
+    };
+
+    fn saveProofState(self: *Checker) error{OutOfMemory}!ProofState {
+        const narrowings = try self.arena.alloc(Type, self.narrowings.items.len);
+        for (self.narrowings.items, narrowings) |fact, *ty| ty.* = fact.ty;
+        var aliases: std.ArrayList(SavedProof) = .empty;
+        for (self.scopes.items) |scope| for (scope.items) |binding| {
+            for (binding.proofs) |*fact| try aliases.append(self.arena, .{ .slot = &fact.ty, .value = fact.ty });
+        };
+        return .{ .narrowings = narrowings, .aliases = try aliases.toOwnedSlice(self.arena) };
+    }
+
+    fn restoreProofState(self: *Checker, state: ProofState) void {
+        for (state.narrowings, self.narrowings.items[0..state.narrowings.len]) |ty, *fact| fact.ty = ty;
+        for (state.aliases) |alias| alias.slot.* = alias.value;
+    }
+
+    fn commonAssertionFacts(self: *Checker, left: *const ast.Block, right: *const ast.Block) error{OutOfMemory}!void {
+        if (left.stmts.len == 0 or right.stmts.len == 0) return;
+        const a = left.stmts[left.stmts.len - 1];
+        const b = right.stmts[right.stmts.len - 1];
+        if (a.kind != .assert or b.kind != .assert) return;
+        const a_cond = a.kind.assert.cond;
+        const b_cond = b.kind.assert.cond;
+        if (a_cond.kind != .name or b_cond.kind != .name) return;
+        const a_binding = self.lookup(a_cond.kind.name) orelse return;
+        const b_binding = self.lookup(b_cond.kind.name) orelse return;
+        if (!std.meta.eql(a_binding.ref, self.facts.refs[a_cond.id]) or !std.meta.eql(b_binding.ref, self.facts.refs[b_cond.id])) return;
+        var left_facts: std.ArrayList(Narrowing) = .empty;
+        var right_facts: std.ArrayList(Narrowing) = .empty;
+        try self.factsOf(a_cond, true, &left_facts);
+        try self.factsOf(b_cond, true, &right_facts);
+        for (left_facts.items) |fact| for (right_facts.items) |other| {
+            if (fact.ty == other.ty and std.meta.eql(fact.ref, other.ref) and samePath(fact.path, other.path)) {
+                try self.narrowings.append(self.arena, fact);
+                break;
+            }
+        };
     }
 
     /// A proc call may assign any captured `var`, so it ends the facts
@@ -1030,6 +1179,11 @@ const Checker = struct {
         for (self.narrowings.items) |*n| {
             if (n.mutable and n.ref == .global) n.ty = n.declared;
         }
+        for (self.scopes.items) |*scope| for (scope.items) |*binding| {
+            for (binding.proofs) |*fact| if (fact.mutable and fact.ref == .global) {
+                fact.ty = fact.declared;
+            };
+        };
     }
 
     /// A loop body runs again, so the facts it could end do not hold at its
@@ -1042,6 +1196,11 @@ const Checker = struct {
             for (self.narrowings.items) |*n| {
                 if (n.mutable) n.ty = n.declared;
             }
+            for (self.scopes.items) |*scope| for (scope.items) |*binding| {
+                for (binding.proofs) |*fact| if (fact.mutable) {
+                    fact.ty = fact.declared;
+                };
+            };
         }
     }
 
@@ -1072,7 +1231,7 @@ const Checker = struct {
         const exprs: []const ?*const ast.Expr = switch (stmt.kind) {
             .expr => |e| &.{e},
             .let => |l| &.{l.value},
-            .assign => |a| &.{a.value},
+            .assign => |a| &.{ a.target, a.value },
             .@"if" => |i| &.{i.cond},
             .@"while" => |w| &.{w.cond},
             .@"for" => |f| &.{f.iterable},
@@ -1420,16 +1579,25 @@ const Checker = struct {
         const info = &self.facts.funcs[index];
         const saved_ctx = self.ctx;
         const saved_scopes = self.scopes;
+        const saved_narrowings = self.narrowings;
+        const saved_narrowing_marks = self.narrowing_marks;
         defer {
             self.ctx = saved_ctx;
             self.scopes = saved_scopes;
+            self.narrowings = saved_narrowings;
+            self.narrowing_marks = saved_narrowing_marks;
         }
         if (info.signature == .pending) info.signature = .active;
         self.ctx = .{ .kind = if (func.kind == .pure) .pure else .proc, .func = index, .ret = info.ret, .in_test = func.kind == .@"test", .inferred_ret = func.ret == null and func.kind != .@"test" and info.ret == .unit, .inferred_pure = func.ret == null and func.kind == .pure };
         // A body sees the globals declared before it, then its parameters.
         self.scopes = .empty;
+        self.narrowings = .empty;
+        self.narrowing_marks = .empty;
         try self.pushScope();
         try self.scopes.items[0].appendSlice(self.arena, saved_scopes.items[0].items);
+        for (self.scopes.items[0].items) |*binding| {
+            binding.proofs = &.{};
+        }
         try self.pushScope();
         for (func.params, info.params) |param, ty| {
             if (param.rest and (!self.isList(ty) or param.default != null)) try self.unsupported(param.span, "this rest parameter");
@@ -1659,6 +1827,30 @@ const Checker = struct {
     }
 
     fn checkStmt(self: *Checker, stmt: *const ast.Stmt) error{OutOfMemory}!void {
+        switch (stmt.kind) {
+            .@"if", .@"while", .@"for", .guard, .assert => self.driver_control_flow = true,
+            else => {},
+        }
+        if (self.ctx.kind == .entry) switch (stmt.kind) {
+            .@"if" => |i| {
+                self.driver_control_flow = true;
+                if (self.driverComparisonAlias(i.cond)) self.driver_aliased_optional_field = true;
+            },
+            .@"while" => |w| {
+                self.driver_control_flow = true;
+                if (self.driverComparisonAlias(w.cond)) self.driver_aliased_optional_field = true;
+            },
+            .guard => |g| {
+                self.driver_control_flow = true;
+                if (self.driverComparisonAlias(g.cond)) self.driver_aliased_optional_field = true;
+            },
+            .assert => |a| {
+                self.driver_control_flow = true;
+                if (self.driverComparisonAlias(a.cond)) self.driver_aliased_optional_field = true;
+            },
+            .@"for" => self.driver_control_flow = true,
+            else => {},
+        };
         try self.checkStmtInner(stmt);
         _ = try self.refuseDepth(stmt.span);
     }
@@ -1708,8 +1900,19 @@ const Checker = struct {
                 if (ty == .unit) try self.unsupported(l.value.span, "a Unit value used as data");
                 if (ty == .null) try self.unsupported(l.value.span, "a binding whose only value is `null`");
                 if (l.name) |name| {
+                    var proofs: std.ArrayList(Narrowing) = .empty;
+                    var driver_comparison = false;
+                    if (!l.mutable and ty == .bool) {
+                        try self.factsOf(l.value, true, &proofs);
+                        driver_comparison = self.ctx.kind == .entry and try self.driverComparisonProof(l.value, proofs.items);
+                    }
                     const ref = try self.declare(name, ty, l.mutable, stmt.span);
                     try self.facts.bindings.put(self.arena, stmt, ref);
+                    if (!l.mutable and ty == .bool) {
+                        const scope = &self.scopes.items[self.scopes.items.len - 1];
+                        scope.items[scope.items.len - 1].proofs = try proofs.toOwnedSlice(self.arena);
+                        scope.items[scope.items.len - 1].driver_optional_comparison = driver_comparison;
+                    }
                     if (l.exported) {
                         const scope = &self.scopes.items[self.scopes.items.len - 1];
                         scope.items[scope.items.len - 1].exported = true;
@@ -1717,6 +1920,10 @@ const Checker = struct {
                 }
             },
             .assign => |a| {
+                if (a.target) |target| {
+                    try self.checkPlaceAssignment(stmt, a.name, a.name_span, target, a.op, a.value);
+                    return;
+                }
                 if (a.value.kind == .list) {
                     if (self.lookup(a.name)) |target| self.list_expected = target.ty;
                 }
@@ -1774,7 +1981,11 @@ const Checker = struct {
             .command => |cmd| try self.checkCommand(stmt, cmd),
             .@"if" => |i| {
                 try self.condition(i.cond, "check.if-condition");
+                const before = try self.saveProofState();
                 try self.checkBlockAssuming(i.then, i.cond, true);
+                const then_leaves = diverges(i.then);
+                if (then_leaves) self.restoreProofState(before);
+                const after_then = try self.saveProofState();
                 if (i.otherwise) |otherwise| {
                     try self.pushScope();
                     defer self.popScope();
@@ -1784,15 +1995,17 @@ const Checker = struct {
                         .@"if" => |nested| try self.checkStmt(nested),
                     }
                 }
-                // Only the branch that does not leave reaches what follows,
-                // with that branch's facts.
-                const then_leaves = diverges(i.then);
                 const else_leaves = if (i.otherwise) |o| switch (o) {
                     .block => |b| diverges(b),
                     .@"if" => |nested| alwaysReturns(nested),
                 } else false;
+                if (else_leaves) self.restoreProofState(after_then);
                 if (then_leaves and !else_leaves) try self.assume(i.cond, false);
                 if (else_leaves and !then_leaves) try self.assume(i.cond, true);
+                if (!then_leaves and !else_leaves) if (i.otherwise) |otherwise| switch (otherwise) {
+                    .block => |block| try self.commonAssertionFacts(i.then, block),
+                    .@"if" => {},
+                };
             },
             .@"while" => |w| {
                 self.invalidateForLoop(w.body);
@@ -1901,8 +2114,10 @@ const Checker = struct {
             },
             .guard => |g| {
                 try self.condition(g.cond, "check.if-condition");
+                const before = try self.saveProofState();
                 try self.checkBlockAssuming(g.otherwise, g.cond, false);
                 if (!diverges(g.otherwise)) try self.unsupported(g.otherwise.span, "a `guard` whose `else` can fall through");
+                if (diverges(g.otherwise)) self.restoreProofState(before);
                 try self.assume(g.cond, true);
             },
             .func => |f| try self.err(
@@ -2404,8 +2619,107 @@ const Checker = struct {
 
     // Expressions ------------------------------------------------------------
 
-    /// Checks an expression in a position that needs no grouping, where
-    /// parentheses around it are always redundant.
+    fn checkPlaceType(self: *Checker, target: *const ast.Expr, root_type: Type, span: Span) error{OutOfMemory}!Type {
+        var path: std.ArrayList(*const ast.Expr) = .empty;
+        var root = target;
+        while (root.kind != .name) {
+            try path.append(self.arena, root);
+            root = switch (root.kind) {
+                .field => |field| field.target,
+                .index => |index| index.target,
+                else => unreachable,
+            };
+        }
+        _ = try self.checkExpr(root);
+        var current = root_type;
+        self.facts.types[root.id] = root_type;
+        if (current == .poison) {
+            try self.unsupported(target.span, "assignment whose target type could not be checked");
+            return .poison;
+        }
+        var remaining = path.items.len;
+        while (remaining > 0) {
+            remaining -= 1;
+            const part = path.items[remaining];
+            current = switch (part.kind) {
+                .field => |field| blk: {
+                    const view = self.facts.table.view();
+                    if (!view.isRecord(current)) {
+                        if (self.facts.table.isOpen(current)) {
+                            try self.unsupported(part.span, "assignment through this field receiver");
+                        } else {
+                            const message = "field assignment requires a record value";
+                            try self.err("check.assign-target", message, span, message);
+                        }
+                        return .poison;
+                    }
+                    const index = view.field(current, field.name) orelse {
+                        const message = try self.diags.fmt("unknown record field `{s}`", .{field.name});
+                        try self.err("check.unknown-field", message, span, message);
+                        return .poison;
+                    };
+                    break :blk view.desc(current).record[index].ty;
+                },
+                .index => |index| blk: {
+                    if (!self.isList(current)) {
+                        if (self.facts.table.isOpen(current) or self.facts.table.desc(current) == .map) {
+                            try self.unsupported(part.span, "assignment through this indexed receiver");
+                        } else {
+                            const message = "indexed assignment requires List or Map values";
+                            try self.err("check.assign-target", message, span, message);
+                        }
+                        return .poison;
+                    }
+                    try self.mismatch(index.index.span, .int, try self.checkExpr(index.index));
+                    break :blk self.itemOf(current);
+                },
+                else => unreachable,
+            };
+            self.facts.types[part.id] = current;
+        }
+        return current;
+    }
+
+    fn checkPlaceAssignment(self: *Checker, stmt: *const ast.Stmt, name: []const u8, name_span: Span, target: *const ast.Expr, op: ast.AssignOp, value: *const ast.Expr) error{OutOfMemory}!void {
+        var assignment_span = stmt.span;
+        var end = assignment_span.end;
+        while (end < self.source.text.len and (self.source.text[end] == ' ' or self.source.text[end] == '\t')) : (end += 1) {}
+        if (end < self.source.text.len and self.source.text[end] == ';') assignment_span.end = end + 1;
+        const binding = self.lookup(name) orelse {
+            const message = try self.diags.fmt("unresolved name `{s}`", .{name});
+            return self.err("check.unresolved-name", message, name_span, "unresolved name");
+        };
+        if (!binding.mutable) {
+            const message = try self.diags.fmt("cannot assign to `{s}`: it is not a `var`; declare with `var` to allow reassignment", .{name});
+            return self.err("check.assign-let", message, assignment_span, message);
+        }
+        if (self.ctx.kind == .pure and binding.ref == .global) return self.unsupported(stmt.span, "assignment to a module binding from a pure function");
+        const target_ty = try self.checkPlaceType(target, try self.solver.substitute(binding.ty, &.{}, &.{}), assignment_span);
+        if (target_ty == .poison) return;
+        if (value.kind == .list) self.list_expected = target_ty;
+        const value_ty = if (op == .set and value.kind == .record and self.facts.table.view().isRecord(target_ty)) blk: {
+            try self.checkArgAs(value, target_ty);
+            break :blk self.facts.types[value.id];
+        } else try self.checkExpr(value);
+        if (target_ty == .poison or value_ty == .poison) return;
+        if (self.facts.table.isOpen(target_ty) or self.facts.table.isOpen(value_ty)) return self.unsupported(stmt.span, "a var store involving an inferred type");
+        if (target_ty == .float and op == .rem) return self.err("check.operator-type", "`%=` is not defined for Float", assignment_span, "compound assignment requires Int or Float operands");
+        if (target_ty == .duration and op != .set) {
+            const expected: Type = switch (op) {
+                .add, .sub => .duration,
+                .mul, .div => .int,
+                else => return self.unsupported(stmt.span, "this Duration compound assignment"),
+            };
+            try self.mismatch(value.span, expected, value_ty);
+        } else {
+            if (op != .set and !(target_ty == .int or target_ty == .uint or target_ty == .float or (op == .add and (target_ty == .str or self.isList(target_ty))))) return self.unsupported(stmt.span, "this compound assignment");
+            if (target_ty == .uint and (value_ty == .int or value_ty == .uint)) {} else if (!self.facts.table.view().recordUintConvertible(value_ty, target_ty)) try self.mismatch(value.span, target_ty, value_ty);
+        }
+        if (try self.projection(target)) |place| self.invalidateProjection(place) else self.invalidate(binding.ref);
+        try self.capture(binding.ref);
+        try self.facts.bindings.put(self.arena, stmt, binding.ref);
+    }
+
     fn checkExpr(self: *Checker, e: *const ast.Expr) error{OutOfMemory}!Type {
         try self.redundantParens(e, .none);
         return self.checkOperand(e);
@@ -2546,6 +2860,7 @@ const Checker = struct {
             },
             .paren => |inner| return self.checkExpr(inner),
             .unary => |u| {
+                if (u.op == .not) self.driver_control_flow = true;
                 try self.redundantParens(u.operand, .unary);
                 const ty = try self.checkOperand(u.operand);
                 if (u.op == .neg and self.facts.table.isOpen(ty)) {
@@ -2651,7 +2966,7 @@ const Checker = struct {
                 }
                 const view = self.facts.table.view();
                 if (view.isRecord(target)) {
-                    if (view.field(target, f.name)) |index| return view.desc(target).record[index].ty;
+                    if (view.field(target, f.name)) |index| return self.narrowedProjection(e, view.desc(target).record[index].ty);
                     if (target == try self.testContext()) {
                         try self.unsupported(e.span, "this TestContext field");
                         return .poison;
@@ -2700,6 +3015,7 @@ const Checker = struct {
             },
             .block => |b| return self.blockValue(b),
             .if_expr => |i| {
+                self.driver_control_flow = true;
                 try self.condition(i.cond, "check.if-condition");
                 const then = try self.blockValueAssuming(i.then, i.cond, true);
                 const otherwise = try self.blockValueAssuming(i.otherwise, i.cond, false);
@@ -3446,6 +3762,7 @@ const Checker = struct {
     }
 
     fn ifValue(self: *Checker, stmt: *const ast.Stmt) error{OutOfMemory}!Type {
+        self.driver_control_flow = true;
         const i = stmt.kind.@"if";
         try self.condition(i.cond, "check.if-condition");
         const then = try self.blockValueAssuming(i.then, i.cond, true);
@@ -3499,6 +3816,14 @@ const Checker = struct {
         var rhs = rhs: {
             try self.pushScope();
             defer self.popScope();
+            const saved_aliased_boolean_rhs = self.checking_aliased_boolean_rhs;
+            defer self.checking_aliased_boolean_rhs = saved_aliased_boolean_rhs;
+            const equality_rhs = b.rhs.kind == .binary and b.rhs.kind.binary.op.isEquality() and b.rhs.kind.binary.lhs.kind != .call and b.rhs.kind.binary.rhs.kind != .call;
+            if (b.op == .@"and" and b.lhs.kind == .name and !equality_rhs) {
+                if (self.lookup(b.lhs.kind.name)) |binding| {
+                    if (binding.proofs.len != 0) self.checking_aliased_boolean_rhs = true;
+                }
+            }
             if (b.op == .@"and") try self.assume(b.lhs, true);
             if (b.op == .@"or") try self.assume(b.lhs, false);
             if (b.op == .fallback and b.rhs.kind == .list) {

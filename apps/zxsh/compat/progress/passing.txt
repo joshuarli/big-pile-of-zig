@@ -56,11 +56,15 @@ tests/xsh/operand-order-scalars.xsh::test_operand_order_int_byte_at_uses_index_a
 tests/xsh/operand-order-scalars.xsh::test_operand_order_int_list_index_evaluates_index
 tests/xsh/operand-order-scalars.xsh::test_operand_order_path_from_evaluates_its_value_once
 tests/xsh/operand-order-simple-statements.xsh::test_assert_statement_orders_and_selects_its_message
+tests/xsh/operand-order-simple-statements.xsh::test_path_assignment_evaluates_the_index_before_the_value
 tests/xsh/operand-order-simple-statements.xsh::test_print_statement_evaluates_arguments_left_to_right_once
 tests/xsh/operand-order-simple-statements.xsh::test_run_statement_evaluates_arguments_left_to_right_once
+tests/xsh/operand-order-simple-statements.xsh::test_simple_statement_expression_payloads_evaluate_once
 tests/xsh/optional-access-diagnostics.xsh::test_optional_index_diagnostic_keeps_its_recovery
 tests/xsh/statement-route-oracles.xsh::test_stmt_assert
 tests/xsh/statement-route-oracles.xsh::test_stmt_assign_bool
+tests/xsh/statement-route-oracles.xsh::test_stmt_assign_field
+tests/xsh/statement-route-oracles.xsh::test_stmt_assign_field_int
 tests/xsh/statement-route-oracles.xsh::test_stmt_assign_int
 tests/xsh/statement-route-oracles.xsh::test_stmt_break
 tests/xsh/statement-route-oracles.xsh::test_stmt_continue

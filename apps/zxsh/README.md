@@ -56,8 +56,8 @@ its static type, and `null` is a value of its own; an optional is not a
 wrapper. The program (IR, source, string pool) lives as long as the script. Runtime
 strings and lists are reference-counted on the host allocator and released
 when the last slot holding them is overwritten, when their frame returns,
-and when the run ends, however it ends. A list is copied only when it is
-changed while something else holds it, so a list held once grows in place.
+and when the run ends, however it ends. List append copies a shared list;
+field and index assignments produce updated values and preserve aliases.
 On `list-append-scaling.xsh` at the target, allocation traffic is about 207
 bytes per appended item (26,844, 217,551 and 1,700,783 bytes for 128, 1,024
 and 8,192 items) and nothing is live at the end.
@@ -98,6 +98,9 @@ and 8,192 items) and nothing is live at the end.
   optional message), `exit`, and top-level `pure` and `proc` declarations
   with an optional return type. `proc` parameters need types. `pure`
   parameters can omit them where the inference rules below apply.
+  Assignment targets may be record fields and list indexes rooted in a
+  `var`, including nested paths. Assignment indexes must be nonnegative and
+  in range. Map element assignment is not supported.
 - Expressions: `Int`, `Bool`, `Str` and `b"..."` `Bytes` literals with the
   standard escapes, `\xHH` and `\u{...}`; `in` and `not in` on strings,
   lists and maps;
@@ -152,6 +155,9 @@ and 8,192 items) and nothing is live at the end.
   `guard` and `assert`, and after an `if` whose other branch leaves.
   Assigning a binding ends its facts; calling a proc ends facts about
   global `var`s, and a loop ends the facts its body could end.
+  The pinned XSH can reject a top-level aliased optional-field proof used
+  in `and` in a script with control flow. zxsh reports its
+  `compact.indexed-build` diagnostic for the matching cases.
 - Results: user callables can return `Result[T]`, construct success with
   `Ok` in a Result-returning body, and return a message failure
   with `fail`. A statement-position

@@ -158,6 +158,8 @@ pub const Op = enum(u8) {
     /// `list[index]`: a = dst (item), b = list, c = index (Int). A negative
     /// index counts from the end; one outside the list fails.
     list_index,
+    list_place_get,
+    list_set,
     /// a = dst (list), b = extra index (count, item slots)
     list_new,
     list_tail,
@@ -168,6 +170,7 @@ pub const Op = enum(u8) {
     record_new,
     /// a = dst (field type), b = record, c = field position
     field_get,
+    field_set,
     /// a = dst, b = lhs, c = rhs; one list type
     list_concat,
     /// a = list slot, read and written; b = list of the same type, whose

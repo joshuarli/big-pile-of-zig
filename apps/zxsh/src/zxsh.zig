@@ -63,7 +63,12 @@ pub fn prepareLoaded(arena: std.mem.Allocator, loaded: loader.Loaded, purpose: P
         next_id = program.expr_count;
         module.* = .{ .program = program, .file = file, .entry = i == 0 };
     }
-    if (diags.has()) return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered() } };
+    if (diags.has()) {
+        for (modules) |module| for (module.program.place_assignments) |span| {
+            try diags.add(.{ .code = "zxsh.unsupported", .message = "assignment whose target type could not be checked is not supported by zxsh yet", .span = span, .label = "unsupported" });
+        };
+        return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered() } };
+    }
     if (purpose == .tests) {
         for (modules[0].program.stmts) |stmt| {
             if (testTopLevelAllowed(stmt)) continue;

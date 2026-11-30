@@ -580,6 +580,14 @@ const Lowerer = struct {
         return self.span(.{ .start = s.start, .end = end });
     }
 
+    fn spanAssignment(self: *Lowerer, s: Span) Error!u32 {
+        var end = s.end;
+        const text = self.source.text;
+        while (end < text.len and (text[end] == ' ' or text[end] == '\t')) : (end += 1) {}
+        if (end < text.len and (text[end] == ';' or text[end] == '\n')) return self.span(.{ .start = s.start, .end = end + 1 });
+        return self.span(s);
+    }
+
     fn string(self: *Lowerer, bytes: []const u8) Error!u32 {
         const index: u32 = @intCast(self.strings.items.len);
         try self.strings.append(self.arena, bytes);
@@ -690,6 +698,88 @@ const Lowerer = struct {
         }
     }
 
+    fn assignPlace(self: *Lowerer, statement: *const ast.Stmt, target: *const ast.Expr, op: ast.AssignOp, rhs: *const ast.Expr, ref: check.Ref) Error!void {
+        const Step = struct { expr: *const ast.Expr, selector: u32 = ir.none, parent: u32 = ir.none };
+        var steps: std.ArrayList(Step) = .empty;
+        var cursor = target;
+        while (cursor.kind != .name) {
+            try steps.append(self.arena, .{ .expr = cursor });
+            cursor = switch (cursor.kind) {
+                .field => |field| field.target,
+                .index => |index| index.target,
+                else => unreachable,
+            };
+        }
+        var remaining = steps.items.len;
+        while (remaining > 0) {
+            remaining -= 1;
+            const step = &steps.items[remaining];
+            if (step.expr.kind == .index) {
+                const selector = try self.expr(step.expr.kind.index.index);
+                step.selector = try self.temp(self.slots.items[selector]);
+                try self.emit(.{ .op = .copy, .a = step.selector, .b = selector });
+            }
+        }
+        var value = try self.expr(rhs);
+        var current = try self.read(ref, cursor.span);
+        remaining = steps.items.len;
+        while (remaining > 0) {
+            remaining -= 1;
+            const step = &steps.items[remaining];
+            step.parent = current;
+            if (remaining == 0 and op == .set) break;
+            const child = try self.temp(self.typeOf(step.expr));
+            switch (step.expr.kind) {
+                .field => |field| {
+                    const position = self.facts.table.view().field(self.slots.items[current], field.name).?;
+                    try self.emit(.{ .op = .field_get, .a = child, .b = current, .c = position });
+                },
+                .index => try self.emit(.{ .op = .list_place_get, .a = child, .b = current, .c = step.selector, .span = try self.spanAssignment(statement.span) }),
+                else => unreachable,
+            }
+            current = child;
+        }
+        const wanted = self.typeOf(target);
+        if (op == .set and self.slots.items[value] != wanted and self.facts.table.view().recordUintConvertible(self.slots.items[value], wanted)) {
+            const converted = try self.temp(wanted);
+            const message = try self.string("assignment violates UInt constraint in Record");
+            try self.emit(.{ .op = .require_uint_record, .a = converted, .b = value, .c = message, .span = try self.spanAssignment(statement.span) });
+            value = converted;
+        }
+        if (op != .set) {
+            const result = try self.temp(if (wanted == .uint) .int else wanted);
+            const operation: ir.Op = if (self.facts.table.view().isList(wanted)) .list_concat else if (wanted == .str) .concat else switch (op) {
+                .add => .add,
+                .sub => .sub,
+                .mul => .mul,
+                .div => .div,
+                .rem => .rem,
+                .set => unreachable,
+            };
+            try self.emit(.{ .op = operation, .a = result, .b = current, .c = value, .span = if (operation == .list_concat or operation == .concat) ir.none else try self.spanAssignment(statement.span) });
+            value = result;
+        }
+        if (wanted == .uint and self.slots.items[value] == .int) {
+            const converted = try self.temp(.uint);
+            try self.emit(.{ .op = .require_uint, .a = converted, .b = value, .c = 1, .span = try self.spanAssignment(statement.span) });
+            value = converted;
+        }
+        for (steps.items) |step| {
+            const parent_type = self.slots.items[step.parent];
+            const result = try self.temp(parent_type);
+            switch (step.expr.kind) {
+                .field => |field| {
+                    const position = self.facts.table.view().field(parent_type, field.name).?;
+                    try self.emit(.{ .op = .field_set, .a = result, .b = try self.list(&.{ step.parent, value }), .c = position });
+                },
+                .index => try self.emit(.{ .op = .list_set, .a = result, .b = try self.list(&.{ step.parent, step.selector, value }), .span = try self.spanAssignment(statement.span) }),
+                else => unreachable,
+            }
+            value = result;
+        }
+        try self.write(ref, value);
+    }
+
     fn patchTarget(self: *Lowerer, at: u32, target: u32) void {
         const inst = &self.body.items[at];
         switch (inst.op) {
@@ -754,6 +844,7 @@ const Lowerer = struct {
             },
             .assign => |a| {
                 const ref = self.facts.bindings.get(s).?;
+                if (a.target) |target| return self.assignPlace(s, target, a.op, a.value, ref);
                 const value = try self.expr(a.value);
                 const target_type = switch (ref) {
                     .local => |slot| self.slots.items[slot],
@@ -1142,6 +1233,11 @@ const Lowerer = struct {
                 const view = self.facts.table.view();
                 // A narrowed read of an optional or union binding.
                 const held = self.slots.items[slot];
+                if (held == .any and held != want) {
+                    const dst = try self.temp(want);
+                    try self.emit(.{ .op = .any_require, .a = dst, .b = slot, .span = try self.spanPair(e.span, e.span) });
+                    return dst;
+                }
                 if (held != want and ((view.isOptional(held) and !view.isOptional(want)) or view.isUnion(held))) {
                     const dst = try self.temp(want);
                     try self.emit(.{ .op = .unwrap, .a = dst, .b = slot, .span = try self.span(e.span) });
@@ -1241,8 +1337,16 @@ const Lowerer = struct {
                 if (self.facts.builtins[e.id] == .module_member) return self.read(self.facts.refs[e.id], e.span);
                 const target = try self.expr(f.target);
                 const index = self.facts.table.view().field(self.slots.items[target], f.name).?;
-                const dst = try self.temp(self.typeOf(e));
+                const field_type = self.facts.table.view().desc(self.slots.items[target]).record[index].ty;
+                const dst = try self.temp(field_type);
                 try self.emit(.{ .op = .field_get, .a = dst, .b = target, .c = index });
+                if (field_type != self.typeOf(e)) {
+                    const narrowed = try self.temp(self.typeOf(e));
+                    if (field_type == .any) {
+                        try self.emit(.{ .op = .any_require, .a = narrowed, .b = dst, .span = try self.spanPair(e.span, e.span) });
+                    } else try self.emit(.{ .op = .unwrap, .a = narrowed, .b = dst, .span = try self.span(e.span) });
+                    return narrowed;
+                }
                 return dst;
             },
             .list => |items| {

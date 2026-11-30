@@ -188,7 +188,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
     if (inst.span != ir.none and inst.span >= p.spans.len) return "span index out of bounds";
     const needs_span = switch (inst.op) {
         .require_uint_record => true,
-        .add, .sub, .mul, .div, .rem, .neg, .inc, .call, .run, .assert, .type_error, .require_uint, .require_uint_schema, .require_uint_list, .exit, .list_get, .load_global, .main_arity, .main_cast_str, .main_list_str, .list_get_try, .env_int, .list_index, .unwrap, .test_script, .path_interpolate, .path_read_text, .path_exists, .path_write, .path_mkdir => true,
+        .add, .sub, .mul, .div, .rem, .neg, .inc, .call, .run, .assert, .type_error, .require_uint, .require_uint_schema, .require_uint_list, .exit, .list_get, .load_global, .main_arity, .main_cast_str, .main_list_str, .list_get_try, .env_int, .list_index, .list_place_get, .list_set, .unwrap, .test_script, .path_interpolate, .path_read_text, .path_exists, .path_write, .path_mkdir => true,
         else => false,
     };
     if (needs_span and inst.span == ir.none) return "a fallible instruction has no span";
@@ -475,6 +475,13 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
         .list_get, .list_get_try, .list_index => {
             if (!s.list(inst.b) or !s.is(inst.a, s.item(inst.b)) or !s.is(inst.c, .int)) return "bad list_get";
         },
+        .list_place_get => {
+            if (!s.list(inst.b) or !s.is(inst.a, s.item(inst.b)) or !s.is(inst.c, .int)) return "bad list_place_get";
+        },
+        .list_set => {
+            const args = operands(p, inst.b) orelse return "bad list_set operands";
+            if (args.len != 3 or !s.list(args[0]) or !s.is(inst.a, s.typeOf(args[0]).?) or !s.is(args[1], .int) or !s.flows(args[2], s.item(args[0]))) return "bad list_set";
+        },
         .list_new => {
             if (!s.list(inst.a)) return "list_new into a non-list slot";
             const items = operands(p, inst.b) orelse return "list_new operands out of bounds";
@@ -519,6 +526,14 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
             if (!s.table().isRecord(t)) return "field_get on a non-record slot";
             const fields = s.table().desc(t).record;
             if (inst.c >= fields.len or !s.is(inst.a, fields[inst.c].ty)) return "bad field_get";
+        },
+        .field_set => {
+            const args = operands(p, inst.b) orelse return "bad field_set operands";
+            if (args.len != 2) return "bad field_set";
+            const t = s.typeOf(args[0]) orelse return "bad field_set";
+            if (!s.table().isRecord(t) or !s.is(inst.a, t)) return "bad field_set";
+            const fields = s.table().desc(t).record;
+            if (inst.c >= fields.len or !s.flows(args[1], fields[inst.c].ty)) return "bad field_set";
         },
         .list_concat => {
             if (!s.list(inst.a) or !s.is(inst.b, s.typeOf(inst.a).?) or !s.is(inst.c, s.typeOf(inst.a).?)) return "bad list_concat";
@@ -616,7 +631,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[8]u32) []const u32 {
             buffer[0] = inst.b;
             break :blk buffer[0..1];
         },
-        .add, .sub, .mul, .div, .rem, .concat, .eq, .ne, .lt, .le, .gt, .ge, .list_concat, .list_get_try, .map_get, .env_int, .list_index, .contains, .regex_matches, .str_byte_at, .str_starts_with => blk: {
+        .add, .sub, .mul, .div, .rem, .concat, .eq, .ne, .lt, .le, .gt, .ge, .list_concat, .list_get_try, .map_get, .env_int, .list_index, .list_place_get, .contains, .regex_matches, .str_byte_at, .str_starts_with => blk: {
             buffer[0] = inst.b;
             buffer[1] = inst.c;
             break :blk buffer[0..2];
@@ -635,7 +650,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[8]u32) []const u32 {
             buffer[1] = inst.b;
             break :blk buffer[0..2];
         },
-        .list_new, .map_new, .record_new, .path_interpolate => operands(p, inst.b).?,
+        .list_new, .list_set, .field_set, .map_new, .record_new, .path_interpolate => operands(p, inst.b).?,
         .test_script => blk: {
             var n: usize = 0;
             for (operands(p, inst.b).?) |arg| {
@@ -683,7 +698,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[8]u32) []const u32 {
 
 fn writes(inst: ir.Inst) ?u32 {
     return switch (inst.op) {
-        .require_uint_record => inst.a,
+        .require_uint_record, .list_set, .field_set, .list_place_get => inst.a,
         .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .result_ok, .result_fail, .result_unwrap, .result_value, .const_int, .const_float, .const_unsigned, .const_unit, .any_require, .bytes_from_text, .str_parse_int, .require_uint, .require_uint_schema, .require_uint_list, .const_str, .regex_matches, .str_replace, .str_byte_len, .str_count_lines, .str_lines, .str_byte_at, .str_starts_with, .str_trim, .const_bool, .copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .eq, .ne, .lt, .le, .gt, .ge, .display, .path_interpolate, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .list_len, .list_get, .inc, .list_get_try, .list_new, .map_new, .map_get, .list_tail, .main_cast_str, .main_list_str, .cli_value, .cli_present, .list_concat, .env_int, .list_index, .const_null, .is_null, .is_result_fail, .unwrap, .record_new, .field_get, .is_type, .contains, .test_script => inst.a,
         .call => if (inst.a == ir.none) null else inst.a,
         else => null,

@@ -1290,6 +1290,21 @@ const Machine = struct {
                     if (index < 0 or index >= len) return self.fail(.{ .list_index = .{ .span = inst.span } });
                     self.store(&s[inst.a], share(items[@intCast(index)]));
                 },
+                .list_place_get => {
+                    const items = s[inst.b].list.items.items;
+                    const index = s[inst.c].int;
+                    if (index < 0 or index >= items.len) return self.fail(.{ .list_index = .{ .span = inst.span } });
+                    self.store(&s[inst.a], share(items[@intCast(index)]));
+                },
+                .list_set => {
+                    const args = self.operands(inst.b);
+                    const items = s[args[0]].list.items.items;
+                    const index = s[args[1]].int;
+                    if (index < 0 or index >= items.len) return self.fail(.{ .list_index = .{ .span = inst.span } });
+                    const copy = try self.newList(&.{items}, 0);
+                    self.store(&copy.items.items[@intCast(index)], share(s[args[2]]));
+                    self.store(&s[inst.a], .{ .list = copy });
+                },
                 .record_new => {
                     const t = self.p.slot_types[f.slots.start + inst.a];
                     const fields: ir.types.View = .{ .descs = self.p.types };
@@ -1309,6 +1324,22 @@ const Machine = struct {
                         if (std.mem.eql(u8, field.name, name)) break i;
                     } else unreachable;
                     self.store(&s[inst.a], share(record.values[index]));
+                },
+                .field_set => {
+                    const args = self.operands(inst.b);
+                    const view: ir.types.View = .{ .descs = self.p.types };
+                    const static_type = self.p.slot_types[f.slots.start + args[0]];
+                    const name = view.desc(static_type).record[inst.c].name;
+                    const record = s[args[0]].record;
+                    const index = for (record.names, 0..) |field, i| {
+                        if (std.mem.eql(u8, field.name, name)) break i;
+                    } else unreachable;
+                    const copy = try self.heap.create(RecordObj);
+                    errdefer self.heap.destroy(copy);
+                    copy.* = .{ .refs = 1, .names = record.names, .values = try self.heap.alloc(Slot, record.values.len) };
+                    for (record.values, copy.values) |value, *dst| dst.* = share(value);
+                    self.store(&copy.values[index], share(s[args[1]]));
+                    self.store(&s[inst.a], .{ .record = copy });
                 },
                 .list_new => {
                     const items = self.operands(inst.b);

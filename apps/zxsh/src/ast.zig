@@ -271,7 +271,7 @@ pub const Stmt = struct {
             ty: ?*TypeExpr,
             value: *Expr,
         },
-        assign: struct { name: []const u8, name_span: Span, op: AssignOp, value: *Expr },
+        assign: struct { name: []const u8, name_span: Span, target: ?*Expr = null, op: AssignOp, value: *Expr },
         expr: *Expr,
         command: Command,
         @"if": struct { cond: *Expr, then: *Block, otherwise: ?Else },
@@ -295,4 +295,5 @@ pub const Stmt = struct {
 pub const Program = struct {
     stmts: []const *Stmt,
     expr_count: u32,
+    place_assignments: []const Span = &.{},
 };

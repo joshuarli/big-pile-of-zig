@@ -466,6 +466,73 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
     }
 }
 
+test "a place assignment retains its unchecked target refusal after a parse refusal" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const result = try zxsh.prepare(arena_state.allocator(), "t.xsh", "var a = {x: 1}\na.x = 2\nmatch 1 {}\n", .run);
+    switch (result) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |rejected| {
+            var found = false;
+            for (rejected.diagnostics) |d| {
+                if (std.mem.eql(u8, d.code, "zxsh.unsupported") and std.mem.indexOf(u8, d.message, "assignment whose target type could not be checked") != null) found = true;
+            }
+            try testing.expect(found);
+        },
+    }
+}
+
+test "map element assignment is refused as an indexed receiver" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const cases = [_][]const u8{
+        "proc f(m: Map[Str, Int]) [] { var x = m; x[\"x\"] = 2 }\n",
+        "type Row = {x: Int}\nproc f(m: Map[Str, Row]) [] { var x = m; x[\"x\"].x = 2 }\n",
+    };
+    for (cases) |source| {
+        const result = try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run);
+        switch (result) {
+            .program => return error.TestUnexpectedResult,
+            .rejected => |rejected| {
+                try testing.expectEqual(@as(usize, 1), rejected.diagnostics.len);
+                try testing.expectEqualStrings("zxsh.unsupported", rejected.diagnostics[0].code);
+                try testing.expect(std.mem.indexOf(u8, rejected.diagnostics[0].message, "assignment through this indexed receiver") != null);
+            },
+        }
+    }
+}
+
+test "assignment through an inferred field receiver is refused" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const result = try zxsh.prepare(arena_state.allocator(), "t.xsh", "pure f(r) { var x = r; x.value = 2 }\n", .run);
+    switch (result) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |rejected| {
+            try testing.expectEqual(@as(usize, 1), rejected.diagnostics.len);
+            try testing.expectEqualStrings("zxsh.unsupported", rejected.diagnostics[0].code);
+            try testing.expect(std.mem.indexOf(u8, rejected.diagnostics[0].message, "assignment through this field receiver") != null);
+        },
+    }
+}
+
+test "an assignment retains its refusal when its root type was refused" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source = "let empty: Map[Int] = {}\nvar values = empty\nvalues[\"x\"] = 2\n";
+    const result = try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run);
+    switch (result) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |rejected| {
+            var found = false;
+            for (rejected.diagnostics) |d| {
+                if (std.mem.eql(u8, d.code, "zxsh.unsupported") and std.mem.indexOf(u8, d.message, "assignment whose target type could not be checked") != null) found = true;
+            }
+            try testing.expect(found);
+        },
+    }
+}
+
 test "generic schema arguments are named as unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -1153,6 +1220,37 @@ test "the verifier refuses malformed record instructions" {
         const values = m.code[m.find(0, .record_new)].b;
         std.mem.swap(u32, &m.extra[values + 1], &m.extra[values + 2]);
         try expectRejected(arena, m.program(), "record_new field of the wrong type");
+    }
+}
+
+test "the verifier refuses malformed place updates" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena,
+        \\var record = {value: 1}
+        \\record.value = 2
+        \\var values = [1]
+        \\values[0] += 3
+        \\
+    );
+    {
+        var m = try Mutable.init(arena, p);
+        m.code[m.find(0, .field_set)].c = 9;
+        try expectRejected(arena, m.program(), "bad field_set");
+    }
+    {
+        var m = try Mutable.init(arena, p);
+        const at = m.find(0, .list_set);
+        const args = m.code[at].b;
+        m.extra[args + 2] = m.extra[args + 1];
+        try expectRejected(arena, m.program(), "bad list_set");
+    }
+    {
+        var m = try Mutable.init(arena, p);
+        const at = m.find(0, .list_place_get);
+        m.code[at].c = m.code[at].b;
+        try expectRejected(arena, m.program(), "bad list_place_get");
     }
 }
 

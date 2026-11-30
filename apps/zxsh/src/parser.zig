@@ -56,7 +56,7 @@ pub fn parseFile(arena: std.mem.Allocator, source: Source, file: @import("source
             error.Reported => if (!p.resumeAfterTerminator()) p.recover(),
         };
     }
-    return .{ .stmts = try stmts.toOwnedSlice(arena), .expr_count = p.next_id };
+    return .{ .stmts = try stmts.toOwnedSlice(arena), .expr_count = p.next_id, .place_assignments = try p.place_assignments.toOwnedSlice(arena) };
 }
 
 /// Whether a statement ends with its own block, as XSH's compound
@@ -76,6 +76,7 @@ const Parser = struct {
     lex: lexer.Lexer,
     tok: Token,
     next_id: u32 = 0,
+    place_assignments: std.ArrayList(Span) = .empty,
     /// Open parentheses inside the current expression; newlines inside them
     /// are insignificant.
     bracket_depth: u32 = 0,
@@ -311,12 +312,22 @@ const Parser = struct {
             else => null,
         };
         if (op) |assign_op| {
-            if (value.kind != .name) return self.unsupported(value.span, "assignment to this target");
+            var root = value;
+            while (true) {
+                root = switch (root.kind) {
+                    .field => |f| f.target,
+                    .index => |i| i.target,
+                    .name => break,
+                    else => return self.unsupported(value.span, "assignment to this target"),
+                };
+            }
+            if (value.kind != .name) try self.place_assignments.append(self.arena, value.span);
             self.advance();
             const rhs = try self.parseExpr();
             return self.newStmt(value.span.join(rhs.span), .{ .assign = .{
-                .name = value.kind.name,
-                .name_span = value.span,
+                .name = root.kind.name,
+                .name_span = root.span,
+                .target = if (value.kind == .name) null else value,
                 .op = assign_op,
                 .value = rhs,
             } });
