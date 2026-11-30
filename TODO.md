@@ -183,15 +183,6 @@ Next: 148
 - **Fix with:** reference-parity
 - **Effort:** M
 
-### BPOZ-146 · P2 · Z2: assert in a function without the error effect is accepted
-
-- **Area:** XSH campaign Z2
-- **Where:** apps/zxsh/src/check.zig assert statements and effect checks
-- **Problem:** Rust XSH requires the Error effect for `assert` (docs/SPEC.md: 'Assertions require the ordinary Error permission, including inside deferred actions') and rejects `proc f() [io] {\n  assert true, "m"\n}\nf()` with `err[check.effect-violation]` at 2:3 (message '`?` requires the `error` effect', src/sema/check/types.rs:121 at the pin). zxsh accepts and runs it. Accepting what Rust rejects is a divergence the sweep does not yet see.
-- **Recommendation:** Record Error as a required effect at each assert and report Rust's exact diagnostic, message and span included, for procs and pure functions whose effect list lacks it; paired cases for proc, pure, nested-block and defer positions. zxsh matches the pinned message (which names `?`) until the pin moves; upstream laputa-systems/xsh#20 reports that wording.
-- **Fix with:** reference-parity
-- **Effort:** S
-
 ### BPOZ-15 · P3 · Archive-based consumer route with URL and hash is unverified
 
 - **Area:** Consumer exports
