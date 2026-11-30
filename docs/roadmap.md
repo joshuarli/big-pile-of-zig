@@ -23,7 +23,7 @@ Two XSH pins, moved only by the owner:
 | Pin | Revision | Governs |
 | --- | --- | --- |
 | Foundation oracle | `88c37ad65c5261e6b0ca11ace62347496119a425` | Provenance of the existing `tests/xsh-contract` cases and the M0–M4 library contracts |
-| `zxsh` compatibility target | `abfcce22b1770814e60c861ff72731b22055f8b1` | The Rust implementation, standard library, commands and tests being ported |
+| `zxsh` compatibility target | `4f9f956912af3c1b9d6b2a5851a6aae4d88196a2` | The Rust implementation, standard library, commands and tests being ported |
 
 The target is XSH `95e01dd7`, 108 commits past the foundation oracle with a
 SQLite module, plus 11 commits that made its own suite pass on macOS (Z0, at
@@ -31,6 +31,12 @@ the owner's request that the reference be green there first). Those commits
 fix `xsht`'s non-Linux build and tests that depended on the host, and file
 XSH-198 for a descriptor race on macOS; the language and runtime are
 unchanged.
+On 2026-11-30 the owner moved the target to `4f9f9569`, 105 commits past
+`abfcce22`. It fixes upstream issues filed during Z2 (laputa-systems/xsh#19
+to #24) and accepts optional-union cells that `abfcce22` refused with
+`compact.indexed-build`. Its own suite fails 7 tests on macOS, all in
+`tests/xsh/system-report-collect.xsh` (outside the Z2 closing set); the
+reference record keeps them as failed.
 `apps/zxsh/compat/` holds the pin, the inventory of the target and the macOS
 reference record.
 

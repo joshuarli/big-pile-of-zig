@@ -2627,6 +2627,7 @@ core/tests/test-gnu.xsh::test_gnu_quote_value_uses_locale_style_c_escapes	passed
 core/tests/test-gnu.xsh::test_gnu_read_operand_reads_bytes_from_files_and_stdin	passed
 core/tests/test-gnu.xsh::test_gnu_strerror_and_errno_come_from_the_host_error	passed
 core/tests/test-gnu.xsh::test_gnu_strerror_uses_gnu_names_for_musl_errno_spellings	passed
+core/tests/test-gnu.xsh::test_gnu_unsigned_decimal_renders_the_full_bit_pattern	passed
 core/tests/test-gnu.xsh::test_gnu_usage_helpers_print_hint_and_exit_with_the_chosen_status	passed
 core/tests/test-gnu.xsh::test_gnu_version_and_help_print_to_stdout	passed
 core/tests/test-gnu.xsh::test_gnu_write_failure_ends_quietly_on_a_closed_pipe	passed
@@ -4306,6 +4307,7 @@ core/tests/test-syslog-limit.xsh::test_accepted_count_over_time_matches_burst_pl
 core/tests/test-syslog-limit.xsh::test_configuration_bounds_are_enforced	passed
 core/tests/test-syslog-limit.xsh::test_counters_sum_to_the_offered_load_in_a_fixed_seed_flood	passed
 core/tests/test-syslog-limit.xsh::test_each_datagram_with_several_problems_is_counted_under_exactly_one_reason	passed
+core/tests/test-syslog-limit.xsh::test_eviction_after_a_long_gap_takes_the_least_recently_used_live_sender	passed
 core/tests/test-syslog-limit.xsh::test_oversize_truncated_control_and_descriptor_datagrams_drop_without_using_budget	passed
 core/tests/test-syslog-limit.xsh::test_sender_table_stays_bounded_under_churn_and_evicts_the_least_recently_used	passed
 core/tests/test-syslog-limit.xsh::test_senders_without_credentials_share_one_bucket	passed
@@ -10424,12 +10426,12 @@ dev/tests/test-images.xsh::test_image_lock_rejects_changed_dockerfile	passed
 dev/tests/test-lifecycle.xsh::test_a_cancelled_gate_gives_its_adapters_the_time_their_cleanup_needs	passed
 dev/tests/test-lifecycle.xsh::test_a_cancelled_gate_removes_a_container_only_after_its_children_had_their_grace	skipped: Docker gate registry requires Linux /proc
 dev/tests/test-lifecycle.xsh::test_a_cancelled_gate_removes_its_containers_before_the_runtime_kills_the_client	skipped: Docker gate registry requires Linux /proc
-dev/tests/test-lifecycle.xsh::test_a_gate_build_resolves_the_image_from_the_build_not_the_tag	passed
+dev/tests/test-lifecycle.xsh::test_a_gate_build_resolves_the_image_from_the_build_not_the_tag	skipped: requires writable gate scratch
 dev/tests/test-lifecycle.xsh::test_a_gate_that_fails_before_launching_leaves_no_container_registry	skipped: Docker gate registry requires Linux /proc
-dev/tests/test-lifecycle.xsh::test_a_hung_daemon_cannot_hold_the_cleanup_past_its_query_timeout	passed
+dev/tests/test-lifecycle.xsh::test_a_hung_daemon_cannot_hold_the_cleanup_past_its_query_timeout	skipped: requires writable gate scratch
 dev/tests/test-lifecycle.xsh::test_a_registry_of_a_dead_run_is_swept_and_a_live_one_is_kept	skipped: Docker gate registry requires Linux /proc
 dev/tests/test-lifecycle.xsh::test_an_empty_cidfile_means_no_container_was_created_yet	passed
-dev/tests/test-lifecycle.xsh::test_an_owned_container_that_outlives_its_client_is_removed_by_id_and_verified	passed
+dev/tests/test-lifecycle.xsh::test_an_owned_container_that_outlives_its_client_is_removed_by_id_and_verified	skipped: requires writable gate scratch
 dev/tests/test-lifecycle.xsh::test_an_unverifiable_removal_is_reported_with_the_id_and_the_manual_command	skipped: Docker gate registry requires Linux /proc
 dev/tests/test-lifecycle.xsh::test_build_failure_stops_at_the_cargo_boundary	passed
 dev/tests/test-lifecycle.xsh::test_check_core_contracts_propagates_native_runner_failure	passed
@@ -10438,7 +10440,7 @@ dev/tests/test-lifecycle.xsh::test_check_lint_keeps_the_test_error_when_the_post
 dev/tests/test-lifecycle.xsh::test_check_lint_rejects_a_successful_test_when_the_postcheck_fails	passed
 dev/tests/test-lifecycle.xsh::test_check_lint_skips_the_test_when_the_host_is_busy	passed
 dev/tests/test-lifecycle.xsh::test_codesign_failure_stops_darwin_installation	passed
-dev/tests/test-lifecycle.xsh::test_container_removal_is_verified_against_the_daemon_not_assumed	passed
+dev/tests/test-lifecycle.xsh::test_container_removal_is_verified_against_the_daemon_not_assumed	skipped: requires writable gate scratch
 dev/tests/test-lifecycle.xsh::test_darwin_install_rejects_linux_target_before_building	passed
 dev/tests/test-lifecycle.xsh::test_docker_container_failure_runs_target_ownership_cleanup	passed
 dev/tests/test-lifecycle.xsh::test_docker_image_and_container_failures_are_staged	skipped: requires the host mold linker
@@ -10752,6 +10754,7 @@ tests/xsh/assert.xsh::test_assert_nested_operand_failure_does_not_evaluate_outer
 tests/xsh/assert.xsh::test_assert_reports_comparison_detail	passed
 tests/xsh/assert.xsh::test_assert_requires_bool_condition_and_str_message	passed
 tests/xsh/assert.xsh::test_assert_short_circuit_and_operands_are_evaluated_once	passed
+tests/xsh/assert.xsh::test_assert_without_the_error_effect_names_assert	passed
 tests/xsh/assert.xsh::test_bare_bool_statement_is_rejected_in_favor_of_assert	passed
 tests/xsh/assertion-merge.xsh::test_assertion_forms_share_nominal_capture_inference	passed
 tests/xsh/assertion-merge.xsh::test_assertion_message_failure_keeps_its_nominal_type	passed
@@ -10932,6 +10935,7 @@ tests/xsh/checker-boundaries.xsh::test_checker_stage_loop_control_cannot_target_
 tests/xsh/checker-boundaries.xsh::test_checker_stage_yields_do_not_append_to_an_enclosing_collect	passed
 tests/xsh/checker-boundaries.xsh::test_checker_stage_yields_do_not_suspend_an_enclosing_producer	passed
 tests/xsh/checker-boundaries.xsh::test_checker_test_files_keep_rejecting_top_level_execution	passed
+tests/xsh/checker-boundaries.xsh::test_checker_too_deep_inferred_type_is_reported_as_nesting_depth	passed
 tests/xsh/checker-commands.xsh::test_checker_accepts_result_unit_proc_expression_calls	passed
 tests/xsh/checker-commands.xsh::test_checker_allows_proc_expression_splice_to_fill_the_rest_parameter	passed
 tests/xsh/checker-commands.xsh::test_checker_handles_foundation_command_plans_literals_and_context	passed
@@ -11037,6 +11041,8 @@ tests/xsh/checker-streams.xsh::test_checker_rejects_par_map_writes_to_captured_b
 tests/xsh/checker-streams.xsh::test_checker_rejects_sort_by_any_typed_record_fields_from_map_and_comprehension	passed
 tests/xsh/checker-streams.xsh::test_checker_rejects_table_and_sort_contract_errors	passed
 tests/xsh/checker-streams.xsh::test_checker_result_iteration_sources_propagate_errors	passed
+tests/xsh/cli-scoped-preparation.xsh::script_without_signature_cli_keeps_preparation	passed
+tests/xsh/cli-scoped-preparation.xsh::signature_cli_selection_and_stops	passed
 tests/xsh/collect.xsh::test_collect_formats_stably_and_is_rewritten_by_its_lint	passed
 tests/xsh/collect.xsh::test_collect_gathers_yields_in_the_order_they_run	passed
 tests/xsh/collect.xsh::test_collect_infers_its_item_type	passed
@@ -12253,6 +12259,7 @@ tests/xsh/generic-record-field-guards.xsh::generic_record_field_guards	passed
 tests/xsh/generic-record-field-guards.xsh::generic_record_field_null_test_narrows_after_early_return	passed
 tests/xsh/generic-record-field-guards.xsh::generic_record_field_null_test_narrows_its_branch_read	passed
 tests/xsh/generic-record-field-guards.xsh::generic_record_guard_continuations	passed
+tests/xsh/generic-record-field-guards.xsh::match_bound_record_field_narrowing_survives_a_later_list_read	passed
 tests/xsh/grep-tool.xsh::test_grep_and_refactor_computed_map_entries_keep_static_labels_distinct	passed
 tests/xsh/grep-tool.xsh::test_grep_and_refactor_context_scopes_preserve_input_body_and_scope_kind	passed
 tests/xsh/grep-tool.xsh::test_grep_and_refactor_field_labels_preserve_keyword_key_identity	passed
@@ -12880,6 +12887,7 @@ tests/xsh/negative-index.xsh::test_negative_literal_index_reads_inside_a_stream_
 tests/xsh/nested-accumulator-proof.xsh::test_nested_accumulator_list_store_minimal	passed
 tests/xsh/nested-accumulator-proof.xsh::test_nested_accumulator_list_store_original	passed
 tests/xsh/nested-machine-bounds.xsh::caught_failure_restores_the_machine_depth	passed
+tests/xsh/nested-machine-bounds.xsh::deep_types_within_the_checker_limit_verify_and_run	passed
 tests/xsh/nested-machine-bounds.xsh::finite_recursion_through_deferred_blocks_uses_the_active_machine	passed
 tests/xsh/nested-machine-bounds.xsh::nested_producer_collection_accepts_32_machines_and_rejects_33	passed
 tests/xsh/nested-machine-bounds.xsh::nested_producer_pull_rejects_33rd_frame_machine	passed
@@ -13244,6 +13252,7 @@ tests/xsh/proof-provenance.xsh::test_record_projection_proofs_keep_disjoint_upda
 tests/xsh/proof-provenance.xsh::test_record_projection_proofs_reject_mutation_shadowing_and_recovery	passed
 tests/xsh/proof-provenance.xsh::test_record_projection_proved_fallback_skips_runtime_calls	passed
 tests/xsh/proof-provenance.xsh::test_record_projection_type_and_presence_aliases	passed
+tests/xsh/proof-provenance.xsh::test_top_level_boolean_alias_carries_nonnull_proof_across_statements	passed
 tests/xsh/public-result-errors.xsh::test_public_result_error_fix_spells_the_broad_error_and_converges	passed
 tests/xsh/public-result-errors.xsh::test_public_result_error_reaches_imported_modules	passed
 tests/xsh/public-result-errors.xsh::test_public_result_error_reports_every_public_result	passed
@@ -14320,11 +14329,13 @@ tests/xsh/stdlib/module.xsh::test_exact_module_contract_rejects_unexpected_expor
 tests/xsh/stdlib/module.xsh::test_imported_error_constructor_named_fields_preserve_identity_and_order	passed
 tests/xsh/stdlib/module.xsh::test_imported_error_variant_retains_its_declared_facet	passed
 tests/xsh/stdlib/module.xsh::test_imported_local_args_shadows_predeclared_script_arguments	passed
+tests/xsh/stdlib/module.xsh::test_module_contract_failure_names_mismatched_defaults	passed
 tests/xsh/stdlib/module.xsh::test_module_contract_failure_names_mismatched_exports	passed
 tests/xsh/stdlib/module.xsh::test_module_contract_failure_names_missing_exports	passed
 tests/xsh/stdlib/module.xsh::test_module_contract_failure_reports_both_categories	passed
 tests/xsh/stdlib/module.xsh::test_module_export_call_chains_after_require	passed
 tests/xsh/stdlib/module.xsh::test_module_export_calls_preserve_explicit_and_default_order	passed
+tests/xsh/stdlib/module.xsh::test_module_function_export_binds_to_a_name_after_require	passed
 tests/xsh/stdlib/module.xsh::test_module_import_alias_trace_and_cycle	passed
 tests/xsh/stdlib/module.xsh::test_module_load	passed
 tests/xsh/stdlib/module.xsh::test_module_load_cross_program_callbacks_share_one_frame_machine	passed
@@ -14348,6 +14359,7 @@ tests/xsh/stdlib/module.xsh::test_module_load_shared_initialization_and_changed_
 tests/xsh/stdlib/module.xsh::test_module_load_shared_parse_diagnostics	passed
 tests/xsh/stdlib/module.xsh::test_module_load_symlinked_import_diagnostic_paths	passed
 tests/xsh/stdlib/module.xsh::test_module_loaded_cache_misses_use_the_active_program	passed
+tests/xsh/stdlib/module.xsh::test_module_loaded_export_errors_point_into_the_module	passed
 tests/xsh/stdlib/module.xsh::test_module_path_resolves_nested_module_with_default_alias	passed
 tests/xsh/stdlib/module.xsh::test_module_proc_call_preserves_runtime_cwd	passed
 tests/xsh/stdlib/module.xsh::test_module_reload_keeps_inflight_old_capture_values	passed
@@ -14910,13 +14922,13 @@ tests/xsh/sugar-conditionals.xsh::test_sugar_condition_diagnostic_points_at_the_
 tests/xsh/sugar-conditionals.xsh::test_sugar_conditions_report_as_if_conditions	passed
 tests/xsh/sugar-conditionals.xsh::test_valueless_if_may_end_a_block	passed
 tests/xsh/sugar-conditionals.xsh::test_valueless_tail_if_leaves_the_fall_through_rule_in_charge	passed
-tests/xsh/system-report-collect.xsh::test_system_report_bounded_text_reader_withholds_truncated_prefix	passed
-tests/xsh/system-report-collect.xsh::test_system_report_cache_shared_cpu_list_rejects_ambiguous_membership	passed
-tests/xsh/system-report-collect.xsh::test_system_report_cgroup_mount_selection_uses_longest_visible_root	passed
-tests/xsh/system-report-collect.xsh::test_system_report_cpufreq_members_accept_kernel_space_separated_ids	passed
-tests/xsh/system-report-collect.xsh::test_system_report_idle_state_index_requires_canonical_json_safe_directory_name	passed
-tests/xsh/system-report-collect.xsh::test_system_report_pci_decimal_attribute_rejects_nondecimal_and_inexact_values	passed
-tests/xsh/system-report-collect.xsh::test_system_report_unified_cgroup_path_preserves_name_and_rejects_ambiguous_rows	passed
+tests/xsh/system-report-collect.xsh::test_system_report_bounded_text_reader_withholds_truncated_prefix	failed: schema: schema check failed at $: module does not satisfy its contract: mismatched export `read_source_text`: expected `export proc read_source_text(root: FsRoot, source_path: RelPath, max_bytes: Int,
+tests/xsh/system-report-collect.xsh::test_system_report_cache_shared_cpu_list_rejects_ambiguous_membership	failed: schema: schema check failed at $: module does not satisfy its contract: mismatched export `read_source_text`: expected `export proc read_source_text(root: FsRoot, source_path: RelPath, max_bytes: Int,
+tests/xsh/system-report-collect.xsh::test_system_report_cgroup_mount_selection_uses_longest_visible_root	failed: schema: schema check failed at $: module does not satisfy its contract: mismatched export `read_source_text`: expected `export proc read_source_text(root: FsRoot, source_path: RelPath, max_bytes: Int,
+tests/xsh/system-report-collect.xsh::test_system_report_cpufreq_members_accept_kernel_space_separated_ids	failed: schema: schema check failed at $: module does not satisfy its contract: mismatched export `read_source_text`: expected `export proc read_source_text(root: FsRoot, source_path: RelPath, max_bytes: Int,
+tests/xsh/system-report-collect.xsh::test_system_report_idle_state_index_requires_canonical_json_safe_directory_name	failed: schema: schema check failed at $: module does not satisfy its contract: mismatched export `read_source_text`: expected `export proc read_source_text(root: FsRoot, source_path: RelPath, max_bytes: Int,
+tests/xsh/system-report-collect.xsh::test_system_report_pci_decimal_attribute_rejects_nondecimal_and_inexact_values	failed: schema: schema check failed at $: module does not satisfy its contract: mismatched export `read_source_text`: expected `export proc read_source_text(root: FsRoot, source_path: RelPath, max_bytes: Int,
+tests/xsh/system-report-collect.xsh::test_system_report_unified_cgroup_path_preserves_name_and_rejects_ambiguous_rows	failed: schema: schema check failed at $: module does not satisfy its contract: mismatched export `read_source_text`: expected `export proc read_source_text(root: FsRoot, source_path: RelPath, max_bytes: Int,
 tests/xsh/system-report.xsh::test_system_report_affinity_rejects_duplicate_status_field	passed
 tests/xsh/system-report.xsh::test_system_report_arm_identity_preserves_heterogeneous_cpus_without_dmi	passed
 tests/xsh/system-report.xsh::test_system_report_assembles_network_links_addresses_routes_and_rules	passed

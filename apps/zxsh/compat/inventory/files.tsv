@@ -1992,6 +1992,7 @@ tests/xsh/checker-records.xsh	test	any
 tests/xsh/checker-results.xsh	test	any
 tests/xsh/checker-signal-hooks.xsh	test	any
 tests/xsh/checker-streams.xsh	test	any
+tests/xsh/cli-scoped-preparation.xsh	test	any
 tests/xsh/collect.xsh	test	any
 tests/xsh/collections.xsh	test	any
 tests/xsh/command-continuation.xsh	test	any

@@ -859,7 +859,7 @@ const Checker = struct {
     fn requireAssertionEffect(self: *Checker, span: Span) error{OutOfMemory}!void {
         if (self.ctx.kind != .proc) return;
         const info = &self.facts.funcs[self.ctx.func.?];
-        const message = "`?` requires the `error` effect";
+        const message = "`assert` requires the `error` effect";
         info.effects.insert(.@"error");
         const reported = if (info.declared) |declared| !allows(declared, .@"error") else false;
         if (reported) try self.err("check.effect-violation", message, span, message);
@@ -2959,14 +2959,6 @@ const Checker = struct {
                 if (value == .any and tested != .null and tested != .unit and !tested.isScalar()) {
                     try self.unsupported(x.ty.span, "a non-scalar type pattern");
                     return .bool;
-                }
-                if (self.ctx.kind == .entry and x.value.kind == .name) {
-                    if (self.lookup(x.value.kind.name)) |binding| {
-                        if (binding.ref == .local and view.isOptional(binding.ty) and view.isUnion(view.present(binding.ty)) and view.isUnion(value)) {
-                            try self.err("compact.indexed-build", "indexed IR could not encode full_ir_verification", .{ .start = 0, .end = 1 }, "indexed IR could not encode full_ir_verification");
-                            return .bool;
-                        }
-                    }
                 }
                 if (!view.isUnion(value) and value != .any) {
                     const message = "type patterns require a dynamic value";

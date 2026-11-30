@@ -9,8 +9,10 @@ tests/xsh/assert.xsh::test_assert_nested_operand_failure_does_not_evaluate_outer
 tests/xsh/assert.xsh::test_assert_reports_comparison_detail
 tests/xsh/assert.xsh::test_assert_requires_bool_condition_and_str_message
 tests/xsh/assert.xsh::test_assert_short_circuit_and_operands_are_evaluated_once
+tests/xsh/assert.xsh::test_assert_without_the_error_effect_names_assert
 tests/xsh/assertion-tail-context.xsh::test_explicit_assert_tails_and_bool_value_tails
 tests/xsh/checked-producer-contracts.xsh::test_constructor_list_field_of_dynamic_records_accepts_an_empty_literal
+tests/xsh/cli-scoped-preparation.xsh::script_without_signature_cli_keeps_preparation
 tests/xsh/command-operation-boundaries.xsh::test_display_commands_preserve_scalar_domains_and_inherited_output
 tests/xsh/enum-declarations.xsh::test_enum_legacy_declaration_is_migration_error
 tests/xsh/frame-apply-oracles.xsh::test_frame_apply_byte_at_default_fold_routes
