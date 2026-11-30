@@ -21,15 +21,6 @@ Next: 150
 - **Fix with:** reference-parity
 - **Effort:** M
 
-### BPOZ-149 · P1 · Z2: an export alias of a function reports a wrong unknown-field
-
-- **Area:** XSH campaign Z2
-- **Where:** apps/zxsh/src/check.zig:3230
-- **Problem:** `export let format = implementation.render` (a module re-exporting another module's function) makes zxsh report `err[check.unknown-field]: unknown export on known module contract` at the alias, where Rust accepts the module and `api.format(value: "x")` prints `x`. A real diagnostic on a construct Rust accepts can produce spurious passes in expected-failure tests and hides that callable values are unsupported. Seen in tests/xsh/callable-aliases.xsh.
-- **Recommendation:** Refuse a module member used as a value (`a function used as a value`, the label BPOZ-126 owns) instead of reporting unknown-field; a unit test for the alias module and a check that no native id or paired case changes.
-- **Fix with:** reference-parity
-- **Effort:** S
-
 ### BPOZ-11 · P2 · Native crypto technical qualification complete; owner production sign-off pending
 
 - **Area:** XSH campaign M3
