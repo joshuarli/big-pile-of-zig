@@ -894,7 +894,6 @@ const Lowerer = struct {
                 self.body.items[branch].b = self.here();
             },
             .func, .use, .type_decl => {},
-            .@"defer" => unreachable,
             .@"break" => {
                 const loop = &self.loops.items[self.loops.items.len - 1];
                 for (loop.resource_depth..self.resource_depth) |_| try self.emit(.{ .op = .resource_leave, .span = try self.span(s.span) });

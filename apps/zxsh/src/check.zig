@@ -392,7 +392,6 @@ const Context = struct {
 const Checker = struct {
     solver: infer.Solver = undefined,
     depth_refused: bool = false,
-    deferred_action: ?Span = null,
     arena: std.mem.Allocator,
     splice_checked: std.AutoHashMapUnmanaged(u32, Type) = .empty,
     source: Source,
@@ -513,14 +512,6 @@ const Checker = struct {
         try self.facts.global_names.append(self.arena, "args");
         for (order) |mi| try self.checkModule(modules[mi], mi, list_str);
         try self.checkEffects();
-        if (self.deferred_action) |span| {
-            const effect_violation = for (self.diags.items.items) |d| {
-                if (std.mem.eql(u8, d.code, "check.pure-defer") or (std.mem.eql(u8, d.code, "check.effect-violation") and std.mem.eql(u8, d.message, "`?` requires the `error` effect"))) break true;
-            } else false;
-            if (!effect_violation) {
-                try self.unsupported(span, "`defer`");
-            }
-        }
         if (!self.diags.has()) try self.closeInstances();
     }
 
@@ -1068,7 +1059,6 @@ const Checker = struct {
                 .@"while" => |w| self.scanAssignments(w.body, calls_proc),
                 .@"for" => |f| self.scanAssignments(f.body, calls_proc),
                 .@"with" => |w| self.scanAssignments(w.body, calls_proc),
-                .@"defer" => |body| self.scanAssignments(body, calls_proc),
                 .guard => |g| self.scanAssignments(g.otherwise, calls_proc),
                 else => {},
             }
@@ -1099,7 +1089,7 @@ const Checker = struct {
                 };
                 return cmd.kind == .run;
             },
-            .func, .@"defer", .@"break", .@"continue", .use, .type_decl => &.{},
+            .func, .@"break", .@"continue", .use, .type_decl => &.{},
         };
         for (exprs) |maybe| if (maybe) |e| if (self.callsProc(e)) return true;
         return false;
@@ -1904,11 +1894,6 @@ const Checker = struct {
                     }
                 }
                 try self.assume(a.cond, true);
-            },
-            .@"defer" => |body| {
-                if (self.deferred_action == null) self.deferred_action = .{ .start = stmt.span.start, .end = stmt.span.start + 5 };
-                if (self.ctx.kind == .pure) try self.err("check.pure-defer", "`defer` is not allowed in pure functions", stmt.span, "`defer` is not allowed in pure functions");
-                try self.checkBlock(body);
             },
             .exit => |e| {
                 if (self.ctx.kind == .pure) return self.unsupported(stmt.span, "`exit` in a pure function");

@@ -1714,15 +1714,21 @@ test "an inferred assertion operand is named as unsupported" {
     }
 }
 
-test "deferred actions remain unsupported when their effects are allowed" {
+test "deferred actions containing assertions are unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "proc f() [error] { defer { assert true } }\nf()\n", .run)) {
-        .program => return error.TestUnexpectedResult,
-        .rejected => |r| {
-            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
-            try testing.expectEqualStrings("`defer` is not supported by zxsh yet", r.diagnostics[0].message);
-        },
+    for ([_][]const u8{
+        "proc f() [error] { defer { assert true } }\nf()\n",
+        "proc f() [io] {\n  defer {\n    assert true, \"m\"\n  }\n}\nf()\n",
+        "pure f() -> Int {\n  defer { assert true }\n  1\n}\n",
+    }) |source| {
+        switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
+            .program => return error.TestUnexpectedResult,
+            .rejected => |r| {
+                try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+                try testing.expectEqualStrings("`defer` is not supported by zxsh yet", r.diagnostics[0].message);
+            },
+        }
     }
 }
 

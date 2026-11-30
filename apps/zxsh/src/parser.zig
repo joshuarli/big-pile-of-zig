@@ -276,12 +276,6 @@ const Parser = struct {
                 return self.newStmt(start.join(value.span), .{ .@"fail" = value });
             }
             if (std.mem.eql(u8, word, "assert")) return self.parseAssert();
-            if (std.mem.eql(u8, word, "defer")) {
-                self.advance();
-                if (self.tok.tag != .lbrace) return self.unsupported(start, "`defer`");
-                const body = try self.parseBlock();
-                return self.newStmt(start.join(body.span), .{ .@"defer" = body });
-            }
             if (std.mem.eql(u8, word, "guard")) return self.parseGuard();
             if (std.mem.eql(u8, word, "break")) {
                 self.advance();
