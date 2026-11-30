@@ -592,6 +592,7 @@ the plan.
 | BPOZ-146 `assert` requires the error effect | the probes in the ticket | BPOZ-111 | BPOZ-145 |
 | BPOZ-147 module types and `module.load(...).require`, slices S0-S1 in the ticket | `dev/tests/test-stage-runner.xsh`, then the ticket's S1 witnesses | BPOZ-112 | BPOZ-146; S1 after BPOZ-108's `test.temp_dir` named arguments |
 | BPOZ-149 an export alias of a function is refused, not unknown-field | the probe in the ticket | BPOZ-112 | BPOZ-148 |
+| BPOZ-150 test helper argument forms | `tests/xsh/yield-delegation.xsh` | BPOZ-108 | BPOZ-149 |
 | BPOZ-148 assignment to record fields and list indexes | `tests/xsh/proof-provenance.xsh` | BPOZ-107 | BPOZ-146 |
 
 | Parent | After |
