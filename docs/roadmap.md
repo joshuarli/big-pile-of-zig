@@ -332,7 +332,11 @@ of that statement, so a statement shows only its first refused construct;
 or reports (not to what it supports) moves the gap total without progress.
 Its commit body states the old and new totals and how much is noise
 removed versus constructs now hidden, and it does not count as movement
-for the park rule.
+for the park rule. Such a change may remove noise but never hide a
+construct: a label leaves a file only when the construct works there or
+is reported under a narrower label. Moving a refusal to a later stage, so
+that it no longer fires when an earlier stage stops, hides it; BPOZ-146's
+first commit did this to 248 `defer` labels and was reverted.
 `--self-test` holds negative controls for both ratchets.
 
 `--native` prints each closing set's progress; `--milestone Z<n>` fails
