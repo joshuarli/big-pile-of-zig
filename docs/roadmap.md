@@ -591,6 +591,7 @@ the plan.
 | BPOZ-145 destructuring after a failed initializer | the probes in the ticket | BPOZ-107 | BPOZ-144 |
 | BPOZ-146 `assert` requires the error effect | the probes in the ticket | BPOZ-111 | BPOZ-145 |
 | BPOZ-147 module types and `module.load(...).require` | `tests/xsh/callable-aliases.xsh` | BPOZ-112 | BPOZ-146 |
+| BPOZ-148 assignment to record fields and list indexes | `tests/xsh/proof-provenance.xsh` | BPOZ-107 | BPOZ-146 |
 
 | Parent | After |
 | --- | --- |

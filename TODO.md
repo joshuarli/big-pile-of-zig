@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 148
+Next: 149
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -16,8 +16,17 @@ Next: 148
 
 - **Area:** XSH campaign Z2
 - **Where:** apps/zxsh/src/parser.zig:656 (`a module type`), check.zig, the module loader; Rust src/sema (module types), the `module` stdlib
-- **Problem:** zxsh refuses `type AliasApi = module { export pure format(value: Str, prefix: Str = "label:") -> Str }` as `a module type`. The label is in 23 native test files, 3 in the Z2 closing set, and is the only gap in tests/xsh/callable-aliases.xsh (14 tests), which loads a module at run time with `module.load(path)?.require(AliasApi)` and calls its exports.
+- **Problem:** Blocked: needs a design for calling exports of a module loaded at run time (zxsh IR has only statically resolved calls, lower.zig:526, verify.zig:362); an expert design lane is running. zxsh refuses `type AliasApi = module { export pure format(value: Str, prefix: Str = "label:") -> Str }` as `a module type`. The label is in 23 native test files, 3 in the Z2 closing set, and is the only gap in tests/xsh/callable-aliases.xsh (14 tests), which loads a module at run time with `module.load(path)?.require(AliasApi)` and calls its exports.
 - **Recommendation:** Consumer: tests/xsh/callable-aliases.xsh (fewest gaps, most tests, by the closing-set rule); it closes when every test there matches. Port module type declarations, `module.load` and `.require` against a module type, and calls through the required value, matching Rust's diagnostics for missing or mismatched exports. Labels other tickets own that this unmasks are recorded and left to them.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-148 · P1 · Z2: assignment to record fields and list indexes
+
+- **Area:** XSH campaign Z2
+- **Where:** apps/zxsh/src/parser.zig:314 (`assignment to this target`), check.zig, lower.zig
+- **Problem:** zxsh refuses `pair.right = 2` (and other non-name assignment targets) as `assignment to this target`. The label is in 75 native test files, 10 in the Z2 closing set, and is the only gap in tests/xsh/proof-provenance.xsh (13 tests).
+- **Recommendation:** Consumer: tests/xsh/proof-provenance.xsh (fewest gaps, most tests after BPOZ-147, which waits on a design); it closes when every test there matches. Match Rust's rules for which targets are assignable (field of a `var` record, nested fields, list index, compound operators on them), value semantics of the update (does it copy-on-write a shared record or list?), and its diagnostics for assignment through a `let` binding, an unknown field or a type mismatch. A new typed IR op with its own verifier rule is allowed.
 - **Fix with:** reference-parity
 - **Effort:** M
 
