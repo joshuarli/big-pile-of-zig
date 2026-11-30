@@ -3543,6 +3543,10 @@ const Checker = struct {
                 else => member.ty,
             };
         }
+        if (self.exportedFunc(module, name) != null) {
+            try self.unsupported(e.span, "a function used as a value");
+            return .poison;
+        }
         const message = "unknown export on known module contract";
         try self.err("check.unknown-field", message, e.span, message);
         return .poison;

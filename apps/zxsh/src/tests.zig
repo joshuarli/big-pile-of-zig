@@ -624,6 +624,27 @@ test "destructuring a refused value reports only the refusal" {
     }
 }
 
+test "a module's function used as a value is refused, not reported as an unknown export" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "implementation.xsh", .data = "##! Impl.\n## Renders.\nexport pure render(value: Str) -> Str { value }\n" });
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    var env: std.process.Environ.Map = .init(arena);
+    try env.put("XSH_MODULE_PATH", root);
+    const path = try std.fs.path.join(arena, &.{ root, "main.xsh" });
+    switch (try zxsh.prepareScript(arena, testing.io, &env, path, "use implementation\nlet f = implementation.render\nprint 1\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
+            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+            try testing.expectEqualStrings("a function used as a value is not supported by zxsh yet", r.diagnostics[0].message);
+        },
+    }
+}
+
 test "a binding, parameter, loop variable or function named like a standard module is rejected" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
