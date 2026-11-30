@@ -184,7 +184,7 @@ pub const EffectSet = std.EnumSet(ast.Effect);
 /// Where a proc's body requires effects: an operation that needs one, or a
 /// call to a proc whose effects it inherits.
 pub const EffectSite = union(enum) {
-    direct: struct { effect: ast.Effect, span: Span, message: []const u8 },
+    direct: struct { effect: ast.Effect, span: Span, message: []const u8, reported: bool = false },
     call: struct { callee: u32, span: Span },
 };
 
@@ -392,6 +392,7 @@ const Context = struct {
 const Checker = struct {
     solver: infer.Solver = undefined,
     depth_refused: bool = false,
+    deferred_action: ?Span = null,
     arena: std.mem.Allocator,
     splice_checked: std.AutoHashMapUnmanaged(u32, Type) = .empty,
     source: Source,
@@ -512,6 +513,14 @@ const Checker = struct {
         try self.facts.global_names.append(self.arena, "args");
         for (order) |mi| try self.checkModule(modules[mi], mi, list_str);
         try self.checkEffects();
+        if (self.deferred_action) |span| {
+            const effect_violation = for (self.diags.items.items) |d| {
+                if (std.mem.eql(u8, d.code, "check.pure-defer") or (std.mem.eql(u8, d.code, "check.effect-violation") and std.mem.eql(u8, d.message, "`?` requires the `error` effect"))) break true;
+            } else false;
+            if (!effect_violation) {
+                try self.unsupported(span, "`defer`");
+            }
+        }
         if (!self.diags.has()) try self.closeInstances();
     }
 
@@ -785,7 +794,7 @@ const Checker = struct {
         for (self.facts.funcs) |info| {
             const declared = info.declared orelse continue;
             for (info.sites.items) |site| switch (site) {
-                .direct => |d| if (!allows(declared, d.effect)) try self.err("check.effect-violation", d.message, d.span, d.message),
+                .direct => |d| if (!d.reported and !allows(declared, d.effect)) try self.err("check.effect-violation", d.message, d.span, d.message),
                 .call => |call| {
                     const callee = self.facts.funcs[call.callee];
                     var required = (callee.declared orelse callee.effects).iterator();
@@ -807,6 +816,16 @@ const Checker = struct {
         const info = &self.facts.funcs[self.ctx.func.?];
         info.effects.insert(effect);
         try info.sites.append(self.arena, .{ .direct = .{ .effect = effect, .span = span, .message = message } });
+    }
+
+    fn requireAssertionEffect(self: *Checker, span: Span) error{OutOfMemory}!void {
+        if (self.ctx.kind != .proc) return;
+        const info = &self.facts.funcs[self.ctx.func.?];
+        const message = "`?` requires the `error` effect";
+        info.effects.insert(.@"error");
+        const reported = if (info.declared) |declared| !allows(declared, .@"error") else false;
+        if (reported) try self.err("check.effect-violation", message, span, message);
+        try info.sites.append(self.arena, .{ .direct = .{ .effect = .@"error", .span = span, .message = message, .reported = reported } });
     }
 
     /// The `proc main` the script calls after its top-level statements:
@@ -1049,6 +1068,7 @@ const Checker = struct {
                 .@"while" => |w| self.scanAssignments(w.body, calls_proc),
                 .@"for" => |f| self.scanAssignments(f.body, calls_proc),
                 .@"with" => |w| self.scanAssignments(w.body, calls_proc),
+                .@"defer" => |body| self.scanAssignments(body, calls_proc),
                 .guard => |g| self.scanAssignments(g.otherwise, calls_proc),
                 else => {},
             }
@@ -1079,7 +1099,7 @@ const Checker = struct {
                 };
                 return cmd.kind == .run;
             },
-            .func, .@"break", .@"continue", .use, .type_decl => &.{},
+            .func, .@"defer", .@"break", .@"continue", .use, .type_decl => &.{},
         };
         for (exprs) |maybe| if (maybe) |e| if (self.callsProc(e)) return true;
         return false;
@@ -1862,6 +1882,7 @@ const Checker = struct {
                 if (self.ctx.kind == .pure and self.facts.table.desc(self.ctx.ret) != .result) {
                     return self.err("check.try-context", "`?` requires a Result-returning context", stmt.span, "`?` requires a Result-returning context");
                 }
+                try self.requireAssertionEffect(stmt.span);
                 if (a.cond.kind == .binary and a.cond.kind.binary.op.isLogical()) {
                     const b = a.cond.kind.binary;
                     if (!b.op.isBoolean() or b.lhs.kind != .binary or b.rhs.kind != .binary or
@@ -1871,14 +1892,23 @@ const Checker = struct {
                 const condition_type = try self.checkExpr(a.cond);
                 if (self.facts.table.isOpen(condition_type)) {
                     try self.unsupported(a.cond.span, "an inferred assertion operand");
-                } else try self.mismatch(a.cond.span, .bool, condition_type);
+                } else if (condition_type != .bool and condition_type != .poison) {
+                    try self.err("check.assert-condition", "assert condition requires Bool", a.cond.span, try self.diags.fmt("found {s}", .{try self.typeName(condition_type)}));
+                }
                 if (a.message) |m| {
                     const message_type = try self.checkExpr(m);
                     if (self.facts.table.isOpen(message_type)) {
                         try self.unsupported(m.span, "an inferred assertion operand");
-                    } else try self.mismatch(m.span, .str, message_type);
+                    } else if (message_type != .str and message_type != .poison) {
+                        try self.err("check.assert-message", "assert message requires Str", m.span, "assert message requires Str");
+                    }
                 }
                 try self.assume(a.cond, true);
+            },
+            .@"defer" => |body| {
+                if (self.deferred_action == null) self.deferred_action = .{ .start = stmt.span.start, .end = stmt.span.start + 5 };
+                if (self.ctx.kind == .pure) try self.err("check.pure-defer", "`defer` is not allowed in pure functions", stmt.span, "`defer` is not allowed in pure functions");
+                try self.checkBlock(body);
             },
             .exit => |e| {
                 if (self.ctx.kind == .pure) return self.unsupported(stmt.span, "`exit` in a pure function");

@@ -1714,6 +1714,18 @@ test "an inferred assertion operand is named as unsupported" {
     }
 }
 
+test "deferred actions remain unsupported when their effects are allowed" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "proc f() [error] { defer { assert true } }\nf()\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+            try testing.expectEqualStrings("`defer` is not supported by zxsh yet", r.diagnostics[0].message);
+        },
+    }
+}
+
 
 test "inferred nested or null optional types are named as unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);

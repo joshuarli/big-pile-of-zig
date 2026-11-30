@@ -280,6 +280,7 @@ pub const Stmt = struct {
         @"with": struct { name: []const u8, name_span: Span, value: *Expr, body: *Block },
         @"return": ?*Expr,
         @"fail": *Expr,
+        @"defer": *Block,
         assert: struct { cond: *Expr, message: ?*Expr },
         exit: *Expr,
         guard: struct { cond: *Expr, otherwise: *Block },
