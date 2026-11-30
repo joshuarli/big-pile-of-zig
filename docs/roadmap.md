@@ -1,5 +1,9 @@
 # Roadmap
 
+## Status
+
+winding down 2026-11-30: the Z2 campaign is closing out at the owner's request; no lane starts.
+
 This repository is the library foundation for `zxsh`, a Zig implementation of
 XSH (`laputa-systems/xsh`), and from Z0 on it also holds `zxsh` itself under
 `apps/zxsh/`. The two stay separated by dependency direction:
