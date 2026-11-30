@@ -120,12 +120,8 @@ pub const Child = struct {
         const argv = try arena.allocSentinel(?[*:0]const u8, options.argv.len, null);
         for (options.argv, argv) |argument, *slot| slot.* = (try arena.dupeSentinel(u8, argument, 0)).ptr;
 
-        var env_block: std.process.Environ.PosixBlock = .empty;
-        var own_env = false;
-        errdefer if (own_env) env_block.deinit(gpa);
         const envp: [*:null]const ?[*:0]const u8 = if (options.environ_map) |map| blk: {
-            env_block = try map.createPosixBlock(gpa, .{});
-            own_env = true;
+            const env_block = try map.createPosixBlock(arena, .{});
             break :blk @ptrCast(env_block.slice.ptr);
         } else @ptrCast(c.environ);
 

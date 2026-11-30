@@ -637,10 +637,12 @@ const Parser = struct {
         self.bracket_depth += 1;
         self.skipNewlines();
         var variants: std.ArrayList([]const u8) = .empty;
+        var variant_spans: std.ArrayList(Span) = .empty;
         while (self.tok.tag != .rbrace) {
             if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this enum variant");
             for (variants.items) |earlier| if (std.mem.eql(u8, earlier, self.text(self.tok.span))) return self.fail("check.duplicate-name", "duplicate enum constructor name", self.tok.span, "duplicate enum constructor name");
             try variants.append(self.arena, self.text(self.tok.span));
+            try variant_spans.append(self.arena, self.tok.span);
             self.advance();
             if (self.tok.tag == .lparen) return self.unsupported(self.tok.span, "an enum variant with a payload");
             self.skipNewlines();
@@ -653,7 +655,7 @@ const Parser = struct {
         self.bracket_depth -= 1;
         self.advance();
         const value = try self.arena.create(ast.TypeExpr);
-        value.* = .{ .name = self.text(name), .span = start.join(end), .args = &.{}, .variants = try variants.toOwnedSlice(self.arena) };
+        value.* = .{ .name = self.text(name), .span = start.join(end), .args = &.{}, .variants = try variants.toOwnedSlice(self.arena), .variant_spans = try variant_spans.toOwnedSlice(self.arena) };
         return self.newStmt(start.join(end), .{ .type_decl = .{ .name = self.text(name), .name_span = name, .value = value } });
     }
 
@@ -666,6 +668,16 @@ const Parser = struct {
         _ = try self.expect(.eq, "`=`");
         if (self.isIdent("module")) return self.unsupported(self.tok.span, "a module type");
         const value = if (self.tok.tag == .lbrace) try self.parseSchema() else try self.parseType();
+        if (self.tok.tag == .pipe and value.module == null and value.args.len == 0 and !value.optional) {
+            var end = value.span;
+            while (self.tok.tag == .pipe) {
+                self.advance();
+                if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this legacy enum declaration");
+                end = self.tok.span;
+                self.advance();
+            }
+            return self.fail("parse.enum-migration", "tagged unions use `enum Name { A, B }`; replace this `type` declaration", start.join(end), "use an explicit enum declaration");
+        }
         if (self.tok.tag == .ident) return self.unsupported(self.tok.span, "validated types");
         return self.newStmt(start.join(value.span), .{ .type_decl = .{ .name = self.text(name_span), .name_span = name_span, .value = value } });
     }
@@ -884,6 +896,7 @@ const Parser = struct {
         if (self.tok.tag != .eq) return self.unsupported(self.tok.span, "this `with` form");
         self.advance();
         const value = try self.parseExpr();
+        if (self.tok.tag == .comma) return self.unsupported(self.tok.span, "multiple `with` bindings");
         const body = try self.parseBlock();
         if (self.isIdent("else")) return self.unsupported(self.tok.span, "`with` with `else`");
         return self.newStmt(start.join(body.span), .{ .@"with" = .{

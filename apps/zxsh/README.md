@@ -77,8 +77,10 @@ and 8,192 items) and nothing is live at the end.
   `test.run_xsh(ctx, source, script_args:, env:, stdin:, name:)` and
   `test.expect(ctx, source, status:, stderr:, stdout:, args:, env:, stdin:, name:)`.
   They run the source with the `zxsh` beside `zxsht` in the test's temporary
-  root and give back its status, stdout and stderr. Nonempty `xsh_args` and
-  Path-valued script arguments are refused. `test.temp_path(ctx, name:)`,
+  root and give back its status, stdout and stderr. When a nested script exits
+  with only `zxsh.unsupported` diagnostics and no stdout, the enclosing test
+  fails with those diagnostics instead of treating the refusal as a script
+  result. Nonempty `xsh_args` and Path-valued script arguments are refused. `test.temp_path(ctx, name:)`,
   `test.temp_dir(ctx, name:)?` and `test.temp_file(ctx, name:, contents:)?`
   provide paths and resources in that root, with optional names and bytes.
 - Strings: `"""..."""`, `r"..."` and `r"""..."""`, with block layout.

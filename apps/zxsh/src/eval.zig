@@ -264,6 +264,7 @@ const Failure = union(enum) {
     test_stop: struct { skip: bool, message: []const u8 },
     /// `test.expect` found the script's status or output not as required.
     expectation: struct { message: []const u8, span: u32 },
+    nested_refusal: []const u8,
     main_arity: struct { span: u32 },
     main_cast: struct { span: u32, found: []const u8, list: bool },
     call_arity: struct { span: u32, required: u32, fixed: u32, rest: bool, found: usize },
@@ -1554,9 +1555,7 @@ const Machine = struct {
         if (ops[5] != ir.none) for (s[ops[5]].list.items.items) |arg| try argv.append(self.heap, arg.str.bytes);
         try self.host.out.flush();
         try self.host.err.flush();
-        var child_arena: std.heap.ArenaAllocator = .init(self.host.gpa);
-        defer child_arena.deinit();
-        var child = process.Child.spawn(if (environment != null) child_arena.allocator() else self.host.gpa, self.host.io, .{
+        var child = process.Child.spawn(self.host.gpa, self.host.io, .{
             .argv = argv.items,
             .environ_map = if (environment) |*env| env else null,
             .cwd = host.temp_root,
@@ -1602,6 +1601,9 @@ const Machine = struct {
             });
         }
         if (output.timed_out) return self.propagate("test-run-xsh", "the script did not finish within the test's time limit", inst.span);
+        if (status == 2 and output.stdout.len == 0 and nestedRefusal(output.stderr)) {
+            return self.fail(.{ .nested_refusal = try self.arena.dupe(u8, output.stderr) });
+        }
         if (inst.c == 1) try self.checkExpectation(s, ops, status, output.stdout, output.stderr, inst.span);
         const t = self.p.slot_types[self.p.functions[self.frames.items[self.frames.items.len - 1].func].slots.start + inst.a];
         const view: ir.types.View = .{ .descs = self.p.types };
@@ -1644,6 +1646,18 @@ const Machine = struct {
         if (!failed) return;
         try w.print("status: {d}\nstdout:\n{s}\nstderr:\n{s}", .{ status, stdout, stderr });
         return self.fail(.{ .expectation = .{ .message = message.written(), .span = span + 1 } });
+    }
+
+    fn nestedRefusal(stderr: []const u8) bool {
+        var lines = std.mem.splitScalar(u8, stderr, '\n');
+        var found = false;
+        while (lines.next()) |line| {
+            if (std.mem.startsWith(u8, line, "err:")) return false;
+            if (!std.mem.startsWith(u8, line, "err[")) continue;
+            if (!std.mem.startsWith(u8, line, "err[zxsh.unsupported]:")) return false;
+            found = true;
+        }
+        return found;
     }
 
     fn exitStatus(self: *Machine, status: i64, code: []const u8, span: u32) error{Failed}!u8 {
@@ -1811,6 +1825,11 @@ const Machine = struct {
                 try w.print("err: index-out-of-bounds: list index {d} is out of bounds\n", .{x.index});
                 span = x.span;
                 call_path = true;
+            },
+            .nested_refusal => |message| {
+                try w.writeAll(message);
+                try w.flush();
+                return;
             },
             .expectation => |x| {
                 try w.print("err: AssertionError.Failed: test.expect: {s}\n", .{x.message});

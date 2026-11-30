@@ -24,6 +24,44 @@ fn waitBoth(child: *process.Child, results: *[2]?process.Term) void {
     results[0] = child.status.wait(io, timeout(5000)) catch null;
 }
 
+test "spawn releases its copied environment and passes it to the child" {
+    const io = testing.io;
+    var environment: std.process.Environ.Map = .init(testing.allocator);
+    defer environment.deinit();
+    try environment.put("PROCESS_TEST_VALUE", "present");
+    var child = try process.Child.spawn(testing.allocator, io, .{
+        .argv = &.{ "/bin/sh", "-c", "printf %s \"$PROCESS_TEST_VALUE\"" },
+        .environ_map = &environment,
+        .stdout = .pipe,
+    });
+    defer child.deinit(io);
+    var output = try child.output(testing.allocator, io, .{ .timeout = timeout(5000) });
+    defer output.deinit(testing.allocator);
+    try testing.expectEqual(process.Term{ .exited = 0 }, output.term);
+    try testing.expectEqualStrings("present", output.stdout);
+}
+
+test "environment allocation failures release spawn allocations" {
+    const io = testing.io;
+    var environment: std.process.Environ.Map = .init(testing.allocator);
+    defer environment.deinit();
+    const long_value: [16384]u8 = @splat('x');
+    try environment.put("PROCESS_TEST_VALUE", &long_value);
+    var failing = std.testing.FailingAllocator.init(testing.allocator, .{ .fail_index = 1 });
+    if (process.Child.spawn(failing.allocator(), io, .{
+        .argv = &.{ "/bin/sh", "-c", "exit 0" },
+        .environ_map = &environment,
+    })) |spawned| {
+        var child = spawned;
+        child.deinit(io);
+        return error.TestUnexpectedResult;
+    } else |err| {
+        try testing.expectEqual(error.OutOfMemory, err);
+    }
+    try testing.expect(failing.has_induced_failure);
+    try testing.expectEqual(failing.allocated_bytes, failing.freed_bytes);
+}
+
 test "every reaper defers to one status owner and sees the same term" {
     const io = testing.io;
     var child = try process.Child.spawn(testing.allocator, io, .{

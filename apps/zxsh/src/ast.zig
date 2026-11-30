@@ -15,6 +15,7 @@ pub const TypeExpr = struct {
     /// value.
     record: ?[]const SchemaField = null,
     variants: ?[]const []const u8 = null,
+    variant_spans: []const Span = &.{},
 };
 
 pub const SchemaField = struct {

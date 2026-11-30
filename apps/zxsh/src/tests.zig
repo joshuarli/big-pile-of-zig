@@ -645,6 +645,27 @@ test "a module's function used as a value is refused, not reported as an unknown
     }
 }
 
+test "indexing an unsupported module does not infer the index type" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "implementation.xsh", .data = "##! Impl.\n## Renders.\nexport pure render(value: Str) -> Str { value }\n" });
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    var env: std.process.Environ.Map = .init(arena);
+    try env.put("XSH_MODULE_PATH", root);
+    const path = try std.fs.path.join(arena, &.{ root, "main.xsh" });
+    switch (try zxsh.prepareScript(arena, testing.io, &env, path, "use implementation\nlet value = implementation[\"render\"]\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
+            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+            try testing.expectEqualStrings("a module used as a value is not supported by zxsh yet", r.diagnostics[0].message);
+        },
+    }
+}
+
 test "a binding, parameter, loop variable or function named like a standard module is rejected" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -1379,6 +1400,39 @@ fn runScriptTestsRecording(arena: std.mem.Allocator, text: []const u8, root: []c
         }, p.ir, @intCast(index), f.name));
     }
     return outcomes.items;
+}
+
+test "nested unsupported diagnostics refuse the enclosing test" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const outcomes = try runScriptTests(arena,
+        \\test unsupported { |ctx|
+        \\  let result = test.run_script(ctx, r"""printf 'err[zxsh.unsupported]: refused\n' >&2; exit 2""")?
+        \\  assert ! result.success
+        \\}
+        \\test ordinary { |ctx|
+        \\  let result = test.run_script(ctx, r"""printf 'err[check.type-mismatch]: wrong\n' >&2; exit 2""")?
+        \\  assert ! result.success
+        \\}
+        \\test mixed { |ctx|
+        \\  let result = test.run_script(ctx, r"""printf 'err[zxsh.unsupported]: refused\nerr[check.type-mismatch]: wrong\n' >&2; exit 2""")?
+        \\  assert ! result.success
+        \\}
+        \\test mixed_runtime { |ctx|
+        \\  let result = test.run_script(ctx, r"""printf 'err[zxsh.unsupported]: refused\nerr: runtime failure\n' >&2; exit 2""")?
+        \\  assert ! result.success
+        \\}
+        \\
+    , root, .fromSeconds(60));
+    try testing.expectEqual(@as(usize, 4), outcomes.len);
+    try testing.expect(outcomes[0] == .failed);
+    try testing.expect(outcomes[1] == .passed);
+    try testing.expect(outcomes[2] == .passed);
+    try testing.expect(outcomes[3] == .passed);
 }
 
 test "test temporary helpers name and create resources like xsh" {
@@ -2183,4 +2237,17 @@ test "test runner recognizes options and rejects unknown options" {
     try testing.expectEqual(xsht.TestOption.file, xsht.testOption("file.xsh"));
     try testing.expectEqual(xsht.TestOption.unknown, xsht.testOption("--bogus"));
     try testing.expectEqual(xsht.TestOption.unknown, xsht.testOption("-x"));
+}
+
+
+test "multiple with bindings are named as unsupported" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "with root = 1, view = 2 { print view }\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+            try testing.expectEqualStrings("multiple `with` bindings is not supported by zxsh yet", r.diagnostics[0].message);
+        },
+    }
 }

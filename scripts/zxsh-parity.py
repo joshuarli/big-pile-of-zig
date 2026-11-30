@@ -301,6 +301,9 @@ class TargetTree:
         staged: dict[str, bytes] = {}
         for match in PATH_LITERAL.finditer(self.read(entry) or b''):
             literal = match.group(1).decode('utf-8', 'replace')
+            parent = '{ctx.file.parent()}/'
+            if literal.startswith(parent):
+                literal = posixpath.normpath(posixpath.join(posixpath.dirname(entry), literal[len(parent):]))
             prefix = literal.split('{', 1)[0]
             if literal != prefix or prefix.endswith('/'):
                 directory = prefix.rsplit('/', 1)[0] + '/'
@@ -1389,7 +1392,9 @@ def ratchet_controls(target: str, directory: Path) -> tuple[int, int]:
     run = lambda tool, rows, update=False: quietly(lambda: frontier(tools[tool], target, directory / 'work', update, paths,
                                                                   baseline(tool, rows)))
     # label: (outcome, expected)
+    fixture = TargetTree.at(target).fixtures('tests/xsh/full-inference-callables.xsh')
     table = {
+        'fixture-file-parent': ('staged' if 'tests/fixtures/modules/full-inference/identity.xsh' in fixture else 'missing', 'staged'),
         'frontier-holds': (run('one', {first: a, second: a}), 0),
         'frontier-progress-unrecorded': (run('clean-first', {first: a, second: a}), 1),
         'frontier-progress-recorded': (run('clean-first', {first: a, second: a}, update=True), 0),

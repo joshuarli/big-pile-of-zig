@@ -459,6 +459,33 @@ const Checker = struct {
         self.module_types = try self.arena.alloc(std.StringHashMapUnmanaged(u32), modules.len);
         @memset(self.module_types, .empty);
         for (modules, 0..) |module, mi| {
+            for (module.program.stmts, 0..) |stmt, stmt_index| {
+                const decl = switch (stmt.kind) {
+                    .type_decl => |t| t,
+                    else => continue,
+                };
+                const variants = decl.value.variants orelse continue;
+                for (variants, decl.value.variant_spans) |variant, span| {
+                    try self.checkModuleShadow(variant, span);
+                    for (module.program.stmts[0..stmt_index]) |earlier| {
+                        if (earlier.kind != .type_decl) continue;
+                        const earlier_variants = earlier.kind.type_decl.value.variants orelse continue;
+                        for (earlier_variants) |name| {
+                            if (std.mem.eql(u8, variant, name)) try self.err("check.duplicate-name", "duplicate enum constructor name", span, "duplicate enum constructor name");
+                        }
+                    }
+                    for (module.program.stmts) |other| {
+                        const name: ?[]const u8 = switch (other.kind) {
+                            .func => |f| f.name,
+                            .let => |binding| binding.name,
+                            else => null,
+                        };
+                        if (name == null or !std.mem.eql(u8, variant, name.?)) continue;
+                        const message = if (other.kind == .func) "duplicate top-level name" else "duplicate name in scope";
+                        try self.err("check.duplicate-name", message, other.span, message);
+                    }
+                }
+            }
             for (module.program.stmts) |stmt| {
                 const decl = switch (stmt.kind) {
                     .type_decl => |t| t,
@@ -3017,8 +3044,11 @@ const Checker = struct {
                     try self.err("check.index-type", message, e.span, label);
                     return .poison;
                 }
+                if (target == .poison) {
+                    _ = try self.checkExpr(x.index);
+                    return .poison;
+                }
                 try self.mismatch(x.index.span, .int, try self.checkExpr(x.index));
-                if (target == .poison) return .poison;
                 if (self.isList(target)) return self.itemOf(target);
                 try self.err("check.index-type", "indexing requires List or Record", e.span, "indexing requires List or Record");
                 return .poison;
