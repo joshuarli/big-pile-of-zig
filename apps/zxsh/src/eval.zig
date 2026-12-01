@@ -1196,7 +1196,7 @@ const Machine = struct {
                     if (invalid) {
                         const entry = self.p.cli_entries[self.cli_selected];
                         try cli.reportMinimum(self.arena, param, entry, self.p.cli.?[entry.params.start..entry.params.end()], self.host.source.path, self.host.err);
-                        return 2;
+                        return .{ .halt = 2 };
                     }
                 },
                 .cli_value => {
