@@ -272,6 +272,7 @@ pub const Facts = struct {
     constructs: std.AutoHashMapUnmanaged(u32, []const ArgSource) = .empty,
     test_scripts: std.AutoHashMapUnmanaged(u32, TestScript) = .empty,
     test_temps: std.AutoHashMapUnmanaged(u32, TestTemp) = .empty,
+    for_ranges: std.AutoHashMapUnmanaged(*const ast.Stmt, ForRange) = .empty,
     bindings: std.AutoHashMapUnmanaged(*const ast.Stmt, Ref) = .empty,
     binding_fields: std.AutoHashMapUnmanaged(*const ast.BindingField, BindingField) = .empty,
     func_index: std.AutoHashMapUnmanaged(*const ast.Func, u32) = .empty,
@@ -288,6 +289,11 @@ pub const Facts = struct {
     /// `if` statements in value position: a body's tail, which XSH reads as
     /// an `if` expression.
     value_ifs: std.AutoHashMapUnmanaged(*const ast.Stmt, Type) = .empty,
+};
+
+pub const ForRange = struct {
+    start: ?*const ast.Expr,
+    end: *const ast.Expr,
 };
 
 pub const BindingField = struct {
@@ -1997,13 +2003,10 @@ const Checker = struct {
                 try self.checkBlock(w.body);
             },
             .@"for" => |f| {
-                const ty = try self.checkExpr(f.iterable);
-                if (self.facts.table.isOpen(ty) and !self.isList(ty)) {
-                    try self.unsupported(f.iterable.span, "iteration over an inferred type");
-                } else if (!self.isList(ty) and ty != .poison) try self.unsupported(f.iterable.span, "iterating this value");
+                const item = try self.forItemType(stmt, f.iterable);
                 try self.pushScope();
                 defer self.popScope();
-                const ref = try self.declare(f.name, if (self.isList(ty)) self.itemOf(ty) else .poison, false, stmt.span);
+                const ref = try self.declare(f.name, item, false, stmt.span);
                 try self.facts.bindings.put(self.arena, stmt, ref);
                 self.ctx.loops += 1;
                 defer self.ctx.loops -= 1;
@@ -4035,6 +4038,52 @@ const Checker = struct {
                 if (lhs == want or lhs == .poison or (b.op == .rem and lhs == .float)) try self.mismatch(b.rhs.span, want, rhs);
                 return want;
             },
+        }
+    }
+
+    fn forItemType(self: *Checker, stmt: *const ast.Stmt, iterable: *const ast.Expr) error{OutOfMemory}!Type {
+        const expression = unparen(iterable);
+        if (expression.kind == .call) {
+            const call = expression.kind.call;
+            if (std.mem.eql(u8, call.callee, "range") and !self.moduleFuncs().contains(call.callee) and
+                !self.module_types[self.module].contains(call.callee) and self.lookup(call.callee) == null)
+            {
+                try self.redundantParens(iterable, .none);
+                try self.checkForRange(stmt, expression, call);
+                return .int;
+            }
+        }
+        const ty = try self.checkExpr(iterable);
+        if (self.isList(ty)) return self.itemOf(ty);
+        if (self.facts.table.isOpen(ty)) {
+            try self.unsupported(iterable.span, "iteration over an inferred type");
+        } else if (ty != .poison) try self.unsupported(iterable.span, "iterating this value");
+        return .poison;
+    }
+
+    fn checkForRange(self: *Checker, stmt: *const ast.Stmt, expression: *const ast.Expr, call: anytype) error{OutOfMemory}!void {
+        const count = call.args.len + call.named.len;
+        if (count < 1 or count > 2) {
+            const message = "range expects one or two integer bounds";
+            try self.err("check.arity", message, expression.span, message);
+        }
+        for (call.args) |arg| {
+            if (arg.kind == .spread) {
+                const message = "`@` splice is not valid here";
+                try self.err("check.call-splice", message, arg.span, message);
+                try self.mismatch(arg.span, .int, try self.checkExpr(arg.kind.spread));
+            } else try self.checkArgAs(arg, .int);
+        }
+        for (call.named) |arg| {
+            const message = "range bounds must be positional arguments";
+            try self.err("check.named-arg", message, arg.span, message);
+            try self.mismatch(arg.span, .int, try self.checkExpr(arg.value));
+        }
+        if (call.named.len == 0 and count >= 1 and count <= 2) {
+            try self.facts.for_ranges.put(self.arena, stmt, .{
+                .start = if (count == 2) call.args[0] else null,
+                .end = call.args[count - 1],
+            });
         }
     }
 

@@ -5,12 +5,17 @@
 Z2 was rebaselined on 2026-12-01. Start with `todo list --json`, then follow
 [Working the campaign](#working-the-campaign).
 
-- Last accepted baseline: the move to XSH `3b22d0a44` on `main`.
+- Current XSH baseline is `3b22d0a44`. Direct range loops run in zxsh.
   `check`, `lint`, zxsh unit tests, `gate-z0` and `zxsh-parity` pass.
-  The native ratchet has 168 matching ids and no losses. All 608 paired
+  The native ratchet has 169 matching ids and no losses. All 615 paired
   cases match and the sweep has no divergences.
 - Parked branches: none. No lane, worktree or worker is running.
-- Next slice: by the closing-set rule, `tests/xsh/default-parameters.xsh` (one gap, `range`, 24 tests), owned by BPOZ-126; skip `callable-aliases.xsh`, which waits on BPOZ-147.
+- Next slice: by the closing-set rule, `tests/xsh/full-inference-metamorphic.xsh`
+  (one gap, `collect`, eight tests) under BPOZ-107.
+  `callable-aliases.xsh` waits on BPOZ-147.
+- BPOZ-151 landed direct `range` iteration. Its consumer,
+  `tests/xsh/default-parameters.xsh`, now checks and exposes 13 labels in
+  nested cases. The gap owners below cover them.
 - Open slice tickets: BPOZ-144, BPOZ-148 and BPOZ-150 landed progress; each consumer is blocked only by labels other tickets own. BPOZ-147 (P2) holds the module-loading design and slices S0-S1.
 - Workers: Codex `worker` lanes often stop on the first turn without a listed stop condition; resume once with a concrete plan (joshuarli/usr#59 asks the bridge to do it).
 - Docker: the default context is `ctrs`, which is not running; upstream reproductions use `docker --context orbstack`.
@@ -622,6 +627,7 @@ the plan.
 | BPOZ-149 an export alias of a function is refused, not unknown-field | the probe in the ticket | BPOZ-112 | BPOZ-148 |
 | BPOZ-150 test helper argument forms | `tests/xsh/yield-delegation.xsh` | BPOZ-108 | BPOZ-149 |
 | BPOZ-148 assignment to record fields and list indexes | `tests/xsh/proof-provenance.xsh` | BPOZ-107 | BPOZ-146 |
+| BPOZ-151 direct integer range iteration | `tests/xsh/default-parameters.xsh` | BPOZ-126 | BPOZ-102 |
 
 | Parent | After |
 | --- | --- |
@@ -644,11 +650,12 @@ it, or to BPOZ-126 when none does.
 | --- | --- |
 | BPOZ-107 | the `|>` operator, `collect`, comprehensions, slicing, an empty `{}`, an empty list without a declared type, this record or map literal, this map type, destructuring, argument spreads, `set.*`, set operators |
 | BPOZ-108 | this method, `Regex.<method>`, `?` on this expression, a record field of this type, assignment to this target, a block after a field, this TestContext field, `<name>` on a module value, `env.PATH`, `test.expect` with Path arguments, `test.run_script` with Path arguments, `test.expect` with `env:`, `test.temp_dir` with named arguments, `test.run_xsh` with these arguments, `test.run_script` with these arguments, every other `<module>.<function>` label |
-| BPOZ-109 | this type, a generic schema argument, a non-scalar schema argument, a record schema with a non-scalar field, a non-scalar type pattern, `enum`, an enum variant with a payload, a target-typed variant with a payload, this `is` pattern |
+| BPOZ-109 | this type, generic types, a generic schema argument, a non-scalar schema argument, a record schema with a non-scalar field, a non-scalar type pattern, `enum`, an enum variant with a payload, a target-typed variant with a payload, this `is` pattern |
 | BPOZ-117 | target-typed variants, named arguments to this method |
 | BPOZ-110 | `error` declarations, `match`, `if let`, `when` clauses, `try`, `retry`, a `Result` value that is not propagated with `?` |
 | BPOZ-111 | a parameter without a type, an untyped proc parameter, an untyped entry parameter, an inferred parameter with a default, an inferred rest parameter, an inferred return variable absent from the parameters, an inferred type left unbound by a concrete call, an inferred nested or null optional type, an inferred value in nullable storage, an open argument to a nullable parameter, a var store involving an inferred type, field access on an inferred type, indexing an inferred type, iteration over an inferred type, destructuring an inferred type, display of an inferred type, an inferred assertion operand, a boolean use of an inferred compound type, negation of an inferred type, `<operator>` on an inferred type, method `<name>` on an inferred type, a generic function used as a value, a call before an inferred signature declaration, recursion with an inferred signature, this `for` binding, statement modifiers, `else if` in an expression, an `and` or `or` assertion |
 | BPOZ-112 | a module type |
+| BPOZ-113 | `defer`, `errdefer` |
 | BPOZ-116 | this `p"` string literal, this `fp"` string literal |
 | BPOZ-124 | cli subcommands |
 | BPOZ-125 | `stream`, `yield`, `@` after `yield` |
