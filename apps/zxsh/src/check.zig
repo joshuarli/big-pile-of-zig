@@ -165,6 +165,7 @@ pub const Builtin = enum {
     path_mkdir,
     path_construct,
     env_int,
+    time_now,
     sqlite_memory,
     sqlite_open,
     sqlite_close,
@@ -5466,6 +5467,16 @@ const Checker = struct {
 
     fn moduleCall(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool) error{OutOfMemory}!Type {
         const module = m.receiver.kind.name;
+        if (std.mem.eql(u8, module, "time") and std.mem.eql(u8, m.name, "now") and m.args.len == 0 and m.named.len == 0) {
+            if (propagated) {
+                try self.unsupported(e.span, "propagation from a non-Result clock value");
+                return .poison;
+            }
+            if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful module API is not allowed in pure functions", e.span, "effectful module API is not allowed in pure functions");
+            try self.requireEffect(.time, e.span, "`time.now` requires the `time` effect");
+            self.facts.builtins[e.id] = .time_now;
+            return .int;
+        }
         if (std.mem.eql(u8, module, "error") and std.mem.eql(u8, m.name, "fail")) {
             for (m.named, 0..) |arg, i| {
                 if (!std.mem.eql(u8, arg.name, "message")) {

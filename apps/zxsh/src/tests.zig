@@ -149,6 +149,23 @@ test "a lowered program verifies" {
     try testing.expectEqual(verify.Result.ok, try verify.verify(arena, p));
 }
 
+test "the verifier checks clock result and purity" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const p = try prepared(arena, "proc clock() [time] -> Int { let s = \"text\"; time.now() }\nprint ${clock()}\n");
+    {
+        var m = try Mutable.init(arena, p);
+        m.code[m.find(1, .time_now)].a = m.code[m.find(1, .const_str)].a;
+        try expectRejected(arena, m.program(), "bad time_now");
+    }
+    {
+        var m = try Mutable.init(arena, p);
+        m.functions[1].kind = .pure;
+        try expectRejected(arena, m.program(), "a pure function reads the clock");
+    }
+}
+
 test "the verifier rejects a non-string record membership key" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
