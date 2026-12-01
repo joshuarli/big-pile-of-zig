@@ -78,6 +78,7 @@ pub const ConstValue = union(enum) {
     duration: u64,
     regex: []const u8,
     uint_list: struct { ty: Type, values: []const u64 },
+    list: struct { ty: Type, values: []const ConstValue },
     record: struct { ty: Type, values: []const ConstValue },
     boolean: bool,
     str: []const u8,
@@ -93,6 +94,7 @@ pub const ConstValue = union(enum) {
             .duration => .duration,
             .regex => .regex,
             .uint_list => |list| list.ty,
+            .list => |list| list.ty,
             .record => |record| record.ty,
             .boolean => .bool,
             .str => .str,
@@ -123,6 +125,8 @@ pub const ArgSource = union(enum) {
     positional: u32,
     named: u32,
     default: *const ast.Expr,
+    empty_list: Type,
+    spread_field: struct { argument: u32, field: u32, ty: Type },
     rest: struct { start: u32, ty: Type },
 };
 
@@ -376,7 +380,10 @@ const Binding = struct {
     exported: bool = false,
     missing_collection_contract: bool = false,
     contract: ?u32 = null,
+    generic_origin: ?GenericOrigin = null,
 };
+
+const GenericOrigin = struct { name: []const u8, args: []const Type };
 
 const ContractExport = struct {
     syntax: ast.ModuleExport,
@@ -1288,6 +1295,11 @@ const Checker = struct {
                     var negative = false;
                     if (t == .uint) {
                         if (self.facts.cli_constants.get(default.id)) |value| negative = value == .int and value.int < 0;
+                    } else if (list and self.facts.cli_constants.contains(default.id)) {
+                        const value = self.facts.cli_constants.get(default.id).?;
+                        if (value == .list) for (value.list.values) |element| {
+                            if (element == .int and element.int < 0) negative = true;
+                        };
                     } else if (list and default.kind == .list and self.facts.cli_constant_lists.contains(default.id)) {
                         for (default.kind.list) |element| {
                             const value = self.facts.cli_constants.get(element.id).?;
@@ -1317,6 +1329,9 @@ const Checker = struct {
                                 .uint => |n| minimum > 0 and n < @as(u64, @intCast(minimum)),
                                 .uint_list => |list| for (list.values) |n| {
                                     if (minimum > 0 and n < @as(u64, @intCast(minimum))) break true;
+                                } else false,
+                                .list => |list| for (list.values) |item| {
+                                    if (switch (item) { .int => |n| n < minimum, .uint => |n| minimum > 0 and n < @as(u64, @intCast(minimum)), else => false }) break true;
                                 } else false,
                                 else => false,
                             };
@@ -1364,7 +1379,7 @@ const Checker = struct {
                     }
                     if (item != .str and item != .path and item != .int and item != .uint and item != .bool) try self.unsupported(param.span, "this cli parameter type");
                     if (param.rest and item != .str and item != .path) try self.unsupported(param.span, "this cli rest parameter type");
-                } else if (t != .str and t != .int and t != .uint and t != .bool and t != .path) try self.unsupported(param.span, "this cli parameter type");
+                } else if (t != .str and t != .int and t != .uint and t != .bool and t != .path and t != .duration) try self.unsupported(param.span, "this cli parameter type");
                 continue;
             }
             if (param.rest and self.isList(t)) {
@@ -1748,7 +1763,7 @@ const Checker = struct {
                 break :blk false;
             },
             .unary => |u| self.callsProc(u.operand),
-            .spread => |inner| self.callsProc(inner),
+            .spread, .named_spread => |inner| self.callsProc(inner),
             .binary => |b| self.callsProc(b.lhs) or self.callsProc(b.rhs),
             .result_match => |m| self.callsProc(m.value) or self.callsProc(m.failure) or self.callsProc(m.otherwise),
             .paren, .@"try" => |inner| self.callsProc(inner),
@@ -1954,6 +1969,9 @@ const Checker = struct {
             self.specialized_schema = null;
             ty = try self.resolveType(value);
             if (value.args.len != 0 and self.facts.table.view().isRecord(ty)) schema = self.specialized_schema;
+            if (value.args.len == 0 and value.module == null and !value.optional and self.facts.table.view().isRecord(ty)) {
+                if (self.module_types[self.module].get(value.name)) |target| schema = self.type_decls.items[target].schema;
+            }
         }
         const done = &self.type_decls.items[index];
         if (self.cycle_seen) {
@@ -2007,6 +2025,50 @@ const Checker = struct {
         var output: std.Io.Writer.Allocating = .init(self.diags.arena);
         view.formatWithFamilyNames(&output.writer, t, .{ .current = self.module, .modules = self.module_names }) catch return error.OutOfMemory;
         return output.written();
+    }
+
+    fn genericOrigin(self: *Checker, initial: *const ast.TypeExpr) error{OutOfMemory}!?GenericOrigin {
+        var syntax = initial;
+        for (0..64) |_| {
+            if (syntax.module != null or syntax.optional) return null;
+            const index = self.module_types[self.module].get(syntax.name) orelse return null;
+            const decl = self.type_decls.items[index].stmt.kind.type_decl;
+            if (decl.parameters.len != 0) {
+                if (syntax.args.len != decl.parameters.len) return null;
+                const args = try self.arena.alloc(Type, syntax.args.len);
+                for (syntax.args, args) |arg, *out| {
+                    out.* = try self.resolveType(arg);
+                    if (!out.*.isScalar()) return null;
+                }
+                return .{ .name = decl.name, .args = args };
+            }
+            if (syntax.args.len != 0) return null;
+            syntax = decl.value;
+        }
+        return null;
+    }
+
+    fn expressionOrigin(self: *Checker, expression: *const ast.Expr) error{OutOfMemory}!?GenericOrigin {
+        const e = unparen(expression);
+        switch (e.kind) {
+            .name => |name| return if (self.lookup(name)) |binding| binding.generic_origin else null,
+            .call => |call| {
+                const index = self.module_types[self.module].get(call.callee) orelse return null;
+                return self.genericOrigin(self.type_decls.items[index].stmt.kind.type_decl.value);
+            },
+            else => return null,
+        }
+    }
+
+    fn genericOriginName(self: *Checker, origin: GenericOrigin) error{OutOfMemory}![]const u8 {
+        var out: std.Io.Writer.Allocating = .init(self.diags.arena);
+        out.writer.print("{s}[", .{origin.name}) catch return error.OutOfMemory;
+        for (origin.args, 0..) |arg, i| {
+            if (i != 0) out.writer.writeAll(", ") catch return error.OutOfMemory;
+            out.writer.writeAll(try self.typeName(arg)) catch return error.OutOfMemory;
+        }
+        out.writer.writeByte(']') catch return error.OutOfMemory;
+        return out.written();
     }
 
     fn typeNameBeside(self: *Checker, t: Type, other: Type) error{OutOfMemory}![]const u8 {
@@ -2099,14 +2161,16 @@ const Checker = struct {
         var schema: std.ArrayList(SchemaField) = .empty;
         var valid = true;
         for (fields) |field| {
-            if (field.default != null) {
-                try self.unsupported(field.span, "a generic record field default");
-                valid = false;
-            }
             const ty = try self.resolveType(field.ty);
             if (ty == .poison or ty == .unit) valid = false;
+            if (field.default) |default| {
+                if (default.kind != .list or default.kind.list.len != 0 or !self.isList(ty)) {
+                    try self.unsupported(default.span, "this generic record field default");
+                    valid = false;
+                }
+            }
             try typed.append(self.arena, .{ .name = field.name, .ty = ty });
-            try schema.append(self.arena, .{ .name = field.name, .ty = ty, .default = null });
+            try schema.append(self.arena, .{ .name = field.name, .ty = ty, .default = field.default });
         }
         if (!valid) return .poison;
         const ty = (try self.facts.table.record(self.arena, typed.items)) orelse {
@@ -2268,7 +2332,7 @@ const Checker = struct {
             const ty = slot.*;
             if (param.rest and (!self.isList(ty) or param.default != null)) try self.unsupported(param.span, "this rest parameter");
             if (param.default) |default| {
-                if (param.ty == null and func.kind == .pure) {
+                if (param.ty == null and (func.kind == .pure or func.cli)) {
                     if (func.exported) {
                         try self.unsupported(param.span, "an exported inferred parameter with a default");
                         slot.* = .poison;
@@ -2302,7 +2366,10 @@ const Checker = struct {
                             for (unresolved.items) |diagnostic| try self.diags.add(diagnostic);
                             if (!effect_error and (empty or resolved == .null)) unresolved_default = true;
                         }
-                    } else slot.* = resolved;
+                    } else {
+                        slot.* = resolved;
+                        if (func.cli) try self.noteCliDefault(default);
+                    }
                     continue;
                 }
                 if (func.cli and self.invalidCliPathDefault(default, ty)) {
@@ -2313,24 +2380,7 @@ const Checker = struct {
                 self.ctx.in_default = true;
                 defer self.ctx.in_default = false;
                 try self.checkUintArgAs(default, ty);
-                if (func.cli) {
-                    const steps = self.const_steps;
-                    self.const_steps = 0;
-                    const result = try self.constExpr(default, 0);
-                    if (result == .value) {
-                        try self.facts.cli_constants.put(self.arena, default.id, result.value);
-                        if (result.value == .uint_list) try self.facts.cli_constant_lists.put(self.arena, default.id, {});
-                    }
-                    if (default.kind == .list) {
-                        var all_constant = true;
-                        for (default.kind.list) |element| {
-                            const item = try self.constExpr(element, 0);
-                            if (item == .value) try self.facts.cli_constants.put(self.arena, element.id, item.value) else all_constant = false;
-                        }
-                        if (all_constant) try self.facts.cli_constant_lists.put(self.arena, default.id, {});
-                    }
-                    self.const_steps = steps;
-                }
+                if (func.cli) try self.noteCliDefault(default);
             }
         }
         for (func.params, info.params) |param, ty| {
@@ -2345,6 +2395,25 @@ const Checker = struct {
             if (func.ret == null) info.ret = self.ctx.inferred_type orelse if (self.ctx.inferred_poison) .poison else .unit;
             try self.generalize(info);
             info.signature = .inferred;
+        }
+    }
+
+    fn noteCliDefault(self: *Checker, default: *const ast.Expr) error{OutOfMemory}!void {
+        const steps = self.const_steps;
+        defer self.const_steps = steps;
+        self.const_steps = 0;
+        const result = try self.constExpr(default, 0);
+        if (result == .value) {
+            try self.facts.cli_constants.put(self.arena, default.id, result.value);
+            if (result.value == .uint_list or result.value == .list) try self.facts.cli_constant_lists.put(self.arena, default.id, {});
+        }
+        if (default.kind == .list) {
+            var all_constant = true;
+            for (default.kind.list) |element| {
+                const item = try self.constExpr(element, 0);
+                if (item == .value) try self.facts.cli_constants.put(self.arena, element.id, item.value) else all_constant = false;
+            }
+            if (all_constant) try self.facts.cli_constant_lists.put(self.arena, default.id, {});
         }
     }
 
@@ -2625,6 +2694,21 @@ const Checker = struct {
                 if (l.ty) |annotation| {
                     const declared = early orelse try self.resolveType(annotation);
                     ty = self.pathLiteralAs(l.value, ty, declared);
+                    if (annotation.module == null and annotation.args.len != 0 and self.facts.table.view().isRecord(declared) and self.facts.table.view().isRecord(ty) and !self.facts.table.assignable(ty, declared)) {
+                        if (self.module_types[self.module].get(annotation.name)) |index| {
+                            if (self.type_decls.items[index].stmt.kind.type_decl.value.record) |fields| for (fields) |field| {
+                                if (field.default != null) {
+                                    if (try self.genericOrigin(annotation)) |expected| if (try self.expressionOrigin(l.value)) |found| {
+                                        const label = try self.diags.fmt("expected {s}, found {s}", .{ try self.genericOriginName(expected), try self.genericOriginName(found) });
+                                        try self.diags.add(.{ .code = "check.type-mismatch", .message = "type mismatch", .span = l.value.span, .label = label });
+                                        return;
+                                    };
+                                    try self.unsupported(l.value.span, "a mismatch between generic record applications");
+                                    return;
+                                }
+                            };
+                        }
+                    }
                     if (self.facts.table.isOpen(ty)) {
                         if (self.facts.table.view().isOptional(declared)) {
                             try self.unsupported(l.value.span, "an inferred value in nullable storage");
@@ -2647,6 +2731,7 @@ const Checker = struct {
                     const binding = &scope.items[scope.items.len - 1];
                     binding.missing_collection_contract = l.ty == null and !l.mutable and self.missingCollectionContract(l.value);
                     binding.exported = l.exported;
+                    binding.generic_origin = if (l.ty) |annotation| try self.genericOrigin(annotation) else try self.expressionOrigin(l.value);
                     if (!l.mutable and ty == .bool) {
                         binding.proofs = try proofs.toOwnedSlice(self.arena);
                         binding.false_proofs = try false_proofs.toOwnedSlice(self.arena);
@@ -3325,7 +3410,7 @@ const Checker = struct {
                 for (fields, field_types, values) |field, *field_type, *slot| {
                     const item = try self.constExpr(field.value, depth + 1);
                     if (item == .failed) return item;
-                    if (!item.value.typeOf().isScalar()) return unsupported_form;
+                    if (!item.value.typeOf().isScalar() and item.value != .list) return unsupported_form;
                     field_type.* = .{ .name = field.name, .ty = item.value.typeOf() };
                     slot.* = item.value;
                 }
@@ -3333,6 +3418,20 @@ const Checker = struct {
                 const sorted = try self.arena.alloc(ConstValue, fields.len);
                 for (fields, values) |field, value| sorted[self.facts.table.view().field(ty, field.name).?] = value;
                 return .{ .value = .{ .record = .{ .ty = ty, .values = sorted } } };
+            },
+            .list => |items| {
+                if (items.len == 0) return unsupported_form;
+                const values = try self.arena.alloc(ConstValue, items.len);
+                for (items, values) |item, *slot| {
+                    const result = try self.constExpr(item, depth + 1);
+                    if (result == .failed) return result;
+                    if (!result.value.typeOf().isScalar()) return unsupported_form;
+                    slot.* = result.value;
+                }
+                const item_type = values[0].typeOf();
+                for (values[1..]) |value| if (value.typeOf() != item_type) return unsupported_form;
+                const ty = (try self.listOf(item_type)) orelse return unsupported_form;
+                return .{ .value = .{ .list = .{ .ty = ty, .values = values } } };
             },
             .unary => |u| {
                 const operand = switch (try self.constExpr(u.operand, depth + 1)) {
@@ -3370,6 +3469,7 @@ const Checker = struct {
                         .duration => |v| v == rhs.duration,
                         .regex => return outside,
                         .record => return unsupported_form,
+                        .list => return unsupported_form,
                         .uint_list => |v| std.mem.eql(u64, v.values, rhs.uint_list.values),
                         .boolean => |v| v == rhs.boolean,
                         .str => |v| std.mem.eql(u8, v, rhs.str),
@@ -3381,13 +3481,61 @@ const Checker = struct {
                 }
                 return if (try self.foldConstant(b.op, lhs, rhs)) |v| .{ .value = v } else invalid;
             },
-            .fstring, .fpath, .if_expr, .result_match, .block, .collect, .method, .@"try", .index, .spread => return outside,
-            .list, .record_spread, .record_update, .map, .is_type, .bytes, .variant => return unsupported_form,
+            .fstring, .fpath, .if_expr, .result_match, .block, .collect, .method, .@"try", .index, .spread, .named_spread => return outside,
+            .record_spread, .record_update, .map, .is_type, .bytes, .variant => return unsupported_form,
             .call => |call| {
                 // A call to a declared function is outside the constant
                 // subset. Other callees, such as constructors, may be inside
                 // it and are not implemented.
                 if (self.moduleFuncs().contains(call.callee)) return outside;
+                if (self.module_types[self.module].get(call.callee)) |index| {
+                    if (self.lookup(call.callee) != null) return unsupported_form;
+                    for (call.args) |arg| if (arg.kind != .named_spread) return unsupported_form;
+                    const ty = try self.resolveDecl(index, e.span);
+                    const schema = self.type_decls.items[index].schema orelse return unsupported_form;
+                    if (ty == .poison) return unsupported_form;
+                    const fields = self.facts.table.view().desc(ty).record;
+                    const values = try self.arena.alloc(?ConstValue, fields.len);
+                    @memset(values, null);
+                    var spread_index: usize = 0;
+                    var named_index: usize = 0;
+                    while (spread_index < call.args.len or named_index < call.named.len) {
+                        if (named_index == call.named.len or (spread_index < call.args.len and call.args[spread_index].span.start < call.named[named_index].span.start)) {
+                            const result = try self.constExpr(call.args[spread_index].kind.named_spread, depth + 1);
+                            spread_index += 1;
+                            if (result == .failed) return result;
+                            if (result.value != .record) return unsupported_form;
+                            const record = result.value.record;
+                            const source_fields = self.facts.table.view().desc(record.ty).record;
+                            for (source_fields, record.values) |field, item| {
+                                const field_index = self.facts.table.view().field(ty, field.name) orelse return unsupported_form;
+                                if (values[field_index] != null or item.typeOf() != fields[field_index].ty) return unsupported_form;
+                                if (!item.typeOf().isScalar() and item != .list) return unsupported_form;
+                                values[field_index] = item;
+                            }
+                        } else {
+                            const arg = call.named[named_index];
+                            named_index += 1;
+                            const field_index = self.facts.table.view().field(ty, arg.name) orelse return unsupported_form;
+                            if (values[field_index] != null) return unsupported_form;
+                            const item = try self.constExpr(arg.value, depth + 1);
+                            if (item == .failed) return item;
+                            if (!item.value.typeOf().isScalar() and item.value != .list) return unsupported_form;
+                            if (item.value.typeOf() != fields[field_index].ty) return unsupported_form;
+                            values[field_index] = item.value;
+                        }
+                    }
+                    for (schema) |field| {
+                        const field_index = self.facts.table.view().field(ty, field.name).?;
+                        if (values[field_index] != null) continue;
+                        const default = field.default orelse return unsupported_form;
+                        if (default.kind != .list or default.kind.list.len != 0 or !self.isList(field.ty)) return unsupported_form;
+                        values[field_index] = .{ .list = .{ .ty = field.ty, .values = &.{} } };
+                    }
+                    const result = try self.arena.alloc(ConstValue, fields.len);
+                    for (values, result) |maybe, *slot| slot.* = maybe orelse return unsupported_form;
+                    return .{ .value = .{ .record = .{ .ty = ty, .values = result } } };
+                }
                 return .{ .failed = .{
                     .span = e.span,
                     .message = "this constant form is not supported by zxsh yet",
@@ -3802,6 +3950,11 @@ const Checker = struct {
             .spread => |inner| {
                 _ = try self.checkExpr(inner);
                 try self.unsupported(e.span, "argument spreads");
+                return .poison;
+            },
+            .named_spread => |inner| {
+                _ = try self.checkExpr(inner);
+                try self.unsupported(e.span, "named argument spreads");
                 return .poison;
             },
             .method => |m| return self.methodType(e, m, false),
@@ -5609,6 +5762,7 @@ const Checker = struct {
             return .poison;
         };
         if (ty == .poison) return .poison;
+        for (args) |arg| if (arg.kind == .named_spread) return self.constructorWithNamedSpreads(e, ty, schema, args, named);
         if (args.len > schema.len) {
             for (args) |arg| _ = try self.checkExpr(arg);
             try self.unsupported(e.span, "more positional arguments than fields");
@@ -5658,7 +5812,7 @@ const Checker = struct {
         for (schema, filled) |f, *slot| {
             if (slot.* != null) continue;
             if (f.default) |default| {
-                slot.* = .{ .default = default };
+                slot.* = if (default.kind == .list and default.kind.list.len == 0 and self.isList(f.ty)) .{ .empty_list = f.ty } else .{ .default = default };
                 continue;
             }
             const message = try self.diags.fmt("missing required constructor field `{s}`", .{f.name});
@@ -5671,6 +5825,66 @@ const Checker = struct {
             for (schema, filled) |f, maybe| {
                 if (std.mem.eql(u8, f.name, sorted.name)) source.* = maybe orelse .{ .default = undefined };
             }
+        }
+        self.facts.builtins[e.id] = .construct;
+        try self.facts.constructs.put(self.arena, e.id, plan);
+        return ty;
+    }
+
+    fn constructorWithNamedSpreads(self: *Checker, e: *const ast.Expr, ty: Type, schema: []const SchemaField, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
+        const filled = try self.arena.alloc(?ArgSource, schema.len);
+        @memset(filled, null);
+        for (args, 0..) |arg, argument| {
+            if (arg.kind != .named_spread) {
+                try self.unsupported(arg.span, "a positional argument with a named spread");
+                return .poison;
+            }
+            const source_type = try self.checkExpr(arg.kind.named_spread);
+            if (!self.facts.table.view().isRecord(source_type)) {
+                try self.unsupported(arg.span, "a named spread of a non-record");
+                return .poison;
+            }
+            const source_fields = self.facts.table.view().desc(source_type).record;
+            for (source_fields, 0..) |field, source_index| {
+                const target = for (schema, 0..) |candidate, i| {
+                    if (std.mem.eql(u8, candidate.name, field.name)) break i;
+                } else {
+                    try self.unsupported(arg.span, "a named spread with unknown fields");
+                    return .poison;
+                };
+                if (filled[target] != null or !self.facts.table.assignable(field.ty, schema[target].ty)) {
+                    try self.unsupported(arg.span, "a duplicate or incompatible named spread field");
+                    return .poison;
+                }
+                filled[target] = .{ .spread_field = .{ .argument = @intCast(argument), .field = @intCast(source_index), .ty = field.ty } };
+            }
+        }
+        for (named, 0..) |arg, position| {
+            const target = for (schema, 0..) |candidate, i| {
+                if (std.mem.eql(u8, candidate.name, arg.name)) break i;
+            } else {
+                try self.unsupported(arg.span, "an unknown constructor field with a named spread");
+                return .poison;
+            };
+            if (filled[target] != null) {
+                try self.unsupported(arg.span, "a duplicate constructor field with a named spread");
+                return .poison;
+            }
+            try self.checkUintArgAs(arg.value, schema[target].ty);
+            filled[target] = .{ .named = @intCast(position) };
+        }
+        for (schema, filled) |field, *slot| {
+            if (slot.* != null) continue;
+            const default = field.default orelse {
+                try self.unsupported(e.span, "a missing constructor field with a named spread");
+                return .poison;
+            };
+            slot.* = if (default.kind == .list and default.kind.list.len == 0 and self.isList(field.ty)) .{ .empty_list = field.ty } else .{ .default = default };
+        }
+        const record = self.facts.table.view().desc(ty).record;
+        const plan = try self.arena.alloc(ArgSource, record.len);
+        for (record, plan) |sorted, *source| {
+            for (schema, filled) |field, maybe| if (std.mem.eql(u8, field.name, sorted.name)) { source.* = maybe.?; break; };
         }
         self.facts.builtins[e.id] = .construct;
         try self.facts.constructs.put(self.arena, e.id, plan);

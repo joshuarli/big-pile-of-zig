@@ -581,15 +581,17 @@ const Parser = struct {
             if (ty == null and rest and std.mem.eql(u8, word, "pure")) return self.unsupported(pspan, "an inferred rest parameter");
             if (ty == null and !std.mem.eql(u8, word, "pure")) {
                 const value = default orelse return self.unsupported(pspan, "a parameter without a type");
-                const name: []const u8 = switch (value.kind) {
+                const name: ?[]const u8 = switch (value.kind) {
                     .boolean => "Bool",
                     .int => "Int",
                     .string => "Str",
                     .path => "Path",
-                    else => return self.unsupported(pspan, "a parameter without a type"),
+                    else => null,
                 };
-                ty = try self.arena.create(ast.TypeExpr);
-                ty.?.* = .{ .name = name, .span = pspan, .args = &.{} };
+                if (name) |inferred| {
+                    ty = try self.arena.create(ast.TypeExpr);
+                    ty.?.* = .{ .name = inferred, .span = pspan, .args = &.{} };
+                }
             }
             try params.append(self.arena, .{ .name = self.text(pspan), .span = pspan, .ty = ty, .default = default, .rest = rest });
             self.skipNewlines();
@@ -2036,7 +2038,10 @@ const Parser = struct {
                 try items.append(self.arena, try self.parseExpr());
             }
             self.skipNewlines();
-            if (self.isIdent("for")) return self.unsupported(self.tok.span, "comprehensions");
+            if (self.isIdent("for")) {
+                if (items.items.len != 1 or items.items[0].kind == .spread) return self.unsupported(self.tok.span, "this comprehension");
+                return self.parseListComprehension(open, items.items[0]);
+            }
             if (self.tok.tag == .comma) {
                 self.advance();
                 self.skipNewlines();
@@ -2051,6 +2056,28 @@ const Parser = struct {
         const close = self.tok.span;
         self.advance();
         return self.newExpr(open.join(close), .{ .list = try items.toOwnedSlice(self.arena) });
+    }
+
+    fn parseListComprehension(self: *Parser, open: Span, item: *ast.Expr) Error!*ast.Expr {
+        self.advance();
+        if (self.tok.tag != .ident or isKeyword(self.text(self.tok.span))) return self.unsupported(self.tok.span, "this comprehension binding");
+        const binding = self.text(self.tok.span);
+        self.advance();
+        if (!self.isIdent("in")) return self.unsupported(self.tok.span, "this comprehension");
+        self.advance();
+        const iterable = try self.parseExpr();
+        self.skipNewlines();
+        if (self.tok.tag != .rbracket) return self.unsupported(self.tok.span, "this comprehension");
+        const close = self.tok.span;
+        self.bracket_depth -= 1;
+        self.advance();
+        const yield_stmt = try self.newStmt(item.span, .{ .yield = .{ .value = item, .splice = false } });
+        const inner = try self.arena.create(ast.Block);
+        inner.* = .{ .span = item.span, .stmts = try self.arena.dupe(*ast.Stmt, &.{yield_stmt}) };
+        const loop = try self.newStmt(open.join(close), .{ .@"for" = .{ .binding = .{ .name = binding }, .iterable = iterable, .body = inner } });
+        const outer = try self.arena.create(ast.Block);
+        outer.* = .{ .span = open.join(close), .stmts = try self.arena.dupe(*ast.Stmt, &.{loop}) };
+        return self.newExpr(open.join(close), .{ .collect = outer });
     }
 
     fn parsePrimary(self: *Parser) Error!*ast.Expr {
@@ -2289,7 +2316,24 @@ const Parser = struct {
         var args: std.ArrayList(*ast.Expr) = .empty;
         var named: std.ArrayList(ast.NamedArg) = .empty;
         while (self.tok.tag != .rparen) {
-            if (self.tok.tag == .dotdot) return self.unsupported(self.tok.span, "argument spreads");
+            if (self.tok.tag == .dotdot) {
+                const start = self.tok.span;
+                self.advance();
+                _ = try self.expect(.dot, "`.`");
+                const operand = try self.parseExpr();
+                try args.append(self.arena, try self.newExpr(start.join(operand.span), .{ .named_spread = operand }));
+                self.skipNewlines();
+                if (self.tok.tag == .comma) {
+                    self.advance();
+                    self.skipNewlines();
+                    continue;
+                }
+                if (self.tok.tag != .rparen) {
+                    self.bracket_depth -= 1;
+                    return self.fail("parse.expected-token", "expected `)`", self.tok.span, "expected `)`");
+                }
+                continue;
+            }
             var probe = self.lex;
             if (self.tok.tag == .ident and probe.next().tag == .colon) {
                 const name_span = self.tok.span;

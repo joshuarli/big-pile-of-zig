@@ -17,6 +17,8 @@ tests/xsh/checked-producer-contracts.xsh::test_empty_list_yielded_into_a_typed_c
 tests/xsh/cli-scoped-preparation.xsh::script_without_signature_cli_keeps_preparation
 tests/xsh/cli-scoped-preparation.xsh::signature_cli_selection_and_stops
 tests/xsh/command-operation-boundaries.xsh::test_display_commands_preserve_scalar_domains_and_inherited_output
+tests/xsh/default-parameters.xsh::test_default_parameters_cli_computes_a_default_only_when_the_option_is_omitted
+tests/xsh/default-parameters.xsh::test_default_parameters_cli_uses_checked_inferred_prepared_types
 tests/xsh/default-parameters.xsh::test_default_parameters_infer_const_projection_primitive_and_constructor_types
 tests/xsh/default-parameters.xsh::test_default_parameters_inference_needs_own_default_anchor_and_never_body_or_callers
 tests/xsh/default-parameters.xsh::test_default_parameters_keep_already_checked_call_defaults
@@ -72,6 +74,7 @@ tests/xsh/lowered-scanners.xsh::test_scan_statement_cohort_runs_on_forced_frames
 tests/xsh/lowered-scanners.xsh::test_scan_step_three
 tests/xsh/lowered-scanners.xsh::test_scan_str_lines
 tests/xsh/nested-accumulator-proof.xsh::test_nested_accumulator_list_store_minimal
+tests/xsh/nested-accumulator-proof.xsh::test_nested_accumulator_list_store_original
 tests/xsh/operand-order-collections.xsh::test_expr_binary_evaluates_left_then_right_once
 tests/xsh/operand-order-collections.xsh::test_expr_checked_value_evaluates_constrained_value_once
 tests/xsh/operand-order-collections.xsh::test_expr_field_evaluates_receiver_once
@@ -101,8 +104,10 @@ tests/xsh/operand-order-simple-statements.xsh::test_print_statement_evaluates_ar
 tests/xsh/operand-order-simple-statements.xsh::test_run_statement_evaluates_arguments_left_to_right_once
 tests/xsh/operand-order-simple-statements.xsh::test_simple_statement_expression_payloads_evaluate_once
 tests/xsh/optional-access-diagnostics.xsh::test_optional_index_diagnostic_keeps_its_recovery
+tests/xsh/parametric-records.xsh::test_parametric_record_mismatch_names_the_type_applications
 tests/xsh/parametric-records.xsh::test_parametric_records_do_not_add_generic_functions
 tests/xsh/parametric-records.xsh::test_parametric_records_keep_specialization_through_nested_updates
+tests/xsh/parametric-records.xsh::test_parametric_records_prepare_concrete_alias_constructors_and_typed_literals
 tests/xsh/parametric-records.xsh::test_parametric_records_preserve_nominal_enum_arguments
 tests/xsh/proof-provenance.xsh::test_imported_error_family_capture_retains_its_declaration_identity
 tests/xsh/proof-provenance.xsh::test_record_projection_alias_dag_is_bounded_without_expansion

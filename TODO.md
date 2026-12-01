@@ -7,7 +7,7 @@ Next: 156
 
 - **Area:** XSH campaign Z2
 - **Where:** apps/zxsh/src/parser.zig:1484 and the statement parser; check.zig, lower.zig scopes; Rust src/syntax/parser
-- **Problem:** Statement blocks and record shorthand work. Named generic record schemas preserve concrete type arguments through nested updates and nominal enum fields. Three of the eleven unchanged tests in tests/xsh/parametric-records.xsh match. Generic field defaults, generic aliases, constructor diagnostics and argument spreads still block the remaining tests.
+- **Problem:** Statement blocks and record shorthand work. Concrete generic record schemas, prepared constructors, named spreads and specialization diagnostics match five of the eleven unchanged tests in tests/xsh/parametric-records.xsh. The remaining tests cover field defaults, generic aliases, declaration validation and structural record checks.
 - **Recommendation:** Match Rust XSH's statement-position `{` disambiguation and block scoping (bindings end at `}`, shadowing, last-expression value if Rust gives one), and shorthand `{name}` record fields. Consumer: tests/xsh/parametric-records.xsh (fewest gaps, most tests, by the closing-set rule); it closes when every test in that file matches. Labels that other tickets own and that this change unmasks are recorded and left to their owners.
 - **Fix with:** reference-parity
 - **Effort:** M
@@ -205,7 +205,7 @@ Next: 156
 
 - **Area:** XSH campaign Z2
 - **Where:** apps/zxsh/src/check.zig and lower.zig, for loops; XSH src/sema/check/call.rs and src/runtime/value.rs
-- **Problem:** Direct integer range loops now run. Five of the 24 unchanged tests/xsh/default-parameters.xsh cases match, including inferred scalar defaults, imported constants and record projections. The remaining tests exercise CLI defaults, callable aliases, delayed effects, streams and other parameter forms.
+- **Problem:** Direct integer range loops run. Seven of the 24 unchanged tests/xsh/default-parameters.xsh cases match, including inferred prepared CLI options and computing defaults only when an option is omitted. Remaining cases exercise callable aliases, delayed effects, streams and other parameter forms.
 - **Recommendation:** Support direct for iteration of the builtin range with the pinned Rust bounds, direction, and evaluation order, then run default-parameters.xsh unchanged. Record any unmasked labels under their existing owners. Standalone streams are tracked by BPOZ-125.
 - **Fix with:** reference-parity
 - **Effort:** S
