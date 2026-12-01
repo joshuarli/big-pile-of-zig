@@ -661,6 +661,13 @@ const Machine = struct {
         return std.fmt.allocPrint(self.arena, "cleanup error [{s}] at {s}:{d}:{d}: {s}\n", .{ kind, self.host.source.fileAt(at).path, position.line, position.column, message });
     }
 
+    fn commandDirectory(self: *Machine) error{OutOfMemory}![]const u8 {
+        return std.process.currentPathAlloc(self.host.io, self.arena) catch |err| switch (err) {
+            error.OutOfMemory => error.OutOfMemory,
+            else => ".",
+        };
+    }
+
     fn renderCleanupFailure(self: *Machine) Error![]const u8 {
         if (self.failure_secondary) |rendered| return rendered;
         return switch (self.failure.?) {
@@ -690,10 +697,7 @@ const Machine = struct {
                         break :kind "spawn";
                     },
                 };
-                const cwd = std.process.currentPathAlloc(self.host.io, self.arena) catch |err| switch (err) {
-                    error.OutOfMemory => return error.OutOfMemory,
-                    else => return error.WriteFailed,
-                };
+                const cwd = try self.commandDirectory();
                 try message.writer.print("\ncwd: {s}\nargv: ", .{cwd});
                 for (failure.argv, 0..) |arg, i| {
                     if (i != 0) try message.writer.writeByte(' ');
@@ -2350,7 +2354,7 @@ const Machine = struct {
             .command => |c| {
                 const name = c.argv[0];
                 var details: std.Io.Writer.Allocating = .init(self.arena);
-                const cwd = std.process.currentPathAlloc(self.host.io, self.arena) catch "";
+                const cwd = try self.commandDirectory();
                 try details.writer.print("cwd: {s}\nargv: ", .{cwd});
                 for (c.argv, 0..) |arg, i| {
                     if (i != 0) try details.writer.writeByte(' ');

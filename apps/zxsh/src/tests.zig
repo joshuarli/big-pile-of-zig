@@ -1321,6 +1321,41 @@ fn runUnderAllocator(gpa: std.mem.Allocator, p: zxsh.Prepared, expected_status: 
     try testing.expectEqual(expected_status, status);
 }
 
+test "a missing working directory preserves both command cleanup and primary diagnostics" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const p = try zxsh.prepare(arena, "test.xsh",
+        \\proc cleanup() [process, error] { run zxsh-missing-cleanup-command }
+        \\defer { cleanup() }
+        \\let zero = 0
+        \\let _ = 1 / zero
+        \\
+    , .run);
+    try testing.expect(p == .program);
+    var vtable = testing.io.vtable.*;
+    vtable.processCurrentPath = struct {
+        fn unlinked(_: ?*anyopaque, _: []u8) std.process.CurrentPathError!usize {
+            return error.CurrentDirUnlinked;
+        }
+    }.unlinked;
+    var out: std.Io.Writer.Allocating = .init(arena);
+    var err: std.Io.Writer.Allocating = .init(arena);
+    const status = try zxsh.eval.run(arena, .{
+        .gpa = testing.allocator,
+        .io = .{ .userdata = testing.io.userdata, .vtable = &vtable },
+        .out = &out.writer,
+        .err = &err.writer,
+        .executable = "zxsh",
+        .args = &.{},
+        .env = &empty_env,
+        .source = p.program.source,
+    }, p.program.ir);
+    try testing.expectEqual(@as(u8, 3), status);
+    try testing.expect(std.mem.indexOf(u8, err.written(), "cwd: .\nargv: zxsh-missing-cleanup-command") != null);
+    try testing.expect(std.mem.indexOf(u8, err.written(), "err: division-by-zero: division by zero") != null);
+}
+
 fn runTypedErrorUnderAllocator(gpa: std.mem.Allocator, p: zxsh.Prepared) !void {
     var arena_state: std.heap.ArenaAllocator = .init(gpa);
     defer arena_state.deinit();
