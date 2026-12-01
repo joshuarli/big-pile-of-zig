@@ -200,6 +200,7 @@ pub const Op = enum(u8) {
     /// c = fallback (Int). Its errors propagate as `list_get_try`'s do,
     /// with the same pair of spans.
     env_int,
+    time_now,
     /// a = dst (Int), b = src (Int): dst = src + 1, used for loop counters;
     /// fails on overflow
     inc,

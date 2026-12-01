@@ -1020,3 +1020,7 @@ local/parametric-cli-string-list-help	local:cases/parametric-cli-string-list-hel
 local/parametric-cli-uint-list-negative	local:cases/parametric-cli-uint-list-negative.xsh	["--help"]
 local/map-context-branches	local:cases/map-context-branches.xsh	[]
 local/map-context-branch-containment	local:cases/map-context-branch-containment.xsh	[]
+local/bpoz135-time-defer	local:cases/bpoz135-time-defer.xsh	[]
+local/bpoz135-time-effect	local:cases/bpoz135-time-effect.xsh	[]
+local/bpoz135-time-pure	local:cases/bpoz135-time-pure.xsh	[]
+local/bpoz135-time-shape	local:cases/bpoz135-time-shape.xsh	[]
