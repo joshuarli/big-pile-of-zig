@@ -229,6 +229,28 @@ test "the verifier rejects an out of range cli parameter" {
     try expectRejected(arena, m.program(), "bad cli parameter index");
 }
 
+test "the verifier rejects malformed cli routing" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "cli main one(name: Str) {}\ncli main two(count: Int) {}\n");
+    var m = try Mutable.init(arena, p);
+    const selected = m.find(0, .cli_selected);
+    m.code[selected].b = 2;
+    try expectRejected(arena, m.program(), "bad cli selection");
+    const entries = try arena.dupe(ir.CliEntry, p.cli_entries);
+    var malformed = p;
+    malformed.cli_entries = entries;
+    entries[1].params.start = 0;
+    try expectRejected(arena, malformed, "bad cli parameter range");
+    entries[1] = p.cli_entries[1];
+    entries[1].path = entries[0].path;
+    try expectRejected(arena, malformed, "duplicate cli path");
+    const group_path = try arena.dupe([]const u8, &.{ "one", "child" });
+    entries[1].path = group_path;
+    try expectRejected(arena, malformed, "bad cli group parameters");
+}
+
 test "a test file may only declare at its top level" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

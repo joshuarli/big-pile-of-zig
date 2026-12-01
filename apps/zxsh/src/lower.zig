@@ -60,6 +60,7 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
         .spans = l.spans.items,
         .assertions = l.assertions.items,
         .cli = l.cli_params,
+        .cli_entries = l.cli_entries.items,
         .cli_description = l.cli_description,
         .cli_name = facts.cli_name,
         .cli_help = facts.cli_help,
@@ -110,6 +111,7 @@ const Lowerer = struct {
     spans: std.ArrayList(Span) = .empty,
     assertions: std.ArrayList(ir.Assertion) = .empty,
     cli_params: ?[]const ir.CliParam = null,
+    cli_entries: std.ArrayList(ir.CliEntry) = .empty,
     cli_description: []const u8 = "",
     entry_status_span: Span = .{ .start = 0, .end = 0 },
 
@@ -160,12 +162,17 @@ const Lowerer = struct {
         if (self.facts.main) |main| {
             const info = self.facts.funcs[main.func];
             if (info.decl.cli) {
-                const params = try self.arena.alloc(ir.CliParam, info.params.len);
-                for (info.decl.params, info.params, params, 0..) |param, ty, *out, index| {
-                    out.* = .{ .name = param.name, .ty = irType(ty), .default_text = if (param.default) |d| try self.cliDefault(d, ty) else null, .item = if (self.facts.table.isList(ty)) self.facts.table.item(ty) else null, .rest = param.rest, .form = if (self.facts.cli_forms[index]) |form| if (std.mem.startsWith(u8, form, "-")) .{ .option = form } else .{ .positional = form } else .implicit };
+                var params: std.ArrayList(ir.CliParam) = .empty;
+                for (self.facts.funcs) |entry| {
+                    if (entry.module != info.module or !entry.decl.cli) continue;
+                    const start: u32 = @intCast(params.items.len);
+                    for (entry.decl.params, entry.params, 0..) |param, ty, index| {
+                        try params.append(self.arena, .{ .name = param.name, .ty = irType(ty), .default_text = if (param.default) |d| try self.cliDefault(d, ty) else null, .item = if (self.facts.table.isList(ty)) self.facts.table.item(ty) else null, .rest = param.rest, .form = if (entry.cli_forms[index]) |form| if (std.mem.startsWith(u8, form, "-")) .{ .option = form } else .{ .positional = form } else .implicit });
+                    }
+                    try self.cli_entries.append(self.arena, .{ .path = entry.decl.cli_path, .params = .{ .start = start, .len = @intCast(entry.params.len) }, .description = try self.cliDescription(entry.decl.span.start), .name = entry.cli_name, .help = entry.cli_help });
                 }
-                self.cli_params = params;
-                self.cli_description = try self.cliDescription(info.decl.span.start);
+                self.cli_params = params.items;
+                self.cli_description = try self.cliModuleDescription();
             }
         }
         for (stmts, 0..) |s, i| {
@@ -256,11 +263,42 @@ const Lowerer = struct {
         return result.toOwnedSlice(self.arena);
     }
 
+    fn cliModuleDescription(self: *Lowerer) Error![]const u8 {
+        var lines = std.mem.splitScalar(u8, self.source.text, '\n');
+        var result: std.ArrayList(u8) = .empty;
+        var first = true;
+        while (lines.next()) |line| {
+            const trimmed = std.mem.trim(u8, line, " \t\r");
+            if (first and !std.mem.startsWith(u8, trimmed, "##!")) break;
+            if (!first and !std.mem.startsWith(u8, trimmed, "##")) break;
+            if (!first) try result.append(self.arena, '\n');
+            const body = if (first) trimmed[3..] else trimmed[2..];
+            try result.appendSlice(self.arena, std.mem.trimStart(u8, body, " \t"));
+            first = false;
+        }
+        return result.toOwnedSlice(self.arena);
+    }
+
     /// Calls `proc main` with the script arguments after the top-level
     /// statements. An `Int` it returns is the exit status.
     fn callMain(self: *Lowerer, main: check.Main) Error!void {
         const info = self.facts.funcs[main.func];
-        if (info.decl.cli) return self.callCli(main);
+        if (info.decl.cli) {
+            var entry_index: u32 = 0;
+            for (self.facts.funcs, 0..) |entry, fi| {
+                if (entry.module != info.module or !entry.decl.cli) continue;
+                const selected = try self.temp(.bool);
+                try self.emit(.{ .op = .cli_selected, .a = selected, .b = entry_index });
+                const branch = self.here();
+                try self.emit(.{ .op = .branch, .a = selected });
+                self.body.items[branch].b = self.here();
+                try self.callCli(.{ .func = @intCast(fi), .status_span = main.status_span }, self.cli_entries.items[entry_index].params.start);
+                self.body.items[branch].c = self.here();
+                entry_index += 1;
+            }
+            try self.emit(.{ .op = .halt, .a = ir.none });
+            return self.finish("<script>", .entry, 0, .unit);
+        }
         const args = try self.read(.{ .global = check.args_global }, .{ .start = 0, .end = 0 });
         const operands = try self.mainArguments(info, args, main.status_span, false);
         const ret = irType(info.ret);
@@ -325,12 +363,12 @@ const Lowerer = struct {
         return operands.items;
     }
 
-    fn callCli(self: *Lowerer, main: check.Main) Error!void {
+    fn callCli(self: *Lowerer, main: check.Main, offset: u32) Error!void {
         const info = self.facts.funcs[main.func];
         var values: std.ArrayList(u32) = .empty;
         for (info.decl.params, info.params, 0..) |param, ty, index| {
             const value = try self.temp(irType(ty));
-            try self.emit(.{ .op = .cli_value, .a = value, .b = @intCast(index) });
+            try self.emit(.{ .op = .cli_value, .a = value, .b = offset + @as(u32, @intCast(index)) });
             if (param.default) |default| {
                 if (self.facts.cli_constant_lists.contains(default.id)) {
                     const base = try self.expr(default);
@@ -340,7 +378,7 @@ const Lowerer = struct {
                     continue;
                 }
                 const present = try self.temp(.bool);
-                try self.emit(.{ .op = .cli_present, .a = present, .b = @intCast(index) });
+                try self.emit(.{ .op = .cli_present, .a = present, .b = offset + @as(u32, @intCast(index)) });
                 const branch = self.here();
                 try self.emit(.{ .op = .branch, .a = present });
                 self.body.items[branch].b = self.here();
@@ -357,7 +395,6 @@ const Lowerer = struct {
         try self.emit(.{ .op = .call, .a = dst, .b = self.facts.function_instances[main.func] + 1, .c = try self.list(values.items), .span = try self.span(.{ .start = 0, .end = 0 }) });
         if (self.facts.table.desc(ret) == .result) try self.emit(.{ .op = .result_propagate, .a = dst, .span = try self.spanPair(.{ .start = 0, .end = 0 }, .{ .start = 0, .end = 0 }) });
         try self.emit(.{ .op = .halt, .a = if (ret == .int) dst else ir.none, .span = try self.span(main.status_span) });
-        try self.finish("<script>", .entry, 0, .unit);
     }
 
     fn lowerFunc(self: *Lowerer, info: check.FuncInfo, instance: *const check.Instance) Error!void {
