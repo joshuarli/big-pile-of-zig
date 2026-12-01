@@ -16,7 +16,7 @@ Next: 156
 
 - **Area:** XSH campaign Z2
 - **Where:** apps/zxsh/src/parser.zig:314 (`assignment to this target`), check.zig, lower.zig
-- **Problem:** Record field and list index assignments preserve value semantics. On the pinned 15-test proof-provenance.xsh consumer, 13 tests match, including record membership, projection proofs after mutation and lazy fallback after a presence proof. The remaining two exercise proof invalidation across stream and recovery boundaries, and a captured error family declared by an imported module.
+- **Problem:** Record field and index assignments preserve value semantics. Fourteen of the fifteen unchanged proof-provenance tests pass, including matches on imported error families. The remaining test checks proof invalidation across mutable captures, streams, deferred blocks, recovery blocks and pipeline callbacks.
 - **Recommendation:** Consumer: tests/xsh/proof-provenance.xsh (fewest gaps, most tests after BPOZ-147, which waits on a design); it closes when every test there matches. Match Rust's rules for which targets are assignable (field of a `var` record, nested fields, list index, compound operators on them), value semantics of the update (does it copy-on-write a shared record or list?), and its diagnostics for assignment through a `let` binding, an unknown field or a type mismatch. A new typed IR op with its own verifier rule is allowed.
 - **Fix with:** reference-parity
 - **Effort:** M
