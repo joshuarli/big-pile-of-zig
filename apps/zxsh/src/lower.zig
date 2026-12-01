@@ -6,17 +6,18 @@ const std = @import("std");
 const ast = @import("ast.zig");
 const check = @import("check.zig");
 const ir = @import("ir.zig");
+const diag = @import("diag.zig");
 const Source = @import("source.zig").Source;
 const Span = @import("source.zig").Span;
 
-pub const Error = error{OutOfMemory};
+pub const Error = error{ OutOfMemory, Reported };
 
 const SelectedBinding = struct { ref: check.Ref, slot: u32 };
 
 /// Lowers the modules in `order`. The entry function runs every imported
 /// module's top level, imports first, then the entry script's.
-pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Module, order: []const u32, facts: *const check.Facts) Error!ir.Program {
-    var l: Lowerer = .{ .arena = arena, .source = source, .facts = facts };
+pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Module, order: []const u32, facts: *const check.Facts, diags: *diag.List) Error!ir.Program {
+    var l: Lowerer = .{ .arena = arena, .source = source, .facts = facts, .diags = diags };
     var top: std.ArrayList(*const ast.Stmt) = .empty;
     for (order) |mi| {
         for (modules[mi].program.stmts) |stmt| {
@@ -102,6 +103,8 @@ const Lowerer = struct {
     arena: std.mem.Allocator,
     source: Source,
     facts: *const check.Facts,
+    diags: *diag.List,
+    default_depth: u32 = 0,
     functions: std.ArrayList(ir.Function) = .empty,
     code: std.ArrayList(ir.Inst) = .empty,
     slot_types: std.ArrayList(ir.Type) = .empty,
@@ -532,7 +535,15 @@ const Lowerer = struct {
         for (sources, out) |source, *slot| slot.* = switch (source) {
             .positional => |i| given[i],
             .named => |k| by_name[k],
-            .default => |default| try self.expr(default),
+            .default => |default| blk: {
+                if (self.default_depth == 64) {
+                    try self.diags.add(.{ .code = "zxsh.unsupported", .message = "deeply nested parameter defaults are not supported by zxsh yet", .span = default.span, .label = "unsupported" });
+                    return error.Reported;
+                }
+                self.default_depth += 1;
+                defer self.default_depth -= 1;
+                break :blk try self.expr(default);
+            },
             .rest => |rest| blk: {
                 const rest_slot = try self.temp(irType(rest.ty));
                 var has_spread = false;

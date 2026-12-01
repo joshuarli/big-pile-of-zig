@@ -79,7 +79,10 @@ pub fn prepareLoaded(arena: std.mem.Allocator, loaded: loader.Loaded, purpose: P
     }
     const facts = try check.check(arena, source, modules, loaded.order, next_id, &diags);
     if (diags.has()) return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered() } };
-    const lowered = try lower.lower(arena, source, modules, loaded.order, &facts);
+    const lowered = lower.lower(arena, source, modules, loaded.order, &facts, &diags) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.Reported => return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered() } },
+    };
     switch (try verify.verify(arena, lowered)) {
         .ok => {},
         .failed => |f| {

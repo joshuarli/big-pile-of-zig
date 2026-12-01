@@ -2063,9 +2063,48 @@ const Checker = struct {
             binding.proofs = &.{};
         }
         try self.pushScope();
-        for (func.params, info.params) |param, ty| {
+        var unresolved_default = false;
+        for (func.params, info.params) |param, *slot| {
+            const ty = slot.*;
             if (param.rest and (!self.isList(ty) or param.default != null)) try self.unsupported(param.span, "this rest parameter");
             if (param.default) |default| {
+                if (param.ty == null and func.kind == .pure) {
+                    if (func.exported) {
+                        try self.unsupported(param.span, "an exported inferred parameter with a default");
+                        slot.* = .poison;
+                        continue;
+                    }
+                    self.ctx.in_default = true;
+                    defer self.ctx.in_default = false;
+                    const before = self.diags.items.items.len;
+                    const bare = unparen(default);
+                    const empty = (bare.kind == .list and bare.kind.list.len == 0) or (bare.kind == .record and bare.kind.record.len == 0);
+                    const actual = if (empty) .poison else try self.checkExpr(default);
+                    var effect_error = false;
+                    var unresolved: std.ArrayList(diag.Diagnostic) = .empty;
+                    for (self.diags.items.items[before..]) |diagnostic| {
+                        if (std.mem.eql(u8, diagnostic.code, "check.pure-effect")) effect_error = true;
+                        if (std.mem.eql(u8, diagnostic.code, "check.unresolved-name") and diagnostic.span.start >= default.span.start and diagnostic.span.end <= default.span.end) try unresolved.append(self.arena, diagnostic);
+                    }
+                    const resolved = try self.solver.substitute(actual, &.{}, &.{});
+                    if (self.forward_missing != null and self.forward_missing.?.* and resolved == .poison) {
+                        slot.* = .poison;
+                        continue;
+                    }
+                    var seen: std.AutoHashMapUnmanaged(Type, void) = .empty;
+                    if (effect_error or !try self.concreteDefaultType(resolved, &seen)) {
+                        slot.* = .poison;
+                        if (func.ret == null) {
+                            try self.unsupported(param.span.join(default.span), "an ambiguous inferred default with an inferred return");
+                        } else {
+                            const message = "default does not establish a concrete parameter type; declare an annotation (including in cyclic declaration dependencies)";
+                            try self.err("check.infer-param", message, param.span.join(default.span), message);
+                            for (unresolved.items) |diagnostic| try self.diags.add(diagnostic);
+                            if (!effect_error and (empty or resolved == .null)) unresolved_default = true;
+                        }
+                    } else slot.* = resolved;
+                    continue;
+                }
                 if (func.cli and self.invalidCliPathDefault(default, ty)) {
                     const message = try self.diags.fmt("CLI default for `{s}` cannot be represented as {s}", .{ param.name, try self.typeName(ty) });
                     try self.err("check.cli-entry", message, func.span, message);
@@ -2098,11 +2137,32 @@ const Checker = struct {
             _ = try self.declare(param.name, ty, false, param.span);
         }
         try self.checkBody(func.body, info.ret);
+        if (unresolved_default) {
+            const message = "callable generalization failed: Build(RecoveryType)";
+            try self.err("check.local-inference", message, func.body.span, message);
+        }
         if (info.signature == .active) {
             if (func.ret == null) info.ret = self.ctx.inferred_type orelse if (self.ctx.inferred_poison) .poison else .unit;
             try self.generalize(info);
             info.signature = .inferred;
         }
+    }
+
+    fn concreteDefaultType(self: *Checker, ty: Type, seen: *std.AutoHashMapUnmanaged(Type, void)) error{OutOfMemory}!bool {
+        if (ty == .null or ty == .unit or ty == .any or ty == .poison or self.facts.table.isOpen(ty)) return false;
+        const entry = try seen.getOrPut(self.arena, ty);
+        if (entry.found_existing) return true;
+        return switch (self.facts.table.desc(ty)) {
+            .list, .result, .optional => |child| try self.concreteDefaultType(child, seen),
+            .map => |map| try self.concreteDefaultType(map.key, seen) and try self.concreteDefaultType(map.value, seen),
+            .record => |fields| for (fields) |field| {
+                if (!try self.concreteDefaultType(field.ty, seen)) break false;
+            } else true,
+            .@"union" => |members| for (members) |member| {
+                if (!try self.concreteDefaultType(member, seen)) break false;
+            } else true,
+            else => true,
+        };
     }
 
     fn generalize(self: *Checker, info: *FuncInfo) error{OutOfMemory}!void {
@@ -2518,6 +2578,7 @@ const Checker = struct {
                 try self.checkBlock(f.body);
             },
             .@"return" => |value| {
+                if (self.ctx.in_default) return self.unsupported(stmt.span, "a return in a parameter default");
                 if (self.ctx.kind == .entry) {
                     return self.err(
                         "check.return-outside-callable",

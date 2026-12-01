@@ -537,7 +537,6 @@ const Parser = struct {
                 default = try self.parseExpr();
             }
             if (ty == null and std.mem.eql(u8, self.text(name_span), "main") and (!std.mem.eql(u8, word, "cli") or default == null)) return self.unsupported(pspan, "an untyped entry parameter");
-            if (ty == null and default != null and std.mem.eql(u8, word, "pure")) return self.unsupported(pspan, "an inferred parameter with a default");
             if (ty == null and rest and std.mem.eql(u8, word, "pure")) return self.unsupported(pspan, "an inferred rest parameter");
             if (ty == null and !std.mem.eql(u8, word, "pure")) {
                 const value = default orelse return self.unsupported(pspan, "a parameter without a type");
