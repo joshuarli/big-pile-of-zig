@@ -15,8 +15,10 @@ The zxsh campaign is working Z2 against XSH `3b22d0a44`.
   including the match on an imported error family. BPOZ-148 continues
   with proof invalidation across stream, defer, recovery and callback boundaries.
 - BPOZ-135 checks forward pure calls in declaration scope and infers private
-  pure parameter types from concrete defaults. Five unchanged
-  `default-parameters.xsh` tests pass. Proc inference is next. BPOZ-147 checks
+  pure parameter types from concrete defaults. Private procs with inferred
+  parameters support guarded and bare returns. All ten assertions in
+  `generic-proc-bare-returns.xsh` match. Seven unchanged
+  `default-parameters.xsh` tests pass. BPOZ-147 checks
   static module contracts, including explicit public Result signatures.
   Dynamic module loading remains open.
   [XSH issue 30](https://github.com/laputa-systems/xsh/issues/30) records

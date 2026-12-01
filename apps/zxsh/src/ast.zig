@@ -56,6 +56,15 @@ pub const NamedArg = struct {
 
 pub const UnaryOp = enum { neg, not };
 
+pub fn literalBool(expr: *const Expr) ?bool {
+    return switch (expr.kind) {
+        .boolean => |value| value,
+        .paren => |inner| literalBool(inner),
+        .unary => |unary| if (unary.op == .not) if (literalBool(unary.operand)) |value| !value else null else null,
+        else => null,
+    };
+}
+
 pub const BinaryOp = enum {
     add,
     sub,

@@ -110,7 +110,7 @@ and 8,192 items) and nothing is live at the end.
   string literals and treats blobs differently under `LIKE`.
 - Statements: `let`, `var`, `const`, the discard `let _ =`, assignment and
   `+= -= *= /= %=`, `if`/`else if`/`else`, `while`, `for NAME in args`,
-  `break`, `continue`, `guard ... else`, `return`, `assert` (with an
+  `break`, `continue`, `guard ... else`, `return`, `return [value] when condition`, `assert` (with an
   optional message), `exit`, and top-level `pure` and `proc` declarations
   with an optional return type. `proc` parameters need types. `pure`
   parameters can omit them where the inference rules below apply.
@@ -218,8 +218,9 @@ and 8,192 items) and nothing is live at the end.
   This subset requires a non-Unit success type and preserves the error family
   through each call.
   `env.int` and `list.get` still require postfix `?`. Pure functions can
-  infer Result return types. Inferred non-Unit proc Result returns, Result
-  conditions and multi-variant error families are unsupported. A failed command or assertion
+  infer Result return types. Private procs with inferred parameters can infer
+  Result returns; inferred failure declarations, Result conditions and multi-variant error families remain
+  unsupported. A failed command or assertion
   that leaves a call whose result is used is reported with XSH's
   `runtime.error` header.
 - Effect clauses on `proc`, with inference over the call graph: `run`
@@ -290,7 +291,9 @@ refuses recursion and forward calls when a signature needs inference, generic
 functions used as values, and calls that leave an inferred type unbound. It
 also refuses an instantiation that would produce a nested optional or `Null?`,
 and a `Unit` value used as data, including in a list, optional or parameter.
-`proc` parameter inference is unsupported.
+Private `proc` parameters without defaults can also be inferred and
+instantiated, with finite effects checked at calls. Inferred proc parameters
+with defaults and exported inferred proc parameters are unsupported.
 
 ## Differences from XSH
 
