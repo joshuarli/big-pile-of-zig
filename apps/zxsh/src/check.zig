@@ -4030,7 +4030,7 @@ const Checker = struct {
                 continue;
             }
             if (ty == .poison) poisoned = true;
-            if (ty == .null or ty == .unit) {
+            if (ty == .unit) {
                 try self.unsupported(f.value.span, "a record field of this type");
                 poisoned = true;
             }
@@ -4689,19 +4689,12 @@ const Checker = struct {
             self.facts.builtins[e.id] = .map_get;
             return map.value;
         }
-        if (receiver == .any and std.mem.eql(u8, m.name, "require") and m.args.len == 1 and m.args[0].kind == .name and m.named.len == 0) {
+        if ((receiver == .any or receiver == .erased_record) and std.mem.eql(u8, m.name, "require") and m.args.len == 1 and m.args[0].kind == .name and m.named.len == 0) {
             if (!propagated) return self.resultValue(e);
             const type_expr: ast.TypeExpr = .{ .name = m.args[0].kind.name, .span = m.args[0].span, .args = &.{} };
             const wanted = try self.resolveType(&type_expr);
             if (wanted == .poison) return .poison;
-            if (self.facts.table.view().isRecord(wanted)) {
-                for (self.facts.table.desc(wanted).record) |field| {
-                    if (!field.ty.isScalar()) {
-                        try self.unsupported(m.args[0].span, "a record schema with a non-scalar field");
-                        return .poison;
-                    }
-                }
-            } else if (!wanted.isScalar()) {
+            if (!self.facts.table.view().isRecord(wanted) and !wanted.isScalar()) {
                 try self.unsupported(m.args[0].span, "a non-scalar schema argument");
                 return .poison;
             }

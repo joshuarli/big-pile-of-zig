@@ -1302,20 +1302,16 @@ const Machine = struct {
                 .any_require => {
                     const wanted = self.p.slot_types[f.slots.start + inst.a];
                     const view: ir.types.View = .{ .descs = self.p.types };
-                    if (view.isRecord(wanted) and s[inst.b] == .record) {
-                        const record = s[inst.b].record;
-                        for (view.desc(wanted).record) |field| {
-                            const index = for (record.names, 0..) |actual, i| {
-                                if (std.mem.eql(u8, field.name, actual.name)) break i;
-                            } else {
-                                const message = try std.fmt.allocPrint(self.arena, "schema check failed at $: missing required field {s}", .{field.name});
-                                return self.propagate("schema", message, inst.span);
+                    if (view.isRecord(wanted)) {
+                        if (try self.recordSchemaFailure(s[inst.b], wanted, "", 0)) |failure| {
+                            const failure_path = if (failure.path.len == 0) "$" else failure.path;
+                            const message = if (failure.missing) blk: {
+                                break :blk try std.fmt.allocPrint(self.arena, "schema check failed at {s}: missing required field {s}", .{ failure_path, failure.missing_field });
+                            } else blk: {
+                                const name = try view.name(self.arena, failure.ty);
+                                break :blk try std.fmt.allocPrint(self.arena, "schema check failed at {s}: expected {s}, found {s}", .{ failure_path, name, slotTypeName(failure.value) });
                             };
-                            if (!self.holds(record.values[index], field.ty)) {
-                                const name = try view.name(self.arena, field.ty);
-                                const message = try std.fmt.allocPrint(self.arena, "schema check failed at {s}: expected {s}, found {s}", .{ field.name, name, slotTypeName(record.values[index]) });
-                                return self.propagate("schema", message, inst.span);
-                            }
+                            return self.propagate("schema", message, inst.span);
                         }
                     }
                     if (!self.holds(s[inst.b], wanted)) {
@@ -1955,6 +1951,44 @@ const Machine = struct {
                 .scalar => unreachable,
             },
         };
+    }
+
+    const SchemaFailure = struct { path: []const u8, ty: ir.Type, value: Slot = .unit, missing_field: []const u8 = "", missing: bool = false };
+
+    fn recordSchemaFailure(self: *Machine, value: Slot, wanted: ir.Type, path: []const u8, depth: usize) error{OutOfMemory}!?SchemaFailure {
+        if (depth > @import("types.zig").max_type_depth) return .{ .path = path, .ty = wanted, .value = value };
+        const view: ir.types.View = .{ .descs = self.p.types };
+        switch (view.desc(wanted)) {
+            .record => |fields| {
+                if (value != .record) return .{ .path = path, .ty = wanted, .value = value };
+                for (fields) |field| {
+                    const index = for (value.record.names, 0..) |actual, i| {
+                        if (std.mem.eql(u8, field.name, actual.name)) break i;
+                    } else return .{ .path = path, .ty = wanted, .missing_field = field.name, .missing = true };
+                    const child_path = try std.fmt.allocPrint(self.arena, "{s}{s}{s}", .{ path, if (path.len == 0) "" else ".", field.name });
+                    if (try self.valueSchemaFailure(value.record.values[index], field.ty, child_path, depth + 1)) |failure| return failure;
+                }
+            },
+            else => return null,
+        }
+        return null;
+    }
+
+    fn valueSchemaFailure(self: *Machine, value: Slot, wanted: ir.Type, path: []const u8, depth: usize) error{OutOfMemory}!?SchemaFailure {
+        const view: ir.types.View = .{ .descs = self.p.types };
+        switch (view.desc(wanted)) {
+            .record => return self.recordSchemaFailure(value, wanted, path, depth),
+            .list => |item_ty| {
+                if (value != .list) return .{ .path = path, .ty = wanted, .value = value };
+                for (value.list.items.items, 0..) |item, i| {
+                    const item_path = try std.fmt.allocPrint(self.arena, "{s}[{d}]", .{ path, i });
+                    if (try self.valueSchemaFailure(item, item_ty, item_path, depth + 1)) |failure| return failure;
+                }
+                return null;
+            },
+            .optional => |inner| if (value == .none) return null else return self.valueSchemaFailure(value, inner, path, depth + 1),
+            else => if (self.holds(value, wanted)) return null else return .{ .path = path, .ty = wanted, .value = value },
+        }
     }
 
     fn scriptPath(self: *Machine, root: []const u8, name: []const u8) error{OutOfMemory}![]const u8 {
