@@ -207,7 +207,7 @@ const Lowerer = struct {
                     .uint, .duration => |n| try std.fmt.allocPrint(self.arena, "{d}", .{n}),
                     .boolean => |b| if (b) "true" else "false",
                     .str, .path => |s| s,
-                    .record, .enum_value, .regex, .uint_list => unreachable,
+                    .record, .list, .enum_value, .regex, .uint_list => unreachable,
                     .null => "null",
                 };
             }
@@ -227,7 +227,7 @@ const Lowerer = struct {
                 for (numbers.values, items) |item, *out| out.* = try std.fmt.allocPrint(self.arena, "{d}", .{item});
                 break :blk try std.fmt.allocPrint(self.arena, "[{s}]", .{try std.mem.join(self.arena, ", ", items)});
             },
-            .record, .enum_value, .regex => unreachable,
+            .record, .list, .enum_value, .regex => unreachable,
             .null => "null",
         };
         return self.source.slice(expression.span);
@@ -520,8 +520,8 @@ const Lowerer = struct {
         while (pi < positional.len or ni < named.len) {
             if (ni == named.len or (pi < positional.len and positional[pi].span.start < named[ni].span.start)) {
                 const arg = positional[pi];
-                if (arg.kind == .spread) {
-                    const source = try self.expr(arg.kind.spread);
+                if (arg.kind == .spread or arg.kind == .named_spread) {
+                    const source = try self.expr(if (arg.kind == .spread) arg.kind.spread else arg.kind.named_spread);
                     const snapshot = try self.temp(self.slots.items[source]);
                     try self.copyInto(snapshot, source);
                     given[pi] = snapshot;
@@ -545,6 +545,16 @@ const Lowerer = struct {
                 self.default_depth += 1;
                 defer self.default_depth -= 1;
                 break :blk try self.expr(default);
+            },
+            .empty_list => |ty| blk: {
+                const result = try self.temp(irType(ty));
+                try self.emit(.{ .op = .list_new, .a = result, .b = try self.list(&.{}) });
+                break :blk result;
+            },
+            .spread_field => |field| blk: {
+                const result = try self.temp(irType(field.ty));
+                try self.emit(.{ .op = .field_get, .a = result, .b = given[field.argument], .c = field.field });
+                break :blk result;
             },
             .rest => |rest| blk: {
                 const rest_slot = try self.temp(irType(rest.ty));
@@ -727,20 +737,33 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .load_global, .a = slot, .b = g, .span = try self.span(at) });
                 return slot;
             },
-            .constant => |index| return self.constantValue(self.facts.constants.items[index]),
+            .constant => |index| return self.constantValue(self.facts.constants.items[index], 0),
         }
     }
 
-    fn constantValue(self: *Lowerer, value: check.ConstValue) Error!u32 {
+    fn constantValue(self: *Lowerer, value: check.ConstValue, depth: u8) Error!u32 {
+        std.debug.assert(depth <= 2);
         return switch (value) {
             .record => |record| blk: {
+                std.debug.assert(depth == 0);
                 const operands = try self.arena.alloc(u32, record.values.len);
                 for (record.values, operands) |field, *operand| {
                     std.debug.assert(field != .record);
-                    operand.* = try self.constantValue(field);
+                    operand.* = try self.constantValue(field, depth + 1);
                 }
                 const dst = try self.temp(record.ty);
                 try self.emit(.{ .op = .record_new, .a = dst, .b = try self.list(operands) });
+                break :blk dst;
+            },
+            .list => |items| blk: {
+                std.debug.assert(depth <= 1);
+                const operands = try self.arena.alloc(u32, items.values.len);
+                for (items.values, operands) |item, *operand| {
+                    std.debug.assert(item != .record and item != .list);
+                    operand.* = try self.constantValue(item, depth + 1);
+                }
+                const dst = try self.temp(items.ty);
+                try self.emit(.{ .op = .list_new, .a = dst, .b = try self.list(operands) });
                 break :blk dst;
             },
             .enum_value => |v| blk: {
@@ -1604,7 +1627,7 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .require_uint_list, .a = checked, .b = dst, .span = try self.span(e.span) });
                 return checked;
             },
-            .spread => unreachable,
+            .spread, .named_spread => unreachable,
             .method => |m| {
                 if (self.facts.builtins[e.id] == .typed_error) {
                     const fields = try self.arena.alloc(u32, m.args.len);
