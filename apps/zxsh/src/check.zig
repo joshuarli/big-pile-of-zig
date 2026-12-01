@@ -3238,7 +3238,7 @@ const Checker = struct {
                     }
                 }
             }
-            break :result try self.constExpr(expr, 0);
+            break :result if (c.declared) |expected| try self.constExprAs(expr, expected, 0) else try self.constExpr(expr, 0);
         };
         if (c.declared == .uint and result == .value and result.value == .int) {
             const value = result.value.int;
@@ -3259,6 +3259,33 @@ const Checker = struct {
             .failed => done.state = before,
         }
         return result;
+    }
+
+    fn constExprAs(self: *Checker, e: *const ast.Expr, expected: Type, depth: u32) error{OutOfMemory}!ConstResult {
+        self.const_steps += 1;
+        if (depth > max_const_depth or self.const_steps > max_const_steps) return .{ .failed = .{ .span = e.span, .message = "constant preparation limit exceeded" } };
+        if (e.kind == .list and e.kind.list.len == 0 and self.isList(expected)) {
+            return .{ .value = .{ .list = .{ .ty = expected, .values = &.{} } } };
+        }
+        if (e.kind == .record and self.facts.table.view().isRecord(expected)) {
+            const fields = self.facts.table.view().desc(expected).record;
+            if (e.kind.record.len == fields.len) {
+                const values = try self.arena.alloc(?ConstValue, fields.len);
+                @memset(values, null);
+                for (e.kind.record) |field| {
+                    const index = self.facts.table.view().field(expected, field.name) orelse return self.constExpr(e, depth);
+                    if (values[index] != null) return self.constExpr(e, depth);
+                    const item = try self.constExprAs(field.value, fields[index].ty, depth + 1);
+                    if (item == .failed) return item;
+                    if ((!item.value.typeOf().isScalar() and item.value != .list) or item.value.typeOf() != fields[index].ty) return self.constExpr(e, depth);
+                    values[index] = item.value;
+                }
+                const result = try self.arena.alloc(ConstValue, fields.len);
+                for (values, result) |value, *slot| slot.* = value.?;
+                return .{ .value = .{ .record = .{ .ty = expected, .values = result } } };
+            }
+        }
+        return self.constExpr(e, depth);
     }
 
     fn constExpr(self: *Checker, e: *const ast.Expr, depth: u32) error{OutOfMemory}!ConstResult {
@@ -3419,7 +3446,7 @@ const Checker = struct {
                             named_index += 1;
                             const field_index = self.facts.table.view().field(ty, arg.name) orelse return unsupported_form;
                             if (values[field_index] != null) return unsupported_form;
-                            const item = try self.constExpr(arg.value, depth + 1);
+                            const item = try self.constExprAs(arg.value, fields[field_index].ty, depth + 1);
                             if (item == .failed) return item;
                             if (!item.value.typeOf().isScalar() and item.value != .list) return unsupported_form;
                             if (item.value.typeOf() != fields[field_index].ty) return unsupported_form;
@@ -3547,7 +3574,10 @@ const Checker = struct {
         const declared = self.constants.items[self.const_index.get(stmt).?].declared;
         if (l.value.kind == .list) self.list_expected = declared;
         if (l.value.kind == .variant) self.variant_expected = declared;
-        const ty = try self.checkExpr(l.value);
+        const ty = if (declared != null and l.value.kind == .record and self.facts.table.view().isRecord(declared.?)) blk: {
+            try self.checkArgAs(l.value, declared.?);
+            break :blk self.facts.types[l.value.id];
+        } else try self.checkExpr(l.value);
         if (declared) |want| if (!(want == .uint and ty == .int)) try self.mismatch(l.value.span, want, ty);
     }
 
