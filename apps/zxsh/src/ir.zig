@@ -171,6 +171,8 @@ pub const Op = enum(u8) {
     record_new,
     /// a = dst (field type), b = record, c = field position
     field_get,
+    record_get,
+    record_read,
     field_set,
     /// a = dst, b = lhs, c = rhs; one list type
     list_concat,

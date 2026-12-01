@@ -165,6 +165,7 @@ const Database = struct {
 };
 
 const ResultFailureKind = enum {
+    missing_field,
     validation,
     sqlite_closed,
     sqlite_open,
@@ -178,6 +179,7 @@ const ResultFailureKind = enum {
 
     fn name(self: ResultFailureKind) []const u8 {
         return switch (self) {
+            .missing_field => "missing-field",
             .validation => "validation",
             .sqlite_closed => "SqliteError.Closed",
             .sqlite_open => "SqliteError.Open",
@@ -258,6 +260,7 @@ const Failure = union(enum) {
     index: struct { index: i64, span: u32 },
     /// `list[index]` outside the list.
     list_index: struct { span: u32 },
+    missing_field: struct { name: []const u8, span: u32 },
     /// A value the checker proved present was null: a zxsh defect.
     null_unwrapped: struct { span: u32 },
     /// `test.skip` or `test.fail` ended the running test.
@@ -1325,6 +1328,26 @@ const Machine = struct {
                     for (values, r.values) |op, *v| v.* = share(s[op]);
                     self.store(&s[inst.a], .{ .record = r });
                 },
+                .record_get => {
+                    const record = s[inst.b].record;
+                    const key = s[inst.c].str.bytes;
+                    const result = for (record.names, record.values) |field, value| {
+                        if (std.mem.eql(u8, key, field.name)) break try self.successValue(share(value));
+                    } else blk: {
+                        const failure = try self.arena.create(ResultFailure);
+                        failure.* = .{ .kind = .missing_field, .message = try std.fmt.allocPrint(self.arena, "missing field `{s}`", .{key}) };
+                        break :blk Slot{ .result_fail = failure };
+                    };
+                    self.store(&s[inst.a], result);
+                },
+                .record_read => {
+                    const record = s[inst.b].record;
+                    const key = s[inst.c].str.bytes;
+                    const value = for (record.names, record.values) |field, value| {
+                        if (std.mem.eql(u8, key, field.name)) break value;
+                    } else return self.fail(.{ .missing_field = .{ .name = try self.arena.dupe(u8, key), .span = inst.span } });
+                    self.store(&s[inst.a], share(value));
+                },
                 .field_get => {
                     const view: ir.types.View = .{ .descs = self.p.types };
                     const static_type = self.p.slot_types[f.slots.start + inst.b];
@@ -1474,6 +1497,7 @@ const Machine = struct {
             .null => v == .none,
             .unit => v == .unit,
             .any => true,
+            .erased_record => v == .record,
             .poison => false,
             .sqlite_db => v == .database,
             _ => switch (view.desc(t)) {
@@ -1743,6 +1767,11 @@ const Machine = struct {
         var call_path = false;
         var span: u32 = undefined;
         switch (failure) {
+            .missing_field => |missing| {
+                try diag.render(w, source, .{ .code = "runtime.error", .message = missing.name, .span = self.p.spans[missing.span], .label = "" });
+                try w.print("err: missing-field: {s}\n", .{missing.name});
+                span = missing.span;
+            },
             .arithmetic => |a| {
                 const message, const kind = switch (a.kind) {
                     .division_by_zero => .{ "division by zero", "division-by-zero" },

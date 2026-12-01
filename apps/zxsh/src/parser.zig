@@ -1698,8 +1698,14 @@ const Parser = struct {
     }
 
     fn parseRecordField(self: *Parser) Error!ast.RecordField {
-        if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this record or map literal");
+        const quoted = self.tok.tag == .string;
+        if (!quoted and self.tok.tag != .ident) return self.unsupported(self.tok.span, "this record or map literal");
         const name_span = self.tok.span;
+        const name = if (quoted) blk: {
+            var buffer: std.ArrayList(u8) = .empty;
+            try self.decodeString(&buffer, .{ .start = name_span.start + 1, .end = name_span.end - 1 });
+            break :blk try buffer.toOwnedSlice(self.arena);
+        } else self.text(name_span);
         self.advance();
         var path_tail: std.ArrayList([]const u8) = .empty;
         while (self.tok.tag == .dot) {
@@ -1711,11 +1717,18 @@ const Parser = struct {
             self.advance();
             self.skipNewlines();
             break :blk try self.parseExpr();
-        } else if (path_tail.items.len == 0 and (self.tok.tag == .comma or self.tok.tag == .rbrace)) blk: {
+        } else if (!quoted and path_tail.items.len == 0 and (self.tok.tag == .comma or self.tok.tag == .rbrace)) blk: {
             if (eqlAny(self.text(name_span), &.{ "true", "false", "null" })) return self.unsupported(name_span, "set literals");
             break :blk try self.newExpr(name_span, .{ .name = self.text(name_span) });
         } else return self.unsupported(name_span, "this record or map literal");
-        return .{ .name = self.text(name_span), .path_tail = try path_tail.toOwnedSlice(self.arena), .name_span = name_span, .value = value, .span = name_span.join(value.span) };
+        if (quoted and path_tail.items.len == 0 and isIdentText(name)) {
+            const note = if (std.mem.indexOfScalar(u8, self.text(name_span.join(value.span)), '\n') != null)
+                try self.diags.fmt("write `{s}:`", .{name})
+            else
+                try self.diags.fmt("write `{s}: {s}`", .{ name, self.text(value.span) });
+            try self.diags.add(.{ .code = "parse.quoted-field-label", .message = "a field label that is an identifier is written without quotes", .span = name_span, .label = "write the label bare", .note = note });
+        }
+        return .{ .name = name, .path_tail = try path_tail.toOwnedSlice(self.arena), .name_span = name_span, .value = value, .span = name_span.join(value.span) };
     }
 
     fn parseList(self: *Parser) Error!*ast.Expr {

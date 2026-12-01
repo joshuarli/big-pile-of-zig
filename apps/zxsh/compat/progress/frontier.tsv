@@ -340,7 +340,7 @@ core/tests/test-split.xsh	6	`defer`	`if let`	`spawn`	an untyped proc parameter	c
 core/tests/test-ss.xsh	13	`defer`	`else if` in an expression	`if let`	`match`	`when` clauses	an untyped proc parameter	comprehensions	interpolation width specs	slicing	statement modifiers	the `as` operator	the `|>` operator	this regex pattern
 core/tests/test-stat.xsh	8	`defer`	`if let`	`loop`	`run`	`when` clauses	an untyped proc parameter	slicing	the `as` operator
 core/tests/test-stdbuf.xsh	4	`process.command_argv`	`process.run`	this TestContext field	this method
-core/tests/test-storage.xsh	20	`defer`	`else if` in an expression	`export enum`	`export error`	`if let`	`match`	`when`	`when` clauses	a block after a field	a target-typed variant with a payload	an inferred parameter with a default	an untyped proc parameter	assignment whose target type could not be checked	comprehensions	slicing	statement modifiers	the `as` operator	the `|>` operator	this `is` pattern	this record or map literal
+core/tests/test-storage.xsh	19	`defer`	`else if` in an expression	`export enum`	`export error`	`if let`	`match`	`when`	`when` clauses	a block after a field	a target-typed variant with a payload	an inferred parameter with a default	an untyped proc parameter	assignment whose target type could not be checked	comprehensions	slicing	statement modifiers	the `as` operator	the `|>` operator	this `is` pattern
 core/tests/test-strings.xsh	1	`run`
 core/tests/test-stty.xsh	5	`defer`	an untyped proc parameter	comprehensions	slicing	this regex pattern
 core/tests/test-su.xsh	3	ERR parse.expected-terminator	`run`	this `$` expression
@@ -596,13 +596,13 @@ showcase/tests/test-wait-for.xsh	2	ERR parse.expected-expression	`run`
 showcase/tests/test-watch-run.xsh	4	`run`	`spawn`	`wait`	statement modifiers
 showcase/tests/test-webp-dir.xsh	1	`run`
 showcase/tests/test-xfetch.xsh	1	`run`
-tests/xsh/absence-lookups.xsh	5	`test.error_kind`	a `Result` value that is not propagated with `?`	a record field of this type	this method	this type
+tests/xsh/absence-lookups.xsh	4	`test.error_kind`	a `Result` value that is not propagated with `?`	a record field of this type	this method
 tests/xsh/api-tool.xsh	3	`run`	comprehensions	the `|>` operator
 tests/xsh/as-conversion.xsh	6	`atomically`	`match`	`run`	`try`	the `as` operator	this `is` pattern
 tests/xsh/assert.xsh	5	test: `error` declarations	test: `match`	test: `retry`	test: `try`	test: an `and` or `or` assertion
-tests/xsh/assertion-merge.xsh	7	test: `error` declarations	test: `keys` on a module value	test: `match`	test: `retry`	test: `try`	test: a record field of this type	test: this type
+tests/xsh/assertion-merge.xsh	7	test: ERR check.membership-type	test: `error` declarations	test: `keys` on a module value	test: `match`	test: `retry`	test: `try`	test: a record field of this type
 tests/xsh/assertion-tail-context.xsh	4	test: `defer`	test: `match`	test: `try`	test: a `Result` value that is not propagated with `?`
-tests/xsh/assertions.xsh	3	ERR check.membership-type	a record field of this type	this type
+tests/xsh/assertions.xsh	4	ERR check.membership-type	ERR check.type-mismatch	a record field of this type	this method
 tests/xsh/atomically.xsh	6	`atomically`	`match`	`run`	`try`	the `|>` operator	this `is` pattern
 tests/xsh/basic.xsh	6	`else if` in an expression	`if let`	`when` clauses	comprehensions	interpolation width specs	the `|>` operator
 tests/xsh/binding-defects.xsh	5	`error` declarations	`if let`	`match`	`when` clauses	a target-typed variant with a payload
@@ -620,7 +620,7 @@ tests/xsh/checked-producer-contracts.xsh	11	test: ERR check.unresolved-name	test
 tests/xsh/checker-boundaries.xsh	3	`cd`	`stream`	comprehensions
 tests/xsh/checker-commands.xsh	1	`run`
 tests/xsh/checker-control-flow.xsh	2	`run`	the `|>` operator
-tests/xsh/checker-modules.xsh	4	`run`	the `as` operator	the `|>` operator	this record or map literal
+tests/xsh/checker-modules.xsh	3	`run`	the `as` operator	the `|>` operator
 tests/xsh/checker-records.xsh	1	`run`
 tests/xsh/checker-results.xsh	1	`run`
 tests/xsh/checker-signal-hooks.xsh	1	`run`
@@ -648,7 +648,7 @@ tests/xsh/desugar.xsh	2	`run`	interpolation width specs
 tests/xsh/diagnostic-cascades.xsh	1	this method
 tests/xsh/diagnostic-rendering.xsh	1	comprehensions
 tests/xsh/discovery.xsh	2	`cd`	`run`
-tests/xsh/display-strings.xsh	6	ERR lex.invalid-escape	ERR parse.expected-token	interpolation width specs	slicing	the `as` operator	this record or map literal
+tests/xsh/display-strings.xsh	5	ERR lex.invalid-escape	ERR parse.expected-token	interpolation width specs	slicing	the `as` operator
 tests/xsh/duration-arithmetic.xsh	2	`retry`	an inferred parameter with a default
 tests/xsh/dynamic-boundaries.xsh	2	`run`	this `is` pattern
 tests/xsh/dynamic-error-boundary.xsh	2	test: `error` declarations	test: `match`
@@ -677,7 +677,7 @@ tests/xsh/formatter.xsh	1	`run`
 tests/xsh/frame-apply-oracles.xsh	9	test: ERR check.type-mismatch	test: `bytes.concat`	test: `match`	test: `range`	test: a function used as a value	test: an enum variant with a payload	test: calling a local value	test: slicing	test: this method
 tests/xsh/frame-format-spans.xsh	0
 tests/xsh/fresh-result-context.xsh	6	test: `?` on this expression	test: `Err`	test: `defer`	test: `error.failure`	test: `error` declarations	test: `match`
-tests/xsh/frontend-indexed.xsh	8	test: ERR check.unresolved-name	test: `error` declarations	test: `if let`	test: `loop`	test: `match`	test: the `|>` operator	test: this method	test: this type
+tests/xsh/frontend-indexed.xsh	6	test: `error` declarations	test: `if let`	test: `loop`	test: `match`	test: the `|>` operator	test: this method
 tests/xsh/fs-path-frame-oracles.xsh	2	`tempdir`	comprehensions
 tests/xsh/full-inference-argument-closure.xsh	15	test: ERR check.type-mismatch	test: `if let`	test: `loop`	test: `match`	test: a record field of this type	test: a spread of an inferred record type	test: an empty list without a declared type	test: an open argument to a nullable parameter	test: an untyped proc parameter	test: comprehensions	test: field access on an inferred type	test: indexing an inferred type	test: method `is_empty` on an inferred type	test: method `len` on an inferred type	test: this method
 tests/xsh/full-inference-bodies.xsh	2	`if let`	an untyped proc parameter
@@ -779,7 +779,7 @@ tests/xsh/lint-callables.xsh	3	`run`	`run` forms	a block after a field
 tests/xsh/lint-collections.xsh	2	`run`	`run` forms
 tests/xsh/lint-commands.xsh	3	`run`	`run` forms	statement modifiers
 tests/xsh/lint-dead-code.xsh	3	`run`	`run` forms	statement modifiers
-tests/xsh/lint-effects.xsh	3	`run`	`run` forms	this record or map literal
+tests/xsh/lint-effects.xsh	2	`run`	`run` forms
 tests/xsh/lint-fix-selection.xsh	1	`run`
 tests/xsh/lint-guards.xsh	2	`run`	`run` forms
 tests/xsh/lint-imports.xsh	2	`run`	`run` forms
@@ -805,12 +805,12 @@ tests/xsh/lint2-records.xsh	4	`cd` scopes	`run`	statement modifiers	this regex p
 tests/xsh/lint2-recovery.xsh	2	`cd` scopes	`run`
 tests/xsh/lint2-statements.xsh	3	`cd` scopes	`run`	statement modifiers
 tests/xsh/lint2-values.xsh	2	`cd` scopes	`run`
-tests/xsh/list-assignment.xsh	4	an empty list without a declared type	assignment whose target type could not be checked	this method	this type
+tests/xsh/list-assignment.xsh	5	ERR check.type-mismatch	an empty list without a declared type	assignment through this indexed receiver	assignment whose target type could not be checked	this method
 tests/xsh/list-inference-proof.xsh	3	test: `map.empty`	test: an empty list without a declared type	test: comprehensions
 tests/xsh/list-pattern.xsh	3	`if let`	`match`	this `is` pattern
 tests/xsh/list-splice-proof.xsh	1	test: an empty list without a declared type
 tests/xsh/llvm-lines-repeat-offenders.xsh	5	ERR check.unresolved-name	`fs.cwd`	`json.decode`	`test.expect` with Path arguments	`test.run_script` with Path arguments
-tests/xsh/local-inference.xsh	19	test: ERR check.redundant-parens	test: ERR check.result-fallback	test: ERR check.type-mismatch	test: `?` on this expression	test: `else if` in an expression	test: `export enum`	test: `if let`	test: `map.empty`	test: `set.empty`	test: `stream`	test: `when`	test: `when` clauses	test: a binding whose only value is `null`	test: an empty list without a declared type	test: assignment whose target type could not be checked	test: the `|>` operator	test: this command argument	test: this compound assignment	test: this type
+tests/xsh/local-inference.xsh	20	test: ERR check.redundant-parens	test: ERR check.result-fallback	test: ERR check.type-mismatch	test: `?` on this expression	test: `else if` in an expression	test: `export enum`	test: `if let`	test: `map.empty`	test: `set.empty`	test: `stream`	test: `when`	test: `when` clauses	test: a binding whose only value is `null`	test: an empty list without a declared type	test: assignment whose target type could not be checked	test: the `|>` operator	test: this command argument	test: this compound assignment	test: this method	test: this type
 tests/xsh/lowered-scanners.xsh	0
 tests/xsh/lowering-coverage.xsh	2	`test.expect` with Path arguments	this method
 tests/xsh/main-callable-path.xsh	1	`test.expect` with Path arguments
@@ -855,7 +855,7 @@ tests/xsh/process-failure-ownership.xsh	1	`run`
 tests/xsh/process-stream-ownership.xsh	2	`when`	interpolation width specs
 tests/xsh/process-stream-proof.xsh	1	test: `run`
 tests/xsh/project-module-path.xsh	3	`cd`	`env`	`run`
-tests/xsh/proof-provenance.xsh	4	ERR check.membership-type	ERR check.unresolved-name	`error.fail`	this type
+tests/xsh/proof-provenance.xsh	2	ERR check.membership-type	`error.fail`
 tests/xsh/public-result-errors.xsh	2	`run`	comprehensions
 tests/xsh/pure-error-return-domains.xsh	4	`error` declarations	`if let`	`when` clauses	this `is` pattern
 tests/xsh/rank1-inference.xsh	16	test: ERR check.type-mismatch	test: `*` on an inferred type	test: `?` on this expression	test: `export error`	test: `when`	test: a generic function used as a value	test: an `and` or `or` assertion	test: an empty list without a declared type	test: an inferred parameter with a default	test: an inferred return variable absent from the parameters	test: argument spreads	test: callable types	test: calling a local value	test: field access on an inferred type	test: this `is` pattern	test: this type
@@ -864,7 +864,7 @@ tests/xsh/record-contract-removal.xsh	1	`run`
 tests/xsh/record-exactness.xsh	7	ERR parse.expected-token	`if let`	`nominal`	`run`	a generic schema argument	an enum with a backing type	this `is` pattern
 tests/xsh/record-field-arithmetic.xsh	2	a block after a field	assignment whose target type could not be checked
 tests/xsh/record-list-conditionals.xsh	3	test: `match`	test: a generic schema argument	test: comprehensions
-tests/xsh/record-update.xsh	5	test: `defer`	test: `error` declarations	test: `match`	test: this record or map literal	test: this type
+tests/xsh/record-update.xsh	3	test: `defer`	test: `error` declarations	test: `match`
 tests/xsh/record_binding.xsh	4	ERR parse.expected-token	`if let`	assignment whose target type could not be checked	comprehensions
 tests/xsh/regex-literals.xsh	4	ERR lex.invalid-escape	an inferred parameter with a default	this `rx"""` string literal	this regex pattern
 tests/xsh/repeat.xsh	5	`match`	`run`	comprehensions	statement modifiers	the `|>` operator
@@ -912,10 +912,10 @@ tests/xsh/stdlib/auth.xsh	9	`export error`	`if let`	`match`	`when` clauses	a blo
 tests/xsh/stdlib/bytes.xsh	4	`if let`	slicing	the `as` operator	this `is` pattern
 tests/xsh/stdlib/bytes_files.xsh	2	`cd`	this `is` pattern
 tests/xsh/stdlib/bytes_views.xsh	2	an untyped proc parameter	slicing
-tests/xsh/stdlib/cli.xsh	4	`if let`	`match`	a generic schema argument	this record or map literal
+tests/xsh/stdlib/cli.xsh	3	`if let`	`match`	a generic schema argument
 tests/xsh/stdlib/cli_commands_constants.xsh	4	test: `cli.commands`	test: argument spreads	test: this command argument	test: this constant form
-tests/xsh/stdlib/cli_constants.xsh	8	ERR check.unresolved-name	`cli.applet`	`cli.parse_full`	`cli.parse`	`test.error_kind`	an empty list without a declared type	this constant form	this type
-tests/xsh/stdlib/cli_gnu.xsh	3	`match`	`run`	this record or map literal
+tests/xsh/stdlib/cli_constants.xsh	7	ERR check.unresolved-name	`cli.applet`	`cli.parse_full`	`cli.parse`	`test.error_kind`	an empty list without a declared type	this constant form
+tests/xsh/stdlib/cli_gnu.xsh	2	`match`	`run`
 tests/xsh/stdlib/codec-file-context.xsh	5	`defer`	`if let`	`try`	the `as` operator	the `|>` operator
 tests/xsh/stdlib/codec-sequences.xsh	2	`if let`	the `|>` operator
 tests/xsh/stdlib/codec-table.xsh	1	`if let`
@@ -928,7 +928,7 @@ tests/xsh/stdlib/crypto.xsh	1	slicing
 tests/xsh/stdlib/diff.xsh	1	`diff.unified` with named arguments
 tests/xsh/stdlib/dns.xsh	8	`dns.lookup`	`dns.nameservers`	`dns.resolve_host`	`dns.reverse`	`env.get_or`	`test.calls`	`test.error_kind`	`test.mock`
 tests/xsh/stdlib/elf.xsh	5	`bytes.pack_le`	`bytes.write_at`	`bytes.zero`	`elf.inspect`	`test.error_kind`
-tests/xsh/stdlib/embedded_sealing.xsh	2	`cd`	this record or map literal
+tests/xsh/stdlib/embedded_sealing.xsh	1	`cd`
 tests/xsh/stdlib/env.xsh	5	`env`	`match`	`run`	the `as` operator	this `e"` string literal
 tests/xsh/stdlib/env_path_list.xsh	4	`env`	`env` scopes	`run`	the `as` operator
 tests/xsh/stdlib/fold-callbacks.xsh	5	test: `error` declarations	test: `match`	test: `stream`	test: `try`	test: the `|>` operator
@@ -948,7 +948,7 @@ tests/xsh/stdlib/fs_write_mode.xsh	1	`run`
 tests/xsh/stdlib/fs_xattr.xsh	2	`if let`	this `is` pattern
 tests/xsh/stdlib/group.xsh	1	`run`
 tests/xsh/stdlib/hash.xsh	1	`match`
-tests/xsh/stdlib/ini.xsh	1	this record or map literal
+tests/xsh/stdlib/ini.xsh	10	ERR check.unresolved-name	`ini.decode`	`ini.encode`	`ini.read`	`ini.write`	`ini.write` with named arguments	`json.encode`	`json.get`	`test.error_kind`	a record field of this type
 tests/xsh/stdlib/io.xsh	1	`run`
 tests/xsh/stdlib/json.xsh	4	`if let`	`match`	a generic schema argument	the `|>` operator
 tests/xsh/stdlib/linux.xsh	7	`match`	`spawn`	`wait`	statement modifiers	the `as` operator	the `|>` operator	this `is` pattern
@@ -979,7 +979,7 @@ tests/xsh/stdlib/path.xsh	4	`run`	interpolation width specs	the `as` operator	th
 tests/xsh/stdlib/path_glob.xsh	2	`cd`	`match`
 tests/xsh/stdlib/path_kind.xsh	1	`run`
 tests/xsh/stdlib/path_lines.xsh	3	`if let`	`run`	this `is` pattern
-tests/xsh/stdlib/path_literals.xsh	7	`cd`	`match`	`run`	assignment whose target type could not be checked	the `as` operator	this `is` pattern	this record or map literal
+tests/xsh/stdlib/path_literals.xsh	6	`cd`	`match`	`run`	assignment whose target type could not be checked	the `as` operator	this `is` pattern
 tests/xsh/stdlib/path_method_spelling.xsh	1	`run`
 tests/xsh/stdlib/path_queries.xsh	3	`run`	the `as` operator	this `is` pattern
 tests/xsh/stdlib/path_sinks.xsh	2	`run`	the `as` operator
@@ -1014,7 +1014,7 @@ tests/xsh/stdlib/tui.xsh	1	`run`
 tests/xsh/stdlib/unix.xsh	2	`match`	`spawn`
 tests/xsh/stdlib/unix_daemon.xsh	1	`test.expect` with Path arguments
 tests/xsh/stdlib/unix_poll.xsh	2	`defer`	comprehensions
-tests/xsh/stdlib/unix_process.xsh	4	`defer`	`if let`	this `is` pattern	this record or map literal
+tests/xsh/stdlib/unix_process.xsh	3	`defer`	`if let`	this `is` pattern
 tests/xsh/stdlib/unix_sessions.xsh	3	`if let`	`match`	this `is` pattern
 tests/xsh/stdlib/user.xsh	6	`if let`	`run`	comprehensions	the `as` operator	the `|>` operator	this `$` expression
 tests/xsh/stdlib/utils.xsh	3	`test.run_xsht_trace`	`utils.cache`	a function used as a value
@@ -1030,13 +1030,13 @@ tests/xsh/tempdir-scopes.xsh	6	ERR parse.expected-terminator	`run`	`tempdir`	`tr
 tests/xsh/tempdir.xsh	7	ERR parse.expected-terminator	`match`	`run`	`tempdir`	`try`	the `|>` operator	this `is` pattern
 tests/xsh/test-declarations.xsh	7	test: `Err`	test: `ctx`	test: `export test`	test: `loop`	test: `time.now`	test: calling a test	test: this type
 tests/xsh/tooling-check-session.xsh	2	`cd`	`cd` scopes
-tests/xsh/tooling-check.xsh	5	`cd`	`env`	`run`	this record or map literal	this regex pattern
+tests/xsh/tooling-check.xsh	4	`cd`	`env`	`run`	this regex pattern
 tests/xsh/tooling-commands.xsh	2	`cd` scopes	`run`
-tests/xsh/tooling-config.xsh	4	`cd`	statement modifiers	this record or map literal	this regex pattern
-tests/xsh/tooling-fmt.xsh	3	`cd`	`run`	this record or map literal
-tests/xsh/tooling-lint-migrations.xsh	3	`cd`	this `for` form	this record or map literal
-tests/xsh/tooling-lint.xsh	5	`cd`	`run`	statement modifiers	this record or map literal	this regex pattern
-tests/xsh/tooling-test.xsh	6	`cd`	`defer`	`run`	comprehensions	interpolation width specs	this record or map literal
+tests/xsh/tooling-config.xsh	3	`cd`	statement modifiers	this regex pattern
+tests/xsh/tooling-fmt.xsh	2	`cd`	`run`
+tests/xsh/tooling-lint-migrations.xsh	2	`cd`	this `for` form
+tests/xsh/tooling-lint.xsh	4	`cd`	`run`	statement modifiers	this regex pattern
+tests/xsh/tooling-test.xsh	5	`cd`	`defer`	`run`	comprehensions	interpolation width specs
 tests/xsh/tooling-trace.xsh	3	`run`	the `as` operator	the `|>` operator
 tests/xsh/try-capture.xsh	1	`test.run_xsht_trace`
 tests/xsh/try-run.xsh	4	`if let`	`match`	`run`	`try`
