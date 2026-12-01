@@ -214,7 +214,7 @@ and restores `compress`'s private `donor/aegis` snapshot as in M2. The single
 consumer under `tests/gates/M3/downloader` drives one zio runtime and one
 threaded I/O runtime: a loopback UDP fixture answers an A query through `net`'s
 bounded runtime while a second name proves a shared deadline times out and a
-third operation proves cancellation; a local OpenSSL peer locked to TLS 1.2
+third operation proves cancellation; the owned Python Rustls peer locked to TLS 1.2
 completes a `tls.tls12.Client` conversation with ALPN and an HTTP/1.0 response;
 a `trust.Guard` grants one admission, applies the SPKI check to the leaf,
 rechecks roots after the handshake and refuses a later admission after the root
@@ -313,9 +313,10 @@ modes.
 The TLS 1.2 interop tests require owned Python 3.15 with Rustls on `PATH` as
 `python3.15`; set `TLS_INTEROP_PYTHON` to its executable when needed. Linux
 container qualification mounts this Python read-only; set `BPOZ_LINUX_PYTHON_ROOT`
-to the target Linux installation for cross-architecture runs. Other TLS interop
-tests require an OpenSSL executable supporting the tested TLS 1.3 suites and
-groups on `PATH`, alongside the development libraries located by `pkg-config`.
+to the target Linux installation for cross-architecture runs. The M3 downloader
+uses the same interpreter. OpenSSL reference tests require an executable that
+supports the tested TLS 1.3 suites and groups, plus the development libraries
+located by `pkg-config`.
 
 `test-unit -Dmodule=csv` also replays the recorded `tests/xsh-contract/csv`
 cases against `libs/csv`'s streaming API.

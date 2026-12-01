@@ -264,7 +264,7 @@ if ! command -v sandbox-exec >/dev/null 2>&1; then
 fi
 sentinel="$work/sentinel"
 mkdir -p "$sentinel"
-for tool in curl wget ssh nc; do
+for tool in curl wget ssh nc openssl; do
     cat > "$sentinel/$tool" <<EOF
 #!/bin/sh
 echo "SENTINEL REACHED: $tool \$*" >> "\$SENTINEL_LOG"

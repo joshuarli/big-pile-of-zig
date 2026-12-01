@@ -37,8 +37,8 @@ cross-module suites. HTTP's standalone `test` step runs all three HTTP tiers.
   decoding fixtures, not branding, and remain.
 - The five `sys` cases whose probe prints `not-run: Linux-only observation normalized` are fixture-only in the qualification registry; a fixed not-run comparison is never behavior evidence. Capability-limited tests that print not-run and return success contribute zero executed work.
 - `baskingspot/bs` is excluded; no compiler-conformance or bs dogfood lane exists.
-- TLS tests use the host's OpenSSL through pkg-config. Native crypto remains a
-  development backend; a pinned local production backend is an open blocker.
+- TLS tests use the native crypto backend and the owned Python 3.15 Rustls peer
+  for TLS 1.2 interoperability.
 - Fuzz lanes preserve their seeds and reproducer artifacts; corpus replay is not
   counted as mutation fuzzing. Long fuzzing, external oracles and cloud lanes are
   named extra lanes, not part of the offline gate.
@@ -90,7 +90,7 @@ the OrbStack CLI path when it is not installed there. It copies the given
 checkout into a
 disposable container created from the digest-pinned `alpine:3.23` image,
 installs only the lane prerequisites
-(`git`, `python3`, `jaq`, `ripgrep`, OpenSSL, pkgconf) — the compiler stays
+(`git`, `python3`, `jaq`, `ripgrep`, pkgconf) — the compiler stays
 the vendored toolchain — and copies the `zig-out/verify` records back to a
 caller-chosen output directory. The source must be a clean, fully committed
 git checkout with a real `.git` directory (no uncommitted or untracked files;

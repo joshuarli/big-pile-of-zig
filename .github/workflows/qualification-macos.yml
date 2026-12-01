@@ -32,11 +32,6 @@ jobs:
           tools: cpython jaq rg
           lock: .github/tools.lock.json
 
-      - name: Install verification tools
-        run: brew install openssl
-
-      - run: sh .github/workflows/scripts/select-openssl.sh
-
       - run: make verify-toolchain
 
       - run: make test
