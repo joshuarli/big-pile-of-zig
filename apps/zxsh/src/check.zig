@@ -125,7 +125,7 @@ pub const ArgSource = union(enum) {
     positional: u32,
     named: u32,
     default: *const ast.Expr,
-    empty_list: Type,
+    empty_collection: Type,
     spread_field: struct { argument: u32, field: u32, ty: Type },
     rest: struct { start: u32, ty: Type },
 };
@@ -141,9 +141,11 @@ pub const Builtin = enum {
     str_starts_with,
     str_replace,
     str_trim,
+    str_upper,
     any_require,
     bytes_from_text,
     map_get,
+    map_len,
     record_get,
     error_fail,
     str_parse_int,
@@ -493,6 +495,7 @@ const Checker = struct {
     module_names: []const []const u8 = &.{},
     type_decls: std.ArrayList(TypeDecl) = .empty,
     type_parameters: []const []const u8 = &.{},
+    generic_declaration_span: ?Span = null,
     type_arguments: []const Type = &.{},
     specialized_schema: ?[]const SchemaField = null,
     scope_module: u32 = 0,
@@ -511,6 +514,7 @@ const Checker = struct {
     const_steps: u32 = 0,
     /// The declared type an empty list literal about to be checked takes.
     list_expected: ?Type = null,
+    empty_map_expected: ?struct { id: u32, ty: Type } = null,
     literal_inference: ?*LiteralInference = null,
     missing_collection_contracts: std.AutoHashMapUnmanaged(u32, void) = .empty,
     collection_method_without_contract: bool = false,
@@ -874,18 +878,24 @@ const Checker = struct {
         if (self.type_decls.items[index].stmt != stmt) return;
         const parameters = stmt.kind.type_decl.parameters;
         if (parameters.len != 0) {
+            var duplicate_reported = false;
+            var reserved_reported = false;
             for (parameters, 0..) |parameter, i| {
-                var invalid = isXshTypeName(parameter) or std.mem.eql(u8, parameter, "Int") or std.mem.eql(u8, parameter, "Str") or std.mem.eql(u8, parameter, "Bool") or std.mem.eql(u8, parameter, "Unit");
                 for (parameters[0..i]) |previous| if (std.mem.eql(u8, previous, parameter)) {
-                    invalid = true;
+                    if (!duplicate_reported) try self.err("check.type-parameters", "duplicate type parameter", stmt.span, "duplicate type parameter");
+                    duplicate_reported = true;
+                    break;
                 };
-                if (invalid) {
-                    try self.unsupported(stmt.kind.type_decl.name_span, "invalid generic type parameters");
-                    return;
+                if (!reserved_reported and reservedTypeParameter(parameter)) {
+                    try self.err("check.type-parameters", "type parameter name is reserved", stmt.span, "type parameter name is reserved");
+                    reserved_reported = true;
                 }
             }
             const arguments = try self.arena.alloc(Type, parameters.len);
             @memset(arguments, .int);
+            const previous = self.generic_declaration_span;
+            self.generic_declaration_span = stmt.span;
+            defer self.generic_declaration_span = previous;
             _ = try self.specializeDecl(index, arguments, stmt.kind.type_decl.name_span);
             return;
         }
@@ -905,6 +915,11 @@ const Checker = struct {
         const schema = self.type_decls.items[index].schema orelse return;
         for (schema) |field| {
             const default = field.default orelse continue;
+            const field_default = self.fieldDefault(field.ty, default);
+            if (field_default == .empty_collection) {
+                self.facts.types[default.id] = field_default.empty_collection;
+                continue;
+            }
             if (!constantShaped(default)) {
                 try self.unsupported(default.span, "this field default");
                 continue;
@@ -2141,10 +2156,10 @@ const Checker = struct {
         const syntax = decl.stmt.kind.type_decl;
         if (syntax.parameters.len != arguments.len or syntax.parameters.len == 0) return self.unsupportedType(syntax.value, "this generic type application");
         if (decl.state == .active) {
-            try self.err("check.recursive-type", "recursive type application", span, "recursive type application");
+            const message = try self.diags.fmt("recursive or expanding application of `{s}` is not supported", .{syntax.name});
+            try self.err("check.recursive-type", message, self.generic_declaration_span orelse span, message);
             return .poison;
         }
-        const fields = syntax.value.record orelse return self.unsupportedType(syntax.value, "a generic type alias");
         const saved_module = self.module;
         const saved_parameters = self.type_parameters;
         const saved_arguments = self.type_arguments;
@@ -2158,18 +2173,22 @@ const Checker = struct {
             self.type_arguments = saved_arguments;
             self.type_decls.items[index].state = .pending;
         }
+        const fields = syntax.value.record orelse {
+            self.specialized_schema = null;
+            const ty = try self.resolveType(syntax.value);
+            if (ty == .poison) return .poison;
+            if (!self.facts.table.view().isRecord(ty) or self.specialized_schema == null) return self.unsupportedType(syntax.value, "this generic type alias");
+            return ty;
+        };
         var typed: std.ArrayList(types.Field) = .empty;
         var schema: std.ArrayList(SchemaField) = .empty;
         var valid = true;
         for (fields) |field| {
             const ty = try self.resolveType(field.ty);
             if (ty == .poison or ty == .unit) valid = false;
-            if (field.default) |default| {
-                if (default.kind != .list or default.kind.list.len != 0 or !self.isList(ty)) {
-                    try self.unsupported(default.span, "this generic record field default");
-                    valid = false;
-                }
-            }
+            if (field.default) |default| if (!try self.checkTemplateDefault(field.ty, ty, default)) {
+                valid = false;
+            };
             try typed.append(self.arena, .{ .name = field.name, .ty = ty });
             try schema.append(self.arena, .{ .name = field.name, .ty = ty, .default = field.default });
         }
@@ -2180,6 +2199,68 @@ const Checker = struct {
         };
         self.specialized_schema = try schema.toOwnedSlice(self.arena);
         return ty;
+    }
+
+    fn namesTemplateParameter(self: *Checker, t: *const ast.TypeExpr) bool {
+        if (t.module != null or t.args.len != 0) return false;
+        for (self.type_parameters) |parameter| if (std.mem.eql(u8, parameter, t.name)) return true;
+        return false;
+    }
+
+    fn checkParameterDefault(self: *Checker, t: *const ast.TypeExpr, value: *const ast.Expr) error{OutOfMemory}!bool {
+        if (t.optional and value.kind == .null) {
+            _ = try self.checkExpr(value);
+            return true;
+        }
+        const found: ?[]const u8 = switch (value.kind) {
+            .int, .float, .uint, .duration, .regex, .string, .path, .boolean, .null => try self.typeName(try self.checkExpr(value)),
+            .list => |items| if (items.len == 0) @as([]const u8, "List[<unknown>]") else null,
+            else => null,
+        };
+        if (found) |name| {
+            const label = try self.diags.fmt("expected type parameter {s}{s}, found {s}", .{ t.name, if (t.optional) "?" else "", name });
+            try self.err("check.type-mismatch", "type mismatch", value.span, label);
+        } else try self.unsupported(value.span, "this generic record field default");
+        return false;
+    }
+
+    fn checkTemplateDefault(self: *Checker, t: *const ast.TypeExpr, ty: Type, value: *const ast.Expr) error{OutOfMemory}!bool {
+        if (ty == .poison) return false;
+        if (self.namesTemplateParameter(t)) return self.checkParameterDefault(t, value);
+        if (self.fieldDefault(ty, value) == .empty_collection) return true;
+        if (t.optional and std.mem.eql(u8, t.name, "Map") and t.args.len == 1 and value.kind == .record and value.kind.record.len == 0) {
+            const map = self.facts.table.desc(self.facts.table.view().present(ty)).map;
+            const item = if (self.namesTemplateParameter(t.args[0])) try self.diags.fmt("type parameter {s}", .{t.args[0].name}) else try self.typeName(map.value);
+            const label = try self.diags.fmt("expected Map[{s}]?, found Record", .{item});
+            try self.err("check.type-mismatch", "type mismatch", value.span, label);
+            return false;
+        }
+        if (value.kind == .list and self.isList(ty)) {
+            const items = value.kind.list;
+            if (t.args.len == 1 and std.mem.eql(u8, t.name, "List") and self.namesTemplateParameter(t.args[0])) {
+                for (items) |item| if (!try self.checkParameterDefault(t.args[0], item)) return false;
+            }
+        }
+        switch (value.kind) {
+            .int, .float, .uint, .duration, .regex, .string, .path, .boolean, .null => {
+                const actual = try self.checkExpr(value);
+                if (actual == .poison) return false;
+                if (ty != .uint or actual != .int) {
+                    try self.mismatch(value.span, ty, actual);
+                    return self.facts.table.assignable(actual, ty);
+                }
+            },
+            else => {},
+        }
+        try self.unsupported(value.span, "this generic record field default");
+        return false;
+    }
+
+    fn fieldDefault(self: *Checker, ty: Type, value: *const ast.Expr) ArgSource {
+        const present = self.facts.table.view().present(ty);
+        if (value.kind == .list and value.kind.list.len == 0 and self.isList(present)) return .{ .empty_collection = present };
+        if (value.kind == .record and value.kind.record.len == 0 and self.facts.table.desc(ty) == .map) return .{ .empty_collection = ty };
+        return .{ .default = value };
     }
 
     fn resolveTypeInner(self: *Checker, t: *const ast.TypeExpr) error{OutOfMemory}!Type {
@@ -2199,7 +2280,11 @@ const Checker = struct {
     fn resolveBaseType(self: *Checker, t: *const ast.TypeExpr) error{OutOfMemory}!Type {
         if (t.module == null) for (self.type_parameters, self.type_arguments) |parameter, argument| {
             if (std.mem.eql(u8, parameter, t.name)) {
-                if (t.args.len != 0) return self.unsupportedType(t, "a generic parameter application");
+                if (t.args.len != 0) {
+                    const message = try self.diags.fmt("`{s}` is not a user record schema or alias", .{t.name});
+                    try self.err("check.type-application", message, self.generic_declaration_span orelse t.span, message);
+                    return .poison;
+                }
                 return argument;
             }
         };
@@ -2221,21 +2306,35 @@ const Checker = struct {
                 return .poison;
             }
             if (self.type_decls.items[index].stmt.kind.type_decl.parameters.len != 0) {
+                if (!try self.checkTypeArity(index, t)) return .poison;
                 const arguments = try self.arena.alloc(Type, t.args.len);
                 for (t.args, arguments) |arg, *out| out.* = try self.resolveType(arg);
+                for (arguments) |argument| if (argument == .poison) return .poison;
                 return self.specializeDecl(index, arguments, t.span);
             }
-            if (t.args.len != 0) return self.unsupportedType(t, "a generic type");
+            if (t.args.len != 0) {
+                const syntax = self.type_decls.items[index].stmt.kind.type_decl.value;
+                if (syntax.variants != null or syntax.error_variant != null or syntax.module_contract != null) return self.unsupportedType(t, "a generic type");
+                _ = try self.checkTypeArity(index, t);
+                return .poison;
+            }
             if (self.type_decls.items[index].stmt.kind.type_decl.value.module_contract != null) return self.unsupportedType(t, "a module type in this position");
             return self.resolveDecl(index, t.span);
         }
         if (self.module_types[self.module].get(t.name)) |index| {
             if (self.type_decls.items[index].stmt.kind.type_decl.parameters.len != 0) {
+                if (!try self.checkTypeArity(index, t)) return .poison;
                 const arguments = try self.arena.alloc(Type, t.args.len);
                 for (t.args, arguments) |arg, *out| out.* = try self.resolveType(arg);
+                for (arguments) |argument| if (argument == .poison) return .poison;
                 return self.specializeDecl(index, arguments, t.span);
             }
-            if (t.args.len != 0) return self.unsupportedType(t, "a generic type");
+            if (t.args.len != 0) {
+                const syntax = self.type_decls.items[index].stmt.kind.type_decl.value;
+                if (syntax.variants != null or syntax.error_variant != null or syntax.module_contract != null) return self.unsupportedType(t, "a generic type");
+                _ = try self.checkTypeArity(index, t);
+                return .poison;
+            }
             if (self.type_decls.items[index].stmt.kind.type_decl.value.module_contract != null) return self.unsupportedType(t, "a module type in this position");
             return self.resolveDecl(index, t.span);
         }
@@ -2275,12 +2374,30 @@ const Checker = struct {
             if (item == .poison) return .poison;
             if (try self.listOf(item)) |list| return list;
         }
-        if (isXshTypeName(t.name)) {
+        if (t.args.len != 0) {
+            if (std.mem.eql(u8, t.name, "List") or std.mem.eql(u8, t.name, "Map") or std.mem.eql(u8, t.name, "Result") or std.mem.eql(u8, t.name, "Union") or std.mem.eql(u8, t.name, "Stream") or std.mem.eql(u8, t.name, "Module") or std.mem.eql(u8, t.name, "Set") or std.mem.eql(u8, t.name, "Optional") or std.mem.eql(u8, t.name, "NonEmpty")) return self.unsupportedType(t, "this type");
+            const message = try self.diags.fmt("`{s}` is not a user record schema or alias", .{t.name});
+            try self.err("check.type-application", message, self.generic_declaration_span orelse t.span, message);
+        } else if (isXshTypeName(t.name)) {
             try self.unsupported(t.span, "this type");
         } else {
-            try self.err("check.unknown-type", "unknown type", t.span, "unknown type");
+            if (self.generic_declaration_span) |span| {
+                const message = try self.diags.fmt("unknown type `{s}`", .{t.name});
+                try self.err("check.unknown-type", message, span, message);
+            } else try self.err("check.unknown-type", "unknown type", t.span, "unknown type");
         }
         return .poison;
+    }
+
+    fn checkTypeArity(self: *Checker, index: u32, t: *const ast.TypeExpr) error{OutOfMemory}!bool {
+        const decl = self.type_decls.items[index].stmt.kind.type_decl;
+        if (decl.parameters.len == t.args.len) return true;
+        const message = if (t.args.len == 0 and self.generic_declaration_span == null)
+            try self.diags.fmt("type `{s}` requires {d} type arguments", .{ decl.name, decl.parameters.len })
+        else
+            try self.diags.fmt("type `{s}` requires {d} type arguments, found {d}", .{ decl.name, decl.parameters.len, t.args.len });
+        try self.err("check.type-arity", message, self.generic_declaration_span orelse t.span, message);
+        return false;
     }
 
     // Functions --------------------------------------------------------------
@@ -2735,7 +2852,8 @@ const Checker = struct {
                 const early: ?Type = if (l.ty != null and (l.value.kind == .list or l.value.kind == .map or l.value.kind == .variant or l.value.kind == .record or unparen(l.value).kind == .collect)) try self.resolveType(l.ty.?) else null;
                 self.list_expected = early;
                 if (l.value.kind == .variant) self.variant_expected = early;
-                var ty = if (l.value.kind == .record and early != null and self.facts.table.view().isRecord(early.?)) blk: {
+                var ty = if (l.value.kind == .record and early != null and (self.facts.table.view().isRecord(early.?) or (l.value.kind.record.len == 0 and self.facts.table.desc(early.?) == .map))) blk: {
+                    self.list_expected = null;
                     try self.checkArgAs(l.value, early.?);
                     break :blk self.facts.types[l.value.id];
                 } else try self.checkExpr(l.value);
@@ -3391,7 +3509,7 @@ const Checker = struct {
                     }
                 }
             }
-            break :result try self.constExpr(expr, 0);
+            break :result if (c.declared) |expected| try self.constExprAs(expr, expected, 0) else try self.constExpr(expr, 0);
         };
         if (c.declared == .uint and result == .value and result.value == .int) {
             const value = result.value.int;
@@ -3412,6 +3530,33 @@ const Checker = struct {
             .failed => done.state = before,
         }
         return result;
+    }
+
+    fn constExprAs(self: *Checker, e: *const ast.Expr, expected: Type, depth: u32) error{OutOfMemory}!ConstResult {
+        self.const_steps += 1;
+        if (depth > max_const_depth or self.const_steps > max_const_steps) return .{ .failed = .{ .span = e.span, .message = "constant preparation limit exceeded" } };
+        if (e.kind == .list and e.kind.list.len == 0 and self.isList(expected)) {
+            return .{ .value = .{ .list = .{ .ty = expected, .values = &.{} } } };
+        }
+        if (e.kind == .record and self.facts.table.view().isRecord(expected)) {
+            const fields = self.facts.table.view().desc(expected).record;
+            if (e.kind.record.len == fields.len) {
+                const values = try self.arena.alloc(?ConstValue, fields.len);
+                @memset(values, null);
+                for (e.kind.record) |field| {
+                    const index = self.facts.table.view().field(expected, field.name) orelse return self.constExpr(e, depth);
+                    if (values[index] != null) return self.constExpr(e, depth);
+                    const item = try self.constExprAs(field.value, fields[index].ty, depth + 1);
+                    if (item == .failed) return item;
+                    if ((!item.value.typeOf().isScalar() and item.value != .list) or item.value.typeOf() != fields[index].ty) return self.constExpr(e, depth);
+                    values[index] = item.value;
+                }
+                const result = try self.arena.alloc(ConstValue, fields.len);
+                for (values, result) |value, *slot| slot.* = value.?;
+                return .{ .value = .{ .record = .{ .ty = expected, .values = result } } };
+            }
+        }
+        return self.constExpr(e, depth);
     }
 
     fn constExpr(self: *Checker, e: *const ast.Expr, depth: u32) error{OutOfMemory}!ConstResult {
@@ -3572,7 +3717,7 @@ const Checker = struct {
                             named_index += 1;
                             const field_index = self.facts.table.view().field(ty, arg.name) orelse return unsupported_form;
                             if (values[field_index] != null) return unsupported_form;
-                            const item = try self.constExpr(arg.value, depth + 1);
+                            const item = try self.constExprAs(arg.value, fields[field_index].ty, depth + 1);
                             if (item == .failed) return item;
                             if (!item.value.typeOf().isScalar() and item.value != .list) return unsupported_form;
                             if (item.value.typeOf() != fields[field_index].ty) return unsupported_form;
@@ -3700,7 +3845,10 @@ const Checker = struct {
         const declared = self.constants.items[self.const_index.get(stmt).?].declared;
         if (l.value.kind == .list) self.list_expected = declared;
         if (l.value.kind == .variant) self.variant_expected = declared;
-        const ty = try self.checkExpr(l.value);
+        const ty = if (declared != null and l.value.kind == .record and self.facts.table.view().isRecord(declared.?)) blk: {
+            try self.checkArgAs(l.value, declared.?);
+            break :blk self.facts.types[l.value.id];
+        } else try self.checkExpr(l.value);
         if (declared) |want| if (!(want == .uint and ty == .int)) try self.mismatch(l.value.span, want, ty);
     }
 
@@ -4013,7 +4161,16 @@ const Checker = struct {
             },
             .method => |m| return self.methodType(e, m, false),
             .@"try" => |inner| return self.tryType(e, inner),
-            .record => |fields| return self.recordType(fields, self.literalContext(e)),
+            .record => |fields| {
+                if (self.empty_map_expected) |expected| if (e.id == expected.id) return expected.ty;
+                if (fields.len == 0) if (self.list_expected) |expected| {
+                    if (self.facts.table.desc(expected) == .map) {
+                        self.list_expected = null;
+                        return expected;
+                    }
+                };
+                return self.recordType(fields, self.literalContext(e));
+            },
             .record_spread => |entries| return self.recordSpreadType(entries),
             .record_update => |entries| return self.recordUpdateType(e.span, entries),
             .map => |entries| {
@@ -4151,8 +4308,15 @@ const Checker = struct {
             },
             .block => |b| return self.blockValue(b),
             .if_expr => |i| {
+                const saved_empty_map = self.empty_map_expected;
+                defer self.empty_map_expected = saved_empty_map;
+                const expected = if (self.list_expected) |ty| if (self.facts.table.desc(ty) == .map) ty else null else null;
+                if (expected != null) self.list_expected = null;
                 try self.condition(i.cond, "check.if-condition");
+                if (expected) |ty| self.expectEmptyMapTail(i.then, ty);
                 const then = try self.blockValueAssuming(i.then, i.cond, true);
+                self.empty_map_expected = saved_empty_map;
+                self.expectEmptyMapTail(i.otherwise, expected orelse then);
                 const otherwise = try self.blockValueAssuming(i.otherwise, i.cond, false);
                 if (self.facts.table.isOpen(then) or self.facts.table.isOpen(otherwise)) {
                     if (then == .null) return self.facts.table.optional(self.arena, otherwise);
@@ -4917,6 +5081,10 @@ const Checker = struct {
         }
         if ((receiver == .str or receiver == .bytes) and !propagated and m.named.len == 0) {
             if (m.args.len == 0) {
+                if (receiver == .str and std.mem.eql(u8, m.name, "upper")) {
+                    self.facts.builtins[e.id] = .str_upper;
+                    return .str;
+                }
                 if ((receiver == .str and std.mem.eql(u8, m.name, "byte_len")) or (receiver == .bytes and std.mem.eql(u8, m.name, "len"))) {
                     self.facts.builtins[e.id] = .str_byte_len;
                     return .int;
@@ -5012,6 +5180,15 @@ const Checker = struct {
             try self.requireEffect(.@"error", e.span, "path operation requires the `error` effect");
             self.facts.builtins[e.id] = .path_mkdir;
             return .unit;
+        }
+        if (self.facts.table.desc(receiver) == .map and std.mem.eql(u8, m.name, "len") and !propagated) {
+            if (m.args.len != 0) {
+                for (m.args) |arg| _ = try self.checkExpr(arg);
+                try self.err("check.arity", "too many positional arguments", m.args[0].span, "too many positional arguments");
+                return .poison;
+            }
+            self.facts.builtins[e.id] = .map_len;
+            return .int;
         }
         if (self.isList(receiver)) {
             if (std.mem.eql(u8, m.name, "join") and !propagated) return self.listJoinType(e, m, receiver);
@@ -5423,6 +5600,12 @@ const Checker = struct {
         return self.blockValue(block);
     }
 
+    fn expectEmptyMapTail(self: *Checker, block: *const ast.Block, expected: Type) void {
+        if (self.facts.table.desc(expected) != .map or block.stmts.len == 0) return;
+        const tail = block.stmts[block.stmts.len - 1];
+        if (tail.kind == .expr and tail.kind.expr.kind == .record and tail.kind.expr.kind.record.len == 0) self.empty_map_expected = .{ .id = tail.kind.expr.id, .ty = expected };
+    }
+
     fn blockValue(self: *Checker, block: *const ast.Block) error{OutOfMemory}!Type {
         if ((self.ctx.inferred_pure or self.ctx.inferred_proc) and diverges(block)) {
             try self.checkBlock(block);
@@ -5503,9 +5686,10 @@ const Checker = struct {
             defer self.popScope();
             if (b.op == .@"and") try self.assume(b.lhs, true);
             if (b.op == .@"or") try self.assume(b.lhs, false);
-            if (b.op == .fallback and b.rhs.kind == .list) {
+            if (b.op == .fallback and (b.rhs.kind == .list or (b.rhs.kind == .record and b.rhs.kind.record.len == 0))) {
                 const view = self.facts.table.view();
-                self.list_expected = if (view.desc(lhs) == .result) view.desc(lhs).result else view.present(lhs);
+                const expected = if (view.desc(lhs) == .result) view.desc(lhs).result else view.present(lhs);
+                if (b.rhs.kind == .list or view.desc(expected) == .map) self.list_expected = expected;
             }
             break :rhs if (right_first) |ty| ty else try self.checkOperand(b.rhs);
         };
@@ -5866,7 +6050,7 @@ const Checker = struct {
         for (schema, filled) |f, *slot| {
             if (slot.* != null) continue;
             if (f.default) |default| {
-                slot.* = if (default.kind == .list and default.kind.list.len == 0 and self.isList(f.ty)) .{ .empty_list = f.ty } else .{ .default = default };
+                slot.* = self.fieldDefault(f.ty, default);
                 continue;
             }
             const message = try self.diags.fmt("missing required constructor field `{s}`", .{f.name});
@@ -5933,7 +6117,7 @@ const Checker = struct {
                 try self.unsupported(e.span, "a missing constructor field with a named spread");
                 return .poison;
             };
-            slot.* = if (default.kind == .list and default.kind.list.len == 0 and self.isList(field.ty)) .{ .empty_list = field.ty } else .{ .default = default };
+            slot.* = self.fieldDefault(field.ty, default);
         }
         const record = self.facts.table.view().desc(ty).record;
         const plan = try self.arena.alloc(ArgSource, record.len);
@@ -5956,6 +6140,10 @@ const Checker = struct {
             return found;
         }
         const view = self.facts.table.view();
+        if (arg.kind == .record and arg.kind.record.len == 0 and view.desc(want) == .map) {
+            self.facts.types[arg.id] = want;
+            return want;
+        }
         if (arg.kind == .record and view.isRecord(want)) {
             const fields = arg.kind.record;
             const expected = view.desc(want).record;
@@ -6000,7 +6188,7 @@ const Checker = struct {
                 return actual;
             }
         }
-        if (arg.kind == .list or arg.kind == .map or unparen(arg).kind == .collect) self.list_expected = want;
+        if (arg.kind == .list or arg.kind == .map or unparen(arg).kind == .collect or (arg.kind == .if_expr and view.desc(want) == .map)) self.list_expected = want;
         if (arg.kind == .variant) self.variant_expected = want;
         const actual = try self.checkExpr(arg);
         if (self.facts.table.isOpen(want) or self.facts.table.isOpen(actual)) {
@@ -6641,4 +6829,9 @@ fn isXshTypeName(name: []const u8) bool {
     };
     for (names) |n| if (std.mem.eql(u8, name, n)) return true;
     return name.len != 0 and std.ascii.isUpper(name[0]) and isXshName(name);
+}
+
+fn reservedTypeParameter(name: []const u8) bool {
+    if (std.mem.eql(u8, name, "Err") or std.mem.eql(u8, name, "Ok")) return false;
+    return isXshTypeName(name) or std.mem.eql(u8, name, "Int") or std.mem.eql(u8, name, "Str") or std.mem.eql(u8, name, "Bool") or std.mem.eql(u8, name, "Unit") or std.mem.eql(u8, name, "Optional") or std.mem.eql(u8, name, "Unknown") or std.mem.eql(u8, name, "NonEmpty");
 }

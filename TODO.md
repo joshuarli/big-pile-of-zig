@@ -7,7 +7,7 @@ Next: 156
 
 - **Area:** XSH campaign Z2
 - **Where:** apps/zxsh/src/parser.zig:1484 and the statement parser; check.zig, lower.zig scopes; Rust src/syntax/parser
-- **Problem:** Statement blocks and record shorthand work. Concrete generic record schemas, prepared constructors, named spreads and specialization diagnostics match five of the eleven unchanged tests in tests/xsh/parametric-records.xsh. The remaining tests cover field defaults, generic aliases, declaration validation and structural record checks.
+- **Problem:** Statement blocks, record shorthand, generic defaults and aliases, imported private field types, spreads and declaration checks match ten of the eleven unchanged tests in tests/xsh/parametric-records.xsh. The remaining test requires a nested runtime schema check and a match on its Result.
 - **Recommendation:** Match Rust XSH's statement-position `{` disambiguation and block scoping (bindings end at `}`, shadowing, last-expression value if Rust gives one), and shorthand `{name}` record fields. Consumer: tests/xsh/parametric-records.xsh (fewest gaps, most tests, by the closing-set rule); it closes when every test in that file matches. Labels that other tickets own and that this change unmasks are recorded and left to their owners.
 - **Fix with:** reference-parity
 - **Effort:** M
@@ -214,7 +214,7 @@ Next: 156
 
 - **Area:** XSH campaign Z2
 - **Where:** apps/zxsh/src/ast.zig, parser.zig, check.zig, lower.zig; XSH docs/SPEC.md 6.9 and src/sema/check/collect.rs
-- **Problem:** The unchanged tests/xsh/full-inference-metamorphic.xsh is refused at collect blocks, hiding the outcomes of eight tests.
+- **Problem:** Three of the eight unchanged full-inference-metamorphic.xsh tests pass, covering transparent generic aliases, argument evaluation order and capture cleanup. Remaining cases exercise arithmetic inference, cli.parse, exported streams and pipeline consumers.
 - **Recommendation:** Keep testing the unchanged consumer as its eight remaining labels are implemented by their Z2 owners. Direct collect blocks landed. Remaining collect inference cases include contextual list types through value branches and a leading untyped empty list splice.
 - **Fix with:** reference-parity
 - **Effort:** M

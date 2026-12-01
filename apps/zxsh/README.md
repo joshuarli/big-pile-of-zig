@@ -5,7 +5,7 @@ compatibility target in `compat/pins.json`. The campaign, its milestones and
 its completion claims are in `docs/roadmap.md`.
 
 `zxsh` is an application. It depends on public BPOZ libraries (`process`,
-`sqlite`, `zio`) and no library depends on it. It owns syntax, checking, indexed IR,
+`sqlite`, `text`, `zio`) and no library depends on it. It owns syntax, checking, indexed IR,
 verification, evaluation, values and XSH diagnostics.
 
 ## Commands
@@ -132,6 +132,7 @@ and 8,192 items) and nothing is live at the end.
   all end in a value is a value at the tail of a body.
   `Str.replace(from, with: replacement)` replaces non-overlapping matches; an
   empty pattern inserts the replacement at Unicode scalar boundaries.
+  `Str.upper()` applies full Unicode uppercase mappings, including expansions.
   `collect { ... }` runs its block once and returns a list. `yield value`
   appends one item and `yield @list` appends the items in order. Each yield
   belongs to the nearest enclosing collect block. A block with no yields
@@ -166,6 +167,8 @@ and 8,192 items) and nothing is live at the end.
   A string key with `in` or `not in` tests whether the record has that field.
   Use `.get(key)` for a `Result[Any]` that the caller can inspect or
   propagate. `Map[T]` denotes a map with string keys and values of type `T`.
+  `.len()` counts its entries. An empty `{}` can initialize a field with a
+  declared map type.
 - Types: `type Name = T` and `export type`, hoisted, with record schemas
   `{field: T = default}`, aliases and module-qualified `alias.Name`;
   schemas are structural. Constructors take positional arguments in field
@@ -174,8 +177,12 @@ and 8,192 items) and nothing is live at the end.
   bare or target-typed variants are supported; backing types and payload
   variants are not. Record templates such as `type Box[T] = {value: T}`
   accept concrete type applications and concrete aliases for constructors.
-  Template defaults, generic aliases and inferred generic constructors are
-  not implemented. Nested template applications are limited to 64 levels.
+  A generic alias can specialize another template, including a list of
+  its own type parameter. Field types resolve in the declaring module.
+  A field default must work for every specialization. For example,
+  `List[T] = []` qualifies and `List[T] = [1]` fails at the declaration.
+  Constructors currently require a concrete type or alias. Nested template
+  applications are limited to 64 levels.
   Validated and callable types are not implemented.
 - Calls: a private pure function with an inferred signature can be called
   before its declaration when its body uses values already in scope.

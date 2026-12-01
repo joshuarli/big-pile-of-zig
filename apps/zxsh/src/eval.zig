@@ -13,6 +13,7 @@
 const std = @import("std");
 const process = @import("process");
 const sqlite = @import("sqlite");
+const unicode_text = @import("text");
 const diag = @import("diag.zig");
 const textdiff = @import("textdiff.zig");
 const ir = @import("ir.zig");
@@ -1394,6 +1395,13 @@ const Machine = struct {
                     const text = try self.ownStr(try self.heap.dupe(u8, trimmed));
                     self.store(&s[inst.a], if (s[inst.b] == .bytes) .{ .bytes = text.str } else text);
                 },
+                .str_upper => {
+                    const bytes = unicode_text.xsh.upper(self.heap, s[inst.b].str.bytes, .{}) catch |err| switch (err) {
+                        error.OutOfMemory => return error.OutOfMemory,
+                        else => unreachable,
+                    };
+                    self.store(&s[inst.a], try self.ownStr(bytes));
+                },
                 .path_interpolate => {
                     var bytes: std.ArrayList(u8) = .empty;
                     defer bytes.deinit(self.heap);
@@ -1726,6 +1734,7 @@ const Machine = struct {
                 .exit => return .{ .exit = .{ .status = try self.exitStatus(s[inst.a].int, "runtime.error", inst.span), .span = inst.span } },
                 .halt => return .{ .halt = if (inst.a == ir.none) 0 else try self.exitStatus(s[inst.a].int, "runtime.exit-status", inst.span) },
                 .list_len => s[inst.a] = .{ .int = @intCast(s[inst.b].list.items.items.len) },
+                .map_len => s[inst.a] = .{ .int = @intCast(s[inst.b].map.items.items.len / 2) },
                 .list_get, .list_get_try => {
                     const items = s[inst.b].list.items.items;
                     const index = s[inst.c].int;

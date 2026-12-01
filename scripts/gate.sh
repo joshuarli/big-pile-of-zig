@@ -47,7 +47,7 @@ case "$milestone" in
     Z0)
         # The product is zxsh itself, built from its exported closure.
         consumers="zxsh"
-        packages="process sqlite sqlite3 zio zxsh"
+        packages="process sqlite sqlite3 text zio zxsh"
         ;;
 esac
 

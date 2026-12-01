@@ -235,11 +235,12 @@ const Lowerer = struct {
                 for (numbers.values, items) |item, *out| out.* = try std.fmt.allocPrint(self.arena, "{d}", .{item});
                 break :blk try std.fmt.allocPrint(self.arena, "[{s}]", .{try std.mem.join(self.arena, ", ", items)});
             },
-            .list => |prepared| blk: {
-                const items = try self.arena.alloc([]const u8, prepared.values.len);
-                for (prepared.values, items) |item, *out| out.* = switch (item) {
+            .list => |values| blk: {
+                const items = try self.arena.alloc([]const u8, values.values.len);
+                for (values.values, items) |item, *out| out.* = switch (item) {
                     .int => |n| try std.fmt.allocPrint(self.arena, "{d}", .{n}),
-                    .uint => |n| try std.fmt.allocPrint(self.arena, "{d}", .{n}),
+                    .float => |n| try std.fmt.allocPrint(self.arena, "{d}", .{n}),
+                    .uint, .duration => |n| try std.fmt.allocPrint(self.arena, "{d}", .{n}),
                     .boolean => |b| if (b) "true" else "false",
                     .str, .path => |s| s,
                     else => unreachable,
@@ -570,9 +571,9 @@ const Lowerer = struct {
                 defer self.default_depth -= 1;
                 break :blk try self.expr(default);
             },
-            .empty_list => |ty| blk: {
+            .empty_collection => |ty| blk: {
                 const result = try self.temp(irType(ty));
-                try self.emit(.{ .op = .list_new, .a = result, .b = try self.list(&.{}) });
+                try self.emit(.{ .op = if (self.facts.table.isList(ty)) .list_new else .map_new, .a = result, .b = try self.list(&.{}) });
                 break :blk result;
             },
             .spread_field => |field| blk: {
@@ -1579,6 +1580,11 @@ const Lowerer = struct {
                 return dst;
             },
             .record => |fields| {
+                if (fields.len == 0 and self.facts.table.desc(self.typeOf(e)) == .map) {
+                    const dst = try self.temp(self.typeOf(e));
+                    try self.emit(.{ .op = .map_new, .a = dst, .b = try self.list(&.{}) });
+                    return dst;
+                }
                 const values = try self.arena.alloc(u32, fields.len);
                 for (fields, values) |f, *v| v.* = try self.expr(f.value);
                 const t = self.facts.uint_record_inputs.get(e.id) orelse self.typeOf(e);
@@ -1784,6 +1790,7 @@ const Lowerer = struct {
                     .str_byte_at => .str_byte_at,
                     .str_starts_with => .str_starts_with,
                     .str_trim => .str_trim,
+                    .str_upper => .str_upper,
                     else => null,
                 };
                 if (string_op) |op| {
@@ -1842,7 +1849,7 @@ const Lowerer = struct {
                     return dst;
                 }
                 const dst = try self.temp(.int);
-                try self.emit(.{ .op = .list_len, .a = dst, .b = receiver });
+                try self.emit(.{ .op = if (self.facts.builtins[e.id] == .map_len) .map_len else .list_len, .a = dst, .b = receiver });
                 if (self.facts.builtins[e.id] == .list_is_empty) {
                     const result = try self.temp(.bool);
                     const zero = try self.constInt(0);
@@ -1951,7 +1958,7 @@ const Lowerer = struct {
                         try self.emit(.{ .op = if (extended) .test_script_io else .test_script, .a = dst, .b = try self.list(if (extended) &operands else operands[0..7]), .c = kind, .span = spans });
                     },
                     .test_temp => try self.testTemp(inner, dst, spans),
-                    .none, .str_replace, .regex_matches, .str_byte_len, .str_count_lines, .str_lines, .str_byte_at, .str_starts_with, .str_trim, .str_parse_int, .any_require, .bytes_from_text, .map_get, .record_get, .error_fail, .list_len, .list_join, .list_is_empty, .path_display, .path_parent, .path_normalize, .path_name, .path_write, .path_write_atomic, .path_mkdir, .path_construct, .module_call, .module_member, .construct, .result_ok, .result_error, .typed_error, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => unreachable,
+                    .none, .str_replace, .regex_matches, .str_byte_len, .str_count_lines, .str_lines, .str_byte_at, .str_starts_with, .str_trim, .str_upper, .str_parse_int, .any_require, .bytes_from_text, .map_get, .map_len, .record_get, .error_fail, .list_len, .list_join, .list_is_empty, .path_display, .path_parent, .path_normalize, .path_name, .path_write, .path_write_atomic, .path_mkdir, .path_construct, .module_call, .module_member, .construct, .result_ok, .result_error, .typed_error, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => unreachable,
                 }
                 return dst;
             },
