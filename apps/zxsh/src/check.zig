@@ -1600,6 +1600,22 @@ const Checker = struct {
         for (state.aliases) |alias| alias.slot.* = alias.value;
     }
 
+    /// Deferred code runs later, so facts about mutable bindings cannot be
+    /// carried into it. Immutable bindings keep their proofs across cleanup.
+    fn invalidateMutableProofs(self: *Checker) void {
+        for (self.narrowings.items) |*fact| {
+            if (fact.mutable) fact.ty = fact.declared;
+        }
+        for (self.scopes.items) |*scope| for (scope.items) |*binding| {
+            for (binding.proofs) |*fact| {
+                if (fact.mutable) fact.ty = fact.declared;
+            }
+            for (binding.false_proofs) |*fact| {
+                if (fact.mutable) fact.ty = fact.declared;
+            }
+        };
+    }
+
     fn commonAssertionFacts(self: *Checker, left: *const ast.Block, right: *const ast.Block) error{OutOfMemory}!void {
         if (left.stmts.len == 0 or right.stmts.len == 0) return;
         const a = left.stmts[left.stmts.len - 1];
@@ -2556,7 +2572,9 @@ const Checker = struct {
             .command => |cmd| try self.checkCommand(stmt, cmd),
             .deferred => |block| {
                 if (self.ctx.kind == .pure) return self.unsupported(stmt.span, "defer in a pure function");
-                if (self.narrowings.items.len != 0) try self.unsupported(stmt.span, "defer in a narrowed scope");
+                const saved_proofs = try self.saveProofState();
+                self.invalidateMutableProofs();
+                defer self.restoreProofState(saved_proofs);
                 const saved = self.ctx.in_defer;
                 self.ctx.in_defer = true;
                 defer self.ctx.in_defer = saved;
@@ -2716,7 +2734,6 @@ const Checker = struct {
                 try self.assume(a.cond, true);
             },
             .exit => |e| {
-                if (self.ctx.in_defer) return self.unsupported(stmt.span, "control flow escaping a defer block");
                 if (self.ctx.kind == .pure) return self.unsupported(stmt.span, "`exit` in a pure function");
                 try self.mismatch(e.span, .int, try self.checkExpr(e));
             },

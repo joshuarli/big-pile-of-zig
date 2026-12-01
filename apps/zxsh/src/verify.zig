@@ -63,7 +63,7 @@ fn deferRanges(code: []const ir.Inst) ?u32 {
         if (code[registration.b].op != .defer_end or code[i + 1].op != .jump or code[i + 1].a != registration.b + 1) return @intCast(i);
         for (code, 0..) |inst, j| {
             const inside = j >= registration.a and j <= registration.b;
-            if (inside and (inst.op == .ret or inst.op == .exit or inst.op == .halt)) return @intCast(j);
+            if (inside and (inst.op == .ret or inst.op == .halt)) return @intCast(j);
             switch (inst.op) {
                 .jump => if (inside != (inst.a >= registration.a and inst.a <= registration.b)) return @intCast(j),
                 .branch => {
@@ -120,7 +120,8 @@ fn cleanupScopes(gpa: std.mem.Allocator, code: []const ir.Inst) error{OutOfMemor
         }
     }
     for (code, 0..) |inst, i| if (inst.op == .defer_register) {
-        if (depths[inst.a] != depths[inst.b]) return @intCast(i);
+        const start_depth = depths[inst.a] orelse return @intCast(i);
+        if (depths[inst.b]) |end_depth| if (start_depth != end_depth) return @intCast(i);
     };
     return null;
 }
