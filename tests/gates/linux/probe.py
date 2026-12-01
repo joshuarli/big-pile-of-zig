@@ -3,6 +3,7 @@
 
 import socket
 import sys
+from pathlib import Path
 
 SUCCESS = "gate linux: PASS; loopback TCP and AF_UNIX work while external TCP is unreachable"
 
@@ -49,6 +50,8 @@ def check_egress() -> None:
 
 def main() -> int:
     try:
+        if len(sys.argv) > 1 and (Path(sys.argv[1]) / "marker").exists():
+            raise AssertionError("the denied source is visible inside the isolated namespace")
         check_loopback()
         check_unix()
         check_egress()

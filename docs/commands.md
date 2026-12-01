@@ -698,8 +698,12 @@ compiler; it never claims a pass.
 `./scripts/verify-linux-container.sh arm64 native <clean-checkout> <out-dir> qualify`
 runs the same `all` profile set on native `linux/arm64` in the digest-pinned
 Alpine container and copies results and logs to `<out-dir>/linux-qualification/`.
-Qualify mode adds `SYS_ADMIN` and `NET_ADMIN` so the gate can create its
-namespaces and start the local SSH peer. The default `verify` mode is unchanged.
+Qualify mode adds `SYS_ADMIN` and `NET_ADMIN` and disables Docker's default
+AppArmor profile for that container, which otherwise denies the mounts used by
+the inner sandbox. Before running the profiles it checks that the sandbox hides
+a directory, preserves the outer mount, permits local sockets and denies
+external TCP. A failed check stops qualification. The default `verify` mode is
+unchanged.
 On an Apple Silicon host, asking for `linux/amd64 native` is reclassified as
 emulated and reported unavailable rather than passed. See
 `docs/linux-qualification.md` for the recorded evidence and the workflow shape.
