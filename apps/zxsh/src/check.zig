@@ -244,10 +244,17 @@ pub const FuncInfo = struct {
     /// Every local binding the body declares, parameters first.
     locals: std.ArrayList(Type) = .empty,
     expressions: std.ArrayList(u32) = .empty,
+    equality_requirements: std.ArrayList(EqualityRequirement) = .empty,
     /// The globals the body names, in first-use order. XSH requires each
     /// to be initialized when the function is called, whether or not the
     /// read runs.
     captures: std.ArrayList(u32) = .empty,
+};
+
+const EqualityRequirement = struct {
+    left: Type,
+    right: Type,
+    span: Span,
 };
 
 pub const CliParameter = struct { form: ?[]const u8 = null, minimum: ?i64 = null };
@@ -269,6 +276,8 @@ pub const GenericCall = struct {
     arguments: []const Type,
     span: Span,
 };
+
+const GenericCallEntry = struct { id: u32, call: GenericCall };
 
 pub const Facts = struct {
     types: []Type,
@@ -725,6 +734,20 @@ const Checker = struct {
         if (try self.refuseDepth(call.span)) return null;
         const info = self.facts.funcs[call.callee];
         const parameters = info.scheme.?.variables;
+        const defer_equality_to_owner = if (call.owner) |owner| self.facts.funcs[owner].scheme != null else false;
+        if (!defer_equality_to_owner) for (info.equality_requirements.items) |requirement| {
+            const left = try self.solver.substitute(requirement.left, parameters, actual);
+            const right = try self.solver.substitute(requirement.right, parameters, actual);
+            if (self.facts.table.isOpen(left) or self.facts.table.isOpen(right)) {
+                try self.unsupported(call.span, "an equality requirement left open by a generic call");
+                return null;
+            }
+            if (!equalitySelection(self.facts.table, left, right)) {
+                const message = try self.diags.fmt("callable application requirement failed: equality is not defined for {s} and {s}", .{ try self.typeName(left), try self.typeName(right) });
+                try self.err("check.type-mismatch", message, call.span, message);
+                return null;
+            }
+        };
         for (info.expressions.items) |id| {
             if (self.solver.needsUnitData(self.facts.types[id], parameters, actual, false)) {
                 try self.unsupported(call.span, "a Unit value used as data");
@@ -749,11 +772,9 @@ const Checker = struct {
             if (info.decl.kind == .stream) continue;
             if (info.scheme == null) self.facts.function_instances[index] = try self.addInstance(@intCast(index), &.{});
         }
-        var entry_calls = self.facts.generic_calls.iterator();
-        while (entry_calls.next()) |entry| {
-            const call = entry.value_ptr.*;
-            if (call.owner != null) continue;
-            if (try self.callInstance(call, &.{}, &.{})) |target| try self.facts.entry_instances.put(self.arena, entry.key_ptr.*, target);
+        const entry_calls = try self.genericCallsOwnedBy(null);
+        for (entry_calls) |entry| {
+            if (try self.callInstance(entry.call, &.{}, &.{})) |target| try self.facts.entry_instances.put(self.arena, entry.id, target);
         }
         var index: usize = 0;
         while (index < self.facts.instances.items.len) : (index += 1) {
@@ -761,14 +782,28 @@ const Checker = struct {
             const info = self.facts.funcs[instance.func];
             const variables = if (info.scheme) |scheme| scheme.variables else &.{};
             var targets: std.AutoHashMapUnmanaged(u32, u32) = .empty;
-            var calls = self.facts.generic_calls.iterator();
-            while (calls.next()) |entry| {
-                const call = entry.value_ptr.*;
-                if (call.owner == null or call.owner.? != instance.func) continue;
-                if (try self.callInstance(call, variables, instance.arguments)) |target| try targets.put(self.arena, entry.key_ptr.*, target);
+            const calls = try self.genericCallsOwnedBy(@intCast(instance.func));
+            for (calls) |entry| {
+                if (try self.callInstance(entry.call, variables, instance.arguments)) |target| try targets.put(self.arena, entry.id, target);
             }
             self.facts.instances.items[index].calls = targets;
         }
+    }
+
+    fn genericCallsOwnedBy(self: *Checker, owner: ?u32) error{OutOfMemory}![]GenericCallEntry {
+        var calls: std.ArrayList(GenericCallEntry) = .empty;
+        var iterator = self.facts.generic_calls.iterator();
+        while (iterator.next()) |entry| {
+            if (entry.value_ptr.owner != owner) continue;
+            try calls.append(self.arena, .{ .id = entry.key_ptr.*, .call = entry.value_ptr.* });
+        }
+        std.mem.sort(GenericCallEntry, calls.items, {}, struct {
+            fn lessThan(_: void, left: GenericCallEntry, right: GenericCallEntry) bool {
+                if (left.call.span.start != right.call.span.start) return left.call.span.start < right.call.span.start;
+                return left.id < right.id;
+            }
+        }.lessThan);
+        return calls.items;
     }
 
     fn checkModule(self: *Checker, module: Module, index: u32, list_str: Type) error{OutOfMemory}!void {
@@ -5887,6 +5922,13 @@ const Checker = struct {
         lhs = try self.solver.substitute(lhs, &.{}, &.{});
         rhs = try self.solver.substitute(rhs, &.{}, &.{});
         if ((self.facts.table.isOpen(lhs) or self.facts.table.isOpen(rhs)) and b.op != .@"and" and b.op != .@"or") {
+            if (b.op.isEquality() and (lhs == .null or rhs == .null)) return .bool;
+            if (b.op.isEquality()) if (self.ctx.func) |function| {
+                if (self.facts.funcs[function].signature == .active) {
+                    try self.facts.funcs[function].equality_requirements.append(self.arena, .{ .left = lhs, .right = rhs, .span = e.span });
+                    return .bool;
+                }
+            };
             try self.unsupported(e.span, try self.diags.fmt("`{s}` on an inferred type", .{b.op.text()}));
             return .poison;
         }
@@ -6463,10 +6505,14 @@ const Checker = struct {
             return .poison;
         }
         self.facts.calls[e.id] = index;
+        var generic_replacements: ?[]const Type = null;
+        var generic_variables: ?[]const Type = null;
         if (info.scheme) |scheme| {
             self.producer_contracts_required = true;
             const replacements = try self.arena.alloc(Type, scheme.variables.len);
             for (replacements) |*replacement| replacement.* = try self.solver.fresh(e.span);
+            generic_replacements = replacements;
+            generic_variables = scheme.variables;
             const params = try self.arena.alloc(Type, scheme.params.len);
             for (scheme.params, params) |param, *out| out.* = try self.solver.substitute(param, scheme.variables, replacements);
             info.params = params;
@@ -6626,8 +6672,22 @@ const Checker = struct {
             try self.checkUintArgAs(arg, want);
             if (self.facts.types[arg.id] == .poison) poisoned = true;
         }
+        if (generic_variables) |variables| if (generic_replacements) |replacements| {
+            try self.inheritOpenEqualityRequirements(index, variables, replacements);
+        };
         if (poisoned and info.scheme != null and self.depth_refused) return .poison;
         return info.ret;
+    }
+
+    fn inheritOpenEqualityRequirements(self: *Checker, callee: u32, variables: []const Type, replacements: []const Type) error{OutOfMemory}!void {
+        const owner = self.ctx.func orelse return;
+        const requirements = self.facts.funcs[callee].equality_requirements.items;
+        for (requirements) |requirement| {
+            const left = try self.solver.substitute(requirement.left, variables, replacements);
+            const right = try self.solver.substitute(requirement.right, variables, replacements);
+            if (!self.facts.table.isOpen(left) and !self.facts.table.isOpen(right)) continue;
+            try self.facts.funcs[owner].equality_requirements.append(self.arena, .{ .left = left, .right = right, .span = requirement.span });
+        }
     }
 
     fn checkCallSpread(self: *Checker, arg: *const ast.Expr) error{OutOfMemory}!Type {
@@ -6838,6 +6898,31 @@ fn shareable(view: types.View, a: Type, b: Type) bool {
     if (view.present(a) == view.present(b)) return true;
     if (view.isList(a) and view.isList(b)) return true;
     return view.isRecord(a) and view.isRecord(b);
+}
+
+fn equalitySelection(table: types.Table, left: Type, right: Type) bool {
+    const view = table.view();
+    if (table.isOpen(left) or table.isOpen(right) or left == .poison or right == .poison or containsAny(table, left, 0) or containsAny(table, right, 0)) return false;
+    if (view.containsTypedError(left) or view.containsTypedError(right)) return false;
+    if (left == .regex or right == .regex) return false;
+    return table.assignable(left, right) or table.assignable(right, left);
+}
+
+fn containsAny(table: types.Table, ty: Type, depth: usize) bool {
+    if (ty == .any) return true;
+    if (depth >= types.max_type_depth) return true;
+    return switch (table.view().desc(ty)) {
+        .list, .result, .optional => |inner| containsAny(table, inner, depth + 1),
+        .typed_result => |result| containsAny(table, result.item, depth + 1) or containsAny(table, result.failure, depth + 1),
+        .map => |map| containsAny(table, map.key, depth + 1) or containsAny(table, map.value, depth + 1),
+        .record => |fields| for (fields) |field| {
+            if (containsAny(table, field.ty, depth + 1)) break true;
+        } else false,
+        .@"union" => |members| for (members) |member| {
+            if (containsAny(table, member, depth + 1)) break true;
+        } else false,
+        else => false,
+    };
 }
 
 fn sameFieldNames(view: types.View, a: Type, b: Type) bool {

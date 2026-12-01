@@ -34,6 +34,7 @@ tests/xsh/frame-apply-oracles.xsh::test_frame_apply_path_from_value
 tests/xsh/frame-apply-oracles.xsh::test_frame_apply_string_byte_at_keeps_optional_values
 tests/xsh/frame-apply-oracles.xsh::test_frame_apply_string_byte_length
 tests/xsh/frame-format-spans.xsh::test_formatted_runtime_error_uses_interpolation_span
+tests/xsh/full-inference-argument-closure.xsh::test_full_inference_generic_arguments_close_byte_at_and_optional_fallback
 tests/xsh/full-inference-argument-closure.xsh::test_full_inference_record_arguments_close_mutated_locals_beside_empty_lists
 tests/xsh/full-inference-callables.xsh::test_full_inference_generic_body_reads_a_named_constant_at_independent_types
 tests/xsh/full-inference-callables.xsh::test_full_inference_private_generic_calls_infer_independent_instances
@@ -48,6 +49,7 @@ tests/xsh/full-inference-constructors.xsh::test_full_inference_generic_branch_lo
 tests/xsh/full-inference-constructors.xsh::test_full_inference_named_constructor_rejects_a_conflicting_field_context
 tests/xsh/full-inference-constructors.xsh::test_full_inference_result_constructor_rejects_a_conflicting_payload
 tests/xsh/full-inference-defaults.xsh::test_full_inference_default_parameter_rejects_a_conflicting_argument
+tests/xsh/full-inference-equality.xsh::test_equality_does_not_widen_container_storage
 tests/xsh/full-inference-ground-captures.xsh::test_full_inference_ground_result_reader_observes_mutable_shared_updates
 tests/xsh/full-inference-ground-captures.xsh::test_top_level_initializer_calls_a_later_function_that_reads_no_globals
 tests/xsh/full-inference-ground-producers.xsh::test_inferred_record_parameter_keeps_an_unguarded_optional_argument_rejected
@@ -67,6 +69,7 @@ tests/xsh/ground-producer-contracts.xsh::test_populated_map_argument_reaches_a_d
 tests/xsh/guarded-control.xsh::test_guarded_return_narrows_selected_branch_and_falls_through
 tests/xsh/guarded-control.xsh::test_guarded_value_control_narrows_only_the_selected_payload
 tests/xsh/guarded-opaque-records.xsh::guarded_opaque_records_preserve_typed_fields
+tests/xsh/guarded-requirements.xsh::guarded_requirements_without_payload_consumption
 tests/xsh/local-inference.xsh::authored_immutable_collection_contract_is_shared_by_aliases
 tests/xsh/local-inference.xsh::top_level_blocks_retain_annotated_local_types
 tests/xsh/local-inference.xsh::unannotated_empty_record_does_not_become_map_from_later_use
