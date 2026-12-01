@@ -2534,7 +2534,6 @@ const Checker = struct {
     }
 
     fn statementValue(self: *Checker, e: *const ast.Expr, ty: Type) error{OutOfMemory}!void {
-        if (self.ctx.in_defer and self.facts.table.desc(ty) == .result) return self.unsupported(e.span, "failure propagation in a defer block");
         if (self.facts.table.desc(ty) == .result and self.facts.table.desc(ty).result == .unit) {
             if (self.facts.table.desc(self.ctx.ret) == .typed_result) return self.unsupported(e.span, "propagating an untyped error into a typed Result");
             if (self.ctx.kind == .pure and self.facts.table.desc(self.ctx.ret) != .result) {
@@ -5170,10 +5169,6 @@ const Checker = struct {
     }
 
     fn tryType(self: *Checker, e: *const ast.Expr, inner: *const ast.Expr) error{OutOfMemory}!Type {
-        if (self.ctx.in_defer) {
-            try self.unsupported(e.span, "failure propagation in a defer block");
-            return .poison;
-        }
         const static_module = if (inner.kind == .method and inner.kind.method.receiver.kind == .name)
             self.lookup(inner.kind.method.receiver.kind.name)
         else null;

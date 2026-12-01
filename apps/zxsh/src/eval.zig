@@ -1017,6 +1017,21 @@ const Machine = struct {
         return captured;
     }
 
+    fn cleanupResultFailure(self: *Machine, result: *ResultFailure, call_span: u32) Error!CleanupFailure {
+        const rendered = result.cleanup_rendered orelse try self.cleanupDiagnostic(
+            result.kind.name(),
+            result.message,
+            if (call_span != ir.none) call_span else result.origin orelse 0,
+        );
+        const identity = try std.fmt.allocPrint(self.arena, "{s}:{s}", .{ result.kind.name(), result.message });
+        return .{
+            .failure = .{ .rendered = rendered },
+            .rendered = rendered,
+            .secondary = rendered,
+            .identity = identity,
+        };
+    }
+
     fn activeAction(self: *Machine) ?usize {
         var i = self.unwinds.items.len;
         while (i > 0) {
@@ -1172,9 +1187,21 @@ const Machine = struct {
                     try self.beginUnwind(.{ .scope = span }, frame.cleanup_base);
                 },
                 .returned => |value| {
-                    errdefer self.release(value);
+                    var owned = true;
+                    errdefer if (owned) self.release(value);
                     const frame = self.frames.items[self.frames.items.len - 1];
+                    if (value == .result_fail) if (self.activeAction()) |action_index| {
+                        const action = self.unwinds.items[action_index];
+                        if (action.owner == self.frames.items.len - 1) {
+                            const failure = try self.cleanupResultFailure(value.result_fail, self.frames.items[action.owner].call_span);
+                            self.release(value);
+                            owned = false;
+                            try self.beginUnwind(.{ .action_failure = .{ .target = action_index, .failure = failure } }, action.action_base);
+                            continue;
+                        }
+                    };
                     try self.beginUnwind(.{ .returned = value }, frame.cleanup_base);
+                    owned = false;
                 },
                 .halt => |status| {
                     const frame = self.frames.items[self.frames.items.len - 1];
