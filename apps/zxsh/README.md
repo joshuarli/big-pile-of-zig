@@ -196,6 +196,12 @@ and 8,192 items) and nothing is live at the end.
   with `fail`. A statement-position
   `Result[Unit]` propagates failure; postfix `?` unwraps user-call results,
   and `??` supplies a fallback for a failed Result.
+  A single-variant error family can carry named scalar fields. A function
+  returning `Result[T, Family]` can construct either case, propagate a
+  failure of that family with `?`, and return the success value. A two-arm
+  statement match can read the success value or the named error fields.
+  This subset requires a non-Unit success type and preserves the error family
+  through each call.
   `env.int` and `list.get` still require postfix `?`. Pure functions can
   infer Result return types. Inferred non-Unit proc Result returns, Result
   conditions and declared error families are unsupported. A failed command or assertion

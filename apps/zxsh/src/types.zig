@@ -41,12 +41,23 @@ pub const Field = struct {
     ty: Type,
 };
 
+pub const ErrorFamily = struct {
+    module: u32,
+    name: []const u8,
+    variant: []const u8,
+    fields: []const Field,
+};
+
+pub const TypedResult = struct { item: Type, failure: Type };
+
 pub const Desc = union(enum) {
     scalar,
     variable: u32,
     list: Type,
     map: struct { key: Type, value: Type },
     result: Type,
+    typed_result: TypedResult,
+    error_family: ErrorFamily,
     enumeration: struct { module: u32, name: []const u8, variants: []const []const u8 },
     /// `T?`, whose `T` is neither optional nor `Null`.
     optional: Type,
@@ -62,6 +73,8 @@ pub const RuntimeDesc = union(enum) {
     list: Type,
     map: struct { key: Type, value: Type },
     result: Type,
+    typed_result: TypedResult,
+    error_family: ErrorFamily,
     enumeration: struct { module: u32, name: []const u8, variants: []const []const u8 },
     optional: Type,
     record: []const Field,
@@ -84,12 +97,15 @@ pub const Table = struct {
     open_descs: std.ArrayList(Desc) = .empty,
     depths: std.ArrayList(u16) = .empty,
     open_depths: std.ArrayList(u16) = .empty,
+    typed_errors: std.ArrayList(bool) = .empty,
+    open_typed_errors: std.ArrayList(bool) = .empty,
     depth_exceeded: bool = false,
 
     pub fn init(arena: std.mem.Allocator) error{OutOfMemory}!Table {
         var table: Table = .{};
         try table.descs.appendSlice(arena, &predefined);
         try table.depths.appendNTimes(arena, 0, predefined.len);
+        try table.typed_errors.appendNTimes(arena, false, predefined.len);
         return table;
     }
 
@@ -113,6 +129,17 @@ pub const Table = struct {
             .map => |m| {
                 if (m.key == .poison or m.value == .poison) return .poison;
                 depth = @max(self.depthOf(m.key), self.depthOf(m.value)) + 1;
+            },
+            .typed_result => |r| {
+                if (r.item == .poison or r.failure == .poison) return .poison;
+                depth = @max(self.depthOf(r.item), self.depthOf(r.failure)) + 1;
+            },
+            .error_family => |family| {
+                depth = 1;
+                for (family.fields) |field| {
+                    if (field.ty == .poison) return .poison;
+                    depth = @max(depth, self.depthOf(field.ty) + 1);
+                }
             },
             .record => |fields| {
                 depth = 1;
@@ -138,6 +165,7 @@ pub const Table = struct {
             .variable => true,
             .list, .result, .optional => |t| self.isOpen(t),
             .map => |m| self.isOpen(m.key) or self.isOpen(m.value),
+            .typed_result => |r| self.isOpen(r.item) or self.isOpen(r.failure),
             .record => |fields| for (fields) |f| {
                 if (self.isOpen(f.ty)) break true;
             } else false,
@@ -146,6 +174,7 @@ pub const Table = struct {
             } else false,
             else => false,
         };
+        const typed_error = self.view().descriptorContainsTypedError(d);
         if (open) {
             for (self.open_descs.items, 0..) |existing, i| {
                 if (equalDesc(existing, d)) return @enumFromInt(open_bit | @as(u32, @intCast(i)));
@@ -154,6 +183,7 @@ pub const Table = struct {
             std.debug.assert(index < open_bit);
             try self.open_descs.append(arena, d);
             try self.open_depths.append(arena, @intCast(depth));
+            try self.open_typed_errors.append(arena, typed_error);
             return @enumFromInt(open_bit | index);
         }
         for (self.descs.items[predefined.len..], predefined.len..) |existing, i| {
@@ -163,6 +193,7 @@ pub const Table = struct {
         std.debug.assert(index < open_bit);
         try self.descs.append(arena, d);
         try self.depths.append(arena, @intCast(depth));
+        try self.typed_errors.append(arena, typed_error);
         return @enumFromInt(index);
     }
 
@@ -181,6 +212,14 @@ pub const Table = struct {
 
     pub fn result(self: *Table, arena: std.mem.Allocator, of: Type) error{OutOfMemory}!Type {
         return self.intern(arena, .{ .result = of });
+    }
+
+    pub fn typedResult(self: *Table, arena: std.mem.Allocator, success: Type, failure: Type) error{OutOfMemory}!Type {
+        return self.intern(arena, .{ .typed_result = .{ .item = success, .failure = failure } });
+    }
+
+    pub fn errorFamily(self: *Table, arena: std.mem.Allocator, family: ErrorFamily) error{OutOfMemory}!Type {
+        return self.intern(arena, .{ .error_family = family });
     }
 
     pub fn list(self: *Table, arena: std.mem.Allocator, of: Type) error{OutOfMemory}!Type {
@@ -220,7 +259,7 @@ pub const Table = struct {
     /// A view of the descriptors as they are now. Interning a new type may
     /// move them, which invalidates the view.
     pub fn view(self: Table) View {
-        return .{ .descs = self.descs.items, .open_descs = self.open_descs.items };
+        return .{ .descs = self.descs.items, .open_descs = self.open_descs.items, .typed_errors = self.typed_errors.items, .open_typed_errors = self.open_typed_errors.items };
     }
 
     pub fn isList(self: Table, t: Type) bool {
@@ -248,6 +287,8 @@ fn ViewFor(comptime Descriptor: type) type {
     const Self = @This();
     descs: []const Descriptor,
     open_descs: []const Descriptor = &.{},
+    typed_errors: []const bool = &.{},
+    open_typed_errors: []const bool = &.{},
 
     fn asDesc(d: Descriptor) Desc {
         if (Descriptor == Desc) return d;
@@ -255,6 +296,8 @@ fn ViewFor(comptime Descriptor: type) type {
             .scalar => .scalar,
             .list => |t| .{ .list = t },
             .result => |t| .{ .result = t },
+            .typed_result => |r| .{ .typed_result = r },
+            .error_family => |e| .{ .error_family = e },
             .optional => |t| .{ .optional = t },
             .map => |m| .{ .map = .{ .key = m.key, .value = m.value } },
             .record => |fields| .{ .record = fields },
@@ -287,6 +330,16 @@ fn ViewFor(comptime Descriptor: type) type {
                     }
                 },
                 .result => |t| if (!earlier(t, i)) return "a result of an invalid type",
+                .typed_result => |r| {
+                    if (!earlier(r.item, i) or !earlier(r.failure, i) or self.descs[@intFromEnum(r.failure)] != .error_family) return "a typed result of invalid types";
+                },
+                .error_family => |family| {
+                    if (family.name.len == 0 or family.variant.len == 0) return "an unnamed error family or variant";
+                    for (family.fields, 0..) |entry, fi| {
+                        if (!earlier(entry.ty, i) or !entry.ty.isScalar()) return "an error field of an invalid type";
+                        for (family.fields[0..fi]) |previous| if (std.mem.eql(u8, previous.name, entry.name)) return "a repeated error field";
+                    }
+                },
                 .list => |t| if (!earlier(t, i) or t == .unit) return "a list of an invalid item type",
                 .map => |m| if (!earlier(m.key, i) or !earlier(m.value, i) or m.key == .unit or m.value == .unit) return "a map of invalid types",
                 .optional => |t| {
@@ -370,7 +423,7 @@ fn ViewFor(comptime Descriptor: type) type {
     /// union of members where a union is expected.
     pub fn assignable(self: Self, from: Type, to: Type) bool {
         if (from == to or from == .poison or to == .poison) return true;
-        if (to == .any or (to == .erased_record and self.isRecord(from))) return true;
+        if (to == .any or (to == .erased_record and self.isRecord(from))) return !self.containsTypedError(from);
         if (from == .uint and to == .int) return true;
         if (self.isUnion(to)) return self.within(from, to);
         const wanted = switch (self.desc(to)) {
@@ -378,6 +431,29 @@ fn ViewFor(comptime Descriptor: type) type {
             else => return false,
         };
         return from == .null or self.within(from, wanted);
+    }
+
+    pub fn containsTypedError(self: Self, ty: Type) bool {
+        const index = @intFromEnum(ty);
+        const flags = if (index & open_bit != 0) self.open_typed_errors else self.typed_errors;
+        const offset = index & ~open_bit;
+        std.debug.assert(offset < flags.len);
+        return flags[offset];
+    }
+
+    pub fn descriptorContainsTypedError(self: Self, descriptor: Descriptor) bool {
+        return switch (asDesc(descriptor)) {
+            .error_family, .typed_result => true,
+            .list, .result, .optional => |child| self.containsTypedError(child),
+            .map => |m| self.containsTypedError(m.key) or self.containsTypedError(m.value),
+            .record => |fields| for (fields) |entry| {
+                if (self.containsTypedError(entry.ty)) break true;
+            } else false,
+            .@"union" => |members| for (members) |member| {
+                if (self.containsTypedError(member)) break true;
+            } else false,
+            else => false,
+        };
     }
 
     pub fn recordUintConvertible(self: Self, from: Type, to: Type) bool {
@@ -452,6 +528,14 @@ fn ViewFor(comptime Descriptor: type) type {
                         .scalar => unreachable,
                         .variable => try w.writeAll("<type needs an annotation>"),
                         .enumeration => |e| try w.writeAll(e.name),
+                        .error_family => |e| try w.writeAll(e.name),
+                        .typed_result => |r| {
+                            try w.writeAll("Result[");
+                            pending.append(allocator, .{ .byte = ']' }) catch return error.WriteFailed;
+                            pending.append(allocator, .{ .ty = r.failure }) catch return error.WriteFailed;
+                            pending.append(allocator, .{ .text = ", " }) catch return error.WriteFailed;
+                            pending.append(allocator, .{ .ty = r.item }) catch return error.WriteFailed;
+                        },
                         .result => |inner| {
                             try w.writeAll("Result[");
                             pending.append(allocator, .{ .text = ", Error]" }) catch return error.WriteFailed;
@@ -521,6 +605,8 @@ fn equalDesc(a: Desc, b: Desc) bool {
         .list => |t| t == b.list,
         .map => |m| m.key == b.map.key and m.value == b.map.value,
         .result => |t| t == b.result,
+        .typed_result => |r| r.item == b.typed_result.item and r.failure == b.typed_result.failure,
+        .error_family => |e| e.module == b.error_family.module and std.mem.eql(u8, e.name, b.error_family.name),
         .enumeration => |e| e.module == b.enumeration.module and std.mem.eql(u8, e.name, b.enumeration.name),
         .optional => |t| t == b.optional,
         .record => |fields| fields.len == b.record.len and for (fields, b.record) |x, y| {
