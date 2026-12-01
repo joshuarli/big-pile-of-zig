@@ -53,6 +53,8 @@ pub const TypedResult = struct { item: Type, failure: Type };
 pub const Desc = union(enum) {
     scalar,
     variable: u32,
+    /// An opaque child handle carrying its parent program's contract index.
+    module_handle: u32,
     list: Type,
     map: struct { key: Type, value: Type },
     result: Type,
@@ -70,6 +72,7 @@ pub const Desc = union(enum) {
 
 pub const RuntimeDesc = union(enum) {
     scalar,
+    module_handle: u32,
     list: Type,
     map: struct { key: Type, value: Type },
     result: Type,
@@ -206,6 +209,10 @@ pub const Table = struct {
         return self.intern(arena, .{ .variable = id });
     }
 
+    pub fn moduleHandle(self: *Table, arena: std.mem.Allocator, contract: u32) error{OutOfMemory}!Type {
+        return self.intern(arena, .{ .module_handle = contract });
+    }
+
     pub fn enumeration(self: *Table, arena: std.mem.Allocator, module: u32, enum_name: []const u8, variants: []const []const u8) error{OutOfMemory}!Type {
         return self.intern(arena, .{ .enumeration = .{ .module = module, .name = enum_name, .variants = variants } });
     }
@@ -294,6 +301,7 @@ fn ViewFor(comptime Descriptor: type) type {
         if (Descriptor == Desc) return d;
         return switch (d) {
             .scalar => .scalar,
+            .module_handle => |contract| .{ .module_handle = contract },
             .list => |t| .{ .list = t },
             .result => |t| .{ .result = t },
             .typed_result => |r| .{ .typed_result = r },
@@ -322,6 +330,7 @@ fn ViewFor(comptime Descriptor: type) type {
             switch (asDesc(d)) {
                 .scalar => return "a compound type is marked scalar",
                 .variable => return "an unresolved inference type",
+                .module_handle => {},
                 .enumeration => |e| {
                     if (e.variants.len == 0) return "an enum without variants";
                     for (e.variants, 0..) |variant, vi| {
@@ -329,9 +338,10 @@ fn ViewFor(comptime Descriptor: type) type {
                         for (e.variants[0..vi]) |prior| if (std.mem.eql(u8, variant, prior)) return "a repeated enum variant";
                     }
                 },
-                .result => |t| if (!earlier(t, i)) return "a result of an invalid type",
+                .result => |t| if (!earlier(t, i) or self.descs[@intFromEnum(t)] == .module_handle) return "a result of an invalid type",
                 .typed_result => |r| {
                     if (!earlier(r.item, i) or !earlier(r.failure, i) or self.descs[@intFromEnum(r.failure)] != .error_family) return "a typed result of invalid types";
+                    if (self.descs[@intFromEnum(r.item)] == .module_handle) return "a typed result of invalid types";
                 },
                 .error_family => |family| {
                     if (family.name.len == 0 or family.variant.len == 0) return "an unnamed error family or variant";
@@ -340,14 +350,14 @@ fn ViewFor(comptime Descriptor: type) type {
                         for (family.fields[0..fi]) |previous| if (std.mem.eql(u8, previous.name, entry.name)) return "a repeated error field";
                     }
                 },
-                .list => |t| if (!earlier(t, i) or t == .unit) return "a list of an invalid item type",
-                .map => |m| if (!earlier(m.key, i) or !earlier(m.value, i) or m.key == .unit or m.value == .unit) return "a map of invalid types",
+                .list => |t| if (!earlier(t, i) or t == .unit or self.descs[@intFromEnum(t)] == .module_handle) return "a list of an invalid item type",
+                .map => |m| if (!earlier(m.key, i) or !earlier(m.value, i) or m.key == .unit or m.value == .unit or self.descs[@intFromEnum(m.key)] == .module_handle or self.descs[@intFromEnum(m.value)] == .module_handle) return "a map of invalid types",
                 .optional => |t| {
                     if (!earlier(t, i) or t == .unit or t == .null) return "an optional of an invalid type";
-                    if (self.descs[@intFromEnum(t)] == .optional) return "a nested optional";
+                    if (self.descs[@intFromEnum(t)] == .optional or self.descs[@intFromEnum(t)] == .module_handle) return "a nested optional or module handle";
                 },
                 .record => |fields| for (fields, 0..) |f, fi| {
-                    if (!earlier(f.ty, i) or f.ty == .unit) return "a record field of an invalid type";
+                    if (!earlier(f.ty, i) or f.ty == .unit or self.descs[@intFromEnum(f.ty)] == .module_handle) return "a record field of an invalid type";
                     if (fi != 0 and std.mem.order(u8, fields[fi - 1].name, f.name) != .lt) return "record fields are not sorted and unique";
                 },
                 .@"union" => |members| {
@@ -423,6 +433,7 @@ fn ViewFor(comptime Descriptor: type) type {
     /// union of members where a union is expected.
     pub fn assignable(self: Self, from: Type, to: Type) bool {
         if (from == to or from == .poison or to == .poison) return true;
+        if (self.desc(from) == .module_handle or self.desc(to) == .module_handle) return false;
         if (to == .any or (to == .erased_record and self.isRecord(from))) return !self.containsTypedError(from);
         if (from == .uint and to == .int) return true;
         if (self.isUnion(to)) return self.within(from, to);
@@ -531,6 +542,7 @@ fn ViewFor(comptime Descriptor: type) type {
                     switch (asDesc(self.desc(ty))) {
                         .scalar => unreachable,
                         .variable => try w.writeAll("<type needs an annotation>"),
+                        .module_handle => try w.writeAll("Module"),
                         .enumeration => |e| try w.writeAll(e.name),
                         .error_family => |e| {
                             if (names) |context| if (e.module != context.current) {
@@ -612,6 +624,7 @@ fn equalDesc(a: Desc, b: Desc) bool {
     return switch (a) {
         .scalar => false,
         .variable => |v| v == b.variable,
+        .module_handle => |contract| contract == b.module_handle,
         .list => |t| t == b.list,
         .map => |m| m.key == b.map.key and m.value == b.map.value,
         .result => |t| t == b.result,

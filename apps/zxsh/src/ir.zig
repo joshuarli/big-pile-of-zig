@@ -137,6 +137,11 @@ pub const Op = enum(u8) {
     test_script,
     test_script_io,
     test_temp,
+    /// a = contract-typed handle, b = Path slot, c = contract index.
+    /// Consecutive spans locate propagated load and require failures.
+    module_require,
+    /// a = result, b = handle, c = extra (contract, method, count, slots).
+    module_call,
     /// a = target instruction, relative to the function's code
     jump,
     /// a = cond (Bool), b = target if true, c = target if false
@@ -250,6 +255,39 @@ pub const Function = struct {
     captures: Range = .{ .start = 0, .len = 0 },
 };
 
+/// Public entry-module exports used when this verified program is loaded as a
+/// child module. Function types refer to this program's own type table.
+pub const ModuleExport = struct {
+    name: []const u8,
+    kind: enum { value, callable, unsupported },
+    function: ?u32,
+    value_type: ?Type = null,
+    parameter_names: []const []const u8 = &.{},
+    parameter_defaults: []const bool = &.{},
+    /// One child function per default; `none` means there is no default.
+    parameter_thunks: []const u32 = &.{},
+    parameter_rest: []const bool = &.{},
+    effects: ?u8 = null,
+};
+
+/// A checked contract's types belong to the parent program. The child
+/// program's export signature is compared structurally at load time.
+pub const ModuleContract = struct {
+    exact: bool,
+    methods: []const ModuleMethod,
+};
+
+pub const ModuleMethod = struct {
+    name: []const u8,
+    kind: FuncKind,
+    params: []const Type,
+    parameter_names: []const []const u8,
+    parameter_defaults: []const bool,
+    parameter_rest: []const bool,
+    ret: Type,
+    effects: ?u8,
+};
+
 pub const Assertion = struct {
     /// The condition's source text, string pool index.
     text: u32,
@@ -297,6 +335,8 @@ pub const CliEntry = struct {
 };
 
 pub const Program = struct {
+    exports: []const ModuleExport = &.{},
+    module_contracts: []const ModuleContract = &.{},
     cli: ?[]const CliParam = null,
     cli_entries: []const CliEntry = &.{},
     cli_description: []const u8 = "",

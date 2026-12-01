@@ -17,6 +17,7 @@ const unicode_text = @import("text");
 const diag = @import("diag.zig");
 const textdiff = @import("textdiff.zig");
 const ir = @import("ir.zig");
+const loader = @import("loader.zig");
 const cli = @import("cli.zig");
 const Source = @import("source.zig").Source;
 
@@ -37,6 +38,13 @@ test "epoch milliseconds truncate and saturate" {
 /// How many innermost callers a stack-overflow report names.
 const overflow_path_calls = 5;
 
+/// A child is compiled and verified by the host before the machine can use it.
+pub const ModulePreparation = union(enum) {
+    program: struct { source: Source, ir: ir.Program },
+    rejected: struct { source: Source, diagnostics: []const diag.Diagnostic },
+};
+pub const ModuleCompiler = *const fn (std.mem.Allocator, loader.Loaded) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!ModulePreparation;
+
 pub const Host = struct {
     gpa: std.mem.Allocator,
     io: std.Io,
@@ -47,6 +55,7 @@ pub const Host = struct {
     args: []const []const u8,
     env: *const std.process.Environ.Map,
     source: Source,
+    compile_module: ?ModuleCompiler = null,
     /// Receives the run's allocation accounting when set.
     stats: ?*Stats = null,
     /// Runs nested scripts for `test.run_script` and `test.expect`; only
@@ -243,6 +252,7 @@ const Slot = union(enum) {
     path: Str,
     regex: Str,
     database: *Database,
+    module_handle: *ChildModule,
     list: *ListObj,
     map: *ListObj,
     record: *RecordObj,
@@ -252,7 +262,7 @@ fn slotTypeName(slot: Slot) []const u8 {
     return switch (slot) {
         .none => "Null", .unit => "Unit", .int => "Int", .float => "Float", .duration => "Duration",
         .boolean => "Bool", .str => "Str", .bytes => "Bytes", .path => "Path",
-        .regex => "Regex", .database => "SqliteDb", .list => "List", .map => "Map", .record => "Record",
+        .regex => "Regex", .database => "SqliteDb", .module_handle => "Module", .list => "List", .map => "Map", .record => "Record",
         .result_ok, .result_fail => "Result",
         .typed_error => "Error",
     };
@@ -317,6 +327,7 @@ const Failure = union(enum) {
     /// `test.expect` found the script's status or output not as required.
     expectation: struct { message: []const u8, span: u32 },
     nested_refusal: []const u8,
+    dynamic_unsupported: struct { message: []const u8, span: u32 },
     main_arity: struct { span: u32 },
     main_cast: struct { span: u32, found: []const u8, list: bool },
     call_arity: struct { span: u32, required: u32, fixed: u32, rest: bool, found: usize },
@@ -396,7 +407,7 @@ pub fn run(arena: std.mem.Allocator, host: Host, p: ir.Program) Error!u8 {
             try host.out.flush();
             try host.err.writeAll(try m.renderFailure());
             try host.err.flush();
-            return if (m.failure.? == .null_unwrapped) 70 else 3;
+            return if (m.failure.? == .null_unwrapped) 70 else if (m.failure.? == .dynamic_unsupported) 2 else 3;
         },
         else => |other| return other,
     };
@@ -438,6 +449,16 @@ pub fn runTest(arena: std.mem.Allocator, host: Host, p: ir.Program, test_fn: u32
     return .passed;
 }
 
+const ChildModule = struct {
+    arena_state: std.heap.ArenaAllocator,
+    path: []const u8,
+    fingerprint: [32]u8,
+    machine: *Machine,
+    refs: usize = 1,
+};
+
+const module_cache_limit = 16;
+
 const Machine = struct {
     arena: std.mem.Allocator,
     heap: std.mem.Allocator,
@@ -459,6 +480,9 @@ const Machine = struct {
     failure_identity: ?[]const u8 = null,
     /// How many temporary paths the running test has named.
     temp_paths: u32 = 0,
+    children: std.ArrayList(*ChildModule) = .empty,
+    capture_return: bool = false,
+    returned: ?Slot = null,
 
     /// Releases every value still held, by any frame or global.
     fn deinit(self: *Machine) void {
@@ -473,6 +497,9 @@ const Machine = struct {
         self.cleanups.deinit(self.heap);
         for (self.unwinds.items) |job| if (job.mode == .returned) self.release(job.mode.returned);
         self.unwinds.deinit(self.heap);
+        if (self.returned) |value| self.release(value);
+        for (self.children.items) |child| self.release(.{ .module_handle = child });
+        self.children.deinit(self.heap);
         self.* = undefined;
     }
 
@@ -487,6 +514,7 @@ const Machine = struct {
             .list, .map => |l| l.refs += 1,
             .record => |r| r.refs += 1,
             .database => |db| db.refs += 1,
+            .module_handle => |child| child.refs += 1,
             .result_ok => |result| if (result) |value| { value.refs += 1; },
             .result_fail => |failure| if (failure.refs != 0) { failure.refs += 1; },
             .typed_error => |value| value.refs += 1,
@@ -525,6 +553,15 @@ const Machine = struct {
                 if (db.refs == 0) {
                     if (db.connection) |*connection| connection.close() catch unreachable;
                     self.heap.destroy(db);
+                }
+            },
+            .module_handle => |child| {
+                child.refs -= 1;
+                if (child.refs == 0) {
+                    child.machine.deinit();
+                    self.heap.destroy(child.machine);
+                    child.arena_state.deinit();
+                    self.heap.destroy(child);
                 }
             },
             .result_ok => |result| if (result) |value| {
@@ -986,6 +1023,218 @@ const Machine = struct {
         return self.fail(.{ .propagated = .{ .kind = kind, .message = message, .span = span } });
     }
 
+    fn loadChild(self: *Machine, path: []const u8, span: u32) (Error || error{Failed})!*ChildModule {
+        const compiler = self.host.compile_module orelse return self.propagate("module-load", "module compilation is unavailable", span);
+        var temporary: std.heap.ArenaAllocator = .init(self.heap);
+        defer temporary.deinit();
+        const scratch = temporary.allocator();
+        const text = std.Io.Dir.cwd().readFileAlloc(self.host.io, path, scratch, .limited(64 * 1024 * 1024)) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.FileNotFound => return self.propagate("module-load", "failed to read module: No such file or directory (os error 2)", span),
+            else => return self.propagate("module-load", try std.fmt.allocPrint(self.arena, "failed to read module: {s}", .{@errorName(err)}), span),
+        };
+        const cwd = std.process.currentPathAlloc(self.host.io, scratch) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => ".",
+        };
+        const absolute = try std.fs.path.resolve(scratch, &.{ cwd, path });
+        const child = try self.heap.create(ChildModule);
+        child.refs = 1;
+        child.arena_state = .init(self.heap);
+        errdefer {
+            child.arena_state.deinit();
+            self.heap.destroy(child);
+        }
+        const arena = child.arena_state.allocator();
+        child.path = try arena.dupe(u8, absolute);
+        const source_text = try arena.dupe(u8, text);
+        const loaded = loader.load(arena, self.host.io, cwd, child.path, source_text, self.host.env.get("XSH_MODULE_PATH")) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => return self.fail(.{ .dynamic_unsupported = .{ .message = "this dynamic module source is not supported by zxsh yet", .span = span } }),
+        };
+        const fingerprint = loader.fingerprint(loaded);
+        for (self.children.items) |existing| {
+            if (std.mem.eql(u8, existing.path, absolute) and std.mem.eql(u8, &existing.fingerprint, &fingerprint)) {
+                child.arena_state.deinit();
+                self.heap.destroy(child);
+                return existing;
+            }
+        }
+        const prepared = compiler(arena, loaded) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.VerificationFailed => return self.fail(.{ .rendered = "error: dynamically loaded module failed verification\n" }),
+            error.SourceTooLarge => return self.fail(.{ .dynamic_unsupported = .{ .message = "this dynamic module source is not supported by zxsh yet", .span = span } }),
+        };
+        const program = switch (prepared) {
+            .program => |program| program,
+            .rejected => {
+                return self.fail(.{ .dynamic_unsupported = .{ .message = "a rejected dynamically loaded module is not supported by zxsh yet", .span = span } });
+            },
+        };
+        child.fingerprint = fingerprint;
+        child.machine = try self.heap.create(Machine);
+        errdefer self.heap.destroy(child.machine);
+        var host = self.host;
+        host.source = program.source;
+        host.args = &.{};
+        child.machine.* = .{ .arena = arena, .heap = self.heap, .host = host, .p = program.ir };
+        errdefer child.machine.deinit();
+        _ = child.machine.execute() catch |err| switch (err) {
+            error.Failed => return self.fail(.{ .rendered = try self.arena.dupe(u8, try child.machine.renderFailure()) }),
+            else => |other| return other,
+        };
+        try self.children.append(self.heap, child);
+        var i: usize = 0;
+        while (i + 1 < self.children.items.len) {
+            if (std.mem.eql(u8, self.children.items[i].path, child.path)) {
+                const stale = self.children.orderedRemove(i);
+                self.release(.{ .module_handle = stale });
+            } else i += 1;
+        }
+        while (self.children.items.len > module_cache_limit) {
+            const evicted = self.children.orderedRemove(0);
+            self.release(.{ .module_handle = evicted });
+        }
+        return child;
+    }
+
+    fn methodSignature(self: *Machine, arena: std.mem.Allocator, method: ir.ModuleMethod) Error![]const u8 {
+        var output: std.Io.Writer.Allocating = .init(arena);
+        const w = &output.writer;
+        try w.print("export {s} {s}(", .{ if (method.kind == .pure) "pure" else "proc", method.name });
+        const view: ir.types.View = .{ .descs = self.p.types };
+        for (method.params, method.parameter_names, 0..) |ty, name, i| {
+            if (i != 0) try w.writeAll(", ");
+            try w.print("{s}: ", .{name});
+            try view.format(w, ty);
+            if (method.parameter_defaults[i]) try w.writeAll(" = ...");
+        }
+        try w.writeAll(") -> ");
+        try view.format(w, method.ret);
+        return output.written();
+    }
+
+    fn exportSignature(_: *Machine, arena: std.mem.Allocator, program: ir.Program, exported: ir.ModuleExport) Error![]const u8 {
+        const function = program.functions[exported.function.?];
+        var output: std.Io.Writer.Allocating = .init(arena);
+        const w = &output.writer;
+        try w.print("export {s} {s}(", .{ if (function.kind == .pure) "pure" else "proc", exported.name });
+        const view: ir.types.View = .{ .descs = program.types };
+        for (exported.parameter_names, 0..) |name, i| {
+            if (i != 0) try w.writeAll(", ");
+            try w.print("{s}: ", .{name});
+            try view.format(w, program.slot_types[function.slots.start + i]);
+            if (exported.parameter_defaults[i]) try w.writeAll(" = ...");
+        }
+        try w.writeAll(")");
+        if (function.kind == .proc) {
+            try w.writeAll(" [");
+            const names = [_][]const u8{ "fs", "net", "process", "env", "time", "io", "error" };
+            var first = true;
+            for (names, 0..) |name, i| if ((exported.effects orelse 0) & (@as(u8, 1) << @intCast(i)) != 0) {
+                if (!first) try w.writeAll(", ");
+                try w.writeAll(name);
+                first = false;
+            };
+            try w.writeAll("]");
+        }
+        try w.writeAll(" -> ");
+        try view.format(w, function.ret);
+        return output.written();
+    }
+
+    fn checkChildContract(self: *Machine, child: *ChildModule, index: u32, span: u32) (Error || error{Failed})!void {
+        const contract = self.p.module_contracts[index];
+        const program = child.machine.p;
+        var temporary: std.heap.ArenaAllocator = .init(self.heap);
+        defer temporary.deinit();
+        const arena = temporary.allocator();
+        var reasons: std.ArrayList([]const u8) = .empty;
+        const methods = try arena.dupe(ir.ModuleMethod, contract.methods);
+        std.mem.sort(ir.ModuleMethod, methods, {}, struct {
+            fn less(_: void, left: ir.ModuleMethod, right: ir.ModuleMethod) bool {
+                return std.mem.order(u8, left.name, right.name) == .lt;
+            }
+        }.less);
+        const exports = try arena.dupe(ir.ModuleExport, program.exports);
+        std.mem.sort(ir.ModuleExport, exports, {}, struct {
+            fn less(_: void, left: ir.ModuleExport, right: ir.ModuleExport) bool {
+                return std.mem.order(u8, left.name, right.name) == .lt;
+            }
+        }.less);
+        for (methods) |method| {
+            const expected = self.methodSignature(arena, method) catch return error.OutOfMemory;
+            const found = for (program.exports) |exported| {
+                if (std.mem.eql(u8, exported.name, method.name)) break exported;
+            } else {
+                try reasons.append(arena, try std.fmt.allocPrint(arena, "missing export `{s}`: expected `{s}`", .{ method.name, expected }));
+                continue;
+            };
+            if (found.kind != .callable) {
+                if (found.kind == .unsupported) return self.fail(.{ .dynamic_unsupported = .{ .message = "an inferred dynamic module export is not supported by zxsh yet", .span = span } });
+                if (found.kind == .value) {
+                    const value_type = try (ir.types.View{ .descs = program.types }).name(arena, found.value_type.?);
+                    try reasons.append(arena, try std.fmt.allocPrint(arena, "mismatched export `{s}`: expected `{s}`, found `export let {s}: {s}` (the contract declares a callable, the module exports a value)", .{ method.name, expected, found.name, value_type }));
+                } else {
+                    try reasons.append(arena, try std.fmt.allocPrint(arena, "mismatched export `{s}`: expected `{s}`", .{ method.name, expected }));
+                }
+                continue;
+            }
+            const function = program.functions[found.function.?];
+            const signature = self.exportSignature(arena, program, found) catch return error.OutOfMemory;
+            var difference: ?[]const u8 = null;
+            if (function.kind != method.kind) {
+                difference = "the contract declares a pure function, the module exports a proc";
+            } else if (function.params != method.params.len) {
+                difference = try std.fmt.allocPrint(arena, "the contract declares {d} parameters, the export takes {d} parameter{s}", .{ method.params.len, function.params, if (function.params == 1) "" else "s" });
+            } else {
+                for (method.params, 0..) |wanted, i| {
+                    if (!std.mem.eql(u8, found.parameter_names[i], method.parameter_names[i])) {
+                        difference = try std.fmt.allocPrint(arena, "parameter {d} is named `{s}`, expected `{s}`", .{ i + 1, found.parameter_names[i], method.parameter_names[i] });
+                        break;
+                    }
+                    const got = program.slot_types[function.slots.start + i];
+                    if (got == .uint and wanted == .int) return self.fail(.{ .dynamic_unsupported = .{ .message = "a UInt dynamic module parameter is not supported by zxsh yet", .span = span } });
+                    if (got != wanted) {
+                        const got_name = try (ir.types.View{ .descs = program.types }).name(arena, got);
+                        const want_name = try (ir.types.View{ .descs = self.p.types }).name(arena, wanted);
+                        difference = try std.fmt.allocPrint(arena, "parameter {d} has type {s}, the contract declares {s}", .{ i + 1, got_name, want_name });
+                        break;
+                    }
+                    if (found.parameter_defaults[i] != method.parameter_defaults[i]) {
+                        difference = try std.fmt.allocPrint(arena, "parameter {d} {s}", .{ i + 1, if (method.parameter_defaults[i]) "has a default in the contract, the export has none" else "has a default in the export, the contract declares none" });
+                        break;
+                    }
+                }
+                if (difference == null and function.ret == .uint and method.ret == .int) return self.fail(.{ .dynamic_unsupported = .{ .message = "a UInt dynamic module return is not supported by zxsh yet", .span = span } });
+                if (difference == null and function.ret != method.ret) {
+                    const got_name = try (ir.types.View{ .descs = program.types }).name(arena, function.ret);
+                    const want_name = try (ir.types.View{ .descs = self.p.types }).name(arena, method.ret);
+                    difference = try std.fmt.allocPrint(arena, "the return type is {s}, the contract declares {s}", .{ got_name, want_name });
+                }
+            }
+            if (difference) |detail| try reasons.append(arena, try std.fmt.allocPrint(arena, "mismatched export `{s}`: expected `{s}`, found `{s}` ({s})", .{ method.name, expected, signature, detail }));
+        }
+        if (contract.exact) for (exports) |exported| {
+            const found = for (contract.methods) |method| {
+                if (std.mem.eql(u8, method.name, exported.name)) break true;
+            } else false;
+            if (!found and exported.kind == .callable) {
+                const signature = self.exportSignature(arena, program, exported) catch return error.OutOfMemory;
+                try reasons.append(arena, try std.fmt.allocPrint(arena, "unexpected export `{s}`: `{s}` is not in the exact contract", .{ exported.name, signature }));
+            } else if (!found and exported.kind == .value) {
+                const value_type = try (ir.types.View{ .descs = program.types }).name(arena, exported.value_type.?);
+                try reasons.append(arena, try std.fmt.allocPrint(arena, "unexpected export `{s}`: `export let {s}: {s}` is not in the exact contract", .{ exported.name, exported.name, value_type }));
+            } else if (!found) {
+                return self.fail(.{ .dynamic_unsupported = .{ .message = "an inferred dynamic module export is not supported by zxsh yet", .span = span } });
+            }
+        };
+        if (reasons.items.len != 0) {
+            const message = try std.fmt.allocPrint(self.arena, "schema check failed at $: module does not satisfy its contract: {s}", .{try std.mem.join(arena, "; ", reasons.items)});
+            return self.propagate("schema", message, span);
+        }
+    }
+
     // Execution ---------------------------------------------------------
 
     fn execute(self: *Machine) (Error || error{Failed})!u8 {
@@ -1097,6 +1346,8 @@ const Machine = struct {
         if (self.frames.items.len != 0 and frame.ret_slot != ir.none) {
             const caller = self.frames.items[self.frames.items.len - 1];
             self.store(&self.slotsOf(caller)[frame.ret_slot], result);
+        } else if (self.capture_return) {
+            self.returned = result;
         } else {
             self.release(result);
         }
@@ -1697,7 +1948,7 @@ const Machine = struct {
                             const shared = share(.{ .path = value });
                             break :blk .{ .str = shared.path };
                         },
-                        .none, .unit, .result_ok, .result_fail, .typed_error, .bytes, .regex, .database, .list, .map, .record => unreachable,
+                        .none, .unit, .result_ok, .result_fail, .typed_error, .bytes, .regex, .database, .module_handle, .list, .map, .record => unreachable,
                     };
                     self.store(&s[inst.a], shown);
                 },
@@ -1818,6 +2069,54 @@ const Machine = struct {
                     for (self.operands(inst.c), 0..) |arg, i| {
                         to[i] = share(from[arg]);
                     }
+                },
+                .module_require => {
+                    const child = try self.loadChild(s[inst.b].path.bytes, inst.span);
+                    try self.checkChildContract(child, inst.c, inst.span + 2);
+                    self.store(&s[inst.a], share(.{ .module_handle = child }));
+                },
+                .module_call => {
+                    const args = self.operands(inst.c);
+                    const contract = self.p.module_contracts[args[0]];
+                    const method = contract.methods[args[1]];
+                    const child = s[inst.b].module_handle;
+                    const exported = for (child.machine.p.exports) |entry| {
+                        if (std.mem.eql(u8, entry.name, method.name)) break entry;
+                    } else unreachable;
+                    const target = exported.function.?;
+                    var resolved: [8]Slot = @splat(.none);
+                    defer for (&resolved) |*value| self.release(value.*);
+                    child.machine.capture_return = true;
+                    defer child.machine.capture_return = false;
+                    for (args[3..], 0..) |arg, i| {
+                        if (arg != ir.none) {
+                            resolved[i] = share(s[arg]);
+                            continue;
+                        }
+                        const thunk = exported.parameter_thunks[i];
+                        if (thunk == ir.none) return self.fail(.{ .rendered = "err: dynamic module default is unavailable\n" });
+                        try child.machine.newFrame(thunk, ir.none, ir.none);
+                        _ = child.machine.drive() catch |err| switch (err) {
+                            error.Failed => return self.fail(.{ .rendered = try self.arena.dupe(u8, try child.machine.renderFailure()) }),
+                            else => |other| return other,
+                        };
+                        resolved[i] = child.machine.returned orelse return self.fail(.{ .rendered = "err: dynamic module default returned no value\n" });
+                        child.machine.returned = null;
+                    }
+                    try child.machine.newFrame(target, ir.none, ir.none);
+                    const slots = child.machine.slotsOf(child.machine.frames.items[0]);
+                    for (args[3..], 0..) |_, i| {
+                        slots[i] = resolved[i];
+                        resolved[i] = .none;
+                    }
+                    _ = child.machine.drive() catch |err| switch (err) {
+                        error.Failed => return self.fail(.{ .rendered = try self.arena.dupe(u8, try child.machine.renderFailure()) }),
+                        else => |other| return other,
+                    };
+                    const result = child.machine.returned orelse return self.fail(.{ .rendered = "err: dynamic module call returned no value\n" });
+                    child.machine.returned = null;
+                    const detached = if (result == .str and result.str.obj == null) try self.ownStr(try self.heap.dupe(u8, result.str.bytes)) else result;
+                    self.store(&s[inst.a], detached);
                 },
                 .ret => return .{ .returned = if (inst.a != ir.none) share(s[inst.a]) else .none },
                 .print => {
@@ -2080,6 +2379,7 @@ const Machine = struct {
             .poison => false,
             .sqlite_db => v == .database,
             _ => switch (view.desc(t)) {
+                .module_handle => v == .module_handle,
                 .@"union" => |members| for (members) |m| {
                     if (self.holds(v, m)) break true;
                 } else false,
@@ -2513,6 +2813,11 @@ const Machine = struct {
                 try w.flush();
                 return;
             },
+            .dynamic_unsupported => |refusal| {
+                try w.print("err[zxsh.unsupported]: {s}\n", .{refusal.message});
+                try diag.excerpt(w, source, self.p.spans[refusal.span], "unsupported");
+                return;
+            },
             .expectation => |x| {
                 try w.print("err: AssertionError.Failed: test.expect: {s}\n", .{x.message});
                 span = x.span;
@@ -2716,7 +3021,7 @@ fn durationText(arena: std.mem.Allocator, value: u64) std.mem.Allocator.Error![]
 
 fn writeDebug(w: *std.Io.Writer, v: Slot) std.Io.Writer.Error!void {
     switch (v) {
-        .result_ok, .result_fail, .typed_error, .database => unreachable,
+        .result_ok, .result_fail, .typed_error, .database, .module_handle => unreachable,
         .regex => try w.writeAll("Regex"),
         .none => try w.writeAll("null"),
         .unit => try w.writeAll("()"),
@@ -2865,6 +3170,7 @@ fn valuesEqual(a: Slot, b: Slot) bool {
         .str => |v| std.mem.eql(u8, v.bytes, b.str.bytes),
         .bytes => |v| std.mem.eql(u8, v.bytes, b.bytes.bytes),
         .database => |db| db == b.database,
+        .module_handle => |handle| handle == b.module_handle,
         .path => |v| std.mem.eql(u8, v.bytes, b.path.bytes),
         .regex => |v| std.mem.eql(u8, v.bytes, b.regex.bytes),
         .list => |l| l.items.items.len == b.list.items.items.len and for (l.items.items, b.list.items.items) |x, y| {

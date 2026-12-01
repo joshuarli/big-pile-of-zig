@@ -264,6 +264,7 @@ fn runFile(run: Run, path: []const u8, totals: *Totals) !void {
                 .args = &.{},
                 .env = run.env,
                 .source = p.source,
+                .compile_module = zxsh.prepareModule,
                 .scripts = .{
                     .xsh_bin = run.xsh_bin,
                     .temp_root = temp_root,

@@ -39,6 +39,41 @@ pub const Loaded = struct {
     order: []const u32,
 };
 
+/// Identifies the resolved closure, including import edges and every file's
+/// bytes, so a cached program is invalidated when an import changes.
+pub fn fingerprint(loaded: Loaded) [32]u8 {
+    var hash: std.crypto.hash.sha2.Sha256 = .init(.{});
+    const file_count: u64 = @intCast(loaded.files.len);
+    hash.update(std.mem.asBytes(&file_count));
+    for (loaded.files) |file| {
+        hashField(&hash, file.absolute);
+        hashField(&hash, file.text);
+        const import_count: u64 = @intCast(file.imports.len);
+        hash.update(std.mem.asBytes(&import_count));
+        for (file.imports) |target| switch (target) {
+            .module => |index| {
+                hash.update("m");
+                hash.update(std.mem.asBytes(&index));
+            },
+            .standard => hash.update("s"),
+            .missing => |name| {
+                hash.update("x");
+                hashField(&hash, name);
+            },
+            .cycle => hash.update("c"),
+        };
+    }
+    var result: [32]u8 = undefined;
+    hash.final(&result);
+    return result;
+}
+
+fn hashField(hash: *std.crypto.hash.sha2.Sha256, bytes: []const u8) void {
+    const len: u64 = @intCast(bytes.len);
+    hash.update(std.mem.asBytes(&len));
+    hash.update(bytes);
+}
+
 pub const Error = error{ OutOfMemory, SourceTooLarge };
 
 /// Standard module names at the compatibility target, one per line.
@@ -157,7 +192,10 @@ fn resolve(
         for (files.items, 0..) |existing, index| {
             if (std.mem.eql(u8, existing.absolute, path)) return .{ .module = @intCast(index) };
         }
-        const text = std.Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(64 * 1024 * 1024)) catch continue;
+        const text = std.Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(64 * 1024 * 1024)) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => continue,
+        };
         if (!std.unicode.utf8ValidateSlice(text)) continue;
         const display = if (i == 0) blk: {
             const importer_dir = std.fs.path.dirname(importer_file.display) orelse "";
@@ -188,7 +226,7 @@ fn projectRoots(arena: std.mem.Allocator, io: std.Io, start: []const u8, out: *s
             if (roots.len == 0) return out.append(arena, dir);
             for (roots) |root| try out.append(arena, try std.fs.path.resolvePosix(arena, &.{ dir, root }));
             return;
-        } else |_| {}
+        } else |err| if (err == error.OutOfMemory) return error.OutOfMemory;
         const parent = std.fs.path.dirname(dir) orelse return;
         if (std.mem.eql(u8, parent, dir)) return;
         dir = parent;
