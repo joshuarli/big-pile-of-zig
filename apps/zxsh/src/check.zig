@@ -2014,8 +2014,19 @@ const Checker = struct {
                 const item = try self.forItemType(stmt, f.iterable);
                 try self.pushScope();
                 defer self.popScope();
-                const ref = try self.declare(f.name, item, false, stmt.span);
-                try self.facts.bindings.put(self.arena, stmt, ref);
+                switch (f.binding) {
+                    .name => |name| {
+                        const ref = try self.declare(name, item, false, stmt.span);
+                        try self.facts.bindings.put(self.arena, stmt, ref);
+                    },
+                    .record => |fields| {
+                        if (self.facts.table.isOpen(item)) {
+                            try self.unsupported(f.iterable.span, "destructuring an inferred type");
+                            try self.poisonBindingFields(fields);
+                        } else try self.checkBindingFields(fields, item, stmt.span);
+                        try self.declareBindingFields(fields, false);
+                    },
+                }
                 self.ctx.loops += 1;
                 defer self.ctx.loops -= 1;
                 self.invalidateForLoop(f.body);

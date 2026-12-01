@@ -842,10 +842,7 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .const_unit, .a = value });
                 }
                 if (l.fields) |fields| {
-                    var selected: std.ArrayList(SelectedBinding) = .empty;
-                    try self.bindingFields(fields, value, &selected);
-                    for (selected.items) |item| try self.write(item.ref, item.slot);
-                    return;
+                    return self.bindRecord(fields, value);
                 }
                 if (self.facts.bindings.get(s)) |ref| {
                     const wanted = switch (ref) {
@@ -974,11 +971,15 @@ const Lowerer = struct {
                 const branch = self.here();
                 try self.emit(.{ .op = .branch, .a = more });
                 self.body.items[branch].b = self.here();
-                const item = self.facts.bindings.get(s).?.local;
+                const item = switch (f.binding) {
+                    .name => self.facts.bindings.get(s).?.local,
+                    .record => try self.temp(self.facts.table.item(self.slots.items[source.list])),
+                };
                 switch (source) {
                     .list => |list_slot| try self.emit(.{ .op = .list_get, .a = item, .b = list_slot, .c = cursor, .span = iterable_span }),
                     .range => try self.copyInto(item, cursor),
                 }
+                if (f.binding == .record) try self.bindRecord(f.binding.record, item);
                 try self.loops.append(self.arena, .{ .continue_target = ir.none, .resource_depth = self.resource_depth });
                 try self.block(f.body);
                 const step = self.here();
@@ -1169,10 +1170,12 @@ const Lowerer = struct {
         return text;
     }
 
-    // Expressions ------------------------------------------------------------
+    fn bindRecord(self: *Lowerer, fields: []const ast.BindingField, source: u32) Error!void {
+        var selected: std.ArrayList(SelectedBinding) = .empty;
+        try self.bindingFields(fields, source, &selected);
+        for (selected.items) |item| try self.write(item.ref, item.slot);
+    }
 
-    /// Lowers an expression and returns the slot holding its value, or
-    /// `ir.none` for a Unit call.
     fn bindingFields(self: *Lowerer, fields: []const ast.BindingField, source: u32, selected: *std.ArrayList(SelectedBinding)) Error!void {
         for (fields) |*field| {
             const fact = self.facts.binding_fields.get(field).?;
@@ -1185,6 +1188,10 @@ const Lowerer = struct {
         }
     }
 
+    // Expressions ------------------------------------------------------------
+
+    /// Lowers an expression and returns the slot holding its value, or
+    /// `ir.none` for a Unit call.
     fn expr(self: *Lowerer, e: *const ast.Expr) Error!u32 {
         switch (e.kind) {
             .variant => |name| {

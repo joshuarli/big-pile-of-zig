@@ -184,6 +184,11 @@ pub const BindingField = struct {
     },
 };
 
+pub const ForBinding = union(enum) {
+    name: []const u8,
+    record: []const BindingField,
+};
+
 pub const Block = struct {
     span: Span,
     stmts: []const *Stmt,
@@ -278,7 +283,7 @@ pub const Stmt = struct {
         command: Command,
         @"if": struct { cond: *Expr, then: *Block, otherwise: ?Else },
         @"while": struct { cond: *Expr, body: *Block },
-        @"for": struct { name: []const u8, name_span: Span, iterable: *Expr, body: *Block },
+        @"for": struct { binding: ForBinding, iterable: *Expr, body: *Block },
         @"with": struct { name: []const u8, name_span: Span, value: *Expr, body: *Block },
         @"return": ?*Expr,
         @"fail": *Expr,

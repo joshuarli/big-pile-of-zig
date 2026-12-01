@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 153
+Next: 154
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -218,6 +218,15 @@ Next: 153
 - **Recommendation:** Keep testing the unchanged consumer as its eight remaining labels are implemented by their Z2 owners. Direct collect blocks landed. Remaining collect inference cases include contextual list types through value branches and a leading untyped empty list splice.
 - **Fix with:** reference-parity
 - **Effort:** M
+
+### BPOZ-153 · P2 · Z2: destructure record items in for loops
+
+- **Area:** XSH campaign Z2
+- **Where:** apps/zxsh/src/ast.zig, parser.zig, check.zig, lower.zig; XSH docs/SPEC.md loop bindings
+- **Problem:** The unchanged tests/xsh/record-update.xsh is refused at a record for binding, hiding eight native test outcomes.
+- **Recommendation:** The loop binding now works and matches paired XSH cases. Keep the unchanged consumer open until all eight native tests match. Its nested scripts still need BPOZ-107 record update expressions, BPOZ-110 error declarations and match, and BPOZ-113 defer.
+- **Fix with:** reference-parity
+- **Effort:** S
 
 ### BPOZ-15 · P3 · Archive-based consumer route with URL and hash is unverified
 

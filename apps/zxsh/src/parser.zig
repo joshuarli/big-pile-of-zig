@@ -875,9 +875,15 @@ const Parser = struct {
     fn parseFor(self: *Parser) Error!*ast.Stmt {
         const start = self.tok.span;
         self.advance();
-        if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this `for` binding");
-        const name_span = self.tok.span;
-        self.advance();
+        const binding: ast.ForBinding = switch (self.tok.tag) {
+            .ident => name: {
+                const span = self.tok.span;
+                self.advance();
+                break :name .{ .name = self.text(span) };
+            },
+            .lbrace => .{ .record = (try self.parseBindingFields()).fields },
+            else => return self.unsupported(self.tok.span, "this `for` binding"),
+        };
         if (!self.isIdent("in")) return self.unsupported(self.tok.span, "this `for` form");
         self.advance();
         const iterable = blk: {
@@ -888,8 +894,7 @@ const Parser = struct {
         };
         const body = try self.parseBlock();
         return self.newStmt(start.join(body.span), .{ .@"for" = .{
-            .name = self.text(name_span),
-            .name_span = name_span,
+            .binding = binding,
             .iterable = iterable,
             .body = body,
         } });

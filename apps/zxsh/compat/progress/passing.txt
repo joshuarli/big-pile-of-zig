@@ -106,6 +106,7 @@ tests/xsh/statement-route-oracles.xsh::test_stmt_continue
 tests/xsh/statement-route-oracles.xsh::test_stmt_default_parameter
 tests/xsh/statement-route-oracles.xsh::test_stmt_expr
 tests/xsh/statement-route-oracles.xsh::test_stmt_for
+tests/xsh/statement-route-oracles.xsh::test_stmt_for_record
 tests/xsh/statement-route-oracles.xsh::test_stmt_for_str_lines
 tests/xsh/statement-route-oracles.xsh::test_stmt_if
 tests/xsh/statement-route-oracles.xsh::test_stmt_if_bool

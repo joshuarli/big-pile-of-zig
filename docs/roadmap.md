@@ -5,15 +5,17 @@
 Z2 was rebaselined on 2026-12-01. Start with `todo list --json`, then follow
 [Working the campaign](#working-the-campaign).
 
-- Current XSH baseline is `3b22d0a44`. Direct range loops and collect blocks
-  run in zxsh.
+- Current XSH baseline is `3b22d0a44`. List loops can destructure records.
   `check`, `lint`, zxsh unit tests, `gate-z0` and `zxsh-parity` pass.
-  The native ratchet has 171 matching ids and no losses. All 619 paired
+  The native ratchet has 172 matching ids and no losses. All 621 paired
   cases match and the sweep has no divergences.
 - Parked branches: none. No lane, worktree or worker is running.
-- Next slice: by the closing-set rule, `tests/xsh/record-update.xsh`
-  (one gap, `this for binding`, eight tests) under BPOZ-111.
+- Next slice: by the closing-set rule, `tests/xsh/signature-cli-metadata.xsh`
+  (one gap, an empty list without a declared type, eight tests) under BPOZ-107.
   `callable-aliases.xsh` waits on BPOZ-147.
+- BPOZ-153 landed record destructuring in list loops. Its consumer,
+  `tests/xsh/record-update.xsh`, now checks and exposes four nested labels
+  under BPOZ-107, BPOZ-110 and BPOZ-113.
 - BPOZ-152 landed collect blocks. One of eight tests in
   `tests/xsh/full-inference-metamorphic.xsh` now matches. Nested cases
   expose eight labels under BPOZ-107, BPOZ-108, BPOZ-109, BPOZ-111,
@@ -634,6 +636,7 @@ the plan.
 | BPOZ-148 assignment to record fields and list indexes | `tests/xsh/proof-provenance.xsh` | BPOZ-107 | BPOZ-146 |
 | BPOZ-151 direct integer range iteration | `tests/xsh/default-parameters.xsh` | BPOZ-126 | BPOZ-102 |
 | BPOZ-152 collect blocks and lexical yields | `tests/xsh/full-inference-metamorphic.xsh` | BPOZ-107 | BPOZ-102 |
+| BPOZ-153 record destructuring in list loops | `tests/xsh/record-update.xsh` | BPOZ-111 | BPOZ-129 |
 
 | Parent | After |
 | --- | --- |

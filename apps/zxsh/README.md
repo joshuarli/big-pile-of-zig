@@ -108,6 +108,8 @@ and 8,192 items) and nothing is live at the end.
   A `for` loop can consume `range(end)` or `range(start, end)` directly.
   The loop captures the bounds once and steps toward the exclusive end.
   It enforces XSH's size limit before the first iteration.
+  A list loop can bind record fields with `for {name, size: bytes} in entries`.
+  Nested patterns and discards use the same syntax as record bindings.
   Assignment targets may be record fields and list indexes rooted in a
   `var`, including nested paths. Assignment indexes must be nonnegative and
   in range. Map element assignment is not supported.
