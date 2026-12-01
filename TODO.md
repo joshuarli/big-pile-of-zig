@@ -7,17 +7,8 @@ Next: 156
 
 - **Area:** XSH campaign Z2
 - **Where:** apps/zxsh/src/parser.zig:1484 and the statement parser; check.zig, lower.zig scopes; Rust src/syntax/parser
-- **Problem:** zxsh parses `{` at statement position as a record literal and refuses `{ let ... }` scope blocks and `{root, source}` shorthand fields as `this record or map literal`. The label is in 219 native test files, 34 of them in the Z2 closing set, and is the only gap in eight closing-set files (parametric-records, yield-delegation, stdlib/stage-result-contracts, stdlib/cli_constants, stdlib/cli_commands_constants, stdlib/text, stdlib/fold-callbacks, full-inference-effect-union).
+- **Problem:** Statement blocks, record shorthand, generic defaults and aliases, imported private field types, spreads and declaration checks match ten of the eleven unchanged tests in tests/xsh/parametric-records.xsh. The remaining test requires a nested runtime schema check and a match on its Result.
 - **Recommendation:** Match Rust XSH's statement-position `{` disambiguation and block scoping (bindings end at `}`, shadowing, last-expression value if Rust gives one), and shorthand `{name}` record fields. Consumer: tests/xsh/parametric-records.xsh (fewest gaps, most tests, by the closing-set rule); it closes when every test in that file matches. Labels that other tickets own and that this change unmasks are recorded and left to their owners.
-- **Fix with:** reference-parity
-- **Effort:** M
-
-### BPOZ-148 · P1 · Z2: assignment to record fields and list indexes
-
-- **Area:** XSH campaign Z2
-- **Where:** apps/zxsh/src/parser.zig:314 (`assignment to this target`), check.zig, lower.zig
-- **Problem:** zxsh refuses `pair.right = 2` (and other non-name assignment targets) as `assignment to this target`. The label is in 75 native test files, 10 in the Z2 closing set, and is the only gap in tests/xsh/proof-provenance.xsh (13 tests).
-- **Recommendation:** Consumer: tests/xsh/proof-provenance.xsh (fewest gaps, most tests after BPOZ-147, which waits on a design); it closes when every test there matches. Match Rust's rules for which targets are assignable (field of a `var` record, nested fields, list index, compound operators on them), value semantics of the update (does it copy-on-write a shared record or list?), and its diagnostics for assignment through a `let` binding, an unknown field or a type mismatch. A new typed IR op with its own verifier rule is allowed.
 - **Fix with:** reference-parity
 - **Effort:** M
 
@@ -25,7 +16,7 @@ Next: 156
 
 - **Area:** XSH campaign Z2
 - **Where:** apps/zxsh/src/check.zig and eval.zig, the `test` module helpers; Rust's test module (src/modules or src/runtime test helpers) and docs/TESTING.md
-- **Problem:** zxsh refuses several argument forms of the `test` module helpers. Frontier files (closing-set files in parentheses): `test.temp_dir` with named arguments 63 (21), `test.run_script` with these arguments 28 (6), `test.expect` with `env:` 19 (8), `test.temp_path` with named arguments 17 (1), `test.run_xsh` with these arguments 15 (10), `test.temp_file` with named arguments 15, `test.expect` with `stdin:` 4 (1). They also sit behind other gaps already fixed in parametric-records, proof-provenance and the stdlib cli tests.
+- **Problem:** The native runner supports named temp helpers and script assertions. One of the eleven unchanged yield-delegation.xsh tests now passes, including invalid delegation operands and a yield outside a producer. The remaining cases need lazy streams, shared cursors and cleanup on early termination.
 - **Recommendation:** Consumer: tests/xsh/yield-delegation.xsh (one gap, `test.temp_path` with named arguments, 11 tests, by the closing-set rule); it closes when every test there matches. Port each helper's named and optional arguments as Rust defines them (names, defaults, validation errors, temp naming), with paired native cases for each form and its misuse.
 - **Fix with:** reference-parity
 - **Effort:** M
@@ -124,7 +115,7 @@ Next: 156
 
 - **Area:** XSH campaign Z2
 - **Where:** apps/zxsh/src; XSH docs/SPEC.md 4.10, 6.8, 6.10, 8.3-8.5, 8.8
-- **Problem:** Result, ?, ??, error declarations, match and patterns, try and fail are unsupported; error declarations alone are first in 26 refused files.
+- **Problem:** Broad Results and one-variant typed error families support propagation, lazy fallback for broad Results and a two-arm typed match. Deferred cleanup preserves an existing typed error. Multi-variant families, general match patterns, try and retry still block Z2 consumers.
 - **Recommendation:** Implement errors with XSH's propagation boundaries, error identity and precedence. Accept when no file in apps/zxsh/compat/progress/Z2.closing.txt has a frontier label this ticket owns in the docs/roadmap.md gap owners table, and the cleanup-order and error-precedence witnesses pass.
 - **Fix with:** reference-parity
 - **Effort:** L
@@ -151,7 +142,7 @@ Next: 156
 
 - **Area:** XSH campaign Z2
 - **Where:** apps/zxsh/src; XSH docs/SPEC.md 4.11, 8.7, 10.4, 11.8; crates/xsh-registry/src/managed_resource.rs
-- **Problem:** defer, errdefer, with scopes and live resource handles are unsupported, and nothing tracks close state across aliases.
+- **Problem:** Lexical defer blocks and SQLite with scopes run cleanup on scope exit, returns, loop control and language failures. Shared SQLite handles track close state. Conditional errdefer, deferred expressions and additional managed resource types remain open.
 - **Recommendation:** Model managed resources so aliases share identity and close or cursor state, and cleanup runs in XSH's order on every exit. Accept with the ownership tests and the cleanup-order witness through the paired runner.
 - **Fix with:** reference-parity
 - **Effort:** L
@@ -178,7 +169,7 @@ Next: 156
 
 - **Area:** XSH campaign Z2
 - **Where:** apps/zxsh/src/infer.zig, check.zig, lower.zig; Rust src/sema/constraints/*, guarded_requirements.rs, callable_application.rs, recursive_components.rs
-- **Problem:** Private pure calls now infer forward signatures in their declaration scope. They refuse a forward body that needs an unavailable global or recurses beyond the supported bound. The remaining increments cover untyped proc parameters, concrete defaults, operators, records, guards, methods and recursive components.
+- **Problem:** Scalar and record defaults can now determine private pure parameter types, including projections from imported constants. Forward pure calls resolve in declaration scope. Proc parameters, operators, guards, methods and recursive inference remain open. The pinned Rust compiler reports compact.indexed-build for an unanchored null default (https://github.com/laputa-systems/xsh/issues/34) and panics when a default calls an inferred identity function (https://github.com/laputa-systems/xsh/issues/35).
 - **Recommendation:** Work these as slices in order; each lands with all checks green and drops named refusals as it goes. (2) Order independence: check a function on demand at its first forward reference, in its declaration's scope, and refuse a body that reads a global not yet checked (full-inference-order, operation-boundaries). (3) Procs with the Result[T, Error] envelope and a finite effect contract, and defaulted parameters without a type, check.infer-param (full-inference-deferred-effects, generic-proc-bare-returns). (4) The requirement framework, solved after the body: equality, Display conversion, arithmetic, ordering, negation and store-value first, with codes as Rust check/args.rs:349-388 and operator choice in the instance overlay (full-inference-uint-arithmetic, full-inference-result-storage, full-inference-equality). (5) Row variables and field requirements (full-inference-equality, inferred-compound-list-append, full-inference-row-flow). (6) Known-arguments, non-null guards (guarded_requirements.rs:84,349), the ?? fallback, optional chaining and nullable storage bounds (full-inference-order, deferred-fallback, projected-fallback, guarded-row-null-input). (7) Method families and single-receiver anchoring (generic-path-transforms, operation-boundaries test 1). (8) Recursive components (decl.rs:1225-1279), callbacks, generic functions as values, and iteration (null-arguments, operation-boundaries tests 3 and 4, generic-pipeline-*). The order follows from the frontier rows for these files. Re-pick each slice's consumer by the closing-set rule when it starts.
 - **Fix with:** reference-parity
 - **Effort:** L
@@ -205,7 +196,7 @@ Next: 156
 
 - **Area:** XSH campaign Z2
 - **Where:** apps/zxsh/src/check.zig and lower.zig, for loops; XSH src/sema/check/call.rs and src/runtime/value.rs
-- **Problem:** The unchanged tests/xsh/default-parameters.xsh is refused on its direct range call, hiding the outcomes of 24 tests.
+- **Problem:** Direct integer range loops run. Seven of the 24 unchanged tests/xsh/default-parameters.xsh cases match, including inferred prepared CLI options and computing defaults only when an option is omitted. Remaining cases exercise callable aliases, delayed effects, streams and other parameter forms.
 - **Recommendation:** Support direct for iteration of the builtin range with the pinned Rust bounds, direction, and evaluation order, then run default-parameters.xsh unchanged. Record any unmasked labels under their existing owners. Standalone streams are tracked by BPOZ-125.
 - **Fix with:** reference-parity
 - **Effort:** S
@@ -214,19 +205,10 @@ Next: 156
 
 - **Area:** XSH campaign Z2
 - **Where:** apps/zxsh/src/ast.zig, parser.zig, check.zig, lower.zig; XSH docs/SPEC.md 6.9 and src/sema/check/collect.rs
-- **Problem:** The unchanged tests/xsh/full-inference-metamorphic.xsh is refused at collect blocks, hiding the outcomes of eight tests.
+- **Problem:** Three of the eight unchanged full-inference-metamorphic.xsh tests pass, covering transparent generic aliases, argument evaluation order and capture cleanup. Remaining cases exercise arithmetic inference, cli.parse, exported streams and pipeline consumers.
 - **Recommendation:** Keep testing the unchanged consumer as its eight remaining labels are implemented by their Z2 owners. Direct collect blocks landed. Remaining collect inference cases include contextual list types through value branches and a leading untyped empty list splice.
 - **Fix with:** reference-parity
 - **Effort:** M
-
-### BPOZ-153 · P2 · Z2: destructure record items in for loops
-
-- **Area:** XSH campaign Z2
-- **Where:** apps/zxsh/src/ast.zig, parser.zig, check.zig, lower.zig; XSH docs/SPEC.md loop bindings
-- **Problem:** Seven of eight unchanged tests/xsh/record-update.xsh cases match. The remaining case propagates a typed error in the middle of a dotted update, runs a deferred block, matches the error payload and checks that the published record kept its previous value.
-- **Recommendation:** Keep the unchanged consumer open for typed Result matching (BPOZ-110) and lexical defer (BPOZ-113). Paired cases cover ordered spreads, typed replacements, quoted field names, erased Record access and rejected Map update shapes.
-- **Fix with:** reference-parity
-- **Effort:** S
 
 ### BPOZ-15 · P3 · Archive-based consumer route with URL and hash is unverified
 

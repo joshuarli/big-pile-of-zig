@@ -2,9 +2,9 @@
 //! `verify` established; nothing here re-checks operand ranges or types.
 //!
 //! Lifetimes: the program (IR, source, string pool) lives as long as the
-//! script. Result failures and reports use the supplied arena. Runtime strings
-//! and lists are reference-counted
-//! on the host allocator: a value is released when the last slot holding it
+//! script. Reports use the supplied arena. Runtime strings, lists and
+//! user-created or propagated Result failures are reference-counted on the
+//! host allocator. A value is released when the last slot holding it
 //! is overwritten, when its frame returns, and when the run ends, however it
 //! ends. A list is copied only when it is changed while something else holds
 //! it, so an alias keeps its contents and a list held once grows in place.
@@ -168,6 +168,8 @@ const Database = struct {
 const ResultFailureKind = enum {
     missing_field,
     validation,
+    cleanup,
+    assertion_failed,
     sqlite_closed,
     sqlite_open,
     sqlite_invalid_argument,
@@ -182,6 +184,8 @@ const ResultFailureKind = enum {
         return switch (self) {
             .missing_field => "missing-field",
             .validation => "validation",
+            .cleanup => "cleanup",
+            .assertion_failed => "AssertionError.Failed",
             .sqlite_closed => "SqliteError.Closed",
             .sqlite_open => "SqliteError.Open",
             .sqlite_invalid_argument => "SqliteError.InvalidArgument",
@@ -201,6 +205,9 @@ const ResultFailure = struct {
     origin: ?u32 = null,
     calls: []const ResultCall = &.{},
     typed: ?*TypedError = null,
+    refs: u32 = 0,
+    message_owner: ?Str = null,
+    cleanup_rendered: ?[]const u8 = null,
 };
 
 const TypedError = struct { refs: u32, family: ir.Type, fields: []Slot };
@@ -246,16 +253,38 @@ const Frame = struct {
     /// Span index of the call that created this frame.
     call_span: u32,
     resource_base: usize,
+    cleanup_base: usize,
 };
 
+const Cleanup = union(enum) {
+    scope,
+    resource,
+    action: u32,
+};
+
+const ArithmeticFailure = enum { division_by_zero, overflow, duration_overflow, duration_underflow, duration_negative_factor, duration_divisor, duration_quotient };
+
+fn arithmeticDescription(kind: ArithmeticFailure) struct { []const u8, []const u8 } {
+    return switch (kind) {
+        .division_by_zero => .{ "division by zero", "division-by-zero" },
+        .overflow => .{ "integer overflow", "integer-overflow" },
+        .duration_overflow => .{ "Duration arithmetic exceeds representable milliseconds", "duration-overflow" },
+        .duration_underflow => .{ "Duration subtraction would be negative", "duration-underflow" },
+        .duration_negative_factor => .{ "Duration multiplier must be nonnegative", "duration-negative-factor" },
+        .duration_divisor => .{ "Duration divisor must be positive", "division-by-zero" },
+        .duration_quotient => .{ "Duration interval count exceeds Int", "integer-overflow" },
+    };
+}
+
 const Failure = union(enum) {
-    arithmetic: struct { kind: enum { division_by_zero, overflow, duration_overflow, duration_underflow, duration_negative_factor, duration_divisor, duration_quotient }, span: u32 },
+    arithmetic: struct { kind: ArithmeticFailure, span: u32 },
     range_size: u32,
     uint_conversion: struct { span: u32, mode: u32 },
     uint_schema: u32,
     uint_list: struct { span: u32 },
     uint_record: struct { span: u32, message: u32 },
     exit_status: struct { code: []const u8, span: u32 },
+    abort: struct { status: u8, span: u32 },
     test_argument: struct { kind: []const u8, message: []const u8, span: u32 },
     nul_path: struct { span: u32 },
     assertion: struct { info: u32, span: u32 },
@@ -281,6 +310,7 @@ const Failure = union(enum) {
     /// `span + 1` is the `?`.
     propagated: struct { kind: []const u8, message: []const u8, span: u32 },
     result_failure: *ResultFailure,
+    rendered: []const u8,
 
     const Command = union(enum) {
         exited: u32,
@@ -288,6 +318,40 @@ const Failure = union(enum) {
         not_found,
         spawn: anyerror,
     };
+};
+
+const CleanupFailure = struct {
+    failure: Failure,
+    rendered: []const u8,
+    secondary: []const u8,
+    identity: []const u8,
+};
+
+const Step = union(enum) {
+    next,
+    scope: u32,
+    returned: Slot,
+    halt: u8,
+    exit: struct { status: u8, span: u32 },
+    action_end: u32,
+};
+
+const Unwind = struct {
+    owner: usize,
+    base: usize,
+    mode: union(enum) {
+        scope: u32,
+        returned: Slot,
+        convert: CleanupFailure,
+        fatal: CleanupFailure,
+        action_failure: struct { target: usize, failure: CleanupFailure },
+        halt: u8,
+        exit: u8,
+    },
+    active: bool = false,
+    saved_pc: u32 = 0,
+    action_base: usize = 0,
+    failure: ?CleanupFailure = null,
 };
 
 pub const Error = error{ OutOfMemory, WriteFailed };
@@ -315,10 +379,12 @@ pub fn run(arena: std.mem.Allocator, host: Host, p: ir.Program) Error!u8 {
     defer m.deinit();
     const status = m.execute() catch |err| switch (err) {
         error.Failed => {
-            try m.report();
+            try host.out.flush();
+            try host.err.writeAll(try m.renderFailure());
+            try host.err.flush();
             return if (m.failure.? == .null_unwrapped) 70 else 3;
         },
-        else => |e| return e,
+        else => |other| return other,
     };
     try host.out.flush();
     try host.err.flush();
@@ -341,11 +407,17 @@ pub fn runTest(arena: std.mem.Allocator, host: Host, p: ir.Program, test_fn: u32
     m.executeTest(test_fn, name) catch |err| switch (err) {
         error.Failed => {
             const failure = m.failure.?;
-            if (failure == .test_stop and failure.test_stop.skip) return .{ .skipped = failure.test_stop.message };
-            try m.report();
+            if (failure == .test_stop and failure.test_stop.skip) {
+                try host.out.flush();
+                try host.err.flush();
+                return .{ .skipped = failure.test_stop.message };
+            }
+            try host.out.flush();
+            try host.err.writeAll(try m.renderFailure());
+            try host.err.flush();
             return .failed;
         },
-        else => |e| return e,
+        else => |other| return other,
     };
     try host.out.flush();
     try host.err.flush();
@@ -365,7 +437,12 @@ const Machine = struct {
     frames: std.ArrayList(Frame) = .empty,
     stack: std.ArrayList(Slot) = .empty,
     resources: std.ArrayList(*Database) = .empty,
+    cleanups: std.ArrayList(Cleanup) = .empty,
+    unwinds: std.ArrayList(Unwind) = .empty,
     failure: ?Failure = null,
+    failure_rendered: ?[]const u8 = null,
+    failure_secondary: ?[]const u8 = null,
+    failure_identity: ?[]const u8 = null,
     /// How many temporary paths the running test has named.
     temp_paths: u32 = 0,
 
@@ -373,11 +450,15 @@ const Machine = struct {
     fn deinit(self: *Machine) void {
         while (self.frames.items.len != 0) self.popFrame();
         for (self.globals) |g| self.release(g);
+        if (self.failure) |failure| if (failure == .result_failure) self.release(.{ .result_fail = failure.result_failure });
         self.heap.free(self.globals);
         self.heap.free(self.initialized);
         self.frames.deinit(self.heap);
         self.stack.deinit(self.heap);
         self.resources.deinit(self.heap);
+        self.cleanups.deinit(self.heap);
+        for (self.unwinds.items) |job| if (job.mode == .returned) self.release(job.mode.returned);
+        self.unwinds.deinit(self.heap);
         self.* = undefined;
     }
 
@@ -393,7 +474,7 @@ const Machine = struct {
             .record => |r| r.refs += 1,
             .database => |db| db.refs += 1,
             .result_ok => |result| if (result) |value| { value.refs += 1; },
-            .result_fail => |failure| if (failure.typed) |value| { value.refs += 1; },
+            .result_fail => |failure| if (failure.refs != 0) { failure.refs += 1; },
             .typed_error => |value| value.refs += 1,
             .none, .unit, .int, .float, .duration, .boolean => {},
         }
@@ -439,13 +520,21 @@ const Machine = struct {
                     self.heap.destroy(value);
                 }
             },
-            .result_fail => |failure| if (failure.typed) |value| self.release(.{ .typed_error = value }),
             .typed_error => |value| {
                 value.refs -= 1;
                 if (value.refs == 0) {
                     for (value.fields) |field| self.release(field);
                     self.heap.free(value.fields);
                     self.heap.destroy(value);
+                }
+            },
+            .result_fail => |failure| if (failure.refs != 0) {
+                failure.refs -= 1;
+                if (failure.refs == 0) {
+                    if (failure.typed) |value| self.release(.{ .typed_error = value });
+                    if (failure.message_owner) |message| self.release(.{ .str = message });
+                    if (failure.calls.len != 0) self.heap.free(failure.calls);
+                    self.heap.destroy(failure);
                 }
             },
             .none, .unit, .int, .float, .duration, .boolean => {},
@@ -465,6 +554,20 @@ const Machine = struct {
         const obj = try self.heap.create(StrObj);
         obj.* = .{ .refs = 1, .bytes = bytes };
         return .{ .str = .{ .bytes = bytes, .obj = obj } };
+    }
+
+    fn propagatedFailure(self: *Machine, prior: *const ResultFailure, span: u32, call: ?ResultCall) Error!*ResultFailure {
+        const failure = try self.heap.create(ResultFailure);
+        errdefer self.heap.destroy(failure);
+        const message = if (prior.refs != 0) share(.{ .str = prior.message_owner.? }) else try self.ownStr(try self.heap.dupe(u8, prior.message));
+        errdefer self.release(message);
+        const count = prior.calls.len + @intFromBool(call != null);
+        const calls: []ResultCall = if (count == 0) &.{} else try self.heap.alloc(ResultCall, count);
+        if (call) |item| calls[0] = item;
+        @memcpy(calls[@intFromBool(call != null)..], prior.calls);
+        const typed = if (prior.typed) |value| share(.{ .typed_error = value }).typed_error else null;
+        failure.* = .{ .message = message.str.bytes, .typed = typed, .cleanup_rendered = prior.cleanup_rendered, .kind = prior.kind, .origin = prior.origin orelse span + 1, .calls = calls, .refs = 1, .message_owner = message.str };
+        return failure;
     }
 
     fn ownPath(self: *Machine, bytes: []u8) Error!Slot {
@@ -519,7 +622,7 @@ const Machine = struct {
         const base: u32 = @intCast(self.stack.items.len);
         const slots = try self.stack.addManyAsSlice(self.heap, f.slots.len);
         @memset(slots, .none);
-        try self.frames.append(self.heap, .{ .func = func, .base = base, .pc = 0, .ret_slot = ret_slot, .call_span = call_span, .resource_base = self.resources.items.len });
+        try self.frames.append(self.heap, .{ .func = func, .base = base, .pc = 0, .ret_slot = ret_slot, .call_span = call_span, .resource_base = self.resources.items.len, .cleanup_base = self.cleanups.items.len });
     }
 
     fn popFrame(self: *Machine) void {
@@ -536,6 +639,86 @@ const Machine = struct {
             db.connection = null;
         }
         self.release(.{ .database = db });
+    }
+
+    fn renderFailure(self: *Machine) error{OutOfMemory}![]const u8 {
+        if (self.failure_rendered) |rendered| return rendered;
+        var buffer: std.Io.Writer.Allocating = .init(self.arena);
+        self.report(&buffer.writer) catch return error.OutOfMemory;
+        return buffer.written();
+    }
+
+    fn failureIdentity(self: *Machine) Error![]const u8 {
+        if (self.failure_identity) |identity| return identity;
+        return switch (self.failure.?) {
+            .assertion => |assertion| std.fmt.allocPrint(self.arena, "assertion:{d}:{s}", .{ assertion.span, try self.assertionBody(self.arena, assertion.info) }),
+            .result_failure => |failure| std.fmt.allocPrint(self.arena, "{s}:{s}", .{ failure.kind.name(), failure.message }),
+            .propagated => |failure| std.fmt.allocPrint(self.arena, "{s}:{s}", .{ failure.kind, failure.message }),
+            else => |failure| std.fmt.allocPrint(self.arena, "{s}:{any}", .{ @tagName(self.failure.?), failure }),
+        };
+    }
+
+    fn cleanupDiagnostic(self: *Machine, kind: []const u8, message: []const u8, span: u32) Error![]const u8 {
+        const at = self.p.spans[span].start;
+        const position = self.host.source.position(at);
+        return std.fmt.allocPrint(self.arena, "cleanup error [{s}] at {s}:{d}:{d}: {s}\n", .{ kind, self.host.source.fileAt(at).path, position.line, position.column, message });
+    }
+
+    fn commandDirectory(self: *Machine) error{OutOfMemory}![]const u8 {
+        return std.process.currentPathAlloc(self.host.io, self.arena) catch |err| switch (err) {
+            error.OutOfMemory => error.OutOfMemory,
+            else => ".",
+        };
+    }
+
+    fn renderCleanupFailure(self: *Machine) Error![]const u8 {
+        if (self.failure_secondary) |rendered| return rendered;
+        return switch (self.failure.?) {
+            .arithmetic => |failure| blk: {
+                const message, const kind = arithmeticDescription(failure.kind);
+                break :blk self.cleanupDiagnostic(kind, message, failure.span);
+            },
+            .assertion => |assertion| self.cleanupDiagnostic("AssertionError.Failed", std.mem.trimEnd(u8, try self.assertionBody(self.arena, assertion.info), "\n"), assertion.span),
+            .command => |failure| blk: {
+                const name = failure.argv[0];
+                var message: std.Io.Writer.Allocating = .init(self.arena);
+                const kind: []const u8 = switch (failure.kind) {
+                    .exited => |status| kind: {
+                        try message.writer.print("`{s}` exited with status {d}", .{ name, status });
+                        break :kind "nonzero-exit";
+                    },
+                    .signal => |signal| kind: {
+                        try message.writer.print("`{s}` was terminated by signal {d}", .{ name, signal });
+                        break :kind "signal";
+                    },
+                    .not_found => kind: {
+                        try message.writer.print("`{s}` failed to execute: executable not found", .{name});
+                        break :kind "not-found";
+                    },
+                    .spawn => |err| kind: {
+                        try message.writer.print("`{s}` failed to execute: {s}", .{ name, @errorName(err) });
+                        break :kind "spawn";
+                    },
+                };
+                const cwd = try self.commandDirectory();
+                try message.writer.print("\ncwd: {s}\nargv: ", .{cwd});
+                for (failure.argv, 0..) |arg, i| {
+                    if (i != 0) try message.writer.writeByte(' ');
+                    try writeQuoted(&message.writer, arg);
+                }
+                break :blk self.cleanupDiagnostic(kind, message.written(), failure.span);
+            },
+            .list_index => |failure| self.cleanupDiagnostic("index-out-of-range", "list index", failure.span),
+            .index => |failure| self.cleanupDiagnostic("index-out-of-bounds", try std.fmt.allocPrint(self.arena, "list index {d} is out of bounds", .{failure.index}), failure.span),
+            .uint_conversion => |failure| self.cleanupDiagnostic("type-error", if (failure.mode == 0) "expected UInt, found Int" else if (failure.mode == 1) "assignment violates UInt constraint in UInt" else if (failure.mode == ir.none) "return violates UInt constraint in UInt" else self.p.strings[failure.mode - 2], failure.span),
+            .uint_schema => |span| self.cleanupDiagnostic("schema", "schema check failed: expected UInt, found Int", span),
+            .uint_list => |failure| self.cleanupDiagnostic("type-error", "value violates UInt constraint in List[UInt]", failure.span),
+            .uint_record => |failure| self.cleanupDiagnostic("type-error", if (failure.message == ir.none) "return violates UInt constraint in Record" else self.p.strings[failure.message], failure.span),
+            .nul_path => |failure| self.cleanupDiagnostic("nul-path", "paths cannot contain NUL bytes", failure.span),
+            .propagated => |failure| self.cleanupDiagnostic(failure.kind, failure.message, failure.span + 1),
+            .result_failure => |failure| if (failure.origin) |span| self.cleanupDiagnostic(failure.kind.name(), failure.message, span) else try self.renderFailure(),
+            else => try self.renderFailure(),
+        };
     }
 
     fn databaseFailure(self: *Machine, operation: []const u8, kind: ResultFailureKind, detail: []const u8) Error!Slot {
@@ -779,7 +962,7 @@ const Machine = struct {
     fn execute(self: *Machine) (Error || error{Failed})!u8 {
         try self.setUp();
         try self.newFrame(0, ir.none, ir.none);
-        return self.loop();
+        return self.drive();
     }
 
     fn setUp(self: *Machine) Error!void {
@@ -796,7 +979,7 @@ const Machine = struct {
     fn executeTest(self: *Machine, test_fn: u32, name: []const u8) (Error || error{Failed})!void {
         try self.setUp();
         try self.newFrame(0, ir.none, ir.none);
-        _ = try self.loop();
+        _ = try self.drive();
         while (self.frames.items.len != 0) self.popFrame();
         const f = self.p.functions[test_fn];
         try self.newFrame(test_fn, ir.none, ir.none);
@@ -816,12 +999,215 @@ const Machine = struct {
             }
             self.stack.items[self.frames.items[0].base] = .{ .record = r };
         }
-        _ = try self.loop();
+        _ = try self.drive();
     }
 
-    /// Executes until the entry halts or exits, or until the function at the
-    /// bottom of the frames returns.
-    fn loop(self: *Machine) (Error || error{Failed})!u8 {
+    fn captureFailure(self: *Machine) error{OutOfMemory}!CleanupFailure {
+        const rendered = try self.renderFailure();
+        const captured: CleanupFailure = .{
+            .failure = if (self.failure.? == .result_failure) .{ .rendered = rendered } else self.failure.?,
+            .rendered = rendered,
+            .secondary = self.renderCleanupFailure() catch return error.OutOfMemory,
+            .identity = self.failureIdentity() catch return error.OutOfMemory,
+        };
+        if (self.failure.? == .result_failure) self.release(.{ .result_fail = self.failure.?.result_failure });
+        self.failure = null;
+        self.failure_rendered = null;
+        self.failure_secondary = null;
+        self.failure_identity = null;
+        return captured;
+    }
+
+    fn activeAction(self: *Machine) ?usize {
+        var i = self.unwinds.items.len;
+        while (i > 0) {
+            i -= 1;
+            if (self.unwinds.items[i].active) return i;
+        }
+        return null;
+    }
+
+    fn beginFailure(self: *Machine, failure: CleanupFailure) Error!void {
+        const owner = self.frames.items.len - 1;
+        if (self.activeAction()) |target| {
+            const action = self.unwinds.items[target];
+            const base = if (owner == action.owner) action.action_base else self.frames.items[owner].cleanup_base;
+            try self.unwinds.append(self.heap, .{ .owner = owner, .base = base, .mode = .{ .action_failure = .{ .target = target, .failure = failure } } });
+        } else {
+            try self.unwinds.append(self.heap, .{ .owner = owner, .base = self.frames.items[owner].cleanup_base, .mode = .{ .fatal = failure } });
+        }
+    }
+
+    fn addCleanupFailure(self: *Machine, index: usize, failure: CleanupFailure) Error!void {
+        if (self.unwinds.items[index].failure == null) {
+            self.unwinds.items[index].failure = failure;
+        } else try self.host.err.writeAll(failure.secondary);
+    }
+
+    fn beginUnwind(self: *Machine, mode: @FieldType(Unwind, "mode"), base: usize) Error!void {
+        try self.unwinds.append(self.heap, .{ .owner = self.frames.items.len - 1, .base = base, .mode = mode });
+    }
+
+    fn returnResult(self: *Machine, frame: Frame, result: Slot) void {
+        self.popFrame();
+        if (self.frames.items.len != 0 and frame.ret_slot != ir.none) {
+            const caller = self.frames.items[self.frames.items.len - 1];
+            self.store(&self.slotsOf(caller)[frame.ret_slot], result);
+        } else {
+            self.release(result);
+        }
+    }
+
+    fn drive(self: *Machine) (Error || error{Failed})!u8 {
+        while (true) {
+            if (self.unwinds.items.len != 0 and !self.unwinds.items[self.unwinds.items.len - 1].active) {
+                const index = self.unwinds.items.len - 1;
+                const job = self.unwinds.items[index];
+                var done = self.cleanups.items.len == job.base;
+                if (!done) {
+                    const item = self.cleanups.pop().?;
+                    switch (item) {
+                        .resource => self.closeResource(),
+                        .scope => if (job.mode == .scope) { done = true; },
+                        .action => |target| {
+                            self.unwinds.items[index].active = true;
+                            self.unwinds.items[index].saved_pc = self.frames.items[job.owner].pc;
+                            self.unwinds.items[index].action_base = self.cleanups.items.len;
+                            self.frames.items[job.owner].pc = target;
+                        },
+                    }
+                    if (!done) continue;
+                }
+                _ = self.unwinds.pop();
+                switch (job.mode) {
+                    .scope => {
+                        if (job.failure) |failure| {
+                            const owner = self.frames.items.len - 1;
+                            const inside_action = if (self.activeAction()) |action| self.unwinds.items[action].owner == owner else false;
+                            const frame = self.frames.items[owner];
+                            const function = self.p.functions[frame.func];
+                            if (!inside_action and function.kind == .proc and self.p.types[@intFromEnum(function.ret)] == .result) {
+                                try self.beginUnwind(.{ .convert = failure }, frame.cleanup_base);
+                            } else try self.beginFailure(failure);
+                        }
+                    },
+                    .returned => |value| {
+                        var owned = true;
+                        errdefer if (owned) self.release(value);
+                        const frame = self.frames.items[self.frames.items.len - 1];
+                        if (job.failure) |failure| {
+                            if (value == .result_fail) {
+                                try self.host.err.writeAll(failure.secondary);
+                                self.returnResult(frame, value);
+                                owned = false;
+                                if (self.frames.items.len == 0) return 0;
+                                continue;
+                            }
+                            self.release(value);
+                            owned = false;
+                            const function = self.p.functions[frame.func];
+                            if (function.kind == .proc and self.p.types[@intFromEnum(function.ret)] == .result) {
+                                try self.beginUnwind(.{ .convert = failure }, frame.cleanup_base);
+                            } else try self.beginFailure(failure);
+                        } else {
+                            self.returnResult(frame, value);
+                            owned = false;
+                            if (self.frames.items.len == 0) return 0;
+                        }
+                    },
+                    .convert => |failure| {
+                        if (job.failure) |secondary| try self.host.err.writeAll(secondary.secondary);
+                        const result = try self.arena.create(ResultFailure);
+                        result.* = .{ .message = failure.identity, .kind = .cleanup, .cleanup_rendered = failure.rendered };
+                        const frame = self.frames.items[self.frames.items.len - 1];
+                        self.returnResult(frame, .{ .result_fail = result });
+                    },
+                    .fatal => |failure| {
+                        if (job.failure) |secondary| try self.host.err.writeAll(secondary.secondary);
+                        self.popFrame();
+                        if (self.frames.items.len == 0) {
+                            self.failure = failure.failure;
+                            self.failure_rendered = failure.rendered;
+                            self.failure_secondary = failure.secondary;
+                            self.failure_identity = failure.identity;
+                            return error.Failed;
+                        }
+                        const frame = self.frames.items[self.frames.items.len - 1];
+                        try self.beginUnwind(.{ .fatal = failure }, frame.cleanup_base);
+                    },
+                    .action_failure => |context| {
+                        if (job.failure) |secondary| try self.host.err.writeAll(secondary.secondary);
+                        const action = self.unwinds.items[context.target];
+                        if (job.owner > action.owner) {
+                            self.popFrame();
+                            const owner = self.frames.items.len - 1;
+                            const base = if (owner == action.owner) action.action_base else self.frames.items[owner].cleanup_base;
+                            try self.beginUnwind(.{ .action_failure = context }, base);
+                        } else {
+                            self.frames.items[action.owner].pc = action.saved_pc;
+                            self.unwinds.items[context.target].active = false;
+                            try self.addCleanupFailure(context.target, context.failure);
+                        }
+                    },
+                    .halt, .exit => |status| {
+                        if (job.failure) |secondary| try self.host.err.writeAll(secondary.secondary);
+                        self.popFrame();
+                        if (self.frames.items.len == 0) return status;
+                        const frame = self.frames.items[self.frames.items.len - 1];
+                        try self.beginUnwind(.{ .exit = status }, frame.cleanup_base);
+                    },
+                }
+                continue;
+            }
+            const event = self.step() catch |err| switch (err) {
+                error.Failed => {
+                    try self.beginFailure(try self.captureFailure());
+                    continue;
+                },
+                else => |other| return other,
+            };
+            switch (event) {
+                .next => {},
+                .scope => |span| {
+                    const frame = self.frames.items[self.frames.items.len - 1];
+                    try self.beginUnwind(.{ .scope = span }, frame.cleanup_base);
+                },
+                .returned => |value| {
+                    errdefer self.release(value);
+                    const frame = self.frames.items[self.frames.items.len - 1];
+                    try self.beginUnwind(.{ .returned = value }, frame.cleanup_base);
+                },
+                .halt => |status| {
+                    const frame = self.frames.items[self.frames.items.len - 1];
+                    try self.beginUnwind(.{ .halt = status }, frame.cleanup_base);
+                },
+                .exit => |exit| {
+                    const primary = for (self.unwinds.items) |old| {
+                        if (old.failure != null or old.mode == .exit or old.mode == .fatal or old.mode == .convert or old.mode == .action_failure or (old.mode == .returned and old.mode.returned == .result_fail)) break true;
+                    } else false;
+                    if (primary and self.activeAction() != null) {
+                        const message = try std.fmt.allocPrint(self.arena, "script aborted with status {d}", .{exit.status});
+                        const secondary = try self.cleanupDiagnostic("abort", message, exit.span);
+                        try self.beginFailure(.{ .failure = .{ .abort = .{ .status = exit.status, .span = exit.span } }, .rendered = secondary, .secondary = secondary, .identity = message });
+                    } else {
+                        for (self.unwinds.items) |old| if (old.mode == .returned) self.release(old.mode.returned);
+                        self.unwinds.clearRetainingCapacity();
+                        const frame = self.frames.items[self.frames.items.len - 1];
+                        try self.beginUnwind(.{ .exit = exit.status }, frame.cleanup_base);
+                    }
+                },
+                .action_end => |span| {
+                    const action = self.activeAction() orelse return self.fail(.{ .null_unwrapped = .{ .span = span } });
+                    if (self.unwinds.items[action].owner + 1 != self.frames.items.len) return self.fail(.{ .null_unwrapped = .{ .span = span } });
+                    const saved = self.unwinds.items[action].saved_pc;
+                    self.frames.items[self.unwinds.items[action].owner].pc = saved;
+                    self.unwinds.items[action].active = false;
+                },
+            }
+        }
+    }
+
+    fn step(self: *Machine) (Error || error{Failed})!Step {
         while (true) {
             const frame = &self.frames.items[self.frames.items.len - 1];
             const f = self.p.functions[frame.func];
@@ -840,7 +1226,7 @@ const Machine = struct {
                     if (invalid) {
                         const entry = self.p.cli_entries[self.cli_selected];
                         try cli.reportMinimum(self.arena, param, entry, self.p.cli.?[entry.params.start..entry.params.end()], self.host.source.path, self.host.err);
-                        return 2;
+                        return .{ .halt = 2 };
                     }
                 },
                 .cli_value => {
@@ -851,6 +1237,7 @@ const Machine = struct {
                             .str => .{ .str = .{ .bytes = "", .obj = null } },
                             .path => .{ .path = .{ .bytes = "", .obj = null } },
                             .int, .uint => .{ .int = 0 },
+                            .duration => .{ .duration = 0 },
                             .bool => .{ .boolean = false },
                             else => unreachable,
                         },
@@ -862,13 +1249,14 @@ const Machine = struct {
                                     .text => |text| if (self.p.cli.?[inst.b].item.? == .path) .{ .path = .{ .bytes = text, .obj = null } } else .{ .str = .{ .bytes = text, .obj = null } },
                                     .int => |number| .{ .int = number },
                                     .boolean => |boolean| .{ .boolean = boolean },
-                                    .missing, .list => unreachable,
+                                    .missing, .list, .duration => unreachable,
                                 };
                                 list.items.appendAssumeCapacity(element);
                             }
                             break :blk .{ .list = list };
                         },
                         .int => |number| .{ .int = number },
+                        .duration => |number| .{ .duration = number },
                         .boolean => |boolean| .{ .boolean = boolean },
                     };
                     self.store(&s[inst.a], slot);
@@ -1116,7 +1504,7 @@ const Machine = struct {
                             if (rhs.int <= 0) return kind(self, .duration_divisor, inst.span);
                             s[inst.a] = .{ .duration = lhs.duration / @as(u64, @intCast(rhs.int)) };
                         }
-                        continue;
+                        return .next;
                     }
                     if (s[inst.b] == .float) {
                         const lhs = s[inst.b].float;
@@ -1128,7 +1516,7 @@ const Machine = struct {
                             .div => lhs / rhs,
                             else => unreachable,
                         } };
-                        continue;
+                        return .next;
                     }
                     const lhs = s[inst.b].int;
                     const rhs = s[inst.c].int;
@@ -1182,7 +1570,7 @@ const Machine = struct {
                             .ge => lhs >= rhs,
                             else => unreachable,
                         } };
-                        continue;
+                        return .next;
                     }
                     const ordering = self.order(frame.*, inst.b, inst.c);
                     s[inst.a] = .{ .boolean = switch (inst.op) {
@@ -1211,6 +1599,9 @@ const Machine = struct {
                 .const_null => self.store(&s[inst.a], .none),
                 .contains => s[inst.a] = .{ .boolean = switch (s[inst.c]) {
                     .str => |haystack| std.mem.indexOf(u8, haystack.bytes, s[inst.b].str.bytes) != null,
+                    .record => |record| for (record.names) |field| {
+                        if (std.mem.eql(u8, field.name, s[inst.b].str.bytes)) break true;
+                    } else false,
                     .list => |l| for (l.items.items) |item| {
                         if (valuesEqual(item, s[inst.b])) break true;
                     } else false,
@@ -1229,12 +1620,20 @@ const Machine = struct {
                 .sqlite_close => try self.closeDatabase(s, inst),
                 .sqlite_execute, .sqlite_query => try self.sqliteStatement(s, inst),
                 .sqlite_begin, .sqlite_commit, .sqlite_rollback => try self.sqliteTransaction(s, inst),
+                .scope_enter => try self.cleanups.append(self.heap, .scope),
+                .scope_leave => return .{ .scope = inst.span },
+                .defer_register => try self.cleanups.append(self.heap, .{ .action = inst.a }),
+                .defer_end => return .{ .action_end = inst.span },
                 .resource_enter => {
                     const db = s[inst.a].database;
                     try self.resources.append(self.heap, db);
                     db.refs += 1;
+                    errdefer self.closeResource();
+                    try self.cleanups.append(self.heap, .resource);
                 },
                 .resource_leave => {
+                    if (self.cleanups.items.len <= frame.cleanup_base or self.cleanups.items[self.cleanups.items.len - 1] != .resource) return self.fail(.{ .null_unwrapped = .{ .span = inst.span } });
+                    _ = self.cleanups.pop();
                     if (self.resources.items.len <= frame.resource_base) return self.fail(.{ .null_unwrapped = .{ .span = inst.span } });
                     self.closeResource();
                 },
@@ -1255,8 +1654,9 @@ const Machine = struct {
                     self.store(&s[inst.a], .{ .result_ok = result });
                 },
                 .result_fail => {
-                    const failure = try self.arena.create(ResultFailure);
-                    failure.* = .{ .message = try self.arena.dupe(u8, s[inst.b].str.bytes) };
+                    const failure = try self.heap.create(ResultFailure);
+                    const message = share(s[inst.b]).str;
+                    failure.* = .{ .message = message.bytes, .refs = 1, .message_owner = message };
                     self.store(&s[inst.a], .{ .result_fail = failure });
                 },
                 .typed_error_new => {
@@ -1269,8 +1669,8 @@ const Machine = struct {
                     self.store(&s[inst.a], .{ .typed_error = value });
                 },
                 .result_error => {
-                    const failure = try self.arena.create(ResultFailure);
-                    failure.* = .{ .message = "", .typed = share(s[inst.b]).typed_error };
+                    const failure = try self.heap.create(ResultFailure);
+                    failure.* = .{ .message = "", .refs = 1, .message_owner = Str.empty, .typed = share(s[inst.b]).typed_error };
                     self.store(&s[inst.a], .{ .result_fail = failure });
                 },
                 .result_error_value => {
@@ -1282,22 +1682,11 @@ const Machine = struct {
                     const result = if (inst.op == .result_propagate) s[inst.a] else s[inst.b];
                     if (result == .result_fail) {
                         const prior = result.result_fail;
-                        const failure = try self.arena.create(ResultFailure);
-                        failure.* = prior.*;
-                        if (failure.origin == null) failure.origin = inst.span + 1;
-                        if (self.p.types[@intFromEnum(f.ret)] == .result or self.p.types[@intFromEnum(f.ret)] == .typed_result) {
-                            const finished = frame.*;
-                            if (f.kind == .proc) {
-                                const calls = try self.arena.alloc(ResultCall, prior.calls.len + 1);
-                                calls[0] = .{ .func = finished.func, .span = finished.call_span };
-                                @memcpy(calls[1..], prior.calls);
-                                failure.calls = calls;
-                            }
-                            if (failure.typed) |value| _ = share(.{ .typed_error = value });
-                            self.popFrame();
-                            const caller = self.frames.items[self.frames.items.len - 1];
-                            self.store(&self.slotsOf(caller)[finished.ret_slot], .{ .result_fail = failure });
-                        } else return self.fail(.{ .result_failure = failure });
+                        const returns_result = self.p.types[@intFromEnum(f.ret)] == .result or self.p.types[@intFromEnum(f.ret)] == .typed_result;
+                        const call: ?ResultCall = if (returns_result and (f.kind == .proc or f.kind == .pure)) .{ .func = frame.func, .span = frame.call_span } else null;
+                        const failure = try self.propagatedFailure(prior, inst.span, call);
+                        if (returns_result) return .{ .returned = .{ .result_fail = failure } };
+                        return self.fail(.{ .result_failure = failure });
                     } else if (inst.op == .result_unwrap or inst.op == .result_value) {
                         self.store(&s[inst.a], share(result.result_ok.?.value));
                     }
@@ -1325,16 +1714,7 @@ const Machine = struct {
                         to[i] = share(from[arg]);
                     }
                 },
-                .ret => {
-                    const finished = frame.*;
-                    const value: Slot = if (inst.a != ir.none) share(s[inst.a]) else .none;
-                    self.popFrame();
-                    if (self.frames.items.len == 0) return 0;
-                    if (finished.ret_slot != ir.none) {
-                        const caller = self.frames.items[self.frames.items.len - 1];
-                        self.store(&self.slotsOf(caller)[finished.ret_slot], value);
-                    }
-                },
+                .ret => return .{ .returned = if (inst.a != ir.none) share(s[inst.a]) else .none },
                 .print => {
                     const w = if (inst.a == 0) self.host.out else self.host.err;
                     for (self.operands(inst.b), 0..) |arg, i| {
@@ -1346,10 +1726,15 @@ const Machine = struct {
                 },
                 .run => try self.runCommand(s, inst),
                 .assert => return self.fail(.{ .assertion = .{ .info = inst.b, .span = inst.span } }),
-                .exit => return self.exitStatus(s[inst.a].int, "runtime.error", inst.span),
-                .halt => {
-                    if (inst.a == ir.none) return 0;
-                    return self.exitStatus(s[inst.a].int, "runtime.exit-status", inst.span);
+                .assert_capture => {
+                    var temporary: std.heap.ArenaAllocator = .init(self.heap);
+                    defer temporary.deinit();
+                    const body = std.mem.trimEnd(u8, self.assertionBody(temporary.allocator(), inst.b) catch return error.OutOfMemory, "\n");
+                    const message = try self.ownStr(try self.heap.dupe(u8, body));
+                    errdefer self.release(message);
+                    const failure = try self.heap.create(ResultFailure);
+                    failure.* = .{ .message = message.str.bytes, .kind = .assertion_failed, .refs = 1, .message_owner = message.str };
+                    self.store(&s[inst.a], .{ .result_fail = failure });
                 },
                 .list_join => {
                     const items = s[inst.b].list.items.items;
@@ -1358,6 +1743,8 @@ const Machine = struct {
                     for (items, parts) |item, *part| part.* = item.str.bytes;
                     self.store(&s[inst.a], try self.ownStr(try std.mem.join(self.heap, s[inst.c].str.bytes, parts)));
                 },
+                .exit => return .{ .exit = .{ .status = try self.exitStatus(s[inst.a].int, "runtime.error", inst.span), .span = inst.span } },
+                .halt => return .{ .halt = if (inst.a == ir.none) 0 else try self.exitStatus(s[inst.a].int, "runtime.exit-status", inst.span) },
                 .list_len => s[inst.a] = .{ .int = @intCast(s[inst.b].list.items.items.len) },
                 .map_len => s[inst.a] = .{ .int = @intCast(s[inst.b].map.items.items.len / 2) },
                 .list_get, .list_get_try => {
@@ -1526,6 +1913,7 @@ const Machine = struct {
                     } else if (count < inst.b or (inst.c == 0 and count != inst.b) or (inst.c >= 2 and count > inst.c - 2)) return self.fail(.{ .main_arity = .{ .span = inst.span } });
                 },
             }
+            return .next;
         }
     }
 
@@ -1793,8 +2181,8 @@ const Machine = struct {
     }
 
     /// The value as an assertion report shows it: strings quoted.
-    fn debug(self: *Machine, frame: Frame, slot: u32) Error![]const u8 {
-        var out: std.Io.Writer.Allocating = .init(self.arena);
+    fn debug(self: *Machine, arena: std.mem.Allocator, frame: Frame, slot: u32) Error![]const u8 {
+        var out: std.Io.Writer.Allocating = .init(arena);
         try writeDebug(&out.writer, self.slotsOf(frame)[slot]);
         return out.written();
     }
@@ -1831,34 +2219,24 @@ const Machine = struct {
         return self.fail(.{ .command = .{ .kind = kind, .argv = kept, .span = span } });
     }
 
-    fn report(self: *Machine) Error!void {
-        const out = self.host.out;
-        const w = self.host.err;
-        try out.flush();
+    fn report(self: *Machine, w: *std.Io.Writer) Error!void {
         const source = self.host.source;
         const failure = self.failure.?;
-        const crossed = for (self.frames.items[1..]) |frame| {
+        const crossed = for (self.frames.items[@min(1, self.frames.items.len)..]) |frame| {
             const f = self.p.functions[frame.func];
             if (frame.ret_slot != ir.none and self.p.types[@intFromEnum(f.ret)] != .result) break true;
         } else false;
         var call_path = false;
         var span: u32 = undefined;
         switch (failure) {
+            .rendered => |diagnostic| return w.writeAll(diagnostic),
             .missing_field => |missing| {
                 try diag.render(w, source, .{ .code = "runtime.error", .message = missing.name, .span = self.p.spans[missing.span], .label = "" });
                 try w.print("err: missing-field: {s}\n", .{missing.name});
                 span = missing.span;
             },
             .arithmetic => |a| {
-                const message, const kind = switch (a.kind) {
-                    .division_by_zero => .{ "division by zero", "division-by-zero" },
-                    .overflow => .{ "integer overflow", "integer-overflow" },
-                    .duration_overflow => .{ "Duration arithmetic exceeds representable milliseconds", "duration-overflow" },
-                    .duration_underflow => .{ "Duration subtraction would be negative", "duration-underflow" },
-                    .duration_negative_factor => .{ "Duration multiplier must be nonnegative", "duration-negative-factor" },
-                    .duration_divisor => .{ "Duration divisor must be positive", "division-by-zero" },
-                    .duration_quotient => .{ "Duration interval count exceeds Int", "integer-overflow" },
-                };
+                const message, const kind = arithmeticDescription(a.kind);
                 try diag.render(w, source, .{ .code = "runtime.error", .message = message, .span = self.p.spans[a.span], .label = "" });
                 try w.print("err: {s}: {s}\n", .{ kind, message });
                 span = a.span;
@@ -1896,6 +2274,10 @@ const Machine = struct {
                 try diag.render(w, source, .{ .code = "runtime.error", .message = message, .span = self.p.spans[u.span], .label = "" });
                 try w.print("err: type-error: {s}\n", .{message});
                 span = u.span;
+            },
+            .abort => |a| {
+                try w.print("err: abort: script aborted with status {d}\n", .{a.status});
+                span = a.span;
             },
             .exit_status => |e| {
                 const message = "script exit status must be an integer from 0 to 255";
@@ -1983,7 +2365,7 @@ const Machine = struct {
                 span = a.span;
             },
             .assertion => |a| {
-                const body = try self.assertionBody(a.info);
+                const body = try self.assertionBody(self.arena, a.info);
                 if (crossed) {
                     try w.print("err[runtime.error]: {s}", .{body});
                     try diag.excerpt(w, source, self.p.spans[a.span], "");
@@ -1995,7 +2377,7 @@ const Machine = struct {
             .command => |c| {
                 const name = c.argv[0];
                 var details: std.Io.Writer.Allocating = .init(self.arena);
-                const cwd = std.process.currentPathAlloc(self.host.io, self.arena) catch "";
+                const cwd = try self.commandDirectory();
                 try details.writer.print("cwd: {s}\nargv: ", .{cwd});
                 for (c.argv, 0..) |arg, i| {
                     if (i != 0) try details.writer.writeByte(' ');
@@ -2023,6 +2405,11 @@ const Machine = struct {
                 call_path = true;
             },
             .result_failure => |e| {
+                if (e.cleanup_rendered) |rendered| {
+                    try w.writeAll(rendered);
+                    try w.flush();
+                    return;
+                }
                 try w.print("err: {s}: {s}\nexecutable: {s}\nat ", .{ e.kind.name(), e.message, self.host.executable });
                 try diag.writeRange(w, source, self.p.spans[e.origin.?]);
                 try w.writeByte('\n');
@@ -2031,14 +2418,16 @@ const Machine = struct {
                     if (self.p.functions[call.func].kind != .proc) continue;
                     if (listed == 0) try w.writeAll("call path:\n");
                     listed += 1;
-                    try w.print("  {d}. proc {s} at ", .{ listed, self.p.functions[call.func].name });
+                    const called = self.p.functions[call.func];
+                    try w.print("  {d}. {s} {s} at ", .{ listed, @tagName(called.kind), called.name });
                     try diag.writeRange(w, source, self.p.spans[call.call_span]);
                     try w.writeByte('\n');
                 }
                 for (e.calls) |call| {
                     if (listed == 0) try w.writeAll("call path:\n");
                     listed += 1;
-                    try w.print("  {d}. proc {s} at ", .{ listed, self.p.functions[call.func].name });
+                    const called = self.p.functions[call.func];
+                    try w.print("  {d}. {s} {s} at ", .{ listed, @tagName(called.kind), called.name });
                     try diag.writeRange(w, source, self.p.spans[call.span]);
                     try w.writeByte('\n');
                 }
@@ -2075,11 +2464,11 @@ const Machine = struct {
 
     /// An assertion failure after its `AssertionError.Failed: ` prefix: the
     /// condition, then the compared values and their diff.
-    fn assertionBody(self: *Machine, index: u32) Error![]const u8 {
+    fn assertionBody(self: *Machine, arena: std.mem.Allocator, index: u32) Error![]const u8 {
         const info = self.p.assertions[index];
         const frame = self.frames.items[self.frames.items.len - 1];
         const text = self.p.strings[info.text];
-        var body: std.Io.Writer.Allocating = .init(self.arena);
+        var body: std.Io.Writer.Allocating = .init(arena);
         const w = &body.writer;
         try w.print("assertion failed: {s}", .{text[0..scalarPrefix(text, 512)]});
         if (info.message != ir.none) {
@@ -2089,13 +2478,13 @@ const Machine = struct {
         }
         try w.writeByte('\n');
         if (info.detail) |detail| {
-            try w.print("{s}comparison failed: {s} {s} {s}", .{ if (detail.ordering) "ordering " else "", try self.debug(frame, detail.left), self.p.strings[detail.operator], try self.debug(frame, detail.right) });
+            try w.print("{s}comparison failed: {s} {s} {s}", .{ if (detail.ordering) "ordering " else "", try self.debug(arena, frame, detail.left), self.p.strings[detail.operator], try self.debug(arena, frame, detail.right) });
             if (info.skipped) try w.writeAll(" (right operand skipped)");
-            if (info.second) |second| try w.print("; {s}comparison failed: {s} {s} {s}", .{ if (second.ordering) "ordering " else "", try self.debug(frame, second.left), self.p.strings[second.operator], try self.debug(frame, second.right) });
+            if (info.second) |second| try w.print("; {s}comparison failed: {s} {s} {s}", .{ if (second.ordering) "ordering " else "", try self.debug(arena, frame, second.left), self.p.strings[second.operator], try self.debug(arena, frame, second.right) });
             try w.writeByte('\n');
         }
         if (info.left != ir.none) {
-            try w.print("left: {s}\nright: {s}\n", .{ try self.debug(frame, info.left), try self.debug(frame, info.right) });
+            try w.print("left: {s}\nright: {s}\n", .{ try self.debug(arena, frame, info.left), try self.debug(arena, frame, info.right) });
             if (self.slotsOf(frame)[info.left] == .str and self.slotsOf(frame)[info.right] == .str) {
                 const left = self.slotsOf(frame)[info.left].str.bytes;
                 const right = self.slotsOf(frame)[info.right].str.bytes;
@@ -2103,7 +2492,7 @@ const Machine = struct {
                     (std.mem.indexOfScalar(u8, left, '\n') != null or std.mem.indexOfScalar(u8, right, '\n') != null))
                 {
                     try w.writeAll("diff:\n");
-                    try textdiff.write(self.arena, w, left, right);
+                    try textdiff.write(arena, w, left, right);
                     try w.writeByte('\n');
                 }
             }
@@ -2280,7 +2669,7 @@ fn valuesEqual(a: Slot, b: Slot) bool {
         },
         .none, .unit => true,
         .result_ok => |v| if (v) |value| if (b.result_ok) |other| valuesEqual(value.value, other.value) else false else b.result_ok == null,
-        .result_fail => |v| if (v.typed) |typed| if (b.result_fail.typed) |other| valuesEqual(.{ .typed_error = typed }, .{ .typed_error = other }) else false else b.result_fail.typed == null and std.mem.eql(u8, v.message, b.result_fail.message),
+        .result_fail => |v| (v.kind != .cleanup and b.result_fail.kind != .cleanup or v.kind == b.result_fail.kind) and if (v.typed) |typed| if (b.result_fail.typed) |other| valuesEqual(.{ .typed_error = typed }, .{ .typed_error = other }) else false else b.result_fail.typed == null and std.mem.eql(u8, v.message, b.result_fail.message),
         .int => |v| v == b.int,
         .float => |v| v == b.float,
         .duration => |v| v == b.duration,

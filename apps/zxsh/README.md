@@ -13,6 +13,10 @@ verification, evaluation, values and XSH diagnostics.
 `zxsh [--] SCRIPT [ARG...]` runs a script. `ARG`s become the predeclared
 `args: List[Str]`.
 
+If the CLI's stdout pipe closes, script output is discarded and execution
+continues, including deferred actions. Other output errors remain errors;
+embedded writers retain their own error behavior.
+
 `zxsht test [--keep-temp] [--events-jsonl PATH] [--timeout DURATION] FILE...` runs the
 native tests the files declare, each in a fresh evaluator after its file's
 top level, and reports each `FILE::name` as passed, failed or skipped, with
@@ -54,7 +58,7 @@ with an error anywhere has no effects at all.
 Each slot holds a tagged value, so ownership follows the value rather than
 its static type, and `null` is a value of its own; an optional is not a
 wrapper. The program (IR, source, string pool) lives as long as the script. Runtime
-strings and lists are reference-counted on the host allocator and released
+strings, lists, and constructed or propagated failures are reference-counted on the host allocator and released
 when the last slot holding them is overwritten, when their frame returns,
 and when the run ends, however it ends. List append copies a shared list;
 field and index assignments produce updated values and preserve aliases.
@@ -106,7 +110,7 @@ and 8,192 items) and nothing is live at the end.
   string literals and treats blobs differently under `LIKE`.
 - Statements: `let`, `var`, `const`, the discard `let _ =`, assignment and
   `+= -= *= /= %=`, `if`/`else if`/`else`, `while`, `for NAME in args`,
-  `break`, `continue`, `guard ... else`, `return`, `assert` (with an
+  `break`, `continue`, `guard ... else`, `return`, `return [value] when condition`, `assert` (with an
   optional message), `exit`, and top-level `pure` and `proc` declarations
   with an optional return type. `proc` parameters need types. `pure`
   parameters can omit them where the inference rules below apply.
@@ -160,8 +164,11 @@ and 8,192 items) and nothing is live at the end.
   containing punctuation, as in `{"build.jobs": 7}`. A `Record` parameter
   accepts any record shape. Dot access and string indexing on that
   parameter produce `Any` and raise `missing-field` for an absent field.
+  A string key with `in` or `not in` tests whether the record has that field.
   Use `.get(key)` for a `Result[Any]` that the caller can inspect or
   propagate. `Map[T]` denotes a map with string keys and values of type `T`.
+  `.len()` counts its entries. An empty `{}` can initialize a field with a
+  declared map type.
 - Types: `type Name = T` and `export type`, hoisted, with record schemas
   `{field: T = default}`, aliases and module-qualified `alias.Name`;
   schemas are structural. Constructors take positional arguments in field
@@ -170,8 +177,12 @@ and 8,192 items) and nothing is live at the end.
   bare or target-typed variants are supported; backing types and payload
   variants are not. Record templates such as `type Box[T] = {value: T}`
   accept concrete type applications and concrete aliases for constructors.
-  Template defaults, generic aliases and inferred generic constructors are
-  not implemented. Nested template applications are limited to 64 levels.
+  A generic alias can specialize another template, including a list of
+  its own type parameter. Field types resolve in the declaring module.
+  A field default must work for every specialization. For example,
+  `List[T] = []` qualifies and `List[T] = [1]` fails at the declaration.
+  Constructors currently require a concrete type or alias. Nested template
+  applications are limited to 64 levels.
   Validated and callable types are not implemented.
 - Calls: a private pure function with an inferred signature can be called
   before its declaration when its body uses values already in scope.
@@ -205,6 +216,12 @@ and 8,192 items) and nothing is live at the end.
   with `fail`. A statement-position
   `Result[Unit]` propagates failure; postfix `?` unwraps user-call results,
   and `??` supplies a fallback for a failed Result.
+  `error.fail(message)` constructs a failed `Result[Unit]` that can be stored,
+  returned, or propagated.
+  A `try` block can capture an assertion failure as a Result, with a scalar
+  or Unit success value. This subset accepts local bindings, assertions and
+  expressions; proc calls, nested recovery and Result propagation inside the
+  block are not supported. Fatal runtime errors still escape the block.
   A single-variant error family can carry named scalar fields. A function
   returning `Result[T, Family]` can construct either case, propagate a
   failure of that family with `?`, and return the success value. A two-arm
@@ -212,15 +229,22 @@ and 8,192 items) and nothing is live at the end.
   This subset requires a non-Unit success type and preserves the error family
   through each call.
   `env.int` and `list.get` still require postfix `?`. Pure functions can
-  infer Result return types. Inferred non-Unit proc Result returns, Result
-  conditions and declared error families are unsupported. A failed command or assertion
+  infer Result return types. Private procs with inferred parameters can infer
+  Result returns; inferred failure declarations, Result conditions and multi-variant error families remain
+  unsupported. A failed command or assertion
   that leaves a call whose result is used is reported with XSH's
   `runtime.error` header.
 - Effect clauses on `proc`, with inference over the call graph: `run`
   needs `process` and `error`, `?` needs `error`, `env.int` needs `env`,
   `io` implies the host effects, and a clause bounds the body and its
   callees.
-- The final top-level `Int` value is the exit status.
+- A lexical `defer { ... }` runs when its enclosing scope exits. Actions run
+  in reverse registration order and read the current bindings. Pending actions run
+  across loop control, returns, script exit and language failures. A failed
+  action reports a secondary diagnostic when a typed error is already
+  propagating. Propagating a Result directly inside the deferred block is
+  currently unsupported.
+- The final top-level `Int` or `UInt` value supplies the exit status.
 - Constants: `const` initializers over `Int`, `Bool` and `Str` literals,
   other constants, unary and binary operators. A constant record can hold
   scalar fields. A field such as `defaults.jobs` can initialize another
@@ -278,7 +302,9 @@ refuses recursion and forward calls when a signature needs inference, generic
 functions used as values, and calls that leave an inferred type unbound. It
 also refuses an instantiation that would produce a nested optional or `Null?`,
 and a `Unit` value used as data, including in a list, optional or parameter.
-`proc` parameter inference is unsupported.
+Private `proc` parameters without defaults can also be inferred and
+instantiated, with finite effects checked at calls. Inferred proc parameters
+with defaults and exported inferred proc parameters are unsupported.
 
 ## Differences from XSH
 

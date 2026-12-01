@@ -56,6 +56,15 @@ pub const NamedArg = struct {
 
 pub const UnaryOp = enum { neg, not };
 
+pub fn literalBool(expr: *const Expr) ?bool {
+    return switch (expr.kind) {
+        .boolean => |value| value,
+        .paren => |inner| literalBool(inner),
+        .unary => |unary| if (unary.op == .not) if (literalBool(unary.operand)) |value| !value else null else null,
+        else => null,
+    };
+}
+
 pub const BinaryOp = enum {
     add,
     sub,
@@ -167,8 +176,11 @@ pub const Expr = struct {
         binary: struct { op: BinaryOp, op_span: Span, lhs: *Expr, rhs: *Expr },
         call: struct { callee: []const u8, callee_span: Span, args: []const *Expr, named: []const NamedArg = &.{} },
         if_expr: struct { cond: *Expr, then: *Block, otherwise: *Block },
+        result_match: struct { value: *Expr, module: ?[]const u8, family: []const u8, variant: []const u8, fields: []const BindingField, failure: *Expr, otherwise: *Expr },
         block: *Block,
         collect: *Block,
+        recovery: *Block,
+        pipeline: struct { iterable: *Expr, binding: []const u8, binding_span: Span, body: *Block },
         paren: *Expr,
         list: []const *Expr,
         spread: *Expr,
@@ -265,7 +277,7 @@ pub const Param = struct {
 
 /// A `test` is a declaration the test runner calls with its context; a
 /// script never runs it.
-pub const FuncKind = enum { pure, proc, @"test" };
+pub const FuncKind = enum { pure, proc, stream, @"test" };
 
 /// XSH's effects, in the order its diagnostics list them.
 pub const Effect = enum {
@@ -320,9 +332,10 @@ pub const Stmt = struct {
         assign: struct { name: []const u8, name_span: Span, target: ?*Expr = null, op: AssignOp, value: *Expr },
         expr: *Expr,
         command: Command,
+        deferred: *Block,
         @"if": struct { cond: *Expr, then: *Block, otherwise: ?Else },
         @"while": struct { cond: *Expr, body: *Block },
-        @"for": struct { binding: ForBinding, iterable: *Expr, body: *Block },
+        @"for": struct { binding: ForBinding, iterable: *Expr, body: *Block, pipeline: bool = false },
         @"with": struct { name: []const u8, name_span: Span, value: *Expr, body: *Block },
         @"return": ?*Expr,
         @"fail": *Expr,
