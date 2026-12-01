@@ -768,6 +768,21 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
     }
 }
 
+test "inferred UInt division refuses unrepresented operand requirements" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const cases = [_][]const u8{
+        "pure half(value, divisor: Int) { value / divisor }\nprint half(9s, 2)\n",
+        "pure divide(value, divisor: Int) -> UInt { value / divisor }\nprint divide(8s, 2)\n",
+        "pure divide(value, divisor: Int) -> UInt { value / divisor }\npure forward(value) -> UInt { divide(value, 2) }\n",
+    };
+    for (cases) |source| switch (try zxsh.prepare(arena, "t.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code),
+    };
+}
+
 test "a place assignment retains its unchecked target refusal after a parse refusal" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

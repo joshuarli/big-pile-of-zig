@@ -238,6 +238,9 @@ pub const FuncInfo = struct {
     signature: enum { declared, pending, active, inferred } = .declared,
     body_checked: bool = false,
     scheme: ?infer.Scheme = null,
+    /// A direct UInt return of an inferred parameter divided by Int anchors
+    /// the parameter to Int. Other argument domains still need requirements.
+    uint_div_param: ?usize = null,
     /// The declared effect clause, an upper bound on `effects`.
     declared: ?EffectSet = null,
     /// What the body requires, callees included once `checkEffects` ran.
@@ -522,6 +525,7 @@ const Checker = struct {
     const_steps: u32 = 0,
     /// The declared type an empty list literal about to be checked takes.
     list_expected: ?Type = null,
+    uint_div_return: ?u32 = null,
     empty_map_expected: ?struct { id: u32, ty: Type } = null,
     literal_inference: ?*LiteralInference = null,
     erased_record_literal_depth: u32 = 0,
@@ -2741,6 +2745,9 @@ const Checker = struct {
                 continue;
             }
             if (last and ret != .unit and stmt.kind == .expr) {
+                const saved_uint_div_return = self.uint_div_return;
+                self.uint_div_return = if (ret == .uint) stmt.kind.expr.id else null;
+                defer self.uint_div_return = saved_uint_div_return;
                 self.expectCollectType(stmt.kind.expr, ret);
                 if (stmt.kind.expr.kind == .recovery and self.facts.table.desc(ret) == .result) self.list_expected = ret;
                 if (stmt.kind.expr.kind == .list and self.isList(ret)) self.list_expected = ret;
@@ -5968,6 +5975,24 @@ const Checker = struct {
         }
         lhs = try self.solver.substitute(lhs, &.{}, &.{});
         rhs = try self.solver.substitute(rhs, &.{}, &.{});
+        // Duration / Int returns Duration, so only the UInt result boundary
+        // makes Int the unique represented domain for this operation.
+        if (self.uint_div_return == e.id and b.op == .div and rhs == .int and
+            self.facts.table.desc(lhs) == .variable and b.lhs.kind == .name)
+        {
+            if (self.ctx.func) |func| {
+                const ref = self.facts.refs[b.lhs.id];
+                const info = &self.facts.funcs[func];
+                if (ref == .local and ref.local < info.decl.params.len and
+                    info.decl.params[ref.local].ty == null and info.decl.params[ref.local].default == null)
+                {
+                    info.uint_div_param = ref.local;
+                    try self.unifyTypes(.int, lhs, b.lhs.span);
+                    lhs = .int;
+                    self.facts.types[b.lhs.id] = .int;
+                }
+            }
+        }
         if ((self.facts.table.isOpen(lhs) or self.facts.table.isOpen(rhs)) and b.op != .@"and" and b.op != .@"or") {
             try self.unsupported(e.span, try self.diags.fmt("`{s}` on an inferred type", .{b.op.text()}));
             return .poison;
@@ -6475,6 +6500,16 @@ const Checker = struct {
         if (actual != .int) try self.mismatch(arg.span, want, actual);
     }
 
+    fn checkCallArg(self: *Checker, arg: *const ast.Expr, info: FuncInfo, index: usize) error{OutOfMemory}!void {
+        if (info.uint_div_param != index) return self.checkUintArgAs(arg, info.params[index]);
+        const actual = self.splice_checked.get(arg.id) orelse try self.checkExpr(arg);
+        // The reference carries an operator requirement through these calls.
+        // Refuse domains for which this narrowing cannot report that contract.
+        if (actual != .int and actual != .uint and actual != .poison) {
+            try self.unsupported(arg.span, "this inferred division argument");
+        }
+    }
+
     fn pathLiteralAs(self: *Checker, expr: *const ast.Expr, actual: Type, expected: Type) Type {
         if (actual != .str or self.facts.table.view().present(expected) != .path or expr.kind != .string) return actual;
         if (std.mem.indexOfScalar(u8, expr.kind.string, 0) != null) return actual;
@@ -6635,7 +6670,7 @@ const Checker = struct {
                         }
                         plan[i] = .{ .positional = @intCast(pi) };
                         filled[i] = true;
-                        try self.checkUintArgAs(args[pi], info.params[i]);
+                        try self.checkCallArg(args[pi], info, i);
                     } else {
                         rest_start = @min(rest_start, pi);
                         if (args[pi].kind == .spread) {
@@ -6665,7 +6700,7 @@ const Checker = struct {
                     ni += 1;
                     continue;
                 }
-                try self.checkUintArgAs(arg.value, info.params[slot]);
+                try self.checkCallArg(arg.value, info, slot);
                 plan[slot] = .{ .named = @intCast(ni) };
                 filled[slot] = true;
                 ni += 1;
@@ -6711,8 +6746,8 @@ const Checker = struct {
             return info.ret;
         }
         var poisoned = false;
-        for (call.args, info.params) |arg, want| {
-            try self.checkUintArgAs(arg, want);
+        for (call.args, 0..) |arg, index_arg| {
+            try self.checkCallArg(arg, info, index_arg);
             if (self.facts.types[arg.id] == .poison) poisoned = true;
         }
         if (poisoned and info.scheme != null and self.depth_refused) return .poison;
@@ -6762,7 +6797,7 @@ const Checker = struct {
                 };
                 plan[index] = .{ .positional = @intCast(pi) };
                 filled[index] = true;
-                try self.checkUintArgAs(args[pi], info.params[index]);
+                try self.checkCallArg(args[pi], info, index);
                 pi += 1;
                 continue;
             }
@@ -6787,7 +6822,7 @@ const Checker = struct {
             }
             plan[index] = .{ .named = @intCast(ni) };
             filled[index] = true;
-            try self.checkUintArgAs(arg.value, info.params[index]);
+            try self.checkCallArg(arg.value, info, index);
             ni += 1;
         }
         if (invalid_named) return info.ret;
