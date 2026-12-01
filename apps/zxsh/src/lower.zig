@@ -892,13 +892,8 @@ const Lowerer = struct {
                 }
                 const current = try self.read(ref, a.name_span);
                 const t = self.slots.items[current];
-                if (t == .str) {
-                    // XSH checks `Str += Str` and refuses it when it runs.
-                    const message = try self.string("+= assignment cannot combine Str and Str");
-                    return self.emit(.{ .op = .type_error, .b = message, .span = try self.spanThroughLine(s.span) });
-                }
                 const result = try self.temp(if (t == .uint) .int else t);
-                const op: ir.Op = switch (a.op) {
+                const op: ir.Op = if (t == .str) .concat else switch (a.op) {
                     .add => .add,
                     .sub => .sub,
                     .mul => .mul,
@@ -906,7 +901,7 @@ const Lowerer = struct {
                     .rem => .rem,
                     .set => unreachable,
                 };
-                try self.emit(.{ .op = op, .a = result, .b = current, .c = value, .span = try self.span(s.span) });
+                try self.emit(.{ .op = op, .a = result, .b = current, .c = value, .span = if (op == .concat) ir.none else try self.span(s.span) });
                 if (t == .uint) {
                     const converted = try self.temp(.uint);
                     try self.emit(.{ .op = .require_uint, .a = converted, .b = result, .c = 1, .span = try self.spanThroughLine(s.span) });

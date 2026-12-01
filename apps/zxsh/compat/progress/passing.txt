@@ -43,6 +43,7 @@ tests/xsh/full-inference-row-flow.xsh::test_full_inference_optional_join_instant
 tests/xsh/guarded-opaque-records.xsh::guarded_opaque_records_preserve_typed_fields
 tests/xsh/local-inference.xsh::authored_immutable_collection_contract_is_shared_by_aliases
 tests/xsh/local-inference.xsh::unannotated_empty_record_does_not_become_map_from_later_use
+tests/xsh/lowered-scanners.xsh::test_scan_bytes_preserves_ordinary_and_nested_comment_semantics
 tests/xsh/lowered-scanners.xsh::test_scan_depth_update
 tests/xsh/lowered-scanners.xsh::test_scan_else_effect
 tests/xsh/lowered-scanners.xsh::test_scan_extra_block
@@ -113,6 +114,7 @@ tests/xsh/statement-route-oracles.xsh::test_stmt_return
 tests/xsh/statement-route-oracles.xsh::test_stmt_run
 tests/xsh/statement-route-oracles.xsh::test_stmt_scan_bytes
 tests/xsh/statement-route-oracles.xsh::test_stmt_scan_lines
+tests/xsh/statement-route-oracles.xsh::test_stmt_str_compound_assignment_on_top_loop_and_proc_routes
 tests/xsh/statement-route-oracles.xsh::test_stmt_while
 tests/xsh/statement-route-oracles.xsh::test_stmt_while_bool
 tests/xsh/statement-value-contracts.xsh::annotated_default_parameter_scope_rejected

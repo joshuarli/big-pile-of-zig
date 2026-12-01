@@ -1,13 +1,14 @@
 # Rust XSH on macOS
 
-The reference `zxsh` is compared with, on the host it is developed on: macOS
-27.2 arm64 (10 cores), XSH built with its `verification` profile.
+The reference runs use XSH's `verification` profile on macOS arm64
+(10 cores).
 
 ## Runs
 
 | Run | Revision | Result |
 | --- | --- | --- |
-| Native suite, `xsht test --events-jsonl` | `4f9f956912af3c1b9d6b2a5851a6aae4d88196a2` (the target since 2026-11-30) | 15,687 selected: 14,359 passed, 1,321 skipped with named limitations, 7 failed, none timed out (`macos-arm64.json`; per test in `../inventory/tests.tsv`). The 7 failures are all in `tests/xsh/system-report-collect.xsh`: `b8dfd900` made parameter defaults part of module contracts, and that test's module still exports defaults its contract omits. They fail the same way when rerun alone. |
+| Native suite, `xsht test --events-jsonl` | `3b22d0a44423248a379129e6dd55a6f8dd705cf5` (current target, macOS 27.2.1) | 15,717 selected, 14,387 passed, 1,321 skipped with named limitations, 9 failed, none timed out. All nine failures are in `dev/tests/test-gates.xsh` and reproduce when rerun together. See `macos-arm64.json` and `../inventory/tests.tsv`. |
+| Native suite, `xsht test --events-jsonl` | `4f9f956912af3c1b9d6b2a5851a6aae4d88196a2` (previous target) | 15,687 selected, 14,359 passed, 1,321 skipped, 7 failed, none timed out. The seven system-report tests had mismatched module contract defaults and pass at the current target. |
 | Native suite, `xsht test --events-jsonl` | `abfcce22b1770814e60c861ff72731b22055f8b1` (the previous target) | 15,675 selected: 14,358 passed, 1,317 skipped, none failed or timed out |
 | `cargo dev test macos --ci` | `abfcce22b1770814e60c861ff72731b22055f8b1` (the previous target) | Exit 0. Every Rust lane passed: integration 281, lib 3,140, `xsht` integration 167, `core_compat_extra` 52, soundness 18 and the smaller suites; its native suite passed 14,358 with 1,317 skipped and none failed |
 
@@ -28,6 +29,12 @@ another thread is creating; a diagnostic run showed an inherited socket.
 
 ## Reproducing
 
+The current target's gate failures exercise Linux-shaped fixtures on macOS.
+`acec152ce` selects `/proc/self/exe` from the fixture's Linux host context,
+so the product observer cannot launch. To reproduce, run
+`xsht test --exact-id dev/tests/test-gates.xsh::test_cargo_harness_reports_required_results`
+from the XSH checkout.
+
 Run from a checkout whose path leaves Unix socket paths under 104 bytes, with
 `TMPDIR` outside it, default dispositions for INT, TERM, QUIT, HUP, PIPE and
 XFSZ (`docs/TESTING.md` in XSH), and a `PATH` whose `sh` and `python3` are a
@@ -42,5 +49,7 @@ in it four `dev/tests/test-lifecycle.xsh` tests skip with `requires writable
 gate scratch`, which passed in the `abfcce22` run. Then build
 `cargo build --locked --profile verification --target aarch64-apple-darwin -p xsh -p xsht -p xshi`
 and run `target/aarch64-apple-darwin/verification/xsht test --events-jsonl EVENTS`
-from the checkout root. `scripts/zxsh-inventory.py --macos-events EVENTS`
-regenerates `macos-arm64.json` and `../inventory/tests.tsv`.
+from the checkout root. The `3b22d0a44` run used a user-owned `TMPDIR`
+outside the XSH checkout, `/bin/sh`, Python 3.15 and Homebrew OpenSSL 3.
+Run `scripts/zxsh-inventory.py --xsht XSHT --macos-events EVENTS` from the
+BPOZ checkout to regenerate `macos-arm64.json` and `../inventory/tests.tsv`.

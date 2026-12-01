@@ -159,7 +159,9 @@ def macos_outcomes(events: Path, revision: str) -> dict[str, str]:
         event = json.loads(line)
         if event['event'] == 'case_finished':
             reason = event.get('reason') or {}
-            detail = ' '.join(str(reason.get('detail', '')).split())[:200]
+            detail = str(reason.get('detail', ''))
+            detail = re.sub(r"""(?<![^\s"'])/(?:[^/\s"']+/)*xsh-test-\d+-\d+-\d+-[^/\s"']+""", '<test-dir>', detail)
+            detail = ' '.join(detail.split())[:200]
             outcomes[event['case_id']] = event['outcome'] + (f': {detail}' if detail and event['outcome'] != 'passed' else '')
         elif event['event'] == 'run_finished':
             finished = event

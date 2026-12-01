@@ -330,7 +330,6 @@ const Binding = struct {
     ty: Type,
     mutable: bool,
     proofs: []Narrowing = &.{},
-    driver_optional_comparison: bool = false,
     exported: bool = false,
 };
 
@@ -440,9 +439,6 @@ const Checker = struct {
     /// added inside it when it ends.
     narrowings: std.ArrayList(Narrowing) = .empty,
     narrowing_marks: std.ArrayList(usize) = .empty,
-    driver_control_flow: bool = false,
-    driver_aliased_optional_field: bool = false,
-    checking_aliased_boolean_rhs: bool = false,
     /// The block whose constants are being prepared, at its entry.
     hoisting: []const *const ast.Stmt = &.{},
     ctx: Context = .{ .kind = .entry, .func = null, .ret = .unit },
@@ -555,10 +551,6 @@ const Checker = struct {
         try self.facts.global_names.append(self.arena, "args");
         for (order) |mi| try self.checkModule(modules[mi], mi, list_str);
         try self.checkEffects();
-        if (!self.diags.has() and self.driver_control_flow and self.driver_aliased_optional_field) {
-            const message = "indexed IR could not encode `full_ir_verification`: checked optional field receiver has no non-null branch proof";
-            try self.err("compact.indexed-build", message, .{ .start = 0, .end = 1 }, message);
-        }
         if (!self.diags.has()) try self.closeInstances();
     }
 
@@ -1026,43 +1018,13 @@ const Checker = struct {
         try out.append(self.arena, fact);
     }
 
-    fn driverComparisonAlias(self: *Checker, expr: *const ast.Expr) bool {
-        var current = expr;
-        while (true) {
-            current = switch (current.kind) {
-                .paren => |inner| inner,
-                .unary => |unary| if (unary.op == .not) unary.operand else return false,
-                .name => |name| return if (self.lookup(name)) |binding| binding.driver_optional_comparison else false,
-                else => return false,
-            };
-        }
-    }
-
-    fn driverComparisonProof(self: *Checker, expr: *const ast.Expr, proofs: []const Narrowing) error{OutOfMemory}!bool {
-        if (self.driverComparisonAlias(expr)) return true;
-        if (expr.kind != .binary or expr.kind.binary.op != .@"and") return false;
-        const rhs = expr.kind.binary.rhs;
-        if (rhs.kind != .binary or !rhs.kind.binary.op.isEquality()) return false;
-        for ([_]*const ast.Expr{ rhs.kind.binary.lhs, rhs.kind.binary.rhs }) |operand| {
-            if (operand.kind != .field) continue;
-            const place = (try self.projection(operand)) orelse continue;
-            for (proofs) |fact| {
-                if (std.meta.eql(fact.ref, place.ref) and samePath(fact.path, place.path) and self.facts.table.view().isOptional(fact.declared)) return true;
-            }
-        }
-        return false;
-    }
-
     fn narrowedProjection(self: *Checker, expr: *const ast.Expr, declared: Type) error{OutOfMemory}!Type {
         const place = (try self.projection(expr)) orelse return declared;
         var i = self.narrowings.items.len;
         while (i > 0) {
             i -= 1;
             const fact = self.narrowings.items[i];
-            if (std.meta.eql(fact.ref, place.ref) and samePath(fact.path, place.path)) {
-                if (self.ctx.kind == .entry and self.checking_aliased_boolean_rhs and fact.ty != declared and self.facts.table.view().isOptional(declared)) self.driver_aliased_optional_field = true;
-                return fact.ty;
-            }
+            if (std.meta.eql(fact.ref, place.ref) and samePath(fact.path, place.path)) return fact.ty;
         }
         return declared;
     }
@@ -1864,30 +1826,6 @@ const Checker = struct {
     }
 
     fn checkStmt(self: *Checker, stmt: *const ast.Stmt) error{OutOfMemory}!void {
-        switch (stmt.kind) {
-            .@"if", .@"while", .@"for", .guard, .assert => self.driver_control_flow = true,
-            else => {},
-        }
-        if (self.ctx.kind == .entry) switch (stmt.kind) {
-            .@"if" => |i| {
-                self.driver_control_flow = true;
-                if (self.driverComparisonAlias(i.cond)) self.driver_aliased_optional_field = true;
-            },
-            .@"while" => |w| {
-                self.driver_control_flow = true;
-                if (self.driverComparisonAlias(w.cond)) self.driver_aliased_optional_field = true;
-            },
-            .guard => |g| {
-                self.driver_control_flow = true;
-                if (self.driverComparisonAlias(g.cond)) self.driver_aliased_optional_field = true;
-            },
-            .assert => |a| {
-                self.driver_control_flow = true;
-                if (self.driverComparisonAlias(a.cond)) self.driver_aliased_optional_field = true;
-            },
-            .@"for" => self.driver_control_flow = true,
-            else => {},
-        };
         try self.checkStmtInner(stmt);
         _ = try self.refuseDepth(stmt.span);
     }
@@ -1938,17 +1876,12 @@ const Checker = struct {
                 if (ty == .null) try self.unsupported(l.value.span, "a binding whose only value is `null`");
                 if (l.name) |name| {
                     var proofs: std.ArrayList(Narrowing) = .empty;
-                    var driver_comparison = false;
-                    if (!l.mutable and ty == .bool) {
-                        try self.factsOf(l.value, true, &proofs);
-                        driver_comparison = self.ctx.kind == .entry and try self.driverComparisonProof(l.value, proofs.items);
-                    }
+                    if (!l.mutable and ty == .bool) try self.factsOf(l.value, true, &proofs);
                     const ref = try self.declare(name, ty, l.mutable, stmt.span);
                     try self.facts.bindings.put(self.arena, stmt, ref);
                     if (!l.mutable and ty == .bool) {
                         const scope = &self.scopes.items[self.scopes.items.len - 1];
                         scope.items[scope.items.len - 1].proofs = try proofs.toOwnedSlice(self.arena);
-                        scope.items[scope.items.len - 1].driver_optional_comparison = driver_comparison;
                     }
                     if (l.exported) {
                         const scope = &self.scopes.items[self.scopes.items.len - 1];
@@ -2897,7 +2830,6 @@ const Checker = struct {
             },
             .paren => |inner| return self.checkExpr(inner),
             .unary => |u| {
-                if (u.op == .not) self.driver_control_flow = true;
                 try self.redundantParens(u.operand, .unary);
                 const ty = try self.checkOperand(u.operand);
                 if (u.op == .neg and self.facts.table.isOpen(ty)) {
@@ -3047,7 +2979,6 @@ const Checker = struct {
             },
             .block => |b| return self.blockValue(b),
             .if_expr => |i| {
-                self.driver_control_flow = true;
                 try self.condition(i.cond, "check.if-condition");
                 const then = try self.blockValueAssuming(i.then, i.cond, true);
                 const otherwise = try self.blockValueAssuming(i.otherwise, i.cond, false);
@@ -3894,7 +3825,6 @@ const Checker = struct {
     }
 
     fn ifValue(self: *Checker, stmt: *const ast.Stmt) error{OutOfMemory}!Type {
-        self.driver_control_flow = true;
         const i = stmt.kind.@"if";
         try self.condition(i.cond, "check.if-condition");
         const then = try self.blockValueAssuming(i.then, i.cond, true);
@@ -3948,14 +3878,6 @@ const Checker = struct {
         var rhs = rhs: {
             try self.pushScope();
             defer self.popScope();
-            const saved_aliased_boolean_rhs = self.checking_aliased_boolean_rhs;
-            defer self.checking_aliased_boolean_rhs = saved_aliased_boolean_rhs;
-            const equality_rhs = b.rhs.kind == .binary and b.rhs.kind.binary.op.isEquality() and b.rhs.kind.binary.lhs.kind != .call and b.rhs.kind.binary.rhs.kind != .call;
-            if (b.op == .@"and" and b.lhs.kind == .name and !equality_rhs) {
-                if (self.lookup(b.lhs.kind.name)) |binding| {
-                    if (binding.proofs.len != 0) self.checking_aliased_boolean_rhs = true;
-                }
-            }
             if (b.op == .@"and") try self.assume(b.lhs, true);
             if (b.op == .@"or") try self.assume(b.lhs, false);
             if (b.op == .fallback and b.rhs.kind == .list) {

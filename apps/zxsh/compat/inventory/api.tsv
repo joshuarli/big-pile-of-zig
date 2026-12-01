@@ -68,6 +68,7 @@ language	language.core.map-literals	-	none
 language	language.core.membership	item in container; item not in container	"key" in mapping,"field" not in fields
 language	language.core.native-tests	-	none
 language	language.core.optional-postfix	-	none
+language	language.core.parentheses	-	none
 language	language.core.path-literals	-	none
 language	language.core.pattern-conditionals	-	none
 language	language.core.pattern-tests	-	none
@@ -379,13 +380,14 @@ method	method.Str.upper	Str.upper() -> Str	none
 method	method.Str.words	Str.words() -> List[Str]	none
 method	method.Str.wrap	Str.wrap(width: Int) -> List[Str]	none
 method	method.Stream.collect	Stream[T].collect() -> List[T]	none
-module	module.applet	applet.current_euid() -> Int	process
-module	module.applet	applet.current_exe() -> Result[Path, Error]	process
-module	module.applet	applet.hash_password(password: Str, algorithm: Str) -> Result[Str, Error]	process
-module	module.applet	applet.login_session(user: {gid: Int, home: Path, name: Str, shell: Str, uid: Int}, preserve_env: Bool, host: Str) -> Result[Int, Error]	process
-module	module.applet	applet.su_session(user: {gid: Int, home: Path, name: Str, shell: Str, uid: Int}, login: Bool, preserve_env: Bool, shell: Path?, command: Str, extra_args: List[Str]) -> Result[Int, Error]	process
-module	module.applet	applet.sulogin_session(user: {gid: Int, home: Path, name: Str, shell: Str, uid: Int}) -> Result[Int, Error]	process
-module	module.applet	applet.verify_password(password: Str, hash: Str) -> Bool	process
+module	module.applet	applet.current_euid() -> Int	none,process
+module	module.applet	applet.current_exe() -> Result[Path, Error]	none,process
+module	module.applet	applet.hash_password(password: Str, algorithm: Str) -> Result[Str, Error]	none,process
+module	module.applet	applet.login_session(user: {gid: Int, home: Path, name: Str, shell: Str, uid: Int}, preserve_env: Bool, host: Str) -> Result[Int, Error]	none,process
+module	module.applet	applet.su_session(user: {gid: Int, home: Path, name: Str, shell: Str, uid: Int}, login: Bool, preserve_env: Bool, shell: Path?, command: Str, extra_args: List[Str]) -> Result[Int, Error]	none,process
+module	module.applet	applet.sulogin_session(user: {gid: Int, home: Path, name: Str, shell: Str, uid: Int}) -> Result[Int, Error]	none,process
+module	module.applet	applet.test_host() -> Bool	none,process
+module	module.applet	applet.verify_password(password: Str, hash: Str) -> Bool	none,process
 module	module.archive	archive.compress(source: Path, dest: Path, format: archive.Compression = default, level: Int? = default, collision: archive.Collision = default) -> Result[Unit, ArchiveError]	fs
 module	module.archive	archive.create(dest: Path, root: Path, entries: List[Path], format: archive.Format, compression: archive.Compression = default, level: Int? = default, collision: archive.Collision = default) -> Result[Unit, ArchiveError]	fs
 module	module.archive	archive.decompress(source: Path, dest: Path, format: archive.Compression = default, collision: archive.Collision = default) -> Result[Unit, ArchiveError]	fs
@@ -466,9 +468,9 @@ module	module.fs	fs.cwd() -> Result[Path, Error]	fs,none
 module	module.fs	fs.data_ranges(path: Path) -> Result[List[{length: Int, offset: Int}], Error]	fs,none
 module	module.fs	fs.dev_major(dev: Int) -> Int	fs,none
 module	module.fs	fs.dev_minor(dev: Int) -> Int	fs,none
-module	module.fs	fs.dirs(path: Path, gitignore: Bool = default, stat: Bool = default, hidden: Bool = default) -> Result[Stream[{accessed: Int, blocks_512: Int, executable: Bool, ext: Str, gid: Int, group_executable: Bool, kind: Str, mode: Int, modified: Int, name: Str, other_executable: Bool, owner_executable: Bool, path: Path, setgid: Bool, setuid: Bool, size: Int, sticky: Bool, uid: Int, world_writable: Bool}], Error]	fs,none
+module	module.fs	fs.dirs(path: Path, gitignore: Bool = true, stat: Bool = true, hidden: Bool = false) -> Result[Stream[{accessed: Int, blocks_512: Int, executable: Bool, ext: Str, gid: Int, group_executable: Bool, kind: Str, mode: Int, modified: Int, name: Str, other_executable: Bool, owner_executable: Bool, path: Path, setgid: Bool, setuid: Bool, size: Int, sticky: Bool, uid: Int, world_writable: Bool}], Error]	fs,none
 module	module.fs	fs.executable(mode: Int) -> Bool	fs,none
-module	module.fs	fs.files(path: Path, gitignore: Bool = default, stat: Bool = default, exts: List[Str] = default, hidden: Bool = default) -> Result[Stream[{accessed: Int, blocks_512: Int, executable: Bool, ext: Str, gid: Int, group_executable: Bool, kind: Str, mode: Int, modified: Int, name: Str, other_executable: Bool, owner_executable: Bool, path: Path, setgid: Bool, setuid: Bool, size: Int, sticky: Bool, uid: Int, world_writable: Bool}], Error]	fs,none
+module	module.fs	fs.files(path: Path, gitignore: Bool = true, stat: Bool = true, exts: List[Str] = [], hidden: Bool = false) -> Result[Stream[{accessed: Int, blocks_512: Int, executable: Bool, ext: Str, gid: Int, group_executable: Bool, kind: Str, mode: Int, modified: Int, name: Str, other_executable: Bool, owner_executable: Bool, path: Path, setgid: Bool, setuid: Bool, size: Int, sticky: Bool, uid: Int, world_writable: Bool}], Error]	fs,none
 module	module.fs	fs.filesystem_stats(path: Path) -> Result[{available_1k: Int, blocks_1k: Int, capacity_percent: Int, used_1k: Int}, Error]	fs,none
 module	module.fs	fs.fsync(path: Path) -> Result[Unit, Error]	fs,none
 module	module.fs	fs.gitroot() -> Result[Path, Error]	fs,none
@@ -510,7 +512,7 @@ module	module.fs	fs.tempfile() -> Result[{path: Path, root: FsRoot}, Error]	fs,n
 module	module.fs	fs.umask() -> Result[Int, Error]	fs,none
 module	module.fs	fs.unlock(lock: FsLock) -> Result[Unit, Error]	fs,none
 module	module.fs	fs.user_root(kind: Str) -> Result[FsRoot, Error]	fs,none
-module	module.fs	fs.walk(path: Path, gitignore: Bool = default, stat: Bool = default, hidden: Bool = default) -> Result[Stream[{accessed: Int, blocks_512: Int, executable: Bool, ext: Str, gid: Int, group_executable: Bool, kind: Str, mode: Int, modified: Int, name: Str, other_executable: Bool, owner_executable: Bool, path: Path, setgid: Bool, setuid: Bool, size: Int, sticky: Bool, uid: Int, world_writable: Bool}], Error]	fs,none
+module	module.fs	fs.walk(path: Path, gitignore: Bool = true, stat: Bool = true, hidden: Bool = false) -> Result[Stream[{accessed: Int, blocks_512: Int, executable: Bool, ext: Str, gid: Int, group_executable: Bool, kind: Str, mode: Int, modified: Int, name: Str, other_executable: Bool, owner_executable: Bool, path: Path, setgid: Bool, setuid: Bool, size: Int, sticky: Bool, uid: Int, world_writable: Bool}], Error]	fs,none
 module	module.fs	fs.world_writable(mode: Int) -> Bool	fs,none
 module	module.fs	fs.xattr_get(path: Path, name: Str, follow_symlinks: Bool = default) -> Result[Bytes, Error]	fs,none
 module	module.fs	fs.xattr_list(path: Path, follow_symlinks: Bool = default) -> Result[List[Str], Error]	fs,none
@@ -918,6 +920,7 @@ module-function	module.applet.hash_password	applet.hash_password(password: Str, 
 module-function	module.applet.login_session	applet.login_session(user: {gid: Int, home: Path, name: Str, shell: Str, uid: Int}, preserve_env: Bool, host: Str) -> Result[Int, Error]	process
 module-function	module.applet.su_session	applet.su_session(user: {gid: Int, home: Path, name: Str, shell: Str, uid: Int}, login: Bool, preserve_env: Bool, shell: Path?, command: Str, extra_args: List[Str]) -> Result[Int, Error]	process
 module-function	module.applet.sulogin_session	applet.sulogin_session(user: {gid: Int, home: Path, name: Str, shell: Str, uid: Int}) -> Result[Int, Error]	process
+module-function	module.applet.test_host	applet.test_host() -> Bool	none
 module-function	module.applet.verify_password	applet.verify_password(password: Str, hash: Str) -> Bool	process
 module-function	module.archive.compress	archive.compress(source: Path, dest: Path, format: archive.Compression = default, level: Int? = default, collision: archive.Collision = default) -> Result[Unit, ArchiveError]	fs
 module-function	module.archive.create	archive.create(dest: Path, root: Path, entries: List[Path], format: archive.Format, compression: archive.Compression = default, level: Int? = default, collision: archive.Collision = default) -> Result[Unit, ArchiveError]	fs
@@ -999,9 +1002,9 @@ module-function	module.fs.cwd	fs.cwd() -> Result[Path, Error]	fs
 module-function	module.fs.data_ranges	fs.data_ranges(path: Path) -> Result[List[{length: Int, offset: Int}], Error]	fs
 module-function	module.fs.dev_major	fs.dev_major(dev: Int) -> Int	none
 module-function	module.fs.dev_minor	fs.dev_minor(dev: Int) -> Int	none
-module-function	module.fs.dirs	fs.dirs(path: Path, gitignore: Bool = default, stat: Bool = default, hidden: Bool = default) -> Result[Stream[{accessed: Int, blocks_512: Int, executable: Bool, ext: Str, gid: Int, group_executable: Bool, kind: Str, mode: Int, modified: Int, name: Str, other_executable: Bool, owner_executable: Bool, path: Path, setgid: Bool, setuid: Bool, size: Int, sticky: Bool, uid: Int, world_writable: Bool}], Error]	fs
+module-function	module.fs.dirs	fs.dirs(path: Path, gitignore: Bool = true, stat: Bool = true, hidden: Bool = false) -> Result[Stream[{accessed: Int, blocks_512: Int, executable: Bool, ext: Str, gid: Int, group_executable: Bool, kind: Str, mode: Int, modified: Int, name: Str, other_executable: Bool, owner_executable: Bool, path: Path, setgid: Bool, setuid: Bool, size: Int, sticky: Bool, uid: Int, world_writable: Bool}], Error]	fs
 module-function	module.fs.executable	fs.executable(mode: Int) -> Bool	none
-module-function	module.fs.files	fs.files(path: Path, gitignore: Bool = default, stat: Bool = default, exts: List[Str] = default, hidden: Bool = default) -> Result[Stream[{accessed: Int, blocks_512: Int, executable: Bool, ext: Str, gid: Int, group_executable: Bool, kind: Str, mode: Int, modified: Int, name: Str, other_executable: Bool, owner_executable: Bool, path: Path, setgid: Bool, setuid: Bool, size: Int, sticky: Bool, uid: Int, world_writable: Bool}], Error]	fs
+module-function	module.fs.files	fs.files(path: Path, gitignore: Bool = true, stat: Bool = true, exts: List[Str] = [], hidden: Bool = false) -> Result[Stream[{accessed: Int, blocks_512: Int, executable: Bool, ext: Str, gid: Int, group_executable: Bool, kind: Str, mode: Int, modified: Int, name: Str, other_executable: Bool, owner_executable: Bool, path: Path, setgid: Bool, setuid: Bool, size: Int, sticky: Bool, uid: Int, world_writable: Bool}], Error]	fs
 module-function	module.fs.filesystem_stats	fs.filesystem_stats(path: Path) -> Result[{available_1k: Int, blocks_1k: Int, capacity_percent: Int, used_1k: Int}, Error]	fs
 module-function	module.fs.fsync	fs.fsync(path: Path) -> Result[Unit, Error]	fs
 module-function	module.fs.gitroot	fs.gitroot() -> Result[Path, Error]	fs
@@ -1043,7 +1046,7 @@ module-function	module.fs.tempfile	fs.tempfile() -> Result[{path: Path, root: Fs
 module-function	module.fs.umask	fs.umask() -> Result[Int, Error]	fs
 module-function	module.fs.unlock	fs.unlock(lock: FsLock) -> Result[Unit, Error]	fs
 module-function	module.fs.user_root	fs.user_root(kind: Str) -> Result[FsRoot, Error]	fs
-module-function	module.fs.walk	fs.walk(path: Path, gitignore: Bool = default, stat: Bool = default, hidden: Bool = default) -> Result[Stream[{accessed: Int, blocks_512: Int, executable: Bool, ext: Str, gid: Int, group_executable: Bool, kind: Str, mode: Int, modified: Int, name: Str, other_executable: Bool, owner_executable: Bool, path: Path, setgid: Bool, setuid: Bool, size: Int, sticky: Bool, uid: Int, world_writable: Bool}], Error]	fs
+module-function	module.fs.walk	fs.walk(path: Path, gitignore: Bool = true, stat: Bool = true, hidden: Bool = false) -> Result[Stream[{accessed: Int, blocks_512: Int, executable: Bool, ext: Str, gid: Int, group_executable: Bool, kind: Str, mode: Int, modified: Int, name: Str, other_executable: Bool, owner_executable: Bool, path: Path, setgid: Bool, setuid: Bool, size: Int, sticky: Bool, uid: Int, world_writable: Bool}], Error]	fs
 module-function	module.fs.world_writable	fs.world_writable(mode: Int) -> Bool	none
 module-function	module.fs.xattr_get	fs.xattr_get(path: Path, name: Str, follow_symlinks: Bool = default) -> Result[Bytes, Error]	fs
 module-function	module.fs.xattr_list	fs.xattr_list(path: Path, follow_symlinks: Bool = default) -> Result[List[Str], Error]	fs

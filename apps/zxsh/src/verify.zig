@@ -189,7 +189,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
     const needs_span = switch (inst.op) {
         .test_temp, .test_script_io => true,
         .require_uint_record => true,
-        .add, .sub, .mul, .div, .rem, .neg, .inc, .call, .run, .assert, .type_error, .require_uint, .require_uint_schema, .require_uint_list, .exit, .list_get, .load_global, .main_arity, .main_cast_str, .main_list_str, .list_get_try, .env_int, .list_index, .list_place_get, .list_set, .unwrap, .test_script, .path_interpolate, .path_read_text, .path_exists, .path_write, .path_mkdir => true,
+        .add, .sub, .mul, .div, .rem, .neg, .inc, .call, .run, .assert, .require_uint, .require_uint_schema, .require_uint_list, .exit, .list_get, .load_global, .main_arity, .main_cast_str, .main_list_str, .list_get_try, .env_int, .list_index, .list_place_get, .list_set, .unwrap, .test_script, .path_interpolate, .path_read_text, .path_exists, .path_write, .path_mkdir => true,
         else => false,
     };
     if (needs_span and inst.span == ir.none) return "a fallible instruction has no span";
@@ -411,7 +411,6 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
             };
             if (a.message != ir.none and !s.is(a.message, .str)) return "assertion message is not Str";
         },
-        .type_error => if (inst.b >= p.strings.len) return "type error message out of bounds",
         .exit => {
             if (pure) return "a pure function exits";
             if (!s.is(inst.a, .int)) return "exit status is not Int";
@@ -617,7 +616,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
             buffer[0] = inst.b;
             break :blk buffer[0..1];
         },
-        .const_int, .const_float, .const_unsigned, .const_unit, .const_str, .const_bool, .load_global, .jump, .type_error, .const_null, .cli_value, .cli_present, .resource_leave => &.{},
+        .const_int, .const_float, .const_unsigned, .const_unit, .const_str, .const_bool, .load_global, .jump, .const_null, .cli_value, .cli_present, .resource_leave => &.{},
         .resource_enter => blk: {
             buffer[0] = inst.a;
             break :blk buffer[0..1];
@@ -797,7 +796,7 @@ fn initialization(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function) error{O
                 successors[1] = inst.c;
                 count = 2;
             },
-            .ret, .exit, .halt, .assert, .type_error, .test_stop => {},
+            .ret, .exit, .halt, .assert, .test_stop => {},
             else => {
                 successors[0] = at + 1;
                 count = 1;

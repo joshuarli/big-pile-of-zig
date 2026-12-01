@@ -143,7 +143,6 @@ pub const Op = enum(u8) {
     assert,
     /// b = message string index. Always fails with a runtime `type-error`;
     /// XSH reports these operand combinations when the statement runs.
-    type_error,
     /// a = status (Int)
     exit,
     /// a = status (Int), or `none` for status 0; ends the entry function
@@ -274,7 +273,7 @@ pub const Program = struct {
 
 pub fn isTerminator(op: Op) bool {
     return switch (op) {
-        .jump, .ret, .exit, .halt, .assert, .type_error, .test_stop => true,
+        .jump, .ret, .exit, .halt, .assert, .test_stop => true,
         else => false,
     };
 }

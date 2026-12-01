@@ -2,13 +2,13 @@
   "command": "xsht test --events-jsonl EVENTS (verification profile, from the repository root)",
   "counts": {
     "cancelled": 0,
-    "failed": 7,
+    "failed": 9,
     "not_executed": 0,
-    "passed": 14359,
+    "passed": 14387,
     "skipped": 1321,
     "timed_out": 0
   },
   "host": "macOS 27.2 arm64",
-  "revision": "4f9f956912af3c1b9d6b2a5851a6aae4d88196a2",
-  "selected": 15687
+  "revision": "3b22d0a44423248a379129e6dd55a6f8dd705cf5",
+  "selected": 15717
 }

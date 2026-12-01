@@ -247,7 +247,6 @@ const Failure = union(enum) {
     uint_list: struct { span: u32 },
     uint_record: struct { span: u32, message: u32 },
     exit_status: struct { code: []const u8, span: u32 },
-    type_error: struct { message: u32, span: u32 },
     test_argument: struct { kind: []const u8, message: []const u8, span: u32 },
     nul_path: struct { span: u32 },
     assertion: struct { info: u32, span: u32 },
@@ -1269,7 +1268,6 @@ const Machine = struct {
                 },
                 .run => try self.runCommand(s, inst),
                 .assert => return self.fail(.{ .assertion = .{ .info = inst.b, .span = inst.span } }),
-                .type_error => return self.fail(.{ .type_error = .{ .message = inst.b, .span = inst.span } }),
                 .exit => return self.exitStatus(s[inst.a].int, "runtime.error", inst.span),
                 .halt => {
                     if (inst.a == ir.none) return 0;
@@ -1784,12 +1782,6 @@ const Machine = struct {
                 try diag.render(w, source, .{ .code = e.code, .message = message, .span = self.p.spans[e.span], .label = "" });
                 try w.print("err: exit-status: {s}\n", .{message});
                 span = e.span;
-            },
-            .type_error => |t| {
-                const message = self.p.strings[t.message];
-                try diag.render(w, source, .{ .code = "runtime.error", .message = message, .span = self.p.spans[t.span], .label = "" });
-                try w.print("err: type-error: {s}\n", .{message});
-                span = t.span;
             },
             .test_argument => |t| {
                 try diag.render(w, source, .{ .code = "runtime.error", .message = t.message, .span = self.p.spans[t.span], .label = "" });

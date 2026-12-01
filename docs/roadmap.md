@@ -2,9 +2,13 @@
 
 ## Status
 
-paused 2026-11-30 in the zxsh campaign, milestone Z2. Resume prompt: "resume the roadmap"; first command `todo list --json`, then follow [Working the campaign](#working-the-campaign).
+Z2 was rebaselined on 2026-12-01. Start with `todo list --json`, then follow
+[Working the campaign](#working-the-campaign).
 
-- Last accepted revision: the `docs(roadmap): pause` commit on `main`, on top of `5f250a1d` (pin moved to XSH `4f9f9569`). Green there: `./zig build check`, `lint`, `(cd apps/zxsh && ../../zig build test)`, `gate-z0`, `zxsh-parity` (166 native ids, 0 lost/spurious/differ; 608/608 paired cases; sweep 0 divergent).
+- Last accepted baseline: the move to XSH `3b22d0a44` on `main`.
+  `check`, `lint`, zxsh unit tests, `gate-z0` and `zxsh-parity` pass.
+  The native ratchet has 168 matching ids and no losses. All 608 paired
+  cases match and the sweep has no divergences.
 - Parked branches: none. No lane, worktree or worker is running.
 - Next slice: by the closing-set rule, `tests/xsh/default-parameters.xsh` (one gap, `range`, 24 tests), owned by BPOZ-126; skip `callable-aliases.xsh`, which waits on BPOZ-147.
 - Open slice tickets: BPOZ-144, BPOZ-148 and BPOZ-150 landed progress; each consumer is blocked only by labels other tickets own. BPOZ-147 (P2) holds the module-loading design and slices S0-S1.
@@ -35,7 +39,7 @@ Two XSH pins, moved only by the owner:
 | Pin | Revision | Governs |
 | --- | --- | --- |
 | Foundation oracle | `88c37ad65c5261e6b0ca11ace62347496119a425` | Provenance of the existing `tests/xsh-contract` cases and the M0–M4 library contracts |
-| `zxsh` compatibility target | `4f9f956912af3c1b9d6b2a5851a6aae4d88196a2` | The Rust implementation, standard library, commands and tests being ported |
+| `zxsh` compatibility target | `3b22d0a44423248a379129e6dd55a6f8dd705cf5` | The Rust implementation, standard library, commands and tests being ported |
 
 The target is XSH `95e01dd7`, 108 commits past the foundation oracle with a
 SQLite module, plus 11 commits that made its own suite pass on macOS (Z0, at
@@ -49,6 +53,12 @@ to #24) and accepts optional-union cells that `abfcce22` refused with
 `compact.indexed-build`. Its own suite fails 7 tests on macOS, all in
 `tests/xsh/system-report-collect.xsh` (outside the Z2 closing set); the
 reference record keeps them as failed.
+On 2026-12-01 the owner moved the target to `3b22d0a44`, 51 commits past
+`4f9f9569`. Rust now accepts top-level string compound assignment and
+stored non-null field proofs across top-level statements. It also corrects
+the contract defaults behind the seven previous macOS failures. The current
+reference run records nine failures in `dev/tests/test-gates.xsh` outside
+the Z2 closing set.
 `apps/zxsh/compat/` holds the pin, the inventory of the target and the macOS
 reference record.
 
