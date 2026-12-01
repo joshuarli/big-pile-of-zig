@@ -1400,7 +1400,7 @@ const Checker = struct {
             .record => |fields| for (fields) |f| {
                 if (self.callsProc(f.value)) break true;
             } else false,
-            .record_spread => |entries| for (entries) |entry| {
+            .record_spread, .record_update => |entries| for (entries) |entry| {
                 if (self.callsProc(entry.expression())) break true;
             } else false,
             .map => |entries| for (entries) |entry| {
@@ -2640,7 +2640,7 @@ const Checker = struct {
                 return if (try self.foldConstant(b.op, lhs, rhs)) |v| .{ .value = v } else invalid;
             },
             .fstring, .fpath, .if_expr, .block, .collect, .method, .@"try", .index, .spread => return outside,
-            .list, .record, .record_spread, .map, .field, .is_type, .bytes, .variant => return .{ .failed = .{
+            .list, .record, .record_spread, .record_update, .map, .field, .is_type, .bytes, .variant => return .{ .failed = .{
                 .span = e.span,
                 .message = "this constant form is not supported by zxsh yet",
                 .code = "zxsh.unsupported",
@@ -3064,6 +3064,7 @@ const Checker = struct {
             .@"try" => |inner| return self.tryType(e, inner),
             .record => |fields| return self.recordType(fields, self.literalContext(e)),
             .record_spread => |entries| return self.recordSpreadType(entries),
+            .record_update => |entries| return self.recordUpdateType(e.span, entries),
             .map => |entries| {
                 const expected = self.list_expected;
                 self.list_expected = null;
@@ -3227,7 +3228,7 @@ const Checker = struct {
             .record => |fields| for (fields) |field| {
                 if (self.missingCollectionContract(field.value)) break true;
             } else false,
-            .record_spread => |entries| for (entries) |entry| {
+            .record_spread, .record_update => |entries| for (entries) |entry| {
                 if (self.missingCollectionContract(entry.expression())) break true;
             } else false,
             .list => |items| if (list_annotated) false else if (items.len == 0) infer_empty else for (items) |item| {
@@ -3342,6 +3343,103 @@ const Checker = struct {
         }
         if (poisoned) return .poison;
         return (try self.facts.table.record(self.arena, typed)).?;
+    }
+
+    fn recordUpdateType(self: *Checker, span: Span, entries: []const ast.RecordEntry) error{OutOfMemory}!Type {
+        const base = if (entries[0] == .spread) blk: {
+            const value = try self.checkExpr(entries[0].spread.value);
+            if (value == .poison) return .poison;
+            if (self.facts.table.isOpen(value)) {
+                try self.unsupported(span, "a record update of an inferred record type");
+                return .poison;
+            }
+            break :blk value;
+        } else blk: {
+            const message = "nested record updates require one leading record spread";
+            try self.err("check.record-update-base", message, span, message);
+            break :blk .poison;
+        };
+        if (base == .any) {
+            const message = "unchecked Any used as a record update base must be validated; validate with `.require(Type)` or use a checked type pattern";
+            try self.err("check.dynamic-boundary", message, span, message);
+        } else if (!self.facts.table.view().isRecord(base) or self.facts.table.desc(base).record.len == 0) {
+            const message = "nested record updates require a statically known record shape";
+            try self.err("check.record-update-shape", message, span, message);
+        }
+        for (entries, 0..) |entry, index| switch (entry) {
+            .spread => |spread| {
+                if (index == 0) continue;
+                const message = "nested record updates permit only the leading spread";
+                try self.err("check.record-update-base", message, spread.span, message);
+                _ = try self.checkExpr(spread.value);
+            },
+            .field => |field| {
+                for (entries[0..index]) |previous| {
+                    if (previous != .field or !recordUpdatePathsOverlap(previous.field, field)) continue;
+                    const message = "record update targets must be disjoint";
+                    try self.err("check.record-update-overlap", message, field.span, message);
+                    break;
+                }
+                var selected = self.recordUpdateField(base, field.name);
+                for (field.path_tail) |name| selected = self.recordUpdateField(selected, name);
+                if (selected == .poison) {
+                    const message = "every update target must select an existing field through known records";
+                    try self.err("check.record-update-field", message, field.span, message);
+                }
+                const value = unparen(field.value);
+                if (value.kind == .list or value.kind == .map or value.kind == .collect) self.list_expected = selected;
+                if (value.kind == .variant) self.variant_expected = selected;
+                if (field.value.kind == .record and self.facts.table.view().isRecord(selected)) {
+                    try self.checkArgAs(field.value, selected);
+                    continue;
+                }
+                const actual = self.pathLiteralAs(value, try self.checkExpr(field.value), selected);
+                if (updateNeedsValidation(self.facts.table.view(), actual, selected)) {
+                    const message = "record update replacements require a checked field type";
+                    try self.err("check.record-update-value", message, field.span, message);
+                } else try self.mismatch(field.span, selected, actual);
+            },
+        };
+        return base;
+    }
+
+    fn updateNeedsValidation(view: types.View, actual: Type, expected: Type) bool {
+        if (actual == expected or actual == .poison or expected == .poison or expected == .any) return false;
+        if (actual == .any) return true;
+        const source = view.desc(actual);
+        return switch (view.desc(expected)) {
+            .optional => |item| updateNeedsValidation(view, view.present(actual), item),
+            .list => |item| source == .list and updateNeedsValidation(view, source.list, item),
+            .result => |item| source == .result and updateNeedsValidation(view, source.result, item),
+            .map => |map| source == .map and (updateNeedsValidation(view, source.map.key, map.key) or
+                updateNeedsValidation(view, source.map.value, map.value)),
+            .record => |fields| blk: {
+                if (source != .record) break :blk false;
+                if (source.record.len == 0) break :blk fields.len != 0;
+                for (fields) |field| {
+                    const i = view.field(actual, field.name) orelse continue;
+                    if (updateNeedsValidation(view, source.record[i].ty, field.ty)) break :blk true;
+                }
+                break :blk false;
+            },
+            else => false,
+        };
+    }
+
+    fn recordUpdateField(self: *Checker, parent: Type, name: []const u8) Type {
+        const view = self.facts.table.view();
+        if (!view.isRecord(parent)) return .poison;
+        const index = view.field(parent, name) orelse return .poison;
+        return view.desc(parent).record[index].ty;
+    }
+
+    fn recordUpdatePathsOverlap(a: ast.RecordField, b: ast.RecordField) bool {
+        if (!std.mem.eql(u8, a.name, b.name)) return false;
+        const shared = @min(a.path_tail.len, b.path_tail.len);
+        for (a.path_tail[0..shared], b.path_tail[0..shared]) |left, right| {
+            if (!std.mem.eql(u8, left, right)) return false;
+        }
+        return true;
     }
 
     fn expectCollectType(self: *Checker, expression: *const ast.Expr, expected: Type) void {

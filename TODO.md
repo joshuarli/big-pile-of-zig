@@ -223,8 +223,8 @@ Next: 155
 
 - **Area:** XSH campaign Z2
 - **Where:** apps/zxsh/src/ast.zig, parser.zig, check.zig, lower.zig; XSH docs/SPEC.md loop bindings
-- **Problem:** The unchanged tests/xsh/record-update.xsh is refused at a record for binding, hiding eight native test outcomes.
-- **Recommendation:** The loop binding now works and matches paired XSH cases. Keep the unchanged consumer open until all eight native tests match. Its nested scripts still need BPOZ-107 record update expressions, BPOZ-110 error declarations and match, and BPOZ-113 defer.
+- **Problem:** Five of eight unchanged tests/xsh/record-update.xsh cases match. The remaining three exercise quoted fields, erased Record and Map types, or error declarations, match and defer.
+- **Recommendation:** Keep the eight-test consumer open while BPOZ-107, BPOZ-110 and BPOZ-113 supply its remaining constructs. Record loop destructuring, ordered spreads and disjoint dotted updates now run through the paired runner.
 - **Fix with:** reference-parity
 - **Effort:** S
 

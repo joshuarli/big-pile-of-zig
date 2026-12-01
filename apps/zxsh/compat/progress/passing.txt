@@ -71,6 +71,7 @@ tests/xsh/operand-order-collections.xsh::test_expr_list_build_evaluates_spliced_
 tests/xsh/operand-order-collections.xsh::test_expr_list_evaluates_elements_in_source_order_once
 tests/xsh/operand-order-collections.xsh::test_expr_path_fmt_string_evaluates_parts_left_to_right_once
 tests/xsh/operand-order-collections.xsh::test_expr_record_evaluates_fields_in_source_order_once
+tests/xsh/operand-order-collections.xsh::test_expr_record_update_evaluates_base_then_updates_in_source_order
 tests/xsh/operand-order-collections.xsh::test_expr_require_evaluates_value_once
 tests/xsh/operand-order-collections.xsh::test_expr_str_byte_at_evaluates_receiver_then_index_once
 tests/xsh/operand-order-collections.xsh::test_expr_str_byte_len_evaluates_receiver_once
@@ -96,7 +97,11 @@ tests/xsh/rank1-inference.xsh::rank1_generic_rest_items_reject_wrong_element_typ
 tests/xsh/rank1-inference.xsh::rank1_named_required_calls_preserve_source_argument_order
 tests/xsh/rank1-inference.xsh::rank1_nested_nominal_schemas_preserve_generic_parameters_and_returns
 tests/xsh/rank1-inference.xsh::rank1_quantified_bodies_accept_immutable_prefixes_and_explicit_returns
+tests/xsh/record-update.xsh::test_record_update_disjoint_paths_match_nested_spreads
+tests/xsh/record-update.xsh::test_record_update_evaluates_snapshot_and_rhs_in_source_order
 tests/xsh/record-update.xsh::test_record_update_nested_spread_before_witness
+tests/xsh/record-update.xsh::test_record_update_preserves_nested_schema_and_context
+tests/xsh/record-update.xsh::test_record_update_rejects_bases_targets_and_replacements
 tests/xsh/signature-cli-metadata.xsh::metadata_invalid_path_defaults_are_check_errors
 tests/xsh/statement-route-oracles.xsh::test_stmt_assert
 tests/xsh/statement-route-oracles.xsh::test_stmt_assign_bool

@@ -1717,6 +1717,7 @@ const Parser = struct {
         }
         var fields: std.ArrayList(ast.RecordField) = .empty;
         var spread_entries: ?std.ArrayList(ast.RecordEntry) = null;
+        var dotted = false;
         while (self.tok.tag != .rbrace) {
             if (self.tok.tag == .dotdot) {
                 const start = self.tok.span;
@@ -1730,6 +1731,7 @@ const Parser = struct {
                 try spread_entries.?.append(self.arena, .{ .spread = .{ .value = value, .span = start.join(value.span) } });
             } else {
                 const field = try self.parseRecordField();
+                dotted = dotted or field.path_tail.len != 0;
                 if (spread_entries) |*entries| {
                     try entries.append(self.arena, .{ .field = field });
                 } else {
@@ -1749,6 +1751,14 @@ const Parser = struct {
         // The newline after the `}` ends the statement.
         self.bracket_depth = saved_depth;
         self.advance();
+        if (dotted) {
+            var entries = spread_entries orelse blk: {
+                var named: std.ArrayList(ast.RecordEntry) = .empty;
+                for (fields.items) |field| try named.append(self.arena, .{ .field = field });
+                break :blk named;
+            };
+            return self.newExpr(open.join(close), .{ .record_update = try entries.toOwnedSlice(self.arena) });
+        }
         if (spread_entries) |*entries| {
             return self.newExpr(open.join(close), .{ .record_spread = try entries.toOwnedSlice(self.arena) });
         }
@@ -1759,15 +1769,21 @@ const Parser = struct {
         if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this record or map literal");
         const name_span = self.tok.span;
         self.advance();
+        var path_tail: std.ArrayList([]const u8) = .empty;
+        while (self.tok.tag == .dot) {
+            self.advance();
+            const field = try self.expect(.ident, "a field name");
+            try path_tail.append(self.arena, self.text(field.span));
+        }
         const value = if (self.tok.tag == .colon) blk: {
             self.advance();
             self.skipNewlines();
             break :blk try self.parseExpr();
-        } else if (self.tok.tag == .comma or self.tok.tag == .rbrace) blk: {
+        } else if (path_tail.items.len == 0 and (self.tok.tag == .comma or self.tok.tag == .rbrace)) blk: {
             if (eqlAny(self.text(name_span), &.{ "true", "false", "null" })) return self.unsupported(name_span, "set literals");
             break :blk try self.newExpr(name_span, .{ .name = self.text(name_span) });
         } else return self.unsupported(name_span, "this record or map literal");
-        return .{ .name = self.text(name_span), .name_span = name_span, .value = value, .span = name_span.join(value.span) };
+        return .{ .name = self.text(name_span), .path_tail = try path_tail.toOwnedSlice(self.arena), .name_span = name_span, .value = value, .span = name_span.join(value.span) };
     }
 
     fn parseList(self: *Parser) Error!*ast.Expr {

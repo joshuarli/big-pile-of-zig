@@ -4,9 +4,10 @@
 
 The zxsh campaign is working Z2 against XSH `3b22d0a44`.
 
-- BPOZ-153 supports record destructuring in list loops. Its unchanged
-  `record-update.xsh` consumer checks and exposes four nested gaps under
-  BPOZ-107, BPOZ-110 and BPOZ-113.
+- Five of the eight unchanged `record-update.xsh` tests pass. Record spreads
+  and disjoint dotted updates preserve aliases and evaluate replacements in
+  source order. The remaining scripts need quoted fields, record and map
+  types, error declarations, match, and defer.
 - BPOZ-154 supports empty-list inference from sibling collection items.
   The unchanged `signature-cli-metadata.xsh` checks and one test matches
   after validating Path defaults. The other seven need CLI metadata or
