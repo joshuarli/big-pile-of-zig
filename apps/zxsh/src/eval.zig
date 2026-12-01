@@ -1182,7 +1182,7 @@ const Machine = struct {
                 },
                 .exit => |exit| {
                     const primary = for (self.unwinds.items) |old| {
-                        if (old.failure != null or old.mode == .fatal or old.mode == .convert or old.mode == .action_failure or (old.mode == .returned and old.mode.returned == .result_fail)) break true;
+                        if (old.failure != null or old.mode == .exit or old.mode == .fatal or old.mode == .convert or old.mode == .action_failure or (old.mode == .returned and old.mode.returned == .result_fail)) break true;
                     } else false;
                     if (primary and self.activeAction() != null) {
                         const message = try std.fmt.allocPrint(self.arena, "script aborted with status {d}", .{exit.status});
