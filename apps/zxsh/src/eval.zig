@@ -22,6 +22,18 @@ const Source = @import("source.zig").Source;
 
 /// Open calls allowed beyond the script itself, as in XSH.
 pub const max_call_depth = 100_000;
+
+fn epochMillis(nanos: i96) i64 {
+    const millis = @divTrunc(nanos, std.time.ns_per_ms);
+    return @intCast(std.math.clamp(millis, -@as(i96, std.math.maxInt(i64)), std.math.maxInt(i64)));
+}
+
+test "epoch milliseconds truncate and saturate" {
+    try std.testing.expectEqual(@as(i64, 1), epochMillis(1_999_999));
+    try std.testing.expectEqual(@as(i64, -1), epochMillis(-1_999_999));
+    try std.testing.expectEqual(std.math.maxInt(i64), epochMillis(std.math.maxInt(i96)));
+    try std.testing.expectEqual(-std.math.maxInt(i64), epochMillis(std.math.minInt(i96)));
+}
 /// How many innermost callers a stack-overflow report names.
 const overflow_path_calls = 5;
 
@@ -1521,6 +1533,13 @@ const Machine = struct {
                     };
                     self.store(&s[inst.a], try self.ownStr(bytes));
                 },
+                .str_lower => {
+                    const bytes = unicode_text.xsh.lower(self.heap, s[inst.b].str.bytes, .{}) catch |err| switch (err) {
+                        error.OutOfMemory => return error.OutOfMemory,
+                        else => unreachable,
+                    };
+                    self.store(&s[inst.a], try self.ownStr(bytes));
+                },
                 .path_interpolate => {
                     var bytes: std.ArrayList(u8) = .empty;
                     defer bytes.deinit(self.heap);
@@ -2058,6 +2077,7 @@ const Machine = struct {
                     try self.extend(&self.globals[inst.a], other, other.items.items.len);
                 },
                 .env_int => s[inst.a] = .{ .int = try self.envInt(s[inst.b].str.bytes, s[inst.c].int, inst.span) },
+                .time_now => s[inst.a] = .{ .int = epochMillis(std.Io.Timestamp.now(self.host.io, .real).toNanoseconds()) },
                 .main_arity => {
                     const count = s[inst.a].list.items.items.len;
                     if (inst.c & ir.main_call_arity != 0) {

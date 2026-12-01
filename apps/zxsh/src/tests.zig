@@ -149,6 +149,23 @@ test "a lowered program verifies" {
     try testing.expectEqual(verify.Result.ok, try verify.verify(arena, p));
 }
 
+test "the verifier checks clock result and purity" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const p = try prepared(arena, "proc clock() [time] -> Int { let s = \"text\"; time.now() }\nprint ${clock()}\n");
+    {
+        var m = try Mutable.init(arena, p);
+        m.code[m.find(1, .time_now)].a = m.code[m.find(1, .const_str)].a;
+        try expectRejected(arena, m.program(), "bad time_now");
+    }
+    {
+        var m = try Mutable.init(arena, p);
+        m.functions[1].kind = .pure;
+        try expectRejected(arena, m.program(), "a pure function reads the clock");
+    }
+}
+
 test "the verifier rejects a non-string record membership key" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -281,6 +298,16 @@ test "the verifier checks split operands and their initialization" {
         m.extra[m.code[split].c + 1] = later;
         try expectRejected(arena, m.program(), "read before it is written");
     }
+}
+
+test "the verifier rejects lowercase on a non-string slot" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "let result = \"ABC\".lower()\nlet number = 1\n");
+    var m = try Mutable.init(arena, p);
+    m.code[m.find(0, .str_lower)].b = m.code[m.find(0, .const_int)].a;
+    try expectRejected(arena, m.program(), "bad string lowercase");
 }
 
 test "the verifier rejects a float constant with an invalid pool index or destination" {
@@ -1857,6 +1884,7 @@ test "every allocation failure during a run leaves nothing allocated" {
         \\assert "straße ﬃ".upper() == "STRASSE FFI"
         \\assert "a,,b".split(",") == ["a", "", "b"]
         \\assert "aé🙂".split("", 1) == ["a", "é🙂"]
+        \\assert "ΟΣ İ".lower() == "ος i̇"
         \\assert names.join("|") == "item 0|item 1|item 2|item 3"
         \\let alias = names
         \\names += alias
