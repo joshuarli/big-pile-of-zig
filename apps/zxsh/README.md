@@ -133,8 +133,9 @@ and 8,192 items) and nothing is live at the end.
   and `T?`. The checker interns closed types in the indexed program and
   keeps open inference types separately. Types may nest up to 256 levels;
   deeper types are refused before lowering. The verifier checks the closed table.
-- Lists: literals (an empty one takes its type from a declaration or from
-  a neighbouring list), `+`, `+=`, `==`, `xs[i]` with negative indexes from
+- Lists: literals (an empty one takes its type from a declaration or a
+  sibling list item, including through nested lists and record fields),
+  `+`, `+=`, `==`, `xs[i]` with negative indexes from
   the end, `for`, `.len()` and `.get(index)?`. Lists are values: changing
   one never changes an alias of it.
 - Records: anonymous `{name: value, ...}` literals, field access (also

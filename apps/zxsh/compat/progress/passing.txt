@@ -96,6 +96,7 @@ tests/xsh/rank1-inference.xsh::rank1_generic_rest_items_reject_wrong_element_typ
 tests/xsh/rank1-inference.xsh::rank1_named_required_calls_preserve_source_argument_order
 tests/xsh/rank1-inference.xsh::rank1_nested_nominal_schemas_preserve_generic_parameters_and_returns
 tests/xsh/rank1-inference.xsh::rank1_quantified_bodies_accept_immutable_prefixes_and_explicit_returns
+tests/xsh/signature-cli-metadata.xsh::metadata_invalid_path_defaults_are_check_errors
 tests/xsh/statement-route-oracles.xsh::test_stmt_assert
 tests/xsh/statement-route-oracles.xsh::test_stmt_assign_bool
 tests/xsh/statement-route-oracles.xsh::test_stmt_assign_field

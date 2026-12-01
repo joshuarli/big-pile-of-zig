@@ -813,7 +813,7 @@ tests/xsh/llvm-lines-repeat-offenders.xsh	5	ERR check.unresolved-name	`fs.cwd`	`
 tests/xsh/local-inference.xsh	19	test: ERR check.redundant-parens	test: ERR check.result-fallback	test: ERR check.type-mismatch	test: `?` on this expression	test: `else if` in an expression	test: `export enum`	test: `if let`	test: `map.empty`	test: `set.empty`	test: `stream`	test: `when`	test: `when` clauses	test: a binding whose only value is `null`	test: an empty list without a declared type	test: assignment whose target type could not be checked	test: the `|>` operator	test: this command argument	test: this compound assignment	test: this type
 tests/xsh/lowered-scanners.xsh	0
 tests/xsh/lowering-coverage.xsh	2	`test.expect` with Path arguments	this method
-tests/xsh/main-callable-path.xsh	2	`test.expect` with Path arguments	an empty list without a declared type
+tests/xsh/main-callable-path.xsh	1	`test.expect` with Path arguments
 tests/xsh/match-else.xsh	3	`match`	`run`	an enum variant with a payload
 tests/xsh/match-exhaustive.xsh	5	`error` declarations	`match`	a target-typed variant with a payload	an enum variant with a payload	an enum with a backing type
 tests/xsh/mistakes.xsh	2	`run`	comprehensions
@@ -888,7 +888,7 @@ tests/xsh/scalar-iteration.xsh	6	`error` declarations	`if let`	`try`	a target-ty
 tests/xsh/schema-validation-boundaries.xsh	4	`match`	a generic schema argument	the `|>` operator	this `is` pattern
 tests/xsh/set.xsh	7	`run`	`run` forms	a generic schema argument	comprehensions	set operators	the `|>` operator	this `is` pattern
 tests/xsh/signal-hooks.xsh	4	`defer`	`if let`	`spawn`	comprehensions
-tests/xsh/signature-cli-metadata.xsh	1	an empty list without a declared type
+tests/xsh/signature-cli-metadata.xsh	2	test: cli signature metadata	test: cli subcommands
 tests/xsh/signature-cli-subcommands.xsh	1	`run`
 tests/xsh/signature-cli.xsh	2	`cd` scopes	`run`
 tests/xsh/size-literals.xsh	2	`match`	`run`

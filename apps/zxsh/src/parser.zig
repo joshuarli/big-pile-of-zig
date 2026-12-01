@@ -76,6 +76,7 @@ const Parser = struct {
     lex: lexer.Lexer,
     tok: Token,
     next_id: u32 = 0,
+    parsing_cli_default: bool = false,
     place_assignments: std.ArrayList(Span) = .empty,
     /// Open parentheses inside the current expression; newlines inside them
     /// are insignificant.
@@ -527,6 +528,8 @@ const Parser = struct {
             var default: ?*ast.Expr = null;
             if (self.tok.tag == .eq) {
                 self.advance();
+                self.parsing_cli_default = std.mem.eql(u8, word, "cli");
+                defer self.parsing_cli_default = false;
                 default = try self.parseExpr();
             }
             if (ty == null and std.mem.eql(u8, self.text(name_span), "main") and (!std.mem.eql(u8, word, "cli") or default == null)) return self.unsupported(pspan, "an untyped entry parameter");
@@ -563,6 +566,9 @@ const Parser = struct {
         if (self.tok.tag == .arrow) {
             self.advance();
             ret = try self.parseType();
+        }
+        if (std.mem.eql(u8, word, "cli") and self.isIdent("with")) {
+            return self.unsupported(self.tok.span, "cli signature metadata");
         }
         const body = try self.parseBlock();
         const func = try self.arena.create(ast.Func);
@@ -1762,7 +1768,9 @@ const Parser = struct {
                     }
                     var buffer: std.ArrayList(u8) = .empty;
                     try self.decodeString(&buffer, .{ .start = t.span.start + 2, .end = t.span.end - 1 });
-                    if (!std.unicode.utf8ValidateSlice(buffer.items) or std.mem.indexOfScalar(u8, buffer.items, 0) != null) return self.unsupported(t.span, "this path literal");
+                    if (!std.unicode.utf8ValidateSlice(buffer.items) or
+                        (!self.parsing_cli_default and std.mem.indexOfScalar(u8, buffer.items, 0) != null))
+                        return self.unsupported(t.span, "this path literal");
                     return self.newExpr(t.span, .{ .path = try buffer.toOwnedSlice(self.arena) });
                 }
                 if (std.mem.startsWith(u8, literal, "\"\"\"") or std.mem.startsWith(u8, literal, "r\"")) {

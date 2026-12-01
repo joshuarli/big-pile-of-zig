@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 154
+Next: 155
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -228,6 +228,15 @@ Next: 154
 - **Fix with:** reference-parity
 - **Effort:** S
 
+### BPOZ-154 · P2 · Z2: infer empty lists from sibling collection items
+
+- **Area:** XSH campaign Z2
+- **Where:** apps/zxsh/src/check.zig; tests/xsh/signature-cli-metadata.xsh at XSH 3b22d0a44
+- **Problem:** The unchanged CLI metadata tests refuse an empty arguments list inside a record even though sibling records supply its element type.
+- **Recommendation:** The paired empty-list-siblings, empty-list-sibling-mismatch, empty-list-sibling-method and empty-list-sibling-loop-method cases match pinned XSH. The unchanged tests/xsh/signature-cli-metadata.xsh checks and its invalid Path default test matches. Keep the slice open until BPOZ-124 lands CLI signature metadata and subcommand routing for the other seven tests. Rust XSH rejects some inferred receivers of len() with compact.indexed-build at the pin and at upstream 721729986 (laputa-systems/xsh#30). Keep the paired rejection and the existing list-index success as controls.
+- **Fix with:** reference-parity
+- **Effort:** M
+
 ### BPOZ-15 · P3 · Archive-based consumer route with URL and hash is unverified
 
 - **Area:** Consumer exports
@@ -295,8 +304,8 @@ Next: 154
 
 - **Area:** XSH campaign Z2
 - **Where:** apps/zxsh/src/parser.zig (`cli subcommands` refusal); XSH docs/SPEC.md cli entries; tests/xsh/signature-cli-subcommands.xsh
-- **Problem:** `cli main(...)` single entries parse options, help and usage errors (BPOZ-116), but a `cli` block declaring subcommands is refused with the frontier label `cli subcommands`. No Z2 closing-set file carries that label at abfcce22.
-- **Recommendation:** Add cli subcommand declarations, dispatch, per-subcommand help and usage errors as the reference does. Accept with tests/xsh/signature-cli-subcommands.xsh's cli forms through authored paired cases, and when no closing-set file has the `cli subcommands` label.
+- **Problem:** The unchanged tests/xsh/signature-cli-metadata.xsh checks and its invalid Path default test matches. Its seven other tests reach the nested cli subcommands and cli signature metadata refusals. Single entries already parse basic options, help and usage errors (BPOZ-116).
+- **Recommendation:** Add cli subcommand declarations, dispatch, per-subcommand help and usage errors as the reference does. Accept with the existing tests/xsh/signature-cli-subcommands.xsh CLI forms through authored paired cases and no remaining cli subcommands label in the closing set. Support the signature metadata exercised by the unchanged tests/xsh/signature-cli-metadata.xsh.
 - **Fix with:** reference-parity
 - **Effort:** M
 

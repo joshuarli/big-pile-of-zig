@@ -2,25 +2,18 @@
 
 ## Status
 
-paused 2026-12-01 in the zxsh campaign, milestone Z2. Resume prompt:
-"resume the roadmap". First command `todo list --json`, then follow
-[Working the campaign](#working-the-campaign).
+The zxsh campaign is working Z2 against XSH `3b22d0a44`.
 
-- Last accepted revision `678ad36d` on local `main`, with XSH pinned at
-  `3b22d0a44`. Check, lint, zxsh unit tests, the isolated build, and
-  parity passed. All 621 paired cases matched, 172 native cases matched
-  with no losses, and the sweep found zero divergences.
-- BPOZ-153 landed record destructuring in list loops. Its unchanged
+- BPOZ-153 supports record destructuring in list loops. Its unchanged
   `record-update.xsh` consumer checks and exposes four nested gaps under
-  BPOZ-107, BPOZ-110 and BPOZ-113. No branches are parked.
-- Next slice: empty-list inference from sibling records in
-  `tests/xsh/signature-cli-metadata.xsh` under BPOZ-107. Skip
-  `callable-aliases.xsh` while it waits on BPOZ-147.
-- Pinned XSH and upstream `8d33605cf` both report `compact.indexed-build`
-  for `let cases = [{arguments: []}, {arguments: ["repo"]}]` followed by
-  `for {arguments} in cases { print ${arguments.len()} }`. The verifier
-  reports a missing ground receiver contract for `len`. File the upstream
-  defect on resume and qualify the next slice against the pinned behavior.
+  BPOZ-107, BPOZ-110 and BPOZ-113.
+- BPOZ-154 supports empty-list inference from sibling collection items.
+  The unchanged `signature-cli-metadata.xsh` checks and one test matches
+  after validating Path defaults. The other seven need CLI metadata or
+  subcommand routing under BPOZ-124.
+  [XSH issue 30](https://github.com/laputa-systems/xsh/issues/30) records
+  the pinned verifier failure that the paired cases reproduce.
+- Continue with BPOZ-124. `callable-aliases.xsh` still needs BPOZ-147.
 
 This repository is the library foundation for `zxsh`, a Zig implementation of
 XSH (`laputa-systems/xsh`), and from Z0 on it also holds `zxsh` itself under
@@ -631,6 +624,8 @@ the plan.
 | BPOZ-151 direct integer range iteration | `tests/xsh/default-parameters.xsh` | BPOZ-126 | BPOZ-102 |
 | BPOZ-152 collect blocks and lexical yields | `tests/xsh/full-inference-metamorphic.xsh` | BPOZ-107 | BPOZ-102 |
 | BPOZ-153 record destructuring in list loops | `tests/xsh/record-update.xsh` | BPOZ-111 | BPOZ-129 |
+| BPOZ-154 empty lists inferred from sibling items | `tests/xsh/signature-cli-metadata.xsh` | BPOZ-107 | BPOZ-129 |
+| BPOZ-124 CLI subcommands and signature metadata | `tests/xsh/signature-cli-metadata.xsh`, then the subcommand probes | BPOZ-111 | BPOZ-116 |
 
 | Parent | After |
 | --- | --- |
@@ -660,7 +655,7 @@ it, or to BPOZ-126 when none does.
 | BPOZ-112 | a module type |
 | BPOZ-113 | `defer`, `errdefer` |
 | BPOZ-116 | this `p"` string literal, this `fp"` string literal |
-| BPOZ-124 | cli subcommands |
+| BPOZ-124 | cli subcommands, cli signature metadata |
 | BPOZ-125 | `stream`, `export stream`, `yield`, `@` after `yield` |
 | BPOZ-121 | this float literal, this `<suffix>` number literal, this `f"""` string literal, this `rx"` string literal, this `@` expression, this main argument spread |
 | BPOZ-122 | every `ERR parse.*` and `ERR check.*` label |

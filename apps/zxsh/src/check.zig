@@ -327,6 +327,9 @@ pub fn check(arena: std.mem.Allocator, source: Source, modules: []const Module, 
     @memset(c.facts.builtins, .none);
     c.solver = .{ .arena = arena, .table = &c.facts.table };
     try c.run(modules, order);
+    if (c.collection_method_without_contract and !c.producer_contracts_required and !diags.has()) {
+        try c.compactGroundFailure();
+    }
     return c.facts;
 }
 
@@ -337,6 +340,7 @@ const Binding = struct {
     mutable: bool,
     proofs: []Narrowing = &.{},
     exported: bool = false,
+    missing_collection_contract: bool = false,
 };
 
 const SchemaField = struct {
@@ -413,6 +417,12 @@ const Context = struct {
     collect: ?*CollectScope = null,
 };
 
+const LiteralInference = struct {
+    next: ?*const ast.Expr = null,
+    open: std.ArrayList(*const ast.Expr) = .empty,
+    empty: std.ArrayList(*const ast.Expr) = .empty,
+};
+
 const Checker = struct {
     solver: infer.Solver = undefined,
     depth_refused: bool = false,
@@ -444,6 +454,10 @@ const Checker = struct {
     const_steps: u32 = 0,
     /// The declared type an empty list literal about to be checked takes.
     list_expected: ?Type = null,
+    literal_inference: ?*LiteralInference = null,
+    missing_collection_contracts: std.AutoHashMapUnmanaged(u32, void) = .empty,
+    collection_method_without_contract: bool = false,
+    producer_contracts_required: bool = false,
     script_argv: ?[]const u8 = null,
     variant_expected: ?Type = null,
     /// Narrowing facts in force, innermost last: a binding read as a
@@ -1614,6 +1628,11 @@ const Checker = struct {
         for (func.params, info.params) |param, ty| {
             if (param.rest and (!self.isList(ty) or param.default != null)) try self.unsupported(param.span, "this rest parameter");
             if (param.default) |default| {
+                if (func.cli and self.invalidCliPathDefault(default, ty)) {
+                    const message = try self.diags.fmt("CLI default for `{s}` cannot be represented as {s}", .{ param.name, try self.typeName(ty) });
+                    try self.err("check.cli-entry", message, func.span, message);
+                    continue;
+                }
                 self.ctx.in_default = true;
                 defer self.ctx.in_default = false;
                 try self.checkUintArgAs(default, ty);
@@ -1873,7 +1892,7 @@ const Checker = struct {
                 if (l.fields) |fields| {
                     if (self.facts.table.isOpen(ty)) return self.unsupported(l.value.span, "destructuring an inferred type");
                     try self.checkBindingFields(fields, ty, stmt.span);
-                    try self.declareBindingFields(fields, l.mutable);
+                    try self.declareBindingFields(fields, l.mutable, self.missingCollectionContract(l.value));
                     return;
                 }
                 if (l.ty) |annotation| {
@@ -1893,13 +1912,12 @@ const Checker = struct {
                     if (!l.mutable and ty == .bool) try self.factsOf(l.value, true, &proofs);
                     const ref = try self.declare(name, ty, l.mutable, stmt.span);
                     try self.facts.bindings.put(self.arena, stmt, ref);
+                    const scope = &self.scopes.items[self.scopes.items.len - 1];
+                    const binding = &scope.items[scope.items.len - 1];
+                    binding.missing_collection_contract = l.ty == null and !l.mutable and self.missingCollectionContract(l.value);
+                    binding.exported = l.exported;
                     if (!l.mutable and ty == .bool) {
-                        const scope = &self.scopes.items[self.scopes.items.len - 1];
-                        scope.items[scope.items.len - 1].proofs = try proofs.toOwnedSlice(self.arena);
-                    }
-                    if (l.exported) {
-                        const scope = &self.scopes.items[self.scopes.items.len - 1];
-                        scope.items[scope.items.len - 1].exported = true;
+                        binding.proofs = try proofs.toOwnedSlice(self.arena);
                     }
                 }
             },
@@ -2012,11 +2030,14 @@ const Checker = struct {
             },
             .@"for" => |f| {
                 const item = try self.forItemType(stmt, f.iterable);
+                const missing_contract = self.missingCollectionContract(f.iterable);
                 try self.pushScope();
                 defer self.popScope();
                 switch (f.binding) {
                     .name => |name| {
                         const ref = try self.declare(name, item, false, stmt.span);
+                        const scope = &self.scopes.items[self.scopes.items.len - 1];
+                        scope.items[scope.items.len - 1].missing_collection_contract = missing_contract;
                         try self.facts.bindings.put(self.arena, stmt, ref);
                     },
                     .record => |fields| {
@@ -2024,7 +2045,7 @@ const Checker = struct {
                             try self.unsupported(f.iterable.span, "destructuring an inferred type");
                             try self.poisonBindingFields(fields);
                         } else try self.checkBindingFields(fields, item, stmt.span);
-                        try self.declareBindingFields(fields, false);
+                        try self.declareBindingFields(fields, false, missing_contract);
                     },
                 }
                 self.ctx.loops += 1;
@@ -2076,6 +2097,7 @@ const Checker = struct {
                 }
             },
             .assert => |a| {
+                self.producer_contracts_required = true;
                 if (self.ctx.kind == .pure and self.facts.table.desc(self.ctx.ret) != .result) {
                     return self.err("check.try-context", "`?` requires a Result-returning context", stmt.span, "`?` requires a Result-returning context");
                 }
@@ -2160,16 +2182,18 @@ const Checker = struct {
         }
     }
 
-    fn declareBindingFields(self: *Checker, fields: []const ast.BindingField, mutable: bool) error{OutOfMemory}!void {
+    fn declareBindingFields(self: *Checker, fields: []const ast.BindingField, mutable: bool, missing_contract: bool) error{OutOfMemory}!void {
         for (fields) |*field| {
             const fact = self.facts.binding_fields.getPtr(field) orelse continue;
             switch (field.target) {
                 .name => |name| if (name) |binding| {
                     const ty = fact.ty;
                     const ref = try self.declare(binding, ty, mutable, field.span);
+                    const scope = &self.scopes.items[self.scopes.items.len - 1];
+                    scope.items[scope.items.len - 1].missing_collection_contract = !mutable and missing_contract;
                     self.facts.binding_fields.getPtr(field).?.ref = ref;
                 },
-                .record => |nested| try self.declareBindingFields(nested, mutable),
+                .record => |nested| try self.declareBindingFields(nested, mutable, missing_contract),
             }
         }
     }
@@ -2203,6 +2227,7 @@ const Checker = struct {
     }
 
     fn condition(self: *Checker, cond: *const ast.Expr, code: []const u8) error{OutOfMemory}!void {
+        self.producer_contracts_required = true;
         const ty = try self.checkExpr(cond);
         if (self.facts.table.isOpen(ty)) {
             if (self.facts.table.desc(ty) != .variable) return self.unsupported(cond.span, "a boolean use of an inferred compound type");
@@ -2719,8 +2744,21 @@ const Checker = struct {
         return self.checkOperand(e);
     }
 
+    fn invalidCliPathDefault(self: *Checker, expression: *const ast.Expr, ty: Type) bool {
+        const value = unparen(expression);
+        if (ty == .path) return value.kind == .path and std.mem.indexOfScalar(u8, value.kind.path, 0) != null;
+        if (value.kind != .list or !self.isList(ty) or self.itemOf(ty) != .path) return false;
+        for (value.kind.list) |item| {
+            const element = unparen(item);
+            if (element.kind == .path and std.mem.indexOfScalar(u8, element.kind.path, 0) != null) return true;
+        }
+        return false;
+    }
+
     /// Checks an operand whose parentheses its operator already judged.
     fn checkOperand(self: *Checker, e: *const ast.Expr) error{OutOfMemory}!Type {
+        const inference = self.literalContext(e);
+        const list_annotated = e.kind == .list and inference == null and self.isList(self.list_expected orelse .poison);
         const raw = try self.exprType(e);
         if (try self.refuseDepth(e.span)) return .poison;
         if (self.solver.needsUnitData(raw, &.{}, &.{}, false)) {
@@ -2739,6 +2777,13 @@ const Checker = struct {
         if (try self.refuseDepth(e.span)) return .poison;
         if (self.facts.table.isOpen(ty)) std.debug.assert(self.facts.builtins[e.id] == .none);
         self.facts.types[e.id] = ty;
+        if (e.kind == .is_type or self.facts.builtins[e.id] == .result_ok) self.producer_contracts_required = true;
+        if (ty != .poison and self.lacksCollectionContract(e, inference != null, list_annotated)) {
+            try self.missing_collection_contracts.put(self.arena, e.id, {});
+        }
+        if (inference) |scope| {
+            if (self.facts.table.isOpen(ty)) try scope.open.append(self.arena, e);
+        }
         if (self.ctx.func) |index| try self.facts.funcs[index].expressions.append(self.arena, e.id);
         return ty;
     }
@@ -2775,7 +2820,13 @@ const Checker = struct {
             },
             .null => return .null,
             .string => return .str,
-            .path => return .path,
+            .path => |value| {
+                if (std.mem.indexOfScalar(u8, value, 0) != null) {
+                    try self.unsupported(e.span, "this path literal");
+                    return .poison;
+                }
+                return .path;
+            },
             .bytes => return .bytes,
             .boolean => return .bool,
             .fstring, .fpath => |parts| {
@@ -2837,6 +2888,7 @@ const Checker = struct {
                 }
                 self.facts.refs[e.id] = binding.ref;
                 try self.capture(binding.ref);
+                if (binding.missing_collection_contract) try self.missing_collection_contracts.put(self.arena, e.id, {});
                 switch (binding.ref) {
                     .constant => |index| {
                         const c = self.constants.items[index];
@@ -2852,7 +2904,7 @@ const Checker = struct {
                     else => return self.narrowed(binding),
                 }
             },
-            .paren => |inner| return self.checkExpr(inner),
+            .paren => |inner| return self.checkLiteralPart(inner, self.literalContext(e)),
             .unary => |u| {
                 try self.redundantParens(u.operand, .unary);
                 const ty = try self.checkOperand(u.operand);
@@ -2882,7 +2934,7 @@ const Checker = struct {
             },
             .method => |m| return self.methodType(e, m, false),
             .@"try" => |inner| return self.tryType(e, inner),
-            .record => |fields| return self.recordType(fields),
+            .record => |fields| return self.recordType(fields, self.literalContext(e)),
             .map => |entries| {
                 const expected = self.list_expected;
                 self.list_expected = null;
@@ -3022,11 +3074,48 @@ const Checker = struct {
         }
     }
 
-    fn recordType(self: *Checker, fields: []const ast.RecordField) error{OutOfMemory}!Type {
+    fn literalContext(self: *Checker, e: *const ast.Expr) ?*LiteralInference {
+        const scope = self.literal_inference orelse return null;
+        return if (scope.next == e) scope else null;
+    }
+
+    fn missingCollectionContract(self: *Checker, e: *const ast.Expr) bool {
+        return self.missing_collection_contracts.contains(e.id);
+    }
+
+    fn lacksCollectionContract(self: *Checker, e: *const ast.Expr, infer_empty: bool, list_annotated: bool) bool {
+        return switch (e.kind) {
+            .paren => |inner| self.missingCollectionContract(inner),
+            .field => |f| self.missingCollectionContract(f.target),
+            .index => |x| self.missingCollectionContract(x.target),
+            .binary => |b| b.op == .add and (self.missingCollectionContract(b.lhs) or self.missingCollectionContract(b.rhs)),
+            .record => |fields| for (fields) |field| {
+                if (self.missingCollectionContract(field.value)) break true;
+            } else false,
+            .list => |items| if (list_annotated) false else if (items.len == 0) infer_empty else for (items) |item| {
+                if (item.kind == .spread) {
+                    const operand = item.kind.spread;
+                    if (operand.kind == .list and operand.kind.list.len == 0) continue;
+                    if (self.missingCollectionContract(operand)) break true;
+                } else if (self.missingCollectionContract(item)) break true;
+            } else false,
+            else => false,
+        };
+    }
+
+    fn checkLiteralPart(self: *Checker, e: *const ast.Expr, context: ?*LiteralInference) error{OutOfMemory}!Type {
+        const scope = context orelse return self.checkExpr(e);
+        const previous = scope.next;
+        scope.next = e;
+        defer scope.next = previous;
+        return self.checkExpr(e);
+    }
+
+    fn recordType(self: *Checker, fields: []const ast.RecordField, context: ?*LiteralInference) error{OutOfMemory}!Type {
         var typed: std.ArrayList(types.Field) = .empty;
         var poisoned = false;
         for (fields, 0..) |f, i| {
-            const ty = try self.checkExpr(f.value);
+            const ty = try self.checkLiteralPart(f.value, context);
             const duplicate = for (fields[0..i]) |earlier| {
                 if (std.mem.eql(u8, earlier.name, f.name)) break true;
             } else false;
@@ -3123,8 +3212,13 @@ const Checker = struct {
         self.list_expected = null;
         const script_argv = self.script_argv;
         self.script_argv = null;
+        const surrounding = self.literalContext(e);
         if (items.len == 0) {
             if (expected) |t| if (self.isList(t)) return t;
+            if (surrounding) |scope| {
+                try scope.empty.append(self.arena, e);
+                return self.facts.table.list(self.arena, try self.solver.fresh(e.span));
+            }
             try self.unsupported(e.span, "an empty list without a declared type");
             return .poison;
         }
@@ -3137,7 +3231,7 @@ const Checker = struct {
                 const actual = if (item.kind == .record and self.facts.table.view().isRecord(want)) blk: {
                     try self.checkArgAs(item, want);
                     break :blk self.facts.types[item.id];
-                } else try self.listItemType(item, want);
+                } else try self.listItemType(item, want, surrounding);
                 if (script_argv != null and actual == .path) {
                     try self.unsupported(item.span, script_argv.?);
                 } else {
@@ -3149,17 +3243,36 @@ const Checker = struct {
             }
             return t;
         };
-        const first = try self.listItemType(items[0], null);
+        var inference: LiteralInference = .{};
+        const scope = surrounding orelse &inference;
+        const outer = self.literal_inference;
+        self.literal_inference = scope;
+        defer self.literal_inference = outer;
+        defer {
+            inference.open.deinit(self.arena);
+            inference.empty.deinit(self.arena);
+        }
+        const first = try self.listItemType(items[0], null, scope);
         if (first == .null) {
             try self.unsupported(items[0].span, "a list starting with `null` without a declared type");
             return .poison;
         }
         for (items[1..]) |item| {
             if (item.kind == .list) self.list_expected = first;
-            const actual = try self.listItemType(item, first);
+            const actual = try self.listItemType(item, first, scope);
             if (self.facts.table.isOpen(first) or self.facts.table.isOpen(actual)) {
                 try self.unifyTypes(first, actual, item.span);
             } else try self.mismatch(item.span, first, actual);
+        }
+        if (inference.empty.items.len != 0) {
+            for (inference.open.items) |part| {
+                self.facts.types[part.id] = try self.solver.substitute(self.facts.types[part.id], &.{}, &.{});
+            }
+            for (inference.empty.items) |empty| {
+                if (self.facts.table.isOpen(self.facts.types[empty.id])) {
+                    try self.unsupported(empty.span, "an empty list without a declared type");
+                }
+            }
         }
         if (first == .poison) return .poison;
         return try self.listOf(try self.solver.substitute(first, &.{}, &.{})) orelse {
@@ -3168,8 +3281,8 @@ const Checker = struct {
         };
     }
 
-    fn listItemType(self: *Checker, item: *const ast.Expr, expected: ?Type) error{OutOfMemory}!Type {
-        if (item.kind != .spread) return self.checkExpr(item);
+    fn listItemType(self: *Checker, item: *const ast.Expr, expected: ?Type, context: ?*LiteralInference) error{OutOfMemory}!Type {
+        if (item.kind != .spread) return self.checkLiteralPart(item, context);
         const operand = item.kind.spread;
         if (operand.kind == .list and operand.kind.list.len == 0) {
             if (expected) |ty| self.list_expected = try self.listOf(ty);
@@ -3580,12 +3693,14 @@ const Checker = struct {
         }
         if (self.isList(receiver)) {
             if (std.mem.eql(u8, m.name, "len") and m.args.len == 0 and !propagated) {
+                self.collection_method_without_contract = self.collection_method_without_contract or self.missingCollectionContract(m.receiver);
                 self.facts.builtins[e.id] = .list_len;
                 return .int;
             }
             if (std.mem.eql(u8, m.name, "get") and m.args.len == 1) {
                 try self.mismatch(m.args[0].span, .int, try self.checkExpr(m.args[0]));
                 if (!propagated) return self.resultValue(e);
+                self.collection_method_without_contract = self.collection_method_without_contract or self.missingCollectionContract(m.receiver);
                 self.facts.builtins[e.id] = .list_get;
                 return self.itemOf(receiver);
             }
@@ -4455,6 +4570,7 @@ const Checker = struct {
         }
         self.facts.calls[e.id] = index;
         if (info.scheme) |scheme| {
+            self.producer_contracts_required = true;
             const replacements = try self.arena.alloc(Type, scheme.variables.len);
             for (replacements) |*replacement| replacement.* = try self.solver.fresh(e.span);
             const params = try self.arena.alloc(Type, scheme.params.len);
