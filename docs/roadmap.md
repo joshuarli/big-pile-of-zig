@@ -12,8 +12,9 @@ The zxsh campaign is working Z2 against XSH `3b22d0a44`.
   supports subcommand dispatch, group and entry help, signature forms and
   numeric minimums. The subcommand script's invocations are covered in the
   paired selection. Its outer test file still needs process capture.
-- Continue BPOZ-153 with typed errors and deferred cleanup. BPOZ-135
-  tracks forward inference and BPOZ-147 tracks module contracts.
+- Continue BPOZ-153 with typed errors and deferred cleanup. BPOZ-135 now checks forward pure calls in declaration scope. Its next
+  increment covers defaulted parameters and proc inference. BPOZ-147 supports
+  narrowing static module contracts; dynamic module loading remains open.
   [XSH issue 30](https://github.com/laputa-systems/xsh/issues/30) records
   the pinned verifier failure for an empty list inferred from a sibling.
 

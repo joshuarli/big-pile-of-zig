@@ -74,8 +74,9 @@ and 8,192 items) and nothing is live at the end.
   A binding such as `let api: Api = imported` can check a static module
   against a `module` contract with explicitly typed callable exports.
   Calls through the binding expose the listed functions and use the
-  implementation's defaults. An `exact module` contract also checks for
-  extra exports. Dynamic loading and callable values remain unsupported.
+  implementation's defaults. A second binding can narrow those visible exports.
+  An `exact module` contract checks extra callable and value exports and ignores
+  exported types. Rebinding an exact contract requires an exact source contract. Dynamic loading and callable values remain unsupported.
 - Native tests: `test NAME [effects] { |ctx| ... }`, run only by
   `zxsht test`; `ctx.name`, `test.skip(message)`, `test.fail(message)`,
   `test.run_script(ctx, source, args:, env:, stdin:, name:)`,
@@ -167,7 +168,9 @@ and 8,192 items) and nothing is live at the end.
   and puns, with constant defaults. Payload-free enum declarations and their
   bare or target-typed variants are supported; backing types and payload
   variants are not. Generic, validated and callable types are not implemented.
-- Calls: named arguments, puns and parameter defaults using supported
+- Calls: a private pure function with an inferred signature can be called
+  before its declaration when its body uses values already in scope.
+  Named arguments, puns and parameter defaults use supported
   expressions for user callables. Supplied arguments evaluate once in source
   order, then omitted defaults evaluate in parameter order. A final typed rest
   parameter collects trailing positional arguments. Fixed arguments can be

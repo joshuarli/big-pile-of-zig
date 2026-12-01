@@ -852,59 +852,82 @@ const Checker = struct {
         }
     }
 
-    fn bindStaticContract(self: *Checker, stmt: *const ast.Stmt, index: u32, module: u32) error{OutOfMemory}!void {
+    fn bindStaticContract(self: *Checker, stmt: *const ast.Stmt, index: u32, source: Binding) error{OutOfMemory}!void {
         const binding = stmt.kind.let;
         if (binding.mutable or binding.fields != null or binding.name == null or binding.exported) return self.unsupported(stmt.span, "this module binding");
+        const module = source.ref.module;
         const decl = self.type_decls.items[index];
         const entries = decl.contract orelse return;
-        if (decl.stmt.kind.type_decl.value.module_contract.?.exact) {
-            for (self.module_top[module]) |other| if (other.exported) return self.unsupported(stmt.span, "an exact module contract with value exports");
-            var declarations = self.module_types[module].iterator();
-            while (declarations.next()) |other| {
-                if (self.type_decls.items[other.value_ptr.*].exported) return self.unsupported(stmt.span, "an exact module contract with type exports");
+        const original = if (source.contract) |id| self.type_decls.items[id] else null;
+        const Export = union(enum) { value, inferred, callable: ContractExport };
+        var exports: std.StringHashMapUnmanaged(Export) = .empty;
+        if (original) |view| {
+            for (view.contract orelse return) |entry| try exports.put(self.arena, entry.syntax.name, .{ .callable = entry });
+        } else {
+            for (self.module_top[module]) |member| {
+                if (member.exported) try exports.put(self.arena, member.name, .value);
+            }
+            for (self.facts.funcs) |function| {
+                const f = function.decl;
+                if (function.module != module or !f.exported) continue;
+                const member: Export = if (function.scheme != null or function.signature != .declared) .inferred else .{ .callable = .{
+                    .syntax = .{ .name = f.name, .span = f.span, .kind = f.kind, .params = f.params, .ret = f.ret, .effects = f.effects },
+                    .params = function.params,
+                    .ret = function.ret,
+                } };
+                try exports.put(self.arena, f.name, member);
             }
         }
+        const required = try self.arena.dupe(ContractExport, entries);
+        std.mem.sort(ContractExport, required, {}, struct {
+            fn byName(_: void, a: ContractExport, b: ContractExport) bool {
+                return std.mem.order(u8, a.syntax.name, b.syntax.name) == .lt;
+            }
+        }.byName);
         var reasons: std.ArrayList([]const u8) = .empty;
-        for (entries) |entry| {
-            const function = self.exportedFunc(module, entry.syntax.name) orelse {
-                const value = for (self.module_top[module]) |other| {
-                    if (other.exported and std.mem.eql(u8, other.name, entry.syntax.name)) break true;
-                } else false;
-                const type_index = self.module_types[module].get(entry.syntax.name);
-                const is_type = type_index != null and self.type_decls.items[type_index.?].exported;
-                const reason = if (value or is_type) try self.diags.fmt("mismatched export `{s}`: its kind or signature differs from the contract", .{entry.syntax.name}) else try self.diags.fmt("missing export `{s}`", .{entry.syntax.name});
-                try reasons.append(self.arena, reason);
+        for (required) |entry| {
+            const member = exports.fetchRemove(entry.syntax.name) orelse {
+                try reasons.append(self.arena, try self.diags.fmt("missing export `{s}`", .{entry.syntax.name}));
                 continue;
             };
-            const found = self.facts.funcs[function];
-            if (found.scheme != null or found.signature != .declared) return self.unsupported(stmt.span, "an inferred function in a module contract");
-            var matches = found.decl.kind == entry.syntax.kind and found.params.len == entry.params.len and self.facts.table.assignable(found.ret, entry.ret);
-            if (matches) for (found.params, entry.params) |actual, expected| {
-                if (!self.facts.table.assignable(actual, expected)) matches = false;
-            };
-            if (matches) for (found.decl.params, entry.syntax.params) |actual, expected| {
-                if (actual.rest != expected.rest) matches = false;
-            };
-            if (entry.syntax.effects) |effects| {
-                var expected: EffectSet = .empty;
-                for (effects) |effect| expected.insert(effect);
-                if (found.declared == null or !found.declared.?.eql(expected)) matches = false;
-            }
-            if (matches) {
-                if (found.ret != entry.ret) return self.unsupported(stmt.span, "a module contract with a widened return type");
-                for (found.params, entry.params) |actual, expected| {
-                    if (actual != expected) return self.unsupported(stmt.span, "a module contract with widened parameter types");
+            const actual = member.value;
+            if (actual == .inferred) return self.unsupported(stmt.span, "an inferred function in a module contract");
+            if (actual == .callable) {
+                const found = actual.callable;
+                var matches = found.syntax.kind == entry.syntax.kind and found.params.len == entry.params.len and self.facts.table.assignable(found.ret, entry.ret);
+                if (matches) for (found.params, entry.params, found.syntax.params, entry.syntax.params) |got, want, got_param, want_param| {
+                    if (!self.facts.table.assignable(got, want) or got_param.rest != want_param.rest) matches = false;
+                };
+                if (entry.syntax.effects) |effects| {
+                    var expected: EffectSet = .empty;
+                    for (effects) |effect| expected.insert(effect);
+                    var provided: EffectSet = .empty;
+                    for (found.syntax.effects orelse &.{}) |effect| provided.insert(effect);
+                    if (found.syntax.effects == null or !provided.eql(expected)) matches = false;
+                }
+                if (matches) {
+                    if (found.ret != entry.ret) return self.unsupported(stmt.span, "a module contract with a widened return type");
+                    for (found.params, entry.params) |got, want| {
+                        if (got != want) return self.unsupported(stmt.span, "a module contract with widened parameter types");
+                    }
+                    continue;
                 }
             }
-            if (!matches) try reasons.append(self.arena, try self.diags.fmt("mismatched export `{s}`: its kind or signature differs from the contract", .{entry.syntax.name}));
+            try reasons.append(self.arena, try self.diags.fmt("mismatched export `{s}`: its kind or signature differs from the contract", .{entry.syntax.name}));
         }
         if (decl.stmt.kind.type_decl.value.module_contract.?.exact) {
-            for (self.facts.funcs) |function| {
-                if (function.module != module or !function.decl.exported) continue;
-                const listed = for (entries) |entry| {
-                    if (std.mem.eql(u8, entry.syntax.name, function.decl.name)) break true;
-                } else false;
-                if (!listed) try reasons.append(self.arena, try self.diags.fmt("unexpected export `{s}`: the exact contract does not list it", .{function.decl.name}));
+            if (original != null and !original.?.stmt.kind.type_decl.value.module_contract.?.exact) {
+                try reasons.append(self.arena, "the value's type does not say what else the module exports; an exact contract needs `.require(Contract)`");
+            } else {
+                var extras: std.ArrayList([]const u8) = .empty;
+                var names = exports.keyIterator();
+                while (names.next()) |name| try extras.append(self.arena, name.*);
+                std.mem.sort([]const u8, extras.items, {}, struct {
+                    fn lessThan(_: void, left: []const u8, right: []const u8) bool {
+                        return std.mem.order(u8, left, right) == .lt;
+                    }
+                }.lessThan);
+                for (extras.items) |name| try reasons.append(self.arena, try self.diags.fmt("unexpected export `{s}`: the exact contract does not list it", .{name}));
             }
         }
         if (reasons.items.len != 0) {
@@ -2314,9 +2337,8 @@ const Checker = struct {
                             if (annotation.optional or annotation.args.len != 0) return self.unsupported(annotation.span, "this module type");
                             const actual = self.lookup(l.value.kind.name);
                             if (actual != null and actual.?.ref == .module) {
-                                if (actual.?.contract != null) return self.unsupported(l.value.span, "a module contract used as a module value");
                                 _ = try self.resolveDecl(index, annotation.span);
-                                try self.bindStaticContract(stmt, index, actual.?.ref.module);
+                                try self.bindStaticContract(stmt, index, actual.?);
                                 return;
                             }
                         }
