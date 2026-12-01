@@ -280,12 +280,13 @@ const Parser = struct {
                 return self.newStmt(start.join(block.span), .{ .deferred = block });
             }
             if (std.mem.eql(u8, word, "return")) return self.parseReturn();
-            if (std.mem.eql(u8, word, "yield") and self.collect_depth > 0) {
+            if (std.mem.eql(u8, word, "yield")) {
                 self.advance();
                 const splice = self.tok.tag == .at;
                 if (splice) self.advance();
                 const value = try self.parseExpr();
-                return self.newStmt(start.join(value.span), .{ .yield = .{ .value = value, .splice = splice } });
+                const end = if (self.tok.tag == .semicolon) self.tok.span else value.span;
+                return self.newStmt(start.join(end), .{ .yield = .{ .value = value, .splice = splice } });
             }
             if (std.mem.eql(u8, word, "fail") and self.operandFollowsOnLine() and start.end < self.source.text.len and (self.source.text[start.end] == ' ' or self.source.text[start.end] == '\t')) {
                 self.advance();

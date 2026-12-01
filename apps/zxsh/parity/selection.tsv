@@ -907,3 +907,7 @@ local/proof-pipeline-proc-unit-tail	local:cases/proof-pipeline-proc-unit-tail.xs
 local/proof-pipeline-proc-int-nontail	local:cases/proof-pipeline-proc-int-nontail.xsh	[]
 local/proof-pipeline-bool-tail	local:cases/proof-pipeline-bool-tail.xsh	[]
 local/stream-unused-declaration	local:cases/stream-unused-declaration.xsh	[]
+local/yield-outside-stream	local:cases/yield-outside-stream.xsh	[]
+local/yield-delegation-invalid	local:cases/yield-delegation-invalid.xsh	[]
+local/yield-outside-pure	local:cases/yield-outside-pure.xsh	[]
+local/yield-outside-top	local:cases/yield-outside-top.xsh	[]

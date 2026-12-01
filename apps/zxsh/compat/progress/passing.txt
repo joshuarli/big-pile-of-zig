@@ -226,3 +226,4 @@ tests/xsh/typed-scalar-route-oracles.xsh::test_int_str_byte_at_slot
 tests/xsh/typed-scalar-route-oracles.xsh::test_int_str_byte_len_slot
 tests/xsh/typed-scalar-route-oracles.xsh::test_int_str_count_lines_slot
 tests/xsh/typed-scalar-route-oracles.xsh::test_prepared_constant_value_remains_42
+tests/xsh/yield-delegation.xsh::test_yield_delegation_requires_explicit_list_or_stream

@@ -1063,4 +1063,4 @@ tests/xsh/with-resource.xsh	11	ERR parse.expected-expression	ERR parse.expected-
 tests/xsh/within.xsh	8	`match`	`run`	`spawn`	`within`	a block after a field	slicing	this `is` pattern	this defer expression
 tests/xsh/without.xsh	2	`run`	`without`
 tests/xsh/xsh-cli.xsh	1	`run`
-tests/xsh/yield-delegation.xsh	8	test: `error` declarations	test: `yield`	test: calling a stream before stream execution is supported	test: statement modifiers	test: the `|>` operator	test: this defer expression	test: this method	test: this type
+tests/xsh/yield-delegation.xsh	7	test: `error` declarations	test: calling a stream before stream execution is supported	test: statement modifiers	test: the `|>` operator	test: this defer expression	test: this method	test: this type
