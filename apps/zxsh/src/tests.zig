@@ -1573,6 +1573,22 @@ test "typed error detection stays linear on shared type graphs" {
     try testing.expect(!runtime.assignable(typed, .erased_record));
 }
 
+test "the verifier rejects dynamic lookup of a typed failure inside a record" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena,
+        \\error Trouble = Bad(code: Int)
+        \\type Envelope = {answer: Result[Int, Trouble]}
+        \\proc read(hidden: Envelope, visible: Record) [] -> Result[Any] { return visible.get("answer") }
+        \\
+    );
+    var m = try Mutable.init(arena, p);
+    const at = m.find(1, .record_get);
+    m.code[at].b = 0;
+    try expectRejected(arena, m.program(), "record_get would erase a typed error or Result");
+}
+
 test "dynamic boundaries refuse records containing typed failures before execution" {
     const prefix =
         \\error Trouble = Bad(code: Int)

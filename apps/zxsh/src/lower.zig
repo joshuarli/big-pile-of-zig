@@ -1746,7 +1746,7 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .str_parse_int, .a = dst, .b = source, .span = try self.spanPair(inner.span, e.span) });
                     return dst;
                 }
-                if (inner.kind == .call) {
+                if (inner.kind == .call or self.facts.builtins[inner.id] == .module_call or self.facts.generic_module_calls.contains(inner.id)) {
                     const value = try self.expr(inner);
                     const origin = try self.span(inner.span);
                     _ = try self.span(e.span);
