@@ -3018,3 +3018,21 @@ test "multiple with bindings are named as unsupported" {
         },
     }
 }
+
+test "unmapped contextual generic constructors are refused before execution" {
+    const cases = [_][]const u8{
+        "type Inner[T] = {value: T?}\ntype Outer[T] = {inner: Inner[T], anchor: T}\nlet x = Outer(inner: Inner(value: null), anchor: 7)\n",
+        "type Marker[T] = {name: Str}\npure marker() -> Marker[Int] { Marker(name: \"return\") }\n",
+    };
+    for (cases) |source| {
+        var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer arena_state.deinit();
+        switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
+            .program => return error.TestUnexpectedResult,
+            .rejected => |r| {
+                try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+                try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, "enclosing type context") != null);
+            },
+        }
+    }
+}

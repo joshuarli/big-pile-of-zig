@@ -537,7 +537,7 @@ const Lowerer = struct {
 
     /// Evaluates the written arguments in source order, then lays them out
     /// as `plan` says, evaluating defaults where it names them.
-    fn arguments(self: *Lowerer, positional: []const *ast.Expr, named: []const ast.NamedArg, plan: ?[]const check.ArgSource) Error![]const u32 {
+    fn arguments(self: *Lowerer, positional: []const *ast.Expr, named: []const ast.NamedArg, plan: ?[]const check.ArgSource, fields: ?[]const ir.types.Field) Error![]const u32 {
         const given = try self.arena.alloc(u32, positional.len);
         const by_name = try self.arena.alloc(u32, named.len);
         var pi: usize = 0;
@@ -559,7 +559,7 @@ const Lowerer = struct {
         }
         const sources = plan orelse return given;
         const out = try self.arena.alloc(u32, sources.len);
-        for (sources, out) |source, *slot| slot.* = switch (source) {
+        for (sources, out, 0..) |source, *slot, index| slot.* = switch (source) {
             .positional => |i| given[i],
             .named => |k| by_name[k],
             .default => |default| blk: {
@@ -571,7 +571,8 @@ const Lowerer = struct {
                 defer self.default_depth -= 1;
                 break :blk try self.expr(default);
             },
-            .empty_collection => |ty| blk: {
+            .empty_collection => |declared| blk: {
+                const ty = if (fields) |record| self.facts.table.view().present(record[index].ty) else declared;
                 const result = try self.temp(irType(ty));
                 try self.emit(.{ .op = if (self.facts.table.isList(ty)) .list_new else .map_new, .a = result, .b = try self.list(&.{}) });
                 break :blk result;
@@ -606,9 +607,9 @@ const Lowerer = struct {
     }
 
     fn construct(self: *Lowerer, e: *const ast.Expr, positional: []const *ast.Expr, named: []const ast.NamedArg) Error!u32 {
-        const values = try self.arena.dupe(u32, try self.arguments(positional, named, self.facts.constructs.get(e.id).?));
-        const dst = try self.temp(self.typeOf(e));
         const fields = self.facts.table.desc(self.typeOf(e)).record;
+        const values = try self.arena.dupe(u32, try self.arguments(positional, named, self.facts.constructs.get(e.id).?, fields));
+        const dst = try self.temp(self.typeOf(e));
         for (values, fields) |*value, field| {
             if (field.ty != .uint or self.slots.items[value.*] != .int) continue;
             const name = switch (e.kind) {
@@ -636,7 +637,7 @@ const Lowerer = struct {
         const initial_args = if (self.facts.main_spreads.get(e.id)) |script_args| blk: {
             const source = try self.expr(positional[0].kind.spread);
             break :blk try self.mainArguments(self.facts.funcs[index], source, if (script_args) self.entry_status_span else e.span, !script_args);
-        } else try self.arguments(positional, named, self.facts.call_plans.get(e.id));
+        } else try self.arguments(positional, named, self.facts.call_plans.get(e.id), null);
         const args = try self.arena.dupe(u32, initial_args);
         for (args, callee.params, 0..) |*arg, param, i| {
             if (self.slots.items[arg.*] != param and self.facts.table.view().recordUintConvertible(self.slots.items[arg.*], param)) {

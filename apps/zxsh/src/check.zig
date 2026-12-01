@@ -383,6 +383,7 @@ const Binding = struct {
     missing_collection_contract: bool = false,
     contract: ?u32 = null,
     generic_origin: ?GenericOrigin = null,
+    failed_constructor_default: bool = false,
 };
 
 const GenericOrigin = struct { name: []const u8, args: []const Type };
@@ -514,6 +515,8 @@ const Checker = struct {
     const_steps: u32 = 0,
     /// The declared type an empty list literal about to be checked takes.
     list_expected: ?Type = null,
+    constructor_annotation: ?struct { expr: u32, decl: u32, args: []const *const ast.TypeExpr } = null,
+    expression_depth: u32 = 0,
     empty_map_expected: ?struct { id: u32, ty: Type } = null,
     literal_inference: ?*LiteralInference = null,
     missing_collection_contracts: std.AutoHashMapUnmanaged(u32, void) = .empty,
@@ -2420,6 +2423,8 @@ const Checker = struct {
         const saved_narrowings = self.narrowings;
         const saved_narrowing_marks = self.narrowing_marks;
         const saved_list_expected = self.list_expected;
+        const saved_constructor_annotation = self.constructor_annotation;
+        const saved_expression_depth = self.expression_depth;
         const saved_literal_inference = self.literal_inference;
         const saved_variant_expected = self.variant_expected;
         const saved_script_argv = self.script_argv;
@@ -2430,12 +2435,16 @@ const Checker = struct {
             self.narrowings = saved_narrowings;
             self.narrowing_marks = saved_narrowing_marks;
             self.list_expected = saved_list_expected;
+            self.constructor_annotation = saved_constructor_annotation;
+            self.expression_depth = saved_expression_depth;
             self.literal_inference = saved_literal_inference;
             self.variant_expected = saved_variant_expected;
             self.script_argv = saved_script_argv;
             self.hoisting = saved_hoisting;
         }
         self.list_expected = null;
+        self.constructor_annotation = null;
+        self.expression_depth = 0;
         self.literal_inference = null;
         self.variant_expected = null;
         self.script_argv = null;
@@ -2455,7 +2464,9 @@ const Checker = struct {
         }
         try self.pushScope();
         var unresolved_default = false;
-        for (func.params, info.params) |param, *slot| {
+        const failed_constructor_defaults = try self.arena.alloc(bool, func.params.len);
+        @memset(failed_constructor_defaults, false);
+        for (func.params, info.params, 0..) |param, *slot, param_index| {
             const ty = slot.*;
             if (param.rest and (!self.isList(ty) or param.default != null)) try self.unsupported(param.span, "this rest parameter");
             if (param.default) |default| {
@@ -2474,6 +2485,7 @@ const Checker = struct {
                     var effect_error = false;
                     var unresolved: std.ArrayList(diag.Diagnostic) = .empty;
                     for (self.diags.items.items[before..]) |diagnostic| {
+                        if (std.mem.eql(u8, diagnostic.code, "check.constructor-inference")) failed_constructor_defaults[param_index] = true;
                         if (std.mem.eql(u8, diagnostic.code, "check.pure-effect")) effect_error = true;
                         if (std.mem.eql(u8, diagnostic.code, "check.unresolved-name") and diagnostic.span.start >= default.span.start and diagnostic.span.end <= default.span.end) try unresolved.append(self.arena, diagnostic);
                     }
@@ -2510,8 +2522,9 @@ const Checker = struct {
                 if (func.cli) try self.noteCliDefault(default);
             }
         }
-        for (func.params, info.params) |param, ty| {
+        for (func.params, info.params, failed_constructor_defaults) |param, ty, failed_constructor| {
             _ = try self.declare(param.name, ty, false, param.span);
+            if (failed_constructor) self.scopes.items[self.scopes.items.len - 1].items[self.scopes.items[self.scopes.items.len - 1].items.len - 1].failed_constructor_default = true;
         }
         try self.checkBody(func.body, info.ret);
         if (unresolved_default) {
@@ -2852,6 +2865,15 @@ const Checker = struct {
                 const early: ?Type = if (l.ty != null and (l.value.kind == .list or l.value.kind == .map or l.value.kind == .variant or l.value.kind == .record or acceptsCollectContext(l.value))) try self.resolveType(l.ty.?) else null;
                 self.list_expected = early;
                 if (l.value.kind == .variant) self.variant_expected = early;
+                if (l.ty) |annotation| {
+                    const value = unparen(l.value);
+                    if (annotation.module == null and !annotation.optional and value.kind == .call) {
+                        if (self.module_types[self.module].get(annotation.name)) |decl| {
+                            if (std.mem.eql(u8, value.kind.call.callee, annotation.name)) self.constructor_annotation = .{ .expr = value.id, .decl = decl, .args = annotation.args };
+                        }
+                    }
+                }
+                defer self.constructor_annotation = null;
                 var ty = if (l.value.kind == .record and early != null and (self.facts.table.view().isRecord(early.?) or (l.value.kind.record.len == 0 and self.facts.table.desc(early.?) == .map))) blk: {
                     self.list_expected = null;
                     try self.checkArgAs(l.value, early.?);
@@ -3973,6 +3995,8 @@ const Checker = struct {
 
     /// Checks an operand whose parentheses its operator already judged.
     fn checkOperand(self: *Checker, e: *const ast.Expr) error{OutOfMemory}!Type {
+        self.expression_depth += 1;
+        defer self.expression_depth -= 1;
         const inference = self.literalContext(e);
         const list_annotated = e.kind == .list and inference == null and self.isList(self.list_expected orelse .poison);
         const raw = try self.exprType(e);
@@ -3991,7 +4015,7 @@ const Checker = struct {
         if (try self.refuseDepth(e.span)) return .poison;
         const ty = try self.solver.substitute(raw, &.{}, &.{});
         if (try self.refuseDepth(e.span)) return .poison;
-        if (self.facts.table.isOpen(ty)) std.debug.assert(self.facts.builtins[e.id] == .none);
+        if (self.facts.table.isOpen(ty)) std.debug.assert(self.facts.builtins[e.id] == .none or self.facts.builtins[e.id] == .construct);
         self.facts.types[e.id] = ty;
         if (e.kind == .is_type or self.facts.builtins[e.id] == .result_ok) self.producer_contracts_required = true;
         if (ty != .poison and self.lacksCollectionContract(e, inference != null, list_annotated)) {
@@ -4240,7 +4264,16 @@ const Checker = struct {
                     try self.unsupported(f.target.span, "field access on an inferred type");
                     return .poison;
                 }
-                if (target == .poison) return .poison;
+                if (target == .poison) {
+                    const receiver = unparen(f.target);
+                    if (receiver.kind == .name) if (self.lookup(receiver.kind.name)) |binding| {
+                        if (binding.failed_constructor_default) {
+                            const message = "field access requires a record-like value";
+                            try self.err("check.field-access", message, e.span, message);
+                        }
+                    };
+                    return .poison;
+                }
                 if (target == .any) {
                     const message = "unchecked Any used as a field receiver must be validated; validate with `.require(Type)` or use a checked type pattern";
                     try self.err("check.dynamic-boundary", message, f.target.span, message);
@@ -5994,26 +6027,38 @@ const Checker = struct {
     /// declaration order, named ones fill fields by name, and defaults fill
     /// the rest (SPEC 4.7).
     fn constructorType(self: *Checker, e: *const ast.Expr, index: u32, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
-        if (self.type_decls.items[index].stmt.kind.type_decl.parameters.len != 0) {
-            for (args) |arg| _ = try self.checkExpr(arg);
-            for (named) |arg| _ = try self.checkExpr(arg.value);
-            try self.unsupported(e.span, "an inferred generic record constructor");
-            return .poison;
+        const declaration = self.type_decls.items[index].stmt.kind.type_decl;
+        const diagnostic_start = self.diags.items.items.len;
+        const variables = try self.arena.alloc(Type, declaration.parameters.len);
+        for (variables) |*variable| variable.* = try self.solver.fresh(e.span);
+        var explicitly_grounded = false;
+        if (self.constructor_annotation) |annotation| {
+            if (annotation.expr == e.id and annotation.decl == index and annotation.args.len == variables.len) {
+                explicitly_grounded = true;
+                for (variables, annotation.args) |variable, arg| try self.unifyTypes(variable, try self.resolveType(arg), e.span);
+            }
         }
         for (args) |arg| if (arg.kind == .spread) {
             _ = try self.checkExpr(arg.kind.spread);
             try self.unsupported(arg.span, "argument spreads");
             return .poison;
         };
-        const ty = try self.resolveDecl(index, e.span);
-        const schema = self.type_decls.items[index].schema orelse {
+        const ty = if (variables.len == 0) try self.resolveDecl(index, e.span) else try self.specializeDecl(index, variables, e.span);
+        const schema = (if (variables.len == 0) self.type_decls.items[index].schema else self.specialized_schema) orelse {
             for (args) |arg| _ = try self.checkExpr(arg);
             for (named) |arg| _ = try self.checkExpr(arg.value);
             try self.unsupported(e.span, "calling a type alias");
             return .poison;
         };
         if (ty == .poison) return .poison;
-        for (args) |arg| if (arg.kind == .named_spread) return self.constructorWithNamedSpreads(e, ty, schema, args, named);
+        for (args) |arg| if (arg.kind == .named_spread) {
+            if (variables.len != 0) {
+                _ = try self.checkExpr(arg.kind.named_spread);
+                try self.unsupported(arg.span, "a named spread in an inferred generic record constructor");
+                return .poison;
+            }
+            return self.constructorWithNamedSpreads(e, ty, schema, args, named);
+        };
         if (args.len > schema.len) {
             for (args) |arg| _ = try self.checkExpr(arg);
             try self.unsupported(e.span, "more positional arguments than fields");
@@ -6023,7 +6068,8 @@ const Checker = struct {
         const view = self.facts.table.view();
         outer: for (schema[0..args.len], 0..) |a, i| {
             for (schema[i + 1 .. args.len]) |b| {
-                if (!shareable(view, a.ty, b.ty)) continue;
+                const variable_overlap = variables.len != 0 and (view.desc(view.present(a.ty)) == .variable or view.desc(view.present(b.ty)) == .variable);
+                if (!variable_overlap and !shareable(view, a.ty, b.ty)) continue;
                 try self.diags.add(.{
                     .code = "check.record-constructor",
                     .message = try self.diags.fmt("fields `{s}` and `{s}` can hold the same value, so they must be passed by name", .{ a.name, b.name }),
@@ -6038,7 +6084,7 @@ const Checker = struct {
         @memset(filled, null);
         for (args, 0..) |arg, i| {
             filled[i] = .{ .positional = @intCast(i) };
-            try self.checkUintArgAs(arg, schema[i].ty);
+            if (variables.len == 0) try self.checkUintArgAs(arg, schema[i].ty) else try self.checkInferredConstructorArg(arg, schema[i].ty, arg.span);
         }
         for (named, 0..) |arg, k| {
             const field = for (schema, 0..) |f, fi| {
@@ -6055,7 +6101,7 @@ const Checker = struct {
             }
             filled[field] = .{ .named = @intCast(k) };
             const diagnostics_start = self.diags.items.items.len;
-            try self.checkUintArgAs(arg.value, schema[field].ty);
+            if (variables.len == 0) try self.checkUintArgAs(arg.value, schema[field].ty) else try self.checkInferredConstructorArg(arg.value, schema[field].ty, arg.span);
             for (self.diags.items.items[diagnostics_start..]) |*diagnostic| {
                 if (std.mem.eql(u8, diagnostic.code, "check.type-mismatch") and diagnostic.span.start == arg.value.span.start and diagnostic.span.end == arg.value.span.end) diagnostic.span = arg.span;
             }
@@ -6070,16 +6116,87 @@ const Checker = struct {
             try self.err("check.record-constructor", message, e.span, message);
         }
         // The plan in the record type's sorted field order.
-        const record = view.desc(ty).record;
+        for (variables, declaration.parameters) |variable, parameter| {
+            const resolved = try self.solver.substitute(variable, &.{}, &.{});
+            if (self.facts.table.isOpen(resolved)) {
+                if (self.ctx.func) |owner| {
+                    var free: std.ArrayList(Type) = .empty;
+                    try self.solver.collect(resolved, &free);
+                    const params = self.facts.funcs[owner].params;
+                    const anchored = for (free.items) |v| {
+                        for (params) |param| {
+                            if (self.solver.occurs(v, param)) break;
+                        } else break false;
+                    } else true;
+                    if (anchored and free.items.len != 0) continue;
+                }
+            }
+            if (self.facts.table.isOpen(resolved) or resolved == .poison or (resolved == .null and !explicitly_grounded)) {
+                if (self.diags.items.items.len != diagnostic_start) return .poison;
+                // A nested expression or record return may receive a schema
+                // application from its enclosing context, which this checker
+                // cannot yet map back to the constructor parameters.
+                if (self.expression_depth > 1 or (!self.ctx.in_default and self.ctx.func != null and self.facts.table.view().isRecord(self.ctx.ret))) {
+                    try self.unsupported(e.span, "a generic constructor requiring enclosing type context");
+                    return .poison;
+                }
+                const message = try self.diags.fmt("constructor `{s}` cannot infer parameter `{s}`; supply a concrete schema annotation or a non-null, non-empty field value", .{ declaration.name, parameter });
+                try self.err("check.constructor-inference", message, e.span, message);
+                return .poison;
+            }
+        }
+        if (variables.len != 0) {
+            for (schema, filled) |field, maybe| {
+                const source = maybe orelse continue;
+                const arg = switch (source) {
+                    .positional => |at| args[at],
+                    .named => |at| named[at].value,
+                    else => continue,
+                };
+                const expected = try self.solver.substitute(field.ty, &.{}, &.{});
+                if (arg.kind == .null and expected != .null and !self.facts.table.view().isOptional(expected)) {
+                    try self.unsupported(arg.span, "null in an inferred generic constructor field");
+                    return .poison;
+                }
+                self.facts.types[arg.id] = try self.solver.substitute(self.facts.types[arg.id], &.{}, &.{});
+            }
+        }
+        const concrete = try self.solver.substitute(ty, &.{}, &.{});
+        const record = self.facts.table.view().desc(concrete).record;
         const plan = try self.arena.alloc(ArgSource, record.len);
         for (record, plan) |sorted, *source| {
             for (schema, filled) |f, maybe| {
-                if (std.mem.eql(u8, f.name, sorted.name)) source.* = maybe orelse .{ .default = undefined };
+                if (std.mem.eql(u8, f.name, sorted.name)) {
+                    source.* = maybe orelse .{ .default = undefined };
+                    if (source.* == .empty_collection) source.* = .{ .empty_collection = try self.solver.substitute(source.empty_collection, &.{}, &.{}) };
+                }
             }
         }
         self.facts.builtins[e.id] = .construct;
         try self.facts.constructs.put(self.arena, e.id, plan);
-        return ty;
+        return concrete;
+    }
+
+    fn checkInferredConstructorArg(self: *Checker, arg: *const ast.Expr, want: Type, span: Span) error{OutOfMemory}!void {
+        const resolved_want = try self.solver.substitute(want, &.{}, &.{});
+        if (resolved_want == .any or resolved_want == .null) return self.checkUintArgAs(arg, resolved_want);
+        if (!self.facts.table.isOpen(want)) return self.checkUintArgAs(arg, want);
+        const optional = self.facts.table.view().isOptional(want);
+        const target = if (optional and arg.kind != .null) self.facts.table.view().present(want) else want;
+        if (self.facts.table.desc(target) == .map) {
+            if (arg.kind == .record and arg.kind.record.len == 0) {
+                self.facts.types[arg.id] = target;
+                return;
+            }
+            if (arg.kind == .map) {
+                try self.unsupported(arg.span, "inferring a generic constructor from map entries");
+                return;
+            }
+        }
+        if (arg.kind == .list or arg.kind == .map or unparen(arg).kind == .collect) self.list_expected = target;
+        const actual = try self.checkExpr(arg);
+        if (actual == .null or actual == .any or actual == .poison) return;
+        try self.unifyTypes(if (optional and self.facts.table.view().isOptional(actual)) want else target, actual, span);
     }
 
     fn constructorWithNamedSpreads(self: *Checker, e: *const ast.Expr, ty: Type, schema: []const SchemaField, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
@@ -6382,13 +6499,13 @@ const Checker = struct {
                         }
                         plan[i] = .{ .positional = @intCast(pi) };
                         filled[i] = true;
-                        try self.checkUintArgAs(args[pi], info.params[i]);
+                        try self.checkCallArgument(args[pi], info.params[i], e.span, info.scheme == null and info.decl.params[i].ty == null and info.decl.params[i].default == null);
                     } else {
                         rest_start = @min(rest_start, pi);
                         if (args[pi].kind == .spread) {
                             const item = try self.checkCallSpread(args[pi]);
                             try self.mismatch(args[pi].span, self.itemOf(rest_ty), item);
-                        } else try self.checkArgAs(args[pi], self.itemOf(rest_ty));
+                        } else try self.checkCallArgument(args[pi], self.itemOf(rest_ty), e.span, info.scheme == null and info.decl.params[fixed].ty == null and info.decl.params[fixed].default == null);
                     }
                     pi += 1;
                     continue;
@@ -6412,7 +6529,7 @@ const Checker = struct {
                     ni += 1;
                     continue;
                 }
-                try self.checkUintArgAs(arg.value, info.params[slot]);
+                try self.checkCallArgument(arg.value, info.params[slot], e.span, info.scheme == null and info.decl.params[slot].ty == null and info.decl.params[slot].default == null);
                 plan[slot] = .{ .named = @intCast(ni) };
                 filled[slot] = true;
                 ni += 1;
@@ -6458,8 +6575,8 @@ const Checker = struct {
             return info.ret;
         }
         var poisoned = false;
-        for (call.args, info.params) |arg, want| {
-            try self.checkUintArgAs(arg, want);
+        for (call.args, info.params, 0..) |arg, want, arg_index| {
+            try self.checkCallArgument(arg, want, e.span, info.scheme == null and info.decl.params[arg_index].ty == null and info.decl.params[arg_index].default == null);
             if (self.facts.types[arg.id] == .poison) poisoned = true;
         }
         if (poisoned and info.scheme != null and self.depth_refused) return .poison;
@@ -6475,6 +6592,21 @@ const Checker = struct {
             return .poison;
         }
         return self.itemOf(ty);
+    }
+
+    fn checkCallArgument(self: *Checker, arg: *const ast.Expr, want: Type, call_span: Span, generic_application: bool) error{OutOfMemory}!void {
+        const diagnostics_start = self.diags.items.items.len;
+        try self.checkUintArgAs(arg, want);
+        if (!generic_application or self.facts.types[arg.id] == .poison) return;
+        const found = self.facts.types[arg.id];
+        const expected = try self.solver.substitute(want, &.{}, &.{});
+        if (self.facts.table.assignable(found, expected) or self.facts.table.view().recordUintConvertible(found, expected)) return;
+        for (self.diags.items.items[diagnostics_start..]) |*diagnostic| {
+            if (!std.mem.eql(u8, diagnostic.code, "check.type-mismatch") or diagnostic.span.start < arg.span.start or diagnostic.span.end > arg.span.end) continue;
+            const message = try self.diags.fmt("callable application requirement failed: expected `{s}`, found `{s}`", .{ try self.typeName(expected), try self.typeName(found) });
+            diagnostic.* = .{ .code = "check.callable-mismatch", .message = message, .span = call_span, .label = message };
+            return;
+        }
     }
 
     /// A call with named arguments or omitted defaulted ones: positional
@@ -6509,7 +6641,7 @@ const Checker = struct {
                 };
                 plan[index] = .{ .positional = @intCast(pi) };
                 filled[index] = true;
-                try self.checkUintArgAs(args[pi], info.params[index]);
+                try self.checkCallArgument(args[pi], info.params[index], e.span, info.scheme == null and info.decl.params[index].ty == null and info.decl.params[index].default == null);
                 pi += 1;
                 continue;
             }
@@ -6534,7 +6666,7 @@ const Checker = struct {
             }
             plan[index] = .{ .named = @intCast(ni) };
             filled[index] = true;
-            try self.checkUintArgAs(arg.value, info.params[index]);
+            try self.checkCallArgument(arg.value, info.params[index], e.span, info.scheme == null and info.decl.params[index].ty == null and info.decl.params[index].default == null);
             ni += 1;
         }
         if (invalid_named) return info.ret;
