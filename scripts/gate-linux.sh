@@ -193,12 +193,12 @@ run_isolation() {
 
     mkdir -p "$work/cache/isolation-fresh/global" "$work/cache/isolation-fresh/local" \
         "$work/cache/isolation-relocated/global" "$work/cache/isolation-relocated/local"
-    run_isolated fresh "$ws" "$work/cache/isolation-fresh"
+    run_isolated fresh "$ws" "$work/cache/isolation-fresh" || return 1
     relocated="$work/relocated/isolation"
     mkdir -p "$work/relocated"
     mv "$ws" "$relocated"
-    run_isolated relocated "$relocated" "$work/cache/isolation-relocated"
-    check_sentinel
+    run_isolated relocated "$relocated" "$work/cache/isolation-relocated" || return 1
+    check_sentinel || return 1
     printf 'gate-linux: isolation PASS; loopback and AF_UNIX preserved, egress and source reads denied, child status propagated, fresh and relocated caches\n'
 }
 
@@ -247,7 +247,7 @@ run_offline() {
         fi
         check_fresh_cache "$work/cache/offline-$label" "offline $label" || return 1
     done
-    check_sentinel
+    check_sentinel || return 1
     printf 'gate-linux: offline PASS; committed tree, isolated reads, independent caches, relocated checkout\n'
 }
 
