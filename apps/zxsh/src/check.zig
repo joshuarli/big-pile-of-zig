@@ -137,6 +137,7 @@ pub const Builtin = enum {
     str_byte_len,
     str_count_lines,
     str_lines,
+    str_split,
     str_byte_at,
     str_starts_with,
     str_replace,
@@ -244,6 +245,7 @@ pub const FuncInfo = struct {
     /// Every local binding the body declares, parameters first.
     locals: std.ArrayList(Type) = .empty,
     expressions: std.ArrayList(u32) = .empty,
+    display_uses: std.ArrayList(u32) = .empty,
     /// The globals the body names, in first-use order. XSH requires each
     /// to be initialized when the function is called, whether or not the
     /// read runs.
@@ -618,7 +620,7 @@ const Checker = struct {
                             }
                         }
                     } else {
-                        try self.err("check.duplicate-name", "duplicate name in scope", func.name_span, "duplicate name in scope");
+                        try self.err("check.duplicate-name", "duplicate top-level name", func.span, "duplicate top-level name");
                         continue;
                     }
                 } else {
@@ -724,6 +726,16 @@ const Checker = struct {
         if (try self.refuseDepth(call.span)) return null;
         const info = self.facts.funcs[call.callee];
         const parameters = info.scheme.?.variables;
+        for (info.display_uses.items) |id| {
+            const ty = (try self.solver.concrete(self.facts.types[id], parameters, actual)) orelse {
+                try self.unsupported(call.span, "an unbound inferred display type");
+                return null;
+            };
+            if (!ty.isDisplayable()) {
+                try self.unsupported(call.span, "this inferred display type");
+                return null;
+            }
+        }
         for (info.expressions.items) |id| {
             if (self.solver.needsUnitData(self.facts.types[id], parameters, actual, false)) {
                 try self.unsupported(call.span, "a Unit value used as data");
@@ -746,7 +758,16 @@ const Checker = struct {
         @memset(self.facts.function_instances, std.math.maxInt(u32));
         for (self.facts.funcs, 0..) |info, index| {
             if (info.decl.kind == .stream) continue;
-            if (info.scheme == null) self.facts.function_instances[index] = try self.addInstance(@intCast(index), &.{});
+            if (info.scheme == null) {
+                for (info.display_uses.items) |id| {
+                    const ty = (try self.solver.concrete(self.facts.types[id], &.{}, &.{})) orelse {
+                        try self.unsupported(info.decl.span, "an unbound inferred display type");
+                        continue;
+                    };
+                    if (!ty.isDisplayable()) try self.unsupported(info.decl.span, "this inferred display type");
+                }
+                self.facts.function_instances[index] = try self.addInstance(@intCast(index), &.{});
+            }
         }
         var entry_calls = self.facts.generic_calls.iterator();
         while (entry_calls.next()) |entry| {
@@ -2745,7 +2766,9 @@ const Checker = struct {
             }
             if (last and ret != .unit and isValueIf(stmt)) {
                 const ty = try self.ifValue(stmt);
-                try self.mismatch(stmt.span, ret, ty);
+                const desc = self.facts.table.desc(ret);
+                const expected = if (desc == .result and (self.facts.table.isOpen(ty) or self.facts.table.assignable(ty, desc.result))) desc.result else ret;
+                if (self.facts.table.isOpen(ty)) try self.unifyTypes(expected, ty, stmt.span) else try self.mismatch(stmt.span, expected, ty);
                 continue;
             }
             if (last and ret != .unit and stmt.kind == .@"if" and !isValueIf(stmt)) {
@@ -2948,7 +2971,7 @@ const Checker = struct {
                     ty = declared;
                     self.facts.types[l.value.id] = try self.solver.substitute(self.facts.types[l.value.id], &.{}, &.{});
                 }
-                if (ty == .unit) try self.unsupported(l.value.span, "a Unit value used as data");
+                if (ty == .unit and (l.name != null or l.fields != null or l.ty != null)) try self.unsupported(l.value.span, "a Unit value used as data");
                 if (ty == .null) try self.unsupported(l.value.span, "a binding whose only value is `null`");
                 if (l.name) |name| {
                     var proofs: std.ArrayList(Narrowing) = .empty;
@@ -3502,6 +3525,10 @@ const Checker = struct {
                 .value => |e| {
                     const ty = try self.checkExpr(e);
                     if (self.facts.table.isOpen(ty)) {
+                        if (cmd.kind == .print and self.facts.table.desc(ty) == .variable and self.ctx.func != null) {
+                            try self.facts.funcs[self.ctx.func.?].display_uses.append(self.arena, e.id);
+                            continue;
+                        }
                         try self.unsupported(e.span, "display of an inferred type");
                         continue;
                     }
@@ -5247,6 +5274,12 @@ const Checker = struct {
             return wanted;
         }
         if ((receiver == .str or receiver == .bytes) and !propagated and m.named.len == 0) {
+            if (receiver == .str and std.mem.eql(u8, m.name, "split") and (m.args.len == 1 or m.args.len == 2)) {
+                try self.mismatch(m.args[0].span, .str, try self.checkExpr(m.args[0]));
+                if (m.args.len == 2) try self.mismatch(m.args[1].span, .int, try self.checkExpr(m.args[1]));
+                self.facts.builtins[e.id] = .str_split;
+                return self.facts.table.list(self.arena, .str);
+            }
             if (m.args.len == 0) {
                 if (receiver == .str and std.mem.eql(u8, m.name, "upper")) {
                     self.facts.builtins[e.id] = .str_upper;

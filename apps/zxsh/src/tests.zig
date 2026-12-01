@@ -200,6 +200,16 @@ test "the verifier checks erased record reads" {
     }
 }
 
+test "generic display refuses non-displayable instances" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source = "proc show(value) [io] { print $value }\nproc forward(value) [io, error] { show(value)? }\nforward([1, 2])?\n";
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |rejected| try testing.expectEqualStrings("zxsh.unsupported", rejected.diagnostics[0].code),
+    }
+}
+
 test "the verifier checks replacement operands and their initialization" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -233,6 +243,34 @@ test "the verifier rejects uppercase on a non-string slot" {
     var m = try Mutable.init(arena, p);
     m.code[m.find(0, .str_upper)].b = m.code[m.find(0, .const_int)].a;
     try expectRejected(arena, m.program(), "bad string uppercase");
+}
+
+test "the verifier checks split operands and their initialization" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "let result = \"a,b\".split(\",\", 1)\nlet later = \"future\"\n");
+    {
+        var m = try Mutable.init(arena, p);
+        const split = m.find(0, .str_split);
+        m.code[split].c = @intCast(m.extra.len);
+        try expectRejected(arena, m.program(), "bad string split operands");
+    }
+    {
+        var m = try Mutable.init(arena, p);
+        const split = m.find(0, .str_split);
+        m.extra[m.code[split].c + 2] = m.code[split].b;
+        try expectRejected(arena, m.program(), "bad string split");
+    }
+    {
+        var m = try Mutable.init(arena, p);
+        const split = m.find(0, .str_split);
+        const later = for (m.code[split + 1 ..]) |instruction| {
+            if (instruction.op == .const_str) break instruction.a;
+        } else return error.TestUnexpectedResult;
+        m.extra[m.code[split].c + 1] = later;
+        try expectRejected(arena, m.program(), "read before it is written");
+    }
 }
 
 test "the verifier rejects a float constant with an invalid pool index or destination" {
@@ -1632,6 +1670,8 @@ test "every allocation failure during a run leaves nothing allocated" {
         \\assert "aaaaa".replace("aa", with: "x") == "xxa"
         \\assert "é€".replace("", with: "|") == "|é|€|"
         \\assert "straße ﬃ".upper() == "STRASSE FFI"
+        \\assert "a,,b".split(",") == ["a", "", "b"]
+        \\assert "aé🙂".split("", 1) == ["a", "é🙂"]
         \\assert names.join("|") == "item 0|item 1|item 2|item 3"
         \\let alias = names
         \\names += alias
@@ -2980,12 +3020,11 @@ test "iteration over an inferred type is named as unsupported" {
 }
 
 
-test "display of an inferred type is named as unsupported" {
+test "formatted display of an inferred type is named as unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     for ([_][]const u8{
         "pure f(value) { f\"{value}\" }\n",
-        "pure f(value) { print $value }\n",
     }) |source| {
         switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
             .program => return error.TestUnexpectedResult,

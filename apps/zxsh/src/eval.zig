@@ -591,6 +591,12 @@ const Machine = struct {
         return l;
     }
 
+    fn appendString(self: *Machine, list: *ListObj, bytes: []const u8) Error!void {
+        const value = try self.ownStr(try self.heap.dupe(u8, bytes));
+        errdefer self.release(value);
+        try list.items.append(self.heap, value);
+    }
+
     /// Appends `other`'s first `count` items to the list in `dst`, copying
     /// that list first if anything else holds it.
     fn extend(self: *Machine, dst: *Slot, other: *ListObj, count: usize) Error!void {
@@ -1379,6 +1385,35 @@ const Machine = struct {
                         errdefer self.release(text);
                         try list.items.append(self.heap, if (s[inst.b] == .bytes) .{ .bytes = text.str } else text);
                         start = if (end < bytes.len) end + 1 else end;
+                    }
+                    self.store(&s[inst.a], .{ .list = list });
+                },
+                .str_split => {
+                    const args = self.operands(inst.c);
+                    const input = textBytes(s[inst.b]);
+                    const separator = textBytes(s[args[0]]);
+                    const limit: i64 = if (args[1] == ir.none) -1 else s[args[1]].int;
+                    const list = try self.newList(&.{}, 0);
+                    errdefer self.release(.{ .list = list });
+                    var start: usize = 0;
+                    var count: u64 = 0;
+                    if (separator.len == 0) {
+                        while (start < input.len and (limit < 0 or count < @as(u64, @intCast(limit)))) {
+                            var end = start + 1;
+                            while (end < input.len and input[end] & 0xc0 == 0x80) : (end += 1) {}
+                            try self.appendString(list, input[start..end]);
+                            start = end;
+                            count += 1;
+                        }
+                        if (start < input.len or limit == 0) try self.appendString(list, input[start..]);
+                    } else {
+                        while (limit < 0 or count < @as(u64, @intCast(limit))) {
+                            const end = std.mem.indexOfPos(u8, input, start, separator) orelse break;
+                            try self.appendString(list, input[start..end]);
+                            start = end + separator.len;
+                            count += 1;
+                        }
+                        try self.appendString(list, input[start..]);
                     }
                     self.store(&s[inst.a], .{ .list = list });
                 },
