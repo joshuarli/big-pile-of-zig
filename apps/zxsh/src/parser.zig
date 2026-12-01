@@ -667,7 +667,7 @@ const Parser = struct {
         const start = self.tok.span;
         self.advance();
         const word = self.text(self.tok.span);
-        if (!eqlAny(word, &.{ "proc", "pure", "const", "let", "type" })) {
+        if (!eqlAny(word, &.{ "proc", "pure", "const", "let", "type", "error" })) {
             const what = try self.diags.fmt("`export {s}`", .{word});
             return self.unsupported(start.join(self.tok.span), what);
         }
