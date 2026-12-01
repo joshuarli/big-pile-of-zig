@@ -205,7 +205,7 @@ Next: 156
 
 - **Area:** XSH campaign Z2
 - **Where:** apps/zxsh/src/ast.zig, parser.zig, check.zig, lower.zig; XSH docs/SPEC.md 6.9 and src/sema/check/collect.rs
-- **Problem:** Three of the eight unchanged full-inference-metamorphic.xsh tests pass, covering transparent generic aliases, argument evaluation order and capture cleanup. Remaining cases exercise arithmetic inference, cli.parse, exported streams and pipeline consumers.
+- **Problem:** Three of the eight unchanged full-inference-metamorphic.xsh tests pass, covering transparent generic aliases, argument evaluation order and capture cleanup. Typed list arguments, bindings and return values now carry their item type into collect blocks at the tail of either branch. The pinned compiler rejects print ${collect { yield 1 }.len()} with compact.indexed-build even though it specifies that the yield infers List[Int] (https://github.com/laputa-systems/xsh/issues/36). Remaining native cases exercise arithmetic inference, cli.parse, exported streams and pipelines.
 - **Recommendation:** Keep testing the unchanged consumer as its eight remaining labels are implemented by their Z2 owners. Direct collect blocks landed. Remaining collect inference cases include contextual list types through value branches and a leading untyped empty list splice.
 - **Fix with:** reference-parity
 - **Effort:** M
