@@ -162,6 +162,8 @@ pub const Builtin = enum {
     /// `Schema(...)`: a record schema's constructor.
     construct,
     result_ok,
+    typed_error,
+    result_error,
     enum_variant,
     /// `test.run_script(...)?` or `test.expect(...)?`.
     test_script,
@@ -289,6 +291,13 @@ pub const Facts = struct {
     /// `if` statements in value position: a body's tail, which XSH reads as
     /// an `if` expression.
     value_ifs: std.AutoHashMapUnmanaged(*const ast.Stmt, Type) = .empty,
+    result_matches: std.AutoHashMapUnmanaged(*const ast.Stmt, ResultMatch) = .empty,
+};
+
+pub const ResultMatch = struct {
+    success: ?Ref,
+    failure_type: Type,
+    fields: []const BindingField,
 };
 
 pub const ForRange = struct {
@@ -1335,6 +1344,10 @@ const Checker = struct {
                 .@"for" => |f| self.scanAssignments(f.body, calls_proc),
                 .@"with" => |w| self.scanAssignments(w.body, calls_proc),
                 .guard => |g| self.scanAssignments(g.otherwise, calls_proc),
+                .result_match => |m| {
+                    self.scanAssignments(&.{ .span = m.success.span, .stmts = &.{m.success} }, calls_proc);
+                    self.scanAssignments(&.{ .span = m.failure.span, .stmts = &.{m.failure} }, calls_proc);
+                },
                 else => {},
             }
             if (self.mentionsProcCall(stmt)) calls_proc.* = true;
@@ -1358,6 +1371,7 @@ const Checker = struct {
             .assert => |a| &.{ a.cond, a.message },
             .exit => |e| &.{e},
             .guard => |g| &.{g.cond},
+            .result_match => |m| &.{m.value},
             .command => |cmd| {
                 for (cmd.words) |word| for (word.parts) |part| switch (part) {
                     .value => |e| if (self.callsProc(e)) return true,
@@ -1511,7 +1525,23 @@ const Checker = struct {
         const value = decl.stmt.kind.type_decl.value;
         var ty: Type = .poison;
         var schema: ?[]const SchemaField = null;
-        if (value.module_contract) |contract| {
+        if (value.error_variant) |variant| {
+            const fields = try self.arena.alloc(types.Field, variant.fields.len);
+            var valid = true;
+            for (variant.fields, fields, 0..) |field, *target, i| {
+                const field_type = try self.resolveType(field.ty);
+                if (!field_type.isScalar() or field_type == .uint) {
+                    try self.unsupported(field.ty.span, "a non-scalar error field");
+                    valid = false;
+                }
+                for (variant.fields[0..i]) |previous| if (std.mem.eql(u8, previous.name, field.name)) {
+                    try self.err("check.duplicate-name", "duplicate error field", field.span, "duplicate error field");
+                    valid = false;
+                };
+                target.* = .{ .name = field.name, .ty = field_type };
+            }
+            if (valid) ty = try self.facts.table.errorFamily(self.arena, .{ .module = self.module, .name = name, .variant = variant.name, .fields = fields });
+        } else if (value.module_contract) |contract| {
             var entries: std.ArrayList(ContractExport) = .empty;
             for (contract.exports) |entry| {
                 const params = try self.arena.alloc(Type, entry.params.len);
@@ -1677,6 +1707,14 @@ const Checker = struct {
             const item = try self.resolveType(t.args[0]);
             if (item == .poison) return .poison;
             return self.facts.table.result(self.arena, item);
+        }
+        if (std.mem.eql(u8, t.name, "Result") and t.args.len == 2) {
+            const item = try self.resolveType(t.args[0]);
+            const failure = try self.resolveType(t.args[1]);
+            if (item == .poison or failure == .poison) return .poison;
+            if (item == .unit) return self.unsupportedType(t, "a typed Result with Unit success");
+            if (self.facts.table.desc(failure) != .error_family) return self.unsupportedType(t.args[1], "this Result error type");
+            return self.facts.table.typedResult(self.arena, item, failure);
         }
         if (std.mem.eql(u8, t.name, "Map") and t.args.len == 2) {
             const key = try self.resolveType(t.args[0]);
@@ -1932,6 +1970,7 @@ const Checker = struct {
 
     fn statementValue(self: *Checker, e: *const ast.Expr, ty: Type) error{OutOfMemory}!void {
         if (self.facts.table.desc(ty) == .result and self.facts.table.desc(ty).result == .unit) {
+            if (self.facts.table.desc(self.ctx.ret) == .typed_result) return self.unsupported(e.span, "propagating an untyped error into a typed Result");
             if (self.ctx.kind == .pure and self.facts.table.desc(self.ctx.ret) != .result) {
                 const message = "a statement-position `Result[Unit]` propagates its failure, which requires a Result-returning context";
                 try self.err("check.try-context", message, e.span, message);
@@ -1970,6 +2009,7 @@ const Checker = struct {
 
     fn checkStmtInner(self: *Checker, stmt: *const ast.Stmt) error{OutOfMemory}!void {
         switch (stmt.kind) {
+            .result_match => try self.checkResultMatch(stmt),
             .expr => |e| {
                 if (e.kind == .block) {
                     try self.checkBlock(e.kind.block);
@@ -2197,6 +2237,10 @@ const Checker = struct {
                         try self.checkArgAs(v, self.ctx.ret);
                         break :blk self.facts.types[v.id];
                     } else try self.checkExpr(v);
+                    if (self.facts.table.desc(self.ctx.ret) == .typed_result) {
+                        if (ty != self.ctx.ret) try self.mismatch(v.span, self.facts.table.desc(self.ctx.ret).typed_result.item, ty);
+                        return;
+                    }
                     if (self.ctx.inferred_pure) return self.joinReturn(ty);
                     if (self.ctx.inferred_ret and ty != .unit and ty != .poison) return self.unsupported(stmt.span, "an inferred return type");
                     if (self.facts.table.desc(self.ctx.ret) == .result and self.facts.funcs[self.ctx.func.?].decl.ret == null and ty != .unit and ty != self.ctx.ret and ty != .poison) return self.unsupported(v.span, "an inferred non-Unit Result return type");
@@ -2217,6 +2261,7 @@ const Checker = struct {
             .yield => |item| try self.checkYield(stmt.span, item.value, item.splice),
             .@"fail" => |value| {
                 if (self.ctx.kind == .entry) return self.err("check.return-outside-callable", "`return` is valid only inside a callable body", stmt.span, "`return` is valid only inside a callable body");
+                if (self.facts.table.desc(self.ctx.ret) == .typed_result) return self.unsupported(stmt.span, "`fail` in a typed Result callable");
                 try self.mismatch(value.span, .str, try self.checkExpr(value));
                 if (self.facts.table.desc(self.ctx.ret) != .result and self.ctx.ret != .poison) {
                     const keyword: Span = .{ .start = stmt.span.start, .end = stmt.span.start + 4 };
@@ -2225,6 +2270,7 @@ const Checker = struct {
                 }
             },
             .assert => |a| {
+                if (self.facts.table.desc(self.ctx.ret) == .typed_result) return self.unsupported(stmt.span, "an assertion in a typed Result callable");
                 self.producer_contracts_required = true;
                 if (self.ctx.kind == .pure and self.facts.table.desc(self.ctx.ret) != .result) {
                     return self.err("check.try-context", "`?` requires a Result-returning context", stmt.span, "`?` requires a Result-returning context");
@@ -2278,6 +2324,41 @@ const Checker = struct {
                 "declarations are allowed only at the top level of a script or module",
             ),
         }
+    }
+
+    fn checkResultMatch(self: *Checker, stmt: *const ast.Stmt) error{OutOfMemory}!void {
+        const match = stmt.kind.result_match;
+        const result_type = try self.checkExpr(match.value);
+        const descriptor = self.facts.table.desc(result_type);
+        if (descriptor != .typed_result) return self.unsupported(match.value.span, "this match subject");
+        const result = descriptor.typed_result;
+        const family = self.facts.table.desc(result.failure).error_family;
+        if (family.module != self.module or !std.mem.eql(u8, family.name, match.family) or !std.mem.eql(u8, family.variant, match.variant)) return self.unsupported(stmt.span, "this error match pattern");
+        var success: ?Ref = null;
+        {
+            try self.pushScope();
+            defer self.popScope();
+            if (!std.mem.eql(u8, match.success_name, "_")) success = try self.declare(match.success_name, result.item, false, match.success_span);
+            try self.checkStmt(match.success);
+        }
+        var fields: std.ArrayList(BindingField) = .empty;
+        {
+            try self.pushScope();
+            defer self.popScope();
+            for (match.fields) |field| {
+                const position = for (family.fields, 0..) |entry, i| {
+                    if (std.mem.eql(u8, entry.name, field.name)) break i;
+                } else return self.unsupported(field.span, "this error field pattern");
+                const name = switch (field.target) {
+                    .name => |name| name,
+                    .record => return self.unsupported(field.span, "a nested error field pattern"),
+                };
+                const ref = if (name) |binding| try self.declare(binding, family.fields[position].ty, false, field.span) else null;
+                try fields.append(self.arena, .{ .index = @intCast(position), .ty = family.fields[position].ty, .ref = ref });
+            }
+            try self.checkStmt(match.failure);
+        }
+        try self.facts.result_matches.put(self.arena, stmt, .{ .success = success, .failure_type = result.failure, .fields = try fields.toOwnedSlice(self.arena) });
     }
 
     fn checkBindingFields(self: *Checker, fields: []const ast.BindingField, ty: Type, span: Span) error{OutOfMemory}!void {
@@ -2370,6 +2451,7 @@ const Checker = struct {
     }
 
     fn checkCommand(self: *Checker, stmt: *const ast.Stmt, cmd: ast.Command) error{OutOfMemory}!void {
+        if (cmd.kind == .run and self.facts.table.desc(self.ctx.ret) == .typed_result) return self.unsupported(stmt.span, "a command in a typed Result callable");
         if (self.ctx.kind == .pure) {
             try self.diags.add(.{
                 .phase = phase_purity,
@@ -3630,6 +3712,25 @@ const Checker = struct {
 
     fn methodType(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool) error{OutOfMemory}!Type {
         if (m.receiver.kind == .name) {
+            if (self.module_types[self.module].get(m.receiver.kind.name)) |declaration| {
+                const syntax = self.type_decls.items[declaration].stmt.kind.type_decl.value;
+                if (syntax.error_variant != null) {
+                    if (self.lookup(m.receiver.kind.name) != null) {
+                        try self.unsupported(e.span, "an error constructor with a shadowed family name");
+                        return .poison;
+                    }
+                    const ty = try self.resolveDecl(declaration, m.receiver.span);
+                    if (ty == .poison) return .poison;
+                    const family = self.facts.table.desc(ty).error_family;
+                    if (!std.mem.eql(u8, family.variant, m.name) or m.named.len != 0 or m.args.len != family.fields.len or propagated) {
+                        try self.unsupported(e.span, "this error constructor");
+                        return .poison;
+                    }
+                    for (m.args, family.fields) |arg, field| try self.checkArgAs(arg, field.ty);
+                    self.facts.builtins[e.id] = .typed_error;
+                    return ty;
+                }
+            }
             const binding = self.lookup(m.receiver.kind.name) orelse {
                 for (m.args) |arg| if (arg.kind == .spread) {
                     _ = try self.checkExpr(arg.kind.spread);
@@ -4313,7 +4414,21 @@ const Checker = struct {
     fn tryType(self: *Checker, e: *const ast.Expr, inner: *const ast.Expr) error{OutOfMemory}!Type {
         if (inner.kind == .call) {
             const ty = try self.checkExpr(inner);
+            if (self.facts.table.desc(ty) == .typed_result) {
+                const result = self.facts.table.desc(ty).typed_result;
+                const context = self.facts.table.desc(self.ctx.ret);
+                if (context != .typed_result or context.typed_result.failure != result.failure) {
+                    try self.unsupported(e.span, "propagating this typed error");
+                    return .poison;
+                }
+                try self.requireEffect(.@"error", e.span, "`?` requires the `error` effect");
+                return result.item;
+            }
             if (self.facts.table.desc(ty) == .result) {
+                if (self.facts.table.desc(self.ctx.ret) == .typed_result) {
+                    try self.unsupported(e.span, "propagating an untyped error into a typed Result");
+                    return .poison;
+                }
                 if (self.ctx.kind == .pure and self.facts.table.desc(self.ctx.ret) != .result) try self.err("check.try-context", "`?` requires a Result-returning context", e.span, "`?` requires a Result-returning context");
                 try self.requireEffect(.@"error", e.span, "`?` requires the `error` effect");
                 return self.facts.table.desc(ty).result;
@@ -4324,6 +4439,10 @@ const Checker = struct {
         if (inner.kind != .method) {
             _ = try self.checkExpr(inner);
             try self.unsupported(e.span, "`?` on this expression");
+            return .poison;
+        }
+        if (self.facts.table.desc(self.ctx.ret) == .typed_result) {
+            try self.unsupported(e.span, "propagating this method error into a typed Result");
             return .poison;
         }
         const ty = try self.methodType(inner, inner.kind.method, true);
@@ -4462,6 +4581,10 @@ const Checker = struct {
             rhs = self.pathLiteralAs(b.rhs, rhs, lhs);
         }
         const view = self.facts.table.view();
+        if (view.containsTypedError(lhs) or view.containsTypedError(rhs)) {
+            try self.unsupported(e.span, "an operator on a typed error or Result");
+            return .poison;
+        }
         if (!b.op.isEquality() and b.op != .fallback and !b.op.isBoolean() and !b.op.isMembership()) {
             for ([_]struct { *const ast.Expr, Type }{ .{ b.lhs, lhs }, .{ b.rhs, rhs } }) |operand| {
                 if (!view.isOptional(operand[1]) and operand[1] != .null) continue;
@@ -4625,6 +4748,26 @@ const Checker = struct {
     }
 
     fn callType(self: *Checker, e: *const ast.Expr, call: anytype) error{OutOfMemory}!Type {
+        if (std.mem.eql(u8, call.callee, "Err") and call.named.len == 0 and call.args.len == 1 and self.facts.table.desc(self.ctx.ret) == .typed_result) {
+            const result = self.facts.table.desc(self.ctx.ret).typed_result;
+            const actual = try self.checkExpr(call.args[0]);
+            if (actual != .poison and actual != result.failure) {
+                const actual_desc = self.facts.table.desc(actual);
+                if (actual_desc == .error_family) {
+                    const family = actual_desc.error_family;
+                    const label = try self.diags.fmt("expected {s}, found Result[{s}, {s}.{s}]", .{ try self.typeName(self.ctx.ret), try self.typeName(result.item), family.name, family.variant });
+                    try self.err("check.type-mismatch", "type mismatch", e.span, label);
+                } else try self.mismatch(call.args[0].span, result.failure, actual);
+            }
+            self.facts.builtins[e.id] = .result_error;
+            return self.ctx.ret;
+        }
+        if (std.mem.eql(u8, call.callee, "Ok") and call.named.len == 0 and call.args.len <= 1 and self.facts.table.desc(self.ctx.ret) == .typed_result) {
+            const item = self.facts.table.desc(self.ctx.ret).typed_result.item;
+            if (call.args.len == 1) try self.checkArgAs(call.args[0], item) else try self.mismatch(e.span, item, .unit);
+            self.facts.builtins[e.id] = .result_ok;
+            return self.ctx.ret;
+        }
         if (std.mem.eql(u8, call.callee, "Ok") and call.named.len == 0 and call.args.len <= 1 and self.facts.table.desc(self.ctx.ret) == .result) {
             const item = self.facts.table.desc(self.ctx.ret).result;
             if (call.args.len == 1) try self.checkArgAs(call.args[0], item) else try self.mismatch(e.span, item, .unit);
