@@ -16,6 +16,7 @@ tests/xsh/checked-producer-contracts.xsh::test_constructor_list_field_of_dynamic
 tests/xsh/checked-producer-contracts.xsh::test_empty_list_yielded_into_a_typed_collect_has_a_producer_contract
 tests/xsh/cli-scoped-preparation.xsh::script_without_signature_cli_keeps_preparation
 tests/xsh/command-operation-boundaries.xsh::test_display_commands_preserve_scalar_domains_and_inherited_output
+tests/xsh/defer-blocks.xsh::test_defer_blocks_unwind_return_and_keep_return_value
 tests/xsh/enum-declarations.xsh::test_enum_legacy_declaration_is_migration_error
 tests/xsh/frame-apply-oracles.xsh::test_frame_apply_byte_at_default_fold_routes
 tests/xsh/frame-apply-oracles.xsh::test_frame_apply_path_from_preserves_type_errors
@@ -38,6 +39,7 @@ tests/xsh/full-inference-constructors.xsh::test_full_inference_result_constructo
 tests/xsh/full-inference-ground-captures.xsh::test_full_inference_ground_result_reader_observes_mutable_shared_updates
 tests/xsh/full-inference-ground-captures.xsh::test_top_level_initializer_calls_a_later_function_that_reads_no_globals
 tests/xsh/full-inference-hidden-resources.xsh::test_full_inference_scalar_extra_fields_survive_record_require
+tests/xsh/full-inference-metamorphic.xsh::test_full_inference_helper_extraction_preserves_immutable_capture_and_cleanup_order
 tests/xsh/full-inference-metamorphic.xsh::test_full_inference_named_argument_permutations_preserve_values_and_trace_effects
 tests/xsh/full-inference-order.xsh::test_required_inputs_reject_nullable_callers_after_optional_destinations
 tests/xsh/full-inference-relational-constraints.xsh::test_full_inference_line_loop_items_remain_valid_generic_arguments
@@ -131,6 +133,7 @@ tests/xsh/statement-route-oracles.xsh::test_stmt_while_bool
 tests/xsh/statement-value-contracts.xsh::annotated_default_parameter_scope_rejected
 tests/xsh/statement-value-contracts.xsh::annotated_value_result_statement_rejected
 tests/xsh/statement-value-contracts.xsh::default_order_and_outer_scope
+tests/xsh/statement-value-contracts.xsh::discard_keeps_control_transfer
 tests/xsh/statement-value-contracts.xsh::explicit_propagation_failure
 tests/xsh/statement-value-contracts.xsh::final_top_level_int_is_the_exit_status
 tests/xsh/statement-value-contracts.xsh::omitted_private_pure_payloads

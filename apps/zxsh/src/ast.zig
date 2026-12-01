@@ -311,6 +311,7 @@ pub const Stmt = struct {
         assign: struct { name: []const u8, name_span: Span, target: ?*Expr = null, op: AssignOp, value: *Expr },
         expr: *Expr,
         command: Command,
+        deferred: *Block,
         @"if": struct { cond: *Expr, then: *Block, otherwise: ?Else },
         @"while": struct { cond: *Expr, body: *Block },
         @"for": struct { binding: ForBinding, iterable: *Expr, body: *Block },

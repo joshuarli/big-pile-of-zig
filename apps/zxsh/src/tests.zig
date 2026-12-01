@@ -229,6 +229,26 @@ test "the verifier rejects an out of range cli parameter" {
     try expectRejected(arena, m.program(), "bad cli parameter index");
 }
 
+test "the verifier rejects malformed deferred control flow" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "proc work() { defer { print \"done\" } }\nwork()\n");
+    var m = try Mutable.init(arena, p);
+    const registration = m.find(1, .defer_register);
+    const target = m.code[registration].a;
+    m.code[registration].a += 1;
+    try expectRejected(arena, m.program(), "bad defer control flow");
+    m.code[registration].a = target;
+    const skip = m.code[registration + 1].a;
+    m.code[registration + 1].a = target;
+    try expectRejected(arena, m.program(), "bad defer control flow");
+    m.code[registration + 1].a = skip;
+    const enter = m.find(1, .scope_enter);
+    m.code[enter].op = .scope_leave;
+    try expectRejected(arena, m.program(), "unbalanced cleanup scopes");
+}
+
 test "a test file may only declare at its top level" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -1150,6 +1170,29 @@ test "every allocation failure during a run leaves nothing allocated" {
     const p = try zxsh.prepare(arena_state.allocator(), "t.xsh", text, .run);
     try testing.expect(p == .program);
     try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{p});
+}
+
+test "allocation failures during nested cleanup release retained values" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const text =
+        \\proc work(n: Int) -> Str {
+        \\  var value = f"value {n}"
+        \\  defer { print $value }
+        \\  if n > 0 { defer { let _ = work(n - 1) } }
+        \\  value = f"final {n}"
+        \\  value
+        \\}
+        \\let _ = work(4)
+        \\
+    ;
+    const p = try zxsh.prepare(arena_state.allocator(), "t.xsh", text, .run);
+    try testing.expect(p == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{p});
+    const failing = try zxsh.prepare(arena_state.allocator(), "t.xsh",
+        "proc work() [error] -> Result[Str] { defer { assert false }; \"value\" }\nlet _ = work() ?? \"fallback\"\n", .run);
+    try testing.expect(failing == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{failing});
 }
 
 test "the verifier refuses a malformed type table" {
@@ -2147,21 +2190,17 @@ test "an inferred assertion operand is named as unsupported" {
     }
 }
 
-test "deferred actions containing assertions are unsupported" {
+test "deferred assertions are checked in their callable context" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    for ([_][]const u8{
-        "proc f() [error] { defer { assert true } }\nf()\n",
-        "proc f() [io] {\n  defer {\n    assert true, \"m\"\n  }\n}\nf()\n",
-        "pure f() -> Int {\n  defer { assert true }\n  1\n}\n",
-    }) |source| {
-        switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
-            .program => return error.TestUnexpectedResult,
-            .rejected => |r| {
-                try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
-                try testing.expectEqualStrings("`defer` is not supported by zxsh yet", r.diagnostics[0].message);
-            },
-        }
+    const arena = arena_state.allocator();
+    _ = try prepared(arena, "proc f() [error] { defer { assert true } }\nf()\n");
+    switch (try zxsh.prepare(arena, "t.xsh", "pure f() -> Int { defer { assert true }; 1 }\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+            try testing.expectEqualStrings("defer in a pure function is not supported by zxsh yet", r.diagnostics[0].message);
+        },
     }
 }
 
