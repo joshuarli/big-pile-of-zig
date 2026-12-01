@@ -546,9 +546,9 @@ const Lowerer = struct {
                 defer self.default_depth -= 1;
                 break :blk try self.expr(default);
             },
-            .empty_list => |ty| blk: {
+            .empty_collection => |ty| blk: {
                 const result = try self.temp(irType(ty));
-                try self.emit(.{ .op = .list_new, .a = result, .b = try self.list(&.{}) });
+                try self.emit(.{ .op = if (self.facts.table.isList(ty)) .list_new else .map_new, .a = result, .b = try self.list(&.{}) });
                 break :blk result;
             },
             .spread_field => |field| blk: {

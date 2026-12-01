@@ -125,7 +125,7 @@ pub const ArgSource = union(enum) {
     positional: u32,
     named: u32,
     default: *const ast.Expr,
-    empty_list: Type,
+    empty_collection: Type,
     spread_field: struct { argument: u32, field: u32, ty: Type },
     rest: struct { start: u32, ty: Type },
 };
@@ -896,6 +896,10 @@ const Checker = struct {
         const schema = self.type_decls.items[index].schema orelse return;
         for (schema) |field| {
             const default = field.default orelse continue;
+            if (default.kind == .record and self.fieldDefault(field.ty, default) == .empty_collection) {
+                self.facts.types[default.id] = field.ty;
+                continue;
+            }
             if (!constantShaped(default)) {
                 try self.unsupported(default.span, "this field default");
                 continue;
@@ -2138,12 +2142,9 @@ const Checker = struct {
         for (fields) |field| {
             const ty = try self.resolveType(field.ty);
             if (ty == .poison or ty == .unit) valid = false;
-            if (field.default) |default| {
-                if (default.kind != .list or default.kind.list.len != 0 or !self.isList(ty)) {
-                    try self.unsupported(default.span, "this generic record field default");
-                    valid = false;
-                }
-            }
+            if (field.default) |default| if (!try self.checkTemplateDefault(field.ty, ty, default)) {
+                valid = false;
+            };
             try typed.append(self.arena, .{ .name = field.name, .ty = ty });
             try schema.append(self.arena, .{ .name = field.name, .ty = ty, .default = field.default });
         }
@@ -2154,6 +2155,60 @@ const Checker = struct {
         };
         self.specialized_schema = try schema.toOwnedSlice(self.arena);
         return ty;
+    }
+
+    fn namesTemplateParameter(self: *Checker, t: *const ast.TypeExpr) bool {
+        if (t.module != null or t.args.len != 0) return false;
+        for (self.type_parameters) |parameter| if (std.mem.eql(u8, parameter, t.name)) return true;
+        return false;
+    }
+
+    fn checkParameterDefault(self: *Checker, t: *const ast.TypeExpr, value: *const ast.Expr) error{OutOfMemory}!bool {
+        if (t.optional and value.kind == .null) {
+            _ = try self.checkExpr(value);
+            return true;
+        }
+        const found: ?[]const u8 = switch (value.kind) {
+            .int, .float, .uint, .duration, .regex, .string, .path, .boolean, .null => try self.typeName(try self.checkExpr(value)),
+            .list => |items| if (items.len == 0) @as([]const u8, "List[<unknown>]") else null,
+            else => null,
+        };
+        if (found) |name| {
+            const label = try self.diags.fmt("expected type parameter {s}{s}, found {s}", .{ t.name, if (t.optional) "?" else "", name });
+            try self.err("check.type-mismatch", "type mismatch", value.span, label);
+        } else try self.unsupported(value.span, "this generic record field default");
+        return false;
+    }
+
+    fn checkTemplateDefault(self: *Checker, t: *const ast.TypeExpr, ty: Type, value: *const ast.Expr) error{OutOfMemory}!bool {
+        if (ty == .poison) return false;
+        if (self.namesTemplateParameter(t)) return self.checkParameterDefault(t, value);
+        if (self.fieldDefault(ty, value) == .empty_collection) return true;
+        if (value.kind == .list and self.isList(ty)) {
+            const items = value.kind.list;
+            if (t.args.len == 1 and std.mem.eql(u8, t.name, "List") and self.namesTemplateParameter(t.args[0])) {
+                for (items) |item| if (!try self.checkParameterDefault(t.args[0], item)) return false;
+            }
+        }
+        switch (value.kind) {
+            .int, .float, .uint, .duration, .regex, .string, .path, .boolean, .null => {
+                const actual = try self.checkExpr(value);
+                if (actual == .poison) return false;
+                if (ty != .uint or actual != .int) {
+                    try self.mismatch(value.span, ty, actual);
+                    return self.facts.table.assignable(actual, ty);
+                }
+            },
+            else => {},
+        }
+        try self.unsupported(value.span, "this generic record field default");
+        return false;
+    }
+
+    fn fieldDefault(self: *Checker, ty: Type, value: *const ast.Expr) ArgSource {
+        if ((value.kind == .list and value.kind.list.len == 0 and self.isList(ty)) or
+            (value.kind == .record and value.kind.record.len == 0 and self.facts.table.desc(ty) == .map)) return .{ .empty_collection = ty };
+        return .{ .default = value };
     }
 
     fn resolveTypeInner(self: *Checker, t: *const ast.TypeExpr) error{OutOfMemory}!Type {
@@ -5677,7 +5732,7 @@ const Checker = struct {
         for (schema, filled) |f, *slot| {
             if (slot.* != null) continue;
             if (f.default) |default| {
-                slot.* = if (default.kind == .list and default.kind.list.len == 0 and self.isList(f.ty)) .{ .empty_list = f.ty } else .{ .default = default };
+                slot.* = self.fieldDefault(f.ty, default);
                 continue;
             }
             const message = try self.diags.fmt("missing required constructor field `{s}`", .{f.name});
@@ -5744,7 +5799,7 @@ const Checker = struct {
                 try self.unsupported(e.span, "a missing constructor field with a named spread");
                 return .poison;
             };
-            slot.* = if (default.kind == .list and default.kind.list.len == 0 and self.isList(field.ty)) .{ .empty_list = field.ty } else .{ .default = default };
+            slot.* = self.fieldDefault(field.ty, default);
         }
         const record = self.facts.table.view().desc(ty).record;
         const plan = try self.arena.alloc(ArgSource, record.len);
