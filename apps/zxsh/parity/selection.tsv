@@ -878,3 +878,5 @@ local/inferred-constructor-context-conflict	local:cases/inferred-constructor-con
 local/inferred-constructor-phantom-default	local:cases/inferred-constructor-phantom-default.xsh	[]
 local/map-context-branches	local:cases/map-context-branches.xsh	[]
 local/map-context-branch-containment	local:cases/map-context-branch-containment.xsh	[]
+local/inferred-constructor-context-any-null	local:cases/inferred-constructor-context-any-null.xsh	[]
+local/inferred-constructor-any-unanchored	local:cases/inferred-constructor-any-unanchored.xsh	[]

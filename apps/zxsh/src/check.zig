@@ -510,6 +510,7 @@ const Checker = struct {
     /// The declared type an empty list literal about to be checked takes.
     list_expected: ?Type = null,
     constructor_annotation: ?struct { expr: u32, decl: u32, args: []const *const ast.TypeExpr } = null,
+    expression_depth: u32 = 0,
     empty_map_expected: ?struct { id: u32, ty: Type } = null,
     literal_inference: ?*LiteralInference = null,
     missing_collection_contracts: std.AutoHashMapUnmanaged(u32, void) = .empty,
@@ -2397,6 +2398,7 @@ const Checker = struct {
         const saved_narrowing_marks = self.narrowing_marks;
         const saved_list_expected = self.list_expected;
         const saved_constructor_annotation = self.constructor_annotation;
+        const saved_expression_depth = self.expression_depth;
         const saved_literal_inference = self.literal_inference;
         const saved_variant_expected = self.variant_expected;
         const saved_script_argv = self.script_argv;
@@ -2408,6 +2410,7 @@ const Checker = struct {
             self.narrowing_marks = saved_narrowing_marks;
             self.list_expected = saved_list_expected;
             self.constructor_annotation = saved_constructor_annotation;
+            self.expression_depth = saved_expression_depth;
             self.literal_inference = saved_literal_inference;
             self.variant_expected = saved_variant_expected;
             self.script_argv = saved_script_argv;
@@ -2415,6 +2418,7 @@ const Checker = struct {
         }
         self.list_expected = null;
         self.constructor_annotation = null;
+        self.expression_depth = 0;
         self.literal_inference = null;
         self.variant_expected = null;
         self.script_argv = null;
@@ -3846,6 +3850,8 @@ const Checker = struct {
 
     /// Checks an operand whose parentheses its operator already judged.
     fn checkOperand(self: *Checker, e: *const ast.Expr) error{OutOfMemory}!Type {
+        self.expression_depth += 1;
+        defer self.expression_depth -= 1;
         const inference = self.literalContext(e);
         const list_annotated = e.kind == .list and inference == null and self.isList(self.list_expected orelse .poison);
         const raw = try self.exprType(e);
@@ -5831,8 +5837,10 @@ const Checker = struct {
         const diagnostic_start = self.diags.items.items.len;
         const variables = try self.arena.alloc(Type, declaration.parameters.len);
         for (variables) |*variable| variable.* = try self.solver.fresh(e.span);
+        var explicitly_grounded = false;
         if (self.constructor_annotation) |annotation| {
             if (annotation.expr == e.id and annotation.decl == index and annotation.args.len == variables.len) {
+                explicitly_grounded = true;
                 for (variables, annotation.args) |variable, arg| try self.unifyTypes(variable, try self.resolveType(arg), e.span);
             }
         }
@@ -5916,8 +5924,15 @@ const Checker = struct {
         // The plan in the record type's sorted field order.
         for (variables, declaration.parameters) |variable, parameter| {
             const resolved = try self.solver.substitute(variable, &.{}, &.{});
-            if (self.facts.table.isOpen(resolved) or resolved == .poison or resolved == .null) {
+            if (self.facts.table.isOpen(resolved) or resolved == .poison or (resolved == .null and !explicitly_grounded)) {
                 if (self.diags.items.items.len != diagnostic_start) return .poison;
+                // A nested expression or record return may receive a schema
+                // application from its enclosing context, which this checker
+                // cannot yet map back to the constructor parameters.
+                if (self.expression_depth > 1 or (!self.ctx.in_default and self.ctx.func != null and self.facts.table.view().isRecord(self.ctx.ret))) {
+                    try self.unsupported(e.span, "a generic constructor requiring enclosing type context");
+                    return .poison;
+                }
                 const message = try self.diags.fmt("constructor `{s}` cannot infer parameter `{s}`; supply a concrete schema annotation or a non-null, non-empty field value", .{ declaration.name, parameter });
                 try self.err("check.constructor-inference", message, e.span, message);
                 return .poison;
@@ -5932,7 +5947,7 @@ const Checker = struct {
                     else => continue,
                 };
                 const expected = try self.solver.substitute(field.ty, &.{}, &.{});
-                if (arg.kind == .null and !self.facts.table.view().isOptional(expected)) {
+                if (arg.kind == .null and expected != .null and !self.facts.table.view().isOptional(expected)) {
                     try self.unsupported(arg.span, "null in an inferred generic constructor field");
                     return .poison;
                 }
@@ -5956,6 +5971,8 @@ const Checker = struct {
     }
 
     fn checkInferredConstructorArg(self: *Checker, arg: *const ast.Expr, want: Type, span: Span) error{OutOfMemory}!void {
+        const resolved_want = try self.solver.substitute(want, &.{}, &.{});
+        if (resolved_want == .any or resolved_want == .null) return self.checkUintArgAs(arg, resolved_want);
         if (!self.facts.table.isOpen(want)) return self.checkUintArgAs(arg, want);
         const optional = self.facts.table.view().isOptional(want);
         const target = if (optional and arg.kind != .null) self.facts.table.view().present(want) else want;
@@ -5971,7 +5988,7 @@ const Checker = struct {
         }
         if (arg.kind == .list or arg.kind == .map or unparen(arg).kind == .collect) self.list_expected = target;
         const actual = try self.checkExpr(arg);
-        if (actual == .null or actual == .poison) return;
+        if (actual == .null or actual == .any or actual == .poison) return;
         try self.unifyTypes(if (optional and self.facts.table.view().isOptional(actual)) want else target, actual, span);
     }
 
