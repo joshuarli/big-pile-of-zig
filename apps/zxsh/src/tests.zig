@@ -200,6 +200,26 @@ test "the verifier checks erased record reads" {
     }
 }
 
+test "generic display refuses non-displayable instances" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source = "proc show(value) [io] { print $value }\nproc forward(value) [io, error] { show(value)? }\nforward([1, 2])?\n";
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |rejected| try testing.expectEqualStrings("zxsh.unsupported", rejected.diagnostics[0].code),
+    }
+}
+
+test "generic formatted display refuses non-displayable instances" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source = "pure label(value) { f\"{value}\" }\nlet shown = label([1, 2])\n";
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |rejected| try testing.expectEqualStrings("zxsh.unsupported", rejected.diagnostics[0].code),
+    }
+}
+
 test "the verifier checks replacement operands and their initialization" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -233,6 +253,34 @@ test "the verifier rejects uppercase on a non-string slot" {
     var m = try Mutable.init(arena, p);
     m.code[m.find(0, .str_upper)].b = m.code[m.find(0, .const_int)].a;
     try expectRejected(arena, m.program(), "bad string uppercase");
+}
+
+test "the verifier checks split operands and their initialization" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "let result = \"a,b\".split(\",\", 1)\nlet later = \"future\"\n");
+    {
+        var m = try Mutable.init(arena, p);
+        const split = m.find(0, .str_split);
+        m.code[split].c = @intCast(m.extra.len);
+        try expectRejected(arena, m.program(), "bad string split operands");
+    }
+    {
+        var m = try Mutable.init(arena, p);
+        const split = m.find(0, .str_split);
+        m.extra[m.code[split].c + 2] = m.code[split].b;
+        try expectRejected(arena, m.program(), "bad string split");
+    }
+    {
+        var m = try Mutable.init(arena, p);
+        const split = m.find(0, .str_split);
+        const later = for (m.code[split + 1 ..]) |instruction| {
+            if (instruction.op == .const_str) break instruction.a;
+        } else return error.TestUnexpectedResult;
+        m.extra[m.code[split].c + 1] = later;
+        try expectRejected(arena, m.program(), "read before it is written");
+    }
 }
 
 test "the verifier rejects a float constant with an invalid pool index or destination" {
@@ -784,16 +832,99 @@ test "map types with Unit values are named as unsupported" {
     }
 }
 
-test "record schema requirements are named as unsupported" {
+test "record schema requirements accept nested selected types" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "type I = {a: Int}\ntype R = {inner: I}\nlet x: Any = {inner: {a: 1}}\nlet _ = x.require(R)?\n", .run)) {
-        .program => return error.TestUnexpectedResult,
-        .rejected => |r| {
-            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
-            try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, "a record schema with a non-scalar field") != null);
-        },
+    const result = try zxsh.prepare(arena_state.allocator(), "t.xsh", "type I = {a: Int}\ntype R = {inner: I, values: List[I], maybe: I?}\nlet x: Record = {inner: {a: 1}, values: [{a: 2}], maybe: null}\nlet _ = x.require(R)?\n", .run);
+    switch (result) {
+        .program => {},
+        .rejected => return error.TestUnexpectedResult,
     }
+}
+
+test "record schema requirements validate nested record list and optional values" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const source = "type Child = {value: Int}\ntype Schema = {item: Child, items: List[Child], maybe: Child?}\nlet raw: Record = {item: {value: 5}, items: [{value: 7}], maybe: null, extra: true}\nlet checked = raw.require(Schema)?\nprint ${checked.item.value + checked.items[0].value}\n";
+    const p = try prepared(arena, source);
+    var out: std.Io.Writer.Allocating = .init(arena);
+    var err: std.Io.Writer.Allocating = .init(arena);
+    const status = try zxsh.eval.run(arena, .{
+        .gpa = testing.allocator,
+        .io = testing.io,
+        .out = &out.writer,
+        .err = &err.writer,
+        .executable = "zxsh",
+        .args = &.{},
+        .env = &empty_env,
+        .source = try zxsh.Source.init(arena, "t.xsh", source),
+    }, p);
+    try testing.expectEqual(@as(u8, 0), status);
+    try testing.expectEqualStrings("12\n", out.written());
+    try testing.expectEqualStrings("", err.written());
+}
+
+test "record schema walk retains deep optional paths" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var source: std.Io.Writer.Allocating = .init(arena);
+    const w = &source.writer;
+    try w.writeAll("type T0 = {x: Int}\nlet ok0 = {x: 1}\nlet bad0 = {x: \"bad\"}\n");
+    for (1..128) |i| {
+        try w.print("type T{d} = {{x: T{d}?}}\nlet ok{d} = {{x: ok{d}}}\nlet bad{d} = {{x: bad{d}}}\n", .{ i, i - 1, i, i - 1, i, i - 1 });
+    }
+    try w.writeAll("let ok: Record = ok127\nlet bad: Record = bad127\nlet accepted = ok.require(T127)\nlet rejected = bad.require(T127)\nmatch accepted { Ok(_) => print \"accepted\"; Err(_) => print \"wrong\" }\nmatch rejected { Err(_) => print \"rejected\"; Ok(_) => print \"wrong\" }\nlet _ = bad.require(T127)?\n");
+    const text = source.written();
+    const p = try prepared(arena, text);
+    var out: std.Io.Writer.Allocating = .init(arena);
+    var err: std.Io.Writer.Allocating = .init(arena);
+    const status = try zxsh.eval.run(arena, .{
+        .gpa = testing.allocator,
+        .io = testing.io,
+        .out = &out.writer,
+        .err = &err.writer,
+        .executable = "zxsh",
+        .args = &.{},
+        .env = &empty_env,
+        .source = try zxsh.Source.init(arena, "t.xsh", text),
+    }, p);
+    try testing.expectEqual(@as(u8, 3), status);
+    try testing.expectEqualStrings("accepted\nrejected\n", out.written());
+    var expected: std.Io.Writer.Allocating = .init(arena);
+    try expected.writer.writeAll("schema check failed at x");
+    for (0..127) |_| try expected.writer.writeAll(".x");
+    try expected.writer.writeAll(": expected Int, found Str");
+    try testing.expect(std.mem.indexOf(u8, err.written(), expected.written()) != null);
+}
+
+test "record schema requirement Results can be stored and matched" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const source = "type Child = {value: Int}\ntype Schema = {item: Child, items: List[Child], maybe: Child?}\nlet raw: Record = {item: {value: 5}, items: [{value: 7}], maybe: null}\nlet accepted = raw.require(Schema)\nlet checked = accepted?\nprint ${checked.item.value + checked.items[0].value}\nlet wrong: Record = {item: {value: \"wrong\"}, items: [], maybe: null}\nlet rejected = wrong.require(Schema)\nmatch rejected {\n  Err(_) => print \"rejected\"\n  Ok(_) => print \"unexpected\"\n}\n";
+    const prepared_result = try zxsh.prepare(arena, "t.xsh", source, .run);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ prepared_result, 0 });
+    const p = switch (prepared_result) {
+        .program => |program| program.ir,
+        .rejected => return error.TestUnexpectedResult,
+    };
+    var out: std.Io.Writer.Allocating = .init(arena);
+    var err: std.Io.Writer.Allocating = .init(arena);
+    const status = try zxsh.eval.run(arena, .{
+        .gpa = testing.allocator,
+        .io = testing.io,
+        .out = &out.writer,
+        .err = &err.writer,
+        .executable = "zxsh",
+        .args = &.{},
+        .env = &empty_env,
+        .source = try zxsh.Source.init(arena, "t.xsh", source),
+    }, p);
+    try testing.expectEqual(@as(u8, 0), status);
+    try testing.expectEqualStrings("12\nrejected\n", out.written());
+    try testing.expectEqualStrings("", err.written());
 }
 
 test "list schema requirements are named as unsupported" {
@@ -1632,6 +1763,8 @@ test "every allocation failure during a run leaves nothing allocated" {
         \\assert "aaaaa".replace("aa", with: "x") == "xxa"
         \\assert "é€".replace("", with: "|") == "|é|€|"
         \\assert "straße ﬃ".upper() == "STRASSE FFI"
+        \\assert "a,,b".split(",") == ["a", "", "b"]
+        \\assert "aé🙂".split("", 1) == ["a", "é🙂"]
         \\assert names.join("|") == "item 0|item 1|item 2|item 3"
         \\let alias = names
         \\names += alias
@@ -1688,6 +1821,17 @@ test "allocation failures during nested cleanup release retained values" {
     , .run);
     try testing.expect(terminal == .program);
     try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ terminal, 3 });
+    const propagated_cleanup = try zxsh.prepare(arena_state.allocator(), "t.xsh",
+        \\proc cleanup() [error] -> Result[Unit] { fail "secondary" }
+        \\proc work() [error] -> Result[Int] {
+        \\  defer { cleanup()? }
+        \\  fail "primary"
+        \\}
+        \\work()?
+        \\
+    , .run);
+    try testing.expect(propagated_cleanup == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ propagated_cleanup, 3 });
 }
 
 test "the verifier refuses a malformed type table" {
@@ -2989,12 +3133,11 @@ test "iteration over an inferred type is named as unsupported" {
 }
 
 
-test "display of an inferred type is named as unsupported" {
+test "path interpolation of an inferred type is named as unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     for ([_][]const u8{
-        "pure f(value) { f\"{value}\" }\n",
-        "pure f(value) { print $value }\n",
+        "pure f(value) { fp\"{value}\" }\n",
     }) |source| {
         switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
             .program => return error.TestUnexpectedResult,

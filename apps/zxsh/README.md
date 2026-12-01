@@ -133,6 +133,8 @@ and 8,192 items) and nothing is live at the end.
   `Str.replace(from, with: replacement)` replaces non-overlapping matches; an
   empty pattern inserts the replacement at Unicode scalar boundaries.
   `Str.upper()` applies full Unicode uppercase mappings, including expansions.
+  `Str.split(separator, maxsplit)` accepts one or two positional arguments;
+  an empty separator splits at Unicode scalar boundaries.
   `collect { ... }` runs its block once and returns a list. `yield value`
   appends one item and `yield @list` appends the items in order. Each yield
   belongs to the nearest enclosing collect block. A block with no yields
@@ -164,6 +166,9 @@ and 8,192 items) and nothing is live at the end.
   containing punctuation, as in `{"build.jobs": 7}`. A `Record` parameter
   accepts any record shape. Dot access and string indexing on that
   parameter produce `Any` and raise `missing-field` for an absent field.
+  Use `.require(Schema)` to check an erased record against the fields in a
+  concrete schema. It returns a Result that can be stored, matched or
+  propagated with `?`. Nested records, lists and optional fields are checked.
   A string key with `in` or `not in` tests whether the record has that field.
   Use `.get(key)` for a `Result[Any]` that the caller can inspect or
   propagate. `Map[T]` denotes a map with string keys and values of type `T`.
@@ -226,8 +231,9 @@ and 8,192 items) and nothing is live at the end.
   returning `Result[T, Family]` can construct either case, propagate a
   failure of that family with `?`, and return the success value. A two-arm
   statement match can read the success value or the named error fields.
-  This subset requires a non-Unit success type and preserves the error family
-  through each call.
+  For both ordinary and typed Results, a statement match can discard the
+  error with `Err(_)` in either arm order and discard a success with `Ok(_)`,
+  including a Unit success. The subject runs once.
   `env.int` and `list.get` still require postfix `?`. Pure functions can
   infer Result return types. Private procs with inferred parameters can infer
   Result returns; inferred failure declarations, Result conditions and multi-variant error families remain

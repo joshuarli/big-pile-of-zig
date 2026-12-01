@@ -56,6 +56,7 @@ pub const Op = enum(u8) {
     str_byte_len,
     str_count_lines,
     str_lines,
+    str_split,
     str_byte_at,
     str_starts_with,
     str_replace,
