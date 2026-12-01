@@ -17,11 +17,13 @@ tests/xsh/checked-producer-contracts.xsh::test_empty_list_yielded_into_a_typed_c
 tests/xsh/cli-scoped-preparation.xsh::script_without_signature_cli_keeps_preparation
 tests/xsh/cli-scoped-preparation.xsh::signature_cli_selection_and_stops
 tests/xsh/command-operation-boundaries.xsh::test_display_commands_preserve_scalar_domains_and_inherited_output
+tests/xsh/compact-declarations.xsh::test_duplicate_declaration_diagnostics_are_reported_once
 tests/xsh/default-parameters.xsh::test_default_parameters_infer_const_projection_primitive_and_constructor_types
 tests/xsh/default-parameters.xsh::test_default_parameters_inference_needs_own_default_anchor_and_never_body_or_callers
 tests/xsh/default-parameters.xsh::test_default_parameters_keep_already_checked_call_defaults
 tests/xsh/default-parameters.xsh::test_default_parameters_preserve_nullable_result_and_record_payload_types
 tests/xsh/default-parameters.xsh::test_default_parameters_resolve_imported_constants
+tests/xsh/diagnostic-cascades.xsh::test_unresolved_parameter_is_not_reported_after_a_body_error
 tests/xsh/enum-declarations.xsh::test_enum_legacy_declaration_is_migration_error
 tests/xsh/frame-apply-oracles.xsh::test_frame_apply_byte_at_default_fold_routes
 tests/xsh/frame-apply-oracles.xsh::test_frame_apply_path_from_preserves_type_errors
@@ -49,6 +51,8 @@ tests/xsh/full-inference-ground-producers.xsh::test_inferred_record_parameter_ke
 tests/xsh/full-inference-hidden-resources.xsh::test_full_inference_scalar_extra_fields_survive_record_require
 tests/xsh/full-inference-metamorphic.xsh::test_full_inference_named_argument_permutations_preserve_values_and_trace_effects
 tests/xsh/full-inference-order.xsh::test_required_inputs_reject_nullable_callers_after_optional_destinations
+tests/xsh/full-inference-procedures.xsh::test_full_inference_proc_branches_keep_one_int_or_str_result
+tests/xsh/full-inference-procedures.xsh::test_full_inference_proc_immutable_prefix_preserves_the_tail_type
 tests/xsh/full-inference-recursive-components.xsh::test_full_inference_rejected_recursive_proc_reports_its_own_error_not_an_effect_fault
 tests/xsh/full-inference-relational-constraints.xsh::test_full_inference_line_loop_items_remain_valid_generic_arguments
 tests/xsh/full-inference-relational-constraints.xsh::test_full_inference_nullable_target_keeps_any_validation_boundary
@@ -208,3 +212,4 @@ tests/xsh/typed-scalar-route-oracles.xsh::test_int_str_byte_at_slot
 tests/xsh/typed-scalar-route-oracles.xsh::test_int_str_byte_len_slot
 tests/xsh/typed-scalar-route-oracles.xsh::test_int_str_count_lines_slot
 tests/xsh/typed-scalar-route-oracles.xsh::test_prepared_constant_value_remains_42
+tests/xsh/typing-imported-pure.xsh::test_exported_value_from_a_generic_call_publishes_its_resolved_type
