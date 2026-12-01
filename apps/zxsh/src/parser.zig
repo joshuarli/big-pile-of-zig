@@ -575,15 +575,17 @@ const Parser = struct {
             if (ty == null and rest and std.mem.eql(u8, word, "pure")) return self.unsupported(pspan, "an inferred rest parameter");
             if (ty == null and !std.mem.eql(u8, word, "pure")) {
                 const value = default orelse return self.unsupported(pspan, "a parameter without a type");
-                const name: []const u8 = switch (value.kind) {
+                const name: ?[]const u8 = switch (value.kind) {
                     .boolean => "Bool",
                     .int => "Int",
                     .string => "Str",
                     .path => "Path",
-                    else => return self.unsupported(pspan, "a parameter without a type"),
+                    else => null,
                 };
-                ty = try self.arena.create(ast.TypeExpr);
-                ty.?.* = .{ .name = name, .span = pspan, .args = &.{} };
+                if (name) |inferred| {
+                    ty = try self.arena.create(ast.TypeExpr);
+                    ty.?.* = .{ .name = inferred, .span = pspan, .args = &.{} };
+                }
             }
             try params.append(self.arena, .{ .name = self.text(pspan), .span = pspan, .ty = ty, .default = default, .rest = rest });
             self.skipNewlines();

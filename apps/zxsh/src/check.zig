@@ -2250,7 +2250,7 @@ const Checker = struct {
             const ty = slot.*;
             if (param.rest and (!self.isList(ty) or param.default != null)) try self.unsupported(param.span, "this rest parameter");
             if (param.default) |default| {
-                if (param.ty == null and func.kind == .pure) {
+                if (param.ty == null and (func.kind == .pure or func.cli)) {
                     if (func.exported) {
                         try self.unsupported(param.span, "an exported inferred parameter with a default");
                         slot.* = .poison;
@@ -2284,7 +2284,10 @@ const Checker = struct {
                             for (unresolved.items) |diagnostic| try self.diags.add(diagnostic);
                             if (!effect_error and (empty or resolved == .null)) unresolved_default = true;
                         }
-                    } else slot.* = resolved;
+                    } else {
+                        slot.* = resolved;
+                        if (func.cli) try self.noteCliDefault(default);
+                    }
                     continue;
                 }
                 if (func.cli and self.invalidCliPathDefault(default, ty)) {
@@ -2295,24 +2298,7 @@ const Checker = struct {
                 self.ctx.in_default = true;
                 defer self.ctx.in_default = false;
                 try self.checkUintArgAs(default, ty);
-                if (func.cli) {
-                    const steps = self.const_steps;
-                    self.const_steps = 0;
-                    const result = try self.constExpr(default, 0);
-                    if (result == .value) {
-                        try self.facts.cli_constants.put(self.arena, default.id, result.value);
-                        if (result.value == .uint_list) try self.facts.cli_constant_lists.put(self.arena, default.id, {});
-                    }
-                    if (default.kind == .list) {
-                        var all_constant = true;
-                        for (default.kind.list) |element| {
-                            const item = try self.constExpr(element, 0);
-                            if (item == .value) try self.facts.cli_constants.put(self.arena, element.id, item.value) else all_constant = false;
-                        }
-                        if (all_constant) try self.facts.cli_constant_lists.put(self.arena, default.id, {});
-                    }
-                    self.const_steps = steps;
-                }
+                if (func.cli) try self.noteCliDefault(default);
             }
         }
         for (func.params, info.params) |param, ty| {
@@ -2327,6 +2313,25 @@ const Checker = struct {
             if (func.ret == null) info.ret = self.ctx.inferred_type orelse if (self.ctx.inferred_poison) .poison else .unit;
             try self.generalize(info);
             info.signature = .inferred;
+        }
+    }
+
+    fn noteCliDefault(self: *Checker, default: *const ast.Expr) error{OutOfMemory}!void {
+        const steps = self.const_steps;
+        defer self.const_steps = steps;
+        self.const_steps = 0;
+        const result = try self.constExpr(default, 0);
+        if (result == .value) {
+            try self.facts.cli_constants.put(self.arena, default.id, result.value);
+            if (result.value == .uint_list) try self.facts.cli_constant_lists.put(self.arena, default.id, {});
+        }
+        if (default.kind == .list) {
+            var all_constant = true;
+            for (default.kind.list) |element| {
+                const item = try self.constExpr(element, 0);
+                if (item == .value) try self.facts.cli_constants.put(self.arena, element.id, item.value) else all_constant = false;
+            }
+            if (all_constant) try self.facts.cli_constant_lists.put(self.arena, default.id, {});
         }
     }
 

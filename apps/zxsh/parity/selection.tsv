@@ -809,4 +809,8 @@ local/bpoz144-constructor-nested-mismatch	local:cases/bpoz144-constructor-nested
 local/bpoz144-constructor-uint	local:cases/bpoz144-constructor-uint.xsh	[]
 local/bpoz144-constructor-uint-negative	local:cases/bpoz144-constructor-uint-negative.xsh	[]
 local/bpoz144-constructor-plain-mismatch	local:cases/bpoz144-constructor-plain-mismatch.xsh	[]
+local/cli-inferred-runtime-default	local:cases/cli-inferred-runtime-default.xsh	[]
+local/cli-inferred-runtime-supplied	local:cases/cli-inferred-runtime-default.xsh	["--jobs=9"]
+local/cli-inferred-runtime-help	local:cases/cli-inferred-runtime-default.xsh	["--help"]
+local/cli-inferred-runtime-invalid	local:cases/cli-inferred-runtime-default.xsh	["--jobs=oops"]
 local/generic-record-constant-default	local:cases/generic-record-constant-default.xsh	[]
