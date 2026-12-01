@@ -1351,6 +1351,7 @@ const Machine = struct {
                     self.store(&s[inst.a], try self.ownStr(try std.mem.join(self.heap, s[inst.c].str.bytes, parts)));
                 },
                 .list_len => s[inst.a] = .{ .int = @intCast(s[inst.b].list.items.items.len) },
+                .map_len => s[inst.a] = .{ .int = @intCast(s[inst.b].map.items.items.len / 2) },
                 .list_get, .list_get_try => {
                     const items = s[inst.b].list.items.items;
                     const index = s[inst.c].int;

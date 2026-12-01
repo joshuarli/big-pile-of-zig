@@ -1496,6 +1496,11 @@ const Lowerer = struct {
                 return dst;
             },
             .record => |fields| {
+                if (fields.len == 0 and self.facts.table.desc(self.typeOf(e)) == .map) {
+                    const dst = try self.temp(self.typeOf(e));
+                    try self.emit(.{ .op = .map_new, .a = dst, .b = try self.list(&.{}) });
+                    return dst;
+                }
                 const values = try self.arena.alloc(u32, fields.len);
                 for (fields, values) |f, *v| v.* = try self.expr(f.value);
                 const t = self.facts.uint_record_inputs.get(e.id) orelse self.typeOf(e);
@@ -1753,7 +1758,7 @@ const Lowerer = struct {
                     return dst;
                 }
                 const dst = try self.temp(.int);
-                try self.emit(.{ .op = .list_len, .a = dst, .b = receiver });
+                try self.emit(.{ .op = if (self.facts.builtins[e.id] == .map_len) .map_len else .list_len, .a = dst, .b = receiver });
                 if (self.facts.builtins[e.id] == .list_is_empty) {
                     const result = try self.temp(.bool);
                     const zero = try self.constInt(0);
@@ -1862,7 +1867,7 @@ const Lowerer = struct {
                         try self.emit(.{ .op = if (extended) .test_script_io else .test_script, .a = dst, .b = try self.list(if (extended) &operands else operands[0..7]), .c = kind, .span = spans });
                     },
                     .test_temp => try self.testTemp(inner, dst, spans),
-                    .none, .str_replace, .regex_matches, .str_byte_len, .str_count_lines, .str_lines, .str_byte_at, .str_starts_with, .str_trim, .str_parse_int, .any_require, .bytes_from_text, .map_get, .record_get, .list_len, .list_join, .list_is_empty, .path_display, .path_parent, .path_normalize, .path_name, .path_write, .path_write_atomic, .path_mkdir, .path_construct, .module_call, .module_member, .construct, .result_ok, .result_error, .typed_error, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => unreachable,
+                    .none, .str_replace, .regex_matches, .str_byte_len, .str_count_lines, .str_lines, .str_byte_at, .str_starts_with, .str_trim, .str_parse_int, .any_require, .bytes_from_text, .map_get, .map_len, .record_get, .list_len, .list_join, .list_is_empty, .path_display, .path_parent, .path_normalize, .path_name, .path_write, .path_write_atomic, .path_mkdir, .path_construct, .module_call, .module_member, .construct, .result_ok, .result_error, .typed_error, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => unreachable,
                 }
                 return dst;
             },

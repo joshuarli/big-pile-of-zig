@@ -144,6 +144,7 @@ pub const Builtin = enum {
     any_require,
     bytes_from_text,
     map_get,
+    map_len,
     record_get,
     str_parse_int,
     list_len,
@@ -896,8 +897,9 @@ const Checker = struct {
         const schema = self.type_decls.items[index].schema orelse return;
         for (schema) |field| {
             const default = field.default orelse continue;
-            if (default.kind == .record and self.fieldDefault(field.ty, default) == .empty_collection) {
-                self.facts.types[default.id] = field.ty;
+            const field_default = self.fieldDefault(field.ty, default);
+            if (field_default == .empty_collection) {
+                self.facts.types[default.id] = field_default.empty_collection;
                 continue;
             }
             if (!constantShaped(default)) {
@@ -2184,6 +2186,11 @@ const Checker = struct {
         if (ty == .poison) return false;
         if (self.namesTemplateParameter(t)) return self.checkParameterDefault(t, value);
         if (self.fieldDefault(ty, value) == .empty_collection) return true;
+        if (t.optional and std.mem.eql(u8, t.name, "Map") and t.args.len == 1 and self.namesTemplateParameter(t.args[0]) and value.kind == .record and value.kind.record.len == 0) {
+            const label = try self.diags.fmt("expected Map[type parameter {s}]?, found Record", .{t.args[0].name});
+            try self.err("check.type-mismatch", "type mismatch", value.span, label);
+            return false;
+        }
         if (value.kind == .list and self.isList(ty)) {
             const items = value.kind.list;
             if (t.args.len == 1 and std.mem.eql(u8, t.name, "List") and self.namesTemplateParameter(t.args[0])) {
@@ -2206,8 +2213,9 @@ const Checker = struct {
     }
 
     fn fieldDefault(self: *Checker, ty: Type, value: *const ast.Expr) ArgSource {
-        if ((value.kind == .list and value.kind.list.len == 0 and self.isList(ty)) or
-            (value.kind == .record and value.kind.record.len == 0 and self.facts.table.desc(ty) == .map)) return .{ .empty_collection = ty };
+        const present = self.facts.table.view().present(ty);
+        if (value.kind == .list and value.kind.list.len == 0 and self.isList(present)) return .{ .empty_collection = present };
+        if (value.kind == .record and value.kind.record.len == 0 and self.facts.table.desc(ty) == .map) return .{ .empty_collection = ty };
         return .{ .default = value };
     }
 
@@ -2704,7 +2712,8 @@ const Checker = struct {
                 const early: ?Type = if (l.ty != null and (l.value.kind == .list or l.value.kind == .map or l.value.kind == .variant or l.value.kind == .record or unparen(l.value).kind == .collect)) try self.resolveType(l.ty.?) else null;
                 self.list_expected = early;
                 if (l.value.kind == .variant) self.variant_expected = early;
-                var ty = if (l.value.kind == .record and early != null and self.facts.table.view().isRecord(early.?)) blk: {
+                var ty = if (l.value.kind == .record and early != null and (self.facts.table.view().isRecord(early.?) or (l.value.kind.record.len == 0 and self.facts.table.desc(early.?) == .map))) blk: {
+                    self.list_expected = null;
                     try self.checkArgAs(l.value, early.?);
                     break :blk self.facts.types[l.value.id];
                 } else try self.checkExpr(l.value);
@@ -4913,6 +4922,15 @@ const Checker = struct {
             self.facts.builtins[e.id] = .path_mkdir;
             return .unit;
         }
+        if (self.facts.table.desc(receiver) == .map and std.mem.eql(u8, m.name, "len") and !propagated) {
+            if (m.args.len != 0) {
+                for (m.args) |arg| _ = try self.checkExpr(arg);
+                try self.err("check.arity", "too many positional arguments", m.args[0].span, "too many positional arguments");
+                return .poison;
+            }
+            self.facts.builtins[e.id] = .map_len;
+            return .int;
+        }
         if (self.isList(receiver)) {
             if (std.mem.eql(u8, m.name, "join") and !propagated) return self.listJoinType(e, m, receiver);
             const is_empty = std.mem.eql(u8, m.name, "is_empty");
@@ -5822,6 +5840,10 @@ const Checker = struct {
             return found;
         }
         const view = self.facts.table.view();
+        if (arg.kind == .record and arg.kind.record.len == 0 and view.desc(want) == .map) {
+            self.facts.types[arg.id] = want;
+            return want;
+        }
         if (arg.kind == .record and view.isRecord(want)) {
             const fields = arg.kind.record;
             const expected = view.desc(want).record;

@@ -61,6 +61,7 @@ pub const Op = enum(u8) {
     bytes_from_text,
     map_new,
     map_get,
+    map_len,
     str_parse_int,
     path_interpolate,
     path_parent,

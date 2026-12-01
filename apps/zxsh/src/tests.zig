@@ -275,6 +275,16 @@ test "the verifier rejects an out of range cli parameter" {
     try expectRejected(arena, m.program(), "bad cli parameter index");
 }
 
+test "the verifier checks map length operands" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "let values = {[\"key\"]: 7}\nprint ${values.len()}\n");
+    var m = try Mutable.init(arena, p);
+    m.code[m.find(0, .map_len)].b = m.code[m.find(0, .const_int)].a;
+    try expectRejected(arena, m.program(), "bad map_len");
+}
+
 test "the verifier checks cli minimum instructions and types" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
