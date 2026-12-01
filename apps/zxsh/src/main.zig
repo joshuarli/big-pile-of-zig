@@ -23,6 +23,7 @@ pub fn main(init: std.process.Init) !u8 {
     var out_buffer: [64 * 1024]u8 = undefined;
     var err_buffer: [16 * 1024]u8 = undefined;
     var out = std.Io.File.stdout().writerStreaming(io, &out_buffer);
+    var script_out: @import("cli_stdout.zig") = .{ .file = &out };
     var err = std.Io.File.stderr().writerStreaming(io, &err_buffer);
 
     var rest: []const [:0]const u8 = argv[@min(argv.len, 1)..];
@@ -47,7 +48,7 @@ pub fn main(init: std.process.Init) !u8 {
         .gpa = gpa,
         .arena = arena,
         .io = io,
-        .out = &out.interface,
+        .out = &script_out.interface,
         .err = &err.interface,
         .path = rest[0],
         .args = args,

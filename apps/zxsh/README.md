@@ -13,6 +13,10 @@ verification, evaluation, values and XSH diagnostics.
 `zxsh [--] SCRIPT [ARG...]` runs a script. `ARG`s become the predeclared
 `args: List[Str]`.
 
+If the CLI's stdout pipe closes, script output is discarded and execution
+continues, including deferred actions. Other output errors remain errors;
+embedded writers retain their own error behavior.
+
 `zxsht test [--keep-temp] [--events-jsonl PATH] [--timeout DURATION] FILE...` runs the
 native tests the files declare, each in a fresh evaluator after its file's
 top level, and reports each `FILE::name` as passed, failed or skipped, with

@@ -6,6 +6,33 @@ const verify = zxsh.verify;
 
 const testing = std.testing;
 
+test "CLI stdout discards broken pipes but preserves other write failures" {
+    var buffer: [8]u8 = undefined;
+    var file = std.Io.File.Writer.initStreaming(.stdout(), .failing, &buffer);
+    file.mode = .failure;
+    file.err = error.BrokenPipe;
+    var out: @import("cli_stdout.zig") = .{ .file = &file };
+    try out.interface.writeAll("hello");
+    try out.interface.flush();
+    try out.interface.writeAll("after");
+    try out.interface.flush();
+    try testing.expect(out.broken);
+
+    file.interface.end = 0;
+    var direct: @import("cli_stdout.zig") = .{ .file = &file };
+    try direct.interface.writeAll("longer than the buffer");
+    try testing.expect(direct.broken);
+
+    file.interface.end = 0;
+    file.err = error.AccessDenied;
+    var failed: @import("cli_stdout.zig") = .{ .file = &file };
+    try failed.interface.writeAll("hello");
+    try testing.expectError(error.WriteFailed, failed.interface.flush());
+    try testing.expect(!failed.broken);
+    file.interface.end = 0;
+    try testing.expectError(error.WriteFailed, failed.interface.writeAll("longer than the buffer"));
+}
+
 const sample =
     \\pure add(a: Int, b: Int) -> Int {
     \\  return a + b
