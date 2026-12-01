@@ -535,6 +535,11 @@ const Lowerer = struct {
             .positional => |i| given[i],
             .named => |k| by_name[k],
             .default => |default| try self.expr(default),
+            .empty_list => |ty| blk: {
+                const result = try self.temp(irType(ty));
+                try self.emit(.{ .op = .list_new, .a = result, .b = try self.list(&.{}) });
+                break :blk result;
+            },
             .rest => |rest| blk: {
                 const rest_slot = try self.temp(irType(rest.ty));
                 var has_spread = false;

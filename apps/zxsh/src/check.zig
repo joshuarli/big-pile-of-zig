@@ -121,6 +121,7 @@ pub const ArgSource = union(enum) {
     positional: u32,
     named: u32,
     default: *const ast.Expr,
+    empty_list: Type,
     rest: struct { start: u32, ty: Type },
 };
 
@@ -2080,14 +2081,16 @@ const Checker = struct {
         var schema: std.ArrayList(SchemaField) = .empty;
         var valid = true;
         for (fields) |field| {
-            if (field.default != null) {
-                try self.unsupported(field.span, "a generic record field default");
-                valid = false;
-            }
             const ty = try self.resolveType(field.ty);
             if (ty == .poison or ty == .unit) valid = false;
+            if (field.default) |default| {
+                if (default.kind != .list or default.kind.list.len != 0 or !self.isList(ty)) {
+                    try self.unsupported(default.span, "this generic record field default");
+                    valid = false;
+                }
+            }
             try typed.append(self.arena, .{ .name = field.name, .ty = ty });
-            try schema.append(self.arena, .{ .name = field.name, .ty = ty, .default = null });
+            try schema.append(self.arena, .{ .name = field.name, .ty = ty, .default = field.default });
         }
         if (!valid) return .poison;
         const ty = (try self.facts.table.record(self.arena, typed.items)) orelse {
@@ -2544,6 +2547,16 @@ const Checker = struct {
                 if (l.ty) |annotation| {
                     const declared = early orelse try self.resolveType(annotation);
                     ty = self.pathLiteralAs(l.value, ty, declared);
+                    if (annotation.module == null and annotation.args.len != 0 and self.facts.table.view().isRecord(declared) and self.facts.table.view().isRecord(ty) and !self.facts.table.assignable(ty, declared)) {
+                        if (self.module_types[self.module].get(annotation.name)) |index| {
+                            if (self.type_decls.items[index].stmt.kind.type_decl.value.record) |fields| for (fields) |field| {
+                                if (field.default != null) {
+                                    try self.unsupported(l.value.span, "a mismatch between generic record applications");
+                                    return;
+                                }
+                            };
+                        }
+                    }
                     if (self.facts.table.isOpen(ty)) {
                         if (self.facts.table.view().isOptional(declared)) {
                             try self.unsupported(l.value.span, "an inferred value in nullable storage");
@@ -5444,7 +5457,7 @@ const Checker = struct {
         for (schema, filled) |f, *slot| {
             if (slot.* != null) continue;
             if (f.default) |default| {
-                slot.* = .{ .default = default };
+                slot.* = if (default.kind == .list and default.kind.list.len == 0 and self.isList(f.ty)) .{ .empty_list = f.ty } else .{ .default = default };
                 continue;
             }
             const message = try self.diags.fmt("missing required constructor field `{s}`", .{f.name});

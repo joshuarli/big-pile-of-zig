@@ -787,3 +787,6 @@ local/bpoz144-constructor-nested-mismatch	local:cases/bpoz144-constructor-nested
 local/bpoz144-constructor-uint	local:cases/bpoz144-constructor-uint.xsh	[]
 local/bpoz144-constructor-uint-negative	local:cases/bpoz144-constructor-uint-negative.xsh	[]
 local/bpoz144-constructor-plain-mismatch	local:cases/bpoz144-constructor-plain-mismatch.xsh	[]
+local/parametric-alias-constructor	local:cases/parametric-alias-constructor.xsh	[]
+local/parametric-alias-invalid	local:cases/parametric-alias-invalid.xsh	[]
+local/parametric-alias-specializations	local:cases/parametric-alias-specializations.xsh	[]
