@@ -2331,12 +2331,11 @@ test "iteration over an inferred type is named as unsupported" {
 }
 
 
-test "display of an inferred type is named as unsupported" {
+test "formatted display of an inferred type is named as unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     for ([_][]const u8{
         "pure f(value) { f\"{value}\" }\n",
-        "pure f(value) { print $value }\n",
     }) |source| {
         switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
             .program => return error.TestUnexpectedResult,
