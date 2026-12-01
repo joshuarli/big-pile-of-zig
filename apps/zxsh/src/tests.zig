@@ -1672,6 +1672,7 @@ test "dynamic boundaries refuse records containing typed failures before executi
 test "unsupported match and error declaration forms remain refusals" {
     for ([_][]const u8{
         "match value { Ok(item) => { print $item } Err(failure) => { print $failure } }\n",
+        "let result = match value { Err(_) => true, Ok(_) => false }\n",
         "error Trouble = First(code: Int) | Second(code: Int)\n",
     }) |source| {
         var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);

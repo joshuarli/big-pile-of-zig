@@ -831,6 +831,37 @@ const Parser = struct {
         return self.parseResultValueArms(start, value);
     }
 
+    fn parseBoundedResultValue(self: *Parser) Error!*ast.Expr {
+        const saved_lex = self.lex;
+        const saved_tok = self.tok;
+        const saved_next_id = self.next_id;
+        const saved_depth = self.depth;
+        const saved_brackets = self.bracket_depth;
+        const saved_collect_depth = self.collect_depth;
+        const saved_field_before_block = self.field_before_block;
+        const saved_cli_default = self.parsing_cli_default;
+        const saved_block_param = self.block_param;
+        const saved_places = self.place_assignments.items.len;
+        const saved_diagnostics = self.diags.items.items.len;
+        return self.parseResultValue() catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.Reported => {
+                self.lex = saved_lex;
+                self.tok = saved_tok;
+                self.next_id = saved_next_id;
+                self.depth = saved_depth;
+                self.bracket_depth = saved_brackets;
+                self.collect_depth = saved_collect_depth;
+                self.field_before_block = saved_field_before_block;
+                self.parsing_cli_default = saved_cli_default;
+                self.block_param = saved_block_param;
+                self.place_assignments.shrinkRetainingCapacity(saved_places);
+                self.diags.items.shrinkRetainingCapacity(saved_diagnostics);
+                return self.unsupported(saved_tok.span, "`match`");
+            },
+        };
+    }
+
     fn parseResultValueArms(self: *Parser, start: Span, value: *ast.Expr) Error!*ast.Expr {
         if (!self.isIdent("Err")) return self.unsupported(self.tok.span, "this match pattern");
         self.advance();
@@ -2118,7 +2149,7 @@ const Parser = struct {
                     return self.newExpr(t.span, .{ .boolean = std.mem.eql(u8, word, "true") });
                 }
                 if (std.mem.eql(u8, word, "if")) return self.parseIfExpr();
-                if (std.mem.eql(u8, word, "match")) return self.parseResultValue();
+                if (std.mem.eql(u8, word, "match")) return self.parseBoundedResultValue();
                 if (std.mem.eql(u8, word, "collect")) {
                     var probe = self.lex;
                     if (probe.next().tag == .lbrace) {
