@@ -2532,6 +2532,80 @@ test "untyped proc parameters are named as unsupported" {
 }
 
 
+test "stream yield checks a captured optional against its declared item type" {
+    const source =
+        \\var value: Str? = "ready"
+        \\let available = value != null
+        \\stream later() [] -> Stream[Str] { guard available else { return }; yield value }
+    ;
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
+            try testing.expectEqualStrings("check.type-mismatch", r.diagnostics[0].code);
+            const value_start = std.mem.indexOf(u8, source, "yield value").? + "yield ".len;
+            try testing.expectEqual(@as(u32, @intCast(value_start)), r.diagnostics[0].span.start);
+        },
+    }
+}
+
+test "a list pipeline invalidates a captured mutable proof" {
+    const source =
+        \\var value: Str? = "ready"
+        \\let available = value != null
+        \\guard available else { exit 1 }
+        \\[1] |> each { |_| value = null }
+        \\let checked: Str = value
+    ;
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
+            try testing.expectEqualStrings("check.type-mismatch", r.diagnostics[0].code);
+            const value_start = std.mem.indexOf(u8, source, "let checked: Str = value").? + "let checked: Str = ".len;
+            try testing.expectEqual(@as(u32, @intCast(value_start)), r.diagnostics[0].span.start);
+        },
+    }
+}
+
+test "empty list pipelines check callbacks with an inferred item type" {
+    const sources = [_][]const u8{
+        "[] |> each { |_| print \"unused\" }\n",
+        "[] |> each { |item| let copy: Int = item }\n",
+    };
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    for (sources) |source| switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
+        .program => {},
+        .rejected => |r| {
+            for (r.diagnostics) |d| std.debug.print("unexpected diagnostic {s}: {s}\n", .{ d.code, d.message });
+            return error.TestUnexpectedResult;
+        },
+    };
+}
+
+test "a proc call inside a list pipeline requires the error effect" {
+    const source =
+        \\proc show(item: Int) [io] { print $item }
+        \\proc go() [io] { [1] |> each { |item| show(item) } }
+        \\go()
+    ;
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
+            try testing.expectEqualStrings("check.effect-violation", r.diagnostics[0].code);
+            try testing.expectEqualStrings("statement failure propagation requires the `error` effect", r.diagnostics[0].message);
+        },
+    }
+}
+
 test "a generic function used as a value is named as unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
