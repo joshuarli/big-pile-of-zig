@@ -199,7 +199,10 @@ const ResultFailure = struct {
     kind: ResultFailureKind = .validation,
     origin: ?u32 = null,
     calls: []const ResultCall = &.{},
+    typed: ?*TypedError = null,
 };
+
+const TypedError = struct { refs: u32, family: ir.Type, fields: []Slot };
 
 const ResultCall = struct { func: u32, span: u32 };
 
@@ -208,6 +211,7 @@ const Slot = union(enum) {
     unit,
     result_ok: ?*ResultSuccess,
     result_fail: *ResultFailure,
+    typed_error: *TypedError,
     int: i64,
     float: f64,
     duration: u64,
@@ -228,6 +232,7 @@ fn slotTypeName(slot: Slot) []const u8 {
         .boolean => "Bool", .str => "Str", .bytes => "Bytes", .path => "Path",
         .regex => "Regex", .database => "SqliteDb", .list => "List", .map => "Map", .record => "Record",
         .result_ok, .result_fail => "Result",
+        .typed_error => "Error",
     };
 }
 
@@ -387,7 +392,9 @@ const Machine = struct {
             .record => |r| r.refs += 1,
             .database => |db| db.refs += 1,
             .result_ok => |result| if (result) |value| { value.refs += 1; },
-            .none, .unit, .result_fail, .int, .float, .duration, .boolean => {},
+            .result_fail => |failure| if (failure.typed) |value| { value.refs += 1; },
+            .typed_error => |value| value.refs += 1,
+            .none, .unit, .int, .float, .duration, .boolean => {},
         }
         return v;
     }
@@ -431,7 +438,16 @@ const Machine = struct {
                     self.heap.destroy(value);
                 }
             },
-            .none, .unit, .result_fail, .int, .float, .duration, .boolean => {},
+            .result_fail => |failure| if (failure.typed) |value| self.release(.{ .typed_error = value }),
+            .typed_error => |value| {
+                value.refs -= 1;
+                if (value.refs == 0) {
+                    for (value.fields) |field| self.release(field);
+                    self.heap.free(value.fields);
+                    self.heap.destroy(value);
+                }
+            },
+            .none, .unit, .int, .float, .duration, .boolean => {},
         }
     }
 
@@ -1180,7 +1196,7 @@ const Machine = struct {
                             const shared = share(.{ .path = value });
                             break :blk .{ .str = shared.path };
                         },
-                        .none, .unit, .result_ok, .result_fail, .bytes, .regex, .database, .list, .map, .record => unreachable,
+                        .none, .unit, .result_ok, .result_fail, .typed_error, .bytes, .regex, .database, .list, .map, .record => unreachable,
                     };
                     self.store(&s[inst.a], shown);
                 },
@@ -1235,6 +1251,25 @@ const Machine = struct {
                     failure.* = .{ .message = try self.arena.dupe(u8, s[inst.b].str.bytes) };
                     self.store(&s[inst.a], .{ .result_fail = failure });
                 },
+                .typed_error_new => {
+                    const sources = self.operands(inst.b);
+                    const value = try self.heap.create(TypedError);
+                    errdefer self.heap.destroy(value);
+                    const fields = try self.heap.alloc(Slot, sources.len);
+                    for (sources, fields) |source, *field| field.* = share(s[source]);
+                    value.* = .{ .refs = 1, .family = self.p.slot_types[f.slots.start + inst.a], .fields = fields };
+                    self.store(&s[inst.a], .{ .typed_error = value });
+                },
+                .result_error => {
+                    const failure = try self.arena.create(ResultFailure);
+                    failure.* = .{ .message = "", .typed = share(s[inst.b]).typed_error };
+                    self.store(&s[inst.a], .{ .result_fail = failure });
+                },
+                .result_error_value => {
+                    if (s[inst.b] != .result_fail or s[inst.b].result_fail.typed == null) return self.fail(.{ .null_unwrapped = .{ .span = inst.span } });
+                    self.store(&s[inst.a], share(.{ .typed_error = s[inst.b].result_fail.typed.? }));
+                },
+                .error_field => self.store(&s[inst.a], share(s[inst.b].typed_error.fields[inst.c])),
                 .result_propagate, .result_unwrap, .result_value => {
                     const result = if (inst.op == .result_propagate) s[inst.a] else s[inst.b];
                     if (result == .result_fail) {
@@ -1242,7 +1277,7 @@ const Machine = struct {
                         const failure = try self.arena.create(ResultFailure);
                         failure.* = prior.*;
                         if (failure.origin == null) failure.origin = inst.span + 1;
-                        if (self.p.types[@intFromEnum(f.ret)] == .result) {
+                        if (self.p.types[@intFromEnum(f.ret)] == .result or self.p.types[@intFromEnum(f.ret)] == .typed_result) {
                             const finished = frame.*;
                             if (f.kind == .proc) {
                                 const calls = try self.arena.alloc(ResultCall, prior.calls.len + 1);
@@ -1250,6 +1285,7 @@ const Machine = struct {
                                 @memcpy(calls[1..], prior.calls);
                                 failure.calls = calls;
                             }
+                            if (failure.typed) |value| _ = share(.{ .typed_error = value });
                             self.popFrame();
                             const caller = self.frames.items[self.frames.items.len - 1];
                             self.store(&self.slotsOf(caller)[finished.ret_slot], .{ .result_fail = failure });
@@ -1536,6 +1572,8 @@ const Machine = struct {
                 } else false,
                 .enumeration => v == .int,
                 .result => v == .result_ok or v == .result_fail,
+                .typed_result => v == .result_ok or v == .result_fail,
+                .error_family => v == .typed_error and v.typed_error.family == t,
                 .list => v == .list,
                 .map => v == .map,
                 .record => v == .record,
@@ -2092,7 +2130,7 @@ fn durationText(arena: std.mem.Allocator, value: u64) std.mem.Allocator.Error![]
 
 fn writeDebug(w: *std.Io.Writer, v: Slot) std.Io.Writer.Error!void {
     switch (v) {
-        .result_ok, .result_fail, .database => unreachable,
+        .result_ok, .result_fail, .typed_error, .database => unreachable,
         .regex => try w.writeAll("Regex"),
         .none => try w.writeAll("null"),
         .unit => try w.writeAll("()"),
@@ -2225,9 +2263,15 @@ fn normalizePath(allocator: std.mem.Allocator, path: []const u8) error{OutOfMemo
 fn valuesEqual(a: Slot, b: Slot) bool {
     if (std.meta.activeTag(a) != std.meta.activeTag(b)) return false;
     return switch (a) {
+        .typed_error => |value| blk: {
+            const other = b.typed_error;
+            if (value.family != other.family or value.fields.len != other.fields.len) break :blk false;
+            for (value.fields, other.fields) |left, right| if (!valuesEqual(left, right)) break :blk false;
+            break :blk true;
+        },
         .none, .unit => true,
         .result_ok => |v| if (v) |value| if (b.result_ok) |other| valuesEqual(value.value, other.value) else false else b.result_ok == null,
-        .result_fail => |v| std.mem.eql(u8, v.message, b.result_fail.message),
+        .result_fail => |v| if (v.typed) |typed| if (b.result_fail.typed) |other| valuesEqual(.{ .typed_error = typed }, .{ .typed_error = other }) else false else b.result_fail.typed == null and std.mem.eql(u8, v.message, b.result_fail.message),
         .int => |v| v == b.int,
         .float => |v| v == b.float,
         .duration => |v| v == b.duration,

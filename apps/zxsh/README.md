@@ -167,7 +167,11 @@ and 8,192 items) and nothing is live at the end.
   order (refused where one value could fill two of them), then named ones
   and puns, with constant defaults. Payload-free enum declarations and their
   bare or target-typed variants are supported; backing types and payload
-  variants are not. Generic, validated and callable types are not implemented.
+  variants are not. Record templates such as `type Box[T] = {value: T}`
+  accept concrete type applications and concrete aliases for constructors.
+  Template defaults, generic aliases and inferred generic constructors are
+  not implemented. Nested template applications are limited to 64 levels.
+  Validated and callable types are not implemented.
 - Calls: a private pure function with an inferred signature can be called
   before its declaration when its body uses values already in scope.
   Named arguments, puns and parameter defaults use supported
@@ -191,11 +195,21 @@ and 8,192 items) and nothing is live at the end.
   global `var`s, and a loop ends the facts its body could end.
   An immutable Boolean can carry a non-null field proof into a later
   top-level statement.
-- Results: user callables can return `Result[T]`, construct success with
+- Results: private callables can return `Result[T]` or `Result[T, Error]`.
+  A `Result` annotation in a public signature or module contract spells out
+  its error type. Calls
+  through a static module binding can propagate a result with `?`.
+  Callables construct success with
   `Ok` in a Result-returning body, and return a message failure
   with `fail`. A statement-position
   `Result[Unit]` propagates failure; postfix `?` unwraps user-call results,
   and `??` supplies a fallback for a failed Result.
+  A single-variant error family can carry named scalar fields. A function
+  returning `Result[T, Family]` can construct either case, propagate a
+  failure of that family with `?`, and return the success value. A two-arm
+  statement match can read the success value or the named error fields.
+  This subset requires a non-Unit success type and preserves the error family
+  through each call.
   `env.int` and `list.get` still require postfix `?`. Pure functions can
   infer Result return types. Inferred non-Unit proc Result returns, Result
   conditions and declared error families are unsupported. A failed command or assertion

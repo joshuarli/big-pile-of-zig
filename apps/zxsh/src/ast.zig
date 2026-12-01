@@ -16,7 +16,13 @@ pub const TypeExpr = struct {
     record: ?[]const SchemaField = null,
     variants: ?[]const []const u8 = null,
     variant_spans: []const Span = &.{},
+    error_variant: ?ErrorVariant = null,
     module_contract: ?ModuleContract = null,
+};
+
+pub const ErrorVariant = struct {
+    name: []const u8,
+    fields: []const SchemaField,
 };
 
 pub const ModuleContract = struct {
@@ -323,10 +329,20 @@ pub const Stmt = struct {
         assert: struct { cond: *Expr, message: ?*Expr },
         exit: *Expr,
         guard: struct { cond: *Expr, otherwise: *Block },
+        result_match: struct {
+            value: *Expr,
+            success_name: []const u8,
+            success_span: Span,
+            success: *Stmt,
+            family: []const u8,
+            variant: []const u8,
+            fields: []const BindingField,
+            failure: *Stmt,
+        },
         func: *Func,
         /// `use a.b` or `use a.b as alias`.
         use: struct { segments: []const []const u8, alias: []const u8 },
-        type_decl: struct { name: []const u8, name_span: Span, value: *TypeExpr, exported: bool = false },
+        type_decl: struct { name: []const u8, name_span: Span, value: *TypeExpr, parameters: []const []const u8 = &.{}, exported: bool = false },
         @"break",
         @"continue",
     };
