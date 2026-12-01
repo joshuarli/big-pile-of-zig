@@ -7,10 +7,17 @@ const cli_form = @import("cli_form.zig");
 const ast = @import("ast.zig");
 const types = @import("types.zig");
 const infer = @import("infer.zig");
+
 const loader = @import("loader.zig");
 const diag = @import("diag.zig");
 const Source = @import("source.zig").Source;
 const Span = @import("source.zig").Span;
+
+fn cliPathEqual(a: []const []const u8, b: []const []const u8) bool {
+    if (a.len != b.len) return false;
+    for (a, b) |left, right| if (!std.mem.eql(u8, left, right)) return false;
+    return true;
+}
 
 pub const Type = types.Type;
 
@@ -207,6 +214,9 @@ pub const FuncInfo = struct {
     /// Resolved when the declaring module is checked.
     params: []Type,
     ret: Type,
+    cli_forms: []const ?[]const u8 = &.{},
+    cli_name: ?[]const u8 = null,
+    cli_help: ?[]const u8 = null,
     signature: enum { declared, pending, active, inferred } = .declared,
     scheme: ?infer.Scheme = null,
     /// The declared effect clause, an upper bound on `effects`.
@@ -535,11 +545,26 @@ const Checker = struct {
                 };
                 const index: u32 = @intCast(funcs.items.len);
                 try self.checkModuleShadow(func.name, stmt.span);
-                if (self.moduleFuncs().contains(func.name)) {
-                    try self.err("check.duplicate-name", "duplicate name in scope", func.name_span, "duplicate name in scope");
-                    continue;
+                if (self.moduleFuncs().get(func.name)) |previous| {
+                    if (func.cli and funcs.items[previous].decl.cli) {
+                        for (funcs.items) |earlier| {
+                            if (earlier.module != mi or !earlier.decl.cli) continue;
+                            if (cliPathEqual(earlier.decl.cli_path, func.cli_path)) {
+                                const message = "this subcommand path is already declared";
+                                try self.err("check.cli-entry", message, func.span, message);
+                            }
+                        }
+                    } else {
+                        try self.err("check.duplicate-name", "duplicate name in scope", func.name_span, "duplicate name in scope");
+                        continue;
+                    }
+                } else {
+                    try self.moduleFuncs().put(self.arena, func.name, index);
                 }
-                try self.moduleFuncs().put(self.arena, func.name, index);
+                if (func.cli) for (func.cli_path) |word| if (std.mem.eql(u8, word, "help")) {
+                    const message = "`help` is reserved by the CLI parser";
+                    try self.err("check.cli-entry", message, func.span, message);
+                };
                 try self.facts.func_index.put(self.arena, func, index);
                 // Signatures resolve once the module's imports are bound.
                 const params = try self.arena.alloc(Type, func.params.len);
@@ -718,7 +743,7 @@ const Checker = struct {
             const last = i + 1 == stmts.len;
             switch (stmt.kind) {
                 .func => {
-                    if (stmt.kind.func.cli and !module.entry) try self.unsupported(stmt.span, "a cli entry in an imported module");
+                    if (stmt.kind.func.cli and !module.entry) try self.cliMetadataError(stmt.kind.func, "`cli main` is only permitted in the entry module");
                     try self.checkFunc(stmt.kind.func);
                     continue;
                 },
@@ -745,7 +770,28 @@ const Checker = struct {
             }
             try self.checkStmt(stmt);
         }
-        if (implicit_main) |main| try self.checkMain(main, stmts);
+        if (implicit_main) |main| {
+            if (self.facts.funcs[main].decl.cli) {
+                for (self.facts.funcs, 0..) |info, fi| {
+                    if (info.module != index or !info.decl.cli) continue;
+                    self.facts.cli_name = null;
+                    self.facts.cli_help = null;
+                    try self.checkMain(@intCast(fi), stmts);
+                    self.facts.funcs[fi].cli_forms = self.facts.cli_forms;
+                    self.facts.funcs[fi].cli_name = self.facts.cli_name;
+                    self.facts.funcs[fi].cli_help = self.facts.cli_help;
+                    for (self.facts.funcs) |other| {
+                        if (other.module != index or !other.decl.cli or other.decl.cli_path.len <= info.decl.cli_path.len) continue;
+                        if (!cliPathEqual(other.decl.cli_path[0..info.decl.cli_path.len], info.decl.cli_path)) continue;
+                        if (info.params.len != 0 and !(info.params.len == 1 and info.decl.params[0].rest and self.isList(info.params[0]) and self.itemOf(info.params[0]) == .str)) {
+                            try self.cliMetadataError(info.decl, "a CLI group entry requires no parameters or one rest List[Str]");
+                        }
+                        break;
+                    }
+                }
+                self.facts.main.?.func = main;
+            } else try self.checkMain(main, stmts);
+        }
         self.module_top[index] = try self.arena.dupe(Binding, self.scopes.items[0].items);
     }
 

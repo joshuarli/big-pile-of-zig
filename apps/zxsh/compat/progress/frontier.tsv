@@ -625,7 +625,7 @@ tests/xsh/checker-records.xsh	1	`run`
 tests/xsh/checker-results.xsh	1	`run`
 tests/xsh/checker-signal-hooks.xsh	1	`run`
 tests/xsh/checker-streams.xsh	1	`run`
-tests/xsh/cli-scoped-preparation.xsh	1	test: cli subcommands
+tests/xsh/cli-scoped-preparation.xsh	0
 tests/xsh/collect.xsh	9	`defer`	`match`	`retry`	`run`	`when` clauses	`within`	statement modifiers	the `|>` operator	this `is` pattern
 tests/xsh/collections.xsh	13	`error` declarations	`if let`	`match`	`try`	a target-typed variant with a payload	an inferred parameter with a default	assignment whose target type could not be checked	comprehensions	statement modifiers	the `|>` operator	this `e"` string literal	this `is` pattern	this record or map literal
 tests/xsh/command-continuation.xsh	1	`run`
@@ -888,7 +888,7 @@ tests/xsh/scalar-iteration.xsh	6	`error` declarations	`if let`	`try`	a target-ty
 tests/xsh/schema-validation-boundaries.xsh	4	`match`	a generic schema argument	the `|>` operator	this `is` pattern
 tests/xsh/set.xsh	7	`run`	`run` forms	a generic schema argument	comprehensions	set operators	the `|>` operator	this `is` pattern
 tests/xsh/signal-hooks.xsh	4	`defer`	`if let`	`spawn`	comprehensions
-tests/xsh/signature-cli-metadata.xsh	3	test: cli metadata minimum	test: cli subcommands	test: this command argument
+tests/xsh/signature-cli-metadata.xsh	3	test: cli metadata minimum	test: this command argument	test: this method
 tests/xsh/signature-cli-subcommands.xsh	1	`run`
 tests/xsh/signature-cli.xsh	2	`cd` scopes	`run`
 tests/xsh/size-literals.xsh	2	`match`	`run`

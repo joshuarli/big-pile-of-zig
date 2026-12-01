@@ -285,12 +285,21 @@ pub const Error = error{ OutOfMemory, WriteFailed };
 
 /// Runs the program and returns the script's exit status.
 pub fn run(arena: std.mem.Allocator, host: Host, p: ir.Program) Error!u8 {
-    const cli_values = if (p.cli) |params| switch (try cli.parse(arena, params, p.cli_description, p.cli_name, p.cli_help, host.source.path, host.args, host.out, host.err)) {
+    var cli_values: []const cli.Value = &.{};
+    var selected: u32 = 0;
+    if (p.cli) |params| switch (try cli.route(arena, params, p.cli_entries, p.cli_description, host.source.path, host.args, host.out, host.err)) {
         .status => |status| return status,
-        .values => |values| values,
-    } else &.{};
+        .selected => |choice| {
+            selected = choice.index;
+            const values = try arena.alloc(cli.Value, params.len);
+            @memset(values, .missing);
+            const range = p.cli_entries[selected].params;
+            @memcpy(values[range.start..range.end()], choice.values);
+            cli_values = values;
+        },
+    };
     var counting: Counting = .{ .child = host.gpa };
-    var m: Machine = .{ .arena = arena, .heap = counting.allocator(), .host = host, .p = p, .cli_values = cli_values };
+    var m: Machine = .{ .arena = arena, .heap = counting.allocator(), .host = host, .p = p, .cli_values = cli_values, .cli_selected = selected };
     defer if (host.stats) |stats| {
         stats.* = counting.stats;
     };
@@ -340,6 +349,7 @@ const Machine = struct {
     host: Host,
     p: ir.Program,
     cli_values: []const cli.Value = &.{},
+    cli_selected: u32 = 0,
     globals: []Slot = &.{},
     /// Whether each global's initializer has run.
     initialized: []bool = &.{},
@@ -800,6 +810,7 @@ const Machine = struct {
             const s = self.slotsOf(frame.*);
             switch (inst.op) {
                 .cli_present => s[inst.a] = .{ .boolean = self.cli_values[inst.b] != .missing },
+                .cli_selected => s[inst.a] = .{ .boolean = self.cli_selected == inst.b },
                 .cli_value => {
                     const value = self.cli_values[inst.b];
                     const ty = self.p.cli.?[inst.b].ty;

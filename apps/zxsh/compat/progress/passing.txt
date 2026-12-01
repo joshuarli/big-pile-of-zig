@@ -15,6 +15,7 @@ tests/xsh/assertion-tail-context.xsh::test_explicit_assert_tails_and_bool_value_
 tests/xsh/checked-producer-contracts.xsh::test_constructor_list_field_of_dynamic_records_accepts_an_empty_literal
 tests/xsh/checked-producer-contracts.xsh::test_empty_list_yielded_into_a_typed_collect_has_a_producer_contract
 tests/xsh/cli-scoped-preparation.xsh::script_without_signature_cli_keeps_preparation
+tests/xsh/cli-scoped-preparation.xsh::signature_cli_selection_and_stops
 tests/xsh/command-operation-boundaries.xsh::test_display_commands_preserve_scalar_domains_and_inherited_output
 tests/xsh/enum-declarations.xsh::test_enum_legacy_declaration_is_migration_error
 tests/xsh/frame-apply-oracles.xsh::test_frame_apply_byte_at_default_fold_routes

@@ -505,7 +505,11 @@ const Parser = struct {
         const name_span = self.tok.span;
         if (std.mem.eql(u8, word, "cli") and !std.mem.eql(u8, self.text(name_span), "main")) return self.unsupported(name_span, "this cli entry");
         self.advance();
-        if (std.mem.eql(u8, word, "cli") and self.tok.tag != .lparen) return self.unsupported(self.tok.span, "cli subcommands");
+        var cli_path: std.ArrayList([]const u8) = .empty;
+        if (std.mem.eql(u8, word, "cli")) while (self.tok.tag == .ident) {
+            try cli_path.append(self.arena, self.text(self.tok.span));
+            self.advance();
+        };
         _ = try self.expect(.lparen, "`(`");
         var params: std.ArrayList(ast.Param) = .empty;
         self.skipNewlines();
@@ -576,6 +580,7 @@ const Parser = struct {
         func.* = .{
             .kind = if (std.mem.eql(u8, word, "pure")) .pure else .proc,
             .cli = std.mem.eql(u8, word, "cli"),
+            .cli_path = try cli_path.toOwnedSlice(self.arena),
             .cli_metadata = cli_metadata,
             .name = self.text(name_span),
             .name_span = name_span,

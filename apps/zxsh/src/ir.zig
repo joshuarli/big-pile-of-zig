@@ -166,6 +166,7 @@ pub const Op = enum(u8) {
     list_tail,
     cli_value,
     cli_present,
+    cli_selected,
     /// a = dst (record), b = extra index (count, one slot per field in the
     /// record type's sorted field order)
     record_new,
@@ -268,8 +269,17 @@ pub const CliParam = struct {
     form: CliForm = .implicit,
 };
 
+pub const CliEntry = struct {
+    path: []const []const u8,
+    params: Range,
+    description: []const u8,
+    name: ?[]const u8,
+    help: ?[]const u8,
+};
+
 pub const Program = struct {
     cli: ?[]const CliParam = null,
+    cli_entries: []const CliEntry = &.{},
     cli_description: []const u8 = "",
     cli_name: ?[]const u8 = null,
     cli_help: ?[]const u8 = null,
