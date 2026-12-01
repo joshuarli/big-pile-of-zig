@@ -62,6 +62,7 @@ pub const Op = enum(u8) {
     str_replace,
     str_trim,
     str_upper,
+    str_lower,
     const_unit,
     any_require,
     bytes_from_text,

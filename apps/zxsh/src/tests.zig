@@ -300,6 +300,16 @@ test "the verifier checks split operands and their initialization" {
     }
 }
 
+test "the verifier rejects lowercase on a non-string slot" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "let result = \"ABC\".lower()\nlet number = 1\n");
+    var m = try Mutable.init(arena, p);
+    m.code[m.find(0, .str_lower)].b = m.code[m.find(0, .const_int)].a;
+    try expectRejected(arena, m.program(), "bad string lowercase");
+}
+
 test "the verifier rejects a float constant with an invalid pool index or destination" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -1782,6 +1792,7 @@ test "every allocation failure during a run leaves nothing allocated" {
         \\assert "straße ﬃ".upper() == "STRASSE FFI"
         \\assert "a,,b".split(",") == ["a", "", "b"]
         \\assert "aé🙂".split("", 1) == ["a", "é🙂"]
+        \\assert "ΟΣ İ".lower() == "ος i̇"
         \\assert names.join("|") == "item 0|item 1|item 2|item 3"
         \\let alias = names
         \\names += alias
