@@ -5223,6 +5223,10 @@ const Checker = struct {
         const declared_lhs = self.projectionDeclared(unparen(b.lhs));
         const proven_fallback = b.op == .fallback and self.facts.table.view().isOptional(declared_lhs) and lhs == self.facts.table.view().present(declared_lhs);
         const before_fallback = if (proven_fallback) try self.saveProofState() else null;
+        const fallback_effects = if (proven_fallback and self.ctx.kind == .proc) blk: {
+            const info = self.facts.funcs[self.ctx.func.?];
+            break :blk .{ .effects = info.effects, .sites = info.sites.items.len };
+        } else null;
         // An empty list beside a list takes that list's type.
         if (b.rhs.kind == .list and self.isList(lhs)) self.list_expected = lhs;
         if (b.rhs.kind == .variant and b.op.isEquality()) self.variant_expected = lhs;
@@ -5240,6 +5244,11 @@ const Checker = struct {
             break :rhs if (right_first) |ty| ty else try self.checkOperand(b.rhs);
         };
         if (before_fallback) |state| self.restoreProofState(state);
+        if (fallback_effects) |state| {
+            const info = &self.facts.funcs[self.ctx.func.?];
+            info.effects = state.effects;
+            info.sites.shrinkRetainingCapacity(state.sites);
+        }
         if (b.op == .@"and" or b.op == .@"or") {
             if (self.facts.table.isOpen(lhs)) {
                 if (self.facts.table.desc(lhs) != .variable) {
