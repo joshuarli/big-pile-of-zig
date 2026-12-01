@@ -1,7 +1,7 @@
 error Primary = Bad(message: Str)
 proc operation() [error] -> Result[Int, Primary] {
   defer { let quotient = 1 / 0 }
-  return Err(Primary.Bad(message: "primary"))
+  return Err(Primary.Bad("primary"))
 }
 match operation() {
   Ok(value) => print f"ok={value}"
