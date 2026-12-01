@@ -128,6 +128,8 @@ and 8,192 items) and nothing is live at the end.
   all end in a value is a value at the tail of a body.
   `Str.replace(from, with: replacement)` replaces non-overlapping matches; an
   empty pattern inserts the replacement at Unicode scalar boundaries.
+  `Str.split(separator, maxsplit)` accepts one or two positional arguments;
+  an empty separator splits at Unicode scalar boundaries.
   `collect { ... }` runs its block once and returns a list. `yield value`
   appends one item and `yield @list` appends the items in order. Each yield
   belongs to the nearest enclosing collect block. A block with no yields

@@ -577,7 +577,7 @@ const Checker = struct {
                             }
                         }
                     } else {
-                        try self.err("check.duplicate-name", "duplicate name in scope", func.name_span, "duplicate name in scope");
+                        try self.err("check.duplicate-name", "duplicate top-level name", func.span, "duplicate top-level name");
                         continue;
                     }
                 } else {
