@@ -857,8 +857,10 @@ const Lowerer = struct {
                     };
                     if (wanted == .uint and self.slots.items[value] == .int) {
                         const converted = try self.temp(.uint);
-                        const message = try self.string("value violates UInt constraint in UInt");
-                        try self.emit(.{ .op = .require_uint, .a = converted, .b = value, .c = message + 2, .span = try self.spanThroughLine(s.span) });
+                        if (ref == .local) {
+                            const message = try self.string("value violates UInt constraint in UInt");
+                            try self.emit(.{ .op = .require_uint, .a = converted, .b = value, .c = message + 2, .span = try self.spanThroughLine(s.span) });
+                        } else try self.emit(.{ .op = .require_uint, .a = converted, .b = value, .span = try self.span(l.value.span) });
                         value = converted;
                     }
                     if (self.slots.items[value] != wanted and self.facts.table.view().recordUintConvertible(self.slots.items[value], wanted)) {
