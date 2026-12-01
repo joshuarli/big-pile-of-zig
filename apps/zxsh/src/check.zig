@@ -510,6 +510,7 @@ const Checker = struct {
     /// The declared type an empty list literal about to be checked takes.
     list_expected: ?Type = null,
     constructor_annotation: ?struct { expr: u32, decl: u32, args: []const *const ast.TypeExpr } = null,
+    empty_map_expected: ?struct { id: u32, ty: Type } = null,
     literal_inference: ?*LiteralInference = null,
     missing_collection_contracts: std.AutoHashMapUnmanaged(u32, void) = .empty,
     collection_method_without_contract: bool = false,
@@ -4032,7 +4033,16 @@ const Checker = struct {
             },
             .method => |m| return self.methodType(e, m, false),
             .@"try" => |inner| return self.tryType(e, inner),
-            .record => |fields| return self.recordType(fields, self.literalContext(e)),
+            .record => |fields| {
+                if (self.empty_map_expected) |expected| if (e.id == expected.id) return expected.ty;
+                if (fields.len == 0) if (self.list_expected) |expected| {
+                    if (self.facts.table.desc(expected) == .map) {
+                        self.list_expected = null;
+                        return expected;
+                    }
+                };
+                return self.recordType(fields, self.literalContext(e));
+            },
             .record_spread => |entries| return self.recordSpreadType(entries),
             .record_update => |entries| return self.recordUpdateType(e.span, entries),
             .map => |entries| {
@@ -4179,8 +4189,15 @@ const Checker = struct {
             },
             .block => |b| return self.blockValue(b),
             .if_expr => |i| {
+                const saved_empty_map = self.empty_map_expected;
+                defer self.empty_map_expected = saved_empty_map;
+                const expected = if (self.list_expected) |ty| if (self.facts.table.desc(ty) == .map) ty else null else null;
+                if (expected != null) self.list_expected = null;
                 try self.condition(i.cond, "check.if-condition");
+                if (expected) |ty| self.expectEmptyMapTail(i.then, ty);
                 const then = try self.blockValueAssuming(i.then, i.cond, true);
+                self.empty_map_expected = saved_empty_map;
+                self.expectEmptyMapTail(i.otherwise, expected orelse then);
                 const otherwise = try self.blockValueAssuming(i.otherwise, i.cond, false);
                 if (self.facts.table.isOpen(then) or self.facts.table.isOpen(otherwise)) {
                     if (then == .null) return self.facts.table.optional(self.arena, otherwise);
@@ -5437,6 +5454,12 @@ const Checker = struct {
         return self.blockValue(block);
     }
 
+    fn expectEmptyMapTail(self: *Checker, block: *const ast.Block, expected: Type) void {
+        if (self.facts.table.desc(expected) != .map or block.stmts.len == 0) return;
+        const tail = block.stmts[block.stmts.len - 1];
+        if (tail.kind == .expr and tail.kind.expr.kind == .record and tail.kind.expr.kind.record.len == 0) self.empty_map_expected = .{ .id = tail.kind.expr.id, .ty = expected };
+    }
+
     fn blockValue(self: *Checker, block: *const ast.Block) error{OutOfMemory}!Type {
         if (self.ctx.inferred_pure and diverges(block)) {
             try self.checkBlock(block);
@@ -5514,9 +5537,10 @@ const Checker = struct {
             defer self.popScope();
             if (b.op == .@"and") try self.assume(b.lhs, true);
             if (b.op == .@"or") try self.assume(b.lhs, false);
-            if (b.op == .fallback and b.rhs.kind == .list) {
+            if (b.op == .fallback and (b.rhs.kind == .list or (b.rhs.kind == .record and b.rhs.kind.record.len == 0))) {
                 const view = self.facts.table.view();
-                self.list_expected = if (view.desc(lhs) == .result) view.desc(lhs).result else view.present(lhs);
+                const expected = if (view.desc(lhs) == .result) view.desc(lhs).result else view.present(lhs);
+                if (b.rhs.kind == .list or view.desc(expected) == .map) self.list_expected = expected;
             }
             break :rhs if (right_first) |ty| ty else try self.checkOperand(b.rhs);
         };
@@ -6070,7 +6094,7 @@ const Checker = struct {
                 return actual;
             }
         }
-        if (arg.kind == .list or arg.kind == .map or unparen(arg).kind == .collect) self.list_expected = want;
+        if (arg.kind == .list or arg.kind == .map or unparen(arg).kind == .collect or (arg.kind == .if_expr and view.desc(want) == .map)) self.list_expected = want;
         if (arg.kind == .variant) self.variant_expected = want;
         const actual = try self.checkExpr(arg);
         if (self.facts.table.isOpen(want) or self.facts.table.isOpen(actual)) {
