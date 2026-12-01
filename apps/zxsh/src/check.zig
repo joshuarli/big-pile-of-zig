@@ -457,6 +457,7 @@ const Context = struct {
     in_default: bool = false,
     in_pipeline: bool = false,
     statement_expr: ?u32 = null,
+    pipeline_tail: ?*const ast.Stmt = null,
     in_defer: bool = false,
     in_recovery: bool = false,
     return_reachable: bool = true,
@@ -2626,6 +2627,10 @@ const Checker = struct {
                 const ty = try self.checkExpr(e);
                 self.ctx.statement_expr = saved_statement;
                 if (self.ctx.inferred_pure and !self.ctx.return_reachable) return;
+                if (self.ctx.pipeline_tail == stmt and ty != .unit and ty != .bool and ty != .poison and self.facts.table.desc(ty) != .result and self.facts.table.desc(ty) != .typed_result) {
+                    try self.mismatch(e.span, .unit, ty);
+                    return;
+                }
                 // `test.expect(...)?`'s record is discardable.
                 if (e.kind == .@"try" and self.facts.builtins[e.kind.@"try".id] == .test_script) return;
                 try self.statementValue(e, ty);
@@ -2851,8 +2856,11 @@ const Checker = struct {
                 defer self.ctx.loops -= 1;
                 self.invalidateForLoop(f.body);
                 const outer_pipeline = self.ctx.in_pipeline;
+                const outer_tail = self.ctx.pipeline_tail;
                 self.ctx.in_pipeline = outer_pipeline or f.pipeline;
+                if (f.pipeline) self.ctx.pipeline_tail = if (f.body.stmts.len == 0) null else f.body.stmts[f.body.stmts.len - 1];
                 defer self.ctx.in_pipeline = outer_pipeline;
+                defer self.ctx.pipeline_tail = outer_tail;
                 try self.checkBlock(f.body);
                 if (empty_pipeline) {
                     var resolved = try self.solver.substitute(item, &.{}, &.{});
@@ -6037,7 +6045,7 @@ const Checker = struct {
         }
         if (info.decl.kind == .proc) {
             self.invalidateMutableGlobals();
-            if (self.ctx.in_pipeline and self.ctx.statement_expr == e.id) try self.requireEffect(.@"error", e.span, "statement failure propagation requires the `error` effect");
+            if (info.ret == .unit and self.ctx.in_pipeline and self.ctx.statement_expr == e.id) try self.requireEffect(.@"error", e.span, "statement failure propagation requires the `error` effect");
         }
         if (self.ctx.kind == .proc and info.decl.kind == .proc) {
             try self.facts.funcs[self.ctx.func.?].sites.append(self.arena, .{ .call = .{ .callee = index, .span = e.span } });

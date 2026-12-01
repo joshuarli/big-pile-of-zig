@@ -11,9 +11,9 @@ The zxsh campaign is working Z2 against XSH `3b22d0a44`.
   supports subcommand dispatch, group and entry help, signature forms and
   numeric minimums. The subcommand script's invocations are covered in the
   paired selection. Its outer test file still needs process capture.
-- Fourteen of the fifteen unchanged `proof-provenance.xsh` tests pass,
-  including the match on an imported error family. BPOZ-148 continues
-  with proof invalidation across stream, defer, recovery and callback boundaries.
+- All fifteen unchanged `proof-provenance.xsh` tests pass. Deferred
+  cleanup preserves proofs about immutable captures. Mutable proofs expire
+  across stream, defer, recovery and callback boundaries.
 - BPOZ-135 checks forward pure calls in declaration scope and infers private
   pure parameter types from concrete defaults. Five unchanged
   `default-parameters.xsh` tests pass. Proc inference is next. BPOZ-147 checks
