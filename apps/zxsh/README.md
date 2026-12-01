@@ -301,8 +301,16 @@ The checker unifies open types at non-null typed parameters, typed bindings,
 declared returns, `if` value joins, list literals, boolean conditions and
 operands, schema fields, and the `Path.name()` and `Path.display()` receivers.
 Known record fields and known list iteration retain their open item types.
-The checker refuses uses that need a deferred requirement, including equality,
-arithmetic, field access or iteration on an unknown receiver, other methods,
+At a concrete call, the checker validates equality of inferred operands
+and addition when either operand has type `Int`. The other operand of that
+addition must be `Int` or `UInt`, and the result has type `Int`. These
+requirements follow arguments through calls to other inferred functions.
+For a direct `UInt` return of division by `Int`, an inferred dividend must
+be `Int` or `UInt`; this requirement also follows calls.
+Diagnostic recovery when both an inferred function's body and its caller
+violate these requirements is unsupported.
+The checker refuses other inferred arithmetic, field access or iteration
+on an unknown receiver, other methods,
 mutable stores and nullable destinations. It also
 refuses recursion and forward calls when a signature needs inference, generic
 functions used as values, and calls that leave an inferred type unbound. It
