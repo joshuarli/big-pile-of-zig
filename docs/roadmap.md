@@ -2,8 +2,9 @@
 
 ## Status
 
-Z2 was rebaselined on 2026-12-01. Start with `todo list --json`, then follow
-[Working the campaign](#working-the-campaign).
+winding down 2026-12-01 in the zxsh campaign, milestone Z2. The running
+record-destructuring qualification and XSH reference probe are the final
+attempts of this session.
 
 - Current XSH baseline is `3b22d0a44`. List loops can destructure records.
   `check`, `lint`, zxsh unit tests, `gate-z0` and `zxsh-parity` pass.
