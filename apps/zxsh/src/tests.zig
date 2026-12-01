@@ -765,7 +765,7 @@ test "indexing an unsupported module does not infer the index type" {
     }
 }
 
-test "static module contracts refuse rebinding and widened argument types" {
+test "static module bindings preserve visible exports and reject widened argument types" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -785,7 +785,7 @@ test "static module contracts refuse rebinding and widened argument types" {
     var env: std.process.Environ.Map = .init(arena);
     try env.put("XSH_MODULE_PATH", root);
     const path = try std.fs.path.join(arena, &.{ root, "main.xsh" });
-    const cases = [_]struct { source: []const u8, message: []const u8 }{
+    const cases = [_]struct { source: []const u8, code: []const u8 = "zxsh.unsupported", message: []const u8, note: ?[]const u8 = null }{
         .{
             .source =
             \\use implementation
@@ -794,7 +794,19 @@ test "static module contracts refuse rebinding and widened argument types" {
             \\let small: Small = implementation
             \\let big: Big = small
             ,
-            .message = "a module contract used as a module value is not supported by zxsh yet",
+            .code = "check.type-mismatch",
+            .message = "type mismatch",
+            .note = "missing export `marker`",
+        },
+        .{
+            .source =
+            \\use implementation
+            \\type Api = exact module {export pure zulu() -> Int, export pure marker() -> Bool, export pure alpha() -> Int}
+            \\let api: Api = implementation
+            ,
+            .code = "check.type-mismatch",
+            .message = "type mismatch",
+            .note = "missing export `alpha`\nnote: mismatched export `marker`: its kind or signature differs from the contract\nnote: missing export `zulu`\nnote: unexpected export `identity`: the exact contract does not list it",
         },
         .{
             .source =
@@ -810,7 +822,8 @@ test "static module contracts refuse rebinding and widened argument types" {
             .program => return error.TestUnexpectedResult,
             .rejected => |r| {
                 try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
-                try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+                try testing.expectEqualStrings(case.code, r.diagnostics[0].code);
+                if (case.note) |note| try testing.expectEqualStrings(note, r.diagnostics[0].note orelse "");
                 try testing.expectEqualStrings(case.message, r.diagnostics[0].message);
             },
         }

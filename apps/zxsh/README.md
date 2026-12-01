@@ -74,8 +74,9 @@ and 8,192 items) and nothing is live at the end.
   A binding such as `let api: Api = imported` can check a static module
   against a `module` contract with explicitly typed callable exports.
   Calls through the binding expose the listed functions and use the
-  implementation's defaults. An `exact module` contract also checks for
-  extra exports. Dynamic loading and callable values remain unsupported.
+  implementation's defaults. A second binding can narrow those visible exports.
+  An `exact module` contract checks extra callable and value exports and ignores
+  exported types. Rebinding an exact contract requires an exact source contract. Dynamic loading and callable values remain unsupported.
 - Native tests: `test NAME [effects] { |ctx| ... }`, run only by
   `zxsht test`; `ctx.name`, `test.skip(message)`, `test.fail(message)`,
   `test.run_script(ctx, source, args:, env:, stdin:, name:)`,
