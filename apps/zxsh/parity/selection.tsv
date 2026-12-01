@@ -906,3 +906,4 @@ local/proof-pipeline-proc-int-tail	local:cases/proof-pipeline-proc-int-tail.xsh	
 local/proof-pipeline-proc-unit-tail	local:cases/proof-pipeline-proc-unit-tail.xsh	[]
 local/proof-pipeline-proc-int-nontail	local:cases/proof-pipeline-proc-int-nontail.xsh	[]
 local/proof-pipeline-bool-tail	local:cases/proof-pipeline-bool-tail.xsh	[]
+local/stream-unused-declaration	local:cases/stream-unused-declaration.xsh	[]

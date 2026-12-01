@@ -159,6 +159,23 @@ test "the verifier rejects a non-string record membership key" {
     try expectRejected(arena, m.program(), "contains of a non-Str key in a Record");
 }
 
+test "unused stream declarations do not occupy executable function slots" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const program = try prepared(arena, "stream unused() [] -> Stream[Int] { yield 1 }\npure value() -> Int { 42 }\nassert value() == 42\n");
+    try testing.expectEqual(@as(usize, 2), program.functions.len);
+    try testing.expectEqual(verify.Result.ok, try verify.verify(arena, program));
+    switch (try zxsh.prepare(arena, "t.xsh", "stream rows() [] -> Stream[Int] { yield 1 }\nprint \"before\"\nlet source = rows()\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |rejected| try testing.expectEqualStrings("zxsh.unsupported", rejected.diagnostics[0].code),
+    }
+    switch (try zxsh.prepare(arena, "t.xsh", "stream bad() [] -> Stream[Int] { yield @1 }\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |rejected| try testing.expectEqualStrings("check.yield-delegation", rejected.diagnostics[0].code),
+    }
+}
+
 test "the verifier checks erased record reads" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
