@@ -852,3 +852,4 @@ local/generic-declaration-parameter-apply	local:cases/generic-declaration-parame
 local/generic-declaration-unreserved	local:cases/generic-declaration-unreserved.xsh	[]
 local/generic-declaration-invalid-unknown	local:cases/generic-declaration-invalid-unknown.xsh	[]
 local/generic-declaration-non-generic	local:cases/generic-declaration-non-generic.xsh	[]
+local/generic-field-default-optional-map-fixed-error	local:cases/generic-field-default-optional-map-fixed-error.xsh	[]

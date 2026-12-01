@@ -2210,8 +2210,10 @@ const Checker = struct {
         if (ty == .poison) return false;
         if (self.namesTemplateParameter(t)) return self.checkParameterDefault(t, value);
         if (self.fieldDefault(ty, value) == .empty_collection) return true;
-        if (t.optional and std.mem.eql(u8, t.name, "Map") and t.args.len == 1 and self.namesTemplateParameter(t.args[0]) and value.kind == .record and value.kind.record.len == 0) {
-            const label = try self.diags.fmt("expected Map[type parameter {s}]?, found Record", .{t.args[0].name});
+        if (t.optional and std.mem.eql(u8, t.name, "Map") and t.args.len == 1 and value.kind == .record and value.kind.record.len == 0) {
+            const map = self.facts.table.desc(self.facts.table.view().present(ty)).map;
+            const item = if (self.namesTemplateParameter(t.args[0])) try self.diags.fmt("type parameter {s}", .{t.args[0].name}) else try self.typeName(map.value);
+            const label = try self.diags.fmt("expected Map[{s}]?, found Record", .{item});
             try self.err("check.type-mismatch", "type mismatch", value.span, label);
             return false;
         }
