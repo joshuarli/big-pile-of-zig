@@ -2242,6 +2242,15 @@ test "computed-key comprehensions are refused" {
     }
 }
 
+test "propagation after a statement block is refused" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "proc f() { if true {}? }\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code),
+    }
+}
+
 
 test "a generic function used as a value is named as unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
