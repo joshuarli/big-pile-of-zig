@@ -63,8 +63,17 @@ jobs:
           path: zig-out/verify/
           if-no-files-found: error
 
-  linux-amd64:
-    runs-on: ubuntu-26.04
+  linux:
+    name: linux-${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-26.04
+          - arch: arm64
+            runner: ubuntu-26.04-arm
     timeout-minutes: 120
     permissions:
       contents: read
@@ -76,63 +85,23 @@ jobs:
 
       - uses: laputa-systems/buildlib/setup@e17359d523dcc5eaa2639e675b98c40b3a17294d # v0.5.0
         with:
-          tools: cpython jaq rg
+          tools: jaq
           lock: .github/tools.lock.json
 
-      - run: sudo apt-get update
-
-      - name: Install qualification tools
-        run: sudo apt-get install -y tar openssh-server iproute2
-
-      - name: Native x86_64 qualification
-        run: VERIFY_EXECUTION=native ./scripts/gate-linux.sh all
+      - name: Native Linux qualification
+        env:
+          QUALIFICATION_ARCH: ${{ matrix.arch }}
+        run: sh scripts/verify-linux-container.sh "$QUALIFICATION_ARCH" native "$GITHUB_WORKSPACE" qualification-out qualify
 
       - name: Check recorded revision and compiler
         env:
           EXPECTED_REVISION: ${{ github.sha }}
-        run: ./tests/gates/linux/check-record.sh zig-out/linux-qualification "$EXPECTED_REVISION"
+        run: sh tests/gates/linux/check-record.sh qualification-out/linux-qualification "$EXPECTED_REVISION"
 
       - name: Upload structured evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: qualification-linux-amd64-${{ github.sha }}
-          path: zig-out/linux-qualification/
-          if-no-files-found: error
-
-  linux-arm64:
-    runs-on: ubuntu-26.04-arm
-    timeout-minutes: 120
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - uses: laputa-systems/buildlib/setup@e17359d523dcc5eaa2639e675b98c40b3a17294d # v0.5.0
-        with:
-          tools: jaq rg
-          lock: .github/tools.lock.json
-
-      - run: sudo apt-get update
-
-      - name: Install qualification tools
-        run: sudo apt-get install -y tar iproute2
-
-      - name: Native arm64 qualification
-        run: ./scripts/verify-linux-container.sh arm64 native "$GITHUB_WORKSPACE" qualification-out qualify
-
-      - name: Check recorded revision and compiler
-        env:
-          EXPECTED_REVISION: ${{ github.sha }}
-        run: ./tests/gates/linux/check-record.sh qualification-out/linux-qualification "$EXPECTED_REVISION"
-
-      - name: Upload structured evidence
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: qualification-linux-arm64-${{ github.sha }}
+          name: qualification-linux-${{ matrix.arch }}-${{ github.sha }}
           path: qualification-out/linux-qualification/
           if-no-files-found: error
