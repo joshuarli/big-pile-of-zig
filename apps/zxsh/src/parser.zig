@@ -1008,9 +1008,20 @@ const Parser = struct {
             .newline, .semicolon, .rbrace, .eof => return self.newStmt(start, .{ .@"return" = null }),
             else => {},
         }
-        const value = try self.parseExpr();
-        if (self.isIdent("when")) return self.unsupported(self.tok.span, "`when` clauses");
-        return self.newStmt(start.join(value.span), .{ .@"return" = value });
+        const value = if (self.isIdent("when") or self.isIdent("unless")) null else try self.parseExpr();
+        const returned = try self.newStmt(if (value) |v| start.join(v.span) else start, .{ .@"return" = value });
+        const inverted = self.isIdent("unless");
+        if (!self.isIdent("when") and !inverted) return returned;
+        self.advance();
+        const cond = try self.parseCondition();
+        const body = try self.arena.create(ast.Block);
+        body.* = .{ .span = returned.span, .stmts = try self.arena.dupe(*ast.Stmt, &.{returned}) };
+        if (inverted) {
+            const empty = try self.arena.create(ast.Block);
+            empty.* = .{ .span = returned.span, .stmts = &.{} };
+            return self.newStmt(start.join(cond.span), .{ .@"if" = .{ .cond = cond, .then = empty, .otherwise = .{ .block = body } } });
+        }
+        return self.newStmt(start.join(cond.span), .{ .@"if" = .{ .cond = cond, .then = body, .otherwise = null } });
     }
 
     fn parseAssert(self: *Parser) Error!*ast.Stmt {

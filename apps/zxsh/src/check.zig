@@ -2224,6 +2224,20 @@ const Checker = struct {
         }
         if (self.facts.table.assignable(ty, prior)) return prior;
         if (self.facts.table.assignable(prior, ty)) return ty;
+        if (self.ctx.inferred_proc) {
+            const decl = self.facts.funcs[self.ctx.func.?].decl;
+            const first = try self.typeName(prior);
+            const message = try self.diags.fmt("completions of proc `{s}` produce `{s}` and `{s}`", .{ decl.name, first, try self.typeName(ty) });
+            try self.diags.add(.{
+                .code = "check.type-mismatch",
+                .message = message,
+                .span = .{ .start = decl.body.span.start, .end = decl.body.span.start + 1 },
+                .label = message,
+                .note = try self.diags.fmt("make every completion produce one type, or declare the return explicitly, for example `-> Result[{s}]`", .{first}),
+            });
+            self.ctx.inferred_conflict = true;
+            return .poison;
+        }
         const message = try self.diags.fmt("incompatible inferred return paths `{s}` and `{s}`; declare a return type", .{ try self.typeName(prior), try self.typeName(ty) });
         try self.err("check.infer-return", message, span, message);
         self.ctx.inferred_conflict = true;
@@ -2242,7 +2256,16 @@ const Checker = struct {
             return;
         };
         const body = self.facts.funcs[self.ctx.func.?].decl.body.span;
-        self.ctx.inferred_type = try self.joinReturnTypes(prior, ty, .{ .start = body.start, .end = body.start + 1 });
+        self.ctx.inferred_type = try self.joinCompletions(prior, ty, .{ .start = body.start, .end = body.start + 1 });
+    }
+
+    fn joinCompletions(self: *Checker, first: Type, second: Type, span: Span) error{OutOfMemory}!Type {
+        const a = self.facts.table.desc(first);
+        const b = self.facts.table.desc(second);
+        if (!self.ctx.inferred_proc or (a != .result and b != .result)) return self.joinReturnTypes(first, second, span);
+        const payload = try self.joinReturnTypes(if (a == .result) a.result else first, if (b == .result) b.result else second, span);
+        if (payload == .poison) return .poison;
+        return self.facts.table.result(self.arena, payload);
     }
 
     fn checkBody(self: *Checker, body: *const ast.Block, ret: Type) error{OutOfMemory}!void {
@@ -2295,6 +2318,13 @@ const Checker = struct {
             }
             if (last and ret != .unit and stmt.kind == .@"if" and !isValueIf(stmt)) {
                 const branch = stmt.kind.@"if";
+                if (branch.otherwise == null and endsInValue(branch.then)) {
+                    try self.condition(branch.cond, "check.if-condition");
+                    _ = try self.blockValue(branch.then);
+                    const message = "value-producing if requires an else branch";
+                    try self.err("check.if-value-else", message, stmt.span, message);
+                    continue;
+                }
                 if (branch.otherwise) |other| switch (other) {
                     .block => |b| if ((diverges(branch.then) and endsInValue(b)) or (endsInValue(branch.then) and diverges(b))) {
                         try self.unsupported(stmt.span, "a value branch paired with an early return");
@@ -2316,16 +2346,20 @@ const Checker = struct {
                 }
             }
             if (last and ret != .unit and !alwaysReturns(stmt) and !(self.facts.table.desc(ret) == .result and self.facts.table.desc(ret).result == .unit)) {
-                try self.mismatch(stmt.span, ret, .unit);
+                const message = "function can fall through without returning its declared type";
+                try self.err("check.missing-return", message, body.span, message);
             }
         }
         if ((self.ctx.inferred_pure or self.ctx.inferred_proc) and body.stmts.len != 0) {
             const tail = body.stmts[body.stmts.len - 1];
             if (tail.kind != .expr and !isValueIf(tail) and !mixedValueIf(tail) and !alwaysReturns(tail) and self.ctx.inferred_type != null) {
-                self.ctx.inferred_type = try self.joinReturnTypes(self.ctx.inferred_type.?, .unit, body.span);
+                self.ctx.inferred_type = try self.joinCompletions(self.ctx.inferred_type.?, .unit, body.span);
             }
         }
-        if (body.stmts.len == 0 and ret != .unit and !(self.facts.table.desc(ret) == .result and self.facts.table.desc(ret).result == .unit)) try self.mismatch(body.span, ret, .unit);
+        if (body.stmts.len == 0 and ret != .unit and !(self.facts.table.desc(ret) == .result and self.facts.table.desc(ret).result == .unit)) {
+            const message = "function can fall through without returning its declared type";
+            try self.err("check.missing-return", message, body.span, message);
+        }
     }
 
     // Statements -------------------------------------------------------------
@@ -5897,7 +5931,16 @@ fn alwaysReturns(stmt: *const ast.Stmt) bool {
     return switch (stmt.kind) {
         .@"return", .@"fail", .exit => true,
         .@"with" => |scope| diverges(scope.body),
+        .guard => |guard| if (ast.literalBool(guard.cond)) |value| !value and diverges(guard.otherwise) else false,
         .@"if" => |i| {
+            if (ast.literalBool(i.cond)) |value| {
+                if (value) return diverges(i.then);
+                const otherwise = i.otherwise orelse return false;
+                return switch (otherwise) {
+                    .block => |b| diverges(b),
+                    .@"if" => |nested| alwaysReturns(nested),
+                };
+            }
             const otherwise = i.otherwise orelse return false;
             if (!diverges(i.then)) return false;
             return switch (otherwise) {

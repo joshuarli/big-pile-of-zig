@@ -82,7 +82,14 @@ fn statementReturns(stmt: *const ast.Stmt) bool {
     return switch (stmt.kind) {
         .@"return", .@"fail", .exit => true,
         .@"with" => |scope| blockReturns(scope.body),
-        .@"if" => |branch| if (branch.otherwise) |otherwise| blockReturns(branch.then) and switch (otherwise) {
+        .guard => |guard| if (ast.literalBool(guard.cond)) |value| !value and blockReturns(guard.otherwise) else false,
+        .@"if" => |branch| if (ast.literalBool(branch.cond)) |value| blk: {
+            if (value) break :blk blockReturns(branch.then);
+            break :blk if (branch.otherwise) |otherwise| switch (otherwise) {
+                .block => |block| blockReturns(block),
+                .@"if" => |nested| statementReturns(nested),
+            } else false;
+        } else if (branch.otherwise) |otherwise| blockReturns(branch.then) and switch (otherwise) {
             .block => |block| blockReturns(block),
             .@"if" => |nested| statementReturns(nested),
         } else false,
@@ -1110,6 +1117,10 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .exit, .a = slot, .span = try self.spanThroughLine(s.span) });
             },
             .guard => |g| {
+                if (ast.literalBool(g.cond)) |value| {
+                    if (!value) try self.block(g.otherwise);
+                    return;
+                }
                 const cond = try self.expr(g.cond);
                 const branch = self.here();
                 try self.emit(.{ .op = .branch, .a = cond });
@@ -1134,6 +1145,14 @@ const Lowerer = struct {
     }
 
     fn ifStmt(self: *Lowerer, cond_expr: *const ast.Expr, then: *const ast.Block, otherwise: ?ast.Else) Error!void {
+        if (ast.literalBool(cond_expr)) |value| {
+            if (value) return self.block(then);
+            if (otherwise) |o| switch (o) {
+                .block => |b| return self.block(b),
+                .@"if" => |nested| return self.stmt(nested),
+            };
+            return;
+        }
         const cond = try self.expr(cond_expr);
         const branch = self.here();
         try self.emit(.{ .op = .branch, .a = cond });
