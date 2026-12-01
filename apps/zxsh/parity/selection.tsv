@@ -778,3 +778,5 @@ local/module-result-private-short	local:cases/module-static-result/private-short
 local/module-result-shadow	local:cases/module-static-result/shadow.xsh	[]
 local/module-result-optional-public	local:cases/module-static-result/optional-public.xsh	[]
 local/module-result-explicit-bind	local:cases/module-static-result/explicit-bind.xsh	[]
+local/bpoz153-cleanup-after-ok	local:cases/bpoz153-cleanup-after-ok.xsh	[]
+local/bpoz153-cleanup-after-err	local:cases/bpoz153-cleanup-after-err.xsh	[]
