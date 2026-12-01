@@ -88,6 +88,7 @@ fn statementReturns(stmt: *const ast.Stmt) bool {
             .block => |block| blockReturns(block),
             .@"if" => |nested| statementReturns(nested),
         } else false,
+        .if_let => |branch| if (branch.otherwise) |otherwise| blockReturns(branch.then) and blockReturns(otherwise) else false,
         else => false,
     };
 }
@@ -1050,6 +1051,33 @@ const Lowerer = struct {
                 self.patchTarget(skip, self.here());
             },
             .@"if" => |i| try self.ifStmt(i.cond, i.then, i.otherwise),
+            .if_let => |i| {
+                const value = try self.expr(i.value);
+                const failed = try self.temp(.bool);
+                try self.emit(.{ .op = .is_result_fail, .a = failed, .b = value });
+                const branch = self.here();
+                try self.emit(.{ .op = .branch, .a = failed });
+                const success_start = self.here();
+                if (i.name != null) {
+                    const ref = self.facts.bindings.get(s) orelse unreachable;
+                    const item_type = switch (self.facts.table.desc(self.typeOf(i.value))) {
+                        .result => |item| item,
+                        .typed_result => |result| result.item,
+                        else => unreachable,
+                    };
+                    const item = try self.temp(item_type);
+                    try self.emit(.{ .op = .result_value, .a = item, .b = value, .span = try self.span(i.value.span) });
+                    try self.write(ref, item);
+                }
+                try self.block(i.then);
+                const skip = self.here();
+                try self.emit(.{ .op = .jump });
+                const failure_start = self.here();
+                if (i.otherwise) |otherwise| try self.block(otherwise);
+                self.body.items[branch].b = failure_start;
+                self.body.items[branch].c = success_start;
+                self.patchTarget(skip, self.here());
+            },
             .@"while" => |w| {
                 const top = self.here();
                 const cond = try self.expr(w.cond);

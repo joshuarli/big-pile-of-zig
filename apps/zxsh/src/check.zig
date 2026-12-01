@@ -1720,6 +1720,10 @@ const Checker = struct {
                         .@"if" => |nested| self.scanAssignments(&.{ .span = nested.span, .stmts = &.{nested} }, calls_proc),
                     };
                 },
+                .if_let => |i| {
+                    self.scanAssignments(i.then, calls_proc);
+                    if (i.otherwise) |otherwise| self.scanAssignments(otherwise, calls_proc);
+                },
                 .@"while" => |w| self.scanAssignments(w.body, calls_proc),
                 .@"for" => |f| self.scanAssignments(f.body, calls_proc),
                 .@"with" => |w| self.scanAssignments(w.body, calls_proc),
@@ -1743,6 +1747,7 @@ const Checker = struct {
             .let => |l| &.{l.value},
             .assign => |a| &.{ a.target, a.value },
             .@"if" => |i| &.{i.cond},
+            .if_let => |i| &.{i.value},
             .@"while" => |w| &.{w.cond},
             .@"for" => |f| &.{f.iterable},
             .@"with" => |w| &.{w.value},
@@ -2785,6 +2790,24 @@ const Checker = struct {
                     .block => |block| try self.commonAssertionFacts(i.then, block),
                     .@"if" => {},
                 };
+            },
+            .if_let => |i| {
+                const result = self.facts.table.desc(try self.checkExpr(i.value));
+                const item = switch (result) {
+                    .result => |value| value,
+                    .typed_result => |value| value.item,
+                    else => return self.unsupported(i.value.span, "this `if let` subject"),
+                };
+                {
+                    try self.pushScope();
+                    defer self.popScope();
+                    if (i.name) |name| {
+                        const ref = try self.declare(name, item, false, i.name_span);
+                        try self.facts.bindings.put(self.arena, stmt, ref);
+                    }
+                    try self.checkBlock(i.then);
+                }
+                if (i.otherwise) |otherwise| try self.checkBlock(otherwise);
             },
             .@"while" => |w| {
                 self.invalidateForLoop(w.body);
@@ -6365,6 +6388,7 @@ fn containsFail(block: *const ast.Block) bool {
                     .@"if" => |nested| if (containsFailStatement(nested)) return true,
                 };
             },
+            .if_let => |branch| if (containsFail(branch.then) or if (branch.otherwise) |body| containsFail(body) else false) return true,
             .@"while" => |loop| if (containsFail(loop.body)) return true,
             .@"for" => |loop| if (containsFail(loop.body)) return true,
             .@"with" => |scope| if (containsFail(scope.body)) return true,
@@ -6381,6 +6405,7 @@ fn containsFailStatement(stmt: *const ast.Stmt) bool {
             .block => |body| containsFail(body),
             .@"if" => |nested| containsFailStatement(nested),
         } else false,
+        .if_let => |branch| containsFail(branch.then) or if (branch.otherwise) |body| containsFail(body) else false,
         else => false,
     };
 }
@@ -6397,6 +6422,7 @@ fn alwaysReturns(stmt: *const ast.Stmt) bool {
                 .@"if" => |nested| alwaysReturns(nested),
             };
         },
+        .if_let => |i| if (i.otherwise) |otherwise| diverges(i.then) and diverges(otherwise) else false,
         else => false,
     };
 }

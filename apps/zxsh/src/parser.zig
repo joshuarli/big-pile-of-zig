@@ -64,7 +64,7 @@ pub fn parseFile(arena: std.mem.Allocator, source: Source, file: @import("source
 /// on the same line.
 fn endsWithBlock(stmt: *const ast.Stmt) bool {
     return switch (stmt.kind) {
-        .@"if", .@"while", .@"for", .@"with", .guard, .func, .result_match => true,
+        .@"if", .if_let, .@"while", .@"for", .@"with", .guard, .func, .result_match => true,
         else => false,
     };
 }
@@ -1138,6 +1138,7 @@ const Parser = struct {
     fn parseIf(self: *Parser) Error!*ast.Stmt {
         const start = self.tok.span;
         self.advance();
+        if (self.isIdent("let")) return self.parseIfLet(start);
         const cond = try self.parseCondition();
         const then = try self.parseBlock();
         var end = then.span;
@@ -1159,8 +1160,32 @@ const Parser = struct {
         return self.newStmt(start.join(end), .{ .@"if" = .{ .cond = cond, .then = then, .otherwise = otherwise } });
     }
 
+    fn parseIfLet(self: *Parser, start: Span) Error!*ast.Stmt {
+        self.advance();
+        if (!self.isIdent("Ok")) return self.unsupported(self.tok.span, "this `if let` pattern");
+        self.advance();
+        _ = try self.expect(.lparen, "`(`");
+        if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this `if let` binding");
+        const name_span = self.tok.span;
+        const name = if (std.mem.eql(u8, self.text(name_span), "_")) null else self.text(name_span);
+        self.advance();
+        _ = try self.expect(.rparen, "`)`");
+        _ = try self.expect(.eq, "`=`");
+        const value = try self.parseExpr();
+        const then = try self.parseBlock();
+        var end = then.span;
+        var otherwise: ?*ast.Block = null;
+        if (self.isIdent("else")) {
+            self.advance();
+            const block = try self.parseBlock();
+            end = block.span;
+            otherwise = block;
+        }
+        return self.newStmt(start.join(end), .{ .if_let = .{ .name = name, .name_span = name_span, .value = value, .then = then, .otherwise = otherwise } });
+    }
+
     fn parseCondition(self: *Parser) Error!*ast.Expr {
-        if (self.isIdent("let")) return self.unsupported(self.tok.span, "`if let`");
+        if (self.isIdent("let")) return self.unsupported(self.tok.span, "this `if let` pattern");
         return self.parseExpr();
     }
 
