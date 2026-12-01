@@ -172,7 +172,7 @@ const Lowerer = struct {
                 const slot = try self.expr(s.kind.expr);
                 // XSH locates an out-of-range final status at the script's
                 // first statement, through the end of its line.
-                try self.emit(.{ .op = .halt, .a = slot, .span = try self.spanThroughLine(first.?.span) });
+                try self.emit(.{ .op = .halt, .a = slot, .span = try self.span(self.entry_status_span) });
                 return self.finish("<script>", .entry, 0, .unit);
             }
             try self.stmt(s);
@@ -853,7 +853,8 @@ const Lowerer = struct {
                     };
                     if (wanted == .uint and self.slots.items[value] == .int) {
                         const converted = try self.temp(.uint);
-                        try self.emit(.{ .op = .require_uint, .a = converted, .b = value, .span = try self.span(l.value.span) });
+                        const message = try self.string("value violates UInt constraint in UInt");
+                        try self.emit(.{ .op = .require_uint, .a = converted, .b = value, .c = message + 2, .span = try self.spanThroughLine(s.span) });
                         value = converted;
                     }
                     if (self.slots.items[value] != wanted and self.facts.table.view().recordUintConvertible(self.slots.items[value], wanted)) {

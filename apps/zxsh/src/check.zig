@@ -740,7 +740,7 @@ const Checker = struct {
             }
             if (module.entry and last and stmt.kind == .expr and stmt.kind.expr.kind != .block and implicit_main == null) {
                 const ty = try self.checkExpr(stmt.kind.expr);
-                if (ty == .int) {
+                if (ty == .int or ty == .uint) {
                     self.facts.exit_value = true;
                     continue;
                 }

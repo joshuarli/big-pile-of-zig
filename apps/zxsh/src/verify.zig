@@ -418,7 +418,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
         },
         .halt => {
             if (f.kind != .entry) return "halt outside the entry function";
-            if (inst.a != ir.none and (!s.is(inst.a, .int) or inst.span == ir.none)) return "bad halt status";
+            if (inst.a != ir.none and (!(s.is(inst.a, .int) or s.is(inst.a, .uint)) or inst.span == ir.none)) return "bad halt status";
         },
         .list_len => if (!s.is(inst.a, .int) or !s.list(inst.b)) return "bad list_len",
         .const_null => {
