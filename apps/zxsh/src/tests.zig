@@ -100,6 +100,30 @@ test "a lowered program verifies" {
     try testing.expectEqual(verify.Result.ok, try verify.verify(arena, p));
 }
 
+test "the verifier checks erased record reads" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "pure read(row: Record, key: Str) -> Any { row[key] }\nlet value = read({a: 1}, \"a\")\n");
+    {
+        var m = try Mutable.init(arena, p);
+        const at = m.find(1, .record_read);
+        m.code[at].b = m.code[at].a;
+        try expectRejected(arena, m.program(), "bad record_read");
+    }
+    {
+        var m = try Mutable.init(arena, p);
+        const at = m.find(1, .record_read);
+        m.code[at].c = m.code[at].b;
+        try expectRejected(arena, m.program(), "bad record_read");
+    }
+    {
+        var m = try Mutable.init(arena, p);
+        m.code[m.find(1, .record_read)].span = ir.none;
+        try expectRejected(arena, m.program(), "fallible instruction has no span");
+    }
+}
+
 test "the verifier checks replacement operands and their initialization" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -471,8 +495,8 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
     const arena = arena_state.allocator();
     const cases = [_][]const u8{
         "pure f(a: Int) -> Int { a }\nlet values = {a: 1}\nprint ${f(...values)}\n",
-        "let m = {\"a\": 1}\n",
-        "let r = {\"a.b\": 3}\n",
+        "let fields = {a: 1}.keys()\n",
+        "let items = [x for x in [1, 2]]\n",
         "let mapping = {x: x for x in [\"a\"]}\n",
         "let s = {1, 2}\n",
         "let s = {(1 + 2), 3}\n",
@@ -557,7 +581,7 @@ test "assignment through an inferred field receiver is refused" {
 test "an assignment retains its refusal when its root type was refused" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    const source = "let empty: Map[Int] = {}\nvar values = empty\nvalues[\"x\"] = 2\n";
+    const source = "let empty: Map[Set[Int]] = {}\nvar values = empty\nvalues[\"x\"] = 2\n";
     const result = try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run);
     switch (result) {
         .program => return error.TestUnexpectedResult,
@@ -634,7 +658,7 @@ test "record type patterns on Any are named as unsupported" {
 test "a refused record in a block does not create a stray brace diagnostic" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "test example {\n  let x = {\"key\": 1}\n  print 1\n}\n", .run)) {
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "test example {\n  let x = {key: key for key in [\"name\"]}\n  print 1\n}\n", .run)) {
         .program => return error.TestUnexpectedResult,
         .rejected => |r| {
             try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
@@ -836,8 +860,8 @@ test "a stray closing brace is reported once per brace and parsing continues" {
 
 const empty_env: std.process.Environ.Map = .{ .array_hash_map = .empty, .allocator = testing.failing_allocator };
 
-const hand_types = [_]ir.types.Desc{ .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .{ .list = .str } };
-const list_str: ir.Type = @enumFromInt(@intFromEnum(ir.Type.any) + 1);
+const hand_types = @as([ir.Type.builtin_count]ir.types.Desc, @splat(.scalar)) ++ [_]ir.types.Desc{.{ .list = .str }};
+const list_str: ir.Type = @enumFromInt(ir.Type.builtin_count);
 
 /// A hand-built entry function over the given slots and code, with the
 /// argument global and one span covering the whole source.
@@ -1335,6 +1359,7 @@ test "the verifier refuses malformed record instructions" {
     const arena = arena_state.allocator();
     const p = try prepared(arena,
         \\let r = {name: "a", count: 2}
+        \\let lookup = r.get("name")
         \\print ${r.count}
         \\
     );
@@ -1347,6 +1372,12 @@ test "the verifier refuses malformed record instructions" {
         var m = try Mutable.init(arena, p);
         m.code[m.find(0, .field_get)].c = 7;
         try expectRejected(arena, m.program(), "bad field_get");
+    }
+    {
+        var m = try Mutable.init(arena, p);
+        const instruction = &m.code[m.find(0, .record_get)];
+        instruction.c = instruction.b;
+        try expectRejected(arena, m.program(), "bad record_get");
     }
     {
         // Swapping the two field values gives `count` a Str.
@@ -2289,7 +2320,7 @@ test "formatting a verified type table does not recurse on its depth" {
     defer state.deinit();
     const arena = state.allocator();
     var descs: std.ArrayList(ir.types.Desc) = .empty;
-    try descs.appendNTimes(arena, .scalar, @intFromEnum(ir.Type.any) + 1);
+    try descs.appendNTimes(arena, .scalar, ir.Type.builtin_count);
     var ty: ir.Type = .int;
     var expected: std.Io.Writer.Allocating = .init(arena);
     for (0..300) |_| {

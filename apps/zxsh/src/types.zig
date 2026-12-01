@@ -22,7 +22,10 @@ pub const Type = enum(u32) {
     duration,
     regex,
     any,
+    erased_record,
     _,
+
+    pub const builtin_count = @typeInfo(Type).@"enum".field_names.len;
 
     pub fn isScalar(t: Type) bool {
         return t == .int or t == .uint or t == .duration or t == .bool or t == .str or t == .bytes or t == .path or t == .float or t == .regex;
@@ -66,7 +69,7 @@ pub const RuntimeDesc = union(enum) {
 };
 
 /// The descriptor of each predefined type, by index.
-const predefined = [_]Desc{ .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar, .scalar };
+const predefined: [Type.builtin_count]Desc = @splat(.scalar);
 
 /// Every allocation a table makes, descriptors and the field and member
 /// slices inside them, comes from the arena passed to its methods; the
@@ -350,7 +353,7 @@ fn ViewFor(comptime Descriptor: type) type {
     /// Whether `t` is `u` or one of its members.
     pub fn within(self: Self, t: Type, u: Type) bool {
         if (t == u) return true;
-        if (u == .any) return true;
+        if (u == .any or (u == .erased_record and self.isRecord(t))) return true;
         if (self.isUnion(t)) {
             for (self.desc(t).@"union") |m| {
                 if (m == u) continue;
@@ -367,7 +370,7 @@ fn ViewFor(comptime Descriptor: type) type {
     /// union of members where a union is expected.
     pub fn assignable(self: Self, from: Type, to: Type) bool {
         if (from == to or from == .poison or to == .poison) return true;
-        if (to == .any) return true;
+        if (to == .any or (to == .erased_record and self.isRecord(from))) return true;
         if (from == .uint and to == .int) return true;
         if (self.isUnion(to)) return self.within(from, to);
         const wanted = switch (self.desc(to)) {
@@ -439,7 +442,7 @@ fn ViewFor(comptime Descriptor: type) type {
                         .null => "Null", .poison => "<error>", .bytes => "Bytes",
                         .path => "Path", .sqlite_db => "SqliteDb", .float => "Float",
                         .regex => "Regex", .uint => "UInt", .duration => "Duration",
-                        .any => "Any", _ => null,
+                        .any => "Any", .erased_record => "Record", _ => null,
                     };
                     if (scalar) |name_text| {
                         try w.writeAll(name_text);

@@ -131,6 +131,7 @@ pub const Builtin = enum {
     any_require,
     bytes_from_text,
     map_get,
+    record_get,
     str_parse_int,
     list_len,
     list_get,
@@ -1818,7 +1819,7 @@ const Checker = struct {
         }
         if (std.mem.eql(u8, t.name, "TestContext") and t.args.len == 0) return self.testContext();
         if (std.mem.eql(u8, t.name, "Union") and t.args.len != 0) return self.resolveUnion(t);
-        const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "UInt", .uint }, .{ "Duration", .duration }, .{ "Regex", .regex }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit }, .{ "Null", .null }, .{ "Any", .any }, .{ "Bytes", .bytes }, .{ "Path", .path }, .{ "SqliteDb", .sqlite_db }, .{ "Float", .float } };
+        const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "UInt", .uint }, .{ "Duration", .duration }, .{ "Regex", .regex }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit }, .{ "Null", .null }, .{ "Any", .any }, .{ "Record", .erased_record }, .{ "Bytes", .bytes }, .{ "Path", .path }, .{ "SqliteDb", .sqlite_db }, .{ "Float", .float } };
         if (t.args.len == 0) {
             for (simple) |entry| if (std.mem.eql(u8, t.name, entry[0])) return entry[1];
         }
@@ -1827,9 +1828,9 @@ const Checker = struct {
             if (item == .poison) return .poison;
             return self.facts.table.result(self.arena, item);
         }
-        if (std.mem.eql(u8, t.name, "Map") and t.args.len == 2) {
-            const key = try self.resolveType(t.args[0]);
-            const value = try self.resolveType(t.args[1]);
+        if (std.mem.eql(u8, t.name, "Map") and (t.args.len == 1 or t.args.len == 2)) {
+            const key: Type = if (t.args.len == 2) try self.resolveType(t.args[0]) else .str;
+            const value = try self.resolveType(t.args[t.args.len - 1]);
             if (key == .poison or value == .poison) return .poison;
             if (!mapKeyType(key)) {
                 const message = "Map keys require Str, Int, UInt, Bool, Bytes, Path, or Duration";
@@ -3288,6 +3289,7 @@ const Checker = struct {
                     return .poison;
                 }
                 const view = self.facts.table.view();
+                if (target == .erased_record) return .any;
                 if (view.isRecord(target)) {
                     if (view.field(target, f.name)) |index| return self.narrowedProjection(e, view.desc(target).record[index].ty);
                     if (target == try self.testContext()) {
@@ -3309,6 +3311,10 @@ const Checker = struct {
             .index => |x| {
                 try self.redundantParens(x.target, .unary);
                 const target = try self.checkOperand(x.target);
+                if (target == .erased_record) {
+                    try self.mismatch(x.index.span, .str, try self.checkExpr(x.index));
+                    return .any;
+                }
                 if (self.facts.table.isOpen(target)) {
                     _ = try self.checkExpr(x.index);
                     try self.unsupported(e.span, "indexing an inferred type");
@@ -3554,7 +3560,7 @@ const Checker = struct {
 
     fn updateNeedsValidation(view: types.View, actual: Type, expected: Type) bool {
         if (actual == expected or actual == .poison or expected == .poison or expected == .any) return false;
-        if (actual == .any) return true;
+        if (actual == .any or (actual == .erased_record and view.isRecord(expected))) return true;
         const source = view.desc(actual);
         return switch (view.desc(expected)) {
             .optional => |item| updateNeedsValidation(view, view.present(actual), item),
@@ -4040,6 +4046,11 @@ const Checker = struct {
             if (!propagated) return self.resultValue(e);
             self.facts.builtins[e.id] = .str_parse_int;
             return .int;
+        }
+        if ((receiver == .erased_record or self.facts.table.view().isRecord(receiver)) and std.mem.eql(u8, m.name, "get") and m.args.len == 1) {
+            try self.checkArgAs(m.args[0], .str);
+            self.facts.builtins[e.id] = .record_get;
+            return self.facts.table.result(self.arena, .any);
         }
         if (self.facts.table.desc(receiver) == .map and std.mem.eql(u8, m.name, "get") and m.args.len == 1 and m.named.len == 0) {
             const map = self.facts.table.desc(receiver).map;

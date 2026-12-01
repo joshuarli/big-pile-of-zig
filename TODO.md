@@ -223,8 +223,8 @@ Next: 156
 
 - **Area:** XSH campaign Z2
 - **Where:** apps/zxsh/src/ast.zig, parser.zig, check.zig, lower.zig; XSH docs/SPEC.md loop bindings
-- **Problem:** Five of eight unchanged tests/xsh/record-update.xsh cases match. The remaining three exercise quoted fields, erased Record and Map types, or error declarations, match and defer.
-- **Recommendation:** Keep the eight-test consumer open while BPOZ-107, BPOZ-110 and BPOZ-113 supply its remaining constructs. Record loop destructuring, ordered spreads and disjoint dotted updates now run through the paired runner.
+- **Problem:** Seven of eight unchanged tests/xsh/record-update.xsh cases match. The remaining case propagates a typed error in the middle of a dotted update, runs a deferred block, matches the error payload and checks that the published record kept its previous value.
+- **Recommendation:** Keep the unchanged consumer open for typed Result matching (BPOZ-110) and lexical defer (BPOZ-113). Paired cases cover ordered spreads, typed replacements, quoted field names, erased Record access and rejected Map update shapes.
 - **Fix with:** reference-parity
 - **Effort:** S
 
