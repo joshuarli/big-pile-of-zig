@@ -22,7 +22,8 @@ CI checks that the archive digests in the lock match `toolchain/SHA256SUMS`
 and verifies all three checked-in archives. The launcher verifies the
 selected archive on every invocation. It keys the local extraction by host
 and archive digest, verifies the file tree before publishing it, and verifies
-that tree again on reuse. It rejects symlinks and special files. The launcher
+that tree again on reuse. The producer publishes a checksum manifest for these
+archives. The checked-in release pin provides the reference for verification. It rejects symlinks and special files. The launcher
 runs `bin/zig` by absolute path with `ZIG_LIB_DIR` pointing to the matching
 `lib/zig` tree.
 

@@ -35,7 +35,9 @@ jobs:
           lock: .github/tools.lock.json
 
       - name: Install verification tools
-        run: brew install shellcheck
+        run: brew install shellcheck openssl
+
+      - run: sh .github/workflows/scripts/select-openssl.sh
 
       - run: make verify-toolchain
 
@@ -77,8 +79,10 @@ jobs:
           tools: cpython jaq rg
           lock: .github/tools.lock.json
 
+      - run: sudo apt-get update
+
       - name: Install qualification tools
-        run: sudo apt-get update && sudo apt-get install -y shellcheck tar openssh-server iproute2
+        run: sudo apt-get install -y shellcheck tar openssh-server iproute2
 
       - name: Native x86_64 qualification
         run: VERIFY_EXECUTION=native ./scripts/gate-linux.sh all
@@ -112,8 +116,10 @@ jobs:
           tools: jaq rg
           lock: .github/tools.lock.json
 
+      - run: sudo apt-get update
+
       - name: Install qualification tools
-        run: sudo apt-get update && sudo apt-get install -y shellcheck tar openssh-server iproute2
+        run: sudo apt-get install -y shellcheck tar openssh-server iproute2
 
       - name: Native arm64 qualification
         run: ./scripts/verify-linux-container.sh arm64 native "$GITHUB_WORKSPACE" qualification-out qualify
