@@ -733,7 +733,10 @@ const Lowerer = struct {
         return switch (value) {
             .record => |record| blk: {
                 const operands = try self.arena.alloc(u32, record.values.len);
-                for (record.values, operands) |field, *operand| operand.* = try self.constantValue(field);
+                for (record.values, operands) |field, *operand| {
+                    std.debug.assert(field != .record);
+                    operand.* = try self.constantValue(field);
+                }
                 const dst = try self.temp(record.ty);
                 try self.emit(.{ .op = .record_new, .a = dst, .b = try self.list(operands) });
                 break :blk dst;
