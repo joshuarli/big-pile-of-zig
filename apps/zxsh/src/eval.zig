@@ -22,6 +22,18 @@ const Source = @import("source.zig").Source;
 
 /// Open calls allowed beyond the script itself, as in XSH.
 pub const max_call_depth = 100_000;
+
+fn epochMillis(nanos: i96) i64 {
+    const millis = @divTrunc(nanos, std.time.ns_per_ms);
+    return @intCast(std.math.clamp(millis, -@as(i96, std.math.maxInt(i64)), std.math.maxInt(i64)));
+}
+
+test "epoch milliseconds truncate and saturate" {
+    try std.testing.expectEqual(@as(i64, 1), epochMillis(1_999_999));
+    try std.testing.expectEqual(@as(i64, -1), epochMillis(-1_999_999));
+    try std.testing.expectEqual(std.math.maxInt(i64), epochMillis(std.math.maxInt(i96)));
+    try std.testing.expectEqual(-std.math.maxInt(i64), epochMillis(std.math.minInt(i96)));
+}
 /// How many innermost callers a stack-overflow report names.
 const overflow_path_calls = 5;
 
@@ -168,6 +180,7 @@ const Database = struct {
 const ResultFailureKind = enum {
     missing_field,
     validation,
+    map_missing,
     cleanup,
     assertion_failed,
     sqlite_closed,
@@ -184,6 +197,7 @@ const ResultFailureKind = enum {
         return switch (self) {
             .missing_field => "missing-field",
             .validation => "validation",
+            .map_missing => "map-missing",
             .cleanup => "cleanup",
             .assertion_failed => "AssertionError.Failed",
             .sqlite_closed => "SqliteError.Closed",
@@ -211,6 +225,7 @@ const ResultFailure = struct {
 };
 
 const TypedError = struct { refs: u32, family: ir.Type, fields: []Slot };
+const StreamCursor = struct { refs: u32, function: u32, pc: u32, slots: []Slot, finished: bool = false };
 
 const ResultCall = struct { func: u32, span: u32 };
 
@@ -220,6 +235,7 @@ const Slot = union(enum) {
     result_ok: ?*ResultSuccess,
     result_fail: *ResultFailure,
     typed_error: *TypedError,
+    stream: *StreamCursor,
     int: i64,
     float: f64,
     duration: u64,
@@ -241,6 +257,7 @@ fn slotTypeName(slot: Slot) []const u8 {
         .regex => "Regex", .database => "SqliteDb", .list => "List", .map => "Map", .record => "Record",
         .result_ok, .result_fail => "Result",
         .typed_error => "Error",
+        .stream => "Stream",
     };
 }
 
@@ -254,6 +271,7 @@ const Frame = struct {
     call_span: u32,
     resource_base: usize,
     cleanup_base: usize,
+    stream: ?*StreamCursor = null,
 };
 
 const Cleanup = union(enum) {
@@ -334,6 +352,7 @@ const Step = union(enum) {
     halt: u8,
     exit: struct { status: u8, span: u32 },
     action_end: u32,
+    yielded: Slot,
 };
 
 const Unwind = struct {
@@ -476,6 +495,7 @@ const Machine = struct {
             .result_ok => |result| if (result) |value| { value.refs += 1; },
             .result_fail => |failure| if (failure.refs != 0) { failure.refs += 1; },
             .typed_error => |value| value.refs += 1,
+            .stream => |value| value.refs += 1,
             .none, .unit, .int, .float, .duration, .boolean => {},
         }
         return v;
@@ -528,6 +548,14 @@ const Machine = struct {
                     self.heap.destroy(value);
                 }
             },
+            .stream => |value| {
+                value.refs -= 1;
+                if (value.refs == 0) {
+                    for (value.slots) |slot| self.release(slot);
+                    self.heap.free(value.slots);
+                    self.heap.destroy(value);
+                }
+            },
             .result_fail => |failure| if (failure.refs != 0) {
                 failure.refs -= 1;
                 if (failure.refs == 0) {
@@ -554,6 +582,15 @@ const Machine = struct {
         const obj = try self.heap.create(StrObj);
         obj.* = .{ .refs = 1, .bytes = bytes };
         return .{ .str = .{ .bytes = bytes, .obj = obj } };
+    }
+
+    fn schemaResultFailure(self: *Machine, message: []const u8, span: u32) Error!Slot {
+        const owned_message = try self.ownStr(try self.heap.dupe(u8, message));
+        errdefer self.release(owned_message);
+        const failure = try self.heap.create(ResultFailure);
+        errdefer self.heap.destroy(failure);
+        failure.* = .{ .message = owned_message.str.bytes, .origin = span + 1, .refs = 1, .message_owner = owned_message.str };
+        return .{ .result_fail = failure };
     }
 
     fn propagatedFailure(self: *Machine, prior: *const ResultFailure, span: u32, call: ?ResultCall) Error!*ResultFailure {
@@ -587,6 +624,12 @@ const Machine = struct {
             for (part) |v| l.items.appendAssumeCapacity(share(v));
         }
         return l;
+    }
+
+    fn appendString(self: *Machine, list: *ListObj, bytes: []const u8) Error!void {
+        const value = try self.ownStr(try self.heap.dupe(u8, bytes));
+        errdefer self.release(value);
+        try list.items.append(self.heap, value);
     }
 
     /// Appends `other`'s first `count` items to the list in `dst`, copying
@@ -1018,6 +1061,21 @@ const Machine = struct {
         return captured;
     }
 
+    fn cleanupResultFailure(self: *Machine, result: *ResultFailure, call_span: u32) Error!CleanupFailure {
+        const rendered = result.cleanup_rendered orelse try self.cleanupDiagnostic(
+            result.kind.name(),
+            result.message,
+            if (call_span != ir.none) call_span else result.origin orelse 0,
+        );
+        const identity = try std.fmt.allocPrint(self.arena, "{s}:{s}", .{ result.kind.name(), result.message });
+        return .{
+            .failure = .{ .rendered = rendered },
+            .rendered = rendered,
+            .secondary = rendered,
+            .identity = identity,
+        };
+    }
+
     fn activeAction(self: *Machine) ?usize {
         var i = self.unwinds.items.len;
         while (i > 0) {
@@ -1049,6 +1107,14 @@ const Machine = struct {
     }
 
     fn returnResult(self: *Machine, frame: Frame, result: Slot) void {
+        if (frame.stream) |stream| {
+            stream.finished = true;
+            self.release(result);
+            self.popFrame();
+            const caller = self.frames.items[self.frames.items.len - 1];
+            self.store(&self.slotsOf(caller)[frame.ret_slot], .none);
+            return;
+        }
         self.popFrame();
         if (self.frames.items.len != 0 and frame.ret_slot != ir.none) {
             const caller = self.frames.items[self.frames.items.len - 1];
@@ -1173,9 +1239,21 @@ const Machine = struct {
                     try self.beginUnwind(.{ .scope = span }, frame.cleanup_base);
                 },
                 .returned => |value| {
-                    errdefer self.release(value);
+                    var owned = true;
+                    errdefer if (owned) self.release(value);
                     const frame = self.frames.items[self.frames.items.len - 1];
+                    if (value == .result_fail) if (self.activeAction()) |action_index| {
+                        const action = self.unwinds.items[action_index];
+                        if (action.owner == self.frames.items.len - 1) {
+                            const failure = try self.cleanupResultFailure(value.result_fail, self.frames.items[action.owner].call_span);
+                            self.release(value);
+                            owned = false;
+                            try self.beginUnwind(.{ .action_failure = .{ .target = action_index, .failure = failure } }, action.action_base);
+                            continue;
+                        }
+                    };
                     try self.beginUnwind(.{ .returned = value }, frame.cleanup_base);
+                    owned = false;
                 },
                 .halt => |status| {
                     const frame = self.frames.items[self.frames.items.len - 1];
@@ -1202,6 +1280,15 @@ const Machine = struct {
                     const saved = self.unwinds.items[action].saved_pc;
                     self.frames.items[self.unwinds.items[action].owner].pc = saved;
                     self.unwinds.items[action].active = false;
+                },
+                .yielded => |value| {
+                    const frame = self.frames.pop().?;
+                    const stream = frame.stream.?;
+                    stream.pc = frame.pc;
+                    @memcpy(stream.slots, self.slotsOf(frame));
+                    self.stack.shrinkRetainingCapacity(frame.base);
+                    const caller = self.frames.items[self.frames.items.len - 1];
+                    self.store(&self.slotsOf(caller)[frame.ret_slot], value);
                 },
             }
         }
@@ -1307,28 +1394,41 @@ const Machine = struct {
                 .any_require => {
                     const wanted = self.p.slot_types[f.slots.start + inst.a];
                     const view: ir.types.View = .{ .descs = self.p.types };
-                    if (view.isRecord(wanted) and s[inst.b] == .record) {
-                        const record = s[inst.b].record;
-                        for (view.desc(wanted).record) |field| {
-                            const index = for (record.names, 0..) |actual, i| {
-                                if (std.mem.eql(u8, field.name, actual.name)) break i;
-                            } else {
-                                const message = try std.fmt.allocPrint(self.arena, "schema check failed at $: missing required field {s}", .{field.name});
-                                return self.propagate("schema", message, inst.span);
+                    const destination_desc = view.desc(wanted);
+                    const returns_result = destination_desc == .result;
+                    const schema_type = if (returns_result) destination_desc.result else wanted;
+                    if (view.isRecord(schema_type)) {
+                        var path: SchemaPath = .{};
+                        if (try self.recordSchemaFailure(s[inst.b], schema_type, &path, 0)) |failure| {
+                            const failure_path = if (failure.path.len == 0) "$" else failure.path;
+                            const message = if (failure.missing) blk: {
+                                break :blk try std.fmt.allocPrint(self.arena, "schema check failed at {s}: missing required field {s}", .{ failure_path, failure.missing_field });
+                            } else blk: {
+                                const name = try view.name(self.arena, failure.ty);
+                                break :blk try std.fmt.allocPrint(self.arena, "schema check failed at {s}: expected {s}, found {s}", .{ failure_path, name, slotTypeName(failure.value) });
                             };
-                            if (!self.holds(record.values[index], field.ty)) {
-                                const name = try view.name(self.arena, field.ty);
-                                const message = try std.fmt.allocPrint(self.arena, "schema check failed at {s}: expected {s}, found {s}", .{ field.name, name, slotTypeName(record.values[index]) });
-                                return self.propagate("schema", message, inst.span);
+                            if (returns_result) {
+                                self.store(&s[inst.a], try self.schemaResultFailure(message, inst.span));
+                                return .next;
                             }
+                            return self.propagate("schema", message, inst.span);
                         }
                     }
-                    if (!self.holds(s[inst.b], wanted)) {
-                        const name = try view.name(self.arena, wanted);
+                    if (!self.holds(s[inst.b], schema_type)) {
+                        const name = try view.name(self.arena, schema_type);
                         const message = try std.fmt.allocPrint(self.arena, "schema check failed at $: expected {s}, found {s}", .{ name, slotTypeName(s[inst.b]) });
+                        if (returns_result) {
+                            self.store(&s[inst.a], try self.schemaResultFailure(message, inst.span));
+                            return .next;
+                        }
                         return self.propagate("schema", message, inst.span);
                     }
-                    self.store(&s[inst.a], share(s[inst.b]));
+                    if (returns_result) {
+                        const success = try self.heap.create(ResultSuccess);
+                        errdefer self.heap.destroy(success);
+                        success.* = .{ .refs = 1, .value = share(s[inst.b]) };
+                        self.store(&s[inst.a], .{ .result_ok = success });
+                    } else self.store(&s[inst.a], share(s[inst.b]));
                 },
                 .str_byte_len => s[inst.a] = .{ .int = @intCast(textBytes(s[inst.b]).len) },
                 .str_count_lines => {
@@ -1350,6 +1450,35 @@ const Machine = struct {
                         errdefer self.release(text);
                         try list.items.append(self.heap, if (s[inst.b] == .bytes) .{ .bytes = text.str } else text);
                         start = if (end < bytes.len) end + 1 else end;
+                    }
+                    self.store(&s[inst.a], .{ .list = list });
+                },
+                .str_split => {
+                    const args = self.operands(inst.c);
+                    const input = textBytes(s[inst.b]);
+                    const separator = textBytes(s[args[0]]);
+                    const limit: i64 = if (args[1] == ir.none) -1 else s[args[1]].int;
+                    const list = try self.newList(&.{}, 0);
+                    errdefer self.release(.{ .list = list });
+                    var start: usize = 0;
+                    var count: u64 = 0;
+                    if (separator.len == 0) {
+                        while (start < input.len and (limit < 0 or count < @as(u64, @intCast(limit)))) {
+                            var end = start + 1;
+                            while (end < input.len and input[end] & 0xc0 == 0x80) : (end += 1) {}
+                            try self.appendString(list, input[start..end]);
+                            start = end;
+                            count += 1;
+                        }
+                        if (start < input.len or limit == 0) try self.appendString(list, input[start..]);
+                    } else {
+                        while (limit < 0 or count < @as(u64, @intCast(limit))) {
+                            const end = std.mem.indexOfPos(u8, input, start, separator) orelse break;
+                            try self.appendString(list, input[start..end]);
+                            start = end + separator.len;
+                            count += 1;
+                        }
+                        try self.appendString(list, input[start..]);
                     }
                     self.store(&s[inst.a], .{ .list = list });
                 },
@@ -1399,6 +1528,13 @@ const Machine = struct {
                 },
                 .str_upper => {
                     const bytes = unicode_text.xsh.upper(self.heap, s[inst.b].str.bytes, .{}) catch |err| switch (err) {
+                        error.OutOfMemory => return error.OutOfMemory,
+                        else => unreachable,
+                    };
+                    self.store(&s[inst.a], try self.ownStr(bytes));
+                },
+                .str_lower => {
+                    const bytes = unicode_text.xsh.lower(self.heap, s[inst.b].str.bytes, .{}) catch |err| switch (err) {
                         error.OutOfMemory => return error.OutOfMemory,
                         else => unreachable,
                     };
@@ -1592,7 +1728,7 @@ const Machine = struct {
                             const shared = share(.{ .path = value });
                             break :blk .{ .str = shared.path };
                         },
-                        .none, .unit, .result_ok, .result_fail, .typed_error, .bytes, .regex, .database, .list, .map, .record => unreachable,
+                        .none, .unit, .result_ok, .result_fail, .typed_error, .bytes, .regex, .database, .stream, .list, .map, .record => unreachable,
                     };
                     self.store(&s[inst.a], shown);
                 },
@@ -1714,6 +1850,33 @@ const Machine = struct {
                         to[i] = share(from[arg]);
                     }
                 },
+                .stream_open => {
+                    const cursor = try self.heap.create(StreamCursor);
+                    errdefer self.heap.destroy(cursor);
+                    const slots = try self.heap.alloc(Slot, self.p.functions[inst.b].slots.len);
+                    @memset(slots, .none);
+                    cursor.* = .{ .refs = 1, .function = inst.b, .pc = 0, .slots = slots };
+                    self.store(&s[inst.a], .{ .stream = cursor });
+                },
+                .stream_next => {
+                    const cursor = s[inst.b].stream;
+                    if (cursor.finished) {
+                        self.store(&s[inst.a], .none);
+                    } else {
+                        if (self.frames.items.len - 1 >= max_call_depth) return self.fail(.{ .stack_overflow = .{ .span = inst.span, .callee = cursor.function } });
+                        const callee = self.p.functions[cursor.function];
+                        for (self.p.captures[callee.captures.start..][0..callee.captures.len]) |g| {
+                            if (!self.initialized[g]) return self.fail(.{ .uninitialized = .{ .global = g, .span = inst.span } });
+                        }
+                        try self.newFrame(cursor.function, inst.a, inst.span);
+                        const producer = &self.frames.items[self.frames.items.len - 1];
+                        producer.stream = cursor;
+                        producer.pc = cursor.pc;
+                        @memcpy(self.slotsOf(producer.*), cursor.slots);
+                        @memset(cursor.slots, .none);
+                    }
+                },
+                .stream_yield => return .{ .yielded = share(s[inst.a]) },
                 .ret => return .{ .returned = if (inst.a != ir.none) share(s[inst.a]) else .none },
                 .print => {
                     const w = if (inst.a == 0) self.host.out else self.host.err;
@@ -1864,14 +2027,24 @@ const Machine = struct {
                     while (pos != 0) {
                         pos -= 2;
                         if (valuesEqual(items[pos], s[inst.c])) break;
-                    } else {
+                    }
+                    if (pos == 0 and (items.len == 0 or !valuesEqual(items[0], s[inst.c]))) {
                         var output: std.Io.Writer.Allocating = .init(self.arena);
                         try output.writer.print("map has no key {s}(", .{slotTypeName(s[inst.c])});
                         try writeDebug(&output.writer, s[inst.c]);
                         try output.writer.writeByte(')');
-                        return self.propagate("map-missing", output.written(), inst.span);
+                        const message = try self.ownStr(try self.heap.dupe(u8, output.written()));
+                        errdefer self.release(message);
+                        const failure = try self.heap.create(ResultFailure);
+                        failure.* = .{ .message = message.str.bytes, .kind = .map_missing, .origin = inst.span + 1, .refs = 1, .message_owner = message.str };
+                        self.store(&s[inst.a], .{ .result_fail = failure });
+                    } else {
+                        const value = share(items[pos + 1]);
+                        errdefer self.release(value);
+                        const result = try self.heap.create(ResultSuccess);
+                        result.* = .{ .refs = 1, .value = value };
+                        self.store(&s[inst.a], .{ .result_ok = result });
                     }
-                    self.store(&s[inst.a], share(items[pos + 1]));
                 },
                 .main_cast_str => {
                     if (s[inst.b] != .str) return self.fail(.{ .main_cast = .{ .span = inst.span, .found = slotTypeName(s[inst.b]), .list = false } });
@@ -1904,6 +2077,7 @@ const Machine = struct {
                     try self.extend(&self.globals[inst.a], other, other.items.items.len);
                 },
                 .env_int => s[inst.a] = .{ .int = try self.envInt(s[inst.b].str.bytes, s[inst.c].int, inst.span) },
+                .time_now => s[inst.a] = .{ .int = epochMillis(std.Io.Timestamp.now(self.host.io, .real).toNanoseconds()) },
                 .main_arity => {
                     const count = s[inst.a].list.items.items.len;
                     if (inst.c & ir.main_call_arity != 0) {
@@ -1972,12 +2146,85 @@ const Machine = struct {
                 .typed_result => v == .result_ok or v == .result_fail,
                 .error_family => v == .typed_error and v.typed_error.family == t,
                 .list => v == .list,
+                .stream => v == .stream,
                 .map => v == .map,
                 .record => v == .record,
                 .optional => |inner| v == .none or self.holds(v, inner),
                 .scalar => unreachable,
             },
         };
+    }
+
+    const SchemaPath = struct {
+        const Segment = union(enum) { field: []const u8, index: usize };
+        segments: [@import("types.zig").max_type_depth + 1]Segment = undefined,
+        len: usize = 0,
+
+        fn push(self: *SchemaPath, segment: Segment) void {
+            std.debug.assert(self.len < self.segments.len);
+            self.segments[self.len] = segment;
+            self.len += 1;
+        }
+
+        fn format(self: *const SchemaPath, arena: std.mem.Allocator) Error![]const u8 {
+            var output: std.Io.Writer.Allocating = .init(arena);
+            if (self.len == 0) try output.writer.writeByte('$');
+            for (self.segments[0..self.len]) |segment| switch (segment) {
+                .field => |name| {
+                    if (output.written().len != 0) try output.writer.writeByte('.');
+                    try output.writer.writeAll(name);
+                },
+                .index => |index| try output.writer.print("[{d}]", .{index}),
+            };
+            return output.written();
+        }
+    };
+
+    const SchemaFailure = struct { path: []const u8, ty: ir.Type, value: Slot = .unit, missing_field: []const u8 = "", missing: bool = false };
+
+    fn recordSchemaFailure(self: *Machine, value: Slot, wanted: ir.Type, path: *SchemaPath, depth: usize) Error!?SchemaFailure {
+        if (depth > @import("types.zig").max_type_depth) return .{ .path = try path.format(self.arena), .ty = wanted, .value = value };
+        std.debug.assert(path.len <= depth and depth <= @import("types.zig").max_type_depth);
+        const view: ir.types.View = .{ .descs = self.p.types };
+        switch (view.desc(wanted)) {
+            .record => |fields| {
+                if (value != .record) return .{ .path = try path.format(self.arena), .ty = wanted, .value = value };
+                for (fields) |field| {
+                    const index = for (value.record.names, 0..) |actual, i| {
+                        if (std.mem.eql(u8, field.name, actual.name)) break i;
+                    } else return .{ .path = try path.format(self.arena), .ty = wanted, .missing_field = field.name, .missing = true };
+                    const previous_len = path.len;
+                    path.push(.{ .field = field.name });
+                    const failure = try self.valueSchemaFailure(value.record.values[index], field.ty, path, depth + 1);
+                    path.len = previous_len;
+                    if (failure) |found| return found;
+                }
+            },
+            else => return null,
+        }
+        return null;
+    }
+
+    fn valueSchemaFailure(self: *Machine, value: Slot, wanted: ir.Type, path: *SchemaPath, depth: usize) Error!?SchemaFailure {
+        if (depth > @import("types.zig").max_type_depth) return .{ .path = try path.format(self.arena), .ty = wanted, .value = value };
+        std.debug.assert(path.len <= depth and depth <= @import("types.zig").max_type_depth);
+        const view: ir.types.View = .{ .descs = self.p.types };
+        switch (view.desc(wanted)) {
+            .record => return self.recordSchemaFailure(value, wanted, path, depth),
+            .list => |item_ty| {
+                if (value != .list) return .{ .path = try path.format(self.arena), .ty = wanted, .value = value };
+                for (value.list.items.items, 0..) |item, i| {
+                    const previous_len = path.len;
+                    path.push(.{ .index = i });
+                    const failure = try self.valueSchemaFailure(item, item_ty, path, depth + 1);
+                    path.len = previous_len;
+                    if (failure) |found| return found;
+                }
+                return null;
+            },
+            .optional => |inner| if (value == .none) return null else return self.valueSchemaFailure(value, inner, path, depth + 1),
+            else => if (self.holds(value, wanted)) return null else return .{ .path = try path.format(self.arena), .ty = wanted, .value = value },
+        }
     }
 
     fn scriptPath(self: *Machine, root: []const u8, name: []const u8) error{OutOfMemory}![]const u8 {
@@ -2528,7 +2775,7 @@ fn durationText(arena: std.mem.Allocator, value: u64) std.mem.Allocator.Error![]
 
 fn writeDebug(w: *std.Io.Writer, v: Slot) std.Io.Writer.Error!void {
     switch (v) {
-        .result_ok, .result_fail, .typed_error, .database => unreachable,
+        .result_ok, .result_fail, .typed_error, .database, .stream => unreachable,
         .regex => try w.writeAll("Regex"),
         .none => try w.writeAll("null"),
         .unit => try w.writeAll("()"),
@@ -2677,6 +2924,7 @@ fn valuesEqual(a: Slot, b: Slot) bool {
         .str => |v| std.mem.eql(u8, v.bytes, b.str.bytes),
         .bytes => |v| std.mem.eql(u8, v.bytes, b.bytes.bytes),
         .database => |db| db == b.database,
+        .stream => |stream| stream == b.stream,
         .path => |v| std.mem.eql(u8, v.bytes, b.path.bytes),
         .regex => |v| std.mem.eql(u8, v.bytes, b.regex.bytes),
         .list => |l| l.items.items.len == b.list.items.items.len and for (l.items.items, b.list.items.items) |x, y| {

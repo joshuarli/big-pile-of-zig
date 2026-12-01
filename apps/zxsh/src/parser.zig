@@ -822,10 +822,18 @@ const Parser = struct {
         };
         _ = try self.expect(.lbrace, "`{`");
         self.skipTerminators();
-        if (self.isIdent("Err")) {
-            const expression = try self.parseResultValueArms(start, value);
-            return self.newStmt(expression.span, .{ .expr = expression });
+        const error_first = self.isIdent("Err");
+        if (error_first) {
+            var probe = self.lex;
+            const open = probe.next();
+            const binding = probe.next();
+            if (open.tag != .lparen or binding.tag != .ident or !std.mem.eql(u8, self.text(binding.span), "_")) {
+                const expression = try self.parseResultValueArms(start, value);
+                return self.newStmt(expression.span, .{ .expr = expression });
+            }
         }
+        const first_failure = if (error_first) try self.parseFailureArm() else null;
+        if (error_first) self.skipTerminators();
         if (!self.isIdent("Ok")) return self.unsupported(self.tok.span, "this match pattern");
         self.advance();
         _ = try self.expect(.lparen, "`(`");
@@ -836,26 +844,33 @@ const Parser = struct {
         _ = try self.expect(.fat_arrow, "`=>`");
         const success = try self.parseStmt();
         self.skipTerminators();
+        const failure = first_failure orelse try self.parseFailureArm();
+        self.skipTerminators();
+        if (self.tok.tag != .rbrace) return self.unsupported(self.tok.span, "this match arm");
+        const close = self.tok.span;
+        self.advance();
+        return self.newStmt(start.join(close), .{ .result_match = .{ .value = value, .success_name = self.text(success_name), .success_span = success_name, .success = success, .error_pattern = failure.pattern, .failure = failure.body } });
+    }
+
+    fn parseFailureArm(self: *Parser) Error!struct { pattern: ?ast.ErrorFieldPattern, body: *ast.Stmt } {
         if (!self.isIdent("Err")) return self.unsupported(self.tok.span, "this match pattern");
         self.advance();
         _ = try self.expect(.lparen, "`(`");
         if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this error match pattern");
         const family = self.tok.span;
         self.advance();
-        _ = try self.expect(.dot, "`.`");
-        if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this error match pattern");
-        const variant = self.tok.span;
-        self.advance();
-        if (self.tok.tag != .lbrace) return self.unsupported(self.tok.span, "this error match pattern");
-        const fields = (try self.parseBindingFields()).fields;
+        var pattern: ?ast.ErrorFieldPattern = null;
+        if (!std.mem.eql(u8, self.text(family), "_")) {
+            _ = try self.expect(.dot, "`.`");
+            if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this error match pattern");
+            const variant = self.tok.span;
+            self.advance();
+            if (self.tok.tag != .lbrace) return self.unsupported(self.tok.span, "this error match pattern");
+            pattern = .{ .family = self.text(family), .variant = self.text(variant), .fields = (try self.parseBindingFields()).fields };
+        }
         _ = try self.expect(.rparen, "`)`");
         _ = try self.expect(.fat_arrow, "`=>`");
-        const failure = try self.parseStmt();
-        self.skipTerminators();
-        if (self.tok.tag != .rbrace) return self.unsupported(self.tok.span, "this match arm");
-        const close = self.tok.span;
-        self.advance();
-        return self.newStmt(start.join(close), .{ .result_match = .{ .value = value, .success_name = self.text(success_name), .success_span = success_name, .success = success, .family = self.text(family), .variant = self.text(variant), .fields = fields, .failure = failure } });
+        return .{ .pattern = pattern, .body = try self.parseStmt() };
     }
 
     fn parseResultValue(self: *Parser) Error!*ast.Expr {
@@ -1677,6 +1692,17 @@ const Parser = struct {
                 if (min_level != 1) return lhs;
                 const operator = self.tok.span;
                 self.advance();
+                if (self.isIdent("collect")) {
+                    const name = self.tok.span;
+                    self.advance();
+                    const end = if (self.tok.tag == .lparen) blk: {
+                        const args = try self.parseArgs(name);
+                        if (args.positional.len != 0 or args.named.len != 0) return self.unsupported(name.join(args.close), "arguments to pipeline collect");
+                        break :blk args.close;
+                    } else name;
+                    lhs = try self.newExpr(lhs.span.join(end), .{ .collect_stream = lhs });
+                    continue;
+                }
                 if (self.tok.tag != .ident or !std.mem.eql(u8, self.text(self.tok.span), "each")) return self.unsupported(operator, "the `|>` operator");
                 self.advance();
                 var binding_span: ?Span = null;

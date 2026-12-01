@@ -43,6 +43,9 @@ pub const Op = enum(u8) {
     defer_end,
     resource_enter,
     resource_leave,
+    stream_open,
+    stream_next,
+    stream_yield,
     sqlite_open,
     sqlite_close,
     sqlite_execute,
@@ -56,11 +59,13 @@ pub const Op = enum(u8) {
     str_byte_len,
     str_count_lines,
     str_lines,
+    str_split,
     str_byte_at,
     str_starts_with,
     str_replace,
     str_trim,
     str_upper,
+    str_lower,
     const_unit,
     any_require,
     bytes_from_text,
@@ -200,6 +205,7 @@ pub const Op = enum(u8) {
     /// c = fallback (Int). Its errors propagate as `list_get_try`'s do,
     /// with the same pair of spans.
     env_int,
+    time_now,
     /// a = dst (Int), b = src (Int): dst = src + 1, used for loop counters;
     /// fails on overflow
     inc,
@@ -232,7 +238,7 @@ pub const Range = struct {
 };
 
 /// A `test` function is started only by the test runner, never by a call.
-pub const FuncKind = enum { entry, pure, proc, @"test" };
+pub const FuncKind = enum { entry, pure, proc, stream, @"test" };
 
 pub const Function = struct {
     name: []const u8,

@@ -231,6 +231,7 @@ pub fn upper(allocator: std.mem.Allocator, input: []const u21) ![]u21 {
 /// The caller frees the result.
 pub fn lower(allocator: std.mem.Allocator, input: []const u21) ![]u21 {
     var out: std.ArrayList(u21) = .empty;
+    errdefer out.deinit(allocator);
     for (input, 0..) |cp, index| {
         if (findMulti(&tables.final_sigma, cp)) |mapping| {
             if (isFinalSigma(input, index)) {
@@ -344,6 +345,16 @@ fn upperUnderAllocator(allocator: std.mem.Allocator) !void {
 
 test "uppercase releases partial output on allocation failure" {
     try testing.checkAllAllocationFailures(testing.allocator, upperUnderAllocator, .{});
+}
+
+fn lowerUnderAllocator(allocator: std.mem.Allocator) !void {
+    const result = try lower(allocator, &.{ 'O', 0x03A3, ' ', 0x0130 });
+    defer allocator.free(result);
+    try testing.expectEqualSlices(u21, &.{ 'o', 0x03C2, ' ', 'i', 0x0307 }, result);
+}
+
+test "lowercase releases partial output on allocation failure" {
+    try testing.checkAllAllocationFailures(testing.allocator, lowerUnderAllocator, .{});
 }
 
 test "the table names the release" {

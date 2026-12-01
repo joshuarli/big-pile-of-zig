@@ -179,6 +179,7 @@ pub const Expr = struct {
         result_match: struct { value: *Expr, module: ?[]const u8, family: []const u8, variant: []const u8, fields: []const BindingField, failure: *Expr, otherwise: *Expr },
         block: *Block,
         collect: *Block,
+        collect_stream: *Expr,
         recovery: *Block,
         pipeline: struct { iterable: *Expr, binding: []const u8, binding_span: Span, body: *Block },
         paren: *Expr,
@@ -236,6 +237,12 @@ pub const BindingField = struct {
 pub const ForBinding = union(enum) {
     name: []const u8,
     record: []const BindingField,
+};
+
+pub const ErrorFieldPattern = struct {
+    family: []const u8,
+    variant: []const u8,
+    fields: []const BindingField,
 };
 
 pub const Block = struct {
@@ -349,9 +356,7 @@ pub const Stmt = struct {
             success_name: []const u8,
             success_span: Span,
             success: *Stmt,
-            family: []const u8,
-            variant: []const u8,
-            fields: []const BindingField,
+            error_pattern: ?ErrorFieldPattern,
             failure: *Stmt,
         },
         func: *Func,
