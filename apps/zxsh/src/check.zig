@@ -78,6 +78,7 @@ pub const ConstValue = union(enum) {
     duration: u64,
     regex: []const u8,
     uint_list: struct { ty: Type, values: []const u64 },
+    list: struct { ty: Type, values: []const ConstValue },
     record: struct { ty: Type, values: []const ConstValue },
     boolean: bool,
     str: []const u8,
@@ -93,6 +94,7 @@ pub const ConstValue = union(enum) {
             .duration => .duration,
             .regex => .regex,
             .uint_list => |list| list.ty,
+            .list => |list| list.ty,
             .record => |record| record.ty,
             .boolean => .bool,
             .str => .str,
@@ -124,6 +126,7 @@ pub const ArgSource = union(enum) {
     named: u32,
     default: *const ast.Expr,
     empty_list: Type,
+    spread_field: struct { argument: u32, field: u32, ty: Type },
     rest: struct { start: u32, ty: Type },
 };
 
@@ -1738,7 +1741,7 @@ const Checker = struct {
                 break :blk false;
             },
             .unary => |u| self.callsProc(u.operand),
-            .spread => |inner| self.callsProc(inner),
+            .spread, .named_spread => |inner| self.callsProc(inner),
             .binary => |b| self.callsProc(b.lhs) or self.callsProc(b.rhs),
             .paren, .@"try" => |inner| self.callsProc(inner),
             .index => |x| self.callsProc(x.target) or self.callsProc(x.index),
@@ -3308,7 +3311,7 @@ const Checker = struct {
                 for (fields, field_types, values) |field, *field_type, *slot| {
                     const item = try self.constExpr(field.value, depth + 1);
                     if (item == .failed) return item;
-                    if (!item.value.typeOf().isScalar()) return unsupported_form;
+                    if (!item.value.typeOf().isScalar() and item.value != .list) return unsupported_form;
                     field_type.* = .{ .name = field.name, .ty = item.value.typeOf() };
                     slot.* = item.value;
                 }
@@ -3316,6 +3319,20 @@ const Checker = struct {
                 const sorted = try self.arena.alloc(ConstValue, fields.len);
                 for (fields, values) |field, value| sorted[self.facts.table.view().field(ty, field.name).?] = value;
                 return .{ .value = .{ .record = .{ .ty = ty, .values = sorted } } };
+            },
+            .list => |items| {
+                if (items.len == 0) return unsupported_form;
+                const values = try self.arena.alloc(ConstValue, items.len);
+                for (items, values) |item, *slot| {
+                    const result = try self.constExpr(item, depth + 1);
+                    if (result == .failed) return result;
+                    if (!result.value.typeOf().isScalar()) return unsupported_form;
+                    slot.* = result.value;
+                }
+                const item_type = values[0].typeOf();
+                for (values[1..]) |value| if (value.typeOf() != item_type) return unsupported_form;
+                const ty = (try self.listOf(item_type)) orelse return unsupported_form;
+                return .{ .value = .{ .list = .{ .ty = ty, .values = values } } };
             },
             .unary => |u| {
                 const operand = switch (try self.constExpr(u.operand, depth + 1)) {
@@ -3353,6 +3370,7 @@ const Checker = struct {
                         .duration => |v| v == rhs.duration,
                         .regex => return outside,
                         .record => return unsupported_form,
+                        .list => return unsupported_form,
                         .uint_list => |v| std.mem.eql(u64, v.values, rhs.uint_list.values),
                         .boolean => |v| v == rhs.boolean,
                         .str => |v| std.mem.eql(u8, v, rhs.str),
@@ -3364,13 +3382,61 @@ const Checker = struct {
                 }
                 return if (try self.foldConstant(b.op, lhs, rhs)) |v| .{ .value = v } else invalid;
             },
-            .fstring, .fpath, .if_expr, .block, .collect, .method, .@"try", .index, .spread => return outside,
-            .list, .record_spread, .record_update, .map, .is_type, .bytes, .variant => return unsupported_form,
+            .fstring, .fpath, .if_expr, .block, .collect, .method, .@"try", .index, .spread, .named_spread => return outside,
+            .record_spread, .record_update, .map, .is_type, .bytes, .variant => return unsupported_form,
             .call => |call| {
                 // A call to a declared function is outside the constant
                 // subset. Other callees, such as constructors, may be inside
                 // it and are not implemented.
                 if (self.moduleFuncs().contains(call.callee)) return outside;
+                if (self.module_types[self.module].get(call.callee)) |index| {
+                    if (self.lookup(call.callee) != null) return unsupported_form;
+                    for (call.args) |arg| if (arg.kind != .named_spread) return unsupported_form;
+                    const ty = try self.resolveDecl(index, e.span);
+                    const schema = self.type_decls.items[index].schema orelse return unsupported_form;
+                    if (ty == .poison) return unsupported_form;
+                    const fields = self.facts.table.view().desc(ty).record;
+                    const values = try self.arena.alloc(?ConstValue, fields.len);
+                    @memset(values, null);
+                    var spread_index: usize = 0;
+                    var named_index: usize = 0;
+                    while (spread_index < call.args.len or named_index < call.named.len) {
+                        if (named_index == call.named.len or (spread_index < call.args.len and call.args[spread_index].span.start < call.named[named_index].span.start)) {
+                            const result = try self.constExpr(call.args[spread_index].kind.named_spread, depth + 1);
+                            spread_index += 1;
+                            if (result == .failed) return result;
+                            if (result.value != .record) return unsupported_form;
+                            const record = result.value.record;
+                            const source_fields = self.facts.table.view().desc(record.ty).record;
+                            for (source_fields, record.values) |field, item| {
+                                const field_index = self.facts.table.view().field(ty, field.name) orelse return unsupported_form;
+                                if (values[field_index] != null or item.typeOf() != fields[field_index].ty) return unsupported_form;
+                                if (!item.typeOf().isScalar() and item != .list) return unsupported_form;
+                                values[field_index] = item;
+                            }
+                        } else {
+                            const arg = call.named[named_index];
+                            named_index += 1;
+                            const field_index = self.facts.table.view().field(ty, arg.name) orelse return unsupported_form;
+                            if (values[field_index] != null) return unsupported_form;
+                            const item = try self.constExpr(arg.value, depth + 1);
+                            if (item == .failed) return item;
+                            if (!item.value.typeOf().isScalar() and item.value != .list) return unsupported_form;
+                            if (item.value.typeOf() != fields[field_index].ty) return unsupported_form;
+                            values[field_index] = item.value;
+                        }
+                    }
+                    for (schema) |field| {
+                        const field_index = self.facts.table.view().field(ty, field.name).?;
+                        if (values[field_index] != null) continue;
+                        const default = field.default orelse return unsupported_form;
+                        if (default.kind != .list or default.kind.list.len != 0 or !self.isList(field.ty)) return unsupported_form;
+                        values[field_index] = .{ .list = .{ .ty = field.ty, .values = &.{} } };
+                    }
+                    const result = try self.arena.alloc(ConstValue, fields.len);
+                    for (values, result) |maybe, *slot| slot.* = maybe orelse return unsupported_form;
+                    return .{ .value = .{ .record = .{ .ty = ty, .values = result } } };
+                }
                 return .{ .failed = .{
                     .span = e.span,
                     .message = "this constant form is not supported by zxsh yet",
@@ -3784,6 +3850,11 @@ const Checker = struct {
             .spread => |inner| {
                 _ = try self.checkExpr(inner);
                 try self.unsupported(e.span, "argument spreads");
+                return .poison;
+            },
+            .named_spread => |inner| {
+                _ = try self.checkExpr(inner);
+                try self.unsupported(e.span, "named argument spreads");
                 return .poison;
             },
             .method => |m| return self.methodType(e, m, false),
@@ -5556,6 +5627,7 @@ const Checker = struct {
             return .poison;
         };
         if (ty == .poison) return .poison;
+        for (args) |arg| if (arg.kind == .named_spread) return self.constructorWithNamedSpreads(e, ty, schema, args, named);
         if (args.len > schema.len) {
             for (args) |arg| _ = try self.checkExpr(arg);
             try self.unsupported(e.span, "more positional arguments than fields");
@@ -5618,6 +5690,66 @@ const Checker = struct {
             for (schema, filled) |f, maybe| {
                 if (std.mem.eql(u8, f.name, sorted.name)) source.* = maybe orelse .{ .default = undefined };
             }
+        }
+        self.facts.builtins[e.id] = .construct;
+        try self.facts.constructs.put(self.arena, e.id, plan);
+        return ty;
+    }
+
+    fn constructorWithNamedSpreads(self: *Checker, e: *const ast.Expr, ty: Type, schema: []const SchemaField, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
+        const filled = try self.arena.alloc(?ArgSource, schema.len);
+        @memset(filled, null);
+        for (args, 0..) |arg, argument| {
+            if (arg.kind != .named_spread) {
+                try self.unsupported(arg.span, "a positional argument with a named spread");
+                return .poison;
+            }
+            const source_type = try self.checkExpr(arg.kind.named_spread);
+            if (!self.facts.table.view().isRecord(source_type)) {
+                try self.unsupported(arg.span, "a named spread of a non-record");
+                return .poison;
+            }
+            const source_fields = self.facts.table.view().desc(source_type).record;
+            for (source_fields, 0..) |field, source_index| {
+                const target = for (schema, 0..) |candidate, i| {
+                    if (std.mem.eql(u8, candidate.name, field.name)) break i;
+                } else {
+                    try self.unsupported(arg.span, "a named spread with unknown fields");
+                    return .poison;
+                };
+                if (filled[target] != null or !self.facts.table.assignable(field.ty, schema[target].ty)) {
+                    try self.unsupported(arg.span, "a duplicate or incompatible named spread field");
+                    return .poison;
+                }
+                filled[target] = .{ .spread_field = .{ .argument = @intCast(argument), .field = @intCast(source_index), .ty = field.ty } };
+            }
+        }
+        for (named, 0..) |arg, position| {
+            const target = for (schema, 0..) |candidate, i| {
+                if (std.mem.eql(u8, candidate.name, arg.name)) break i;
+            } else {
+                try self.unsupported(arg.span, "an unknown constructor field with a named spread");
+                return .poison;
+            };
+            if (filled[target] != null) {
+                try self.unsupported(arg.span, "a duplicate constructor field with a named spread");
+                return .poison;
+            }
+            try self.checkUintArgAs(arg.value, schema[target].ty);
+            filled[target] = .{ .named = @intCast(position) };
+        }
+        for (schema, filled) |field, *slot| {
+            if (slot.* != null) continue;
+            const default = field.default orelse {
+                try self.unsupported(e.span, "a missing constructor field with a named spread");
+                return .poison;
+            };
+            slot.* = if (default.kind == .list and default.kind.list.len == 0 and self.isList(field.ty)) .{ .empty_list = field.ty } else .{ .default = default };
+        }
+        const record = self.facts.table.view().desc(ty).record;
+        const plan = try self.arena.alloc(ArgSource, record.len);
+        for (record, plan) |sorted, *source| {
+            for (schema, filled) |field, maybe| if (std.mem.eql(u8, field.name, sorted.name)) { source.* = maybe.?; break; };
         }
         self.facts.builtins[e.id] = .construct;
         try self.facts.constructs.put(self.arena, e.id, plan);

@@ -2198,7 +2198,24 @@ const Parser = struct {
         var args: std.ArrayList(*ast.Expr) = .empty;
         var named: std.ArrayList(ast.NamedArg) = .empty;
         while (self.tok.tag != .rparen) {
-            if (self.tok.tag == .dotdot) return self.unsupported(self.tok.span, "argument spreads");
+            if (self.tok.tag == .dotdot) {
+                const start = self.tok.span;
+                self.advance();
+                _ = try self.expect(.dot, "`.`");
+                const operand = try self.parseExpr();
+                try args.append(self.arena, try self.newExpr(start.join(operand.span), .{ .named_spread = operand }));
+                self.skipNewlines();
+                if (self.tok.tag == .comma) {
+                    self.advance();
+                    self.skipNewlines();
+                    continue;
+                }
+                if (self.tok.tag != .rparen) {
+                    self.bracket_depth -= 1;
+                    return self.fail("parse.expected-token", "expected `)`", self.tok.span, "expected `)`");
+                }
+                continue;
+            }
             var probe = self.lex;
             if (self.tok.tag == .ident and probe.next().tag == .colon) {
                 const name_span = self.tok.span;
