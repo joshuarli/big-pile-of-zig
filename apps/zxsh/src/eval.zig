@@ -13,6 +13,7 @@
 const std = @import("std");
 const process = @import("process");
 const sqlite = @import("sqlite");
+const unicode_text = @import("text");
 const diag = @import("diag.zig");
 const textdiff = @import("textdiff.zig");
 const ir = @import("ir.zig");
@@ -1236,6 +1237,7 @@ const Machine = struct {
                             .str => .{ .str = .{ .bytes = "", .obj = null } },
                             .path => .{ .path = .{ .bytes = "", .obj = null } },
                             .int, .uint => .{ .int = 0 },
+                            .duration => .{ .duration = 0 },
                             .bool => .{ .boolean = false },
                             else => unreachable,
                         },
@@ -1247,13 +1249,14 @@ const Machine = struct {
                                     .text => |text| if (self.p.cli.?[inst.b].item.? == .path) .{ .path = .{ .bytes = text, .obj = null } } else .{ .str = .{ .bytes = text, .obj = null } },
                                     .int => |number| .{ .int = number },
                                     .boolean => |boolean| .{ .boolean = boolean },
-                                    .missing, .list => unreachable,
+                                    .missing, .list, .duration => unreachable,
                                 };
                                 list.items.appendAssumeCapacity(element);
                             }
                             break :blk .{ .list = list };
                         },
                         .int => |number| .{ .int = number },
+                        .duration => |number| .{ .duration = number },
                         .boolean => |boolean| .{ .boolean = boolean },
                     };
                     self.store(&s[inst.a], slot);
@@ -1393,6 +1396,13 @@ const Machine = struct {
                     const trimmed = if (s[inst.b] == .bytes) trimBytes(bytes) else trimWhitespace(bytes);
                     const text = try self.ownStr(try self.heap.dupe(u8, trimmed));
                     self.store(&s[inst.a], if (s[inst.b] == .bytes) .{ .bytes = text.str } else text);
+                },
+                .str_upper => {
+                    const bytes = unicode_text.xsh.upper(self.heap, s[inst.b].str.bytes, .{}) catch |err| switch (err) {
+                        error.OutOfMemory => return error.OutOfMemory,
+                        else => unreachable,
+                    };
+                    self.store(&s[inst.a], try self.ownStr(bytes));
                 },
                 .path_interpolate => {
                     var bytes: std.ArrayList(u8) = .empty;
@@ -1736,6 +1746,7 @@ const Machine = struct {
                 .exit => return .{ .exit = .{ .status = try self.exitStatus(s[inst.a].int, "runtime.error", inst.span), .span = inst.span } },
                 .halt => return .{ .halt = if (inst.a == ir.none) 0 else try self.exitStatus(s[inst.a].int, "runtime.exit-status", inst.span) },
                 .list_len => s[inst.a] = .{ .int = @intCast(s[inst.b].list.items.items.len) },
+                .map_len => s[inst.a] = .{ .int = @intCast(s[inst.b].map.items.items.len / 2) },
                 .list_get, .list_get_try => {
                     const items = s[inst.b].list.items.items;
                     const index = s[inst.c].int;

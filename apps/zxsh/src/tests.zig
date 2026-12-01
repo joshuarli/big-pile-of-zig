@@ -225,6 +225,16 @@ test "the verifier checks replacement operands and their initialization" {
     }
 }
 
+test "the verifier rejects uppercase on a non-string slot" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "let result = \"abc\".upper()\nlet number = 1\n");
+    var m = try Mutable.init(arena, p);
+    m.code[m.find(0, .str_upper)].b = m.code[m.find(0, .const_int)].a;
+    try expectRejected(arena, m.program(), "bad string uppercase");
+}
+
 test "the verifier rejects a float constant with an invalid pool index or destination" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -327,6 +337,28 @@ test "the verifier rejects an out of range cli parameter" {
     const inst = m.find(0, .cli_value);
     m.code[inst].b = 1;
     try expectRejected(arena, m.program(), "bad cli parameter index");
+}
+
+test "the verifier checks cli duration destinations" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "cli main(delay: Duration) { print $delay }\n");
+    const params = try arena.dupe(ir.CliParam, p.cli.?);
+    params[0].ty = .int;
+    var malformed = p;
+    malformed.cli = params;
+    try expectRejected(arena, malformed, "bad cli destination");
+}
+
+test "the verifier checks map length operands" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "let values = {[\"key\"]: 7}\nprint ${values.len()}\n");
+    var m = try Mutable.init(arena, p);
+    m.code[m.find(0, .map_len)].b = m.code[m.find(0, .const_int)].a;
+    try expectRejected(arena, m.program(), "bad map_len");
 }
 
 test "the verifier checks cli minimum instructions and types" {
@@ -629,7 +661,7 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
     const cases = [_][]const u8{
         "pure f(a: Int) -> Int { a }\nlet values = {a: 1}\nprint ${f(...values)}\n",
         "let fields = {a: 1}.keys()\n",
-        "let items = [x for x in [1, 2]]\n",
+        "let items = [x for x in [1, 2] if x > 1]\n",
         "let mapping = {x: x for x in [\"a\"]}\n",
         "let s = {1, 2}\n",
         "let s = {(1 + 2), 3}\n",
@@ -959,7 +991,7 @@ test "an unsupported literal, sigil or operator is named by its form" {
         .{ .source = "let s = rx\"\"\"a\"\"\"\n", .message = "this `rx\"\"\"` string literal is not supported by zxsh yet" },
         .{ .source = "let r = rx\"(?i)a\"\n", .message = "this regex pattern is not supported by zxsh yet" },
         .{ .source = "let r = rx\"a\".find(\"a\")\n", .message = "`Regex.find` is not supported by zxsh yet" },
-        .{ .source = "cli main(delay: Duration) {}\n", .message = "this cli parameter type is not supported by zxsh yet" },
+        .{ .source = "cli main(delay: List[Duration] = [1s]) {}\n", .message = "this cli parameter type is not supported by zxsh yet" },
         .{ .source = "let equal = rx\"a\" == rx\"b\"\n", .message = "regex equality is not supported by zxsh yet" },
         .{ .source = "let d = b\"\"\"abc\"\"\"\n", .message = "this `b\"\"\"` string literal is not supported by zxsh yet" },
         .{ .source = "let x = fp\"\"\"abc\"\"\"\n", .message = "this `fp\"\"\"` string literal is not supported by zxsh yet" },
@@ -1599,6 +1631,7 @@ test "every allocation failure during a run leaves nothing allocated" {
         \\assert b" a\nb ".trim().lines() == [b"a", b"b"]
         \\assert "aaaaa".replace("aa", with: "x") == "xxa"
         \\assert "é€".replace("", with: "|") == "|é|€|"
+        \\assert "straße ﬃ".upper() == "STRASSE FFI"
         \\assert names.join("|") == "item 0|item 1|item 2|item 3"
         \\let alias = names
         \\names += alias
@@ -2792,15 +2825,33 @@ test "untyped entry parameters are named as unsupported" {
 }
 
 
-test "untyped proc parameters are named as unsupported" {
+test "exported inferred proc parameters are named as unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "proc save(value) {}\n", .run)) {
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "export proc save(value) {}\n", .run)) {
         .program => return error.TestUnexpectedResult,
         .rejected => |r| {
             try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
-            try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, "an untyped proc parameter") != null);
+            try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, "an exported inferred proc parameter") != null);
         },
+    }
+}
+
+test "computed-key comprehensions are refused" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "let value = {[1]: 2\n for item in [1]}\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code),
+    }
+}
+
+test "propagation after a statement block is refused" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "proc f() { if true {}? }\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code),
     }
 }
 

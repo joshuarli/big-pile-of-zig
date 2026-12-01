@@ -56,6 +56,15 @@ pub const NamedArg = struct {
 
 pub const UnaryOp = enum { neg, not };
 
+pub fn literalBool(expr: *const Expr) ?bool {
+    return switch (expr.kind) {
+        .boolean => |value| value,
+        .paren => |inner| literalBool(inner),
+        .unary => |unary| if (unary.op == .not) if (literalBool(unary.operand)) |value| !value else null else null,
+        else => null,
+    };
+}
+
 pub const BinaryOp = enum {
     add,
     sub,
@@ -175,6 +184,7 @@ pub const Expr = struct {
         paren: *Expr,
         list: []const *Expr,
         spread: *Expr,
+        named_spread: *Expr,
         /// `receiver.name(args)`: a method, or a module function when the
         /// receiver names a standard module.
         method: struct { receiver: *Expr, name: []const u8, name_span: Span, args: []const *Expr, named: []const NamedArg = &.{} },

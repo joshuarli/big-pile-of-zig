@@ -84,7 +84,14 @@ fn statementReturns(stmt: *const ast.Stmt) bool {
     return switch (stmt.kind) {
         .@"return", .@"fail", .exit => true,
         .@"with" => |scope| blockReturns(scope.body),
-        .@"if" => |branch| if (branch.otherwise) |otherwise| blockReturns(branch.then) and switch (otherwise) {
+        .guard => |guard| if (ast.literalBool(guard.cond)) |value| !value and blockReturns(guard.otherwise) else false,
+        .@"if" => |branch| if (ast.literalBool(branch.cond)) |value| blk: {
+            if (value) break :blk blockReturns(branch.then);
+            break :blk if (branch.otherwise) |otherwise| switch (otherwise) {
+                .block => |block| blockReturns(block),
+                .@"if" => |nested| statementReturns(nested),
+            } else false;
+        } else if (branch.otherwise) |otherwise| blockReturns(branch.then) and switch (otherwise) {
             .block => |block| blockReturns(block),
             .@"if" => |nested| statementReturns(nested),
         } else false,
@@ -210,7 +217,7 @@ const Lowerer = struct {
                     .uint, .duration => |n| try std.fmt.allocPrint(self.arena, "{d}", .{n}),
                     .boolean => |b| if (b) "true" else "false",
                     .str, .path => |s| s,
-                    .record, .enum_value, .regex, .uint_list => unreachable,
+                    .record, .list, .enum_value, .regex, .uint_list => unreachable,
                     .null => "null",
                 };
             }
@@ -221,13 +228,26 @@ const Lowerer = struct {
         if (self.facts.cli_constants.get(expression.id)) |value| return switch (value) {
             .int => |n| try std.fmt.allocPrint(self.arena, "{d}", .{n}),
             .float => |n| try std.fmt.allocPrint(self.arena, "{d}", .{n}),
-            .uint, .duration => |n| try std.fmt.allocPrint(self.arena, "{d}", .{n}),
+            .uint => |n| try std.fmt.allocPrint(self.arena, "{d}", .{n}),
+            .duration => |n| try std.fmt.allocPrint(self.arena, "{d}ms", .{n}),
             .boolean => |b| if (b) "true" else "false",
             .str => |s| if (ty == .path) s else try self.cliString(s),
             .path => |s| s,
             .uint_list => |numbers| blk: {
                 const items = try self.arena.alloc([]const u8, numbers.values.len);
                 for (numbers.values, items) |item, *out| out.* = try std.fmt.allocPrint(self.arena, "{d}", .{item});
+                break :blk try std.fmt.allocPrint(self.arena, "[{s}]", .{try std.mem.join(self.arena, ", ", items)});
+            },
+            .list => |values| blk: {
+                const items = try self.arena.alloc([]const u8, values.values.len);
+                for (values.values, items) |item, *out| out.* = switch (item) {
+                    .int => |n| try std.fmt.allocPrint(self.arena, "{d}", .{n}),
+                    .float => |n| try std.fmt.allocPrint(self.arena, "{d}", .{n}),
+                    .uint, .duration => |n| try std.fmt.allocPrint(self.arena, "{d}", .{n}),
+                    .boolean => |b| if (b) "true" else "false",
+                    .str, .path => |s| s,
+                    else => unreachable,
+                };
                 break :blk try std.fmt.allocPrint(self.arena, "[{s}]", .{try std.mem.join(self.arena, ", ", items)});
             },
             .record, .enum_value, .regex => unreachable,
@@ -441,7 +461,12 @@ const Lowerer = struct {
                 break;
             }
             if (last and ret != .unit and self.facts.value_ifs.contains(s)) {
-                const slot = try self.ifValue(s);
+                var slot = try self.ifValue(s);
+                if (self.facts.table.desc(ret) == .result and self.slots.items[slot] != ret) {
+                    const result = try self.temp(ret);
+                    try self.emit(.{ .op = .result_ok, .a = result, .b = slot });
+                    slot = result;
+                }
                 try self.emit(.{ .op = .ret, .a = slot });
                 break;
             }
@@ -524,8 +549,8 @@ const Lowerer = struct {
         while (pi < positional.len or ni < named.len) {
             if (ni == named.len or (pi < positional.len and positional[pi].span.start < named[ni].span.start)) {
                 const arg = positional[pi];
-                if (arg.kind == .spread) {
-                    const source = try self.expr(arg.kind.spread);
+                if (arg.kind == .spread or arg.kind == .named_spread) {
+                    const source = try self.expr(if (arg.kind == .spread) arg.kind.spread else arg.kind.named_spread);
                     const snapshot = try self.temp(self.slots.items[source]);
                     try self.copyInto(snapshot, source);
                     given[pi] = snapshot;
@@ -549,6 +574,16 @@ const Lowerer = struct {
                 self.default_depth += 1;
                 defer self.default_depth -= 1;
                 break :blk try self.expr(default);
+            },
+            .empty_collection => |ty| blk: {
+                const result = try self.temp(irType(ty));
+                try self.emit(.{ .op = if (self.facts.table.isList(ty)) .list_new else .map_new, .a = result, .b = try self.list(&.{}) });
+                break :blk result;
+            },
+            .spread_field => |field| blk: {
+                const result = try self.temp(irType(field.ty));
+                try self.emit(.{ .op = .field_get, .a = result, .b = given[field.argument], .c = field.field });
+                break :blk result;
             },
             .rest => |rest| blk: {
                 const rest_slot = try self.temp(irType(rest.ty));
@@ -731,20 +766,33 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .load_global, .a = slot, .b = g, .span = try self.span(at) });
                 return slot;
             },
-            .constant => |index| return self.constantValue(self.facts.constants.items[index]),
+            .constant => |index| return self.constantValue(self.facts.constants.items[index], 0),
         }
     }
 
-    fn constantValue(self: *Lowerer, value: check.ConstValue) Error!u32 {
+    fn constantValue(self: *Lowerer, value: check.ConstValue, depth: u8) Error!u32 {
+        std.debug.assert(depth <= 2);
         return switch (value) {
             .record => |record| blk: {
+                std.debug.assert(depth == 0);
                 const operands = try self.arena.alloc(u32, record.values.len);
                 for (record.values, operands) |field, *operand| {
                     std.debug.assert(field != .record);
-                    operand.* = try self.constantValue(field);
+                    operand.* = try self.constantValue(field, depth + 1);
                 }
                 const dst = try self.temp(record.ty);
                 try self.emit(.{ .op = .record_new, .a = dst, .b = try self.list(operands) });
+                break :blk dst;
+            },
+            .list => |items| blk: {
+                std.debug.assert(depth <= 1);
+                const operands = try self.arena.alloc(u32, items.values.len);
+                for (items.values, operands) |item, *operand| {
+                    std.debug.assert(item != .record and item != .list);
+                    operand.* = try self.constantValue(item, depth + 1);
+                }
+                const dst = try self.temp(items.ty);
+                try self.emit(.{ .op = .list_new, .a = dst, .b = try self.list(operands) });
                 break :blk dst;
             },
             .enum_value => |v| blk: {
@@ -1163,6 +1211,10 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .exit, .a = slot, .span = try self.spanThroughLine(s.span) });
             },
             .guard => |g| {
+                if (ast.literalBool(g.cond)) |value| {
+                    if (!value) try self.block(g.otherwise);
+                    return;
+                }
                 const cond = try self.expr(g.cond);
                 const branch = self.here();
                 try self.emit(.{ .op = .branch, .a = cond });
@@ -1187,6 +1239,14 @@ const Lowerer = struct {
     }
 
     fn ifStmt(self: *Lowerer, cond_expr: *const ast.Expr, then: *const ast.Block, otherwise: ?ast.Else) Error!void {
+        if (ast.literalBool(cond_expr)) |value| {
+            if (value) return self.block(then);
+            if (otherwise) |o| switch (o) {
+                .block => |b| return self.block(b),
+                .@"if" => |nested| return self.stmt(nested),
+            };
+            return;
+        }
         const cond = try self.expr(cond_expr);
         const branch = self.here();
         try self.emit(.{ .op = .branch, .a = cond });
@@ -1533,6 +1593,11 @@ const Lowerer = struct {
                 return dst;
             },
             .record => |fields| {
+                if (fields.len == 0 and self.facts.table.desc(self.typeOf(e)) == .map) {
+                    const dst = try self.temp(self.typeOf(e));
+                    try self.emit(.{ .op = .map_new, .a = dst, .b = try self.list(&.{}) });
+                    return dst;
+                }
                 const values = try self.arena.alloc(u32, fields.len);
                 for (fields, values) |f, *v| v.* = try self.expr(f.value);
                 const t = self.facts.uint_record_inputs.get(e.id) orelse self.typeOf(e);
@@ -1664,7 +1729,7 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .require_uint_list, .a = checked, .b = dst, .span = try self.span(e.span) });
                 return checked;
             },
-            .spread => unreachable,
+            .spread, .named_spread => unreachable,
             .method => |m| {
                 if (self.facts.builtins[e.id] == .typed_error) {
                     const fields = try self.arena.alloc(u32, m.args.len);
@@ -1738,6 +1803,7 @@ const Lowerer = struct {
                     .str_byte_at => .str_byte_at,
                     .str_starts_with => .str_starts_with,
                     .str_trim => .str_trim,
+                    .str_upper => .str_upper,
                     else => null,
                 };
                 if (string_op) |op| {
@@ -1796,7 +1862,7 @@ const Lowerer = struct {
                     return dst;
                 }
                 const dst = try self.temp(.int);
-                try self.emit(.{ .op = .list_len, .a = dst, .b = receiver });
+                try self.emit(.{ .op = if (self.facts.builtins[e.id] == .map_len) .map_len else .list_len, .a = dst, .b = receiver });
                 if (self.facts.builtins[e.id] == .list_is_empty) {
                     const result = try self.temp(.bool);
                     const zero = try self.constInt(0);
@@ -1905,7 +1971,7 @@ const Lowerer = struct {
                         try self.emit(.{ .op = if (extended) .test_script_io else .test_script, .a = dst, .b = try self.list(if (extended) &operands else operands[0..7]), .c = kind, .span = spans });
                     },
                     .test_temp => try self.testTemp(inner, dst, spans),
-                    .none, .str_replace, .regex_matches, .str_byte_len, .str_count_lines, .str_lines, .str_byte_at, .str_starts_with, .str_trim, .str_parse_int, .any_require, .bytes_from_text, .map_get, .record_get, .error_fail, .list_len, .list_join, .list_is_empty, .path_display, .path_parent, .path_normalize, .path_name, .path_write, .path_write_atomic, .path_mkdir, .path_construct, .module_call, .module_member, .construct, .result_ok, .result_error, .typed_error, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => unreachable,
+                    .none, .str_replace, .regex_matches, .str_byte_len, .str_count_lines, .str_lines, .str_byte_at, .str_starts_with, .str_trim, .str_upper, .str_parse_int, .any_require, .bytes_from_text, .map_get, .map_len, .record_get, .error_fail, .list_len, .list_join, .list_is_empty, .path_display, .path_parent, .path_normalize, .path_name, .path_write, .path_write_atomic, .path_mkdir, .path_construct, .module_call, .module_member, .construct, .result_ok, .result_error, .typed_error, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => unreachable,
                 }
                 return dst;
             },

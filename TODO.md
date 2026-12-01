@@ -7,7 +7,7 @@ Next: 156
 
 - **Area:** XSH campaign Z2
 - **Where:** apps/zxsh/src/parser.zig:1484 and the statement parser; check.zig, lower.zig scopes; Rust src/syntax/parser
-- **Problem:** Statement blocks and record shorthand work. Named generic record schemas preserve concrete type arguments through nested updates and nominal enum fields. Three of the eleven unchanged tests in tests/xsh/parametric-records.xsh match. Generic field defaults, generic aliases, constructor diagnostics and argument spreads still block the remaining tests.
+- **Problem:** Statement blocks, record shorthand, generic defaults and aliases, imported private field types, spreads and declaration checks match ten of the eleven unchanged tests in tests/xsh/parametric-records.xsh. The remaining test requires a nested runtime schema check and a match on its Result.
 - **Recommendation:** Match Rust XSH's statement-position `{` disambiguation and block scoping (bindings end at `}`, shadowing, last-expression value if Rust gives one), and shorthand `{name}` record fields. Consumer: tests/xsh/parametric-records.xsh (fewest gaps, most tests, by the closing-set rule); it closes when every test in that file matches. Labels that other tickets own and that this change unmasks are recorded and left to their owners.
 - **Fix with:** reference-parity
 - **Effort:** M
@@ -16,7 +16,7 @@ Next: 156
 
 - **Area:** XSH campaign Z2
 - **Where:** apps/zxsh/src/check.zig and eval.zig, the `test` module helpers; Rust's test module (src/modules or src/runtime test helpers) and docs/TESTING.md
-- **Problem:** zxsh refuses several argument forms of the `test` module helpers. Frontier files (closing-set files in parentheses): `test.temp_dir` with named arguments 63 (21), `test.run_script` with these arguments 28 (6), `test.expect` with `env:` 19 (8), `test.temp_path` with named arguments 17 (1), `test.run_xsh` with these arguments 15 (10), `test.temp_file` with named arguments 15, `test.expect` with `stdin:` 4 (1). They also sit behind other gaps already fixed in parametric-records, proof-provenance and the stdlib cli tests.
+- **Problem:** The native runner supports named temp helpers and script assertions. One of the eleven unchanged yield-delegation.xsh tests now passes, including invalid delegation operands and a yield outside a producer. The remaining cases need lazy streams, shared cursors and cleanup on early termination.
 - **Recommendation:** Consumer: tests/xsh/yield-delegation.xsh (one gap, `test.temp_path` with named arguments, 11 tests, by the closing-set rule); it closes when every test there matches. Port each helper's named and optional arguments as Rust defines them (names, defaults, validation errors, temp naming), with paired native cases for each form and its misuse.
 - **Fix with:** reference-parity
 - **Effort:** M
@@ -196,7 +196,7 @@ Next: 156
 
 - **Area:** XSH campaign Z2
 - **Where:** apps/zxsh/src/check.zig and lower.zig, for loops; XSH src/sema/check/call.rs and src/runtime/value.rs
-- **Problem:** Direct integer range loops now run. Five of the 24 unchanged tests/xsh/default-parameters.xsh cases match, including inferred scalar defaults, imported constants and record projections. The remaining tests exercise CLI defaults, callable aliases, delayed effects, streams and other parameter forms.
+- **Problem:** Direct integer range loops run. Seven of the 24 unchanged tests/xsh/default-parameters.xsh cases match, including inferred prepared CLI options and computing defaults only when an option is omitted. Remaining cases exercise callable aliases, delayed effects, streams and other parameter forms.
 - **Recommendation:** Support direct for iteration of the builtin range with the pinned Rust bounds, direction, and evaluation order, then run default-parameters.xsh unchanged. Record any unmasked labels under their existing owners. Standalone streams are tracked by BPOZ-125.
 - **Fix with:** reference-parity
 - **Effort:** S
@@ -205,7 +205,7 @@ Next: 156
 
 - **Area:** XSH campaign Z2
 - **Where:** apps/zxsh/src/ast.zig, parser.zig, check.zig, lower.zig; XSH docs/SPEC.md 6.9 and src/sema/check/collect.rs
-- **Problem:** The unchanged tests/xsh/full-inference-metamorphic.xsh is refused at collect blocks, hiding the outcomes of eight tests.
+- **Problem:** Three of the eight unchanged full-inference-metamorphic.xsh tests pass, covering transparent generic aliases, argument evaluation order and capture cleanup. Remaining cases exercise arithmetic inference, cli.parse, exported streams and pipeline consumers.
 - **Recommendation:** Keep testing the unchanged consumer as its eight remaining labels are implemented by their Z2 owners. Direct collect blocks landed. Remaining collect inference cases include contextual list types through value branches and a leading untyped empty list splice.
 - **Fix with:** reference-parity
 - **Effort:** M
