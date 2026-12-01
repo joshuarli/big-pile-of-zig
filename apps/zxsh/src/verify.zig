@@ -453,7 +453,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
         .const_unit => if (!s.is(inst.a, .any) and !s.is(inst.a, .unit)) return "bad unit value",
         .bytes_from_text => if (!s.is(inst.a, .bytes) or !s.is(inst.b, .str)) return "bad bytes conversion",
         .str_parse_int => if (!s.is(inst.a, .int) or !s.is(inst.b, .str) or inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad integer parse",
-        .any_require => if (!s.is(inst.b, .any) or s.typeOf(inst.a) == null or s.is(inst.a, .unit) or inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad Any requirement",
+        .any_require => if ((!s.is(inst.b, .any) and !s.is(inst.b, .erased_record)) or s.typeOf(inst.a) == null or s.is(inst.a, .unit) or inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad Any requirement",
         .path_interpolate => {
             if (!s.is(inst.a, .path)) return "bad path interpolation destination";
             const args = operands(p, inst.b) orelse return "path interpolation operands out of bounds";
