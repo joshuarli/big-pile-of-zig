@@ -171,6 +171,7 @@ pub const Expr = struct {
         block: *Block,
         collect: *Block,
         recovery: *Block,
+        pipeline: struct { iterable: *Expr, binding: []const u8, binding_span: Span, body: *Block },
         paren: *Expr,
         list: []const *Expr,
         spread: *Expr,
@@ -266,7 +267,7 @@ pub const Param = struct {
 
 /// A `test` is a declaration the test runner calls with its context; a
 /// script never runs it.
-pub const FuncKind = enum { pure, proc, @"test" };
+pub const FuncKind = enum { pure, proc, stream, @"test" };
 
 /// XSH's effects, in the order its diagnostics list them.
 pub const Effect = enum {
@@ -324,7 +325,7 @@ pub const Stmt = struct {
         deferred: *Block,
         @"if": struct { cond: *Expr, then: *Block, otherwise: ?Else },
         @"while": struct { cond: *Expr, body: *Block },
-        @"for": struct { binding: ForBinding, iterable: *Expr, body: *Block },
+        @"for": struct { binding: ForBinding, iterable: *Expr, body: *Block, pipeline: bool = false },
         @"with": struct { name: []const u8, name_span: Span, value: *Expr, body: *Block },
         @"return": ?*Expr,
         @"fail": *Expr,

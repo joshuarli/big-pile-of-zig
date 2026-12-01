@@ -463,6 +463,7 @@ const Lowerer = struct {
         const kind: ir.FuncKind = switch (info.decl.kind) {
             .pure => .pure,
             .proc => .proc,
+            .stream => unreachable,
             .@"test" => .@"test",
         };
         try self.finish(info.name, kind, @intCast(instance.params.len), ret);
@@ -1903,6 +1904,7 @@ const Lowerer = struct {
                 for (recovery.exits.items) |exit| self.patchTarget(exit, end);
                 return result;
             },
+            .pipeline => unreachable,
             .collect => |body| {
                 const slot = try self.temp(self.typeOf(e));
                 try self.emit(.{ .op = .list_new, .a = slot, .b = try self.list(&.{}) });

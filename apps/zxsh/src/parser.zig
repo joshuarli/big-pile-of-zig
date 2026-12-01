@@ -262,7 +262,7 @@ const Parser = struct {
                 return error.Reported;
             }
             if (eqlAny(word, &.{ "let", "var", "const" })) return self.parseLet(word);
-            if (eqlAny(word, &.{ "pure", "proc", "cli" })) return self.parseFunc(word);
+            if (eqlAny(word, &.{ "pure", "proc", "cli", "stream" })) return self.parseFunc(word);
             if (std.mem.eql(u8, word, "test") and self.nextIsIdent()) return self.parseTest();
             if (std.mem.eql(u8, word, "use") and self.nextIsIdent()) return self.parseUse();
             if (std.mem.eql(u8, word, "type") and self.nextIsIdent()) return self.parseTypeDecl();
@@ -318,6 +318,15 @@ const Parser = struct {
             }
         }
         const value = try self.parseExpr();
+        if (value.kind == .pipeline) {
+            const pipeline = value.kind.pipeline;
+            return self.newStmt(value.span, .{ .@"for" = .{
+                .binding = .{ .name = pipeline.binding },
+                .iterable = pipeline.iterable,
+                .body = pipeline.body,
+                .pipeline = true,
+            } });
+        }
         const op: ?ast.AssignOp = switch (self.tok.tag) {
             .eq => .set,
             .plus_eq => .add,
@@ -616,10 +625,15 @@ const Parser = struct {
             self.advance();
             break :blk try self.parseExpr();
         } else null;
+        const stream_body = std.mem.eql(u8, word, "stream");
+        if (stream_body) self.collect_depth += 1;
+        defer {
+            if (stream_body) self.collect_depth -= 1;
+        }
         const body = try self.parseBlock();
         const func = try self.arena.create(ast.Func);
         func.* = .{
-            .kind = if (std.mem.eql(u8, word, "pure")) .pure else .proc,
+            .kind = if (std.mem.eql(u8, word, "pure")) .pure else if (std.mem.eql(u8, word, "stream")) .stream else .proc,
             .cli = std.mem.eql(u8, word, "cli"),
             .cli_path = try cli_path.toOwnedSlice(self.arena),
             .cli_metadata = cli_metadata,
@@ -1624,7 +1638,26 @@ const Parser = struct {
             if (self.tok.tag == .pipe_pipe or self.tok.tag == .amp_amp) {
                 return self.fail("parse.unsupported-boolean-operator", "use `or` and `and` for Boolean operators", self.tok.span, "unsupported Boolean operator");
             }
-            if (self.tok.tag == .pipe_gt) return self.unsupported(self.tok.span, "the `|>` operator");
+            if (self.tok.tag == .pipe_gt) {
+                if (min_level != 1) return lhs;
+                const operator = self.tok.span;
+                self.advance();
+                if (self.tok.tag != .ident or !std.mem.eql(u8, self.text(self.tok.span), "each")) return self.unsupported(operator, "the `|>` operator");
+                self.advance();
+                var binding_span: ?Span = null;
+                self.block_param = &binding_span;
+                defer self.block_param = null;
+                const body = try self.parseBlock();
+                const binding = if (binding_span) |span| self.text(span) else "_";
+                const span = lhs.span.join(body.span);
+                lhs = try self.newExpr(span, .{ .pipeline = .{
+                    .iterable = lhs,
+                    .binding = binding,
+                    .binding_span = binding_span orelse operator,
+                    .body = body,
+                } });
+                continue;
+            }
             if (self.tok.tag == .pipe or self.tok.tag == .amp) return self.unsupported(self.tok.span, "set operators");
             if (self.isIdent("is") and min_level <= ast.BinaryOp.eq.level()) {
                 self.advance();
@@ -2500,7 +2533,7 @@ const Parser = struct {
 
 const unsupported_heads = [_][]const u8{
     "enum",  "match",   "loop",  "defer",  "errdefer", "try",
-    "with",   "within", "stream", "cli",   "spawn",   "wait",  "yield",
+    "with",   "within", "cli",   "spawn",   "wait",  "yield",
     "retry",  "unless", "until",  "every", "backoff", "atomically", "cd", "env", "tempdir",
     "without", "ctx", "on", "nominal",
 };
