@@ -488,6 +488,7 @@ const Checker = struct {
     module_types: []std.StringHashMapUnmanaged(u32) = &.{},
     type_decls: std.ArrayList(TypeDecl) = .empty,
     type_parameters: []const []const u8 = &.{},
+    generic_declaration_span: ?Span = null,
     type_arguments: []const Type = &.{},
     specialized_schema: ?[]const SchemaField = null,
     scope_module: u32 = 0,
@@ -866,18 +867,40 @@ const Checker = struct {
         if (self.type_decls.items[index].stmt != stmt) return;
         const parameters = stmt.kind.type_decl.parameters;
         if (parameters.len != 0) {
+            var duplicate_reported = false;
+            var reserved_reported = false;
             for (parameters, 0..) |parameter, i| {
-                var invalid = isXshTypeName(parameter) or std.mem.eql(u8, parameter, "Int") or std.mem.eql(u8, parameter, "Str") or std.mem.eql(u8, parameter, "Bool") or std.mem.eql(u8, parameter, "Unit");
                 for (parameters[0..i]) |previous| if (std.mem.eql(u8, previous, parameter)) {
-                    invalid = true;
+                    if (!duplicate_reported) try self.err("check.type-parameters", "duplicate type parameter", stmt.span, "duplicate type parameter");
+                    duplicate_reported = true;
+                    break;
                 };
-                if (invalid) {
-                    try self.unsupported(stmt.kind.type_decl.name_span, "invalid generic type parameters");
-                    return;
+                if (!reserved_reported and reservedTypeParameter(parameter)) {
+                    try self.err("check.type-parameters", "type parameter name is reserved", stmt.span, "type parameter name is reserved");
+                    reserved_reported = true;
                 }
             }
             const arguments = try self.arena.alloc(Type, parameters.len);
             @memset(arguments, .int);
+            const previous = self.generic_declaration_span;
+            self.generic_declaration_span = stmt.span;
+            defer self.generic_declaration_span = previous;
+            const value = stmt.kind.type_decl.value;
+            if (value.record == null) {
+                const saved_parameters = self.type_parameters;
+                const saved_arguments = self.type_arguments;
+                self.type_parameters = parameters;
+                self.type_arguments = arguments;
+                self.type_decls.items[index].state = .active;
+                defer {
+                    self.type_parameters = saved_parameters;
+                    self.type_arguments = saved_arguments;
+                    self.type_decls.items[index].state = .pending;
+                }
+                const actual = try self.resolveType(value);
+                if (actual != .poison and !duplicate_reported and !reserved_reported) try self.unsupported(value.span, "a generic type alias");
+                return;
+            }
             _ = try self.specializeDecl(index, arguments, stmt.kind.type_decl.name_span);
             return;
         }
@@ -2121,7 +2144,8 @@ const Checker = struct {
         const syntax = decl.stmt.kind.type_decl;
         if (syntax.parameters.len != arguments.len or syntax.parameters.len == 0) return self.unsupportedType(syntax.value, "this generic type application");
         if (decl.state == .active) {
-            try self.err("check.recursive-type", "recursive type application", span, "recursive type application");
+            const message = try self.diags.fmt("recursive or expanding application of `{s}` is not supported", .{syntax.name});
+            try self.err("check.recursive-type", message, self.generic_declaration_span orelse span, message);
             return .poison;
         }
         const fields = syntax.value.record orelse return self.unsupportedType(syntax.value, "a generic type alias");
@@ -2236,7 +2260,11 @@ const Checker = struct {
     fn resolveBaseType(self: *Checker, t: *const ast.TypeExpr) error{OutOfMemory}!Type {
         if (t.module == null) for (self.type_parameters, self.type_arguments) |parameter, argument| {
             if (std.mem.eql(u8, parameter, t.name)) {
-                if (t.args.len != 0) return self.unsupportedType(t, "a generic parameter application");
+                if (t.args.len != 0) {
+                    const message = try self.diags.fmt("`{s}` is not a user record schema or alias", .{t.name});
+                    try self.err("check.type-application", message, self.generic_declaration_span orelse t.span, message);
+                    return .poison;
+                }
                 return argument;
             }
         };
@@ -2258,21 +2286,35 @@ const Checker = struct {
                 return .poison;
             }
             if (self.type_decls.items[index].stmt.kind.type_decl.parameters.len != 0) {
+                if (!try self.checkTypeArity(index, t)) return .poison;
                 const arguments = try self.arena.alloc(Type, t.args.len);
                 for (t.args, arguments) |arg, *out| out.* = try self.resolveType(arg);
+                for (arguments) |argument| if (argument == .poison) return .poison;
                 return self.specializeDecl(index, arguments, t.span);
             }
-            if (t.args.len != 0) return self.unsupportedType(t, "a generic type");
+            if (t.args.len != 0) {
+                const syntax = self.type_decls.items[index].stmt.kind.type_decl.value;
+                if (syntax.variants != null or syntax.error_variant != null or syntax.module_contract != null) return self.unsupportedType(t, "a generic type");
+                _ = try self.checkTypeArity(index, t);
+                return .poison;
+            }
             if (self.type_decls.items[index].stmt.kind.type_decl.value.module_contract != null) return self.unsupportedType(t, "a module type in this position");
             return self.resolveDecl(index, t.span);
         }
         if (self.module_types[self.module].get(t.name)) |index| {
             if (self.type_decls.items[index].stmt.kind.type_decl.parameters.len != 0) {
+                if (!try self.checkTypeArity(index, t)) return .poison;
                 const arguments = try self.arena.alloc(Type, t.args.len);
                 for (t.args, arguments) |arg, *out| out.* = try self.resolveType(arg);
+                for (arguments) |argument| if (argument == .poison) return .poison;
                 return self.specializeDecl(index, arguments, t.span);
             }
-            if (t.args.len != 0) return self.unsupportedType(t, "a generic type");
+            if (t.args.len != 0) {
+                const syntax = self.type_decls.items[index].stmt.kind.type_decl.value;
+                if (syntax.variants != null or syntax.error_variant != null or syntax.module_contract != null) return self.unsupportedType(t, "a generic type");
+                _ = try self.checkTypeArity(index, t);
+                return .poison;
+            }
             if (self.type_decls.items[index].stmt.kind.type_decl.value.module_contract != null) return self.unsupportedType(t, "a module type in this position");
             return self.resolveDecl(index, t.span);
         }
@@ -2312,12 +2354,30 @@ const Checker = struct {
             if (item == .poison) return .poison;
             if (try self.listOf(item)) |list| return list;
         }
-        if (isXshTypeName(t.name)) {
+        if (t.args.len != 0) {
+            if (std.mem.eql(u8, t.name, "List") or std.mem.eql(u8, t.name, "Map") or std.mem.eql(u8, t.name, "Result") or std.mem.eql(u8, t.name, "Union") or std.mem.eql(u8, t.name, "Set") or std.mem.eql(u8, t.name, "Optional") or std.mem.eql(u8, t.name, "NonEmpty")) return self.unsupportedType(t, "this type");
+            const message = try self.diags.fmt("`{s}` is not a user record schema or alias", .{t.name});
+            try self.err("check.type-application", message, self.generic_declaration_span orelse t.span, message);
+        } else if (isXshTypeName(t.name)) {
             try self.unsupported(t.span, "this type");
         } else {
-            try self.err("check.unknown-type", "unknown type", t.span, "unknown type");
+            if (self.generic_declaration_span) |span| {
+                const message = try self.diags.fmt("unknown type `{s}`", .{t.name});
+                try self.err("check.unknown-type", message, span, message);
+            } else try self.err("check.unknown-type", "unknown type", t.span, "unknown type");
         }
         return .poison;
+    }
+
+    fn checkTypeArity(self: *Checker, index: u32, t: *const ast.TypeExpr) error{OutOfMemory}!bool {
+        const decl = self.type_decls.items[index].stmt.kind.type_decl;
+        if (decl.parameters.len == t.args.len) return true;
+        const message = if (t.args.len == 0 and self.generic_declaration_span == null)
+            try self.diags.fmt("type `{s}` requires {d} type arguments", .{ decl.name, decl.parameters.len })
+        else
+            try self.diags.fmt("type `{s}` requires {d} type arguments, found {d}", .{ decl.name, decl.parameters.len, t.args.len });
+        try self.err("check.type-arity", message, self.generic_declaration_span orelse t.span, message);
+        return false;
     }
 
     // Functions --------------------------------------------------------------
@@ -6520,4 +6580,9 @@ fn isXshTypeName(name: []const u8) bool {
     };
     for (names) |n| if (std.mem.eql(u8, name, n)) return true;
     return name.len != 0 and std.ascii.isUpper(name[0]) and isXshName(name);
+}
+
+fn reservedTypeParameter(name: []const u8) bool {
+    if (std.mem.eql(u8, name, "Err") or std.mem.eql(u8, name, "Ok")) return false;
+    return isXshTypeName(name) or std.mem.eql(u8, name, "Int") or std.mem.eql(u8, name, "Str") or std.mem.eql(u8, name, "Bool") or std.mem.eql(u8, name, "Unit") or std.mem.eql(u8, name, "Optional") or std.mem.eql(u8, name, "Unknown") or std.mem.eql(u8, name, "NonEmpty");
 }
