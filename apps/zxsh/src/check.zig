@@ -1309,6 +1309,9 @@ const Checker = struct {
             .record => |fields| for (fields) |f| {
                 if (self.callsProc(f.value)) break true;
             } else false,
+            .record_spread => |entries| for (entries) |entry| {
+                if (self.callsProc(entry.expression())) break true;
+            } else false,
             .map => |entries| for (entries) |entry| {
                 if (self.callsProc(entry.key) or self.callsProc(entry.value)) break true;
             } else false,
@@ -2512,7 +2515,7 @@ const Checker = struct {
                 return if (try self.foldConstant(b.op, lhs, rhs)) |v| .{ .value = v } else invalid;
             },
             .fstring, .fpath, .if_expr, .block, .collect, .method, .@"try", .index, .spread => return outside,
-            .list, .record, .map, .field, .is_type, .bytes, .variant => return .{ .failed = .{
+            .list, .record, .record_spread, .map, .field, .is_type, .bytes, .variant => return .{ .failed = .{
                 .span = e.span,
                 .message = "this constant form is not supported by zxsh yet",
                 .code = "zxsh.unsupported",
@@ -2935,6 +2938,7 @@ const Checker = struct {
             .method => |m| return self.methodType(e, m, false),
             .@"try" => |inner| return self.tryType(e, inner),
             .record => |fields| return self.recordType(fields, self.literalContext(e)),
+            .record_spread => |entries| return self.recordSpreadType(entries),
             .map => |entries| {
                 const expected = self.list_expected;
                 self.list_expected = null;
@@ -3092,6 +3096,9 @@ const Checker = struct {
             .record => |fields| for (fields) |field| {
                 if (self.missingCollectionContract(field.value)) break true;
             } else false,
+            .record_spread => |entries| for (entries) |entry| {
+                if (self.missingCollectionContract(entry.expression())) break true;
+            } else false,
             .list => |items| if (list_annotated) false else if (items.len == 0) infer_empty else for (items) |item| {
                 if (item.kind == .spread) {
                     const operand = item.kind.spread;
@@ -3133,6 +3140,77 @@ const Checker = struct {
         }
         if (poisoned) return .poison;
         return (try self.facts.table.record(self.arena, typed.items)).?;
+    }
+
+    fn recordSpreadType(self: *Checker, entries: []const ast.RecordEntry) error{OutOfMemory}!Type {
+        const WrittenField = struct { ty: Type, span: Span, obscured_by: ?Span = null };
+        var fields: std.StringArrayHashMapUnmanaged(WrittenField) = .empty;
+        var saw_spread = false;
+        var poisoned = false;
+        for (entries) |entry| {
+            const value = entry.expression();
+            const ty = try self.checkExpr(value);
+            if (ty == .poison) poisoned = true;
+            switch (entry) {
+                .field => |field| {
+                    if (!saw_spread and fields.contains(field.name)) {
+                        try self.err("check.duplicate-record-field", "duplicate record field", field.span, "duplicate record field");
+                        poisoned = true;
+                    }
+                    if (ty == .null or ty == .unit) {
+                        try self.unsupported(value.span, "a record field of this type");
+                        poisoned = true;
+                    }
+                    try fields.put(self.arena, field.name, .{ .ty = ty, .span = field.span });
+                },
+                .spread => |spread| {
+                    saw_spread = true;
+                    const view = self.facts.table.view();
+                    const desc = view.desc(ty);
+                    if (ty == .poison) continue;
+                    if (ty == .any) {
+                        const message = "unchecked Any used as a record spread must be validated; validate with `.require(Type)` or use a checked type pattern";
+                        try self.err("check.dynamic-boundary", message, value.span, message);
+                        poisoned = true;
+                        continue;
+                    }
+                    if (self.facts.table.isOpen(ty)) {
+                        try self.unsupported(value.span, "a spread of an inferred record type");
+                        poisoned = true;
+                        continue;
+                    }
+                    if (desc != .record) {
+                        try self.err("check.spread-not-record", "spread must be a record", spread.span, "spread must be a record");
+                        poisoned = true;
+                        continue;
+                    }
+                    for (fields.keys(), fields.values()) |name, *written| {
+                        if (written.obscured_by == null and view.field(ty, name) == null) written.obscured_by = spread.span;
+                    }
+                    for (desc.record) |field| {
+                        try fields.put(self.arena, field.name, .{ .ty = field.ty, .span = spread.span });
+                    }
+                },
+            }
+        }
+        const typed = try self.arena.alloc(types.Field, fields.count());
+        for (fields.keys(), fields.values(), typed) |name, written, *field| {
+            field.* = .{ .name = name, .ty = written.ty };
+            if (written.obscured_by) |spread| {
+                const message = try self.diags.fmt("field `{s}` is written before a spread whose type does not name it, so the spread may replace it with a field of another type", .{name});
+                try self.diags.add(.{
+                    .code = "check.spread-hides-field",
+                    .message = message,
+                    .span = written.span,
+                    .label = message,
+                    .secondary = try self.arena.dupe(diag.Secondary, &.{.{ .span = spread, .label = "this spread's type does not name the field" }}),
+                    .note = try self.diags.fmt("write `{s}` after the spread, or name `{s}` in the type of the spread's operand", .{ name, name }),
+                });
+                poisoned = true;
+            }
+        }
+        if (poisoned) return .poison;
+        return (try self.facts.table.record(self.arena, typed)).?;
     }
 
     fn expectCollectType(self: *Checker, expression: *const ast.Expr, expected: Type) void {

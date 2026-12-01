@@ -1364,6 +1364,33 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .record_new, .a = dst, .b = try self.list(operands.items) });
                 return dst;
             },
+            .record_spread => |entries| {
+                const ty = self.typeOf(e);
+                const operands = try self.arena.alloc(u32, self.facts.table.desc(ty).record.len);
+                for (entries) |entry| {
+                    const value = try self.expr(entry.expression());
+                    switch (entry) {
+                        .field => |field| {
+                            const field_index = self.facts.table.view().field(ty, field.name).?;
+                            const saved = try self.temp(self.slots.items[value]);
+                            try self.copyInto(saved, value);
+                            operands[field_index] = saved;
+                        },
+                        .spread => {
+                            const fields = self.facts.table.desc(self.slots.items[value]).record;
+                            for (fields, 0..) |field, index| {
+                                const field_index = self.facts.table.view().field(ty, field.name).?;
+                                const saved = try self.temp(field.ty);
+                                try self.emit(.{ .op = .field_get, .a = saved, .b = value, .c = @intCast(index) });
+                                operands[field_index] = saved;
+                            }
+                        },
+                    }
+                }
+                const dst = try self.temp(ty);
+                try self.emit(.{ .op = .record_new, .a = dst, .b = try self.list(operands) });
+                return dst;
+            },
             .map => |entries| {
                 const values = try self.arena.alloc(u32, entries.len * 2);
                 for (entries, 0..) |entry, i| {

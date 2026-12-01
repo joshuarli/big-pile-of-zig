@@ -1648,19 +1648,26 @@ const Parser = struct {
             return self.newExpr(open.join(close), .{ .map = try entries.toOwnedSlice(self.arena) });
         }
         var fields: std.ArrayList(ast.RecordField) = .empty;
+        var spread_entries: ?std.ArrayList(ast.RecordEntry) = null;
         while (self.tok.tag != .rbrace) {
-            if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this record or map literal");
-            const name_span = self.tok.span;
-            self.advance();
-            const value = if (self.tok.tag == .colon) blk: {
+            if (self.tok.tag == .dotdot) {
+                const start = self.tok.span;
                 self.advance();
-                self.skipNewlines();
-                break :blk try self.parseExpr();
-            } else if (self.tok.tag == .comma or self.tok.tag == .rbrace) blk: {
-                if (eqlAny(self.text(name_span), &.{ "true", "false", "null" })) return self.unsupported(name_span, "set literals");
-                break :blk try self.newExpr(name_span, .{ .name = self.text(name_span) });
-            } else return self.unsupported(name_span, "this record or map literal");
-            try fields.append(self.arena, .{ .name = self.text(name_span), .name_span = name_span, .value = value, .span = name_span.join(value.span) });
+                _ = try self.expect(.dot, "`.`");
+                const value = try self.parseExpr();
+                if (spread_entries == null) {
+                    spread_entries = .empty;
+                    for (fields.items) |field| try spread_entries.?.append(self.arena, .{ .field = field });
+                }
+                try spread_entries.?.append(self.arena, .{ .spread = .{ .value = value, .span = start.join(value.span) } });
+            } else {
+                const field = try self.parseRecordField();
+                if (spread_entries) |*entries| {
+                    try entries.append(self.arena, .{ .field = field });
+                } else {
+                    try fields.append(self.arena, field);
+                }
+            }
             self.skipNewlines();
             if (self.isIdent("for")) return self.unsupported(self.tok.span, "comprehensions");
             if (self.tok.tag == .comma) {
@@ -1674,7 +1681,25 @@ const Parser = struct {
         // The newline after the `}` ends the statement.
         self.bracket_depth = saved_depth;
         self.advance();
+        if (spread_entries) |*entries| {
+            return self.newExpr(open.join(close), .{ .record_spread = try entries.toOwnedSlice(self.arena) });
+        }
         return self.newExpr(open.join(close), .{ .record = try fields.toOwnedSlice(self.arena) });
+    }
+
+    fn parseRecordField(self: *Parser) Error!ast.RecordField {
+        if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this record or map literal");
+        const name_span = self.tok.span;
+        self.advance();
+        const value = if (self.tok.tag == .colon) blk: {
+            self.advance();
+            self.skipNewlines();
+            break :blk try self.parseExpr();
+        } else if (self.tok.tag == .comma or self.tok.tag == .rbrace) blk: {
+            if (eqlAny(self.text(name_span), &.{ "true", "false", "null" })) return self.unsupported(name_span, "set literals");
+            break :blk try self.newExpr(name_span, .{ .name = self.text(name_span) });
+        } else return self.unsupported(name_span, "this record or map literal");
+        return .{ .name = self.text(name_span), .name_span = name_span, .value = value, .span = name_span.join(value.span) };
     }
 
     fn parseList(self: *Parser) Error!*ast.Expr {

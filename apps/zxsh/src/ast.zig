@@ -158,6 +158,7 @@ pub const Expr = struct {
         @"try": *Expr,
         index: struct { target: *Expr, index: *Expr },
         record: []const RecordField,
+        record_spread: []const RecordEntry,
         map: []const MapEntry,
         field: struct { target: *Expr, name: []const u8, name_span: Span },
         /// `value is Type`
@@ -173,6 +174,18 @@ pub const RecordField = struct {
     value: *Expr,
     /// From the name through the value.
     span: Span,
+};
+
+pub const RecordEntry = union(enum) {
+    field: RecordField,
+    spread: struct { value: *Expr, span: Span },
+
+    pub fn expression(self: RecordEntry) *Expr {
+        return switch (self) {
+            .field => |field| field.value,
+            .spread => |spread| spread.value,
+        };
+    }
 };
 
 pub const BindingField = struct {
