@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 151
+Next: 152
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -200,6 +200,15 @@ Next: 151
 - **Recommendation:** Design (2026-11-29 expert lane), option A: each `module.load` compiles and verifies the module as its own child Program (compiler callback on Host, child Machine sharing the heap, module state in the child globals, cached by path and bytes like Rust lowered_run.rs:7658). New typed ops only: `module_require` (fused `module.load(p)?.require(C)?`, Rust module_contract.rs:63-308 messages and facets, defaults never compared) and `module_call` (export index plus arguments, `none` for omitted ones filled by the callee`s defaults as Rust indexed_run/calls.rs:122-150), each with its own verifier rule typing the call by the contract. Slices: S0 checker only: parse `module {}` and `exact module {}`, static satisfaction `let r: C = static_module` with Rust`s type-mismatch and `missing export` notes, calls lowered to the existing `call`; consumer dev/tests/test-stage-runner.xsh. S1 `module_require` and `module_call`; consumer private-pure-inference.xsh::test_private_pure_inference_module_private_capture after BPOZ-108 lands `test.temp_dir` with `name:`, plus authored witnesses for missing, mismatch, exact, load failure and callee defaults; unfused load, `.get`, optional entries and Result/enum/callable exports stay refused. S2 callable values (a callable Slot kind and `call_value`): changes the value representation, so an owner decision, taken when a closing-set file needs it. Rust defects found: wrong span for errors inside a loaded module, an internal compact.indexed-build diagnostic for `let f = m.identity`, and `.require` accepting a contract default the export lacks; laputa-systems/xsh#21, #22 and #23. zxsh matches the pinned behavior until the pin moves.
 - **Fix with:** reference-parity
 - **Effort:** M
+
+### BPOZ-151 · P2 · Z2: iterate a lazy integer range
+
+- **Area:** XSH campaign Z2
+- **Where:** apps/zxsh/src/check.zig and lower.zig, for loops; XSH src/sema/check/call.rs and src/runtime/value.rs
+- **Problem:** The unchanged tests/xsh/default-parameters.xsh is refused on its direct range call, hiding the outcomes of 24 tests.
+- **Recommendation:** Support direct for iteration of the builtin range with the pinned Rust bounds, direction, and evaluation order, then run default-parameters.xsh unchanged. Record any unmasked labels under their existing owners. Standalone streams are tracked by BPOZ-125.
+- **Fix with:** reference-parity
+- **Effort:** S
 
 ### BPOZ-15 · P3 · Archive-based consumer route with URL and hash is unverified
 

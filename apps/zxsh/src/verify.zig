@@ -188,7 +188,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
     if (inst.span != ir.none and inst.span >= p.spans.len) return "span index out of bounds";
     const needs_span = switch (inst.op) {
         .test_temp, .test_script_io => true,
-        .require_uint_record => true,
+        .require_uint_record, .range_bounds => true,
         .add, .sub, .mul, .div, .rem, .neg, .inc, .call, .run, .assert, .require_uint, .require_uint_schema, .require_uint_list, .exit, .list_get, .load_global, .main_arity, .main_cast_str, .main_list_str, .list_get_try, .env_int, .list_index, .list_place_get, .list_set, .unwrap, .test_script, .path_interpolate, .path_read_text, .path_exists, .path_write, .path_mkdir => true,
         else => false,
     };
@@ -347,6 +347,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
         },
         .neg => if (!(s.is(inst.a, .int) and (s.is(inst.b, .int) or s.is(inst.b, .uint))) and !(s.is(inst.a, .float) and s.is(inst.b, .float))) return "bad numeric unary operand",
         .inc => if (!s.is(inst.a, .int) or !s.is(inst.b, .int)) return "bad Int unary operand",
+        .range_bounds => if (!s.is(inst.b, .int) or !s.is(inst.c, .int)) return "range bounds must be Int",
         .concat => if (!s.is(inst.a, .str) or !s.is(inst.b, .str) or !s.is(inst.c, .str)) return "concat on non-Str slots",
         .not => if (!s.is(inst.a, .bool) or !s.is(inst.b, .bool)) return "not on a non-Bool slot",
         .eq, .ne => {
@@ -673,7 +674,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
             buffer[0] = inst.b;
             break :blk buffer[0..1];
         },
-        .add, .sub, .mul, .div, .rem, .concat, .eq, .ne, .lt, .le, .gt, .ge, .list_concat, .list_get_try, .map_get, .env_int, .list_index, .list_place_get, .contains, .regex_matches, .str_byte_at, .str_starts_with => blk: {
+        .add, .sub, .mul, .div, .rem, .range_bounds, .concat, .eq, .ne, .lt, .le, .gt, .ge, .list_concat, .list_get_try, .map_get, .env_int, .list_index, .list_place_get, .contains, .regex_matches, .str_byte_at, .str_starts_with => blk: {
             buffer[0] = inst.b;
             buffer[1] = inst.c;
             break :blk buffer[0..2];

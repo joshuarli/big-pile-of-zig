@@ -187,6 +187,26 @@ test "the verifier rejects a path interpolation with a non-string operand" {
     try expectRejected(arena, m.program(), "bad path interpolation operand");
 }
 
+test "the verifier requires initialized Int range bounds and a source span" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "for item in range(2, 4) { print $item }\n");
+    var m = try Mutable.init(arena, p);
+    const check_bounds = m.find(0, .range_bounds);
+    const original = m.code[check_bounds];
+    const condition = m.code[m.find(0, .lt)].a;
+    m.code[check_bounds].b = condition;
+    try expectRejected(arena, m.program(), "range bounds must be Int");
+    m.code[check_bounds] = original;
+    m.code[check_bounds].span = ir.none;
+    try expectRejected(arena, m.program(), "a fallible instruction has no span");
+    m.code[check_bounds] = original;
+    const step = m.code[m.find(0, .neg)].a;
+    m.code[check_bounds].c = step;
+    try expectRejected(arena, m.program(), "read before it is written");
+}
+
 test "the verifier rejects a rest argument list of the wrong type" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

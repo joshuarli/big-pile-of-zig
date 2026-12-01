@@ -1,5 +1,6 @@
 # Native test ids that match their recorded macOS outcome. Written by
 # `scripts/zxsh-parity.py --native ZXSHT --update-baseline`; never edit by hand.
+tests/xsh/assert.xsh::test_assert_bounded_operands_do_not_hide_context
 tests/xsh/assert.xsh::test_assert_checks_unreached_message_effects_and_error_types
 tests/xsh/assert.xsh::test_assert_keyword_labels_and_external_argv_remain_literal
 tests/xsh/assert.xsh::test_assert_message_is_optional

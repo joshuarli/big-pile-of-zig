@@ -242,6 +242,7 @@ const Frame = struct {
 
 const Failure = union(enum) {
     arithmetic: struct { kind: enum { division_by_zero, overflow, duration_overflow, duration_underflow, duration_negative_factor, duration_divisor, duration_quotient }, span: u32 },
+    range_size: u32,
     uint_conversion: struct { span: u32, mode: u32 },
     uint_schema: u32,
     uint_list: struct { span: u32 },
@@ -1104,6 +1105,13 @@ const Machine = struct {
                 },
                 .inc => s[inst.a] = .{ .int = std.math.add(i64, s[inst.b].int, 1) catch
                     return self.fail(.{ .arithmetic = .{ .kind = .overflow, .span = inst.span } }) },
+                .range_bounds => {
+                    // Rust XSH limits range cardinality to a signed pointer
+                    // offset divided by its 56-byte Value layout.
+                    const max_items = std.math.maxInt(isize) / 56;
+                    const length = @abs(@as(i128, s[inst.b].int) - s[inst.c].int);
+                    if (length > max_items) return self.fail(.{ .range_size = inst.span });
+                },
                 .concat => {
                     const joined = try std.mem.concat(self.heap, u8, &.{ s[inst.b].str.bytes, s[inst.c].str.bytes });
                     self.store(&s[inst.a], try self.ownStr(joined));
@@ -1749,6 +1757,12 @@ const Machine = struct {
                 try w.print("err: {s}: {s}\n", .{ kind, message });
                 span = a.span;
             },
+            .range_size => |at| {
+                const message = "Cannot allocate memory (os error 12)";
+                try diag.render(w, source, .{ .code = "runtime.error", .message = message, .span = self.p.spans[at], .label = "" });
+                try w.print("err: range: {s}\n", .{message});
+                span = at;
+            },
             .uint_conversion => |u| {
                 const message = if (u.mode == 0) "expected UInt, found Int" else if (u.mode == 1) "assignment violates UInt constraint in UInt" else if (u.mode == ir.none) "return violates UInt constraint in UInt" else self.p.strings[u.mode - 2];
                 try diag.render(w, source, .{ .code = "runtime.error", .message = message, .span = self.p.spans[u.span], .label = "" });
@@ -2032,23 +2046,16 @@ fn writeDebug(w: *std.Io.Writer, v: Slot) std.Io.Writer.Error!void {
         .boolean => |b| try w.writeAll(if (b) "true" else "false"),
         .bytes => |text| {
             try w.writeByte('b');
-            try writeDebug(w, .{ .str = text });
+            try writeDebugString(w, text.bytes);
         },
         .path => |text| {
             try w.writeByte('p');
-            try writeDebug(w, .{ .str = text });
+            try writeDebugString(w, text.bytes);
         },
         .str => |text| {
-            try w.writeByte('"');
-            for (text.bytes) |c| switch (c) {
-                '"' => try w.writeAll("\\\""),
-                '\\' => try w.writeAll("\\\\"),
-                '\n' => try w.writeAll("\\n"),
-                '\r' => try w.writeAll("\\r"),
-                '\t' => try w.writeAll("\\t"),
-                else => try w.writeByte(c),
-            };
-            try w.writeByte('"');
+            const prefix = scalarPrefix(text.bytes, 256);
+            try writeDebugString(w, text.bytes[0..prefix]);
+            if (prefix != text.bytes.len) try w.writeAll("…");
         },
         .record => |r| {
             try w.writeByte('{');
@@ -2079,6 +2086,19 @@ fn writeDebug(w: *std.Io.Writer, v: Slot) std.Io.Writer.Error!void {
             try w.writeByte('}');
         },
     }
+}
+
+fn writeDebugString(w: *std.Io.Writer, text: []const u8) std.Io.Writer.Error!void {
+    try w.writeByte('"');
+    for (text) |c| switch (c) {
+        '"' => try w.writeAll("\\\""),
+        '\\' => try w.writeAll("\\\\"),
+        '\n' => try w.writeAll("\\n"),
+        '\r' => try w.writeAll("\\r"),
+        '\t' => try w.writeAll("\\t"),
+        else => try w.writeByte(c),
+    };
+    try w.writeByte('"');
 }
 
 fn pathName(path: []const u8) []const u8 {

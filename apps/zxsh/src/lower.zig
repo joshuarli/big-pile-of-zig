@@ -625,6 +625,13 @@ const Lowerer = struct {
         return slot;
     }
 
+    fn constInt(self: *Lowerer, value: i64) Error!u32 {
+        const slot = try self.temp(.int);
+        try self.ints.append(self.arena, value);
+        try self.emit(.{ .op = .const_int, .a = slot, .b = @intCast(self.ints.items.len - 1) });
+        return slot;
+    }
+
     fn constPath(self: *Lowerer, bytes: []const u8) Error!u32 {
         const slot = try self.temp(.path);
         try self.emit(.{ .op = .const_str, .a = slot, .b = try self.string(bytes) });
@@ -939,28 +946,45 @@ const Lowerer = struct {
                 }
             },
             .@"for" => |f| {
-                // The loop iterates the list as it was when the loop began,
-                // so it holds its own reference.
-                const list_slot = try self.temp(self.typeOf(f.iterable));
-                try self.copyInto(list_slot, try self.expr(f.iterable));
-                const index = try self.temp(.int);
-                const zero = try self.ints.addOne(self.arena);
-                zero.* = 0;
-                try self.emit(.{ .op = .const_int, .a = index, .b = @intCast(self.ints.items.len - 1) });
-                const len = try self.temp(.int);
-                try self.emit(.{ .op = .list_len, .a = len, .b = list_slot });
+                const iterable_span = try self.span(f.iterable.span);
+                const cursor = try self.constInt(0);
+                const limit = try self.temp(.int);
+                const source: union(enum) { list: u32, range: u32 } = if (self.facts.for_ranges.get(s)) |range| bounds: {
+                    if (range.start) |start| try self.copyInto(cursor, try self.expr(start));
+                    try self.copyInto(limit, try self.expr(range.end));
+                    try self.emit(.{ .op = .range_bounds, .b = cursor, .c = limit, .span = iterable_span });
+                    const stride = try self.constInt(1);
+                    const descending = try self.temp(.bool);
+                    try self.emit(.{ .op = .lt, .a = descending, .b = limit, .c = cursor });
+                    const direction = self.here();
+                    try self.emit(.{ .op = .branch, .a = descending, .b = direction + 1 });
+                    try self.emit(.{ .op = .neg, .a = stride, .b = stride, .span = iterable_span });
+                    self.body.items[direction].c = self.here();
+                    break :bounds .{ .range = stride };
+                } else iterable: {
+                    const list_slot = try self.temp(self.typeOf(f.iterable));
+                    try self.copyInto(list_slot, try self.expr(f.iterable));
+                    try self.emit(.{ .op = .list_len, .a = limit, .b = list_slot });
+                    break :iterable .{ .list = list_slot };
+                };
                 const top = self.here();
                 const more = try self.temp(.bool);
-                try self.emit(.{ .op = .lt, .a = more, .b = index, .c = len });
+                try self.emit(.{ .op = if (source == .list) .lt else .ne, .a = more, .b = cursor, .c = limit });
                 const branch = self.here();
                 try self.emit(.{ .op = .branch, .a = more });
                 self.body.items[branch].b = self.here();
                 const item = self.facts.bindings.get(s).?.local;
-                try self.emit(.{ .op = .list_get, .a = item, .b = list_slot, .c = index, .span = try self.span(f.iterable.span) });
+                switch (source) {
+                    .list => |list_slot| try self.emit(.{ .op = .list_get, .a = item, .b = list_slot, .c = cursor, .span = iterable_span }),
+                    .range => try self.copyInto(item, cursor),
+                }
                 try self.loops.append(self.arena, .{ .continue_target = ir.none, .resource_depth = self.resource_depth });
                 try self.block(f.body);
                 const step = self.here();
-                try self.emit(.{ .op = .inc, .a = index, .b = index, .span = try self.span(f.iterable.span) });
+                switch (source) {
+                    .list => try self.emit(.{ .op = .inc, .a = cursor, .b = cursor, .span = iterable_span }),
+                    .range => |stride| try self.emit(.{ .op = .add, .a = cursor, .b = cursor, .c = stride, .span = iterable_span }),
+                }
                 try self.emit(.{ .op = .jump, .a = top });
                 const exit = self.here();
                 self.body.items[branch].c = exit;
@@ -1160,12 +1184,7 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .const_int, .a = slot, .b = @intCast(self.ints.items.len - 1) });
                 return slot;
             },
-            .int => |v| {
-                const slot = try self.temp(.int);
-                try self.ints.append(self.arena, v);
-                try self.emit(.{ .op = .const_int, .a = slot, .b = @intCast(self.ints.items.len - 1) });
-                return slot;
-            },
+            .int => |v| return self.constInt(v),
             .float => |v| {
                 const slot = try self.temp(.float);
                 try self.ints.append(self.arena, @bitCast(v));

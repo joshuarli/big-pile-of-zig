@@ -187,6 +187,8 @@ pub const Op = enum(u8) {
     /// a = dst (Int), b = src (Int): dst = src + 1, used for loop counters;
     /// fails on overflow
     inc,
+    /// b = start, c = end, both Int. Rejects a range beyond XSH's size bound.
+    range_bounds,
     /// a = list (List[Str]), b = parameter count. Fails unless the list has
     /// exactly that many items: the script's arguments cannot bind to
     /// `proc main`'s fixed parameters.
