@@ -78,6 +78,7 @@ pub const ConstValue = union(enum) {
     duration: u64,
     regex: []const u8,
     uint_list: struct { ty: Type, values: []const u64 },
+    record: struct { ty: Type, values: []const ConstValue },
     boolean: bool,
     str: []const u8,
     path: []const u8,
@@ -92,6 +93,7 @@ pub const ConstValue = union(enum) {
             .duration => .duration,
             .regex => .regex,
             .uint_list => |list| list.ty,
+            .record => |record| record.ty,
             .boolean => .bool,
             .str => .str,
             .path => .path,
@@ -2946,6 +2948,11 @@ const Checker = struct {
             const value = result.value.int;
             result = if (value < 0) .{ .failed = .{ .span = expr.span, .message = "constant value does not match its expected type" } } else .{ .value = .{ .uint = @intCast(value) } };
         }
+        if (result == .value and result.value == .record) {
+            if (c.declared) |ty| if (ty != result.value.record.ty) {
+                result = .{ .failed = .{ .span = expr.span, .code = "zxsh.unsupported", .message = "a constant record requiring a type conversion" } };
+            };
+        }
         const done = &self.constants.items[index];
         switch (result) {
             .value => |v| {
@@ -2964,6 +2971,7 @@ const Checker = struct {
             return .{ .failed = .{ .span = e.span, .message = "constant preparation limit exceeded" } };
         }
         const outside: ConstResult = .{ .failed = .{ .span = e.span, .message = "expression is outside the bounded constant data subset" } };
+        const unsupported_form: ConstResult = .{ .failed = .{ .span = e.span, .code = "zxsh.unsupported", .message = "this constant form is not supported by zxsh yet" } };
         const invalid: ConstResult = .{ .failed = .{ .span = e.span, .message = "invalid constant operation or arithmetic overflow" } };
         switch (e.kind) {
             .int => |v| return .{ .value = .{ .int = v } },
@@ -2989,6 +2997,32 @@ const Checker = struct {
                     .local, .global => .{ .failed = .{ .span = e.span, .message = "const cannot reference a runtime binding" } },
                     .module => .{ .failed = .{ .span = e.span, .message = "expression is outside the bounded constant data subset" } },
                 };
+            },
+            .field => |field| {
+                if (field.target.kind == .name) {
+                    if (self.lookup(field.target.kind.name)) |binding| if (binding.ref == .module) return unsupported_form;
+                }
+                const target = try self.constExpr(field.target, depth + 1);
+                if (target == .failed) return target;
+                if (target.value != .record) return outside;
+                const record = target.value.record;
+                const index = self.facts.table.view().field(record.ty, field.name) orelse return outside;
+                return .{ .value = record.values[index] };
+            },
+            .record => |fields| {
+                const field_types = try self.arena.alloc(types.Field, fields.len);
+                const values = try self.arena.alloc(ConstValue, fields.len);
+                for (fields, field_types, values) |field, *field_type, *slot| {
+                    const item = try self.constExpr(field.value, depth + 1);
+                    if (item == .failed) return item;
+                    if (!item.value.typeOf().isScalar()) return unsupported_form;
+                    field_type.* = .{ .name = field.name, .ty = item.value.typeOf() };
+                    slot.* = item.value;
+                }
+                const ty = (try self.facts.table.record(self.arena, field_types)) orelse return outside;
+                const sorted = try self.arena.alloc(ConstValue, fields.len);
+                for (fields, values) |field, value| sorted[self.facts.table.view().field(ty, field.name).?] = value;
+                return .{ .value = .{ .record = .{ .ty = ty, .values = sorted } } };
             },
             .unary => |u| {
                 const operand = switch (try self.constExpr(u.operand, depth + 1)) {
@@ -3025,6 +3059,7 @@ const Checker = struct {
                         .uint => |v| v == rhs.uint,
                         .duration => |v| v == rhs.duration,
                         .regex => return outside,
+                        .record => return unsupported_form,
                         .uint_list => |v| std.mem.eql(u64, v.values, rhs.uint_list.values),
                         .boolean => |v| v == rhs.boolean,
                         .str => |v| std.mem.eql(u8, v, rhs.str),
@@ -3037,11 +3072,7 @@ const Checker = struct {
                 return if (try self.foldConstant(b.op, lhs, rhs)) |v| .{ .value = v } else invalid;
             },
             .fstring, .fpath, .if_expr, .block, .collect, .method, .@"try", .index, .spread => return outside,
-            .list, .record, .record_spread, .record_update, .map, .field, .is_type, .bytes, .variant => return .{ .failed = .{
-                .span = e.span,
-                .message = "this constant form is not supported by zxsh yet",
-                .code = "zxsh.unsupported",
-            } },
+            .list, .record_spread, .record_update, .map, .is_type, .bytes, .variant => return unsupported_form,
             .call => |call| {
                 // A call to a declared function is outside the constant
                 // subset. Other callees, such as constructors, may be inside

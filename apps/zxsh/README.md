@@ -207,7 +207,9 @@ and 8,192 items) and nothing is live at the end.
   callees.
 - The final top-level `Int` value is the exit status.
 - Constants: `const` initializers over `Int`, `Bool` and `Str` literals,
-  other constants, unary and binary operators. They are prepared while
+  other constants, unary and binary operators. A constant record can hold
+  scalar fields. A field such as `defaults.jobs` can initialize another
+  constant or supply a parameter default. Constants are prepared during
   checking, so an invalid one (`const bad = 1 / 0`) rejects the script
   before anything runs, and they are visible throughout their scope. A
   call, runtime binding, `f"..."`, `if` or cycle is refused as XSH refuses

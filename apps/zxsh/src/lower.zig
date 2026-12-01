@@ -205,7 +205,7 @@ const Lowerer = struct {
                     .uint, .duration => |n| try std.fmt.allocPrint(self.arena, "{d}", .{n}),
                     .boolean => |b| if (b) "true" else "false",
                     .str, .path => |s| s,
-                    .enum_value, .regex, .uint_list => unreachable,
+                    .record, .enum_value, .regex, .uint_list => unreachable,
                     .null => "null",
                 };
             }
@@ -225,7 +225,7 @@ const Lowerer = struct {
                 for (numbers.values, items) |item, *out| out.* = try std.fmt.allocPrint(self.arena, "{d}", .{item});
                 break :blk try std.fmt.allocPrint(self.arena, "[{s}]", .{try std.mem.join(self.arena, ", ", items)});
             },
-            .enum_value, .regex => unreachable,
+            .record, .enum_value, .regex => unreachable,
             .null => "null",
         };
         return self.source.slice(expression.span);
@@ -725,59 +725,70 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .load_global, .a = slot, .b = g, .span = try self.span(at) });
                 return slot;
             },
-            .constant => |index| return switch (self.facts.constants.items[index]) {
-                .enum_value => |v| blk: {
-                    const slot = try self.temp(v.ty);
-                    try self.ints.append(self.arena, v.index);
-                    try self.emit(.{ .op = .const_int, .a = slot, .b = @intCast(self.ints.items.len - 1) });
-                    break :blk slot;
-                },
-                .null => blk: {
-                    const slot = try self.temp(.null);
-                    try self.emit(.{ .op = .const_null, .a = slot });
-                    break :blk slot;
-                },
-                .int => |v| blk: {
-                    const slot = try self.temp(.int);
-                    try self.ints.append(self.arena, v);
-                    try self.emit(.{ .op = .const_int, .a = slot, .b = @intCast(self.ints.items.len - 1) });
-                    break :blk slot;
-                },
-                .float => |v| blk: {
-                    const slot = try self.temp(.float);
-                    try self.ints.append(self.arena, @bitCast(v));
-                    try self.emit(.{ .op = .const_float, .a = slot, .b = @intCast(self.ints.items.len - 1) });
-                    break :blk slot;
-                },
-                .uint, .duration => |v| blk: {
-                    const ty: ir.Type = if (self.facts.constants.items[index] == .uint) .uint else .duration;
-                    const slot = try self.temp(ty);
-                    try self.ints.append(self.arena, @bitCast(v));
-                    try self.emit(.{ .op = .const_unsigned, .a = slot, .b = @intCast(self.ints.items.len - 1) });
-                    break :blk slot;
-                },
-                .boolean => |v| blk: {
-                    const slot = try self.temp(.bool);
-                    try self.emit(.{ .op = .const_bool, .a = slot, .b = @intFromBool(v) });
-                    break :blk slot;
-                },
-                .str => |v| self.constStr(v),
-                .path => |v| self.constPath(v),
-                .regex => |v| self.constRegex(v),
-                .uint_list => |v| blk: {
-                    var items: std.ArrayList(u32) = .empty;
-                    for (v.values) |number| {
-                        const slot = try self.temp(.uint);
-                        try self.ints.append(self.arena, @bitCast(number));
-                        try self.emit(.{ .op = .const_unsigned, .a = slot, .b = @intCast(self.ints.items.len - 1) });
-                        try items.append(self.arena, slot);
-                    }
-                    const result = try self.temp(v.ty);
-                    try self.emit(.{ .op = .list_new, .a = result, .b = try self.list(items.items) });
-                    break :blk result;
-                },
-            },
+            .constant => |index| return self.constantValue(self.facts.constants.items[index]),
         }
+    }
+
+    fn constantValue(self: *Lowerer, value: check.ConstValue) Error!u32 {
+        return switch (value) {
+            .record => |record| blk: {
+                const operands = try self.arena.alloc(u32, record.values.len);
+                for (record.values, operands) |field, *operand| operand.* = try self.constantValue(field);
+                const dst = try self.temp(record.ty);
+                try self.emit(.{ .op = .record_new, .a = dst, .b = try self.list(operands) });
+                break :blk dst;
+            },
+            .enum_value => |v| blk: {
+                const slot = try self.temp(v.ty);
+                try self.ints.append(self.arena, v.index);
+                try self.emit(.{ .op = .const_int, .a = slot, .b = @intCast(self.ints.items.len - 1) });
+                break :blk slot;
+            },
+            .null => blk: {
+                const slot = try self.temp(.null);
+                try self.emit(.{ .op = .const_null, .a = slot });
+                break :blk slot;
+            },
+            .int => |v| blk: {
+                const slot = try self.temp(.int);
+                try self.ints.append(self.arena, v);
+                try self.emit(.{ .op = .const_int, .a = slot, .b = @intCast(self.ints.items.len - 1) });
+                break :blk slot;
+            },
+            .float => |v| blk: {
+                const slot = try self.temp(.float);
+                try self.ints.append(self.arena, @bitCast(v));
+                try self.emit(.{ .op = .const_float, .a = slot, .b = @intCast(self.ints.items.len - 1) });
+                break :blk slot;
+            },
+            .uint, .duration => |v| blk: {
+                const ty: ir.Type = if (value == .uint) .uint else .duration;
+                const slot = try self.temp(ty);
+                try self.ints.append(self.arena, @bitCast(v));
+                try self.emit(.{ .op = .const_unsigned, .a = slot, .b = @intCast(self.ints.items.len - 1) });
+                break :blk slot;
+            },
+            .boolean => |v| blk: {
+                const slot = try self.temp(.bool);
+                try self.emit(.{ .op = .const_bool, .a = slot, .b = @intFromBool(v) });
+                break :blk slot;
+            },
+            .str => |v| self.constStr(v),
+            .path => |v| self.constPath(v),
+            .regex => |v| self.constRegex(v),
+            .uint_list => |v| blk: {
+                var items: std.ArrayList(u32) = .empty;
+                for (v.values) |number| {
+                    const slot = try self.temp(.uint);
+                    try self.ints.append(self.arena, @bitCast(number));
+                    try self.emit(.{ .op = .const_unsigned, .a = slot, .b = @intCast(self.ints.items.len - 1) });
+                    try items.append(self.arena, slot);
+                }
+                const result = try self.temp(v.ty);
+                try self.emit(.{ .op = .list_new, .a = result, .b = try self.list(items.items) });
+                break :blk result;
+            },
+        };
     }
 
     fn write(self: *Lowerer, ref: check.Ref, value: u32) Error!void {
