@@ -903,7 +903,10 @@ const Parser = struct {
                 },
             };
             try stmts.append(self.arena, stmt);
-            if (endsWithBlock(stmt)) continue;
+            if (endsWithBlock(stmt)) {
+                if (self.tok.tag == .question) return self.unsupported(self.tok.span, "`?` after this block");
+                continue;
+            }
             self.expectTerminator(true) catch |err| switch (err) {
                 error.OutOfMemory => return error.OutOfMemory,
                 error.Reported => if (!self.resumeAfterTerminator()) self.recoverInBlock(),
