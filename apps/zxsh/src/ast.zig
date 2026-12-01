@@ -179,6 +179,9 @@ pub const Expr = struct {
         result_match: struct { value: *Expr, module: ?[]const u8, family: []const u8, variant: []const u8, fields: []const BindingField, failure: *Expr, otherwise: *Expr },
         block: *Block,
         collect: *Block,
+        collect_stream: *Expr,
+        recovery: *Block,
+        pipeline: struct { iterable: *Expr, binding: []const u8, binding_span: Span, body: *Block },
         paren: *Expr,
         list: []const *Expr,
         spread: *Expr,
@@ -236,6 +239,12 @@ pub const ForBinding = union(enum) {
     record: []const BindingField,
 };
 
+pub const ErrorFieldPattern = struct {
+    family: []const u8,
+    variant: []const u8,
+    fields: []const BindingField,
+};
+
 pub const Block = struct {
     span: Span,
     stmts: []const *Stmt,
@@ -275,7 +284,7 @@ pub const Param = struct {
 
 /// A `test` is a declaration the test runner calls with its context; a
 /// script never runs it.
-pub const FuncKind = enum { pure, proc, @"test" };
+pub const FuncKind = enum { pure, proc, stream, @"test" };
 
 /// XSH's effects, in the order its diagnostics list them.
 pub const Effect = enum {
@@ -333,7 +342,7 @@ pub const Stmt = struct {
         deferred: *Block,
         @"if": struct { cond: *Expr, then: *Block, otherwise: ?Else },
         @"while": struct { cond: *Expr, body: *Block },
-        @"for": struct { binding: ForBinding, iterable: *Expr, body: *Block },
+        @"for": struct { binding: ForBinding, iterable: *Expr, body: *Block, pipeline: bool = false },
         @"with": struct { name: []const u8, name_span: Span, value: *Expr, body: *Block },
         @"return": ?*Expr,
         @"fail": *Expr,
@@ -346,9 +355,7 @@ pub const Stmt = struct {
             success_name: []const u8,
             success_span: Span,
             success: *Stmt,
-            family: []const u8,
-            variant: []const u8,
-            fields: []const BindingField,
+            error_pattern: ?ErrorFieldPattern,
             failure: *Stmt,
         },
         func: *Func,

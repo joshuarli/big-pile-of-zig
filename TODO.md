@@ -3,29 +3,11 @@ Next: 156
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
-### BPOZ-144 · P1 · Z2: block statements and record field shorthand
-
-- **Area:** XSH campaign Z2
-- **Where:** apps/zxsh/src/parser.zig:1484 and the statement parser; check.zig, lower.zig scopes; Rust src/syntax/parser
-- **Problem:** Statement blocks, record shorthand, generic defaults and aliases, imported private field types, spreads and declaration checks match ten of the eleven unchanged tests in tests/xsh/parametric-records.xsh. The remaining test requires a nested runtime schema check and a match on its Result.
-- **Recommendation:** Match Rust XSH's statement-position `{` disambiguation and block scoping (bindings end at `}`, shadowing, last-expression value if Rust gives one), and shorthand `{name}` record fields. Consumer: tests/xsh/parametric-records.xsh (fewest gaps, most tests, by the closing-set rule); it closes when every test in that file matches. Labels that other tickets own and that this change unmasks are recorded and left to their owners.
-- **Fix with:** reference-parity
-- **Effort:** M
-
-### BPOZ-148 · P1 · Z2: assignment to record fields and list indexes
-
-- **Area:** XSH campaign Z2
-- **Where:** apps/zxsh/src/parser.zig:314 (`assignment to this target`), check.zig, lower.zig
-- **Problem:** Record field and index assignments preserve value semantics. Fourteen of the fifteen unchanged proof-provenance tests pass, including matches on imported error families. The remaining test checks proof invalidation across mutable captures, streams, deferred blocks, recovery blocks and pipeline callbacks.
-- **Recommendation:** Consumer: tests/xsh/proof-provenance.xsh (fewest gaps, most tests after BPOZ-147, which waits on a design); it closes when every test there matches. Match Rust's rules for which targets are assignable (field of a `var` record, nested fields, list index, compound operators on them), value semantics of the update (does it copy-on-write a shared record or list?), and its diagnostics for assignment through a `let` binding, an unknown field or a type mismatch. A new typed IR op with its own verifier rule is allowed.
-- **Fix with:** reference-parity
-- **Effort:** M
-
 ### BPOZ-150 · P1 · Z2: test helper argument forms
 
 - **Area:** XSH campaign Z2
 - **Where:** apps/zxsh/src/check.zig and eval.zig, the `test` module helpers; Rust's test module (src/modules or src/runtime test helpers) and docs/TESTING.md
-- **Problem:** zxsh refuses several argument forms of the `test` module helpers. Frontier files (closing-set files in parentheses): `test.temp_dir` with named arguments 63 (21), `test.run_script` with these arguments 28 (6), `test.expect` with `env:` 19 (8), `test.temp_path` with named arguments 17 (1), `test.run_xsh` with these arguments 15 (10), `test.temp_file` with named arguments 15, `test.expect` with `stdin:` 4 (1). They also sit behind other gaps already fixed in parametric-records, proof-provenance and the stdlib cli tests.
+- **Problem:** The native runner supports named temp helpers and script assertions. Two of the eleven unchanged yield-delegation.xsh tests pass, covering invalid delegation operands and lazy list delegation that resumes its parent. Direct stream loops and collect() consume one item at a time. The remaining cases exercise child streams, shared cursors and cleanup on early termination.
 - **Recommendation:** Consumer: tests/xsh/yield-delegation.xsh (one gap, `test.temp_path` with named arguments, 11 tests, by the closing-set rule); it closes when every test there matches. Port each helper's named and optional arguments as Rust defines them (names, defaults, validation errors, temp naming), with paired native cases for each form and its misuse.
 - **Fix with:** reference-parity
 - **Effort:** M

@@ -262,7 +262,7 @@ const Parser = struct {
                 return error.Reported;
             }
             if (eqlAny(word, &.{ "let", "var", "const" })) return self.parseLet(word);
-            if (eqlAny(word, &.{ "pure", "proc", "cli" })) return self.parseFunc(word);
+            if (eqlAny(word, &.{ "pure", "proc", "cli", "stream" })) return self.parseFunc(word);
             if (std.mem.eql(u8, word, "test") and self.nextIsIdent()) return self.parseTest();
             if (std.mem.eql(u8, word, "use") and self.nextIsIdent()) return self.parseUse();
             if (std.mem.eql(u8, word, "type") and self.nextIsIdent()) return self.parseTypeDecl();
@@ -280,12 +280,13 @@ const Parser = struct {
                 return self.newStmt(start.join(block.span), .{ .deferred = block });
             }
             if (std.mem.eql(u8, word, "return")) return self.parseReturn();
-            if (std.mem.eql(u8, word, "yield") and self.collect_depth > 0) {
+            if (std.mem.eql(u8, word, "yield")) {
                 self.advance();
                 const splice = self.tok.tag == .at;
                 if (splice) self.advance();
                 const value = try self.parseExpr();
-                return self.newStmt(start.join(value.span), .{ .yield = .{ .value = value, .splice = splice } });
+                const end = if (self.tok.tag == .semicolon) self.tok.span else value.span;
+                return self.newStmt(start.join(end), .{ .yield = .{ .value = value, .splice = splice } });
             }
             if (std.mem.eql(u8, word, "fail") and self.operandFollowsOnLine() and start.end < self.source.text.len and (self.source.text[start.end] == ' ' or self.source.text[start.end] == '\t')) {
                 self.advance();
@@ -312,12 +313,21 @@ const Parser = struct {
             }
             if (std.mem.eql(u8, word, "repeat")) return self.parseRepeat();
             if (std.mem.eql(u8, word, "error") and self.nextIsIdent()) return self.parseBounded(.error_decl);
-            if (eqlAny(word, &unsupported_heads)) {
+            if (eqlAny(word, &unsupported_heads) and !std.mem.eql(u8, word, "try")) {
                 const what = try self.diags.fmt("`{s}`", .{word});
                 return self.unsupported(start, what);
             }
         }
         const value = try self.parseExpr();
+        if (value.kind == .pipeline) {
+            const pipeline = value.kind.pipeline;
+            return self.newStmt(value.span, .{ .@"for" = .{
+                .binding = .{ .name = pipeline.binding },
+                .iterable = pipeline.iterable,
+                .body = pipeline.body,
+                .pipeline = true,
+            } });
+        }
         const op: ?ast.AssignOp = switch (self.tok.tag) {
             .eq => .set,
             .plus_eq => .add,
@@ -618,10 +628,15 @@ const Parser = struct {
             self.advance();
             break :blk try self.parseExpr();
         } else null;
+        const stream_body = std.mem.eql(u8, word, "stream");
+        if (stream_body) self.collect_depth += 1;
+        defer {
+            if (stream_body) self.collect_depth -= 1;
+        }
         const body = try self.parseBlock();
         const func = try self.arena.create(ast.Func);
         func.* = .{
-            .kind = if (std.mem.eql(u8, word, "pure")) .pure else .proc,
+            .kind = if (std.mem.eql(u8, word, "pure")) .pure else if (std.mem.eql(u8, word, "stream")) .stream else .proc,
             .cli = std.mem.eql(u8, word, "cli"),
             .cli_path = try cli_path.toOwnedSlice(self.arena),
             .cli_metadata = cli_metadata,
@@ -800,10 +815,18 @@ const Parser = struct {
         };
         _ = try self.expect(.lbrace, "`{`");
         self.skipTerminators();
-        if (self.isIdent("Err")) {
-            const expression = try self.parseResultValueArms(start, value);
-            return self.newStmt(expression.span, .{ .expr = expression });
+        const error_first = self.isIdent("Err");
+        if (error_first) {
+            var probe = self.lex;
+            const open = probe.next();
+            const binding = probe.next();
+            if (open.tag != .lparen or binding.tag != .ident or !std.mem.eql(u8, self.text(binding.span), "_")) {
+                const expression = try self.parseResultValueArms(start, value);
+                return self.newStmt(expression.span, .{ .expr = expression });
+            }
         }
+        const first_failure = if (error_first) try self.parseFailureArm() else null;
+        if (error_first) self.skipTerminators();
         if (!self.isIdent("Ok")) return self.unsupported(self.tok.span, "this match pattern");
         self.advance();
         _ = try self.expect(.lparen, "`(`");
@@ -814,26 +837,33 @@ const Parser = struct {
         _ = try self.expect(.fat_arrow, "`=>`");
         const success = try self.parseStmt();
         self.skipTerminators();
+        const failure = first_failure orelse try self.parseFailureArm();
+        self.skipTerminators();
+        if (self.tok.tag != .rbrace) return self.unsupported(self.tok.span, "this match arm");
+        const close = self.tok.span;
+        self.advance();
+        return self.newStmt(start.join(close), .{ .result_match = .{ .value = value, .success_name = self.text(success_name), .success_span = success_name, .success = success, .error_pattern = failure.pattern, .failure = failure.body } });
+    }
+
+    fn parseFailureArm(self: *Parser) Error!struct { pattern: ?ast.ErrorFieldPattern, body: *ast.Stmt } {
         if (!self.isIdent("Err")) return self.unsupported(self.tok.span, "this match pattern");
         self.advance();
         _ = try self.expect(.lparen, "`(`");
         if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this error match pattern");
         const family = self.tok.span;
         self.advance();
-        _ = try self.expect(.dot, "`.`");
-        if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this error match pattern");
-        const variant = self.tok.span;
-        self.advance();
-        if (self.tok.tag != .lbrace) return self.unsupported(self.tok.span, "this error match pattern");
-        const fields = (try self.parseBindingFields()).fields;
+        var pattern: ?ast.ErrorFieldPattern = null;
+        if (!std.mem.eql(u8, self.text(family), "_")) {
+            _ = try self.expect(.dot, "`.`");
+            if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this error match pattern");
+            const variant = self.tok.span;
+            self.advance();
+            if (self.tok.tag != .lbrace) return self.unsupported(self.tok.span, "this error match pattern");
+            pattern = .{ .family = self.text(family), .variant = self.text(variant), .fields = (try self.parseBindingFields()).fields };
+        }
         _ = try self.expect(.rparen, "`)`");
         _ = try self.expect(.fat_arrow, "`=>`");
-        const failure = try self.parseStmt();
-        self.skipTerminators();
-        if (self.tok.tag != .rbrace) return self.unsupported(self.tok.span, "this match arm");
-        const close = self.tok.span;
-        self.advance();
-        return self.newStmt(start.join(close), .{ .result_match = .{ .value = value, .success_name = self.text(success_name), .success_span = success_name, .success = success, .family = self.text(family), .variant = self.text(variant), .fields = fields, .failure = failure } });
+        return .{ .pattern = pattern, .body = try self.parseStmt() };
     }
 
     fn parseResultValue(self: *Parser) Error!*ast.Expr {
@@ -1651,7 +1681,37 @@ const Parser = struct {
             if (self.tok.tag == .pipe_pipe or self.tok.tag == .amp_amp) {
                 return self.fail("parse.unsupported-boolean-operator", "use `or` and `and` for Boolean operators", self.tok.span, "unsupported Boolean operator");
             }
-            if (self.tok.tag == .pipe_gt) return self.unsupported(self.tok.span, "the `|>` operator");
+            if (self.tok.tag == .pipe_gt) {
+                if (min_level != 1) return lhs;
+                const operator = self.tok.span;
+                self.advance();
+                if (self.isIdent("collect")) {
+                    const name = self.tok.span;
+                    self.advance();
+                    const end = if (self.tok.tag == .lparen) blk: {
+                        const args = try self.parseArgs(name);
+                        if (args.positional.len != 0 or args.named.len != 0) return self.unsupported(name.join(args.close), "arguments to pipeline collect");
+                        break :blk args.close;
+                    } else name;
+                    lhs = try self.newExpr(lhs.span.join(end), .{ .collect_stream = lhs });
+                    continue;
+                }
+                if (self.tok.tag != .ident or !std.mem.eql(u8, self.text(self.tok.span), "each")) return self.unsupported(operator, "the `|>` operator");
+                self.advance();
+                var binding_span: ?Span = null;
+                self.block_param = &binding_span;
+                defer self.block_param = null;
+                const body = try self.parseBlock();
+                const binding = if (binding_span) |span| self.text(span) else "_";
+                const span = lhs.span.join(body.span);
+                lhs = try self.newExpr(span, .{ .pipeline = .{
+                    .iterable = lhs,
+                    .binding = binding,
+                    .binding_span = binding_span orelse operator,
+                    .body = body,
+                } });
+                continue;
+            }
             if (self.tok.tag == .pipe or self.tok.tag == .amp) return self.unsupported(self.tok.span, "set operators");
             if (self.isIdent("is") and min_level <= ast.BinaryOp.eq.level()) {
                 self.advance();
@@ -2211,6 +2271,14 @@ const Parser = struct {
                 }
                 if (std.mem.eql(u8, word, "if")) return self.parseIfExpr();
                 if (std.mem.eql(u8, word, "match")) return self.parseBoundedResultValue();
+                if (std.mem.eql(u8, word, "try")) {
+                    var probe = self.lex;
+                    if (probe.next().tag == .lbrace) {
+                        self.advance();
+                        const block = try self.parseBlock();
+                        return self.newExpr(t.span.join(block.span), .{ .recovery = block });
+                    }
+                }
                 if (std.mem.eql(u8, word, "collect")) {
                     var probe = self.lex;
                     if (probe.next().tag == .lbrace) {
@@ -2564,7 +2632,7 @@ const Parser = struct {
 
 const unsupported_heads = [_][]const u8{
     "enum",  "match",   "loop",  "defer",  "errdefer", "try",
-    "with",   "within", "stream", "cli",   "spawn",   "wait",  "yield",
+    "with",   "within", "cli",   "spawn",   "wait",  "yield",
     "retry",  "unless", "until",  "every", "backoff", "atomically", "cd", "env", "tempdir",
     "without", "ctx", "on", "nominal",
 };

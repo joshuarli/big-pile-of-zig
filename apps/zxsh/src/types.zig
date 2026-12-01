@@ -54,6 +54,7 @@ pub const Desc = union(enum) {
     scalar,
     variable: u32,
     list: Type,
+    stream: Type,
     map: struct { key: Type, value: Type },
     result: Type,
     typed_result: TypedResult,
@@ -71,6 +72,7 @@ pub const Desc = union(enum) {
 pub const RuntimeDesc = union(enum) {
     scalar,
     list: Type,
+    stream: Type,
     map: struct { key: Type, value: Type },
     result: Type,
     typed_result: TypedResult,
@@ -122,7 +124,7 @@ pub const Table = struct {
     fn intern(self: *Table, arena: std.mem.Allocator, d: Desc) error{OutOfMemory}!Type {
         var depth: usize = 0;
         switch (d) {
-            .list, .result, .optional => |t| {
+            .list, .stream, .result, .optional => |t| {
                 if (t == .poison) return .poison;
                 depth = self.depthOf(t) + 1;
             },
@@ -163,7 +165,7 @@ pub const Table = struct {
         }
         const open = switch (d) {
             .variable => true,
-            .list, .result, .optional => |t| self.isOpen(t),
+            .list, .stream, .result, .optional => |t| self.isOpen(t),
             .map => |m| self.isOpen(m.key) or self.isOpen(m.value),
             .typed_result => |r| self.isOpen(r.item) or self.isOpen(r.failure),
             .record => |fields| for (fields) |f| {
@@ -224,6 +226,10 @@ pub const Table = struct {
 
     pub fn list(self: *Table, arena: std.mem.Allocator, of: Type) error{OutOfMemory}!Type {
         return self.intern(arena, .{ .list = of });
+    }
+
+    pub fn stream(self: *Table, arena: std.mem.Allocator, of: Type) error{OutOfMemory}!Type {
+        return self.intern(arena, .{ .stream = of });
     }
 
     pub fn map(self: *Table, arena: std.mem.Allocator, key: Type, value: Type) error{OutOfMemory}!Type {
@@ -295,6 +301,7 @@ fn ViewFor(comptime Descriptor: type) type {
         return switch (d) {
             .scalar => .scalar,
             .list => |t| .{ .list = t },
+            .stream => |t| .{ .stream = t },
             .result => |t| .{ .result = t },
             .typed_result => |r| .{ .typed_result = r },
             .error_family => |e| .{ .error_family = e },
@@ -341,6 +348,7 @@ fn ViewFor(comptime Descriptor: type) type {
                     }
                 },
                 .list => |t| if (!earlier(t, i) or t == .unit) return "a list of an invalid item type",
+                .stream => |t| if (!earlier(t, i) or t == .unit) return "a stream of an invalid item type",
                 .map => |m| if (!earlier(m.key, i) or !earlier(m.value, i) or m.key == .unit or m.value == .unit) return "a map of invalid types",
                 .optional => |t| {
                     if (!earlier(t, i) or t == .unit or t == .null) return "an optional of an invalid type";
@@ -444,7 +452,7 @@ fn ViewFor(comptime Descriptor: type) type {
     pub fn descriptorContainsTypedError(self: Self, descriptor: Descriptor) bool {
         return switch (asDesc(descriptor)) {
             .error_family, .typed_result => true,
-            .list, .result, .optional => |child| self.containsTypedError(child),
+            .list, .stream, .result, .optional => |child| self.containsTypedError(child),
             .map => |m| self.containsTypedError(m.key) or self.containsTypedError(m.value),
             .record => |fields| for (fields) |entry| {
                 if (self.containsTypedError(entry.ty)) break true;
@@ -556,6 +564,11 @@ fn ViewFor(comptime Descriptor: type) type {
                             pending.append(allocator, .{ .byte = ']' }) catch return error.WriteFailed;
                             pending.append(allocator, .{ .ty = inner }) catch return error.WriteFailed;
                         },
+                        .stream => |inner| {
+                            try w.writeAll("Stream[");
+                            pending.append(allocator, .{ .byte = ']' }) catch return error.WriteFailed;
+                            pending.append(allocator, .{ .ty = inner }) catch return error.WriteFailed;
+                        },
                         .map => |m| {
                             try w.writeAll("Map[");
                             pending.append(allocator, .{ .byte = ']' }) catch return error.WriteFailed;
@@ -613,6 +626,7 @@ fn equalDesc(a: Desc, b: Desc) bool {
         .scalar => false,
         .variable => |v| v == b.variable,
         .list => |t| t == b.list,
+        .stream => |t| t == b.stream,
         .map => |m| m.key == b.map.key and m.value == b.map.value,
         .result => |t| t == b.result,
         .typed_result => |r| r.item == b.typed_result.item and r.failure == b.typed_result.failure,

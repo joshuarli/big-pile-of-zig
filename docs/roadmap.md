@@ -4,6 +4,8 @@
 
 The zxsh campaign is working Z2 against XSH `3b22d0a44`.
 
+- All eleven unchanged `parametric-records.xsh` tests pass. A runtime schema
+  check reports nested field or list failures through its Result.
 - All eight unchanged `record-update.xsh` tests pass. If a replacement
   throws, deferred cleanup runs, the caller can match the typed error, and
   the original record and its aliases retain their values.
@@ -11,9 +13,9 @@ The zxsh campaign is working Z2 against XSH `3b22d0a44`.
   supports subcommand dispatch, group and entry help, signature forms and
   numeric minimums. The subcommand script's invocations are covered in the
   paired selection. Its outer test file still needs process capture.
-- Fourteen of the fifteen unchanged `proof-provenance.xsh` tests pass,
-  including the match on an imported error family. BPOZ-148 continues
-  with proof invalidation across stream, defer, recovery and callback boundaries.
+- All fifteen unchanged `proof-provenance.xsh` tests pass. Deferred
+  cleanup preserves proofs about immutable captures. Mutable proofs expire
+  across stream, defer, recovery and callback boundaries.
 - BPOZ-135 checks forward pure calls in declaration scope and infers private
   pure parameter types from concrete defaults. Private procs with inferred
   parameters support guarded and bare returns. All ten assertions in
