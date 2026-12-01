@@ -8,13 +8,14 @@ The zxsh campaign is working Z2 against XSH `3b22d0a44`.
   and disjoint dotted updates preserve aliases and evaluate replacements in
   source order. The remaining test throws a typed error while replacing a
   nested field. It requires deferred cleanup and a match on the error payload.
-- Empty lists can inherit their element type from sibling collection items.
-  Two unchanged `signature-cli-metadata.xsh` tests pass, covering explicit
-  option aliases and invalid Path defaults. The remaining cases need
-  subcommand routing, numeric minimums or list methods.
+- All eight unchanged `signature-cli-metadata.xsh` tests pass. The CLI
+  supports subcommand dispatch, group and entry help, signature forms and
+  numeric minimums. The subcommand script's invocations are covered in the
+  paired selection. Its outer test file still needs process capture.
+- Continue BPOZ-153 with typed errors and deferred cleanup. BPOZ-135
+  tracks forward inference and BPOZ-147 tracks module contracts.
   [XSH issue 30](https://github.com/laputa-systems/xsh/issues/30) records
-  the pinned verifier failure that the paired cases reproduce.
-- Continue with BPOZ-124. `callable-aliases.xsh` still needs BPOZ-147.
+  the pinned verifier failure for an empty list inferred from a sibling.
 
 This repository is the library foundation for `zxsh`, a Zig implementation of
 XSH (`laputa-systems/xsh`), and from Z0 on it also holds `zxsh` itself under

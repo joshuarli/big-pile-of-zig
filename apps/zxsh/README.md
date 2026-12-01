@@ -141,7 +141,9 @@ and 8,192 items) and nothing is live at the end.
 - Lists: literals (an empty one takes its type from a declaration or a
   sibling list item, including through nested lists and record fields),
   `+`, `+=`, `==`, `xs[i]` with negative indexes from
-  the end, `for`, `.len()` and `.get(index)?`. Lists are values: changing
+  the end, `for`, `.len()`, `.is_empty()` and `.get(index)?`. A string
+  list's `.join()` concatenates its items. Supply a positional separator
+  or use `separator:` to put text between items. Lists are values: changing
   one never changes an alias of it.
 - Records: anonymous `{name: value, ...}` literals, field access (also
   `$name.field` in command words) and `==` between records of one shape.
@@ -219,12 +221,16 @@ and 8,192 items) and nothing is live at the end.
   does. A `pure main` is not an entry. Text script arguments that are not
   UTF-8 are refused with status 2 before anything runs; a sole `List[Bytes]`
   rest parameter receives the original bytes instead.
-- `cli main` accepts `Str`, `Path`, `Int` and `Bool` parameters and defaulted
+- `cli main` accepts `Str`, `Path`, `Int`, `UInt` and `Bool` parameters and defaulted
   lists of those types as options, and a final rest list of strings or paths.
   A constant `with` record can set the entry's displayed name and help.
   Its `parameters` record can specify argument forms, including short and
-  long option names, positional labels and rest arguments. Parsing and
-  help run before top-level statements. Omitted defaults run afterward.
+  long option names, positional labels and rest arguments. Numeric
+  parameters support `min`, including each item of a list option.
+  Declare subcommands with paths such as `cli main repo check(...)`.
+  Each entry parses its own arguments. Help at the root or at a group
+  lists the commands below it. Parsing and help run before top-level
+  statements. Omitted defaults run afterward.
   Test files cannot declare a CLI entry.
 
 Anything else is refused at check time with `zxsh.unsupported` and exit

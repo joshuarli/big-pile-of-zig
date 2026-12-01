@@ -97,7 +97,7 @@ Next: 156
 
 - **Area:** XSH campaign Z2
 - **Where:** apps/zxsh/src; XSH docs/SPEC.md 4.5, 6.4, 6.6, 7
-- **Problem:** List, Map, Record and Set literals, indexing, slicing, destructuring and element assignment are unsupported; collection and path expressions are the first unsupported construct in 137 of the 493 unchanged XSH files the Z1 sweep refused.
+- **Problem:** List, Map, Record and Set literals, indexing, slicing, destructuring and element assignment are unsupported; collection and path expressions are the first unsupported construct in 137 of the 493 unchanged XSH files the Z1 sweep refused. Computed string indexing on a statically shaped record can fail in the pinned Rust verifier (laputa-systems/xsh#33). An erased Record parameter supports string keys.
 - **Recommendation:** Add collection values with XSH value semantics (an update copies; earlier aliases keep their contents) through check, indexed IR, verification and execution. Accept when no file in apps/zxsh/compat/progress/Z2.closing.txt has a frontier label this ticket owns in the docs/roadmap.md gap owners table, and the value-semantics witness in docs/roadmap.md passes through ./zig build zxsh-parity.
 - **Fix with:** reference-parity
 - **Effort:** L
@@ -142,7 +142,7 @@ Next: 156
 
 - **Area:** XSH campaign Z2
 - **Where:** apps/zxsh/src; XSH docs/SPEC.md 3.3, 4.9; src/loader.rs, src/project.rs
-- **Problem:** Implemented: use/export, resolution beside the importer, through XSH_MODULE_PATH and the entry's project roots, doc-comment and top-level rules, cycle rejection, one program checked before effects, module initialization order, multi-file diagnostics and call paths. Remaining: `export use`, module-qualified types and error families (`alias.Type`, alias identity of types and errors), `module.load`, and the native tests' support modules, which need features beyond modules. The pinned tests/xsh/checker-modules.xsh also requires check.hyphenated-module-alias for an implicit binding such as use PKGBUILD-x86_64. zxsh currently accepts it when the module exists. The explicit as PKGBUILD_x86_64 form must continue to work.
+- **Problem:** Implemented: use/export, resolution beside the importer, through XSH_MODULE_PATH and the entry's project roots, doc-comment and top-level rules, cycle rejection, one program checked before effects, module initialization order, multi-file diagnostics and call paths. Remaining: `export use`, module-qualified types and error families (`alias.Type`, alias identity of types and errors), `module.load`, and the native tests' support modules, which need features beyond modules.
 - **Recommendation:** Implement module resolution beside the importing file, XSH_MODULE_PATH and project roots, checked as one program before effects. Accept with the module fixtures and the alias-identity witness.
 - **Fix with:** reference-parity
 - **Effort:** L
@@ -228,15 +228,6 @@ Next: 156
 - **Fix with:** reference-parity
 - **Effort:** S
 
-### BPOZ-154 · P2 · Z2: infer empty lists from sibling collection items
-
-- **Area:** XSH campaign Z2
-- **Where:** apps/zxsh/src/check.zig; tests/xsh/signature-cli-metadata.xsh at XSH 3b22d0a44
-- **Problem:** The unchanged CLI metadata tests refuse an empty arguments list inside a record even though sibling records supply its element type.
-- **Recommendation:** The paired empty-list-siblings, empty-list-sibling-mismatch, empty-list-sibling-method and empty-list-sibling-loop-method cases match pinned XSH. The unchanged tests/xsh/signature-cli-metadata.xsh checks and its invalid Path default test matches. Keep the slice open until BPOZ-124 lands CLI signature metadata and subcommand routing for the other seven tests. Rust XSH rejects some inferred receivers of len() with compact.indexed-build at the pin and at upstream 721729986 (laputa-systems/xsh#30). Keep the paired rejection and the existing list-index success as controls.
-- **Fix with:** reference-parity
-- **Effort:** M
-
 ### BPOZ-15 · P3 · Archive-based consumer route with URL and hash is unverified
 
 - **Area:** Consumer exports
@@ -299,15 +290,6 @@ Next: 156
 - **Recommendation:** Report an invalid test file (not one refused as zxsh.unsupported) as XSH does: one case_finished event with outcome failed and the file path as case id, the same output layout and exit 1. Witness with an authored paired case for a test-top-level and a type error file.
 - **Fix with:** reference-parity
 - **Effort:** S
-
-### BPOZ-124 · P3 · zxsh has no cli subcommands
-
-- **Area:** XSH campaign Z2
-- **Where:** apps/zxsh/src/parser.zig (`cli subcommands` refusal); XSH docs/SPEC.md cli entries; tests/xsh/signature-cli-subcommands.xsh
-- **Problem:** The unchanged tests/xsh/signature-cli-metadata.xsh checks and its invalid Path default test matches. Its seven other tests reach the nested cli subcommands and cli signature metadata refusals. Single entries already parse basic options, help and usage errors (BPOZ-116).
-- **Recommendation:** Add cli subcommand declarations, dispatch, per-subcommand help and usage errors as the reference does. Accept with the existing tests/xsh/signature-cli-subcommands.xsh CLI forms through authored paired cases and no remaining cli subcommands label in the closing set. Support the signature metadata exercised by the unchanged tests/xsh/signature-cli-metadata.xsh.
-- **Fix with:** reference-parity
-- **Effort:** M
 
 ### BPOZ-126 · P3 · Z2: own the frontier labels no other ticket covers
 

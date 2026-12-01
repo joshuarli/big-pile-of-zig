@@ -288,12 +288,21 @@ pub const Error = error{ OutOfMemory, WriteFailed };
 
 /// Runs the program and returns the script's exit status.
 pub fn run(arena: std.mem.Allocator, host: Host, p: ir.Program) Error!u8 {
-    const cli_values = if (p.cli) |params| switch (try cli.parse(arena, params, p.cli_description, p.cli_name, p.cli_help, host.source.path, host.args, host.out, host.err)) {
+    var cli_values: []const cli.Value = &.{};
+    var selected: u32 = 0;
+    if (p.cli) |params| switch (try cli.route(arena, params, p.cli_entries, p.cli_description, host.source.path, host.args, host.out, host.err)) {
         .status => |status| return status,
-        .values => |values| values,
-    } else &.{};
+        .selected => |choice| {
+            selected = choice.index;
+            const values = try arena.alloc(cli.Value, params.len);
+            @memset(values, .missing);
+            const range = p.cli_entries[selected].params;
+            @memcpy(values[range.start..range.end()], choice.values);
+            cli_values = values;
+        },
+    };
     var counting: Counting = .{ .child = host.gpa };
-    var m: Machine = .{ .arena = arena, .heap = counting.allocator(), .host = host, .p = p, .cli_values = cli_values };
+    var m: Machine = .{ .arena = arena, .heap = counting.allocator(), .host = host, .p = p, .cli_values = cli_values, .cli_selected = selected };
     defer if (host.stats) |stats| {
         stats.* = counting.stats;
     };
@@ -343,6 +352,7 @@ const Machine = struct {
     host: Host,
     p: ir.Program,
     cli_values: []const cli.Value = &.{},
+    cli_selected: u32 = 0,
     globals: []Slot = &.{},
     /// Whether each global's initializer has run.
     initialized: []bool = &.{},
@@ -803,6 +813,19 @@ const Machine = struct {
             const s = self.slotsOf(frame.*);
             switch (inst.op) {
                 .cli_present => s[inst.a] = .{ .boolean = self.cli_values[inst.b] != .missing },
+                .cli_selected => s[inst.a] = .{ .boolean = self.cli_selected == inst.b },
+                .cli_validate => {
+                    const param = self.p.cli.?[inst.b];
+                    const minimum = param.minimum.?;
+                    const invalid = if (param.item != null) for (s[inst.a].list.items.items) |item| {
+                        if (item.int < minimum) break true;
+                    } else false else s[inst.a].int < minimum;
+                    if (invalid) {
+                        const entry = self.p.cli_entries[self.cli_selected];
+                        try cli.reportMinimum(self.arena, param, entry, self.p.cli.?[entry.params.start..entry.params.end()], self.host.source.path, self.host.err);
+                        return 2;
+                    }
+                },
                 .cli_value => {
                     const value = self.cli_values[inst.b];
                     const ty = self.p.cli.?[inst.b].ty;
@@ -810,7 +833,7 @@ const Machine = struct {
                         .missing => if (self.p.cli.?[inst.b].item != null) .{ .list = try self.newList(&.{}, 0) } else switch (ty) {
                             .str => .{ .str = .{ .bytes = "", .obj = null } },
                             .path => .{ .path = .{ .bytes = "", .obj = null } },
-                            .int => .{ .int = 0 },
+                            .int, .uint => .{ .int = 0 },
                             .bool => .{ .boolean = false },
                             else => unreachable,
                         },
@@ -1283,6 +1306,13 @@ const Machine = struct {
                 .halt => {
                     if (inst.a == ir.none) return 0;
                     return self.exitStatus(s[inst.a].int, "runtime.exit-status", inst.span);
+                },
+                .list_join => {
+                    const items = s[inst.b].list.items.items;
+                    const parts = try self.heap.alloc([]const u8, items.len);
+                    defer self.heap.free(parts);
+                    for (items, parts) |item, *part| part.* = item.str.bytes;
+                    self.store(&s[inst.a], try self.ownStr(try std.mem.join(self.heap, s[inst.c].str.bytes, parts)));
                 },
                 .list_len => s[inst.a] = .{ .int = @intCast(s[inst.b].list.items.items.len) },
                 .list_get, .list_get_try => {

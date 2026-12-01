@@ -505,7 +505,11 @@ const Parser = struct {
         const name_span = self.tok.span;
         if (std.mem.eql(u8, word, "cli") and !std.mem.eql(u8, self.text(name_span), "main")) return self.unsupported(name_span, "this cli entry");
         self.advance();
-        if (std.mem.eql(u8, word, "cli") and self.tok.tag != .lparen) return self.unsupported(self.tok.span, "cli subcommands");
+        var cli_path: std.ArrayList([]const u8) = .empty;
+        if (std.mem.eql(u8, word, "cli")) while (self.tok.tag == .ident) {
+            try cli_path.append(self.arena, self.text(self.tok.span));
+            self.advance();
+        };
         _ = try self.expect(.lparen, "`(`");
         var params: std.ArrayList(ast.Param) = .empty;
         self.skipNewlines();
@@ -576,6 +580,7 @@ const Parser = struct {
         func.* = .{
             .kind = if (std.mem.eql(u8, word, "pure")) .pure else .proc,
             .cli = std.mem.eql(u8, word, "cli"),
+            .cli_path = try cli_path.toOwnedSlice(self.arena),
             .cli_metadata = cli_metadata,
             .name = self.text(name_span),
             .name_span = name_span,
@@ -2337,10 +2342,20 @@ fn startsTypedArgument(t: []const u8, at: u32) bool {
     if (at + 1 < t.len and t[at] == 'f' and t[at + 1] == '"') return true;
     if (at + 1 < t.len and t[at] == 'p' and t[at + 1] == '"') return true;
     if (at + 2 < t.len and t[at] == 'f' and t[at + 1] == 'p' and t[at + 2] == '"') return true;
-    if (!std.ascii.isAlphabetic(t[at]) and t[at] != '_') return false;
-    var i = at + 1;
-    while (i < t.len and (std.ascii.isAlphanumeric(t[i]) or t[i] == '_')) i += 1;
-    return i < t.len and t[i] == '(';
+    var probe = lexer.Lexer.init(t, at, @intCast(t.len));
+    var label = probe.next();
+    if (label.tag != .ident and label.tag != .string) return false;
+    while (true) {
+        const next = probe.next();
+        switch (next.tag) {
+            .lparen, .lbracket => return next.span.start == label.span.end,
+            .dot => {
+                label = probe.next();
+                if (label.tag != .ident or label.span.start != next.span.end) return false;
+            },
+            else => return false,
+        }
+    }
 }
 
 /// The `}` closing the `{` at `open`, skipping strings. A command word's

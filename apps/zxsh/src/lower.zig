@@ -60,6 +60,7 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
         .spans = l.spans.items,
         .assertions = l.assertions.items,
         .cli = l.cli_params,
+        .cli_entries = l.cli_entries.items,
         .cli_description = l.cli_description,
         .cli_name = facts.cli_name,
         .cli_help = facts.cli_help,
@@ -110,6 +111,7 @@ const Lowerer = struct {
     spans: std.ArrayList(Span) = .empty,
     assertions: std.ArrayList(ir.Assertion) = .empty,
     cli_params: ?[]const ir.CliParam = null,
+    cli_entries: std.ArrayList(ir.CliEntry) = .empty,
     cli_description: []const u8 = "",
     entry_status_span: Span = .{ .start = 0, .end = 0 },
 
@@ -160,12 +162,17 @@ const Lowerer = struct {
         if (self.facts.main) |main| {
             const info = self.facts.funcs[main.func];
             if (info.decl.cli) {
-                const params = try self.arena.alloc(ir.CliParam, info.params.len);
-                for (info.decl.params, info.params, params, 0..) |param, ty, *out, index| {
-                    out.* = .{ .name = param.name, .ty = irType(ty), .default_text = if (param.default) |d| try self.cliDefault(d, ty) else null, .item = if (self.facts.table.isList(ty)) self.facts.table.item(ty) else null, .rest = param.rest, .form = if (self.facts.cli_forms[index]) |form| if (std.mem.startsWith(u8, form, "-")) .{ .option = form } else .{ .positional = form } else .implicit };
+                var params: std.ArrayList(ir.CliParam) = .empty;
+                for (self.facts.funcs) |entry| {
+                    if (entry.module != info.module or !entry.decl.cli) continue;
+                    const start: u32 = @intCast(params.items.len);
+                    for (entry.decl.params, entry.params, 0..) |param, ty, index| {
+                        try params.append(self.arena, .{ .name = param.name, .ty = irType(ty), .default_text = if (param.default) |d| try self.cliDefault(d, ty) else null, .item = if (self.facts.table.isList(ty)) self.facts.table.item(ty) else null, .rest = param.rest, .form = if (entry.cli_parameters[index].form) |form| if (std.mem.startsWith(u8, form, "-")) .{ .option = form } else .{ .positional = form } else .implicit, .minimum = entry.cli_parameters[index].minimum });
+                    }
+                    try self.cli_entries.append(self.arena, .{ .path = entry.decl.cli_path, .params = .{ .start = start, .len = @intCast(entry.params.len) }, .description = try self.cliDescription(entry.decl.span.start), .name = entry.cli_name, .help = entry.cli_help });
                 }
-                self.cli_params = params;
-                self.cli_description = try self.cliDescription(info.decl.span.start);
+                self.cli_params = params.items;
+                self.cli_description = try self.cliModuleDescription();
             }
         }
         for (stmts, 0..) |s, i| {
@@ -210,7 +217,12 @@ const Lowerer = struct {
             .boolean => |b| if (b) "true" else "false",
             .str => |s| if (ty == .path) s else try self.cliString(s),
             .path => |s| s,
-            .enum_value, .regex, .uint_list => unreachable,
+            .uint_list => |numbers| blk: {
+                const items = try self.arena.alloc([]const u8, numbers.values.len);
+                for (numbers.values, items) |item, *out| out.* = try std.fmt.allocPrint(self.arena, "{d}", .{item});
+                break :blk try std.fmt.allocPrint(self.arena, "[{s}]", .{try std.mem.join(self.arena, ", ", items)});
+            },
+            .enum_value, .regex => unreachable,
             .null => "null",
         };
         return self.source.slice(expression.span);
@@ -256,11 +268,42 @@ const Lowerer = struct {
         return result.toOwnedSlice(self.arena);
     }
 
+    fn cliModuleDescription(self: *Lowerer) Error![]const u8 {
+        var lines = std.mem.splitScalar(u8, self.source.text, '\n');
+        var result: std.ArrayList(u8) = .empty;
+        var first = true;
+        while (lines.next()) |line| {
+            const trimmed = std.mem.trim(u8, line, " \t\r");
+            if (first and !std.mem.startsWith(u8, trimmed, "##!")) break;
+            if (!first and !std.mem.startsWith(u8, trimmed, "##")) break;
+            if (!first) try result.append(self.arena, '\n');
+            const body = if (first) trimmed[3..] else trimmed[2..];
+            try result.appendSlice(self.arena, std.mem.trimStart(u8, body, " \t"));
+            first = false;
+        }
+        return result.toOwnedSlice(self.arena);
+    }
+
     /// Calls `proc main` with the script arguments after the top-level
     /// statements. An `Int` it returns is the exit status.
     fn callMain(self: *Lowerer, main: check.Main) Error!void {
         const info = self.facts.funcs[main.func];
-        if (info.decl.cli) return self.callCli(main);
+        if (info.decl.cli) {
+            var entry_index: u32 = 0;
+            for (self.facts.funcs, 0..) |entry, fi| {
+                if (entry.module != info.module or !entry.decl.cli) continue;
+                const selected = try self.temp(.bool);
+                try self.emit(.{ .op = .cli_selected, .a = selected, .b = entry_index });
+                const branch = self.here();
+                try self.emit(.{ .op = .branch, .a = selected });
+                self.body.items[branch].b = self.here();
+                try self.callCli(.{ .func = @intCast(fi), .status_span = main.status_span }, self.cli_entries.items[entry_index].params.start);
+                self.body.items[branch].c = self.here();
+                entry_index += 1;
+            }
+            try self.emit(.{ .op = .halt, .a = ir.none });
+            return self.finish("<script>", .entry, 0, .unit);
+        }
         const args = try self.read(.{ .global = check.args_global }, .{ .start = 0, .end = 0 });
         const operands = try self.mainArguments(info, args, main.status_span, false);
         const ret = irType(info.ret);
@@ -325,12 +368,12 @@ const Lowerer = struct {
         return operands.items;
     }
 
-    fn callCli(self: *Lowerer, main: check.Main) Error!void {
+    fn callCli(self: *Lowerer, main: check.Main, offset: u32) Error!void {
         const info = self.facts.funcs[main.func];
         var values: std.ArrayList(u32) = .empty;
         for (info.decl.params, info.params, 0..) |param, ty, index| {
             const value = try self.temp(irType(ty));
-            try self.emit(.{ .op = .cli_value, .a = value, .b = @intCast(index) });
+            try self.emit(.{ .op = .cli_value, .a = value, .b = offset + @as(u32, @intCast(index)) });
             if (param.default) |default| {
                 if (self.facts.cli_constant_lists.contains(default.id)) {
                     const base = try self.expr(default);
@@ -340,24 +383,32 @@ const Lowerer = struct {
                     continue;
                 }
                 const present = try self.temp(.bool);
-                try self.emit(.{ .op = .cli_present, .a = present, .b = @intCast(index) });
+                try self.emit(.{ .op = .cli_present, .a = present, .b = offset + @as(u32, @intCast(index)) });
                 const branch = self.here();
                 try self.emit(.{ .op = .branch, .a = present });
                 self.body.items[branch].b = self.here();
                 const skip = self.here();
                 try self.emit(.{ .op = .jump });
                 self.body.items[branch].c = self.here();
-                try self.copyInto(value, try self.expr(default));
+                var fallback = try self.expr(default);
+                if (ty == .uint and self.slots.items[fallback] == .int) {
+                    const converted = try self.temp(.uint);
+                    try self.emit(.{ .op = .require_uint, .a = converted, .b = fallback, .c = 1, .span = try self.span(default.span) });
+                    fallback = converted;
+                }
+                try self.copyInto(value, fallback);
                 self.patchTarget(skip, self.here());
             }
             try values.append(self.arena, value);
         }
+        for (values.items, 0..) |value, index| if (info.cli_parameters[index].minimum != null) {
+            try self.emit(.{ .op = .cli_validate, .a = value, .b = offset + @as(u32, @intCast(index)) });
+        };
         const ret = irType(info.ret);
         const dst = if (ret == .unit) ir.none else try self.temp(ret);
         try self.emit(.{ .op = .call, .a = dst, .b = self.facts.function_instances[main.func] + 1, .c = try self.list(values.items), .span = try self.span(.{ .start = 0, .end = 0 }) });
         if (self.facts.table.desc(ret) == .result) try self.emit(.{ .op = .result_propagate, .a = dst, .span = try self.spanPair(.{ .start = 0, .end = 0 }, .{ .start = 0, .end = 0 }) });
         try self.emit(.{ .op = .halt, .a = if (ret == .int) dst else ir.none, .span = try self.span(main.status_span) });
-        try self.finish("<script>", .entry, 0, .unit);
     }
 
     fn lowerFunc(self: *Lowerer, info: check.FuncInfo, instance: *const check.Instance) Error!void {
@@ -1523,6 +1574,14 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .record_get, .a = dst, .b = saved, .c = key });
                     return dst;
                 }
+                if (self.facts.builtins[e.id] == .list_join) {
+                    const snapshot = try self.temp(self.slots.items[receiver]);
+                    try self.copyInto(snapshot, receiver);
+                    const separator = if (m.args.len != 0) try self.expr(m.args[0]) else if (m.named.len != 0) try self.expr(m.named[0].value) else try self.constStr("");
+                    const dst = try self.temp(.str);
+                    try self.emit(.{ .op = .list_join, .a = dst, .b = snapshot, .c = separator });
+                    return dst;
+                }
                 if (self.facts.builtins[e.id] == .str_replace) {
                     var from: ?*const ast.Expr = if (m.args.len == 1) m.args[0] else null;
                     var with: ?*const ast.Expr = null;
@@ -1604,6 +1663,12 @@ const Lowerer = struct {
                 }
                 const dst = try self.temp(.int);
                 try self.emit(.{ .op = .list_len, .a = dst, .b = receiver });
+                if (self.facts.builtins[e.id] == .list_is_empty) {
+                    const result = try self.temp(.bool);
+                    const zero = try self.constInt(0);
+                    try self.emit(.{ .op = .eq, .a = result, .b = dst, .c = zero });
+                    return result;
+                }
                 return dst;
             },
             .@"try" => |inner| {
@@ -1706,7 +1771,7 @@ const Lowerer = struct {
                         try self.emit(.{ .op = if (extended) .test_script_io else .test_script, .a = dst, .b = try self.list(if (extended) &operands else operands[0..7]), .c = kind, .span = spans });
                     },
                     .test_temp => try self.testTemp(inner, dst, spans),
-                    .none, .str_replace, .regex_matches, .str_byte_len, .str_count_lines, .str_lines, .str_byte_at, .str_starts_with, .str_trim, .str_parse_int, .any_require, .bytes_from_text, .map_get, .record_get, .list_len, .path_display, .path_parent, .path_normalize, .path_name, .path_write, .path_write_atomic, .path_mkdir, .path_construct, .module_call, .module_member, .construct, .result_ok, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => unreachable,
+                    .none, .str_replace, .regex_matches, .str_byte_len, .str_count_lines, .str_lines, .str_byte_at, .str_starts_with, .str_trim, .str_parse_int, .any_require, .bytes_from_text, .map_get, .record_get, .list_len, .list_join, .list_is_empty, .path_display, .path_parent, .path_normalize, .path_name, .path_write, .path_write_atomic, .path_mkdir, .path_construct, .module_call, .module_member, .construct, .result_ok, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => unreachable,
                 }
                 return dst;
             },
