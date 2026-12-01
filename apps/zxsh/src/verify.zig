@@ -43,15 +43,86 @@ pub fn verify(gpa: std.mem.Allocator, p: ir.Program) error{OutOfMemory}!Result {
     for (p.types, 0..) |descriptor, i| typed_errors[i] = type_view.descriptorContainsTypedError(descriptor);
     for (p.functions, 0..) |f, fi| {
         const index: u32 = @intCast(fi);
+        if (deferRanges(p.code[f.code.start..f.code.end()])) |at| return fail(index, at, "bad defer control flow");
         if (!ir.isTerminator(p.code[f.code.end() - 1].op)) {
             return fail(index, f.code.len - 1, "control falls off the end of the function");
         }
         for (p.code[f.code.start..f.code.end()], 0..) |inst, ii| {
             if (try checkInst(p, f, inst, typed_errors)) |reason| return fail(index, @intCast(ii), reason);
         }
+        if (try cleanupScopes(gpa, p.code[f.code.start..f.code.end()])) |at| return fail(index, at, "unbalanced cleanup scopes");
         if (try initialization(gpa, p, f)) |at| return fail(index, at, "a slot is read before it is written on some path");
     }
     return .ok;
+}
+
+fn deferRanges(code: []const ir.Inst) ?u32 {
+    for (code, 0..) |registration, i| {
+        if (registration.op != .defer_register) continue;
+        if (i + 2 >= code.len or registration.a != i + 2 or registration.b < registration.a or registration.b >= code.len - 1) return @intCast(i);
+        if (code[registration.b].op != .defer_end or code[i + 1].op != .jump or code[i + 1].a != registration.b + 1) return @intCast(i);
+        for (code, 0..) |inst, j| {
+            const inside = j >= registration.a and j <= registration.b;
+            if (inside and (inst.op == .ret or inst.op == .exit or inst.op == .halt)) return @intCast(j);
+            switch (inst.op) {
+                .jump => if (inside != (inst.a >= registration.a and inst.a <= registration.b)) return @intCast(j),
+                .branch => {
+                    if (inside != (inst.b >= registration.a and inst.b <= registration.b)) return @intCast(j);
+                    if (inside != (inst.c >= registration.a and inst.c <= registration.b)) return @intCast(j);
+                },
+                else => {},
+            }
+        }
+    }
+    for (code, 0..) |inst, i| {
+        if (inst.op != .defer_end) continue;
+        const found = for (code) |reg| {
+            if (reg.op == .defer_register and reg.b == i) break true;
+        } else false;
+        if (!found) return @intCast(i);
+    }
+    return null;
+}
+
+fn cleanupScopes(gpa: std.mem.Allocator, code: []const ir.Inst) error{OutOfMemory}!?u32 {
+    if (code.len == 0) return null;
+    const depths = try gpa.alloc(?usize, code.len);
+    defer gpa.free(depths);
+    @memset(depths, null);
+    depths[0] = 0;
+    var work: std.ArrayList(u32) = .empty;
+    defer work.deinit(gpa);
+    try work.append(gpa, 0);
+    while (work.pop()) |at| {
+        const inst = code[at];
+        var depth = depths[at].?;
+        if (inst.op == .scope_enter) depth += 1;
+        if (inst.op == .scope_leave) {
+            if (depth == 0) return at;
+            depth -= 1;
+        }
+        var targets: [2]u32 = undefined;
+        const count: usize = switch (inst.op) {
+            .jump => blk: { targets[0] = inst.a; break :blk 1; },
+            .branch => blk: { targets[0] = inst.b; targets[1] = inst.c; break :blk 2; },
+            .defer_register => blk: { targets[0] = at + 1; targets[1] = inst.a; break :blk 2; },
+            .ret, .exit, .halt, .assert, .test_stop, .defer_end => 0,
+            else => blk: { targets[0] = at + 1; break :blk 1; },
+        };
+        for (targets[0..count]) |target| {
+            if (target >= code.len) return at;
+            if (depths[target]) |old| {
+                if (old != depth) return at;
+            } else {
+                depths[target] = depth;
+                try work.append(gpa, target);
+            }
+        }
+    }
+    for (code, 0..) |inst, i| if (inst.op == .defer_register) {
+        if (depths[inst.a] != depths[inst.b]) return @intCast(i);
+    };
+    return null;
 }
 
 /// Whether `r` lies within a table of `len` entries, without overflow.
@@ -237,6 +308,8 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
         if (inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "a propagating instruction lacks its pair of spans";
     }
     switch (inst.op) {
+        .scope_enter, .scope_leave, .defer_end => if (inst.span == ir.none or inst.span >= p.spans.len) return "bad cleanup span",
+        .defer_register => if (pure or inst.a >= f.code.len or inst.b >= f.code.len or inst.a > inst.b or p.code[f.code.start + inst.b].op != .defer_end) return "bad defer range",
         .resource_enter => if (pure or !s.is(inst.a, .sqlite_db)) return "bad resource entry",
         .resource_leave => if (pure or inst.span == ir.none or inst.span >= p.spans.len) return "bad resource exit",
         .sqlite_open => {
@@ -487,7 +560,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
         },
         .halt => {
             if (f.kind != .entry) return "halt outside the entry function";
-            if (inst.a != ir.none and (!s.is(inst.a, .int) or inst.span == ir.none)) return "bad halt status";
+            if (inst.a != ir.none and (!(s.is(inst.a, .int) or s.is(inst.a, .uint)) or inst.span == ir.none)) return "bad halt status";
         },
         .list_join => if (!s.is(inst.a, .str) or !s.list(inst.b) or s.item(inst.b) != .str or !s.is(inst.c, .str)) return "bad list_join",
         .list_len => if (!s.is(inst.a, .int) or !s.list(inst.b)) return "bad list_len",
@@ -699,7 +772,8 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
             buffer[0] = inst.b;
             break :blk buffer[0..1];
         },
-        .const_int, .const_float, .const_unsigned, .const_unit, .const_str, .const_bool, .load_global, .jump, .const_null, .cli_value, .cli_present, .cli_selected, .resource_leave => &.{},
+        .const_int, .const_float, .const_unsigned, .const_unit, .const_str, .const_bool, .load_global, .jump, .const_null, .cli_value, .cli_present, .scope_enter, .scope_leave, .defer_register, .defer_end, .resource_leave => &.{},
+        .const_int, .const_float, .const_unsigned, .const_unit, .const_str, .const_bool, .load_global, .jump, .const_null, .cli_value, .cli_present, .cli_selected, .scope_enter, .scope_leave, .defer_register, .defer_end, .resource_leave => &.{},
         .resource_enter => blk: {
             buffer[0] = inst.a;
             break :blk buffer[0..1];
@@ -881,7 +955,12 @@ fn initialization(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function) error{O
                 successors[1] = inst.c;
                 count = 2;
             },
-            .ret, .exit, .halt, .assert, .test_stop => {},
+            .defer_register => {
+                successors[0] = at + 1;
+                successors[1] = inst.a;
+                count = 2;
+            },
+            .ret, .exit, .halt, .assert, .test_stop, .defer_end => {},
             else => {
                 successors[0] = at + 1;
                 count = 1;

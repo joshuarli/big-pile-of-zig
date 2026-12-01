@@ -449,6 +449,7 @@ const Context = struct {
     inferred_poison: bool = false,
     inferred_conflict: bool = false,
     in_default: bool = false,
+    in_defer: bool = false,
     return_reachable: bool = true,
     loops: u32 = 0,
     collect: ?*CollectScope = null,
@@ -809,7 +810,7 @@ const Checker = struct {
             }
             if (module.entry and last and stmt.kind == .expr and stmt.kind.expr.kind != .block and implicit_main == null) {
                 const ty = try self.checkExpr(stmt.kind.expr);
-                if (ty == .int) {
+                if (ty == .int or ty == .uint) {
                     self.facts.exit_value = true;
                     continue;
                 }
@@ -1656,6 +1657,7 @@ const Checker = struct {
                 .@"while" => |w| self.scanAssignments(w.body, calls_proc),
                 .@"for" => |f| self.scanAssignments(f.body, calls_proc),
                 .@"with" => |w| self.scanAssignments(w.body, calls_proc),
+                .deferred => |body| self.scanAssignments(body, calls_proc),
                 .guard => |g| self.scanAssignments(g.otherwise, calls_proc),
                 .result_match => |m| {
                     self.scanAssignments(&.{ .span = m.success.span, .stmts = &.{m.success} }, calls_proc);
@@ -1692,7 +1694,7 @@ const Checker = struct {
                 };
                 return cmd.kind == .run;
             },
-            .func, .@"break", .@"continue", .use, .type_decl => &.{},
+            .deferred, .func, .@"break", .@"continue", .use, .type_decl => &.{},
         };
         for (exprs) |maybe| if (maybe) |e| if (self.callsProc(e)) return true;
         return false;
@@ -2344,6 +2346,7 @@ const Checker = struct {
     }
 
     fn statementValue(self: *Checker, e: *const ast.Expr, ty: Type) error{OutOfMemory}!void {
+        if (self.ctx.in_defer and self.facts.table.desc(ty) == .result) return self.unsupported(e.span, "failure propagation in a defer block");
         if (self.facts.table.desc(ty) == .result and self.facts.table.desc(ty).result == .unit) {
             if (self.facts.table.desc(self.ctx.ret) == .typed_result) return self.unsupported(e.span, "propagating an untyped error into a typed Result");
             if (self.ctx.kind == .pure and self.facts.table.desc(self.ctx.ret) != .result) {
@@ -2523,6 +2526,14 @@ const Checker = struct {
                 try self.facts.bindings.put(self.arena, stmt, binding.ref);
             },
             .command => |cmd| try self.checkCommand(stmt, cmd),
+            .deferred => |block| {
+                if (self.ctx.kind == .pure) return self.unsupported(stmt.span, "defer in a pure function");
+                if (self.narrowings.items.len != 0) try self.unsupported(stmt.span, "defer in a narrowed scope");
+                const saved = self.ctx.in_defer;
+                self.ctx.in_defer = true;
+                defer self.ctx.in_defer = saved;
+                try self.checkBlock(block);
+            },
             .@"if" => |i| {
                 try self.condition(i.cond, "check.if-condition");
                 const before = try self.saveProofState();
@@ -2596,6 +2607,7 @@ const Checker = struct {
                 try self.checkBlock(f.body);
             },
             .@"return" => |value| {
+                if (self.ctx.in_defer) return self.unsupported(stmt.span, "control flow escaping a defer block");
                 if (self.ctx.kind == .entry) {
                     return self.err(
                         "check.return-outside-callable",
@@ -2632,8 +2644,9 @@ const Checker = struct {
                     try self.mismatch(stmt.span, expected, .unit);
                 }
             },
-            .yield => |item| try self.checkYield(stmt.span, item.value, item.splice),
+            .yield => |item| if (self.ctx.in_defer) try self.unsupported(stmt.span, "control flow escaping a defer block") else try self.checkYield(stmt.span, item.value, item.splice),
             .@"fail" => |value| {
+                if (self.ctx.in_defer) return self.unsupported(stmt.span, "failure in a defer block");
                 if (self.ctx.kind == .entry) return self.err("check.return-outside-callable", "`return` is valid only inside a callable body", stmt.span, "`return` is valid only inside a callable body");
                 if (self.facts.table.desc(self.ctx.ret) == .typed_result) return self.unsupported(stmt.span, "`fail` in a typed Result callable");
                 try self.mismatch(value.span, .str, try self.checkExpr(value));
@@ -2673,6 +2686,7 @@ const Checker = struct {
                 try self.assume(a.cond, true);
             },
             .exit => |e| {
+                if (self.ctx.in_defer) return self.unsupported(stmt.span, "control flow escaping a defer block");
                 if (self.ctx.kind == .pure) return self.unsupported(stmt.span, "`exit` in a pure function");
                 try self.mismatch(e.span, .int, try self.checkExpr(e));
             },
@@ -2690,7 +2704,7 @@ const Checker = struct {
                 f.span.join(f.body.span),
                 "declarations are allowed only at the top level of a script or module",
             ),
-            .@"break", .@"continue" => if (self.ctx.loops == 0) try self.unsupported(stmt.span, "`break` or `continue` outside a loop"),
+            .@"break", .@"continue" => if (self.ctx.in_defer) try self.unsupported(stmt.span, "control flow in a defer block") else if (self.ctx.loops == 0) try self.unsupported(stmt.span, "`break` or `continue` outside a loop"),
             .use, .type_decl => try self.err(
                 "check.nested-declaration",
                 "declarations are allowed only at the top level of a script or module",
@@ -2839,6 +2853,7 @@ const Checker = struct {
                 try self.err("check.try-context", message, stmt.span, message);
             }
         }
+        if (cmd.kind == .run and self.ctx.in_defer) return self.unsupported(stmt.span, "a command in a defer block");
         if (cmd.kind == .run) {
             try self.requireEffect(.process, stmt.span, "`run` requires the `process` effect");
             try self.requireEffect(.@"error", stmt.span, "statement failure propagation requires the `error` effect");
@@ -4853,6 +4868,10 @@ const Checker = struct {
     }
 
     fn tryType(self: *Checker, e: *const ast.Expr, inner: *const ast.Expr) error{OutOfMemory}!Type {
+        if (self.ctx.in_defer) {
+            try self.unsupported(e.span, "failure propagation in a defer block");
+            return .poison;
+        }
         const static_module = if (inner.kind == .method and inner.kind.method.receiver.kind == .name)
             self.lookup(inner.kind.method.receiver.kind.name)
         else null;
