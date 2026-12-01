@@ -4,17 +4,20 @@
 
 The zxsh campaign is working Z2 against XSH `3b22d0a44`.
 
-- Seven of the eight unchanged `record-update.xsh` tests pass. Record spreads
-  and disjoint dotted updates preserve aliases and evaluate replacements in
-  source order. The remaining test throws a typed error while replacing a
-  nested field. It requires deferred cleanup and a match on the error payload.
+- All eight unchanged `record-update.xsh` tests pass. If a replacement
+  throws, deferred cleanup runs, the caller can match the typed error, and
+  the original record and its aliases retain their values.
 - All eight unchanged `signature-cli-metadata.xsh` tests pass. The CLI
   supports subcommand dispatch, group and entry help, signature forms and
   numeric minimums. The subcommand script's invocations are covered in the
   paired selection. Its outer test file still needs process capture.
-- Continue BPOZ-153 with typed errors and deferred cleanup. BPOZ-135 now checks forward pure calls in declaration scope. Its next
-  increment covers defaulted parameters and proc inference. BPOZ-147 supports
-  narrowing static module contracts; dynamic module loading remains open.
+- Continue BPOZ-148 with the two remaining `proof-provenance.xsh` tests.
+  One checks proof invalidation across stream and recovery boundaries, and
+  the other captures an error family exported by an imported module.
+- BPOZ-135 checks forward pure calls in declaration scope. Its next
+  increment covers defaulted parameters and proc inference. BPOZ-147 checks
+  static module contracts, including explicit public Result signatures.
+  Dynamic module loading remains open.
   [XSH issue 30](https://github.com/laputa-systems/xsh/issues/30) records
   the pinned verifier failure for an empty list inferred from a sibling.
 

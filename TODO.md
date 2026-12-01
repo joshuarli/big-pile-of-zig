@@ -124,7 +124,7 @@ Next: 156
 
 - **Area:** XSH campaign Z2
 - **Where:** apps/zxsh/src; XSH docs/SPEC.md 4.10, 6.8, 6.10, 8.3-8.5, 8.8
-- **Problem:** Result, ?, ??, error declarations, match and patterns, try and fail are unsupported; error declarations alone are first in 26 refused files.
+- **Problem:** Broad Results and one-variant typed error families support propagation, lazy fallback for broad Results and a two-arm typed match. Deferred cleanup preserves an existing typed error. Multi-variant families, general match patterns, try and retry still block Z2 consumers.
 - **Recommendation:** Implement errors with XSH's propagation boundaries, error identity and precedence. Accept when no file in apps/zxsh/compat/progress/Z2.closing.txt has a frontier label this ticket owns in the docs/roadmap.md gap owners table, and the cleanup-order and error-precedence witnesses pass.
 - **Fix with:** reference-parity
 - **Effort:** L
@@ -151,7 +151,7 @@ Next: 156
 
 - **Area:** XSH campaign Z2
 - **Where:** apps/zxsh/src; XSH docs/SPEC.md 4.11, 8.7, 10.4, 11.8; crates/xsh-registry/src/managed_resource.rs
-- **Problem:** defer, errdefer, with scopes and live resource handles are unsupported, and nothing tracks close state across aliases.
+- **Problem:** Lexical defer blocks and SQLite with scopes run cleanup on scope exit, returns, loop control and language failures. Shared SQLite handles track close state. Conditional errdefer, deferred expressions and additional managed resource types remain open.
 - **Recommendation:** Model managed resources so aliases share identity and close or cursor state, and cleanup runs in XSH's order on every exit. Accept with the ownership tests and the cleanup-order witness through the paired runner.
 - **Fix with:** reference-parity
 - **Effort:** L
@@ -218,15 +218,6 @@ Next: 156
 - **Recommendation:** Keep testing the unchanged consumer as its eight remaining labels are implemented by their Z2 owners. Direct collect blocks landed. Remaining collect inference cases include contextual list types through value branches and a leading untyped empty list splice.
 - **Fix with:** reference-parity
 - **Effort:** M
-
-### BPOZ-153 · P2 · Z2: destructure record items in for loops
-
-- **Area:** XSH campaign Z2
-- **Where:** apps/zxsh/src/ast.zig, parser.zig, check.zig, lower.zig; XSH docs/SPEC.md loop bindings
-- **Problem:** Seven of eight unchanged tests/xsh/record-update.xsh cases match. The remaining case propagates a typed error in the middle of a dotted update, runs a deferred block, matches the error payload and checks that the published record kept its previous value.
-- **Recommendation:** Keep the unchanged consumer open for typed Result matching (BPOZ-110) and lexical defer (BPOZ-113). Paired cases cover ordered spreads, typed replacements, quoted field names, erased Record access and rejected Map update shapes.
-- **Fix with:** reference-parity
-- **Effort:** S
 
 ### BPOZ-15 · P3 · Archive-based consumer route with URL and hash is unverified
 

@@ -273,6 +273,12 @@ const Parser = struct {
             if (std.mem.eql(u8, word, "while")) return self.parseWhile();
             if (std.mem.eql(u8, word, "for")) return self.parseFor();
             if (std.mem.eql(u8, word, "with")) return self.parseWith();
+            if (std.mem.eql(u8, word, "defer")) {
+                self.advance();
+                if (self.tok.tag != .lbrace) return self.unsupported(start, "this defer expression");
+                const block = try self.parseBlock();
+                return self.newStmt(start.join(block.span), .{ .deferred = block });
+            }
             if (std.mem.eql(u8, word, "return")) return self.parseReturn();
             if (std.mem.eql(u8, word, "yield") and self.collect_depth > 0) {
                 self.advance();

@@ -13,6 +13,10 @@ verification, evaluation, values and XSH diagnostics.
 `zxsh [--] SCRIPT [ARG...]` runs a script. `ARG`s become the predeclared
 `args: List[Str]`.
 
+If the CLI's stdout pipe closes, script output is discarded and execution
+continues, including deferred actions. Other output errors remain errors;
+embedded writers retain their own error behavior.
+
 `zxsht test [--keep-temp] [--events-jsonl PATH] [--timeout DURATION] FILE...` runs the
 native tests the files declare, each in a fresh evaluator after its file's
 top level, and reports each `FILE::name` as passed, failed or skipped, with
@@ -218,7 +222,13 @@ and 8,192 items) and nothing is live at the end.
   needs `process` and `error`, `?` needs `error`, `env.int` needs `env`,
   `io` implies the host effects, and a clause bounds the body and its
   callees.
-- The final top-level `Int` value is the exit status.
+- A lexical `defer { ... }` runs when its enclosing scope exits. Actions run
+  in reverse registration order and read the current bindings. Pending actions run
+  across loop control, returns, script exit and language failures. A failed
+  action reports a secondary diagnostic when a typed error is already
+  propagating. Propagating a Result directly inside the deferred block is
+  currently unsupported.
+- The final top-level `Int` or `UInt` value supplies the exit status.
 - Constants: `const` initializers over `Int`, `Bool` and `Str` literals,
   other constants, unary and binary operators. They are prepared while
   checking, so an invalid one (`const bad = 1 / 0`) rejects the script
