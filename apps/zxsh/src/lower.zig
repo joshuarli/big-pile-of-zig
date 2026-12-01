@@ -124,6 +124,9 @@ const Lowerer = struct {
     loops: std.ArrayList(Loop) = .empty,
     cleanup_depth: u32 = 0,
     collect_slot: ?u32 = null,
+    recovery: ?*Recovery = null,
+
+    const Recovery = struct { result: u32, exits: std.ArrayList(u32) = .empty };
 
     fn begin(self: *Lowerer, locals: []const check.Type) Error!void {
         self.body = .empty;
@@ -1199,7 +1202,7 @@ const Lowerer = struct {
             .right = right,
             .message = message_slot,
         });
-        try self.emit(.{ .op = .assert, .b = info, .span = try self.span(cond_expr.span) });
+        try self.emitAssertion(info, cond_expr.span);
         self.body.items[branch].b = self.here();
     }
 
@@ -1214,7 +1217,16 @@ const Lowerer = struct {
         const message_slot = if (message) |m| try self.expr(m) else ir.none;
         const info: u32 = @intCast(self.assertions.items.len);
         try self.assertions.append(self.arena, .{ .text = try self.string(self.source.slice(cond.span)), .left = ir.none, .right = ir.none, .message = message_slot, .detail = first, .second = second, .skipped = skipped });
-        try self.emit(.{ .op = .assert, .b = info, .span = try self.span(cond.span) });
+        try self.emitAssertion(info, cond.span);
+    }
+
+    fn emitAssertion(self: *Lowerer, info: u32, at: Span) Error!void {
+        if (self.recovery) |recovery| {
+            try self.emit(.{ .op = .assert_capture, .a = recovery.result, .b = info, .span = try self.span(at) });
+            try self.emit(.{ .op = .scope_leave, .span = try self.span(at) });
+            try recovery.exits.append(self.arena, self.here());
+            try self.emit(.{ .op = .jump });
+        } else try self.emit(.{ .op = .assert, .b = info, .span = try self.span(at) });
     }
 
     fn logicalAssertion(self: *Lowerer, cond: *const ast.Expr, message: ?*const ast.Expr) Error!void {
@@ -1872,6 +1884,25 @@ const Lowerer = struct {
                 return dst;
             },
             .block => |b| return self.blockValue(b),
+            .recovery => |b| {
+                const result = try self.temp(self.typeOf(e));
+                var recovery: Recovery = .{ .result = result };
+                const outer = self.recovery;
+                self.recovery = &recovery;
+                defer self.recovery = outer;
+                var value = try self.blockValue(b);
+                const result_type = self.facts.table.desc(self.typeOf(e));
+                if (result_type == .result and result_type.result == .uint and value != ir.none and self.slots.items[value] == .int) {
+                    const converted = try self.temp(.uint);
+                    const message = try self.string("expected Result[UInt], found Result");
+                    try self.emit(.{ .op = .require_uint, .a = converted, .b = value, .c = message + 2, .span = try self.span(e.span) });
+                    value = converted;
+                }
+                try self.emit(.{ .op = .result_ok, .a = result, .b = value });
+                const end = self.here();
+                for (recovery.exits.items) |exit| self.patchTarget(exit, end);
+                return result;
+            },
             .collect => |body| {
                 const slot = try self.temp(self.typeOf(e));
                 try self.emit(.{ .op = .list_new, .a = slot, .b = try self.list(&.{}) });

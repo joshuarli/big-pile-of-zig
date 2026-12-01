@@ -170,6 +170,7 @@ pub const Expr = struct {
         result_match: struct { value: *Expr, module: ?[]const u8, family: []const u8, variant: []const u8, fields: []const BindingField, failure: *Expr, otherwise: *Expr },
         block: *Block,
         collect: *Block,
+        recovery: *Block,
         paren: *Expr,
         list: []const *Expr,
         spread: *Expr,

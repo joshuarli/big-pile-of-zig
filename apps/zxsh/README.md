@@ -207,6 +207,10 @@ and 8,192 items) and nothing is live at the end.
   and `??` supplies a fallback for a failed Result.
   `error.fail(message)` constructs a failed `Result[Unit]` that can be stored,
   returned, or propagated.
+  A `try` block can capture an assertion failure as a Result, with a scalar
+  or Unit success value. This subset accepts local bindings, assertions and
+  expressions; proc calls, nested recovery and Result propagation inside the
+  block are not supported. Fatal runtime errors still escape the block.
   A single-variant error family can carry named scalar fields. A function
   returning `Result[T, Family]` can construct either case, propagate a
   failure of that family with `?`, and return the success value. A two-arm

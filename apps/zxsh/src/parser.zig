@@ -312,7 +312,7 @@ const Parser = struct {
             }
             if (std.mem.eql(u8, word, "repeat")) return self.parseRepeat();
             if (std.mem.eql(u8, word, "error") and self.nextIsIdent()) return self.parseBounded(.error_decl);
-            if (eqlAny(word, &unsupported_heads)) {
+            if (eqlAny(word, &unsupported_heads) and !std.mem.eql(u8, word, "try")) {
                 const what = try self.diags.fmt("`{s}`", .{word});
                 return self.unsupported(start, what);
             }
@@ -2156,6 +2156,14 @@ const Parser = struct {
                 }
                 if (std.mem.eql(u8, word, "if")) return self.parseIfExpr();
                 if (std.mem.eql(u8, word, "match")) return self.parseBoundedResultValue();
+                if (std.mem.eql(u8, word, "try")) {
+                    var probe = self.lex;
+                    if (probe.next().tag == .lbrace) {
+                        self.advance();
+                        const block = try self.parseBlock();
+                        return self.newExpr(t.span.join(block.span), .{ .recovery = block });
+                    }
+                }
                 if (std.mem.eql(u8, word, "collect")) {
                     var probe = self.lex;
                     if (probe.next().tag == .lbrace) {
