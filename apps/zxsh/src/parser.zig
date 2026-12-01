@@ -589,6 +589,7 @@ const Parser = struct {
             }
             var default: ?*ast.Expr = null;
             if (self.tok.tag == .eq) {
+                if (rest) return self.fail("parse.rest-default", "rest parameters cannot have default values", self.tok.span, "rest parameters cannot have default values");
                 self.advance();
                 self.parsing_cli_default = std.mem.eql(u8, word, "cli");
                 defer self.parsing_cli_default = false;
