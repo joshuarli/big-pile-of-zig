@@ -214,15 +214,17 @@ and 8,192 items) and nothing is live at the end.
   and `??` supplies a fallback for a failed Result.
   `error.fail(message)` constructs a failed `Result[Unit]` that can be stored,
   returned, or propagated.
-  A single-variant error family can carry named scalar fields. A function
+  An error family can carry variants with named scalar fields. A function
   returning `Result[T, Family]` can construct either case, propagate a
-  failure of that family with `?`, and return the success value. A two-arm
-  statement match can read the success value or the named error fields.
-  This subset requires a non-Unit success type and preserves the error family
-  through each call.
+  failure of that family with `?`, and return the success value. Result match
+  expressions can inspect a named variant and bind its fields; unmatched
+  variants take the `else` arm. `if let Ok(name) = result` binds the success
+  value only inside its branch. This subset requires a non-Unit success type
+  and preserves the error family through each call.
   `env.int` and `list.get` still require postfix `?`. Pure functions can
-  infer Result return types. Inferred non-Unit proc Result returns, Result
-  conditions and multi-variant error families are unsupported. A failed command or assertion
+  infer Result return types. Private procs with inferred parameters can infer
+  Result returns; inferred failure declarations and Result conditions remain
+  unsupported. A failed command or assertion
   that leaves a call whose result is used is reported with XSH's
   `runtime.error` header.
 - Effect clauses on `proc`, with inference over the call graph: `run`
