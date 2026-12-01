@@ -4697,9 +4697,8 @@ const Checker = struct {
         if (self.facts.table.desc(receiver) == .map and std.mem.eql(u8, m.name, "get") and m.args.len == 1 and m.named.len == 0) {
             const map = self.facts.table.desc(receiver).map;
             try self.mismatch(m.args[0].span, map.key, try self.checkExpr(m.args[0]));
-            if (!propagated) return self.resultValue(e);
             self.facts.builtins[e.id] = .map_get;
-            return map.value;
+            return self.facts.table.result(self.arena, map.value);
         }
         if (receiver == .any and std.mem.eql(u8, m.name, "require") and m.args.len == 1 and m.args[0].kind == .name and m.named.len == 0) {
             if (!propagated) return self.resultValue(e);
@@ -5208,6 +5207,20 @@ const Checker = struct {
             return .poison;
         }
         if (self.facts.table.desc(self.ctx.ret) == .typed_result) {
+            const method = inner.kind.method;
+            if (std.mem.eql(u8, method.name, "get") and method.args.len == 1 and method.named.len == 0) {
+                const receiver = try self.checkOperand(method.receiver);
+                if (self.facts.table.desc(receiver) == .map) {
+                    const ty = try self.methodType(inner, method, true);
+                    self.facts.types[inner.id] = ty;
+                    if (self.facts.builtins[inner.id] == .map_get) {
+                        const failure = self.facts.table.desc(self.ctx.ret).typed_result.failure;
+                        const label = try self.diags.fmt("cannot propagate Error from function returning {s}", .{try self.typeName(failure)});
+                        try self.err("check.try-error", "incompatible propagated error", e.span, label);
+                        return .poison;
+                    }
+                }
+            }
             try self.unsupported(e.span, "propagating this method error into a typed Result");
             return .poison;
         }

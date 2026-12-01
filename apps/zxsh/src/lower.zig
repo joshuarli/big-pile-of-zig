@@ -1699,6 +1699,12 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .record_get, .a = dst, .b = saved, .c = key });
                     return dst;
                 }
+                if (self.facts.builtins[e.id] == .map_get) {
+                    const key = try self.expr(m.args[0]);
+                    const dst = try self.temp(self.typeOf(e));
+                    try self.emit(.{ .op = .map_get, .a = dst, .b = receiver, .c = key, .span = try self.spanPair(e.span, e.span) });
+                    return dst;
+                }
                 if (self.facts.builtins[e.id] == .list_join) {
                     const snapshot = try self.temp(self.slots.items[receiver]);
                     try self.copyInto(snapshot, receiver);
@@ -1797,6 +1803,20 @@ const Lowerer = struct {
                 return dst;
             },
             .@"try" => |inner| {
+                if (inner.kind == .method and self.facts.builtins[inner.id] == .map_get) {
+                    const receiver = try self.expr(inner.kind.method.receiver);
+                    const key = try self.expr(inner.kind.method.args[0]);
+                    const result = try self.temp(self.typeOf(inner));
+                    try self.emit(.{ .op = .map_get, .a = result, .b = receiver, .c = key, .span = try self.spanPair(inner.span, e.span) });
+                    const item = self.typeOf(e);
+                    if (item == .unit) {
+                        try self.emit(.{ .op = .result_propagate, .a = result, .span = try self.spanPair(inner.span, e.span) });
+                        return ir.none;
+                    }
+                    const dst = try self.temp(item);
+                    try self.emit(.{ .op = .result_unwrap, .a = dst, .b = result, .span = try self.spanPair(inner.span, e.span) });
+                    return dst;
+                }
                 if (inner.kind == .method and switch (self.facts.builtins[inner.id]) { .error_fail, .record_get, .sqlite_open, .sqlite_memory, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => true, else => false }) {
                     const value = try self.expr(inner);
                     const origin = try self.spanPair(inner.span, e.span);
@@ -1813,13 +1833,6 @@ const Lowerer = struct {
                     const source = try self.expr(inner.kind.method.receiver);
                     const dst = try self.temp(self.typeOf(e));
                     try self.emit(.{ .op = .any_require, .a = dst, .b = source, .span = try self.spanPair(inner.span, e.span) });
-                    return dst;
-                }
-                if (inner.kind == .method and self.facts.builtins[inner.id] == .map_get) {
-                    const receiver = try self.expr(inner.kind.method.receiver);
-                    const key = try self.expr(inner.kind.method.args[0]);
-                    const dst = try self.temp(self.typeOf(e));
-                    try self.emit(.{ .op = .map_get, .a = dst, .b = receiver, .c = key, .span = try self.spanPair(inner.span, e.span) });
                     return dst;
                 }
                 if (inner.kind == .method and self.facts.builtins[inner.id] == .str_parse_int) {
