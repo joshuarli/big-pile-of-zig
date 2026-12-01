@@ -155,6 +155,7 @@ pub const Builtin = enum {
     path_mkdir,
     path_construct,
     env_int,
+    fs_cwd,
     sqlite_memory,
     sqlite_open,
     sqlite_close,
@@ -204,7 +205,7 @@ pub const EffectSet = std.EnumSet(ast.Effect);
 /// Where a proc's body requires effects: an operation that needs one, or a
 /// call to a proc whose effects it inherits.
 pub const EffectSite = union(enum) {
-    direct: struct { effect: ast.Effect, span: Span, message: []const u8, reported: bool = false },
+    direct: struct { effect: ast.Effect, span: Span, message: []const u8, reported: bool = false, needs_result: bool = false },
     call: struct { callee: u32, span: Span },
 };
 
@@ -1045,7 +1046,10 @@ const Checker = struct {
         for (self.facts.funcs) |info| {
             const declared = info.declared orelse continue;
             for (info.sites.items) |site| switch (site) {
-                .direct => |d| if (!d.reported and !allows(declared, d.effect)) try self.err("check.effect-violation", d.message, d.span, d.message),
+                .direct => |d| if (!d.reported and !allows(declared, d.effect)) {
+                    try self.err("check.effect-violation", d.message, d.span, d.message);
+                    if (d.needs_result) try self.err("check.try-context", "`?` requires a Result-returning context", d.span, "`?` requires a Result-returning context");
+                },
                 .call => |call| {
                     const callee = self.facts.funcs[call.callee];
                     var required = (callee.declared orelse callee.effects).iterator();
@@ -1063,10 +1067,23 @@ const Checker = struct {
     /// `message` if its declared clause does not allow it. Top-level code
     /// is unrestricted; pure functions are checked by their own rules.
     fn requireEffect(self: *Checker, effect: ast.Effect, span: Span, message: []const u8) error{OutOfMemory}!void {
+        try self.recordEffect(.{ .effect = effect, .span = span, .message = message });
+    }
+
+    fn recordEffect(self: *Checker, site: @FieldType(EffectSite, "direct")) error{OutOfMemory}!void {
         if (self.ctx.kind != .proc) return;
         const info = &self.facts.funcs[self.ctx.func.?];
-        info.effects.insert(effect);
-        try info.sites.append(self.arena, .{ .direct = .{ .effect = effect, .span = span, .message = message } });
+        info.effects.insert(site.effect);
+        try info.sites.append(self.arena, .{ .direct = site });
+    }
+
+    fn requirePropagation(self: *Checker, span: Span) error{OutOfMemory}!void {
+        const inferred_proc_result = self.ctx.kind == .proc and self.facts.funcs[self.ctx.func.?].decl.ret == null;
+        const needs_result = self.facts.table.desc(self.ctx.ret) != .result and !inferred_proc_result;
+        if (self.ctx.kind == .pure and needs_result) {
+            try self.err("check.try-context", "`?` requires a Result-returning context", span, "`?` requires a Result-returning context");
+        }
+        try self.recordEffect(.{ .effect = .@"error", .span = span, .message = "`?` requires the `error` effect", .needs_result = needs_result });
     }
 
     fn requireAssertionEffect(self: *Checker, span: Span) error{OutOfMemory}!void {
@@ -1965,7 +1982,7 @@ const Checker = struct {
     }
 
     fn testContext(self: *Checker) error{OutOfMemory}!Type {
-        return (try self.facts.table.record(self.arena, &.{ .{ .name = "file", .ty = .path }, .{ .name = "name", .ty = .str }, .{ .name = "temp_root", .ty = .path } })).?;
+        return (try self.facts.table.record(self.arena, &.{ .{ .name = "file", .ty = .path }, .{ .name = "name", .ty = .str }, .{ .name = "temp_root", .ty = .path }, .{ .name = "xsh_bin", .ty = .path } })).?;
     }
 
     fn resolveBaseType(self: *Checker, t: *const ast.TypeExpr) error{OutOfMemory}!Type {
@@ -4184,7 +4201,29 @@ const Checker = struct {
                 self.facts.builtins[e.id] = .list_get;
                 return self.itemOf(receiver);
             }
-            if (receiver == .path and (std.mem.eql(u8, m.name, "write") or std.mem.eql(u8, m.name, "write_atomic")) and (m.args.len == 0 or (m.args.len == 1 and m.args[0].span.start < m.named[0].span.start))) {
+            if (receiver == .path and (std.mem.eql(u8, m.name, "write") or std.mem.eql(u8, m.name, "write_atomic")) and (m.args.len == 0 or m.named.len != 0)) {
+                const has_mode = std.mem.eql(u8, m.name, "write") and
+                    ((m.args.len == 1 and std.mem.eql(u8, m.named[0].name, "mode") and m.args[0].span.start < m.named[0].span.start) or
+                    (m.args.len == 0 and m.named.len == 2 and
+                    ((std.mem.eql(u8, m.named[0].name, "data") and std.mem.eql(u8, m.named[1].name, "mode")) or
+                    (std.mem.eql(u8, m.named[0].name, "mode") and std.mem.eql(u8, m.named[1].name, "data")))));
+                if (has_mode) {
+                    const data_expr = if (m.args.len == 1) m.args[0] else if (std.mem.eql(u8, m.named[0].name, "data")) m.named[0].value else m.named[1].value;
+                    const mode_expr = if (m.args.len == 1) m.named[0].value else if (std.mem.eql(u8, m.named[0].name, "mode")) m.named[0].value else m.named[1].value;
+                    const data_type, const mode_type = if (data_expr.span.start < mode_expr.span.start)
+                        .{ try self.checkExpr(data_expr), try self.checkExpr(mode_expr) }
+                    else
+                        .{ try self.checkExpr(mode_expr), try self.checkExpr(data_expr) };
+                    const data = if (data_expr.span.start < mode_expr.span.start) data_type else mode_type;
+                    const mode = if (data_expr.span.start < mode_expr.span.start) mode_type else data_type;
+                    if (data != .str and data != .bytes and data != .poison) try self.mismatch(data_expr.span, .str, data);
+                    if (mode != .int and mode != .poison) try self.mismatch(mode_expr.span, .int, mode);
+                    if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
+                    try self.requireEffect(.fs, e.span, "path operation requires the `fs` effect");
+                    try self.requireEffect(.@"error", e.span, "path operation requires the `error` effect");
+                    self.facts.builtins[e.id] = .path_write;
+                    return .unit;
+                }
                 if (m.named.len > 1 or m.args.len != 0) {
                     for (m.args) |positional| _ = try self.checkExpr(positional);
                     for (m.named) |named| _ = try self.checkExpr(named.value);
@@ -4350,7 +4389,7 @@ const Checker = struct {
             self.facts.builtins[e.id] = .path_exists;
             return .bool;
         }
-        if (receiver == .path and m.args.len == 1 and (std.mem.eql(u8, m.name, "write") or std.mem.eql(u8, m.name, "write_atomic"))) {
+        if (receiver == .path and m.args.len == 1 and m.named.len == 0 and (std.mem.eql(u8, m.name, "write") or std.mem.eql(u8, m.name, "write_atomic"))) {
             const data = try self.checkExpr(m.args[0]);
             if (data != .str and data != .bytes and data != .poison) try self.mismatch(m.args[0].span, .str, data);
             if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
@@ -4445,6 +4484,26 @@ const Checker = struct {
 
     fn moduleCall(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool) error{OutOfMemory}!Type {
         const module = m.receiver.kind.name;
+        if (std.mem.eql(u8, module, "fs") and std.mem.eql(u8, m.name, "cwd")) {
+            if (m.args.len != 0 or m.named.len != 0) {
+                for (m.args) |arg| _ = try self.checkExpr(arg);
+                for (m.named) |arg| _ = try self.checkExpr(arg.value);
+                const named_first = m.named.len != 0 and (m.args.len == 0 or m.named[0].span.start < m.args[0].span.start);
+                const message = if (named_first) try self.diags.fmt("unknown named parameter `{s}`", .{m.named[0].name}) else "too many positional arguments";
+                try self.err("check.arity", message, if (named_first) m.named[0].span else m.args[0].span, message);
+                return .poison;
+            }
+            if (self.ctx.kind == .pure) try self.diags.add(.{
+                .phase = phase_purity,
+                .code = "check.pure-effect",
+                .message = "effectful module API is not allowed in pure functions",
+                .span = e.span,
+                .label = "effectful module API is not allowed in pure functions",
+            });
+            try self.requireEffect(.fs, e.span, "`fs.cwd` requires the `fs` effect");
+            self.facts.builtins[e.id] = .fs_cwd;
+            return self.facts.table.result(self.arena, .path);
+        }
         if (std.mem.eql(u8, module, "bytes") and std.mem.eql(u8, m.name, "from_text") and m.args.len == 1 and m.named.len == 0 and !propagated) {
             try self.checkArgAs(m.args[0], .str);
             self.facts.builtins[e.id] = .bytes_from_text;
@@ -4699,8 +4758,7 @@ const Checker = struct {
         if (inner.kind == .call or (static_module != null and static_module.?.ref == .module)) {
             const ty = try self.checkExpr(inner);
             if (self.facts.table.desc(ty) == .result) {
-                if (self.ctx.kind == .pure and self.facts.table.desc(self.ctx.ret) != .result) try self.err("check.try-context", "`?` requires a Result-returning context", e.span, "`?` requires a Result-returning context");
-                try self.requireEffect(.@"error", e.span, "`?` requires the `error` effect");
+                try self.requirePropagation(e.span);
                 return self.facts.table.desc(ty).result;
             }
             try self.unsupported(e.span, "`?` on this expression");
@@ -4713,10 +4771,7 @@ const Checker = struct {
         }
         const ty = try self.methodType(inner, inner.kind.method, true);
         self.facts.types[inner.id] = ty;
-        if (self.ctx.kind == .pure) {
-            try self.err("check.try-context", "`?` requires a Result-returning context", e.span, "`?` requires a Result-returning context");
-        }
-        try self.requireEffect(.@"error", e.span, "`?` requires the `error` effect");
+        try self.requirePropagation(e.span);
         if (self.facts.table.desc(ty) == .result) return self.facts.table.desc(ty).result;
         return ty;
     }

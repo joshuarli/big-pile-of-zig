@@ -92,8 +92,11 @@ and 8,192 items) and nothing is live at the end.
 - Strings: `"""..."""`, `r"..."` and `r"""..."""`, with block layout.
 - Paths: `p"..."`, interpolated `fp"..."`, `Path(text)`, bytewise equality
   and display, `.name()`, `.parent()`, `.normalize()`, `.exists()?`,
-  `.read_text()?`, `.write()`, `.write_atomic()` and `.mkdir()`. Native test
-  contexts expose `file` and `temp_root` as paths.
+  `.read_text()?`, `.write()`, `.write(data, mode:)`, `.write_atomic()` and
+  `.mkdir()`. `Path.write` accepts permission bits from `0` through `0o7777`;
+  it applies the exact mode before truncating an existing file. A mode outside
+  that range fails without changing the file. Native test contexts expose
+  `file` and `temp_root` as paths.
 - SQLite: `sqlite.open(path)` and `sqlite.memory()` return shared database
   handles. `with name = handle { ... }` closes the handle on scope exit,
   including early return and failure; aliases observe the same close state.
