@@ -226,7 +226,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
     if (inst.span != ir.none and inst.span >= p.spans.len) return "span index out of bounds";
     const needs_span = switch (inst.op) {
         .test_temp, .test_script_io => true,
-        .require_uint_record, .range_bounds, .record_read => true,
+        .require_uint_record, .range_bounds, .record_read, .assert_capture => true,
         .add, .sub, .mul, .div, .rem, .neg, .inc, .call, .run, .assert, .require_uint, .require_uint_schema, .require_uint_list, .exit, .list_get, .load_global, .main_arity, .main_cast_str, .main_list_str, .list_get_try, .env_int, .list_index, .list_place_get, .list_set, .unwrap, .test_script, .path_interpolate, .path_read_text, .path_exists, .path_write, .path_mkdir => true,
         else => false,
     };
@@ -465,9 +465,13 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             if (args.len == 0) return "run has no argv";
             for (args) |arg| if (!s.is(arg, .str)) return "run argument is not Str";
         },
-        .assert => {
-            if (s.table().desc(f.ret) == .typed_result) return "an assertion cannot propagate into a typed return";
-            if (pure and s.table().desc(f.ret) != .result) return "a pure function asserts without a Result";
+        .assert, .assert_capture => {
+            if (inst.op == .assert and s.table().desc(f.ret) == .typed_result) return "an assertion cannot propagate into a typed return";
+            if (inst.op == .assert and pure and s.table().desc(f.ret) != .result) return "a pure function asserts without a Result";
+            if (inst.op == .assert_capture) {
+                const result = s.typeOf(inst.a) orelse return "bad assertion result";
+                if (s.table().desc(result) != .result) return "bad assertion result";
+            }
             if (inst.b >= p.assertions.len) return "bad assert";
             const a = p.assertions[inst.b];
             if ((a.left == ir.none) != (a.right == ir.none)) return "assertion has one comparison operand";
@@ -802,7 +806,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
         .typed_error_new => operands(p, inst.b).?,
         .print => operands(p, inst.b).?,
         .run => operands(p, inst.a).?,
-        .assert => blk: {
+        .assert, .assert_capture => blk: {
             const a = p.assertions[inst.b];
             var n: usize = 0;
             if (a.left != ir.none) {
@@ -826,7 +830,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
 
 fn writes(inst: ir.Inst) ?u32 {
     return switch (inst.op) {
-        .record_read => inst.a,
+        .record_read, .assert_capture => inst.a,
         .test_temp, .test_script_io, .typed_error_new, .result_error, .result_error_value, .error_field => inst.a,
         .require_uint_record, .list_set, .field_set, .list_place_get => inst.a,
         .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .result_ok, .result_fail, .result_unwrap, .result_value, .const_int, .const_float, .const_unsigned, .const_unit, .any_require, .bytes_from_text, .str_parse_int, .require_uint, .require_uint_schema, .require_uint_list, .const_str, .regex_matches, .str_replace, .str_byte_len, .str_count_lines, .str_lines, .str_byte_at, .str_starts_with, .str_trim, .const_bool, .copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .eq, .ne, .lt, .le, .gt, .ge, .display, .path_interpolate, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .list_len, .list_get, .inc, .list_get_try, .list_new, .map_new, .map_get, .list_tail, .main_cast_str, .main_list_str, .cli_value, .cli_present, .cli_selected, .list_join, .list_concat, .env_int, .list_index, .const_null, .is_null, .is_result_fail, .unwrap, .record_new, .record_get, .field_get, .is_type, .contains, .test_script => inst.a,

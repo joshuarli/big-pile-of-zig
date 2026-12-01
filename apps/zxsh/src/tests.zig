@@ -1275,6 +1275,45 @@ fn runTypedErrorUnderAllocator(gpa: std.mem.Allocator, p: zxsh.Prepared) !void {
     try testing.expectEqualStrings("bad=7\n", out.written());
 }
 
+fn runRecoveryUnderAllocator(gpa: std.mem.Allocator, p: zxsh.Prepared) !void {
+    var arena_state: std.heap.ArenaAllocator = .init(gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var env: std.process.Environ.Map = .init(arena);
+    var out: std.Io.Writer.Allocating = .init(testing.allocator);
+    defer out.deinit();
+    var err: std.Io.Writer.Allocating = .init(testing.allocator);
+    defer err.deinit();
+    const status = try zxsh.eval.run(arena, .{
+        .gpa = gpa,
+        .io = testing.io,
+        .out = &out.writer,
+        .err = &err.writer,
+        .executable = "zxsh",
+        .args = &.{},
+        .env = &env,
+        .source = p.program.source,
+    }, p.program.ir);
+    try testing.expectEqual(@as(u8, 0), status);
+    try testing.expectEqualStrings("7\n", out.written());
+}
+
+test "caught assertions release their payloads under allocation failure" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source =
+        \\proc value() -> Result[Int] {
+        \\  let result: Result[Int] = try { assert false, f"bad {2}"; 1 }
+        \\  return result
+        \\}
+        \\print ${value() ?? 7}
+        \\
+    ;
+    const p = try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run);
+    try testing.expect(p == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runRecoveryUnderAllocator, .{p});
+}
+
 test "typed error payload ownership survives allocation failures" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

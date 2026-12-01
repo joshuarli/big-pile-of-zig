@@ -169,6 +169,7 @@ pub const Expr = struct {
         if_expr: struct { cond: *Expr, then: *Block, otherwise: *Block },
         block: *Block,
         collect: *Block,
+        recovery: *Block,
         paren: *Expr,
         list: []const *Expr,
         spread: *Expr,
