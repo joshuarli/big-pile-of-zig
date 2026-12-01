@@ -14,8 +14,9 @@ The zxsh campaign is working Z2 against XSH `3b22d0a44`.
 - Continue BPOZ-148 with the two remaining `proof-provenance.xsh` tests.
   One checks proof invalidation across stream and recovery boundaries, and
   the other captures an error family exported by an imported module.
-- BPOZ-135 checks forward pure calls in declaration scope. Its next
-  increment covers defaulted parameters and proc inference. BPOZ-147 checks
+- BPOZ-135 checks forward pure calls in declaration scope and infers private
+  pure parameter types from concrete defaults. Five unchanged
+  `default-parameters.xsh` tests pass. Proc inference is next. BPOZ-147 checks
   static module contracts, including explicit public Result signatures.
   Dynamic module loading remains open.
   [XSH issue 30](https://github.com/laputa-systems/xsh/issues/30) records

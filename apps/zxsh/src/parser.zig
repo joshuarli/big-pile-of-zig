@@ -578,7 +578,6 @@ const Parser = struct {
                 default = try self.parseExpr();
             }
             if (ty == null and std.mem.eql(u8, self.text(name_span), "main") and (!std.mem.eql(u8, word, "cli") or default == null)) return self.unsupported(pspan, "an untyped entry parameter");
-            if (ty == null and default != null and std.mem.eql(u8, word, "pure")) return self.unsupported(pspan, "an inferred parameter with a default");
             if (ty == null and rest and std.mem.eql(u8, word, "pure")) return self.unsupported(pspan, "an inferred rest parameter");
             if (ty == null and !std.mem.eql(u8, word, "pure")) {
                 const value = default orelse return self.unsupported(pspan, "a parameter without a type");
@@ -726,7 +725,18 @@ const Parser = struct {
         self.advance();
         const name_span = self.tok.span;
         self.advance();
-        if (self.tok.tag == .lbracket) return self.unsupported(self.tok.span, "generic types");
+        var parameters: std.ArrayList([]const u8) = .empty;
+        if (self.tok.tag == .lbracket) {
+            self.advance();
+            while (self.tok.tag != .rbracket) {
+                const parameter = try self.expect(.ident, "type parameter");
+                try parameters.append(self.arena, self.text(parameter.span));
+                if (self.tok.tag != .comma) break;
+                self.advance();
+            }
+            _ = try self.expect(.rbracket, "`]`");
+            if (parameters.items.len == 0) return self.unsupported(name_span, "empty generic type parameters");
+        }
         _ = try self.expect(.eq, "`=`");
         const value = if (self.isIdent("module") or self.isIdent("exact")) try self.parseModuleContract() else if (self.tok.tag == .lbrace) try self.parseSchema() else try self.parseType();
         if (self.tok.tag == .pipe and value.module == null and value.args.len == 0 and !value.optional) {
@@ -740,7 +750,7 @@ const Parser = struct {
             return self.fail("parse.enum-migration", "tagged unions use `enum Name { A, B }`; replace this `type` declaration", start.join(end), "use an explicit enum declaration");
         }
         if (self.tok.tag == .ident) return self.unsupported(self.tok.span, "validated types");
-        return self.newStmt(start.join(value.span), .{ .type_decl = .{ .name = self.text(name_span), .name_span = name_span, .value = value } });
+        return self.newStmt(start.join(value.span), .{ .type_decl = .{ .name = self.text(name_span), .name_span = name_span, .value = value, .parameters = try parameters.toOwnedSlice(self.arena) } });
     }
 
     fn parseErrorDecl(self: *Parser) Error!*ast.Stmt {

@@ -52,6 +52,28 @@ const sample =
     \\
 ;
 
+test "parametric records reject invalid declarations and applications" {
+    const cases = [_][]const u8{
+        "type Box[T, T] = {value: T}\n",
+        "type Box[Int] = {value: Int}\n",
+        "type Box[T] = {value: Missing}\n",
+        "type Box[T] = {value: Box[List[T]]}\n",
+        "type Box[T] = {value: T, value: T}\n",
+        "type Box[T] = {value: T}\ntype Bad = Box\n",
+        "type Box[T] = {value: T}\ntype Bad = Box[Int, Str]\n",
+        "type Box[T] = {value: T = 1}\n",
+        "type Marker[T] = {name: Str}\nlet value = Marker(name: \"unsolved\")\n",
+    };
+    for (cases) |source| {
+        var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer arena_state.deinit();
+        switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
+            .program => return error.TestUnexpectedResult,
+            .rejected => |result| try testing.expect(result.diagnostics.len != 0),
+        }
+    }
+}
+
 fn prepared(arena: std.mem.Allocator, text: []const u8) !ir.Program {
     return switch (try zxsh.prepare(arena, "t.xsh", text, .run)) {
         .program => |p| p.ir,
@@ -2570,14 +2592,50 @@ test "indexing an inferred type is named as unsupported" {
 }
 
 
-test "an inferred parameter with a default is named as unsupported" {
+test "a concrete default fixes an inferred parameter type" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "pure f(value = 1) { value }\n", .run)) {
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "pure f(value = 1) -> Int { value }\nlet _ = f(\"wrong\")\n", .run)) {
         .program => return error.TestUnexpectedResult,
         .rejected => |r| {
-            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
-            try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, "an inferred parameter with a default") != null);
+            try testing.expectEqualStrings("check.type-mismatch", r.diagnostics[0].code);
+            try testing.expectEqualStrings("expected Int, found Str", r.diagnostics[0].label);
+        },
+    }
+}
+
+test "deeply nested omitted defaults refuse instead of exhausting the stack" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var source: std.Io.Writer.Allocating = .init(arena);
+    try source.writer.writeAll("pure step_0() -> Int { 1 }\n");
+    for (1..100) |i| try source.writer.print("pure step_{d}(value = step_{d}()) -> Int {{ value }}\n", .{ i, i - 1 });
+    try source.writer.writeAll("let _ = step_99()\n");
+    switch (try zxsh.prepare(arena, "t.xsh", source.written(), .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| {
+            try testing.expectEqualStrings("zxsh.unsupported", result.diagnostics[0].code);
+            try testing.expect(std.mem.indexOf(u8, result.diagnostics[0].message, "deeply nested parameter defaults") != null);
+        },
+    }
+}
+
+test "a forward default cannot use a global that has not been checked" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source =
+        \\let _ = choose()
+        \\let default_value = 4
+        \\pure choose(value = default_value) -> Int { value }
+        \\
+    ;
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| {
+            try testing.expectEqual(@as(usize, 1), result.diagnostics.len);
+            try testing.expectEqualStrings("zxsh.unsupported", result.diagnostics[0].code);
+            try testing.expect(std.mem.indexOf(u8, result.diagnostics[0].message, "forward inference") != null);
         },
     }
 }

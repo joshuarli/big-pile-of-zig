@@ -172,7 +172,11 @@ and 8,192 items) and nothing is live at the end.
   order (refused where one value could fill two of them), then named ones
   and puns, with constant defaults. Payload-free enum declarations and their
   bare or target-typed variants are supported; backing types and payload
-  variants are not. Generic, validated and callable types are not implemented.
+  variants are not. Record templates such as `type Box[T] = {value: T}`
+  accept concrete type applications and concrete aliases for constructors.
+  Template defaults, generic aliases and inferred generic constructors are
+  not implemented. Nested template applications are limited to 64 levels.
+  Validated and callable types are not implemented.
 - Calls: a private pure function with an inferred signature can be called
   before its declaration when its body uses values already in scope.
   Named arguments, puns and parameter defaults use supported
@@ -230,7 +234,9 @@ and 8,192 items) and nothing is live at the end.
   currently unsupported.
 - The final top-level `Int` or `UInt` value supplies the exit status.
 - Constants: `const` initializers over `Int`, `Bool` and `Str` literals,
-  other constants, unary and binary operators. They are prepared while
+  other constants, unary and binary operators. A constant record can hold
+  scalar fields. A field such as `defaults.jobs` can initialize another
+  constant or supply a parameter default. Constants are prepared during
   checking, so an invalid one (`const bad = 1 / 0`) rejects the script
   before anything runs, and they are visible throughout their scope. A
   call, runtime binding, `f"..."`, `if` or cycle is refused as XSH refuses
