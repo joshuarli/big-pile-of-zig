@@ -1955,19 +1955,12 @@ const Checker = struct {
     fn typeName(self: *Checker, t: Type) error{OutOfMemory}![]const u8 {
         const view = self.facts.table.view();
         if (view.isRecord(t)) return "Record";
-        if (view.desc(t) == .error_family) {
-            const family = view.desc(t).error_family;
-            if (family.module != self.module) return self.diags.fmt("{s}.{s}", .{ self.module_names[family.module], family.name });
-        }
-        if (view.desc(t) == .typed_result) {
-            const result = view.desc(t).typed_result;
-            const item = try self.facts.table.name(self.diags.arena, result.item);
-            return self.diags.fmt("Result[{s}, {s}]", .{ item, try self.typeName(result.failure) });
-        }
         if (view.desc(t) == .map and view.desc(t).map.key == .str) {
             return self.diags.fmt("Map[{s}]", .{try self.typeName(view.desc(t).map.value)});
         }
-        return self.facts.table.name(self.diags.arena, t);
+        var output: std.Io.Writer.Allocating = .init(self.diags.arena);
+        view.formatWithFamilyNames(&output.writer, t, .{ .current = self.module, .modules = self.module_names }) catch return error.OutOfMemory;
+        return output.written();
     }
 
     fn typeNameBeside(self: *Checker, t: Type, other: Type) error{OutOfMemory}![]const u8 {
