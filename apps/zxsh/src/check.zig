@@ -2659,7 +2659,7 @@ const Checker = struct {
         for (body.stmts, 0..) |stmt, i| {
             const last = i + 1 == body.stmts.len;
             if (last and self.ctx.inferred_ret and (stmt.kind == .expr or isValueIf(stmt) or ((self.ctx.inferred_pure or self.ctx.inferred_proc) and mixedValueIf(stmt)))) {
-                const ty = if (stmt.kind == .expr) try self.checkExpr(stmt.kind.expr) else try self.ifValue(stmt);
+                const ty = if (stmt.kind == .expr) try self.checkExpr(stmt.kind.expr) else try self.ifValue(stmt, null);
                 if (!self.ctx.inferred_pure and !self.ctx.inferred_proc and stmt.kind == .expr and self.facts.table.desc(ty) == .result and self.facts.table.desc(ty).result == .unit) {
                     try self.statementValue(stmt.kind.expr, ty);
                     continue;
@@ -2696,7 +2696,7 @@ const Checker = struct {
                 continue;
             }
             if (last and ret != .unit and isValueIf(stmt)) {
-                const ty = try self.ifValue(stmt);
+                const ty = try self.ifValue(stmt, ret);
                 try self.mismatch(stmt.span, ret, ty);
                 continue;
             }
@@ -2704,7 +2704,7 @@ const Checker = struct {
                 const branch = stmt.kind.@"if";
                 if (branch.otherwise == null and endsInValue(branch.then) and !(self.facts.table.desc(ret) == .result and self.facts.table.desc(ret).result == .unit)) {
                     try self.condition(branch.cond, "check.if-condition");
-                    const ty = try self.blockValue(branch.then);
+                    const ty = try self.blockValue(branch.then, ret);
                     if (ty != .poison) {
                         if (ty == .unit) {
                             const tail = branch.then.stmts[branch.then.stmts.len - 1];
@@ -2849,7 +2849,7 @@ const Checker = struct {
                 }
                 // A list literal takes its type from the annotation, so an
                 // empty one has a type.
-                const early: ?Type = if (l.ty != null and (l.value.kind == .list or l.value.kind == .map or l.value.kind == .variant or l.value.kind == .record or unparen(l.value).kind == .collect)) try self.resolveType(l.ty.?) else null;
+                const early: ?Type = if (l.ty != null and (l.value.kind == .list or l.value.kind == .map or l.value.kind == .variant or l.value.kind == .record or acceptsCollectContext(l.value))) try self.resolveType(l.ty.?) else null;
                 self.list_expected = early;
                 if (l.value.kind == .variant) self.variant_expected = early;
                 var ty = if (l.value.kind == .record and early != null and (self.facts.table.view().isRecord(early.?) or (l.value.kind.record.len == 0 and self.facts.table.desc(early.?) == .map))) blk: {
@@ -3931,7 +3931,7 @@ const Checker = struct {
         if (self.ctx.kind == .pure and binding.ref == .global) return self.unsupported(stmt.span, "assignment to a module binding from a pure function");
         const target_ty = try self.checkPlaceType(target, try self.solver.substitute(binding.ty, &.{}, &.{}), assignment_span);
         if (target_ty == .poison) return;
-        if (value.kind == .list or unparen(value).kind == .collect) self.list_expected = target_ty;
+        if (value.kind == .list or acceptsCollectContext(value)) self.list_expected = target_ty;
         const value_ty = if (op == .set and value.kind == .record and self.facts.table.view().isRecord(target_ty)) blk: {
             try self.checkArgAs(value, target_ty);
             break :blk self.facts.types[value.id];
@@ -4306,18 +4306,17 @@ const Checker = struct {
                 try self.err("check.index-type", "indexing requires List or Record", e.span, "indexing requires List or Record");
                 return .poison;
             },
-            .block => |b| return self.blockValue(b),
+            .block => |b| return self.blockValue(b, self.takeListExpectation()),
             .if_expr => |i| {
                 const saved_empty_map = self.empty_map_expected;
                 defer self.empty_map_expected = saved_empty_map;
-                const expected = if (self.list_expected) |ty| if (self.facts.table.desc(ty) == .map) ty else null else null;
-                if (expected != null) self.list_expected = null;
+                const expected = self.takeListExpectation();
                 try self.condition(i.cond, "check.if-condition");
                 if (expected) |ty| self.expectEmptyMapTail(i.then, ty);
-                const then = try self.blockValueAssuming(i.then, i.cond, true);
+                const then = try self.blockValueAssuming(i.then, i.cond, true, expected);
                 self.empty_map_expected = saved_empty_map;
                 self.expectEmptyMapTail(i.otherwise, expected orelse then);
-                const otherwise = try self.blockValueAssuming(i.otherwise, i.cond, false);
+                const otherwise = try self.blockValueAssuming(i.otherwise, i.cond, false, expected);
                 if (self.facts.table.isOpen(then) or self.facts.table.isOpen(otherwise)) {
                     if (then == .null) return self.facts.table.optional(self.arena, otherwise);
                     if (otherwise == .null) return self.facts.table.optional(self.arena, then);
@@ -4579,8 +4578,21 @@ const Checker = struct {
         return true;
     }
 
+    fn acceptsCollectContext(expression: *const ast.Expr) bool {
+        return switch (unparen(expression).kind) {
+            .collect, .if_expr, .block => true,
+            else => false,
+        };
+    }
+
+    fn takeListExpectation(self: *Checker) ?Type {
+        const expected = self.list_expected;
+        self.list_expected = null;
+        return expected;
+    }
+
     fn expectCollectType(self: *Checker, expression: *const ast.Expr, expected: Type) void {
-        if (unparen(expression).kind != .collect) return;
+        if (!acceptsCollectContext(expression)) return;
         const desc = self.facts.table.desc(expected);
         self.list_expected = if (desc == .result) desc.result else expected;
     }
@@ -4616,7 +4628,7 @@ const Checker = struct {
             if (scope.expected) |want| return self.checkArgAs(value, want);
         }
         const context_item = scope.expected orelse scope.item;
-        if (value.kind == .list or unparen(value).kind == .collect) {
+        if (value.kind == .list or acceptsCollectContext(value)) {
             if (context_item) |wanted| {
                 self.list_expected = if (splice) try self.listOf(wanted) else wanted;
             }
@@ -5593,11 +5605,11 @@ const Checker = struct {
         return ty;
     }
 
-    fn blockValueAssuming(self: *Checker, block: *const ast.Block, cond: *const ast.Expr, outcome: bool) error{OutOfMemory}!Type {
+    fn blockValueAssuming(self: *Checker, block: *const ast.Block, cond: *const ast.Expr, outcome: bool, expected: ?Type) error{OutOfMemory}!Type {
         try self.pushScope();
         defer self.popScope();
         try self.assume(cond, outcome);
-        return self.blockValue(block);
+        return self.blockValue(block, expected);
     }
 
     fn expectEmptyMapTail(self: *Checker, block: *const ast.Block, expected: Type) void {
@@ -5606,7 +5618,7 @@ const Checker = struct {
         if (tail.kind == .expr and tail.kind.expr.kind == .record and tail.kind.expr.kind.record.len == 0) self.empty_map_expected = .{ .id = tail.kind.expr.id, .ty = expected };
     }
 
-    fn blockValue(self: *Checker, block: *const ast.Block) error{OutOfMemory}!Type {
+    fn blockValue(self: *Checker, block: *const ast.Block, expected: ?Type) error{OutOfMemory}!Type {
         if ((self.ctx.inferred_pure or self.ctx.inferred_proc) and diverges(block)) {
             try self.checkBlock(block);
             return .poison;
@@ -5617,27 +5629,28 @@ const Checker = struct {
         try self.hoistConstants(block.stmts);
         for (block.stmts[0 .. block.stmts.len - 1]) |stmt| try self.checkStmt(stmt);
         const tail = block.stmts[block.stmts.len - 1];
-        if (isValueIf(tail)) return self.ifValue(tail);
+        if (isValueIf(tail)) return self.ifValue(tail, expected);
         if (tail.kind != .expr) {
             try self.checkStmt(tail);
             return .unit;
         }
         const expression = tail.kind.expr;
+        if (expected) |ty| self.expectCollectType(expression, ty);
         if (block.stmts.len == 1 and expression.kind == .paren and expression.kind.paren.kind == .name) return self.checkOperand(expression);
         return self.checkExpr(expression);
     }
 
-    fn ifValue(self: *Checker, stmt: *const ast.Stmt) error{OutOfMemory}!Type {
+    fn ifValue(self: *Checker, stmt: *const ast.Stmt, expected: ?Type) error{OutOfMemory}!Type {
         const i = stmt.kind.@"if";
         try self.condition(i.cond, "check.if-condition");
-        const then = try self.blockValueAssuming(i.then, i.cond, true);
+        const then = try self.blockValueAssuming(i.then, i.cond, true, expected);
         const otherwise = otherwise: {
             try self.pushScope();
             defer self.popScope();
             try self.assume(i.cond, false);
             break :otherwise switch (i.otherwise.?) {
-                .block => |b| try self.blockValue(b),
-                .@"if" => |nested| try self.ifValue(nested),
+                .block => |b| try self.blockValue(b, expected),
+                .@"if" => |nested| try self.ifValue(nested, expected),
             };
         };
         const else_span = switch (i.otherwise.?) {
@@ -6188,7 +6201,7 @@ const Checker = struct {
                 return actual;
             }
         }
-        if (arg.kind == .list or arg.kind == .map or unparen(arg).kind == .collect or (arg.kind == .if_expr and view.desc(want) == .map)) self.list_expected = want;
+        if (arg.kind == .list or arg.kind == .map or acceptsCollectContext(arg)) self.list_expected = want;
         if (arg.kind == .variant) self.variant_expected = want;
         const actual = try self.checkExpr(arg);
         if (self.facts.table.isOpen(want) or self.facts.table.isOpen(actual)) {

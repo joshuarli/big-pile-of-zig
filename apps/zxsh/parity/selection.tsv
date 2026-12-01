@@ -974,3 +974,6 @@ local/parametric-cli-string-list-help	local:cases/parametric-cli-string-list-hel
 local/parametric-cli-uint-list-negative	local:cases/parametric-cli-uint-list-negative.xsh	["--help"]
 local/map-context-branches	local:cases/map-context-branches.xsh	[]
 local/map-context-branch-containment	local:cases/map-context-branch-containment.xsh	[]
+local/collect-branch-context	local:cases/collect-branch-context.xsh	[]
+local/collect-branch-prefix	local:cases/collect-branch-prefix.xsh	[]
+local/collect-branch-sibling	local:cases/collect-branch-sibling.xsh	[]
