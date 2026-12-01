@@ -244,14 +244,16 @@ pub const FuncInfo = struct {
     /// Every local binding the body declares, parameters first.
     locals: std.ArrayList(Type) = .empty,
     expressions: std.ArrayList(u32) = .empty,
-    equality_requirements: std.ArrayList(EqualityRequirement) = .empty,
+    binary_requirements: std.ArrayList(BinaryRequirement) = .empty,
+    rejected_binary_application: bool = false,
     /// The globals the body names, in first-use order. XSH requires each
     /// to be initialized when the function is called, whether or not the
     /// read runs.
     captures: std.ArrayList(u32) = .empty,
 };
 
-const EqualityRequirement = struct {
+const BinaryRequirement = struct {
+    kind: enum { equality, integer_add },
     left: Type,
     right: Type,
     span: Span,
@@ -734,19 +736,15 @@ const Checker = struct {
         if (try self.refuseDepth(call.span)) return null;
         const info = self.facts.funcs[call.callee];
         const parameters = info.scheme.?.variables;
-        const defer_equality_to_owner = if (call.owner) |owner| self.facts.funcs[owner].scheme != null else false;
-        if (!defer_equality_to_owner) for (info.equality_requirements.items) |requirement| {
+        const forwarded = if (call.owner) |owner| self.facts.funcs[owner].scheme != null else false;
+        if (!forwarded) for (info.binary_requirements.items) |requirement| {
             const left = try self.solver.substitute(requirement.left, parameters, actual);
             const right = try self.solver.substitute(requirement.right, parameters, actual);
             if (self.facts.table.isOpen(left) or self.facts.table.isOpen(right)) {
-                try self.unsupported(call.span, "an equality requirement left open by a generic call");
+                try self.unsupported(call.span, "an operation left open by a generic call");
                 return null;
             }
-            if (!equalitySelection(self.facts.table, left, right)) {
-                const message = try self.diags.fmt("callable application requirement failed: equality is not defined for {s} and {s}", .{ try self.typeName(left), try self.typeName(right) });
-                try self.err("check.type-mismatch", message, call.span, message);
-                return null;
-            }
+            if (!try self.checkBinaryRequirement(requirement, left, right, call.span)) return null;
         };
         for (info.expressions.items) |id| {
             if (self.solver.needsUnitData(self.facts.types[id], parameters, actual, false)) {
@@ -5923,10 +5921,11 @@ const Checker = struct {
         rhs = try self.solver.substitute(rhs, &.{}, &.{});
         if ((self.facts.table.isOpen(lhs) or self.facts.table.isOpen(rhs)) and b.op != .@"and" and b.op != .@"or") {
             if (b.op.isEquality() and (lhs == .null or rhs == .null)) return .bool;
-            if (b.op.isEquality()) if (self.ctx.func) |function| {
+            const integer_add = b.op == .add and (lhs == .int or rhs == .int);
+            if (b.op.isEquality() or integer_add) if (self.ctx.func) |function| {
                 if (self.facts.funcs[function].signature == .active) {
-                    try self.facts.funcs[function].equality_requirements.append(self.arena, .{ .left = lhs, .right = rhs, .span = e.span });
-                    return .bool;
+                    try self.facts.funcs[function].binary_requirements.append(self.arena, .{ .kind = if (integer_add) .integer_add else .equality, .left = lhs, .right = rhs, .span = e.span });
+                    return if (integer_add) .int else .bool;
                 }
             };
             try self.unsupported(e.span, try self.diags.fmt("`{s}` on an inferred type", .{b.op.text()}));
@@ -6659,34 +6658,60 @@ const Checker = struct {
         const has_defaults = for (signature) |param| {
             if (param.default != null) break true;
         } else false;
-        if (named.len != 0 or (has_defaults and call.args.len < info.params.len)) return self.checkNamedCall(e, info, signature, call.args, named);
-        if (call.args.len != info.params.len) {
-            for (call.args) |arg| _ = try self.checkExpr(arg);
-            const noun = if (info.params.len == 1) "argument" else "arguments";
-            const message = try self.diags.fmt("incorrect function arity: expected {d} {s}, found {d}", .{ info.params.len, noun, call.args.len });
-            try self.err("check.arity", message, e.span, message);
-            return info.ret;
-        }
         var poisoned = false;
-        for (call.args, info.params) |arg, want| {
-            try self.checkUintArgAs(arg, want);
-            if (self.facts.types[arg.id] == .poison) poisoned = true;
+        if (named.len != 0 or (has_defaults and call.args.len < info.params.len)) {
+            const result = try self.checkNamedCall(e, info, signature, call.args, named);
+            if (result == .poison) return result;
+        } else {
+            if (call.args.len != info.params.len) {
+                for (call.args) |arg| _ = try self.checkExpr(arg);
+                const noun = if (info.params.len == 1) "argument" else "arguments";
+                const message = try self.diags.fmt("incorrect function arity: expected {d} {s}, found {d}", .{ info.params.len, noun, call.args.len });
+                try self.err("check.arity", message, e.span, message);
+                return info.ret;
+            }
+            for (call.args, info.params) |arg, want| {
+                try self.checkUintArgAs(arg, want);
+                if (self.facts.types[arg.id] == .poison) poisoned = true;
+            }
         }
         if (generic_variables) |variables| if (generic_replacements) |replacements| {
-            try self.inheritOpenEqualityRequirements(index, variables, replacements);
+            try self.applyBinaryRequirements(index, variables, replacements, e.span);
         };
         if (poisoned and info.scheme != null and self.depth_refused) return .poison;
         return info.ret;
     }
 
-    fn inheritOpenEqualityRequirements(self: *Checker, callee: u32, variables: []const Type, replacements: []const Type) error{OutOfMemory}!void {
-        const owner = self.ctx.func orelse return;
-        const requirements = self.facts.funcs[callee].equality_requirements.items;
+    fn checkBinaryRequirement(self: *Checker, requirement: BinaryRequirement, left: Type, right: Type, at: Span) error{OutOfMemory}!bool {
+        const valid = switch (requirement.kind) {
+            .integer_add => (left == .int or left == .uint) and (right == .int or right == .uint),
+            .equality => equalitySelection(self.facts.table, left, right),
+        };
+        if (valid) return true;
+        const operation = if (requirement.kind == .integer_add) "Add" else "equality";
+        const message = try self.diags.fmt("callable application requirement failed: {s} is not defined for {s} and {s}", .{ operation, try self.typeName(left), try self.typeName(right) });
+        try self.err(if (requirement.kind == .integer_add) "check.operator-type" else "check.type-mismatch", message, at, message);
+        return false;
+    }
+
+    fn applyBinaryRequirements(self: *Checker, callee: u32, variables: []const Type, replacements: []const Type, at: Span) error{OutOfMemory}!void {
+        const requirements = self.facts.funcs[callee].binary_requirements.items;
+        if (requirements.len == 0) return;
+        const arguments = try self.arena.alloc(Type, replacements.len);
+        for (replacements, arguments) |replacement, *argument| argument.* = try self.solver.substitute(replacement, &.{}, &.{});
         for (requirements) |requirement| {
-            const left = try self.solver.substitute(requirement.left, variables, replacements);
-            const right = try self.solver.substitute(requirement.right, variables, replacements);
-            if (!self.facts.table.isOpen(left) and !self.facts.table.isOpen(right)) continue;
-            try self.facts.funcs[owner].equality_requirements.append(self.arena, .{ .left = left, .right = right, .span = requirement.span });
+            const left = try self.solver.substitute(requirement.left, variables, arguments);
+            const right = try self.solver.substitute(requirement.right, variables, arguments);
+            if (!self.facts.table.isOpen(left) and !self.facts.table.isOpen(right)) {
+                if (left == .poison or right == .poison) continue;
+                if (!try self.checkBinaryRequirement(requirement, left, right, at)) {
+                    if (self.facts.funcs[callee].rejected_binary_application) try self.unsupported(at, "an invalid generic application inside an already rejected declaration");
+                    if (self.ctx.func) |owner| self.facts.funcs[owner].rejected_binary_application = true;
+                    return;
+                }
+            } else if (self.ctx.func) |owner| {
+                try self.facts.funcs[owner].binary_requirements.append(self.arena, .{ .kind = requirement.kind, .left = left, .right = right, .span = requirement.span });
+            }
         }
     }
 

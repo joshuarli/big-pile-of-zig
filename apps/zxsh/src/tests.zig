@@ -2600,8 +2600,8 @@ test "operators on inferred types are named as unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const cases = [_]struct { source: []const u8, refusal: []const u8 }{
-        .{ .source = "pure f(value) { value == 1 }\n", .refusal = "`==` on an inferred type" },
-        .{ .source = "pure f(value) { value + 1 }\n", .refusal = "`+` on an inferred type" },
+        .{ .source = "pure f(value) { value < 1 }\n", .refusal = "`<` on an inferred type" },
+        .{ .source = "pure f(left, right) { left + right }\n", .refusal = "`+` on an inferred type" },
         .{ .source = "pure f(value) { value ?? 1 }\n", .refusal = "`??` on an inferred type" },
         .{ .source = "pure f(value) { 1 in value }\n", .refusal = "`in` on an inferred type" },
     };
@@ -2613,6 +2613,26 @@ test "operators on inferred types are named as unsupported" {
                 try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, case.refusal) != null);
             },
         }
+    }
+}
+
+
+test "two levels of failed generic arithmetic identify the unsupported recovery" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source =
+        \\pure add(value) { value + 1 }
+        \\pure outer(value) { add("bad") + add(value) }
+        \\let n = outer(false)
+    ;
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqual(@as(usize, 3), r.diagnostics.len);
+            try testing.expectEqualStrings("check.operator-type", r.diagnostics[0].code);
+            try testing.expectEqualStrings("check.operator-type", r.diagnostics[1].code);
+            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[2].code);
+        },
     }
 }
 

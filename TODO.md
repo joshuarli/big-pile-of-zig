@@ -205,8 +205,8 @@ Next: 156
 
 - **Area:** XSH campaign Z2
 - **Where:** apps/zxsh/src/ast.zig, parser.zig, check.zig, lower.zig; XSH docs/SPEC.md 6.9 and src/sema/check/collect.rs
-- **Problem:** Three of the eight unchanged full-inference-metamorphic.xsh tests pass, covering transparent generic aliases, argument evaluation order and capture cleanup. Remaining cases exercise arithmetic inference, cli.parse, exported streams and pipeline consumers.
-- **Recommendation:** Keep testing the unchanged consumer as its eight remaining labels are implemented by their Z2 owners. Direct collect blocks landed. Remaining collect inference cases include contextual list types through value branches and a leading untyped empty list splice.
+- **Problem:** Four of the eight unchanged full-inference-metamorphic.xsh tests pass, covering alpha-renamed integer addition, transparent generic aliases, argument evaluation order and capture cleanup. The remaining cases exercise CLI parsing, exported streams and pipeline consumers.
+- **Recommendation:** Run the full eight-test consumer unchanged as its owners land the remaining features. Direct collect blocks are supported. Remaining collect inference work includes contextual list types through value branches and leading empty list splices.
 - **Fix with:** reference-parity
 - **Effort:** M
 
