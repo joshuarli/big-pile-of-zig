@@ -167,7 +167,11 @@ and 8,192 items) and nothing is live at the end.
   order (refused where one value could fill two of them), then named ones
   and puns, with constant defaults. Payload-free enum declarations and their
   bare or target-typed variants are supported; backing types and payload
-  variants are not. Generic, validated and callable types are not implemented.
+  variants are not. Record templates such as `type Box[T] = {value: T}`
+  accept concrete type applications and concrete aliases for constructors.
+  Template defaults, generic aliases and inferred generic constructors are
+  not implemented. Nested template applications are limited to 64 levels.
+  Validated and callable types are not implemented.
 - Calls: a private pure function with an inferred signature can be called
   before its declaration when its body uses values already in scope.
   Named arguments, puns and parameter defaults use supported

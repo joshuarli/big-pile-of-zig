@@ -25,6 +25,28 @@ const sample =
     \\
 ;
 
+test "parametric records reject invalid declarations and applications" {
+    const cases = [_][]const u8{
+        "type Box[T, T] = {value: T}\n",
+        "type Box[Int] = {value: Int}\n",
+        "type Box[T] = {value: Missing}\n",
+        "type Box[T] = {value: Box[List[T]]}\n",
+        "type Box[T] = {value: T, value: T}\n",
+        "type Box[T] = {value: T}\ntype Bad = Box\n",
+        "type Box[T] = {value: T}\ntype Bad = Box[Int, Str]\n",
+        "type Box[T] = {value: T = 1}\n",
+        "type Marker[T] = {name: Str}\nlet value = Marker(name: \"unsolved\")\n",
+    };
+    for (cases) |source| {
+        var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer arena_state.deinit();
+        switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
+            .program => return error.TestUnexpectedResult,
+            .rejected => |result| try testing.expect(result.diagnostics.len != 0),
+        }
+    }
+}
+
 fn prepared(arena: std.mem.Allocator, text: []const u8) !ir.Program {
     return switch (try zxsh.prepare(arena, "t.xsh", text, .run)) {
         .program => |p| p.ir,
