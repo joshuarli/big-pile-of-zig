@@ -540,6 +540,11 @@ const Checker = struct {
                     .type_decl => |t| t,
                     else => continue,
                 };
+                if (std.mem.eql(u8, decl.name, "Error") or std.mem.eql(u8, decl.name, "Result")) {
+                    const message = try self.diags.fmt("type name `{s}` conflicts with a built-in type", .{decl.name});
+                    try self.err("check.duplicate-name", message, stmt.span, message);
+                    continue;
+                }
                 if (self.module_types[mi].contains(decl.name)) {
                     try self.err("check.duplicate-name", "duplicate name in scope", decl.name_span, "duplicate name in scope");
                     continue;
@@ -742,6 +747,14 @@ const Checker = struct {
             if (info.decl.kind == .pure and (info.decl.ret == null or untyped)) info.signature = .pending;
             info.ret = if (info.decl.ret) |r| try self.resolveType(r) else if (containsFail(info.decl.body)) try self.facts.table.result(self.arena, .unit) else .unit;
         }
+        for (stmts) |stmt| switch (stmt.kind) {
+            .func => |f| if (f.exported) try self.checkPublicSignature(f.params, f.ret),
+            .let => |binding| if (binding.exported) {
+                if (binding.ty) |ty| try self.checkPublicType(ty);
+            },
+            .type_decl => |decl| if (decl.exported or decl.value.module_contract != null) try self.checkPublicType(decl.value),
+            else => {},
+        };
         if (!module.entry) {
             try self.checkDocs(module);
             for (stmts) |stmt| {
@@ -1913,6 +1926,28 @@ const Checker = struct {
         return list;
     }
 
+    fn checkPublicSignature(self: *Checker, params: []const ast.Param, ret: ?*const ast.TypeExpr) error{OutOfMemory}!void {
+        for (params) |param| if (param.ty) |ty| try self.checkPublicType(ty);
+        if (ret) |ty| try self.checkPublicType(ty);
+    }
+
+    fn checkPublicType(self: *Checker, t: *const ast.TypeExpr) error{OutOfMemory}!void {
+        for (t.args) |arg| try self.checkPublicType(arg);
+        if (t.record) |fields| for (fields) |field| try self.checkPublicType(field.ty);
+        if (t.module_contract) |contract| for (contract.exports) |entry| try self.checkPublicSignature(entry.params, entry.ret);
+        if (t.module == null and t.args.len == 1 and std.mem.eql(u8, t.name, "Result")) {
+            var span = t.span;
+            if (t.optional) span.end -= 1;
+            try self.diags.add(.{
+                .code = "check.public-result-error",
+                .message = "a public signature must spell the error type of its Result",
+                .span = span,
+                .label = "write `Result[T, Error]`, or name the error family callers can rely on",
+                .help = "spell the broad error type this signature already has -> , Error",
+            });
+        }
+    }
+
     fn resolveType(self: *Checker, t: *const ast.TypeExpr) error{OutOfMemory}!Type {
         const result = try self.resolveTypeInner(t);
         if (try self.refuseDepth(t.span)) return .poison;
@@ -1963,7 +1998,7 @@ const Checker = struct {
         if (t.args.len == 0) {
             for (simple) |entry| if (std.mem.eql(u8, t.name, entry[0])) return entry[1];
         }
-        if (std.mem.eql(u8, t.name, "Result") and t.args.len == 1) {
+        if (isBroadResult(t)) {
             const item = try self.resolveType(t.args[0]);
             if (item == .poison) return .poison;
             return self.facts.table.result(self.arena, item);
@@ -3978,11 +4013,6 @@ const Checker = struct {
                     try self.err("check.unknown-method", message, e.span, try self.diags.fmt("`{s}` is not defined for Record", .{m.name}));
                     return .poison;
                 };
-                if (propagated) {
-                    for (m.args) |arg| _ = try self.checkExpr(arg);
-                    try self.unsupported(e.span, "`?` on this call");
-                    return .poison;
-                }
                 const contract_entry: ?ContractExport = if (binding.contract) |contract| blk: {
                     for (self.type_decls.items[contract].contract orelse &.{}) |entry| {
                         if (std.mem.eql(u8, entry.syntax.name, m.name)) break :blk entry;
@@ -4663,7 +4693,10 @@ const Checker = struct {
     }
 
     fn tryType(self: *Checker, e: *const ast.Expr, inner: *const ast.Expr) error{OutOfMemory}!Type {
-        if (inner.kind == .call) {
+        const static_module = if (inner.kind == .method and inner.kind.method.receiver.kind == .name)
+            self.lookup(inner.kind.method.receiver.kind.name)
+        else null;
+        if (inner.kind == .call or (static_module != null and static_module.?.ref == .module)) {
             const ty = try self.checkExpr(inner);
             if (self.facts.table.desc(ty) == .result) {
                 if (self.ctx.kind == .pure and self.facts.table.desc(self.ctx.ret) != .result) try self.err("check.try-context", "`?` requires a Result-returning context", e.span, "`?` requires a Result-returning context");
@@ -5764,6 +5797,14 @@ fn isStandardModule(name: []const u8) bool {
 
 /// Names XSH defines that zxsh cannot represent yet; these are unsupported,
 /// not unknown.
+fn isBroadResult(t: *const ast.TypeExpr) bool {
+    if (!std.mem.eql(u8, t.name, "Result")) return false;
+    if (t.args.len == 1) return true;
+    if (t.args.len != 2) return false;
+    const failure = t.args[1];
+    return failure.module == null and !failure.optional and failure.args.len == 0 and std.mem.eql(u8, failure.name, "Error");
+}
+
 fn isXshTypeName(name: []const u8) bool {
     const names = [_][]const u8{
         "Any",    "Bytes",   "Command",       "Digest", "Duration", "Err",    "Error",  "Float",

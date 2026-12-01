@@ -189,7 +189,10 @@ and 8,192 items) and nothing is live at the end.
   global `var`s, and a loop ends the facts its body could end.
   An immutable Boolean can carry a non-null field proof into a later
   top-level statement.
-- Results: user callables can return `Result[T]`, construct success with
+- Results: private callables can return `Result[T]` or `Result[T, Error]`.
+  Public signatures and module contracts spell out the error type. Calls
+  through a static module binding can propagate a result with `?`.
+  Callables construct success with
   `Ok` in a Result-returning body, and return a message failure
   with `fail`. A statement-position
   `Result[Unit]` propagates failure; postfix `?` unwraps user-call results,
