@@ -452,7 +452,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             const result = s.typeOf(inst.a) orelse return "bad string byte";
             if (!s.table().isOptional(result) or s.table().present(result) != .int or !(s.is(inst.b, .str) or s.is(inst.b, .bytes)) or !s.is(inst.c, .int)) return "bad string byte";
         },
-        .const_unit => if (!s.is(inst.a, .any)) return "bad unit value",
+        .const_unit => if (!s.is(inst.a, .any) and !s.is(inst.a, .unit)) return "bad unit value",
         .bytes_from_text => if (!s.is(inst.a, .bytes) or !s.is(inst.b, .str)) return "bad bytes conversion",
         .str_parse_int => if (!s.is(inst.a, .int) or !s.is(inst.b, .str) or inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad integer parse",
         .any_require => if (!s.is(inst.b, .any) or s.typeOf(inst.a) == null or s.is(inst.a, .unit) or inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad Any requirement",
@@ -700,7 +700,8 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             const ty = s.typeOf(inst.b) orelse return "bad map get";
             if (s.table().desc(ty) != .map) return "bad map get";
             const map = s.table().desc(ty).map;
-            if (!s.is(inst.a, map.value) or !s.flows(inst.c, map.key) or inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad map get";
+            const result = s.table().desc(s.typeOf(inst.a) orelse return "bad map get");
+            if (result != .result or result.result != map.value or !s.flows(inst.c, map.key) or inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad map get";
         },
         .main_cast_str => if (f.kind != .entry or !s.is(inst.a, .str) or s.typeOf(inst.b) == null) return "bad main_cast_str",
         .main_list_str => if (f.kind != .entry or !s.list(inst.a) or s.item(inst.a) != .str or !s.list(inst.b)) return "bad main_list_str",

@@ -1688,6 +1688,17 @@ test "allocation failures during nested cleanup release retained values" {
     , .run);
     try testing.expect(terminal == .program);
     try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ terminal, 3 });
+    const propagated_cleanup = try zxsh.prepare(arena_state.allocator(), "t.xsh",
+        \\proc cleanup() [error] -> Result[Unit] { fail "secondary" }
+        \\proc work() [error] -> Result[Int] {
+        \\  defer { cleanup()? }
+        \\  fail "primary"
+        \\}
+        \\work()?
+        \\
+    , .run);
+    try testing.expect(propagated_cleanup == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ propagated_cleanup, 3 });
 }
 
 test "the verifier refuses a malformed type table" {

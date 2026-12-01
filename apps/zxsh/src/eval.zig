@@ -168,6 +168,7 @@ const Database = struct {
 const ResultFailureKind = enum {
     missing_field,
     validation,
+    map_missing,
     cleanup,
     assertion_failed,
     sqlite_closed,
@@ -184,6 +185,7 @@ const ResultFailureKind = enum {
         return switch (self) {
             .missing_field => "missing-field",
             .validation => "validation",
+            .map_missing => "map-missing",
             .cleanup => "cleanup",
             .assertion_failed => "AssertionError.Failed",
             .sqlite_closed => "SqliteError.Closed",
@@ -1018,6 +1020,21 @@ const Machine = struct {
         return captured;
     }
 
+    fn cleanupResultFailure(self: *Machine, result: *ResultFailure, call_span: u32) Error!CleanupFailure {
+        const rendered = result.cleanup_rendered orelse try self.cleanupDiagnostic(
+            result.kind.name(),
+            result.message,
+            if (call_span != ir.none) call_span else result.origin orelse 0,
+        );
+        const identity = try std.fmt.allocPrint(self.arena, "{s}:{s}", .{ result.kind.name(), result.message });
+        return .{
+            .failure = .{ .rendered = rendered },
+            .rendered = rendered,
+            .secondary = rendered,
+            .identity = identity,
+        };
+    }
+
     fn activeAction(self: *Machine) ?usize {
         var i = self.unwinds.items.len;
         while (i > 0) {
@@ -1173,9 +1190,21 @@ const Machine = struct {
                     try self.beginUnwind(.{ .scope = span }, frame.cleanup_base);
                 },
                 .returned => |value| {
-                    errdefer self.release(value);
+                    var owned = true;
+                    errdefer if (owned) self.release(value);
                     const frame = self.frames.items[self.frames.items.len - 1];
+                    if (value == .result_fail) if (self.activeAction()) |action_index| {
+                        const action = self.unwinds.items[action_index];
+                        if (action.owner == self.frames.items.len - 1) {
+                            const failure = try self.cleanupResultFailure(value.result_fail, self.frames.items[action.owner].call_span);
+                            self.release(value);
+                            owned = false;
+                            try self.beginUnwind(.{ .action_failure = .{ .target = action_index, .failure = failure } }, action.action_base);
+                            continue;
+                        }
+                    };
                     try self.beginUnwind(.{ .returned = value }, frame.cleanup_base);
+                    owned = false;
                 },
                 .halt => |status| {
                     const frame = self.frames.items[self.frames.items.len - 1];
@@ -1864,14 +1893,24 @@ const Machine = struct {
                     while (pos != 0) {
                         pos -= 2;
                         if (valuesEqual(items[pos], s[inst.c])) break;
-                    } else {
+                    }
+                    if (pos == 0 and (items.len == 0 or !valuesEqual(items[0], s[inst.c]))) {
                         var output: std.Io.Writer.Allocating = .init(self.arena);
                         try output.writer.print("map has no key {s}(", .{slotTypeName(s[inst.c])});
                         try writeDebug(&output.writer, s[inst.c]);
                         try output.writer.writeByte(')');
-                        return self.propagate("map-missing", output.written(), inst.span);
+                        const message = try self.ownStr(try self.heap.dupe(u8, output.written()));
+                        errdefer self.release(message);
+                        const failure = try self.heap.create(ResultFailure);
+                        failure.* = .{ .message = message.str.bytes, .kind = .map_missing, .origin = inst.span + 1, .refs = 1, .message_owner = message.str };
+                        self.store(&s[inst.a], .{ .result_fail = failure });
+                    } else {
+                        const value = share(items[pos + 1]);
+                        errdefer self.release(value);
+                        const result = try self.heap.create(ResultSuccess);
+                        result.* = .{ .refs = 1, .value = value };
+                        self.store(&s[inst.a], .{ .result_ok = result });
                     }
-                    self.store(&s[inst.a], share(items[pos + 1]));
                 },
                 .main_cast_str => {
                     if (s[inst.b] != .str) return self.fail(.{ .main_cast = .{ .span = inst.span, .found = slotTypeName(s[inst.b]), .list = false } });

@@ -326,8 +326,7 @@ pub const Facts = struct {
 };
 
 pub const ResultMatch = struct {
-    success: ?Ref,
-    failure_type: Type,
+    success: ?u32,
     fields: []const BindingField,
 };
 
@@ -2699,6 +2698,13 @@ const Checker = struct {
         try self.hoistConstants(body.stmts);
         for (body.stmts, 0..) |stmt, i| {
             const last = i + 1 == body.stmts.len;
+            if (last and stmt.kind == .result_match and (self.ctx.inferred_ret or ret != .unit)) {
+                const m = stmt.kind.result_match;
+                if (m.success.kind == .expr or m.failure.kind == .expr) {
+                    try self.unsupported(stmt.span, "a value-producing Result match");
+                    continue;
+                }
+            }
             if (last and self.ctx.inferred_ret and (stmt.kind == .expr or isValueIf(stmt) or ((self.ctx.inferred_pure or self.ctx.inferred_proc) and mixedValueIf(stmt)))) {
                 const ty = if (stmt.kind == .expr) try self.checkExpr(stmt.kind.expr) else try self.ifValue(stmt);
                 if (!self.ctx.inferred_pure and !self.ctx.inferred_proc and stmt.kind == .expr and self.facts.table.desc(ty) == .result and self.facts.table.desc(ty).result == .unit) {
@@ -2810,7 +2816,6 @@ const Checker = struct {
     }
 
     fn statementValue(self: *Checker, e: *const ast.Expr, ty: Type) error{OutOfMemory}!void {
-        if (self.ctx.in_defer and self.facts.table.desc(ty) == .result) return self.unsupported(e.span, "failure propagation in a defer block");
         if (self.ctx.in_recovery and (self.facts.table.desc(ty) == .result or self.facts.table.desc(ty) == .typed_result)) return self.unsupported(e.span, "Result propagation in a try block");
         if (self.facts.table.desc(ty) == .result and self.facts.table.desc(ty).result == .unit) {
             if (self.facts.table.desc(self.ctx.ret) == .typed_result) return self.unsupported(e.span, "propagating an untyped error into a typed Result");
@@ -3254,39 +3259,45 @@ const Checker = struct {
         const match = stmt.kind.result_match;
         const result_type = try self.checkExpr(match.value);
         const descriptor = self.facts.table.desc(result_type);
-        if (descriptor != .typed_result) return self.unsupported(match.value.span, "this match subject");
-        const result = descriptor.typed_result;
-        const family = self.facts.table.desc(result.failure).error_family;
-        if (family.module != self.module or !std.mem.eql(u8, family.name, match.family) or !std.mem.eql(u8, family.variant, match.variant)) return self.unsupported(stmt.span, "this error match pattern");
-        var success: ?Ref = null;
+        const item = switch (descriptor) {
+            .result => |ty| ty,
+            .typed_result => |result| result.item,
+            else => return self.unsupported(match.value.span, "this match subject"),
+        };
+        var success: ?u32 = null;
         {
             try self.pushScope();
             defer self.popScope();
-            if (!std.mem.eql(u8, match.success_name, "_")) success = try self.declare(match.success_name, result.item, false, match.success_span);
+            if (!std.mem.eql(u8, match.success_name, "_")) success = (try self.declare(match.success_name, item, false, match.success_span)).local;
             try self.checkStmt(match.success);
         }
         var fields: std.ArrayList(BindingField) = .empty;
         {
             try self.pushScope();
             defer self.popScope();
-            for (match.fields, 0..) |field, field_index| {
-                for (match.fields[0..field_index]) |previous| if (std.mem.eql(u8, previous.name, field.name)) {
-                    try self.err("check.pattern-field", "duplicate pattern field", field.span, "duplicate pattern field");
-                    return;
-                };
-                const position = for (family.fields, 0..) |entry, i| {
-                    if (std.mem.eql(u8, entry.name, field.name)) break i;
-                } else return self.unsupported(field.span, "this error field pattern");
-                const name = switch (field.target) {
-                    .name => |name| name,
-                    .record => return self.unsupported(field.span, "a nested error field pattern"),
-                };
-                const ref = if (name) |binding| try self.declare(binding, family.fields[position].ty, false, field.span) else null;
-                try fields.append(self.arena, .{ .index = @intCast(position), .ty = family.fields[position].ty, .ref = ref });
+            if (match.error_pattern) |pattern| {
+                if (descriptor != .typed_result) return self.unsupported(stmt.span, "this error match pattern");
+                const family = self.facts.table.desc(descriptor.typed_result.failure).error_family;
+                if (family.module != self.module or !std.mem.eql(u8, family.name, pattern.family) or !std.mem.eql(u8, family.variant, pattern.variant)) return self.unsupported(stmt.span, "this error match pattern");
+                for (pattern.fields, 0..) |field, field_index| {
+                    for (pattern.fields[0..field_index]) |previous| if (std.mem.eql(u8, previous.name, field.name)) {
+                        try self.err("check.pattern-field", "duplicate pattern field", field.span, "duplicate pattern field");
+                        return;
+                    };
+                    const position = for (family.fields, 0..) |entry, i| {
+                        if (std.mem.eql(u8, entry.name, field.name)) break i;
+                    } else return self.unsupported(field.span, "this error field pattern");
+                    const name = switch (field.target) {
+                        .name => |name| name,
+                        .record => return self.unsupported(field.span, "a nested error field pattern"),
+                    };
+                    const ref = if (name) |binding| try self.declare(binding, family.fields[position].ty, false, field.span) else null;
+                    try fields.append(self.arena, .{ .index = @intCast(position), .ty = family.fields[position].ty, .ref = ref });
+                }
             }
             try self.checkStmt(match.failure);
         }
-        try self.facts.result_matches.put(self.arena, stmt, .{ .success = success, .failure_type = result.failure, .fields = try fields.toOwnedSlice(self.arena) });
+        try self.facts.result_matches.put(self.arena, stmt, .{ .success = success, .fields = try fields.toOwnedSlice(self.arena) });
     }
 
     fn resultMatchValue(self: *Checker, expression: *const ast.Expr) error{OutOfMemory}!Type {
@@ -3329,7 +3340,7 @@ const Checker = struct {
         };
         const otherwise = try self.checkExpr(match.otherwise);
         try self.mismatch(match.otherwise.span, failure_type, otherwise);
-        try self.facts.result_value_matches.put(self.arena, expression, .{ .success = null, .failure_type = result.failure, .fields = try fields.toOwnedSlice(self.arena) });
+        try self.facts.result_value_matches.put(self.arena, expression, .{ .success = null, .fields = try fields.toOwnedSlice(self.arena) });
         return failure_type;
     }
 
@@ -5213,9 +5224,8 @@ const Checker = struct {
         if (self.facts.table.desc(receiver) == .map and std.mem.eql(u8, m.name, "get") and m.args.len == 1 and m.named.len == 0) {
             const map = self.facts.table.desc(receiver).map;
             try self.mismatch(m.args[0].span, map.key, try self.checkExpr(m.args[0]));
-            if (!propagated) return self.resultValue(e);
             self.facts.builtins[e.id] = .map_get;
-            return map.value;
+            return self.facts.table.result(self.arena, map.value);
         }
         if (receiver == .any and std.mem.eql(u8, m.name, "require") and m.args.len == 1 and m.args[0].kind == .name and m.named.len == 0) {
             if (!propagated) return self.resultValue(e);
@@ -5700,10 +5710,6 @@ const Checker = struct {
     }
 
     fn tryType(self: *Checker, e: *const ast.Expr, inner: *const ast.Expr) error{OutOfMemory}!Type {
-        if (self.ctx.in_defer) {
-            try self.unsupported(e.span, "failure propagation in a defer block");
-            return .poison;
-        }
         if (self.ctx.in_recovery) {
             try self.unsupported(e.span, "Result propagation in a try block");
             return .poison;
@@ -5741,6 +5747,20 @@ const Checker = struct {
             return .poison;
         }
         if (self.facts.table.desc(self.ctx.ret) == .typed_result) {
+            const method = inner.kind.method;
+            if (std.mem.eql(u8, method.name, "get") and method.args.len == 1 and method.named.len == 0) {
+                const receiver = try self.checkOperand(method.receiver);
+                if (self.facts.table.desc(receiver) == .map) {
+                    const ty = try self.methodType(inner, method, true);
+                    self.facts.types[inner.id] = ty;
+                    if (self.facts.builtins[inner.id] == .map_get) {
+                        const failure = self.facts.table.desc(self.ctx.ret).typed_result.failure;
+                        const label = try self.diags.fmt("cannot propagate Error from function returning {s}", .{try self.typeName(failure)});
+                        try self.err("check.try-error", "incompatible propagated error", e.span, label);
+                        return .poison;
+                    }
+                }
+            }
             try self.unsupported(e.span, "propagating this method error into a typed Result");
             return .poison;
         }
@@ -6950,6 +6970,8 @@ fn containsFailStatement(stmt: *const ast.Stmt) bool {
 fn alwaysReturns(stmt: *const ast.Stmt) bool {
     return switch (stmt.kind) {
         .@"return", .@"fail", .exit => true,
+        .expr => |e| e.kind == .block and diverges(e.kind.block),
+        .result_match => |m| alwaysReturns(m.success) and alwaysReturns(m.failure),
         .@"with" => |scope| diverges(scope.body),
         .guard => |guard| if (ast.literalBool(guard.cond)) |value| !value and diverges(guard.otherwise) else false,
         .@"if" => |i| {

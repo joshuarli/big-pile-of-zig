@@ -238,6 +238,12 @@ pub const ForBinding = union(enum) {
     record: []const BindingField,
 };
 
+pub const ErrorFieldPattern = struct {
+    family: []const u8,
+    variant: []const u8,
+    fields: []const BindingField,
+};
+
 pub const Block = struct {
     span: Span,
     stmts: []const *Stmt,
@@ -348,9 +354,7 @@ pub const Stmt = struct {
             success_name: []const u8,
             success_span: Span,
             success: *Stmt,
-            family: []const u8,
-            variant: []const u8,
-            fields: []const BindingField,
+            error_pattern: ?ErrorFieldPattern,
             failure: *Stmt,
         },
         func: *Func,
