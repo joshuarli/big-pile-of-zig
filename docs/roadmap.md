@@ -8,10 +8,10 @@ The zxsh campaign is working Z2 against XSH `3b22d0a44`.
   and disjoint dotted updates preserve aliases and evaluate replacements in
   source order. The remaining scripts need quoted fields, record and map
   types, error declarations, match, and defer.
-- BPOZ-154 supports empty-list inference from sibling collection items.
-  The unchanged `signature-cli-metadata.xsh` checks and one test matches
-  after validating Path defaults. The other seven need CLI metadata or
-  subcommand routing under BPOZ-124.
+- Empty lists can inherit their element type from sibling collection items.
+  Two unchanged `signature-cli-metadata.xsh` tests pass, covering explicit
+  option aliases and invalid Path defaults. The remaining cases need
+  subcommand routing, numeric minimums or list methods.
   [XSH issue 30](https://github.com/laputa-systems/xsh/issues/30) records
   the pinned verifier failure that the paired cases reproduce.
 - Continue with BPOZ-124. `callable-aliases.xsh` still needs BPOZ-147.

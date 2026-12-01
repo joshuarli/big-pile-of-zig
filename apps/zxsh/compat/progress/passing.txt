@@ -102,6 +102,7 @@ tests/xsh/record-update.xsh::test_record_update_evaluates_snapshot_and_rhs_in_so
 tests/xsh/record-update.xsh::test_record_update_nested_spread_before_witness
 tests/xsh/record-update.xsh::test_record_update_preserves_nested_schema_and_context
 tests/xsh/record-update.xsh::test_record_update_rejects_bases_targets_and_replacements
+tests/xsh/signature-cli-metadata.xsh::metadata_explicit_aliases_do_not_infer_additional_long_flags
 tests/xsh/signature-cli-metadata.xsh::metadata_invalid_path_defaults_are_check_errors
 tests/xsh/statement-route-oracles.xsh::test_stmt_assert
 tests/xsh/statement-route-oracles.xsh::test_stmt_assign_bool

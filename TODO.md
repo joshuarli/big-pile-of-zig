@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 155
+Next: 156
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -142,7 +142,7 @@ Next: 155
 
 - **Area:** XSH campaign Z2
 - **Where:** apps/zxsh/src; XSH docs/SPEC.md 3.3, 4.9; src/loader.rs, src/project.rs
-- **Problem:** Implemented: use/export, resolution beside the importer, through XSH_MODULE_PATH and the entry's project roots, doc-comment and top-level rules, cycle rejection, one program checked before effects, module initialization order, multi-file diagnostics and call paths. Remaining: `export use`, module-qualified types and error families (`alias.Type`, alias identity of types and errors), `module.load`, and the native tests' support modules, which need features beyond modules.
+- **Problem:** Implemented: use/export, resolution beside the importer, through XSH_MODULE_PATH and the entry's project roots, doc-comment and top-level rules, cycle rejection, one program checked before effects, module initialization order, multi-file diagnostics and call paths. Remaining: `export use`, module-qualified types and error families (`alias.Type`, alias identity of types and errors), `module.load`, and the native tests' support modules, which need features beyond modules. The pinned tests/xsh/checker-modules.xsh also requires check.hyphenated-module-alias for an implicit binding such as use PKGBUILD-x86_64. zxsh currently accepts it when the module exists. The explicit as PKGBUILD_x86_64 form must continue to work.
 - **Recommendation:** Implement module resolution beside the importing file, XSH_MODULE_PATH and project roots, checked as one program before effects. Accept with the module fixtures and the alias-identity witness.
 - **Fix with:** reference-parity
 - **Effort:** L
@@ -334,5 +334,14 @@ Next: 155
 - **Problem:** Rust XSH rejects a generic call whose type materialization exceeds a work bound, separate from MAX_TYPE_DEPTH: 119 literal `let vN = [vN-1]` layers followed by one `let v119 = wrap(v118)` through `pure wrap(x) { [x] }` exits 2 with `err[compact.indexed-build]: indexed IR could not encode full_ir_verification: generic call type materialization exceeds its work bound`; the 120-layer literal chain alone exits 0. zxsh exits 0 for both.
 - **Recommendation:** Read Rust's work-bound formula at verify_schemes.rs:258 and refuse by name (zxsh.unsupported) any instantiation that exceeds it, unit-tested at the boundary. Reproduce with the generator in this ticket's problem against the target xsh. Start when a closing-set file's frontier row needs it, or with the Z2 gate review's findings. Upstream: laputa-systems/xsh#18 (the bound fires on `len()` over a 59-deep list at xsh 84c0f6dc, 67 at the pinned target, with an internal-stage diagnostic at 1:1) and laputa-systems/xsh#19 (the depth-257 inferred chain reports stream provenance in stream-free code). zxsh matches the pinned target until the pin moves.
 - **Fix with:** reference-parity
+- **Effort:** S
+
+### BPOZ-155 · P3 · parity selection hangs on an absolute local fixture path
+
+- **Area:** zxsh parity runner
+- **Where:** scripts/zxsh-parity.py, load_selection and TargetTree.project
+- **Problem:** A custom selection with local:/absolute/path/to/an-existing-case.xsh spins in project discovery before either executable starts. posixpath.dirname('/') returns '/', so the loop never reaches its empty-directory exit. This occurred while comparing an extracted upstream CLI example.
+- **Recommendation:** Reject absolute fixture paths at selection load with an actionable diagnostic naming the row. Verify that a relative authored case still runs and an absolute case exits with setup status 2.
+- **Fix with:** root-cause
 - **Effort:** S
 

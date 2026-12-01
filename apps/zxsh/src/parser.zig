@@ -567,14 +567,16 @@ const Parser = struct {
             self.advance();
             ret = try self.parseType();
         }
-        if (std.mem.eql(u8, word, "cli") and self.isIdent("with")) {
-            return self.unsupported(self.tok.span, "cli signature metadata");
-        }
+        const cli_metadata = if (std.mem.eql(u8, word, "cli") and self.isIdent("with")) blk: {
+            self.advance();
+            break :blk try self.parseExpr();
+        } else null;
         const body = try self.parseBlock();
         const func = try self.arena.create(ast.Func);
         func.* = .{
             .kind = if (std.mem.eql(u8, word, "pure")) .pure else .proc,
             .cli = std.mem.eql(u8, word, "cli"),
+            .cli_metadata = cli_metadata,
             .name = self.text(name_span),
             .name_span = name_span,
             .params = try params.toOwnedSlice(self.arena),

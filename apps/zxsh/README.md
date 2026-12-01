@@ -71,6 +71,11 @@ and 8,192 items) and nothing is live at the end.
   top levels run first, imports before importers. An exporting module needs
   its `##!` and `##` doc comments, its top level may only declare, and a
   cycle is rejected. Standard modules need no `use`.
+  A binding such as `let api: Api = imported` can check a static module
+  against a `module` contract with explicitly typed callable exports.
+  Calls through the binding expose the listed functions and use the
+  implementation's defaults. An `exact module` contract also checks for
+  extra exports. Dynamic loading and callable values remain unsupported.
 - Native tests: `test NAME [effects] { |ctx| ... }`, run only by
   `zxsht test`; `ctx.name`, `test.skip(message)`, `test.fail(message)`,
   `test.run_script(ctx, source, args:, env:, stdin:, name:)`,
@@ -144,8 +149,10 @@ and 8,192 items) and nothing is live at the end.
   in source order and stored sorted by name. An `Int` may fill a `UInt` or
   `UInt?` field, including in nested records; a negative value fails at the
   typed boundary. A `List[Int]` variable is not a `List[UInt]` field.
-  Destructuring, record update and records compared or assigned across
-  shapes are not implemented.
+  Destructuring can bind or discard fields. Spreading a record into a
+  literal copies its fields. An update such as `{...config, build.jobs: 8}`
+  snapshots the base and evaluates replacements in source order. Dotted
+  paths must select existing fields and must be disjoint.
 - Types: `type Name = T` and `export type`, hoisted, with record schemas
   `{field: T = default}`, aliases and module-qualified `alias.Name`;
   schemas are structural. Constructors take positional arguments in field
@@ -209,9 +216,11 @@ and 8,192 items) and nothing is live at the end.
   rest parameter receives the original bytes instead.
 - `cli main` accepts `Str`, `Path`, `Int` and `Bool` parameters and defaulted
   lists of those types as options, and a final rest list of strings or paths.
-  It parses arguments and emits help or usage errors before top-level
-  statements; omitted defaults run afterward. Subcommands and other parameter
-  types are unsupported. Test files cannot declare a CLI entry.
+  A constant `with` record can set the entry's displayed name and help.
+  Its `parameters` record can specify argument forms, including short and
+  long option names, positional labels and rest arguments. Parsing and
+  help run before top-level statements. Omitted defaults run afterward.
+  Test files cannot declare a CLI entry.
 
 Anything else is refused at check time with `zxsh.unsupported` and exit
 status 2. zxsh never guesses at syntax it does not implement: a name that

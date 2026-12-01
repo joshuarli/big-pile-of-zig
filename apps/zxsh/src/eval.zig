@@ -285,7 +285,7 @@ pub const Error = error{ OutOfMemory, WriteFailed };
 
 /// Runs the program and returns the script's exit status.
 pub fn run(arena: std.mem.Allocator, host: Host, p: ir.Program) Error!u8 {
-    const cli_values = if (p.cli) |params| switch (try cli.parse(arena, params, p.cli_description, host.source.path, host.args, host.out, host.err)) {
+    const cli_values = if (p.cli) |params| switch (try cli.parse(arena, params, p.cli_description, p.cli_name, p.cli_help, host.source.path, host.args, host.out, host.err)) {
         .status => |status| return status,
         .values => |values| values,
     } else &.{};

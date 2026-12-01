@@ -18,6 +18,7 @@
 //! table is bounds-checked before anything indexes it.
 
 const std = @import("std");
+const cli_form = @import("cli_form.zig");
 const ir = @import("ir.zig");
 
 pub const Failure = struct {
@@ -59,10 +60,15 @@ fn structure(p: ir.Program) error{OutOfMemory}!?Failure {
     const table: ir.types.View = .{ .descs = p.types };
     if (table.malformed()) |reason| return .{ .function = 0, .inst = ir.none, .reason = reason };
     if (p.cli) |params| for (params, 0..) |param, i| {
+        if (param.form == .option and !std.mem.startsWith(u8, param.form.option, "-")) return .{ .function = 0, .inst = ir.none, .reason = "bad cli form" };
+        if (param.form == .positional and std.mem.startsWith(u8, param.form.positional, "-")) return .{ .function = 0, .inst = ir.none, .reason = "bad cli form" };
+        if (param.form.text()) |form| if ((!cli_form.valid(form) or cli_form.duplicateAliases(form) or (param.rest and std.mem.startsWith(u8, form, "-")) or (std.mem.startsWith(u8, form, "...") and param.item == null) or (std.mem.startsWith(u8, form, "-") and param.ty != .bool and !cli_form.hasMetavar(form)))) return .{ .function = 0, .inst = ir.none, .reason = "bad cli form" };
+        if (cli_form.aliases(param.form.text(), param.name, param.default_text != null, "-h") or cli_form.aliases(param.form.text(), param.name, param.default_text != null, "--help")) return .{ .function = 0, .inst = ir.none, .reason = "reserved cli option" };
+        for (params[0..i]) |prior| if (cli_form.overlap(param.form.text(), param.name, param.default_text != null, prior.form.text(), prior.name, prior.default_text != null)) return .{ .function = 0, .inst = ir.none, .reason = "duplicate cli option" };
         if (!table.valid(param.ty)) return .{ .function = 0, .inst = ir.none, .reason = "bad cli parameter type" };
         if (param.rest and (param.item == null or i + 1 != params.len or param.default_text != null)) return .{ .function = 0, .inst = ir.none, .reason = "bad cli rest parameter" };
         if (param.item) |item| {
-            if (!param.rest and param.default_text == null) return .{ .function = 0, .inst = ir.none, .reason = "bad cli parameter type" };
+            if (!param.rest and param.default_text == null and (param.form.text() == null or !std.mem.startsWith(u8, param.form.text().?, "-"))) return .{ .function = 0, .inst = ir.none, .reason = "bad cli parameter type" };
             if ((item != .str and item != .path and item != .int and item != .bool) or !table.isList(param.ty) or table.item(param.ty) != item) return .{ .function = 0, .inst = ir.none, .reason = "bad cli parameter type" };
             if (param.rest and item != .str and item != .path) return .{ .function = 0, .inst = ir.none, .reason = "bad cli rest parameter" };
         } else if (param.ty != .str and param.ty != .path and param.ty != .int and param.ty != .bool) return .{ .function = 0, .inst = ir.none, .reason = "bad cli parameter type" };
