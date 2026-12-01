@@ -54,7 +54,7 @@ with an error anywhere has no effects at all.
 Each slot holds a tagged value, so ownership follows the value rather than
 its static type, and `null` is a value of its own; an optional is not a
 wrapper. The program (IR, source, string pool) lives as long as the script. Runtime
-strings and lists are reference-counted on the host allocator and released
+strings, lists, and constructed or propagated failures are reference-counted on the host allocator and released
 when the last slot holding them is overwritten, when their frame returns,
 and when the run ends, however it ends. List append copies a shared list;
 field and index assignments produce updated values and preserve aliases.
@@ -159,6 +159,7 @@ and 8,192 items) and nothing is live at the end.
   containing punctuation, as in `{"build.jobs": 7}`. A `Record` parameter
   accepts any record shape. Dot access and string indexing on that
   parameter produce `Any` and raise `missing-field` for an absent field.
+  A string key with `in` or `not in` tests whether the record has that field.
   Use `.get(key)` for a `Result[Any]` that the caller can inspect or
   propagate. `Map[T]` denotes a map with string keys and values of type `T`.
 - Types: `type Name = T` and `export type`, hoisted, with record schemas
@@ -200,6 +201,8 @@ and 8,192 items) and nothing is live at the end.
   with `fail`. A statement-position
   `Result[Unit]` propagates failure; postfix `?` unwraps user-call results,
   and `??` supplies a fallback for a failed Result.
+  `error.fail(message)` constructs a failed `Result[Unit]` that can be stored,
+  returned, or propagated.
   A single-variant error family can carry named scalar fields. A function
   returning `Result[T, Family]` can construct either case, propagate a
   failure of that family with `?`, and return the success value. A two-arm
@@ -208,7 +211,7 @@ and 8,192 items) and nothing is live at the end.
   through each call.
   `env.int` and `list.get` still require postfix `?`. Pure functions can
   infer Result return types. Inferred non-Unit proc Result returns, Result
-  conditions and declared error families are unsupported. A failed command or assertion
+  conditions and multi-variant error families are unsupported. A failed command or assertion
   that leaves a call whose result is used is reported with XSH's
   `runtime.error` header.
 - Effect clauses on `proc`, with inference over the call graph: `run`

@@ -100,6 +100,16 @@ test "a lowered program verifies" {
     try testing.expectEqual(verify.Result.ok, try verify.verify(arena, p));
 }
 
+test "the verifier rejects a non-string record membership key" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "let row = {a: 1}\nlet present = \"a\" in row\nlet n = 2\n");
+    var m = try Mutable.init(arena, p);
+    m.code[m.find(0, .contains)].b = m.code[m.find(0, .const_int)].a;
+    try expectRejected(arena, m.program(), "contains of a non-Str key in a Record");
+}
+
 test "the verifier checks erased record reads" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -1147,6 +1157,45 @@ test "strings a loop overwrites do not accumulate" {
     try testing.expect(peaks[1] < peaks[0] * 2);
 }
 
+test "discarded failures do not accumulate" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var peaks: [2]u64 = undefined;
+    for ([_]u32{ 100, 10_000 }, &peaks) |count, *peak| {
+        const text = try std.fmt.allocPrint(arena,
+            \\proc leaf(n: Int) -> Result[Unit] {{ return error.fail(f"failure {{n}}") }}
+            \\proc wrapper(n: Int) -> Result[Unit] {{ leaf(n)? }}
+            \\var k = 0
+            \\while k < {d} {{
+            \\  let _ = error.fail(f"failure {{k}}")
+            \\  let _ = wrapper(k)
+            \\  k += 1
+            \\}}
+            \\
+        , .{count});
+        const ran = try runCounted(arena, text, &.{});
+        try testing.expectEqual(@as(u8, 0), ran.status);
+        try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+        peak.* = ran.stats.peak_live_bytes;
+    }
+    try testing.expect(peaks[1] < peaks[0] * 2);
+}
+
+test "a propagated failure releases its owned envelope" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const ran = try runCounted(arena_state.allocator(),
+        \\proc leaf(n: Int) -> Result[Unit] { return error.fail(f"failure {n}") }
+        \\proc wrapper(n: Int) -> Result[Unit] { leaf(n)? }
+        \\wrapper(7)?
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 3), ran.status);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    try testing.expectEqual(ran.stats.allocations, ran.stats.frees);
+}
+
 test "the verifier refuses malformed list and environment instructions" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -1274,7 +1323,7 @@ test "discarded typed errors release their payloads during a loop" {
     try testing.expect(peaks[1] < peaks[0] * 2);
 }
 
-fn typedErrorArenaCapacity(p: zxsh.Prepared, payload: []const u8) !usize {
+fn typedErrorArenaCapacity(p: zxsh.Prepared, payload: []const u8, count: []const u8) !usize {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -1287,7 +1336,7 @@ fn typedErrorArenaCapacity(p: zxsh.Prepared, payload: []const u8) !usize {
         .out = &out.writer,
         .err = &err.writer,
         .executable = "zxsh",
-        .args = &.{payload},
+        .args = &.{ payload, count },
         .env = &env,
         .source = p.program.source,
     }, p.program.ir);
@@ -1295,7 +1344,7 @@ fn typedErrorArenaCapacity(p: zxsh.Prepared, payload: []const u8) !usize {
     return arena_state.queryCapacity();
 }
 
-test "caught typed error payload bytes do not accumulate in the arena" {
+test "caught and propagated typed failures keep bounded arena capacity" {
     var prepare_arena: std.heap.ArenaAllocator = .init(testing.allocator);
     defer prepare_arena.deinit();
     const arena = prepare_arena.allocator();
@@ -1305,9 +1354,11 @@ test "caught typed error payload bytes do not accumulate in the arena" {
         \\proc value(n: Int) [error] -> Result[Int, Trouble] {
         \\  return Err(Trouble.Bad(f"{payload}{n}"))
         \\}
+        \\proc propagate(n: Int) [error] -> Result[Int, Trouble] { let item = value(n)?; return Ok(item) }
+        \\let count = args[1].parse_int()?
         \\var index = 0
-        \\while index < 256 {
-        \\  match value(index) {
+        \\while index < count {
+        \\  match propagate(index) {
         \\    Ok(item) => let _ = item
         \\    Err(Trouble.Bad {text}) => let _ = text
         \\  }
@@ -1319,8 +1370,8 @@ test "caught typed error payload bytes do not accumulate in the arena" {
     try testing.expect(p == .program);
     const large = try arena.alloc(u8, 8192);
     @memset(large, 'x');
-    const small_capacity = try typedErrorArenaCapacity(p, "x");
-    const large_capacity = try typedErrorArenaCapacity(p, large);
+    const small_capacity = try typedErrorArenaCapacity(p, "x", "16");
+    const large_capacity = try typedErrorArenaCapacity(p, large, "512");
     try testing.expect(large_capacity <= small_capacity + 65536);
 }
 
@@ -1328,6 +1379,8 @@ test "every allocation failure during a run leaves nothing allocated" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const text =
+        \\proc fail_once(n: Int) -> Result[Unit] { return error.fail(f"failure {n}") }
+        \\proc fail_nested(n: Int) -> Result[Unit] { fail_once(n)? }
         \\proc label(n: Int) -> Str {
         \\  f"item {n}"
         \\}
@@ -1335,6 +1388,8 @@ test "every allocation failure during a run leaves nothing allocated" {
         \\var i = 0
         \\while i < 4 {
         \\  names += [label(i)]
+        \\  let _ = error.fail(f"failure {i}")
+        \\  let _ = fail_nested(i)
         \\  i += 1
         \\}
         \\assert "a\nb".lines() == ["a", "b"]

@@ -139,6 +139,7 @@ pub const Builtin = enum {
     bytes_from_text,
     map_get,
     record_get,
+    error_fail,
     str_parse_int,
     list_len,
     list_join,
@@ -368,6 +369,7 @@ const Binding = struct {
     ty: Type,
     mutable: bool,
     proofs: []Narrowing = &.{},
+    false_proofs: []Narrowing = &.{},
     exported: bool = false,
     missing_collection_contract: bool = false,
     contract: ?u32 = null,
@@ -1485,9 +1487,9 @@ const Checker = struct {
     fn factsOf(self: *Checker, cond: *const ast.Expr, outcome: bool, out: *std.ArrayList(Narrowing)) error{OutOfMemory}!void {
         switch (cond.kind) {
             .paren => |inner| try self.factsOf(inner, outcome, out),
-            .name => |name| if (outcome) {
+            .name => |name| {
                 const binding = self.lookup(name) orelse return;
-                for (binding.proofs) |fact| if (fact.ty != fact.declared) try self.addNarrowing(out, fact);
+                for (if (outcome) binding.proofs else binding.false_proofs) |fact| if (fact.ty != fact.declared) try self.addNarrowing(out, fact);
             },
             .unary => |u| if (u.op == .not) try self.factsOf(u.operand, !outcome, out),
             .binary => |b| switch (b.op) {
@@ -1546,6 +1548,7 @@ const Checker = struct {
             for (binding.proofs) |*fact| if (std.meta.eql(fact.ref, ref)) {
                 fact.ty = fact.declared;
             };
+            for (binding.false_proofs) |*fact| if (std.meta.eql(fact.ref, ref)) { fact.ty = fact.declared; };
         };
     }
 
@@ -1564,6 +1567,7 @@ const Checker = struct {
             for (binding.proofs) |*fact| if (std.meta.eql(fact.ref, place.ref) and overlaps(fact.path, place.path)) {
                 fact.ty = fact.declared;
             };
+            for (binding.false_proofs) |*fact| if (std.meta.eql(fact.ref, place.ref) and overlaps(fact.path, place.path)) { fact.ty = fact.declared; };
         };
     }
 
@@ -1579,6 +1583,7 @@ const Checker = struct {
         var aliases: std.ArrayList(SavedProof) = .empty;
         for (self.scopes.items) |scope| for (scope.items) |binding| {
             for (binding.proofs) |*fact| try aliases.append(self.arena, .{ .slot = &fact.ty, .value = fact.ty });
+            for (binding.false_proofs) |*fact| try aliases.append(self.arena, .{ .slot = &fact.ty, .value = fact.ty });
         };
         return .{ .narrowings = narrowings, .aliases = try aliases.toOwnedSlice(self.arena) };
     }
@@ -1621,6 +1626,7 @@ const Checker = struct {
             for (binding.proofs) |*fact| if (fact.mutable and fact.ref == .global) {
                 fact.ty = fact.declared;
             };
+            for (binding.false_proofs) |*fact| if (fact.mutable and fact.ref == .global) { fact.ty = fact.declared; };
         };
     }
 
@@ -1638,6 +1644,7 @@ const Checker = struct {
                 for (binding.proofs) |*fact| if (fact.mutable) {
                     fact.ty = fact.declared;
                 };
+                for (binding.false_proofs) |*fact| if (fact.mutable) { fact.ty = fact.declared; };
             };
         }
     }
@@ -2137,6 +2144,7 @@ const Checker = struct {
         try self.scopes.items[0].appendSlice(self.arena, saved_scopes.items[0].items);
         for (self.scopes.items[0].items) |*binding| {
             binding.proofs = &.{};
+            binding.false_proofs = &.{};
         }
         try self.pushScope();
         for (func.params, info.params) |param, ty| {
@@ -2451,7 +2459,11 @@ const Checker = struct {
                 if (ty == .null) try self.unsupported(l.value.span, "a binding whose only value is `null`");
                 if (l.name) |name| {
                     var proofs: std.ArrayList(Narrowing) = .empty;
-                    if (!l.mutable and ty == .bool) try self.factsOf(l.value, true, &proofs);
+                    var false_proofs: std.ArrayList(Narrowing) = .empty;
+                    if (!l.mutable and ty == .bool) {
+                        try self.factsOf(l.value, true, &proofs);
+                        try self.factsOf(l.value, false, &false_proofs);
+                    }
                     const ref = try self.declare(name, ty, l.mutable, stmt.span);
                     try self.facts.bindings.put(self.arena, stmt, ref);
                     const scope = &self.scopes.items[self.scopes.items.len - 1];
@@ -2460,6 +2472,7 @@ const Checker = struct {
                     binding.exported = l.exported;
                     if (!l.mutable and ty == .bool) {
                         binding.proofs = try proofs.toOwnedSlice(self.arena);
+                        binding.false_proofs = try false_proofs.toOwnedSlice(self.arena);
                     }
                 }
             },
@@ -2615,6 +2628,7 @@ const Checker = struct {
                         if (ty != self.ctx.ret) try self.mismatch(v.span, self.facts.table.desc(self.ctx.ret).typed_result.item, ty);
                         return;
                     }
+                    if (self.ctx.in_test and self.facts.table.desc(ty) == .result and self.facts.table.desc(ty).result == .unit) return;
                     if (self.ctx.inferred_pure) return self.joinReturn(ty);
                     if (self.ctx.inferred_ret and ty != .unit and ty != .poison) return self.unsupported(stmt.span, "an inferred return type");
                     if (self.facts.table.desc(self.ctx.ret) == .result and self.facts.funcs[self.ctx.func.?].decl.ret == null and ty != .unit and ty != self.ctx.ret and ty != .poison) return self.unsupported(v.span, "an inferred non-Unit Result return type");
@@ -4601,6 +4615,28 @@ const Checker = struct {
 
     fn moduleCall(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool) error{OutOfMemory}!Type {
         const module = m.receiver.kind.name;
+        if (std.mem.eql(u8, module, "error") and std.mem.eql(u8, m.name, "fail")) {
+            for (m.named, 0..) |arg, i| {
+                if (!std.mem.eql(u8, arg.name, "message")) {
+                    const message = try self.diags.fmt("unknown named parameter `{s}`", .{arg.name});
+                    try self.err("check.named-arg", message, arg.span, message);
+                    return .poison;
+                }
+                if (i != 0 or m.args.len != 0) {
+                    try self.err("check.named-arg", "parameter `message` supplied more than once", arg.span, "parameter `message` supplied more than once");
+                    return .poison;
+                }
+            }
+            if (m.args.len + m.named.len != 1) {
+                const message = try self.diags.fmt("incorrect function arity: expected 1 argument, found {d}", .{m.args.len + m.named.len});
+                try self.err("check.arity", message, e.span, message);
+                return .poison;
+            }
+            const value = if (m.args.len == 1) m.args[0] else m.named[0].value;
+            try self.mismatch(if (m.args.len == 1) value.span else m.named[0].span, .str, try self.checkExpr(value));
+            self.facts.builtins[e.id] = .error_fail;
+            return self.facts.table.result(self.arena, .unit);
+        }
         if (std.mem.eql(u8, module, "bytes") and std.mem.eql(u8, m.name, "from_text") and m.args.len == 1 and m.named.len == 0 and !propagated) {
             try self.checkArgAs(m.args[0], .str);
             self.facts.builtins[e.id] = .bytes_from_text;
@@ -4856,7 +4892,7 @@ const Checker = struct {
         const static_module = if (inner.kind == .method and inner.kind.method.receiver.kind == .name)
             self.lookup(inner.kind.method.receiver.kind.name)
         else null;
-        if (inner.kind == .call or (static_module != null and static_module.?.ref == .module)) {
+        if (inner.kind == .call or inner.kind == .name or (static_module != null and static_module.?.ref == .module)) {
             const ty = try self.checkExpr(inner);
             if (self.facts.table.desc(ty) == .typed_result) {
                 const result = self.facts.table.desc(ty).typed_result;
@@ -4891,7 +4927,7 @@ const Checker = struct {
         }
         const ty = try self.methodType(inner, inner.kind.method, true);
         self.facts.types[inner.id] = ty;
-        if (self.ctx.kind == .pure) {
+        if (self.ctx.kind == .pure and self.facts.table.desc(self.ctx.ret) != .result) {
             try self.err("check.try-context", "`?` requires a Result-returning context", e.span, "`?` requires a Result-returning context");
         }
         try self.requireEffect(.@"error", e.span, "`?` requires the `error` effect");
@@ -4973,6 +5009,9 @@ const Checker = struct {
         const right_first: ?Type = if (b.lhs.kind == .variant and b.op.isEquality()) try self.checkOperand(b.rhs) else null;
         if (right_first) |ty| self.variant_expected = ty;
         var lhs = try self.checkOperand(b.lhs);
+        const declared_lhs = self.projectionDeclared(unparen(b.lhs));
+        const proven_fallback = b.op == .fallback and self.facts.table.view().isOptional(declared_lhs) and lhs == self.facts.table.view().present(declared_lhs);
+        const before_fallback = if (proven_fallback) try self.saveProofState() else null;
         // An empty list beside a list takes that list's type.
         if (b.rhs.kind == .list and self.isList(lhs)) self.list_expected = lhs;
         if (b.rhs.kind == .variant and b.op.isEquality()) self.variant_expected = lhs;
@@ -4989,6 +5028,7 @@ const Checker = struct {
             }
             break :rhs if (right_first) |ty| ty else try self.checkOperand(b.rhs);
         };
+        if (before_fallback) |state| self.restoreProofState(state);
         if (b.op == .@"and" or b.op == .@"or") {
             if (self.facts.table.isOpen(lhs)) {
                 if (self.facts.table.desc(lhs) != .variable) {
@@ -5069,7 +5109,7 @@ const Checker = struct {
         switch (b.op) {
             .in, .not_in => {
                 if (lhs == .poison or rhs == .poison) return .bool;
-                if (rhs == .str) {
+                if (rhs == .str or rhs == .erased_record or view.isRecord(rhs)) {
                     try self.mismatch(lhs_span, .str, lhs);
                     return .bool;
                 }
@@ -5088,6 +5128,10 @@ const Checker = struct {
             },
             .fallback => {
                 if (lhs == .poison) return .poison;
+                if (proven_fallback) {
+                    try self.mismatch(rhs_span, lhs, rhs);
+                    return lhs;
+                }
                 if (view.desc(lhs) == .result) {
                     const item = view.desc(lhs).result;
                     try self.mismatch(rhs_span, item, rhs);
