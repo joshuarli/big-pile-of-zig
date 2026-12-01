@@ -235,6 +235,7 @@ pub const FuncInfo = struct {
     /// Every local binding the body declares, parameters first.
     locals: std.ArrayList(Type) = .empty,
     expressions: std.ArrayList(u32) = .empty,
+    display_uses: std.ArrayList(u32) = .empty,
     /// The globals the body names, in first-use order. XSH requires each
     /// to be initialized when the function is called, whether or not the
     /// read runs.
@@ -683,6 +684,16 @@ const Checker = struct {
         if (try self.refuseDepth(call.span)) return null;
         const info = self.facts.funcs[call.callee];
         const parameters = info.scheme.?.variables;
+        for (info.display_uses.items) |id| {
+            const ty = (try self.solver.concrete(self.facts.types[id], parameters, actual)) orelse {
+                try self.unsupported(call.span, "an unbound inferred display type");
+                return null;
+            };
+            if (!ty.isDisplayable()) {
+                try self.unsupported(call.span, "this inferred display type");
+                return null;
+            }
+        }
         for (info.expressions.items) |id| {
             if (self.solver.needsUnitData(self.facts.types[id], parameters, actual, false)) {
                 try self.unsupported(call.span, "a Unit value used as data");
@@ -704,7 +715,16 @@ const Checker = struct {
         self.facts.function_instances = try self.arena.alloc(u32, self.facts.funcs.len);
         @memset(self.facts.function_instances, std.math.maxInt(u32));
         for (self.facts.funcs, 0..) |info, index| {
-            if (info.scheme == null) self.facts.function_instances[index] = try self.addInstance(@intCast(index), &.{});
+            if (info.scheme == null) {
+                for (info.display_uses.items) |id| {
+                    const ty = (try self.solver.concrete(self.facts.types[id], &.{}, &.{})) orelse {
+                        try self.unsupported(info.decl.span, "an unbound inferred display type");
+                        continue;
+                    };
+                    if (!ty.isDisplayable()) try self.unsupported(info.decl.span, "this inferred display type");
+                }
+                self.facts.function_instances[index] = try self.addInstance(@intCast(index), &.{});
+            }
         }
         var entry_calls = self.facts.generic_calls.iterator();
         while (entry_calls.next()) |entry| {
@@ -2488,7 +2508,7 @@ const Checker = struct {
                     } else if (!(declared == .uint and ty == .int) and !self.facts.table.view().recordUintConvertible(ty, declared)) try self.mismatch(l.value.span, declared, ty);
                     ty = declared;
                 }
-                if (ty == .unit) try self.unsupported(l.value.span, "a Unit value used as data");
+                if (ty == .unit and (l.name != null or l.fields != null or l.ty != null)) try self.unsupported(l.value.span, "a Unit value used as data");
                 if (ty == .null) try self.unsupported(l.value.span, "a binding whose only value is `null`");
                 if (l.name) |name| {
                     var proofs: std.ArrayList(Narrowing) = .empty;
@@ -2887,6 +2907,10 @@ const Checker = struct {
                 .value => |e| {
                     const ty = try self.checkExpr(e);
                     if (self.facts.table.isOpen(ty)) {
+                        if (cmd.kind == .print and self.facts.table.desc(ty) == .variable and self.ctx.func != null) {
+                            try self.facts.funcs[self.ctx.func.?].display_uses.append(self.arena, e.id);
+                            continue;
+                        }
                         try self.unsupported(e.span, "display of an inferred type");
                         continue;
                     }

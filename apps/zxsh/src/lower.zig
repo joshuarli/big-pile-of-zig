@@ -925,6 +925,7 @@ const Lowerer = struct {
                 if (l.constant) return;
                 if (self.facts.bindings.get(s)) |ref| if (ref == .module) return;
                 var value = try self.expr(l.value);
+                if (l.name == null and l.fields == null) return;
                 if (value == ir.none and self.facts.types[l.value.id] == .unit) {
                     value = try self.temp(.any);
                     try self.emit(.{ .op = .const_unit, .a = value });

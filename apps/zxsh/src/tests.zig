@@ -124,6 +124,16 @@ test "the verifier checks erased record reads" {
     }
 }
 
+test "generic display refuses non-displayable instances" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source = "proc show(value) [io] { print $value }\nproc forward(value) [io, error] { show(value)? }\nforward([1, 2])?\n";
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |rejected| try testing.expectEqualStrings("zxsh.unsupported", rejected.diagnostics[0].code),
+    }
+}
+
 test "the verifier checks replacement operands and their initialization" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
