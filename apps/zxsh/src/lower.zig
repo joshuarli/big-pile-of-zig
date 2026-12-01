@@ -454,7 +454,7 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .ret, .a = result });
             }
         }
-        if (self.body.items.len == 0 or !ir.isTerminator(self.body.items[self.body.items.len - 1].op)) {
+        if (info.decl.kind == .stream or self.body.items.len == 0 or !ir.isTerminator(self.body.items[self.body.items.len - 1].op)) {
             if (self.facts.table.desc(ret) == .result and self.facts.table.desc(ret).result == .unit) {
                 const result = try self.temp(ret);
                 try self.emit(.{ .op = .result_ok, .a = result, .b = ir.none });
@@ -1142,7 +1142,23 @@ const Lowerer = struct {
             },
             .yield => |item| {
                 if (self.instance) |instance| if (self.facts.funcs[instance.func].decl.kind == .stream) {
-                    try self.emit(.{ .op = .stream_yield, .a = try self.expr(item.value) });
+                    const value = try self.expr(item.value);
+                    if (item.splice) {
+                        const index = try self.constInt(0);
+                        const limit = try self.temp(.int);
+                        try self.emit(.{ .op = .list_len, .a = limit, .b = value });
+                        const top = self.here();
+                        const more = try self.temp(.bool);
+                        try self.emit(.{ .op = .lt, .a = more, .b = index, .c = limit });
+                        const branch = self.here();
+                        try self.emit(.{ .op = .branch, .a = more, .b = branch + 1 });
+                        const element = try self.temp(self.facts.table.item(self.slots.items[value]));
+                        try self.emit(.{ .op = .list_get, .a = element, .b = value, .c = index, .span = try self.span(item.value.span) });
+                        try self.emit(.{ .op = .stream_yield, .a = element });
+                        try self.emit(.{ .op = .inc, .a = index, .b = index, .span = try self.span(item.value.span) });
+                        try self.emit(.{ .op = .jump, .a = top });
+                        self.body.items[branch].c = self.here();
+                    } else try self.emit(.{ .op = .stream_yield, .a = value });
                     return;
                 };
                 const list_slot = self.collect_slot.?;
@@ -1936,6 +1952,30 @@ const Lowerer = struct {
                 return result;
             },
             .pipeline => unreachable,
+            .collect_stream => |iterable| {
+                const stream = self.facts.collected_streams.get(e.id).?;
+                const where = try self.span(iterable.span);
+                const cursor = try self.temp(stream.cursor);
+                try self.emit(.{ .op = .stream_open, .a = cursor, .b = self.facts.function_instances[stream.function] + 1, .span = where });
+                const dst = try self.temp(self.typeOf(e));
+                try self.emit(.{ .op = .list_new, .a = dst, .b = try self.list(&.{}) });
+                const next = try self.temp(stream.next);
+                const top = self.here();
+                try self.emit(.{ .op = .stream_next, .a = next, .b = cursor, .span = where });
+                const empty = try self.temp(.bool);
+                try self.emit(.{ .op = .is_null, .a = empty, .b = next });
+                const branch = self.here();
+                try self.emit(.{ .op = .branch, .a = empty });
+                self.body.items[branch].c = self.here();
+                const item = try self.temp(self.facts.table.item(self.typeOf(e)));
+                try self.emit(.{ .op = .unwrap, .a = item, .b = next, .span = where });
+                const piece = try self.temp(self.typeOf(e));
+                try self.emit(.{ .op = .list_new, .a = piece, .b = try self.list(&.{item}) });
+                try self.emit(.{ .op = .list_extend, .a = dst, .b = piece });
+                try self.emit(.{ .op = .jump, .a = top });
+                self.body.items[branch].b = self.here();
+                return dst;
+            },
             .collect => |body| {
                 const slot = try self.temp(self.typeOf(e));
                 try self.emit(.{ .op = .list_new, .a = slot, .b = try self.list(&.{}) });

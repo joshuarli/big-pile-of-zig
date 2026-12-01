@@ -1643,6 +1643,14 @@ const Parser = struct {
                 if (min_level != 1) return lhs;
                 const operator = self.tok.span;
                 self.advance();
+                if (self.isIdent("collect")) {
+                    const name = self.tok.span;
+                    self.advance();
+                    const args = try self.parseArgs(name);
+                    if (args.positional.len != 0 or args.named.len != 0) return self.unsupported(name.join(args.close), "arguments to pipeline collect");
+                    lhs = try self.newExpr(lhs.span.join(args.close), .{ .collect_stream = lhs });
+                    continue;
+                }
                 if (self.tok.tag != .ident or !std.mem.eql(u8, self.text(self.tok.span), "each")) return self.unsupported(operator, "the `|>` operator");
                 self.advance();
                 var binding_span: ?Span = null;

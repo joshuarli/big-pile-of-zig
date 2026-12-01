@@ -1369,6 +1369,26 @@ test "cleanup in an iterated stream is refused before execution" {
     }
 }
 
+test "allocation failures release delegated list and collected stream values" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source =
+        \\stream rows() [] -> Stream[List[Int]] {
+        \\  yield [1, 2]
+        \\  yield @[[3], [4, 5]]
+        \\}
+        \\proc main() [io] {
+        \\  for item in rows() { print ${item.len()}; break }
+        \\  let all = rows() |> collect()
+        \\  print ${all.len()}
+        \\}
+        \\
+    ;
+    const p = try zxsh.prepare(arena_state.allocator(), "stream.xsh", source, .run);
+    try testing.expect(p == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ p, 0 });
+}
+
 test "a missing working directory preserves both command cleanup and primary diagnostics" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

@@ -298,6 +298,7 @@ pub const Facts = struct {
     test_temps: std.AutoHashMapUnmanaged(u32, TestTemp) = .empty,
     for_ranges: std.AutoHashMapUnmanaged(*const ast.Stmt, ForRange) = .empty,
     for_streams: std.AutoHashMapUnmanaged(*const ast.Stmt, ForStream) = .empty,
+    collected_streams: std.AutoHashMapUnmanaged(u32, ForStream) = .empty,
     bindings: std.AutoHashMapUnmanaged(*const ast.Stmt, Ref) = .empty,
     binding_fields: std.AutoHashMapUnmanaged(*const ast.BindingField, BindingField) = .empty,
     func_index: std.AutoHashMapUnmanaged(*const ast.Func, u32) = .empty,
@@ -733,6 +734,8 @@ const Checker = struct {
                 var required = self.facts.for_streams.valueIterator();
                 var used = false;
                 while (required.next()) |stream| if (stream.function == index) { used = true; break; };
+                var collected = self.facts.collected_streams.valueIterator();
+                while (collected.next()) |stream| if (stream.function == index) { used = true; break; };
                 if (!used) continue;
             }
             if (info.scheme == null) self.facts.function_instances[index] = try self.addInstance(@intCast(index), &.{});
@@ -1765,7 +1768,7 @@ const Checker = struct {
             .result_match => |m| self.callsProc(m.value) or self.callsProc(m.failure) or self.callsProc(m.otherwise),
             .paren, .@"try" => |inner| self.callsProc(inner),
             .index => |x| self.callsProc(x.target) or self.callsProc(x.index),
-            .pipeline => true,
+            .pipeline, .collect_stream => true,
             .method => |m| blk: {
                 if (m.receiver.kind == .name) {
                     if (self.lookup(m.receiver.kind.name)) |binding| if (binding.ref == .module) break :blk true;
@@ -2669,7 +2672,7 @@ const Checker = struct {
                     self.list_expected = try self.listOf(inferred);
                     _ = try self.checkExpr(f.iterable);
                     break :blk inferred;
-                } else try self.forItemType(stmt, f.iterable);
+                } else try self.forItemType(stmt, null, f.iterable);
                 const missing_contract = self.missingCollectionContract(f.iterable);
                 try self.pushScope();
                 defer self.popScope();
@@ -3275,7 +3278,7 @@ const Checker = struct {
                 }
                 return if (try self.foldConstant(b.op, lhs, rhs)) |v| .{ .value = v } else invalid;
             },
-            .fstring, .fpath, .if_expr, .result_match, .block, .collect, .pipeline, .recovery, .method, .@"try", .index, .spread => return outside,
+            .fstring, .fpath, .if_expr, .result_match, .block, .collect, .collect_stream, .pipeline, .recovery, .method, .@"try", .index, .spread => return outside,
             .list, .record, .record_spread, .record_update, .map, .field, .is_type, .bytes, .variant => return .{ .failed = .{
                 .span = e.span,
                 .message = "this constant form is not supported by zxsh yet",
@@ -3884,6 +3887,15 @@ const Checker = struct {
                 return .poison;
             },
             .block => |b| return self.blockValue(b),
+            .collect_stream => |iterable| {
+                const item = try self.forItemType(null, e.id, iterable);
+                if (item == .poison) return .poison;
+                if (!self.facts.collected_streams.contains(e.id)) {
+                    try self.unsupported(e.span, "the `|>` operator");
+                    return .poison;
+                }
+                return (try self.listOf(item)) orelse .poison;
+            },
             .pipeline => |p| return self.pipelineType(e, p),
             .if_expr => |i| {
                 try self.condition(i.cond, "check.if-condition");
@@ -5437,17 +5449,22 @@ const Checker = struct {
         }
     }
 
-    fn streamSimpleExpr(expr: *const ast.Expr) bool {
+    fn streamSimpleExpr(expr: *const ast.Expr, depth: usize) bool {
+        if (depth > types.max_type_depth) return false;
+        std.debug.assert(depth <= types.max_type_depth);
         return switch (expr.kind) {
             .int, .uint, .float, .duration, .string, .path, .bytes, .boolean, .null, .name => true,
-            .paren => |inner| streamSimpleExpr(inner),
-            .unary => |unary| streamSimpleExpr(unary.operand),
-            .binary => |binary| streamSimpleExpr(binary.lhs) and streamSimpleExpr(binary.rhs),
+            .paren => |inner| streamSimpleExpr(inner, depth + 1),
+            .unary => |unary| streamSimpleExpr(unary.operand, depth + 1),
+            .binary => |binary| streamSimpleExpr(binary.lhs, depth + 1) and streamSimpleExpr(binary.rhs, depth + 1),
+            .list => |items| for (items) |item| {
+                if (!streamSimpleExpr(item, depth + 1)) break false;
+            } else true,
             else => false,
         };
     }
 
-    fn forItemType(self: *Checker, stmt: *const ast.Stmt, iterable: *const ast.Expr) error{OutOfMemory}!Type {
+    fn forItemType(self: *Checker, stmt: ?*const ast.Stmt, collected: ?u32, iterable: *const ast.Expr) error{OutOfMemory}!Type {
         const expression = unparen(iterable);
         if (expression.kind == .call) {
             const call = expression.kind.call;
@@ -5457,23 +5474,27 @@ const Checker = struct {
                     try self.redundantParens(iterable, .none);
                     if (self.ctx.kind == .pure) {
                         try self.err("check.pure-effect", "stream producer is not allowed in pure functions", iterable.span, "stream producer is not allowed in pure functions");
-                        try self.err("check.for-iterator", "`for` iterates over List, Stream, Map, Str, or Bytes values", iterable.span, "`for` iterates over List, Stream, Map, Str, or Bytes values");
+                        if (collected != null) {
+                            try self.err("check.stream-input", "structured pipelines require Stream or List input", iterable.span, "structured pipelines require Stream or List input");
+                        } else {
+                            try self.err("check.for-iterator", "`for` iterates over List, Stream, Map, Str, or Bytes values", iterable.span, "`for` iterates over List, Stream, Map, Str, or Bytes values");
+                        }
                         return .poison;
                     }
-                    if (call.args.len != 0 or call.named.len != 0 or info.decl.params.len != 0 or info.decl.effects == null or info.decl.effects.?.len != 0) {
+                    if (call.args.len != 0 or call.named.len != 0 or info.decl.params.len != 0 or info.scheme != null or info.decl.effects == null or info.decl.effects.?.len != 0) {
                         try self.unsupported(iterable.span, "this stream producer call");
                         return .poison;
                     }
                     for (info.decl.body.stmts) |part| switch (part.kind) {
-                        .yield => |yielded| if (yielded.splice or !streamSimpleExpr(yielded.value)) {
+                        .yield => |yielded| if (!streamSimpleExpr(yielded.value, 0)) {
                             try self.unsupported(part.span, "this stream yield");
                             return .poison;
                         },
-                        .assign => |assign| if (assign.target != null or !streamSimpleExpr(assign.value)) {
+                        .assign => |assign| if (assign.target != null or !streamSimpleExpr(assign.value, 0)) {
                             try self.unsupported(part.span, "this stream assignment");
                             return .poison;
                         },
-                        .let => |binding| if (!streamSimpleExpr(binding.value)) {
+                        .let => |binding| if (!streamSimpleExpr(binding.value, 0)) {
                             try self.unsupported(part.span, "this stream binding");
                             return .poison;
                         },
@@ -5483,13 +5504,15 @@ const Checker = struct {
                         },
                     };
                     const item = info.stream_item orelse return .poison;
-                    if (!item.isScalar()) {
+                    if (!item.isScalar() and !self.isList(item)) {
                         try self.unsupported(iterable.span, "a non-scalar stream item");
                         return .poison;
                     }
                     const cursor = try self.facts.table.stream(self.arena, item);
                     const next = try self.facts.table.optional(self.arena, item);
-                    try self.facts.for_streams.put(self.arena, stmt, .{ .function = index, .cursor = cursor, .next = next });
+                    const stream: ForStream = .{ .function = index, .cursor = cursor, .next = next };
+                    if (stmt) |statement| try self.facts.for_streams.put(self.arena, statement, stream);
+                    if (collected) |id| try self.facts.collected_streams.put(self.arena, id, stream);
                     return item;
                 }
             };
@@ -5497,7 +5520,10 @@ const Checker = struct {
                 !self.module_types[self.module].contains(call.callee) and self.lookup(call.callee) == null)
             {
                 try self.redundantParens(iterable, .none);
-                try self.checkForRange(stmt, expression, call);
+                if (stmt) |statement| try self.checkForRange(statement, expression, call) else {
+                    try self.unsupported(iterable.span, "the `|>` operator");
+                    return .poison;
+                }
                 return .int;
             }
         }
