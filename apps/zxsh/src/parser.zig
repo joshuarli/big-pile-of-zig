@@ -1685,6 +1685,17 @@ const Parser = struct {
                 if (min_level != 1) return lhs;
                 const operator = self.tok.span;
                 self.advance();
+                if (self.isIdent("collect")) {
+                    const name = self.tok.span;
+                    self.advance();
+                    const end = if (self.tok.tag == .lparen) blk: {
+                        const args = try self.parseArgs(name);
+                        if (args.positional.len != 0 or args.named.len != 0) return self.unsupported(name.join(args.close), "arguments to pipeline collect");
+                        break :blk args.close;
+                    } else name;
+                    lhs = try self.newExpr(lhs.span.join(end), .{ .collect_stream = lhs });
+                    continue;
+                }
                 if (self.tok.tag != .ident or !std.mem.eql(u8, self.text(self.tok.span), "each")) return self.unsupported(operator, "the `|>` operator");
                 self.advance();
                 var binding_span: ?Span = null;

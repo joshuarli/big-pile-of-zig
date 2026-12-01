@@ -43,6 +43,9 @@ pub const Op = enum(u8) {
     defer_end,
     resource_enter,
     resource_leave,
+    stream_open,
+    stream_next,
+    stream_yield,
     sqlite_open,
     sqlite_close,
     sqlite_execute,
@@ -233,7 +236,7 @@ pub const Range = struct {
 };
 
 /// A `test` function is started only by the test runner, never by a call.
-pub const FuncKind = enum { entry, pure, proc, @"test" };
+pub const FuncKind = enum { entry, pure, proc, stream, @"test" };
 
 pub const Function = struct {
     name: []const u8,

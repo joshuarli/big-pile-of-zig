@@ -27,7 +27,9 @@ tests/xsh/default-parameters.xsh::test_default_parameters_inference_needs_own_de
 tests/xsh/default-parameters.xsh::test_default_parameters_keep_already_checked_call_defaults
 tests/xsh/default-parameters.xsh::test_default_parameters_preserve_nullable_result_and_record_payload_types
 tests/xsh/default-parameters.xsh::test_default_parameters_resolve_imported_constants
+tests/xsh/defer-blocks.xsh::test_defer_block_rejects_yield_delegation
 tests/xsh/defer-blocks.xsh::test_defer_block_restores_mutable_capture_types
+tests/xsh/defer-blocks.xsh::test_defer_blocks_reject_delegated_yield_during_checking
 tests/xsh/defer-blocks.xsh::test_defer_blocks_unwind_return_and_keep_return_value
 tests/xsh/diagnostic-cascades.xsh::test_unresolved_parameter_is_not_reported_after_a_body_error
 tests/xsh/enum-declarations.xsh::test_enum_legacy_declaration_is_migration_error
@@ -61,6 +63,7 @@ tests/xsh/full-inference-metamorphic.xsh::test_full_inference_helper_extraction_
 tests/xsh/full-inference-metamorphic.xsh::test_full_inference_named_argument_permutations_preserve_values_and_trace_effects
 tests/xsh/full-inference-metamorphic.xsh::test_full_inference_transparent_generic_aliases_preserve_grounded_values
 tests/xsh/full-inference-order.xsh::test_required_inputs_reject_nullable_callers_after_optional_destinations
+tests/xsh/full-inference-pipeline-inputs.xsh::test_full_inference_pipeline_source_views_reject_nested_result_layers
 tests/xsh/full-inference-procedures.xsh::test_full_inference_generic_proc_exit_reports_its_status_from_a_branch
 tests/xsh/full-inference-procedures.xsh::test_full_inference_generic_proc_may_exit_the_script
 tests/xsh/full-inference-procedures.xsh::test_full_inference_generic_proc_with_a_value_return_may_end_in_exit
@@ -207,6 +210,7 @@ tests/xsh/statement-route-oracles.xsh::test_stmt_scan_lines
 tests/xsh/statement-route-oracles.xsh::test_stmt_str_compound_assignment_on_top_loop_and_proc_routes
 tests/xsh/statement-route-oracles.xsh::test_stmt_while
 tests/xsh/statement-route-oracles.xsh::test_stmt_while_bool
+tests/xsh/statement-route-oracles.xsh::test_stmt_yield
 tests/xsh/statement-value-contracts.xsh::annotated_default_parameter_scope_rejected
 tests/xsh/statement-value-contracts.xsh::annotated_value_result_statement_rejected
 tests/xsh/statement-value-contracts.xsh::default_order_and_outer_scope
@@ -263,4 +267,5 @@ tests/xsh/typed-scalar-route-oracles.xsh::test_int_str_byte_len_slot
 tests/xsh/typed-scalar-route-oracles.xsh::test_int_str_count_lines_slot
 tests/xsh/typed-scalar-route-oracles.xsh::test_prepared_constant_value_remains_42
 tests/xsh/typing-imported-pure.xsh::test_exported_value_from_a_generic_call_publishes_its_resolved_type
+tests/xsh/yield-delegation.xsh::test_yield_delegation_lists_and_parent_continuation
 tests/xsh/yield-delegation.xsh::test_yield_delegation_requires_explicit_list_or_stream

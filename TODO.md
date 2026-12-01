@@ -7,7 +7,7 @@ Next: 156
 
 - **Area:** XSH campaign Z2
 - **Where:** apps/zxsh/src/check.zig and eval.zig, the `test` module helpers; Rust's test module (src/modules or src/runtime test helpers) and docs/TESTING.md
-- **Problem:** The native runner supports named temp helpers and script assertions. One of the eleven unchanged yield-delegation.xsh tests now passes, including invalid delegation operands and a yield outside a producer. The remaining cases need lazy streams, shared cursors and cleanup on early termination.
+- **Problem:** The native runner supports named temp helpers and script assertions. Two of the eleven unchanged yield-delegation.xsh tests pass, covering invalid delegation operands and lazy list delegation that resumes its parent. Direct stream loops and collect() consume one item at a time. The remaining cases exercise child streams, shared cursors and cleanup on early termination.
 - **Recommendation:** Consumer: tests/xsh/yield-delegation.xsh (one gap, `test.temp_path` with named arguments, 11 tests, by the closing-set rule); it closes when every test there matches. Port each helper's named and optional arguments as Rust defines them (names, defaults, validation errors, temp naming), with paired native cases for each form and its misuse.
 - **Fix with:** reference-parity
 - **Effort:** M
