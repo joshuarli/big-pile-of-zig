@@ -823,3 +823,6 @@ local/parametric-alias-spread-snapshot	local:cases/parametric-alias-spread-snaps
 local/parametric-alias-const-empty	local:cases/parametric-alias-const-empty.xsh	[]
 local/parametric-alias-module	local:cases/parametric-alias-module/main.xsh	[]
 local/parametric-alias-upper	local:cases/parametric-alias-upper.xsh	[]
+local/parametric-cli-list-min	local:cases/parametric-cli-list-min.xsh	["--help"]
+local/parametric-cli-list-help	local:cases/parametric-cli-list-help.xsh	["--help"]
+local/parametric-cli-string-list-help	local:cases/parametric-cli-string-list-help.xsh	["--help"]

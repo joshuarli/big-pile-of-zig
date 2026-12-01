@@ -1318,6 +1318,9 @@ const Checker = struct {
                                 .uint_list => |list| for (list.values) |n| {
                                     if (minimum > 0 and n < @as(u64, @intCast(minimum))) break true;
                                 } else false,
+                                .list => |list| for (list.values) |item| {
+                                    if (switch (item) { .int => |n| n < minimum, .uint => |n| minimum > 0 and n < @as(u64, @intCast(minimum)), else => false }) break true;
+                                } else false,
                                 else => false,
                             };
                         } else if (default.kind == .list and self.facts.cli_constant_lists.contains(default.id)) {
