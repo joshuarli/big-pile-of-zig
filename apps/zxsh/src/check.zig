@@ -726,6 +726,7 @@ const Checker = struct {
         self.facts.function_instances = try self.arena.alloc(u32, self.facts.funcs.len);
         @memset(self.facts.function_instances, std.math.maxInt(u32));
         for (self.facts.funcs, 0..) |info, index| {
+            if (info.decl.kind == .stream) continue;
             if (info.scheme == null) self.facts.function_instances[index] = try self.addInstance(@intCast(index), &.{});
         }
         var entry_calls = self.facts.generic_calls.iterator();
