@@ -199,6 +199,8 @@ const ResultFailure = struct {
     kind: ResultFailureKind = .validation,
     origin: ?u32 = null,
     calls: []const ResultCall = &.{},
+    refs: u32 = 0,
+    message_owner: ?Str = null,
 };
 
 const ResultCall = struct { func: u32, span: u32 };
@@ -367,6 +369,7 @@ const Machine = struct {
     fn deinit(self: *Machine) void {
         while (self.frames.items.len != 0) self.popFrame();
         for (self.globals) |g| self.release(g);
+        if (self.failure) |failure| if (failure == .result_failure) self.release(.{ .result_fail = failure.result_failure });
         self.heap.free(self.globals);
         self.heap.free(self.initialized);
         self.frames.deinit(self.heap);
@@ -387,7 +390,8 @@ const Machine = struct {
             .record => |r| r.refs += 1,
             .database => |db| db.refs += 1,
             .result_ok => |result| if (result) |value| { value.refs += 1; },
-            .none, .unit, .result_fail, .int, .float, .duration, .boolean => {},
+            .result_fail => |failure| if (failure.refs != 0) { failure.refs += 1; },
+            .none, .unit, .int, .float, .duration, .boolean => {},
         }
         return v;
     }
@@ -431,7 +435,15 @@ const Machine = struct {
                     self.heap.destroy(value);
                 }
             },
-            .none, .unit, .result_fail, .int, .float, .duration, .boolean => {},
+            .result_fail => |failure| if (failure.refs != 0) {
+                failure.refs -= 1;
+                if (failure.refs == 0) {
+                    if (failure.message_owner) |message| self.release(.{ .str = message });
+                    if (failure.calls.len != 0) self.heap.free(failure.calls);
+                    self.heap.destroy(failure);
+                }
+            },
+            .none, .unit, .int, .float, .duration, .boolean => {},
         }
     }
 
@@ -448,6 +460,19 @@ const Machine = struct {
         const obj = try self.heap.create(StrObj);
         obj.* = .{ .refs = 1, .bytes = bytes };
         return .{ .str = .{ .bytes = bytes, .obj = obj } };
+    }
+
+    fn propagatedFailure(self: *Machine, prior: *const ResultFailure, span: u32, call: ?ResultCall) Error!*ResultFailure {
+        const failure = try self.heap.create(ResultFailure);
+        errdefer self.heap.destroy(failure);
+        const message = if (prior.refs != 0) share(.{ .str = prior.message_owner.? }) else try self.ownStr(try self.heap.dupe(u8, prior.message));
+        errdefer self.release(message);
+        const count = prior.calls.len + @intFromBool(call != null);
+        const calls: []ResultCall = if (count == 0) &.{} else try self.heap.alloc(ResultCall, count);
+        if (call) |item| calls[0] = item;
+        @memcpy(calls[@intFromBool(call != null)..], prior.calls);
+        failure.* = .{ .message = message.str.bytes, .kind = prior.kind, .origin = prior.origin orelse span + 1, .calls = calls, .refs = 1, .message_owner = message.str };
+        return failure;
     }
 
     fn ownPath(self: *Machine, bytes: []u8) Error!Slot {
@@ -1187,6 +1212,9 @@ const Machine = struct {
                 .const_null => self.store(&s[inst.a], .none),
                 .contains => s[inst.a] = .{ .boolean = switch (s[inst.c]) {
                     .str => |haystack| std.mem.indexOf(u8, haystack.bytes, s[inst.b].str.bytes) != null,
+                    .record => |record| for (record.names) |field| {
+                        if (std.mem.eql(u8, field.name, s[inst.b].str.bytes)) break true;
+                    } else false,
                     .list => |l| for (l.items.items) |item| {
                         if (valuesEqual(item, s[inst.b])) break true;
                     } else false,
@@ -1231,25 +1259,19 @@ const Machine = struct {
                     self.store(&s[inst.a], .{ .result_ok = result });
                 },
                 .result_fail => {
-                    const failure = try self.arena.create(ResultFailure);
-                    failure.* = .{ .message = try self.arena.dupe(u8, s[inst.b].str.bytes) };
+                    const failure = try self.heap.create(ResultFailure);
+                    const message = share(s[inst.b]).str;
+                    failure.* = .{ .message = message.bytes, .refs = 1, .message_owner = message };
                     self.store(&s[inst.a], .{ .result_fail = failure });
                 },
                 .result_propagate, .result_unwrap, .result_value => {
                     const result = if (inst.op == .result_propagate) s[inst.a] else s[inst.b];
                     if (result == .result_fail) {
                         const prior = result.result_fail;
-                        const failure = try self.arena.create(ResultFailure);
-                        failure.* = prior.*;
-                        if (failure.origin == null) failure.origin = inst.span + 1;
+                        const call: ?ResultCall = if (self.p.types[@intFromEnum(f.ret)] == .result and (f.kind == .proc or f.kind == .pure)) .{ .func = frame.func, .span = frame.call_span } else null;
+                        const failure = try self.propagatedFailure(prior, inst.span, call);
                         if (self.p.types[@intFromEnum(f.ret)] == .result) {
                             const finished = frame.*;
-                            if (f.kind == .proc) {
-                                const calls = try self.arena.alloc(ResultCall, prior.calls.len + 1);
-                                calls[0] = .{ .func = finished.func, .span = finished.call_span };
-                                @memcpy(calls[1..], prior.calls);
-                                failure.calls = calls;
-                            }
                             self.popFrame();
                             const caller = self.frames.items[self.frames.items.len - 1];
                             self.store(&self.slotsOf(caller)[finished.ret_slot], .{ .result_fail = failure });
@@ -1984,14 +2006,16 @@ const Machine = struct {
                     if (self.p.functions[call.func].kind != .proc) continue;
                     if (listed == 0) try w.writeAll("call path:\n");
                     listed += 1;
-                    try w.print("  {d}. proc {s} at ", .{ listed, self.p.functions[call.func].name });
+                    const called = self.p.functions[call.func];
+                    try w.print("  {d}. {s} {s} at ", .{ listed, @tagName(called.kind), called.name });
                     try diag.writeRange(w, source, self.p.spans[call.call_span]);
                     try w.writeByte('\n');
                 }
                 for (e.calls) |call| {
                     if (listed == 0) try w.writeAll("call path:\n");
                     listed += 1;
-                    try w.print("  {d}. proc {s} at ", .{ listed, self.p.functions[call.func].name });
+                    const called = self.p.functions[call.func];
+                    try w.print("  {d}. {s} {s} at ", .{ listed, @tagName(called.kind), called.name });
                     try diag.writeRange(w, source, self.p.spans[call.span]);
                     try w.writeByte('\n');
                 }

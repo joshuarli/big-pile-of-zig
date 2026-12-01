@@ -1050,6 +1050,11 @@ const Lowerer = struct {
             },
             .@"return" => |value| {
                 var slot = if (value) |v| try self.expr(v) else ir.none;
+                if (value != null and self.instance != null and self.facts.funcs[self.instance.?.func].decl.kind == .@"test" and self.facts.table.desc(self.typeOf(value.?)) == .result and self.facts.table.desc(self.typeOf(value.?)).result == .unit) {
+                    try self.emit(.{ .op = .result_propagate, .a = slot, .span = try self.spanPair(value.?.span, value.?.span) });
+                    try self.emit(.{ .op = .ret, .a = ir.none });
+                    return;
+                }
                 if (self.facts.table.desc(self.current_return) == .result and (value == null or self.typeOf(value.?) != self.current_return)) {
                     const result = try self.temp(self.current_return);
                     try self.emit(.{ .op = .result_ok, .a = result, .b = slot });
@@ -1545,6 +1550,12 @@ const Lowerer = struct {
             },
             .spread => unreachable,
             .method => |m| {
+                if (self.facts.builtins[e.id] == .error_fail) {
+                    const message = try self.expr(if (m.args.len == 1) m.args[0] else m.named[0].value);
+                    const dst = try self.temp(self.typeOf(e));
+                    try self.emit(.{ .op = .result_fail, .a = dst, .b = message });
+                    return dst;
+                }
                 if (self.facts.builtins[e.id] == .test_skip or self.facts.builtins[e.id] == .test_fail) return self.testStop(e, m);
                 if (self.facts.builtins[e.id] == .test_temp) {
                     const dst = try self.temp(.path);
@@ -1672,7 +1683,7 @@ const Lowerer = struct {
                 return dst;
             },
             .@"try" => |inner| {
-                if (inner.kind == .method and switch (self.facts.builtins[inner.id]) { .record_get, .sqlite_open, .sqlite_memory, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => true, else => false }) {
+                if (inner.kind == .method and switch (self.facts.builtins[inner.id]) { .error_fail, .record_get, .sqlite_open, .sqlite_memory, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => true, else => false }) {
                     const value = try self.expr(inner);
                     const origin = try self.spanPair(inner.span, e.span);
                     const item = self.typeOf(e);
@@ -1703,7 +1714,7 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .str_parse_int, .a = dst, .b = source, .span = try self.spanPair(inner.span, e.span) });
                     return dst;
                 }
-                if (inner.kind == .call) {
+                if (inner.kind == .call or inner.kind == .name) {
                     const value = try self.expr(inner);
                     const origin = try self.span(inner.span);
                     _ = try self.span(e.span);
@@ -1771,7 +1782,7 @@ const Lowerer = struct {
                         try self.emit(.{ .op = if (extended) .test_script_io else .test_script, .a = dst, .b = try self.list(if (extended) &operands else operands[0..7]), .c = kind, .span = spans });
                     },
                     .test_temp => try self.testTemp(inner, dst, spans),
-                    .none, .str_replace, .regex_matches, .str_byte_len, .str_count_lines, .str_lines, .str_byte_at, .str_starts_with, .str_trim, .str_parse_int, .any_require, .bytes_from_text, .map_get, .record_get, .list_len, .list_join, .list_is_empty, .path_display, .path_parent, .path_normalize, .path_name, .path_write, .path_write_atomic, .path_mkdir, .path_construct, .module_call, .module_member, .construct, .result_ok, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => unreachable,
+                    .none, .str_replace, .regex_matches, .str_byte_len, .str_count_lines, .str_lines, .str_byte_at, .str_starts_with, .str_trim, .str_parse_int, .any_require, .bytes_from_text, .map_get, .record_get, .error_fail, .list_len, .list_join, .list_is_empty, .path_display, .path_parent, .path_normalize, .path_name, .path_write, .path_write_atomic, .path_mkdir, .path_construct, .module_call, .module_member, .construct, .result_ok, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => unreachable,
                 }
                 return dst;
             },
@@ -1901,6 +1912,7 @@ const Lowerer = struct {
     }
 
     fn lowerFallback(self: *Lowerer, e: *const ast.Expr, lhs_expr: *const ast.Expr, rhs_expr: *const ast.Expr) Error!u32 {
+        if (self.typeOf(lhs_expr) == self.typeOf(e)) return self.expr(lhs_expr);
         const dst = try self.temp(self.typeOf(e));
         const lhs = try self.expr(lhs_expr);
         const missing = try self.temp(.bool);
@@ -1940,7 +1952,12 @@ const Lowerer = struct {
             return dst;
         }
         if (b.op == .fallback) return self.lowerFallback(e, b.lhs, b.rhs);
-        const lhs = try self.expr(b.lhs);
+        const left = try self.expr(b.lhs);
+        const lhs = if (b.op.isMembership()) blk: {
+            const snapshot = try self.temp(self.slots.items[left]);
+            try self.copyInto(snapshot, left);
+            break :blk snapshot;
+        } else left;
         const rhs = try self.expr(b.rhs);
         if (b.op.isEquality() or b.op.isOrdering() or b.op.isMembership()) return self.compare(b.op, lhs, rhs, b.lhs.span);
         const t = self.typeOf(e);

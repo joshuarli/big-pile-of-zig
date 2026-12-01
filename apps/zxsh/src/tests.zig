@@ -100,6 +100,16 @@ test "a lowered program verifies" {
     try testing.expectEqual(verify.Result.ok, try verify.verify(arena, p));
 }
 
+test "the verifier rejects a non-string record membership key" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "let row = {a: 1}\nlet present = \"a\" in row\nlet n = 2\n");
+    var m = try Mutable.init(arena, p);
+    m.code[m.find(0, .contains)].b = m.code[m.find(0, .const_int)].a;
+    try expectRejected(arena, m.program(), "contains of a non-Str key in a Record");
+}
+
 test "the verifier checks erased record reads" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -1134,6 +1144,45 @@ test "strings a loop overwrites do not accumulate" {
     try testing.expect(peaks[1] < peaks[0] * 2);
 }
 
+test "discarded failures do not accumulate" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var peaks: [2]u64 = undefined;
+    for ([_]u32{ 100, 10_000 }, &peaks) |count, *peak| {
+        const text = try std.fmt.allocPrint(arena,
+            \\proc leaf(n: Int) -> Result[Unit] {{ return error.fail(f"failure {{n}}") }}
+            \\proc wrapper(n: Int) -> Result[Unit] {{ leaf(n)? }}
+            \\var k = 0
+            \\while k < {d} {{
+            \\  let _ = error.fail(f"failure {{k}}")
+            \\  let _ = wrapper(k)
+            \\  k += 1
+            \\}}
+            \\
+        , .{count});
+        const ran = try runCounted(arena, text, &.{});
+        try testing.expectEqual(@as(u8, 0), ran.status);
+        try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+        peak.* = ran.stats.peak_live_bytes;
+    }
+    try testing.expect(peaks[1] < peaks[0] * 2);
+}
+
+test "a propagated failure releases its owned envelope" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const ran = try runCounted(arena_state.allocator(),
+        \\proc leaf(n: Int) -> Result[Unit] { return error.fail(f"failure {n}") }
+        \\proc wrapper(n: Int) -> Result[Unit] { leaf(n)? }
+        \\wrapper(7)?
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 3), ran.status);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    try testing.expectEqual(ran.stats.allocations, ran.stats.frees);
+}
+
 test "the verifier refuses malformed list and environment instructions" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -1194,6 +1243,8 @@ test "every allocation failure during a run leaves nothing allocated" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const text =
+        \\proc fail_once(n: Int) -> Result[Unit] { return error.fail(f"failure {n}") }
+        \\proc fail_nested(n: Int) -> Result[Unit] { fail_once(n)? }
         \\proc label(n: Int) -> Str {
         \\  f"item {n}"
         \\}
@@ -1201,6 +1252,8 @@ test "every allocation failure during a run leaves nothing allocated" {
         \\var i = 0
         \\while i < 4 {
         \\  names += [label(i)]
+        \\  let _ = error.fail(f"failure {i}")
+        \\  let _ = fail_nested(i)
         \\  i += 1
         \\}
         \\assert "a\nb".lines() == ["a", "b"]

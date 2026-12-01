@@ -463,6 +463,8 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
             if (!s.is(inst.a, .bool)) return "bad contains";
             if (haystack == .str) {
                 if (!s.is(inst.b, .str)) return "contains of a non-Str in a Str";
+            } else if (haystack == .erased_record or s.table().isRecord(haystack)) {
+                if (!s.is(inst.b, .str)) return "contains of a non-Str key in a Record";
             } else if (s.table().desc(haystack) == .map) {
                 if (!s.flows(inst.b, s.table().desc(haystack).map.key)) return "contains of a wrong map key type";
             } else if (!s.list(inst.c) or !s.flows(inst.b, s.item(inst.c))) return "bad contains";

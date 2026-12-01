@@ -600,9 +600,9 @@ tests/xsh/absence-lookups.xsh	4	`test.error_kind`	a `Result` value that is not p
 tests/xsh/api-tool.xsh	3	`run`	comprehensions	the `|>` operator
 tests/xsh/as-conversion.xsh	6	`atomically`	`match`	`run`	`try`	the `as` operator	this `is` pattern
 tests/xsh/assert.xsh	5	test: `error` declarations	test: `match`	test: `retry`	test: `try`	test: an `and` or `or` assertion
-tests/xsh/assertion-merge.xsh	7	test: ERR check.membership-type	test: `error` declarations	test: `keys` on a module value	test: `match`	test: `retry`	test: `try`	test: a record field of this type
+tests/xsh/assertion-merge.xsh	6	test: `error` declarations	test: `keys` on a module value	test: `match`	test: `retry`	test: `try`	test: a record field of this type
 tests/xsh/assertion-tail-context.xsh	4	test: `defer`	test: `match`	test: `try`	test: a `Result` value that is not propagated with `?`
-tests/xsh/assertions.xsh	4	ERR check.membership-type	ERR check.type-mismatch	a record field of this type	this method
+tests/xsh/assertions.xsh	3	ERR check.type-mismatch	a record field of this type	this method
 tests/xsh/atomically.xsh	6	`atomically`	`match`	`run`	`try`	the `|>` operator	this `is` pattern
 tests/xsh/basic.xsh	6	`else if` in an expression	`if let`	`when` clauses	comprehensions	interpolation width specs	the `|>` operator
 tests/xsh/binding-defects.xsh	5	`error` declarations	`if let`	`match`	`when` clauses	a target-typed variant with a payload
@@ -855,7 +855,7 @@ tests/xsh/process-failure-ownership.xsh	1	`run`
 tests/xsh/process-stream-ownership.xsh	2	`when`	interpolation width specs
 tests/xsh/process-stream-proof.xsh	1	test: `run`
 tests/xsh/project-module-path.xsh	3	`cd`	`env`	`run`
-tests/xsh/proof-provenance.xsh	2	ERR check.membership-type	`error.fail`
+tests/xsh/proof-provenance.xsh	3	test: `export error`	test: `match`	test: `stream`
 tests/xsh/public-result-errors.xsh	2	`run`	comprehensions
 tests/xsh/pure-error-return-domains.xsh	4	`error` declarations	`if let`	`when` clauses	this `is` pattern
 tests/xsh/rank1-inference.xsh	16	test: ERR check.type-mismatch	test: `*` on an inferred type	test: `?` on this expression	test: `export error`	test: `when`	test: a generic function used as a value	test: an `and` or `or` assertion	test: an empty list without a declared type	test: an inferred parameter with a default	test: an inferred return variable absent from the parameters	test: argument spreads	test: callable types	test: calling a local value	test: field access on an inferred type	test: this `is` pattern	test: this type
@@ -991,7 +991,7 @@ tests/xsh/stdlib/process_prims.xsh	4	`if let`	`spawn`	`wait`	comprehensions
 tests/xsh/stdlib/process_sched.xsh	5	`defer`	`match`	`unless`	`when`	comprehensions
 tests/xsh/stdlib/process_script_path.xsh	1	`run`
 tests/xsh/stdlib/random.xsh	1	`match`
-tests/xsh/stdlib/record.xsh	5	ERR check.membership-type	ERR check.unresolved-name	`json.decode`	`test.error_kind`	this method
+tests/xsh/stdlib/record.xsh	4	ERR check.unresolved-name	`json.decode`	`test.error_kind`	this method
 tests/xsh/stdlib/regex.xsh	1	this regex pattern
 tests/xsh/stdlib/rel_path.xsh	7	`if let`	`match`	`run`	assignment whose target type could not be checked	comprehensions	the `|>` operator	this `is` pattern
 tests/xsh/stdlib/remove_default.xsh	2	`run`	this `is` pattern
@@ -1004,7 +1004,7 @@ tests/xsh/stdlib/stage-result-contracts.xsh	6	test: `defer`	test: `error` declar
 tests/xsh/stdlib/streams.xsh	5	`cd`	`run`	comprehensions	redirections and pipelines	the `|>` operator
 tests/xsh/stdlib/system.xsh	5	`system.execution_units`	`system.hostname`	`system.memory`	`system.os_release`	`system.uname`
 tests/xsh/stdlib/template.xsh	1	`match`
-tests/xsh/stdlib/test.xsh	6	`error.fail`	`test.error_kind`	`test.run_xsh` with `xsh_args:`	`test.run_xsht_trace`	an empty list without a declared type	this method
+tests/xsh/stdlib/test.xsh	5	`test.error_kind`	`test.run_xsh` with `xsh_args:`	`test.run_xsht_trace`	an empty list without a declared type	this method
 tests/xsh/stdlib/test_expect.xsh	2	`match`	`try`
 tests/xsh/stdlib/text.xsh	4	ERR check.redundant-parens	`test.error_kind`	an empty list without a declared type	this method
 tests/xsh/stdlib/time.xsh	1	this `is` pattern
