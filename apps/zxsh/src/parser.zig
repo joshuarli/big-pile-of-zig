@@ -1948,7 +1948,10 @@ const Parser = struct {
                 try items.append(self.arena, try self.parseExpr());
             }
             self.skipNewlines();
-            if (self.isIdent("for")) return self.unsupported(self.tok.span, "comprehensions");
+            if (self.isIdent("for")) {
+                if (items.items.len != 1 or items.items[0].kind == .spread) return self.unsupported(self.tok.span, "this comprehension");
+                return self.parseListComprehension(open, items.items[0]);
+            }
             if (self.tok.tag == .comma) {
                 self.advance();
                 self.skipNewlines();
@@ -1963,6 +1966,28 @@ const Parser = struct {
         const close = self.tok.span;
         self.advance();
         return self.newExpr(open.join(close), .{ .list = try items.toOwnedSlice(self.arena) });
+    }
+
+    fn parseListComprehension(self: *Parser, open: Span, item: *ast.Expr) Error!*ast.Expr {
+        self.advance();
+        if (self.tok.tag != .ident or isKeyword(self.text(self.tok.span))) return self.unsupported(self.tok.span, "this comprehension binding");
+        const binding = self.text(self.tok.span);
+        self.advance();
+        if (!self.isIdent("in")) return self.unsupported(self.tok.span, "this comprehension");
+        self.advance();
+        const iterable = try self.parseExpr();
+        self.skipNewlines();
+        if (self.tok.tag != .rbracket) return self.unsupported(self.tok.span, "this comprehension");
+        const close = self.tok.span;
+        self.bracket_depth -= 1;
+        self.advance();
+        const yield_stmt = try self.newStmt(item.span, .{ .yield = .{ .value = item, .splice = false } });
+        const inner = try self.arena.create(ast.Block);
+        inner.* = .{ .span = item.span, .stmts = try self.arena.dupe(*ast.Stmt, &.{yield_stmt}) };
+        const loop = try self.newStmt(open.join(close), .{ .@"for" = .{ .binding = .{ .name = binding }, .iterable = iterable, .body = inner } });
+        const outer = try self.arena.create(ast.Block);
+        outer.* = .{ .span = open.join(close), .stmts = try self.arena.dupe(*ast.Stmt, &.{loop}) };
+        return self.newExpr(open.join(close), .{ .collect = outer });
     }
 
     fn parsePrimary(self: *Parser) Error!*ast.Expr {
