@@ -310,9 +310,12 @@ parser is resolved by per-algorithm validation frames;
 parser suite in Debug and ReleaseSafe, and the M4 consumer also runs in both
 modes.
 
-The TLS interop tests require an OpenSSL executable supporting the tested
-TLS 1.3 suites and groups on `PATH`, alongside the development libraries
-located by `pkg-config`.
+The TLS 1.2 interop tests require owned Python 3.15 with Rustls on `PATH` as
+`python3.15`; set `TLS_INTEROP_PYTHON` to its executable when needed. Linux
+container qualification mounts this Python read-only; set `BPOZ_LINUX_PYTHON_ROOT`
+to the target Linux installation for cross-architecture runs. Other TLS interop
+tests require an OpenSSL executable supporting the tested TLS 1.3 suites and
+groups on `PATH`, alongside the development libraries located by `pkg-config`.
 
 `test-unit -Dmodule=csv` also replays the recorded `tests/xsh-contract/csv`
 cases against `libs/csv`'s streaming API.
