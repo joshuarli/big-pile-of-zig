@@ -16,6 +16,21 @@ pub const TypeExpr = struct {
     record: ?[]const SchemaField = null,
     variants: ?[]const []const u8 = null,
     variant_spans: []const Span = &.{},
+    module_contract: ?ModuleContract = null,
+};
+
+pub const ModuleContract = struct {
+    exact: bool,
+    exports: []const ModuleExport,
+};
+
+pub const ModuleExport = struct {
+    name: []const u8,
+    span: Span,
+    kind: FuncKind,
+    params: []const Param,
+    ret: ?*TypeExpr,
+    effects: ?[]const Effect,
 };
 
 pub const SchemaField = struct {

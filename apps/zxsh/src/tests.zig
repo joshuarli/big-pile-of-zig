@@ -686,6 +686,58 @@ test "indexing an unsupported module does not infer the index type" {
     }
 }
 
+test "static module contracts refuse rebinding and widened argument types" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{
+        .sub_path = "implementation.xsh",
+        .data =
+        \\##! Impl.
+        \\## Returns its argument.
+        \\export pure identity(value: Int) -> Int { value }
+        \\## Returns its marker.
+        \\export pure marker() -> Int { 42 }
+        ,
+    });
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    var env: std.process.Environ.Map = .init(arena);
+    try env.put("XSH_MODULE_PATH", root);
+    const path = try std.fs.path.join(arena, &.{ root, "main.xsh" });
+    const cases = [_]struct { source: []const u8, message: []const u8 }{
+        .{
+            .source =
+            \\use implementation
+            \\type Small = module {export pure identity(value: Int) -> Int}
+            \\type Big = module {export pure identity(value: Int) -> Int, export pure marker() -> Int}
+            \\let small: Small = implementation
+            \\let big: Big = small
+            ,
+            .message = "a module contract used as a module value is not supported by zxsh yet",
+        },
+        .{
+            .source =
+            \\use implementation
+            \\type Api = module {export pure identity(value: Any) -> Int}
+            \\let api: Api = implementation
+            ,
+            .message = "a module contract with widened parameter types is not supported by zxsh yet",
+        },
+    };
+    for (cases) |case| {
+        switch (try zxsh.prepareScript(arena, testing.io, &env, path, case.source, .run)) {
+            .program => return error.TestUnexpectedResult,
+            .rejected => |r| {
+                try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
+                try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+                try testing.expectEqualStrings(case.message, r.diagnostics[0].message);
+            },
+        }
+    }
+}
+
 test "a binding, parameter, loop variable or function named like a standard module is rejected" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

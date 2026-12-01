@@ -680,8 +680,7 @@ const Parser = struct {
         self.advance();
         if (self.tok.tag == .lbracket) return self.unsupported(self.tok.span, "generic types");
         _ = try self.expect(.eq, "`=`");
-        if (self.isIdent("module")) return self.unsupported(self.tok.span, "a module type");
-        const value = if (self.tok.tag == .lbrace) try self.parseSchema() else try self.parseType();
+        const value = if (self.isIdent("module") or self.isIdent("exact")) try self.parseModuleContract() else if (self.tok.tag == .lbrace) try self.parseSchema() else try self.parseType();
         if (self.tok.tag == .pipe and value.module == null and value.args.len == 0 and !value.optional) {
             var end = value.span;
             while (self.tok.tag == .pipe) {
@@ -694,6 +693,75 @@ const Parser = struct {
         }
         if (self.tok.tag == .ident) return self.unsupported(self.tok.span, "validated types");
         return self.newStmt(start.join(value.span), .{ .type_decl = .{ .name = self.text(name_span), .name_span = name_span, .value = value } });
+    }
+
+    fn parseModuleContract(self: *Parser) Error!*ast.TypeExpr {
+        const start = self.tok.span;
+        const exact = self.isIdent("exact");
+        if (exact) self.advance();
+        if (!self.isIdent("module")) return self.unsupported(self.tok.span, "validated types");
+        self.advance();
+        _ = try self.expect(.lbrace, "`{`");
+        const saved_depth = self.bracket_depth;
+        defer self.bracket_depth = saved_depth;
+        self.bracket_depth += 1;
+        self.skipNewlines();
+        var exports: std.ArrayList(ast.ModuleExport) = .empty;
+        while (self.tok.tag != .rbrace) {
+            if (!self.isIdent("export")) return self.unsupported(self.tok.span, "this module contract entry");
+            const entry_start = self.tok.span;
+            self.advance();
+            const kind: ast.FuncKind = if (self.isIdent("pure")) .pure else if (self.isIdent("proc")) .proc else return self.unsupported(self.tok.span, "this module contract entry");
+            self.advance();
+            if (self.tok.tag != .ident) return self.fail("parse.expected-ident", "expected function name", self.tok.span, "expected function name");
+            const name = self.tok.span;
+            self.advance();
+            _ = try self.expect(.lparen, "`(`");
+            var params: std.ArrayList(ast.Param) = .empty;
+            self.skipNewlines();
+            while (self.tok.tag != .rparen) {
+                if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this module contract parameter");
+                const param = self.tok.span;
+                self.advance();
+                _ = try self.expect(.colon, "`:`");
+                const ty = try self.parseType();
+                var default: ?*ast.Expr = null;
+                if (self.tok.tag == .eq) {
+                    self.advance();
+                    default = try self.parseExpr();
+                }
+                try params.append(self.arena, .{ .name = self.text(param), .span = param, .ty = ty, .default = default });
+                self.skipNewlines();
+                if (self.tok.tag != .comma) break;
+                self.advance();
+                self.skipNewlines();
+            }
+            _ = try self.expect(.rparen, "`)`");
+            var effects: ?[]const ast.Effect = null;
+            if (self.tok.tag == .lbracket and kind == .proc) effects = try self.parseEffects();
+            var ret: ?*ast.TypeExpr = null;
+            if (self.tok.tag == .arrow) {
+                self.advance();
+                ret = try self.parseType();
+            }
+            for (exports.items) |earlier| if (std.mem.eql(u8, earlier.name, self.text(name))) {
+                var end = self.tok.span.start;
+                while (end > entry_start.start and std.ascii.isWhitespace(self.source.text[end - 1])) end -= 1;
+                return self.fail("check.duplicate-name", "duplicate module contract export", .{ .start = entry_start.start, .end = end }, "duplicate module contract export");
+            };
+            try exports.append(self.arena, .{ .name = self.text(name), .span = name, .kind = kind, .params = try params.toOwnedSlice(self.arena), .ret = ret, .effects = effects });
+            self.skipNewlines();
+            if (self.tok.tag == .comma) {
+                self.advance();
+                self.skipNewlines();
+            } else if (self.tok.tag != .rbrace and !self.isIdent("export")) return self.fail("parse.expected-token", "expected `}`", self.tok.span, "expected `}`");
+        }
+        const end = self.tok.span;
+        self.bracket_depth = saved_depth;
+        self.advance();
+        const t = try self.arena.create(ast.TypeExpr);
+        t.* = .{ .name = "", .span = start.join(end), .args = &.{}, .module_contract = .{ .exact = exact, .exports = try exports.toOwnedSlice(self.arena) } };
+        return t;
     }
 
     fn parseSchema(self: *Parser) Error!*ast.TypeExpr {
