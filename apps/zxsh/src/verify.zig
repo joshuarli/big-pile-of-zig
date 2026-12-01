@@ -92,9 +92,10 @@ fn structure(p: ir.Program) error{OutOfMemory}!?Failure {
         if (param.rest and (param.item == null or i + 1 != params.len or param.default_text != null)) return .{ .function = 0, .inst = ir.none, .reason = "bad cli rest parameter" };
         if (param.item) |item| {
             if (!param.rest and param.default_text == null and (param.form.text() == null or !std.mem.startsWith(u8, param.form.text().?, "-"))) return .{ .function = 0, .inst = ir.none, .reason = "bad cli parameter type" };
-            if ((item != .str and item != .path and item != .int and item != .bool) or !table.isList(param.ty) or table.item(param.ty) != item) return .{ .function = 0, .inst = ir.none, .reason = "bad cli parameter type" };
+            if ((item != .str and item != .path and item != .int and item != .uint and item != .bool) or !table.isList(param.ty) or table.item(param.ty) != item) return .{ .function = 0, .inst = ir.none, .reason = "bad cli parameter type" };
             if (param.rest and item != .str and item != .path) return .{ .function = 0, .inst = ir.none, .reason = "bad cli rest parameter" };
-        } else if (param.ty != .str and param.ty != .path and param.ty != .int and param.ty != .bool) return .{ .function = 0, .inst = ir.none, .reason = "bad cli parameter type" };
+        } else if (param.ty != .str and param.ty != .path and param.ty != .int and param.ty != .uint and param.ty != .bool) return .{ .function = 0, .inst = ir.none, .reason = "bad cli parameter type" };
+        if (param.minimum != null and (param.item orelse param.ty) != .int and (param.item orelse param.ty) != .uint) return .{ .function = 0, .inst = ir.none, .reason = "bad cli minimum" };
         }
     };
     if (p.cli) |params| if (next_cli_param != params.len) return .{ .function = 0, .inst = ir.none, .reason = "bad cli parameter range" };
@@ -588,6 +589,10 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
             if (!s.is(inst.a, want)) return "bad cli destination";
         },
         .cli_selected => if (f.kind != .entry or inst.b >= p.cli_entries.len or !s.is(inst.a, .bool)) return "bad cli selection",
+        .cli_validate => {
+            const params = p.cli orelse return "cli instruction without an entry";
+            if (f.kind != .entry or inst.b >= params.len or params[inst.b].minimum == null or !s.is(inst.a, params[inst.b].ty)) return "bad cli validation";
+        },
         .record_new => {
             const t = s.typeOf(inst.a) orelse return "bad record_new";
             if (!s.table().isRecord(t)) return "record_new into a non-record slot";
@@ -711,7 +716,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
             buffer[1] = inst.c;
             break :blk buffer[0..2];
         },
-        .branch, .exit, .list_len, .main_arity => blk: {
+        .branch, .exit, .list_len, .main_arity, .cli_validate => blk: {
             buffer[0] = if (inst.op == .list_len) inst.b else inst.a;
             break :blk buffer[0..1];
         },

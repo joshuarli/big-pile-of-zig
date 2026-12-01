@@ -1,5 +1,19 @@
 const std = @import("std");
 
+pub fn label(arena: std.mem.Allocator, form: ?[]const u8, name: []const u8, defaulted: bool) ![]const u8 {
+    if (form) |text| {
+        if (!std.mem.startsWith(u8, text, "-")) return if (std.mem.startsWith(u8, text, "...")) text[3..] else text;
+        var words = std.mem.tokenizeAny(u8, text, " \t\r\n");
+        const first = words.next() orelse return name;
+        while (words.next()) |word| if (std.mem.startsWith(u8, word, "--")) return word;
+        return first;
+    }
+    if (!defaulted) return name;
+    const result = try std.fmt.allocPrint(arena, "--{s}", .{name});
+    for (result[2..]) |*c| if (c.* == '_') { c.* = '-'; };
+    return result;
+}
+
 pub fn valid(form: []const u8) bool {
     var words = std.mem.tokenizeAny(u8, form, " \t\r\n");
     const first = words.next() orelse return false;
@@ -24,8 +38,8 @@ pub fn valid(form: []const u8) bool {
         return options != 0;
     }
     if (words.next() != null) return false;
-    const label = if (std.mem.startsWith(u8, first, "...")) first[3..] else first;
-    return validMetavar(label);
+    const metavar = if (std.mem.startsWith(u8, first, "...")) first[3..] else first;
+    return validMetavar(metavar);
 }
 
 fn validMetavar(word: []const u8) bool {
