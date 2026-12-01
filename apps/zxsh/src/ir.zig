@@ -246,17 +246,33 @@ pub const Assertion = struct {
 
 pub const AssertionComparison = struct { left: u32, right: u32, operator: u32, ordering: bool };
 
+pub const CliForm = union(enum) {
+    implicit,
+    positional: []const u8,
+    option: []const u8,
+
+    pub fn text(self: CliForm) ?[]const u8 {
+        return switch (self) {
+            .implicit => null,
+            .positional, .option => |value| value,
+        };
+    }
+};
+
 pub const CliParam = struct {
     name: []const u8,
     ty: Type,
     default_text: ?[]const u8,
     item: ?Type = null,
     rest: bool = false,
+    form: CliForm = .implicit,
 };
 
 pub const Program = struct {
     cli: ?[]const CliParam = null,
     cli_description: []const u8 = "",
+    cli_name: ?[]const u8 = null,
+    cli_help: ?[]const u8 = null,
     /// Descriptors by type index; `verify` checks the table is well formed.
     types: []const types.Desc,
     functions: []const Function,

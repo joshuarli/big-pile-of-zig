@@ -270,6 +270,24 @@ test "the verifier rejects a required cli list without a rest parameter" {
     try expectRejected(arena, malformed, "bad cli parameter type");
 }
 
+test "the verifier rejects malformed or colliding CLI forms" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "cli main(a: Int = 1, b: Int = 2) {}\n");
+    const params = try arena.dupe(ir.CliParam, p.cli.?);
+    var malformed = p;
+    malformed.cli = params;
+    params[0].form = .{ .option = "-long N" };
+    try expectRejected(arena, malformed, "bad cli form");
+    params[0].form = .{ .option = "--b N" };
+    try expectRejected(arena, malformed, "duplicate cli option");
+    params[0].form = .{ .option = "-a -a N" };
+    try expectRejected(arena, malformed, "bad cli form");
+    params[0].form = .{ .option = "--help N" };
+    try expectRejected(arena, malformed, "reserved cli option");
+}
+
 test "a byte rest entry receives raw script arguments" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -719,7 +737,7 @@ test "an unsupported literal, sigil or operator is named by its form" {
         .{ .source = "let s = rx\"\"\"a\"\"\"\n", .message = "this `rx\"\"\"` string literal is not supported by zxsh yet" },
         .{ .source = "let r = rx\"(?i)a\"\n", .message = "this regex pattern is not supported by zxsh yet" },
         .{ .source = "let r = rx\"a\".find(\"a\")\n", .message = "`Regex.find` is not supported by zxsh yet" },
-        .{ .source = "cli main() with {name: \"demo\"} {}\n", .message = "cli signature metadata is not supported by zxsh yet" },
+        .{ .source = "cli main(jobs: Int = 4) with {parameters: {jobs: {min: 1}}} {}\n", .message = "cli metadata minimum is not supported by zxsh yet" },
         .{ .source = "let equal = rx\"a\" == rx\"b\"\n", .message = "regex equality is not supported by zxsh yet" },
         .{ .source = "let d = b\"\"\"abc\"\"\"\n", .message = "this `b\"\"\"` string literal is not supported by zxsh yet" },
         .{ .source = "let x = fp\"\"\"abc\"\"\"\n", .message = "this `fp\"\"\"` string literal is not supported by zxsh yet" },

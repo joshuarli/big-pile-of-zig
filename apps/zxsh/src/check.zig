@@ -3,6 +3,7 @@
 //! lowering consumes without repeating them.
 
 const std = @import("std");
+const cli_form = @import("cli_form.zig");
 const ast = @import("ast.zig");
 const types = @import("types.zig");
 const infer = @import("infer.zig");
@@ -267,6 +268,9 @@ pub const Facts = struct {
     uint_record_inputs: std.AutoHashMapUnmanaged(u32, Type) = .empty,
     cli_constants: std.AutoHashMapUnmanaged(u32, ConstValue) = .empty,
     cli_constant_lists: std.AutoHashMapUnmanaged(u32, void) = .empty,
+    cli_forms: []const ?[]const u8 = &.{},
+    cli_name: ?[]const u8 = null,
+    cli_help: ?[]const u8 = null,
     /// How each constructor call fills its record's fields, in the record
     /// type's sorted field order.
     constructs: std.AutoHashMapUnmanaged(u32, []const ArgSource) = .empty,
@@ -902,12 +906,157 @@ const Checker = struct {
         return index;
     }
 
+    fn cliMetadataError(self: *Checker, func: *const ast.Func, message: []const u8) error{OutOfMemory}!void {
+        try self.err("check.cli-entry", message, func.span, message);
+    }
+
+    fn cliMetadataString(self: *Checker, value: *const ast.Expr) error{OutOfMemory}!?[]const u8 {
+        const result = try self.constExpr(value, 0);
+        if (result != .value or result.value != .str) return null;
+        return result.value.str;
+    }
+
+    fn cliMetadataRecord(self: *Checker, expression: *const ast.Expr) ?[]const ast.RecordField {
+        var value = expression;
+        for (0..128) |_| {
+            switch (value.kind) {
+                .record => |fields| return fields,
+                .paren => |inner| value = inner,
+                .name => |name| {
+                    const binding = self.lookup(name) orelse return null;
+                    if (binding.ref != .constant) return null;
+                    value = self.constants.items[binding.ref.constant].stmt.kind.let.value;
+                },
+                else => return null,
+            }
+        }
+        return null;
+    }
+
+    fn cliMetadataConstant(self: *Checker, expression: *const ast.Expr, depth: u32) error{OutOfMemory}!bool {
+        if (depth > 128) return false;
+        if (self.cliMetadataRecord(expression)) |fields| {
+            for (fields, 0..) |field, i| {
+                for (fields[0..i]) |previous| if (std.mem.eql(u8, field.name, previous.name)) return false;
+                if (!try self.cliMetadataConstant(field.value, depth + 1)) return false;
+            }
+            return true;
+        }
+        if (expression.kind == .list) {
+            for (expression.kind.list) |item| if (!try self.cliMetadataConstant(item, depth + 1)) return false;
+            return true;
+        }
+        return (try self.constExpr(expression, 0)) == .value;
+    }
+
+    fn checkCliMetadata(self: *Checker, func: *const ast.Func, forms: []?[]const u8) error{OutOfMemory}!void {
+        const metadata = func.cli_metadata orelse return;
+        if (!try self.cliMetadataConstant(metadata, 0)) return self.cliMetadataError(func, "CLI metadata must be a compile-time literal record");
+        const fields = self.cliMetadataRecord(metadata) orelse return self.cliMetadataError(func, "CLI metadata must be a compile-time literal record");
+        for (fields) |field| {
+            if (std.mem.eql(u8, field.name, "name") or std.mem.eql(u8, field.name, "help")) {
+                const value = try self.cliMetadataString(field.value) orelse {
+                    try self.cliMetadataError(func, try std.fmt.allocPrint(self.arena, "CLI metadata `{s}` must be Str", .{field.name}));
+                    continue;
+                };
+                if (std.mem.eql(u8, field.name, "name")) self.facts.cli_name = value else self.facts.cli_help = value;
+            } else if (std.mem.eql(u8, field.name, "parameters")) {
+                const parameters = self.cliMetadataRecord(field.value) orelse {
+                    try self.cliMetadataError(func, "CLI parameter metadata must be a record");
+                    continue;
+                };
+                for (parameters) |parameter| {
+                    const index = for (func.params, 0..) |param, i| {
+                        if (std.mem.eql(u8, param.name, parameter.name)) break i;
+                    } else {
+                        try self.cliMetadataError(func, try std.fmt.allocPrint(self.arena, "CLI metadata names unknown parameter `{s}`", .{parameter.name}));
+                        continue;
+                    };
+                    const settings = self.cliMetadataRecord(parameter.value) orelse {
+                        try self.cliMetadataError(func, try std.fmt.allocPrint(self.arena, "CLI parameter metadata `{s}` must be a record", .{parameter.name}));
+                        continue;
+                    };
+                    for (settings) |setting| {
+                        if (std.mem.eql(u8, setting.name, "min")) {
+                            try self.unsupported(setting.span, "cli metadata minimum");
+                            continue;
+                        }
+                        if (!std.mem.eql(u8, setting.name, "form")) {
+                            try self.cliMetadataError(func, try std.fmt.allocPrint(self.arena, "unknown or malformed CLI parameter metadata `{s}`", .{setting.name}));
+                            continue;
+                        }
+                        forms[index] = try self.cliMetadataString(setting.value) orelse {
+                            try self.cliMetadataError(func, "unknown or malformed CLI parameter metadata `form`");
+                            continue;
+                        };
+                    }
+                }
+            } else try self.cliMetadataError(func, try std.fmt.allocPrint(self.arena, "unknown CLI metadata `{s}`", .{field.name}));
+        }
+    }
+
+    fn checkCliAliases(self: *Checker, func: *const ast.Func, forms: []const ?[]const u8) error{OutOfMemory}!void {
+        const Owner = struct { index: usize, implicit: bool };
+        var aliases: std.StringHashMapUnmanaged(Owner) = .empty;
+        for (func.params, forms, 0..) |param, form, index| {
+            if (form == null and param.default == null) continue;
+            const spelling = if (form) |explicit| explicit else blk: {
+                const name = try self.arena.dupe(u8, param.name);
+                for (name) |*c| if (c.* == '_') { c.* = '-'; };
+                break :blk try std.fmt.allocPrint(self.arena, "--{s}", .{name});
+            };
+            if (!std.mem.startsWith(u8, spelling, "-")) continue;
+            var words = std.mem.tokenizeAny(u8, spelling, " \t\r\n");
+            while (words.next()) |word| {
+                if (word[0] != '-') break;
+                if (std.mem.eql(u8, word, "-h") or std.mem.eql(u8, word, "--help")) {
+                    try self.cliMetadataError(func, try std.fmt.allocPrint(self.arena, "`{s}` is reserved by cli.parse", .{word}));
+                    continue;
+                }
+                const result = try aliases.getOrPut(self.arena, word);
+                if (!result.found_existing) {
+                    result.value_ptr.* = .{ .index = index, .implicit = form == null };
+                    continue;
+                }
+                const prior = result.value_ptr.*;
+                const is_long = std.mem.startsWith(u8, word, "--");
+                const message = if (is_long and prior.implicit != (form == null))
+                    try std.fmt.allocPrint(self.arena, "long option `{s}` collides with parameter `{s}`", .{ word, if (prior.implicit) func.params[prior.index].name else param.name })
+                else try std.fmt.allocPrint(self.arena, "duplicate {s} option `{s}`", .{ if (is_long) "long" else "short", word });
+                try self.cliMetadataError(func, message);
+            }
+        }
+    }
+
     fn checkMain(self: *Checker, index: u32, stmts: []const *const ast.Stmt) error{OutOfMemory}!void {
         const info = self.facts.funcs[index];
+        const forms = try self.arena.alloc(?[]const u8, info.params.len);
+        @memset(forms, null);
+        if (info.decl.cli) try self.checkCliMetadata(info.decl, forms);
+        self.facts.cli_forms = forms;
+        if (info.decl.cli) try self.checkCliAliases(info.decl, forms);
         var default_seen = false;
-        for (info.params, info.decl.params) |t, param| {
+        for (info.params, info.decl.params, 0..) |t, param, param_index| {
             if (info.decl.cli) {
-                if (param.default != null) default_seen = true else if (default_seen and !param.rest) {
+                if (forms[param_index]) |form| {
+                    if (!cli_form.valid(form)) {
+                        const message = try std.fmt.allocPrint(self.arena, "malformed CLI form `{s}`", .{form});
+                        try self.err("check.cli-entry", message, param.span.join(if (param.default) |default| default.span else param.ty.?.span), message);
+                    }
+                    if (param.rest and std.mem.startsWith(u8, form, "-")) {
+                        const message = "a CLI rest parameter must be positional";
+                        try self.err("check.cli-entry", message, param.span.join(if (param.default) |default| default.span else param.ty.?.span), message);
+                    }
+                    if (std.mem.startsWith(u8, form, "...") and !self.isList(t)) {
+                        const message = "a repeated CLI form requires a List parameter";
+                        try self.err("check.cli-entry", message, param.span.join(if (param.default) |default| default.span else param.ty.?.span), message);
+                    }
+                    if (std.mem.startsWith(u8, form, "-") and !cli_form.hasMetavar(form) and t != .bool) {
+                        const message = "a value option form requires a metavar";
+                        try self.err("check.cli-entry", message, param.span.join(if (param.default) |default| default.span else param.ty.?.span), message);
+                    }
+                }
+                if (param.default != null) default_seen = true else if (default_seen and !param.rest and (forms[param_index] == null or !std.mem.startsWith(u8, forms[param_index].?, "-"))) {
                     const span = param.span.join(param.ty.?.span);
                     const message = "required parameters cannot follow defaulted parameters";
                     try self.err("check.default-param", message, span, message);
@@ -915,7 +1064,7 @@ const Checker = struct {
                 }
                 if (self.isList(t)) {
                     const item = self.itemOf(t);
-                    if (!param.rest and param.default == null) {
+                    if (!param.rest and param.default == null and (forms[param_index] == null or !std.mem.startsWith(u8, forms[param_index].?, "-"))) {
                         const message = "CLI parameters require a supported scalar, a defaulted scalar List, or a final rest List[Str]/List[Path]";
                         try self.err("check.cli-entry", message, param.span.join(param.ty.?.span), message);
                     }

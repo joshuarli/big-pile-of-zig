@@ -61,6 +61,8 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
         .assertions = l.assertions.items,
         .cli = l.cli_params,
         .cli_description = l.cli_description,
+        .cli_name = facts.cli_name,
+        .cli_help = facts.cli_help,
     };
 }
 
@@ -159,8 +161,8 @@ const Lowerer = struct {
             const info = self.facts.funcs[main.func];
             if (info.decl.cli) {
                 const params = try self.arena.alloc(ir.CliParam, info.params.len);
-                for (info.decl.params, info.params, params) |param, ty, *out| {
-                    out.* = .{ .name = param.name, .ty = irType(ty), .default_text = if (param.default) |d| try self.cliDefault(d, ty) else null, .item = if (self.facts.table.isList(ty)) self.facts.table.item(ty) else null, .rest = param.rest };
+                for (info.decl.params, info.params, params, 0..) |param, ty, *out, index| {
+                    out.* = .{ .name = param.name, .ty = irType(ty), .default_text = if (param.default) |d| try self.cliDefault(d, ty) else null, .item = if (self.facts.table.isList(ty)) self.facts.table.item(ty) else null, .rest = param.rest, .form = if (self.facts.cli_forms[index]) |form| if (std.mem.startsWith(u8, form, "-")) .{ .option = form } else .{ .positional = form } else .implicit };
                 }
                 self.cli_params = params;
                 self.cli_description = try self.cliDescription(info.decl.span.start);
