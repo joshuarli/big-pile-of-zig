@@ -4190,7 +4190,7 @@ const Checker = struct {
 
     fn checkYield(self: *Checker, span: Span, value: *const ast.Expr, splice: bool) error{OutOfMemory}!void {
         const scope = self.ctx.collect orelse {
-            const message = "`yield` is only valid inside a stream or collect block";
+            const message = "`yield` is valid only in stream producers";
             try self.err("check.yield", message, span, message);
             return;
         };
