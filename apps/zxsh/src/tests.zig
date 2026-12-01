@@ -865,6 +865,40 @@ test "record schema requirements validate nested record list and optional values
     try testing.expectEqualStrings("", err.written());
 }
 
+test "record schema walk retains deep optional paths" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var source: std.Io.Writer.Allocating = .init(arena);
+    const w = &source.writer;
+    try w.writeAll("type T0 = {x: Int}\nlet ok0 = {x: 1}\nlet bad0 = {x: \"bad\"}\n");
+    for (1..128) |i| {
+        try w.print("type T{d} = {{x: T{d}?}}\nlet ok{d} = {{x: ok{d}}}\nlet bad{d} = {{x: bad{d}}}\n", .{ i, i - 1, i, i - 1, i, i - 1 });
+    }
+    try w.writeAll("let ok: Record = ok127\nlet bad: Record = bad127\nlet accepted = ok.require(T127)\nlet rejected = bad.require(T127)\nmatch accepted { Ok(_) => print \"accepted\"; Err(_) => print \"wrong\" }\nmatch rejected { Err(_) => print \"rejected\"; Ok(_) => print \"wrong\" }\nlet _ = bad.require(T127)?\n");
+    const text = source.written();
+    const p = try prepared(arena, text);
+    var out: std.Io.Writer.Allocating = .init(arena);
+    var err: std.Io.Writer.Allocating = .init(arena);
+    const status = try zxsh.eval.run(arena, .{
+        .gpa = testing.allocator,
+        .io = testing.io,
+        .out = &out.writer,
+        .err = &err.writer,
+        .executable = "zxsh",
+        .args = &.{},
+        .env = &empty_env,
+        .source = try zxsh.Source.init(arena, "t.xsh", text),
+    }, p);
+    try testing.expectEqual(@as(u8, 3), status);
+    try testing.expectEqualStrings("accepted\nrejected\n", out.written());
+    var expected: std.Io.Writer.Allocating = .init(arena);
+    try expected.writer.writeAll("schema check failed at x");
+    for (0..127) |_| try expected.writer.writeAll(".x");
+    try expected.writer.writeAll(": expected Int, found Str");
+    try testing.expect(std.mem.indexOf(u8, err.written(), expected.written()) != null);
+}
+
 test "record schema requirement Results can be stored and matched" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

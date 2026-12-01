@@ -2105,6 +2105,7 @@ const Machine = struct {
 
     fn recordSchemaFailure(self: *Machine, value: Slot, wanted: ir.Type, path: *SchemaPath, depth: usize) Error!?SchemaFailure {
         if (depth > @import("types.zig").max_type_depth) return .{ .path = try path.format(self.arena), .ty = wanted, .value = value };
+        std.debug.assert(path.len <= depth and depth <= @import("types.zig").max_type_depth);
         const view: ir.types.View = .{ .descs = self.p.types };
         switch (view.desc(wanted)) {
             .record => |fields| {
@@ -2127,6 +2128,7 @@ const Machine = struct {
 
     fn valueSchemaFailure(self: *Machine, value: Slot, wanted: ir.Type, path: *SchemaPath, depth: usize) Error!?SchemaFailure {
         if (depth > @import("types.zig").max_type_depth) return .{ .path = try path.format(self.arena), .ty = wanted, .value = value };
+        std.debug.assert(path.len <= depth and depth <= @import("types.zig").max_type_depth);
         const view: ir.types.View = .{ .descs = self.p.types };
         switch (view.desc(wanted)) {
             .record => return self.recordSchemaFailure(value, wanted, path, depth),
