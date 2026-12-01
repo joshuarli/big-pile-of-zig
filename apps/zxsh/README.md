@@ -152,7 +152,12 @@ and 8,192 items) and nothing is live at the end.
   Destructuring can bind or discard fields. Spreading a record into a
   literal copies its fields. An update such as `{...config, build.jobs: 8}`
   snapshots the base and evaluates replacements in source order. Dotted
-  paths must select existing fields and must be disjoint.
+  paths must select existing fields and must be disjoint. Quote labels
+  containing punctuation, as in `{"build.jobs": 7}`. A `Record` parameter
+  accepts any record shape. Dot access and string indexing on that
+  parameter produce `Any` and raise `missing-field` for an absent field.
+  Use `.get(key)` for a `Result[Any]` that the caller can inspect or
+  propagate. `Map[T]` denotes a map with string keys and values of type `T`.
 - Types: `type Name = T` and `export type`, hoisted, with record schemas
   `{field: T = default}`, aliases and module-qualified `alias.Name`;
   schemas are structural. Constructors take positional arguments in field

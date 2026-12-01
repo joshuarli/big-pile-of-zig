@@ -4,10 +4,10 @@
 
 The zxsh campaign is working Z2 against XSH `3b22d0a44`.
 
-- Five of the eight unchanged `record-update.xsh` tests pass. Record spreads
+- Seven of the eight unchanged `record-update.xsh` tests pass. Record spreads
   and disjoint dotted updates preserve aliases and evaluate replacements in
-  source order. The remaining scripts need quoted fields, record and map
-  types, error declarations, match, and defer.
+  source order. The remaining test throws a typed error while replacing a
+  nested field. It requires deferred cleanup and a match on the error payload.
 - Empty lists can inherit their element type from sibling collection items.
   Two unchanged `signature-cli-metadata.xsh` tests pass, covering explicit
   option aliases and invalid Path defaults. The remaining cases need
