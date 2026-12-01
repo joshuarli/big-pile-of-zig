@@ -75,8 +75,7 @@ pub const ScriptHost = struct {
     records: ?*std.ArrayList(InvocationRecord) = null,
     /// The zxsh that runs each nested script.
     xsh_bin: []const u8,
-    /// The running test's temporary root: where the script is written and
-    /// the directory it runs in.
+    /// Directory for generated scripts and the test's temporary files.
     temp_root: []const u8,
     /// When the running test's time limit ends. A script still running then
     /// is killed with its process group and the test fails.
@@ -2198,10 +2197,6 @@ const Machine = struct {
         self.store(&s[inst.a], try self.ownPath(try self.heap.dupe(u8, path)));
     }
 
-    /// `test.run_script` or `test.expect`: writes the source into the test's
-    /// temporary root, runs it with the host's zxsh there, and builds the
-    /// output record in its sorted field order (status, stderr,
-    /// stderr_bytes, stdout, stdout_bytes, success).
     fn testScript(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{Failed})!void {
         const ops = self.operands(inst.b);
         const host = self.host.scripts orelse return self.propagate("test-run-xsh", "native test host is not installed", inst.span);
@@ -2241,7 +2236,6 @@ const Machine = struct {
         var child = process.Child.spawn(self.host.gpa, self.host.io, .{
             .argv = argv.items,
             .environ_map = if (environment) |*env| env else null,
-            .cwd = host.temp_root,
             .stdin = if (inst.op == .test_script_io and ops[8] != ir.none) .pipe else .ignore,
             .stdout = .pipe,
             .stderr = .pipe,
