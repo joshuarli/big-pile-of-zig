@@ -836,6 +836,7 @@ const Lowerer = struct {
             },
             .let => |l| {
                 if (l.constant) return;
+                if (self.facts.bindings.get(s)) |ref| if (ref == .module) return;
                 var value = try self.expr(l.value);
                 if (value == ir.none and self.facts.types[l.value.id] == .unit) {
                     value = try self.temp(.any);

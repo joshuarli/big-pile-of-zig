@@ -341,6 +341,13 @@ const Binding = struct {
     proofs: []Narrowing = &.{},
     exported: bool = false,
     missing_collection_contract: bool = false,
+    contract: ?u32 = null,
+};
+
+const ContractExport = struct {
+    syntax: ast.ModuleExport,
+    params: []Type,
+    ret: Type,
 };
 
 const SchemaField = struct {
@@ -360,6 +367,7 @@ const TypeDecl = struct {
     ty: Type = .poison,
     /// A record schema's fields in declaration order; null for an alias.
     schema: ?[]const SchemaField = null,
+    contract: ?[]const ContractExport = null,
 };
 
 const Constant = struct {
@@ -750,7 +758,19 @@ const Checker = struct {
     fn checkTypeDecl(self: *Checker, stmt: *const ast.Stmt) error{OutOfMemory}!void {
         const index = self.module_types[self.module].get(stmt.kind.type_decl.name) orelse return;
         if (self.type_decls.items[index].stmt != stmt) return;
+        if (stmt.kind.type_decl.value.module_contract) |contract| if (contract.exports.len == 0) {
+            try self.err("check.module-contract", "module contract needs at least one export", stmt.span, "module contract needs at least one export");
+        };
         _ = try self.resolveDecl(index, stmt.kind.type_decl.name_span);
+        if (self.type_decls.items[index].contract) |entries| for (entries) |entry| {
+            if (entry.syntax.ret == null or (entry.syntax.kind == .proc and entry.syntax.effects == null)) {
+                try self.unsupported(entry.syntax.span, "a module contract with an inferred signature");
+                continue;
+            }
+            for (entry.syntax.params, entry.params) |param, ty| {
+                if (param.default) |default| try self.checkUintArgAs(default, ty);
+            }
+        };
         const schema = self.type_decls.items[index].schema orelse return;
         for (schema) |field| {
             const default = field.default orelse continue;
@@ -762,6 +782,77 @@ const Checker = struct {
             const actual = try self.checkExpr(default);
             if (!(field.ty == .uint and actual == .int)) try self.mismatch(default.span, field.ty, actual);
         }
+    }
+
+    fn bindStaticContract(self: *Checker, stmt: *const ast.Stmt, index: u32, module: u32) error{OutOfMemory}!void {
+        const binding = stmt.kind.let;
+        if (binding.mutable or binding.fields != null or binding.name == null or binding.exported) return self.unsupported(stmt.span, "this module binding");
+        const decl = self.type_decls.items[index];
+        const entries = decl.contract orelse return;
+        if (decl.stmt.kind.type_decl.value.module_contract.?.exact) {
+            for (self.module_top[module]) |other| if (other.exported) return self.unsupported(stmt.span, "an exact module contract with value exports");
+            var declarations = self.module_types[module].iterator();
+            while (declarations.next()) |other| {
+                if (self.type_decls.items[other.value_ptr.*].exported) return self.unsupported(stmt.span, "an exact module contract with type exports");
+            }
+        }
+        var reasons: std.ArrayList([]const u8) = .empty;
+        for (entries) |entry| {
+            const function = self.exportedFunc(module, entry.syntax.name) orelse {
+                const value = for (self.module_top[module]) |other| {
+                    if (other.exported and std.mem.eql(u8, other.name, entry.syntax.name)) break true;
+                } else false;
+                const type_index = self.module_types[module].get(entry.syntax.name);
+                const is_type = type_index != null and self.type_decls.items[type_index.?].exported;
+                const reason = if (value or is_type) try self.diags.fmt("mismatched export `{s}`: its kind or signature differs from the contract", .{entry.syntax.name}) else try self.diags.fmt("missing export `{s}`", .{entry.syntax.name});
+                try reasons.append(self.arena, reason);
+                continue;
+            };
+            const found = self.facts.funcs[function];
+            if (found.scheme != null or found.signature != .declared) return self.unsupported(stmt.span, "an inferred function in a module contract");
+            var matches = found.decl.kind == entry.syntax.kind and found.params.len == entry.params.len and self.facts.table.assignable(found.ret, entry.ret);
+            if (matches) for (found.params, entry.params) |actual, expected| {
+                if (!self.facts.table.assignable(actual, expected)) matches = false;
+            };
+            if (matches) for (found.decl.params, entry.syntax.params) |actual, expected| {
+                if (actual.rest != expected.rest) matches = false;
+            };
+            if (entry.syntax.effects) |effects| {
+                var expected: EffectSet = .empty;
+                for (effects) |effect| expected.insert(effect);
+                if (found.declared == null or !found.declared.?.eql(expected)) matches = false;
+            }
+            if (matches) {
+                if (found.ret != entry.ret) return self.unsupported(stmt.span, "a module contract with a widened return type");
+                for (found.params, entry.params) |actual, expected| {
+                    if (actual != expected) return self.unsupported(stmt.span, "a module contract with widened parameter types");
+                }
+            }
+            if (!matches) try reasons.append(self.arena, try self.diags.fmt("mismatched export `{s}`: its kind or signature differs from the contract", .{entry.syntax.name}));
+        }
+        if (decl.stmt.kind.type_decl.value.module_contract.?.exact) {
+            for (self.facts.funcs) |function| {
+                if (function.module != module or !function.decl.exported) continue;
+                const listed = for (entries) |entry| {
+                    if (std.mem.eql(u8, entry.syntax.name, function.decl.name)) break true;
+                } else false;
+                if (!listed) try reasons.append(self.arena, try self.diags.fmt("unexpected export `{s}`: the exact contract does not list it", .{function.decl.name}));
+            }
+        }
+        if (reasons.items.len != 0) {
+            const note = try std.mem.join(self.arena, "\nnote: ", reasons.items);
+            try self.diags.add(.{ .code = "check.type-mismatch", .message = "type mismatch", .span = binding.value.span, .label = "expected Module, found Module", .note = note });
+        }
+        const scope = &self.scopes.items[self.scopes.items.len - 1];
+        const name = binding.name.?;
+        try self.checkModuleShadow(name, stmt.span);
+        for (scope.items) |existing| if (std.mem.eql(u8, existing.name, name)) {
+            try self.err("check.duplicate-name", "duplicate name in scope", stmt.span, "duplicate name in scope");
+            break;
+        };
+        const ref: Ref = .{ .module = module };
+        try scope.append(self.arena, .{ .name = name, .ref = ref, .ty = .poison, .mutable = false, .contract = index });
+        try self.facts.bindings.put(self.arena, stmt, ref);
     }
 
     /// Binds each `use` alias to its module, and reports imports that do
@@ -1420,7 +1511,16 @@ const Checker = struct {
         const value = decl.stmt.kind.type_decl.value;
         var ty: Type = .poison;
         var schema: ?[]const SchemaField = null;
-        if (value.variants) |variants| {
+        if (value.module_contract) |contract| {
+            var entries: std.ArrayList(ContractExport) = .empty;
+            for (contract.exports) |entry| {
+                const params = try self.arena.alloc(Type, entry.params.len);
+                for (entry.params, params) |param, *slot| slot.* = try self.resolveType(param.ty.?);
+                const ret = if (entry.ret) |annotation| try self.resolveType(annotation) else .unit;
+                try entries.append(self.arena, .{ .syntax = entry, .params = params, .ret = ret });
+            }
+            self.type_decls.items[index].contract = try entries.toOwnedSlice(self.arena);
+        } else if (value.variants) |variants| {
             if (variants.len == 0) {
                 try self.unsupported(value.span, "an empty enum");
             } else ty = try self.facts.table.enumeration(self.arena, self.module, name, variants);
@@ -1559,10 +1659,12 @@ const Checker = struct {
                 return .poison;
             }
             if (t.args.len != 0) return self.unsupportedType(t, "a generic type");
+            if (self.type_decls.items[index].stmt.kind.type_decl.value.module_contract != null) return self.unsupportedType(t, "a module type in this position");
             return self.resolveDecl(index, t.span);
         }
         if (self.module_types[self.module].get(t.name)) |index| {
             if (t.args.len != 0) return self.unsupportedType(t, "a generic type");
+            if (self.type_decls.items[index].stmt.kind.type_decl.value.module_contract != null) return self.unsupportedType(t, "a module type in this position");
             return self.resolveDecl(index, t.span);
         }
         if (std.mem.eql(u8, t.name, "TestContext") and t.args.len == 0) return self.testContext();
@@ -1883,6 +1985,29 @@ const Checker = struct {
             .let => |l| {
                 if (l.exported and l.fields != null) return self.err("check.export-destructure", "destructured exports are not supported", stmt.span, "destructured exports are not supported");
                 if (l.constant) return self.checkConstant(stmt);
+                if (l.ty) |annotation| {
+                    const namespace = if (annotation.module) |alias| blk: {
+                        const binding = self.lookup(alias) orelse break :blk null;
+                        break :blk if (binding.ref == .module and binding.contract == null) binding.ref.module else null;
+                    } else self.module;
+                    if (namespace) |module| if (self.module_types[module].get(annotation.name)) |index| {
+                        const syntax = self.type_decls.items[index].stmt.kind.type_decl.value;
+                        if (syntax.module_contract != null and l.value.kind == .name) {
+                            if (annotation.module != null and !self.type_decls.items[index].exported) {
+                                try self.err("check.unknown-type", "unknown exported type", annotation.span, "unknown exported type");
+                                return;
+                            }
+                            if (annotation.optional or annotation.args.len != 0) return self.unsupported(annotation.span, "this module type");
+                            const actual = self.lookup(l.value.kind.name);
+                            if (actual != null and actual.?.ref == .module) {
+                                if (actual.?.contract != null) return self.unsupported(l.value.span, "a module contract used as a module value");
+                                _ = try self.resolveDecl(index, annotation.span);
+                                try self.bindStaticContract(stmt, index, actual.?.ref.module);
+                                return;
+                            }
+                        }
+                    };
+                }
                 // A list literal takes its type from the annotation, so an
                 // empty one has a type.
                 const early: ?Type = if (l.ty != null and (l.value.kind == .list or l.value.kind == .map or l.value.kind == .variant or l.value.kind == .record or unparen(l.value).kind == .collect)) try self.resolveType(l.ty.?) else null;
@@ -2988,7 +3113,13 @@ const Checker = struct {
             },
             .field => |f| {
                 if (f.target.kind == .name) {
-                    if (self.lookup(f.target.kind.name)) |binding| if (binding.ref == .module) return self.moduleMember(e, binding.ref.module, f.name);
+                    if (self.lookup(f.target.kind.name)) |binding| if (binding.ref == .module) {
+                        if (binding.contract != null) {
+                            try self.unsupported(e.span, "a member of a module contract used as a value");
+                            return .poison;
+                        }
+                        return self.moduleMember(e, binding.ref.module, f.name);
+                    };
                     if (std.mem.eql(u8, f.target.kind.name, "env") and std.mem.eql(u8, f.name, "PATH") and self.lookup("env") == null) {
                         try self.unsupported(e.span, "`env.PATH`");
                         return .poison;
@@ -3410,6 +3541,18 @@ const Checker = struct {
                 return self.moduleCall(e, m, propagated);
             };
             if (binding.ref == .module) {
+                if (binding.contract) |contract| {
+                    const entries = self.type_decls.items[contract].contract orelse &.{};
+                    const listed = for (entries) |entry| {
+                        if (std.mem.eql(u8, entry.syntax.name, m.name)) break true;
+                    } else false;
+                    if (!listed) {
+                        for (m.args) |arg| _ = try self.checkExpr(arg);
+                        const message = try self.diags.fmt("unknown method `{s}` on Record", .{m.name});
+                        try self.err("check.unknown-method", message, e.span, try self.diags.fmt("`{s}` is not defined for Record", .{m.name}));
+                        return .poison;
+                    }
+                }
                 if (self.module_types[binding.ref.module].get(m.name)) |decl| {
                     if (self.type_decls.items[decl].exported) return self.constructorType(e, decl, m.args, m.named);
                 }
@@ -3428,7 +3571,13 @@ const Checker = struct {
                     try self.unsupported(e.span, "`?` on this call");
                     return .poison;
                 }
-                const result = try self.checkCall(e, index, m.args, m.named);
+                const contract_entry: ?ContractExport = if (binding.contract) |contract| blk: {
+                    for (self.type_decls.items[contract].contract orelse &.{}) |entry| {
+                        if (std.mem.eql(u8, entry.syntax.name, m.name)) break :blk entry;
+                    }
+                    break :blk null;
+                } else null;
+                const result = try self.checkCall(e, index, m.args, m.named, contract_entry);
                 if (self.facts.table.isOpen(result)) {
                     try self.facts.generic_module_calls.put(self.arena, e.id, {});
                 } else {
@@ -4427,7 +4576,7 @@ const Checker = struct {
             try self.err("check.unresolved-call", message, e.span, "unresolved pure function call");
             return .poison;
         };
-        return self.checkCall(e, index, call.args, call.named);
+        return self.checkCall(e, index, call.args, call.named, null);
     }
 
     /// `Schema(args, named...)`: positional arguments fill fields in
@@ -4602,7 +4751,7 @@ const Checker = struct {
     }
 
     /// A call of callable `index` with `args`, wherever it was named.
-    fn checkCall(self: *Checker, e: *const ast.Expr, index: u32, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
+    fn checkCall(self: *Checker, e: *const ast.Expr, index: u32, args: []const *ast.Expr, named: []const ast.NamedArg, contract: ?ContractExport) error{OutOfMemory}!Type {
         var expanded: std.ArrayList(*ast.Expr) = .empty;
         var changed = false;
         for (args) |arg| {
@@ -4637,9 +4786,13 @@ const Checker = struct {
         if (changed) {
             const flattened = try expanded.toOwnedSlice(self.arena);
             try self.facts.expanded_calls.put(self.arena, e.id, flattened);
-            return self.checkCall(e, index, flattened, named);
+            return self.checkCall(e, index, flattened, named, contract);
         }
         var info = self.facts.funcs[index];
+        if (contract) |entry| {
+            info.params = entry.params;
+            info.ret = entry.ret;
+        }
         if (info.signature == .pending or info.signature == .active) {
             for (args) |arg| _ = try self.checkExpr(arg);
             for (named) |arg| _ = try self.checkExpr(arg.value);
@@ -4697,7 +4850,8 @@ const Checker = struct {
                 .label = "effectful proc is not allowed in pure functions",
             });
         }
-        if (info.decl.params.len != 0 and info.decl.params[info.decl.params.len - 1].rest) {
+        const signature = if (contract) |entry| entry.syntax.params else info.decl.params;
+        if (signature.len != 0 and signature[signature.len - 1].rest) {
             const fixed = info.params.len - 1;
             const rest_ty = info.params[fixed];
             if (!self.isList(rest_ty)) return .poison;
@@ -4738,7 +4892,7 @@ const Checker = struct {
                     continue;
                 }
                 const arg = named[ni];
-                const slot = for (info.decl.params[0..fixed], 0..) |param, j| {
+                const slot = for (signature[0..fixed], 0..) |param, j| {
                     if (std.mem.eql(u8, param.name, arg.name)) break j;
                 } else {
                     _ = try self.checkExpr(arg.value);
@@ -4762,9 +4916,13 @@ const Checker = struct {
                 ni += 1;
             }
             if (invalid_named) return info.ret;
-            for (info.decl.params[0..fixed], filled, 0..) |param, done, i| {
+            for (signature[0..fixed], filled, 0..) |param, done, i| {
                 if (done) continue;
-                if (param.default) |default| {
+                if (param.default != null) {
+                    const default = info.decl.params[i].default orelse {
+                        try self.unsupported(e.span, "a module contract default without an export default");
+                        return .poison;
+                    };
                     plan[i] = .{ .default = default };
                 } else {
                     const message = try self.diags.fmt("missing required parameter `{s}`", .{param.name});
@@ -4786,10 +4944,10 @@ const Checker = struct {
             }
             return .poison;
         };
-        const has_defaults = for (info.decl.params) |param| {
+        const has_defaults = for (signature) |param| {
             if (param.default != null) break true;
         } else false;
-        if (named.len != 0 or (has_defaults and call.args.len < info.params.len)) return self.checkNamedCall(e, info, call.args, named);
+        if (named.len != 0 or (has_defaults and call.args.len < info.params.len)) return self.checkNamedCall(e, info, signature, call.args, named);
         if (call.args.len != info.params.len) {
             for (call.args) |arg| _ = try self.checkExpr(arg);
             const noun = if (info.params.len == 1) "argument" else "arguments";
@@ -4820,8 +4978,8 @@ const Checker = struct {
     /// A call with named arguments or omitted defaulted ones: positional
     /// arguments fill parameters in order, named ones by name, defaults the
     /// rest.
-    fn checkNamedCall(self: *Checker, e: *const ast.Expr, info: FuncInfo, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
-        const params = info.decl.params;
+    fn checkNamedCall(self: *Checker, e: *const ast.Expr, info: FuncInfo, signature: []const ast.Param, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
+        const params = signature;
         if (args.len > params.len) {
             for (args) |arg| _ = try self.checkExpr(arg);
             for (named) |arg| _ = try self.checkExpr(arg.value);
@@ -4878,9 +5036,13 @@ const Checker = struct {
             ni += 1;
         }
         if (invalid_named) return info.ret;
-        for (params, filled, plan) |param, done, *source| {
+        for (params, filled, plan, 0..) |param, done, *source, position| {
             if (done) continue;
-            if (param.default) |default| {
+            if (param.default != null) {
+                const default = info.decl.params[position].default orelse {
+                    try self.unsupported(e.span, "a module contract default without an export default");
+                    return .poison;
+                };
                 source.* = .{ .default = default };
                 continue;
             }
