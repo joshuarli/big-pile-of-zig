@@ -13,6 +13,7 @@
 const std = @import("std");
 const process = @import("process");
 const sqlite = @import("sqlite");
+const unicode_text = @import("text");
 const diag = @import("diag.zig");
 const textdiff = @import("textdiff.zig");
 const ir = @import("ir.zig");
@@ -1007,6 +1008,13 @@ const Machine = struct {
                     const trimmed = if (s[inst.b] == .bytes) trimBytes(bytes) else trimWhitespace(bytes);
                     const text = try self.ownStr(try self.heap.dupe(u8, trimmed));
                     self.store(&s[inst.a], if (s[inst.b] == .bytes) .{ .bytes = text.str } else text);
+                },
+                .str_upper => {
+                    const bytes = unicode_text.xsh.upper(self.heap, s[inst.b].str.bytes, .{}) catch |err| switch (err) {
+                        error.OutOfMemory => return error.OutOfMemory,
+                        else => unreachable,
+                    };
+                    self.store(&s[inst.a], try self.ownStr(bytes));
                 },
                 .path_interpolate => {
                     var bytes: std.ArrayList(u8) = .empty;

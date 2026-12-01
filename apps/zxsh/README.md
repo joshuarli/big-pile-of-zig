@@ -5,7 +5,7 @@ compatibility target in `compat/pins.json`. The campaign, its milestones and
 its completion claims are in `docs/roadmap.md`.
 
 `zxsh` is an application. It depends on public BPOZ libraries (`process`,
-`sqlite`, `zio`) and no library depends on it. It owns syntax, checking, indexed IR,
+`sqlite`, `text`, `zio`) and no library depends on it. It owns syntax, checking, indexed IR,
 verification, evaluation, values and XSH diagnostics.
 
 ## Commands
@@ -128,6 +128,7 @@ and 8,192 items) and nothing is live at the end.
   all end in a value is a value at the tail of a body.
   `Str.replace(from, with: replacement)` replaces non-overlapping matches; an
   empty pattern inserts the replacement at Unicode scalar boundaries.
+  `Str.upper()` applies full Unicode uppercase mappings, including expansions.
   `collect { ... }` runs its block once and returns a list. `yield value`
   appends one item and `yield @list` appends the items in order. Each yield
   belongs to the nearest enclosing collect block. A block with no yields

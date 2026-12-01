@@ -1363,6 +1363,7 @@ test "every allocation failure during a run leaves nothing allocated" {
         \\assert b" a\nb ".trim().lines() == [b"a", b"b"]
         \\assert "aaaaa".replace("aa", with: "x") == "xxa"
         \\assert "é€".replace("", with: "|") == "|é|€|"
+        \\assert "straße ﬃ".upper() == "STRASSE FFI"
         \\assert names.join("|") == "item 0|item 1|item 2|item 3"
         \\let alias = names
         \\names += alias

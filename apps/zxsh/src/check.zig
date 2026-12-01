@@ -141,6 +141,7 @@ pub const Builtin = enum {
     str_starts_with,
     str_replace,
     str_trim,
+    str_upper,
     any_require,
     bytes_from_text,
     map_get,
@@ -4798,6 +4799,10 @@ const Checker = struct {
         }
         if ((receiver == .str or receiver == .bytes) and !propagated and m.named.len == 0) {
             if (m.args.len == 0) {
+                if (receiver == .str and std.mem.eql(u8, m.name, "upper")) {
+                    self.facts.builtins[e.id] = .str_upper;
+                    return .str;
+                }
                 if ((receiver == .str and std.mem.eql(u8, m.name, "byte_len")) or (receiver == .bytes and std.mem.eql(u8, m.name, "len"))) {
                     self.facts.builtins[e.id] = .str_byte_len;
                     return .int;
