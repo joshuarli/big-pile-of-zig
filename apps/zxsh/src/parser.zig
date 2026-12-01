@@ -759,31 +759,39 @@ const Parser = struct {
         const name = self.tok.span;
         self.advance();
         _ = try self.expect(.eq, "`=`");
-        if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this error variant");
-        const variant = self.tok.span;
-        self.advance();
-        if (self.tok.tag != .lparen) return self.unsupported(self.tok.span, "an error variant without fields");
-        self.advance();
-        var fields: std.ArrayList(ast.SchemaField) = .empty;
-        self.skipNewlines();
-        while (self.tok.tag != .rparen) {
-            if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this error field");
-            const field = self.tok.span;
+        var variants: std.ArrayList(ast.ErrorVariant) = .empty;
+        var end = name;
+        while (true) {
+            if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this error variant");
+            const variant = self.tok.span;
             self.advance();
-            _ = try self.expect(.colon, "`:`");
-            const ty = try self.parseType();
-            try fields.append(self.arena, .{ .name = self.text(field), .span = field, .ty = ty, .default = null });
-            self.skipNewlines();
-            if (self.tok.tag != .comma) break;
+            if (self.tok.tag != .lparen) return self.unsupported(self.tok.span, "an error variant without fields");
             self.advance();
+            var fields: std.ArrayList(ast.SchemaField) = .empty;
             self.skipNewlines();
+            while (self.tok.tag != .rparen) {
+                if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this error field");
+                const field = self.tok.span;
+                self.advance();
+                _ = try self.expect(.colon, "`:`");
+                const ty = try self.parseType();
+                try fields.append(self.arena, .{ .name = self.text(field), .span = field, .ty = ty, .default = null });
+                self.skipNewlines();
+                if (self.tok.tag != .comma) break;
+                self.advance();
+                self.skipNewlines();
+            }
+            const close = (try self.expect(.rparen, "`)`")).span;
+            if (fields.items.len == 0) return self.unsupported(close, "an error variant without fields");
+            try variants.append(self.arena, .{ .name = self.text(variant), .fields = try fields.toOwnedSlice(self.arena) });
+            end = close;
+            if (self.tok.tag != .pipe) break;
+            self.advance();
         }
-        const close = (try self.expect(.rparen, "`)`")).span;
-        if (fields.items.len == 0) return self.unsupported(close, "an error variant without fields");
-        if (self.tok.tag == .pipe or self.tok.tag == .colon) return self.unsupported(self.tok.span, "multiple or inherited error variants");
+        if (self.tok.tag == .colon) return self.unsupported(self.tok.span, "inherited error variants");
         const value = try self.arena.create(ast.TypeExpr);
-        value.* = .{ .name = "", .span = start.join(close), .args = &.{}, .error_variant = .{ .name = self.text(variant), .fields = try fields.toOwnedSlice(self.arena) } };
-        return self.newStmt(start.join(close), .{ .type_decl = .{ .name = self.text(name), .name_span = name, .value = value } });
+        value.* = .{ .name = "", .span = start.join(end), .args = &.{}, .error_variants = try variants.toOwnedSlice(self.arena) };
+        return self.newStmt(start.join(end), .{ .type_decl = .{ .name = self.text(name), .name_span = name, .value = value } });
     }
 
     fn parseResultMatch(self: *Parser) Error!*ast.Stmt {
@@ -2336,8 +2344,15 @@ const Parser = struct {
         const then = try self.parseBlock();
         if (!self.isIdent("else")) return self.unsupported(start, "an `if` expression without `else`");
         self.advance();
-        if (self.isIdent("if")) return self.unsupported(self.tok.span, "`else if` in an expression");
-        const otherwise = try self.parseBlock();
+        const otherwise = if (self.isIdent("if")) blk: {
+            const nested = try self.parseIfExpr();
+            const stmt = try self.newStmt(nested.span, .{ .expr = nested });
+            const block = try self.arena.create(ast.Block);
+            const stmts = try self.arena.alloc(*ast.Stmt, 1);
+            stmts[0] = stmt;
+            block.* = .{ .span = nested.span, .stmts = stmts };
+            break :blk block;
+        } else try self.parseBlock();
         return self.newExpr(start.join(otherwise.span), .{ .if_expr = .{ .cond = cond, .then = then, .otherwise = otherwise } });
     }
 
