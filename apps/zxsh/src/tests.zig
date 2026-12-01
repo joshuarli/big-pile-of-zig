@@ -134,6 +134,16 @@ test "generic display refuses non-displayable instances" {
     }
 }
 
+test "generic formatted display refuses non-displayable instances" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source = "pure label(value) { f\"{value}\" }\nlet shown = label([1, 2])\n";
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |rejected| try testing.expectEqualStrings("zxsh.unsupported", rejected.diagnostics[0].code),
+    }
+}
+
 test "the verifier checks replacement operands and their initialization" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -2331,11 +2341,11 @@ test "iteration over an inferred type is named as unsupported" {
 }
 
 
-test "formatted display of an inferred type is named as unsupported" {
+test "path interpolation of an inferred type is named as unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     for ([_][]const u8{
-        "pure f(value) { f\"{value}\" }\n",
+        "pure f(value) { fp\"{value}\" }\n",
     }) |source| {
         switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
             .program => return error.TestUnexpectedResult,

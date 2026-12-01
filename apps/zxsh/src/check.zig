@@ -3482,7 +3482,9 @@ const Checker = struct {
                     .expr => |inner| {
                         const ty = try self.checkExpr(inner);
                         if (self.facts.table.isOpen(ty)) {
-                            try self.unsupported(inner.span, "display of an inferred type");
+                            if (e.kind == .fstring and self.facts.table.desc(ty) == .variable and self.ctx.func != null) {
+                                try self.facts.funcs[self.ctx.func.?].display_uses.append(self.arena, inner.id);
+                            } else try self.unsupported(inner.span, "display of an inferred type");
                         } else if (ty != .poison and !ty.isDisplayable()) try self.displayConversion(inner.span, ty, "fmt string");
                     },
                 };
