@@ -476,7 +476,7 @@ test "the verifier confines stream suspension to producer frames" {
         if (f.kind == .stream) break @as(u32, @intCast(i));
     } else return error.TestUnexpectedResult;
     const yielded = m.find(producer, .stream_yield);
-    m.code[yielded].op = .call;
+    m.code[yielded].op = .resource_enter;
     try expectRejected(arena, m.program(), "unsupported stream control flow");
     m.code[yielded].op = .stream_yield;
     const opening = for (m.code, 0..) |inst, i| {
@@ -484,6 +484,25 @@ test "the verifier confines stream suspension to producer frames" {
     } else return error.TestUnexpectedResult;
     m.code[opening].b = 0;
     try expectRejected(arena, m.program(), "bad stream producer");
+}
+
+test "the verifier rejects recursive suspended producer ownership" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const source = "stream child() [] -> Stream[Int] { yield 1 }\nstream parent() [] -> Stream[Int] { yield @child() }\nproc main() { for n in parent() { let _ = n } }\n";
+    const p = try prepared(arena, source);
+    var m = try Mutable.init(arena, p);
+    for (m.functions, 0..) |function, index| {
+        if (function.kind != .stream) continue;
+        for (m.code[function.code.start..function.code.end()]) |*instruction| {
+            if (instruction.op != .stream_open) continue;
+            instruction.b = @intCast(index);
+            try expectRejected(arena, m.program(), "recursive or deep stream delegation");
+            return;
+        }
+    }
+    return error.TestUnexpectedResult;
 }
 
 test "a test file may only declare at its top level" {
@@ -1560,15 +1579,79 @@ test "stream values in signatures remain refused before execution" {
     }
 }
 
-test "cleanup in an iterated stream is refused before execution" {
+test "allocation failures release suspended stream cleanup state" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    const source = "stream rows() [] -> Stream[Int] {\n  defer { print \"done\" }\n  yield 1\n}\nproc main() { for item in rows() { print $item } }\n";
+    const source =
+        \\stream rows() [io] -> Stream[Int] {
+        \\  defer { print "closed" }
+        \\  yield 1
+        \\  yield 2
+        \\}
+        \\proc main() [io] {
+        \\  for item in rows() { print $item; break }
+        \\  for item in rows() { print $item }
+        \\}
+        \\
+    ;
+    const p = try zxsh.prepare(arena_state.allocator(), "stream.xsh", source, .run);
+    try testing.expect(p == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ p, 0 });
+}
+
+test "allocation failures release nested suspended producers" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source =
+        \\proc close(message: Str) [io] { print $message }
+        \\stream child() [io, error] -> Stream[Int] {
+        \\  defer close("child")
+        \\  for n in range(3) { yield n }
+        \\}
+        \\stream parent() [io, error] -> Stream[Int] {
+        \\  defer close("parent")
+        \\  yield @child()
+        \\}
+        \\proc main() [io, error] {
+        \\  let source = parent()
+        \\  for n in source { print $n; break }
+        \\}
+        \\
+    ;
+    const p = try zxsh.prepare(arena_state.allocator(), "stream.xsh", source, .run);
+    try testing.expect(p == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ p, 0 });
+}
+
+test "allocation failures release iteration cleanup in a suspended producer" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source =
+        \\stream rows() [] -> Stream[Int] {
+        \\  defer { print "outer" }
+        \\  for item in [1, 2] {
+        \\    defer { print f"inner:{item}" }
+        \\    yield item
+        \\  }
+        \\}
+        \\for item in rows() { print $item; break }
+        \\
+    ;
+    const p = try zxsh.prepare(arena_state.allocator(), "stream.xsh", source, .run);
+    try testing.expect(p == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ p, 0 });
+}
+
+test "stream aliases are refused before execution" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source = "stream rows() [] -> Stream[Int] { yield 1 }\nproc main() { let source = rows(); let alias = source; print \"not reached\" }\n";
     switch (try zxsh.prepare(arena_state.allocator(), "stream.xsh", source, .run)) {
         .program => return error.TestUnexpectedResult,
         .rejected => |result| {
-            try testing.expectEqual(@as(usize, 1), result.diagnostics.len);
-            try testing.expectEqualStrings("zxsh.unsupported", result.diagnostics[0].code);
+            var unsupported = false;
+            for (result.diagnostics) |diagnostic| if (std.mem.eql(u8, diagnostic.code, "zxsh.unsupported")) { unsupported = true; };
+            try testing.expect(unsupported);
         },
     }
 }

@@ -53,7 +53,33 @@ pub fn verify(gpa: std.mem.Allocator, p: ir.Program) error{OutOfMemory}!Result {
         if (try cleanupScopes(gpa, p.code[f.code.start..f.code.end()])) |at| return fail(index, at, "unbalanced cleanup scopes");
         if (try initialization(gpa, p, f)) |at| return fail(index, at, "a slot is read before it is written on some path");
     }
+    const active = try gpa.alloc(bool, p.functions.len);
+    defer gpa.free(active);
+    @memset(active, false);
+    const heights = try gpa.alloc(u8, p.functions.len);
+    defer gpa.free(heights);
+    @memset(heights, 0);
+    for (p.functions, 0..) |f, i| if (f.kind == .stream) {
+        if (streamHeight(p, @intCast(i), active, heights, 0) == null) return fail(@intCast(i), ir.none, "recursive or deep stream delegation");
+    };
     return .ok;
+}
+
+fn streamHeight(p: ir.Program, index: u32, active: []bool, heights: []u8, depth: usize) ?u8 {
+    if (depth == 64 or active[index]) return null;
+    std.debug.assert(depth < 64);
+    if (heights[index] != 0) return heights[index];
+    active[index] = true;
+    defer active[index] = false;
+    var height: u8 = 1;
+    const code = p.functions[index].code;
+    for (p.code[code.start..code.end()]) |inst| if (inst.op == .stream_open) {
+        const child = streamHeight(p, inst.b, active, heights, depth + 1) orelse return null;
+        if (child == 64) return null;
+        height = @max(height, child + 1);
+    };
+    heights[index] = height;
+    return height;
 }
 
 fn deferRanges(code: []const ir.Inst) ?u32 {
@@ -63,7 +89,7 @@ fn deferRanges(code: []const ir.Inst) ?u32 {
         if (code[registration.b].op != .defer_end or code[i + 1].op != .jump or code[i + 1].a != registration.b + 1) return @intCast(i);
         for (code, 0..) |inst, j| {
             const inside = j >= registration.a and j <= registration.b;
-            if (inside and (inst.op == .ret or inst.op == .halt)) return @intCast(j);
+            if (inside and (inst.op == .ret or inst.op == .halt or inst.op == .stream_yield)) return @intCast(j);
             switch (inst.op) {
                 .jump => if (inside != (inst.a >= registration.a and inst.a <= registration.b)) return @intCast(j),
                 .branch => {
@@ -97,6 +123,7 @@ fn cleanupScopes(gpa: std.mem.Allocator, code: []const ir.Inst) error{OutOfMemor
         const inst = code[at];
         var depth = depths[at].?;
         if (inst.op == .scope_enter) depth += 1;
+        if ((inst.op == .stream_open or inst.op == .stream_own) and depth == 0) return at;
         if (inst.op == .scope_leave) {
             if (depth == 0) return at;
             depth -= 1;
@@ -218,9 +245,6 @@ fn structure(p: ir.Program) error{OutOfMemory}!?Failure {
             if (t == .unit) return at(index, "a Unit parameter");
             if (table.desc(t) == .stream) return at(index, "a stream parameter");
         }
-        if (f.kind == .stream) for (p.slot_types[f.slots.start..][0..f.slots.len]) |t| {
-            if (table.desc(t) == .stream) return at(index, "a stream slot in a producer");
-        };
         if (!fits(f.captures, p.captures.len)) return at(index, "capture range out of bounds");
         if (f.kind == .entry and f.captures.len != 0) return at(index, "the entry function captures globals");
         for (p.captures[f.captures.start..][0..f.captures.len]) |g| {
@@ -306,7 +330,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
     const s: Slots = .{ .p = p, .f = f, .typed_errors = typed_errors };
     const pure = f.kind == .pure;
     if (f.kind == .stream) switch (inst.op) {
-        .scope_enter, .scope_leave, .defer_register, .defer_end, .resource_enter, .resource_leave, .call, .stream_open, .stream_next => return "unsupported stream control flow",
+        .resource_enter, .resource_leave => return "unsupported stream control flow",
         else => {},
     };
     if (inst.span != ir.none and inst.span >= p.spans.len) return "span index out of bounds";
@@ -565,6 +589,10 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             const result_type = s.typeOf(inst.a) orelse return "bad stream result";
             if (inst.span == ir.none or s.table().desc(cursor_type) != .stream or s.table().desc(result_type) != .optional or s.table().desc(result_type).optional != s.table().desc(cursor_type).stream) return "bad stream result";
         },
+        .stream_own => {
+            const cursor_type = s.typeOf(inst.a) orelse return "bad stream cursor";
+            if (pure or s.table().desc(cursor_type) != .stream) return "bad stream cursor";
+        },
         .stream_yield => if (f.kind != .stream or !s.flows(inst.a, f.ret)) return "bad stream yield",
         .print => {
             if (pure) return "a pure function prints";
@@ -822,6 +850,7 @@ fn captured(p: ir.Program, f: ir.Function, g: u32) bool {
 fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
     return switch (inst.op) {
         .stream_open => &.{},
+        .stream_own => blk: { buffer[0] = inst.a; break :blk buffer[0..1]; },
         .stream_next => blk: { buffer[0] = inst.b; break :blk buffer[0..1]; },
         .stream_yield => blk: { buffer[0] = inst.a; break :blk buffer[0..1]; },
         .require_uint_record => blk: {
