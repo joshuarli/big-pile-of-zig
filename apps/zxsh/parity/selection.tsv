@@ -790,3 +790,5 @@ local/bpoz144-constructor-plain-mismatch	local:cases/bpoz144-constructor-plain-m
 local/parametric-alias-constructor	local:cases/parametric-alias-constructor.xsh	[]
 local/parametric-alias-invalid	local:cases/parametric-alias-invalid.xsh	[]
 local/parametric-alias-specializations	local:cases/parametric-alias-specializations.xsh	[]
+local/parametric-alias-mismatch	local:cases/parametric-alias-mismatch.xsh	[]
+local/parametric-alias-mismatch-chain	local:cases/parametric-alias-mismatch-chain.xsh	[]

@@ -372,7 +372,10 @@ const Binding = struct {
     exported: bool = false,
     missing_collection_contract: bool = false,
     contract: ?u32 = null,
+    generic_origin: ?GenericOrigin = null,
 };
+
+const GenericOrigin = struct { name: []const u8, args: []const Type };
 
 const ContractExport = struct {
     syntax: ast.ModuleExport,
@@ -1938,6 +1941,9 @@ const Checker = struct {
             self.specialized_schema = null;
             ty = try self.resolveType(value);
             if (value.args.len != 0 and self.facts.table.view().isRecord(ty)) schema = self.specialized_schema;
+            if (value.args.len == 0 and value.module == null and !value.optional and self.facts.table.view().isRecord(ty)) {
+                if (self.module_types[self.module].get(value.name)) |target| schema = self.type_decls.items[target].schema;
+            }
         }
         const done = &self.type_decls.items[index];
         if (self.cycle_seen) {
@@ -1989,6 +1995,50 @@ const Checker = struct {
             return self.diags.fmt("Map[{s}]", .{try self.typeName(view.desc(t).map.value)});
         }
         return self.facts.table.name(self.diags.arena, t);
+    }
+
+    fn genericOrigin(self: *Checker, initial: *const ast.TypeExpr) error{OutOfMemory}!?GenericOrigin {
+        var syntax = initial;
+        for (0..64) |_| {
+            if (syntax.module != null or syntax.optional) return null;
+            const index = self.module_types[self.module].get(syntax.name) orelse return null;
+            const decl = self.type_decls.items[index].stmt.kind.type_decl;
+            if (decl.parameters.len != 0) {
+                if (syntax.args.len != decl.parameters.len) return null;
+                const args = try self.arena.alloc(Type, syntax.args.len);
+                for (syntax.args, args) |arg, *out| {
+                    out.* = try self.resolveType(arg);
+                    if (!out.*.isScalar()) return null;
+                }
+                return .{ .name = decl.name, .args = args };
+            }
+            if (syntax.args.len != 0) return null;
+            syntax = decl.value;
+        }
+        return null;
+    }
+
+    fn expressionOrigin(self: *Checker, expression: *const ast.Expr) error{OutOfMemory}!?GenericOrigin {
+        const e = unparen(expression);
+        switch (e.kind) {
+            .name => |name| return if (self.lookup(name)) |binding| binding.generic_origin else null,
+            .call => |call| {
+                const index = self.module_types[self.module].get(call.callee) orelse return null;
+                return self.genericOrigin(self.type_decls.items[index].stmt.kind.type_decl.value);
+            },
+            else => return null,
+        }
+    }
+
+    fn genericOriginName(self: *Checker, origin: GenericOrigin) error{OutOfMemory}![]const u8 {
+        var out: std.Io.Writer.Allocating = .init(self.diags.arena);
+        out.writer.print("{s}[", .{origin.name}) catch return error.OutOfMemory;
+        for (origin.args, 0..) |arg, i| {
+            if (i != 0) out.writer.writeAll(", ") catch return error.OutOfMemory;
+            out.writer.writeAll(try self.typeName(arg)) catch return error.OutOfMemory;
+        }
+        out.writer.writeByte(']') catch return error.OutOfMemory;
+        return out.written();
     }
 
     fn typeNameBeside(self: *Checker, t: Type, other: Type) error{OutOfMemory}![]const u8 {
@@ -2551,6 +2601,11 @@ const Checker = struct {
                         if (self.module_types[self.module].get(annotation.name)) |index| {
                             if (self.type_decls.items[index].stmt.kind.type_decl.value.record) |fields| for (fields) |field| {
                                 if (field.default != null) {
+                                    if (try self.genericOrigin(annotation)) |expected| if (try self.expressionOrigin(l.value)) |found| {
+                                        const label = try self.diags.fmt("expected {s}, found {s}", .{ try self.genericOriginName(expected), try self.genericOriginName(found) });
+                                        try self.diags.add(.{ .code = "check.type-mismatch", .message = "type mismatch", .span = l.value.span, .label = label });
+                                        return;
+                                    };
                                     try self.unsupported(l.value.span, "a mismatch between generic record applications");
                                     return;
                                 }
@@ -2575,6 +2630,7 @@ const Checker = struct {
                     const binding = &scope.items[scope.items.len - 1];
                     binding.missing_collection_contract = l.ty == null and !l.mutable and self.missingCollectionContract(l.value);
                     binding.exported = l.exported;
+                    binding.generic_origin = if (l.ty) |annotation| try self.genericOrigin(annotation) else try self.expressionOrigin(l.value);
                     if (!l.mutable and ty == .bool) {
                         binding.proofs = try proofs.toOwnedSlice(self.arena);
                     }
