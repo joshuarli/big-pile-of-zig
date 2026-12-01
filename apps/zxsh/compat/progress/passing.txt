@@ -11,6 +11,7 @@ tests/xsh/assert.xsh::test_assert_reports_comparison_detail
 tests/xsh/assert.xsh::test_assert_requires_bool_condition_and_str_message
 tests/xsh/assert.xsh::test_assert_short_circuit_and_operands_are_evaluated_once
 tests/xsh/assert.xsh::test_assert_without_the_error_effect_names_assert
+tests/xsh/assertion-tail-context.xsh::test_bool_tails_of_unit_bodies_are_rejected
 tests/xsh/assertion-tail-context.xsh::test_explicit_assert_tails_and_bool_value_tails
 tests/xsh/checked-producer-contracts.xsh::test_constructor_list_field_of_dynamic_records_accepts_an_empty_literal
 tests/xsh/checked-producer-contracts.xsh::test_empty_list_yielded_into_a_typed_collect_has_a_producer_contract
@@ -162,6 +163,7 @@ tests/xsh/statement-route-oracles.xsh::test_stmt_let
 tests/xsh/statement-route-oracles.xsh::test_stmt_let_bool
 tests/xsh/statement-route-oracles.xsh::test_stmt_let_int
 tests/xsh/statement-route-oracles.xsh::test_stmt_let_record
+tests/xsh/statement-route-oracles.xsh::test_stmt_match
 tests/xsh/statement-route-oracles.xsh::test_stmt_print
 tests/xsh/statement-route-oracles.xsh::test_stmt_return
 tests/xsh/statement-route-oracles.xsh::test_stmt_run

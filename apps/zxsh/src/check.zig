@@ -319,8 +319,7 @@ pub const Facts = struct {
 };
 
 pub const ResultMatch = struct {
-    success: ?Ref,
-    failure_type: Type,
+    success: ?u32,
     fields: []const BindingField,
 };
 
@@ -2436,6 +2435,13 @@ const Checker = struct {
         try self.hoistConstants(body.stmts);
         for (body.stmts, 0..) |stmt, i| {
             const last = i + 1 == body.stmts.len;
+            if (last and stmt.kind == .result_match and (self.ctx.inferred_ret or ret != .unit)) {
+                const m = stmt.kind.result_match;
+                if (m.success.kind == .expr or m.failure.kind == .expr) {
+                    try self.unsupported(stmt.span, "a value-producing Result match");
+                    continue;
+                }
+            }
             if (last and self.ctx.inferred_ret and (stmt.kind == .expr or isValueIf(stmt) or (self.ctx.inferred_pure and mixedValueIf(stmt)))) {
                 const ty = if (stmt.kind == .expr) try self.checkExpr(stmt.kind.expr) else try self.ifValue(stmt);
                 if (!self.ctx.inferred_pure and stmt.kind == .expr and self.facts.table.desc(ty) == .result and self.facts.table.desc(ty).result == .unit) {
@@ -2907,35 +2913,41 @@ const Checker = struct {
         const match = stmt.kind.result_match;
         const result_type = try self.checkExpr(match.value);
         const descriptor = self.facts.table.desc(result_type);
-        if (descriptor != .typed_result) return self.unsupported(match.value.span, "this match subject");
-        const result = descriptor.typed_result;
-        const family = self.facts.table.desc(result.failure).error_family;
-        if (family.module != self.module or !std.mem.eql(u8, family.name, match.family) or !std.mem.eql(u8, family.variant, match.variant)) return self.unsupported(stmt.span, "this error match pattern");
-        var success: ?Ref = null;
+        const item = switch (descriptor) {
+            .result => |ty| ty,
+            .typed_result => |result| result.item,
+            else => return self.unsupported(match.value.span, "this match subject"),
+        };
+        var success: ?u32 = null;
         {
             try self.pushScope();
             defer self.popScope();
-            if (!std.mem.eql(u8, match.success_name, "_")) success = try self.declare(match.success_name, result.item, false, match.success_span);
+            if (!std.mem.eql(u8, match.success_name, "_")) success = (try self.declare(match.success_name, item, false, match.success_span)).local;
             try self.checkStmt(match.success);
         }
         var fields: std.ArrayList(BindingField) = .empty;
         {
             try self.pushScope();
             defer self.popScope();
-            for (match.fields) |field| {
-                const position = for (family.fields, 0..) |entry, i| {
-                    if (std.mem.eql(u8, entry.name, field.name)) break i;
-                } else return self.unsupported(field.span, "this error field pattern");
-                const name = switch (field.target) {
-                    .name => |name| name,
-                    .record => return self.unsupported(field.span, "a nested error field pattern"),
-                };
-                const ref = if (name) |binding| try self.declare(binding, family.fields[position].ty, false, field.span) else null;
-                try fields.append(self.arena, .{ .index = @intCast(position), .ty = family.fields[position].ty, .ref = ref });
+            if (match.error_pattern) |pattern| {
+                if (descriptor != .typed_result) return self.unsupported(stmt.span, "this error match pattern");
+                const family = self.facts.table.desc(descriptor.typed_result.failure).error_family;
+                if (family.module != self.module or !std.mem.eql(u8, family.name, pattern.family) or !std.mem.eql(u8, family.variant, pattern.variant)) return self.unsupported(stmt.span, "this error match pattern");
+                for (pattern.fields) |field| {
+                    const position = for (family.fields, 0..) |entry, i| {
+                        if (std.mem.eql(u8, entry.name, field.name)) break i;
+                    } else return self.unsupported(field.span, "this error field pattern");
+                    const name = switch (field.target) {
+                        .name => |name| name,
+                        .record => return self.unsupported(field.span, "a nested error field pattern"),
+                    };
+                    const ref = if (name) |binding| try self.declare(binding, family.fields[position].ty, false, field.span) else null;
+                    try fields.append(self.arena, .{ .index = @intCast(position), .ty = family.fields[position].ty, .ref = ref });
+                }
             }
             try self.checkStmt(match.failure);
         }
-        try self.facts.result_matches.put(self.arena, stmt, .{ .success = success, .failure_type = result.failure, .fields = try fields.toOwnedSlice(self.arena) });
+        try self.facts.result_matches.put(self.arena, stmt, .{ .success = success, .fields = try fields.toOwnedSlice(self.arena) });
     }
 
     fn resultMatchValue(self: *Checker, expression: *const ast.Expr) error{OutOfMemory}!Type {
@@ -2978,7 +2990,7 @@ const Checker = struct {
         };
         const otherwise = try self.checkExpr(match.otherwise);
         try self.mismatch(match.otherwise.span, failure_type, otherwise);
-        try self.facts.result_value_matches.put(self.arena, expression, .{ .success = null, .failure_type = result.failure, .fields = try fields.toOwnedSlice(self.arena) });
+        try self.facts.result_value_matches.put(self.arena, expression, .{ .success = null, .fields = try fields.toOwnedSlice(self.arena) });
         return failure_type;
     }
 
@@ -6302,6 +6314,8 @@ fn containsFailStatement(stmt: *const ast.Stmt) bool {
 fn alwaysReturns(stmt: *const ast.Stmt) bool {
     return switch (stmt.kind) {
         .@"return", .@"fail", .exit => true,
+        .expr => |e| e.kind == .block and diverges(e.kind.block),
+        .result_match => |m| alwaysReturns(m.success) and alwaysReturns(m.failure),
         .@"with" => |scope| diverges(scope.body),
         .@"if" => |i| {
             const otherwise = i.otherwise orelse return false;

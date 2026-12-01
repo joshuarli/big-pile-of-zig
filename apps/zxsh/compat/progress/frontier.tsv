@@ -657,7 +657,7 @@ tests/xsh/effects.xsh	2	`run`	`run` forms
 tests/xsh/empty-membership.xsh	1	an empty list without a declared type
 tests/xsh/enum-declarations.xsh	5	test: `export enum`	test: `match`	test: `run`	test: an empty enum	test: an enum variant with a payload
 tests/xsh/ergonomics-extended.xsh	6	`error` declarations	`if let`	a block with parameters	a target-typed variant with a payload	assignment whose target type could not be checked	comprehensions
-tests/xsh/ergonomics.xsh	7	`match`	`retry`	`when` clauses	comprehensions	slicing	the `|>` operator	this `is` pattern
+tests/xsh/ergonomics.xsh	6	`retry`	`when` clauses	comprehensions	slicing	the `|>` operator	this `is` pattern
 tests/xsh/errdefer.xsh	3	`errdefer`	`error` declarations	`run`
 tests/xsh/error-context-blocks.xsh	6	`ctx`	`error` declarations	`if let`	`retry`	a `ctx` block	a target-typed variant with a payload
 tests/xsh/error-families.xsh	6	`error` declarations	`match`	`run`	a target-typed variant with a payload	callable types	this `is` pattern
@@ -689,7 +689,7 @@ tests/xsh/full-inference-closed-callbacks.xsh	2	test: `match`	test: callable typ
 tests/xsh/full-inference-collect-expressions.xsh	2	test: `match`	test: `stream`
 tests/xsh/full-inference-completion-index.xsh	4	test: `error` declarations	test: `if let`	test: an untyped proc parameter	test: this `is` pattern
 tests/xsh/full-inference-constructors.xsh	0
-tests/xsh/full-inference-conversions.xsh	5	test: `match`	test: `try`	test: an untyped proc parameter	test: slicing	test: the `as` operator
+tests/xsh/full-inference-conversions.xsh	4	test: `try`	test: an untyped proc parameter	test: slicing	test: the `as` operator
 tests/xsh/full-inference-defaults.xsh	4	test: `stream`	test: an inferred rest parameter	test: an untyped proc parameter	test: field access on an inferred type
 tests/xsh/full-inference-deferred-effects.xsh	1	test: an untyped proc parameter
 tests/xsh/full-inference-deferred-fallback.xsh	2	test: `??` on an inferred type	test: an untyped proc parameter
@@ -841,7 +841,7 @@ tests/xsh/par-map-claim.xsh	2	`if let`	the `|>` operator
 tests/xsh/par-map-result.xsh	4	`error` declarations	`if let`	`when` clauses	the `|>` operator
 tests/xsh/par-map-stop.xsh	7	`cd`	`match`	`run`	`try`	`within`	statement modifiers	the `|>` operator
 tests/xsh/par-map-worker-propagation.xsh	7	`env`	`error` declarations	`if let`	`when`	a target-typed variant with a payload	the `|>` operator	this defer expression
-tests/xsh/parametric-records.xsh	7	test: `match`	test: a generic record field default	test: a generic type alias	test: argument spreads	test: assignment whose target type could not be checked	test: calling a type alias	test: invalid generic type parameters
+tests/xsh/parametric-records.xsh	11	test: ERR check.unresolved-name	test: a generic record field default	test: a generic type alias	test: a record field of this type	test: an empty list without a declared type	test: argument spreads	test: assignment whose target type could not be checked	test: calling a type alias	test: invalid generic type parameters	test: this match subject	test: this method
 tests/xsh/parser-diagnostics.xsh	1	`run`
 tests/xsh/parser-forms.xsh	2	`run`	this regex pattern
 tests/xsh/pattern-aliases.xsh	4	`if let`	`match`	an enum variant with a payload	this `is` pattern

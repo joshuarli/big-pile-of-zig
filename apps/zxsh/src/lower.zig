@@ -83,6 +83,8 @@ fn blockReturns(block: *const ast.Block) bool {
 fn statementReturns(stmt: *const ast.Stmt) bool {
     return switch (stmt.kind) {
         .@"return", .@"fail", .exit => true,
+        .expr => |e| e.kind == .block and blockReturns(e.kind.block),
+        .result_match => |m| statementReturns(m.success) and statementReturns(m.failure),
         .@"with" => |scope| blockReturns(scope.body),
         .@"if" => |branch| if (branch.otherwise) |otherwise| blockReturns(branch.then) and switch (otherwise) {
             .block => |block| blockReturns(block),
@@ -504,6 +506,17 @@ const Lowerer = struct {
         return slot;
     }
 
+    fn bindErrorFields(self: *Lowerer, fields: []const check.BindingField, value: u32, ty: ir.Type, at: Span) Error!void {
+        if (fields.len == 0) return;
+        const failure = try self.temp(self.facts.table.desc(ty).typed_result.failure);
+        try self.emit(.{ .op = .result_error_value, .a = failure, .b = value, .span = try self.span(at) });
+        for (fields) |field| if (field.ref) |ref| {
+            const item = try self.temp(field.ty);
+            try self.emit(.{ .op = .error_field, .a = item, .b = failure, .c = field.index });
+            try self.write(ref, item);
+        };
+    }
+
     fn span(self: *Lowerer, s: Span) Error!u32 {
         const index: u32 = @intCast(self.spans.items.len);
         try self.spans.append(self.arena, s);
@@ -917,25 +930,22 @@ const Lowerer = struct {
                 const branch = self.here();
                 try self.emit(.{ .op = .branch, .a = failed });
                 self.body.items[branch].b = self.here();
-                const failure = try self.temp(plan.failure_type);
-                try self.emit(.{ .op = .result_error_value, .a = failure, .b = value, .span = try self.span(s.span) });
-                for (plan.fields) |field| if (field.ref) |ref| {
-                    const item = try self.temp(field.ty);
-                    try self.emit(.{ .op = .error_field, .a = item, .b = failure, .c = field.index });
-                    try self.write(ref, item);
-                };
+                try self.bindErrorFields(plan.fields, value, self.typeOf(m.value), s.span);
                 try self.stmt(m.failure);
-                const skip = self.here();
-                try self.emit(.{ .op = .jump });
+                const skip = if (statementReturns(m.failure)) null else self.here();
+                if (skip != null) try self.emit(.{ .op = .jump });
                 self.body.items[branch].c = self.here();
-                if (plan.success) |ref| {
-                    const item_type = self.facts.table.desc(self.typeOf(m.value)).typed_result.item;
-                    const item = try self.temp(item_type);
-                    try self.emit(.{ .op = .result_value, .a = item, .b = value, .span = try self.spanPair(m.value.span, m.value.span) });
-                    try self.write(ref, item);
+                if (plan.success) |slot| {
+                    const descriptor = self.facts.table.desc(self.typeOf(m.value));
+                    const item_type = if (descriptor == .result) descriptor.result else descriptor.typed_result.item;
+                    if (item_type == .unit) {
+                        try self.emit(.{ .op = .const_unit, .a = slot });
+                    } else {
+                        try self.emit(.{ .op = .result_value, .a = slot, .b = value, .span = try self.spanPair(m.value.span, m.value.span) });
+                    }
                 }
                 try self.stmt(m.success);
-                self.patchTarget(skip, self.here());
+                if (skip) |jump| self.patchTarget(jump, self.here());
             },
             .expr => |e| {
                 if (e.kind == .block) return self.block(e.kind.block);
@@ -1333,13 +1343,7 @@ const Lowerer = struct {
                 const branch = self.here();
                 try self.emit(.{ .op = .branch, .a = failed });
                 self.body.items[branch].b = self.here();
-                const failure = try self.temp(plan.failure_type);
-                try self.emit(.{ .op = .result_error_value, .a = failure, .b = value, .span = try self.span(e.span) });
-                for (plan.fields) |field| if (field.ref) |ref| {
-                    const item = try self.temp(field.ty);
-                    try self.emit(.{ .op = .error_field, .a = item, .b = failure, .c = field.index });
-                    try self.write(ref, item);
-                };
+                try self.bindErrorFields(plan.fields, value, self.typeOf(m.value), e.span);
                 const matched = try self.expr(m.failure);
                 if (dst != ir.none) try self.copyInto(dst, matched);
                 const skip = self.here();
