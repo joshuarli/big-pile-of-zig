@@ -167,7 +167,7 @@ const Lowerer = struct {
                     if (entry.module != info.module or !entry.decl.cli) continue;
                     const start: u32 = @intCast(params.items.len);
                     for (entry.decl.params, entry.params, 0..) |param, ty, index| {
-                        try params.append(self.arena, .{ .name = param.name, .ty = irType(ty), .default_text = if (param.default) |d| try self.cliDefault(d, ty) else null, .item = if (self.facts.table.isList(ty)) self.facts.table.item(ty) else null, .rest = param.rest, .form = if (entry.cli_forms[index]) |form| if (std.mem.startsWith(u8, form, "-")) .{ .option = form } else .{ .positional = form } else .implicit });
+                        try params.append(self.arena, .{ .name = param.name, .ty = irType(ty), .default_text = if (param.default) |d| try self.cliDefault(d, ty) else null, .item = if (self.facts.table.isList(ty)) self.facts.table.item(ty) else null, .rest = param.rest, .form = if (entry.cli_parameters[index].form) |form| if (std.mem.startsWith(u8, form, "-")) .{ .option = form } else .{ .positional = form } else .implicit, .minimum = entry.cli_parameters[index].minimum });
                     }
                     try self.cli_entries.append(self.arena, .{ .path = entry.decl.cli_path, .params = .{ .start = start, .len = @intCast(entry.params.len) }, .description = try self.cliDescription(entry.decl.span.start), .name = entry.cli_name, .help = entry.cli_help });
                 }
@@ -217,7 +217,12 @@ const Lowerer = struct {
             .boolean => |b| if (b) "true" else "false",
             .str => |s| if (ty == .path) s else try self.cliString(s),
             .path => |s| s,
-            .enum_value, .regex, .uint_list => unreachable,
+            .uint_list => |numbers| blk: {
+                const items = try self.arena.alloc([]const u8, numbers.values.len);
+                for (numbers.values, items) |item, *out| out.* = try std.fmt.allocPrint(self.arena, "{d}", .{item});
+                break :blk try std.fmt.allocPrint(self.arena, "[{s}]", .{try std.mem.join(self.arena, ", ", items)});
+            },
+            .enum_value, .regex => unreachable,
             .null => "null",
         };
         return self.source.slice(expression.span);
@@ -385,11 +390,20 @@ const Lowerer = struct {
                 const skip = self.here();
                 try self.emit(.{ .op = .jump });
                 self.body.items[branch].c = self.here();
-                try self.copyInto(value, try self.expr(default));
+                var fallback = try self.expr(default);
+                if (ty == .uint and self.slots.items[fallback] == .int) {
+                    const converted = try self.temp(.uint);
+                    try self.emit(.{ .op = .require_uint, .a = converted, .b = fallback, .c = 1, .span = try self.span(default.span) });
+                    fallback = converted;
+                }
+                try self.copyInto(value, fallback);
                 self.patchTarget(skip, self.here());
             }
             try values.append(self.arena, value);
         }
+        for (values.items, 0..) |value, index| if (info.cli_parameters[index].minimum != null) {
+            try self.emit(.{ .op = .cli_validate, .a = value, .b = offset + @as(u32, @intCast(index)) });
+        };
         const ret = irType(info.ret);
         const dst = if (ret == .unit) ir.none else try self.temp(ret);
         try self.emit(.{ .op = .call, .a = dst, .b = self.facts.function_instances[main.func] + 1, .c = try self.list(values.items), .span = try self.span(.{ .start = 0, .end = 0 }) });

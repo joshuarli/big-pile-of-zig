@@ -811,6 +811,18 @@ const Machine = struct {
             switch (inst.op) {
                 .cli_present => s[inst.a] = .{ .boolean = self.cli_values[inst.b] != .missing },
                 .cli_selected => s[inst.a] = .{ .boolean = self.cli_selected == inst.b },
+                .cli_validate => {
+                    const param = self.p.cli.?[inst.b];
+                    const minimum = param.minimum.?;
+                    const invalid = if (param.item != null) for (s[inst.a].list.items.items) |item| {
+                        if (item.int < minimum) break true;
+                    } else false else s[inst.a].int < minimum;
+                    if (invalid) {
+                        const entry = self.p.cli_entries[self.cli_selected];
+                        try cli.reportMinimum(self.arena, param, entry, self.p.cli.?[entry.params.start..entry.params.end()], self.host.source.path, self.host.err);
+                        return 2;
+                    }
+                },
                 .cli_value => {
                     const value = self.cli_values[inst.b];
                     const ty = self.p.cli.?[inst.b].ty;
@@ -818,7 +830,7 @@ const Machine = struct {
                         .missing => if (self.p.cli.?[inst.b].item != null) .{ .list = try self.newList(&.{}, 0) } else switch (ty) {
                             .str => .{ .str = .{ .bytes = "", .obj = null } },
                             .path => .{ .path = .{ .bytes = "", .obj = null } },
-                            .int => .{ .int = 0 },
+                            .int, .uint => .{ .int = 0 },
                             .bool => .{ .boolean = false },
                             else => unreachable,
                         },

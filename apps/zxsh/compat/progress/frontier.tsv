@@ -888,7 +888,7 @@ tests/xsh/scalar-iteration.xsh	6	`error` declarations	`if let`	`try`	a target-ty
 tests/xsh/schema-validation-boundaries.xsh	4	`match`	a generic schema argument	the `|>` operator	this `is` pattern
 tests/xsh/set.xsh	7	`run`	`run` forms	a generic schema argument	comprehensions	set operators	the `|>` operator	this `is` pattern
 tests/xsh/signal-hooks.xsh	4	`defer`	`if let`	`spawn`	comprehensions
-tests/xsh/signature-cli-metadata.xsh	3	test: cli metadata minimum	test: this command argument	test: this method
+tests/xsh/signature-cli-metadata.xsh	2	test: this command argument	test: this method
 tests/xsh/signature-cli-subcommands.xsh	1	`run`
 tests/xsh/signature-cli.xsh	2	`cd` scopes	`run`
 tests/xsh/size-literals.xsh	2	`match`	`run`

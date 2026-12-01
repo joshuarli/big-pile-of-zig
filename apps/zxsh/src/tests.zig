@@ -229,6 +229,21 @@ test "the verifier rejects an out of range cli parameter" {
     try expectRejected(arena, m.program(), "bad cli parameter index");
 }
 
+test "the verifier checks cli minimum instructions and types" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "cli main(n: Int = 2) with {parameters: {n: {min: 1}}} {}\n");
+    var m = try Mutable.init(arena, p);
+    m.code[m.find(0, .cli_validate)].b = 1;
+    try expectRejected(arena, m.program(), "bad cli validation");
+    const params = try arena.dupe(ir.CliParam, p.cli.?);
+    params[0].ty = .bool;
+    var malformed = p;
+    malformed.cli = params;
+    try expectRejected(arena, malformed, "bad cli minimum");
+}
+
 test "the verifier rejects malformed cli routing" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -759,7 +774,7 @@ test "an unsupported literal, sigil or operator is named by its form" {
         .{ .source = "let s = rx\"\"\"a\"\"\"\n", .message = "this `rx\"\"\"` string literal is not supported by zxsh yet" },
         .{ .source = "let r = rx\"(?i)a\"\n", .message = "this regex pattern is not supported by zxsh yet" },
         .{ .source = "let r = rx\"a\".find(\"a\")\n", .message = "`Regex.find` is not supported by zxsh yet" },
-        .{ .source = "cli main(jobs: Int = 4) with {parameters: {jobs: {min: 1}}} {}\n", .message = "cli metadata minimum is not supported by zxsh yet" },
+        .{ .source = "cli main(delay: Duration) {}\n", .message = "this cli parameter type is not supported by zxsh yet" },
         .{ .source = "let equal = rx\"a\" == rx\"b\"\n", .message = "regex equality is not supported by zxsh yet" },
         .{ .source = "let d = b\"\"\"abc\"\"\"\n", .message = "this `b\"\"\"` string literal is not supported by zxsh yet" },
         .{ .source = "let x = fp\"\"\"abc\"\"\"\n", .message = "this `fp\"\"\"` string literal is not supported by zxsh yet" },

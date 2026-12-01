@@ -167,6 +167,7 @@ pub const Op = enum(u8) {
     cli_value,
     cli_present,
     cli_selected,
+    cli_validate,
     /// a = dst (record), b = extra index (count, one slot per field in the
     /// record type's sorted field order)
     record_new,
@@ -267,6 +268,7 @@ pub const CliParam = struct {
     item: ?Type = null,
     rest: bool = false,
     form: CliForm = .implicit,
+    minimum: ?i64 = null,
 };
 
 pub const CliEntry = struct {

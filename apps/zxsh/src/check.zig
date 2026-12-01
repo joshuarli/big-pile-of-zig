@@ -214,7 +214,7 @@ pub const FuncInfo = struct {
     /// Resolved when the declaring module is checked.
     params: []Type,
     ret: Type,
-    cli_forms: []const ?[]const u8 = &.{},
+    cli_parameters: []const CliParameter = &.{},
     cli_name: ?[]const u8 = null,
     cli_help: ?[]const u8 = null,
     signature: enum { declared, pending, active, inferred } = .declared,
@@ -233,6 +233,8 @@ pub const FuncInfo = struct {
     /// read runs.
     captures: std.ArrayList(u32) = .empty,
 };
+
+pub const CliParameter = struct { form: ?[]const u8 = null, minimum: ?i64 = null };
 
 pub const Instance = struct {
     func: u32,
@@ -278,7 +280,7 @@ pub const Facts = struct {
     uint_record_inputs: std.AutoHashMapUnmanaged(u32, Type) = .empty,
     cli_constants: std.AutoHashMapUnmanaged(u32, ConstValue) = .empty,
     cli_constant_lists: std.AutoHashMapUnmanaged(u32, void) = .empty,
-    cli_forms: []const ?[]const u8 = &.{},
+    cli_parameters: []const CliParameter = &.{},
     cli_name: ?[]const u8 = null,
     cli_help: ?[]const u8 = null,
     /// How each constructor call fills its record's fields, in the record
@@ -777,7 +779,7 @@ const Checker = struct {
                     self.facts.cli_name = null;
                     self.facts.cli_help = null;
                     try self.checkMain(@intCast(fi), stmts);
-                    self.facts.funcs[fi].cli_forms = self.facts.cli_forms;
+                    self.facts.funcs[fi].cli_parameters = self.facts.cli_parameters;
                     self.facts.funcs[fi].cli_name = self.facts.cli_name;
                     self.facts.funcs[fi].cli_help = self.facts.cli_help;
                     for (self.facts.funcs) |other| {
@@ -995,7 +997,7 @@ const Checker = struct {
         return (try self.constExpr(expression, 0)) == .value;
     }
 
-    fn checkCliMetadata(self: *Checker, func: *const ast.Func, forms: []?[]const u8) error{OutOfMemory}!void {
+    fn checkCliMetadata(self: *Checker, func: *const ast.Func, parameters_out: []CliParameter) error{OutOfMemory}!void {
         const metadata = func.cli_metadata orelse return;
         if (!try self.cliMetadataConstant(metadata, 0)) return self.cliMetadataError(func, "CLI metadata must be a compile-time literal record");
         const fields = self.cliMetadataRecord(metadata) orelse return self.cliMetadataError(func, "CLI metadata must be a compile-time literal record");
@@ -1024,14 +1026,17 @@ const Checker = struct {
                     };
                     for (settings) |setting| {
                         if (std.mem.eql(u8, setting.name, "min")) {
-                            try self.unsupported(setting.span, "cli metadata minimum");
+                            const value = try self.constExpr(setting.value, 0);
+                            if (value != .value or value.value != .int) {
+                                try self.cliMetadataError(func, "unknown or malformed CLI parameter metadata `min`");
+                            } else parameters_out[index].minimum = value.value.int;
                             continue;
                         }
                         if (!std.mem.eql(u8, setting.name, "form")) {
                             try self.cliMetadataError(func, try std.fmt.allocPrint(self.arena, "unknown or malformed CLI parameter metadata `{s}`", .{setting.name}));
                             continue;
                         }
-                        forms[index] = try self.cliMetadataString(setting.value) orelse {
+                        parameters_out[index].form = try self.cliMetadataString(setting.value) orelse {
                             try self.cliMetadataError(func, "unknown or malformed CLI parameter metadata `form`");
                             continue;
                         };
@@ -1041,10 +1046,11 @@ const Checker = struct {
         }
     }
 
-    fn checkCliAliases(self: *Checker, func: *const ast.Func, forms: []const ?[]const u8) error{OutOfMemory}!void {
+    fn checkCliAliases(self: *Checker, func: *const ast.Func, parameters: []const CliParameter) error{OutOfMemory}!void {
         const Owner = struct { index: usize, implicit: bool };
         var aliases: std.StringHashMapUnmanaged(Owner) = .empty;
-        for (func.params, forms, 0..) |param, form, index| {
+        for (func.params, parameters, 0..) |param, metadata, index| {
+            const form = metadata.form;
             if (form == null and param.default == null) continue;
             const spelling = if (form) |explicit| explicit else blk: {
                 const name = try self.arena.dupe(u8, param.name);
@@ -1076,15 +1082,65 @@ const Checker = struct {
 
     fn checkMain(self: *Checker, index: u32, stmts: []const *const ast.Stmt) error{OutOfMemory}!void {
         const info = self.facts.funcs[index];
-        const forms = try self.arena.alloc(?[]const u8, info.params.len);
-        @memset(forms, null);
-        if (info.decl.cli) try self.checkCliMetadata(info.decl, forms);
-        self.facts.cli_forms = forms;
-        if (info.decl.cli) try self.checkCliAliases(info.decl, forms);
+        const parameters = try self.arena.alloc(CliParameter, info.params.len);
+        @memset(parameters, .{});
+        if (info.decl.cli) try self.checkCliMetadata(info.decl, parameters);
+        self.facts.cli_parameters = parameters;
+        if (info.decl.cli) try self.checkCliAliases(info.decl, parameters);
         var default_seen = false;
         for (info.params, info.decl.params, 0..) |t, param, param_index| {
             if (info.decl.cli) {
-                if (forms[param_index]) |form| {
+                var negative_uint_default = false;
+                if (param.default) |default| {
+                    const list = self.isList(t) and self.itemOf(t) == .uint;
+                    var negative = false;
+                    if (t == .uint) {
+                        if (self.facts.cli_constants.get(default.id)) |value| negative = value == .int and value.int < 0;
+                    } else if (list and default.kind == .list and self.facts.cli_constant_lists.contains(default.id)) {
+                        for (default.kind.list) |element| {
+                            const value = self.facts.cli_constants.get(element.id).?;
+                            if (value == .int and value.int < 0) negative = true;
+                        }
+                    }
+                    if (negative) {
+                        negative_uint_default = true;
+                        const span = param.span.join(default.span);
+                        try self.err("check.cli-entry", "a CLI default must match its parameter type", span, "a CLI default must match its parameter type");
+                        const message = if (list) "UInt CLI list defaults must be nonnegative" else "a UInt CLI default must be nonnegative";
+                        try self.err("check.cli-entry", message, span, message);
+                        try self.cliMetadataError(info.decl, try std.fmt.allocPrint(self.arena, "option `{s}` default does not match declared type UInt", .{param.name}));
+                    }
+                }
+                if (parameters[param_index].minimum) |minimum| {
+                    const numeric = if (self.isList(t)) self.itemOf(t) else t;
+                    if (numeric != .int and numeric != .uint) {
+                        const span = param.span.join(if (param.default) |default| default.span else param.ty.?.span);
+                        try self.err("check.cli-entry", "CLI minimum requires an Int or UInt parameter", span, "CLI minimum requires an Int or UInt parameter");
+                    } else if (!negative_uint_default and param.default != null) {
+                        const default = param.default.?;
+                        var invalid = false;
+                        if (self.facts.cli_constants.get(default.id)) |value| {
+                            invalid = switch (value) {
+                                .int => |n| n < minimum,
+                                .uint => |n| minimum > 0 and n < @as(u64, @intCast(minimum)),
+                                .uint_list => |list| for (list.values) |n| {
+                                    if (minimum > 0 and n < @as(u64, @intCast(minimum))) break true;
+                                } else false,
+                                else => false,
+                            };
+                        } else if (default.kind == .list and self.facts.cli_constant_lists.contains(default.id)) {
+                            for (default.kind.list) |element| {
+                                const value = self.facts.cli_constants.get(element.id).?;
+                                if (switch (value) { .int => |n| n < minimum, .uint => |n| minimum > 0 and n < @as(u64, @intCast(minimum)), else => false }) invalid = true;
+                            }
+                        }
+                        if (invalid) {
+                            const label = try cli_form.label(self.arena, parameters[param_index].form, param.name, true);
+                            try self.cliMetadataError(info.decl, try std.fmt.allocPrint(self.arena, "option {s} expects value >= {d}", .{ label, minimum }));
+                        }
+                    }
+                }
+                if (parameters[param_index].form) |form| {
                     if (!cli_form.valid(form)) {
                         const message = try std.fmt.allocPrint(self.arena, "malformed CLI form `{s}`", .{form});
                         try self.err("check.cli-entry", message, param.span.join(if (param.default) |default| default.span else param.ty.?.span), message);
@@ -1102,7 +1158,7 @@ const Checker = struct {
                         try self.err("check.cli-entry", message, param.span.join(if (param.default) |default| default.span else param.ty.?.span), message);
                     }
                 }
-                if (param.default != null) default_seen = true else if (default_seen and !param.rest and (forms[param_index] == null or !std.mem.startsWith(u8, forms[param_index].?, "-"))) {
+                if (param.default != null) default_seen = true else if (default_seen and !param.rest and (parameters[param_index].form == null or !std.mem.startsWith(u8, parameters[param_index].form.?, "-"))) {
                     const span = param.span.join(param.ty.?.span);
                     const message = "required parameters cannot follow defaulted parameters";
                     try self.err("check.default-param", message, span, message);
@@ -1110,13 +1166,13 @@ const Checker = struct {
                 }
                 if (self.isList(t)) {
                     const item = self.itemOf(t);
-                    if (!param.rest and param.default == null and (forms[param_index] == null or !std.mem.startsWith(u8, forms[param_index].?, "-"))) {
+                    if (!param.rest and param.default == null and (parameters[param_index].form == null or !std.mem.startsWith(u8, parameters[param_index].form.?, "-"))) {
                         const message = "CLI parameters require a supported scalar, a defaulted scalar List, or a final rest List[Str]/List[Path]";
                         try self.err("check.cli-entry", message, param.span.join(param.ty.?.span), message);
                     }
-                    if (item != .str and item != .path and item != .int and item != .bool) try self.unsupported(param.span, "this cli parameter type");
+                    if (item != .str and item != .path and item != .int and item != .uint and item != .bool) try self.unsupported(param.span, "this cli parameter type");
                     if (param.rest and item != .str and item != .path) try self.unsupported(param.span, "this cli rest parameter type");
-                } else if (t != .str and t != .int and t != .bool and t != .path) try self.unsupported(param.span, "this cli parameter type");
+                } else if (t != .str and t != .int and t != .uint and t != .bool and t != .path) try self.unsupported(param.span, "this cli parameter type");
                 continue;
             }
             if (param.rest and self.isList(t)) {
@@ -1835,7 +1891,10 @@ const Checker = struct {
                     const steps = self.const_steps;
                     self.const_steps = 0;
                     const result = try self.constExpr(default, 0);
-                    if (result == .value) try self.facts.cli_constants.put(self.arena, default.id, result.value);
+                    if (result == .value) {
+                        try self.facts.cli_constants.put(self.arena, default.id, result.value);
+                        if (result.value == .uint_list) try self.facts.cli_constant_lists.put(self.arena, default.id, {});
+                    }
                     if (default.kind == .list) {
                         var all_constant = true;
                         for (default.kind.list) |element| {
@@ -1943,6 +2002,7 @@ const Checker = struct {
             }
             if (last and ret != .unit and stmt.kind == .expr) {
                 self.expectCollectType(stmt.kind.expr, ret);
+                if (stmt.kind.expr.kind == .list and self.isList(ret)) self.list_expected = ret;
                 if (stmt.kind.expr.kind == .variant) self.variant_expected = if (self.facts.table.desc(ret) == .result) self.facts.table.desc(ret).result else ret;
                 const ty = if (stmt.kind.expr.kind == .record and self.facts.table.view().isRecord(ret)) blk: {
                     try self.checkArgAs(stmt.kind.expr, ret);

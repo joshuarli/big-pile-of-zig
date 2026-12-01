@@ -99,6 +99,8 @@ tests/xsh/rank1-inference.xsh::rank1_nested_nominal_schemas_preserve_generic_par
 tests/xsh/rank1-inference.xsh::rank1_quantified_bodies_accept_immutable_prefixes_and_explicit_returns
 tests/xsh/signature-cli-metadata.xsh::metadata_explicit_aliases_do_not_infer_additional_long_flags
 tests/xsh/signature-cli-metadata.xsh::metadata_invalid_path_defaults_are_check_errors
+tests/xsh/signature-cli-metadata.xsh::metadata_minimum_constrains_computed_defaults_before_the_body
+tests/xsh/signature-cli-metadata.xsh::metadata_rejects_unknown_fields_forms_collisions_and_conflicting_defaults
 tests/xsh/statement-route-oracles.xsh::test_stmt_assert
 tests/xsh/statement-route-oracles.xsh::test_stmt_assign_bool
 tests/xsh/statement-route-oracles.xsh::test_stmt_assign_field
