@@ -1183,7 +1183,7 @@ test "an unsupported literal, sigil or operator is named by its form" {
         .{ .source = "pure f() -> Int { 1 }\nlet a = [f]\n", .message = "a function used as a value is not supported by zxsh yet" },
         .{ .source = "let a = [1]\nlet b = a[..1]\n", .message = "slicing is not supported by zxsh yet" },
         .{ .source = "let a = {key: value for value in [1]}\n", .message = "comprehensions is not supported by zxsh yet" },
-        .{ .source = "let a = [1]\n  |> collect()\n", .message = "the `|>` operator is not supported by zxsh yet" },
+        .{ .source = "let a = [1]\n  |> collect()\n", .message = "collecting this stream is not supported by zxsh yet" },
         .{ .source = "test example { |ctx| let input = p\"x\"; test.expect(ctx, \"\", status: 0, args: [input])? }\n", .message = "`test.expect` with Path arguments is not supported by zxsh yet" },
         .{ .source = "test example { |ctx| let input = p\"x\"; let output = test.run_script(ctx, \"\", [input])? }\n", .message = "`test.run_script` with Path arguments is not supported by zxsh yet" },
         .{ .source = "test example { |ctx| let input = p\"x\"; let output = test.run_xsh(ctx, \"\", script_args: [input])? }\n", .message = "`test.run_xsh` with Path arguments is not supported by zxsh yet" },
@@ -3498,5 +3498,18 @@ test "unmapped contextual generic constructors are refused before execution" {
             },
         }
 
+    }
+}
+
+test "delegating an opaque Stream is refused before execution" {
+    const source = "stream parent(rows: Stream[Int]) -> Stream[Int] { yield @rows }\n";
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+            try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, "yield delegation from a Stream") != null);
+        },
     }
 }

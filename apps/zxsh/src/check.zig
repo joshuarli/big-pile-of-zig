@@ -4971,6 +4971,9 @@ const Checker = struct {
         if (splice and item != .poison) {
             if (self.isList(item)) {
                 item = self.itemOf(item);
+            } else if (self.facts.table.desc(item) == .stream) {
+                try self.unsupported(value.span, "yield delegation from a Stream");
+                item = .poison;
             } else if (self.facts.table.desc(item) == .variable) {
                 const inferred_item = scope.expected orelse try self.solver.fresh(value.span);
                 try self.unifyTypes(try self.facts.table.list(self.arena, inferred_item), item, value.span);
