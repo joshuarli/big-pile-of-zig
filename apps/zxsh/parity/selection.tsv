@@ -873,3 +873,6 @@ local/inferred-constructor-optional-anchor	local:cases/inferred-constructor-opti
 local/inferred-constructor-optional-value	local:cases/inferred-constructor-optional-value.xsh	[]
 local/inferred-constructor-positional	local:cases/inferred-constructor-positional.xsh	[]
 local/inferred-constructor-map-anchor	local:cases/inferred-constructor-map-anchor.xsh	[]
+local/inferred-constructor-context	local:cases/inferred-constructor-context.xsh	[]
+local/inferred-constructor-context-conflict	local:cases/inferred-constructor-context-conflict.xsh	[]
+local/inferred-constructor-phantom-default	local:cases/inferred-constructor-phantom-default.xsh	[]

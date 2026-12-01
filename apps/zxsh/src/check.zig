@@ -380,6 +380,7 @@ const Binding = struct {
     missing_collection_contract: bool = false,
     contract: ?u32 = null,
     generic_origin: ?GenericOrigin = null,
+    failed_constructor_default: bool = false,
 };
 
 const GenericOrigin = struct { name: []const u8, args: []const Type };
@@ -508,6 +509,7 @@ const Checker = struct {
     const_steps: u32 = 0,
     /// The declared type an empty list literal about to be checked takes.
     list_expected: ?Type = null,
+    constructor_annotation: ?struct { expr: u32, decl: u32, args: []const *const ast.TypeExpr } = null,
     literal_inference: ?*LiteralInference = null,
     missing_collection_contracts: std.AutoHashMapUnmanaged(u32, void) = .empty,
     collection_method_without_contract: bool = false,
@@ -2393,6 +2395,7 @@ const Checker = struct {
         const saved_narrowings = self.narrowings;
         const saved_narrowing_marks = self.narrowing_marks;
         const saved_list_expected = self.list_expected;
+        const saved_constructor_annotation = self.constructor_annotation;
         const saved_literal_inference = self.literal_inference;
         const saved_variant_expected = self.variant_expected;
         const saved_script_argv = self.script_argv;
@@ -2403,12 +2406,14 @@ const Checker = struct {
             self.narrowings = saved_narrowings;
             self.narrowing_marks = saved_narrowing_marks;
             self.list_expected = saved_list_expected;
+            self.constructor_annotation = saved_constructor_annotation;
             self.literal_inference = saved_literal_inference;
             self.variant_expected = saved_variant_expected;
             self.script_argv = saved_script_argv;
             self.hoisting = saved_hoisting;
         }
         self.list_expected = null;
+        self.constructor_annotation = null;
         self.literal_inference = null;
         self.variant_expected = null;
         self.script_argv = null;
@@ -2426,7 +2431,9 @@ const Checker = struct {
         }
         try self.pushScope();
         var unresolved_default = false;
-        for (func.params, info.params) |param, *slot| {
+        const failed_constructor_defaults = try self.arena.alloc(bool, func.params.len);
+        @memset(failed_constructor_defaults, false);
+        for (func.params, info.params, 0..) |param, *slot, param_index| {
             const ty = slot.*;
             if (param.rest and (!self.isList(ty) or param.default != null)) try self.unsupported(param.span, "this rest parameter");
             if (param.default) |default| {
@@ -2445,6 +2452,7 @@ const Checker = struct {
                     var effect_error = false;
                     var unresolved: std.ArrayList(diag.Diagnostic) = .empty;
                     for (self.diags.items.items[before..]) |diagnostic| {
+                        if (std.mem.eql(u8, diagnostic.code, "check.constructor-inference")) failed_constructor_defaults[param_index] = true;
                         if (std.mem.eql(u8, diagnostic.code, "check.pure-effect")) effect_error = true;
                         if (std.mem.eql(u8, diagnostic.code, "check.unresolved-name") and diagnostic.span.start >= default.span.start and diagnostic.span.end <= default.span.end) try unresolved.append(self.arena, diagnostic);
                     }
@@ -2495,8 +2503,9 @@ const Checker = struct {
                 }
             }
         }
-        for (func.params, info.params) |param, ty| {
+        for (func.params, info.params, failed_constructor_defaults) |param, ty, failed_constructor| {
             _ = try self.declare(param.name, ty, false, param.span);
+            if (failed_constructor) self.scopes.items[self.scopes.items.len - 1].items[self.scopes.items[self.scopes.items.len - 1].items.len - 1].failed_constructor_default = true;
         }
         try self.checkBody(func.body, info.ret);
         if (unresolved_default) {
@@ -2773,6 +2782,15 @@ const Checker = struct {
                 const early: ?Type = if (l.ty != null and (l.value.kind == .list or l.value.kind == .map or l.value.kind == .variant or l.value.kind == .record or unparen(l.value).kind == .collect)) try self.resolveType(l.ty.?) else null;
                 self.list_expected = early;
                 if (l.value.kind == .variant) self.variant_expected = early;
+                if (l.ty) |annotation| {
+                    const value = unparen(l.value);
+                    if (annotation.module == null and !annotation.optional and value.kind == .call) {
+                        if (self.module_types[self.module].get(annotation.name)) |decl| {
+                            if (std.mem.eql(u8, value.kind.call.callee, annotation.name)) self.constructor_annotation = .{ .expr = value.id, .decl = decl, .args = annotation.args };
+                        }
+                    }
+                }
+                defer self.constructor_annotation = null;
                 var ty = if (l.value.kind == .record and early != null and (self.facts.table.view().isRecord(early.?) or (l.value.kind.record.len == 0 and self.facts.table.desc(early.?) == .map))) blk: {
                     self.list_expected = null;
                     try self.checkArgAs(l.value, early.?);
@@ -4084,7 +4102,16 @@ const Checker = struct {
                     try self.unsupported(f.target.span, "field access on an inferred type");
                     return .poison;
                 }
-                if (target == .poison) return .poison;
+                if (target == .poison) {
+                    const receiver = unparen(f.target);
+                    if (receiver.kind == .name) if (self.lookup(receiver.kind.name)) |binding| {
+                        if (binding.failed_constructor_default) {
+                            const message = "field access requires a record-like value";
+                            try self.err("check.field-access", message, e.span, message);
+                        }
+                    };
+                    return .poison;
+                }
                 if (target == .any) {
                     const message = "unchecked Any used as a field receiver must be validated; validate with `.require(Type)` or use a checked type pattern";
                     try self.err("check.dynamic-boundary", message, f.target.span, message);
@@ -5780,6 +5807,11 @@ const Checker = struct {
         const diagnostic_start = self.diags.items.items.len;
         const variables = try self.arena.alloc(Type, declaration.parameters.len);
         for (variables) |*variable| variable.* = try self.solver.fresh(e.span);
+        if (self.constructor_annotation) |annotation| {
+            if (annotation.expr == e.id and annotation.decl == index and annotation.args.len == variables.len) {
+                for (variables, annotation.args) |variable, arg| try self.unifyTypes(variable, try self.resolveType(arg), e.span);
+            }
+        }
         for (args) |arg| if (arg.kind == .spread) {
             _ = try self.checkExpr(arg.kind.spread);
             try self.unsupported(arg.span, "argument spreads");
