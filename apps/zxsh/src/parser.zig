@@ -82,6 +82,7 @@ const Parser = struct {
     bracket_depth: u32 = 0,
     field_before_block: bool = false,
     depth: u32 = 0,
+    collect_depth: u32 = 0,
     /// Where the next block stores a leading `|name|` parameter, when it
     /// may have one.
     block_param: ?*?Span = null,
@@ -271,6 +272,13 @@ const Parser = struct {
             if (std.mem.eql(u8, word, "for")) return self.parseFor();
             if (std.mem.eql(u8, word, "with")) return self.parseWith();
             if (std.mem.eql(u8, word, "return")) return self.parseReturn();
+            if (std.mem.eql(u8, word, "yield") and self.collect_depth > 0) {
+                self.advance();
+                const splice = self.tok.tag == .at;
+                if (splice) self.advance();
+                const value = try self.parseExpr();
+                return self.newStmt(start.join(value.span), .{ .yield = .{ .value = value, .splice = splice } });
+            }
             if (std.mem.eql(u8, word, "fail") and self.operandFollowsOnLine() and start.end < self.source.text.len and (self.source.text[start.end] == ' ' or self.source.text[start.end] == '\t')) {
                 self.advance();
                 const value = try self.parseExpr();
@@ -867,9 +875,15 @@ const Parser = struct {
     fn parseFor(self: *Parser) Error!*ast.Stmt {
         const start = self.tok.span;
         self.advance();
-        if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this `for` binding");
-        const name_span = self.tok.span;
-        self.advance();
+        const binding: ast.ForBinding = switch (self.tok.tag) {
+            .ident => name: {
+                const span = self.tok.span;
+                self.advance();
+                break :name .{ .name = self.text(span) };
+            },
+            .lbrace => .{ .record = (try self.parseBindingFields()).fields },
+            else => return self.unsupported(self.tok.span, "this `for` binding"),
+        };
         if (!self.isIdent("in")) return self.unsupported(self.tok.span, "this `for` form");
         self.advance();
         const iterable = blk: {
@@ -880,8 +894,7 @@ const Parser = struct {
         };
         const body = try self.parseBlock();
         return self.newStmt(start.join(body.span), .{ .@"for" = .{
-            .name = self.text(name_span),
-            .name_span = name_span,
+            .binding = binding,
             .iterable = iterable,
             .body = body,
         } });
@@ -1804,6 +1817,16 @@ const Parser = struct {
                     return self.newExpr(t.span, .{ .boolean = std.mem.eql(u8, word, "true") });
                 }
                 if (std.mem.eql(u8, word, "if")) return self.parseIfExpr();
+                if (std.mem.eql(u8, word, "collect")) {
+                    var probe = self.lex;
+                    if (probe.next().tag == .lbrace) {
+                        self.advance();
+                        self.collect_depth += 1;
+                        defer self.collect_depth -= 1;
+                        const block = try self.parseBlock();
+                        return self.newExpr(t.span.join(block.span), .{ .collect = block });
+                    }
+                }
                 if (std.mem.eql(u8, word, "null")) {
                     self.advance();
                     return self.newExpr(t.span, .null);
@@ -1811,7 +1834,7 @@ const Parser = struct {
                 if (std.mem.eql(u8, word, "not")) return self.expectedExpression();
                 // `ctx` opens a context block only at the start of a statement;
                 // elsewhere it is a name, usually a test's context.
-                if (isKeyword(word) or eqlAny(word, &.{ "null", "match", "try", "collect" })) {
+                if (isKeyword(word) or eqlAny(word, &.{ "null", "match", "try" })) {
                     const what = try self.diags.fmt("`{s}`", .{word});
                     return self.unsupported(t.span, what);
                 }

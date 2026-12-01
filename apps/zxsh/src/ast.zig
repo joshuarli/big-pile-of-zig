@@ -147,6 +147,7 @@ pub const Expr = struct {
         call: struct { callee: []const u8, callee_span: Span, args: []const *Expr, named: []const NamedArg = &.{} },
         if_expr: struct { cond: *Expr, then: *Block, otherwise: *Block },
         block: *Block,
+        collect: *Block,
         paren: *Expr,
         list: []const *Expr,
         spread: *Expr,
@@ -181,6 +182,11 @@ pub const BindingField = struct {
         name: ?[]const u8,
         record: []const BindingField,
     },
+};
+
+pub const ForBinding = union(enum) {
+    name: []const u8,
+    record: []const BindingField,
 };
 
 pub const Block = struct {
@@ -277,10 +283,11 @@ pub const Stmt = struct {
         command: Command,
         @"if": struct { cond: *Expr, then: *Block, otherwise: ?Else },
         @"while": struct { cond: *Expr, body: *Block },
-        @"for": struct { name: []const u8, name_span: Span, iterable: *Expr, body: *Block },
+        @"for": struct { binding: ForBinding, iterable: *Expr, body: *Block },
         @"with": struct { name: []const u8, name_span: Span, value: *Expr, body: *Block },
         @"return": ?*Expr,
         @"fail": *Expr,
+        yield: struct { value: *Expr, splice: bool },
         assert: struct { cond: *Expr, message: ?*Expr },
         exit: *Expr,
         guard: struct { cond: *Expr, otherwise: *Block },

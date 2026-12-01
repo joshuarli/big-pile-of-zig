@@ -108,6 +108,8 @@ and 8,192 items) and nothing is live at the end.
   A `for` loop can consume `range(end)` or `range(start, end)` directly.
   The loop captures the bounds once and steps toward the exclusive end.
   It enforces XSH's size limit before the first iteration.
+  A list loop can bind record fields with `for {name, size: bytes} in entries`.
+  Nested patterns and discards use the same syntax as record bindings.
   Assignment targets may be record fields and list indexes rooted in a
   `var`, including nested paths. Assignment indexes must be nonnegative and
   in range. Map element assignment is not supported.
@@ -120,6 +122,10 @@ and 8,192 items) and nothing is live at the end.
   all end in a value is a value at the tail of a body.
   `Str.replace(from, with: replacement)` replaces non-overlapping matches; an
   empty pattern inserts the replacement at Unicode scalar boundaries.
+  `collect { ... }` runs its block once and returns a list. `yield value`
+  appends one item and `yield @list` appends the items in order. Each yield
+  belongs to the nearest enclosing collect block. A block with no yields
+  needs a contextual list type.
 - Commands: `print` and `eprint` with words built from bare text, quoted
   strings, `$name`, `${expr}`, typed arguments `(expr)`, `f"..."` and
   unspaced calls; `run` with the same words, which asserts success.

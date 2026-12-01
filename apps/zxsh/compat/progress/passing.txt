@@ -13,6 +13,7 @@ tests/xsh/assert.xsh::test_assert_short_circuit_and_operands_are_evaluated_once
 tests/xsh/assert.xsh::test_assert_without_the_error_effect_names_assert
 tests/xsh/assertion-tail-context.xsh::test_explicit_assert_tails_and_bool_value_tails
 tests/xsh/checked-producer-contracts.xsh::test_constructor_list_field_of_dynamic_records_accepts_an_empty_literal
+tests/xsh/checked-producer-contracts.xsh::test_empty_list_yielded_into_a_typed_collect_has_a_producer_contract
 tests/xsh/cli-scoped-preparation.xsh::script_without_signature_cli_keeps_preparation
 tests/xsh/command-operation-boundaries.xsh::test_display_commands_preserve_scalar_domains_and_inherited_output
 tests/xsh/enum-declarations.xsh::test_enum_legacy_declaration_is_migration_error
@@ -37,6 +38,7 @@ tests/xsh/full-inference-constructors.xsh::test_full_inference_result_constructo
 tests/xsh/full-inference-ground-captures.xsh::test_full_inference_ground_result_reader_observes_mutable_shared_updates
 tests/xsh/full-inference-ground-captures.xsh::test_top_level_initializer_calls_a_later_function_that_reads_no_globals
 tests/xsh/full-inference-hidden-resources.xsh::test_full_inference_scalar_extra_fields_survive_record_require
+tests/xsh/full-inference-metamorphic.xsh::test_full_inference_named_argument_permutations_preserve_values_and_trace_effects
 tests/xsh/full-inference-order.xsh::test_required_inputs_reject_nullable_callers_after_optional_destinations
 tests/xsh/full-inference-relational-constraints.xsh::test_full_inference_line_loop_items_remain_valid_generic_arguments
 tests/xsh/full-inference-relational-constraints.xsh::test_full_inference_nullable_target_keeps_any_validation_boundary
@@ -104,6 +106,7 @@ tests/xsh/statement-route-oracles.xsh::test_stmt_continue
 tests/xsh/statement-route-oracles.xsh::test_stmt_default_parameter
 tests/xsh/statement-route-oracles.xsh::test_stmt_expr
 tests/xsh/statement-route-oracles.xsh::test_stmt_for
+tests/xsh/statement-route-oracles.xsh::test_stmt_for_record
 tests/xsh/statement-route-oracles.xsh::test_stmt_for_str_lines
 tests/xsh/statement-route-oracles.xsh::test_stmt_if
 tests/xsh/statement-route-oracles.xsh::test_stmt_if_bool

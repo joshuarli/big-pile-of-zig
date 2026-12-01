@@ -2,24 +2,25 @@
 
 ## Status
 
-Z2 was rebaselined on 2026-12-01. Start with `todo list --json`, then follow
+paused 2026-12-01 in the zxsh campaign, milestone Z2. Resume prompt:
+"resume the roadmap". First command `todo list --json`, then follow
 [Working the campaign](#working-the-campaign).
 
-- Current XSH baseline is `3b22d0a44`. Direct range loops run in zxsh.
-  `check`, `lint`, zxsh unit tests, `gate-z0` and `zxsh-parity` pass.
-  The native ratchet has 169 matching ids and no losses. All 615 paired
-  cases match and the sweep has no divergences.
-- Parked branches: none. No lane, worktree or worker is running.
-- Next slice: by the closing-set rule, `tests/xsh/full-inference-metamorphic.xsh`
-  (one gap, `collect`, eight tests) under BPOZ-107.
-  `callable-aliases.xsh` waits on BPOZ-147.
-- BPOZ-151 landed direct `range` iteration. Its consumer,
-  `tests/xsh/default-parameters.xsh`, now checks and exposes 13 labels in
-  nested cases. The gap owners below cover them.
-- Open slice tickets: BPOZ-144, BPOZ-148 and BPOZ-150 landed progress; each consumer is blocked only by labels other tickets own. BPOZ-147 (P2) holds the module-loading design and slices S0-S1.
-- Workers: Codex `worker` lanes often stop on the first turn without a listed stop condition; resume once with a concrete plan (joshuarli/usr#59 asks the bridge to do it).
-- Docker: the default context is `ctrs`, which is not running; upstream reproductions use `docker --context orbstack`.
-- Moving the pin again: follow `apps/zxsh/compat/reference/README.md` "Reproducing"; its host requirements are part of the evidence.
+- Last accepted revision `678ad36d` on local `main`, with XSH pinned at
+  `3b22d0a44`. Check, lint, zxsh unit tests, the isolated build, and
+  parity passed. All 621 paired cases matched, 172 native cases matched
+  with no losses, and the sweep found zero divergences.
+- BPOZ-153 landed record destructuring in list loops. Its unchanged
+  `record-update.xsh` consumer checks and exposes four nested gaps under
+  BPOZ-107, BPOZ-110 and BPOZ-113. No branches are parked.
+- Next slice: empty-list inference from sibling records in
+  `tests/xsh/signature-cli-metadata.xsh` under BPOZ-107. Skip
+  `callable-aliases.xsh` while it waits on BPOZ-147.
+- Pinned XSH and upstream `8d33605cf` both report `compact.indexed-build`
+  for `let cases = [{arguments: []}, {arguments: ["repo"]}]` followed by
+  `for {arguments} in cases { print ${arguments.len()} }`. The verifier
+  reports a missing ground receiver contract for `len`. File the upstream
+  defect on resume and qualify the next slice against the pinned behavior.
 
 This repository is the library foundation for `zxsh`, a Zig implementation of
 XSH (`laputa-systems/xsh`), and from Z0 on it also holds `zxsh` itself under
@@ -628,6 +629,8 @@ the plan.
 | BPOZ-150 test helper argument forms | `tests/xsh/yield-delegation.xsh` | BPOZ-108 | BPOZ-149 |
 | BPOZ-148 assignment to record fields and list indexes | `tests/xsh/proof-provenance.xsh` | BPOZ-107 | BPOZ-146 |
 | BPOZ-151 direct integer range iteration | `tests/xsh/default-parameters.xsh` | BPOZ-126 | BPOZ-102 |
+| BPOZ-152 collect blocks and lexical yields | `tests/xsh/full-inference-metamorphic.xsh` | BPOZ-107 | BPOZ-102 |
+| BPOZ-153 record destructuring in list loops | `tests/xsh/record-update.xsh` | BPOZ-111 | BPOZ-129 |
 
 | Parent | After |
 | --- | --- |
@@ -658,7 +661,7 @@ it, or to BPOZ-126 when none does.
 | BPOZ-113 | `defer`, `errdefer` |
 | BPOZ-116 | this `p"` string literal, this `fp"` string literal |
 | BPOZ-124 | cli subcommands |
-| BPOZ-125 | `stream`, `yield`, `@` after `yield` |
+| BPOZ-125 | `stream`, `export stream`, `yield`, `@` after `yield` |
 | BPOZ-121 | this float literal, this `<suffix>` number literal, this `f"""` string literal, this `rx"` string literal, this `@` expression, this main argument spread |
 | BPOZ-122 | every `ERR parse.*` and `ERR check.*` label |
 | BPOZ-140 | every `test: ERR` label |

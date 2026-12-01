@@ -391,6 +391,11 @@ const Narrowing = struct {
     mutable: bool,
 };
 
+const CollectScope = struct {
+    expected: ?Type,
+    item: ?Type = null,
+};
+
 const Context = struct {
     kind: enum { entry, pure, proc },
     /// Inside a `test` body, where the `test` module's control helpers work.
@@ -405,6 +410,7 @@ const Context = struct {
     in_default: bool = false,
     return_reachable: bool = true,
     loops: u32 = 0,
+    collect: ?*CollectScope = null,
 };
 
 const Checker = struct {
@@ -1243,6 +1249,7 @@ const Checker = struct {
             .@"with" => |w| &.{w.value},
             .@"return" => |v| &.{v},
             .@"fail" => |v| &.{v},
+            .yield => |item| &.{item.value},
             .assert => |a| &.{ a.cond, a.message },
             .exit => |e| &.{e},
             .guard => |g| &.{g.cond},
@@ -1298,7 +1305,7 @@ const Checker = struct {
                 .text, .dollar_name => {},
             } else false,
             // A conservative answer for blocks: they may call one.
-            .if_expr, .block => true,
+            .if_expr, .block, .collect => true,
             .int, .float, .uint, .duration, .regex, .string, .path, .bytes, .boolean, .null, .name, .variant => false,
         };
     }
@@ -1721,6 +1728,7 @@ const Checker = struct {
                 continue;
             }
             if (last and ret != .unit and stmt.kind == .expr) {
+                self.expectCollectType(stmt.kind.expr, ret);
                 if (stmt.kind.expr.kind == .variant) self.variant_expected = if (self.facts.table.desc(ret) == .result) self.facts.table.desc(ret).result else ret;
                 const ty = if (stmt.kind.expr.kind == .record and self.facts.table.view().isRecord(ret)) blk: {
                     try self.checkArgAs(stmt.kind.expr, ret);
@@ -1855,7 +1863,7 @@ const Checker = struct {
                 if (l.constant) return self.checkConstant(stmt);
                 // A list literal takes its type from the annotation, so an
                 // empty one has a type.
-                const early: ?Type = if (l.ty != null and (l.value.kind == .list or l.value.kind == .map or l.value.kind == .variant or l.value.kind == .record)) try self.resolveType(l.ty.?) else null;
+                const early: ?Type = if (l.ty != null and (l.value.kind == .list or l.value.kind == .map or l.value.kind == .variant or l.value.kind == .record or unparen(l.value).kind == .collect)) try self.resolveType(l.ty.?) else null;
                 self.list_expected = early;
                 if (l.value.kind == .variant) self.variant_expected = early;
                 var ty = if (l.value.kind == .record and early != null and self.facts.table.view().isRecord(early.?)) blk: {
@@ -1900,7 +1908,7 @@ const Checker = struct {
                     try self.checkPlaceAssignment(stmt, a.name, a.name_span, target, a.op, a.value);
                     return;
                 }
-                if (a.value.kind == .list) {
+                if (a.value.kind == .list or unparen(a.value).kind == .collect) {
                     if (self.lookup(a.name)) |target| self.list_expected = target.ty;
                 }
                 const value_ty = if (a.op == .set and a.value.kind == .record and self.lookup(a.name) != null and self.facts.table.view().isRecord(self.lookup(a.name).?.ty)) blk: {
@@ -2006,8 +2014,19 @@ const Checker = struct {
                 const item = try self.forItemType(stmt, f.iterable);
                 try self.pushScope();
                 defer self.popScope();
-                const ref = try self.declare(f.name, item, false, stmt.span);
-                try self.facts.bindings.put(self.arena, stmt, ref);
+                switch (f.binding) {
+                    .name => |name| {
+                        const ref = try self.declare(name, item, false, stmt.span);
+                        try self.facts.bindings.put(self.arena, stmt, ref);
+                    },
+                    .record => |fields| {
+                        if (self.facts.table.isOpen(item)) {
+                            try self.unsupported(f.iterable.span, "destructuring an inferred type");
+                            try self.poisonBindingFields(fields);
+                        } else try self.checkBindingFields(fields, item, stmt.span);
+                        try self.declareBindingFields(fields, false);
+                    },
+                }
                 self.ctx.loops += 1;
                 defer self.ctx.loops -= 1;
                 self.invalidateForLoop(f.body);
@@ -2023,6 +2042,7 @@ const Checker = struct {
                     );
                 }
                 if (value) |v| {
+                    self.expectCollectType(v, self.ctx.ret);
                     if (v.kind == .variant) self.variant_expected = if (self.facts.table.desc(self.ctx.ret) == .result) self.facts.table.desc(self.ctx.ret).result else self.ctx.ret;
                     const ty = if (v.kind == .record and self.facts.table.view().isRecord(self.ctx.ret)) blk: {
                         try self.checkArgAs(v, self.ctx.ret);
@@ -2045,6 +2065,7 @@ const Checker = struct {
                     try self.mismatch(stmt.span, expected, .unit);
                 }
             },
+            .yield => |item| try self.checkYield(stmt.span, item.value, item.splice),
             .@"fail" => |value| {
                 if (self.ctx.kind == .entry) return self.err("check.return-outside-callable", "`return` is valid only inside a callable body", stmt.span, "`return` is valid only inside a callable body");
                 try self.mismatch(value.span, .str, try self.checkExpr(value));
@@ -2465,7 +2486,7 @@ const Checker = struct {
                 }
                 return if (try self.foldConstant(b.op, lhs, rhs)) |v| .{ .value = v } else invalid;
             },
-            .fstring, .fpath, .if_expr, .block, .method, .@"try", .index, .spread => return outside,
+            .fstring, .fpath, .if_expr, .block, .collect, .method, .@"try", .index, .spread => return outside,
             .list, .record, .map, .field, .is_type, .bytes, .variant => return .{ .failed = .{
                 .span = e.span,
                 .message = "this constant form is not supported by zxsh yet",
@@ -2669,7 +2690,7 @@ const Checker = struct {
         if (self.ctx.kind == .pure and binding.ref == .global) return self.unsupported(stmt.span, "assignment to a module binding from a pure function");
         const target_ty = try self.checkPlaceType(target, try self.solver.substitute(binding.ty, &.{}, &.{}), assignment_span);
         if (target_ty == .poison) return;
-        if (value.kind == .list) self.list_expected = target_ty;
+        if (value.kind == .list or unparen(value).kind == .collect) self.list_expected = target_ty;
         const value_ty = if (op == .set and value.kind == .record and self.facts.table.view().isRecord(target_ty)) blk: {
             try self.checkArgAs(value, target_ty);
             break :blk self.facts.types[value.id];
@@ -2853,6 +2874,7 @@ const Checker = struct {
             .binary => |b| return self.binaryType(e, b),
             .call => |call| return self.callType(e, call),
             .list => |items| return self.listType(e, items),
+            .collect => |body| return self.collectType(e, body),
             .spread => |inner| {
                 _ = try self.checkExpr(inner);
                 try self.unsupported(e.span, "argument spreads");
@@ -3024,6 +3046,78 @@ const Checker = struct {
         return (try self.facts.table.record(self.arena, typed.items)).?;
     }
 
+    fn expectCollectType(self: *Checker, expression: *const ast.Expr, expected: Type) void {
+        if (unparen(expression).kind != .collect) return;
+        const desc = self.facts.table.desc(expected);
+        self.list_expected = if (desc == .result) desc.result else expected;
+    }
+
+    fn collectType(self: *Checker, e: *const ast.Expr, body: *const ast.Block) error{OutOfMemory}!Type {
+        const expected_list = self.facts.table.view().present(self.list_expected orelse .poison);
+        self.list_expected = null;
+        var scope: CollectScope = .{ .expected = if (self.isList(expected_list)) self.itemOf(expected_list) else null };
+        const outer = self.ctx.collect;
+        self.ctx.collect = &scope;
+        defer self.ctx.collect = outer;
+        try self.checkBlock(body);
+        const item = scope.expected orelse scope.item orelse {
+            const message = "cannot infer the item type of a `collect` block that never yields; annotate the binding as `List[T]`";
+            try self.err("check.collect-item", message, e.span, message);
+            return .poison;
+        };
+        const resolved = try self.solver.substitute(item, &.{}, &.{});
+        if (resolved == .poison) return .poison;
+        return try self.listOf(resolved) orelse {
+            try self.unsupported(e.span, "a list of this type");
+            return .poison;
+        };
+    }
+
+    fn checkYield(self: *Checker, span: Span, value: *const ast.Expr, splice: bool) error{OutOfMemory}!void {
+        const scope = self.ctx.collect orelse {
+            const message = "`yield` is only valid inside a stream or collect block";
+            try self.err("check.yield", message, span, message);
+            return;
+        };
+        if (!splice) {
+            if (scope.expected) |want| return self.checkArgAs(value, want);
+        }
+        const context_item = scope.expected orelse scope.item;
+        if (value.kind == .list or unparen(value).kind == .collect) {
+            if (context_item) |wanted| {
+                self.list_expected = if (splice) try self.listOf(wanted) else wanted;
+            }
+        }
+        var item = try self.checkExpr(value);
+        if (splice and item != .poison) {
+            if (self.isList(item)) {
+                item = self.itemOf(item);
+            } else if (self.facts.table.desc(item) == .variable) {
+                const inferred_item = scope.expected orelse try self.solver.fresh(value.span);
+                try self.unifyTypes(try self.facts.table.list(self.arena, inferred_item), item, value.span);
+                item = inferred_item;
+            } else {
+                const message = "yield delegation requires a List or Stream; handle Results explicitly";
+                try self.err("check.yield-delegation", message, value.span, message);
+                item = .poison;
+            }
+        }
+        if (scope.expected orelse scope.item) |prior_type| {
+            const prior = try self.solver.substitute(prior_type, &.{}, &.{});
+            if (self.facts.table.isOpen(prior) or self.facts.table.isOpen(item)) {
+                try self.unifyTypes(prior, item, value.span);
+            } else if (scope.expected != null) {
+                try self.mismatch(value.span, prior, item);
+            } else if (prior == .poison or item == .poison or self.facts.table.assignable(item, prior)) {
+                return;
+            } else if (self.facts.table.assignable(prior, item)) {
+                scope.item = item;
+            } else if ((prior == .str and item == .path) or (prior == .path and item == .str)) {
+                scope.item = .any;
+            } else try self.mismatch(value.span, prior, item);
+        } else scope.item = item;
+    }
+
     fn listType(self: *Checker, e: *const ast.Expr, items: []const *ast.Expr) error{OutOfMemory}!Type {
         const expected = self.list_expected;
         self.list_expected = null;
@@ -3047,7 +3141,10 @@ const Checker = struct {
                 if (script_argv != null and actual == .path) {
                     try self.unsupported(item.span, script_argv.?);
                 } else {
-                    if (want != .uint or actual != .int) try self.mismatch(item.span, want, self.pathLiteralAs(item, actual, want));
+                    const found = self.pathLiteralAs(item, actual, want);
+                    if (self.facts.table.isOpen(want) or self.facts.table.isOpen(found)) {
+                        try self.unifyTypes(want, found, item.span);
+                    } else if (want != .uint or found != .int) try self.mismatch(item.span, want, found);
                 }
             }
             return t;
@@ -4276,7 +4373,7 @@ const Checker = struct {
                 return actual;
             }
         }
-        if (arg.kind == .list or arg.kind == .map) self.list_expected = want;
+        if (arg.kind == .list or arg.kind == .map or unparen(arg).kind == .collect) self.list_expected = want;
         if (arg.kind == .variant) self.variant_expected = want;
         const actual = try self.checkExpr(arg);
         if (self.facts.table.isOpen(want) or self.facts.table.isOpen(actual)) {

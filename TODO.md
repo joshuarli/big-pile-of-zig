@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 152
+Next: 154
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -207,6 +207,24 @@ Next: 152
 - **Where:** apps/zxsh/src/check.zig and lower.zig, for loops; XSH src/sema/check/call.rs and src/runtime/value.rs
 - **Problem:** The unchanged tests/xsh/default-parameters.xsh is refused on its direct range call, hiding the outcomes of 24 tests.
 - **Recommendation:** Support direct for iteration of the builtin range with the pinned Rust bounds, direction, and evaluation order, then run default-parameters.xsh unchanged. Record any unmasked labels under their existing owners. Standalone streams are tracked by BPOZ-125.
+- **Fix with:** reference-parity
+- **Effort:** S
+
+### BPOZ-152 · P2 · Z2: collect yielded values into a list
+
+- **Area:** XSH campaign Z2
+- **Where:** apps/zxsh/src/ast.zig, parser.zig, check.zig, lower.zig; XSH docs/SPEC.md 6.9 and src/sema/check/collect.rs
+- **Problem:** The unchanged tests/xsh/full-inference-metamorphic.xsh is refused at collect blocks, hiding the outcomes of eight tests.
+- **Recommendation:** Keep testing the unchanged consumer as its eight remaining labels are implemented by their Z2 owners. Direct collect blocks landed. Remaining collect inference cases include contextual list types through value branches and a leading untyped empty list splice.
+- **Fix with:** reference-parity
+- **Effort:** M
+
+### BPOZ-153 · P2 · Z2: destructure record items in for loops
+
+- **Area:** XSH campaign Z2
+- **Where:** apps/zxsh/src/ast.zig, parser.zig, check.zig, lower.zig; XSH docs/SPEC.md loop bindings
+- **Problem:** The unchanged tests/xsh/record-update.xsh is refused at a record for binding, hiding eight native test outcomes.
+- **Recommendation:** The loop binding now works and matches paired XSH cases. Keep the unchanged consumer open until all eight native tests match. Its nested scripts still need BPOZ-107 record update expressions, BPOZ-110 error declarations and match, and BPOZ-113 defer.
 - **Fix with:** reference-parity
 - **Effort:** S
 
