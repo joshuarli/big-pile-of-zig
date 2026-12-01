@@ -30,7 +30,7 @@ pub const Parser = struct {
         options: t.Options,
         diagnostics: *t.Diagnostics,
     ) Parser {
-        var parser: Parser = .{
+        const parser: Parser = .{
             .gpa = gpa,
             .scanner = Scanner.initCompleteInput(gpa, source),
             .scanner_diagnostics = .{},
@@ -38,7 +38,6 @@ pub const Parser = struct {
             .sink = sink,
             .diagnostics = diagnostics,
         };
-        parser.scanner.enableDiagnostics(&parser.scanner_diagnostics);
         diagnostics.* = .{};
         return parser;
     }
@@ -54,6 +53,7 @@ pub const Parser = struct {
 
     /// Reads exactly one document. Trailing bytes are a syntax error.
     pub fn parse(self: *Parser) t.Error!void {
+        self.scanner.enableDiagnostics(&self.scanner_diagnostics);
         while (true) {
             const token = self.scanner.nextAllocMax(self.gpa, .alloc_always, self.options.max_len) catch |err| {
                 if (err == error.OutOfMemory) return self.oom();

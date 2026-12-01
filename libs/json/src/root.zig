@@ -147,6 +147,17 @@ test "syntax errors carry a position and reject trailing data" {
     }
 }
 
+test "diagnostics track the line of a malformed document" {
+    var diagnostics: Diagnostics = .{};
+    try std.testing.expectError(error.Syntax, parseToEvents(
+        std.testing.allocator,
+        "[\n  ?",
+        .{},
+        &diagnostics,
+    ));
+    try std.testing.expectEqual(@as(usize, 2), diagnostics.line);
+}
+
 test "depth and length budgets reject oversized input" {
     const ok = try std.testing.allocator.alloc(u8, 257);
     defer std.testing.allocator.free(ok);
