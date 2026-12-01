@@ -2,32 +2,25 @@
 
 ## Status
 
-winding down 2026-12-01 in the zxsh campaign, milestone Z2. The running
-record-destructuring qualification and XSH reference probe are the final
-attempts of this session.
+paused 2026-12-01 in the zxsh campaign, milestone Z2. Resume prompt:
+"resume the roadmap". First command `todo list --json`, then follow
+[Working the campaign](#working-the-campaign).
 
-- Current XSH baseline is `3b22d0a44`. List loops can destructure records.
-  `check`, `lint`, zxsh unit tests, `gate-z0` and `zxsh-parity` pass.
-  The native ratchet has 172 matching ids and no losses. All 621 paired
-  cases match and the sweep has no divergences.
-- Parked branches: none. No lane, worktree or worker is running.
-- Next slice: by the closing-set rule, `tests/xsh/signature-cli-metadata.xsh`
-  (one gap, an empty list without a declared type, eight tests) under BPOZ-107.
-  `callable-aliases.xsh` waits on BPOZ-147.
-- BPOZ-153 landed record destructuring in list loops. Its consumer,
-  `tests/xsh/record-update.xsh`, now checks and exposes four nested labels
-  under BPOZ-107, BPOZ-110 and BPOZ-113.
-- BPOZ-152 landed collect blocks. One of eight tests in
-  `tests/xsh/full-inference-metamorphic.xsh` now matches. Nested cases
-  expose eight labels under BPOZ-107, BPOZ-108, BPOZ-109, BPOZ-111,
-  BPOZ-113 and BPOZ-125.
-- BPOZ-151 landed direct `range` iteration. Its consumer,
-  `tests/xsh/default-parameters.xsh`, now checks and exposes 13 labels in
-  nested cases. The gap owners below cover them.
-- Open slice tickets: BPOZ-144, BPOZ-148 and BPOZ-150 landed progress; each consumer is blocked only by labels other tickets own. BPOZ-147 (P2) holds the module-loading design and slices S0-S1.
-- Workers: Codex `worker` lanes often stop on the first turn without a listed stop condition; resume once with a concrete plan (joshuarli/usr#59 asks the bridge to do it).
-- Docker: the default context is `ctrs`, which is not running; upstream reproductions use `docker --context orbstack`.
-- Moving the pin again: follow `apps/zxsh/compat/reference/README.md` "Reproducing"; its host requirements are part of the evidence.
+- Last accepted revision `678ad36d` on local `main`, with XSH pinned at
+  `3b22d0a44`. Check, lint, zxsh unit tests, the isolated build, and
+  parity passed. All 621 paired cases matched, 172 native cases matched
+  with no losses, and the sweep found zero divergences.
+- BPOZ-153 landed record destructuring in list loops. Its unchanged
+  `record-update.xsh` consumer checks and exposes four nested gaps under
+  BPOZ-107, BPOZ-110 and BPOZ-113. No branches are parked.
+- Next slice: empty-list inference from sibling records in
+  `tests/xsh/signature-cli-metadata.xsh` under BPOZ-107. Skip
+  `callable-aliases.xsh` while it waits on BPOZ-147.
+- Pinned XSH and upstream `8d33605cf` both report `compact.indexed-build`
+  for `let cases = [{arguments: []}, {arguments: ["repo"]}]` followed by
+  `for {arguments} in cases { print ${arguments.len()} }`. The verifier
+  reports a missing ground receiver contract for `len`. File the upstream
+  defect on resume and qualify the next slice against the pinned behavior.
 
 This repository is the library foundation for `zxsh`, a Zig implementation of
 XSH (`laputa-systems/xsh`), and from Z0 on it also holds `zxsh` itself under
