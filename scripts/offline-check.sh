@@ -18,13 +18,8 @@ if [ -n "$pkg_config" ]; then
     pkg_config_bin=$(dirname "$pkg_config")
     tools_bin="$tools_bin:$pkg_config_bin"
 fi
-openssl=$(command -v openssl || :)
-if [ -n "$openssl" ]; then
-    openssl_bin=$(dirname "$openssl")
-    tools_bin="$tools_bin:$openssl_bin"
-fi
 sentinel="$work/sentinel"
-for tool in zig curl wget ssh nc; do
+for tool in zig curl wget ssh nc openssl; do
     cat > "$sentinel/$tool" <<EOF
 #!/bin/sh
 echo "SENTINEL REACHED: $tool \$*" >> "\$SENTINEL_LOG"
