@@ -582,6 +582,26 @@ test "the verifier rejects malformed deferred control flow" {
     try expectRejected(arena, m.program(), "unbalanced cleanup scopes");
 }
 
+test "the verifier confines stream suspension to producer frames" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "stream rows() [] -> Stream[Int] { yield 1 }\nproc main() { for item in rows() { let _ = item } }\n");
+    var m = try Mutable.init(arena, p);
+    const producer = for (m.functions, 0..) |f, i| {
+        if (f.kind == .stream) break @as(u32, @intCast(i));
+    } else return error.TestUnexpectedResult;
+    const yielded = m.find(producer, .stream_yield);
+    m.code[yielded].op = .call;
+    try expectRejected(arena, m.program(), "unsupported stream control flow");
+    m.code[yielded].op = .stream_yield;
+    const opening = for (m.code, 0..) |inst, i| {
+        if (inst.op == .stream_open) break i;
+    } else return error.TestUnexpectedResult;
+    m.code[opening].b = 0;
+    try expectRejected(arena, m.program(), "bad stream producer");
+}
+
 test "a test file may only declare at its top level" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -1617,6 +1637,78 @@ fn runUnderAllocator(gpa: std.mem.Allocator, p: zxsh.Prepared, expected_status: 
     try testing.expectEqual(expected_status, status);
 }
 
+test "allocation failures release suspended stream frames" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source =
+        \\stream rows() [] -> Stream[Str] {
+        \\  let first = "first"
+        \\  yield first
+        \\  yield "second"
+        \\}
+        \\proc main() [io] {
+        \\  for item in rows() { print $item; break }
+        \\  for item in rows() { print $item }
+        \\}
+        \\
+    ;
+    const p = try zxsh.prepare(arena_state.allocator(), "stream.xsh", source, .run);
+    try testing.expect(p == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ p, 0 });
+}
+
+test "stream values in signatures remain refused before execution" {
+    for ([_][]const u8{
+        "proc consume(values: Stream[Int]) {}\nprint \"not reached\"\n",
+        "proc consume(values: Stream[Unit]) {}\nprint \"not reached\"\n",
+        "type Rows = Stream[Int]\nproc consume(values: Rows) {}\nprint \"not reached\"\n",
+    }) |source| {
+        var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer arena_state.deinit();
+        switch (try zxsh.prepare(arena_state.allocator(), "stream.xsh", source, .run)) {
+            .program => return error.TestUnexpectedResult,
+            .rejected => |result| {
+                var unsupported = false;
+                for (result.diagnostics) |diagnostic| if (std.mem.eql(u8, diagnostic.code, "zxsh.unsupported")) { unsupported = true; };
+                try testing.expect(unsupported);
+            },
+        }
+    }
+}
+
+test "cleanup in an iterated stream is refused before execution" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source = "stream rows() [] -> Stream[Int] {\n  defer { print \"done\" }\n  yield 1\n}\nproc main() { for item in rows() { print $item } }\n";
+    switch (try zxsh.prepare(arena_state.allocator(), "stream.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| {
+            try testing.expectEqual(@as(usize, 1), result.diagnostics.len);
+            try testing.expectEqualStrings("zxsh.unsupported", result.diagnostics[0].code);
+        },
+    }
+}
+
+test "allocation failures release delegated list and collected stream values" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source =
+        \\stream rows() [] -> Stream[List[Int]] {
+        \\  yield [1, 2]
+        \\  yield @[[3], [4, 5]]
+        \\}
+        \\proc main() [io] {
+        \\  for item in rows() { print ${item.len()}; break }
+        \\  let all = rows() |> collect()
+        \\  print ${all.len()}
+        \\}
+        \\
+    ;
+    const p = try zxsh.prepare(arena_state.allocator(), "stream.xsh", source, .run);
+    try testing.expect(p == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ p, 0 });
+}
+
 test "a missing working directory preserves both command cleanup and primary diagnostics" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -1754,7 +1846,7 @@ test "propagated recovered assertions and deferred cleanup survive allocation fa
     try testing.checkAllAllocationFailures(testing.allocator, runRecoveryFailureUnderAllocator, .{p});
 }
 
-fn runDynamicModuleUnderAllocator(gpa: std.mem.Allocator, p: zxsh.Prepared, path: []const u8) !void {
+fn runDynamicModuleUnderAllocator(gpa: std.mem.Allocator, p: zxsh.Prepared, path: []const u8, expected: []const u8) !void {
     var arena_state: std.heap.ArenaAllocator = .init(gpa);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -1775,7 +1867,7 @@ fn runDynamicModuleUnderAllocator(gpa: std.mem.Allocator, p: zxsh.Prepared, path
         .compile_module = zxsh.prepareModule,
     }, p.program.ir);
     try testing.expectEqual(@as(u8, 0), status);
-    try testing.expectEqualStrings("child:child:x\n", out.written());
+    try testing.expectEqualStrings(expected, out.written());
 }
 
 test "dynamic child and its returned values survive allocation failures" {
@@ -1800,7 +1892,17 @@ test "dynamic child and its returned values survive allocation failures" {
         \\
     , .run);
     try testing.expect(p == .program);
-    try testing.checkAllAllocationFailures(testing.allocator, runDynamicModuleUnderAllocator, .{ p, path });
+    try testing.checkAllAllocationFailures(testing.allocator, runDynamicModuleUnderAllocator, .{ p, path, "child:child:x\n" });
+
+    const stream = try zxsh.prepare(arena, "stream.xsh",
+        \\type Labeler = module { export pure label(value: Str = "contract") -> Str }
+        \\stream rows() [] -> Stream[Int] { yield 1; yield 2 }
+        \\let child = module.load(Path(args[0]))?.require(Labeler)?
+        \\for item in rows() { print ${child.label(f"{item}")} }
+        \\
+    , .run);
+    try testing.expect(stream == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runDynamicModuleUnderAllocator, .{ stream, path, "1\n2\n" });
 }
 
 fn runDynamicVersions(p: zxsh.Prepared, path: []const u8, limit: []const u8) !zxsh.eval.Stats {

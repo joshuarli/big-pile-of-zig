@@ -39,6 +39,7 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
         .variable => unreachable,
         .module_handle => |contract| .{ .module_handle = contract },
         .list => |t| .{ .list = t },
+        .stream => |t| .{ .stream = t },
         .result => |t| .{ .result = t },
         .typed_result => |r| .{ .typed_result = r },
         .error_family => |e| .{ .error_family = e },
@@ -564,7 +565,7 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .ret, .a = result });
             }
         }
-        if (self.body.items.len == 0 or !ir.isTerminator(self.body.items[self.body.items.len - 1].op)) {
+        if (info.decl.kind == .stream or self.body.items.len == 0 or !ir.isTerminator(self.body.items[self.body.items.len - 1].op)) {
             if (self.facts.table.desc(ret) == .result and self.facts.table.desc(ret).result == .unit) {
                 const result = try self.temp(ret);
                 try self.emit(.{ .op = .result_ok, .a = result, .b = ir.none });
@@ -574,7 +575,7 @@ const Lowerer = struct {
         const kind: ir.FuncKind = switch (info.decl.kind) {
             .pure => .pure,
             .proc => .proc,
-            .stream => unreachable,
+            .stream => .stream,
             .@"test" => .@"test",
         };
         try self.finish(info.name, kind, @intCast(instance.params.len), ret);
@@ -1223,6 +1224,32 @@ const Lowerer = struct {
             },
             .@"for" => |f| {
                 const iterable_span = try self.span(f.iterable.span);
+                if (self.facts.for_streams.get(s)) |stream| {
+                    const cursor = try self.temp(stream.cursor);
+                    try self.emit(.{ .op = .stream_open, .a = cursor, .b = self.facts.function_instances[stream.function] + 1, .span = iterable_span });
+                    const next = try self.temp(stream.next);
+                    const top = self.here();
+                    try self.emit(.{ .op = .stream_next, .a = next, .b = cursor, .span = iterable_span });
+                    const empty = try self.temp(.bool);
+                    try self.emit(.{ .op = .is_null, .a = empty, .b = next });
+                    const branch = self.here();
+                    try self.emit(.{ .op = .branch, .a = empty });
+                    self.body.items[branch].c = self.here();
+                    const item = switch (f.binding) {
+                        .name => self.facts.bindings.get(s).?.local,
+                        .record => unreachable,
+                    };
+                    try self.emit(.{ .op = .unwrap, .a = item, .b = next, .span = iterable_span });
+                    try self.loops.append(self.arena, .{ .continue_target = top, .cleanup_depth = self.cleanup_depth });
+                    try self.block(f.body);
+                    try self.emit(.{ .op = .jump, .a = top });
+                    const exit = self.here();
+                    self.body.items[branch].b = exit;
+                    const loop = self.loops.pop().?;
+                    for (loop.breaks.items) |at| self.patchTarget(at, exit);
+                    for (loop.continues.items) |at| self.patchTarget(at, top);
+                    return;
+                }
                 const cursor = try self.constInt(0);
                 const limit = try self.temp(.int);
                 const source: union(enum) { list: u32, range: u32 } = if (self.facts.for_ranges.get(s)) |range| bounds: {
@@ -1288,6 +1315,26 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .ret, .a = slot });
             },
             .yield => |item| {
+                if (self.instance) |instance| if (self.facts.funcs[instance.func].decl.kind == .stream) {
+                    const value = try self.expr(item.value);
+                    if (item.splice) {
+                        const index = try self.constInt(0);
+                        const limit = try self.temp(.int);
+                        try self.emit(.{ .op = .list_len, .a = limit, .b = value });
+                        const top = self.here();
+                        const more = try self.temp(.bool);
+                        try self.emit(.{ .op = .lt, .a = more, .b = index, .c = limit });
+                        const branch = self.here();
+                        try self.emit(.{ .op = .branch, .a = more, .b = branch + 1 });
+                        const element = try self.temp(self.facts.table.item(self.slots.items[value]));
+                        try self.emit(.{ .op = .list_get, .a = element, .b = value, .c = index, .span = try self.span(item.value.span) });
+                        try self.emit(.{ .op = .stream_yield, .a = element });
+                        try self.emit(.{ .op = .inc, .a = index, .b = index, .span = try self.span(item.value.span) });
+                        try self.emit(.{ .op = .jump, .a = top });
+                        self.body.items[branch].c = self.here();
+                    } else try self.emit(.{ .op = .stream_yield, .a = value });
+                    return;
+                };
                 const list_slot = self.collect_slot.?;
                 const list_type = self.slots.items[list_slot];
                 const value = try self.expr(item.value);
@@ -2139,6 +2186,30 @@ const Lowerer = struct {
                 return result;
             },
             .pipeline => unreachable,
+            .collect_stream => |iterable| {
+                const stream = self.facts.collected_streams.get(e.id).?;
+                const where = try self.span(iterable.span);
+                const cursor = try self.temp(stream.cursor);
+                try self.emit(.{ .op = .stream_open, .a = cursor, .b = self.facts.function_instances[stream.function] + 1, .span = where });
+                const dst = try self.temp(self.typeOf(e));
+                try self.emit(.{ .op = .list_new, .a = dst, .b = try self.list(&.{}) });
+                const next = try self.temp(stream.next);
+                const top = self.here();
+                try self.emit(.{ .op = .stream_next, .a = next, .b = cursor, .span = where });
+                const empty = try self.temp(.bool);
+                try self.emit(.{ .op = .is_null, .a = empty, .b = next });
+                const branch = self.here();
+                try self.emit(.{ .op = .branch, .a = empty });
+                self.body.items[branch].c = self.here();
+                const item = try self.temp(self.facts.table.item(self.typeOf(e)));
+                try self.emit(.{ .op = .unwrap, .a = item, .b = next, .span = where });
+                const piece = try self.temp(self.typeOf(e));
+                try self.emit(.{ .op = .list_new, .a = piece, .b = try self.list(&.{item}) });
+                try self.emit(.{ .op = .list_extend, .a = dst, .b = piece });
+                try self.emit(.{ .op = .jump, .a = top });
+                self.body.items[branch].b = self.here();
+                return dst;
+            },
             .collect => |body| {
                 const slot = try self.temp(self.typeOf(e));
                 try self.emit(.{ .op = .list_new, .a = slot, .b = try self.list(&.{}) });
