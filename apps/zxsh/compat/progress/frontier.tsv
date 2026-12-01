@@ -694,8 +694,8 @@ tests/xsh/full-inference-defaults.xsh	3	test: an inferred rest parameter	test: a
 tests/xsh/full-inference-deferred-effects.xsh	0
 tests/xsh/full-inference-deferred-fallback.xsh	3	test: `??` on an inferred type	test: a `Result` value that is not propagated with `?`	test: this method
 tests/xsh/full-inference-effect-union.xsh	6	test: `?` on this expression	test: `without`	test: a function used as a value	test: an exported inferred proc parameter	test: calling a local value	test: this type
-tests/xsh/full-inference-equality.xsh	9	test: ERR check.type-mismatch	test: `!=` on an inferred type	test: `==` on an inferred type	test: `?` on this expression	test: `Err`	test: `if let`	test: a block after a field	test: field access on an inferred type	test: this Result error type
-tests/xsh/full-inference-error-projections.xsh	5	test: `!=` on an inferred type	test: `error` declarations	test: an empty list without a declared type	test: field access on an inferred type	test: this type
+tests/xsh/full-inference-equality.xsh	8	test: ERR check.type-mismatch	test: `==` on an inferred type	test: `?` on this expression	test: `Err`	test: `if let`	test: a block after a field	test: field access on an inferred type	test: this Result error type
+tests/xsh/full-inference-error-projections.xsh	4	test: `error` declarations	test: an empty list without a declared type	test: field access on an inferred type	test: this type
 tests/xsh/full-inference-fsroot-calls.xsh	3	test: `tempdir`	test: this defer expression	test: this method
 tests/xsh/full-inference-generated.xsh	1	an `and` or `or` assertion
 tests/xsh/full-inference-ground-captures.xsh	6	test: ERR check.unresolved-name	test: `if let`	test: a function used as a value	test: assignment whose target type could not be checked	test: callable types	test: this type

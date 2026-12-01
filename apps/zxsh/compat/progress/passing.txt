@@ -77,6 +77,7 @@ tests/xsh/full-inference-recursive-components.xsh::test_full_inference_rejected_
 tests/xsh/full-inference-relational-constraints.xsh::test_full_inference_line_loop_items_remain_valid_generic_arguments
 tests/xsh/full-inference-relational-constraints.xsh::test_full_inference_nullable_target_keeps_any_validation_boundary
 tests/xsh/full-inference-row-flow.xsh::test_full_inference_optional_join_instantiates_int_and_str_independently
+tests/xsh/full-inference-uint-arithmetic.xsh::test_inferred_uint_arithmetic_preserves_failures_and_cleanup
 tests/xsh/generic-proc-bare-returns.xsh::generic_proc_bare_returns_preserve_unit
 tests/xsh/ground-producer-contracts.xsh::test_empty_map_literal_reaches_a_map_of_any_in_every_argument_position
 tests/xsh/ground-producer-contracts.xsh::test_populated_map_argument_reaches_a_dynamic_map_parameter_by_name
