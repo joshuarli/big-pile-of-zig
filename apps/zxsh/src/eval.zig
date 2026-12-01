@@ -1404,6 +1404,13 @@ const Machine = struct {
                     };
                     self.store(&s[inst.a], try self.ownStr(bytes));
                 },
+                .str_lower => {
+                    const bytes = unicode_text.xsh.lower(self.heap, s[inst.b].str.bytes, .{}) catch |err| switch (err) {
+                        error.OutOfMemory => return error.OutOfMemory,
+                        else => unreachable,
+                    };
+                    self.store(&s[inst.a], try self.ownStr(bytes));
+                },
                 .path_interpolate => {
                     var bytes: std.ArrayList(u8) = .empty;
                     defer bytes.deinit(self.heap);

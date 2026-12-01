@@ -1020,3 +1020,7 @@ local/parametric-cli-string-list-help	local:cases/parametric-cli-string-list-hel
 local/parametric-cli-uint-list-negative	local:cases/parametric-cli-uint-list-negative.xsh	["--help"]
 local/map-context-branches	local:cases/map-context-branches.xsh	[]
 local/map-context-branch-containment	local:cases/map-context-branch-containment.xsh	[]
+local/string-lower-unicode	local:cases/string-lower-unicode.xsh	[]
+local/string-lower-arity	local:cases/string-lower-arity.xsh	[]
+local/string-lower-named	local:cases/string-lower-named.xsh	[]
+local/string-lower-mixed	local:cases/string-lower-mixed.xsh	[]

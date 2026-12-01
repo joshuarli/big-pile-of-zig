@@ -142,6 +142,7 @@ pub const Builtin = enum {
     str_replace,
     str_trim,
     str_upper,
+    str_lower,
     any_require,
     bytes_from_text,
     map_get,
@@ -5111,6 +5112,17 @@ const Checker = struct {
         }
         if (m.named.len != 0) {
             const receiver = try self.checkExpr(m.receiver);
+            if (receiver == .str and std.mem.eql(u8, m.name, "lower") and !propagated) {
+                for (m.args) |arg| _ = try self.checkExpr(arg);
+                for (m.named) |arg| _ = try self.checkExpr(arg.value);
+                if (m.args.len != 0) {
+                    try self.err("check.arity", "too many positional arguments", m.args[0].span, "too many positional arguments");
+                } else {
+                    const message = try self.diags.fmt("unknown named parameter `{s}`", .{m.named[0].name});
+                    try self.err("check.arity", message, m.named[0].span, message);
+                }
+                return .poison;
+            }
             if (self.facts.table.isOpen(receiver)) {
                 for (m.args) |arg| _ = try self.checkExpr(arg);
                 for (m.named) |arg| _ = try self.checkExpr(arg.value);
@@ -5200,6 +5212,15 @@ const Checker = struct {
             if (!propagated) return self.resultValue(e);
             self.facts.builtins[e.id] = .str_parse_int;
             return .int;
+        }
+        if (receiver == .str and std.mem.eql(u8, m.name, "lower") and !propagated and m.named.len == 0) {
+            if (m.args.len != 0) {
+                for (m.args) |arg| _ = try self.checkExpr(arg);
+                try self.err("check.arity", "too many positional arguments", m.args[0].span, "too many positional arguments");
+                return .poison;
+            }
+            self.facts.builtins[e.id] = .str_lower;
+            return .str;
         }
         if ((receiver == .erased_record or self.facts.table.view().isRecord(receiver)) and std.mem.eql(u8, m.name, "get") and m.args.len == 1) {
             try self.checkArgAs(m.args[0], .str);
