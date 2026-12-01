@@ -1391,6 +1391,17 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .record_new, .a = dst, .b = try self.list(operands) });
                 return dst;
             },
+            .record_update => |entries| {
+                const base = try self.expr(entries[0].spread.value);
+                var result = try self.temp(self.slots.items[base]);
+                try self.copyInto(result, base);
+                for (entries[1..]) |entry| {
+                    const field = entry.field;
+                    const replacement = try self.expr(field.value);
+                    result = try self.recordUpdate(result, field.name, field.path_tail, replacement);
+                }
+                return result;
+            },
             .map => |entries| {
                 const values = try self.arena.alloc(u32, entries.len * 2);
                 for (entries, 0..) |entry, i| {
@@ -1702,6 +1713,20 @@ const Lowerer = struct {
 
     fn copyInto(self: *Lowerer, dst: u32, src: u32) Error!void {
         try self.emit(.{ .op = .copy, .a = dst, .b = src });
+    }
+
+    fn recordUpdate(self: *Lowerer, record: u32, name: []const u8, path_tail: []const []const u8, replacement: u32) Error!u32 {
+        const ty = self.slots.items[record];
+        const view = self.facts.table.view();
+        const position = view.field(ty, name).?;
+        const value = if (path_tail.len == 0) replacement else blk: {
+            const inner = try self.temp(view.desc(ty).record[position].ty);
+            try self.emit(.{ .op = .field_get, .a = inner, .b = record, .c = position });
+            break :blk try self.recordUpdate(inner, path_tail[0], path_tail[1..], replacement);
+        };
+        const result = try self.temp(ty);
+        try self.emit(.{ .op = .field_set, .a = result, .b = try self.list(&.{ record, value }), .c = position });
+        return result;
     }
 
     fn blockValue(self: *Lowerer, b: *const ast.Block) Error!u32 {

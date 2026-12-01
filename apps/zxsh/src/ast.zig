@@ -159,6 +159,7 @@ pub const Expr = struct {
         index: struct { target: *Expr, index: *Expr },
         record: []const RecordField,
         record_spread: []const RecordEntry,
+        record_update: []const RecordEntry,
         map: []const MapEntry,
         field: struct { target: *Expr, name: []const u8, name_span: Span },
         /// `value is Type`
@@ -170,6 +171,7 @@ pub const MapEntry = struct { key: *Expr, value: *Expr, span: Span };
 
 pub const RecordField = struct {
     name: []const u8,
+    path_tail: []const []const u8 = &.{},
     name_span: Span,
     value: *Expr,
     /// From the name through the value.
