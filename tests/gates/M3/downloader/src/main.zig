@@ -12,7 +12,6 @@
 //! cleanup. The only line printed on success is the one gate.sh asserts.
 
 const std = @import("std");
-const builtin = @import("builtin");
 const Io = std.Io;
 
 const archive = @import("archive");
@@ -832,7 +831,7 @@ fn connectWithRetry(io: Io, port: u16) !Io.net.Stream {
 fn runTls12Peer(
     allocator: std.mem.Allocator,
     io: Io,
-    peer: []const u8,
+    python: []const u8,
     cert_path: []const u8,
     key_path: []const u8,
 ) !void {
@@ -841,13 +840,11 @@ fn runTls12Peer(
     defer allocator.free(port_text);
     var server = try std.process.spawn(io, .{
         .argv = &.{
-            peer,      "s_server", "-tls1_2", "-cipher",
-            "ECDHE-ECDSA-AES128-GCM-SHA256", "-key",    key_path,
-            "-cert",   cert_path,  "-port",  port_text,
-            "-www",    "-alpn",    "http/1.1", "-quiet",
+            python, "src/interop_peer.py", port_text,
+            "ECDHE-ECDSA-AES128-GCM-SHA256", cert_path, key_path,
         },
         .stdout = .ignore,
-        .stderr = .ignore,
+        .stderr = .inherit,
     });
     defer if (server.id != null) server.kill(io);
 
@@ -909,30 +906,8 @@ fn runTls12Peer(
         if (std.mem.indexOf(u8, response[0..used], "HTTP/1.0 200") != null) break;
     }
     if (std.mem.indexOf(u8, response[0..used], "HTTP/1.0 200") == null) return error.Tls12ResponseMissing;
-}
-
-fn runTls12Client(allocator: std.mem.Allocator, io: Io, cert_path: []const u8, key_path: []const u8) !void {
-    // The client requires the extended master secret (RFC 7627). Some system
-    // openssl binaries are LibreSSL builds that omit it, so try the known
-    // OpenSSL peers in order and require a complete conversation from one.
-    const peers = if (builtin.os.tag == .macos)
-        @import("peer_darwin.zig").candidates
-    else if (builtin.os.tag == .linux)
-        @import("peer_linux.zig").candidates
-    else
-        @compileError("the M3 gate supports macOS and Linux hosts only");
-    var last: anyerror = error.OpenSslUnavailable;
-    for (peers) |peer| {
-        if (std.fs.path.isAbsolute(peer)) {
-            Io.Dir.cwd().access(io, peer, .{}) catch continue;
-        }
-        runTls12Peer(allocator, io, peer, cert_path, key_path) catch |err| {
-            last = err;
-            continue;
-        };
-        return;
-    }
-    return last;
+    const term = try server.wait(io);
+    if (term != .exited or term.exited != 0) return error.Tls12PeerFailed;
 }
 
 fn verifyExtracted(io: Io, allocator: std.mem.Allocator, root: rootfs.Root) !void {
@@ -1190,7 +1165,8 @@ pub fn main(init: std.process.Init) !void {
         if (err != error.HashMismatch) return err;
     }
 
-    try runTls12Client(allocator, net_io, tls12_cert_name, tls12_key_name);
+    const python = init.environ_map.get("TLS_INTEROP_PYTHON") orelse return error.MissingTlsInteropPython;
+    try runTls12Peer(allocator, net_io, python, tls12_cert_name, tls12_key_name);
 
     const decoded = try allocator.alloc(u8, tar.len);
     defer allocator.free(decoded);

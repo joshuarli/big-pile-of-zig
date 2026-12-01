@@ -41,7 +41,7 @@ fn startServer(arena: std.mem.Allocator, port: u16, cipher: []const u8) !std.pro
         else => return err,
     };
     return std.process.spawn(testing.io, .{
-        .argv = &.{ python, "src/tls12/interop_peer.py", port_str, cipher },
+        .argv = &.{ python, "src/tls12/interop_peer.py", port_str, cipher, "tests/fixtures/server.crt", "tests/fixtures/server.key" },
         .stdout = .ignore,
         .stderr = .inherit,
     });

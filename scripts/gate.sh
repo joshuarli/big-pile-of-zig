@@ -34,6 +34,11 @@ case "$milestone" in
     M3)
         consumers="downloader"
         packages="archive compress digest extract fastmem http net rootfs stdx tls trust zio"
+        TLS_INTEROP_PYTHON=$(command -v "${TLS_INTEROP_PYTHON:-python3.15}") || {
+            echo 'gate M3: Rustls Python 3.15 is required' >&2
+            exit 2
+        }
+        export TLS_INTEROP_PYTHON
         ;;
     M4)
         consumers="remote-runner"
@@ -235,6 +240,9 @@ if [ "$milestone" != Z0 ]; then
     for consumer in $consumers; do
         cp -R "$snapshot/tests/gates/$milestone/$consumer" "$ws/$consumer"
     done
+fi
+if [ "$milestone" = M3 ]; then
+    cp "$snapshot/libs/tls/src/tls12/interop_peer.py" "$ws/downloader/src/interop_peer.py"
 fi
 smoke="$work/smoke.xsh"
 cat > "$smoke" <<'XSH'

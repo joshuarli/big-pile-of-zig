@@ -13,7 +13,7 @@ def main() -> None:
     context.maximum_version = ssl.TLSVersion.TLSv1_2
     context.set_ciphers(cipher)
     context.set_alpn_protocols(["http/1.1"])
-    context.load_cert_chain("tests/fixtures/server.crt", "tests/fixtures/server.key")
+    context.load_cert_chain(sys.argv[3], sys.argv[4])
     with socket.create_server(("127.0.0.1", port)) as listener:
         listener.settimeout(10)
         connection, _ = listener.accept()
