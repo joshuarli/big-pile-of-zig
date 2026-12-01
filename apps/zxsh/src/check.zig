@@ -141,6 +141,7 @@ pub const Builtin = enum {
     str_starts_with,
     str_replace,
     str_trim,
+    str_upper,
     any_require,
     bytes_from_text,
     map_get,
@@ -885,22 +886,6 @@ const Checker = struct {
             const previous = self.generic_declaration_span;
             self.generic_declaration_span = stmt.span;
             defer self.generic_declaration_span = previous;
-            const value = stmt.kind.type_decl.value;
-            if (value.record == null) {
-                const saved_parameters = self.type_parameters;
-                const saved_arguments = self.type_arguments;
-                self.type_parameters = parameters;
-                self.type_arguments = arguments;
-                self.type_decls.items[index].state = .active;
-                defer {
-                    self.type_parameters = saved_parameters;
-                    self.type_arguments = saved_arguments;
-                    self.type_decls.items[index].state = .pending;
-                }
-                const actual = try self.resolveType(value);
-                if (actual != .poison and !duplicate_reported and !reserved_reported) try self.unsupported(value.span, "a generic type alias");
-                return;
-            }
             _ = try self.specializeDecl(index, arguments, stmt.kind.type_decl.name_span);
             return;
         }
@@ -1316,10 +1301,15 @@ const Checker = struct {
                     var negative = false;
                     if (t == .uint) {
                         if (self.facts.cli_constants.get(default.id)) |value| negative = value == .int and value.int < 0;
-                    } else if (list and default.kind == .list and self.facts.cli_constant_lists.contains(default.id)) {
-                        for (default.kind.list) |element| {
-                            const value = self.facts.cli_constants.get(element.id).?;
-                            if (value == .int and value.int < 0) negative = true;
+                    } else if (list) {
+                        if (self.facts.cli_constants.get(default.id)) |value| if (value == .list) {
+                            for (value.list.values) |item| if (item == .int and item.int < 0) { negative = true; };
+                        };
+                        if (default.kind == .list and self.facts.cli_constant_lists.contains(default.id)) {
+                            for (default.kind.list) |element| {
+                                const value = self.facts.cli_constants.get(element.id).?;
+                                if (value == .int and value.int < 0) negative = true;
+                            }
                         }
                     }
                     if (negative) {
@@ -1345,6 +1335,9 @@ const Checker = struct {
                                 .uint => |n| minimum > 0 and n < @as(u64, @intCast(minimum)),
                                 .uint_list => |list| for (list.values) |n| {
                                     if (minimum > 0 and n < @as(u64, @intCast(minimum))) break true;
+                                } else false,
+                                .list => |list| for (list.values) |item| {
+                                    if (switch (item) { .int => |n| n < minimum, .uint => |n| minimum > 0 and n < @as(u64, @intCast(minimum)), else => false }) break true;
                                 } else false,
                                 else => false,
                             };
@@ -2148,7 +2141,6 @@ const Checker = struct {
             try self.err("check.recursive-type", message, self.generic_declaration_span orelse span, message);
             return .poison;
         }
-        const fields = syntax.value.record orelse return self.unsupportedType(syntax.value, "a generic type alias");
         const saved_module = self.module;
         const saved_parameters = self.type_parameters;
         const saved_arguments = self.type_arguments;
@@ -2162,6 +2154,13 @@ const Checker = struct {
             self.type_arguments = saved_arguments;
             self.type_decls.items[index].state = .pending;
         }
+        const fields = syntax.value.record orelse {
+            self.specialized_schema = null;
+            const ty = try self.resolveType(syntax.value);
+            if (ty == .poison) return .poison;
+            if (!self.facts.table.view().isRecord(ty) or self.specialized_schema == null) return self.unsupportedType(syntax.value, "this generic type alias");
+            return ty;
+        };
         var typed: std.ArrayList(types.Field) = .empty;
         var schema: std.ArrayList(SchemaField) = .empty;
         var valid = true;
@@ -3364,7 +3363,7 @@ const Checker = struct {
                     }
                 }
             }
-            break :result try self.constExpr(expr, 0);
+            break :result if (c.declared) |expected| try self.constExprAs(expr, expected, 0) else try self.constExpr(expr, 0);
         };
         if (c.declared == .uint and result == .value and result.value == .int) {
             const value = result.value.int;
@@ -3385,6 +3384,33 @@ const Checker = struct {
             .failed => done.state = before,
         }
         return result;
+    }
+
+    fn constExprAs(self: *Checker, e: *const ast.Expr, expected: Type, depth: u32) error{OutOfMemory}!ConstResult {
+        self.const_steps += 1;
+        if (depth > max_const_depth or self.const_steps > max_const_steps) return .{ .failed = .{ .span = e.span, .message = "constant preparation limit exceeded" } };
+        if (e.kind == .list and e.kind.list.len == 0 and self.isList(expected)) {
+            return .{ .value = .{ .list = .{ .ty = expected, .values = &.{} } } };
+        }
+        if (e.kind == .record and self.facts.table.view().isRecord(expected)) {
+            const fields = self.facts.table.view().desc(expected).record;
+            if (e.kind.record.len == fields.len) {
+                const values = try self.arena.alloc(?ConstValue, fields.len);
+                @memset(values, null);
+                for (e.kind.record) |field| {
+                    const index = self.facts.table.view().field(expected, field.name) orelse return self.constExpr(e, depth);
+                    if (values[index] != null) return self.constExpr(e, depth);
+                    const item = try self.constExprAs(field.value, fields[index].ty, depth + 1);
+                    if (item == .failed) return item;
+                    if ((!item.value.typeOf().isScalar() and item.value != .list) or item.value.typeOf() != fields[index].ty) return self.constExpr(e, depth);
+                    values[index] = item.value;
+                }
+                const result = try self.arena.alloc(ConstValue, fields.len);
+                for (values, result) |value, *slot| slot.* = value.?;
+                return .{ .value = .{ .record = .{ .ty = expected, .values = result } } };
+            }
+        }
+        return self.constExpr(e, depth);
     }
 
     fn constExpr(self: *Checker, e: *const ast.Expr, depth: u32) error{OutOfMemory}!ConstResult {
@@ -3545,7 +3571,7 @@ const Checker = struct {
                             named_index += 1;
                             const field_index = self.facts.table.view().field(ty, arg.name) orelse return unsupported_form;
                             if (values[field_index] != null) return unsupported_form;
-                            const item = try self.constExpr(arg.value, depth + 1);
+                            const item = try self.constExprAs(arg.value, fields[field_index].ty, depth + 1);
                             if (item == .failed) return item;
                             if (!item.value.typeOf().isScalar() and item.value != .list) return unsupported_form;
                             if (item.value.typeOf() != fields[field_index].ty) return unsupported_form;
@@ -3673,7 +3699,10 @@ const Checker = struct {
         const declared = self.constants.items[self.const_index.get(stmt).?].declared;
         if (l.value.kind == .list) self.list_expected = declared;
         if (l.value.kind == .variant) self.variant_expected = declared;
-        const ty = try self.checkExpr(l.value);
+        const ty = if (declared != null and l.value.kind == .record and self.facts.table.view().isRecord(declared.?)) blk: {
+            try self.checkArgAs(l.value, declared.?);
+            break :blk self.facts.types[l.value.id];
+        } else try self.checkExpr(l.value);
         if (declared) |want| if (!(want == .uint and ty == .int)) try self.mismatch(l.value.span, want, ty);
     }
 
@@ -4888,6 +4917,10 @@ const Checker = struct {
         }
         if ((receiver == .str or receiver == .bytes) and !propagated and m.named.len == 0) {
             if (m.args.len == 0) {
+                if (receiver == .str and std.mem.eql(u8, m.name, "upper")) {
+                    self.facts.builtins[e.id] = .str_upper;
+                    return .str;
+                }
                 if ((receiver == .str and std.mem.eql(u8, m.name, "byte_len")) or (receiver == .bytes and std.mem.eql(u8, m.name, "len"))) {
                     self.facts.builtins[e.id] = .str_byte_len;
                     return .int;

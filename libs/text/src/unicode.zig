@@ -219,6 +219,7 @@ pub fn toTitleFull(cp: u21, buf: *[3]u21) []const u21 {
 /// The full uppercase mapping of a string. The caller frees the result.
 pub fn upper(allocator: std.mem.Allocator, input: []const u21) ![]u21 {
     var out: std.ArrayList(u21) = .empty;
+    errdefer out.deinit(allocator);
     for (input) |cp| {
         var buf: [3]u21 = undefined;
         try out.appendSlice(allocator, toUpperFull(cp, &buf));
@@ -334,6 +335,16 @@ fn isFinalSigma(input: []const u21, index: usize) bool {
 }
 
 const testing = std.testing;
+
+fn upperUnderAllocator(allocator: std.mem.Allocator) !void {
+    const result = try upper(allocator, &.{ 's', 't', 'r', 'a', 0x00DF, 'e' });
+    defer allocator.free(result);
+    try testing.expectEqualSlices(u21, &.{ 'S', 'T', 'R', 'A', 'S', 'S', 'E' }, result);
+}
+
+test "uppercase releases partial output on allocation failure" {
+    try testing.checkAllAllocationFailures(testing.allocator, upperUnderAllocator, .{});
+}
 
 test "the table names the release" {
     try testing.expectEqualStrings("18.0.0", version);

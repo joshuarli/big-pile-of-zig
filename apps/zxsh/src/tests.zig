@@ -171,6 +171,16 @@ test "the verifier checks replacement operands and their initialization" {
     }
 }
 
+test "the verifier rejects uppercase on a non-string slot" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "let result = \"abc\".upper()\nlet number = 1\n");
+    var m = try Mutable.init(arena, p);
+    m.code[m.find(0, .str_upper)].b = m.code[m.find(0, .const_int)].a;
+    try expectRejected(arena, m.program(), "bad string uppercase");
+}
+
 test "the verifier rejects a float constant with an invalid pool index or destination" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -1373,6 +1383,7 @@ test "every allocation failure during a run leaves nothing allocated" {
         \\assert b" a\nb ".trim().lines() == [b"a", b"b"]
         \\assert "aaaaa".replace("aa", with: "x") == "xxa"
         \\assert "é€".replace("", with: "|") == "|é|€|"
+        \\assert "straße ﬃ".upper() == "STRASSE FFI"
         \\assert names.join("|") == "item 0|item 1|item 2|item 3"
         \\let alias = names
         \\names += alias
