@@ -1041,3 +1041,8 @@ local/proc-inferred-default-mismatch	local:cases/proc-inferred-default-mismatch.
 local/proc-inferred-default-scope-error	local:cases/proc-inferred-default-scope-error.xsh	[]
 local/defer-call-late-value	local:cases/defer-call-late-value.xsh	[]
 local/defer-call-effect	local:cases/defer-call-effect.xsh	[]
+local/static-default-alias	local:cases/static-default-alias.xsh	[]
+local/static-default-alias-scope	local:cases/static-default-alias-scope.xsh	[]
+local/static-default-alias-mismatch	local:cases/static-default-alias-mismatch.xsh	[]
+local/static-alias-before-decl	local:cases/static-alias-before-decl.xsh	[]
+local/static-alias-retains-target	local:cases/static-alias-retains-target.xsh	[]

@@ -1002,7 +1002,7 @@ test "an unsupported literal, sigil or operator is named by its form" {
         .{ .source = "let a = [1] | [2]\n", .message = "set operators is not supported by zxsh yet" },
         .{ .source = "let a = [1] & [2]\n", .message = "set operators is not supported by zxsh yet" },
         .{ .source = "let a = [1]\nlet b = a[0](42)\n", .message = "calling an indexed value is not supported by zxsh yet" },
-        .{ .source = "pure f() -> Int { 1 }\nlet a = f\n", .message = "a function used as a value is not supported by zxsh yet" },
+        .{ .source = "pure f() -> Int { 1 }\nlet a = [f]\n", .message = "a function used as a value is not supported by zxsh yet" },
         .{ .source = "let a = [1]\nlet b = a[..1]\n", .message = "slicing is not supported by zxsh yet" },
         .{ .source = "let a = {key: value for value in [1]}\n", .message = "comprehensions is not supported by zxsh yet" },
         .{ .source = "let a = [1]\n  |> collect()\n", .message = "the `|>` operator is not supported by zxsh yet" },
@@ -3186,5 +3186,22 @@ test "multiple with bindings are named as unsupported" {
             try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
             try testing.expectEqualStrings("multiple `with` bindings is not supported by zxsh yet", r.diagnostics[0].message);
         },
+    }
+}
+
+test "static callable aliases cannot be reassigned or escape" {
+    const cases = [_][]const u8{
+        "proc choose() -> Int { 3 }\nlet alias = choose\nalias = choose\n",
+        "proc choose() -> Int { 3 }\nlet alias = choose\nlet escaped = [alias]\n",
+        "proc choose() -> Int { 3 }\nvar alias = choose\n",
+        "proc choose() -> Int { 3 }\nlet choose = 1\nprint ${choose()}\n",
+    };
+    for (cases) |source| {
+        var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer arena_state.deinit();
+        switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
+            .program => return error.TestUnexpectedResult,
+            .rejected => |r| try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code),
+        }
     }
 }

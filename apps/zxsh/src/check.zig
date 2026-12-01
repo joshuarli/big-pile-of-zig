@@ -279,6 +279,7 @@ pub const Facts = struct {
     calls: []u32,
     /// The builtin each method expression resolved to.
     builtins: []Builtin,
+    static_callable_bindings: std.AutoHashMapUnmanaged(*const ast.Stmt, void) = .empty,
     generic_ok: std.AutoHashMapUnmanaged(u32, void) = .empty,
     generic_module_calls: std.AutoHashMapUnmanaged(u32, void) = .empty,
     generic_calls: std.AutoHashMapUnmanaged(u32, GenericCall) = .empty,
@@ -383,6 +384,7 @@ const Binding = struct {
     exported: bool = false,
     missing_collection_contract: bool = false,
     contract: ?u32 = null,
+    static_callable: ?u32 = null,
     generic_origin: ?GenericOrigin = null,
     failed_constructor_default: bool = false,
 };
@@ -2888,6 +2890,22 @@ const Checker = struct {
             .let => |l| {
                 if (l.exported and l.fields != null) return self.err("check.export-destructure", "destructured exports are not supported", stmt.span, "destructured exports are not supported");
                 if (l.constant) return self.checkConstant(stmt);
+                if (!l.mutable and !l.exported and l.ty == null and l.fields == null and l.name != null and l.value.kind == .name) {
+                    const source = l.value.kind.name;
+                    const target = if (self.lookup(source)) |binding| binding.static_callable else self.moduleFuncs().get(source);
+                    if (target) |index| {
+                        const info = self.facts.funcs[index];
+                        if (info.signature != .declared and info.signature != .inferred) return self.unsupported(l.value.span, "a callable alias before its signature is checked");
+                        if (info.scheme != null) return self.unsupported(l.value.span, "a generic function used as a value");
+                        // The binding carries only a checked declaration index. Its
+                        // slot is never read or initialized; escaping it is refused.
+                        _ = try self.declare(l.name.?, .bool, false, stmt.span);
+                        const scope = &self.scopes.items[self.scopes.items.len - 1];
+                        scope.items[scope.items.len - 1].static_callable = index;
+                        try self.facts.static_callable_bindings.put(self.arena, stmt, {});
+                        return;
+                    }
+                }
                 if (l.ty) |annotation| {
                     const namespace = if (annotation.module) |alias| blk: {
                         const binding = self.lookup(alias) orelse break :blk null;
@@ -4221,6 +4239,10 @@ const Checker = struct {
                     try self.err("check.unresolved-name", message, e.span, "unresolved name");
                     return .poison;
                 };
+                if (binding.static_callable != null) {
+                    try self.unsupported(e.span, "a callable alias used as a value");
+                    return .poison;
+                }
                 if (binding.ref == .module) {
                     try self.unsupported(e.span, "a module used as a value");
                     return .poison;
@@ -4979,6 +5001,15 @@ const Checker = struct {
                 };
                 return self.moduleCall(e, m, propagated);
             };
+            if (binding.static_callable) |index| {
+                if (!std.mem.eql(u8, m.name, "call") or propagated) {
+                    try self.unsupported(e.span, "this callable alias operation");
+                    return .poison;
+                }
+                const result = try self.checkCall(e, index, m.args, m.named, null);
+                self.facts.builtins[e.id] = .module_call;
+                return result;
+            }
             if (binding.ref == .module) {
                 if (binding.contract) |contract| {
                     const entries = self.type_decls.items[contract].contract orelse &.{};
@@ -6139,6 +6170,13 @@ const Checker = struct {
             try self.checkArgAs(call.args[0], .str);
             self.facts.builtins[e.id] = .path_construct;
             return .path;
+        }
+        if (self.lookup(call.callee)) |binding| {
+            if (binding.static_callable) |index| return self.checkCall(e, index, call.args, call.named, null);
+            if (self.moduleFuncs().contains(call.callee)) {
+                try self.unsupported(e.span, "calling a shadowing local value");
+                return .poison;
+            }
         }
         const index = self.moduleFuncs().get(call.callee) orelse {
             if (self.module_types[self.module].get(call.callee)) |decl| return self.constructorType(e, decl, call.args, call.named);

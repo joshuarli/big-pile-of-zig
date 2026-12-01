@@ -1009,7 +1009,7 @@ const Lowerer = struct {
                 }
             },
             .let => |l| {
-                if (l.constant) return;
+                if (l.constant or self.facts.static_callable_bindings.contains(s)) return;
                 if (self.facts.bindings.get(s)) |ref| if (ref == .module) return;
                 var value = try self.expr(l.value);
                 if (value == ir.none and self.facts.types[l.value.id] == .unit) {
