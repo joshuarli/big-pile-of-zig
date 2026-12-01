@@ -297,6 +297,7 @@ pub const Facts = struct {
     test_scripts: std.AutoHashMapUnmanaged(u32, TestScript) = .empty,
     test_temps: std.AutoHashMapUnmanaged(u32, TestTemp) = .empty,
     for_ranges: std.AutoHashMapUnmanaged(*const ast.Stmt, ForRange) = .empty,
+    for_streams: std.AutoHashMapUnmanaged(*const ast.Stmt, ForStream) = .empty,
     bindings: std.AutoHashMapUnmanaged(*const ast.Stmt, Ref) = .empty,
     binding_fields: std.AutoHashMapUnmanaged(*const ast.BindingField, BindingField) = .empty,
     func_index: std.AutoHashMapUnmanaged(*const ast.Func, u32) = .empty,
@@ -327,6 +328,8 @@ pub const ForRange = struct {
     start: ?*const ast.Expr,
     end: *const ast.Expr,
 };
+
+pub const ForStream = struct { function: u32, cursor: Type, next: Type };
 
 pub const BindingField = struct {
     index: u32,
@@ -667,7 +670,7 @@ const Checker = struct {
             .func = function,
             .arguments = try self.arena.dupe(Type, arguments),
             .params = params,
-            .ret = try self.solver.substitute(info.ret, variables, arguments),
+            .ret = try self.solver.substitute(if (info.decl.kind == .stream) info.stream_item.? else info.ret, variables, arguments),
             .locals = locals,
         };
         for (info.expressions.items) |id| {
@@ -726,7 +729,12 @@ const Checker = struct {
         self.facts.function_instances = try self.arena.alloc(u32, self.facts.funcs.len);
         @memset(self.facts.function_instances, std.math.maxInt(u32));
         for (self.facts.funcs, 0..) |info, index| {
-            if (info.decl.kind == .stream) continue;
+            if (info.decl.kind == .stream) {
+                var required = self.facts.for_streams.valueIterator();
+                var used = false;
+                while (required.next()) |stream| if (stream.function == index) { used = true; break; };
+                if (!used) continue;
+            }
             if (info.scheme == null) self.facts.function_instances[index] = try self.addInstance(@intCast(index), &.{});
         }
         var entry_calls = self.facts.generic_calls.iterator();
@@ -5429,10 +5437,62 @@ const Checker = struct {
         }
     }
 
+    fn streamSimpleExpr(expr: *const ast.Expr) bool {
+        return switch (expr.kind) {
+            .int, .uint, .float, .duration, .string, .path, .bytes, .boolean, .null, .name => true,
+            .paren => |inner| streamSimpleExpr(inner),
+            .unary => |unary| streamSimpleExpr(unary.operand),
+            .binary => |binary| streamSimpleExpr(binary.lhs) and streamSimpleExpr(binary.rhs),
+            else => false,
+        };
+    }
+
     fn forItemType(self: *Checker, stmt: *const ast.Stmt, iterable: *const ast.Expr) error{OutOfMemory}!Type {
         const expression = unparen(iterable);
         if (expression.kind == .call) {
             const call = expression.kind.call;
+            if (self.moduleFuncs().get(call.callee)) |index| if (self.lookup(call.callee) == null) {
+                const info = self.facts.funcs[index];
+                if (info.decl.kind == .stream) {
+                    try self.redundantParens(iterable, .none);
+                    if (self.ctx.kind == .pure) {
+                        try self.err("check.pure-effect", "stream producer is not allowed in pure functions", iterable.span, "stream producer is not allowed in pure functions");
+                        try self.err("check.for-iterator", "`for` iterates over List, Stream, Map, Str, or Bytes values", iterable.span, "`for` iterates over List, Stream, Map, Str, or Bytes values");
+                        return .poison;
+                    }
+                    if (call.args.len != 0 or call.named.len != 0 or info.decl.params.len != 0 or info.decl.effects == null or info.decl.effects.?.len != 0) {
+                        try self.unsupported(iterable.span, "this stream producer call");
+                        return .poison;
+                    }
+                    for (info.decl.body.stmts) |part| switch (part.kind) {
+                        .yield => |yielded| if (yielded.splice or !streamSimpleExpr(yielded.value)) {
+                            try self.unsupported(part.span, "this stream yield");
+                            return .poison;
+                        },
+                        .assign => |assign| if (assign.target != null or !streamSimpleExpr(assign.value)) {
+                            try self.unsupported(part.span, "this stream assignment");
+                            return .poison;
+                        },
+                        .let => |binding| if (!streamSimpleExpr(binding.value)) {
+                            try self.unsupported(part.span, "this stream binding");
+                            return .poison;
+                        },
+                        else => {
+                            try self.unsupported(part.span, "this stream producer body");
+                            return .poison;
+                        },
+                    };
+                    const item = info.stream_item orelse return .poison;
+                    if (!item.isScalar()) {
+                        try self.unsupported(iterable.span, "a non-scalar stream item");
+                        return .poison;
+                    }
+                    const cursor = try self.facts.table.stream(self.arena, item);
+                    const next = try self.facts.table.optional(self.arena, item);
+                    try self.facts.for_streams.put(self.arena, stmt, .{ .function = index, .cursor = cursor, .next = next });
+                    return item;
+                }
+            };
             if (std.mem.eql(u8, call.callee, "range") and !self.moduleFuncs().contains(call.callee) and
                 !self.module_types[self.module].contains(call.callee) and self.lookup(call.callee) == null)
             {

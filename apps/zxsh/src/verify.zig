@@ -177,8 +177,14 @@ fn structure(p: ir.Program) error{OutOfMemory}!?Failure {
     };
     if (p.cli) |params| if (next_cli_param != params.len) return .{ .function = 0, .inst = ir.none, .reason = "bad cli parameter range" };
     for (p.slot_types) |t| if (!table.valid(t)) return .{ .function = 0, .inst = ir.none, .reason = "a slot type outside the type table" };
-    for (p.global_types) |t| if (!table.valid(t)) return .{ .function = 0, .inst = ir.none, .reason = "a global type outside the type table" };
-    for (p.functions) |f| if (!table.valid(f.ret)) return .{ .function = 0, .inst = ir.none, .reason = "a return type outside the type table" };
+    for (p.global_types) |t| {
+        if (!table.valid(t)) return .{ .function = 0, .inst = ir.none, .reason = "a global type outside the type table" };
+        if (table.desc(t) == .stream) return .{ .function = 0, .inst = ir.none, .reason = "a stream global" };
+    }
+    for (p.functions) |f| {
+        if (!table.valid(f.ret)) return .{ .function = 0, .inst = ir.none, .reason = "a return type outside the type table" };
+        if (table.desc(f.ret) == .stream) return .{ .function = 0, .inst = ir.none, .reason = "a stream return" };
+    }
     if (p.functions.len == 0) return .{ .function = 0, .inst = ir.none, .reason = "program has no entry function" };
     const entry = p.functions[0];
     if (entry.kind != .entry or entry.params != 0 or entry.ret != .unit) {
@@ -210,7 +216,11 @@ fn structure(p: ir.Program) error{OutOfMemory}!?Failure {
         if (f.params > f.slots.len) return at(index, "more parameters than slots");
         for (p.slot_types[f.slots.start..][0..f.params]) |t| {
             if (t == .unit) return at(index, "a Unit parameter");
+            if (table.desc(t) == .stream) return at(index, "a stream parameter");
         }
+        if (f.kind == .stream) for (p.slot_types[f.slots.start..][0..f.slots.len]) |t| {
+            if (table.desc(t) == .stream) return at(index, "a stream slot in a producer");
+        };
         if (!fits(f.captures, p.captures.len)) return at(index, "capture range out of bounds");
         if (f.kind == .entry and f.captures.len != 0) return at(index, "the entry function captures globals");
         for (p.captures[f.captures.start..][0..f.captures.len]) |g| {
@@ -269,7 +279,7 @@ const Slots = struct {
     /// expected: the same type, or `T` or `Null` into a `T?`.
     fn flows(self: Slots, slot: u32, want: ir.Type) bool {
         const t = self.typeOf(slot) orelse return false;
-        return t != .unit and self.table().assignable(t, want);
+        return t != .unit and self.table().desc(t) != .stream and self.table().desc(want) != .stream and self.table().assignable(t, want);
     }
 
     /// Whether `==` and assertion reports apply to the two slots: values of
@@ -295,6 +305,10 @@ fn operands(p: ir.Program, index: u32) ?[]const u32 {
 fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const bool) error{OutOfMemory}!?[]const u8 {
     const s: Slots = .{ .p = p, .f = f, .typed_errors = typed_errors };
     const pure = f.kind == .pure;
+    if (f.kind == .stream) switch (inst.op) {
+        .scope_enter, .scope_leave, .defer_register, .defer_end, .resource_enter, .resource_leave, .call, .stream_open, .stream_next => return "unsupported stream control flow",
+        else => {},
+    };
     if (inst.span != ir.none and inst.span >= p.spans.len) return "span index out of bounds";
     const needs_span = switch (inst.op) {
         .test_temp, .test_script_io => true,
@@ -469,7 +483,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
         .const_bool => if (!s.is(inst.a, .bool) or inst.b > 1) return "bad const_bool",
         .copy => {
             const t = s.typeOf(inst.b) orelse return "bad copy source";
-            if (t == .unit or s.typeOf(inst.a) == null or !s.table().assignable(t, s.typeOf(inst.a).?)) return "copy between different types";
+            if (t == .unit or s.typeOf(inst.a) == null or !s.flows(inst.b, s.typeOf(inst.a).?)) return "copy between different types";
         },
         .load_global => {
             if (inst.b >= p.global_types.len or s.typeOf(inst.a) == null or !s.table().assignable(p.global_types[inst.b], s.typeOf(inst.a).?)) return "bad load_global";
@@ -507,6 +521,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
         .call => {
             if (inst.b == 0 or inst.b >= p.functions.len) return "call target is not a callable function";
             const callee = p.functions[inst.b];
+            if (callee.kind == .stream) return "a direct call to a stream";
             if (callee.kind == .@"test") return "a call to a test";
             if (pure and callee.kind == .proc) return "a pure function calls a proc";
             const args = operands(p, inst.c) orelse return "call operands out of bounds";
@@ -521,10 +536,26 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
         },
         .ret => {
             if (f.kind == .entry) return "return from the entry function";
+            if (f.kind == .stream) {
+                if (inst.a != ir.none) return "a stream returns a value";
+                return null;
+            }
             if (f.ret == .unit) {
                 if (inst.a != ir.none) return "a Unit function returns a value";
             } else if (!s.flows(inst.a, f.ret)) return "return value does not match the return type";
         },
+        .stream_open => {
+            if (pure or inst.b == 0 or inst.b >= p.functions.len or inst.span == ir.none) return "bad stream producer";
+            const producer = p.functions[inst.b];
+            const cursor_type = s.typeOf(inst.a) orelse return "bad stream cursor";
+            if (producer.kind != .stream or producer.params != 0 or s.table().desc(cursor_type) != .stream or s.table().desc(cursor_type).stream != producer.ret) return "bad stream producer";
+        },
+        .stream_next => {
+            const cursor_type = s.typeOf(inst.b) orelse return "bad stream cursor";
+            const result_type = s.typeOf(inst.a) orelse return "bad stream result";
+            if (inst.span == ir.none or s.table().desc(cursor_type) != .stream or s.table().desc(result_type) != .optional or s.table().desc(result_type).optional != s.table().desc(cursor_type).stream) return "bad stream result";
+        },
+        .stream_yield => if (f.kind != .stream or !s.flows(inst.a, f.ret)) return "bad stream yield",
         .print => {
             if (pure) return "a pure function prints";
             if (inst.a > 1) return "print stream is neither stdout nor stderr";
@@ -775,6 +806,9 @@ fn captured(p: ir.Program, f: ir.Function, g: u32) bool {
 /// operand lists come from the extra pool.
 fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
     return switch (inst.op) {
+        .stream_open => &.{},
+        .stream_next => blk: { buffer[0] = inst.b; break :blk buffer[0..1]; },
+        .stream_yield => blk: { buffer[0] = inst.a; break :blk buffer[0..1]; },
         .require_uint_record => blk: {
             buffer[0] = inst.b;
             break :blk buffer[0..1];
@@ -904,6 +938,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
 
 fn writes(inst: ir.Inst) ?u32 {
     return switch (inst.op) {
+        .stream_open, .stream_next => inst.a,
         .record_read, .assert_capture => inst.a,
         .test_temp, .test_script_io, .typed_error_new, .result_error, .result_error_value, .error_field => inst.a,
         .require_uint_record, .list_set, .field_set, .list_place_get => inst.a,
