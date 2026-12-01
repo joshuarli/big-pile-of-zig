@@ -509,7 +509,7 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
     const cases = [_][]const u8{
         "pure f(a: Int) -> Int { a }\nlet values = {a: 1}\nprint ${f(...values)}\n",
         "let m = {\"a\": 1}\n",
-        "let r = {...other, a: 1}\n",
+        "let base = {a: {b: 1}}\nlet r = {...base, a.b: 3}\n",
         "let s = {1, 2}\n",
         "let s = {(1 + 2), 3}\n",
         "let s = {1 +\n 2, 3}\n",
