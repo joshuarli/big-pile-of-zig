@@ -809,3 +809,5 @@ local/return-when-value-without-else	local:cases/return-when-value-without-else.
 local/bpoz135-proc-propagate	local:cases/bpoz135-proc-propagate.xsh	[]
 local/bpoz135-proc-constraint	local:cases/bpoz135-proc-constraint.xsh	[]
 local/return-when-nested-result	local:cases/return-when-nested-result.xsh	[]
+local/return-when-unit-fallthrough	local:cases/return-when-unit-fallthrough.xsh	[]
+local/return-unless-condition	local:cases/return-unless-condition.xsh	[]

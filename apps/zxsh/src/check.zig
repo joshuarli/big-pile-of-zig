@@ -2318,11 +2318,18 @@ const Checker = struct {
             }
             if (last and ret != .unit and stmt.kind == .@"if" and !isValueIf(stmt)) {
                 const branch = stmt.kind.@"if";
-                if (branch.otherwise == null and endsInValue(branch.then)) {
+                if (branch.otherwise == null and endsInValue(branch.then) and !(self.facts.table.desc(ret) == .result and self.facts.table.desc(ret).result == .unit)) {
                     try self.condition(branch.cond, "check.if-condition");
-                    _ = try self.blockValue(branch.then);
-                    const message = "value-producing if requires an else branch";
-                    try self.err("check.if-value-else", message, stmt.span, message);
+                    const ty = try self.blockValue(branch.then);
+                    if (ty != .poison) {
+                        if (ty == .unit) {
+                            const tail = branch.then.stmts[branch.then.stmts.len - 1];
+                            try self.mismatch(tail.span, ret, ty);
+                            try self.mismatch(branch.then.span, ret, ty);
+                        }
+                        const message = "value-producing if requires an else branch";
+                        try self.err("check.if-value-else", message, stmt.span, message);
+                    }
                     continue;
                 }
                 if (branch.otherwise) |other| switch (other) {

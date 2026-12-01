@@ -53,6 +53,9 @@ tests/xsh/full-inference-recursive-components.xsh::test_full_inference_rejected_
 tests/xsh/full-inference-relational-constraints.xsh::test_full_inference_line_loop_items_remain_valid_generic_arguments
 tests/xsh/full-inference-relational-constraints.xsh::test_full_inference_nullable_target_keeps_any_validation_boundary
 tests/xsh/full-inference-row-flow.xsh::test_full_inference_optional_join_instantiates_int_and_str_independently
+tests/xsh/generic-proc-bare-returns.xsh::generic_proc_bare_returns_preserve_unit
+tests/xsh/guarded-control.xsh::test_guarded_return_narrows_selected_branch_and_falls_through
+tests/xsh/guarded-control.xsh::test_guarded_value_control_narrows_only_the_selected_payload
 tests/xsh/guarded-opaque-records.xsh::guarded_opaque_records_preserve_typed_fields
 tests/xsh/local-inference.xsh::authored_immutable_collection_contract_is_shared_by_aliases
 tests/xsh/local-inference.xsh::unannotated_empty_record_does_not_become_map_from_later_use
@@ -158,6 +161,8 @@ tests/xsh/statement-value-contracts.xsh::default_order_and_outer_scope
 tests/xsh/statement-value-contracts.xsh::explicit_propagation_failure
 tests/xsh/statement-value-contracts.xsh::final_top_level_int_is_the_exit_status
 tests/xsh/statement-value-contracts.xsh::omitted_private_pure_payloads
+tests/xsh/sugar-conditionals.xsh::test_sugar_conditions_report_as_if_conditions
+tests/xsh/sugar-conditionals.xsh::test_valueless_tail_if_leaves_the_fall_through_rule_in_charge
 tests/xsh/test-declarations.xsh::context_parameter_has_test_context_type
 tests/xsh/test-declarations.xsh::declaration_names_reject_duplicates_and_callable_collisions
 tests/xsh/test-declarations.xsh::discard_context_is_allowed
