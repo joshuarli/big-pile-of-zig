@@ -659,7 +659,7 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const cases = [_][]const u8{
-        "pure f(a: Int) -> Int { a }\nlet values = {a: 1}\nprint ${f(...values)}\n",
+        "pure f(a: Int) -> Int { a }\nlet values = {unknown: 1}\nprint ${f(...values)}\n",
         "let fields = {a: 1}.keys()\n",
         "let items = [x for x in [1, 2] if x > 1]\n",
         "let mapping = {x: x for x in [\"a\"]}\n",
@@ -3203,5 +3203,18 @@ test "static callable aliases cannot be reassigned or escape" {
             .program => return error.TestUnexpectedResult,
             .rejected => |r| try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code),
         }
+    }
+}
+
+test "named argument spreads refuse unchecked UInt conversion" {
+    const source = "proc choose(value: UInt) -> UInt { value }\nlet options = {value: 3}\nprint ${choose(...options)}\n";
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+            try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, "UInt conversion") != null);
+        },
     }
 }

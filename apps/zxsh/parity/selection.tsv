@@ -1047,3 +1047,8 @@ local/static-default-alias-mismatch	local:cases/static-default-alias-mismatch.xs
 local/static-alias-before-decl	local:cases/static-alias-before-decl.xsh	[]
 local/static-alias-retains-target	local:cases/static-alias-retains-target.xsh	[]
 local/rest-default-invalid	local:cases/rest-default-invalid.xsh	[]
+local/named-spread-snapshot	local:cases/named-spread-snapshot.xsh	[]
+local/named-spread-order	local:cases/named-spread-order.xsh	[]
+local/named-spread-bad	local:cases/named-spread-bad.xsh	[]
+local/named-spread-duplicate	local:cases/named-spread-duplicate.xsh	[]
+local/named-spread-missing	local:cases/named-spread-missing.xsh	[]

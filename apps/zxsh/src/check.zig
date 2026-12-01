@@ -6643,6 +6643,14 @@ const Checker = struct {
             });
         }
         const signature = if (contract) |entry| entry.syntax.params else info.decl.params;
+        const has_named_spread = for (args) |arg| {
+            if (arg.kind == .named_spread) break true;
+        } else false;
+        if (has_named_spread) {
+            if (signature.len != 0 and signature[signature.len - 1].rest) return self.unsupportedTypeExpr(e, "a named argument spread with a rest parameter");
+            for (args) |arg| if (arg.kind != .named_spread) return self.unsupportedTypeExpr(e, "positional arguments with a named argument spread");
+            return self.checkNamedCall(e, info, signature, args, named);
+        }
         if (signature.len != 0 and signature[signature.len - 1].rest) {
             const fixed = info.params.len - 1;
             const rest_ty = info.params[fixed];
@@ -6772,7 +6780,10 @@ const Checker = struct {
     /// rest.
     fn checkNamedCall(self: *Checker, e: *const ast.Expr, info: FuncInfo, signature: []const ast.Param, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
         const params = signature;
-        if (args.len > params.len) {
+        const has_spread = for (args) |arg| {
+            if (arg.kind == .named_spread) break true;
+        } else false;
+        if (!has_spread and args.len > params.len) {
             for (args) |arg| _ = try self.checkExpr(arg);
             for (named) |arg| _ = try self.checkExpr(arg.value);
             const noun = if (params.len == 1) "argument" else "arguments";
@@ -6788,6 +6799,26 @@ const Checker = struct {
         var ni: usize = 0;
         while (pi < args.len or ni < named.len) {
             if (ni == named.len or (pi < args.len and args[pi].span.start < named[ni].span.start)) {
+                if (args[pi].kind == .named_spread) {
+                    const spread = args[pi];
+                    const source = try self.checkExpr(spread.kind.named_spread);
+                    const view = self.facts.table.view();
+                    if (!view.isRecord(source)) return self.unsupportedTypeExpr(spread, "a named argument spread of a non-record");
+                    for (view.desc(source).record, 0..) |field, field_index| {
+                        const target = for (params, 0..) |param, i| {
+                            if (std.mem.eql(u8, param.name, field.name)) break i;
+                        } else return self.unsupportedTypeExpr(spread, "a named argument spread with unknown fields");
+                        if (filled[target]) return self.unsupportedTypeExpr(spread, "duplicate named argument spread fields");
+                        const want = info.params[target];
+                        if (self.facts.table.isOpen(want) or self.facts.table.isOpen(field.ty)) return self.unsupportedTypeExpr(spread, "a generic named argument spread");
+                        if ((view.present(want) == .uint and field.ty == .int) or (field.ty != want and view.recordUintConvertible(field.ty, want))) return self.unsupportedTypeExpr(spread, "a named argument spread requiring UInt conversion");
+                        try self.mismatch(spread.span, want, field.ty);
+                        plan[target] = .{ .spread_field = .{ .argument = @intCast(pi), .field = @intCast(field_index), .ty = field.ty } };
+                        filled[target] = true;
+                    }
+                    pi += 1;
+                    continue;
+                }
                 const index = for (filled, 0..) |done, i| {
                     if (!done) break i;
                 } else {
