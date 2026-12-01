@@ -5,14 +5,19 @@
 Z2 was rebaselined on 2026-12-01. Start with `todo list --json`, then follow
 [Working the campaign](#working-the-campaign).
 
-- Current XSH baseline is `3b22d0a44`. Direct range loops run in zxsh.
+- Current XSH baseline is `3b22d0a44`. Direct range loops and collect blocks
+  run in zxsh.
   `check`, `lint`, zxsh unit tests, `gate-z0` and `zxsh-parity` pass.
-  The native ratchet has 169 matching ids and no losses. All 615 paired
+  The native ratchet has 171 matching ids and no losses. All 619 paired
   cases match and the sweep has no divergences.
 - Parked branches: none. No lane, worktree or worker is running.
-- Next slice: by the closing-set rule, `tests/xsh/full-inference-metamorphic.xsh`
-  (one gap, `collect`, eight tests) under BPOZ-107.
+- Next slice: by the closing-set rule, `tests/xsh/record-update.xsh`
+  (one gap, `this for binding`, eight tests) under BPOZ-111.
   `callable-aliases.xsh` waits on BPOZ-147.
+- BPOZ-152 landed collect blocks. One of eight tests in
+  `tests/xsh/full-inference-metamorphic.xsh` now matches. Nested cases
+  expose eight labels under BPOZ-107, BPOZ-108, BPOZ-109, BPOZ-111,
+  BPOZ-113 and BPOZ-125.
 - BPOZ-151 landed direct `range` iteration. Its consumer,
   `tests/xsh/default-parameters.xsh`, now checks and exposes 13 labels in
   nested cases. The gap owners below cover them.
@@ -628,6 +633,7 @@ the plan.
 | BPOZ-150 test helper argument forms | `tests/xsh/yield-delegation.xsh` | BPOZ-108 | BPOZ-149 |
 | BPOZ-148 assignment to record fields and list indexes | `tests/xsh/proof-provenance.xsh` | BPOZ-107 | BPOZ-146 |
 | BPOZ-151 direct integer range iteration | `tests/xsh/default-parameters.xsh` | BPOZ-126 | BPOZ-102 |
+| BPOZ-152 collect blocks and lexical yields | `tests/xsh/full-inference-metamorphic.xsh` | BPOZ-107 | BPOZ-102 |
 
 | Parent | After |
 | --- | --- |
@@ -658,7 +664,7 @@ it, or to BPOZ-126 when none does.
 | BPOZ-113 | `defer`, `errdefer` |
 | BPOZ-116 | this `p"` string literal, this `fp"` string literal |
 | BPOZ-124 | cli subcommands |
-| BPOZ-125 | `stream`, `yield`, `@` after `yield` |
+| BPOZ-125 | `stream`, `export stream`, `yield`, `@` after `yield` |
 | BPOZ-121 | this float literal, this `<suffix>` number literal, this `f"""` string literal, this `rx"` string literal, this `@` expression, this main argument spread |
 | BPOZ-122 | every `ERR parse.*` and `ERR check.*` label |
 | BPOZ-140 | every `test: ERR` label |

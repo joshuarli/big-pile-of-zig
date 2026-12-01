@@ -1,5 +1,5 @@
 Prefix: BPOZ
-Next: 152
+Next: 153
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
@@ -209,6 +209,15 @@ Next: 152
 - **Recommendation:** Support direct for iteration of the builtin range with the pinned Rust bounds, direction, and evaluation order, then run default-parameters.xsh unchanged. Record any unmasked labels under their existing owners. Standalone streams are tracked by BPOZ-125.
 - **Fix with:** reference-parity
 - **Effort:** S
+
+### BPOZ-152 · P2 · Z2: collect yielded values into a list
+
+- **Area:** XSH campaign Z2
+- **Where:** apps/zxsh/src/ast.zig, parser.zig, check.zig, lower.zig; XSH docs/SPEC.md 6.9 and src/sema/check/collect.rs
+- **Problem:** The unchanged tests/xsh/full-inference-metamorphic.xsh is refused at collect blocks, hiding the outcomes of eight tests.
+- **Recommendation:** Keep testing the unchanged consumer as its eight remaining labels are implemented by their Z2 owners. Direct collect blocks landed. Remaining collect inference cases include contextual list types through value branches and a leading untyped empty list splice.
+- **Fix with:** reference-parity
+- **Effort:** M
 
 ### BPOZ-15 · P3 · Archive-based consumer route with URL and hash is unverified
 

@@ -117,6 +117,7 @@ const Lowerer = struct {
     slots: std.ArrayList(ir.Type) = .empty,
     loops: std.ArrayList(Loop) = .empty,
     resource_depth: u32 = 0,
+    collect_slot: ?u32 = null,
 
     fn begin(self: *Lowerer, locals: []const check.Type) Error!void {
         self.body = .empty;
@@ -1002,6 +1003,19 @@ const Lowerer = struct {
                 if (value) |v| slot = try self.returnUint(slot, v.span);
                 try self.emit(.{ .op = .ret, .a = slot });
             },
+            .yield => |item| {
+                const list_slot = self.collect_slot.?;
+                const list_type = self.slots.items[list_slot];
+                const value = try self.expr(item.value);
+                if (item.splice) {
+                    try self.emit(.{ .op = .list_extend, .a = list_slot, .b = value });
+                } else {
+                    const element = try self.listRecordItem(value, self.facts.table.item(list_type), item.value.span);
+                    const piece = try self.temp(list_type);
+                    try self.emit(.{ .op = .list_new, .a = piece, .b = try self.list(&.{element}) });
+                    try self.emit(.{ .op = .list_extend, .a = list_slot, .b = piece });
+                }
+            },
             .@"fail" => |value| {
                 const message = try self.expr(value);
                 const result = try self.temp(self.current_return);
@@ -1626,6 +1640,15 @@ const Lowerer = struct {
                 return dst;
             },
             .block => |b| return self.blockValue(b),
+            .collect => |body| {
+                const slot = try self.temp(self.typeOf(e));
+                try self.emit(.{ .op = .list_new, .a = slot, .b = try self.list(&.{}) });
+                const outer = self.collect_slot;
+                self.collect_slot = slot;
+                defer self.collect_slot = outer;
+                try self.block(body);
+                return slot;
+            },
             .if_expr => |i| {
                 const dst = try self.temp(self.typeOf(e));
                 const cond = try self.expr(i.cond);
