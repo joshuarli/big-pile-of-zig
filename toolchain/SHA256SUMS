@@ -1,3 +1,3 @@
-75f1bc7a1e9852f17ec9a0c1895f767c4ec56d46bc8a834920eece1d0359dd8d  zig-aarch64-macos-0.17.1.tar.xz
-3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a  zig-x86_64-linux-0.17.1.tar.xz
-a1546d5646eb184437918d6635ca6b762a0e889eac09cef720ee7a1ed3fe7795  zig-aarch64-linux-0.17.1.tar.xz
+de95c09fc7219f07bd263d99cd4090c29b95c9f141dede6426989949e6a9618d  zig-0.17.1-aarch64-apple-darwin.tar.xz
+263b3f16a3625a3dcd676424bfebfe12a6b3ef41dd192a44f520c69cc02b5641  zig-0.17.1-aarch64-unknown-linux-musl.tar.xz
+ad95fc0936d90300fbedd1f58afc65ff58bc1a51b14b15dc5e9354eacf4ad335  zig-0.17.1-x86_64-unknown-linux-musl.tar.xz

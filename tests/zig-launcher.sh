@@ -23,7 +23,7 @@ prefix="$work/candidate with spaces"
 mkdir -p "$launcher_dir/toolchain" "$prefix/bin" "$prefix/lib/zig/std"
 cp "$root/zig" "$launcher"
 chmod +x "$launcher"
-: > "$launcher_dir/toolchain/manifest.json"
+: > "$launcher_dir/toolchain/SHA256SUMS"
 printf '%s\n' '// fixture std' > "$prefix/lib/zig/std/std.zig"
 cat > "$prefix/bin/zig" <<'EOF'
 #!/bin/sh

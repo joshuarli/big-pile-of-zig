@@ -11,7 +11,7 @@ die() {
 script_parent=$(dirname "$0") || die "cannot resolve launcher directory"
 script_dir=$(CDPATH='' cd -- "$script_parent" 2>/dev/null && pwd -P) || die "cannot resolve launcher directory"
 repo_root=$script_dir
-[ -f "$repo_root/toolchain/manifest.json" ] || die "launcher must be run by path from its repository (no toolchain/manifest.json next to $0)"
+[ -f "$repo_root/toolchain/SHA256SUMS" ] || die "launcher must be run by path from its repository (no toolchain/SHA256SUMS next to $0)"
 
 toolchain_dir="$repo_root/toolchain"
 work_dir="$repo_root/.work/toolchain"
@@ -22,21 +22,21 @@ arch=$(uname -m) || die "cannot detect machine architecture"
 case "$os:$arch" in
     Darwin:arm64|Darwin:aarch64)
         host=darwin-arm64
-        archive=zig-aarch64-macos-$version.tar.xz
-        archive_root=zig-aarch64-macos-$version
-        payload_digest=03f0aff2ec9f668d6e21c9c607b9707b9842679ceb1c69e0f61a106770c124f4
+        archive=zig-$version-aarch64-apple-darwin.tar.xz
+        archive_root=zig-$version-aarch64-apple-darwin
+        payload_digest=462363a313764caa1b01f621743307b820df26ac3b0f46f2ceb7df1e2820b3f2
         ;;
     Linux:x86_64|Linux:amd64)
         host=linux-x86_64
-        archive=zig-x86_64-linux-$version.tar.xz
-        archive_root=zig-x86_64-linux-$version
-        payload_digest=b440eaf1e6e6192be2c5e500f008921c020bc5f2b35ab9f3550202b5b19a3a00
+        archive=zig-$version-x86_64-unknown-linux-musl.tar.xz
+        archive_root=zig-$version-x86_64-unknown-linux-musl
+        payload_digest=aa10ce205950818f20af75b6a34c9b1adeca1e0badb976377a2e37fe0bdde051
         ;;
     Linux:aarch64|Linux:arm64)
         host=linux-aarch64
-        archive=zig-aarch64-linux-$version.tar.xz
-        archive_root=zig-aarch64-linux-$version
-        payload_digest=23104ab77b7f84437c2a1e234e884684237d30d4974b8db88e31680b1f55e078
+        archive=zig-$version-aarch64-unknown-linux-musl.tar.xz
+        archive_root=zig-$version-aarch64-unknown-linux-musl
+        payload_digest=eb70e183499ea1578726fb5252ecaad7218510f73277f7672dc67b10c7b01fc4
         ;;
     *)
         die "unsupported host: $os $arch (supported: Darwin arm64, Linux x86_64, Linux aarch64)"
@@ -60,7 +60,7 @@ sha256_file() {
 }
 
 has_payload() {
-    [ ! -L "$1" ] && [ -x "$1/zig" ] && [ -f "$1/lib/std/std.zig" ]
+    [ ! -L "$1" ] && [ -x "$1/bin/zig" ] && [ -f "$1/lib/zig/std/std.zig" ]
 }
 
 verify_payload() {
@@ -100,8 +100,6 @@ verify_tree() {
         verify_payload "$1"
 }
 
-target="$work_dir/$host-$version"
-lock_dir="$work_dir/$host-$version.lock"
 lock_held=0
 tmp_dir=
 payload_checks=
@@ -187,18 +185,13 @@ case "$expected" in
 esac
 [ "${#expected}" -eq 64 ] || die "no valid sha256 for $archive in $sums_file"
 
+target="$work_dir/$host-$expected"
+lock_dir="$target.lock"
 archive_path="$toolchain_dir/$archive"
 [ -f "$archive_path" ] || die "missing bundled compiler archive: $archive_path"
 
 actual=$(sha256_file "$archive_path" | awk '{ print $1 }')
 [ "$actual" = "$expected" ] || die "sha256 mismatch for $archive: expected $expected, got $actual"
-
-key_file="$toolchain_dir/zig.minisign.pub"
-if command -v minisign >/dev/null 2>&1; then
-    [ -f "$key_file" ] || die "minisign is installed but $key_file is missing"
-    minisign -V -m "$archive_path" -x "$archive_path.minisig" -p "$key_file" >/dev/null 2>&1 ||
-        die "minisign verification failed for $archive"
-fi
 
 mkdir -p "$work_dir" || die "cannot create $work_dir"
 
@@ -221,7 +214,7 @@ else
 
         tar -xJf "$archive_path" -C "$tmp_dir" || die "cannot extract $archive_path"
         extracted="$tmp_dir/$archive_root"
-        has_payload "$extracted" || die "$archive does not contain zig and lib/std/std.zig"
+        has_payload "$extracted" || die "$archive does not contain bin/zig and lib/zig/std/std.zig"
         verify_payload "$extracted" || die "extracted payload does not match $archive"
         printf '%s %s\n' "$version" "$expected" > "$extracted/.zig-toolchain" || die "cannot write extraction marker"
         [ -e "$target" ] && die "$target appeared during extraction; remove it and retry"
@@ -232,4 +225,4 @@ else
     release_lock
 fi
 
-launch "$target/zig" "$target/lib" "$@"
+launch "$target/bin/zig" "$target/lib/zig" "$@"

@@ -1,4 +1,4 @@
-name: qualification
+name: ci
 
 permissions:
   contents: read
@@ -9,32 +9,37 @@ on:
   pull_request:
     branches: [main]
 
+concurrency:
+  group: "${{ github.workflow }}-${{ github.head_ref || github.run_id }}"
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+
 jobs:
   qualification:
-    runs-on: macos-14
+    runs-on: xcode-27
     timeout-minutes: 120
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
 
+      - uses: laputa-systems/buildlib/setup@e17359d523dcc5eaa2639e675b98c40b3a17294d # v0.5.0
+        with:
+          tools: cpython jaq rg
+          lock: .github/tools.lock.json
+
       - name: Install verification tools
-        run: brew install jaq shellcheck
+        run: brew install shellcheck
 
-      - name: Check
-        run: ./zig build check
+      - run: make verify-toolchain
 
-      - name: Lint
-        run: ./zig build lint
-
-      - name: XSH contract registry
-        run: ./zig build test-xsh-contract
-
-      - name: Unit tests
-        run: ./zig build test-unit
+      - run: make test
 
       - name: HTTP fuzz corpus
         run: ./zig build fuzz -Dmodule=http --summary all
@@ -50,25 +55,30 @@ jobs:
 
       - name: Upload structured evidence
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: qualification-evidence
           path: zig-out/verify/
           if-no-files-found: error
 
   linux-amd64:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 120
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
 
+      - uses: laputa-systems/buildlib/setup@e17359d523dcc5eaa2639e675b98c40b3a17294d # v0.5.0
+        with:
+          tools: cpython jaq rg
+          lock: .github/tools.lock.json
+
       - name: Install qualification tools
-        run: sudo apt-get update && sudo apt-get install -y jaq ripgrep shellcheck tar openssh-server iproute2
+        run: sudo apt-get update && sudo apt-get install -y shellcheck tar openssh-server iproute2
 
       - name: Native x86_64 qualification
         run: VERIFY_EXECUTION=native ./scripts/gate-linux.sh all
@@ -80,25 +90,30 @@ jobs:
 
       - name: Upload structured evidence
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: qualification-linux-amd64-${{ github.sha }}
           path: zig-out/linux-qualification/
           if-no-files-found: error
 
   linux-arm64:
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-26.04-arm
     timeout-minutes: 120
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
 
+      - uses: laputa-systems/buildlib/setup@e17359d523dcc5eaa2639e675b98c40b3a17294d # v0.5.0
+        with:
+          tools: jaq rg
+          lock: .github/tools.lock.json
+
       - name: Install qualification tools
-        run: sudo apt-get update && sudo apt-get install -y jaq ripgrep shellcheck tar openssh-server iproute2 docker.io
+        run: sudo apt-get update && sudo apt-get install -y shellcheck tar openssh-server iproute2
 
       - name: Native arm64 qualification
         run: ./scripts/verify-linux-container.sh arm64 native "$GITHUB_WORKSPACE" qualification-out qualify
@@ -110,7 +125,7 @@ jobs:
 
       - name: Upload structured evidence
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: qualification-linux-arm64-${{ github.sha }}
           path: qualification-out/linux-qualification/

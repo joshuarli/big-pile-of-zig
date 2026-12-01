@@ -155,9 +155,9 @@ version=$(awk -F= '$1 == "version" { print $2; exit }' zig)
 os=$(uname -s)
 arch=$(uname -m)
 case "$os:$arch" in
-    Darwin:arm64|Darwin:aarch64) archive="zig-aarch64-macos-$version.tar.xz" ;;
-    Linux:x86_64|Linux:amd64) archive="zig-x86_64-linux-$version.tar.xz" ;;
-    Linux:aarch64|Linux:arm64) archive="zig-aarch64-linux-$version.tar.xz" ;;
+    Darwin:arm64|Darwin:aarch64) archive="zig-$version-aarch64-apple-darwin.tar.xz" ;;
+    Linux:x86_64|Linux:amd64) archive="zig-$version-x86_64-unknown-linux-musl.tar.xz" ;;
+    Linux:aarch64|Linux:arm64) archive="zig-$version-aarch64-unknown-linux-musl.tar.xz" ;;
     *) echo "gate: unsupported host: $os $arch" >&2; exit 1 ;;
 esac
 
@@ -168,8 +168,7 @@ fi
 snapshot="$work/snapshot"
 snapshot_archive="$work/snapshot.tar"
 set -- libs vendor/zio scripts/export.py zig \
-    toolchain/manifest.json toolchain/SHA256SUMS toolchain/zig.minisign.pub \
-    "toolchain/$archive" "toolchain/$archive.minisig"
+    toolchain/SHA256SUMS "toolchain/$archive"
 if [ "$milestone" != Z0 ]; then
     set -- "$@" "tests/gates/$milestone"
 fi
@@ -247,7 +246,7 @@ print "gate Z0: PASS; exported zxsh checked verified and ran a script" ${triple(
 XSH
 cp "$snapshot/zig" "$ws/compiler/zig"
 chmod +x "$ws/compiler/zig"
-for file in manifest.json SHA256SUMS zig.minisign.pub "$archive" "$archive.minisig"; do
+for file in SHA256SUMS "$archive"; do
     cp "$snapshot/toolchain/$file" "$ws/compiler/toolchain/$file"
 done
 

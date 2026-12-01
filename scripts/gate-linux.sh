@@ -14,7 +14,8 @@ usage() {
     printf 'usage: %s M0|M1|M2|M3|M4|isolation|offline|all\n' "$0" >&2
 }
 
-[ "$(uname -s)" = Linux ] || die 'gate-linux requires a Linux host; use scripts/gate.sh on macOS'
+host_os=$(uname -s)
+[ "$host_os" = Linux ] || die 'gate-linux requires a Linux host; use scripts/gate.sh on macOS'
 
 mode=${1:-}
 case "$mode" in
@@ -96,16 +97,14 @@ compiler_workspace() {
     mkdir -p "$workspace_dir/compiler/toolchain" "$workspace_dir/cache"
     cp zig "$workspace_dir/compiler/zig"
     chmod +x "$workspace_dir/compiler/zig"
-    for file in manifest.json SHA256SUMS zig.minisign.pub; do
-        cp "toolchain/$file" "$workspace_dir/compiler/toolchain/$file"
-    done
     version=$(awk -F= '$1 == "version" { print $2; exit }' zig)
-    case "$(uname -m)" in
-        x86_64|amd64) archive="zig-x86_64-linux-$version.tar.xz" ;;
-        aarch64|arm64) archive="zig-aarch64-linux-$version.tar.xz" ;;
-        *) die "unsupported Linux architecture: $(uname -m)" ;;
+    host_arch=$(uname -m)
+    case "$host_arch" in
+        x86_64|amd64) archive="zig-$version-x86_64-unknown-linux-musl.tar.xz" ;;
+        aarch64|arm64) archive="zig-$version-aarch64-unknown-linux-musl.tar.xz" ;;
+        *) die "unsupported Linux architecture: $host_arch" ;;
     esac
-    for file in "$archive" "$archive.minisig"; do
+    for file in SHA256SUMS "$archive"; do
         cp "toolchain/$file" "$workspace_dir/compiler/toolchain/$file"
     done
 }

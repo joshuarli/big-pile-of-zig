@@ -154,9 +154,9 @@ echo "== corrupted payload rejection =="
 os=$(uname -s)
 arch=$(uname -m)
 case "$os:$arch" in
-    Darwin:arm64|Darwin:aarch64) host=darwin-arm64; host_archive=zig-aarch64-macos ;;
-    Linux:x86_64|Linux:amd64) host=linux-x86_64; host_archive=zig-x86_64-linux ;;
-    Linux:aarch64|Linux:arm64) host=linux-aarch64; host_archive=zig-aarch64-linux ;;
+    Darwin:arm64|Darwin:aarch64) host=darwin-arm64; triple=aarch64-apple-darwin ;;
+    Linux:x86_64|Linux:amd64) host=linux-x86_64; triple=x86_64-unknown-linux-musl ;;
+    Linux:aarch64|Linux:arm64) host=linux-aarch64; triple=aarch64-unknown-linux-musl ;;
     *) echo "offline-check: unsupported host" >&2; exit 1 ;;
 esac
 (
@@ -164,13 +164,15 @@ esac
     PATH="$sentinel:$tools_bin:/usr/bin:/bin:/usr/sbin:/sbin"
     export PATH
     version=$(./zig version)
-    printf '\n// offline-check payload modification\n' >> ".work/toolchain/$host-$version/lib/std/std.zig"
+    archive="zig-$version-$triple.tar.xz"
+    digest=$(awk -v name="$archive" '$2 == name { print $1; exit }' toolchain/SHA256SUMS)
+    printf '\n// offline-check payload modification\n' >> ".work/toolchain/$host-$digest/lib/zig/std/std.zig"
     if ./zig version > "$work/corrupt.log" 2>&1 || ! rg -Fq 'does not match' "$work/corrupt.log"; then
         echo "offline-check: expected rejection of a modified extracted payload" >&2
         cat "$work/corrupt.log" >&2
         exit 1
     fi
-    printf 'corrupt' > "toolchain/$host_archive-$version.tar.xz"
+    printf 'corrupt' > "toolchain/$archive"
     if ./zig version > "$work/corrupt.log" 2>&1 || ! rg -Fq 'sha256 mismatch' "$work/corrupt.log"; then
         echo "offline-check: expected rejection of a corrupt archive" >&2
         cat "$work/corrupt.log" >&2

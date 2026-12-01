@@ -61,9 +61,9 @@ version=$(awk -F= '$1 == "version" { print $2; exit }' zig)
 os=$(uname -s)
 arch=$(uname -m)
 case "$os:$arch" in
-    Darwin:arm64|Darwin:aarch64) archive="zig-aarch64-macos-$version.tar.xz" ;;
-    Linux:x86_64|Linux:amd64) archive="zig-x86_64-linux-$version.tar.xz" ;;
-    Linux:aarch64|Linux:arm64) archive="zig-aarch64-linux-$version.tar.xz" ;;
+    Darwin:arm64|Darwin:aarch64) archive="zig-$version-aarch64-apple-darwin.tar.xz" ;;
+    Linux:x86_64|Linux:amd64) archive="zig-$version-x86_64-unknown-linux-musl.tar.xz" ;;
+    Linux:aarch64|Linux:arm64) archive="zig-$version-aarch64-unknown-linux-musl.tar.xz" ;;
     *) echo "consumer-check: unsupported host: $os $arch" >&2; exit 1 ;;
 esac
 
@@ -73,8 +73,7 @@ if ! git -C "$repo" rev-parse --verify HEAD >/dev/null 2>&1; then
     exit 1
 fi
 set -- libs vendor/zio vendor/sqlite3 scripts/export.py tests/consumer zig \
-    toolchain/manifest.json toolchain/SHA256SUMS toolchain/zig.minisign.pub \
-    "toolchain/$archive" "toolchain/$archive.minisig"
+    toolchain/SHA256SUMS "toolchain/$archive"
 snapshot_archive="$work/snapshot.tar"
 if ! run_child git -C "$repo" archive --format=tar -o "$snapshot_archive" HEAD -- "$@"; then
     echo "consumer-check: git archive failed" >&2
@@ -113,7 +112,7 @@ done
 mkdir -p "$work/compiler/toolchain"
 cp "$snapshot/zig" "$work/compiler/zig"
 chmod +x "$work/compiler/zig"
-for file in manifest.json SHA256SUMS zig.minisign.pub "$archive" "$archive.minisig"; do
+for file in SHA256SUMS "$archive"; do
     cp "$snapshot/toolchain/$file" "$work/compiler/toolchain/$file"
 done
 

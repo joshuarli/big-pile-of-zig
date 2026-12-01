@@ -1,6 +1,7 @@
 # Commands
 
-All commands run through the repository launcher. By default, it extracts the
+Run builds and checks through the repository launcher. `make test` and
+`make lint` run the same entry points as CI. By default, it extracts the
 pinned compiler into `.work/toolchain/`. It passes the selected compiler's
 `ZIG_LIB_DIR` and `ZIG_EXE` to every child process.
 
@@ -76,7 +77,7 @@ export ZIG_CANDIDATE_PAYLOAD_SHA256=$(
 On macOS without `sha256sum`, use `shasum -a 256` for both hash commands. Keep
 the extraction unchanged while using it. The launcher checks the candidate's
 file contents and compiler version on each invocation. Unset both
-variables to select the bundled toolchain again.
+variables to select the pinned release bundled in the checkout.
 
 The TLS conformance subproject invokes the same launcher by relative path. Its
 TLS 1.2 client-mode tlsfuzzer conversations require `tlslite-ng` and
@@ -454,7 +455,7 @@ seeds a required case with no runner into the aggregate and must fail.
 evidence against the exact `HEAD`, compiler identity, execution attestation,
 the exact registry case set, the exact required lane set and executed test
 counts. The root workflow
-`.github/workflows/qualification.yml` runs the required lanes, retains the
+`.github/workflows/ci.yml` runs the required lanes, retains the
 results and logs as a revision-named artifact, and records environment-limited
 verify lanes without claiming platform or production qualification.
 

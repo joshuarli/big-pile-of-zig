@@ -1,0 +1,97 @@
+{
+  "schema": 1,
+  "tools": {
+    "cpython": {
+      "assets": {
+        "aarch64-apple-darwin": {
+          "name": "cpython-3.15.1-aarch64-apple-darwin.tar.xz",
+          "sha256": "0066ecc52bf2d5e8bab726274db4e39c9b4f009fd43e0b9b79a4c110d88ffff3",
+          "size": 7383484
+        },
+        "aarch64-unknown-linux-musl": {
+          "name": "cpython-3.15.1-aarch64-unknown-linux-musl.tar.xz",
+          "sha256": "65b52a31486cebb76bb6272248813f856badc002734a538b0ef9aca76ac1be68",
+          "size": 8423892
+        },
+        "x86_64-unknown-linux-musl": {
+          "name": "cpython-3.15.1-x86_64-unknown-linux-musl.tar.xz",
+          "sha256": "ee00f50524ab7550bc5eff87a1516a47d54356a88485db766a5ffa008e6a3758",
+          "size": 9315228
+        }
+      },
+      "product": "cpython",
+      "repository": "laputa-systems/python-build",
+      "tag": "release-fdb098969e501918275485685ef4298b4c9fb8e3",
+      "version": "3.15.1"
+    },
+    "jaq": {
+      "assets": {
+        "aarch64-apple-darwin": {
+          "name": "jaq-aarch64-apple-darwin.tar.xz",
+          "sha256": "1c669f5e9b8ed2468c3a07456c9c56fbf5a5fc5ebf0d4ec04ecafe83f71f44ed",
+          "size": 999360
+        },
+        "aarch64-unknown-linux-musl": {
+          "name": "jaq-aarch64-unknown-linux-musl.tar.xz",
+          "sha256": "27e723b7c95775511070d9e9c88206ed1b3fbec8ef1bc35d7b083d357b1a28ed",
+          "size": 820844
+        },
+        "x86_64-unknown-linux-musl": {
+          "name": "jaq-x86_64-unknown-linux-musl.tar.xz",
+          "sha256": "47ab25725dd0dc99643bd3151b88fed7105a1ff45da247619f6debde17bd6765",
+          "size": 959540
+        }
+      },
+      "product": "jaq",
+      "repository": "laputa-systems/jaq",
+      "tag": "release-477b0407d558e61531336f9ac5040d200cf5d728",
+      "version": ""
+    },
+    "rg": {
+      "assets": {
+        "aarch64-apple-darwin": {
+          "name": "rg-aarch64-apple-darwin.tar.xz",
+          "sha256": "3ade1c9b11ccd437722cc26218db05309d8e391123a20a51928322b73920bfe1",
+          "size": 952212
+        },
+        "aarch64-unknown-linux-musl": {
+          "name": "rg-aarch64-unknown-linux-musl.tar.xz",
+          "sha256": "d525d2ea985e861484a4346266c07a9149903ec09193727f2630956014ee0133",
+          "size": 1184636
+        },
+        "x86_64-unknown-linux-musl": {
+          "name": "rg-x86_64-unknown-linux-musl.tar.xz",
+          "sha256": "be034c84f4991b3295f50e26a3fc82cacedc05b86cecbe9f505eb9d5c804041a",
+          "size": 1476128
+        }
+      },
+      "product": "rg",
+      "repository": "laputa-systems/rg",
+      "tag": "release-ce347a1b5fe381a17d5bee20d594713263073450",
+      "version": ""
+    },
+    "zig": {
+      "assets": {
+        "aarch64-apple-darwin": {
+          "name": "zig-0.17.1-aarch64-apple-darwin.tar.xz",
+          "sha256": "de95c09fc7219f07bd263d99cd4090c29b95c9f141dede6426989949e6a9618d",
+          "size": 51171660
+        },
+        "aarch64-unknown-linux-musl": {
+          "name": "zig-0.17.1-aarch64-unknown-linux-musl.tar.xz",
+          "sha256": "263b3f16a3625a3dcd676424bfebfe12a6b3ef41dd192a44f520c69cc02b5641",
+          "size": 48072488
+        },
+        "x86_64-unknown-linux-musl": {
+          "name": "zig-0.17.1-x86_64-unknown-linux-musl.tar.xz",
+          "sha256": "ad95fc0936d90300fbedd1f58afc65ff58bc1a51b14b15dc5e9354eacf4ad335",
+          "size": 51465500
+        }
+      },
+      "product": "zig",
+      "repository": "laputa-systems/zig-build",
+      "tag": "release-9572e4f3f4438a9abb2a97fb33c78e8488ad1e25",
+      "version": "0.17.1"
+    }
+  }
+}
