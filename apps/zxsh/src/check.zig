@@ -1288,10 +1288,15 @@ const Checker = struct {
                     var negative = false;
                     if (t == .uint) {
                         if (self.facts.cli_constants.get(default.id)) |value| negative = value == .int and value.int < 0;
-                    } else if (list and default.kind == .list and self.facts.cli_constant_lists.contains(default.id)) {
-                        for (default.kind.list) |element| {
-                            const value = self.facts.cli_constants.get(element.id).?;
-                            if (value == .int and value.int < 0) negative = true;
+                    } else if (list) {
+                        if (self.facts.cli_constants.get(default.id)) |value| if (value == .list) {
+                            for (value.list.values) |item| if (item == .int and item.int < 0) { negative = true; };
+                        };
+                        if (default.kind == .list and self.facts.cli_constant_lists.contains(default.id)) {
+                            for (default.kind.list) |element| {
+                                const value = self.facts.cli_constants.get(element.id).?;
+                                if (value == .int and value.int < 0) negative = true;
+                            }
                         }
                     }
                     if (negative) {
