@@ -449,6 +449,7 @@ const Narrowing = struct {
 
 const CollectScope = struct {
     expected: ?Type,
+    empty_splices: std.ArrayList(*const ast.Expr) = .empty,
     item: ?Type = null,
 };
 
@@ -4638,17 +4639,24 @@ const Checker = struct {
         self.ctx.collect = &scope;
         defer self.ctx.collect = outer;
         try self.checkBlock(body);
+        if (scope.expected == null) try self.missing_collection_contracts.put(self.arena, e.id, {});
         const item = scope.expected orelse scope.item orelse {
+            if (scope.empty_splices.items.len != 0) {
+                try self.unsupported(e.span, "a collect block with only untyped empty list splices");
+                return .poison;
+            }
             const message = "cannot infer the item type of a `collect` block that never yields; annotate the binding as `List[T]`";
             try self.err("check.collect-item", message, e.span, message);
             return .poison;
         };
         const resolved = try self.solver.substitute(item, &.{}, &.{});
         if (resolved == .poison) return .poison;
-        return try self.listOf(resolved) orelse {
+        const list = try self.listOf(resolved) orelse {
             try self.unsupported(e.span, "a list of this type");
             return .poison;
         };
+        for (scope.empty_splices.items) |splice| self.facts.types[splice.id] = list;
+        return list;
     }
 
     fn checkYield(self: *Checker, span: Span, value: *const ast.Expr, splice: bool) error{OutOfMemory}!void {
@@ -4661,6 +4669,11 @@ const Checker = struct {
             if (scope.expected) |want| return self.checkArgAs(value, want);
         }
         const context_item = scope.expected orelse scope.item;
+        if (context_item == null and splice and value.kind == .list and value.kind.list.len == 0) {
+            try scope.empty_splices.append(self.arena, value);
+            if (self.ctx.func) |owner| try self.facts.funcs[owner].expressions.append(self.arena, value.id);
+            return;
+        }
         if (value.kind == .list or acceptsCollectContext(value)) {
             if (context_item) |wanted| {
                 self.list_expected = if (splice) try self.listOf(wanted) else wanted;

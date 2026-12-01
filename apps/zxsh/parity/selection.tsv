@@ -998,3 +998,7 @@ local/constructor-generic-optional	local:cases/constructor-generic-optional.xsh	
 local/constructor-generic-input-mismatch	local:cases/constructor-generic-input-mismatch.xsh	[]
 local/inferred-constructor-context-any-null	local:cases/inferred-constructor-context-any-null.xsh	[]
 local/inferred-constructor-any-unanchored	local:cases/inferred-constructor-any-unanchored.xsh	[]
+local/collect-leading-splice	local:cases/collect-leading-splice.xsh	[]
+local/collect-splice-element	local:cases/collect-splice-element.xsh	[]
+local/collect-splice-annotation	local:cases/collect-splice-annotation.xsh	[]
+local/collect-method-contract	local:cases/collect-method-contract.xsh	[]
