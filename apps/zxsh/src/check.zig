@@ -78,6 +78,7 @@ pub const ConstValue = union(enum) {
     duration: u64,
     regex: []const u8,
     uint_list: struct { ty: Type, values: []const u64 },
+    record: struct { ty: Type, values: []const ConstValue },
     boolean: bool,
     str: []const u8,
     path: []const u8,
@@ -92,6 +93,7 @@ pub const ConstValue = union(enum) {
             .duration => .duration,
             .regex => .regex,
             .uint_list => |list| list.ty,
+            .record => |record| record.ty,
             .boolean => .bool,
             .str => .str,
             .path => .path,
@@ -2296,9 +2298,48 @@ const Checker = struct {
             binding.proofs = &.{};
         }
         try self.pushScope();
-        for (func.params, info.params) |param, ty| {
+        var unresolved_default = false;
+        for (func.params, info.params) |param, *slot| {
+            const ty = slot.*;
             if (param.rest and (!self.isList(ty) or param.default != null)) try self.unsupported(param.span, "this rest parameter");
             if (param.default) |default| {
+                if (param.ty == null and func.kind == .pure) {
+                    if (func.exported) {
+                        try self.unsupported(param.span, "an exported inferred parameter with a default");
+                        slot.* = .poison;
+                        continue;
+                    }
+                    self.ctx.in_default = true;
+                    defer self.ctx.in_default = false;
+                    const before = self.diags.items.items.len;
+                    const bare = unparen(default);
+                    const empty = (bare.kind == .list and bare.kind.list.len == 0) or (bare.kind == .record and bare.kind.record.len == 0);
+                    const actual = if (empty) .poison else try self.checkExpr(default);
+                    var effect_error = false;
+                    var unresolved: std.ArrayList(diag.Diagnostic) = .empty;
+                    for (self.diags.items.items[before..]) |diagnostic| {
+                        if (std.mem.eql(u8, diagnostic.code, "check.pure-effect")) effect_error = true;
+                        if (std.mem.eql(u8, diagnostic.code, "check.unresolved-name") and diagnostic.span.start >= default.span.start and diagnostic.span.end <= default.span.end) try unresolved.append(self.arena, diagnostic);
+                    }
+                    const resolved = try self.solver.substitute(actual, &.{}, &.{});
+                    if (self.forward_missing != null and self.forward_missing.?.* and resolved == .poison) {
+                        slot.* = .poison;
+                        continue;
+                    }
+                    var seen: std.AutoHashMapUnmanaged(Type, void) = .empty;
+                    if (effect_error or !try self.concreteDefaultType(resolved, &seen)) {
+                        slot.* = .poison;
+                        if (func.ret == null) {
+                            try self.unsupported(param.span.join(default.span), "an ambiguous inferred default with an inferred return");
+                        } else {
+                            const message = "default does not establish a concrete parameter type; declare an annotation (including in cyclic declaration dependencies)";
+                            try self.err("check.infer-param", message, param.span.join(default.span), message);
+                            for (unresolved.items) |diagnostic| try self.diags.add(diagnostic);
+                            if (!effect_error and (empty or resolved == .null)) unresolved_default = true;
+                        }
+                    } else slot.* = resolved;
+                    continue;
+                }
                 if (func.cli and self.invalidCliPathDefault(default, ty)) {
                     const message = try self.diags.fmt("CLI default for `{s}` cannot be represented as {s}", .{ param.name, try self.typeName(ty) });
                     try self.err("check.cli-entry", message, func.span, message);
@@ -2331,11 +2372,32 @@ const Checker = struct {
             _ = try self.declare(param.name, ty, false, param.span);
         }
         try self.checkBody(func.body, info.ret);
+        if (unresolved_default) {
+            const message = "callable generalization failed: Build(RecoveryType)";
+            try self.err("check.local-inference", message, func.body.span, message);
+        }
         if (info.signature == .active) {
             if (func.ret == null) info.ret = self.ctx.inferred_type orelse if (self.ctx.inferred_poison) .poison else .unit;
             try self.generalize(info);
             info.signature = .inferred;
         }
+    }
+
+    fn concreteDefaultType(self: *Checker, ty: Type, seen: *std.AutoHashMapUnmanaged(Type, void)) error{OutOfMemory}!bool {
+        if (ty == .null or ty == .unit or ty == .any or ty == .poison or self.facts.table.isOpen(ty)) return false;
+        const entry = try seen.getOrPut(self.arena, ty);
+        if (entry.found_existing) return true;
+        return switch (self.facts.table.desc(ty)) {
+            .list, .result, .optional => |child| try self.concreteDefaultType(child, seen),
+            .map => |map| try self.concreteDefaultType(map.key, seen) and try self.concreteDefaultType(map.value, seen),
+            .record => |fields| for (fields) |field| {
+                if (!try self.concreteDefaultType(field.ty, seen)) break false;
+            } else true,
+            .@"union" => |members| for (members) |member| {
+                if (!try self.concreteDefaultType(member, seen)) break false;
+            } else true,
+            else => true,
+        };
     }
 
     fn generalize(self: *Checker, info: *FuncInfo) error{OutOfMemory}!void {
@@ -2769,6 +2831,7 @@ const Checker = struct {
                 try self.checkBlock(f.body);
             },
             .@"return" => |value| {
+                if (self.ctx.in_default) return self.unsupported(stmt.span, "a return in a parameter default");
                 if (self.ctx.kind == .entry) {
                     return self.err(
                         "check.return-outside-callable",
@@ -3178,6 +3241,11 @@ const Checker = struct {
             const value = result.value.int;
             result = if (value < 0) .{ .failed = .{ .span = expr.span, .message = "constant value does not match its expected type" } } else .{ .value = .{ .uint = @intCast(value) } };
         }
+        if (result == .value and result.value == .record) {
+            if (c.declared) |ty| if (ty != result.value.record.ty) {
+                result = .{ .failed = .{ .span = expr.span, .code = "zxsh.unsupported", .message = "a constant record requiring a type conversion" } };
+            };
+        }
         const done = &self.constants.items[index];
         switch (result) {
             .value => |v| {
@@ -3196,6 +3264,7 @@ const Checker = struct {
             return .{ .failed = .{ .span = e.span, .message = "constant preparation limit exceeded" } };
         }
         const outside: ConstResult = .{ .failed = .{ .span = e.span, .message = "expression is outside the bounded constant data subset" } };
+        const unsupported_form: ConstResult = .{ .failed = .{ .span = e.span, .code = "zxsh.unsupported", .message = "this constant form is not supported by zxsh yet" } };
         const invalid: ConstResult = .{ .failed = .{ .span = e.span, .message = "invalid constant operation or arithmetic overflow" } };
         switch (e.kind) {
             .int => |v| return .{ .value = .{ .int = v } },
@@ -3221,6 +3290,32 @@ const Checker = struct {
                     .local, .global => .{ .failed = .{ .span = e.span, .message = "const cannot reference a runtime binding" } },
                     .module => .{ .failed = .{ .span = e.span, .message = "expression is outside the bounded constant data subset" } },
                 };
+            },
+            .field => |field| {
+                if (field.target.kind == .name) {
+                    if (self.lookup(field.target.kind.name)) |binding| if (binding.ref == .module) return unsupported_form;
+                }
+                const target = try self.constExpr(field.target, depth + 1);
+                if (target == .failed) return target;
+                if (target.value != .record) return outside;
+                const record = target.value.record;
+                const index = self.facts.table.view().field(record.ty, field.name) orelse return outside;
+                return .{ .value = record.values[index] };
+            },
+            .record => |fields| {
+                const field_types = try self.arena.alloc(types.Field, fields.len);
+                const values = try self.arena.alloc(ConstValue, fields.len);
+                for (fields, field_types, values) |field, *field_type, *slot| {
+                    const item = try self.constExpr(field.value, depth + 1);
+                    if (item == .failed) return item;
+                    if (!item.value.typeOf().isScalar()) return unsupported_form;
+                    field_type.* = .{ .name = field.name, .ty = item.value.typeOf() };
+                    slot.* = item.value;
+                }
+                const ty = (try self.facts.table.record(self.arena, field_types)) orelse return outside;
+                const sorted = try self.arena.alloc(ConstValue, fields.len);
+                for (fields, values) |field, value| sorted[self.facts.table.view().field(ty, field.name).?] = value;
+                return .{ .value = .{ .record = .{ .ty = ty, .values = sorted } } };
             },
             .unary => |u| {
                 const operand = switch (try self.constExpr(u.operand, depth + 1)) {
@@ -3257,6 +3352,7 @@ const Checker = struct {
                         .uint => |v| v == rhs.uint,
                         .duration => |v| v == rhs.duration,
                         .regex => return outside,
+                        .record => return unsupported_form,
                         .uint_list => |v| std.mem.eql(u64, v.values, rhs.uint_list.values),
                         .boolean => |v| v == rhs.boolean,
                         .str => |v| std.mem.eql(u8, v, rhs.str),
@@ -3269,11 +3365,7 @@ const Checker = struct {
                 return if (try self.foldConstant(b.op, lhs, rhs)) |v| .{ .value = v } else invalid;
             },
             .fstring, .fpath, .if_expr, .block, .collect, .method, .@"try", .index, .spread => return outside,
-            .list, .record, .record_spread, .record_update, .map, .field, .is_type, .bytes, .variant => return .{ .failed = .{
-                .span = e.span,
-                .message = "this constant form is not supported by zxsh yet",
-                .code = "zxsh.unsupported",
-            } },
+            .list, .record_spread, .record_update, .map, .is_type, .bytes, .variant => return unsupported_form,
             .call => |call| {
                 // A call to a declared function is outside the constant
                 // subset. Other callees, such as constructors, may be inside
