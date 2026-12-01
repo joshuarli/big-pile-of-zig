@@ -17,10 +17,16 @@ RUN cd /src && tar xf openssh.tar.gz && cd openssh-10.2p1 && \
     install -m 644 /src/libressl-4.2.3/COPYING /out/usr/share/licenses/libressl/COPYING && \
     install -m 644 /usr/include/zlib.h /out/usr/share/licenses/zlib/zlib.h
 
-FROM alpine@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2
+FROM alpine@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2 AS runtime
 COPY --from=build /out/ /
 COPY licenses/musl-COPYRIGHT /usr/share/licenses/musl/COPYRIGHT
 COPY entry-openssh.sh /usr/local/bin/entry.sh
-RUN chmod 0755 /usr/local/bin/entry.sh && mkdir -p /etc/ssh
+RUN chmod 0755 /usr/local/bin/entry.sh && mkdir -p /etc/ssh && \
+    apk del apk-tools ssl_client libssl3 libcrypto3
+
+FROM scratch
+COPY --from=runtime / /
+ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+WORKDIR /
 EXPOSE 22
 ENTRYPOINT ["/usr/local/bin/entry.sh"]
