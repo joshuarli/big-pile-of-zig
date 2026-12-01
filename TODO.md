@@ -3,15 +3,6 @@ Next: 156
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
-### BPOZ-144 · P1 · Z2: block statements and record field shorthand
-
-- **Area:** XSH campaign Z2
-- **Where:** apps/zxsh/src/parser.zig:1484 and the statement parser; check.zig, lower.zig scopes; Rust src/syntax/parser
-- **Problem:** Statement blocks, record shorthand, generic defaults and aliases, imported private field types, spreads and declaration checks match ten of the eleven unchanged tests in tests/xsh/parametric-records.xsh. The remaining test requires a nested runtime schema check and a match on its Result.
-- **Recommendation:** Match Rust XSH's statement-position `{` disambiguation and block scoping (bindings end at `}`, shadowing, last-expression value if Rust gives one), and shorthand `{name}` record fields. Consumer: tests/xsh/parametric-records.xsh (fewest gaps, most tests, by the closing-set rule); it closes when every test in that file matches. Labels that other tickets own and that this change unmasks are recorded and left to their owners.
-- **Fix with:** reference-parity
-- **Effort:** M
-
 ### BPOZ-150 · P1 · Z2: test helper argument forms
 
 - **Area:** XSH campaign Z2

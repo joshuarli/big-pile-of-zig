@@ -4,6 +4,8 @@
 
 The zxsh campaign is working Z2 against XSH `3b22d0a44`.
 
+- All eleven unchanged `parametric-records.xsh` tests pass. A runtime schema
+  check reports nested field or list failures through its Result.
 - All eight unchanged `record-update.xsh` tests pass. If a replacement
   throws, deferred cleanup runs, the caller can match the typed error, and
   the original record and its aliases retain their values.

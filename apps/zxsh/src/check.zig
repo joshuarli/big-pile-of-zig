@@ -520,6 +520,7 @@ const Checker = struct {
     list_expected: ?Type = null,
     empty_map_expected: ?struct { id: u32, ty: Type } = null,
     literal_inference: ?*LiteralInference = null,
+    erased_record_literal_depth: u32 = 0,
     missing_collection_contracts: std.AutoHashMapUnmanaged(u32, void) = .empty,
     collection_method_without_contract: bool = false,
     producer_contracts_required: bool = false,
@@ -2911,11 +2912,12 @@ const Checker = struct {
                 const early: ?Type = if (l.ty != null and (l.value.kind == .list or l.value.kind == .map or l.value.kind == .variant or l.value.kind == .record or unparen(l.value).kind == .collect or unparen(l.value).kind == .recovery)) try self.resolveType(l.ty.?) else null;
                 self.list_expected = early;
                 if (l.value.kind == .variant) self.variant_expected = early;
-                var ty = if (l.value.kind == .record and early != null and (self.facts.table.view().isRecord(early.?) or (l.value.kind.record.len == 0 and self.facts.table.desc(early.?) == .map))) blk: {
+                var ty = if (l.value.kind == .record and early != null and (self.facts.table.view().isRecord(early.?) or early.? == .erased_record or (l.value.kind.record.len == 0 and self.facts.table.desc(early.?) == .map))) blk: {
                     self.list_expected = null;
                     try self.checkArgAs(l.value, early.?);
                     break :blk self.facts.types[l.value.id];
                 } else try self.checkExpr(l.value);
+                if (ty == .poison and early == .erased_record) return;
                 if (l.fields) |fields| {
                     if (self.facts.table.isOpen(ty)) return self.unsupported(l.value.span, "destructuring an inferred type");
                     try self.checkBindingFields(fields, ty, stmt.span);
@@ -4569,7 +4571,7 @@ const Checker = struct {
                 continue;
             }
             if (ty == .poison) poisoned = true;
-            if (ty == .null or ty == .unit) {
+            if (ty == .unit) {
                 try self.unsupported(f.value.span, "a record field of this type");
                 poisoned = true;
             }
@@ -4827,6 +4829,7 @@ const Checker = struct {
         const surrounding = self.literalContext(e);
         if (items.len == 0) {
             if (expected) |t| if (self.isList(t)) return t;
+            if (self.erased_record_literal_depth != 0) return (try self.listOf(.any)).?;
             if (surrounding) |scope| {
                 try scope.empty.append(self.arena, e);
                 return self.facts.table.list(self.arena, try self.solver.fresh(e.span));
@@ -5227,24 +5230,16 @@ const Checker = struct {
             self.facts.builtins[e.id] = .map_get;
             return self.facts.table.result(self.arena, map.value);
         }
-        if (receiver == .any and std.mem.eql(u8, m.name, "require") and m.args.len == 1 and m.args[0].kind == .name and m.named.len == 0) {
-            if (!propagated) return self.resultValue(e);
+        if ((receiver == .any or receiver == .erased_record) and std.mem.eql(u8, m.name, "require") and m.args.len == 1 and m.args[0].kind == .name and m.named.len == 0) {
             const type_expr: ast.TypeExpr = .{ .name = m.args[0].kind.name, .span = m.args[0].span, .args = &.{} };
             const wanted = try self.resolveType(&type_expr);
             if (wanted == .poison) return .poison;
-            if (self.facts.table.view().isRecord(wanted)) {
-                for (self.facts.table.desc(wanted).record) |field| {
-                    if (!field.ty.isScalar()) {
-                        try self.unsupported(m.args[0].span, "a record schema with a non-scalar field");
-                        return .poison;
-                    }
-                }
-            } else if (!wanted.isScalar()) {
+            if (!self.facts.table.view().isRecord(wanted) and !wanted.isScalar()) {
                 try self.unsupported(m.args[0].span, "a non-scalar schema argument");
                 return .poison;
             }
             self.facts.builtins[e.id] = .any_require;
-            return wanted;
+            return if (propagated) wanted else self.facts.table.result(self.arena, wanted);
         }
         if ((receiver == .str or receiver == .bytes) and !propagated and m.named.len == 0) {
             if (m.args.len == 0) {
@@ -6380,7 +6375,14 @@ const Checker = struct {
         }
         if (arg.kind == .list or arg.kind == .map or unparen(arg).kind == .collect or unparen(arg).kind == .recovery or (arg.kind == .if_expr and view.desc(want) == .map)) self.list_expected = want;
         if (arg.kind == .variant) self.variant_expected = want;
+        if (want == .erased_record) self.erased_record_literal_depth += 1;
+        defer if (want == .erased_record) { self.erased_record_literal_depth -= 1; };
         const actual = try self.checkExpr(arg);
+        if (want == .erased_record and self.facts.table.view().isRecord(actual) and self.facts.table.view().containsTypedError(actual)) {
+            try self.unsupported(arg.span, "erasing a typed error or Result");
+            self.facts.types[arg.id] = .poison;
+            return .poison;
+        }
         if (self.facts.table.isOpen(want) or self.facts.table.isOpen(actual)) {
             if (self.facts.table.view().isOptional(want) and self.facts.table.isOpen(actual)) {
                 try self.unsupported(arg.span, "an open argument to a nullable parameter");
