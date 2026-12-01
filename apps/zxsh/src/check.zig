@@ -133,6 +133,7 @@ pub const Builtin = enum {
     str_byte_len,
     str_count_lines,
     str_lines,
+    str_split,
     str_byte_at,
     str_starts_with,
     str_replace,
@@ -2313,7 +2314,9 @@ const Checker = struct {
             }
             if (last and ret != .unit and isValueIf(stmt)) {
                 const ty = try self.ifValue(stmt);
-                try self.mismatch(stmt.span, ret, ty);
+                const desc = self.facts.table.desc(ret);
+                const expected = if (desc == .result and (self.facts.table.isOpen(ty) or self.facts.table.assignable(ty, desc.result))) desc.result else ret;
+                if (self.facts.table.isOpen(ty)) try self.unifyTypes(expected, ty, stmt.span) else try self.mismatch(stmt.span, expected, ty);
                 continue;
             }
             if (last and ret != .unit and stmt.kind == .@"if" and !isValueIf(stmt)) {
@@ -4433,6 +4436,12 @@ const Checker = struct {
             return wanted;
         }
         if ((receiver == .str or receiver == .bytes) and !propagated and m.named.len == 0) {
+            if (receiver == .str and std.mem.eql(u8, m.name, "split") and (m.args.len == 1 or m.args.len == 2)) {
+                try self.mismatch(m.args[0].span, .str, try self.checkExpr(m.args[0]));
+                if (m.args.len == 2) try self.mismatch(m.args[1].span, .int, try self.checkExpr(m.args[1]));
+                self.facts.builtins[e.id] = .str_split;
+                return self.facts.table.list(self.arena, .str);
+            }
             if (m.args.len == 0) {
                 if ((receiver == .str and std.mem.eql(u8, m.name, "byte_len")) or (receiver == .bytes and std.mem.eql(u8, m.name, "len"))) {
                     self.facts.builtins[e.id] = .str_byte_len;
