@@ -9,7 +9,10 @@ mkdir -p "$work/sentinel" "$work/checkout" "$work/relocated" "$work/corrupt" \
     "$work/cache/checkout" "$work/cache/relocated"
 
 rg_exe=$(command -v rg)
-tools_bin=$(dirname "$rg_exe")
+python_exe=$(command -v python3)
+rg_bin=$(dirname "$rg_exe")
+python_bin=$(dirname "$python_exe")
+tools_bin="$python_bin:$rg_bin"
 pkg_config=$(command -v pkg-config || :)
 if [ -n "$pkg_config" ]; then
     pkg_config_bin=$(dirname "$pkg_config")
