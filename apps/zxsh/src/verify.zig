@@ -690,7 +690,8 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             const ty = s.typeOf(inst.b) orelse return "bad map get";
             if (s.table().desc(ty) != .map) return "bad map get";
             const map = s.table().desc(ty).map;
-            if (!s.is(inst.a, map.value) or !s.flows(inst.c, map.key) or inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad map get";
+            const result = s.table().desc(s.typeOf(inst.a) orelse return "bad map get");
+            if (result != .result or result.result != map.value or !s.flows(inst.c, map.key) or inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad map get";
         },
         .main_cast_str => if (f.kind != .entry or !s.is(inst.a, .str) or s.typeOf(inst.b) == null) return "bad main_cast_str",
         .main_list_str => if (f.kind != .entry or !s.list(inst.a) or s.item(inst.a) != .str or !s.list(inst.b)) return "bad main_list_str",

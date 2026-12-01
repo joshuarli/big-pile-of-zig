@@ -167,6 +167,7 @@ const Database = struct {
 const ResultFailureKind = enum {
     missing_field,
     validation,
+    map_missing,
     cleanup,
     sqlite_closed,
     sqlite_open,
@@ -182,6 +183,7 @@ const ResultFailureKind = enum {
         return switch (self) {
             .missing_field => "missing-field",
             .validation => "validation",
+            .map_missing => "map-missing",
             .cleanup => "cleanup",
             .sqlite_closed => "SqliteError.Closed",
             .sqlite_open => "SqliteError.Open",
@@ -1841,14 +1843,24 @@ const Machine = struct {
                     while (pos != 0) {
                         pos -= 2;
                         if (valuesEqual(items[pos], s[inst.c])) break;
-                    } else {
+                    }
+                    if (pos == 0 and (items.len == 0 or !valuesEqual(items[0], s[inst.c]))) {
                         var output: std.Io.Writer.Allocating = .init(self.arena);
                         try output.writer.print("map has no key {s}(", .{slotTypeName(s[inst.c])});
                         try writeDebug(&output.writer, s[inst.c]);
                         try output.writer.writeByte(')');
-                        return self.propagate("map-missing", output.written(), inst.span);
+                        const message = try self.ownStr(try self.heap.dupe(u8, output.written()));
+                        errdefer self.release(message);
+                        const failure = try self.heap.create(ResultFailure);
+                        failure.* = .{ .message = message.str.bytes, .kind = .map_missing, .origin = inst.span + 1, .refs = 1, .message_owner = message.str };
+                        self.store(&s[inst.a], .{ .result_fail = failure });
+                    } else {
+                        const value = share(items[pos + 1]);
+                        errdefer self.release(value);
+                        const result = try self.heap.create(ResultSuccess);
+                        result.* = .{ .refs = 1, .value = value };
+                        self.store(&s[inst.a], .{ .result_ok = result });
                     }
-                    self.store(&s[inst.a], share(items[pos + 1]));
                 },
                 .main_cast_str => {
                     if (s[inst.b] != .str) return self.fail(.{ .main_cast = .{ .span = inst.span, .found = slotTypeName(s[inst.b]), .list = false } });
