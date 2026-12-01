@@ -436,7 +436,12 @@ const Lowerer = struct {
                 break;
             }
             if (last and ret != .unit and self.facts.value_ifs.contains(s)) {
-                const slot = try self.ifValue(s);
+                var slot = try self.ifValue(s);
+                if (self.facts.table.desc(ret) == .result and self.slots.items[slot] != ret) {
+                    const result = try self.temp(ret);
+                    try self.emit(.{ .op = .result_ok, .a = result, .b = slot });
+                    slot = result;
+                }
                 try self.emit(.{ .op = .ret, .a = slot });
                 break;
             }

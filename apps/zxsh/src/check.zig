@@ -438,6 +438,7 @@ const Context = struct {
     ret: Type,
     inferred_ret: bool = false,
     inferred_pure: bool = false,
+    inferred_proc: bool = false,
     inferred_type: ?Type = null,
     inferred_poison: bool = false,
     inferred_conflict: bool = false,
@@ -747,7 +748,7 @@ const Checker = struct {
                     slot.* = try self.solver.fresh(param.span);
                 }
             }
-            if (info.decl.kind == .pure and (info.decl.ret == null or untyped)) info.signature = .pending;
+            if ((info.decl.kind == .pure and (info.decl.ret == null or untyped)) or (info.decl.kind == .proc and untyped)) info.signature = .pending;
             info.ret = if (info.decl.ret) |r| try self.resolveType(r) else if (containsFail(info.decl.body)) try self.facts.table.result(self.arena, .unit) else .unit;
         }
         if (!module.entry) {
@@ -2024,6 +2025,14 @@ const Checker = struct {
     // Functions --------------------------------------------------------------
 
     fn checkFunc(self: *Checker, func: *const ast.Func) error{OutOfMemory}!void {
+        if (func.kind == .proc) {
+            for (func.params) |param| if (param.ty == null and func.exported) {
+                return self.unsupported(param.span, "an exported inferred proc parameter");
+            };
+            if (func.ret == null and containsFail(func.body)) {
+                for (func.params) |param| if (param.ty == null) return self.unsupported(func.body.span, "an inferred proc failure return");
+            }
+        }
         const index = self.facts.func_index.get(func) orelse return;
         const info = &self.facts.funcs[index];
         if (info.body_checked) return;
@@ -2055,6 +2064,7 @@ const Checker = struct {
         self.hoisting = &.{};
         if (info.signature == .pending) info.signature = .active;
         self.ctx = .{ .kind = if (func.kind == .pure) .pure else .proc, .func = index, .ret = info.ret, .in_test = func.kind == .@"test", .inferred_ret = func.ret == null and func.kind != .@"test" and info.ret == .unit, .inferred_pure = func.ret == null and func.kind == .pure };
+        if (func.kind == .proc and func.ret == null and info.signature == .active) self.ctx.inferred_proc = true;
         // A body sees the globals declared before it, then its parameters.
         self.scopes = .empty;
         self.narrowings = .empty;
@@ -2144,7 +2154,10 @@ const Checker = struct {
             try self.err("check.local-inference", message, func.body.span, message);
         }
         if (info.signature == .active) {
-            if (func.ret == null) info.ret = self.ctx.inferred_type orelse if (self.ctx.inferred_poison) .poison else .unit;
+            if (func.ret == null) {
+                const inferred: Type = self.ctx.inferred_type orelse if (self.ctx.inferred_poison) .poison else .unit;
+                info.ret = if (self.ctx.inferred_proc and inferred != .poison and self.facts.table.desc(inferred) != .result) try self.facts.table.result(self.arena, inferred) else inferred;
+            }
             try self.generalize(info);
             info.signature = .inferred;
         }
@@ -2238,13 +2251,13 @@ const Checker = struct {
         try self.hoistConstants(body.stmts);
         for (body.stmts, 0..) |stmt, i| {
             const last = i + 1 == body.stmts.len;
-            if (last and self.ctx.inferred_ret and (stmt.kind == .expr or isValueIf(stmt) or (self.ctx.inferred_pure and mixedValueIf(stmt)))) {
+            if (last and self.ctx.inferred_ret and (stmt.kind == .expr or isValueIf(stmt) or ((self.ctx.inferred_pure or self.ctx.inferred_proc) and mixedValueIf(stmt)))) {
                 const ty = if (stmt.kind == .expr) try self.checkExpr(stmt.kind.expr) else try self.ifValue(stmt);
-                if (!self.ctx.inferred_pure and stmt.kind == .expr and self.facts.table.desc(ty) == .result and self.facts.table.desc(ty).result == .unit) {
+                if (!self.ctx.inferred_pure and !self.ctx.inferred_proc and stmt.kind == .expr and self.facts.table.desc(ty) == .result and self.facts.table.desc(ty).result == .unit) {
                     try self.statementValue(stmt.kind.expr, ty);
                     continue;
                 }
-                if (self.ctx.inferred_pure) {
+                if (self.ctx.inferred_pure or self.ctx.inferred_proc) {
                     try self.joinReturn(ty);
                 } else if (ty != .unit and ty != .poison) try self.unsupported(stmt.span, "an inferred return type");
                 continue;
@@ -2306,7 +2319,7 @@ const Checker = struct {
                 try self.mismatch(stmt.span, ret, .unit);
             }
         }
-        if (self.ctx.inferred_pure and body.stmts.len != 0) {
+        if ((self.ctx.inferred_pure or self.ctx.inferred_proc) and body.stmts.len != 0) {
             const tail = body.stmts[body.stmts.len - 1];
             if (tail.kind != .expr and !isValueIf(tail) and !mixedValueIf(tail) and !alwaysReturns(tail) and self.ctx.inferred_type != null) {
                 self.ctx.inferred_type = try self.joinReturnTypes(self.ctx.inferred_type.?, .unit, body.span);
@@ -2376,7 +2389,7 @@ const Checker = struct {
                     return;
                 }
                 const ty = try self.checkExpr(e);
-                if (self.ctx.inferred_pure and !self.ctx.return_reachable) return;
+                if ((self.ctx.inferred_pure or self.ctx.inferred_proc) and !self.ctx.return_reachable) return;
                 // `test.expect(...)?`'s record is discardable.
                 if (e.kind == .@"try" and self.facts.builtins[e.kind.@"try".id] == .test_script) return;
                 try self.statementValue(e, ty);
@@ -2596,7 +2609,7 @@ const Checker = struct {
                         try self.checkArgAs(v, self.ctx.ret);
                         break :blk self.facts.types[v.id];
                     } else try self.checkExpr(v);
-                    if (self.ctx.inferred_pure) return self.joinReturn(ty);
+                    if (self.ctx.inferred_pure or self.ctx.inferred_proc) return self.joinReturn(ty);
                     if (self.ctx.inferred_ret and ty != .unit and ty != .poison) return self.unsupported(stmt.span, "an inferred return type");
                     if (self.facts.table.desc(self.ctx.ret) == .result and self.facts.funcs[self.ctx.func.?].decl.ret == null and ty != .unit and ty != self.ctx.ret and ty != .poison) return self.unsupported(v.span, "an inferred non-Unit Result return type");
                     const candidate = if (self.facts.table.desc(self.ctx.ret) == .result and ty != self.ctx.ret) self.facts.table.desc(self.ctx.ret).result else self.ctx.ret;
@@ -2608,7 +2621,7 @@ const Checker = struct {
                         } else try self.unifyTypes(expected, actual, v.span);
                     } else if ((expected != .uint or actual != .int) and !self.facts.table.view().recordUintConvertible(actual, expected)) try self.mismatch(v.span, expected, actual);
                 } else {
-                    if (self.ctx.inferred_pure) return self.joinReturn(.unit);
+                    if (self.ctx.inferred_pure or self.ctx.inferred_proc) return self.joinReturn(.unit);
                     const expected = if (self.facts.table.desc(self.ctx.ret) == .result) self.facts.table.desc(self.ctx.ret).result else self.ctx.ret;
                     try self.mismatch(stmt.span, expected, .unit);
                 }
@@ -4840,7 +4853,7 @@ const Checker = struct {
     }
 
     fn blockValue(self: *Checker, block: *const ast.Block) error{OutOfMemory}!Type {
-        if (self.ctx.inferred_pure and diverges(block)) {
+        if ((self.ctx.inferred_pure or self.ctx.inferred_proc) and diverges(block)) {
             try self.checkBlock(block);
             return .poison;
         }
@@ -4877,7 +4890,7 @@ const Checker = struct {
             .block => |b| if (b.stmts.len != 0) b.stmts[b.stmts.len - 1].span else b.span,
             .@"if" => |nested| nested.span,
         };
-        const joined = if (self.ctx.inferred_pure) try self.joinReturnTypes(then, otherwise, stmt.span) else blk: {
+        const joined = if (self.ctx.inferred_pure or self.ctx.inferred_proc) try self.joinReturnTypes(then, otherwise, stmt.span) else blk: {
             try self.mismatch(else_span, then, otherwise);
             break :blk then;
         };

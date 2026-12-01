@@ -2221,15 +2221,24 @@ test "untyped entry parameters are named as unsupported" {
 }
 
 
-test "untyped proc parameters are named as unsupported" {
+test "exported inferred proc parameters are named as unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "proc save(value) {}\n", .run)) {
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "export proc save(value) {}\n", .run)) {
         .program => return error.TestUnexpectedResult,
         .rejected => |r| {
             try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
-            try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, "an untyped proc parameter") != null);
+            try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, "an exported inferred proc parameter") != null);
         },
+    }
+}
+
+test "computed-key comprehensions are refused" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "let value = {[1]: 2\n for item in [1]}\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code),
     }
 }
 

@@ -526,8 +526,8 @@ const Parser = struct {
             if (self.tok.tag == .colon) {
                 self.advance();
                 ty = try self.parseType();
-            } else if (!std.mem.eql(u8, word, "cli") and !std.mem.eql(u8, word, "pure")) {
-                return self.unsupported(pspan, if (std.mem.eql(u8, self.text(name_span), "main")) "an untyped entry parameter" else "an untyped proc parameter");
+            } else if (!std.mem.eql(u8, word, "cli") and !std.mem.eql(u8, word, "pure") and !std.mem.eql(u8, word, "proc")) {
+                return self.unsupported(pspan, "an untyped parameter");
             }
             var default: ?*ast.Expr = null;
             if (self.tok.tag == .eq) {
@@ -537,8 +537,9 @@ const Parser = struct {
                 default = try self.parseExpr();
             }
             if (ty == null and std.mem.eql(u8, self.text(name_span), "main") and (!std.mem.eql(u8, word, "cli") or default == null)) return self.unsupported(pspan, "an untyped entry parameter");
-            if (ty == null and rest and std.mem.eql(u8, word, "pure")) return self.unsupported(pspan, "an inferred rest parameter");
-            if (ty == null and !std.mem.eql(u8, word, "pure")) {
+            if (ty == null and rest and (std.mem.eql(u8, word, "pure") or std.mem.eql(u8, word, "proc"))) return self.unsupported(pspan, "an inferred rest parameter");
+            if (ty == null and std.mem.eql(u8, word, "proc") and default != null) return self.unsupported(pspan, "an inferred proc parameter with a default");
+            if (ty == null and std.mem.eql(u8, word, "cli")) {
                 const value = default orelse return self.unsupported(pspan, "a parameter without a type");
                 const name: []const u8 = switch (value.kind) {
                     .boolean => "Bool",
@@ -1714,8 +1715,11 @@ const Parser = struct {
                 _ = try self.expect(.colon, "`:`");
                 const value = try self.parseExpr();
                 try entries.append(self.arena, .{ .key = key, .value = value, .span = entry_start.join(value.span) });
+                self.skipNewlines();
+                if (self.isIdent("for")) return self.unsupported(self.tok.span, "comprehensions");
                 if (self.tok.tag != .comma) break;
                 self.advance();
+                self.skipNewlines();
             }
             self.bracket_depth = saved_depth;
             const close = (try self.expect(.rbrace, "`}`")).span;
