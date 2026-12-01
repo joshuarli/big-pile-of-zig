@@ -5776,26 +5776,31 @@ const Checker = struct {
     /// declaration order, named ones fill fields by name, and defaults fill
     /// the rest (SPEC 4.7).
     fn constructorType(self: *Checker, e: *const ast.Expr, index: u32, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
-        if (self.type_decls.items[index].stmt.kind.type_decl.parameters.len != 0) {
-            for (args) |arg| _ = try self.checkExpr(arg);
-            for (named) |arg| _ = try self.checkExpr(arg.value);
-            try self.unsupported(e.span, "an inferred generic record constructor");
-            return .poison;
-        }
+        const declaration = self.type_decls.items[index].stmt.kind.type_decl;
+        const diagnostic_start = self.diags.items.items.len;
+        const variables = try self.arena.alloc(Type, declaration.parameters.len);
+        for (variables) |*variable| variable.* = try self.solver.fresh(e.span);
         for (args) |arg| if (arg.kind == .spread) {
             _ = try self.checkExpr(arg.kind.spread);
             try self.unsupported(arg.span, "argument spreads");
             return .poison;
         };
-        const ty = try self.resolveDecl(index, e.span);
-        const schema = self.type_decls.items[index].schema orelse {
+        const ty = if (variables.len == 0) try self.resolveDecl(index, e.span) else try self.specializeDecl(index, variables, e.span);
+        const schema = (if (variables.len == 0) self.type_decls.items[index].schema else self.specialized_schema) orelse {
             for (args) |arg| _ = try self.checkExpr(arg);
             for (named) |arg| _ = try self.checkExpr(arg.value);
             try self.unsupported(e.span, "calling a type alias");
             return .poison;
         };
         if (ty == .poison) return .poison;
-        for (args) |arg| if (arg.kind == .named_spread) return self.constructorWithNamedSpreads(e, ty, schema, args, named);
+        for (args) |arg| if (arg.kind == .named_spread) {
+            if (variables.len != 0) {
+                _ = try self.checkExpr(arg.kind.named_spread);
+                try self.unsupported(arg.span, "a named spread in an inferred generic record constructor");
+                return .poison;
+            }
+            return self.constructorWithNamedSpreads(e, ty, schema, args, named);
+        };
         if (args.len > schema.len) {
             for (args) |arg| _ = try self.checkExpr(arg);
             try self.unsupported(e.span, "more positional arguments than fields");
@@ -5805,7 +5810,8 @@ const Checker = struct {
         const view = self.facts.table.view();
         outer: for (schema[0..args.len], 0..) |a, i| {
             for (schema[i + 1 .. args.len]) |b| {
-                if (!shareable(view, a.ty, b.ty)) continue;
+                const variable_overlap = variables.len != 0 and (view.desc(view.present(a.ty)) == .variable or view.desc(view.present(b.ty)) == .variable);
+                if (!variable_overlap and !shareable(view, a.ty, b.ty)) continue;
                 try self.diags.add(.{
                     .code = "check.record-constructor",
                     .message = try self.diags.fmt("fields `{s}` and `{s}` can hold the same value, so they must be passed by name", .{ a.name, b.name }),
@@ -5820,7 +5826,7 @@ const Checker = struct {
         @memset(filled, null);
         for (args, 0..) |arg, i| {
             filled[i] = .{ .positional = @intCast(i) };
-            try self.checkUintArgAs(arg, schema[i].ty);
+            if (variables.len == 0) try self.checkUintArgAs(arg, schema[i].ty) else try self.checkInferredConstructorArg(arg, schema[i].ty, arg.span);
         }
         for (named, 0..) |arg, k| {
             const field = for (schema, 0..) |f, fi| {
@@ -5837,7 +5843,7 @@ const Checker = struct {
             }
             filled[field] = .{ .named = @intCast(k) };
             const diagnostics_start = self.diags.items.items.len;
-            try self.checkUintArgAs(arg.value, schema[field].ty);
+            if (variables.len == 0) try self.checkUintArgAs(arg.value, schema[field].ty) else try self.checkInferredConstructorArg(arg.value, schema[field].ty, arg.span);
             for (self.diags.items.items[diagnostics_start..]) |*diagnostic| {
                 if (std.mem.eql(u8, diagnostic.code, "check.type-mismatch") and diagnostic.span.start == arg.value.span.start and diagnostic.span.end == arg.value.span.end) diagnostic.span = arg.span;
             }
@@ -5852,16 +5858,65 @@ const Checker = struct {
             try self.err("check.record-constructor", message, e.span, message);
         }
         // The plan in the record type's sorted field order.
-        const record = view.desc(ty).record;
+        for (variables, declaration.parameters) |variable, parameter| {
+            const resolved = try self.solver.substitute(variable, &.{}, &.{});
+            if (self.facts.table.isOpen(resolved) or resolved == .poison or resolved == .null) {
+                if (self.diags.items.items.len != diagnostic_start) return .poison;
+                const message = try self.diags.fmt("constructor `{s}` cannot infer parameter `{s}`; supply a concrete schema annotation or a non-null, non-empty field value", .{ declaration.name, parameter });
+                try self.err("check.constructor-inference", message, e.span, message);
+                return .poison;
+            }
+        }
+        if (variables.len != 0) {
+            for (schema, filled) |field, maybe| {
+                const source = maybe orelse continue;
+                const arg = switch (source) {
+                    .positional => |at| args[at],
+                    .named => |at| named[at].value,
+                    else => continue,
+                };
+                const expected = try self.solver.substitute(field.ty, &.{}, &.{});
+                if (arg.kind == .null and !self.facts.table.view().isOptional(expected)) {
+                    try self.unsupported(arg.span, "null in an inferred generic constructor field");
+                    return .poison;
+                }
+                self.facts.types[arg.id] = try self.solver.substitute(self.facts.types[arg.id], &.{}, &.{});
+            }
+        }
+        const concrete = try self.solver.substitute(ty, &.{}, &.{});
+        const record = self.facts.table.view().desc(concrete).record;
         const plan = try self.arena.alloc(ArgSource, record.len);
         for (record, plan) |sorted, *source| {
             for (schema, filled) |f, maybe| {
-                if (std.mem.eql(u8, f.name, sorted.name)) source.* = maybe orelse .{ .default = undefined };
+                if (std.mem.eql(u8, f.name, sorted.name)) {
+                    source.* = maybe orelse .{ .default = undefined };
+                    if (source.* == .empty_collection) source.* = .{ .empty_collection = try self.solver.substitute(source.empty_collection, &.{}, &.{}) };
+                }
             }
         }
         self.facts.builtins[e.id] = .construct;
         try self.facts.constructs.put(self.arena, e.id, plan);
-        return ty;
+        return concrete;
+    }
+
+    fn checkInferredConstructorArg(self: *Checker, arg: *const ast.Expr, want: Type, span: Span) error{OutOfMemory}!void {
+        if (!self.facts.table.isOpen(want)) return self.checkUintArgAs(arg, want);
+        const optional = self.facts.table.view().isOptional(want);
+        const target = if (optional and arg.kind != .null) self.facts.table.view().present(want) else want;
+        if (self.facts.table.desc(target) == .map) {
+            if (arg.kind == .record and arg.kind.record.len == 0) {
+                self.facts.types[arg.id] = target;
+                return;
+            }
+            if (arg.kind == .map) {
+                try self.unsupported(arg.span, "inferring a generic constructor from map entries");
+                return;
+            }
+        }
+        if (arg.kind == .list or arg.kind == .map or unparen(arg).kind == .collect) self.list_expected = target;
+        const actual = try self.checkExpr(arg);
+        if (actual == .null or actual == .poison) return;
+        try self.unifyTypes(if (optional and self.facts.table.view().isOptional(actual)) want else target, actual, span);
     }
 
     fn constructorWithNamedSpreads(self: *Checker, e: *const ast.Expr, ty: Type, schema: []const SchemaField, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
