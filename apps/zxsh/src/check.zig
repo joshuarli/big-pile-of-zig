@@ -453,6 +453,8 @@ const Context = struct {
     inferred_poison: bool = false,
     inferred_conflict: bool = false,
     in_default: bool = false,
+    in_pipeline: bool = false,
+    statement_expr: ?u32 = null,
     in_defer: bool = false,
     in_recovery: bool = false,
     return_reachable: bool = true,
@@ -2453,7 +2455,10 @@ const Checker = struct {
                     self.facts.types[e.id] = .unit;
                     return;
                 }
+                const saved_statement = self.ctx.statement_expr;
+                self.ctx.statement_expr = unparen(e).id;
                 const ty = try self.checkExpr(e);
+                self.ctx.statement_expr = saved_statement;
                 if (self.ctx.inferred_pure and !self.ctx.return_reachable) return;
                 // `test.expect(...)?`'s record is discardable.
                 if (e.kind == .@"try" and self.facts.builtins[e.kind.@"try".id] == .test_script) return;
@@ -2679,6 +2684,9 @@ const Checker = struct {
                 self.ctx.loops += 1;
                 defer self.ctx.loops -= 1;
                 self.invalidateForLoop(f.body);
+                const outer_pipeline = self.ctx.in_pipeline;
+                self.ctx.in_pipeline = outer_pipeline or f.pipeline;
+                defer self.ctx.in_pipeline = outer_pipeline;
                 try self.checkBlock(f.body);
                 if (empty_pipeline) {
                     var resolved = try self.solver.substitute(item, &.{}, &.{});
@@ -2828,7 +2836,11 @@ const Checker = struct {
         {
             try self.pushScope();
             defer self.popScope();
-            for (match.fields) |field| {
+            for (match.fields, 0..) |field, field_index| {
+                for (match.fields[0..field_index]) |previous| if (std.mem.eql(u8, previous.name, field.name)) {
+                    try self.err("check.pattern-field", "duplicate pattern field", field.span, "duplicate pattern field");
+                    return;
+                };
                 const position = for (family.fields, 0..) |entry, i| {
                     if (std.mem.eql(u8, entry.name, field.name)) break i;
                 } else return self.unsupported(field.span, "this error field pattern");
@@ -3699,6 +3711,13 @@ const Checker = struct {
                 defer self.ctx.in_recovery = false;
                 const value = try self.blockValue(body);
                 if (value == .poison) return .poison;
+                if (value == .bool and expected != null and self.facts.table.desc(expected.?) == .result and self.facts.table.desc(expected.?).result == .unit) {
+                    const tail = body.stmts[body.stmts.len - 1];
+                    if (tail.kind == .expr) {
+                        try self.statementValue(tail.kind.expr, value);
+                        return .poison;
+                    }
+                }
                 if (self.facts.table.desc(value) == .result or self.facts.table.desc(value) == .typed_result) {
                     try self.unsupported(e.span, "a Result value in a try block");
                     return .poison;
@@ -5812,7 +5831,7 @@ const Checker = struct {
         }
         if (info.decl.kind == .proc) {
             self.invalidateMutableGlobals();
-            try self.requireEffect(.@"error", e.span, "statement failure propagation requires the `error` effect");
+            if (self.ctx.in_pipeline and self.ctx.statement_expr == e.id) try self.requireEffect(.@"error", e.span, "statement failure propagation requires the `error` effect");
         }
         if (self.ctx.kind == .proc and info.decl.kind == .proc) {
             try self.facts.funcs[self.ctx.func.?].sites.append(self.arena, .{ .call = .{ .callee = index, .span = e.span } });
