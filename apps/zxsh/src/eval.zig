@@ -168,6 +168,7 @@ const ResultFailureKind = enum {
     missing_field,
     validation,
     cleanup,
+    assertion_failed,
     sqlite_closed,
     sqlite_open,
     sqlite_invalid_argument,
@@ -183,6 +184,7 @@ const ResultFailureKind = enum {
             .missing_field => "missing-field",
             .validation => "validation",
             .cleanup => "cleanup",
+            .assertion_failed => "AssertionError.Failed",
             .sqlite_closed => "SqliteError.Closed",
             .sqlite_open => "SqliteError.Open",
             .sqlite_invalid_argument => "SqliteError.InvalidArgument",
@@ -648,7 +650,7 @@ const Machine = struct {
     fn failureIdentity(self: *Machine) Error![]const u8 {
         if (self.failure_identity) |identity| return identity;
         return switch (self.failure.?) {
-            .assertion => |assertion| std.fmt.allocPrint(self.arena, "assertion:{d}:{s}", .{ assertion.span, try self.assertionBody(assertion.info) }),
+            .assertion => |assertion| std.fmt.allocPrint(self.arena, "assertion:{d}:{s}", .{ assertion.span, try self.assertionBody(self.arena, assertion.info) }),
             .result_failure => |failure| std.fmt.allocPrint(self.arena, "{s}:{s}", .{ failure.kind.name(), failure.message }),
             .propagated => |failure| std.fmt.allocPrint(self.arena, "{s}:{s}", .{ failure.kind, failure.message }),
             else => |failure| std.fmt.allocPrint(self.arena, "{s}:{any}", .{ @tagName(self.failure.?), failure }),
@@ -675,7 +677,7 @@ const Machine = struct {
                 const message, const kind = arithmeticDescription(failure.kind);
                 break :blk self.cleanupDiagnostic(kind, message, failure.span);
             },
-            .assertion => |assertion| self.cleanupDiagnostic("AssertionError.Failed", std.mem.trimEnd(u8, try self.assertionBody(assertion.info), "\n"), assertion.span),
+            .assertion => |assertion| self.cleanupDiagnostic("AssertionError.Failed", std.mem.trimEnd(u8, try self.assertionBody(self.arena, assertion.info), "\n"), assertion.span),
             .command => |failure| blk: {
                 const name = failure.argv[0];
                 var message: std.Io.Writer.Allocating = .init(self.arena);
@@ -1714,6 +1716,16 @@ const Machine = struct {
                 },
                 .run => try self.runCommand(s, inst),
                 .assert => return self.fail(.{ .assertion = .{ .info = inst.b, .span = inst.span } }),
+                .assert_capture => {
+                    var temporary: std.heap.ArenaAllocator = .init(self.heap);
+                    defer temporary.deinit();
+                    const body = std.mem.trimEnd(u8, self.assertionBody(temporary.allocator(), inst.b) catch return error.OutOfMemory, "\n");
+                    const message = try self.ownStr(try self.heap.dupe(u8, body));
+                    errdefer self.release(message);
+                    const failure = try self.heap.create(ResultFailure);
+                    failure.* = .{ .message = message.str.bytes, .kind = .assertion_failed, .refs = 1, .message_owner = message.str };
+                    self.store(&s[inst.a], .{ .result_fail = failure });
+                },
                 .list_join => {
                     const items = s[inst.b].list.items.items;
                     const parts = try self.heap.alloc([]const u8, items.len);
@@ -2158,8 +2170,8 @@ const Machine = struct {
     }
 
     /// The value as an assertion report shows it: strings quoted.
-    fn debug(self: *Machine, frame: Frame, slot: u32) Error![]const u8 {
-        var out: std.Io.Writer.Allocating = .init(self.arena);
+    fn debug(self: *Machine, arena: std.mem.Allocator, frame: Frame, slot: u32) Error![]const u8 {
+        var out: std.Io.Writer.Allocating = .init(arena);
         try writeDebug(&out.writer, self.slotsOf(frame)[slot]);
         return out.written();
     }
@@ -2342,7 +2354,7 @@ const Machine = struct {
                 span = a.span;
             },
             .assertion => |a| {
-                const body = try self.assertionBody(a.info);
+                const body = try self.assertionBody(self.arena, a.info);
                 if (crossed) {
                     try w.print("err[runtime.error]: {s}", .{body});
                     try diag.excerpt(w, source, self.p.spans[a.span], "");
@@ -2441,11 +2453,11 @@ const Machine = struct {
 
     /// An assertion failure after its `AssertionError.Failed: ` prefix: the
     /// condition, then the compared values and their diff.
-    fn assertionBody(self: *Machine, index: u32) Error![]const u8 {
+    fn assertionBody(self: *Machine, arena: std.mem.Allocator, index: u32) Error![]const u8 {
         const info = self.p.assertions[index];
         const frame = self.frames.items[self.frames.items.len - 1];
         const text = self.p.strings[info.text];
-        var body: std.Io.Writer.Allocating = .init(self.arena);
+        var body: std.Io.Writer.Allocating = .init(arena);
         const w = &body.writer;
         try w.print("assertion failed: {s}", .{text[0..scalarPrefix(text, 512)]});
         if (info.message != ir.none) {
@@ -2455,13 +2467,13 @@ const Machine = struct {
         }
         try w.writeByte('\n');
         if (info.detail) |detail| {
-            try w.print("{s}comparison failed: {s} {s} {s}", .{ if (detail.ordering) "ordering " else "", try self.debug(frame, detail.left), self.p.strings[detail.operator], try self.debug(frame, detail.right) });
+            try w.print("{s}comparison failed: {s} {s} {s}", .{ if (detail.ordering) "ordering " else "", try self.debug(arena, frame, detail.left), self.p.strings[detail.operator], try self.debug(arena, frame, detail.right) });
             if (info.skipped) try w.writeAll(" (right operand skipped)");
-            if (info.second) |second| try w.print("; {s}comparison failed: {s} {s} {s}", .{ if (second.ordering) "ordering " else "", try self.debug(frame, second.left), self.p.strings[second.operator], try self.debug(frame, second.right) });
+            if (info.second) |second| try w.print("; {s}comparison failed: {s} {s} {s}", .{ if (second.ordering) "ordering " else "", try self.debug(arena, frame, second.left), self.p.strings[second.operator], try self.debug(arena, frame, second.right) });
             try w.writeByte('\n');
         }
         if (info.left != ir.none) {
-            try w.print("left: {s}\nright: {s}\n", .{ try self.debug(frame, info.left), try self.debug(frame, info.right) });
+            try w.print("left: {s}\nright: {s}\n", .{ try self.debug(arena, frame, info.left), try self.debug(arena, frame, info.right) });
             if (self.slotsOf(frame)[info.left] == .str and self.slotsOf(frame)[info.right] == .str) {
                 const left = self.slotsOf(frame)[info.left].str.bytes;
                 const right = self.slotsOf(frame)[info.right].str.bytes;
@@ -2469,7 +2481,7 @@ const Machine = struct {
                     (std.mem.indexOfScalar(u8, left, '\n') != null or std.mem.indexOfScalar(u8, right, '\n') != null))
                 {
                     try w.writeAll("diff:\n");
-                    try textdiff.write(self.arena, w, left, right);
+                    try textdiff.write(arena, w, left, right);
                     try w.writeByte('\n');
                 }
             }

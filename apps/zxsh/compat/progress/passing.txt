@@ -22,6 +22,7 @@ tests/xsh/default-parameters.xsh::test_default_parameters_inference_needs_own_de
 tests/xsh/default-parameters.xsh::test_default_parameters_keep_already_checked_call_defaults
 tests/xsh/default-parameters.xsh::test_default_parameters_preserve_nullable_result_and_record_payload_types
 tests/xsh/default-parameters.xsh::test_default_parameters_resolve_imported_constants
+tests/xsh/defer-blocks.xsh::test_defer_block_restores_mutable_capture_types
 tests/xsh/defer-blocks.xsh::test_defer_blocks_unwind_return_and_keep_return_value
 tests/xsh/enum-declarations.xsh::test_enum_legacy_declaration_is_migration_error
 tests/xsh/frame-apply-oracles.xsh::test_frame_apply_byte_at_default_fold_routes
@@ -49,6 +50,7 @@ tests/xsh/full-inference-hidden-resources.xsh::test_full_inference_scalar_extra_
 tests/xsh/full-inference-metamorphic.xsh::test_full_inference_helper_extraction_preserves_immutable_capture_and_cleanup_order
 tests/xsh/full-inference-metamorphic.xsh::test_full_inference_named_argument_permutations_preserve_values_and_trace_effects
 tests/xsh/full-inference-order.xsh::test_required_inputs_reject_nullable_callers_after_optional_destinations
+tests/xsh/full-inference-producers.xsh::test_full_inference_stream_rejects_incompatible_yield_types
 tests/xsh/full-inference-relational-constraints.xsh::test_full_inference_line_loop_items_remain_valid_generic_arguments
 tests/xsh/full-inference-relational-constraints.xsh::test_full_inference_nullable_target_keeps_any_validation_boundary
 tests/xsh/full-inference-row-flow.xsh::test_full_inference_optional_join_instantiates_int_and_str_independently
@@ -114,6 +116,7 @@ tests/xsh/proof-provenance.xsh::test_record_projection_join_keeps_only_common_su
 tests/xsh/proof-provenance.xsh::test_record_projection_join_preserves_the_common_type_test
 tests/xsh/proof-provenance.xsh::test_record_projection_proof_through_boolean_alias
 tests/xsh/proof-provenance.xsh::test_record_projection_proofs_keep_disjoint_updates_and_snapshots
+tests/xsh/proof-provenance.xsh::test_record_projection_proofs_reject_mutation_shadowing_and_recovery
 tests/xsh/proof-provenance.xsh::test_record_projection_proved_fallback_skips_runtime_calls
 tests/xsh/proof-provenance.xsh::test_record_projection_type_and_presence_aliases
 tests/xsh/proof-provenance.xsh::test_top_level_boolean_alias_carries_field_nonnull_proof_across_statements
@@ -177,6 +180,7 @@ tests/xsh/statement-value-contracts.xsh::discard_keeps_control_transfer
 tests/xsh/statement-value-contracts.xsh::explicit_propagation_failure
 tests/xsh/statement-value-contracts.xsh::final_top_level_int_is_the_exit_status
 tests/xsh/statement-value-contracts.xsh::omitted_private_pure_payloads
+tests/xsh/statement-value-contracts.xsh::unit_consuming_bool_statements_are_rejected
 tests/xsh/test-declarations.xsh::context_parameter_has_test_context_type
 tests/xsh/test-declarations.xsh::declaration_names_reject_duplicates_and_callable_collisions
 tests/xsh/test-declarations.xsh::discard_context_is_allowed
