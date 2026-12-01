@@ -488,6 +488,10 @@ fn ViewFor(comptime Descriptor: type) type {
 
     /// XSH's spelling of a type, as diagnostics show it.
     pub fn format(self: Self, w: *std.Io.Writer, t: Type) std.Io.Writer.Error!void {
+        return self.formatWithFamilyNames(w, t, null);
+    }
+
+    pub fn formatWithFamilyNames(self: Self, w: *std.Io.Writer, t: Type, names: ?struct { current: u32, modules: []const []const u8 }) std.Io.Writer.Error!void {
         const Part = union(enum) { ty: Type, text: []const u8, byte: u8 };
         var nodes: usize = 1;
         for ([_][]const Descriptor{ self.descs, self.open_descs }) |descs| {
@@ -528,7 +532,13 @@ fn ViewFor(comptime Descriptor: type) type {
                         .scalar => unreachable,
                         .variable => try w.writeAll("<type needs an annotation>"),
                         .enumeration => |e| try w.writeAll(e.name),
-                        .error_family => |e| try w.writeAll(e.name),
+                        .error_family => |e| {
+                            if (names) |context| if (e.module != context.current) {
+                                try w.writeAll(context.modules[e.module]);
+                                try w.writeByte('.');
+                            };
+                            try w.writeAll(e.name);
+                        },
                         .typed_result => |r| {
                             try w.writeAll("Result[");
                             pending.append(allocator, .{ .byte = ']' }) catch return error.WriteFailed;
