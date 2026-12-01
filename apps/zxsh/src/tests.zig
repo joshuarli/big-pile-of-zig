@@ -1497,6 +1497,100 @@ test "dynamic child and its returned values survive allocation failures" {
     try testing.checkAllAllocationFailures(testing.allocator, runDynamicModuleUnderAllocator, .{ p, path });
 }
 
+fn runDynamicVersions(p: zxsh.Prepared, path: []const u8, limit: []const u8) !zxsh.eval.Stats {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var env: std.process.Environ.Map = .init(arena);
+    try env.put("DYNAMIC_LIMIT", limit);
+    var out: std.Io.Writer.Allocating = .init(arena);
+    var err: std.Io.Writer.Allocating = .init(arena);
+    var stats: zxsh.eval.Stats = .{};
+    const status = try zxsh.eval.run(arena, .{
+        .gpa = testing.allocator,
+        .io = testing.io,
+        .out = &out.writer,
+        .err = &err.writer,
+        .executable = "zxsh",
+        .args = &.{path},
+        .env = &env,
+        .source = p.program.source,
+        .compile_module = zxsh.prepareModule,
+        .stats = &stats,
+    }, p.program.ir);
+    if (status != 0) std.debug.print("dynamic versions failed: {s}\n", .{err.written()});
+    try testing.expectEqual(@as(u8, 0), status);
+    try testing.expectEqual(@as(u64, 0), stats.live_bytes);
+    return stats;
+}
+
+test "replaced module versions are released when their handles are dropped" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "child.xsh", .data = "" });
+    const path = try tmp.dir.realPathFileAlloc(testing.io, "child.xsh", arena);
+    const p = try zxsh.prepare(arena, "test.xsh",
+        \\type Labeler = module { export pure label(value: Str) -> Str }
+        \\let file_path = Path(args[0])
+        \\let limit = env.int("DYNAMIC_LIMIT", 4)?
+        \\var index = 0
+        \\while index < limit {
+        \\  file_path.write("##! A module.\n## A label.\nexport pure label(value: Str) -> Str { \"" + f"{index}" + "\" }\n")
+        \\  let child = module.load(file_path)?.require(Labeler)?
+        \\  assert child.label("ignored") == f"{index}"
+        \\  index += 1
+        \\}
+        \\
+    , .run);
+    try testing.expect(p == .program);
+    const small = try runDynamicVersions(p, path, "4");
+    const large = try runDynamicVersions(p, path, "40");
+    try testing.expect(large.peak_live_bytes <= small.peak_live_bytes * 3);
+}
+
+test "a rejected dynamic child is explicitly refused" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "child.xsh", .data = "##! A module.\n## Label.\nexport pure label(value: Str) -> Str { missing(value) }\n" });
+    const path = try tmp.dir.realPathFileAlloc(testing.io, "child.xsh", arena);
+    const p = try zxsh.prepare(arena, "test.xsh",
+        \\type Labeler = module { export pure label(value: Str) -> Str }
+        \\let child = module.load(Path(args[0]))?.require(Labeler)?
+        \\print ${child.label("x")}
+        \\
+    , .run);
+    try testing.expect(p == .program);
+    var env: std.process.Environ.Map = .init(arena);
+    for ([_][]const u8{
+        "##! A module.\n## Label.\nexport pure label(value: Str) -> Str { missing(value) }\n",
+        "##! A module.\nproc init() [io] -> Str { print \"side\"; \"x\" }\nlet value = init()\n## Label.\nexport pure label(value: Str) -> Str { value }\n",
+    }) |text| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "child.xsh", .data = text });
+        var out: std.Io.Writer.Allocating = .init(arena);
+        var err: std.Io.Writer.Allocating = .init(arena);
+        const status = try zxsh.eval.run(arena, .{
+            .gpa = testing.allocator,
+            .io = testing.io,
+            .out = &out.writer,
+            .err = &err.writer,
+            .executable = "zxsh",
+            .args = &.{path},
+            .env = &env,
+            .source = p.program.source,
+            .compile_module = zxsh.prepareModule,
+        }, p.program.ir);
+        try testing.expectEqual(@as(u8, 2), status);
+        try testing.expectEqualStrings("", out.written());
+        try testing.expect(std.mem.indexOf(u8, err.written(), "err[zxsh.unsupported]") != null);
+    }
+}
+
 test "typed error payload ownership survives allocation failures" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

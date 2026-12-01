@@ -49,8 +49,8 @@ pub fn prepareScript(arena: std.mem.Allocator, io: std.Io, env: *const std.proce
     return prepareLoaded(arena, try loader.load(arena, io, cwd, path, text, env.get("XSH_MODULE_PATH")), purpose);
 }
 
-pub fn prepareModule(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, path: []const u8, text: []const u8) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!eval.ModulePreparation {
-    return switch (try prepareScript(arena, io, env, path, text, .module)) {
+pub fn prepareModule(arena: std.mem.Allocator, loaded: loader.Loaded) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!eval.ModulePreparation {
+    return switch (try prepareLoaded(arena, loaded, .module)) {
         .program => |program| .{ .program = .{ .source = program.source, .ir = program.ir } },
         .rejected => |rejected| .{ .rejected = .{ .source = rejected.source, .diagnostics = rejected.diagnostics } },
     };
@@ -85,7 +85,7 @@ pub fn prepareLoaded(arena: std.mem.Allocator, loaded: loader.Loaded, purpose: P
         if (diags.has()) return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered() } };
     }
     if (purpose == .module) {
-        for (modules[0].program.stmts) |stmt| {
+        for (modules) |module| for (module.program.stmts) |stmt| {
             const allowed = switch (stmt.kind) {
                 .let => |binding| !binding.mutable,
                 .func => |function| !function.cli,
@@ -95,7 +95,17 @@ pub fn prepareLoaded(arena: std.mem.Allocator, loaded: loader.Loaded, purpose: P
             if (allowed) continue;
             const message = "invalid dynamic module top-level statement";
             try diags.add(.{ .code = "check.module-top-level", .message = message, .span = stmt.span, .label = message });
-        }
+        };
+        if (diags.has()) return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered() } };
+        for (modules) |module| for (module.program.stmts) |stmt| {
+            if (stmt.kind != .let) continue;
+            const value = stmt.kind.let.value;
+            const literal = switch (value.kind) {
+                .int, .uint, .float, .duration, .regex, .string, .path, .bytes, .boolean, .null => true,
+                else => false,
+            };
+            if (!literal) try diags.add(.{ .code = "zxsh.unsupported", .message = "this dynamic module initializer is not supported by zxsh yet", .span = value.span, .label = "unsupported" });
+        };
         if (diags.has()) return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered() } };
     }
     var facts = try check.check(arena, source, modules, loaded.order, next_id, &diags);
