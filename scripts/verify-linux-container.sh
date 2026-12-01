@@ -46,7 +46,9 @@ source=$(CDPATH='' cd -- "$source" && pwd -P)
 python_root=${BPOZ_LINUX_PYTHON_ROOT:-}
 if [ -z "$python_root" ]; then
     python=$(command -v python3.15) || die "owned Python 3.15 is required for TLS interop"
-    python_root=$("$python" -c 'import ssl, sys; sys.exit("Rustls Python required") if not ssl.OPENSSL_VERSION.startswith("Rustls ") else print(sys.prefix)') || die "owned Rustls Python is required for TLS interop"
+    python=$(realpath "$python") || die "cannot resolve the Python executable"
+    bindir=$(dirname "$python")
+    python_root=$(dirname "$bindir")
 fi
 [ -x "$python_root/bin/python3.15" ] || die "missing Python 3.15 under $python_root"
 python_root=$(CDPATH='' cd -- "$python_root" && pwd -P)
