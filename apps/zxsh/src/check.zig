@@ -477,6 +477,7 @@ const Checker = struct {
     module_top: [][]const Binding = &.{},
     /// Each module's declared types by name, indexing `type_decls`.
     module_types: []std.StringHashMapUnmanaged(u32) = &.{},
+    module_names: []const []const u8 = &.{},
     type_decls: std.ArrayList(TypeDecl) = .empty,
     /// Set when resolving a declaration ran into one being resolved.
     cycle_seen: bool = false,
@@ -516,6 +517,9 @@ const Checker = struct {
     }
 
     fn run(self: *Checker, modules: []const Module, order: []const u32) error{OutOfMemory}!void {
+        const names = try self.arena.alloc([]const u8, modules.len);
+        for (modules, names) |module, *name| name.* = std.fs.path.stem(module.file.absolute);
+        self.module_names = names;
         self.module_funcs = try self.arena.alloc(std.StringHashMapUnmanaged(u32), modules.len);
         @memset(self.module_funcs, .empty);
         self.module_top = try self.arena.alloc([]const Binding, modules.len);
@@ -1951,6 +1955,15 @@ const Checker = struct {
     fn typeName(self: *Checker, t: Type) error{OutOfMemory}![]const u8 {
         const view = self.facts.table.view();
         if (view.isRecord(t)) return "Record";
+        if (view.desc(t) == .error_family) {
+            const family = view.desc(t).error_family;
+            if (family.module != self.module) return self.diags.fmt("{s}.{s}", .{ self.module_names[family.module], family.name });
+        }
+        if (view.desc(t) == .typed_result) {
+            const result = view.desc(t).typed_result;
+            const item = try self.facts.table.name(self.diags.arena, result.item);
+            return self.diags.fmt("Result[{s}, {s}]", .{ item, try self.typeName(result.failure) });
+        }
         if (view.desc(t) == .map and view.desc(t).map.key == .str) {
             return self.diags.fmt("Map[{s}]", .{try self.typeName(view.desc(t).map.value)});
         }
