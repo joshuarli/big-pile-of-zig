@@ -26,12 +26,17 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
     }
     const entry = modules[0].program.stmts;
     try l.lowerEntry(top.items, if (entry.len != 0) entry[0] else null);
-    for (facts.instances.items) |*instance| try l.lowerFunc(facts.funcs[instance.func], instance);
     var captures: std.ArrayList(u32) = .empty;
-    for (facts.instances.items, l.functions.items[1..]) |instance, *f| {
+    for (facts.instances.items) |*instance| {
+        l.default_captures.clearRetainingCapacity();
         const info = facts.funcs[instance.func];
-        f.captures = .{ .start = @intCast(captures.items.len), .len = @intCast(info.captures.items.len) };
+        try l.lowerFunc(info, instance);
+        const start: u32 = @intCast(captures.items.len);
         try captures.appendSlice(arena, info.captures.items);
+        for (l.default_captures.items) |global| {
+            if (std.mem.indexOfScalar(u32, captures.items[start..], global) == null) try captures.append(arena, global);
+        }
+        l.functions.items[l.functions.items.len - 1].captures = .{ .start = start, .len = @intCast(captures.items.len - start) };
     }
     const runtime_types = try arena.alloc(ir.types.Desc, facts.table.descs.items.len);
     for (facts.table.descs.items, runtime_types) |desc, *out| out.* = switch (desc) {
@@ -107,6 +112,7 @@ const Lowerer = struct {
     facts: *const check.Facts,
     diags: *diag.List,
     default_depth: u32 = 0,
+    default_captures: std.ArrayList(u32) = .empty,
     functions: std.ArrayList(ir.Function) = .empty,
     code: std.ArrayList(ir.Inst) = .empty,
     slot_types: std.ArrayList(ir.Type) = .empty,
@@ -745,6 +751,7 @@ const Lowerer = struct {
             .module => unreachable,
             .local => |slot| return slot,
             .global => |g| {
+                if (self.default_depth != 0) try self.default_captures.append(self.arena, g);
                 const slot = try self.temp(irType(self.facts.globals.items[g]));
                 try self.emit(.{ .op = .load_global, .a = slot, .b = g, .span = try self.span(at) });
                 return slot;
@@ -834,7 +841,10 @@ const Lowerer = struct {
     fn write(self: *Lowerer, ref: check.Ref, value: u32) Error!void {
         switch (ref) {
             .local => |slot| if (slot != value) try self.emit(.{ .op = .copy, .a = slot, .b = value }),
-            .global => |g| try self.emit(.{ .op = .store_global, .a = g, .b = value }),
+            .global => |g| {
+                if (self.default_depth != 0) try self.default_captures.append(self.arena, g);
+                try self.emit(.{ .op = .store_global, .a = g, .b = value });
+            },
             .constant, .module => unreachable,
         }
     }
@@ -1035,7 +1045,10 @@ const Lowerer = struct {
                 if (self.facts.table.isList(self.typeOf(a.value))) {
                     return switch (ref) {
                         .local => |slot| self.emit(.{ .op = .list_extend, .a = slot, .b = value }),
-                        .global => |g| self.emit(.{ .op = .list_extend_global, .a = g, .b = value }),
+                        .global => |g| blk: {
+                            if (self.default_depth != 0) try self.default_captures.append(self.arena, g);
+                            break :blk self.emit(.{ .op = .list_extend_global, .a = g, .b = value });
+                        },
                         .constant, .module => unreachable,
                     };
                 }

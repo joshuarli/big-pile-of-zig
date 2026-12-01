@@ -2438,7 +2438,7 @@ const Checker = struct {
             const ty = slot.*;
             if (param.rest and (!self.isList(ty) or param.default != null)) try self.unsupported(param.span, "this rest parameter");
             if (param.default) |default| {
-                if (param.ty == null and func.kind == .pure) {
+                if (param.ty == null and !func.cli) {
                     if (func.exported) {
                         try self.unsupported(param.span, "an exported inferred parameter with a default");
                         slot.* = .poison;

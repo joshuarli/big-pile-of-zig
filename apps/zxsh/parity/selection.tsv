@@ -878,3 +878,6 @@ local/inferred-constructor-context-conflict	local:cases/inferred-constructor-con
 local/inferred-constructor-phantom-default	local:cases/inferred-constructor-phantom-default.xsh	[]
 local/map-context-branches	local:cases/map-context-branches.xsh	[]
 local/map-context-branch-containment	local:cases/map-context-branch-containment.xsh	[]
+local/proc-inferred-default-scope	local:cases/proc-inferred-default-scope.xsh	[]
+local/proc-inferred-default-mismatch	local:cases/proc-inferred-default-mismatch.xsh	[]
+local/proc-inferred-default-scope-error	local:cases/proc-inferred-default-scope-error.xsh	[]
