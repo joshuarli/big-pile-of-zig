@@ -132,7 +132,7 @@ test "record allocation failure leaves no partially owned records" {
 test "an explicit A lookup reads a real UDP response" {
     const io = testing.io;
     var server = try fixture.Server.start(io, .a, false);
-    var task = io.concurrent(fixture.Server.serve, .{&server}) catch return error.ConcurrencyUnavailable;
+    var task = io.concurrent(fixture.Server.serveOne, .{&server}) catch return error.ConcurrencyUnavailable;
     defer task.cancel(io);
 
     var buffer: [net.dns.max_response_size]u8 = undefined;
@@ -149,6 +149,7 @@ test "an explicit A lookup reads a real UDP response" {
     defer net.dns.freeRecords(testing.allocator, records);
     try testing.expectEqual(@as(usize, 1), records.len);
     try testing.expectEqualStrings("192.0.2.10", records[0].value);
+    task.await(io);
     try testing.expect(server.replies.load(.monotonic) >= 1);
 }
 

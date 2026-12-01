@@ -151,15 +151,22 @@ pub const Server = struct {
 
     pub fn serve(self: *Server) void {
         defer self.socket.close(self.io);
+        while (true) self.respond() catch return;
+    }
+
+    pub fn serveOne(self: *Server) void {
+        defer self.socket.close(self.io);
+        self.respond() catch return;
+    }
+
+    fn respond(self: *Server) !void {
         var query: [net.dns.max_query_size]u8 = undefined;
-        while (true) {
-            const incoming = self.socket.receive(self.io, &query) catch return;
-            if (self.silent) continue;
-            const reply = response(testing.allocator, incoming.data, self.scenario) catch return;
-            defer testing.allocator.free(reply);
-            self.socket.send(self.io, &incoming.from, reply) catch return;
-            _ = self.replies.fetchAdd(1, .monotonic);
-        }
+        const incoming = try self.socket.receive(self.io, &query);
+        if (self.silent) return;
+        const reply = try response(testing.allocator, incoming.data, self.scenario);
+        defer testing.allocator.free(reply);
+        try self.socket.send(self.io, &incoming.from, reply);
+        _ = self.replies.fetchAdd(1, .monotonic);
     }
 };
 
