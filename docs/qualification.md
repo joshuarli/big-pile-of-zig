@@ -98,7 +98,7 @@ missing execution attestation, and 1 on a failed gate including an unknown seed.
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` is an active root workflow on pushes and
+`.github/workflows/qualification-macos.yml` is an active root workflow on pushes and
 pull requests to `main`. Its required-lane step fails on any check, lint,
 registry, unit or fuzz process error. It runs full `verify` separately so that
 environment-unavailable platform lanes are recorded rather than silently

@@ -1,7 +1,10 @@
-.PHONY: test lint clean verify-toolchain
+.PHONY: test test-ci lint clean verify-toolchain
 
 test:
 	sh ./zig build check test-xsh-contract test-unit
+
+test-ci:
+	sh scripts/verify-linux-container.sh "$${QUALIFICATION_ARCH:?}" native "$$(pwd)" qualification-out qualify
 
 lint:
 	sh ./zig build lint

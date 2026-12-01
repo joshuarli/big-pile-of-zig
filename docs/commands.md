@@ -455,7 +455,7 @@ seeds a required case with no runner into the aggregate and must fail.
 evidence against the exact `HEAD`, compiler identity, execution attestation,
 the exact registry case set, the exact required lane set and executed test
 counts. The root workflow
-`.github/workflows/ci.yml` runs the required lanes, retains the
+`.github/workflows/qualification-macos.yml` runs the required lanes, retains the
 results and logs as a revision-named artifact, and records environment-limited
 verify lanes without claiming platform or production qualification.
 
