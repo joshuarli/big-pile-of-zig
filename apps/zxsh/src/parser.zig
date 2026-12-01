@@ -275,7 +275,14 @@ const Parser = struct {
             if (std.mem.eql(u8, word, "with")) return self.parseWith();
             if (std.mem.eql(u8, word, "defer")) {
                 self.advance();
-                if (self.tok.tag != .lbrace) return self.unsupported(start, "this defer expression");
+                if (self.tok.tag != .lbrace) {
+                    const value = try self.parseExpr();
+                    if (value.kind != .call) return self.unsupported(start, "this defer expression");
+                    const action = try self.newStmt(value.span, .{ .expr = value });
+                    const block = try self.arena.create(ast.Block);
+                    block.* = .{ .span = value.span, .stmts = try self.arena.dupe(*ast.Stmt, &.{action}), .deferred_expression = true };
+                    return self.newStmt(start.join(value.span), .{ .deferred = block });
+                }
                 const block = try self.parseBlock();
                 return self.newStmt(start.join(block.span), .{ .deferred = block });
             }

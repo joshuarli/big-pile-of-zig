@@ -44,6 +44,7 @@ pub const Op = enum(u8) {
     resource_enter,
     resource_leave,
     stream_open,
+    stream_own,
     stream_next,
     stream_yield,
     sqlite_open,

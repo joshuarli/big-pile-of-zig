@@ -210,7 +210,7 @@ const ResultFailure = struct {
 };
 
 const TypedError = struct { refs: u32, family: ir.Type, fields: []Slot };
-const StreamCursor = struct { refs: u32, function: u32, pc: u32, slots: []Slot, finished: bool = false };
+const StreamCursor = struct { refs: u32, function: u32, pc: u32, slots: []Slot, cleanups: std.ArrayList(Cleanup) = .empty, finished: bool = false };
 
 const ResultCall = struct { func: u32, span: u32 };
 
@@ -257,12 +257,14 @@ const Frame = struct {
     resource_base: usize,
     cleanup_base: usize,
     stream: ?*StreamCursor = null,
+    stream_close_action: ?usize = null,
 };
 
 const Cleanup = union(enum) {
     scope,
     resource,
     action: u32,
+    stream: *StreamCursor,
 };
 
 const ArithmeticFailure = enum { division_by_zero, overflow, duration_overflow, duration_underflow, duration_negative_factor, duration_divisor, duration_quotient };
@@ -453,6 +455,7 @@ const Machine = struct {
     /// Releases every value still held, by any frame or global.
     fn deinit(self: *Machine) void {
         while (self.frames.items.len != 0) self.popFrame();
+        for (self.cleanups.items) |cleanup| if (cleanup == .stream) self.release(.{ .stream = cleanup.stream });
         for (self.globals) |g| self.release(g);
         if (self.failure) |failure| if (failure == .result_failure) self.release(.{ .result_fail = failure.result_failure });
         self.heap.free(self.globals);
@@ -536,6 +539,8 @@ const Machine = struct {
             .stream => |value| {
                 value.refs -= 1;
                 if (value.refs == 0) {
+                    for (value.cleanups.items) |cleanup| if (cleanup == .stream) self.release(.{ .stream = cleanup.stream });
+                    value.cleanups.deinit(self.heap);
                     for (value.slots) |slot| self.release(slot);
                     self.heap.free(value.slots);
                     self.heap.destroy(value);
@@ -640,9 +645,11 @@ const Machine = struct {
 
     fn popFrame(self: *Machine) void {
         const frame = self.frames.pop().?;
+        if (frame.stream) |stream| stream.finished = true;
         while (self.resources.items.len > frame.resource_base) self.closeResource();
         for (self.slotsOf(frame)) |slot| self.release(slot);
         self.stack.shrinkRetainingCapacity(frame.base);
+        if (frame.stream_close_action != null) self.release(.{ .stream = frame.stream.? });
     }
 
     fn closeResource(self: *Machine) void {
@@ -1065,6 +1072,11 @@ const Machine = struct {
         if (frame.stream) |stream| {
             stream.finished = true;
             self.release(result);
+            if (frame.stream_close_action) |action| {
+                self.popFrame();
+                self.unwinds.items[action].active = false;
+                return;
+            }
             self.popFrame();
             const caller = self.frames.items[self.frames.items.len - 1];
             self.store(&self.slotsOf(caller)[frame.ret_slot], .none);
@@ -1077,6 +1089,19 @@ const Machine = struct {
         } else {
             self.release(result);
         }
+    }
+
+    fn resumeStream(self: *Machine, stream: *StreamCursor, ret_slot: u32, span: u32, close_action: ?usize) Error!void {
+        try self.cleanups.ensureUnusedCapacity(self.heap, stream.cleanups.items.len);
+        try self.newFrame(stream.function, ret_slot, span);
+        const producer = &self.frames.items[self.frames.items.len - 1];
+        producer.stream = stream;
+        producer.stream_close_action = close_action;
+        producer.pc = stream.pc;
+        @memcpy(self.slotsOf(producer.*), stream.slots);
+        @memset(stream.slots, .none);
+        self.cleanups.appendSliceAssumeCapacity(stream.cleanups.items);
+        stream.cleanups.clearRetainingCapacity();
     }
 
     fn drive(self: *Machine) (Error || error{Failed})!u8 {
@@ -1095,6 +1120,22 @@ const Machine = struct {
                             self.unwinds.items[index].saved_pc = self.frames.items[job.owner].pc;
                             self.unwinds.items[index].action_base = self.cleanups.items.len;
                             self.frames.items[job.owner].pc = target;
+                        },
+                        .stream => |stream| {
+                            var owned = true;
+                            errdefer if (owned) self.release(.{ .stream = stream });
+                            if (stream.finished or stream.pc == 0) {
+                                self.release(.{ .stream = stream });
+                                owned = false;
+                            } else {
+                                self.unwinds.items[index].active = true;
+                                self.unwinds.items[index].saved_pc = self.frames.items[job.owner].pc;
+                                self.unwinds.items[index].action_base = self.cleanups.items.len;
+                                try self.resumeStream(stream, ir.none, ir.none, index);
+                                owned = false;
+                                const producer = self.frames.items[self.frames.items.len - 1];
+                                try self.beginUnwind(.{ .returned = .none }, producer.cleanup_base);
+                            }
                         },
                     }
                     if (!done) continue;
@@ -1225,8 +1266,12 @@ const Machine = struct {
                     self.unwinds.items[action].active = false;
                 },
                 .yielded => |value| {
-                    const frame = self.frames.pop().?;
+                    errdefer self.release(value);
+                    const frame = self.frames.items[self.frames.items.len - 1];
                     const stream = frame.stream.?;
+                    try stream.cleanups.appendSlice(self.heap, self.cleanups.items[frame.cleanup_base..]);
+                    self.cleanups.shrinkRetainingCapacity(frame.cleanup_base);
+                    _ = self.frames.pop();
                     stream.pc = frame.pc;
                     @memcpy(stream.slots, self.slotsOf(frame));
                     self.stack.shrinkRetainingCapacity(frame.base);
@@ -1739,9 +1784,16 @@ const Machine = struct {
                     const cursor = try self.heap.create(StreamCursor);
                     errdefer self.heap.destroy(cursor);
                     const slots = try self.heap.alloc(Slot, self.p.functions[inst.b].slots.len);
+                    errdefer self.heap.free(slots);
                     @memset(slots, .none);
-                    cursor.* = .{ .refs = 1, .function = inst.b, .pc = 0, .slots = slots };
+                    cursor.* = .{ .refs = 2, .function = inst.b, .pc = 0, .slots = slots };
+                    try self.cleanups.append(self.heap, .{ .stream = cursor });
                     self.store(&s[inst.a], .{ .stream = cursor });
+                },
+                .stream_own => {
+                    const stream = share(s[inst.a]);
+                    errdefer self.release(stream);
+                    try self.cleanups.append(self.heap, .{ .stream = stream.stream });
                 },
                 .stream_next => {
                     const cursor = s[inst.b].stream;
@@ -1753,12 +1805,7 @@ const Machine = struct {
                         for (self.p.captures[callee.captures.start..][0..callee.captures.len]) |g| {
                             if (!self.initialized[g]) return self.fail(.{ .uninitialized = .{ .global = g, .span = inst.span } });
                         }
-                        try self.newFrame(cursor.function, inst.a, inst.span);
-                        const producer = &self.frames.items[self.frames.items.len - 1];
-                        producer.stream = cursor;
-                        producer.pc = cursor.pc;
-                        @memcpy(self.slotsOf(producer.*), cursor.slots);
-                        @memset(cursor.slots, .none);
+                        try self.resumeStream(cursor, inst.a, inst.span, null);
                     }
                 },
                 .stream_yield => return .{ .yielded = share(s[inst.a]) },
