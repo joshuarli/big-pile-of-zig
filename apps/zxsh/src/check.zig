@@ -3045,6 +3045,7 @@ const Checker = struct {
             .command => |cmd| try self.checkCommand(stmt, cmd),
             .deferred => |block| {
                 if (self.ctx.kind == .pure) return self.unsupported(stmt.span, "defer in a pure function");
+                if (block.defer_expression) try self.requireEffect(.@"error", stmt.span, "statement failure propagation requires the `error` effect");
                 const saved_proofs = try self.saveProofState();
                 self.invalidateMutableProofs();
                 defer self.restoreProofState(saved_proofs);

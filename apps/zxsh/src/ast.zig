@@ -241,6 +241,7 @@ pub const ForBinding = union(enum) {
 pub const Block = struct {
     span: Span,
     stmts: []const *Stmt,
+    defer_expression: bool = false,
 };
 
 pub const WordPart = union(enum) {
