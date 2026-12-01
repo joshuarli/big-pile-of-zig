@@ -1883,11 +1883,10 @@ test "a value branch paired with an early return is named as unsupported" {
     }
 }
 
-test "inferred returns refuse forward calls and recursion by name" {
+test "inferred returns refuse recursion by name" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const cases = [_]struct { source: []const u8, refusal: []const u8 }{
-        .{ .source = "let _ = later()\npure later() { 1 }\n", .refusal = "a call before an inferred signature declaration" },
         .{ .source = "pure again() { again() }\n", .refusal = "recursion with an inferred signature" },
         .{ .source = "pure again(value) -> Int { again(value) }\n", .refusal = "recursion with an inferred signature" },
     };
@@ -1899,6 +1898,43 @@ test "inferred returns refuse forward calls and recursion by name" {
                 try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, case.refusal) != null);
             },
         }
+    }
+}
+
+test "forward inference refuses unchecked globals and later declarations" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const cases = [_]struct { source: []const u8, code: []const u8, message: []const u8 }{
+        .{ .source = "print \"MUST-NOT-RUN\"\nlet value = later()\nlet future = 3\npure later() { future }\n", .code = "zxsh.unsupported", .message = "forward inference with an unavailable declaration-scope name" },
+        .{ .source = "let value = later()\npure later() { future }\nlet future = 3\n", .code = "zxsh.unsupported", .message = "forward inference with an unavailable declaration-scope name" },
+        .{ .source = "let value = later()\npure later() { return future }\nlet future = 3\n", .code = "zxsh.unsupported", .message = "forward inference with an unavailable declaration-scope name" },
+    };
+    for (cases) |case| switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", case.source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
+            for (r.diagnostics) |diagnostic| {
+                if (std.mem.eql(u8, diagnostic.code, case.code) and std.mem.indexOf(u8, diagnostic.message, case.message) != null) break;
+            } else return error.TestUnexpectedResult;
+        },
+    };
+}
+
+test "forward inference bounds chains" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var source: std.Io.Writer.Allocating = .init(arena);
+    try source.writer.writeAll("let answer = f0()\n");
+    for (0..70) |i| try source.writer.print("pure f{d}() {{ f{d}() }}\n", .{ i, i + 1 });
+    try source.writer.writeAll("pure f70() { 1 }\n");
+    switch (try zxsh.prepare(arena, "t.xsh", source.written(), .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            for (r.diagnostics) |diagnostic| {
+                if (std.mem.eql(u8, diagnostic.code, "zxsh.unsupported")) break;
+            } else return error.TestUnexpectedResult;
+        },
     }
 }
 

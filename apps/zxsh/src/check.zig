@@ -221,6 +221,7 @@ pub const FuncInfo = struct {
     cli_name: ?[]const u8 = null,
     cli_help: ?[]const u8 = null,
     signature: enum { declared, pending, active, inferred } = .declared,
+    body_checked: bool = false,
     scheme: ?infer.Scheme = null,
     /// The declared effect clause, an upper bound on `effects`.
     declared: ?EffectSet = null,
@@ -487,6 +488,10 @@ const Checker = struct {
     producer_contracts_required: bool = false,
     script_argv: ?[]const u8 = null,
     variant_expected: ?Type = null,
+    module_statements: []const *const ast.Stmt = &.{},
+    statement_index: usize = 0,
+    forward_missing: ?*bool = null,
+    forward_depth: u32 = 0,
     /// Narrowing facts in force, innermost last: a binding read as a
     /// narrower type than it was declared with. A scope removes the facts
     /// added inside it when it ends.
@@ -722,6 +727,7 @@ const Checker = struct {
     fn checkModule(self: *Checker, module: Module, index: u32, list_str: Type) error{OutOfMemory}!void {
         self.module = index;
         const stmts = module.program.stmts;
+        self.module_statements = stmts;
         self.scopes = .empty;
         self.narrowings = .empty;
         self.narrowing_marks = .empty;
@@ -752,6 +758,7 @@ const Checker = struct {
 
         const implicit_main = if (module.entry) self.implicitMain(stmts) else null;
         for (stmts, 0..) |stmt, i| {
+            self.statement_index = i;
             const diagnostic_start = self.diags.items.items.len;
             defer if (module.entry and stmt.kind != .func) {
                 for (self.diags.items.items[diagnostic_start..]) |*diagnostic| {
@@ -1696,7 +1703,26 @@ const Checker = struct {
                 if (std.mem.eql(u8, scope[j].name, name)) return scope[j];
             }
         }
+        if (self.forward_missing) |missing| if (self.pendingGlobal(name)) { missing.* = true; };
         return null;
+    }
+
+    fn pendingGlobal(self: *Checker, name: []const u8) bool {
+        for (self.module_statements[self.statement_index..]) |stmt| {
+            if (stmt.kind != .let or stmt.kind.let.constant) continue;
+            const binding = stmt.kind.let;
+            if ((binding.name != null and std.mem.eql(u8, binding.name.?, name)) or (binding.fields != null and pendingFieldsContain(binding.fields.?, name, 0))) return true;
+        }
+        return false;
+    }
+
+    fn pendingFieldsContain(fields: []const ast.BindingField, name: []const u8, depth: u32) bool {
+        if (depth == 64) return true;
+        for (fields) |field| switch (field.target) {
+            .name => |target| if (target != null and std.mem.eql(u8, target.?, name)) return true,
+            .record => |nested| if (pendingFieldsContain(nested, name, depth + 1)) return true,
+        };
+        return false;
     }
 
     /// XSH rejects any binding, parameter or function named like a
@@ -1975,16 +2001,33 @@ const Checker = struct {
     fn checkFunc(self: *Checker, func: *const ast.Func) error{OutOfMemory}!void {
         const index = self.facts.func_index.get(func) orelse return;
         const info = &self.facts.funcs[index];
+        if (info.body_checked) return;
+        info.body_checked = true;
         const saved_ctx = self.ctx;
         const saved_scopes = self.scopes;
         const saved_narrowings = self.narrowings;
         const saved_narrowing_marks = self.narrowing_marks;
+        const saved_list_expected = self.list_expected;
+        const saved_literal_inference = self.literal_inference;
+        const saved_variant_expected = self.variant_expected;
+        const saved_script_argv = self.script_argv;
+        const saved_hoisting = self.hoisting;
         defer {
             self.ctx = saved_ctx;
             self.scopes = saved_scopes;
             self.narrowings = saved_narrowings;
             self.narrowing_marks = saved_narrowing_marks;
+            self.list_expected = saved_list_expected;
+            self.literal_inference = saved_literal_inference;
+            self.variant_expected = saved_variant_expected;
+            self.script_argv = saved_script_argv;
+            self.hoisting = saved_hoisting;
         }
+        self.list_expected = null;
+        self.literal_inference = null;
+        self.variant_expected = null;
+        self.script_argv = null;
+        self.hoisting = &.{};
         if (info.signature == .pending) info.signature = .active;
         self.ctx = .{ .kind = if (func.kind == .pure) .pure else .proc, .func = index, .ret = info.ret, .in_test = func.kind == .@"test", .inferred_ret = func.ret == null and func.kind != .@"test" and info.ret == .unit, .inferred_pure = func.ret == null and func.kind == .pure };
         // A body sees the globals declared before it, then its parameters.
@@ -3252,6 +3295,7 @@ const Checker = struct {
             },
             .name => |name| {
                 const binding = self.lookup(name) orelse {
+                    if (self.forward_missing != null and self.pendingGlobal(name)) return .poison;
                     var found: ?Type = null;
                     var declarations = self.module_types[self.module].iterator();
                     while (declarations.next()) |entry| {
@@ -3275,6 +3319,10 @@ const Checker = struct {
                     if (self.module_funcs[self.module].get(name)) |index| {
                         const info = self.facts.funcs[index];
                         try self.unsupported(e.span, if (info.scheme != null) "a generic function used as a value" else "a function used as a value");
+                        return .poison;
+                    }
+                    if (self.forward_missing) |missing| {
+                        missing.* = true;
                         return .poison;
                     }
                     const message = try self.diags.fmt("unresolved name `{s}`", .{name});
@@ -4422,6 +4470,10 @@ const Checker = struct {
         }
         if (!isStandardModule(module)) {
             for (m.args) |arg| _ = try self.checkExpr(arg);
+            if (self.forward_missing) |missing| {
+                missing.* = true;
+                return .poison;
+            }
             const message = try self.diags.fmt("unresolved name `{s}`", .{module});
             try self.err("check.unresolved-name", message, m.receiver.span, "unresolved name");
             return .poison;
@@ -5000,6 +5052,10 @@ const Checker = struct {
                 try self.unsupported(e.span, what);
                 return .poison;
             }
+            if (self.forward_missing) |missing| {
+                missing.* = true;
+                return .poison;
+            }
             const message = try self.diags.fmt("unresolved pure function call `{s}`", .{call.callee});
             try self.err("check.unresolved-call", message, e.span, "unresolved pure function call");
             return .poison;
@@ -5220,6 +5276,22 @@ const Checker = struct {
         if (contract) |entry| {
             info.params = entry.params;
             info.ret = entry.ret;
+        }
+        if (info.signature == .pending and info.module == self.module and self.forward_depth < 64) {
+            const declaration = for (self.module_statements, 0..) |stmt, position| {
+                if (stmt.kind == .func and stmt.kind.func == info.decl) break position;
+            } else self.module_statements.len;
+            if (declaration >= self.statement_index and declaration < self.module_statements.len) {
+                var missing = false;
+                const saved_missing = self.forward_missing;
+                self.forward_missing = &missing;
+                self.forward_depth += 1;
+                try self.checkFunc(info.decl);
+                self.forward_depth -= 1;
+                self.forward_missing = saved_missing;
+                if (missing) try self.unsupported(e.span, "forward inference with an unavailable declaration-scope name");
+                info = self.facts.funcs[index];
+            }
         }
         if (info.signature == .pending or info.signature == .active) {
             for (args) |arg| _ = try self.checkExpr(arg);
