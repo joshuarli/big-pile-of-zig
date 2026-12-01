@@ -1287,6 +1287,11 @@ const Checker = struct {
                     var negative = false;
                     if (t == .uint) {
                         if (self.facts.cli_constants.get(default.id)) |value| negative = value == .int and value.int < 0;
+                    } else if (list and self.facts.cli_constants.contains(default.id)) {
+                        const value = self.facts.cli_constants.get(default.id).?;
+                        if (value == .list) for (value.list.values) |element| {
+                            if (element == .int and element.int < 0) negative = true;
+                        };
                     } else if (list and default.kind == .list and self.facts.cli_constant_lists.contains(default.id)) {
                         for (default.kind.list) |element| {
                             const value = self.facts.cli_constants.get(element.id).?;
@@ -1316,6 +1321,9 @@ const Checker = struct {
                                 .uint => |n| minimum > 0 and n < @as(u64, @intCast(minimum)),
                                 .uint_list => |list| for (list.values) |n| {
                                     if (minimum > 0 and n < @as(u64, @intCast(minimum))) break true;
+                                } else false,
+                                .list => |list| for (list.values) |item| {
+                                    if (switch (item) { .int => |n| n < minimum, .uint => |n| minimum > 0 and n < @as(u64, @intCast(minimum)), else => false }) break true;
                                 } else false,
                                 else => false,
                             };
@@ -1363,7 +1371,7 @@ const Checker = struct {
                     }
                     if (item != .str and item != .path and item != .int and item != .uint and item != .bool) try self.unsupported(param.span, "this cli parameter type");
                     if (param.rest and item != .str and item != .path) try self.unsupported(param.span, "this cli rest parameter type");
-                } else if (t != .str and t != .int and t != .uint and t != .bool and t != .path) try self.unsupported(param.span, "this cli parameter type");
+                } else if (t != .str and t != .int and t != .uint and t != .bool and t != .path and t != .duration) try self.unsupported(param.span, "this cli parameter type");
                 continue;
             }
             if (param.rest and self.isList(t)) {
@@ -2379,7 +2387,7 @@ const Checker = struct {
         const result = try self.constExpr(default, 0);
         if (result == .value) {
             try self.facts.cli_constants.put(self.arena, default.id, result.value);
-            if (result.value == .uint_list) try self.facts.cli_constant_lists.put(self.arena, default.id, {});
+            if (result.value == .uint_list or result.value == .list) try self.facts.cli_constant_lists.put(self.arena, default.id, {});
         }
         if (default.kind == .list) {
             var all_constant = true;

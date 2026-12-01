@@ -850,6 +850,7 @@ const Machine = struct {
                             .str => .{ .str = .{ .bytes = "", .obj = null } },
                             .path => .{ .path = .{ .bytes = "", .obj = null } },
                             .int, .uint => .{ .int = 0 },
+                            .duration => .{ .duration = 0 },
                             .bool => .{ .boolean = false },
                             else => unreachable,
                         },
@@ -861,13 +862,14 @@ const Machine = struct {
                                     .text => |text| if (self.p.cli.?[inst.b].item.? == .path) .{ .path = .{ .bytes = text, .obj = null } } else .{ .str = .{ .bytes = text, .obj = null } },
                                     .int => |number| .{ .int = number },
                                     .boolean => |boolean| .{ .boolean = boolean },
-                                    .missing, .list => unreachable,
+                                    .missing, .list, .duration => unreachable,
                                 };
                                 list.items.appendAssumeCapacity(element);
                             }
                             break :blk .{ .list = list };
                         },
                         .int => |number| .{ .int = number },
+                        .duration => |number| .{ .duration = number },
                         .boolean => |boolean| .{ .boolean = boolean },
                     };
                     self.store(&s[inst.a], slot);

@@ -7,6 +7,7 @@ pub const Value = union(enum) {
     text: []const u8,
     list: []const Value,
     int: i64,
+    duration: u64,
     boolean: bool,
 };
 
@@ -171,6 +172,7 @@ fn typeName(param: ir.CliParam) []const u8 {
         .path => "Path",
         .int => "Int",
         .uint => "UInt",
+        .duration => "Duration",
         .bool => "Bool",
         else => unreachable,
     };
@@ -179,6 +181,13 @@ fn typeName(param: ir.CliParam) []const u8 {
 fn parseInteger(value: []const u8) error{ InvalidCharacter, Overflow }!i64 {
     if (std.mem.indexOfScalar(u8, value, '_') != null) return error.InvalidCharacter;
     return std.fmt.parseInt(i64, value, 10);
+}
+
+fn parseDuration(value: []const u8) ?u64 {
+    const number, const multiplier: u64 = if (std.mem.endsWith(u8, value, "ms")) .{ value[0 .. value.len - 2], 1 } else if (std.mem.endsWith(u8, value, "s")) .{ value[0 .. value.len - 1], 1000 } else if (std.mem.endsWith(u8, value, "m")) .{ value[0 .. value.len - 1], 60000 } else if (std.mem.endsWith(u8, value, "h")) .{ value[0 .. value.len - 1], 3600000 } else return null;
+    if (std.mem.indexOfScalar(u8, number, '_') != null or number.len == 0 or number[0] == '-') return null;
+    const amount = std.fmt.parseInt(u64, number, 10) catch return null;
+    return std.math.mul(u64, amount, multiplier) catch null;
 }
 
 fn parseNumber(value: []const u8, ty: ir.Type) error{ InvalidCharacter, Overflow }!i64 {
@@ -362,6 +371,7 @@ pub fn parse(arena: std.mem.Allocator, params: []const ir.CliParam, description:
             values[index] = switch (param.ty) {
                 .str, .path => .{ .text = value },
                 .int, .uint => |ty| .{ .int = parseNumber(value, ty) catch return errorResult(err, try std.fmt.allocPrint(arena, "option {s} expects {s} at argv[{d}], got `{s}`", .{ label.written(), if (ty == .uint) "UInt" else "Int", i, value }), help) },
+                .duration => .{ .duration = parseDuration(value) orelse return errorResult(err, try std.fmt.allocPrint(arena, "option {s} expects Duration at argv[{d}], got `{s}`", .{ label.written(), i, value }), help) },
                 .bool => .{ .boolean = parseBoolean(value) orelse return errorResult(err, try std.fmt.allocPrint(arena, "option {s} expects Bool at argv[{d}], got `{s}`", .{ label.written(), i, value }), help) },
                 else => unreachable,
             };
@@ -386,6 +396,7 @@ pub fn parse(arena: std.mem.Allocator, params: []const ir.CliParam, description:
             values[position] = switch (param.ty) {
                 .str, .path => .{ .text = arg },
                 .int, .uint => |ty| .{ .int = parseNumber(arg, ty) catch return errorResult(err, try std.fmt.allocPrint(arena, "option {s} expects {s} at argv[{d}], got `{s}`", .{ label.written(), if (ty == .uint) "UInt" else "Int", i, arg }), help) },
+                .duration => .{ .duration = parseDuration(arg) orelse return errorResult(err, try std.fmt.allocPrint(arena, "option {s} expects Duration at argv[{d}], got `{s}`", .{ label.written(), i, arg }), help) },
                 .bool => .{ .boolean = parseBoolean(arg) orelse return errorResult(err, try std.fmt.allocPrint(arena, "option {s} expects Bool at argv[{d}], got `{s}`", .{ label.written(), i, arg }), help) },
                 else => unreachable,
             };

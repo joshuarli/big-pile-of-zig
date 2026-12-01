@@ -218,7 +218,8 @@ const Lowerer = struct {
         if (self.facts.cli_constants.get(expression.id)) |value| return switch (value) {
             .int => |n| try std.fmt.allocPrint(self.arena, "{d}", .{n}),
             .float => |n| try std.fmt.allocPrint(self.arena, "{d}", .{n}),
-            .uint, .duration => |n| try std.fmt.allocPrint(self.arena, "{d}", .{n}),
+            .uint => |n| try std.fmt.allocPrint(self.arena, "{d}", .{n}),
+            .duration => |n| try std.fmt.allocPrint(self.arena, "{d}ms", .{n}),
             .boolean => |b| if (b) "true" else "false",
             .str => |s| if (ty == .path) s else try self.cliString(s),
             .path => |s| s,
@@ -227,7 +228,18 @@ const Lowerer = struct {
                 for (numbers.values, items) |item, *out| out.* = try std.fmt.allocPrint(self.arena, "{d}", .{item});
                 break :blk try std.fmt.allocPrint(self.arena, "[{s}]", .{try std.mem.join(self.arena, ", ", items)});
             },
-            .record, .list, .enum_value, .regex => unreachable,
+            .list => |prepared| blk: {
+                const items = try self.arena.alloc([]const u8, prepared.values.len);
+                for (prepared.values, items) |item, *out| out.* = switch (item) {
+                    .int => |n| try std.fmt.allocPrint(self.arena, "{d}", .{n}),
+                    .uint => |n| try std.fmt.allocPrint(self.arena, "{d}", .{n}),
+                    .boolean => |b| if (b) "true" else "false",
+                    .str, .path => |s| s,
+                    else => unreachable,
+                };
+                break :blk try std.fmt.allocPrint(self.arena, "[{s}]", .{try std.mem.join(self.arena, ", ", items)});
+            },
+            .record, .enum_value, .regex => unreachable,
             .null => "null",
         };
         return self.source.slice(expression.span);
