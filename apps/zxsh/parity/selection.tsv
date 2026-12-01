@@ -821,3 +821,4 @@ local/parametric-alias-const-constructor	local:cases/parametric-alias-const-cons
 local/parametric-alias-named-spread	local:cases/parametric-alias-named-spread.xsh	[]
 local/parametric-alias-spread-snapshot	local:cases/parametric-alias-spread-snapshot.xsh	[]
 local/parametric-alias-const-empty	local:cases/parametric-alias-const-empty.xsh	[]
+local/parametric-alias-module	local:cases/parametric-alias-module/main.xsh	[]

@@ -2118,7 +2118,6 @@ const Checker = struct {
             try self.err("check.recursive-type", "recursive type application", span, "recursive type application");
             return .poison;
         }
-        const fields = syntax.value.record orelse return self.unsupportedType(syntax.value, "a generic type alias");
         const saved_module = self.module;
         const saved_parameters = self.type_parameters;
         const saved_arguments = self.type_arguments;
@@ -2132,6 +2131,13 @@ const Checker = struct {
             self.type_arguments = saved_arguments;
             self.type_decls.items[index].state = .pending;
         }
+        const fields = syntax.value.record orelse {
+            self.specialized_schema = null;
+            const ty = try self.resolveType(syntax.value);
+            if (ty == .poison) return .poison;
+            if (!self.facts.table.view().isRecord(ty) or self.specialized_schema == null) return self.unsupportedType(syntax.value, "this generic type alias");
+            return ty;
+        };
         var typed: std.ArrayList(types.Field) = .empty;
         var schema: std.ArrayList(SchemaField) = .empty;
         var valid = true;
