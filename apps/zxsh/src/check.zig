@@ -132,6 +132,8 @@ pub const Builtin = enum {
     map_get,
     str_parse_int,
     list_len,
+    list_join,
+    list_is_empty,
     list_get,
     path_display,
     path_parent,
@@ -3054,7 +3056,10 @@ const Checker = struct {
                     return .poison;
                 }
                 try self.mismatch(x.index.span, .int, try self.checkExpr(x.index));
-                if (self.isList(target)) return self.itemOf(target);
+                if (self.isList(target)) {
+                    try self.checkLiteralIndex(x.target, x.index);
+                    return self.itemOf(target);
+                }
                 try self.err("check.index-type", "indexing requires List or Record", e.span, "indexing requires List or Record");
                 return .poison;
             },
@@ -3076,6 +3081,19 @@ const Checker = struct {
                 return then;
             },
         }
+    }
+
+    fn checkLiteralIndex(self: *Checker, target: *const ast.Expr, index: *const ast.Expr) error{OutOfMemory}!void {
+        const base = unparen(target);
+        const subscript = unparen(index);
+        if (base.kind != .list or subscript.kind != .unary or subscript.kind.unary.op != .neg) return;
+        const magnitude = unparen(subscript.kind.unary.operand);
+        if (magnitude.kind != .int) return;
+        const distance = std.math.cast(u32, magnitude.kind.int) orelse return;
+        if (distance <= base.kind.list.len) return;
+        for (base.kind.list) |item| if (item.kind == .spread) return;
+        const message = try self.diags.fmt("index -{d} is out of range for a list of {d} item(s)", .{ distance, base.kind.list.len });
+        try self.err("check.index-out-of-range", message, index.span, message);
     }
 
     fn literalContext(self: *Checker, e: *const ast.Expr) ?*LiteralInference {
@@ -3562,6 +3580,7 @@ const Checker = struct {
                 try self.unsupported(e.span, try self.diags.fmt("method `{s}` on an inferred type", .{m.name}));
                 return .poison;
             }
+            if (self.isList(receiver) and std.mem.eql(u8, m.name, "join") and !propagated) return self.listJoinType(e, m, receiver);
             if (self.isList(receiver) and std.mem.eql(u8, m.name, "get") and m.args.len <= 1) {
                 if (m.args.len == 1 and m.named[0].span.start < m.args[0].span.start and std.mem.eql(u8, m.named[0].name, "index")) {
                     _ = try self.checkExpr(m.named[0].value);
@@ -3770,10 +3789,12 @@ const Checker = struct {
             return .unit;
         }
         if (self.isList(receiver)) {
-            if (std.mem.eql(u8, m.name, "len") and m.args.len == 0 and !propagated) {
+            if (std.mem.eql(u8, m.name, "join") and !propagated) return self.listJoinType(e, m, receiver);
+            const is_empty = std.mem.eql(u8, m.name, "is_empty");
+            if ((is_empty or std.mem.eql(u8, m.name, "len")) and m.args.len == 0 and !propagated) {
                 self.collection_method_without_contract = self.collection_method_without_contract or self.missingCollectionContract(m.receiver);
-                self.facts.builtins[e.id] = .list_len;
-                return .int;
+                self.facts.builtins[e.id] = if (is_empty) .list_is_empty else .list_len;
+                return if (is_empty) .bool else .int;
             }
             if (std.mem.eql(u8, m.name, "get") and m.args.len == 1) {
                 try self.mismatch(m.args[0].span, .int, try self.checkExpr(m.args[0]));
@@ -3786,6 +3807,36 @@ const Checker = struct {
         for (m.args) |arg| _ = try self.checkExpr(arg);
         if (receiver != .poison) try self.unsupported(e.span, "this method");
         return .poison;
+    }
+
+    fn listJoinType(self: *Checker, e: *const ast.Expr, m: anytype, receiver: Type) error{OutOfMemory}!Type {
+        const item = self.itemOf(receiver);
+        if (item != .str) {
+            const message = try self.diags.fmt("method `join` requires Str; found {s}", .{try self.typeName(item)});
+            try self.err("check.type-mismatch", message, e.span, message);
+        }
+        var positional: usize = 0;
+        var named: usize = 0;
+        var supplied = false;
+        while (positional < m.args.len or named < m.named.len) {
+            const by_position = named == m.named.len or (positional < m.args.len and m.args[positional].span.start < m.named[named].span.start);
+            const arg = if (by_position) m.args[positional] else m.named[named].value;
+            const span = if (by_position) arg.span else m.named[named].span;
+            const ty = try self.checkExpr(arg);
+            if (!by_position and !std.mem.eql(u8, m.named[named].name, "separator")) {
+                const message = try self.diags.fmt("unknown named parameter `{s}`", .{m.named[named].name});
+                try self.err("check.named-arg", message, span, message);
+            } else if (supplied) {
+                const message = if (by_position) "too many positional arguments" else "parameter `separator` supplied more than once";
+                try self.err("check.arity", message, span, message);
+            } else {
+                try self.mismatch(arg.span, .str, ty);
+                supplied = true;
+            }
+            if (by_position) positional += 1 else named += 1;
+        }
+        self.facts.builtins[e.id] = .list_join;
+        return .str;
     }
 
     fn moduleMember(self: *Checker, e: *const ast.Expr, module: u32, name: []const u8) error{OutOfMemory}!Type {

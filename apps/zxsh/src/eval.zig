@@ -1281,6 +1281,13 @@ const Machine = struct {
                     if (inst.a == ir.none) return 0;
                     return self.exitStatus(s[inst.a].int, "runtime.exit-status", inst.span);
                 },
+                .list_join => {
+                    const items = s[inst.b].list.items.items;
+                    const parts = try self.heap.alloc([]const u8, items.len);
+                    defer self.heap.free(parts);
+                    for (items, parts) |item, *part| part.* = item.str.bytes;
+                    self.store(&s[inst.a], try self.ownStr(try std.mem.join(self.heap, s[inst.c].str.bytes, parts)));
+                },
                 .list_len => s[inst.a] = .{ .int = @intCast(s[inst.b].list.items.items.len) },
                 .list_get, .list_get_try => {
                     const items = s[inst.b].list.items.items;

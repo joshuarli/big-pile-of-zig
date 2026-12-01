@@ -149,6 +149,7 @@ pub const Op = enum(u8) {
     halt,
     /// a = dst (Int), b = list
     list_len,
+    list_join,
     /// a = dst (item), b = list, c = index (Int). Fails on an index outside
     /// the list, which lowering never produces.
     list_get,
