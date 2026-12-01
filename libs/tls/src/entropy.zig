@@ -4,6 +4,7 @@
 //! while key generation needs only the local OS CSPRNG syscall.
 const std = @import("std");
 const testing = std.testing;
+const builtin = @import("builtin");
 const c = std.c;
 const posix = std.posix;
 const linux = std.os.linux;
@@ -15,17 +16,12 @@ const panic = std.debug.panic;
 /// kernel bugs; EINTR is retried). Mirrors the syscall choice of std.Io's
 /// randomSecure: arc4random_buf where the libc provides it, then getrandom.
 pub fn fill(buf: []u8) void {
-    // glibc >= 2.36 and musl provide arc4random_buf, which rides the getrandom
-    // vDSO on kernels >= 6.11. tls always links libc (libcrypto), so the
-    // comptime decl check is the whole probe.
-    if (@TypeOf(c.arc4random_buf) != void) {
+    if (builtin.link_libc and @TypeOf(c.arc4random_buf) != void) {
         c.arc4random_buf(buf.ptr, buf.len);
         return;
     }
 
-    // Older libc: getrandom. std.c.getrandom is void-typed where the libc
-    // predates it (glibc < 2.25); fall back to the raw syscall there.
-    const getrandom = if (@TypeOf(c.getrandom) != void) c.getrandom else linux.getrandom;
+    const getrandom = if (builtin.link_libc and @TypeOf(c.getrandom) != void) c.getrandom else linux.getrandom;
     var remaining = buf;
     while (remaining.len != 0) {
         const rc = getrandom(remaining.ptr, remaining.len, 0);

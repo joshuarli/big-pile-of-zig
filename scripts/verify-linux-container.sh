@@ -43,6 +43,15 @@ fi
 mkdir -p "$outdir" || die "cannot create $outdir"
 outdir=$(CDPATH='' cd -- "$outdir" && pwd -P)
 source=$(CDPATH='' cd -- "$source" && pwd -P)
+python_root=${BPOZ_LINUX_PYTHON_ROOT:-}
+if [ -z "$python_root" ]; then
+    python=$(command -v python3.15) || die "owned Python 3.15 is required for TLS interop"
+    python=$(realpath "$python") || die "cannot resolve the Python executable"
+    bindir=$(dirname "$python")
+    python_root=$(dirname "$bindir")
+fi
+[ -x "$python_root/bin/python3.15" ] || die "missing Python 3.15 under $python_root"
+python_root=$(CDPATH='' cd -- "$python_root" && pwd -P)
 
 if [ "$mode" = qualify ]; then
     host_arch=$(uname -m)
@@ -55,7 +64,8 @@ fi
 
 if [ "$mode" = verify ]; then
     "$docker" run --rm --platform "linux/$arch" --security-opt seccomp=unconfined \
-        -e "VERIFY_EXECUTION=$execution" \
+        -e "VERIFY_EXECUTION=$execution" -e TLS_INTEROP_PYTHON=/tls-python/bin/python3.15 \
+        -v "$python_root:/tls-python:ro" \
         -v "$source:/src-ro:ro" -v "$outdir:/out" \
         alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2 \
         sh /src-ro/scripts/verify-linux-container-inner.sh
@@ -63,7 +73,8 @@ else
     "$docker" run --rm --platform "linux/$arch" --security-opt seccomp=unconfined \
         --cap-add=SYS_ADMIN --cap-add=NET_ADMIN \
         --security-opt apparmor=unconfined \
-        -e "VERIFY_EXECUTION=$execution" \
+        -e "VERIFY_EXECUTION=$execution" -e TLS_INTEROP_PYTHON=/tls-python/bin/python3.15 \
+        -v "$python_root:/tls-python:ro" \
         -v "$source:/src-ro:ro" -v "$outdir:/out" \
         alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2 \
         sh /src-ro/tests/gates/linux/container-inner.sh
