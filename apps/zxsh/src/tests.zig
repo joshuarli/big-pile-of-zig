@@ -768,6 +768,29 @@ test "record schema requirements validate nested record list and optional values
     try testing.expectEqualStrings("", err.written());
 }
 
+test "record schema requirement Results can be stored and matched" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const source = "type Child = {value: Int}\ntype Schema = {item: Child, items: List[Child], maybe: Child?}\nlet raw: Record = {item: {value: 5}, items: [{value: 7}], maybe: null}\nlet accepted = raw.require(Schema)\nlet checked = accepted?\nprint ${checked.item.value + checked.items[0].value}\nlet wrong: Record = {item: {value: \"wrong\"}, items: [], maybe: null}\nlet rejected = wrong.require(Schema)\nmatch rejected {\n  Err(_) => print \"rejected\"\n  Ok(_) => print \"unexpected\"\n}\n";
+    const p = try prepared(arena, source);
+    var out: std.Io.Writer.Allocating = .init(arena);
+    var err: std.Io.Writer.Allocating = .init(arena);
+    const status = try zxsh.eval.run(arena, .{
+        .gpa = testing.allocator,
+        .io = testing.io,
+        .out = &out.writer,
+        .err = &err.writer,
+        .executable = "zxsh",
+        .args = &.{},
+        .env = &empty_env,
+        .source = try zxsh.Source.init(arena, "t.xsh", source),
+    }, p);
+    try testing.expectEqual(@as(u8, 0), status);
+    try testing.expectEqualStrings("12\nrejected\n", out.written());
+    try testing.expectEqualStrings("", err.written());
+}
+
 test "list schema requirements are named as unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
