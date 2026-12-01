@@ -140,6 +140,8 @@ pub const Builtin = enum {
     map_get,
     str_parse_int,
     list_len,
+    list_join,
+    list_is_empty,
     list_get,
     path_display,
     path_parent,
@@ -731,7 +733,12 @@ const Checker = struct {
             if (info.decl.kind == .pure and (info.decl.ret == null or untyped)) info.signature = .pending;
             info.ret = if (info.decl.ret) |r| try self.resolveType(r) else if (containsFail(info.decl.body)) try self.facts.table.result(self.arena, .unit) else .unit;
         }
-        if (!module.entry) try self.checkDocs(module);
+        if (!module.entry) {
+            try self.checkDocs(module);
+            for (stmts) |stmt| {
+                if (stmt.kind == .func and stmt.kind.func.cli) try self.cliMetadataError(stmt.kind.func, "`cli main` is only permitted in the entry module");
+            }
+        }
         try self.hoistConstants(stmts);
 
         const implicit_main = if (module.entry) self.implicitMain(stmts) else null;
@@ -745,9 +752,10 @@ const Checker = struct {
             const last = i + 1 == stmts.len;
             switch (stmt.kind) {
                 .func => {
-                    if (stmt.kind.func.cli and !module.entry) try self.cliMetadataError(stmt.kind.func, "`cli main` is only permitted in the entry module");
-                    try self.checkFunc(stmt.kind.func);
-                    continue;
+                    if (module.entry or !stmt.kind.func.cli) {
+                        try self.checkFunc(stmt.kind.func);
+                        continue;
+                    }
                 },
                 .use => continue,
                 .type_decl => {
@@ -1559,6 +1567,9 @@ const Checker = struct {
             } else false,
             .record => |fields| for (fields) |f| {
                 if (self.callsProc(f.value)) break true;
+            } else false,
+            .record_spread => |entries| for (entries) |entry| {
+                if (self.callsProc(entry.expression())) break true;
             } else false,
             .map => |entries| for (entries) |entry| {
                 if (self.callsProc(entry.key) or self.callsProc(entry.value)) break true;
@@ -2767,7 +2778,7 @@ const Checker = struct {
                 return if (try self.foldConstant(b.op, lhs, rhs)) |v| .{ .value = v } else invalid;
             },
             .fstring, .fpath, .if_expr, .block, .collect, .method, .@"try", .index, .spread => return outside,
-            .list, .record, .map, .field, .is_type, .bytes, .variant => return .{ .failed = .{
+            .list, .record, .record_spread, .map, .field, .is_type, .bytes, .variant => return .{ .failed = .{
                 .span = e.span,
                 .message = "this constant form is not supported by zxsh yet",
                 .code = "zxsh.unsupported",
@@ -3190,6 +3201,7 @@ const Checker = struct {
             .method => |m| return self.methodType(e, m, false),
             .@"try" => |inner| return self.tryType(e, inner),
             .record => |fields| return self.recordType(fields, self.literalContext(e)),
+            .record_spread => |entries| return self.recordSpreadType(entries),
             .map => |entries| {
                 const expected = self.list_expected;
                 self.list_expected = null;
@@ -3305,7 +3317,10 @@ const Checker = struct {
                     return .poison;
                 }
                 try self.mismatch(x.index.span, .int, try self.checkExpr(x.index));
-                if (self.isList(target)) return self.itemOf(target);
+                if (self.isList(target)) {
+                    try self.checkLiteralIndex(x.target, x.index);
+                    return self.itemOf(target);
+                }
                 try self.err("check.index-type", "indexing requires List or Record", e.span, "indexing requires List or Record");
                 return .poison;
             },
@@ -3329,6 +3344,19 @@ const Checker = struct {
         }
     }
 
+    fn checkLiteralIndex(self: *Checker, target: *const ast.Expr, index: *const ast.Expr) error{OutOfMemory}!void {
+        const base = unparen(target);
+        const subscript = unparen(index);
+        if (base.kind != .list or subscript.kind != .unary or subscript.kind.unary.op != .neg) return;
+        const magnitude = unparen(subscript.kind.unary.operand);
+        if (magnitude.kind != .int) return;
+        const distance = std.math.cast(u32, magnitude.kind.int) orelse return;
+        if (distance <= base.kind.list.len) return;
+        for (base.kind.list) |item| if (item.kind == .spread) return;
+        const message = try self.diags.fmt("index -{d} is out of range for a list of {d} item(s)", .{ distance, base.kind.list.len });
+        try self.err("check.index-out-of-range", message, index.span, message);
+    }
+
     fn literalContext(self: *Checker, e: *const ast.Expr) ?*LiteralInference {
         const scope = self.literal_inference orelse return null;
         return if (scope.next == e) scope else null;
@@ -3346,6 +3374,9 @@ const Checker = struct {
             .binary => |b| b.op == .add and (self.missingCollectionContract(b.lhs) or self.missingCollectionContract(b.rhs)),
             .record => |fields| for (fields) |field| {
                 if (self.missingCollectionContract(field.value)) break true;
+            } else false,
+            .record_spread => |entries| for (entries) |entry| {
+                if (self.missingCollectionContract(entry.expression())) break true;
             } else false,
             .list => |items| if (list_annotated) false else if (items.len == 0) infer_empty else for (items) |item| {
                 if (item.kind == .spread) {
@@ -3388,6 +3419,77 @@ const Checker = struct {
         }
         if (poisoned) return .poison;
         return (try self.facts.table.record(self.arena, typed.items)).?;
+    }
+
+    fn recordSpreadType(self: *Checker, entries: []const ast.RecordEntry) error{OutOfMemory}!Type {
+        const WrittenField = struct { ty: Type, span: Span, obscured_by: ?Span = null };
+        var fields: std.StringArrayHashMapUnmanaged(WrittenField) = .empty;
+        var saw_spread = false;
+        var poisoned = false;
+        for (entries) |entry| {
+            const value = entry.expression();
+            const ty = try self.checkExpr(value);
+            if (ty == .poison) poisoned = true;
+            switch (entry) {
+                .field => |field| {
+                    if (!saw_spread and fields.contains(field.name)) {
+                        try self.err("check.duplicate-record-field", "duplicate record field", field.span, "duplicate record field");
+                        poisoned = true;
+                    }
+                    if (ty == .null or ty == .unit) {
+                        try self.unsupported(value.span, "a record field of this type");
+                        poisoned = true;
+                    }
+                    try fields.put(self.arena, field.name, .{ .ty = ty, .span = field.span });
+                },
+                .spread => |spread| {
+                    saw_spread = true;
+                    const view = self.facts.table.view();
+                    const desc = view.desc(ty);
+                    if (ty == .poison) continue;
+                    if (ty == .any) {
+                        const message = "unchecked Any used as a record spread must be validated; validate with `.require(Type)` or use a checked type pattern";
+                        try self.err("check.dynamic-boundary", message, value.span, message);
+                        poisoned = true;
+                        continue;
+                    }
+                    if (self.facts.table.isOpen(ty)) {
+                        try self.unsupported(value.span, "a spread of an inferred record type");
+                        poisoned = true;
+                        continue;
+                    }
+                    if (desc != .record) {
+                        try self.err("check.spread-not-record", "spread must be a record", spread.span, "spread must be a record");
+                        poisoned = true;
+                        continue;
+                    }
+                    for (fields.keys(), fields.values()) |name, *written| {
+                        if (written.obscured_by == null and view.field(ty, name) == null) written.obscured_by = spread.span;
+                    }
+                    for (desc.record) |field| {
+                        try fields.put(self.arena, field.name, .{ .ty = field.ty, .span = spread.span });
+                    }
+                },
+            }
+        }
+        const typed = try self.arena.alloc(types.Field, fields.count());
+        for (fields.keys(), fields.values(), typed) |name, written, *field| {
+            field.* = .{ .name = name, .ty = written.ty };
+            if (written.obscured_by) |spread| {
+                const message = try self.diags.fmt("field `{s}` is written before a spread whose type does not name it, so the spread may replace it with a field of another type", .{name});
+                try self.diags.add(.{
+                    .code = "check.spread-hides-field",
+                    .message = message,
+                    .span = written.span,
+                    .label = message,
+                    .secondary = try self.arena.dupe(diag.Secondary, &.{.{ .span = spread, .label = "this spread's type does not name the field" }}),
+                    .note = try self.diags.fmt("write `{s}` after the spread, or name `{s}` in the type of the spread's operand", .{ name, name }),
+                });
+                poisoned = true;
+            }
+        }
+        if (poisoned) return .poison;
+        return (try self.facts.table.record(self.arena, typed)).?;
     }
 
     fn expectCollectType(self: *Checker, expression: *const ast.Expr, expected: Type) void {
@@ -3739,6 +3841,7 @@ const Checker = struct {
                 try self.unsupported(e.span, try self.diags.fmt("method `{s}` on an inferred type", .{m.name}));
                 return .poison;
             }
+            if (self.isList(receiver) and std.mem.eql(u8, m.name, "join") and !propagated) return self.listJoinType(e, m, receiver);
             if (self.isList(receiver) and std.mem.eql(u8, m.name, "get") and m.args.len <= 1) {
                 if (m.args.len == 1 and m.named[0].span.start < m.args[0].span.start and std.mem.eql(u8, m.named[0].name, "index")) {
                     _ = try self.checkExpr(m.named[0].value);
@@ -3947,10 +4050,12 @@ const Checker = struct {
             return .unit;
         }
         if (self.isList(receiver)) {
-            if (std.mem.eql(u8, m.name, "len") and m.args.len == 0 and !propagated) {
+            if (std.mem.eql(u8, m.name, "join") and !propagated) return self.listJoinType(e, m, receiver);
+            const is_empty = std.mem.eql(u8, m.name, "is_empty");
+            if ((is_empty or std.mem.eql(u8, m.name, "len")) and m.args.len == 0 and !propagated) {
                 self.collection_method_without_contract = self.collection_method_without_contract or self.missingCollectionContract(m.receiver);
-                self.facts.builtins[e.id] = .list_len;
-                return .int;
+                self.facts.builtins[e.id] = if (is_empty) .list_is_empty else .list_len;
+                return if (is_empty) .bool else .int;
             }
             if (std.mem.eql(u8, m.name, "get") and m.args.len == 1) {
                 try self.mismatch(m.args[0].span, .int, try self.checkExpr(m.args[0]));
@@ -3963,6 +4068,36 @@ const Checker = struct {
         for (m.args) |arg| _ = try self.checkExpr(arg);
         if (receiver != .poison) try self.unsupported(e.span, "this method");
         return .poison;
+    }
+
+    fn listJoinType(self: *Checker, e: *const ast.Expr, m: anytype, receiver: Type) error{OutOfMemory}!Type {
+        const item = self.itemOf(receiver);
+        if (item != .str) {
+            const message = try self.diags.fmt("method `join` requires Str; found {s}", .{try self.typeName(item)});
+            try self.err("check.type-mismatch", message, e.span, message);
+        }
+        var positional: usize = 0;
+        var named: usize = 0;
+        var supplied = false;
+        while (positional < m.args.len or named < m.named.len) {
+            const by_position = named == m.named.len or (positional < m.args.len and m.args[positional].span.start < m.named[named].span.start);
+            const arg = if (by_position) m.args[positional] else m.named[named].value;
+            const span = if (by_position) arg.span else m.named[named].span;
+            const ty = try self.checkExpr(arg);
+            if (!by_position and !std.mem.eql(u8, m.named[named].name, "separator")) {
+                const message = try self.diags.fmt("unknown named parameter `{s}`", .{m.named[named].name});
+                try self.err("check.named-arg", message, span, message);
+            } else if (supplied) {
+                const message = if (by_position) "too many positional arguments" else "parameter `separator` supplied more than once";
+                try self.err("check.arity", message, span, message);
+            } else {
+                try self.mismatch(arg.span, .str, ty);
+                supplied = true;
+            }
+            if (by_position) positional += 1 else named += 1;
+        }
+        self.facts.builtins[e.id] = .list_join;
+        return .str;
     }
 
     fn moduleMember(self: *Checker, e: *const ast.Expr, module: u32, name: []const u8) error{OutOfMemory}!Type {
@@ -5147,7 +5282,8 @@ fn constantShaped(e: *const ast.Expr) bool {
 
 fn declarative(stmt: *const ast.Stmt) bool {
     return switch (stmt.kind) {
-        .let, .func, .use, .type_decl => true,
+        .let, .use, .type_decl => true,
+        .func => !stmt.kind.func.cli,
         else => false,
     };
 }

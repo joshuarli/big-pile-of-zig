@@ -1417,6 +1417,33 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .record_new, .a = dst, .b = try self.list(operands.items) });
                 return dst;
             },
+            .record_spread => |entries| {
+                const ty = self.typeOf(e);
+                const operands = try self.arena.alloc(u32, self.facts.table.desc(ty).record.len);
+                for (entries) |entry| {
+                    const value = try self.expr(entry.expression());
+                    switch (entry) {
+                        .field => |field| {
+                            const field_index = self.facts.table.view().field(ty, field.name).?;
+                            const saved = try self.temp(self.slots.items[value]);
+                            try self.copyInto(saved, value);
+                            operands[field_index] = saved;
+                        },
+                        .spread => {
+                            const fields = self.facts.table.desc(self.slots.items[value]).record;
+                            for (fields, 0..) |field, index| {
+                                const field_index = self.facts.table.view().field(ty, field.name).?;
+                                const saved = try self.temp(field.ty);
+                                try self.emit(.{ .op = .field_get, .a = saved, .b = value, .c = @intCast(index) });
+                                operands[field_index] = saved;
+                            }
+                        },
+                    }
+                }
+                const dst = try self.temp(ty);
+                try self.emit(.{ .op = .record_new, .a = dst, .b = try self.list(operands) });
+                return dst;
+            },
             .map => |entries| {
                 const values = try self.arena.alloc(u32, entries.len * 2);
                 for (entries, 0..) |entry, i| {
@@ -1512,6 +1539,14 @@ const Lowerer = struct {
                     return dst;
                 }
                 const receiver = try self.expr(m.receiver);
+                if (self.facts.builtins[e.id] == .list_join) {
+                    const snapshot = try self.temp(self.slots.items[receiver]);
+                    try self.copyInto(snapshot, receiver);
+                    const separator = if (m.args.len != 0) try self.expr(m.args[0]) else if (m.named.len != 0) try self.expr(m.named[0].value) else try self.constStr("");
+                    const dst = try self.temp(.str);
+                    try self.emit(.{ .op = .list_join, .a = dst, .b = snapshot, .c = separator });
+                    return dst;
+                }
                 if (self.facts.builtins[e.id] == .str_replace) {
                     var from: ?*const ast.Expr = if (m.args.len == 1) m.args[0] else null;
                     var with: ?*const ast.Expr = null;
@@ -1593,6 +1628,12 @@ const Lowerer = struct {
                 }
                 const dst = try self.temp(.int);
                 try self.emit(.{ .op = .list_len, .a = dst, .b = receiver });
+                if (self.facts.builtins[e.id] == .list_is_empty) {
+                    const result = try self.temp(.bool);
+                    const zero = try self.constInt(0);
+                    try self.emit(.{ .op = .eq, .a = result, .b = dst, .c = zero });
+                    return result;
+                }
                 return dst;
             },
             .@"try" => |inner| {
@@ -1695,7 +1736,7 @@ const Lowerer = struct {
                         try self.emit(.{ .op = if (extended) .test_script_io else .test_script, .a = dst, .b = try self.list(if (extended) &operands else operands[0..7]), .c = kind, .span = spans });
                     },
                     .test_temp => try self.testTemp(inner, dst, spans),
-                    .none, .str_replace, .regex_matches, .str_byte_len, .str_count_lines, .str_lines, .str_byte_at, .str_starts_with, .str_trim, .str_parse_int, .any_require, .bytes_from_text, .map_get, .list_len, .path_display, .path_parent, .path_normalize, .path_name, .path_write, .path_write_atomic, .path_mkdir, .path_construct, .module_call, .module_member, .construct, .result_ok, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => unreachable,
+                    .none, .str_replace, .regex_matches, .str_byte_len, .str_count_lines, .str_lines, .str_byte_at, .str_starts_with, .str_trim, .str_parse_int, .any_require, .bytes_from_text, .map_get, .list_len, .list_join, .list_is_empty, .path_display, .path_parent, .path_normalize, .path_name, .path_write, .path_write_atomic, .path_mkdir, .path_construct, .module_call, .module_member, .construct, .result_ok, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => unreachable,
                 }
                 return dst;
             },
