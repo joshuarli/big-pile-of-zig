@@ -312,6 +312,7 @@ pub const Facts = struct {
     /// an `if` expression.
     value_ifs: std.AutoHashMapUnmanaged(*const ast.Stmt, Type) = .empty,
     result_matches: std.AutoHashMapUnmanaged(*const ast.Stmt, ResultMatch) = .empty,
+    result_value_matches: std.AutoHashMapUnmanaged(*const ast.Expr, ResultMatch) = .empty,
 };
 
 pub const ResultMatch = struct {
@@ -1711,6 +1712,7 @@ const Checker = struct {
             .unary => |u| self.callsProc(u.operand),
             .spread => |inner| self.callsProc(inner),
             .binary => |b| self.callsProc(b.lhs) or self.callsProc(b.rhs),
+            .result_match => |m| self.callsProc(m.value) or self.callsProc(m.failure) or self.callsProc(m.otherwise),
             .paren, .@"try" => |inner| self.callsProc(inner),
             .index => |x| self.callsProc(x.target) or self.callsProc(x.index),
             .method => |m| blk: {
@@ -2735,6 +2737,55 @@ const Checker = struct {
         try self.facts.result_matches.put(self.arena, stmt, .{ .success = success, .failure_type = result.failure, .fields = try fields.toOwnedSlice(self.arena) });
     }
 
+    fn resultMatchValue(self: *Checker, expression: *const ast.Expr) error{OutOfMemory}!Type {
+        const match = expression.kind.result_match;
+        const subject = try self.checkExpr(match.value);
+        const descriptor = self.facts.table.desc(subject);
+        if (descriptor != .typed_result) return self.unsupportedTypeExpr(expression, "this match subject");
+        const result = descriptor.typed_result;
+        const family = self.facts.table.desc(result.failure).error_family;
+        const module = if (match.module) |alias| blk: {
+            const binding = self.lookup(alias) orelse return self.unsupportedTypeExpr(expression, "this error match namespace");
+            if (binding.ref != .module) return self.unsupportedTypeExpr(expression, "this error match namespace");
+            break :blk binding.ref.module;
+        } else self.module;
+        if (family.module != module or !std.mem.eql(u8, family.name, match.family) or !std.mem.eql(u8, family.variant, match.variant)) return self.unsupportedTypeExpr(expression, "this error match pattern");
+        if (match.module != null) {
+            const index = self.module_types[module].get(match.family) orelse return self.unsupportedTypeExpr(expression, "this error match pattern");
+            if (!self.type_decls.items[index].exported) return self.unsupportedTypeExpr(expression, "this error match pattern");
+        }
+        var fields: std.ArrayList(BindingField) = .empty;
+        const failure_type = blk: {
+            try self.pushScope();
+            defer self.popScope();
+            for (match.fields, 0..) |field, field_index| {
+                for (match.fields[0..field_index]) |previous| if (std.mem.eql(u8, previous.name, field.name)) {
+                    try self.err("check.pattern-field", "duplicate pattern field", field.span, "duplicate pattern field");
+                    return .poison;
+                };
+                const position = for (family.fields, 0..) |entry, i| {
+                    if (std.mem.eql(u8, entry.name, field.name)) break i;
+                } else return self.unsupportedTypeExpr(expression, "this error field pattern");
+                const name = switch (field.target) {
+                    .name => |name| name,
+                    .record => return self.unsupportedTypeExpr(expression, "a nested error field pattern"),
+                };
+                const ref = if (name) |binding| try self.declare(binding, family.fields[position].ty, false, field.span) else null;
+                try fields.append(self.arena, .{ .index = @intCast(position), .ty = family.fields[position].ty, .ref = ref });
+            }
+            break :blk try self.checkExpr(match.failure);
+        };
+        const otherwise = try self.checkExpr(match.otherwise);
+        try self.mismatch(match.otherwise.span, failure_type, otherwise);
+        try self.facts.result_value_matches.put(self.arena, expression, .{ .success = null, .failure_type = result.failure, .fields = try fields.toOwnedSlice(self.arena) });
+        return failure_type;
+    }
+
+    fn unsupportedTypeExpr(self: *Checker, expression: *const ast.Expr, what: []const u8) error{OutOfMemory}!Type {
+        try self.unsupported(expression.span, what);
+        return .poison;
+    }
+
     fn checkBindingFields(self: *Checker, fields: []const ast.BindingField, ty: Type, span: Span) error{OutOfMemory}!void {
         if (ty == .poison) return self.poisonBindingFields(fields);
         std.debug.assert(!self.facts.table.isOpen(ty));
@@ -3095,7 +3146,7 @@ const Checker = struct {
                 }
                 return if (try self.foldConstant(b.op, lhs, rhs)) |v| .{ .value = v } else invalid;
             },
-            .fstring, .fpath, .if_expr, .block, .collect, .method, .@"try", .index, .spread => return outside,
+            .fstring, .fpath, .if_expr, .result_match, .block, .collect, .method, .@"try", .index, .spread => return outside,
             .list, .record, .record_spread, .record_update, .map, .field, .is_type, .bytes, .variant => return .{ .failed = .{
                 .span = e.span,
                 .message = "this constant form is not supported by zxsh yet",
@@ -3374,6 +3425,7 @@ const Checker = struct {
 
     fn exprType(self: *Checker, e: *const ast.Expr) error{OutOfMemory}!Type {
         switch (e.kind) {
+            .result_match => return self.resultMatchValue(e),
             .int => return .int,
             .float => return .float,
             .uint => return .uint,
@@ -3704,6 +3756,7 @@ const Checker = struct {
     fn lacksCollectionContract(self: *Checker, e: *const ast.Expr, infer_empty: bool, list_annotated: bool) bool {
         return switch (e.kind) {
             .paren => |inner| self.missingCollectionContract(inner),
+            .result_match => |m| self.missingCollectionContract(m.failure) or self.missingCollectionContract(m.otherwise),
             .field => |f| self.missingCollectionContract(f.target),
             .index => |x| self.missingCollectionContract(x.target),
             .binary => |b| b.op == .add and (self.missingCollectionContract(b.lhs) or self.missingCollectionContract(b.rhs)),

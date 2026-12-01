@@ -781,6 +781,10 @@ const Parser = struct {
         };
         _ = try self.expect(.lbrace, "`{`");
         self.skipTerminators();
+        if (self.isIdent("Err")) {
+            const expression = try self.parseResultValueArms(start, value);
+            return self.newStmt(expression.span, .{ .expr = expression });
+        }
         if (!self.isIdent("Ok")) return self.unsupported(self.tok.span, "this match pattern");
         self.advance();
         _ = try self.expect(.lparen, "`(`");
@@ -811,6 +815,55 @@ const Parser = struct {
         const close = self.tok.span;
         self.advance();
         return self.newStmt(start.join(close), .{ .result_match = .{ .value = value, .success_name = self.text(success_name), .success_span = success_name, .success = success, .family = self.text(family), .variant = self.text(variant), .fields = fields, .failure = failure } });
+    }
+
+    fn parseResultValue(self: *Parser) Error!*ast.Expr {
+        const start = self.tok.span;
+        self.advance();
+        const value = blk: {
+            const previous = self.field_before_block;
+            self.field_before_block = true;
+            defer self.field_before_block = previous;
+            break :blk try self.parseExpr();
+        };
+        _ = try self.expect(.lbrace, "`{`");
+        self.skipTerminators();
+        return self.parseResultValueArms(start, value);
+    }
+
+    fn parseResultValueArms(self: *Parser, start: Span, value: *ast.Expr) Error!*ast.Expr {
+        if (!self.isIdent("Err")) return self.unsupported(self.tok.span, "this match pattern");
+        self.advance();
+        _ = try self.expect(.lparen, "`(`");
+        if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this error match pattern");
+        const first = self.tok.span;
+        self.advance();
+        _ = try self.expect(.dot, "`.`");
+        if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this error match pattern");
+        var family = first;
+        var module: ?[]const u8 = null;
+        var variant = self.tok.span;
+        self.advance();
+        if (self.tok.tag == .dot) {
+            module = self.text(first);
+            family = variant;
+            self.advance();
+            if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this error match pattern");
+            variant = self.tok.span;
+            self.advance();
+        }
+        const fields = (try self.parseBindingFields()).fields;
+        _ = try self.expect(.rparen, "`)`");
+        _ = try self.expect(.fat_arrow, "`=>`");
+        const failure = try self.parseExpr();
+        self.skipTerminators();
+        if (!self.isIdent("else")) return self.unsupported(self.tok.span, "this match arm");
+        self.advance();
+        _ = try self.expect(.fat_arrow, "`=>`");
+        const otherwise = try self.parseExpr();
+        self.skipTerminators();
+        const close = (try self.expect(.rbrace, "`}`")).span;
+        return self.newExpr(start.join(close), .{ .result_match = .{ .value = value, .module = module, .family = self.text(family), .variant = self.text(variant), .fields = fields, .failure = failure, .otherwise = otherwise } });
     }
 
     fn parseModuleContract(self: *Parser) Error!*ast.TypeExpr {
@@ -2065,6 +2118,7 @@ const Parser = struct {
                     return self.newExpr(t.span, .{ .boolean = std.mem.eql(u8, word, "true") });
                 }
                 if (std.mem.eql(u8, word, "if")) return self.parseIfExpr();
+                if (std.mem.eql(u8, word, "match")) return self.parseResultValue();
                 if (std.mem.eql(u8, word, "collect")) {
                     var probe = self.lex;
                     if (probe.next().tag == .lbrace) {

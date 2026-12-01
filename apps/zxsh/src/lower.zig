@@ -1278,6 +1278,32 @@ const Lowerer = struct {
     /// `ir.none` for a Unit call.
     fn expr(self: *Lowerer, e: *const ast.Expr) Error!u32 {
         switch (e.kind) {
+            .result_match => |m| {
+                const plan = self.facts.result_value_matches.get(e).?;
+                const value = try self.expr(m.value);
+                const dst = if (self.typeOf(e) == .unit) ir.none else try self.temp(self.typeOf(e));
+                const failed = try self.temp(.bool);
+                try self.emit(.{ .op = .is_result_fail, .a = failed, .b = value });
+                const branch = self.here();
+                try self.emit(.{ .op = .branch, .a = failed });
+                self.body.items[branch].b = self.here();
+                const failure = try self.temp(plan.failure_type);
+                try self.emit(.{ .op = .result_error_value, .a = failure, .b = value, .span = try self.span(e.span) });
+                for (plan.fields) |field| if (field.ref) |ref| {
+                    const item = try self.temp(field.ty);
+                    try self.emit(.{ .op = .error_field, .a = item, .b = failure, .c = field.index });
+                    try self.write(ref, item);
+                };
+                const matched = try self.expr(m.failure);
+                if (dst != ir.none) try self.copyInto(dst, matched);
+                const skip = self.here();
+                try self.emit(.{ .op = .jump });
+                self.body.items[branch].c = self.here();
+                const otherwise = try self.expr(m.otherwise);
+                if (dst != ir.none) try self.copyInto(dst, otherwise);
+                self.patchTarget(skip, self.here());
+                return dst;
+            },
             .variant => |name| {
                 const ty = self.typeOf(e);
                 const variants = self.facts.table.desc(ty).enumeration.variants;
