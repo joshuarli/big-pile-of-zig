@@ -93,6 +93,8 @@ tests/xsh/operand-order-simple-statements.xsh::test_run_statement_evaluates_argu
 tests/xsh/operand-order-simple-statements.xsh::test_simple_statement_expression_payloads_evaluate_once
 tests/xsh/optional-access-diagnostics.xsh::test_optional_index_diagnostic_keeps_its_recovery
 tests/xsh/parametric-records.xsh::test_parametric_records_do_not_add_generic_functions
+tests/xsh/parametric-records.xsh::test_parametric_records_keep_specialization_through_nested_updates
+tests/xsh/parametric-records.xsh::test_parametric_records_preserve_nominal_enum_arguments
 tests/xsh/rank1-inference.xsh::rank1_explicit_any_and_monomorphic_prefix_body_keep_their_contracts
 tests/xsh/rank1-inference.xsh::rank1_exported_identity_instantiates_each_import_root
 tests/xsh/rank1-inference.xsh::rank1_generic_rest_items_reject_wrong_element_types
