@@ -886,3 +886,4 @@ local/module-dynamic-default-capture	local:cases/module-dynamic/default-capture.
 local/module-dynamic-reload	local:cases/module-dynamic/reload.xsh	[]
 local/module-dynamic-exact-value	local:cases/module-dynamic/exact-value.xsh	[]
 local/module-dynamic-value-mismatch	local:cases/module-dynamic/value-mismatch.xsh	[]
+local/module-dynamic-default-global	local:cases/module-dynamic/default-global.xsh	[]

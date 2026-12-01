@@ -100,7 +100,12 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
         for (info.decl.params, info.params, names, defaults, thunks, rests) |param, ty, *name, *default, *thunk, *rest| {
             name.* = param.name;
             default.* = param.default != null;
-            thunk.* = if (param.default) |value| try l.lowerDefault(info, value, ty) else ir.none;
+            thunk.* = if (param.default) |value| blk: {
+                const function = try l.lowerDefault(info, value, ty);
+                l.functions.items[function].captures = .{ .start = @intCast(captures.items.len), .len = @intCast(info.captures.items.len) };
+                try captures.appendSlice(arena, info.captures.items);
+                break :blk function;
+            } else ir.none;
             rest.* = param.rest;
         }
         var effects: ?u8 = null;
