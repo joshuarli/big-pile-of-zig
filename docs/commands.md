@@ -351,8 +351,8 @@ those macOS and job tests with ThreadSanitizer; on a host without that
 sanitizer the step reports a compile error rather than skipping.
 
 `./scripts/verify-ssh-peers.sh` is the SSH interoperability lane. It builds two
-Docker images from pinned sources — Alpine 3.23 with `openssh-server=10.2_p1-r1`
-and `dropbear=2025.88-r1` — mounts generated Ed25519 fixtures, starts one server
+Docker images from pinned sources — OpenSSH 10.2p1 with LibreSSL 4.2.3 and
+Alpine 3.23 with `dropbear=2025.88-r1` — mounts generated Ed25519 fixtures, starts one server
 of each kind on a loopback port, and drives the exported `ssh` module over real
 TCP sockets with `tests/peers/ssh/src/main.zig`. A third fixture served by the
 same binary sends a KEXINIT whose kex name-list contains an empty element; the

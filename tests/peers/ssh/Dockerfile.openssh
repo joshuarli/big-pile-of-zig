@@ -1,6 +1,26 @@
+FROM ghcr.io/joshuarli/musl-toolchain@sha256:f088acc11e8573ebee6a0b15c151c1f172ad5dfe902eea0d821830048035b8dd AS build
+RUN apk add --no-cache zlib-dev zlib-static
+ADD --checksum=sha256:4063e659bc79573146d0faab01ad28762f5141acdc39df29247fc255aadf187c https://cdn.openbsd.org/pub/OpenBSD/LibreSSL/libressl-4.2.3.tar.gz /src/libressl.tar.gz
+ADD --checksum=sha256:ccc42c0419937959263fa1dbd16dafc18c56b984c03562d2937ce56a60f798b2 https://cdn.openbsd.org/pub/OpenBSD/OpenSSH/portable/openssh-10.2p1.tar.gz /src/openssh.tar.gz
+RUN cd /src && tar xf libressl.tar.gz && cd libressl-4.2.3 && \
+    ./configure --prefix=/opt/libressl --disable-shared && make -j2 && make install
+RUN cd /src && tar xf openssh.tar.gz && cd openssh-10.2p1 && \
+    LDFLAGS=-static ./configure --prefix=/usr --sysconfdir=/etc/ssh --libexecdir=/usr/lib/ssh \
+        --with-ssl-dir=/opt/libressl --with-privsep-path=/var/empty && \
+    make -j2 sshd sshd-session sshd-auth ssh-keygen sftp-server && \
+    install -d /out/usr/sbin /out/usr/bin /out/usr/lib/ssh && \
+    install -m 755 sshd /out/usr/sbin/sshd && \
+    install -m 755 ssh-keygen /out/usr/bin/ssh-keygen && \
+    install -m 755 sshd-session sshd-auth sftp-server /out/usr/lib/ssh/ && \
+    install -d /out/usr/share/licenses/openssh /out/usr/share/licenses/libressl /out/usr/share/licenses/zlib /out/usr/share/licenses/musl && \
+    install -m 644 LICENCE /out/usr/share/licenses/openssh/LICENCE && \
+    install -m 644 /src/libressl-4.2.3/COPYING /out/usr/share/licenses/libressl/COPYING && \
+    install -m 644 /usr/include/zlib.h /out/usr/share/licenses/zlib/zlib.h
+
 FROM alpine@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2
-RUN apk add --no-cache openssh-server=10.2_p1-r1
+COPY --from=build /out/ /
+COPY licenses/musl-COPYRIGHT /usr/share/licenses/musl/COPYRIGHT
 COPY entry-openssh.sh /usr/local/bin/entry.sh
-RUN chmod 0755 /usr/local/bin/entry.sh
+RUN chmod 0755 /usr/local/bin/entry.sh && mkdir -p /etc/ssh
 EXPOSE 22
 ENTRYPOINT ["/usr/local/bin/entry.sh"]
