@@ -166,6 +166,9 @@ and 8,192 items) and nothing is live at the end.
   containing punctuation, as in `{"build.jobs": 7}`. A `Record` parameter
   accepts any record shape. Dot access and string indexing on that
   parameter produce `Any` and raise `missing-field` for an absent field.
+  Use `.require(Schema)` to check an erased record against the fields in a
+  concrete schema. It returns a Result that can be stored, matched or
+  propagated with `?`. Nested records, lists and optional fields are checked.
   A string key with `in` or `not in` tests whether the record has that field.
   Use `.get(key)` for a `Result[Any]` that the caller can inspect or
   propagate. `Map[T]` denotes a map with string keys and values of type `T`.

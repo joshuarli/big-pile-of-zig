@@ -1770,6 +1770,11 @@ const Lowerer = struct {
                     return dst;
                 }
                 const receiver = try self.expr(m.receiver);
+                if (self.facts.builtins[e.id] == .any_require) {
+                    const dst = try self.temp(self.typeOf(e));
+                    try self.emit(.{ .op = .any_require, .a = dst, .b = receiver, .span = try self.spanPair(e.span, e.span) });
+                    return dst;
+                }
                 if (self.facts.builtins[e.id] == .record_get) {
                     const saved = try self.temp(self.slots.items[receiver]);
                     try self.copyInto(saved, receiver);
