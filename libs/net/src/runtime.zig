@@ -193,6 +193,8 @@ pub const Runtime = struct {
     /// are full. The deadline becomes an absolute timestamp here, so a long
     /// admission queue cannot extend the operation's lifetime. Completed and
     /// retired operations whose races have drained are reclaimed first.
+    /// Returns `error.ConcurrencyUnavailable` if work cannot be dispatched
+    /// concurrently; no operation or admission remains in that case.
     pub fn submit(self: *Runtime, io: Io, steps: Steps, deadline: Io.Timeout) Failure!Handle {
         _ = self.collect(io);
         self.mutex.lockUncancelable(io);
@@ -224,7 +226,17 @@ pub const Runtime = struct {
         const handle = Handle{ .id = op.id, .completion = &op.completion };
         self.mutex.unlock(io);
         _ = self.in_flight.fetchAdd(1, .acq_rel);
-        self.group.async(io, runOperation, .{ self, op, io });
+        self.group.concurrent(io, runOperation, .{ self, op, io }) catch {
+            self.mutex.lockUncancelable(io);
+            const removed = self.operations.remove(op.id);
+            std.debug.assert(removed);
+            self.admitted -= 1;
+            self.pending -= 1;
+            _ = self.in_flight.fetchSub(1, .acq_rel);
+            self.mutex.unlock(io);
+            self.allocator.destroy(op);
+            return error.ConcurrencyUnavailable;
+        };
         return handle;
     }
 

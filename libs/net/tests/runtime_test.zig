@@ -327,6 +327,25 @@ fn inertSteps() net.Steps {
     };
 }
 
+test "failed dispatch restores admission and leaves no operation" {
+    var threaded = Io.Threaded.init(testing.allocator, .{
+        .async_limit = .nothing,
+        .concurrent_limit = .nothing,
+    });
+    defer threaded.deinit();
+    const io = threaded.io();
+    var rt = net.Runtime.init(testing.allocator, .{ .max_active = 1, .max_pending = 1 });
+    defer rt.deinit(io);
+
+    try testing.expectError(error.ConcurrencyUnavailable, rt.submit(io, inertSteps(), .none));
+    const snap = rt.snapshot(io);
+    try testing.expectEqual(@as(usize, 0), snap.admitted);
+    try testing.expectEqual(@as(usize, 0), snap.active);
+    try testing.expectEqual(@as(usize, 0), snap.pending);
+    try testing.expectEqual(@as(usize, 0), snap.operations);
+    try testing.expectEqual(@as(usize, 0), snap.in_flight);
+}
+
 test "1000 sequential operations retain only live or retired-but-undrained state" {
     const io = testing.io;
     var rt = net.Runtime.init(testing.allocator, .{ .max_active = 1, .max_pending = 0 });

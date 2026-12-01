@@ -8,7 +8,8 @@ cancellation and terminal completion; protocol work lives in callbacks.
 - `Runtime.init(allocator, .{ .max_active, .max_pending })` bounds admitted
   work. `submit` returns `error.AdmissionRejected` once
   `max_active + max_pending` operations are admitted, and no callback runs for
-  the rejected operation.
+  the rejected operation. If the I/O runtime cannot dispatch concurrently,
+  `submit` returns `error.ConcurrencyUnavailable` and releases the admission.
 - `submit` converts the caller's `std.Io.Timeout` to an absolute deadline at
   admission. The same deadline covers admission waiting, DNS, connect,
   handshake and transfer. Time spent queued does not extend it.
