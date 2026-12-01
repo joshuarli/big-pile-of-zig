@@ -907,3 +907,8 @@ local/proof-pipeline-proc-unit-tail	local:cases/proof-pipeline-proc-unit-tail.xs
 local/proof-pipeline-proc-int-nontail	local:cases/proof-pipeline-proc-int-nontail.xsh	[]
 local/proof-pipeline-bool-tail	local:cases/proof-pipeline-bool-tail.xsh	[]
 local/stream-unused-declaration	local:cases/stream-unused-declaration.xsh	[]
+local/bpoz-exit-primary-multiple	local:cases/bpoz-exit-primary-multiple.xsh	[]
+local/bpoz-exit-primary-zero	local:cases/bpoz-exit-primary-zero.xsh	[]
+local/bpoz-exit-primary-assert	local:cases/bpoz-exit-primary-assert.xsh	[]
+local/bpoz-exit-normal-return	local:cases/bpoz-exit-normal-return.xsh	[]
+local/bpoz-exit-normal-halt	local:cases/bpoz-exit-normal-halt.xsh	[]
