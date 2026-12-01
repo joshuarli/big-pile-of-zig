@@ -16,7 +16,7 @@ const SelectedBinding = struct { ref: check.Ref, slot: u32 };
 
 /// Lowers the modules in `order`. The entry function runs every imported
 /// module's top level, imports first, then the entry script's.
-pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Module, order: []const u32, facts: *const check.Facts, diags: *diag.List) Error!ir.Program {
+pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Module, order: []const u32, facts: *const check.Facts, diags: *diag.List, dynamic_module: bool) Error!ir.Program {
     var l: Lowerer = .{ .arena = arena, .source = source, .facts = facts, .diags = diags };
     var top: std.ArrayList(*const ast.Stmt) = .empty;
     for (order) |mi| {
@@ -37,6 +37,7 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
     for (facts.table.descs.items, runtime_types) |desc, *out| out.* = switch (desc) {
         .scalar => .scalar,
         .variable => unreachable,
+        .module_handle => |contract| .{ .module_handle = contract },
         .list => |t| .{ .list = t },
         .result => |t| .{ .result = t },
         .typed_result => |r| .{ .typed_result = r },
@@ -49,7 +50,70 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
     };
     const globals = try arena.alloc(ir.Type, facts.globals.items.len);
     for (facts.globals.items, globals) |t, *g| g.* = irType(t);
+    const contracts = try arena.alloc(ir.ModuleContract, facts.dynamic_contracts.items.len);
+    for (facts.dynamic_contracts.items, contracts) |contract, *out| {
+        const methods = try arena.alloc(ir.ModuleMethod, contract.methods.len);
+        for (contract.methods, methods) |method, *result| {
+            const names = try arena.alloc([]const u8, method.syntax.params.len);
+            const defaults = try arena.alloc(bool, method.syntax.params.len);
+            const rests = try arena.alloc(bool, method.syntax.params.len);
+            for (method.syntax.params, names, defaults, rests) |param, *name, *default, *rest| {
+                name.* = param.name;
+                default.* = param.default != null;
+                rest.* = param.rest;
+            }
+            var effects: ?u8 = null;
+            if (method.syntax.effects) |declared| {
+                var bits: u8 = 0;
+                for (declared) |effect| bits |= @as(u8, 1) << @intCast(@intFromEnum(effect));
+                effects = bits;
+            }
+            result.* = .{ .name = method.syntax.name, .kind = if (method.syntax.kind == .pure) .pure else .proc, .params = method.params, .parameter_names = names, .parameter_defaults = defaults, .parameter_rest = rests, .ret = method.ret, .effects = effects };
+        }
+        out.* = .{ .exact = contract.exact, .methods = methods };
+    }
+    var exports: std.ArrayList(ir.ModuleExport) = .empty;
+    if (dynamic_module) for (modules[0].program.stmts) |stmt| switch (stmt.kind) {
+        .let => |binding| if (binding.exported) {
+            if (binding.name) |name| {
+                const ref = facts.bindings.get(stmt).?;
+                const ty = switch (ref) {
+                    .global => |global| facts.globals.items[global],
+                    .constant => |constant| facts.constants.items[constant].typeOf(),
+                    else => unreachable,
+                };
+                try exports.append(arena, .{ .name = name, .kind = .value, .function = null, .value_type = ty });
+            }
+        },
+        else => {},
+    };
+    if (dynamic_module) for (facts.funcs, 0..) |info, index| {
+        if (info.module != 0 or !info.decl.exported) continue;
+        if (info.scheme != null) {
+            try exports.append(arena, .{ .name = info.name, .kind = .unsupported, .function = null });
+            continue;
+        }
+        const names = try arena.alloc([]const u8, info.decl.params.len);
+        const defaults = try arena.alloc(bool, info.decl.params.len);
+        const thunks = try arena.alloc(u32, info.decl.params.len);
+        const rests = try arena.alloc(bool, info.decl.params.len);
+        for (info.decl.params, info.params, names, defaults, thunks, rests) |param, ty, *name, *default, *thunk, *rest| {
+            name.* = param.name;
+            default.* = param.default != null;
+            thunk.* = if (param.default) |value| try l.lowerDefault(info, value, ty) else ir.none;
+            rest.* = param.rest;
+        }
+        var effects: ?u8 = null;
+        if (info.decl.effects) |declared| {
+            var bits: u8 = 0;
+            for (declared) |effect| bits |= @as(u8, 1) << @intCast(@intFromEnum(effect));
+            effects = bits;
+        }
+        try exports.append(arena, .{ .name = info.name, .kind = .callable, .function = facts.function_instances[index] + 1, .parameter_names = names, .parameter_defaults = defaults, .parameter_thunks = thunks, .parameter_rest = rests, .effects = effects });
+    };
     return .{
+        .exports = exports.items,
+        .module_contracts = contracts,
         .types = runtime_types,
         .functions = l.functions.items,
         .code = l.code.items,
@@ -414,6 +478,18 @@ const Lowerer = struct {
         try self.emit(.{ .op = .call, .a = dst, .b = self.facts.function_instances[main.func] + 1, .c = try self.list(values.items), .span = try self.span(.{ .start = 0, .end = 0 }) });
         if (self.facts.table.desc(ret) == .result) try self.emit(.{ .op = .result_propagate, .a = dst, .span = try self.spanPair(.{ .start = 0, .end = 0 }, .{ .start = 0, .end = 0 }) });
         try self.emit(.{ .op = .halt, .a = if (ret == .int) dst else ir.none, .span = try self.span(main.status_span) });
+    }
+
+    fn lowerDefault(self: *Lowerer, info: check.FuncInfo, value: *const ast.Expr, ty: check.Type) Error!u32 {
+        self.instance = null;
+        try self.begin(&.{});
+        self.current_return = irType(ty);
+        var result = try self.expr(value);
+        result = try self.returnUint(result, value.span);
+        try self.emit(.{ .op = .ret, .a = result });
+        const index: u32 = @intCast(self.functions.items.len);
+        try self.finish(info.name, if (info.decl.kind == .pure) .pure else .proc, 0, irType(ty));
+        return index;
     }
 
     fn lowerFunc(self: *Lowerer, info: check.FuncInfo, instance: *const check.Instance) Error!void {
@@ -948,6 +1024,15 @@ const Lowerer = struct {
             },
             .let => |l| {
                 if (l.constant) return;
+                if (self.facts.dynamic_requires.get(s)) |require| {
+                    const path = try self.expr(require.path);
+                    const result = try self.temp(self.typeOf(l.value));
+                    const location = try self.spanPair(require.load_span, require.load_span);
+                    _ = try self.spanPair(require.require_span, require.require_span);
+                    try self.emit(.{ .op = .module_require, .a = result, .b = path, .c = require.contract, .span = location });
+                    try self.write(self.facts.bindings.get(s).?, result);
+                    return;
+                }
                 if (self.facts.bindings.get(s)) |ref| if (ref == .module) return;
                 var value = try self.expr(l.value);
                 if (value == ir.none and self.facts.types[l.value.id] == .unit) {
@@ -1653,6 +1738,19 @@ const Lowerer = struct {
             },
             .spread => unreachable,
             .method => |m| {
+                if (self.facts.dynamic_calls.get(e.id)) |call| {
+                    const receiver = try self.read(call.receiver, m.receiver.span);
+                    var operands_list: std.ArrayList(u32) = .empty;
+                    try operands_list.append(self.arena, call.contract);
+                    try operands_list.append(self.arena, call.method);
+                    const method = self.facts.dynamic_contracts.items[call.contract].methods[call.method];
+                    try operands_list.append(self.arena, @intCast(method.params.len));
+                    for (m.args) |arg| try operands_list.append(self.arena, try self.expr(arg));
+                    for (m.args.len..method.params.len) |_| try operands_list.append(self.arena, ir.none);
+                    const result = try self.temp(self.typeOf(e));
+                    try self.emit(.{ .op = .module_call, .a = result, .b = receiver, .c = try self.list(operands_list.items), .span = try self.span(e.span) });
+                    return result;
+                }
                 if (self.facts.builtins[e.id] == .typed_error) {
                     const fields = try self.arena.alloc(u32, m.args.len);
                     for (m.args, fields) |arg, *field| field.* = try self.expr(arg);

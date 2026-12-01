@@ -84,6 +84,48 @@ fn prepared(arena: std.mem.Allocator, text: []const u8) !ir.Program {
     };
 }
 
+test "verified module exports retain callable signatures" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const text =
+        \\##! A module.
+        \\let prefix = "prefix"
+        \\pure private(value: Str) -> Str { value }
+        \\## A public value.
+        \\export let visible = 1
+        \\## A public function.
+        \\export pure label(value: Str = "default") -> Str { private(value) }
+        \\
+    ;
+    const loaded = try zxsh.loader.alone(arena, "module.xsh", text);
+    var program = switch (try zxsh.prepareLoaded(arena, loaded, .module)) {
+        .program => |p| p.ir,
+        .rejected => return error.TestUnexpectedResult,
+    };
+    try testing.expectEqual(@as(usize, 2), program.exports.len);
+    const exported = program.exports[1];
+    try testing.expectEqualStrings("label", exported.name);
+    try testing.expectEqualStrings("value", exported.parameter_names[0]);
+    try testing.expect(exported.parameter_defaults[0]);
+    try testing.expectEqual(ir.Type.str, program.functions[exported.function.?].ret);
+    const corrupt = try arena.dupe(ir.ModuleExport, program.exports);
+    corrupt[1].function = @intCast(program.functions.len);
+    program.exports = corrupt;
+    try testing.expect((try verify.verify(arena, program)) == .failed);
+}
+
+test "dynamic module preparation rejects mutable top level" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const loaded = try zxsh.loader.alone(arena, "module.xsh", "var count = 0\n");
+    switch (try zxsh.prepareLoaded(arena, loaded, .module)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |rejected| try testing.expectEqualStrings("check.module-top-level", rejected.diagnostics[0].code),
+    }
+}
+
 const Mutable = struct {
     functions: []ir.Function,
     code: []ir.Inst,
@@ -139,6 +181,33 @@ fn expectRejected(arena: std.mem.Allocator, p: ir.Program, reason: []const u8) !
             }
         },
     }
+}
+
+test "module handles retain their verified contract" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const p = try prepared(arena,
+        \\type A = module { export pure f(value: Str) -> Str }
+        \\let left = module.load(p"a.xsh")?.require(A)?
+        \\let right = module.load(p"b.xsh")?.require(A)?
+        \\print ${left.f("x")}
+        \\
+    );
+    var mutated = try Mutable.init(arena, p);
+    const call = mutated.find(0, .module_call);
+    const operands = mutated.code[call].c;
+    mutated.extra[operands + 1] = 1;
+    try expectRejected(arena, mutated.program(), "module call contract");
+
+    var container = p;
+    const descs = try arena.alloc(ir.types.Desc, p.types.len + 1);
+    @memcpy(descs[0..p.types.len], p.types);
+    const require = p.code[mutated.find(0, .module_require)];
+    const handle = p.slot_types[p.functions[0].slots.start + require.a];
+    descs[p.types.len] = .{ .list = handle };
+    container.types = descs;
+    try expectRejected(arena, container, "list of an invalid item type");
 }
 
 test "a lowered program verifies" {
@@ -1377,6 +1446,55 @@ fn runTypedErrorUnderAllocator(gpa: std.mem.Allocator, p: zxsh.Prepared) !void {
     }, p.program.ir);
     try testing.expectEqual(@as(u8, 0), status);
     try testing.expectEqualStrings("bad=7\n", out.written());
+}
+
+fn runDynamicModuleUnderAllocator(gpa: std.mem.Allocator, p: zxsh.Prepared, path: []const u8) !void {
+    var arena_state: std.heap.ArenaAllocator = .init(gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var env: std.process.Environ.Map = .init(arena);
+    var out: std.Io.Writer.Allocating = .init(testing.allocator);
+    defer out.deinit();
+    var err: std.Io.Writer.Allocating = .init(testing.allocator);
+    defer err.deinit();
+    const status = try zxsh.eval.run(arena, .{
+        .gpa = gpa,
+        .io = testing.io,
+        .out = &out.writer,
+        .err = &err.writer,
+        .executable = "zxsh",
+        .args = &.{path},
+        .env = &env,
+        .source = p.program.source,
+        .compile_module = zxsh.prepareModule,
+    }, p.program.ir);
+    try testing.expectEqual(@as(u8, 0), status);
+    try testing.expectEqualStrings("child:child:x\n", out.written());
+}
+
+test "dynamic child and its returned values survive allocation failures" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "child.xsh", .data =
+        \\##! A module.
+        \\let prefix = "child:"
+        \\pure fallback() -> Str { prefix }
+        \\## A label.
+        \\export pure label(value: Str = fallback()) -> Str { value }
+        \\
+    });
+    const path = try tmp.dir.realPathFileAlloc(testing.io, "child.xsh", arena);
+    const p = try zxsh.prepare(arena, "test.xsh",
+        \\type Labeler = module { export pure label(value: Str = "contract") -> Str }
+        \\let child = module.load(Path(args[0]))?.require(Labeler)?
+        \\print ${child.label()}${child.label("child:x")}
+        \\
+    , .run);
+    try testing.expect(p == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runDynamicModuleUnderAllocator, .{ p, path });
 }
 
 test "typed error payload ownership survives allocation failures" {

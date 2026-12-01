@@ -34,7 +34,7 @@ pub const Prepared = union(enum) {
 
 /// What a prepared program is for. A test file may only declare at its top
 /// level, as XSH's test runner requires.
-pub const Purpose = enum { run, tests };
+pub const Purpose = enum { run, tests, module };
 
 /// Parses, checks, lowers and verifies `text` alone: a `use` of anything but
 /// a standard module is unresolved. A verification failure is an internal
@@ -47,6 +47,13 @@ pub fn prepare(arena: std.mem.Allocator, path: []const u8, text: []const u8, pur
 pub fn prepareScript(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, path: []const u8, text: []const u8, purpose: Purpose) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!Prepared {
     const cwd = std.process.currentPathAlloc(io, arena) catch ".";
     return prepareLoaded(arena, try loader.load(arena, io, cwd, path, text, env.get("XSH_MODULE_PATH")), purpose);
+}
+
+pub fn prepareModule(arena: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, path: []const u8, text: []const u8) error{ OutOfMemory, SourceTooLarge, VerificationFailed }!eval.ModulePreparation {
+    return switch (try prepareScript(arena, io, env, path, text, .module)) {
+        .program => |program| .{ .program = .{ .source = program.source, .ir = program.ir } },
+        .rejected => |rejected| .{ .rejected = .{ .source = rejected.source, .diagnostics = rejected.diagnostics } },
+    };
 }
 
 /// Prepares a script and the modules `loader.load` found for it, as one
@@ -77,9 +84,24 @@ pub fn prepareLoaded(arena: std.mem.Allocator, loaded: loader.Loaded, purpose: P
         }
         if (diags.has()) return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered() } };
     }
-    const facts = try check.check(arena, source, modules, loaded.order, next_id, &diags);
+    if (purpose == .module) {
+        for (modules[0].program.stmts) |stmt| {
+            const allowed = switch (stmt.kind) {
+                .let => |binding| !binding.mutable,
+                .func => |function| !function.cli,
+                .use, .type_decl => true,
+                else => false,
+            };
+            if (allowed) continue;
+            const message = "invalid dynamic module top-level statement";
+            try diags.add(.{ .code = "check.module-top-level", .message = message, .span = stmt.span, .label = message });
+        }
+        if (diags.has()) return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered() } };
+    }
+    var facts = try check.check(arena, source, modules, loaded.order, next_id, &diags);
     if (diags.has()) return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered() } };
-    const lowered = lower.lower(arena, source, modules, loaded.order, &facts, &diags) catch |err| switch (err) {
+    if (purpose == .module) facts.main = null;
+    const lowered = lower.lower(arena, source, modules, loaded.order, &facts, &diags, purpose == .module) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         error.Reported => return .{ .rejected = .{ .source = source, .diagnostics = diags.ordered() } },
     };
@@ -148,6 +170,7 @@ pub fn runScript(options: Options) !u8 {
                 .args = options.args,
                 .env = options.env,
                 .source = p.source,
+                .compile_module = prepareModule,
             }, p.ir);
         },
     }

@@ -85,7 +85,7 @@ pub const ConstValue = union(enum) {
     enum_value: struct { ty: Type, index: u32 },
     null,
 
-    fn typeOf(v: ConstValue) Type {
+    pub fn typeOf(v: ConstValue) Type {
         return switch (v) {
             .int => .int,
             .float => .float,
@@ -316,7 +316,40 @@ pub const Facts = struct {
     value_ifs: std.AutoHashMapUnmanaged(*const ast.Stmt, Type) = .empty,
     result_matches: std.AutoHashMapUnmanaged(*const ast.Stmt, ResultMatch) = .empty,
     result_value_matches: std.AutoHashMapUnmanaged(*const ast.Expr, ResultMatch) = .empty,
+    dynamic_contracts: std.ArrayList(DynamicContract) = .empty,
+    dynamic_requires: std.AutoHashMapUnmanaged(*const ast.Stmt, DynamicRequire) = .empty,
+    dynamic_calls: std.AutoHashMapUnmanaged(u32, DynamicCall) = .empty,
 };
+
+pub const DynamicContract = struct { exact: bool, methods: []const ContractExport };
+pub const DynamicRequire = struct { contract: u32, path: *const ast.Expr, load_span: Span, require_span: Span };
+pub const DynamicCall = struct { contract: u32, method: u32, receiver: Ref };
+
+const DynamicRequireShape = struct {
+    path: *const ast.Expr,
+    contract_name: []const u8,
+    contract_span: Span,
+    load_span: Span,
+    require_span: Span,
+};
+
+/// Only the fused, propagated load-and-require form can produce a module
+/// handle. Unchecked modules and callable values need their own type model.
+fn dynamicRequireShape(expression: *const ast.Expr) ?DynamicRequireShape {
+    const outer = unparen(expression);
+    if (outer.kind != .@"try") return null;
+    const require = unparen(outer.kind.@"try");
+    if (require.kind != .method) return null;
+    const m = require.kind.method;
+    if (!std.mem.eql(u8, m.name, "require") or m.args.len != 1 or m.named.len != 0 or m.args[0].kind != .name) return null;
+    const receiver = unparen(m.receiver);
+    if (receiver.kind != .@"try") return null;
+    const load = unparen(receiver.kind.@"try");
+    if (load.kind != .method) return null;
+    const call = load.kind.method;
+    if (!std.mem.eql(u8, call.name, "load") or call.args.len != 1 or call.named.len != 0 or call.receiver.kind != .name or !std.mem.eql(u8, call.receiver.kind.name, "module")) return null;
+    return .{ .path = call.args[0], .contract_name = m.args[0].kind.name, .contract_span = m.args[0].span, .load_span = receiver.span, .require_span = outer.span };
+}
 
 pub const ResultMatch = struct {
     success: ?Ref,
@@ -376,9 +409,10 @@ const Binding = struct {
     exported: bool = false,
     missing_collection_contract: bool = false,
     contract: ?u32 = null,
+    dynamic_contract: ?u32 = null,
 };
 
-const ContractExport = struct {
+pub const ContractExport = struct {
     syntax: ast.ModuleExport,
     params: []Type,
     ret: Type,
@@ -905,6 +939,34 @@ const Checker = struct {
             const actual = try self.checkExpr(default);
             if (!(field.ty == .uint and actual == .int)) try self.mismatch(default.span, field.ty, actual);
         }
+    }
+
+    fn bindDynamicRequire(self: *Checker, stmt: *const ast.Stmt, shape: DynamicRequireShape) error{OutOfMemory}!void {
+        const binding = stmt.kind.let;
+        if (binding.mutable or binding.fields != null or binding.name == null or binding.exported or binding.ty != null) return self.unsupported(stmt.span, "this dynamic module binding");
+        if (self.ctx.kind == .pure) return self.unsupported(stmt.span, "loading a module in a pure function");
+        const decl_index = self.module_types[self.module].get(shape.contract_name) orelse return self.unsupported(shape.contract_span, "this dynamic module contract");
+        const decl = self.type_decls.items[decl_index];
+        if (decl.stmt.kind.type_decl.value.module_contract == null) return self.unsupported(shape.contract_span, "this dynamic module contract");
+        _ = try self.resolveDecl(decl_index, shape.contract_span);
+        const entries = self.type_decls.items[decl_index].contract orelse return;
+        for (entries) |entry| {
+            if (entry.syntax.kind != .pure or entry.syntax.ret == null or entry.params.len > 8 or (entry.ret != .str and entry.ret != .int and entry.ret != .bool)) return self.unsupported(shape.contract_span, "this dynamic module signature");
+            for (entry.params, entry.syntax.params) |ty, param| {
+                if ((ty != .str and ty != .int and ty != .bool) or param.rest) return self.unsupported(shape.contract_span, "this dynamic module signature");
+            }
+        }
+        try self.checkArgAs(shape.path, .path);
+        try self.requireEffect(.fs, shape.load_span, "`module.load` requires the `fs` effect");
+        try self.requireEffect(.@"error", shape.load_span, "`?` requires the `error` effect");
+        const contract: u32 = @intCast(self.facts.dynamic_contracts.items.len);
+        try self.facts.dynamic_contracts.append(self.arena, .{ .exact = decl.stmt.kind.type_decl.value.module_contract.?.exact, .methods = entries });
+        const ty = try self.facts.table.moduleHandle(self.arena, contract);
+        const ref = try self.declare(binding.name.?, ty, false, stmt.span);
+        self.scopes.items[self.scopes.items.len - 1].items[self.scopes.items[self.scopes.items.len - 1].items.len - 1].dynamic_contract = contract;
+        try self.facts.bindings.put(self.arena, stmt, ref);
+        self.facts.types[binding.value.id] = ty;
+        try self.facts.dynamic_requires.put(self.arena, stmt, .{ .contract = contract, .path = shape.path, .load_span = shape.load_span, .require_span = shape.require_span });
     }
 
     fn bindStaticContract(self: *Checker, stmt: *const ast.Stmt, index: u32, source: Binding) error{OutOfMemory}!void {
@@ -2585,6 +2647,12 @@ const Checker = struct {
             .let => |l| {
                 if (l.exported and l.fields != null) return self.err("check.export-destructure", "destructured exports are not supported", stmt.span, "destructured exports are not supported");
                 if (l.constant) return self.checkConstant(stmt);
+                if (dynamicRequireShape(l.value)) |shape| {
+                    if (self.lookup("module") == null) {
+                        try self.bindDynamicRequire(stmt, shape);
+                        return;
+                    }
+                }
                 if (l.ty) |annotation| {
                     const namespace = if (annotation.module) |alias| blk: {
                         const binding = self.lookup(alias) orelse break :blk null;
@@ -3754,7 +3822,7 @@ const Checker = struct {
                     try self.err("check.unresolved-name", message, e.span, "unresolved name");
                     return .poison;
                 };
-                if (binding.ref == .module) {
+                if (binding.ref == .module or binding.dynamic_contract != null) {
                     try self.unsupported(e.span, "a module used as a value");
                     return .poison;
                 }
@@ -4423,6 +4491,24 @@ const Checker = struct {
                 };
                 return self.moduleCall(e, m, propagated);
             };
+            if (binding.dynamic_contract) |contract| {
+                const methods = self.facts.dynamic_contracts.items[contract].methods;
+                const method_index = for (methods, 0..) |method, i| {
+                    if (std.mem.eql(u8, method.syntax.name, m.name)) break i;
+                } else {
+                    for (m.args) |arg| _ = try self.checkExpr(arg);
+                    const message = try self.diags.fmt("unknown method `{s}` on Record", .{m.name});
+                    try self.err("check.unknown-method", message, e.span, try self.diags.fmt("`{s}` is not defined for Record", .{m.name}));
+                    return .poison;
+                };
+                const method = methods[method_index];
+                if (m.named.len != 0 or m.args.len > method.params.len) return self.unsupportedTypeExpr(e, "these dynamic module call arguments");
+                for (method.syntax.params[m.args.len..]) |param| if (param.default == null) return self.unsupportedTypeExpr(e, "these dynamic module call arguments");
+                for (m.args, method.params[0..m.args.len]) |argument, ty| try self.checkArgAs(argument, ty);
+                try self.capture(binding.ref);
+                try self.facts.dynamic_calls.put(self.arena, e.id, .{ .contract = contract, .method = @intCast(method_index), .receiver = binding.ref });
+                return method.ret;
+            }
             if (binding.ref == .module) {
                 if (binding.contract) |contract| {
                     const entries = self.type_decls.items[contract].contract orelse &.{};
