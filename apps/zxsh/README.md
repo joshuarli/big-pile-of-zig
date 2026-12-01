@@ -138,7 +138,9 @@ and 8,192 items) and nothing is live at the end.
   belongs to the nearest enclosing collect block. A block with no yields
   needs a contextual list type. A declared list type reaches the value
   returned by either branch of an `if` expression, including an empty
-  `collect` at the end of that branch.
+  `collect` at the end of that branch. An initial `yield @[]` takes its
+  element type from a later yield. A block that only splices empty lists
+  needs a declared list type in zxsh.
 - Commands: `print` and `eprint` with words built from bare text, quoted
   strings, `$name`, `${expr}`, typed arguments `(expr)`, `f"..."` and
   unspaced calls; `run` with the same words, which asserts success.
