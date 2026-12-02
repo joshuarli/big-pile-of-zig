@@ -30,8 +30,10 @@ tests/xsh/default-parameters.xsh::test_default_parameters_preserve_nullable_resu
 tests/xsh/default-parameters.xsh::test_default_parameters_resolve_imported_constants
 tests/xsh/defer-blocks.xsh::test_defer_block_rejects_yield_delegation
 tests/xsh/defer-blocks.xsh::test_defer_block_restores_mutable_capture_types
+tests/xsh/defer-blocks.xsh::test_defer_blocks_register_lexically_and_read_values_at_cleanup
 tests/xsh/defer-blocks.xsh::test_defer_blocks_reject_delegated_yield_during_checking
 tests/xsh/defer-blocks.xsh::test_defer_blocks_unwind_return_and_keep_return_value
+tests/xsh/defer-blocks.xsh::test_defer_blocks_unwind_started_stream_on_early_consumer_exit
 tests/xsh/diagnostic-cascades.xsh::test_unresolved_parameter_is_not_reported_after_a_body_error
 tests/xsh/enum-declarations.xsh::test_enum_legacy_declaration_is_migration_error
 tests/xsh/frame-apply-oracles.xsh::test_frame_apply_byte_at_default_fold_routes
@@ -81,6 +83,7 @@ tests/xsh/full-inference-row-flow.xsh::test_full_inference_optional_join_instant
 tests/xsh/generic-proc-bare-returns.xsh::generic_proc_bare_returns_preserve_unit
 tests/xsh/ground-producer-contracts.xsh::test_empty_map_literal_reaches_a_map_of_any_in_every_argument_position
 tests/xsh/ground-producer-contracts.xsh::test_populated_map_argument_reaches_a_dynamic_map_parameter_by_name
+tests/xsh/guarded-control.xsh::test_guarded_payload_propagation_and_result_wrapping
 tests/xsh/guarded-control.xsh::test_guarded_return_narrows_selected_branch_and_falls_through
 tests/xsh/guarded-control.xsh::test_guarded_value_control_narrows_only_the_selected_payload
 tests/xsh/guarded-opaque-records.xsh::guarded_opaque_records_preserve_typed_fields
@@ -206,6 +209,7 @@ tests/xsh/statement-route-oracles.xsh::test_stmt_assign_path
 tests/xsh/statement-route-oracles.xsh::test_stmt_break
 tests/xsh/statement-route-oracles.xsh::test_stmt_continue
 tests/xsh/statement-route-oracles.xsh::test_stmt_default_parameter
+tests/xsh/statement-route-oracles.xsh::test_stmt_defer
 tests/xsh/statement-route-oracles.xsh::test_stmt_expr
 tests/xsh/statement-route-oracles.xsh::test_stmt_for
 tests/xsh/statement-route-oracles.xsh::test_stmt_for_record
@@ -227,6 +231,7 @@ tests/xsh/statement-route-oracles.xsh::test_stmt_str_compound_assignment_on_top_
 tests/xsh/statement-route-oracles.xsh::test_stmt_while
 tests/xsh/statement-route-oracles.xsh::test_stmt_while_bool
 tests/xsh/statement-route-oracles.xsh::test_stmt_yield
+tests/xsh/statement-route-oracles.xsh::test_stmt_yield_delegate
 tests/xsh/statement-value-contracts.xsh::annotated_default_parameter_scope_rejected
 tests/xsh/statement-value-contracts.xsh::annotated_effect_bound_rejected
 tests/xsh/statement-value-contracts.xsh::annotated_value_result_statement_rejected
@@ -286,4 +291,5 @@ tests/xsh/typed-scalar-route-oracles.xsh::test_int_str_count_lines_slot
 tests/xsh/typed-scalar-route-oracles.xsh::test_prepared_constant_value_remains_42
 tests/xsh/typing-imported-pure.xsh::test_exported_value_from_a_generic_call_publishes_its_resolved_type
 tests/xsh/yield-delegation.xsh::test_yield_delegation_lists_and_parent_continuation
+tests/xsh/yield-delegation.xsh::test_yield_delegation_pulls_lazily_and_closes_child_first
 tests/xsh/yield-delegation.xsh::test_yield_delegation_requires_explicit_list_or_stream

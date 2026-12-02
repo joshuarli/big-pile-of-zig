@@ -322,6 +322,9 @@ pub const Facts = struct {
     for_ranges: std.AutoHashMapUnmanaged(*const ast.Stmt, ForRange) = .empty,
     for_streams: std.AutoHashMapUnmanaged(*const ast.Stmt, ForStream) = .empty,
     collected_streams: std.AutoHashMapUnmanaged(u32, ForStream) = .empty,
+    delegated_streams: std.AutoHashMapUnmanaged(u32, DelegatedStream) = .empty,
+    stream_bindings: std.AutoHashMapUnmanaged(*const ast.Stmt, ForStream) = .empty,
+    bound_stream_loops: std.AutoHashMapUnmanaged(*const ast.Stmt, BoundStream) = .empty,
     bindings: std.AutoHashMapUnmanaged(*const ast.Stmt, Ref) = .empty,
     binding_fields: std.AutoHashMapUnmanaged(*const ast.BindingField, BindingField) = .empty,
     func_index: std.AutoHashMapUnmanaged(*const ast.Func, u32) = .empty,
@@ -392,6 +395,8 @@ pub const ForRange = struct {
 };
 
 pub const ForStream = struct { function: u32, cursor: Type, next: Type };
+pub const DelegatedStream = struct { owner: u32, stream: ForStream };
+pub const BoundStream = struct { slot: u32, cursor: Type, next: Type };
 
 pub const BindingField = struct {
     index: u32,
@@ -818,15 +823,25 @@ const Checker = struct {
     fn closeInstances(self: *Checker) error{OutOfMemory}!void {
         self.facts.function_instances = try self.arena.alloc(u32, self.facts.funcs.len);
         @memset(self.facts.function_instances, std.math.maxInt(u32));
+        const used = try self.arena.alloc(bool, self.facts.funcs.len);
+        @memset(used, false);
+        var required = self.facts.for_streams.valueIterator();
+        while (required.next()) |stream| used[stream.function] = true;
+        var collected = self.facts.collected_streams.valueIterator();
+        while (collected.next()) |stream| used[stream.function] = true;
+        var bindings = self.facts.stream_bindings.valueIterator();
+        while (bindings.next()) |stream| used[stream.function] = true;
+        var changed = true;
+        while (changed) {
+            changed = false;
+            var delegated = self.facts.delegated_streams.valueIterator();
+            while (delegated.next()) |edge| if (used[edge.owner] and !used[edge.stream.function]) {
+                used[edge.stream.function] = true;
+                changed = true;
+            };
+        }
         for (self.facts.funcs, 0..) |info, index| {
-            if (info.decl.kind == .stream) {
-                var required = self.facts.for_streams.valueIterator();
-                var used = false;
-                while (required.next()) |stream| if (stream.function == index) { used = true; break; };
-                var collected = self.facts.collected_streams.valueIterator();
-                while (collected.next()) |stream| if (stream.function == index) { used = true; break; };
-                if (!used) continue;
-            }
+            if (info.decl.kind == .stream and !used[index]) continue;
             if (info.scheme == null) {
                 for (info.display_uses.items) |id| {
                     const ty = (try self.solver.concrete(self.facts.types[id], &.{}, &.{})) orelse {
@@ -3080,6 +3095,23 @@ const Checker = struct {
                         return;
                     }
                 }
+                const in_proc = if (self.ctx.func) |index| self.facts.funcs[index].decl.kind == .proc else false;
+                const can_bind_stream = in_proc and !l.mutable and !l.exported and l.fields == null and l.ty == null and l.name != null;
+                if (can_bind_stream and l.value.kind == .call) {
+                    const call = l.value.kind.call;
+                    if (self.moduleFuncs().get(call.callee)) |index| if (self.lookup(call.callee) == null and self.facts.funcs[index].decl.kind == .stream) {
+                        const item = try self.forItemType(null, l.value.id, l.value);
+                        if (item == .poison) {
+                            _ = try self.declare(l.name.?, .poison, false, stmt.span);
+                            return;
+                        }
+                        const stream = self.facts.collected_streams.fetchRemove(l.value.id).?.value;
+                        const ref = try self.declare(l.name.?, stream.cursor, false, stmt.span);
+                        try self.facts.bindings.put(self.arena, stmt, ref);
+                        try self.facts.stream_bindings.put(self.arena, stmt, stream);
+                        return;
+                    };
+                }
                 if (l.ty) |annotation| {
                     const namespace = if (annotation.module) |alias| blk: {
                         const binding = self.lookup(alias) orelse break :blk null;
@@ -3229,6 +3261,7 @@ const Checker = struct {
             .command => |cmd| try self.checkCommand(stmt, cmd),
             .deferred => |block| {
                 if (self.ctx.kind == .pure) return self.unsupported(stmt.span, "defer in a pure function");
+                if (block.deferred_expression) try self.requireEffect(.@"error", stmt.span, "statement failure propagation requires the `error` effect");
                 const saved_proofs = try self.saveProofState();
                 self.invalidateMutableProofs();
                 defer self.restoreProofState(saved_proofs);
@@ -4429,6 +4462,10 @@ const Checker = struct {
                     try self.unsupported(e.span, "a module used as a value");
                     return .poison;
                 }
+                if (self.facts.table.desc(binding.ty) == .stream) {
+                    try self.unsupported(e.span, "using a stream as a value");
+                    return .poison;
+                }
                 self.facts.refs[e.id] = binding.ref;
                 try self.capture(binding.ref);
                 if (binding.missing_collection_contract) try self.missing_collection_contracts.put(self.arena, e.id, {});
@@ -5016,8 +5053,24 @@ const Checker = struct {
                 self.list_expected = if (splice) try self.listOf(wanted) else wanted;
             }
         }
-        var item = try self.checkExpr(value);
-        if (splice and item != .poison) {
+        var delegated: ?Type = null;
+        if (splice and value.kind == .call and self.ctx.func != null and self.facts.funcs[self.ctx.func.?].decl.kind == .stream) {
+            const call = value.kind.call;
+            if (self.moduleFuncs().get(call.callee)) |index| if (self.lookup(call.callee) == null) {
+                const child = self.facts.funcs[index];
+                if (child.decl.kind == .stream) {
+                    if (call.args.len != 0 or call.named.len != 0 or child.decl.params.len != 0 or child.scheme != null or child.decl.effects == null) return self.unsupported(value.span, "this delegated stream call");
+                    const item = child.stream_item orelse return;
+                    const cursor = try self.facts.table.stream(self.arena, item);
+                    const next = try self.facts.table.optional(self.arena, item);
+                    try self.facts.delegated_streams.put(self.arena, value.id, .{ .owner = self.ctx.func.?, .stream = .{ .function = index, .cursor = cursor, .next = next } });
+                    try self.facts.funcs[self.ctx.func.?].sites.append(self.arena, .{ .call = .{ .callee = index, .span = value.span } });
+                    delegated = item;
+                }
+            };
+        }
+        var item = if (delegated) |item| item else try self.checkExpr(value);
+        if (splice and delegated == null and item != .poison) {
             if (self.isList(item)) {
                 item = self.itemOf(item);
             } else if (self.facts.table.desc(item) == .variable) {
@@ -6432,8 +6485,83 @@ const Checker = struct {
         };
     }
 
+    fn runnableStream(self: *Checker, index: u32, chain: *[64]u32, depth: usize, at: Span) error{OutOfMemory}!bool {
+        if (depth == chain.len) {
+            try self.unsupported(at, "deep stream delegation");
+            return false;
+        }
+        std.debug.assert(depth < chain.len);
+        for (chain[0..depth]) |ancestor| if (ancestor == index) {
+            try self.unsupported(at, "recursive stream delegation");
+            return false;
+        };
+        chain[depth] = index;
+        const info = self.facts.funcs[index];
+        try self.checkFunc(info.decl);
+        return self.runnableStreamBlock(info.decl.body, chain, depth, 0);
+    }
+
+    fn runnableStreamBlock(self: *Checker, block: *const ast.Block, chain: *[64]u32, stream_depth: usize, block_depth: usize) error{OutOfMemory}!bool {
+        if (block_depth == 64) {
+            try self.unsupported(block.span, "deep stream control flow");
+            return false;
+        }
+        std.debug.assert(block_depth < 64);
+        for (block.stmts) |part| switch (part.kind) {
+            .yield => |yielded| {
+                if (yielded.splice) if (self.facts.delegated_streams.get(yielded.value.id)) |child| {
+                    if (!try self.runnableStream(child.stream.function, chain, stream_depth + 1, yielded.value.span)) return false;
+                    continue;
+                };
+                if (!streamSimpleExpr(yielded.value, 0)) {
+                    try self.unsupported(part.span, "this stream yield");
+                    return false;
+                }
+            },
+            .assign => |assign| if (assign.target != null or !streamSimpleExpr(assign.value, 0)) {
+                try self.unsupported(part.span, "this stream assignment");
+                return false;
+            },
+            .let => |binding| if (!streamSimpleExpr(binding.value, 0)) {
+                try self.unsupported(part.span, "this stream binding");
+                return false;
+            },
+            .deferred => {},
+            .@"for" => |loop| {
+                const list = self.isList(self.facts.types[loop.iterable.id]) and streamSimpleExpr(loop.iterable, 0);
+                if (!self.facts.for_ranges.contains(part) and !list) {
+                    try self.unsupported(part.span, "this stream loop");
+                    return false;
+                }
+                if (!try self.runnableStreamBlock(loop.body, chain, stream_depth, block_depth + 1)) return false;
+            },
+            .command => |command| if (command.kind == .run) {
+                try self.unsupported(part.span, "this stream command");
+                return false;
+            },
+            else => {
+                try self.unsupported(part.span, "this stream producer body");
+                return false;
+            },
+        };
+        return true;
+    }
+
     fn forItemType(self: *Checker, stmt: ?*const ast.Stmt, collected: ?u32, iterable: *const ast.Expr) error{OutOfMemory}!Type {
         const expression = unparen(iterable);
+        if (expression.kind == .name) if (self.lookup(expression.kind.name)) |binding| {
+            if (self.facts.table.desc(binding.ty) == .stream) {
+                if (stmt == null or binding.ref != .local) {
+                    try self.unsupported(iterable.span, "using this stream value");
+                    return .poison;
+                }
+                try self.redundantParens(iterable, .none);
+                const item = self.facts.table.desc(binding.ty).stream;
+                const next = try self.facts.table.optional(self.arena, item);
+                try self.facts.bound_stream_loops.put(self.arena, stmt.?, .{ .slot = binding.ref.local, .cursor = binding.ty, .next = next });
+                return item;
+            }
+        };
         if (expression.kind == .call) {
             const call = expression.kind.call;
             if (self.moduleFuncs().get(call.callee)) |index| if (self.lookup(call.callee) == null) {
@@ -6452,28 +6580,12 @@ const Checker = struct {
                         }
                         return .poison;
                     }
-                    if (call.args.len != 0 or call.named.len != 0 or info.decl.params.len != 0 or info.scheme != null or info.decl.effects == null or info.decl.effects.?.len != 0) {
+                    if (call.args.len != 0 or call.named.len != 0 or info.decl.params.len != 0 or info.scheme != null or info.decl.effects == null) {
                         try self.unsupported(iterable.span, "this stream producer call");
                         return .poison;
                     }
-                    for (info.decl.body.stmts) |part| switch (part.kind) {
-                        .yield => |yielded| if (!streamSimpleExpr(yielded.value, 0)) {
-                            try self.unsupported(part.span, "this stream yield");
-                            return .poison;
-                        },
-                        .assign => |assign| if (assign.target != null or !streamSimpleExpr(assign.value, 0)) {
-                            try self.unsupported(part.span, "this stream assignment");
-                            return .poison;
-                        },
-                        .let => |binding| if (!streamSimpleExpr(binding.value, 0)) {
-                            try self.unsupported(part.span, "this stream binding");
-                            return .poison;
-                        },
-                        else => {
-                            try self.unsupported(part.span, "this stream producer body");
-                            return .poison;
-                        },
-                    };
+                    var chain: [64]u32 = undefined;
+                    if (!try self.runnableStream(index, &chain, 0, iterable.span)) return .poison;
                     const item = info.stream_item orelse return .poison;
                     if (!item.isScalar() and !self.isList(item)) {
                         try self.unsupported(iterable.span, "a non-scalar stream item");
@@ -6481,6 +6593,7 @@ const Checker = struct {
                     }
                     const cursor = try self.facts.table.stream(self.arena, item);
                     const next = try self.facts.table.optional(self.arena, item);
+                    if (self.ctx.kind == .proc) try self.facts.funcs[self.ctx.func.?].sites.append(self.arena, .{ .call = .{ .callee = index, .span = iterable.span } });
                     const stream: ForStream = .{ .function = index, .cursor = cursor, .next = next };
                     if (stmt) |statement| try self.facts.for_streams.put(self.arena, statement, stream);
                     if (collected) |id| try self.facts.collected_streams.put(self.arena, id, stream);

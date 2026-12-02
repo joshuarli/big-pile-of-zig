@@ -132,12 +132,14 @@ and 8,192 items) and nothing is live at the end.
   A `for` loop can consume `range(end)` or `range(start, end)` directly.
   The loop captures the bounds once and steps toward the exclusive end.
   It enforces XSH's size limit before the first iteration.
-  A `for` loop can also pull items from a direct call to a zero-argument
-  stream. Each pull resumes the producer. A break releases its suspended
-  frame, and `producer() |> collect()` pulls the stream to completion.
-  These producers support local bindings, assignments, and yields of
-  scalars or lists, including `yield @list`. Streams with deferred cleanup
-  or child stream delegation remain unsupported.
+  A `for` loop can pull items from a zero-argument stream call. Inside
+  a proc, an immutable local can also bind that cursor for iteration.
+  Each pull resumes the producer, and `producer() |> collect()` pulls to
+  completion. Producers can delegate with `yield @list` or a direct
+  `yield @child()`. Breaking, returning, or failing closes the cursor and
+  runs active defers, with a delegated child closing before its parent.
+  Stream arguments, recursive delegation, and cursors that escape through
+  returned or aggregate values are unsupported.
   A list loop can bind record fields with `for {name, size: bytes} in entries`.
   Nested patterns and discards use the same syntax as record bindings.
   Assignment targets may be record fields and list indexes rooted in a

@@ -528,6 +528,13 @@ const Lowerer = struct {
         self.instance = instance;
         defer self.instance = null;
         try self.begin(instance.locals);
+        const owns_stream = for (instance.locals) |ty| {
+            if (self.facts.table.desc(ty) == .stream) break true;
+        } else false;
+        if (owns_stream) {
+            try self.emit(.{ .op = .scope_enter, .span = try self.span(info.decl.body.span) });
+            self.cleanup_depth += 1;
+        }
         const ret = irType(instance.ret);
         self.current_return = ret;
         const stmts = info.decl.body.stmts;
@@ -1111,6 +1118,11 @@ const Lowerer = struct {
                     try self.write(self.facts.bindings.get(s).?, result);
                     return;
                 }
+                if (self.facts.stream_bindings.get(s)) |stream| {
+                    const ref = self.facts.bindings.get(s).?;
+                    try self.emit(.{ .op = .stream_open, .a = ref.local, .b = self.facts.function_instances[stream.function] + 1, .span = try self.span(l.value.span) });
+                    return;
+                }
                 if (self.facts.bindings.get(s)) |ref| if (ref == .module) return;
                 var value = try self.expr(l.value);
                 if (l.name == null and l.fields == null) return;
@@ -1235,10 +1247,22 @@ const Lowerer = struct {
             },
             .@"for" => |f| {
                 const iterable_span = try self.span(f.iterable.span);
-                if (self.facts.for_streams.get(s)) |stream| {
-                    const cursor = try self.temp(stream.cursor);
-                    try self.emit(.{ .op = .stream_open, .a = cursor, .b = self.facts.function_instances[stream.function] + 1, .span = iterable_span });
-                    const next = try self.temp(stream.next);
+                const direct_stream = self.facts.for_streams.get(s);
+                const bound_stream = self.facts.bound_stream_loops.get(s);
+                if (direct_stream != null or bound_stream != null) {
+                    try self.emit(.{ .op = .scope_enter, .span = iterable_span });
+                    self.cleanup_depth += 1;
+                    defer self.cleanup_depth -= 1;
+                    const cursor = if (direct_stream) |stream| blk: {
+                        const slot = try self.temp(stream.cursor);
+                        try self.emit(.{ .op = .stream_open, .a = slot, .b = self.facts.function_instances[stream.function] + 1, .span = iterable_span });
+                        break :blk slot;
+                    } else blk: {
+                        const slot = bound_stream.?.slot;
+                        try self.emit(.{ .op = .stream_own, .a = slot });
+                        break :blk slot;
+                    };
+                    const next = try self.temp(if (direct_stream) |stream| stream.next else bound_stream.?.next);
                     const top = self.here();
                     try self.emit(.{ .op = .stream_next, .a = next, .b = cursor, .span = iterable_span });
                     const empty = try self.temp(.bool);
@@ -1259,6 +1283,7 @@ const Lowerer = struct {
                     const loop = self.loops.pop().?;
                     for (loop.breaks.items) |at| self.patchTarget(at, exit);
                     for (loop.continues.items) |at| self.patchTarget(at, top);
+                    try self.emit(.{ .op = .scope_leave, .span = iterable_span });
                     return;
                 }
                 const cursor = try self.constInt(0);
@@ -1327,6 +1352,30 @@ const Lowerer = struct {
             },
             .yield => |item| {
                 if (self.instance) |instance| if (self.facts.funcs[instance.func].decl.kind == .stream) {
+                    if (item.splice) if (self.facts.delegated_streams.get(item.value.id)) |child| {
+                        const where = try self.span(item.value.span);
+                        try self.emit(.{ .op = .scope_enter, .span = where });
+                        self.cleanup_depth += 1;
+                        defer self.cleanup_depth -= 1;
+                        const cursor = try self.temp(child.stream.cursor);
+                        try self.emit(.{ .op = .stream_open, .a = cursor, .b = self.facts.function_instances[child.stream.function] + 1, .span = where });
+                        const next = try self.temp(child.stream.next);
+                        const top = self.here();
+                        try self.emit(.{ .op = .stream_next, .a = next, .b = cursor, .span = where });
+                        const empty = try self.temp(.bool);
+                        try self.emit(.{ .op = .is_null, .a = empty, .b = next });
+                        const branch = self.here();
+                        try self.emit(.{ .op = .branch, .a = empty });
+                        self.body.items[branch].c = self.here();
+                        const item_type = self.facts.table.desc(child.stream.cursor).stream;
+                        const element = try self.temp(item_type);
+                        try self.emit(.{ .op = .unwrap, .a = element, .b = next, .span = where });
+                        try self.emit(.{ .op = .stream_yield, .a = element });
+                        try self.emit(.{ .op = .jump, .a = top });
+                        self.body.items[branch].b = self.here();
+                        try self.emit(.{ .op = .scope_leave, .span = where });
+                        return;
+                    };
                     const value = try self.expr(item.value);
                     if (item.splice) {
                         const index = try self.constInt(0);
@@ -2239,6 +2288,9 @@ const Lowerer = struct {
             .collect_stream => |iterable| {
                 const stream = self.facts.collected_streams.get(e.id).?;
                 const where = try self.span(iterable.span);
+                try self.emit(.{ .op = .scope_enter, .span = where });
+                self.cleanup_depth += 1;
+                defer self.cleanup_depth -= 1;
                 const cursor = try self.temp(stream.cursor);
                 try self.emit(.{ .op = .stream_open, .a = cursor, .b = self.facts.function_instances[stream.function] + 1, .span = where });
                 const dst = try self.temp(self.typeOf(e));
@@ -2258,6 +2310,7 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .list_extend, .a = dst, .b = piece });
                 try self.emit(.{ .op = .jump, .a = top });
                 self.body.items[branch].b = self.here();
+                try self.emit(.{ .op = .scope_leave, .span = where });
                 return dst;
             },
             .if_let_expr => |branch| return self.ifValue(branch),
