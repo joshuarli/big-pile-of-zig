@@ -267,7 +267,7 @@ pub const FuncInfo = struct {
 };
 
 const BinaryRequirement = struct {
-    kind: enum { equality, integer_add, uint_div },
+    kind: enum { equality, ordering, integer_add, uint_div },
     left: Type,
     right: Type,
     span: Span,
@@ -6397,9 +6397,22 @@ const Checker = struct {
         if ((self.facts.table.isOpen(lhs) or self.facts.table.isOpen(rhs)) and b.op != .@"and" and b.op != .@"or") {
             if (b.op.isEquality() and (lhs == .null or rhs == .null)) return .bool;
             const integer_add = b.op == .add and (lhs == .int or rhs == .int);
-            if (b.op.isEquality() or integer_add) if (self.ctx.func) |function| {
+            const ordering = b.op.isOrdering();
+            if (b.op.isEquality() or ordering or integer_add) if (self.ctx.func) |function| {
                 if (self.facts.funcs[function].signature == .active) {
-                    try self.facts.funcs[function].binary_requirements.append(self.arena, .{ .kind = if (integer_add) .integer_add else .equality, .left = lhs, .right = rhs, .span = e.span });
+                    if (ordering) {
+                        if (lhs == .poison or rhs == .poison) return .poison;
+                        const left_invalid = !self.facts.table.isOpen(lhs) and !orderingOperand(lhs);
+                        const right_invalid = !self.facts.table.isOpen(rhs) and !orderingOperand(rhs);
+                        if (left_invalid or right_invalid) {
+                            const message = "comparison requires Int, Float, Str, or Duration";
+                            try self.err("check.operator-type", message, b.lhs.span, message);
+                            return .poison;
+                        }
+                        try self.unifyTypes(lhs, rhs, b.rhs.span);
+                    }
+                    const kind: @FieldType(BinaryRequirement, "kind") = if (ordering) .ordering else if (integer_add) .integer_add else .equality;
+                    try self.facts.funcs[function].binary_requirements.append(self.arena, .{ .kind = kind, .left = lhs, .right = rhs, .span = e.span });
                     return if (integer_add) .int else .bool;
                 }
             };
@@ -7311,13 +7324,19 @@ const Checker = struct {
         const valid = switch (requirement.kind) {
             .integer_add, .uint_div => (left == .int or left == .uint) and (right == .int or right == .uint),
             .equality => equalitySelection(self.facts.table, left, right),
+            .ordering => left == right and orderingOperand(left),
         };
         if (valid) return true;
-        const operation = switch (requirement.kind) { .integer_add => "Add", .uint_div => "Divide", .equality => "equality" };
-        const message = if (requirement.kind == .uint_div and left == .duration)
-            try self.diags.fmt("callable application requirement failed: operation requires Int, found {s}", .{try self.typeName(left)})
-        else
-            try self.diags.fmt("callable application requirement failed: {s} is not defined for {s} and {s}", .{ operation, try self.typeName(left), try self.typeName(right) });
+        const message = switch (requirement.kind) {
+            .ordering => try self.diags.fmt("callable application requirement failed: OrderingOperand does not support {s}", .{try self.typeName(left)}),
+            .uint_div => if (left == .duration)
+                try self.diags.fmt("callable application requirement failed: operation requires Int, found {s}", .{try self.typeName(left)})
+            else
+                try self.diags.fmt("callable application requirement failed: Divide is not defined for {s} and {s}", .{ try self.typeName(left), try self.typeName(right) }),
+            .integer_add, .equality => try self.diags.fmt("callable application requirement failed: {s} is not defined for {s} and {s}", .{
+                if (requirement.kind == .integer_add) "Add" else "equality", try self.typeName(left), try self.typeName(right),
+            }),
+        };
         try self.err(if (requirement.kind == .equality) "check.type-mismatch" else "check.operator-type", message, at, message);
         return false;
     }
@@ -7577,6 +7596,13 @@ fn equalitySelection(table: types.Table, left: Type, right: Type) bool {
     if (view.containsTypedError(left) or view.containsTypedError(right)) return false;
     if (left == .regex or right == .regex) return false;
     return table.assignable(left, right) or table.assignable(right, left);
+}
+
+fn orderingOperand(ty: Type) bool {
+    return switch (ty) {
+        .int, .uint, .float, .duration, .str => true,
+        else => false,
+    };
 }
 
 fn containsAny(table: types.Table, ty: Type, depth: usize) bool {

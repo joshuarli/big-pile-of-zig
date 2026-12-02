@@ -3288,7 +3288,7 @@ test "operators on inferred types are named as unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const cases = [_]struct { source: []const u8, refusal: []const u8 }{
-        .{ .source = "pure f(value) { value < 1 }\n", .refusal = "`<` on an inferred type" },
+        .{ .source = "pure f(value) { value - 1 }\n", .refusal = "`-` on an inferred type" },
         .{ .source = "pure f(left, right) { left + right }\n", .refusal = "`+` on an inferred type" },
         .{ .source = "pure f(value) { value ?? 1 }\n", .refusal = "`??` on an inferred type" },
         .{ .source = "pure f(value) { 1 in value }\n", .refusal = "`in` on an inferred type" },
