@@ -286,7 +286,7 @@ setup_peer() {
         printf 'gate %s: UNAVAILABLE; the docker daemon is not reachable\n' "$milestone" >&2
         exit 1
     fi
-    image=bpoz71-openssh:10.2p1-libressl4.2.3
+    image=bpoz71-openssh:10.2p1-libressl4.2.3-minimal
     if ! run_child "$docker_bin" image inspect "$image" >/dev/null 2>&1; then
         if ! run_child "$docker_bin" build -f "$snapshot/tests/peers/ssh/Dockerfile.openssh" \
             -t "$image" "$snapshot/tests/peers/ssh" > "$work/peer-build.log" 2>&1; then
