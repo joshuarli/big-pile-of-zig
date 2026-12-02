@@ -516,6 +516,9 @@ Direct calls to an implicit Unit proc can use `?`. Statement
 parameter takes its success and failure types from each call.
 A private ground proc can infer a value from a final conditional
 whose branches end in literals.
+`error.failure(message)` produces an ordinary `Error` value.
+`Err(error)` preserves that value in an ordinary `Result`.
+An Error exposes its `message` and optional `errno`.
 A proc exported from a statically imported module can infer its
 parameters and result. Direct calls and immutable aliases specialize it
 at its argument types and retain its effects.

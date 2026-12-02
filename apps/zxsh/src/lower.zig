@@ -2800,8 +2800,9 @@ const Lowerer = struct {
                     return self.finishGuardedSelection(guard, selected);
                 }
                 if (self.facts.table.desc(self.slots.items[target]) == .failure) {
-                    const dst = try self.temp(.str);
-                    try self.emit(.{ .op = .failure_message, .a = dst, .b = target });
+                    const ty = self.typeOf(e);
+                    const dst = try self.temp(ty);
+                    try self.emit(.{ .op = if (ty == .str) .failure_message else .failure_errno, .a = dst, .b = target });
                     return dst;
                 }
                 if (self.slots.items[target] == .erased_record) {

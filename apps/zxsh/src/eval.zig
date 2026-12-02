@@ -259,6 +259,7 @@ const ResultFailure = struct {
     message: []const u8,
     kind: ResultFailureKind = .validation,
     kind_label: ?[]const u8 = null,
+    errno: ?i64 = null,
     origin: ?u32 = null,
     calls: []const ResultCall = &.{},
     typed: ?*TypedError = null,
@@ -831,7 +832,7 @@ const Machine = struct {
         if (call) |item| calls[0] = item;
         @memcpy(calls[@intFromBool(call != null)..], prior.calls);
         const typed = if (prior.typed) |value| share(.{ .typed_error = value }).typed_error else null;
-        failure.* = .{ .message = message.str.bytes, .typed = typed, .recovered_variant = prior.recovered_variant, .cleanup_rendered = prior.cleanup_rendered, .kind = prior.kind, .kind_label = prior.kind_label, .origin = prior.origin orelse span + 1, .calls = calls, .refs = 1, .message_owner = message.str };
+        failure.* = .{ .message = message.str.bytes, .typed = typed, .recovered_variant = prior.recovered_variant, .cleanup_rendered = prior.cleanup_rendered, .kind = prior.kind, .kind_label = prior.kind_label, .errno = prior.errno, .origin = prior.origin orelse span + 1, .calls = calls, .refs = 1, .message_owner = message.str };
         return failure;
     }
 
@@ -2987,9 +2988,13 @@ const Machine = struct {
                     self.store(&s[inst.a], .{ .result_ok = result });
                 },
                 .result_fail => {
+                    const source = s[inst.b];
+                    if (source == .result_fail) {
+                        self.store(&s[inst.a], share(source));
+                        continue;
+                    }
                     const failure = try self.heap.create(ResultFailure);
                     errdefer self.heap.destroy(failure);
-                    const source = s[inst.b];
                     if (source == .typed_error) {
                         const value = source.typed_error;
                         const family = self.p.types[@intFromEnum(value.family)].error_family;
@@ -3035,6 +3040,10 @@ const Machine = struct {
                     else
                         .{ .typed_error = failure.typed orelse return self.fail(.{ .null_unwrapped = .{ .span = inst.span } }) };
                     self.store(&s[inst.a], share(value));
+                },
+                .failure_errno => {
+                    const errno = s[inst.b].result_fail.errno;
+                    self.store(&s[inst.a], if (errno) |number| .{ .int = number } else .none);
                 },
                 .failure_message => {
                     const failure = s[inst.b].result_fail;

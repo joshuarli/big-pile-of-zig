@@ -1,5 +1,8 @@
 # Native test ids that match their recorded macOS outcome. Written by
 # `scripts/zxsh-parity.py --native ZXSHT --update-baseline`; never edit by hand.
+core/tests/test-btop-loop.xsh::test_btop_loop_coalesces_overdue_deadlines_without_catch_up_bursts
+core/tests/test-btop-loop.xsh::test_btop_loop_rejects_invalid_times_intervals_and_completion_order
+core/tests/test-btop-loop.xsh::test_btop_loop_separates_due_and_completed_sample_times
 dev/tests/test-stage-runner.xsh::test_static_runner_satisfies_the_stage_contract
 tests/xsh/assert.xsh::test_assert_bounded_operands_do_not_hide_context
 tests/xsh/assert.xsh::test_assert_cannot_narrow_core_failure_to_a_nominal_error
@@ -105,6 +108,8 @@ tests/xsh/full-inference-equality.xsh::test_equality_does_not_widen_container_st
 tests/xsh/full-inference-equality.xsh::test_equality_preserves_nullable_field_inputs
 tests/xsh/full-inference-equality.xsh::test_equality_rejects_incompatible_field
 tests/xsh/full-inference-error-projections.xsh::test_full_inference_closed_record_arguments_preserve_empty_fields
+tests/xsh/full-inference-error-projections.xsh::test_full_inference_error_field_requirements_reject_record_coercion
+tests/xsh/full-inference-error-projections.xsh::test_full_inference_error_kind_stays_removed_after_a_late_anchor
 tests/xsh/full-inference-generated.xsh::test_generated_alpha_names_and_grounded_type_shapes
 tests/xsh/full-inference-generated.xsh::test_generated_defaults_extraction_and_cleanup_traces
 tests/xsh/full-inference-generated.xsh::test_generated_inference_equivalences_and_type_mutants
@@ -180,6 +185,7 @@ tests/xsh/full-inference-procedures.xsh::test_full_inference_proc_with_a_breakin
 tests/xsh/full-inference-procedures.xsh::test_full_inference_pure_effect_rejection_reports_one_diagnostic
 tests/xsh/full-inference-procedures.xsh::test_full_inference_pure_statement_callback_requires_a_unit_result
 tests/xsh/full-inference-procedures.xsh::test_full_inference_result_bool_condition_propagates_in_a_generic_proc
+tests/xsh/full-inference-procedures.xsh::test_full_inference_result_local_returned_as_the_tail_of_a_result_unit_proc
 tests/xsh/full-inference-procedures.xsh::test_full_inference_statement_callback_calls_propagate_through_a_generic_proc
 tests/xsh/full-inference-procedures.xsh::test_full_inference_statement_callback_keeps_discard_and_effect_rules
 tests/xsh/full-inference-procedures.xsh::test_inferred_proc_forwards_its_callee_index_validation_beside_its_own

@@ -315,6 +315,7 @@ pub const FuncInfo = struct {
 const ProjectionRequirement = struct {
     types: infer.Solver.Projection,
     span: Span,
+    error_anchor: ?Span = null,
     selection: union(enum) {
         field: struct { name: []const u8, access: ProjectionAccess },
         present_payload,
@@ -3337,6 +3338,7 @@ const Checker = struct {
             return self.resolveDecl(index, t.span);
         }
         if (std.mem.eql(u8, t.name, "TestContext") and t.args.len == 0) return self.testContext();
+        if (std.mem.eql(u8, t.name, "Error") and t.args.len == 0) return self.facts.table.errorValue(self.arena);
         if (std.mem.eql(u8, t.name, "Union") and t.args.len != 0) return self.resolveUnion(t);
         const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "UInt", .uint }, .{ "Duration", .duration }, .{ "Regex", .regex }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit }, .{ "Null", .null }, .{ "Any", .any }, .{ "Record", .erased_record }, .{ "Bytes", .bytes }, .{ "Path", .path }, .{ "RelPath", .rel_path }, .{ "SqliteDb", .sqlite_db }, .{ "Float", .float } };
         if (t.args.len == 0) {
@@ -3533,7 +3535,9 @@ const Checker = struct {
                 const anchored = for (info.params) |parameter| {
                     if (self.solver.occurs(success, parameter)) break true;
                 } else false;
-                if (!anchored) {
+                if (!anchored and self.facts.table.desc(authored.payload) == .failure) {
+                    try self.unifyTypes(success, .unit, authored.span);
+                } else if (!anchored) {
                     const label = try self.diags.fmt("expected Error, found {s}", .{try self.typeName(authored.payload)});
                     const secondary = try self.arena.dupe(diag.Secondary, &.{.{ .span = authored.span, .label = "type inference started here" }});
                     try self.diags.add(.{ .code = "check.type-mismatch", .message = "inferred types disagree", .span = func.body.span, .label = label, .secondary = secondary });
@@ -3743,6 +3747,13 @@ const Checker = struct {
                         break;
                     }
                 }
+                continue;
+            }
+            if (requirement.error_anchor) |anchor| {
+                const message = "callable application requirement failed: field `kind` is not defined for Error";
+                try self.err("check.field-access", message, anchor, message);
+                const body = info.decl.body.span;
+                try self.err("check.callable-mismatch", message, .{ .start = body.start, .end = body.start + 1 }, message);
                 continue;
             }
             if (self.facts.table.desc(receiver) != .variable) {
@@ -4012,8 +4023,12 @@ const Checker = struct {
                     try self.unsupported(stmt.kind.expr.span, "an inferred non-Unit Result return type");
                     continue;
                 }
-                if (self.facts.table.desc(ret) == .result and self.facts.table.desc(ret).result == .unit and ty == .bool) {
-                    try self.statementValue(stmt.kind.expr, ty);
+                if (self.facts.table.desc(ret) == .result and self.facts.table.desc(ret).result == .unit and ty.isScalar()) {
+                    if (ty == .bool) {
+                        try self.boolStatement(stmt.kind.expr.span);
+                    } else {
+                        try self.ignoredValue(stmt.kind.expr.span, ty, null);
+                    }
                     continue;
                 }
                 const candidate = if (self.facts.table.desc(ret) == .result and ty != ret) self.facts.table.desc(ret).result else ret;
@@ -4120,14 +4135,18 @@ const Checker = struct {
         switch (ty) {
             .unit, .poison => {},
             .bool => try self.boolStatement(e.span),
-            else => try self.diags.add(.{
-                .code = "check.ignored-result",
-                .message = try self.diags.fmt("ignored `{s}` value", .{try self.typeName(ty)}),
-                .span = e.span,
-                .label = "bind it, return it, or discard it with `let _ = ...`",
-                .help = "discard with `let _ =` -> let _ = ",
-            }),
+            else => try self.ignoredValue(e.span, ty, "discard with `let _ =` -> let _ = "),
         }
+    }
+
+    fn ignoredValue(self: *Checker, at: Span, value: Type, help: ?[]const u8) error{OutOfMemory}!void {
+        try self.diags.add(.{
+            .code = "check.ignored-result",
+            .message = try self.diags.fmt("ignored `{s}` value", .{try self.typeName(value)}),
+            .span = at,
+            .label = "bind it, return it, or discard it with `let _ = ...`",
+            .help = help,
+        });
     }
 
     fn boolStatement(self: *Checker, at: Span) error{OutOfMemory}!void {
@@ -6079,7 +6098,12 @@ const Checker = struct {
                 }
                 const view = self.facts.table.view();
                 if (view.desc(target) == .failure) {
-                    if (std.mem.eql(u8, f.name, "message")) return .str;
+                    if (try self.ordinaryErrorField(f.name)) |field_type| return field_type;
+                    if (std.mem.eql(u8, f.name, "kind")) {
+                        const message = "error `.kind` was removed; match exact variants or facets instead";
+                        try self.err("check.error-removed", message, e.span, message);
+                        return .poison;
+                    }
                     return self.unsupportedTypeExpr(e, "this Error field");
                 }
                 if (target == .erased_record) return .any;
@@ -8453,7 +8477,8 @@ const Checker = struct {
             self.facts.builtins[e.id] = .time_now;
             return .int;
         }
-        if (std.mem.eql(u8, module, "error") and std.mem.eql(u8, m.name, "fail")) {
+        const failure_value = std.mem.eql(u8, m.name, "failure");
+        if (std.mem.eql(u8, module, "error") and (failure_value or std.mem.eql(u8, m.name, "fail"))) {
             for (m.named, 0..) |arg, i| {
                 if (!std.mem.eql(u8, arg.name, "message")) {
                     const message = try self.diags.fmt("unknown named parameter `{s}`", .{arg.name});
@@ -8473,6 +8498,7 @@ const Checker = struct {
             const value = if (m.args.len == 1) m.args[0] else m.named[0].value;
             try self.mismatch(if (m.args.len == 1) value.span else m.named[0].span, .str, try self.checkExpr(value));
             self.facts.builtins[e.id] = .error_fail;
+            if (failure_value) return self.facts.table.errorValue(self.arena);
             return self.facts.table.result(self.arena, .unit);
         }
         if (std.mem.eql(u8, module, "fs") and std.mem.eql(u8, m.name, "cwd")) {
@@ -9272,7 +9298,9 @@ const Checker = struct {
                     break :rhs self.facts.types[b.rhs.id];
                 }
             }
-            const right_expected = if (equality and freshTextErr(b.rhs) and self.isTextFailureResult(lhs)) lhs else null;
+            const result = self.facts.table.desc(lhs);
+            const right_expected = if (equality and ((freshTextErr(b.rhs) and self.isTextFailureResult(lhs)) or
+                (result == .result and namedErrorConstructor(b.rhs)))) lhs else null;
             break :rhs if (right_first) |ty| ty else try self.checkOperandExpected(b.rhs, right_expected);
         };
         if (before_fallback) |state| self.restoreProofState(state);
@@ -9913,22 +9941,24 @@ const Checker = struct {
             if (self.ctx.inferred_proc and self.ctx.callback_tail == e.id) {
                 const payload = try self.checkExpr(call.args[0]);
                 if (payload == .poison) return .poison;
-                if (!payload.isDisplayable()) return self.unsupportedTypeExpr(e, "this authored proc error payload");
+                const existing_failure = self.facts.table.desc(payload) == .failure;
+                if (!existing_failure and !payload.isDisplayable()) return self.unsupportedTypeExpr(e, "this authored proc error payload");
                 const success = try self.solver.fresh(e.span);
                 if (self.ctx.authored_error == null) self.ctx.authored_error = .{ .success = success, .payload = payload, .span = e.span };
                 try self.noteInferredFailure(.ordinary, e.span);
-                try self.facts.generic_result_constructors.put(self.arena, e.id, .authored_proc_error);
+                try self.facts.generic_result_constructors.put(self.arena, e.id, if (existing_failure) .result_error else .authored_proc_error);
                 return self.facts.table.result(self.arena, success);
             }
             if (wanted_desc == .result) {
                 const argument_expr = unparen(call.args[0]);
                 const branch = if (self.ctx.result_branch) |site| if (site.expression == e.id) site.span else null else null;
                 if (branch != null or argument_expr.kind == .method or argument_expr.kind == .field or
-                    argument_expr.kind == .string or argument_expr.kind == .int)
+                    argument_expr.kind == .string or argument_expr.kind == .int or argument_expr.kind == .name)
                 {
                     const failure = try self.checkExpr(call.args[0]);
                     if (failure == .poison) return .poison;
-                    if (self.facts.table.desc(failure) == .error_family) {
+                    const failure_desc = self.facts.table.desc(failure);
+                    if (failure_desc == .error_family or failure_desc == .failure) {
                         if (self.facts.table.isOpen(wanted)) {
                             try self.facts.generic_result_constructors.put(self.arena, e.id, .result_error);
                         } else {
@@ -11012,9 +11042,28 @@ const Checker = struct {
                 if (poisoned or !try self.bindCopiedStorageCycles(info, cycle, call.args, e.span)) return .poison;
             }
         }
+        self.recordErrorProjectionAnchor(e.span, args, named);
         const result = try self.checkCallRequirements(e, info.ret, args, named);
         if (poisoned and (info.scheme == null or self.depth_refused)) return .poison;
         return result;
+    }
+
+    fn recordErrorProjectionAnchor(self: *Checker, span: Span, args: []const *ast.Expr, named: []const ast.NamedArg) void {
+        const owner = self.ctx.func orelse return;
+        const info = &self.facts.funcs[owner];
+        if (info.signature != .active) return;
+        for (info.projection_requirements.items) |*requirement| {
+            if (requirement.error_anchor != null or requirement.selection != .field or
+                !std.mem.eql(u8, requirement.selection.field.name, "kind") or
+                self.facts.table.desc(self.solver.resolve(requirement.types.receiver)) != .failure) continue;
+            const receiver = requirement.types.receiver;
+            for (args) |argument| {
+                if (self.facts.types[unparen(argument).id] == receiver) requirement.error_anchor = span;
+            }
+            for (named) |argument| {
+                if (self.facts.types[unparen(argument.value).id] == receiver) requirement.error_anchor = span;
+            }
+        }
     }
 
     fn registerTableStream(self: *Checker, stream: ForStream, item: Type) error{OutOfMemory}!bool {
@@ -11617,6 +11666,13 @@ const Checker = struct {
         return true;
     }
 
+    fn ordinaryErrorField(self: *Checker, name: []const u8) error{OutOfMemory}!?Type {
+        if (std.mem.eql(u8, name, "message")) return .str;
+        if (!std.mem.eql(u8, name, "errno")) return null;
+        const field_type = try self.facts.table.optional(self.arena, .int);
+        return field_type;
+    }
+
     fn resolveProjection(self: *Checker, requirement: ProjectionRequirement, receiver: Type, expected: Type, site: ProjectionSite) error{OutOfMemory}!bool {
         if (receiver == .poison or expected == .poison) return true;
         const at = switch (site) { .declaration, .application, .write_argument, .payload_argument => |span| span };
@@ -11823,7 +11879,8 @@ const Checker = struct {
         const view = self.facts.table.view();
         const record = view.isRecord(receiver);
         const index = if (record) view.field(receiver, member.name) else null;
-        const actual: Type = if (receiver == .erased_record and member.access == .read) .any else if (index) |field|
+        const error_field = if (view.desc(receiver) == .failure and member.access == .read) try self.ordinaryErrorField(member.name) else null;
+        const actual: Type = if (error_field) |field| field else if (receiver == .erased_record and member.access == .read) .any else if (index) |field|
             view.desc(receiver).record[field].ty
         else {
             if (site == .write_argument and member.access == .write) {
@@ -12972,6 +13029,14 @@ fn resultTail(block: *const ast.Block, callee: []const u8) ?*const ast.Expr {
     const value = unparen(tail.kind.expr);
     if (value.kind != .call or value.kind.call.named.len != 0 or !std.mem.eql(u8, value.kind.call.callee, callee)) return null;
     return value;
+}
+
+fn namedErrorConstructor(e: *const ast.Expr) bool {
+    const value = unparen(e);
+    if (value.kind != .call or value.kind.call.args.len != 1 or value.kind.call.named.len != 0 or
+        !std.mem.eql(u8, value.kind.call.callee, "Err")) return false;
+    const payload = unparen(value.kind.call.args[0]);
+    return payload.kind == .method or payload.kind == .field or payload.kind == .name;
 }
 
 fn resultConstructor(e: *const ast.Expr) bool {

@@ -1592,3 +1592,7 @@ local/unit-proc-completion-wrong-subject	local:cases/unit-proc-completion-wrong-
 local/unit-proc-completion-mixed	local:cases/unit-proc-completion-mixed.xsh	[]
 local/unit-proc-completion-error-display	local:cases/unit-proc-completion-error-display.xsh	[]
 local/pure-stream-effect	local:cases/pure-stream-effect.xsh	[]
+local/ordinary-error-value	local:cases/ordinary-error-value.xsh	[]
+local/ordinary-error-tail-mismatch	local:cases/ordinary-error-tail-mismatch.xsh	[]
+local/ordinary-error-field-bound	local:cases/ordinary-error-field-bound.xsh	[]
+local/ordinary-error-kind-anchored	local:cases/ordinary-error-kind-anchored.xsh	[]
