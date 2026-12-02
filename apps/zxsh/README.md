@@ -398,7 +398,9 @@ and missing needles return `null`. Calls on an inferred receiver require
 a `Str` at specialization.
 Direct self-recursion in a pure function with fixed positional parameters
 shares one signature while checking the body. Each concrete specialization
-then calls itself with that signature.
+then calls itself with that signature. A call specialized on `Null` takes
+the failure branch of a presence guard whose binder is used only as
+displayed text.
 Mutually recursive pure functions with fixed positional parameters infer
 their signatures together. Their bodies can use operations whose types
 resolve within the recursive component.

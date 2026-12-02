@@ -1409,3 +1409,4 @@ local/conditional-result-branch-diagnostics	local:cases/conditional-result-branc
 local/nested-call-argument-rejection	local:cases/nested-call-argument-rejection.xsh	[]
 local/conditional-empty-branch-rejection	local:cases/conditional-empty-branch-rejection.xsh	[]
 local/projected-byte-len-guard-scope	local:cases/projected-byte-len-guard-scope.xsh	[]
+local/inferred-recursive-guard-null	local:cases/inferred-recursive-guard-null.xsh	[]

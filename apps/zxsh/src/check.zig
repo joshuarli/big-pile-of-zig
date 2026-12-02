@@ -9885,6 +9885,12 @@ const Checker = struct {
             };
             if (requirement.selection == .field and requirement.selection.field.access == .read and
                 try self.provenCallField(receiver, field_type, requirement, scheme.params, expression, args, named)) continue;
+            if (requirement.selection == .present_payload and receiver == .null and
+                self.facts.table.desc(field_type) == .variable and self.canCloseNullDisplayPayload(info, requirement.types.field_type))
+            {
+                try self.unifyTypes(field_type, .null, call.span);
+                continue;
+            }
             if (!try self.resolveProjection(requirement, receiver, field_type, site)) return .poison;
         }
         if (rejected_permission) {
@@ -10159,6 +10165,17 @@ const Checker = struct {
             const message = try self.diags.fmt("{s}field projection requires {s}, found {s}", .{ prefix, try self.typeName(conflict.expected), try self.typeName(conflict.found) });
             try self.err("check.type-mismatch", message, at, message);
             return false;
+        }
+        return true;
+    }
+
+    fn canCloseNullDisplayPayload(self: *Checker, info: FuncInfo, payload: Type) bool {
+        if (info.callProjections().len != 1 or self.facts.table.isOpen(self.solver.resolve(info.ret))) return false;
+        const root = self.solver.resolve(payload);
+        const requirements = info.operator_requirements.items;
+        if (requirements.len == 0) return false;
+        for (requirements) |requirement| {
+            if (requirement != .display or self.solver.resolve(requirement.display.value) != root) return false;
         }
         return true;
     }
@@ -10444,9 +10461,13 @@ const Checker = struct {
     const DisplaySite = union(enum) { argument: Span, application: Span };
 
     fn recordDisplayRequirement(self: *Checker, expression: *const ast.Expr, value: Type, form: @FieldType(DisplayRequirement, "form")) error{OutOfMemory}!void {
-        const guarded = try self.inferredPresence(expression);
+        const info = &self.facts.funcs[self.ctx.func.?];
+        const presence_payload = for (info.projection_requirements.items) |requirement| {
+            if (requirement.selection == .present_payload and self.solver.resolve(requirement.types.field_type) == self.solver.resolve(value)) break true;
+        } else false;
+        const guarded = presence_payload or try self.inferredPresence(expression);
         if (guarded) try self.facts.guarded_displays.put(self.arena, expression.id, {});
-        try self.facts.funcs[self.ctx.func.?].operator_requirements.append(self.arena, .{
+        try info.operator_requirements.append(self.arena, .{
             .display = .{ .value = value, .span = expression.span, .form = form, .guarded = guarded },
         });
     }
