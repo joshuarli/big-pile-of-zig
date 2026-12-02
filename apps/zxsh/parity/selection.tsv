@@ -1184,3 +1184,7 @@ local/inferred-field-projection-mismatch	local:cases/inferred-field-projection-m
 local/inferred-uint-map-key	local:cases/inferred-uint-map-key.xsh	[]
 local/inferred-uint-map-key-negative	local:cases/inferred-uint-map-key-negative.xsh	[]
 local/inferred-uint-map-key-invalid	local:cases/inferred-uint-map-key-invalid.xsh	[]
+local/inferred-display	local:cases/inferred-display.xsh	[]
+local/inferred-display-named	local:cases/inferred-display-named.xsh	[]
+local/inferred-display-forwarded	local:cases/inferred-display-forwarded.xsh	[]
+local/inferred-display-field	local:cases/inferred-display-field.xsh	[]
