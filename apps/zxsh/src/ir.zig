@@ -240,6 +240,7 @@ pub const Op = enum(u8) {
     extrema_empty,
     failure_message,
     stream_limit,
+    stream_propagate,
 };
 
 pub const Inst = struct {
