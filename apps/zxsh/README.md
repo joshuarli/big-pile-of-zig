@@ -374,12 +374,16 @@ used with `.byte_len()` takes type `Str`.
 Direct self-recursion in a pure function with fixed positional parameters
 shares one signature while checking the body. Each concrete specialization
 then calls itself with that signature.
+Mutually recursive pure functions with fixed positional parameters infer
+their signatures together. Their bodies can use operations whose types
+resolve within the recursive component.
 Guard-dependent local storage and inferred local `UInt?` bindings remain
 unsupported, along with compound writes through inferred fields,
 additional arithmetic and methods, and iteration on an unknown receiver.
-Mutually recursive inferred signatures, self-calls that infer a nullable
-parameter from a null argument, forward references to unchecked globals,
-and generic functions used as values remain unsupported. A concrete call
+Recursive procs with inferred parameters, recursive calls that infer a
+nullable parameter from a null argument, mutually recursive functions with
+deferred field or operator requirements, forward references to unchecked
+globals, and generic functions used as values remain unsupported. A concrete call
 must bind every inferred type. Instantiation also rejects a nested optional,
 `Null?`, or a `Unit` value used as data in a list, optional or parameter.
 `proc` parameter inference is unsupported.

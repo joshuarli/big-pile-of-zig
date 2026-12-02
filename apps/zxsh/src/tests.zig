@@ -3188,12 +3188,12 @@ test "a value branch paired with an early return is named as unsupported" {
     }
 }
 
-test "return inference refuses an unanchored result and mutual recursion" {
+test "return inference refuses an unanchored result and recursive procs" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const cases = [_]struct { source: []const u8, refusal: []const u8 }{
         .{ .source = "pure again() { again() }\n", .refusal = "an inferred return variable absent from the parameters" },
-        .{ .source = "pure left(value) -> Int { right(value) }\npure right(value) -> Int { left(value) }\n", .refusal = "recursion with an inferred signature" },
+        .{ .source = "proc again(value) { again(value) }\n", .refusal = "recursion with an inferred signature" },
     };
     for (cases) |case| {
         switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", case.source, .run)) {

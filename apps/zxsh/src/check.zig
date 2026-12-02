@@ -247,6 +247,9 @@ pub const FuncInfo = struct {
     cli_help: ?[]const u8 = null,
     signature: enum { declared, pending, active, inferred } = .declared,
     body_checked: bool = false,
+    inference_root: usize = 0,
+    recursive_return: ?Type = null,
+    recursive_peers: std.ArrayList(*const ast.Expr) = .empty,
     scheme: ?infer.Scheme = null,
     /// The declared effect clause, an upper bound on `effects`.
     declared: ?EffectSet = null,
@@ -705,7 +708,6 @@ const Context = struct {
     inferred_pure: bool = false,
     inferred_proc: bool = false,
     inferred_type: ?Type = null,
-    recursive_return: ?Type = null,
     inferred_poison: bool = false,
     inferred_conflict: bool = false,
     in_default: bool = false,
@@ -778,6 +780,7 @@ const Checker = struct {
     statement_index: usize = 0,
     forward_missing: ?*bool = null,
     forward_depth: u32 = 0,
+    inference_stack: std.ArrayList(u32) = .empty,
     /// Narrowing facts in force, innermost last: a binding read as a
     /// narrower type than it was declared with. A scope removes the facts
     /// added inside it when it ends.
@@ -2896,7 +2899,12 @@ const Checker = struct {
         self.variant_expected = null;
         self.script_argv = null;
         self.hoisting = &.{};
-        if (info.signature == .pending) info.signature = .active;
+        const inference_start = self.inference_stack.items.len;
+        if (info.signature == .pending) {
+            info.signature = .active;
+            info.inference_root = inference_start;
+            try self.inference_stack.append(self.arena, index);
+        }
         var stream_scope: CollectScope = .{ .expected = info.stream_item };
         self.ctx = .{ .kind = if (func.kind == .pure) .pure else .proc, .func = index, .ret = info.ret, .in_test = func.kind == .@"test", .inferred_ret = func.ret == null and func.kind != .@"test" and info.ret == .unit, .inferred_pure = func.ret == null and func.kind == .pure, .collect = if (func.kind == .stream) &stream_scope else null };
         if (func.kind == .proc and func.ret == null and info.signature == .active) self.ctx.inferred_proc = true;
@@ -2979,10 +2987,13 @@ const Checker = struct {
             if (func.ret == null) {
                 const inferred: Type = self.ctx.inferred_type orelse if (self.ctx.inferred_poison) .poison else .unit;
                 info.ret = if (self.ctx.inferred_proc and inferred != .poison and self.facts.table.desc(inferred) != .result) try self.facts.table.result(self.arena, inferred) else inferred;
-                if (self.ctx.recursive_return) |ret| try self.unifyTypes(ret, info.ret, func.body.span);
+                if (info.recursive_return) |ret| try self.unifyTypes(ret, info.ret, func.body.span);
+                info.recursive_return = info.ret;
             }
-            try self.generalize(info);
-            info.signature = .inferred;
+            if (info.inference_root == inference_start) {
+                try self.finishInference(self.inference_stack.items[inference_start..]);
+                self.inference_stack.shrinkRetainingCapacity(inference_start);
+            }
         }
         if (info.stream_signature) |span| if (self.diags.items.items.len == diagnostic_start) try self.unsupported(span, "a stream in a callable signature");
     }
@@ -3021,6 +3032,42 @@ const Checker = struct {
             } else true,
             else => true,
         };
+    }
+
+    fn finishInference(self: *Checker, component: []const u32) error{OutOfMemory}!void {
+        for (component) |index| {
+            const info = &self.facts.funcs[index];
+            if (component.len > 1) {
+                if (info.projection_requirements.items.len != 0) {
+                    try self.unsupported(info.decl.body.span, "a projection requirement shared by mutually recursive functions");
+                }
+                for (info.operator_requirements.items) |template| {
+                    const requirement = try self.substituteOperatorRequirement(template, &.{}, &.{});
+                    switch (requirement.status(self.facts.table)) {
+                        .open => try self.unsupported(info.decl.body.span, "an open operation shared by mutually recursive functions"),
+                        .concrete => if (requirement == .binary or requirement == .display) {
+                            _ = try self.checkOperatorRequirement(requirement, info.decl.body.span);
+                        },
+                        .poisoned => {},
+                    }
+                }
+            }
+            try self.generalize(info);
+            info.signature = .inferred;
+        }
+        for (component) |index| {
+            for (self.facts.funcs[index].recursive_peers.items) |expression| {
+                const callee = self.facts.calls[expression.id];
+                const scheme = self.facts.funcs[callee].scheme orelse continue;
+                self.producer_contracts_required = true;
+                try self.facts.generic_calls.put(self.arena, expression.id, .{
+                    .callee = callee,
+                    .owner = index,
+                    .arguments = scheme.variables,
+                    .span = expression.span,
+                });
+            }
+        }
     }
 
     fn generalize(self: *Checker, info: *FuncInfo) error{OutOfMemory}!void {
@@ -7610,14 +7657,12 @@ const Checker = struct {
             }
         }
         if (info.signature == .pending or info.signature == .active) {
-            if (info.signature == .active and self.ctx.func == index and info.decl.kind == .pure and
-                !info.decl.cli and !self.ctx.in_default and contract == null and named.len == 0 and
+            if (info.signature == .active and !self.ctx.in_default and contract == null and named.len == 0 and
                 args.len == info.params.len and !self.facts.expanded_calls.contains(e.id))
             {
-                const fixed = for (args, info.decl.params) |arg, param| {
-                    if (arg.kind == .spread or param.rest or param.default != null) break false;
-                } else true;
-                if (fixed) return self.checkSelfCall(e, index, args);
+                if (self.ctx.func) |caller| {
+                    if (self.canCheckRecursiveCall(caller, index, args)) return self.checkRecursiveCall(e, caller, index, args);
+                }
             }
             for (args) |arg| _ = try self.checkExpr(arg);
             for (named) |arg| _ = try self.checkExpr(arg.value);
@@ -7797,8 +7842,23 @@ const Checker = struct {
         return result;
     }
 
-    fn checkSelfCall(self: *Checker, e: *const ast.Expr, index: u32, args: []const *ast.Expr) error{OutOfMemory}!Type {
+    fn canCheckRecursiveCall(self: *const Checker, caller: u32, callee: u32, args: []const *ast.Expr) bool {
+        if (self.facts.funcs[caller].signature != .active) return false;
+        for (args) |arg| if (arg.kind == .spread) return false;
+        const origin = self.facts.funcs[callee];
+        const first = @min(origin.inference_root, self.facts.funcs[caller].inference_root);
+        for (self.inference_stack.items[first..]) |member| {
+            const decl = self.facts.funcs[member].decl;
+            if (decl.kind != .pure or decl.cli) return false;
+            for (decl.params) |parameter| if (parameter.rest or parameter.default != null) return false;
+        }
+        return true;
+    }
+
+    fn checkRecursiveCall(self: *Checker, e: *const ast.Expr, caller: u32, index: u32, args: []const *ast.Expr) error{OutOfMemory}!Type {
         const info = &self.facts.funcs[index];
+        const owner = &self.facts.funcs[caller];
+        owner.inference_root = @min(owner.inference_root, info.inference_root);
         for (args, info.params) |arg, parameter| {
             const expected = try self.solver.substitute(parameter, &.{}, &.{});
             const open = self.facts.table.isOpen(expected);
@@ -7808,10 +7868,14 @@ const Checker = struct {
             }
         }
         self.facts.calls[e.id] = index;
-        try info.self_calls.append(self.arena, e.id);
+        if (caller == index) {
+            try owner.self_calls.append(self.arena, e.id);
+        } else {
+            try owner.recursive_peers.append(self.arena, e);
+        }
         if (info.decl.ret != null) return info.ret;
-        if (self.ctx.recursive_return == null) self.ctx.recursive_return = try self.solver.fresh(e.span);
-        return self.ctx.recursive_return.?;
+        if (info.recursive_return == null) info.recursive_return = try self.solver.fresh(e.span);
+        return info.recursive_return.?;
     }
 
     fn checkCallRequirements(self: *Checker, expression: *const ast.Expr, result: Type, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
