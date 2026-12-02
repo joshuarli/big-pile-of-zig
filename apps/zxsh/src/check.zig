@@ -277,6 +277,7 @@ const ProjectionRequirement = struct {
     selection: union(enum) {
         field: struct { name: []const u8, access: ProjectionAccess },
         present_payload,
+        list_index,
     },
 };
 
@@ -287,7 +288,7 @@ const ProjectionAccess = union(enum) {
 const ProjectionSite = union(enum) { declaration: Span, application: Span, write_argument: Span, payload_argument: Span };
 
 const BinaryRequirement = struct {
-    kind: enum { equality, ordering, integer_add, subtract, uint_div },
+    kind: enum { equality, ordering, integer_add, recursive_add, subtract, uint_div },
     left: Type,
     right: Type,
 };
@@ -3088,11 +3089,12 @@ const Checker = struct {
         };
         if (try self.refuseDepth(info.decl.body.span)) return;
         for (info.operator_requirements.items) |requirement| {
-            if (requirement == .binary or requirement == .display) continue;
+            if (requirement == .display or (requirement == .binary and requirement.binary.kind != .recursive_add)) continue;
             const finalized = try self.substituteOperatorRequirement(requirement, &.{}, &.{});
             if (finalized.status(self.facts.table) != .concrete) continue;
             _ = switch (finalized) {
-                .binary, .display => unreachable,
+                .display => unreachable,
+                .binary => |binary| try self.checkBinaryRequirement(binary, info.decl.body.span),
                 .negation => |negation| switch (negation.source) {
                     .local => |at| try self.checkNegationRequirement(negation.operand, at, .local),
                     .forwarded => try self.checkNegationRequirement(negation.operand, info.decl.body.span, .forwarded),
@@ -5061,7 +5063,13 @@ const Checker = struct {
                     return .any;
                 }
                 if (self.facts.table.isOpen(target)) {
-                    _ = try self.checkExpr(x.index);
+                    const key = try self.checkExpr(x.index);
+                    if (key == .int) {
+                        if (self.isList(target)) return self.itemOf(target);
+                        if (self.facts.table.desc(target) == .variable) {
+                            if (try self.inferProjection(target, e.span, .list_index)) |item| return item;
+                        }
+                    }
                     try self.unsupported(e.span, "indexing an inferred type");
                     return .poison;
                 }
@@ -6889,6 +6897,32 @@ const Checker = struct {
                     }
                 }
             }
+            if (self.ctx.func) |function| {
+                const info = &self.facts.funcs[function];
+                if (info.signature == .active) {
+                    const left_variable = self.facts.table.desc(lhs) == .variable;
+                    const right_variable = self.facts.table.desc(rhs) == .variable;
+                    if ((b.op == .add or b.op == .mul) and
+                        ((lhs == .float and right_variable) or (rhs == .float and left_variable)) and
+                        !try self.inferredPresence(b.lhs) and !try self.inferredPresence(b.rhs))
+                    {
+                        try self.unifyTypes(.float, if (left_variable) lhs else rhs, if (left_variable) b.lhs.span else b.rhs.span);
+                        return .float;
+                    }
+                    if (b.op == .add and left_variable and right_variable) {
+                        if (info.recursive_return) |recursive_return| {
+                            const recursive = self.solver.resolve(recursive_return);
+                            if ((lhs == recursive or rhs == recursive) and
+                                !try self.inferredPresence(b.lhs) and !try self.inferredPresence(b.rhs))
+                            {
+                                try self.unifyTypes(lhs, rhs, b.rhs.span);
+                                try info.operator_requirements.append(self.arena, .{ .binary = .{ .kind = .recursive_add, .left = lhs, .right = rhs } });
+                                return self.solver.resolve(lhs);
+                            }
+                        }
+                    }
+                }
+            }
             const integer_add = b.op == .add and (lhs == .int or rhs == .int);
             const subtraction_result = if (b.op == .sub)
                 subtractionResult(if (self.facts.table.isOpen(lhs)) rhs else lhs)
@@ -7939,7 +7973,7 @@ const Checker = struct {
         for (info.projection_requirements.items) |requirement| {
             if (requirement.types.receiver != receiver or std.meta.activeTag(requirement.selection) != std.meta.activeTag(selection)) continue;
             switch (selection) {
-                .present_payload => return requirement.types.field_type,
+                .present_payload, .list_index => return requirement.types.field_type,
                 .field => |field| {
                     const prior = requirement.selection.field;
                     if (std.mem.eql(u8, prior.name, field.name) and std.meta.eql(prior.access, field.access)) return requirement.types.field_type;
@@ -7967,7 +8001,11 @@ const Checker = struct {
             const field_type = try self.solver.substitute(field_argument, &.{}, &.{});
             if (self.facts.table.desc(receiver) == .variable) {
                 const owner = call.owner orelse {
-                    try self.unsupported(call.span, if (requirement.selection == .field) "a field projection with an unbound receiver" else "a presence pattern with an unbound subject");
+                    try self.unsupported(call.span, switch (requirement.selection) {
+                        .field => "a field projection with an unbound receiver",
+                        .present_payload => "a presence pattern with an unbound subject",
+                        .list_index => "an index with an unbound receiver",
+                    });
                     return .poison;
                 };
                 var forwarded = requirement;
@@ -7997,6 +8035,7 @@ const Checker = struct {
                     .{ .payload_argument = at }
                 else
                     .{ .application = call.span },
+                .list_index => .{ .application = call.span },
             };
             if (!try self.resolveProjection(requirement, receiver, field_type, site)) return .poison;
         }
@@ -8007,6 +8046,25 @@ const Checker = struct {
         if (receiver == .poison or expected == .poison) return true;
         const at = switch (site) { .declaration, .application, .write_argument, .payload_argument => |span| span };
         if (requirement.selection == .present_payload) return self.resolvePresentPayload(receiver, expected, at, site);
+        if (requirement.selection == .list_index) {
+            if (self.isList(receiver)) {
+                try self.unifyTypes(expected, self.itemOf(receiver), at);
+                return true;
+            }
+            if (self.facts.table.desc(receiver) == .map) {
+                const key = self.facts.table.desc(receiver).map.key;
+                if (self.mapKeyFits(key, .int)) {
+                    try self.unsupported(at, "indexing an inferred Map");
+                } else {
+                    const message = try self.diags.fmt("callable application requirement failed: operation requires {s}, found Int", .{try self.typeName(key)});
+                    try self.err("check.operator-type", message, at, message);
+                }
+                return false;
+            }
+            const message = try self.diags.fmt("callable application requirement failed: indexing is not defined for {s} with key Some(Int)", .{try self.typeName(receiver)});
+            try self.err("check.index-type", message, at, message);
+            return false;
+        }
         const member = requirement.selection.field;
         const prefix = if (site == .application) "callable application requirement failed: " else "";
         const view = self.facts.table.view();
@@ -8346,6 +8404,7 @@ const Checker = struct {
         const right = requirement.right;
         const valid = switch (requirement.kind) {
             .integer_add, .uint_div => (left == .int or left == .uint) and (right == .int or right == .uint),
+            .recursive_add => left == right and (left == .int or left == .float),
             .subtract => if (subtractionResult(left)) |domain| domain == subtractionResult(right) else false,
             .equality => equalitySelection(self.facts.table, left, right),
             .ordering => left == right and orderingOperand(left),
@@ -8357,8 +8416,8 @@ const Checker = struct {
                 try self.diags.fmt("callable application requirement failed: operation requires Int, found {s}", .{try self.typeName(left)})
             else
                 try self.diags.fmt("callable application requirement failed: Divide is not defined for {s} and {s}", .{ try self.typeName(left), try self.typeName(right) }),
-            .integer_add, .subtract, .equality => try self.diags.fmt("callable application requirement failed: {s} is not defined for {s} and {s}", .{
-                switch (requirement.kind) { .integer_add => "Add", .subtract => "Subtract", else => "equality" }, try self.typeName(left), try self.typeName(right),
+            .integer_add, .recursive_add, .subtract, .equality => try self.diags.fmt("callable application requirement failed: {s} is not defined for {s} and {s}", .{
+                switch (requirement.kind) { .integer_add, .recursive_add => "Add", .subtract => "Subtract", else => "equality" }, try self.typeName(left), try self.typeName(right),
             }),
         };
         try self.err(if (requirement.kind == .equality) "check.type-mismatch" else "check.operator-type", message, at, message);

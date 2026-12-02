@@ -388,13 +388,18 @@ A `null` literal passed to an open parameter in a direct self-call makes
 that parameter nullable. Concrete callers can specialize its payload
 independently. Calling `.byte_len()` on the nullable value requires a
 presence check first.
+Indexing an inferred list with an `Int` projects its element type. A
+recursive numeric return can constrain that element through addition.
+`Float` addition and multiplication can infer an operand from another
+`Float` operand.
 Guard-dependent local storage and inferred local `UInt?` bindings remain
 unsupported, along with compound writes through inferred fields,
 additional arithmetic and methods, and iteration on an unknown receiver.
 Mutually recursive inferred procs, peer calls that infer a nullable
 parameter from a null argument, mutually recursive functions with deferred
 field or operator requirements, forward references to unchecked globals,
-and generic functions used as values remain unsupported. A concrete call
+indexing inferred maps, and generic functions used as values remain
+unsupported. A concrete call
 must bind every inferred type. Instantiation also rejects a nested optional,
 `Null?`, or a `Unit` value used as data in a list, optional or parameter.
 `proc` parameter inference is unsupported.

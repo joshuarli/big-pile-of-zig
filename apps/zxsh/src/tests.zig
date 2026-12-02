@@ -3429,8 +3429,8 @@ test "a refused inferred return preserves independent diagnostics" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const source =
-        \\pure broken(value) { value[0] }
-        \\pure caller() -> Int { broken(1) }
+        \\pure broken(value, index) { value[index] }
+        \\pure caller() -> Int { broken(1, 0) }
         \\pure independent() -> Str { 1 }
     ;
     switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
@@ -3476,10 +3476,10 @@ test "inferred negation rejects a Duration argument during checking" {
 }
 
 
-test "indexing an inferred type is named as unsupported" {
+test "indexing an inferred type with an inferred key is named as unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "pure first(values) { values[0] }\n", .run)) {
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "pure at(values, index) { values[index] }\n", .run)) {
         .program => return error.TestUnexpectedResult,
         .rejected => |r| {
             try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
