@@ -744,7 +744,7 @@ tests/xsh/generic-pipeline-observers.xsh	5	test: ERR parse.expected-token	test: 
 tests/xsh/generic-pipeline-parallel.xsh	3	test: `match`	test: an untyped parameter	test: the `|>` operator
 tests/xsh/generic-pipeline-reduce-by.xsh	3	test: `match`	test: an untyped parameter	test: the `|>` operator
 tests/xsh/generic-pipeline-shapes.xsh	3	test: `match`	test: an untyped parameter	test: the `|>` operator
-tests/xsh/generic-pipeline-table.xsh	1	test: calling a stream before stream execution is supported
+tests/xsh/generic-pipeline-table.xsh	0
 tests/xsh/generic-proc-bare-returns.xsh	0
 tests/xsh/generic-proc-statement-bodies.xsh	2	`loop`	`run`
 tests/xsh/generic-record-field-guards.xsh	1	an `and` or `or` assertion

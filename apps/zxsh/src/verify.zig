@@ -243,7 +243,8 @@ fn structure(p: ir.Program) error{OutOfMemory}!?Failure {
         if (f.params > f.slots.len) return at(index, "more parameters than slots");
         for (p.slot_types[f.slots.start..][0..f.params]) |t| {
             if (t == .unit) return at(index, "a Unit parameter");
-            if (table.desc(t) == .stream) return at(index, "a stream parameter");
+            const descriptor = table.desc(t);
+            if (descriptor == .stream and (f.kind != .proc or !table.isRecord(descriptor.stream))) return at(index, "a stream parameter");
         }
         if (!fits(f.captures, p.captures.len)) return at(index, "capture range out of bounds");
         if (f.kind == .entry and f.captures.len != 0) return at(index, "the entry function captures globals");
@@ -281,6 +282,7 @@ fn structure(p: ir.Program) error{OutOfMemory}!?Failure {
             if (exported.parameter_names.len != function.params or exported.parameter_defaults.len != function.params or exported.parameter_thunks.len != function.params or exported.parameter_rest.len != function.params) return at("module export parameter count mismatch");
             if (exported.effects) |effects| if (effects & 0x80 != 0) return at("module export has unknown effects");
             for (exported.parameter_names, 0..) |name, param| {
+                if (table.desc(p.slot_types[function.slots.start + param]) == .stream) return at("a stream parameter on a module export");
                 if (name.len == 0) return at("empty module export parameter name");
                 for (exported.parameter_names[0..param]) |previous| if (std.mem.eql(u8, previous, name)) return at("duplicate module export parameter");
                 if (exported.parameter_rest[param] and param + 1 != function.params) return at("module export rest parameter is not last");
@@ -635,7 +637,8 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             if (args.len != callee.params) return "call arity does not match the callee";
             for (args, 0..) |arg, i| {
                 const want = p.slot_types[callee.slots.start + i];
-                if (!s.flows(arg, want)) return "call argument type does not match the parameter";
+                const stream_argument = callee.kind == .proc and s.table().desc(want) == .stream and s.is(arg, want);
+                if (!stream_argument and !s.flows(arg, want)) return "call argument type does not match the parameter";
             }
             if (callee.ret == .unit) {
                 if (inst.a != ir.none) return "a Unit call writes a slot";

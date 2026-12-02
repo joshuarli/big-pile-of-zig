@@ -464,6 +464,10 @@ Each call checks its own record shape.
 A direct zero-argument stream producer can supply records to the table.
 The stage evaluates its options before pulling elements and closes the
 stream before rendering.
+A positional zero-argument record producer with an empty effect clause
+can also supply an inferred proc parameter used only once as a
+table input. The proc receives the cursor and pulls it after
+evaluating table options.
 Guard-dependent local storage and inferred local `UInt?` bindings remain
 unsupported, along with compound writes through inferred fields,
 additional arithmetic and methods, and iteration over inferred non-list
