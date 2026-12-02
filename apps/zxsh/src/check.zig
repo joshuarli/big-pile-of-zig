@@ -258,8 +258,8 @@ pub const FuncInfo = struct {
     locals: std.ArrayList(Type) = .empty,
     expressions: std.ArrayList(u32) = .empty,
     display_uses: std.ArrayList(u32) = .empty,
-    binary_requirements: std.ArrayList(BinaryRequirement) = .empty,
-    rejected_binary_application: bool = false,
+    operator_requirements: std.ArrayList(OperatorRequirement) = .empty,
+    rejected_operator_application: bool = false,
     /// The globals the body names, in first-use order. XSH requires each
     /// to be initialized when the function is called, whether or not the
     /// read runs.
@@ -270,7 +270,31 @@ const BinaryRequirement = struct {
     kind: enum { equality, ordering, integer_add, subtract, uint_div },
     left: Type,
     right: Type,
-    span: Span,
+};
+
+const OperatorRequirement = union(enum) {
+    binary: BinaryRequirement,
+    negation: struct {
+        operand: Type,
+        source: union(enum) { local: Span, forwarded },
+    },
+
+    fn status(requirement: OperatorRequirement, table: types.Table) enum { open, poisoned, concrete } {
+        return switch (requirement) {
+            .binary => |binary| if (table.isOpen(binary.left) or table.isOpen(binary.right))
+                .open
+            else if (binary.left == .poison or binary.right == .poison)
+                .poisoned
+            else
+                .concrete,
+            .negation => |negation| if (table.isOpen(negation.operand))
+                .open
+            else if (negation.operand == .poison)
+                .poisoned
+            else
+                .concrete,
+        };
+    }
 };
 
 pub const CliParameter = struct { form: ?[]const u8 = null, minimum: ?i64 = null };
@@ -817,14 +841,13 @@ const Checker = struct {
             }
         }
         const forwarded = if (call.owner) |owner| self.facts.funcs[owner].scheme != null else false;
-        if (!forwarded) for (info.binary_requirements.items) |requirement| {
-            const left = try self.solver.substitute(requirement.left, parameters, actual);
-            const right = try self.solver.substitute(requirement.right, parameters, actual);
-            if (self.facts.table.isOpen(left) or self.facts.table.isOpen(right)) {
+        if (!forwarded) for (info.operator_requirements.items) |template| {
+            const requirement = try self.substituteOperatorRequirement(template, parameters, actual);
+            if (requirement.status(self.facts.table) == .open) {
                 try self.unsupported(call.span, "an operation left open by a generic call");
                 return null;
             }
-            if (!try self.checkBinaryRequirement(requirement, left, right, call.span)) return null;
+            if (!try self.checkOperatorRequirement(requirement, call.span)) return null;
         };
         for (info.expressions.items) |id| {
             if (self.solver.needsUnitData(self.facts.types[id], parameters, actual, false)) {
@@ -2851,6 +2874,16 @@ const Checker = struct {
             },
         };
         if (try self.refuseDepth(info.decl.body.span)) return;
+        for (info.operator_requirements.items) |requirement| {
+            if (requirement != .negation) continue;
+            const negation = requirement.negation;
+            const operand = try self.solver.substitute(negation.operand, &.{}, &.{});
+            if (self.facts.table.isOpen(operand) or operand == .poison) continue;
+            _ = switch (negation.source) {
+                .local => |at| try self.checkNegationRequirement(operand, at, .local),
+                .forwarded => try self.checkNegationRequirement(operand, info.decl.body.span, .forwarded),
+            };
+        }
         info.ret = scheme.result;
         if (scheme.variables.len != 0) info.scheme = scheme;
     }
@@ -4525,8 +4558,16 @@ const Checker = struct {
             .paren => |inner| return self.checkLiteralPart(inner, self.literalContext(e)),
             .unary => |u| {
                 try self.redundantParens(u.operand, .unary);
-                const ty = try self.checkOperand(u.operand);
+                const operand = try self.checkOperand(u.operand);
+                const ty = if (u.op == .neg) try self.solver.substitute(operand, &.{}, &.{}) else operand;
                 if (u.op == .neg and self.facts.table.isOpen(ty)) {
+                    if (self.ctx.func) |function| {
+                        const info = &self.facts.funcs[function];
+                        if (info.signature == .active) {
+                            try info.operator_requirements.append(self.arena, .{ .negation = .{ .operand = ty, .source = .{ .local = u.operand.span } } });
+                            return ty;
+                        }
+                    }
                     try self.unsupported(e.span, "negation of an inferred type");
                     return .poison;
                 }
@@ -6389,7 +6430,7 @@ const Checker = struct {
         {
             if (self.ctx.func) |func| {
                 if (self.facts.funcs[func].signature == .active) {
-                    try self.facts.funcs[func].binary_requirements.append(self.arena, .{ .kind = .uint_div, .left = lhs, .right = rhs, .span = e.span });
+                    try self.facts.funcs[func].operator_requirements.append(self.arena, .{ .binary = .{ .kind = .uint_div, .left = lhs, .right = rhs } });
                     return .int;
                 }
             }
@@ -6423,7 +6464,7 @@ const Checker = struct {
                         .subtract
                     else
                         .equality;
-                    try self.facts.funcs[function].binary_requirements.append(self.arena, .{ .kind = kind, .left = lhs, .right = rhs, .span = e.span });
+                    try self.facts.funcs[function].operator_requirements.append(self.arena, .{ .binary = .{ .kind = kind, .left = lhs, .right = rhs } });
                     return if (integer_add) .int else subtraction_result orelse .bool;
                 }
             };
@@ -7325,13 +7366,46 @@ const Checker = struct {
             }
         }
         if (generic_variables) |variables| if (generic_replacements) |replacements| {
-            try self.applyBinaryRequirements(index, variables, replacements, e.span);
+            try self.applyOperatorRequirements(index, variables, replacements, e.span);
         };
         if (poisoned and info.scheme != null and self.depth_refused) return .poison;
         return info.ret;
     }
 
-    fn checkBinaryRequirement(self: *Checker, requirement: BinaryRequirement, left: Type, right: Type, at: Span) error{OutOfMemory}!bool {
+    fn substituteOperatorRequirement(self: *Checker, requirement: OperatorRequirement, variables: []const Type, replacements: []const Type) error{OutOfMemory}!OperatorRequirement {
+        return switch (requirement) {
+            .binary => |binary| .{ .binary = .{
+                .kind = binary.kind,
+                .left = try self.solver.substitute(binary.left, variables, replacements),
+                .right = try self.solver.substitute(binary.right, variables, replacements),
+            } },
+            .negation => |negation| .{ .negation = .{
+                .operand = try self.solver.substitute(negation.operand, variables, replacements),
+                .source = negation.source,
+            } },
+        };
+    }
+
+    fn checkOperatorRequirement(self: *Checker, requirement: OperatorRequirement, at: Span) error{OutOfMemory}!bool {
+        return switch (requirement) {
+            .binary => |binary| self.checkBinaryRequirement(binary, at),
+            .negation => |negation| self.checkNegationRequirement(negation.operand, at, .application),
+        };
+    }
+
+    fn checkNegationRequirement(self: *Checker, operand: Type, at: Span, site: enum { local, application, forwarded }) error{OutOfMemory}!bool {
+        if (operand == .int or operand == .float) return true;
+        const message = try self.diags.fmt("{s}NegationOperand does not support {s}", .{
+            if (site == .local) "" else "callable application requirement failed: ",
+            try self.typeName(operand),
+        });
+        try self.err(if (site == .forwarded) "check.callable-mismatch" else "check.operator-type", message, at, message);
+        return false;
+    }
+
+    fn checkBinaryRequirement(self: *Checker, requirement: BinaryRequirement, at: Span) error{OutOfMemory}!bool {
+        const left = requirement.left;
+        const right = requirement.right;
         const valid = switch (requirement.kind) {
             .integer_add, .uint_div => (left == .int or left == .uint) and (right == .int or right == .uint),
             .subtract => if (subtractionResult(left)) |domain| domain == subtractionResult(right) else false,
@@ -7353,23 +7427,24 @@ const Checker = struct {
         return false;
     }
 
-    fn applyBinaryRequirements(self: *Checker, callee: u32, variables: []const Type, replacements: []const Type, at: Span) error{OutOfMemory}!void {
-        const requirements = self.facts.funcs[callee].binary_requirements.items;
+    fn applyOperatorRequirements(self: *Checker, callee: u32, variables: []const Type, replacements: []const Type, at: Span) error{OutOfMemory}!void {
+        const requirements = self.facts.funcs[callee].operator_requirements.items;
         if (requirements.len == 0) return;
         const arguments = try self.arena.alloc(Type, replacements.len);
         for (replacements, arguments) |replacement, *argument| argument.* = try self.solver.substitute(replacement, &.{}, &.{});
-        for (requirements) |requirement| {
-            const left = try self.solver.substitute(requirement.left, variables, arguments);
-            const right = try self.solver.substitute(requirement.right, variables, arguments);
-            if (!self.facts.table.isOpen(left) and !self.facts.table.isOpen(right)) {
-                if (left == .poison or right == .poison) continue;
-                if (!try self.checkBinaryRequirement(requirement, left, right, at)) {
-                    if (self.facts.funcs[callee].rejected_binary_application) try self.unsupported(at, "an invalid generic application inside an already rejected declaration");
-                    if (self.ctx.func) |owner| self.facts.funcs[owner].rejected_binary_application = true;
+        for (requirements) |template| {
+            var requirement = try self.substituteOperatorRequirement(template, variables, arguments);
+            switch (requirement.status(self.facts.table)) {
+                .open => if (self.ctx.func) |owner| {
+                    if (requirement == .negation) requirement.negation.source = .forwarded;
+                    try self.facts.funcs[owner].operator_requirements.append(self.arena, requirement);
+                },
+                .poisoned => continue,
+                .concrete => if (!try self.checkOperatorRequirement(requirement, at)) {
+                    if (self.facts.funcs[callee].rejected_operator_application) try self.unsupported(at, "an invalid generic application inside an already rejected declaration");
+                    if (self.ctx.func) |owner| self.facts.funcs[owner].rejected_operator_application = true;
                     return;
-                }
-            } else if (self.ctx.func) |owner| {
-                try self.facts.funcs[owner].binary_requirements.append(self.arena, .{ .kind = requirement.kind, .left = left, .right = right, .span = requirement.span });
+                },
             }
         }
     }

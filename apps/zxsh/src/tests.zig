@@ -3290,6 +3290,7 @@ test "operators on inferred types are named as unsupported" {
     const cases = [_]struct { source: []const u8, refusal: []const u8 }{
         .{ .source = "pure f(value) { value * 2 }\n", .refusal = "`*` on an inferred type" },
         .{ .source = "pure f(left, right) { left + right }\n", .refusal = "`+` on an inferred type" },
+        .{ .source = "pure f(left, right) { left - right }\n", .refusal = "`-` on an inferred type" },
         .{ .source = "pure f(value) { value ?? 1 }\n", .refusal = "`??` on an inferred type" },
         .{ .source = "pure f(value) { 1 in value }\n", .refusal = "`in` on an inferred type" },
     };
@@ -3439,14 +3440,16 @@ test "an errored inferred return does not cause caller mismatches" {
     }
 }
 
-test "negation of an inferred type is named as unsupported" {
+test "inferred negation rejects a Duration argument during checking" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "pure f(value) { -value }\n", .run)) {
+    const source = "pure negate(value) { -value }\nprint negate(2s)\n";
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
         .program => return error.TestUnexpectedResult,
         .rejected => |r| {
-            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
-            try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, "negation of an inferred type") != null);
+            try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
+            try testing.expectEqualStrings("check.operator-type", r.diagnostics[0].code);
+            try testing.expectEqualStrings("negate(2s)", source[r.diagnostics[0].span.start..r.diagnostics[0].span.end]);
         },
     }
 }
