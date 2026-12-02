@@ -426,6 +426,10 @@ The `?` operator also propagates an inferred callback's ordinary Result.
 An inferred proc can return a callback call as its final expression.
 It returns that callback's ordinary Result directly or wraps a plain
 return value in a Result.
+A recursive call can forward an inferred callback unchanged in the same
+positional parameter. Mutually recursive procs with a declared plain
+return type and inferred effects include the selected callback's effects
+in each application.
 A for loop over an inferred list projects its element type for the loop
 body. The inferred `.len()` method accepts lists and maps.
 Guard-dependent local storage and inferred local `UInt?` bindings remain

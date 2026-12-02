@@ -273,12 +273,17 @@ pub const FuncInfo = struct {
     self_calls: std.ArrayList(u32) = .empty,
     operator_requirements: std.ArrayList(OperatorRequirement) = .empty,
     projection_requirements: std.ArrayList(ProjectionRequirement) = .empty,
+    component_callbacks: []const ProjectionRequirement = &.{},
     refused_inferred_field_write: bool = false,
     rejected_operator_application: bool = false,
     /// The globals the body names, in first-use order. XSH requires each
     /// to be initialized when the function is called, whether or not the
     /// read runs.
     captures: std.ArrayList(u32) = .empty,
+
+    fn callProjections(info: *const FuncInfo) []const ProjectionRequirement {
+        return if (info.component_callbacks.len == 0) info.projection_requirements.items else info.component_callbacks;
+    }
 };
 
 const ProjectionRequirement = struct {
@@ -506,6 +511,7 @@ pub const Facts = struct {
     generic_calls: std.AutoHashMapUnmanaged(u32, GenericCall) = .empty,
     function_values: std.AutoHashMapUnmanaged(u32, void) = .empty,
     callback_calls: std.AutoHashMapUnmanaged(u32, void) = .empty,
+    recursive_parameter_arguments: std.AutoHashMapUnmanaged(u32, void) = .empty,
     instances: std.ArrayList(Instance) = .empty,
     function_instances: []u32 = &.{},
     entry_instances: std.AutoHashMapUnmanaged(u32, u32) = .empty,
@@ -1049,7 +1055,7 @@ const Checker = struct {
     }
 
     fn unitCallbackResult(self: *const Checker, info: FuncInfo, variable: Type) bool {
-        const callback_result = for (info.projection_requirements.items) |requirement| {
+        const callback_result = for (info.callProjections()) |requirement| {
             if (requirement.selection != .callback) continue;
             if (self.solver.resolve(requirement.types.field_type) == variable) break true;
             const use = requirement.selection.callback.use;
@@ -3224,10 +3230,24 @@ const Checker = struct {
     }
 
     fn finishInference(self: *Checker, component: []const u32) error{OutOfMemory}!void {
+        const shared_callbacks: []const ProjectionRequirement = shared: {
+            if (component.len < 2) break :shared &.{};
+            var requirements: std.ArrayList(ProjectionRequirement) = .empty;
+            for (component) |index| {
+                const member = &self.facts.funcs[index];
+                if (member.decl.kind == .proc and member.declared != null) break :shared &.{};
+                for (member.projection_requirements.items) |requirement| {
+                    if (requirement.selection != .callback) break :shared &.{};
+                    try requirements.append(self.arena, requirement);
+                }
+            }
+            break :shared requirements.items;
+        };
         for (component) |index| {
             const info = &self.facts.funcs[index];
             if (component.len > 1) {
-                if (info.projection_requirements.items.len != 0) {
+                info.component_callbacks = shared_callbacks;
+                if (info.projection_requirements.items.len != 0 and shared_callbacks.len == 0) {
                     try self.unsupported(info.decl.body.span, "a projection requirement shared by mutually recursive functions");
                 }
                 for (info.operator_requirements.items) |template| {
@@ -3261,7 +3281,7 @@ const Checker = struct {
 
     fn generalize(self: *Checker, info: *FuncInfo) error{OutOfMemory}!void {
         var projections: std.ArrayList(infer.Solver.Projection) = .empty;
-        for (info.projection_requirements.items) |requirement| {
+        for (info.callProjections()) |requirement| {
             const field_types = requirement.types;
             try projections.append(self.arena, field_types);
             const receiver = try self.solver.substitute(field_types.receiver, &.{}, &.{});
@@ -3274,6 +3294,7 @@ const Checker = struct {
                     try self.unsupported(requirement.span, "a callback parameter constrained to a data type");
                 }
                 for (info.expressions.items) |expression| {
+                    if (self.facts.recursive_parameter_arguments.contains(expression)) continue;
                     if (self.solver.resolve(self.facts.types[expression]) == receiver) {
                         try self.unsupported(requirement.span, "a callback parameter used as data");
                         break;
@@ -7055,7 +7076,11 @@ const Checker = struct {
         const declared_optional_join = view.isOptional(self.ctx.ret) and
             ((then == .null and otherwise == declared_payload) or (then == declared_payload and otherwise == .null));
         const inferred_pattern = stmt.kind == .if_let and (self.facts.table.isOpen(then) or self.facts.table.isOpen(otherwise));
-        const joined = if (declared_optional_join) self.ctx.ret else if (self.ctx.inferred_pure or self.ctx.inferred_proc or inferred_pattern) try self.joinReturnTypes(then, otherwise, stmt.span) else if (self.facts.table.assignable(then, otherwise)) otherwise else if (self.facts.table.assignable(otherwise, then)) then else blk: {
+        const inferred_branch = if (self.ctx.func) |function|
+            self.facts.funcs[function].signature == .active and (view.desc(then) == .variable or view.desc(otherwise) == .variable)
+        else
+            false;
+        const joined = if (declared_optional_join) self.ctx.ret else if (self.ctx.inferred_pure or self.ctx.inferred_proc or inferred_pattern or inferred_branch) try self.joinReturnTypes(then, otherwise, stmt.span) else if (self.facts.table.assignable(then, otherwise)) otherwise else if (self.facts.table.assignable(otherwise, then)) then else blk: {
             try self.mismatch(else_span, then, otherwise);
             break :blk then;
         };
@@ -8207,7 +8232,7 @@ const Checker = struct {
         const scheme = info.scheme orelse return false;
         if ((self.ctx.kind != .entry and self.ctx.kind != .proc) or self.ctx.in_default or
             self.ctx.in_recovery or self.ctx.in_defer or unparen(arg).kind != .name) return false;
-        const callback = for (info.projection_requirements.items) |requirement| {
+        const callback = for (info.callProjections()) |requirement| {
             if (requirement.selection == .callback and self.solver.resolve(requirement.types.receiver) == self.solver.resolve(scheme.params[position])) break true;
         } else false;
         if (!callback) return false;
@@ -8217,7 +8242,7 @@ const Checker = struct {
             (callee.decl.kind != .pure and callee.decl.kind != .proc))
             return false;
         if (callee.scheme != null) {
-            if (callee.projection_requirements.items.len != 0) return false;
+            if (callee.callProjections().len != 0) return false;
             for (callee.operator_requirements.items) |requirement| if (requirement != .display) return false;
         }
         const ty = try self.facts.table.functionRef(self.arena, target);
@@ -8267,9 +8292,10 @@ const Checker = struct {
             }
             try self.noteProcCall(e, index, ret);
         }
-        for (args, info.params) |arg, parameter| {
+        for (args, info.params, 0..) |arg, parameter, position| {
             const expected = try self.solver.substitute(parameter, &.{}, &.{});
-            if (caller == index and self.facts.table.desc(expected) == .variable and unparen(arg).kind == .null) {
+            const source = unparen(arg);
+            if (caller == index and self.facts.table.desc(expected) == .variable and source.kind == .null) {
                 _ = try self.checkExpr(arg);
                 const payload = try self.solver.fresh(arg.span);
                 const nullable = try self.facts.table.optional(self.arena, payload);
@@ -8278,6 +8304,14 @@ const Checker = struct {
             }
             const open = self.facts.table.isOpen(expected);
             try self.checkParameterArgAs(arg, expected);
+            if (open and source.kind == .name) {
+                if (self.lookup(source.kind.name)) |binding| {
+                    if (binding.ref == .local and binding.ref.local == position) {
+                        try self.facts.recursive_parameter_arguments.put(self.arena, source.id, {});
+                        try self.facts.recursive_parameter_arguments.put(self.arena, arg.id, {});
+                    }
+                }
+            }
             if (open and !self.facts.table.view().isOptional(expected) and self.facts.types[arg.id] == .null) {
                 return self.unsupportedTypeExpr(arg, "a null argument to an inferred recursive parameter");
             }
@@ -8334,12 +8368,13 @@ const Checker = struct {
 
     fn applyCallProjections(self: *Checker, call: GenericCall, expression: u32, result: Type, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
         const info = self.facts.funcs[call.callee];
-        if (info.projection_requirements.items.len == 0) return result;
+        const projections = info.callProjections();
+        if (projections.len == 0) return result;
         if (info.refused_inferred_field_write) return .poison;
         const scheme = info.scheme.?;
         var callbacks: CallbackInstantiations = .empty;
         var effect_targets: std.ArrayList(u32) = .empty;
-        for (info.projection_requirements.items) |requirement| {
+        for (projections) |requirement| {
             if (requirement.selection == .callback) {
                 if (!try self.resolveCallbackRequirement(call, requirement, &callbacks, &effect_targets)) return .poison;
                 continue;
