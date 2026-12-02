@@ -177,6 +177,7 @@ pub const Builtin = enum {
     path_name,
     path_read_text,
     path_exists,
+    path_is_dir,
     path_write,
     path_write_atomic,
     path_mkdir,
@@ -1010,6 +1011,7 @@ const Checker = struct {
     narrowings: std.ArrayList(Narrowing) = .empty,
     scoped_null_guard: ?ScopedNullGuard = null,
     scoped_copied_store: ?ScopedCopiedStore = null,
+    implicit_path_condition: ?u32 = null,
     copied_constructor_contexts: std.AutoHashMapUnmanaged(u32, Type) = .empty,
     deferred_copied_oks: std.AutoHashMapUnmanaged(u32, struct { result: Type, item: ?Type = null }) = .empty,
     narrowing_marks: std.ArrayList(usize) = .empty,
@@ -1906,13 +1908,17 @@ const Checker = struct {
     }
 
     fn requirePropagation(self: *Checker, span: Span) error{OutOfMemory}!void {
+        return self.requireResultPropagation(span, "`?` requires the `error` effect");
+    }
+
+    fn requireResultPropagation(self: *Checker, span: Span, message: []const u8) error{OutOfMemory}!void {
         try self.noteInferredFailure(.ordinary, span);
         const inferred_proc_result = self.ctx.kind == .proc and self.facts.funcs[self.ctx.func.?].decl.ret == null;
         const needs_result = self.facts.table.desc(self.ctx.ret) != .result and !inferred_proc_result;
         if (self.ctx.kind == .pure and needs_result) {
             try self.err("check.try-context", "`?` requires a Result-returning context", span, "`?` requires a Result-returning context");
         }
-        try self.recordEffect(.{ .effect = .@"error", .span = span, .message = "`?` requires the `error` effect", .needs_result = needs_result });
+        try self.recordEffect(.{ .effect = .@"error", .span = span, .message = message, .needs_result = needs_result });
     }
 
     fn requireAssertionEffect(self: *Checker, span: Span) error{OutOfMemory}!void {
@@ -4829,6 +4835,10 @@ const Checker = struct {
 
     fn condition(self: *Checker, cond: *const ast.Expr, code: []const u8) error{OutOfMemory}!void {
         self.producer_contracts_required = true;
+        const saved = self.implicit_path_condition;
+        defer self.implicit_path_condition = saved;
+        const operand = unparen(cond);
+        self.implicit_path_condition = if (operand.kind == .method and self.ctx.kind != .pure) operand.id else null;
         const ty = try self.checkExpr(cond);
         if (self.facts.table.isOpen(ty)) {
             if (self.facts.table.desc(ty) != .variable) return self.unsupported(cond.span, "a boolean use of an inferred compound type");
@@ -8051,17 +8061,23 @@ const Checker = struct {
             try self.requireEffect(.fs, e.span, "method `lines` requires the `fs` effect");
             return self.facts.table.stream(self.arena, .str);
         }
-        if (receiver == .path and m.args.len == 0 and (std.mem.eql(u8, m.name, "read_text") or std.mem.eql(u8, m.name, "exists"))) {
+        if (receiver == .path and m.args.len == 0 and
+            (std.mem.eql(u8, m.name, "read_text") or std.mem.eql(u8, m.name, "exists") or std.mem.eql(u8, m.name, "is_dir")))
+        {
             if (self.ctx.kind == .pure) {
                 try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
             }
             try self.requireEffect(.fs, e.span, "path operation requires the `fs` effect");
-            if (!propagated) return self.resultValue(e);
-            if (std.mem.eql(u8, m.name, "read_text")) {
+            const read_text = std.mem.eql(u8, m.name, "read_text");
+            if (!propagated) {
+                if (read_text or self.implicit_path_condition != e.id) return self.resultValue(e);
+                try self.requireResultPropagation(e.span, "condition failure propagation requires the `error` effect");
+            }
+            if (read_text) {
                 self.facts.builtins[e.id] = .path_read_text;
                 return .str;
             }
-            self.facts.builtins[e.id] = .path_exists;
+            self.facts.builtins[e.id] = if (std.mem.eql(u8, m.name, "exists")) .path_exists else .path_is_dir;
             return .bool;
         }
         if (receiver == .path and m.args.len == 1 and m.named.len == 0 and (std.mem.eql(u8, m.name, "write") or std.mem.eql(u8, m.name, "write_atomic"))) {

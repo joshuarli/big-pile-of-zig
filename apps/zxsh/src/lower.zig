@@ -159,6 +159,15 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
     };
 }
 
+fn pathQueryOp(builtin: check.Builtin) ?ir.Op {
+    return switch (builtin) {
+        .path_read_text => .path_read_text,
+        .path_exists => .path_exists,
+        .path_is_dir => .path_is_dir,
+        else => null,
+    };
+}
+
 fn irType(t: check.Type) ir.Type {
     std.debug.assert(t != .poison);
     return t;
@@ -2973,6 +2982,11 @@ const Lowerer = struct {
                     return dst;
                 }
                 const method_builtin = self.facts.inferred_methods.get(e.id) orelse self.facts.builtins[e.id];
+                if (pathQueryOp(method_builtin)) |op| {
+                    const dst = try self.temp(self.typeOf(e));
+                    try self.emit(.{ .op = op, .a = dst, .b = receiver, .span = try self.spanPair(e.span, e.span) });
+                    return dst;
+                }
                 if (method_builtin == .str_byte_slice) {
                     const args = try self.arguments(m.args, m.named, self.facts.call_plans.get(e.id).?);
                     const dst = try self.temp(.str);
@@ -3160,9 +3174,9 @@ const Lowerer = struct {
                         const index = try self.expr(if (m.args.len != 0) m.args[0] else m.named[0].value);
                         try self.emit(.{ .op = .list_get_try, .a = dst, .b = receiver, .c = index, .span = spans });
                     },
-                    .path_read_text, .path_exists => |builtin| {
+                    .path_read_text, .path_exists, .path_is_dir => |builtin| {
                         const receiver = try self.expr(m.receiver);
-                        try self.emit(.{ .op = if (builtin == .path_read_text) .path_read_text else .path_exists, .a = dst, .b = receiver, .span = spans });
+                        try self.emit(.{ .op = pathQueryOp(builtin).?, .a = dst, .b = receiver, .span = spans });
                     },
                     .env_int => {
                         const name = try self.expr(m.args[0]);

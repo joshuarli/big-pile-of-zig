@@ -121,8 +121,9 @@ and 8,192 items) and nothing is live at the end.
   `length` takes the remainder of the string.
 - Paths: `p"..."`, interpolated `fp"..."`, `Path(text)`, bytewise equality
   and display, `.name()`, `.parent()`, `.normalize()`, `.exists()?`,
-  `.read_text()?`, `.write()`, `.write(data, mode:)`, `.write_atomic()` and
-  `.mkdir()`. `Path.write` accepts permission bits from `0` through `0o7777`;
+  `.is_dir()?`, `.read_text()?`, `.write()`, `.write(data, mode:)`, `.write_atomic()` and
+  `.mkdir()`. A direct `.exists()` or `.is_dir()` condition in `if` or
+  `while` propagates a filesystem failure. `Path.write` accepts permission bits from `0` through `0o7777`;
   it applies the exact mode before truncating an existing file. A mode outside
   that range fails without changing the file. Native test contexts expose
   `file` and `temp_root` as paths.

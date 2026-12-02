@@ -1571,3 +1571,6 @@ local/copied-fresh-ok-family-conflict	local:cases/copied-fresh-ok-family-conflic
 local/ground-proc-tail	local:cases/ground-proc-tail.xsh	[]
 local/ground-proc-tail-unit	local:cases/ground-proc-tail-unit.xsh	[]
 local/ground-proc-tail-typed-result	local:cases/ground-proc-tail-typed-result.xsh	[]
+local/path-predicate-condition	local:cases/path-predicate-condition.xsh	[]
+local/path-predicate-condition-missing	local:cases/path-predicate-condition-missing.xsh	[]
+local/path-predicate-condition-effect	local:cases/path-predicate-condition-effect.xsh	[]

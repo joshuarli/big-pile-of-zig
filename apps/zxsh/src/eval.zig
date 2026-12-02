@@ -2721,6 +2721,19 @@ const Machine = struct {
                     };
                     s[inst.a] = .{ .boolean = exists };
                 },
+                .path_is_dir => {
+                    const path = s[inst.b].path.bytes;
+                    const stat = std.Io.Dir.cwd().statFile(self.host.io, path, .{}) catch |err| {
+                        const reason = switch (err) {
+                            error.FileNotFound => "No such file or directory (os error 2)",
+                            error.NotDir => "Not a directory (os error 20)",
+                            error.AccessDenied => "Permission denied (os error 13)",
+                            else => @errorName(err),
+                        };
+                        try self.propagatePath("fs-metadata", reason, path, inst.span);
+                    };
+                    s[inst.a] = .{ .boolean = stat.kind == .directory };
+                },
                 .path_write => {
                     const path = s[inst.b].path.bytes;
                     const data = switch (s[inst.c]) { .str => |v| v.bytes, .bytes => |v| v.bytes, else => unreachable };
