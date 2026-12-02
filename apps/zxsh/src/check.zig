@@ -566,6 +566,7 @@ pub const Facts = struct {
     callback_calls: std.AutoHashMapUnmanaged(u32, void) = .empty,
     callback_parameter_arguments: std.AutoHashMapUnmanaged(u32, void) = .empty,
     map_pipelines: std.AutoHashMapUnmanaged(u32, MapPipeline) = .empty,
+    reduce_items: std.AutoHashMapUnmanaged(u32, u32) = .empty,
     instances: std.ArrayList(Instance) = .empty,
     function_instances: []u32 = &.{},
     entry_instances: std.AutoHashMapUnmanaged(u32, u32) = .empty,
@@ -2371,7 +2372,7 @@ const Checker = struct {
             .result_match => |m| self.callsProc(m.value) or self.callsProc(m.failure) or self.callsProc(m.otherwise),
             .paren, .@"try" => |inner| self.callsProc(inner),
             .index => |x| self.callsProc(x.target) or self.callsProc(x.index),
-            .pipeline, .collect_stream, .take_stream, .aggregate_pipeline, .table_print => true,
+            .pipeline, .collect_stream, .take_stream, .aggregate_pipeline, .reduce_by, .table_print => true,
             .method => |m| blk: {
                 if (m.receiver.kind == .name) {
                     if (self.lookup(m.receiver.kind.name)) |binding| if (binding.ref == .module) break :blk true;
@@ -4760,7 +4761,7 @@ const Checker = struct {
                 }
                 return if (try self.foldConstant(b.op, lhs, rhs)) |v| .{ .value = v } else invalid;
             },
-            .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .block, .collect, .collect_stream, .take_stream, .aggregate_pipeline, .table_print, .pipeline, .recovery, .method, .@"try", .index, .spread, .named_spread => return outside,
+            .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .block, .collect, .collect_stream, .take_stream, .aggregate_pipeline, .reduce_by, .table_print, .pipeline, .recovery, .method, .@"try", .index, .spread, .named_spread => return outside,
             .record_spread, .record_update, .map, .is_type, .bytes, .variant => return unsupported_form,
             .call => |call| {
                 // A call to a declared function is outside the constant
@@ -5487,6 +5488,12 @@ const Checker = struct {
                     try self.unsupported(e.span, "dynamic record indexing");
                     return .poison;
                 }
+                const collection = self.facts.table.desc(target);
+                if (collection == .map) {
+                    const key = try self.checkExpr(x.index);
+                    if (!self.mapKeyFits(collection.map.key, key)) try self.mismatch(x.index.span, collection.map.key, key);
+                    return collection.map.value;
+                }
                 if (target != .poison and self.facts.table.view().isOptional(target)) {
                     const inner = try self.facts.table.name(self.diags.arena, self.facts.table.view().present(target));
                     const message = try self.diags.fmt("indexing needs a present value, found {s}?", .{inner});
@@ -5525,6 +5532,7 @@ const Checker = struct {
                 self.sumPipelineType(e, aggregate)
             else
                 self.extremaPipelineType(e, aggregate),
+            .reduce_by => |reduce| return self.reduceByType(e, reduce),
             .table_print => |table| return self.tablePrintType(e, table),
             .if_let_expr => |branch| {
                 if (!isValueIf(branch)) return self.unsupportedTypeExpr(e, "a pattern guard with a non-value branch");
@@ -5799,6 +5807,45 @@ const Checker = struct {
             .secondary = try self.arena.dupe(diag.Secondary, if (list or stream) notes[0..1] else notes),
         });
         return false;
+    }
+
+    fn reduceByType(self: *Checker, expression: *const ast.Expr, reduce: anytype) error{OutOfMemory}!Type {
+        if (reduce.body.stmts.len != 1 or reduce.body.stmts[0].kind != .expr) return self.unsupportedTypeExpr(expression, "the `|>` operator");
+        const item_type = if (self.namedStreamProducer(reduce.source)) |index| blk: {
+            const stream = (try self.checkNamedStream(index, reduce.source, .aggregate)) orelse return .poison;
+            try self.facts.collected_streams.put(self.arena, expression.id, stream);
+            break :blk self.facts.table.desc(stream.cursor).stream;
+        } else blk: {
+            const iterable = try self.checkExpr(reduce.source);
+            if (iterable == .poison) return .poison;
+            if (!self.isList(iterable)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
+            break :blk self.itemOf(iterable);
+        };
+        self.invalidateForLoop(reduce.body);
+        try self.pushScope();
+        defer self.popScope();
+        const binding = try self.declare(reduce.binding, item_type, false, reduce.binding_span);
+        const projected = try self.blockValue(reduce.body, .expression);
+        if (projected == .poison) return .poison;
+        if (self.facts.table.isOpen(projected)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
+        const view = self.facts.table.view();
+        const record = view.isRecord(projected);
+        const key = if (record) view.field(projected, "key") else null;
+        const value = if (record) view.field(projected, "value") else null;
+        if (key == null or value == null) {
+            const message = "reduce-by requires a record with key and value fields";
+            try self.err("check.type-mismatch", message, reduce.stage, message);
+            return .poison;
+        }
+        const fields = view.desc(projected).record;
+        const value_type = fields[value.?].ty;
+        const supported = switch (reduce.operator) {
+            .sum => view.isReduceSumItem(value_type),
+            .min, .max => value_type == .int or value_type == .float,
+        };
+        if (fields[key.?].ty != .str or !supported) return self.unsupportedTypeExpr(expression, "this reduce-by projection");
+        try self.facts.reduce_items.put(self.arena, expression.id, binding.local);
+        return self.facts.table.map(self.arena, .str, value_type);
     }
 
     fn pipelineType(self: *Checker, e: *const ast.Expr, pipeline: anytype) error{OutOfMemory}!Type {

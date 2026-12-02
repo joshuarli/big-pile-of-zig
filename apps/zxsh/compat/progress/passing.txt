@@ -197,8 +197,10 @@ tests/xsh/lowered-scanners.xsh::test_scan_step_three
 tests/xsh/lowered-scanners.xsh::test_scan_str_lines
 tests/xsh/nested-accumulator-proof.xsh::test_nested_accumulator_list_store_minimal
 tests/xsh/nested-accumulator-proof.xsh::test_nested_accumulator_list_store_original
+tests/xsh/numeric-aggregate-regressions.xsh::aggregate_controls_and_numeric_routes
 tests/xsh/numeric-aggregate-regressions.xsh::finite_extrema_compare_values
 tests/xsh/numeric-aggregate-regressions.xsh::overflow_closes_a_live_source
+tests/xsh/numeric-aggregate-regressions.xsh::sum_and_reduce_by_report_overflow
 tests/xsh/operand-order-collections.xsh::test_expr_binary_evaluates_left_then_right_once
 tests/xsh/operand-order-collections.xsh::test_expr_checked_value_evaluates_constrained_value_once
 tests/xsh/operand-order-collections.xsh::test_expr_field_evaluates_receiver_once
@@ -336,6 +338,7 @@ tests/xsh/statement-value-contracts.xsh::explicit_propagation_failure
 tests/xsh/statement-value-contracts.xsh::final_top_level_int_is_the_exit_status
 tests/xsh/statement-value-contracts.xsh::omitted_private_pure_payloads
 tests/xsh/statement-value-contracts.xsh::unit_consuming_bool_statements_are_rejected
+tests/xsh/stdlib/fold-callbacks.xsh::test_reduce_by_requires_explicit_record_callback_propagation
 tests/xsh/sugar-conditionals.xsh::test_sugar_conditions_report_as_if_conditions
 tests/xsh/sugar-conditionals.xsh::test_valueless_tail_if_leaves_the_fall_through_rule_in_charge
 tests/xsh/test-declarations.xsh::context_parameter_has_test_context_type

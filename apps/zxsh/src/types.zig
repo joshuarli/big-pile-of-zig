@@ -474,6 +474,16 @@ fn ViewFor(comptime Descriptor: type) type {
         return if (success == .list) success.list else null;
     }
 
+    pub fn isReduceSumItem(self: Self, ty: Type) bool {
+        if (ty == .int or ty == .float) return true;
+        return switch (self.desc(ty)) {
+            .record => |fields| for (fields) |field_value| {
+                if (!self.isReduceSumItem(field_value.ty)) break false;
+            } else true,
+            else => false,
+        };
+    }
+
     pub fn isStreamItem(self: Self, ty: Type) bool {
         if (ty.isScalar()) return true;
         return switch (self.desc(ty)) {

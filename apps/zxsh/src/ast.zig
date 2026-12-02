@@ -193,6 +193,14 @@ pub const Expr = struct {
         collect_stream: *Expr,
         take_stream: struct { source: *Expr, limit: *Expr, stage: Span },
         aggregate_pipeline: struct { source: *Expr, stage: Span, operator: AggregateStage },
+        reduce_by: struct {
+            source: *Expr,
+            stage: Span,
+            operator: AggregateStage,
+            binding: []const u8,
+            binding_span: Span,
+            body: *Block,
+        },
         table_print: struct { source: *Expr, columns: ?*Expr, stage: Span },
         recovery: *Block,
         pipeline: struct {

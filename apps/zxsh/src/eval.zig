@@ -379,6 +379,7 @@ const PropagatedError = struct { kind: []const u8, message: []const u8, span: u3
 const Failure = union(enum) {
     arithmetic: struct { kind: ArithmeticFailure, span: u32 },
     stream_stage: u32,
+    map_index: struct { span: u32, message: []const u8 },
     range_size: u32,
     uint_conversion: struct { span: u32, mode: u32 },
     uint_schema: u32,
@@ -852,6 +853,7 @@ const Machine = struct {
                 break :blk self.cleanupDiagnostic(kind, message, failure.span);
             },
             .stream_stage => |at| self.cleanupDiagnostic(stream_stage_kind, stream_stage_message, at),
+            .map_index => |missing| self.cleanupDiagnostic("map-missing", missing.message, missing.span),
             .assertion => |assertion| self.cleanupDiagnostic("AssertionError.Failed", std.mem.trimEnd(u8, try self.assertionBody(self.arena, assertion.info), "\n"), assertion.span),
             .command => |failure| blk: {
                 const name = failure.argv[0];
@@ -1132,6 +1134,32 @@ const Machine = struct {
     fn fail(self: *Machine, failure: Failure) error{Failed} {
         self.failure = failure;
         return error.Failed;
+    }
+
+    fn reduceSum(self: *Machine, left: Slot, right: Slot, span: u32) (Error || error{Failed})!Slot {
+        switch (left) {
+            .int => {
+                const sum = @addWithOverflow(left.int, right.int);
+                if (sum[1] != 0) return self.fail(.{ .arithmetic = .{ .kind = .overflow, .span = span } });
+                return .{ .int = sum[0] };
+            },
+            .float => return .{ .float = left.float + right.float },
+            .record => |record| {
+                const combined = try self.heap.create(RecordObj);
+                errdefer self.heap.destroy(combined);
+                const values = try self.heap.alloc(Slot, record.values.len);
+                errdefer self.heap.free(values);
+                var populated: usize = 0;
+                errdefer for (values[0..populated]) |value| self.release(value);
+                for (record.values, right.record.values, values) |a, b, *value| {
+                    value.* = try self.reduceSum(a, b, span);
+                    populated += 1;
+                }
+                combined.* = .{ .refs = 1, .names = record.names, .values = values };
+                return .{ .record = combined };
+            },
+            else => unreachable,
+        }
     }
 
     fn propagate(self: *Machine, kind: []const u8, message: []const u8, span: u32) error{Failed} {
@@ -2620,7 +2648,48 @@ const Machine = struct {
                     }
                     self.store(&s[inst.a], .{ .map = map });
                 },
-                .map_get => {
+                .map_reduce => {
+                    const key = s[inst.b];
+                    const item = s[inst.c];
+                    var map = s[inst.a].map;
+                    if (map.refs != 1) {
+                        map = try self.newList(&.{map.items.items}, 0);
+                        self.store(&s[inst.a], .{ .map = map });
+                    }
+                    const items = map.items.items;
+                    var position = items.len;
+                    var existing: ?usize = null;
+                    var index: usize = 0;
+                    while (index < items.len) : (index += 2) {
+                        switch (std.mem.order(u8, items[index].str.bytes, key.str.bytes)) {
+                            .lt => {},
+                            .gt => if (position == items.len) { position = index; },
+                            .eq => {
+                                existing = index;
+                                break;
+                            },
+                        }
+                    }
+                    if (existing) |found| {
+                        const previous = &items[found + 1];
+                        const op: ir.ReduceOp = @enumFromInt(inst.d);
+                        switch (op) {
+                            .sum => self.store(previous, try self.reduceSum(previous.*, item, inst.span)),
+                            .min, .max => {
+                                const preferred: std.math.Order = if (op == .min) .lt else .gt;
+                                if (extremaOrder(item, previous.*) == preferred) self.store(previous, share(item));
+                            },
+                        }
+                    } else {
+                        try map.items.ensureUnusedCapacity(self.heap, 2);
+                        map.items.items.len += 2;
+                        const updated = map.items.items;
+                        std.mem.copyBackwards(Slot, updated[position + 2 ..], updated[position .. updated.len - 2]);
+                        updated[position] = share(key);
+                        updated[position + 1] = share(item);
+                    }
+                },
+                .map_get, .map_index => {
                     const items = s[inst.b].map.items.items;
                     var pos = items.len;
                     while (pos != 0) {
@@ -2632,6 +2701,7 @@ const Machine = struct {
                         try output.writer.print("map has no key {s}(", .{slotTypeName(s[inst.c])});
                         try writeDebug(&output.writer, s[inst.c]);
                         try output.writer.writeByte(')');
+                        if (inst.op == .map_index) return self.fail(.{ .map_index = .{ .span = inst.span, .message = try output.toOwnedSlice() } });
                         const message = try self.ownStr(try self.heap.dupe(u8, output.written()));
                         errdefer self.release(message);
                         const failure = try self.heap.create(ResultFailure);
@@ -2639,10 +2709,8 @@ const Machine = struct {
                         self.store(&s[inst.a], .{ .result_fail = failure });
                     } else {
                         const value = share(items[pos + 1]);
-                        errdefer self.release(value);
-                        const result = try self.heap.create(ResultSuccess);
-                        result.* = .{ .refs = 1, .value = value };
-                        self.store(&s[inst.a], .{ .result_ok = result });
+                        const result = if (inst.op == .map_index) value else try self.successValue(value);
+                        self.store(&s[inst.a], result);
                     }
                 },
                 .main_cast_str => {
@@ -3187,6 +3255,10 @@ const Machine = struct {
             .stream_stage => |at| {
                 try self.reportRuntimeError(w, stream_stage_kind, stream_stage_message, at);
                 span = at;
+            },
+            .map_index => |missing| {
+                try self.reportRuntimeError(w, "map-missing", missing.message, missing.span);
+                span = missing.span;
             },
             .range_size => |at| {
                 const message = "Cannot allocate memory (os error 12)";

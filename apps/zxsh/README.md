@@ -490,6 +490,14 @@ function that consumes the parameter once with `sum`, `min`, or `max`.
 The caller owns the cursor and its cleanup scope. A `take(Int)` stage
 can limit a named producer before it reaches the aggregate. A zero or
 negative limit leaves the producer unstarted.
+`reduce-by(sum: true)` groups a List or a named producer by the
+`key: Str` field of each projected record. It sums Int, Float and
+same-shape records of those numbers in each group. The `min: true` and
+`max: true` modes select an Int or Float value. The projection must
+return a record with `key` and `value` fields. Use `?` to unwrap a
+Result before returning the record. Use `groups[key]` to read a group
+directly, or `groups.get(key)` for a Result. Integer overflow stops a
+live producer and runs its cleanup before reporting the failure.
 A producer can propagate a `Result[Unit, Family]` with `?` when every
 variant has a `message: Str` field. A failure runs the producer's cleanup
 and reports the typed error with its producer call site.

@@ -648,6 +648,61 @@ const Lowerer = struct {
         return result;
     }
 
+    fn reduceBy(self: *Lowerer, expression: *const ast.Expr) Error!u32 {
+        const reduce = expression.kind.reduce_by;
+        const source_span = try self.span(reduce.source.span);
+        const direct = self.facts.collected_streams.get(expression.id);
+        const source = if (direct) |stream| blk: {
+            try self.emit(.{ .op = .scope_enter, .span = source_span });
+            self.cleanup_depth += 1;
+            break :blk try self.openStream(stream, source_span);
+        } else blk: {
+            const saved = try self.temp(self.typeOf(reduce.source));
+            try self.copyInto(saved, try self.expr(reduce.source));
+            break :blk saved;
+        };
+        defer if (direct != null) {
+            self.cleanup_depth -= 1;
+        };
+        const result = try self.temp(self.typeOf(expression));
+        try self.emit(.{ .op = .map_new, .a = result, .b = try self.list(&.{}) });
+        const index = if (direct == null) try self.constInt(0) else ir.none;
+        const length = if (direct == null) try self.temp(.int) else ir.none;
+        const next = if (direct) |stream| try self.temp(stream.next) else ir.none;
+        if (direct == null) try self.emit(.{ .op = .list_len, .a = length, .b = source });
+        const top = self.here();
+        const item = self.facts.reduce_items.get(expression.id).?;
+        const branch = if (direct != null) blk: {
+            const step = try self.nextStreamValue(source, next, self.slots.items[item], source_span);
+            try self.copyInto(item, step.item);
+            break :blk step.end_branch;
+        } else blk: {
+            const more = try self.temp(.bool);
+            try self.emit(.{ .op = .lt, .a = more, .b = index, .c = length });
+            const end = self.here();
+            try self.emit(.{ .op = .branch, .a = more, .b = end + 1 });
+            try self.emit(.{ .op = .list_get, .a = item, .b = source, .c = index, .span = source_span });
+            break :blk end;
+        };
+        const where = try self.span(expression.span);
+        const projection = try self.blockValue(reduce.body);
+        const view = self.facts.table.view();
+        const projection_type = self.slots.items[projection];
+        const key = try self.temp(.str);
+        const value = try self.temp(view.desc(self.typeOf(expression)).map.value);
+        try self.emit(.{ .op = .field_get, .a = key, .b = projection, .c = view.field(projection_type, "key").? });
+        try self.emit(.{ .op = .field_get, .a = value, .b = projection, .c = view.field(projection_type, "value").? });
+        const op: ir.ReduceOp = switch (reduce.operator) { .sum => .sum, .min => .min, .max => .max };
+        try self.emit(.{ .op = .map_reduce, .a = result, .b = key, .c = value, .d = @intFromEnum(op), .span = where });
+        if (direct == null) try self.emit(.{ .op = .inc, .a = index, .b = index, .span = where });
+        try self.emit(.{ .op = .jump, .a = top });
+        if (direct != null) {
+            self.body.items[branch].b = self.here();
+            try self.emit(.{ .op = .scope_leave, .span = source_span });
+        } else self.body.items[branch].c = self.here();
+        return result;
+    }
+
     fn returnUint(self: *Lowerer, slot: u32, at: Span) Error!u32 {
         if (slot != ir.none and self.slots.items[slot] != self.current_return and self.facts.table.view().recordUintConvertible(self.slots.items[slot], self.current_return)) {
             const converted = try self.temp(self.current_return);
@@ -1906,10 +1961,10 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .list_index, .a = selected, .b = guard.present, .c = index, .span = try self.span(e.span) });
                     return self.finishGuardedSelection(guard, selected);
                 }
-                if (self.facts.table.desc(self.slots.items[target]) == .failure) {
-                    const dst = try self.temp(.str);
-                    try self.emit(.{ .op = .failure_message, .a = dst, .b = target });
-                    return dst;
+                if (self.facts.table.desc(self.slots.items[target]) == .map) {
+                    const saved = try self.temp(self.slots.items[target]);
+                    try self.copyInto(saved, target);
+                    return self.mapLookup(.map_index, saved, x.index, self.typeOf(e), try self.span(e.span));
                 }
                 if (self.slots.items[target] == .erased_record) {
                     const saved = try self.temp(.erased_record);
@@ -2164,7 +2219,7 @@ const Lowerer = struct {
                     return dst;
                 }
                 if (self.facts.builtins[e.id] == .map_get) {
-                    return self.mapLookup(receiver, m.args[0], self.typeOf(e), try self.spanPair(e.span, e.span));
+                    return self.mapLookup(.map_get, receiver, m.args[0], self.typeOf(e), try self.spanPair(e.span, e.span));
                 }
                 if (self.facts.builtins[e.id] == .list_join) {
                     const snapshot = try self.temp(self.slots.items[receiver]);
@@ -2302,7 +2357,7 @@ const Lowerer = struct {
             .@"try" => |inner| {
                 if (inner.kind == .method and self.facts.builtins[inner.id] == .map_get) {
                     const receiver = try self.expr(inner.kind.method.receiver);
-                    const result = try self.mapLookup(receiver, inner.kind.method.args[0], self.typeOf(inner), try self.spanPair(inner.span, e.span));
+                    const result = try self.mapLookup(.map_get, receiver, inner.kind.method.args[0], self.typeOf(inner), try self.spanPair(inner.span, e.span));
                     const item = self.typeOf(e);
                     if (item == .unit) {
                         try self.emit(.{ .op = .result_propagate, .a = result, .span = try self.spanPair(inner.span, e.span) });
@@ -2469,6 +2524,7 @@ const Lowerer = struct {
                 self.body.items[branch].b = self.here();
                 return zero;
             },
+            .reduce_by => return self.reduceBy(e),
             .aggregate_pipeline => |aggregate| {
                 const direct = self.facts.collected_streams.get(e.id);
                 const source_type = if (direct) |stream| stream.cursor else self.typeOf(aggregate.source);
@@ -2607,7 +2663,7 @@ const Lowerer = struct {
         }
     }
 
-    fn mapLookup(self: *Lowerer, receiver: u32, key_expr: *const ast.Expr, result_type: ir.Type, failure_spans: u32) Error!u32 {
+    fn mapLookup(self: *Lowerer, op: ir.Op, receiver: u32, key_expr: *const ast.Expr, result_type: ir.Type, failure_spans: u32) Error!u32 {
         var key = try self.expr(key_expr);
         const map = self.facts.table.desc(self.slots.items[receiver]).map;
         if (map.key == .uint and self.slots.items[key] == .int) {
@@ -2616,7 +2672,7 @@ const Lowerer = struct {
             key = converted;
         }
         const result = try self.temp(result_type);
-        try self.emit(.{ .op = .map_get, .a = result, .b = receiver, .c = key, .span = failure_spans });
+        try self.emit(.{ .op = op, .a = result, .b = receiver, .c = key, .span = failure_spans });
         return result;
     }
 

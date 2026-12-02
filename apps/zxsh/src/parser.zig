@@ -1840,6 +1840,41 @@ const Parser = struct {
         return false;
     }
 
+    fn parseReduceStage(self: *Parser, source: *ast.Expr, pipe: Span) Error!?*ast.Expr {
+        if (!self.isIdent("reduce")) return null;
+        var probe = self.lex;
+        const minus = probe.next();
+        const by = probe.next();
+        if (minus.tag != .minus or by.tag != .ident or !std.mem.eql(u8, self.text(by.span), "by") or
+            self.tok.span.end != minus.span.start or minus.span.end != by.span.start) return null;
+        const stage = self.tok.span.join(by.span);
+        self.advance();
+        self.advance();
+        self.advance();
+        if (self.tok.tag != .lparen) return self.unsupported(pipe, "the `|>` operator");
+        const args = try self.parseArgs(stage);
+        if (args.positional.len != 0 or args.named.len != 1) return self.unsupported(pipe, "the `|>` operator");
+        const option = args.named[0];
+        if (option.value.kind != .boolean or !option.value.kind.boolean) return self.unsupported(pipe, "the `|>` operator");
+        const op: ast.AggregateStage = if (std.mem.eql(u8, option.name, "sum"))
+            .sum
+        else if (std.mem.eql(u8, option.name, "min"))
+            .min
+        else if (std.mem.eql(u8, option.name, "max"))
+            .max
+        else
+            return self.unsupported(pipe, "the `|>` operator");
+        var binding: ?Span = null;
+        self.block_param = &binding;
+        defer self.block_param = null;
+        const body = try self.parseBlock();
+        const parameter = binding orelse return self.unsupported(pipe, "the `|>` operator");
+        if (self.tok.tag == .dot) return self.unsupported(pipe, "the `|>` operator");
+        return self.newExpr(source.span.join(body.span), .{ .reduce_by = .{
+            .source = source, .stage = stage.join(body.span), .operator = op, .binding = self.text(parameter), .binding_span = parameter, .body = body,
+        } });
+    }
+
     fn parseTableStage(self: *Parser, source: *ast.Expr, operator: Span) Error!?*ast.Expr {
         if (!self.isIdent("table")) return null;
         var probe = self.lex;
@@ -1903,6 +1938,10 @@ const Parser = struct {
                         self.advance();
                         lhs = try self.newExpr(lhs.span.join(mark), .{ .@"try" = lhs });
                     }
+                    continue;
+                }
+                if (try self.parseReduceStage(lhs, operator)) |reduced| {
+                    lhs = reduced;
                     continue;
                 }
                 if (try self.parseTableStage(lhs, operator)) |table| {

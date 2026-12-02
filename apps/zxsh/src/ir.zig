@@ -243,7 +243,11 @@ pub const Op = enum(u8) {
     stream_propagate,
     recovery_begin,
     recovery_end,
+    map_reduce,
+    map_index,
 };
+
+pub const ReduceOp = enum(u32) { sum, min, max };
 
 pub const Inst = struct {
     op: Op,
