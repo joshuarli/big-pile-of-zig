@@ -190,6 +190,7 @@ pub const Expr = struct {
         block: *Block,
         collect: *Block,
         collect_stream: *Expr,
+        sum_pipeline: struct { source: *Expr, stage: Span },
         table_print: struct { source: *Expr, columns: ?*Expr, stage: Span },
         recovery: *Block,
         pipeline: struct {

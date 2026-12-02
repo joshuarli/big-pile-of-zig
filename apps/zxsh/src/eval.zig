@@ -2510,6 +2510,15 @@ const Machine = struct {
                     try self.extend(&s[inst.a], other, other.items.items.len);
                 },
                 .table_print => try self.printTable(s[inst.a].list, if (inst.b == ir.none) null else s[inst.b].list),
+                .list_sum => {
+                    var total: i64 = 0;
+                    for (s[inst.b].list.items.items) |item| {
+                        const value = @addWithOverflow(total, item.int);
+                        if (value[1] != 0) return self.fail(.{ .arithmetic = .{ .kind = .overflow, .span = inst.span } });
+                        total = value[0];
+                    }
+                    self.store(&s[inst.a], .{ .int = total });
+                },
                 .list_sort => {
                     var list = s[inst.a].list;
                     if (list.refs > 1) {
