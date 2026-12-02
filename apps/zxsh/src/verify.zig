@@ -917,6 +917,10 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
         },
         .list_extend => if (!s.list(inst.a) or !s.list(inst.b) or !s.table().assignable(s.item(inst.b), s.item(inst.a))) return "bad list_extend",
         .list_sort => if (!s.list(inst.a) or !s.item(inst.a).isScalarSortKey() or !s.is(inst.b, .bool)) return "bad list_sort",
+        .table_print => {
+            if (!s.list(inst.a) or !s.table().isRecord(s.item(inst.a))) return "bad table_print rows";
+            if (inst.b != ir.none and (!s.list(inst.b) or s.item(inst.b) != .str)) return "bad table_print columns";
+        },
         .list_extend_global => {
             if (pure) return "a pure function writes a global";
             if (inst.a >= p.global_types.len or !s.table().isList(p.global_types[inst.a]) or !s.is(inst.b, p.global_types[inst.a])) return "bad list_extend_global";
@@ -1053,6 +1057,12 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
         .list_get => blk: {
             buffer[0] = inst.b;
             buffer[1] = inst.c;
+            break :blk buffer[0..2];
+        },
+        .table_print => blk: {
+            buffer[0] = inst.a;
+            if (inst.b == ir.none) break :blk buffer[0..1];
+            buffer[1] = inst.b;
             break :blk buffer[0..2];
         },
         .list_extend, .list_sort => blk: {

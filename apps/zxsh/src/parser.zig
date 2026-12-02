@@ -1836,6 +1836,32 @@ const Parser = struct {
         return false;
     }
 
+    fn parseTableStage(self: *Parser, source: *ast.Expr, operator: Span) Error!?*ast.Expr {
+        if (!self.isIdent("table")) return null;
+        var probe = self.lex;
+        if (probe.next().tag != .dot) return null;
+        const member = probe.next();
+        if (member.tag != .ident or !std.mem.eql(u8, self.text(member.span), "print")) return null;
+        const start = self.tok.span;
+        self.advance();
+        self.advance();
+        self.advance();
+        if (self.tok.tag != .lparen) return self.unsupported(operator, "the `|>` operator");
+        const args = try self.parseArgs(start);
+        if (args.positional.len != 0 or args.named.len > 1 or
+            (args.named.len == 1 and !std.mem.eql(u8, args.named[0].name, "columns")))
+        {
+            return self.unsupported(operator, "the `|>` operator");
+        }
+        const stage = start.join(args.close);
+        const expression = try self.newExpr(source.span.join(stage), .{ .table_print = .{
+            .source = source,
+            .columns = if (args.named.len == 1) args.named[0].value else null,
+            .stage = stage,
+        } });
+        return expression;
+    }
+
     fn parseBinary(self: *Parser, min_level: u8) Error!*ast.Expr {
         var lhs = try self.parseUnary();
         while (true) {
@@ -1856,6 +1882,10 @@ const Parser = struct {
                         break :blk args.close;
                     } else name;
                     lhs = try self.newExpr(lhs.span.join(end), .{ .collect_stream = lhs });
+                    continue;
+                }
+                if (try self.parseTableStage(lhs, operator)) |table| {
+                    lhs = table;
                     continue;
                 }
                 if (try self.extendMapPipeline(lhs, operator)) continue;
