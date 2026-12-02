@@ -385,6 +385,9 @@ resolve within the recursive component.
 A proc with inferred parameters can return the result of a fixed
 positional self-call. Its outer Result preserves an inner typed Result
 passed as a value.
+A proc exported from a statically imported module can infer its
+parameters and result. Direct calls and immutable aliases specialize it
+at its argument types and retain its effects.
 Mutually recursive procs with fixed positional parameters infer their
 results together and propagate each peer's effects through the component.
 A recursive proc call used as a statement constrains its success type
@@ -403,20 +406,19 @@ An immutable alias of a named pure function or proc preserves its argument
 labels, rest parameters and captures. It can name a declaration in the
 same module or select an export by field from a static import without a
 module contract. Indexing and `.get(key)?` also select exports with a
-string literal or a `const` string. The `?`
-form checks the enclosing return and effect rules. Inferred callees
-specialize independently at each call through the alias.
+string literal or a `const` string. The `?` form checks the enclosing
+return and effect rules. Inferred callees specialize independently at
+each call through the alias.
 Guard-dependent local storage and inferred local `UInt?` bindings remain
 unsupported, along with compound writes through inferred fields,
 additional arithmetic and methods, and iteration on an unknown receiver.
 Peer calls that infer a nullable parameter from a null argument, mutually
-recursive functions with deferred
-field or operator requirements, forward references to unchecked globals,
-indexing inferred maps, and passing or storing callable values remain
-unsupported. A concrete call must bind every inferred type. Instantiation
-also rejects a nested optional,
-`Null?`, or a `Unit` value used as data in a list, optional or parameter.
-`proc` parameter inference is unsupported.
+recursive functions with deferred field or operator requirements, forward
+references to unchecked globals, indexing inferred maps, and passing or
+storing callable values remain unsupported. A concrete call must bind
+every inferred type. Instantiation rejects nested optionals, `Null?`,
+and a `Unit` value used as data in a list, optional or parameter.
+A proc exported from the entry module requires parameter annotations.
 
 ## Differences from XSH
 

@@ -2953,7 +2953,7 @@ const Checker = struct {
     fn checkFunc(self: *Checker, func: *const ast.Func) error{OutOfMemory}!void {
         const diagnostic_start = self.diags.items.items.len;
         if (func.kind == .proc) {
-            for (func.params) |param| if (param.ty == null and func.exported) {
+            for (func.params) |param| if (param.ty == null and func.exported and self.module == 0) {
                 return self.unsupported(param.span, "an exported inferred proc parameter");
             };
             if (func.ret == null and containsFail(func.body)) {
