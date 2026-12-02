@@ -1423,3 +1423,4 @@ local/inferred-proc-default-effect-bound	local:cases/inferred-proc-default-effec
 local/inferred-proc-default-mismatch	local:cases/inferred-proc-default-mismatch.xsh	[]
 local/fail-statement-modifiers	local:cases/fail-statement-modifiers.xsh	[]
 local/fail-statement-modifier-type	local:cases/fail-statement-modifier-type.xsh	[]
+local/imported-stream	local:cases/imported-stream/main.xsh	[]

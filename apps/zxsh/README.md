@@ -138,6 +138,8 @@ and 8,192 items) and nothing is live at the end.
   It enforces XSH's size limit before the first iteration.
   A `for` loop can pull items from a zero-argument stream call. Inside
   a proc, an immutable local can also bind that cursor for iteration.
+  An imported `export stream` can supply `collect()` with fixed positional
+  arguments.
   Each pull resumes the producer, and `producer() |> collect()` pulls to
   completion. Producers can delegate to a list, including the result of a
   function call, or to a direct `yield @child()`. Breaking, returning, or

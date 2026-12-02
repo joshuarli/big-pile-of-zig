@@ -682,8 +682,8 @@ tests/xsh/fs-path-frame-oracles.xsh	2	`tempdir`	this comprehension
 tests/xsh/full-inference-argument-closure.xsh	10	test: ERR check.type-mismatch	test: `loop`	test: `match`	test: a spread of an inferred record type	test: a var store involving an inferred type	test: an empty list without a declared type	test: an open argument to a nullable parameter	test: method `get` on an inferred type	test: method `is_empty` on an inferred type	test: this comprehension
 tests/xsh/full-inference-bodies.xsh	1	`?` after this block
 tests/xsh/full-inference-callable-lists.xsh	2	test: callable types	test: calling an indexed value
-tests/xsh/full-inference-callable-relays.xsh	4	test: `env.get_or`	test: `export stream`	test: a function used as a value	test: calling a local value
-tests/xsh/full-inference-callables.xsh	18	test: ERR check.type-mismatch	test: ERR parse.expected-expression	test: `+` on an inferred type	test: `-` on an inferred type	test: `/` on an inferred type	test: `errdefer`	test: `export stream`	test: `match`	test: a Unit value used as data	test: a block with parameters	test: a function used as a value	test: a var store involving an inferred type	test: an operator on a typed error or Result	test: callable types	test: calling a local value	test: guarded access on an inferred value	test: this `$name.` form	test: this stream producer call
+tests/xsh/full-inference-callable-relays.xsh	4	test: `env.get_or`	test: `json.encode`	test: a function used as a value	test: calling a local value
+tests/xsh/full-inference-callables.xsh	19	test: ERR check.type-mismatch	test: ERR parse.expected-expression	test: `+` on an inferred type	test: `-` on an inferred type	test: `/` on an inferred type	test: `?` on this expression	test: `errdefer`	test: `match`	test: a Unit value used as data	test: a block with parameters	test: a function used as a value	test: a var store involving an inferred type	test: an operator on a typed error or Result	test: callable types	test: calling a local value	test: guarded access on an inferred value	test: this `$name.` form	test: this stream loop	test: this stream yield
 tests/xsh/full-inference-captured-callables.xsh	7	test: `?` on this expression	test: a function used as a value	test: a generic function used as a value	test: assignment whose target type could not be checked	test: callable types	test: calling a local value	test: this method
 tests/xsh/full-inference-closed-callbacks.xsh	2	test: `match`	test: callable types
 tests/xsh/full-inference-collect-expressions.xsh	2	test: `match`	test: calling a stream before stream execution is supported
@@ -697,7 +697,7 @@ tests/xsh/full-inference-effect-union.xsh	2	test: `without`	test: this type
 tests/xsh/full-inference-equality.xsh	9	test: ERR check.standard-module-shadow	test: ERR check.type-mismatch	test: `!=` on an inferred type	test: `==` on an inferred type	test: `Err`	test: a field access under an inferred null guard	test: a spread of an inferred record type	test: a var store involving an inferred type	test: guarded access on an inferred value
 tests/xsh/full-inference-error-projections.xsh	3	test: `error` declarations	test: an empty list without a declared type	test: this type
 tests/xsh/full-inference-fsroot-calls.xsh	3	test: `tempdir`	test: this defer expression	test: this method
-tests/xsh/full-inference-generated.xsh	1	test: `export stream`
+tests/xsh/full-inference-generated.xsh	2	test: `cli.parse`	test: an empty list without a declared type
 tests/xsh/full-inference-ground-captures.xsh	5	test: ERR check.unresolved-name	test: a function used as a value	test: assignment whose target type could not be checked	test: callable types	test: this type
 tests/xsh/full-inference-ground-producers.xsh	9	test: ERR check.type-mismatch	test: `in` on an inferred type	test: `match`	test: a binding whose only value is `null`	test: an empty list without a declared type	test: method `push` on an inferred type	test: this `if let` pattern	test: this `is` pattern	test: this method
 tests/xsh/full-inference-hidden-resources.xsh	3	test: `fs.tempdir`	test: `match`	test: an enum variant with a payload
@@ -705,7 +705,7 @@ tests/xsh/full-inference-host-results.xsh	5	test: `cd` scopes	test: `env` scopes
 tests/xsh/full-inference-index-conversion.xsh	2	test: the `as` operator	test: this `$name.` form
 tests/xsh/full-inference-lines-chain.xsh	3	test: method `lines` on an inferred type	test: slicing	test: this method
 tests/xsh/full-inference-membership.xsh	8	test: ERR check.callable-mismatch	test: `env`	test: `in` on an inferred type	test: `map.empty`	test: `match`	test: `set.empty`	test: an enum with a backing type	test: slicing
-tests/xsh/full-inference-metamorphic.xsh	4	test: `cli.parse`	test: `export stream`	test: calling a stream before stream execution is supported	test: this stream producer call
+tests/xsh/full-inference-metamorphic.xsh	3	test: `cli.parse`	test: calling a stream before stream execution is supported	test: this stream producer call
 tests/xsh/full-inference-null-arguments.xsh	4	test: `==` on an inferred type	test: a list starting with `null` without a declared type	test: indexing an inferred type	test: this type
 tests/xsh/full-inference-operation-boundaries.xsh	0
 tests/xsh/full-inference-order.xsh	7	test: ERR check.null-safe-field	test: ERR check.type-mismatch	test: a binding whose only value is `null`	test: a var store involving an inferred type	test: an `and` or `or` assertion	test: an empty list without a declared type	test: an inferred value in nullable storage
@@ -868,7 +868,7 @@ tests/xsh/record-update.xsh	0
 tests/xsh/record_binding.xsh	5	ERR parse.expected-token	assignment whose target type could not be checked	comprehensions	this `if let` pattern	this comprehension binding
 tests/xsh/regex-literals.xsh	3	ERR lex.invalid-escape	this `rx"""` string literal	this regex pattern
 tests/xsh/repeat.xsh	3	`match`	`run`	statement modifiers
-tests/xsh/resource-ownership.xsh	13	`error` declarations	`export stream`	`loop`	`match`	`spawn`	`wait`	a target-typed variant with a payload	assignment whose target type could not be checked	the `as` operator	the `|>` operator	this `if let` pattern	this `is` pattern	this defer expression
+tests/xsh/resource-ownership.xsh	12	`error` declarations	`loop`	`match`	`spawn`	`wait`	a target-typed variant with a payload	assignment whose target type could not be checked	the `as` operator	the `|>` operator	this `if let` pattern	this `is` pattern	this defer expression
 tests/xsh/resource-scope-failure-tail.xsh	1	test: `tempdir`
 tests/xsh/resource-scope-return.xsh	3	test: `loop`	test: `tempdir`	test: `with`
 tests/xsh/result-annotation-lint.xsh	1	`run`
@@ -1050,7 +1050,7 @@ tests/xsh/typing-capability-witnesses.xsh	1	`run`
 tests/xsh/typing-generic-body.xsh	9	test: ERR check.type-mismatch	test: `hash.sha256`	test: `match`	test: a var store involving an inferred type	test: callable types	test: method `lines` on an inferred type	test: method `parse_int` on an inferred type	test: this method	test: this type
 tests/xsh/typing-generic-comprehensions.xsh	5	test: `error` declarations	test: a generic schema argument	test: a target-typed variant with a payload	test: comprehensions	test: this comprehension
 tests/xsh/typing-higher-order-contracts.xsh	6	test: ERR check.infer-param	test: `env.get_or`	test: a callback parameter used as data	test: a function used as a value	test: an argument whose callable target is not statically known	test: calling a local value
-tests/xsh/typing-imported-pure.xsh	13	test: ERR check.unknown-method	test: `error` declarations	test: `export enum`	test: `export stream`	test: `match`	test: a function used as a value	test: a generic schema argument	test: a guard failure binding	test: a target-typed variant with a payload	test: an argument whose callable target is not statically known	test: the `|>` operator	test: this `$name.` form	test: this comprehension
+tests/xsh/typing-imported-pure.xsh	13	test: ERR check.unknown-method	test: `error` declarations	test: `export enum`	test: `match`	test: a function used as a value	test: a generic schema argument	test: a guard failure binding	test: a target-typed variant with a payload	test: an argument whose callable target is not statically known	test: calling a stream before stream execution is supported	test: the `|>` operator	test: this `$name.` form	test: this comprehension
 tests/xsh/uint-mutation.xsh	2	ERR check.type-mismatch	assignment through this indexed receiver
 tests/xsh/union-types.xsh	10	`match`	`run`	a generic schema argument	an enum variant with a payload	an enum with a backing type	assignment whose target type could not be checked	statement modifiers	this `if let` pattern	this `is` pattern	this comprehension
 tests/xsh/unix-spawn-ownership.xsh	2	`system.uname`	`test.expect` with Path arguments

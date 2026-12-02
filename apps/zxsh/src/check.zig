@@ -8812,10 +8812,19 @@ const Checker = struct {
     fn namedStreamProducer(self: *Checker, expression: *const ast.Expr) ?u32 {
         const argument = unparen(expression);
         const value = if (argument.kind == .take_stream) unparen(argument.kind.take_stream.source) else argument;
-        if (value.kind != .call) return null;
-        const name = value.kind.call.callee;
-        if (self.lookup(name) != null) return null;
-        const index = self.moduleFuncs().get(name) orelse return null;
+        const index = switch (value.kind) {
+            .call => |call| index: {
+                if (self.lookup(call.callee) != null) return null;
+                break :index self.moduleFuncs().get(call.callee) orelse return null;
+            },
+            .method => |method| index: {
+                if (method.receiver.kind != .name) return null;
+                const receiver = self.lookup(method.receiver.kind.name) orelse return null;
+                if (receiver.ref != .module or receiver.contract != null) return null;
+                break :index self.exportedFunc(receiver.ref.module, method.name) orelse return null;
+            },
+            else => return null,
+        };
         return if (self.facts.funcs[index].decl.kind == .stream) index else null;
     }
 
@@ -8845,7 +8854,11 @@ const Checker = struct {
             return null;
         }
         const producer = if (limited) unparen(source.kind.take_stream.source) else source;
-        const call = producer.kind.call;
+        const call: struct { args: []const *ast.Expr, named: []const ast.NamedArg } = switch (producer.kind) {
+            .call => |local| .{ .args = local.args, .named = local.named },
+            .method => |imported| .{ .args = imported.args, .named = imported.named },
+            else => unreachable,
+        };
         if (call.named.len != 0 or call.args.len != info.decl.params.len or
             (!accepts_positional and (call.args.len != 0 or info.decl.effects == null or info.decl.ret == null)))
         {
@@ -8900,7 +8913,7 @@ const Checker = struct {
             }
         };
         if (self.namedStreamProducer(iterable)) |index| {
-            const stream = (try self.checkNamedStream(index, iterable, if (collected == null) .loop else .pipeline)) orelse return .poison;
+            const stream = (try self.checkNamedStream(index, iterable, if (collected == null) .loop else .value_pipeline)) orelse return .poison;
             if (stmt) |statement| try self.facts.for_streams.put(self.arena, statement, stream);
             if (collected) |id| try self.facts.collected_streams.put(self.arena, id, stream);
             return self.facts.table.desc(stream.cursor).stream;
