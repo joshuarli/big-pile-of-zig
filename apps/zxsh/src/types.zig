@@ -442,7 +442,7 @@ fn ViewFor(comptime Descriptor: type) type {
                 .error_family => |family| {
                     if (family.name.len == 0 or family.variants.len == 0) return "an unnamed error family or empty variant set";
                     for (family.variants, 0..) |variant, vi| {
-                        if (variant.name.len == 0 or variant.fields.len == 0) return "an unnamed error variant or empty error fields";
+                        if (variant.name.len == 0) return "an unnamed error variant";
                         for (family.variants[0..vi]) |previous| if (std.mem.eql(u8, previous.name, variant.name)) return "a repeated error variant";
                         for (variant.fields, 0..) |entry, fi| {
                             if (!earlier(entry.ty, i) or !entry.ty.isScalar()) return "an error field of an invalid type";
@@ -643,7 +643,15 @@ fn ViewFor(comptime Descriptor: type) type {
         if (!self.containsTypedError(ty)) return true;
         return switch (self.desc(ty)) {
             .list, .result => |payload| self.supportsTypedErrorEquality(payload),
-            .typed_result => |result| (result.failure == .str or self.isStreamError(result.failure)) and self.supportsTypedErrorEquality(result.item),
+            .typed_result => |result| self.supportsTypedErrorEquality(result.failure) and self.supportsTypedErrorEquality(result.item),
+            .error_family => |family| blk: {
+                for (family.variants) |variant| {
+                    for (variant.fields) |field_value| {
+                        if (field_value.ty == .regex) break :blk false;
+                    }
+                }
+                break :blk true;
+            },
             .record => |fields| for (fields) |field_value| {
                 if (!self.supportsTypedErrorEquality(field_value.ty)) break false;
             } else true,

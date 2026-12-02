@@ -322,6 +322,7 @@ const ProjectionRequirement = struct {
             writes: std.ArrayList(Type),
             null_requires_uint: bool = false,
             nullable_storage_bound: ?Type = null,
+            deferred_ok_item: ?Type = null,
             when_present: ?Type = null,
         },
         list_index,
@@ -1009,6 +1010,8 @@ const Checker = struct {
     narrowings: std.ArrayList(Narrowing) = .empty,
     scoped_null_guard: ?ScopedNullGuard = null,
     scoped_copied_store: ?ScopedCopiedStore = null,
+    copied_constructor_contexts: std.AutoHashMapUnmanaged(u32, Type) = .empty,
+    deferred_copied_oks: std.AutoHashMapUnmanaged(u32, struct { result: Type, item: ?Type = null }) = .empty,
     narrowing_marks: std.ArrayList(usize) = .empty,
     /// The block whose constants are being prepared, at its entry.
     hoisting: []const *const ast.Stmt = &.{},
@@ -3696,6 +3699,9 @@ const Checker = struct {
         var projections: std.ArrayList(infer.Solver.Projection) = .empty;
         for (info.callProjections()) |requirement| {
             const field_types = requirement.types;
+            if (requirement.selection == .copied_storage and requirement.selection.copied_storage.deferred_ok_item != null) {
+                try projections.append(self.arena, .{ .receiver = requirement.selection.copied_storage.writes.items[0], .field_type = field_types.receiver });
+            }
             try projections.append(self.arena, field_types);
             const receiver = try self.solver.substitute(field_types.receiver, &.{}, &.{});
             if (requirement.selection == .callback) {
@@ -4208,6 +4214,10 @@ const Checker = struct {
                         ty = (try self.liftImplicitUnitResult(l.value)) orelse ty;
                     }
                     ty = try self.pathLiteralAs(l.value, ty, declared);
+                    const found_result = self.facts.table.desc(ty);
+                    if (declared_desc == .typed_result and found_result == .result and
+                        declared_desc.typed_result.item == found_result.result and
+                        try self.reportFreshCopiedResultAnnotation(l.value, declared_desc.typed_result.failure)) return;
                     if (annotation.module == null and annotation.args.len != 0 and self.facts.table.view().isRecord(declared) and self.facts.table.view().isRecord(ty) and !self.facts.table.assignable(ty, declared)) {
                         if (self.module_types[self.module].get(annotation.name)) |index| {
                             if (self.type_decls.items[index].stmt.kind.type_decl.value.record) |fields| for (fields) |field| {
@@ -9705,14 +9715,22 @@ const Checker = struct {
     }
 
     fn callType(self: *Checker, e: *const ast.Expr, call: anytype, result_expected: ?Type) error{OutOfMemory}!Type {
+        if (self.deferred_copied_oks.get(e.id)) |pending| {
+            const item = try self.checkExpr(call.args[0]);
+            if (item == .poison) return .poison;
+            self.deferred_copied_oks.getPtr(e.id).?.item = item;
+            try self.facts.generic_result_constructors.put(self.arena, e.id, .result_ok);
+            return pending.result;
+        }
         const wanted = result_expected orelse self.ctx.ret;
         const wanted_desc = self.facts.table.desc(wanted);
-        if (wanted_desc == .typed_result and wanted_desc.typed_result.failure == .str and
+        if (wanted_desc == .typed_result and
+            (wanted_desc.typed_result.failure == .str or self.facts.table.desc(wanted_desc.typed_result.failure) == .error_family) and
             call.named.len == 0 and call.args.len == 1 and resultConstructor(e))
         {
             const failure = std.mem.eql(u8, call.callee, "Err");
             const item = wanted_desc.typed_result.item;
-            const expected: Type = if (failure) .str else item;
+            const expected = if (failure) wanted_desc.typed_result.failure else item;
             const argument = try self.checkArgType(call.args[0], expected, .result_constructor);
             if (argument == .poison) return .poison;
             if (!self.facts.table.isOpen(argument) and !self.facts.table.assignable(argument, expected) and
@@ -9721,7 +9739,7 @@ const Checker = struct {
                 const label = try self.diags.fmt("expected {s}, found Result[{s}, {s}]", .{
                     try self.typeName(wanted),
                     try self.typeName(if (failure) item else argument),
-                    try self.typeName(if (failure) argument else .str),
+                    try self.typeName(if (failure) argument else wanted_desc.typed_result.failure),
                 });
                 try self.err("check.type-mismatch", "type mismatch", e.span, label);
                 return .poison;
@@ -10368,7 +10386,54 @@ const Checker = struct {
         return null;
     }
 
-    fn primeCopiedResultArguments(self: *Checker, info: FuncInfo, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!void {
+    fn reportFreshCopiedResultAnnotation(self: *Checker, expression: *const ast.Expr, failure: Type) error{OutOfMemory}!bool {
+        const call_node = unparen(expression);
+        if (call_node.kind != .call or resultConstructor(call_node) or !self.freshCopiedSuccess(call_node)) return false;
+        const call = call_node.kind.call;
+        const established = if (call.args.len != 0) call.args[0].span else call.named[0].value.span;
+        const ordinary_error = try self.facts.table.errorValue(self.arena);
+        try self.reportInferenceConflict(.{
+            .origin = call_node.span,
+            .established = established,
+            .expected = failure,
+            .found = ordinary_error,
+        }, call_node.span);
+        return true;
+    }
+
+    fn knownCopiedResult(self: *Checker, expression: *const ast.Expr) ?Type {
+        const value = unparen(expression);
+        if (value.kind != .name) return null;
+        const binding = self.lookup(value.kind.name) orelse return null;
+        const given = self.solver.resolve(binding.ty);
+        return if (self.facts.table.desc(given) == .typed_result) given else null;
+    }
+
+    fn freshCopiedSuccess(self: *Checker, expression: *const ast.Expr) bool {
+        const value = unparen(expression);
+        if (value.kind != .call) return false;
+        const call = value.kind.call;
+        if (std.mem.eql(u8, call.callee, "Ok")) return call.args.len == 1 and call.named.len == 0;
+        const callee = self.callableTarget(call.callee) orelse return false;
+        const info = self.facts.funcs[callee];
+        const scheme = info.scheme orelse return false;
+        if (call.args.len + call.named.len != 2 or scheme.params.len != 2) return false;
+        for (info.callProjections()) |requirement| {
+            if (requirement.selection != .copied_storage) continue;
+            const copied = requirement.selection.copied_storage;
+            if (copied.when_present != null or copied.writes.items.len != 1) continue;
+            const source = self.copiedParameterPosition(scheme.params, requirement.types.receiver) orelse continue;
+            const replacement = self.copiedParameterPosition(scheme.params, copied.writes.items[0]) orelse continue;
+            if (source == replacement or info.decl.kind != .pure or
+                self.solver.resolve(scheme.result) != self.solver.resolve(requirement.types.field_type)) continue;
+            const left = copiedResultArgument(info, call.args, call.named, source) orelse continue;
+            const right = copiedResultArgument(info, call.args, call.named, replacement) orelse continue;
+            return self.freshCopiedSuccess(left) and self.freshCopiedSuccess(right);
+        }
+        return false;
+    }
+
+    fn primeCopiedResultArguments(self: *Checker, expression: *const ast.Expr, info: FuncInfo, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!void {
         const scheme = info.scheme orelse return;
         if (args.len + named.len != info.params.len) return;
         for (info.callProjections()) |requirement| {
@@ -10379,11 +10444,41 @@ const Checker = struct {
             const replacement = self.copiedParameterPosition(scheme.params, copied.writes.items[0]) orelse continue;
             const left = copiedResultArgument(info, args, named, source) orelse continue;
             const right = copiedResultArgument(info, args, named, replacement) orelse continue;
-            if (!freshTextErr(left) and !freshTextErr(right)) continue;
             if (self.facts.table.desc(self.solver.resolve(info.params[source])) != .variable or
                 self.facts.table.desc(self.solver.resolve(info.params[replacement])) != .variable) continue;
-            const item = try self.solver.fresh(if (freshTextErr(left)) left.span else right.span);
-            const result = try self.facts.table.typedResult(self.arena, item, .str);
+            const result = result: {
+                if (freshTextErr(left) or freshTextErr(right)) {
+                    const item = try self.solver.fresh(if (freshTextErr(left)) left.span else right.span);
+                    break :result try self.facts.table.typedResult(self.arena, item, .str);
+                }
+                const left_is_fresh = self.freshCopiedSuccess(left);
+                const right_is_fresh = self.freshCopiedSuccess(right);
+                const context = if (left_is_fresh and right_is_fresh)
+                    self.copied_constructor_contexts.get(expression.id)
+                else if (left_is_fresh)
+                    self.knownCopiedResult(right)
+                else if (right_is_fresh)
+                    self.knownCopiedResult(left)
+                else
+                    null;
+                const wanted = context orelse {
+                    if (left_is_fresh and resultConstructor(left) and unparen(right).kind == .name) {
+                        if (self.ctx.func) |function| {
+                            if (self.facts.funcs[function].signature == .active) {
+                                if (self.lookup(unparen(right).kind.name)) |binding| {
+                                    if (binding.ref == .local and self.facts.table.desc(self.solver.resolve(binding.ty)) == .variable) {
+                                        try self.deferred_copied_oks.put(self.arena, unparen(left).id, .{ .result = info.params[source] });
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    continue;
+                };
+                if (left_is_fresh and !resultConstructor(left)) try self.copied_constructor_contexts.put(self.arena, unparen(left).id, wanted);
+                if (right_is_fresh and !resultConstructor(right)) try self.copied_constructor_contexts.put(self.arena, unparen(right).id, wanted);
+                break :result wanted;
+            };
             try self.unifyTypes(info.params[source], result, left.span);
             try self.unifyTypes(info.params[replacement], result, right.span);
             info.params[source] = result;
@@ -10619,7 +10714,7 @@ const Checker = struct {
             if (param.default != null) break true;
         } else false;
         var poisoned = false;
-        try self.primeCopiedResultArguments(info, args, named);
+        try self.primeCopiedResultArguments(e, info, args, named);
         if (named.len != 0 or (has_defaults and call.args.len < info.params.len)) {
             const result = try self.checkNamedCall(e, info, signature, call.args, named);
             if (result == .poison) return result;
@@ -10937,6 +11032,33 @@ const Checker = struct {
                     open_replacement = open_replacement or self.facts.table.isOpen(ty.*);
                 }
                 copied.writes = std.ArrayList(Type).fromOwnedSlice(resolved);
+                if (copied.deferred_ok_item == null) {
+                    if (self.copiedParameterPosition(scheme.params, requirement.types.receiver)) |position| {
+                        if (copiedResultArgument(info, args, named, position)) |source| {
+                            if (self.deferred_copied_oks.get(unparen(source).id)) |pending| copied.deferred_ok_item = pending.item;
+                        }
+                    }
+                }
+                if (copied.deferred_ok_item) |item_type| {
+                    const item = try self.applicationType(item_type, scheme.variables, call.arguments);
+                    copied.deferred_ok_item = item;
+                    const replacement = resolved[0];
+                    if (!self.facts.table.isOpen(replacement)) {
+                        const result_item: Type = switch (self.facts.table.desc(replacement)) {
+                            .result => |payload| payload,
+                            .typed_result => |wrapper| wrapper.item,
+                            else => {
+                                const ordinary = try self.facts.table.result(self.arena, item);
+                                _ = try self.rejectCopiedStorage(ordinary, replacement, call.span);
+                                return .poison;
+                            },
+                        };
+                        try self.unifyTypes(item, result_item, call.span);
+                        try self.unifyTypes(receiver, replacement, call.span);
+                        try self.unifyTypes(field_type, replacement, call.span);
+                        continue;
+                    }
+                }
                 const view = self.facts.table.view();
                 if (copied.when_present == null and resolved.len == 1 and
                     (self.facts.table.isOpen(receiver) or self.facts.table.isOpen(resolved[0])))

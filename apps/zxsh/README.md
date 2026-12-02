@@ -295,7 +295,8 @@ and 8,192 items) and nothing is live at the end.
   `Result[T, Str]`, with direct positional literal or binding arguments.
   The block handles the call's error effect and retains the string in its
   result.
-  An error family can carry variants with named scalar fields. A function
+  An error family can declare fieldless variants and variants with named
+  scalar fields. A function
   returning `Result[T, Family]` can construct either case, propagate a
   failure of that family with `?`, and return the success value, including
   Unit. An error constructor accepts all fields by name and evaluates
@@ -438,7 +439,10 @@ value when another argument is an empty list or exact `Null`. A cycle of
 copied parameters shares a storage type based on the supplied arguments and
 the values written into the cycle. Copied `Result` values preserve their
 success and failure types. A fresh `Err` carrying text can take its success
-type from another argument to the copied store.
+type from another argument to the copied store. A fresh `Ok` can take its
+failure type from another argument, including a named error family. When
+both arguments are fresh and neither supplies a failure type, the copied
+result uses ordinary `Error`.
 A value-producing null guard or named presence pattern can copy and
 replace a local in its matched arm. An exact `Null` guard subject skips that
 arm at specialization. An immutable binding can retain exact `Null`.

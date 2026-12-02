@@ -803,26 +803,26 @@ const Parser = struct {
             if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this error variant");
             const variant = self.tok.span;
             self.advance();
-            if (self.tok.tag != .lparen) return self.unsupported(self.tok.span, "an error variant without fields");
-            self.advance();
+            end = variant;
             var fields: std.ArrayList(ast.SchemaField) = .empty;
-            self.skipNewlines();
-            while (self.tok.tag != .rparen) {
-                if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this error field");
-                const field = self.tok.span;
-                self.advance();
-                _ = try self.expect(.colon, "`:`");
-                const ty = try self.parseType();
-                try fields.append(self.arena, .{ .name = self.text(field), .span = field, .ty = ty, .default = null });
-                self.skipNewlines();
-                if (self.tok.tag != .comma) break;
+            if (self.tok.tag == .lparen) {
                 self.advance();
                 self.skipNewlines();
+                while (self.tok.tag != .rparen) {
+                    if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this error field");
+                    const field = self.tok.span;
+                    self.advance();
+                    _ = try self.expect(.colon, "`:`");
+                    const ty = try self.parseType();
+                    try fields.append(self.arena, .{ .name = self.text(field), .span = field, .ty = ty, .default = null });
+                    self.skipNewlines();
+                    if (self.tok.tag != .comma) break;
+                    self.advance();
+                    self.skipNewlines();
+                }
+                end = (try self.expect(.rparen, "`)`")).span;
             }
-            const close = (try self.expect(.rparen, "`)`")).span;
-            if (fields.items.len == 0) return self.unsupported(close, "an error variant without fields");
             try variants.append(self.arena, .{ .name = self.text(variant), .fields = try fields.toOwnedSlice(self.arena) });
-            end = close;
             if (self.tok.tag != .pipe) break;
             self.advance();
         }
