@@ -4,7 +4,7 @@
 
 - `build.zig`, `build.zig.zon` — the developer checkout's authoritative graph.
 - `build/` — canonical catalog (`catalog.zig`), edge data (`graph_data.zig`), graph reporter.
-- `libs/<name>/` — 24 maintained library packages (imported forks, Zig 0.17.1).
+- `libs/<name>/` — maintained library packages on the pinned Zig toolchain.
 - `tools/<name>/` — `ziglint`, `zigdoc`, `docgen`, built from this tree.
 - `vendor/zio`, `vendor/ucd` — pinned third-party sources (zio commit `5357759`, UCD 18.0.0).
 - `support/` — optional packaging, CI, skills and operations material, retained but not applied.

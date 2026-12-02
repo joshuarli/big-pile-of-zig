@@ -4,6 +4,71 @@
   "inventory": ".repos-inventory.tsv",
   "clones": ".work/imports/<name> (shallow clones with full .git history)",
   "dependency_map": ".work/tmp/depmap.json",
+  "resync": [
+    {
+      "date": "2026-12-02",
+      "backports": [
+        {
+          "name": "compress",
+          "commits": [
+            "be33e2dcb451773d6fbbdcb830b958294b5f0477",
+            "8f3fcd3937c6296c1d09f53cd3c35ff9e478e90c"
+          ]
+        },
+        {
+          "name": "metrics",
+          "commits": [
+            "0d2a652e903db28130a08a42b576ddf639e3bea5",
+            "1cb267bdedd58ea6a4fcff518f68e16c46d0bbaa",
+            "b4fe30e4a0b1a33cbfcff2ce169fce26011723cb"
+          ]
+        },
+        {
+          "name": "quic",
+          "commits": [
+            "19ed4c7e8e613598ee2f7f0a4defadc780fdfee5"
+          ]
+        },
+        {
+          "name": "stdx",
+          "commits": [
+            "8486013afdb2160e59729246073294daf61922f9",
+            "e225b5d8afe567a2d270b8e4ddc67bc51697e733",
+            "1fe545f02ec490e23b89381ed82a4e6b2cc6f1fe",
+            "7d9a736cc1711f5176011b121e0d35dbc499b563"
+          ]
+        },
+        {
+          "name": "toml",
+          "commits": [
+            "96cc2dd02e8534e62694ca132f86da0a01b14e16",
+            "3aff37d9d9493d70a8ace138db44d2e50d7891c0"
+          ]
+        },
+        {
+          "name": "websocket",
+          "commits": [
+            "63cd887acb9d0cd7b13dcf7cfeb46e29bb2d234a",
+            "0be39496f21ce46151390fe8c7e3538c62e9c975"
+          ]
+        },
+        {
+          "name": "zigdoc",
+          "commits": [
+            "aef3e6419a1a8e2c9c96e609d73a8f57d89452b7"
+          ]
+        }
+      ],
+      "deferred_new": [
+        {
+          "name": "crypto",
+          "source_url": "https://github.com/baskingspot/crypto",
+          "commit_sha": "47f47b3ffe007a1095923baffb69f72cd4e68cc0",
+          "reason": "The provider is incubating. Adopt it with the TLS consumer migration to avoid shipping a second crypto provider."
+        }
+      ]
+    }
+  ],
   "method": {
     "commit_sha": "git -C .work/imports/<name> rev-parse HEAD",
     "source_url": "git -C .work/imports/<name> remote get-url origin",
@@ -25,6 +90,70 @@
     "contract_cases": "tests/xsh-contract/extract"
   },
   "repositories": [
+    {
+      "name": "sigv4",
+      "status": "imported",
+      "source_url": "https://github.com/baskingspot/sigv4",
+      "commit_sha": "1d462dd46261836aad1c308de01cabbeac7906df",
+      "destination": "libs/sigv4",
+      "license_files": [
+        {
+          "path": "LICENSE",
+          "spdx": "MIT"
+        },
+        {
+          "path": "test/fixtures/aws-signing-suite/LICENSE",
+          "spdx": "Apache-2.0"
+        }
+      ],
+      "third_party_notices": [
+        "THIRD_PARTY.md",
+        "test/fixtures/aws-signing-suite/NOTICE"
+      ],
+      "compiler_baseline": {
+        "zon_present": true,
+        "minimum_zig_version": "0.17.1"
+      },
+      "dependencies": {
+        "production": [],
+        "test": [
+          {
+            "name": "testingx",
+            "url": "https://baskingspot.dev/testingx/v0.6.0.tar.gz"
+          }
+        ],
+        "lazy": [],
+        "third_party": []
+      },
+      "build_roots": {
+        "root": "libs/sigv4/build.zig",
+        "nested": []
+      },
+      "test_roots": [
+        "libs/sigv4/test",
+        "libs/sigv4/docs/examples"
+      ],
+      "pkg_hash_guard": {
+        "exact_return_guard": [],
+        "variants": []
+      },
+      "brand_assets": [],
+      "included_paths": [
+        "LICENSE",
+        "THIRD_PARTY.md",
+        "README.md",
+        "build.zig",
+        "build.zig.zon",
+        "src",
+        "test",
+        "docs/examples"
+      ],
+      "excluded_paths": [
+        ".github",
+        "docs/static"
+      ],
+      "imported": "2026-12-02"
+    },
     {
       "name": ".github",
       "status": "imported",

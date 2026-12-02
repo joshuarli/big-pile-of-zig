@@ -1,6 +1,7 @@
 # Provenance — Baskingspot ecosystem consolidation
 
-Recorded 2026-11-24. Machine-readable record: `provenance.json`.
+The initial consolidation was recorded on 2026-11-24. The inventory and totals
+below describe that snapshot. The machine-readable record is `provenance.json`.
 
 Evidence: `.repos-inventory.tsv` (36 repositories), shallow upstream clones with full `.git` history at `.work/imports/<name>`, dependency map at `.work/tmp/depmap.json`, and the imported destinations under `libs/`, `tools/`, `support/`, `vendor/`. Commit SHAs are `git -C .work/imports/<name> rev-parse HEAD`; source URLs are the observed `origin` remotes (`git@github.com:baskingspot/<name>.git`, including `.github`). Baselines come from the original `build.zig.zon` in each clone and were cross-checked against `depmap.json`. License identifiers are inferred from file titles/text; no file carries an explicit SPDX header.
 
@@ -138,6 +139,32 @@ approval for that pull request.
 Donor code imported for the XSH campaign (`docs/roadmap.md`) is different. It is
 a snapshot that becomes code maintained here and is modified freely. An upstream
 draft for a donor is prepared only when the fix is clearly valuable upstream.
+
+### December 2026 resync
+
+The 2026-12-02 inventory had 38 repositories. Eight imports were unchanged,
+27 had moved, two were new, and `bs` remained excluded.
+
+- Adopted [SigV4](https://github.com/baskingspot/sigv4/tree/1d462dd46261836aad1c308de01cabbeac7906df)
+  in `libs/sigv4` for AWS request signing and presigning. Production needs only
+  Zig's standard library. The tests use local `testingx) and keep the AWS
+  corpus, Apache-2.0 license, and NOTICE.
+- Backported raw LZ4 and shared Snappy match copying from `compress`, UTF-8
+  validation and CRC32C from `stdx`, the TOML and WebSocket UTF-8 changes,
+  pointer-based histogram folds from `metrics`, the QUIC loss-timer test
+  correction, and the quieter `zigdoc` CLI. The `resync` record in
+  `provenance.json` pins the source commits. The original import bases remain
+  the comparison anchors.
+- Kept the existing histogram `Bounds` API and the local TLS 1.2 implementation.
+  The LZ4 format note links to the pinned specification. The external LZ4
+  oracle drivers were outside the backport.
+- Deferred the upstream TLS, HTTP/3, and QUIC changes that cross protocol and
+  provider boundaries. The new `crypto` package belongs with the TLS migration.
+  The remaining Ziglint resolver and rule changes need reconciliation with the
+  local module graph and lint profile. The io_uring changes need Linux coverage
+  and review of their public tick fields.
+- Skipped upstream CI, release and deployment changes, branding, and Nix lock
+  churn. The checkout continues to use its pinned compiler and local packages.
 
 ## Campaign donor imports
 
