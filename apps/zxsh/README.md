@@ -146,6 +146,8 @@ and 8,192 items) and nothing is live at the end.
   modifiers and skips evaluating its value when the condition excludes it.
   `Str += Str` appends text to the target.
   An `and` or `or` assertion can mix Boolean values with comparisons.
+  An `and` chain stops at its first false operand and reports the comparison
+  and each skipped right operand.
   It short-circuits and reports the comparison that failed.
   A `for` loop can consume `range(end)` or `range(start, end)` directly.
   The loop captures the bounds once and steps toward the exclusive end.
@@ -419,8 +421,9 @@ failure remains a value. Independent operators keep their own input
 requirements. A nullable local binding or fixed typed parameter can accept
 a specialized present, optional, or null input while leaving its source
 type available to other uses. A local `var` copied from an inferred argument
-can be replaced immediately with a record literal, integer literal, or
-another argument. Specialization checks the arguments before choosing the
+can be replaced with a record literal, integer literal, or another argument.
+Unrelated immutable initializers can intervene before the replacement.
+Specialization checks the arguments before choosing the
 local's type. The local keeps the copied argument's optionality and uses the
 replacement's field types when the copied argument is `Null`. A fixed nullable
 record parameter can supply a narrower storage type. Extra fields stay in the

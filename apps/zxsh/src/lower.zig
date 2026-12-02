@@ -2259,7 +2259,11 @@ const Lowerer = struct {
     }
 
     fn assertStmt(self: *Lowerer, cond_expr: *const ast.Expr, message: ?*const ast.Expr) Error!void {
-        if (cond_expr.kind == .binary and cond_expr.kind.binary.op.isBoolean()) return self.logicalAssertion(cond_expr, message);
+        if (cond_expr.kind == .binary) switch (cond_expr.kind.binary.op) {
+            .@"and" => return self.assertConjunction(cond_expr, cond_expr, message, 0),
+            .@"or" => return self.orAssertion(cond_expr, message),
+            else => {},
+        };
         const observed = try self.assertionOperand(cond_expr);
         const branch = self.here();
         try self.emit(.{ .op = .branch, .a = observed.slot });
@@ -2303,29 +2307,48 @@ const Lowerer = struct {
         } else try self.emit(.{ .op = .assert, .b = info, .span = try self.span(at) });
     }
 
-    fn logicalAssertion(self: *Lowerer, cond: *const ast.Expr, message: ?*const ast.Expr) Error!void {
+    fn assertConjunction(self: *Lowerer, cond: *const ast.Expr, leaf: *const ast.Expr, message: ?*const ast.Expr, skipped: usize) Error!void {
+        switch (leaf.kind) {
+            .paren => |inner| return self.assertConjunction(cond, inner, message, skipped),
+            .binary => |conjunction| if (conjunction.op == .@"and") {
+                try self.assertConjunction(cond, conjunction.lhs, message, skipped + 1);
+                return self.assertConjunction(cond, conjunction.rhs, message, skipped);
+            },
+            else => {},
+        }
+        const observed = try self.assertionOperand(leaf);
+        const branch = self.here();
+        try self.emit(.{ .op = .branch, .a = observed.slot });
+        self.body.items[branch].c = self.here();
+        const detail: ir.AssertionDetail = if (skipped != 0)
+            .{ .short_circuit = .{ .comparison = observed.comparison, .skipped = skipped } }
+        else if (observed.comparison) |comparison|
+            .{ .comparison = comparison }
+        else
+            .condition;
+        try self.failAssertion(cond, message, detail);
+        self.body.items[branch].b = self.here();
+    }
+
+    fn orAssertion(self: *Lowerer, cond: *const ast.Expr, message: ?*const ast.Expr) Error!void {
         const operation = cond.kind.binary;
         const first = try self.assertionOperand(operation.lhs);
         const branch = self.here();
         try self.emit(.{ .op = .branch, .a = first.slot });
-        if (operation.op == .@"and") {
-            self.body.items[branch].c = self.here();
-            try self.failAssertion(cond, message, .{ .short_circuit = first.comparison });
-            self.body.items[branch].b = self.here();
-        } else self.body.items[branch].c = self.here();
+        self.body.items[branch].c = self.here();
         const second = try self.assertionOperand(operation.rhs);
         const last = self.here();
         try self.emit(.{ .op = .branch, .a = second.slot });
         self.body.items[last].c = self.here();
-        const detail: ir.AssertionDetail = if (operation.op == .@"or" and first.comparison != null)
-            .{ .alternatives = .{ .left = first.comparison.?, .right = second.comparison } }
+        const detail: ir.AssertionDetail = if (first.comparison) |comparison|
+            .{ .alternatives = .{ .left = comparison, .right = second.comparison } }
         else if (second.comparison) |comparison|
             .{ .comparison = comparison }
         else
             .condition;
         try self.failAssertion(cond, message, detail);
         self.body.items[last].b = self.here();
-        if (operation.op == .@"or") self.body.items[branch].b = self.here();
+        self.body.items[branch].b = self.here();
     }
 
     fn command(self: *Lowerer, s: *const ast.Stmt, cmd: ast.Command) Error!void {

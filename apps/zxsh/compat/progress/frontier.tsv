@@ -240,7 +240,7 @@ core/tests/test-hostname.xsh	6	`dns.resolve_host`	`process.command_argv`	`proces
 core/tests/test-hwclock.xsh	2	`test.linux_fake`	this TestContext field
 core/tests/test-id.xsh	1	`run`
 core/tests/test-ifconfig.xsh	7	interpolation width specs	slicing	statement modifiers	the `|>` operator	this `for` form	this comprehension	this defer expression
-core/tests/test-ifdown.xsh	6	`fs.lock`	`fs.unlock`	`test.linux_fake`	a `Result` value that is not propagated with `?`	an `and` or `or` assertion	this TestContext field
+core/tests/test-ifdown.xsh	5	`fs.lock`	`fs.unlock`	`test.linux_fake`	a `Result` value that is not propagated with `?`	this TestContext field
 core/tests/test-ifup.xsh	6	`fs.lock`	`fs.unlock`	`test.linux_fake`	a `Result` value that is not propagated with `?`	this TestContext field	this method
 core/tests/test-insmod.xsh	3	`system.uname`	`test.linux_fake`	this TestContext field
 core/tests/test-install.xsh	7	`run`	`run` forms	`spawn`	`wait`	the `as` operator	the `|>` operator	this defer expression
@@ -255,7 +255,7 @@ core/tests/test-ln.xsh	4	`cd`	`run`	`run` forms	the `as` operator
 core/tests/test-login.xsh	6	`applet.hash_password`	`process.command_argv`	`process.run`	`unix.id`	this TestContext field	this method
 core/tests/test-logname.xsh	4	`process.command_argv`	`process.run`	this TestContext field	this method
 core/tests/test-ls.xsh	10	`error` declarations	`export enum`	`match`	an else-if branch of a pattern guard	interpolation width specs	slicing	statement modifiers	the `as` operator	this comprehension	this regex pattern
-core/tests/test-lsattr.xsh	4	`test.linux_fake`	an `and` or `or` assertion	this TestContext field	this method
+core/tests/test-lsattr.xsh	3	`test.linux_fake`	this TestContext field	this method
 core/tests/test-lscpu.xsh	15	`error` declarations	`export enum`	`match`	a generic schema argument	a guard failure binding	a target-typed variant with a payload	assignment whose target type could not be checked	interpolation width specs	slicing	statement modifiers	the `as` operator	the `|>` operator	this comprehension	this defer expression	this regex pattern
 core/tests/test-lsipc.xsh	16	`export enum`	`match`	`run`	`run` forms	`spawn`	a block with parameters	a generic schema argument	a target-typed variant with a payload	interpolation width specs	slicing	statement modifiers	the `as` operator	this `e"` string literal	this comprehension	this defer expression	this regex pattern
 core/tests/test-lslocks.xsh	14	`export enum`	`match`	`run`	`run` forms	`spawn`	a generic schema argument	a target-typed variant with a payload	interpolation width specs	slicing	the `as` operator	this `e"` string literal	this comprehension	this defer expression	this regex pattern
@@ -599,7 +599,7 @@ showcase/tests/test-xfetch.xsh	1	`run`
 tests/xsh/absence-lookups.xsh	4	`test.error_kind`	a `Result` value that is not propagated with `?`	this method	this type
 tests/xsh/api-tool.xsh	3	`run`	the `|>` operator	this comprehension
 tests/xsh/as-conversion.xsh	4	`atomically`	`match`	`run`	the `as` operator
-tests/xsh/assert.xsh	4	test: `retry`	test: a proc call in a try block	test: an `and` or `or` assertion	test: this statement in a try block
+tests/xsh/assert.xsh	3	test: `retry`	test: a proc call in a try block	test: this statement in a try block
 tests/xsh/assertion-merge.xsh	5	test: `keys` on a module value	test: `match`	test: `retry`	test: this method	test: this type
 tests/xsh/assertion-tail-context.xsh	2	test: `match`	test: a `Result` value that is not propagated with `?`
 tests/xsh/assertions.xsh	1	this method
@@ -708,7 +708,7 @@ tests/xsh/full-inference-membership.xsh	8	test: ERR check.callable-mismatch	test
 tests/xsh/full-inference-metamorphic.xsh	2	test: `cli.parse`	test: calling a stream before stream execution is supported
 tests/xsh/full-inference-null-arguments.xsh	0
 tests/xsh/full-inference-operation-boundaries.xsh	0
-tests/xsh/full-inference-order.xsh	5	test: ERR check.type-mismatch	test: a var store involving an inferred type	test: an `and` or `or` assertion	test: an empty list without a declared type	test: copied storage with a nonrecord replacement
+tests/xsh/full-inference-order.xsh	3	test: ERR check.type-mismatch	test: an empty list without a declared type	test: copied storage with a nonrecord replacement
 tests/xsh/full-inference-owner-optional.xsh	2	test: `fs.set_owner` with named arguments	test: `fs.stat`
 tests/xsh/full-inference-pattern-guards.xsh	19	test: ERR check.callable-mismatch	test: ERR check.display-conversion	test: ERR check.type-mismatch	test: `/` on an inferred type	test: `error` declarations	test: `in` on an inferred type	test: `match`	test: `process.command_argv`	test: `unix.exec_env`	test: `unix.exec`	test: a `Result` value that is not propagated with `?`	test: a binding whose only value is `null`	test: a presence pattern with no inferred payload type	test: a var store involving an inferred type	test: an else-if branch of a pattern guard	test: an empty list without a declared type	test: an open argument to a nullable parameter	test: arithmetic or ordering on an inferred payload under a null guard	test: this `if let` pattern
 tests/xsh/full-inference-pipeline-inputs.xsh	4	test: `match`	test: calling a stream before stream execution is supported	test: iteration over an inferred type	test: this type
@@ -858,7 +858,7 @@ tests/xsh/project-module-path.xsh	3	`cd`	`env`	`run`
 tests/xsh/proof-provenance.xsh	0
 tests/xsh/public-result-errors.xsh	2	`run`	this comprehension
 tests/xsh/pure-error-return-domains.xsh	1	`error` declarations
-tests/xsh/rank1-inference.xsh	9	test: ERR check.type-mismatch	test: `+` on an inferred type	test: `error` declarations	test: an `and` or `or` assertion	test: callable types	test: guarded access on an inferred value	test: multiplication with an unbound operand	test: named argument spreads	test: this type
+tests/xsh/rank1-inference.xsh	9	test: ERR check.type-mismatch	test: `+` on an inferred type	test: `==` on an inferred type	test: `error` declarations	test: callable types	test: guarded access on an inferred value	test: multiplication with an unbound operand	test: named argument spreads	test: this type
 tests/xsh/record-constructors.xsh	2	`run`	assignment whose target type could not be checked
 tests/xsh/record-contract-removal.xsh	1	`run`
 tests/xsh/record-exactness.xsh	5	ERR parse.expected-token	`nominal`	`run`	a generic schema argument	an enum with a backing type
@@ -963,7 +963,7 @@ tests/xsh/stdlib/linux_netlink_fake.xsh	2	slicing	this defer expression
 tests/xsh/stdlib/linux_netlink_route_request.xsh	2	slicing	the `|>` operator
 tests/xsh/stdlib/linux_partitions.xsh	6	`bytes.zero`	`linux.partition_table`	`linux.write_partition_table`	`system.uname`	`test.error_kind`	this method
 tests/xsh/stdlib/linux_sampling.xsh	1	the `|>` operator
-tests/xsh/stdlib/linux_storage.xsh	38	ERR check.standard-module-shadow	`bytes.concat`	`bytes.from_ints`	`bytes.zero`	`json.encode_lines`	`linux.ata_identify`	`linux.ata_identify` with named arguments	`linux.ata_smart_disable`	`linux.ata_smart_enable`	`linux.ata_smart_read_data`	`linux.ata_smart_read_log` with named arguments	`linux.ata_smart_read_thresholds`	`linux.ata_smart_start_self_test`	`linux.ata_smart_status`	`linux.nvme_admin_command` with named arguments	`linux.nvme_admin`	`linux.nvme_admin` with named arguments	`linux.nvme_get_feature`	`linux.nvme_get_feature` with named arguments	`linux.nvme_identify_controller`	`linux.nvme_identify_namespace`	`linux.nvme_log_page`	`linux.nvme_log_page` with named arguments	`linux.nvme_namespace_id`	`linux.nvme_set_feature`	`linux.nvme_set_feature` with named arguments	`linux.sg_io_command`	`linux.sg_io`	`linux.storage_candidates` with named arguments	`system.uname`	`test.error_kind`	`test.linux_fake`	`unix.close_fd`	`unix.open_fd`	a value-producing Result match	an `and` or `or` assertion	this method	this type
+tests/xsh/stdlib/linux_storage.xsh	37	ERR check.standard-module-shadow	`bytes.concat`	`bytes.from_ints`	`bytes.zero`	`json.encode_lines`	`linux.ata_identify`	`linux.ata_identify` with named arguments	`linux.ata_smart_disable`	`linux.ata_smart_enable`	`linux.ata_smart_read_data`	`linux.ata_smart_read_log` with named arguments	`linux.ata_smart_read_thresholds`	`linux.ata_smart_start_self_test`	`linux.ata_smart_status`	`linux.nvme_admin_command` with named arguments	`linux.nvme_admin`	`linux.nvme_admin` with named arguments	`linux.nvme_get_feature`	`linux.nvme_get_feature` with named arguments	`linux.nvme_identify_controller`	`linux.nvme_identify_namespace`	`linux.nvme_log_page`	`linux.nvme_log_page` with named arguments	`linux.nvme_namespace_id`	`linux.nvme_set_feature`	`linux.nvme_set_feature` with named arguments	`linux.sg_io_command`	`linux.sg_io`	`linux.storage_candidates` with named arguments	`system.uname`	`test.error_kind`	`test.linux_fake`	`unix.close_fd`	`unix.open_fd`	a value-producing Result match	this method	this type
 tests/xsh/stdlib/locale.xsh	5	ERR check.redundant-parens	`system.locale_numeric_info`	`system.locale_time_info`	`system.uname`	`test.error_kind`
 tests/xsh/stdlib/map.xsh	9	ERR parse.expected-token	`match`	a target-typed variant with a payload	assignment whose target type could not be checked	comprehensions	statement modifiers	this `if let` pattern	this comprehension binding	this record or map literal
 tests/xsh/stdlib/method_effects.xsh	2	test: `env.PATH`	test: this method
@@ -1007,7 +1007,7 @@ tests/xsh/stdlib/template.xsh	5	`json.decode`	`template.render`	`test.error_kind
 tests/xsh/stdlib/test.xsh	4	`test.error_kind`	`test.run_xsh` with `xsh_args:`	`test.run_xsht_trace`	an empty list without a declared type
 tests/xsh/stdlib/test_expect.xsh	1	`match`
 tests/xsh/stdlib/text.xsh	4	ERR check.redundant-parens	`test.error_kind`	an empty list without a declared type	this method
-tests/xsh/stdlib/time.xsh	14	`process.command_argv`	`process.command_argv` with named arguments	`time.clock_resolution`	`time.duration_compact`	`time.format` with named arguments	`time.from_calendar` with named arguments	`time.measure`	`time.measure` with named arguments	`time.millis`	`time.monotonic`	`time.seconds`	`time.sleep`	`time.to_calendar` with named arguments	an `and` or `or` assertion
+tests/xsh/stdlib/time.xsh	13	`process.command_argv`	`process.command_argv` with named arguments	`time.clock_resolution`	`time.duration_compact`	`time.format` with named arguments	`time.from_calendar` with named arguments	`time.measure`	`time.measure` with named arguments	`time.millis`	`time.monotonic`	`time.seconds`	`time.sleep`	`time.to_calendar` with named arguments
 tests/xsh/stdlib/time_boottime.xsh	1	the `as` operator
 tests/xsh/stdlib/tty_prims.xsh	4	assignment whose target type could not be checked	this `is` pattern	this comprehension	this defer expression
 tests/xsh/stdlib/tui.xsh	1	`run`

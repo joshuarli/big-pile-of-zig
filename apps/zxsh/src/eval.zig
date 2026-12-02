@@ -4391,8 +4391,16 @@ const Machine = struct {
                 try w.writeByte('\n');
             },
             .short_circuit => |detail| {
-                try self.writeAssertionComparison(arena, w, frame, detail);
-                try w.writeAll(" (right operand skipped)\n");
+                var captured: std.Io.Writer.Allocating = .init(arena);
+                try self.writeAssertionComparison(arena, &captured.writer, frame, detail.comparison);
+                const suffix = " (right operand skipped)";
+                const max_scalars = 1024;
+                for (0..@min(detail.skipped, max_scalars / suffix.len + 1)) |_| try captured.writer.writeAll(suffix);
+                const observed = captured.written();
+                const end = scalarPrefix(observed, max_scalars);
+                try w.writeAll(observed[0..end]);
+                if (end != observed.len) try w.writeAll("…");
+                try w.writeByte('\n');
             },
             .alternatives => |detail| {
                 try self.writeAssertionComparison(arena, w, frame, detail.left);

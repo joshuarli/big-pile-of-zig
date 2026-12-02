@@ -4505,7 +4505,8 @@ const Checker = struct {
                     if (!b.op.isBoolean()) return self.unsupported(a.cond.span, "an `and` or `or` assertion");
                     for ([_]*const ast.Expr{ b.lhs, b.rhs }) |part| {
                         const operand = unparen(part);
-                        if (operand.kind == .binary and operand.kind.binary.op.isBoolean())
+                        if (operand.kind == .binary and operand.kind.binary.op.isBoolean() and
+                            (b.op != .@"and" or !conjunctionLeaves(operand)))
                             return self.unsupported(a.cond.span, "an `and` or `or` assertion");
                     }
                 }
@@ -5418,11 +5419,17 @@ const Checker = struct {
             const selection = &info.projection_requirements.items[index].selection;
             try selection.copied_storage.writes.append(self.arena, replacement);
         } else {
-            if (position == 0) return false;
-            const initializer = statements[position - 1];
-            if (initializer.kind != .let or initializer.kind.let.ty != null) return false;
-            const initialized = self.facts.bindings.get(initializer) orelse return false;
-            if (initialized != .local or initialized.local != binding.ref.local) return false;
+            var previous = position;
+            const initializer = while (previous > 0) {
+                previous -= 1;
+                const candidate = statements[previous];
+                if (candidate.kind != .let) return false;
+                if (self.facts.bindings.get(candidate)) |initialized| {
+                    if (initialized == .local and initialized.local == binding.ref.local) break candidate;
+                }
+                if (candidate.kind.let.mutable or !independentCopiedInitializer(candidate.kind.let.value, binding.name)) return false;
+            } else return false;
+            if (initializer.kind.let.ty != null) return false;
             const input = unparen(initializer.kind.let.value);
             if (input.kind != .name) return false;
             const source = self.facts.refs[input.id];
@@ -11051,6 +11058,9 @@ const Checker = struct {
                 return true;
             }
             if (view.isRecord(input)) {
+                if (sameFieldNames(view, input, record) and !view.recordNumericEquality(input, record)) {
+                    return self.rejectCopiedStorage(receiver, record, at);
+                }
                 try self.unsupported(at, "copied storage with different record shapes");
                 return false;
             }
@@ -12062,6 +12072,35 @@ fn parensRequired(inner: *const ast.Expr, position: Checker.Position) bool {
 
 /// An `if` with an `else` on every branch and a value at the end of each,
 /// which therefore produces a value.
+fn independentCopiedInitializer(expression: *const ast.Expr, storage_name: []const u8) bool {
+    const initializer = unparen(expression);
+    if (initializer.kind != .call) return independentCopiedOperand(initializer, storage_name);
+    const call = initializer.kind.call;
+    if (std.mem.eql(u8, call.callee, storage_name)) return false;
+    for (call.args) |argument| {
+        if (!independentCopiedOperand(argument, storage_name)) return false;
+    }
+    for (call.named) |argument| {
+        if (!independentCopiedOperand(argument.value, storage_name)) return false;
+    }
+    return true;
+}
+
+fn independentCopiedOperand(expression: *const ast.Expr, storage_name: []const u8) bool {
+    return switch (unparen(expression).kind) {
+        .name => |name| !std.mem.eql(u8, name, storage_name),
+        .int, .uint, .float, .duration, .boolean, .null, .string, .path, .bytes, .regex => true,
+        else => false,
+    };
+}
+
+fn conjunctionLeaves(expression: *const ast.Expr) bool {
+    const leaf = unparen(expression);
+    if (leaf.kind != .binary or !leaf.kind.binary.op.isBoolean()) return true;
+    const binary = leaf.kind.binary;
+    return binary.op == .@"and" and conjunctionLeaves(binary.lhs) and conjunctionLeaves(binary.rhs);
+}
+
 fn isValueIf(stmt: *const ast.Stmt) bool {
     if (stmt.kind == .if_let) {
         const branch = stmt.kind.if_let;

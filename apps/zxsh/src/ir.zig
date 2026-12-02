@@ -370,14 +370,14 @@ pub const AssertionDetail = union(enum) {
     condition,
     operands: AssertionOperands,
     comparison: AssertionComparison,
-    short_circuit: ?AssertionComparison,
+    short_circuit: struct { comparison: ?AssertionComparison, skipped: usize },
     alternatives: struct { left: AssertionComparison, right: ?AssertionComparison },
 
     pub fn comparisons(self: AssertionDetail) [2]?AssertionComparison {
         return switch (self) {
             .condition, .operands => .{ null, null },
             .comparison => |detail| .{ detail, null },
-            .short_circuit => |detail| .{ detail, null },
+            .short_circuit => |detail| .{ detail.comparison, null },
             .alternatives => |detail| .{ detail.left, detail.right },
         };
     }

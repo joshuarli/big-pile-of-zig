@@ -13,6 +13,7 @@ tests/xsh/assert.xsh::test_assert_reports_comparison_detail
 tests/xsh/assert.xsh::test_assert_requires_bool_condition_and_str_message
 tests/xsh/assert.xsh::test_assert_short_circuit_and_operands_are_evaluated_once
 tests/xsh/assert.xsh::test_assert_without_the_error_effect_names_assert
+tests/xsh/assert.xsh::test_bare_bool_statement_is_rejected_in_favor_of_assert
 tests/xsh/assertion-tail-context.xsh::test_bool_tails_of_unit_bodies_are_rejected
 tests/xsh/assertion-tail-context.xsh::test_explicit_assert_tails_and_bool_value_tails
 tests/xsh/branch-mismatch.xsh::test_separate_mismatches_are_each_reported
@@ -125,6 +126,8 @@ tests/xsh/full-inference-operation-boundaries.xsh::test_full_inference_byte_at_r
 tests/xsh/full-inference-operation-boundaries.xsh::test_full_inference_external_any_requires_a_reifiable_row_target
 tests/xsh/full-inference-operation-boundaries.xsh::test_full_inference_recursive_callback_effect_cannot_escape_an_empty_bound
 tests/xsh/full-inference-operation-boundaries.xsh::test_full_inference_recursive_callback_effects_propagate_through_an_scc
+tests/xsh/full-inference-order.xsh::test_copied_inputs_preserve_nullable_storage_bounds_in_both_orders
+tests/xsh/full-inference-order.xsh::test_copied_nullable_storage_keeps_forwarded_and_independent_calls
 tests/xsh/full-inference-order.xsh::test_copied_nullable_storage_uses_the_compatible_record_upper_bound
 tests/xsh/full-inference-order.xsh::test_copied_root_storage_keeps_unsigned_checks
 tests/xsh/full-inference-order.xsh::test_copied_storage_accepts_null_without_an_optional_consumer
