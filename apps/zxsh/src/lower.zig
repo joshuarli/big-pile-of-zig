@@ -796,6 +796,15 @@ const Lowerer = struct {
         const callee = self.facts.instances.items[target];
         const index = callee.func;
         const positional = self.facts.expanded_calls.get(e.id) orelse call_args;
+        const stream_scope = for (positional) |argument| {
+            if (self.facts.table_stream_arguments.contains(argument.id)) break true;
+        } else false;
+        const stream_span = if (stream_scope) try self.span(e.span) else ir.none;
+        if (stream_scope) {
+            try self.emit(.{ .op = .scope_enter, .span = stream_span });
+            self.cleanup_depth += 1;
+        }
+        defer if (stream_scope) { self.cleanup_depth -= 1; };
         const initial_args = if (self.facts.main_spreads.get(e.id)) |script_args| blk: {
             const source = try self.expr(positional[0].kind.spread);
             break :blk try self.mainArguments(self.facts.funcs[index], source, if (script_args) self.entry_status_span else e.span, !script_args);
@@ -818,6 +827,7 @@ const Lowerer = struct {
         const ret = irType(callee.ret);
         const dst = if (ret == .unit) ir.none else try self.temp(ret);
         try self.emit(.{ .op = .call, .a = dst, .b = target + 1, .c = try self.list(args), .span = try self.span(e.span) });
+        if (stream_scope) try self.emit(.{ .op = .scope_leave, .span = stream_span });
         if (self.facts.callback_calls.contains(e.id)) {
             const expected = self.typeOf(e);
             const desc = self.facts.table.desc(expected);
@@ -1690,6 +1700,7 @@ const Lowerer = struct {
     /// Lowers an expression and returns the slot holding its value, or
     /// `ir.none` for a Unit call.
     fn expr(self: *Lowerer, e: *const ast.Expr) Error!u32 {
+        if (self.facts.table_stream_arguments.get(e.id)) |stream| return self.openStream(stream, try self.span(e.span));
         if (self.facts.function_values.contains(e.id)) {
             const slot = try self.temp(self.typeOf(e));
             try self.emit(.{ .op = .const_function_ref, .a = slot });
@@ -2424,20 +2435,22 @@ const Lowerer = struct {
                 return zero;
             },
             .table_print => |table| {
-                if (self.facts.table_stream_lists.get(e.id)) |list_type| {
-                    const stream = self.facts.collected_streams.get(e.id).?;
+                const direct = self.facts.collected_streams.get(e.id);
+                const source_type = if (direct) |producer| producer.cursor else self.typeOf(table.source);
+                if (self.facts.table_stream_types.get(source_type)) |layout| {
                     const where = try self.span(table.source.span);
                     try self.emit(.{ .op = .scope_enter, .span = where });
                     self.cleanup_depth += 1;
                     defer self.cleanup_depth -= 1;
-                    const cursor = try self.openStream(stream, where);
+                    const cursor = if (direct) |producer| try self.openStream(producer, where) else try self.expr(table.source);
+                    if (direct == null) try self.emit(.{ .op = .stream_own, .a = cursor, .span = where });
                     const columns = if (table.columns) |option| try self.expr(option) else ir.none;
-                    const rows = try self.collectStream(cursor, stream.next, list_type, where);
+                    const rows = try self.collectStream(cursor, layout.next, layout.list, where);
                     try self.emit(.{ .op = .scope_leave, .span = where });
                     try self.emit(.{ .op = .table_print, .a = rows, .b = columns });
                     return ir.none;
                 }
-                const rows = try self.temp(self.typeOf(table.source));
+                const rows = try self.temp(source_type);
                 try self.copyInto(rows, try self.expr(table.source));
                 const columns = if (table.columns) |option| try self.expr(option) else ir.none;
                 try self.emit(.{ .op = .table_print, .a = rows, .b = columns });

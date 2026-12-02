@@ -569,7 +569,9 @@ pub const Facts = struct {
     for_ranges: std.AutoHashMapUnmanaged(*const ast.Stmt, ForRange) = .empty,
     for_streams: std.AutoHashMapUnmanaged(*const ast.Stmt, ForStream) = .empty,
     collected_streams: std.AutoHashMapUnmanaged(u32, ForStream) = .empty,
-    table_stream_lists: std.AutoHashMapUnmanaged(u32, Type) = .empty,
+    table_sources: std.AutoHashMapUnmanaged(u32, void) = .empty,
+    table_stream_types: std.AutoHashMapUnmanaged(Type, struct { list: Type, next: Type }) = .empty,
+    table_stream_arguments: std.AutoHashMapUnmanaged(u32, ForStream) = .empty,
     delegated_streams: std.AutoHashMapUnmanaged(u32, DelegatedStream) = .empty,
     stream_bindings: std.AutoHashMapUnmanaged(*const ast.Stmt, ForStream) = .empty,
     bound_stream_loops: std.AutoHashMapUnmanaged(*const ast.Stmt, BoundStream) = .empty,
@@ -1113,6 +1115,8 @@ const Checker = struct {
         while (collected.next()) |stream| used[stream.function] = true;
         var bindings = self.facts.stream_bindings.valueIterator();
         while (bindings.next()) |stream| used[stream.function] = true;
+        var stream_arguments = self.facts.table_stream_arguments.valueIterator();
+        while (stream_arguments.next()) |stream| used[stream.function] = true;
         var changed = true;
         while (changed) {
             changed = false;
@@ -5554,9 +5558,8 @@ const Checker = struct {
             if (table.columns) |columns| try self.checkArgAs(columns, (try self.listOf(.str)).?);
             if (item == .poison) return .poison;
             if (!try self.checkTableRows(.{ .value = item, .shape = .row, .stage = table.stage }, .stage)) return .poison;
-            const list = (try self.listOf(item)) orelse return .poison;
-            try self.facts.table_stream_lists.put(self.arena, expression.id, list);
-            return .unit;
+            const stream = self.facts.collected_streams.get(expression.id).?;
+            return if (try self.registerTableStream(stream, item)) .unit else .poison;
         }
         const source = try self.checkExpr(table.source);
         if (table.columns) |columns| try self.checkArgAs(columns, (try self.listOf(.str)).?);
@@ -5574,6 +5577,7 @@ const Checker = struct {
             const info = &self.facts.funcs[function];
             if (info.signature != .active) return self.unsupportedTypeExpr(expression, "the `|>` operator");
             try info.operator_requirements.append(self.arena, .{ .table_rows = rows });
+            if (rows.shape == .collection) try self.facts.table_sources.put(self.arena, unparen(table.source).id, {});
             return .unit;
         }
         if (!is_list) return self.unsupportedTypeExpr(expression, "the `|>` operator");
@@ -5584,8 +5588,14 @@ const Checker = struct {
     fn checkTableRows(self: *Checker, rows: TableRowsRequirement, site: TableRequirementSite) error{OutOfMemory}!bool {
         const view = self.facts.table.view();
         const list = rows.shape == .collection and view.isList(rows.value);
-        const actual = if (list) view.item(rows.value) else rows.value;
-        if ((rows.shape == .row or list) and view.isRecord(actual)) return true;
+        const stream = rows.shape == .collection and view.desc(rows.value) == .stream;
+        const actual = if (list)
+            view.item(rows.value)
+        else if (stream)
+            view.desc(rows.value).stream
+        else
+            rows.value;
+        if ((rows.shape == .row or list or stream) and view.isRecord(actual)) return true;
         const application = switch (site) {
             .stage => {
                 const message = "table.print requires record stream items";
@@ -5597,10 +5607,6 @@ const Checker = struct {
         if (actual == .any) {
             const message = "generic call instantiation failed: row argument remains unresolved";
             try self.err("check.local-inference", message, application.call, message);
-            return false;
-        }
-        if (view.desc(actual) == .stream) {
-            try self.unsupported(application.call, "a stream supplied to table.print");
             return false;
         }
         const label = try self.diags.fmt("expected <type needs an annotation>, found {s}", .{try self.typeName(actual)});
@@ -8585,6 +8591,7 @@ const Checker = struct {
             }
             for (call.args, info.params, 0..) |arg, want, position| {
                 if (try self.checkCallbackArgument(arg, want, info, position)) continue;
+                if (try self.checkTableStreamArgument(arg, want, info, position)) continue;
                 try self.checkParameterArgAs(arg, want);
                 if (self.facts.types[arg.id] == .poison) poisoned = true;
             }
@@ -8592,6 +8599,39 @@ const Checker = struct {
         const result = try self.checkCallRequirements(e, info.ret, args, named);
         if (poisoned and info.scheme != null and self.depth_refused) return .poison;
         return result;
+    }
+
+    fn registerTableStream(self: *Checker, stream: ForStream, item: Type) error{OutOfMemory}!bool {
+        const list = (try self.listOf(item)) orelse return false;
+        try self.facts.table_stream_types.put(self.arena, stream.cursor, .{ .list = list, .next = stream.next });
+        return true;
+    }
+
+    fn checkTableStreamArgument(self: *Checker, argument: *const ast.Expr, want: Type, info: FuncInfo, position: usize) error{OutOfMemory}!bool {
+        if (info.scheme == null or info.decl.kind != .proc or info.decl.params[position].ty != null) return false;
+        const producer = self.namedStreamProducer(argument) orelse return false;
+        const declared_effects = self.facts.funcs[producer].decl.effects orelse return false;
+        if (declared_effects.len != 0) return false;
+        var consumers: usize = 0;
+        for (info.expressions.items) |id| switch (self.facts.refs[id]) {
+            .local => |slot| if (slot == position) {
+                if (!self.facts.table_sources.contains(id)) return false;
+                consumers += 1;
+            },
+            else => {},
+        };
+        if (consumers != 1) return false;
+
+        const item = try self.forItemType(null, argument.id, argument);
+        if (item == .poison) {
+            self.facts.types[argument.id] = .poison;
+            return true;
+        }
+        const stream = self.facts.collected_streams.fetchRemove(argument.id).?.value;
+        self.facts.types[argument.id] = stream.cursor;
+        try self.unifyTypes(want, stream.cursor, argument.span);
+        if (try self.registerTableStream(stream, item)) try self.facts.table_stream_arguments.put(self.arena, argument.id, stream);
+        return true;
     }
 
     fn checkCallbackArgument(self: *Checker, arg: *const ast.Expr, want: Type, info: FuncInfo, position: usize) error{OutOfMemory}!bool {
