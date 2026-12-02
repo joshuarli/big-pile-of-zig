@@ -386,8 +386,10 @@ Both methods preserve the receiver type through specialization.
 Inferred `.byte_at()` checks for a `Str` or `Bytes` receiver and an
 `Int` index. An index outside the receiver produces `null`.
 Inferred `.trim()` and `.count_lines()` accept `Str` and `Bytes`
-receivers. `.trim()` preserves the receiver type. A bare inferred local
-used with `.byte_len()` takes type `Str`.
+receivers. `.trim()` preserves the receiver type. Using `.byte_len()` on
+an inferred local or record field fixes its type to `Str`. A call can fill
+that field requirement from a null guard on the same immutable argument
+field.
 `Str.ends_with` and `Bytes.ends_with` accept a suffix of the receiver type.
 `Str.find(needle, start: 0)` returns an optional `Int` byte offset. The
 start may point inside a UTF-8 character. An empty needle matches the

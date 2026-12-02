@@ -7412,7 +7412,8 @@ const Checker = struct {
                     }
                 }
             }
-            if (self.facts.table.desc(receiver) == .variable and unparen(m.receiver).kind == .name and
+            const receiver_kind = unparen(m.receiver).kind;
+            if (self.facts.table.desc(receiver) == .variable and (receiver_kind == .name or receiver_kind == .field) and
                 std.mem.eql(u8, m.name, "byte_len") and !try self.inferredPresence(m.receiver))
             {
                 try self.unifyTypes(.str, receiver, m.receiver.span);
@@ -9882,6 +9883,8 @@ const Checker = struct {
                 .list_index, .loop_item, .extrema_source, .shape_source => .{ .application = call.span },
                 .callback => unreachable,
             };
+            if (requirement.selection == .field and requirement.selection.field.access == .read and
+                try self.provenCallField(receiver, field_type, requirement, scheme.params, expression, args, named)) continue;
             if (!try self.resolveProjection(requirement, receiver, field_type, site)) return .poison;
         }
         if (rejected_permission) {
@@ -10465,19 +10468,49 @@ const Checker = struct {
         return false;
     }
 
-    fn requirementArgumentSpan(self: *Checker, value: Type, parameters: []const Type, expression: u32, args: []const *ast.Expr, named: []const ast.NamedArg) ?Span {
+    fn provenCallField(self: *Checker, receiver: Type, expected: Type, requirement: ProjectionRequirement, parameters: []const Type, expression: u32, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!bool {
+        const field = requirement.selection.field.name;
+        const view = self.facts.table.view();
+        if (!view.isRecord(receiver)) return false;
+        const index = view.field(receiver, field) orelse return false;
+        const declared = view.desc(receiver).record[index].ty;
+        if (!view.isOptional(declared) or view.present(declared) != expected) return false;
+        const source = self.requirementArgumentSource(requirement.types.receiver, parameters, expression, args.len) orelse return false;
+        const argument = switch (source) {
+            .positional => |i| args[i],
+            .named => |i| named[i].value,
+            else => return false,
+        };
+        const place = (try self.projection(unparen(argument))) orelse return false;
+        if (place.mutable) return false;
+        var i = self.narrowings.items.len;
+        while (i > 0) {
+            i -= 1;
+            const fact = self.narrowings.items[i];
+            if (std.meta.eql(fact.ref, place.ref) and fact.path.len == place.path.len + 1 and
+                std.mem.eql(u8, fact.path[place.path.len], field) and samePath(fact.path[0..place.path.len], place.path))
+            {
+                return fact.state == .typed and fact.state.typed == expected;
+            }
+        }
+        return false;
+    }
+
+    fn requirementArgumentSource(self: *Checker, value: Type, parameters: []const Type, expression: u32, positional_count: usize) ?ArgSource {
         const parameter = for (parameters, 0..) |param, index| {
             if (self.solver.resolve(param) == self.solver.resolve(value)) break index;
         } else return null;
-        if (self.facts.call_plans.get(expression)) |plan| {
-            return switch (plan[parameter]) {
-                .positional => |index| args[index].span,
-                .named => |index| named[index].span,
-                .spread_field => |field| args[field.argument].span,
-                .default, .callee_default, .empty_collection, .rest => null,
-            };
-        }
-        return if (parameter < args.len) args[parameter].span else null;
+        if (self.facts.call_plans.get(expression)) |plan| return plan[parameter];
+        return if (parameter < positional_count) .{ .positional = @intCast(parameter) } else null;
+    }
+
+    fn requirementArgumentSpan(self: *Checker, value: Type, parameters: []const Type, expression: u32, args: []const *ast.Expr, named: []const ast.NamedArg) ?Span {
+        return switch (self.requirementArgumentSource(value, parameters, expression, args.len) orelse return null) {
+            .positional => |index| args[index].span,
+            .named => |index| named[index].span,
+            .spread_field => |field| args[field.argument].span,
+            .default, .callee_default, .empty_collection, .rest => null,
+        };
     }
 
     fn mapKeyFits(self: *Checker, expected: Type, key: Type) bool {

@@ -1329,6 +1329,9 @@ const Parser = struct {
 
     fn parseCondition(self: *Parser) Error!*ast.Expr {
         if (self.isIdent("let")) return self.unsupported(self.tok.span, "this `if let` pattern");
+        const previous = self.field_before_block;
+        self.field_before_block = true;
+        defer self.field_before_block = previous;
         return self.parseExpr();
     }
 
