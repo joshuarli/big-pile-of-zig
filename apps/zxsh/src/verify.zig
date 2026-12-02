@@ -244,7 +244,7 @@ fn structure(p: ir.Program) error{OutOfMemory}!?Failure {
         for (p.slot_types[f.slots.start..][0..f.params]) |t| {
             if (t == .unit) return at(index, "a Unit parameter");
             const descriptor = table.desc(t);
-            if (descriptor == .stream and (f.kind != .proc or !table.isRecord(descriptor.stream))) return at(index, "a stream parameter");
+            if (descriptor == .stream and ((f.kind != .proc and f.kind != .pure) or !table.isStreamItem(descriptor.stream))) return at(index, "a stream parameter");
         }
         if (!fits(f.captures, p.captures.len)) return at(index, "capture range out of bounds");
         if (f.kind == .entry and f.captures.len != 0) return at(index, "the entry function captures globals");
@@ -642,7 +642,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             if (args.len != callee.params) return "call arity does not match the callee";
             for (args, 0..) |arg, i| {
                 const want = p.slot_types[callee.slots.start + i];
-                const stream_argument = callee.kind == .proc and s.table().desc(want) == .stream and s.is(arg, want);
+                const stream_argument = (callee.kind == .proc or callee.kind == .pure) and s.table().desc(want) == .stream and s.is(arg, want);
                 if (!stream_argument and !s.flows(arg, want)) return "call argument type does not match the parameter";
             }
             if (callee.ret == .unit) {

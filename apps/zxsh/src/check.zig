@@ -298,6 +298,7 @@ const ProjectionRequirement = struct {
         present_payload,
         list_index,
         loop_item,
+        extrema_source,
         callback: struct {
             expression: *const ast.Expr,
             argument: ?Type,
@@ -592,7 +593,9 @@ pub const Facts = struct {
     collected_streams: std.AutoHashMapUnmanaged(u32, ForStream) = .empty,
     table_sources: std.AutoHashMapUnmanaged(u32, void) = .empty,
     table_stream_types: std.AutoHashMapUnmanaged(Type, struct { list: Type, next: Type }) = .empty,
-    table_stream_arguments: std.AutoHashMapUnmanaged(u32, ForStream) = .empty,
+    aggregate_sources: std.AutoHashMapUnmanaged(u32, void) = .empty,
+    aggregate_stream_next: std.AutoHashMapUnmanaged(Type, Type) = .empty,
+    pipeline_stream_arguments: std.AutoHashMapUnmanaged(u32, ForStream) = .empty,
     delegated_streams: std.AutoHashMapUnmanaged(u32, DelegatedStream) = .empty,
     stream_bindings: std.AutoHashMapUnmanaged(*const ast.Stmt, ForStream) = .empty,
     bound_stream_loops: std.AutoHashMapUnmanaged(*const ast.Stmt, BoundStream) = .empty,
@@ -1136,7 +1139,7 @@ const Checker = struct {
         while (collected.next()) |stream| used[stream.function] = true;
         var bindings = self.facts.stream_bindings.valueIterator();
         while (bindings.next()) |stream| used[stream.function] = true;
-        var stream_arguments = self.facts.table_stream_arguments.valueIterator();
+        var stream_arguments = self.facts.pipeline_stream_arguments.valueIterator();
         while (stream_arguments.next()) |stream| used[stream.function] = true;
         var changed = true;
         while (changed) {
@@ -5603,10 +5606,11 @@ const Checker = struct {
         if (source == .poison) return .poison;
         const item = if (self.isList(source))
             self.itemOf(source)
-        else if (self.facts.table.desc(source) == .variable)
-            (try self.inferProjection(source, aggregate.source.span, .loop_item)) orelse return self.unsupportedTypeExpr(expression, "the `|>` operator")
-        else
-            return self.unsupportedTypeExpr(expression, "the `|>` operator");
+        else if (self.facts.table.desc(source) == .variable) blk: {
+            const projected = (try self.inferProjection(source, aggregate.source.span, .extrema_source)) orelse return self.unsupportedTypeExpr(expression, "the `|>` operator");
+            try self.facts.aggregate_sources.put(self.arena, unparen(aggregate.source).id, {});
+            break :blk projected;
+        } else return self.unsupportedTypeExpr(expression, "the `|>` operator");
         if (self.facts.table.isOpen(item)) {
             const function = self.ctx.func orelse return self.unsupportedTypeExpr(expression, "the `|>` operator");
             const info = &self.facts.funcs[function];
@@ -5661,9 +5665,16 @@ const Checker = struct {
             const info = &self.facts.funcs[function];
             if (info.signature != .active) return self.unsupportedTypeExpr(expression, "the `|>` operator");
             try info.operator_requirements.append(self.arena, .{ .sum = requirement });
+            if (requirement.shape == .collection) try self.facts.aggregate_sources.put(self.arena, unparen(sum.source).id, {});
             return .int;
         }
         return if (try self.checkSum(requirement, .stage)) .int else .poison;
+    }
+
+    fn sumSourceItem(self: *Checker, source: Type) ?Type {
+        const view = self.facts.table.view();
+        const descriptor = view.desc(source);
+        return if (descriptor == .stream) descriptor.stream else view.sumItem(source);
     }
 
     fn checkSum(self: *Checker, sum: SumRequirement, site: PipelineRequirementSite) error{OutOfMemory}!bool {
@@ -5673,7 +5684,7 @@ const Checker = struct {
         };
         const collection = sum.shape == .collection;
         const item = if (collection)
-            self.facts.table.view().sumItem(sum.value) orelse {
+            self.sumSourceItem(sum.value) orelse {
                 try self.unsupported(at, "the `|>` operator");
                 return false;
             }
@@ -8797,7 +8808,7 @@ const Checker = struct {
             }
             for (call.args, info.params, 0..) |arg, want, position| {
                 if (try self.checkCallbackArgument(arg, want, info, position)) continue;
-                if (try self.checkTableStreamArgument(arg, want, info, position)) continue;
+                if (try self.checkPipelineStreamArgument(arg, want, info, position)) continue;
                 if (isNullList(arg) and self.hasExtremaListProjection(info, position)) {
                     const list = try self.facts.table.list(self.arena, .null);
                     self.list_expected = list;
@@ -8818,7 +8829,7 @@ const Checker = struct {
         const scheme = call.scheme orelse return false;
         const parameter = self.solver.resolve(scheme.params[position]);
         for (call.callProjections()) |projected| {
-            if (projected.selection != .loop_item or self.solver.resolve(projected.types.receiver) != parameter) continue;
+            if (projected.selection != .extrema_source or self.solver.resolve(projected.types.receiver) != parameter) continue;
             for (call.operator_requirements.items) |requirement| {
                 if (requirement == .extrema_item and self.solver.resolve(requirement.extrema_item.item) == self.solver.resolve(projected.types.field_type)) return true;
             }
@@ -8832,30 +8843,36 @@ const Checker = struct {
         return true;
     }
 
-    fn checkTableStreamArgument(self: *Checker, argument: *const ast.Expr, want: Type, info: FuncInfo, position: usize) error{OutOfMemory}!bool {
-        if (info.scheme == null or info.decl.kind != .proc or info.decl.params[position].ty != null) return false;
+    fn checkPipelineStreamArgument(self: *Checker, argument: *const ast.Expr, want: Type, info: FuncInfo, position: usize) error{OutOfMemory}!bool {
+        if (info.scheme == null or info.decl.params[position].ty != null) return false;
         const producer = self.namedStreamProducer(argument) orelse return false;
-        const declared_effects = self.facts.funcs[producer].decl.effects orelse return false;
-        if (declared_effects.len != 0) return false;
-        var consumers: usize = 0;
+        const Consumer = enum { table, aggregate };
+        var consumer: ?Consumer = null;
         for (info.expressions.items) |id| switch (self.facts.refs[id]) {
             .local => |slot| if (slot == position) {
-                if (!self.facts.table_sources.contains(id)) return false;
-                consumers += 1;
+                if (consumer != null) return false;
+                consumer = if (self.facts.aggregate_sources.contains(id)) .aggregate else if (self.facts.table_sources.contains(id)) .table else return false;
             },
             else => {},
         };
-        if (consumers != 1) return false;
-
-        const item = try self.forItemType(null, argument.id, argument);
-        if (item == .poison) {
+        const use = consumer orelse return false;
+        if (use == .table) {
+            if (info.decl.kind != .proc) return false;
+            const effects = self.facts.funcs[producer].decl.effects orelse return false;
+            if (effects.len != 0) return false;
+        }
+        const stream = (try self.checkNamedStream(producer, argument, if (use == .table) .pipeline else .aggregate)) orelse {
             self.facts.types[argument.id] = .poison;
             return true;
-        }
-        const stream = self.facts.collected_streams.fetchRemove(argument.id).?.value;
+        };
+        const item = self.facts.table.desc(stream.cursor).stream;
         self.facts.types[argument.id] = stream.cursor;
         try self.unifyTypes(want, stream.cursor, argument.span);
-        if (try self.registerTableStream(stream, item)) try self.facts.table_stream_arguments.put(self.arena, argument.id, stream);
+        switch (use) {
+            .table => if (!try self.registerTableStream(stream, item)) return true,
+            .aggregate => try self.facts.aggregate_stream_next.put(self.arena, stream.cursor, stream.next),
+        }
+        try self.facts.pipeline_stream_arguments.put(self.arena, argument.id, stream);
         return true;
     }
 
@@ -8994,7 +9011,7 @@ const Checker = struct {
         for (info.projection_requirements.items) |requirement| {
             if (requirement.types.receiver != receiver or std.meta.activeTag(requirement.selection) != std.meta.activeTag(selection)) continue;
             switch (selection) {
-                .present_payload, .list_index, .loop_item => return requirement.types.field_type,
+                .present_payload, .list_index, .loop_item, .extrema_source => return requirement.types.field_type,
                 .callback => {},
                 .field => |field| {
                     const prior = requirement.selection.field;
@@ -9046,6 +9063,7 @@ const Checker = struct {
                         .present_payload => "a presence pattern with an unbound subject",
                         .list_index => "an index with an unbound receiver",
                         .loop_item => "iteration over an inferred type",
+                        .extrema_source => "an extrema stage with an unbound source",
                         .callback => unreachable,
                     });
                     return .poison;
@@ -9077,7 +9095,7 @@ const Checker = struct {
                     .{ .payload_argument = at }
                 else
                     .{ .application = call.span },
-                .list_index, .loop_item => .{ .application = call.span },
+                .list_index, .loop_item, .extrema_source => .{ .application = call.span },
                 .callback => unreachable,
             };
             if (!try self.resolveProjection(requirement, receiver, field_type, site)) return .poison;
@@ -9280,12 +9298,18 @@ const Checker = struct {
         if (receiver == .poison or expected == .poison) return true;
         const at = switch (site) { .declaration, .application, .write_argument, .payload_argument => |span| span };
         if (requirement.selection == .present_payload) return self.resolvePresentPayload(receiver, expected, at, site);
-        if (requirement.selection == .loop_item) {
-            if (self.isList(receiver)) {
-                try self.unifyTypes(expected, self.itemOf(receiver), at);
+        if (requirement.selection == .loop_item or requirement.selection == .extrema_source) {
+            const descriptor = self.facts.table.desc(receiver);
+            if (descriptor == .list) {
+                try self.unifyTypes(expected, descriptor.list, at);
                 return true;
             }
-            try self.unsupported(at, "iteration over an inferred type");
+            if (requirement.selection == .extrema_source and descriptor == .stream) {
+                try self.unifyTypes(expected, descriptor.stream, at);
+                return true;
+            }
+            const reason = if (requirement.selection == .loop_item) "iteration over an inferred type" else "the `|>` operator";
+            try self.unsupported(at, reason);
             return false;
         }
         if (requirement.selection == .list_index) {

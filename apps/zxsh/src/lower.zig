@@ -817,7 +817,7 @@ const Lowerer = struct {
         const index = callee.func;
         const positional = self.facts.expanded_calls.get(e.id) orelse call_args;
         const stream_scope = for (positional) |argument| {
-            if (self.facts.table_stream_arguments.contains(argument.id)) break true;
+            if (self.facts.pipeline_stream_arguments.contains(argument.id)) break true;
         } else false;
         const stream_span = if (stream_scope) try self.span(e.span) else ir.none;
         if (stream_scope) {
@@ -1706,7 +1706,7 @@ const Lowerer = struct {
     /// Lowers an expression and returns the slot holding its value, or
     /// `ir.none` for a Unit call.
     fn expr(self: *Lowerer, e: *const ast.Expr) Error!u32 {
-        if (self.facts.table_stream_arguments.get(e.id)) |stream| return self.openStream(stream, try self.span(e.span));
+        if (self.facts.pipeline_stream_arguments.get(e.id)) |stream| return self.openStream(stream, try self.span(e.span));
         if (self.facts.function_values.contains(e.id)) {
             const slot = try self.temp(self.typeOf(e));
             try self.emit(.{ .op = .const_function_ref, .a = slot });
@@ -2449,10 +2449,22 @@ const Lowerer = struct {
                 return zero;
             },
             .aggregate_pipeline => |aggregate| {
-                if (self.facts.collected_streams.get(e.id)) |stream| return switch (aggregate.operator) {
-                    .sum => self.sumStream(stream, aggregate.source.span, e.span),
-                    .min, .max => self.extremaStream(stream, self.typeOf(e), aggregate.source.span, aggregate.operator == .max),
-                };
+                const direct = self.facts.collected_streams.get(e.id);
+                const source_type = if (direct) |stream| stream.cursor else self.typeOf(aggregate.source);
+                const next_type = if (direct) |stream| stream.next else self.facts.aggregate_stream_next.get(source_type);
+                if (next_type) |next| {
+                    const where = try self.span(aggregate.source.span);
+                    try self.emit(.{ .op = .scope_enter, .span = where });
+                    self.cleanup_depth += 1;
+                    defer self.cleanup_depth -= 1;
+                    const cursor = if (direct) |stream| try self.openStream(stream, where) else try self.expr(aggregate.source);
+                    const result = try switch (aggregate.operator) {
+                        .sum => self.sumCursor(cursor, next, where, e.span),
+                        .min, .max => self.extremaCursor(cursor, next, self.typeOf(e), where, aggregate.operator == .max),
+                    };
+                    try self.emit(.{ .op = .scope_leave, .span = where });
+                    return result;
+                }
                 const source = try self.expr(aggregate.source);
                 const result = try self.temp(self.typeOf(e));
                 const op: ir.Op = switch (aggregate.operator) { .sum => .list_sum, .min => .list_min, .max => .list_max };
@@ -2639,32 +2651,21 @@ const Lowerer = struct {
         return rows;
     }
 
-    fn sumStream(self: *Lowerer, stream: check.ForStream, source_span: Span, stage_span: Span) Error!u32 {
-        const where = try self.span(source_span);
-        try self.emit(.{ .op = .scope_enter, .span = where });
-        self.cleanup_depth += 1;
-        defer self.cleanup_depth -= 1;
-        const cursor = try self.openStream(stream, where);
+    fn sumCursor(self: *Lowerer, cursor: u32, next_type: ir.Type, where: u32, stage_span: Span) Error!u32 {
         const total = try self.constInt(0);
-        const next = try self.temp(stream.next);
+        const next = try self.temp(next_type);
         const top = self.here();
         const step = try self.nextStreamValue(cursor, next, .int, where);
         try self.emit(.{ .op = .add, .a = total, .b = total, .c = step.item, .span = try self.span(stage_span) });
         try self.emit(.{ .op = .jump, .a = top });
         self.body.items[step.end_branch].b = self.here();
-        try self.emit(.{ .op = .scope_leave, .span = where });
         return total;
     }
 
-    fn extremaStream(self: *Lowerer, stream: check.ForStream, result_type: ir.Type, source_span: Span, maximum: bool) Error!u32 {
-        const where = try self.span(source_span);
-        try self.emit(.{ .op = .scope_enter, .span = where });
-        self.cleanup_depth += 1;
-        defer self.cleanup_depth -= 1;
-        const cursor = try self.openStream(stream, where);
-        const item_type = self.facts.table.desc(stream.cursor).stream;
+    fn extremaCursor(self: *Lowerer, cursor: u32, next_type: ir.Type, result_type: ir.Type, where: u32, maximum: bool) Error!u32 {
+        const item_type = self.facts.table.desc(result_type).result;
         const result = try self.temp(result_type);
-        const next = try self.temp(stream.next);
+        const next = try self.temp(next_type);
         const first = try self.nextStreamValue(cursor, next, item_type, where);
 
         const top = self.here();
@@ -2680,7 +2681,6 @@ const Lowerer = struct {
         try self.emit(.{ .op = .extrema_empty, .a = result });
         self.body.items[done].a = self.here();
 
-        try self.emit(.{ .op = .scope_leave, .span = where });
         return result;
     }
 

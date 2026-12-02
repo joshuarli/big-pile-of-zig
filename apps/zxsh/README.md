@@ -482,8 +482,10 @@ Parenthesize an aggregate result used as a binary operand before propagation.
 The `min` and `max` stages accept lists and direct streams. A producer's
 fixed positional arguments are evaluated before the first pull. A producer
 can infer those parameters and its yielded item separately at each
-aggregate application.
-They close a producer before returning a Result with the selected item
+aggregate application. A positional producer can supply an inferred
+function that consumes the parameter once with `sum`, `min`, or `max`.
+The caller owns the cursor and its cleanup scope.
+The extrema stages close a producer before returning a Result with the selected item
 or an empty-stream failure. They compare record fields in field-name
 order. A field of type `Any` uses its runtime value, and different kinds
 compare by their type names. Enum values retain their tag kind when
