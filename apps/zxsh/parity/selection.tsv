@@ -1540,3 +1540,8 @@ local/copied-unsigned-fallback-error	local:cases/copied-unsigned-fallback-error.
 local/copied-record-width	local:cases/copied-record-width.xsh	[]
 local/copied-record-width-hidden	local:cases/copied-record-width-hidden.xsh	[]
 local/copied-record-width-sum	local:cases/copied-record-width-sum.xsh	[]
+local/copied-guard-comparison	local:cases/copied-guard-comparison.xsh	[]
+local/copied-guard-match	local:cases/copied-guard-match.xsh	[]
+local/copied-guard-conflict	local:cases/copied-guard-conflict.xsh	[]
+local/immutable-null	local:cases/immutable-null.xsh	[]
+local/optional-scalar-branches	local:cases/optional-scalar-branches.xsh	[]

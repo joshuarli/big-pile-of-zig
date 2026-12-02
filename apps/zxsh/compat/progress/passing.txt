@@ -129,9 +129,12 @@ tests/xsh/full-inference-order.xsh::test_copied_nullable_storage_uses_the_compat
 tests/xsh/full-inference-order.xsh::test_copied_root_storage_keeps_unsigned_checks
 tests/xsh/full-inference-order.xsh::test_copied_storage_accepts_null_without_an_optional_consumer
 tests/xsh/full-inference-order.xsh::test_copied_storage_combines_multiple_replacement_bounds
+tests/xsh/full-inference-order.xsh::test_copied_storage_requirements_stay_in_a_non_null_comparison_guard
+tests/xsh/full-inference-order.xsh::test_copied_storage_requirements_stay_in_the_selected_guard
 tests/xsh/full-inference-order.xsh::test_copied_storage_selects_signed_witness_independent_of_write_order
 tests/xsh/full-inference-order.xsh::test_copied_storage_waits_for_all_call_arguments
 tests/xsh/full-inference-order.xsh::test_guard_local_optional_assignments_keep_their_input_requirement
+tests/xsh/full-inference-order.xsh::test_guarded_copied_storage_rejects_an_incompatible_replacement
 tests/xsh/full-inference-order.xsh::test_guarded_known_nullable_call_keeps_its_requirement_in_the_guard
 tests/xsh/full-inference-order.xsh::test_guarded_known_nullable_call_rejects_a_selected_incompatible_argument
 tests/xsh/full-inference-order.xsh::test_guarded_local_keeps_its_annotation_contract
@@ -255,6 +258,7 @@ tests/xsh/int-arithmetic-routes.xsh::test_int_routes_report_each_failure_at_its_
 tests/xsh/int-arithmetic-routes.xsh::test_int_routes_truncate_toward_zero
 tests/xsh/int-arithmetic-routes.xsh::test_top_level_compound_assignment_truncates_toward_zero
 tests/xsh/local-inference.xsh::authored_immutable_collection_contract_is_shared_by_aliases
+tests/xsh/local-inference.xsh::if_expression_uses_existing_optional_branch_in_either_order
 tests/xsh/local-inference.xsh::top_level_blocks_retain_annotated_local_types
 tests/xsh/local-inference.xsh::unannotated_empty_record_does_not_become_map_from_later_use
 tests/xsh/lowered-scanners.xsh::test_scan_bytes_preserves_ordinary_and_nested_comment_semantics

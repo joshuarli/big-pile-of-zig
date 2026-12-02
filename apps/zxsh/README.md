@@ -429,7 +429,9 @@ share one storage type. Numeric writes from `Null` choose signed storage if any 
 fixed `UInt?` parameter requires unsigned storage. Writes to unsigned storage
 check the value at assignment. An unsigned fallback checks its default only
 when selected. Calls to a `UInt?` parameter validate an inferred `Int` at
-the call.
+the call. A value-producing null guard or named presence pattern can copy and
+replace a local in its matched arm. An exact `Null` guard subject skips that
+arm at specialization. An immutable binding can retain exact `Null`.
 When a direct null comparison on a local
 binding guards a call, specialization checks its nullable argument on
 paths where that binding can be present. An `if let` or `while let`

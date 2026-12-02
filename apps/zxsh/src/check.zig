@@ -322,6 +322,7 @@ const ProjectionRequirement = struct {
             writes: std.ArrayList(Type),
             null_requires_uint: bool = false,
             nullable_record_bound: ?Type = null,
+            when_present: ?Type = null,
         },
         list_index,
         loop_item,
@@ -439,6 +440,12 @@ const ArgumentSite = enum { expression, parameter, result_constructor, branch_va
 
 const NullGuardTest = struct { subject: *const ast.Expr, present_outcome: bool };
 const ScopedNullGuard = struct { function: u32, condition: u32, source: Type, comparison: NullGuardTest, subject_on_left: bool };
+const ScopedCopiedStore = struct {
+    function: u32,
+    block: *const ast.Block,
+    subject: Type,
+    comparison: ?ScopedNullGuard = null,
+};
 
 const TableRowsRequirement = struct {
     value: Type,
@@ -985,6 +992,7 @@ const Checker = struct {
     /// added inside it when it ends.
     narrowings: std.ArrayList(Narrowing) = .empty,
     scoped_null_guard: ?ScopedNullGuard = null,
+    scoped_copied_store: ?ScopedCopiedStore = null,
     narrowing_marks: std.ArrayList(usize) = .empty,
     /// The block whose constants are being prepared, at its entry.
     hoisting: []const *const ast.Stmt = &.{},
@@ -4200,7 +4208,7 @@ const Checker = struct {
                     self.facts.types[l.value.id] = try self.solver.substitute(self.facts.types[l.value.id], &.{}, &.{});
                 }
                 if (ty == .unit and (l.name != null or l.fields != null or l.ty != null)) try self.unsupported(l.value.span, "a Unit value used as data");
-                if (ty == .null) try self.unsupported(l.value.span, "a binding whose only value is `null`");
+                if (ty == .null and (l.mutable or l.fields != null)) try self.unsupported(l.value.span, "a binding whose only value is `null`");
                 if (l.name) |name| {
                     const nonempty_list = !l.mutable and self.isList(ty) and self.knownNonemptyList(l.value);
                     var proofs: std.ArrayList(Narrowing) = .empty;
@@ -5396,7 +5404,10 @@ const Checker = struct {
             .int, .uint => {},
             else => return false,
         }
-        const statements = info.decl.body.stmts;
+        const guard = if (self.scoped_copied_store) |scope|
+            if (scope.function == function) scope else null
+        else null;
+        const statements = if (guard) |scope| scope.block.stmts else info.decl.body.stmts;
         const position = for (statements, 0..) |candidate, index| {
             if (candidate == stmt) break index;
         } else return false;
@@ -5419,7 +5430,13 @@ const Checker = struct {
             const index = info.projection_requirements.items.len;
             var values: std.ArrayList(Type) = .empty;
             try values.append(self.arena, replacement);
-            const storage = (try self.inferProjection(binding.ty, stmt.span, .{ .copied_storage = .{ .writes = values } })) orelse return false;
+            const storage = (try self.inferProjection(binding.ty, stmt.span, .{ .copied_storage = .{
+                .writes = values,
+                .when_present = if (guard) |scope| scope.subject else null,
+            } })) orelse return false;
+            if (guard) |scope| if (scope.comparison) |comparison| {
+                try self.facts.null_guard_tests.put(self.arena, comparison.condition, comparison.comparison);
+            };
             local.copied_storage_projection = index;
             local.ty = storage;
             info.locals.items[binding.ref.local] = storage;
@@ -6121,7 +6138,10 @@ const Checker = struct {
                 const otherwise = try self.blockValueAssuming(i.otherwise, i.cond, false, .expression, want);
                 if (want) |ty| return ty;
                 if (try self.guardOptionalResult(i.cond, then, otherwise, e.span)) |ty| return ty;
+                if (then == .null and otherwise.isScalar()) return self.facts.table.optional(self.arena, otherwise);
+                if (otherwise == .null and then.isScalar()) return self.facts.table.optional(self.arena, then);
                 if (self.facts.table.isOpen(then) or self.facts.table.isOpen(otherwise)) {
+                    if (self.ctx.func != null) if (self.guardedCopiedBranch(then, otherwise)) |ty| return ty;
                     if (then == .null) return self.facts.table.optional(self.arena, otherwise);
                     if (otherwise == .null) return self.facts.table.optional(self.arena, then);
                     try self.unifyTypes(then, otherwise, e.span);
@@ -8711,6 +8731,13 @@ const Checker = struct {
         const saved = self.scoped_null_guard;
         defer self.scoped_null_guard = saved;
         self.activateNullGuard(cond, outcome);
+        const saved_store = self.scoped_copied_store;
+        defer self.scoped_copied_store = saved_store;
+        if (self.scoped_null_guard) |guard| {
+            if (guard.condition == cond.id and guard.comparison.present_outcome == outcome and guard.subject_on_left) {
+                self.scoped_copied_store = .{ .function = guard.function, .block = block, .subject = guard.source, .comparison = guard };
+            }
+        }
         return self.blockValueExpected(block, position, expected);
     }
 
@@ -8844,7 +8871,16 @@ const Checker = struct {
         const matched = blk: {
             try self.pushScope();
             defer self.popScope();
-            if (branch.pattern == .present) try self.narrowPresentPattern(branch.value, subject, item);
+            const saved_store = self.scoped_copied_store;
+            defer self.scoped_copied_store = saved_store;
+            if (branch.pattern == .present) {
+                try self.narrowPresentPattern(branch.value, subject, item);
+                if (self.ctx.func) |function| {
+                    if (view.desc(subject) == .variable and position == .value) {
+                        self.scoped_copied_store = .{ .function = function, .block = branch.then, .subject = subject };
+                    }
+                }
+            }
             if (branch.name) |name| {
                 const ref = try self.declare(name, item, false, branch.name_span);
                 try self.facts.bindings.put(self.arena, stmt, ref);
@@ -8926,23 +8962,36 @@ const Checker = struct {
         try self.condition(i.cond, "check.if-condition");
         const expected = if (contextual) |ty| if (self.facts.table.view().isOptional(ty)) self.guardedOptionalExpectation(i.cond, ty) else ty else null;
         const then = try self.blockValueAssuming(i.then, i.cond, true, position, expected);
-        const otherwise = otherwise: {
-            try self.pushScope();
-            defer self.popScope();
-            try self.assume(i.cond, false);
-            const saved = self.scoped_null_guard;
-            defer self.scoped_null_guard = saved;
-            self.activateNullGuard(i.cond, false);
-            break :otherwise switch (i.otherwise.?) {
-                .block => |b| try self.blockValueExpected(b, position, expected),
-                .@"if" => |nested| try self.ifValueExpected(nested, position, expected),
-            };
+        const otherwise = switch (i.otherwise.?) {
+            .block => |block| try self.blockValueAssuming(block, i.cond, false, position, expected),
+            .@"if" => |nested| alternative: {
+                try self.pushScope();
+                defer self.popScope();
+                try self.assume(i.cond, false);
+                const saved = self.scoped_null_guard;
+                defer self.scoped_null_guard = saved;
+                self.activateNullGuard(i.cond, false);
+                break :alternative try self.ifValueExpected(nested, position, expected);
+            },
         };
         const else_span = switch (i.otherwise.?) {
             .block => |b| if (b.stmts.len != 0) b.stmts[b.stmts.len - 1].span else b.span,
             .@"if" => |nested| nested.span,
         };
         return self.joinIfValues(stmt, then, otherwise, else_span);
+    }
+
+    fn guardedCopiedBranch(self: *const Checker, then: Type, otherwise: Type) ?Type {
+        const info = &self.facts.funcs[self.ctx.func.?];
+        const first = self.solver.resolve(then);
+        const second = self.solver.resolve(otherwise);
+        for (info.projection_requirements.items) |requirement| {
+            if (requirement.selection != .copied_storage or requirement.selection.copied_storage.when_present == null) continue;
+            const storage = self.solver.resolve(requirement.types.field_type);
+            const source = self.solver.resolve(requirement.types.receiver);
+            if ((first == storage and second == source) or (second == storage and first == source)) return storage;
+        }
+        return null;
     }
 
     fn joinIfValues(self: *Checker, stmt: *const ast.Stmt, then: Type, otherwise: Type, else_span: Span) error{OutOfMemory}!Type {
@@ -8955,7 +9004,8 @@ const Checker = struct {
             self.facts.funcs[function].signature == .active and (view.desc(then) == .variable or view.desc(otherwise) == .variable)
         else
             false;
-        const joined = if (then == .poison) otherwise else if (otherwise == .poison) then else if (declared_optional_join) self.ctx.ret else if (self.ctx.inferred_pure or self.ctx.inferred_proc or inferred_pattern or inferred_branch) try self.joinReturnTypes(then, otherwise, stmt.span) else if (self.facts.table.assignable(then, otherwise)) otherwise else if (self.facts.table.assignable(otherwise, then)) then else blk: {
+        const copied = if (inferred_branch) self.guardedCopiedBranch(then, otherwise) else null;
+        const joined = if (copied) |ty| ty else if (then == .poison) otherwise else if (otherwise == .poison) then else if (declared_optional_join) self.ctx.ret else if (self.ctx.inferred_pure or self.ctx.inferred_proc or inferred_pattern or inferred_branch) try self.joinReturnTypes(then, otherwise, stmt.span) else if (self.facts.table.assignable(then, otherwise)) otherwise else if (self.facts.table.assignable(otherwise, then)) then else blk: {
             try self.mismatch(else_span, then, otherwise);
             break :blk then;
         };
@@ -10603,6 +10653,14 @@ const Checker = struct {
             var open_replacement = false;
             if (requirement.selection == .copied_storage) {
                 const copied = &requirement.selection.copied_storage;
+                if (copied.when_present) |guard| {
+                    copied.when_present = try self.applicationType(guard, scheme.variables, call.arguments);
+                    if (copied.when_present.? == .null and !self.facts.table.isOpen(receiver)) {
+                        try self.unifyTypes(field_type, receiver, call.span);
+                        continue;
+                    }
+                    open_replacement = self.facts.table.isOpen(copied.when_present.?);
+                }
                 const replacements = copied.writes.items;
                 const resolved = try self.arena.alloc(Type, replacements.len);
                 for (replacements, resolved) |replacement, *ty| {
@@ -10692,7 +10750,7 @@ const Checker = struct {
             if (requirement.selection == .field and requirement.selection.field.access == .read and
                 try self.provenCallField(receiver, field_type, requirement, scheme.params, expression, args, named)) continue;
             if (requirement.selection == .present_payload and receiver == .null and
-                self.facts.table.desc(field_type) == .variable and self.canCloseNullPresencePayload(info, requirement.types.field_type))
+                self.facts.table.desc(field_type) == .variable and self.canCloseNullPresencePayload(info, requirement.types.receiver, requirement.types.field_type))
             {
                 try self.unifyTypes(field_type, .null, call.span);
                 continue;
@@ -11095,13 +11153,16 @@ const Checker = struct {
         return true;
     }
 
-    fn canCloseNullPresencePayload(self: *Checker, info: FuncInfo, payload: Type) bool {
+    fn canCloseNullPresencePayload(self: *Checker, info: FuncInfo, subject: Type, payload: Type) bool {
         const root = self.solver.resolve(payload);
         if (self.solver.occurs(root, info.ret)) return false;
+        var constrained = false;
         for (info.callProjections()) |requirement| {
             if (self.solver.occurs(root, requirement.types.receiver)) return false;
+            if (requirement.selection != .copied_storage) continue;
+            const guard = requirement.selection.copied_storage.when_present orelse continue;
+            constrained = constrained or self.solver.resolve(guard) == self.solver.resolve(subject);
         }
-        var constrained = false;
         for (info.callOperators()) |requirement| {
             const value = switch (requirement) {
                 .display => |display| display.value,
