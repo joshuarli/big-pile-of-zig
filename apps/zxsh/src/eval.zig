@@ -272,9 +272,20 @@ const Slot = union(enum) {
 };
 
 fn sortKeyLess(descending: bool, lhs: Slot, rhs: Slot) bool {
-    const ordering = orderValues(lhs, rhs);
+    const ordering = sortKeyOrder(lhs, rhs);
     return if (descending) ordering == .gt else ordering == .lt;
 }
+
+const SortIndices = struct {
+    keys: []const Slot,
+    descending: bool,
+
+    fn less(context: SortIndices, left: usize, right: usize) bool {
+        const order = sortKeyOrder(context.keys[left], context.keys[right]);
+        if (order == .eq) return left < right;
+        return if (context.descending) order == .gt else order == .lt;
+    }
+};
 
 fn orderValues(lhs: Slot, rhs: Slot) std.math.Order {
     return switch (lhs) {
@@ -2245,7 +2256,14 @@ const Machine = struct {
                 },
                 .display => {
                     const shown: Slot = switch (s[inst.b]) {
-                        .int => |v| try self.ownStr(try std.fmt.allocPrint(self.heap, "{d}", .{v})),
+                        .int => |v| blk: {
+                            const ty = self.p.slot_types[f.slots.start + inst.b];
+                            const text = if (ty == .uint)
+                                try std.fmt.allocPrint(self.heap, "{d}", .{@as(u64, @bitCast(v))})
+                            else
+                                try std.fmt.allocPrint(self.heap, "{d}", .{v});
+                            break :blk try self.ownStr(text);
+                        },
                         .float => |v| try self.ownStr(try floatText(self.heap, v)),
                         .duration => |v| try self.ownStr(try durationText(self.heap, v)),
                         .boolean => |v| .{ .str = .{ .bytes = if (v) "true" else "false", .obj = null } },
@@ -2786,6 +2804,18 @@ const Machine = struct {
                         self.store(&s[inst.a], .{ .list = list });
                     }
                     std.mem.sort(Slot, list.items.items, s[inst.b].boolean, sortKeyLess);
+                },
+                .list_sort_by => {
+                    const rows = s[inst.a].list.items.items;
+                    const keys = s[inst.b].list.items.items;
+                    if (rows.len != keys.len) return self.fail(.{ .rendered = "zxsh internal error: sort-by key count differs from row count\n" });
+                    const indices = try self.heap.alloc(usize, rows.len);
+                    defer self.heap.free(indices);
+                    for (indices, 0..) |*index, i| index.* = i;
+                    std.mem.sort(usize, indices, SortIndices{ .keys = keys, .descending = s[inst.c].boolean }, SortIndices.less);
+                    const sorted = try self.newList(&.{}, rows.len);
+                    for (indices) |index| sorted.items.appendAssumeCapacity(share(rows[index]));
+                    self.store(&s[inst.a], .{ .list = sorted });
                 },
                 .list_extend_global => {
                     if (!self.initialized[inst.a]) return self.fail(.{ .uninitialized = .{ .global = inst.a, .span = frame.call_span } });

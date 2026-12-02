@@ -517,6 +517,13 @@ returns the initial value. Supply it positionally, with `init:`, or
 through a literal spread `...{init: value}`. A leading `take` on a live
 producer collects the permitted items before initialization. On a direct
 producer, callback failure runs cleanup before another pull.
+`sort` accepts Int, Str, Bool, Path and records with sortable fields.
+`sort-by` accepts a field, block or named callback as its key and
+preserves the input order of equal keys. On a live input, `sort` drains
+the source before evaluating `desc:`. `sort-by` evaluates `desc:` before
+the first pull and obtains one key per item.
+`count { |item| ... }` groups Int, UInt, Str or Bool keys into a
+`Map[Str, Int]` by their text.
 `reduce-by(sum: true)` groups a List or a named producer by the
 `key: Str` field of each projected record. It sums Int, Float and
 same-shape records of those numbers in each group. The `min: true` and

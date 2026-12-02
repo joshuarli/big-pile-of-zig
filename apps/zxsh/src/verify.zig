@@ -1027,7 +1027,8 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             const input = s.typeOf(inst.b) orelse return "bad list_sum input";
             if (!s.is(inst.a, .int) or s.table().sumItem(input) != .int or inst.span == ir.none) return "bad list_sum";
         },
-        .list_sort => if (!s.list(inst.a) or !s.item(inst.a).isScalarSortKey() or !s.is(inst.b, .bool)) return "bad list_sort",
+        .list_sort => if (!s.list(inst.a) or !s.table().isSortKey(s.item(inst.a)) or !s.is(inst.b, .bool)) return "bad list_sort",
+        .list_sort_by => if (!s.list(inst.a) or !s.list(inst.b) or !s.table().isSortKey(s.item(inst.b)) or !s.is(inst.c, .bool)) return "bad list_sort_by",
         .table_print => {
             if (!s.list(inst.a) or !s.table().isRecord(s.item(inst.a))) return "bad table_print rows";
             if (inst.b != ir.none and (!s.list(inst.b) or s.item(inst.b) != .str)) return "bad table_print columns";
@@ -1182,6 +1183,12 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
             buffer[0] = inst.a;
             buffer[1] = inst.b;
             break :blk buffer[0..2];
+        },
+        .list_sort_by => blk: {
+            buffer[0] = inst.a;
+            buffer[1] = inst.b;
+            buffer[2] = inst.c;
+            break :blk buffer[0..3];
         },
         .list_new, .list_set, .field_set, .map_new, .record_new, .path_interpolate => operands(p, inst.b).?,
         .test_temp, .test_script, .test_script_io => blk: {

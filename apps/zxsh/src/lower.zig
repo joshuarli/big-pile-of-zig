@@ -715,12 +715,9 @@ const Lowerer = struct {
             }
         }
         if (stop_on == null) {
-            const piece = if (pipeline.stage == .flat_map) value else blk: {
-                const rows = try self.temp(result_type);
-                try self.emit(.{ .op = .list_new, .a = rows, .b = try self.list(&.{value}) });
-                break :blk rows;
-            };
-            try self.emit(.{ .op = .list_extend, .a = result, .b = piece });
+            if (pipeline.stage == .flat_map) {
+                try self.emit(.{ .op = .list_extend, .a = result, .b = value });
+            } else try self.appendPipelineItem(result, value);
         }
         for (skipped.items) |branch| self.body.items[branch].c = self.here();
         if (bounded) try self.emit(.{ .op = .inc, .a = cursor, .b = cursor, .span = try self.span(expression.span) });
@@ -735,13 +732,128 @@ const Lowerer = struct {
         }
         if (pipeline.suffix == .sort) {
             const sort = pipeline.suffix.sort;
-            const descending = if (sort.descending) |option| try self.expr(option) else blk: {
-                const slot = try self.temp(.bool);
-                try self.emit(.{ .op = .const_bool, .a = slot, .b = 0 });
-                break :blk slot;
-            };
-            try self.emit(.{ .op = .list_sort, .a = result, .b = descending, .span = try self.span(sort.span) });
+            try self.sortList(result, sort.descending, try self.span(sort.span));
         }
+        return result;
+    }
+
+    fn sortList(self: *Lowerer, result: u32, option: ?*const ast.Expr, where: u32) Error!void {
+        const descending = try self.sortDirection(option);
+        try self.emit(.{ .op = .list_sort, .a = result, .b = descending, .span = where });
+    }
+
+    fn sortDirection(self: *Lowerer, option: ?*const ast.Expr) Error!u32 {
+        const slot = try self.temp(.bool);
+        if (option) |value| {
+            try self.copyInto(slot, try self.expr(value));
+        } else try self.emit(.{ .op = .const_bool, .a = slot, .b = 0 });
+        return slot;
+    }
+
+    fn appendPipelineItem(self: *Lowerer, destination: u32, item: u32) Error!void {
+        const single = try self.temp(self.slots.items[destination]);
+        try self.emit(.{ .op = .list_new, .a = single, .b = try self.list(&.{item}) });
+        try self.emit(.{ .op = .list_extend, .a = destination, .b = single });
+    }
+
+    fn sortPipeline(self: *Lowerer, expression: *const ast.Expr) Error!u32 {
+        const sort = expression.kind.sort_pipeline;
+        if (sort.key) |key| return self.sortBy(expression, key);
+        const result = if (self.pipelineStream(expression.id)) |stream|
+            try self.collectPipelineInput(stream, try self.span(sort.source.span))
+        else blk: {
+            const source = try self.temp(self.typeOf(sort.source));
+            try self.copyInto(source, try self.expr(sort.source));
+            break :blk source;
+        };
+        try self.sortList(result, sort.descending, try self.span(sort.stage));
+        return result;
+    }
+
+    fn sortBy(self: *Lowerer, expression: *const ast.Expr, callback: ast.KeyCallback) Error!u32 {
+        const sort = expression.kind.sort_pipeline;
+        const layout = if (self.instance) |instance| instance.sort_keys.get(expression.id).? else self.facts.sort_keys.get(expression.id).?;
+        const direct = self.pipelineStream(expression.id);
+        const live = if (direct) |stream| stream.collected_list == null else false;
+        const where = try self.span(sort.source.span);
+        if (live) {
+            try self.emit(.{ .op = .scope_enter, .span = where });
+            self.cleanup_depth += 1;
+        }
+        defer if (live) {
+            self.cleanup_depth -= 1;
+        };
+        const source = if (direct) |stream|
+            if (live) try self.openStream(stream, where) else try self.collectPipelineInput(stream, where)
+        else blk: {
+            const saved = try self.temp(self.typeOf(sort.source));
+            try self.copyInto(saved, try self.expr(sort.source));
+            break :blk saved;
+        };
+        const descending = try self.sortDirection(sort.descending);
+        const rows = if (live) try self.temp(self.typeOf(expression)) else source;
+        if (live) try self.emit(.{ .op = .list_new, .a = rows, .b = try self.list(&.{}) });
+        const keys = try self.temp(layout.list);
+        try self.emit(.{ .op = .list_new, .a = keys, .b = try self.list(&.{}) });
+        const next = if (live) try self.temp(direct.?.next) else ir.none;
+        const index = if (live) ir.none else try self.constInt(0);
+        const length = if (live) ir.none else try self.temp(.int);
+        if (!live) try self.emit(.{ .op = .list_len, .a = length, .b = source });
+        const top = self.here();
+        const branch = if (live) blk: {
+            const value = try self.nextStreamValue(source, next, self.slots.items[layout.item], where);
+            try self.copyInto(layout.item, value.item);
+            break :blk value.end_branch;
+        } else blk: {
+            const more = try self.temp(.bool);
+            try self.emit(.{ .op = .lt, .a = more, .b = index, .c = length });
+            const end = self.here();
+            try self.emit(.{ .op = .branch, .a = more, .b = end + 1 });
+            try self.emit(.{ .op = .list_get, .a = layout.item, .b = source, .c = index, .span = where });
+            break :blk end;
+        };
+        const key = try self.blockValue(callback.body);
+        try self.appendPipelineItem(keys, key);
+        if (live) {
+            try self.appendPipelineItem(rows, layout.item);
+        } else try self.emit(.{ .op = .inc, .a = index, .b = index, .span = where });
+        try self.emit(.{ .op = .jump, .a = top });
+        if (live) {
+            self.body.items[branch].b = self.here();
+            try self.emit(.{ .op = .scope_leave, .span = where });
+        } else self.body.items[branch].c = self.here();
+        try self.emit(.{ .op = .list_sort_by, .a = rows, .b = keys, .c = descending, .span = try self.span(sort.stage) });
+        return rows;
+    }
+
+    fn countBy(self: *Lowerer, expression: *const ast.Expr) Error!u32 {
+        const count = expression.kind.count_pipeline;
+        const result = try self.temp(self.typeOf(expression));
+        const source = try self.temp(self.typeOf(count.source));
+        try self.copyInto(source, try self.expr(count.source));
+        try self.emit(.{ .op = .map_new, .a = result, .b = try self.list(&.{}) });
+        const index = try self.constInt(0);
+        const one = try self.constInt(1);
+        const length = try self.temp(.int);
+        try self.emit(.{ .op = .list_len, .a = length, .b = source });
+        const top = self.here();
+        const more = try self.temp(.bool);
+        try self.emit(.{ .op = .lt, .a = more, .b = index, .c = length });
+        const branch = self.here();
+        try self.emit(.{ .op = .branch, .a = more, .b = branch + 1 });
+        const item = self.facts.count_items.get(expression.id).?;
+        const where = try self.span(count.source.span);
+        try self.emit(.{ .op = .list_get, .a = item, .b = source, .c = index, .span = where });
+        const projected = try self.blockValue(count.key.body);
+        const key = if (self.slots.items[projected] == .str) projected else blk: {
+            const text = try self.temp(.str);
+            try self.emit(.{ .op = .display, .a = text, .b = projected });
+            break :blk text;
+        };
+        try self.emit(.{ .op = .map_reduce, .a = result, .b = key, .c = one, .d = @intFromEnum(ir.ReduceOp.sum), .span = try self.span(count.stage) });
+        try self.emit(.{ .op = .inc, .a = index, .b = index, .span = where });
+        try self.emit(.{ .op = .jump, .a = top });
+        self.body.items[branch].c = self.here();
         return result;
     }
 
@@ -760,30 +872,33 @@ const Lowerer = struct {
         return self.facts.collected_streams.get(id);
     }
 
+    fn collectPipelineInput(self: *Lowerer, stream: check.ForStream, where: u32) Error!u32 {
+        try self.emit(.{ .op = .scope_enter, .span = where });
+        self.cleanup_depth += 1;
+        defer self.cleanup_depth -= 1;
+        const cursor = try self.openStream(stream, where);
+        const items = try self.collectStream(cursor, stream.next, stream.collected_list.?, where);
+        try self.emit(.{ .op = .scope_leave, .span = where });
+        return items;
+    }
+
     fn foldPipeline(self: *Lowerer, expression: *const ast.Expr) Error!u32 {
         const fold = expression.kind.fold_pipeline;
         const slots = self.facts.fold_slots.get(expression.id).?;
         const direct = self.pipelineStream(expression.id);
         const leading = if (fold.source.kind == .take_stream) fold.source.kind.take_stream else null;
         const where = try self.span(fold.source.span);
-        var live = false;
+        const live = if (direct) |stream| stream.collected_list == null else false;
+        if (live) {
+            try self.emit(.{ .op = .scope_enter, .span = where });
+            self.cleanup_depth += 1;
+        }
         defer if (live) {
             self.cleanup_depth -= 1;
         };
-        const source = if (direct) |stream| blk: {
-            try self.emit(.{ .op = .scope_enter, .span = where });
-            self.cleanup_depth += 1;
-            live = true;
-            const cursor = try self.openStream(stream, where);
-            if (stream.collected_list) |list_type| {
-                const items = try self.collectStream(cursor, stream.next, list_type, where);
-                try self.emit(.{ .op = .scope_leave, .span = where });
-                self.cleanup_depth -= 1;
-                live = false;
-                break :blk items;
-            }
-            break :blk cursor;
-        } else blk: {
+        const source = if (direct) |stream|
+            if (live) try self.openStream(stream, where) else try self.collectPipelineInput(stream, where)
+        else blk: {
             const input = if (leading) |take| take.source else fold.source;
             const saved = try self.temp(self.typeOf(input));
             try self.copyInto(saved, try self.expr(input));
@@ -2515,9 +2630,16 @@ const Lowerer = struct {
                     return dst;
                 }
                 const dst = try self.temp(.int);
+                const receiver_type = self.typeOf(m.receiver);
                 const map_length = method_builtin == .map_len or
-                    (method_builtin == .list_len and self.facts.table.desc(self.typeOf(m.receiver)) == .map);
-                try self.emit(.{ .op = if (map_length) .map_len else .list_len, .a = dst, .b = receiver });
+                    (method_builtin == .list_len and self.facts.table.desc(receiver_type) == .map);
+                const length: ir.Op = if (map_length)
+                    .map_len
+                else if (method_builtin == .list_len and receiver_type == .bytes)
+                    .str_byte_len
+                else
+                    .list_len;
+                try self.emit(.{ .op = length, .a = dst, .b = receiver });
                 if (self.facts.builtins[e.id] == .list_is_empty) {
                     const result = try self.temp(.bool);
                     const zero = try self.constInt(0);
@@ -2711,6 +2833,8 @@ const Lowerer = struct {
                 return zero;
             },
             .fold_pipeline => return self.foldPipeline(e),
+            .sort_pipeline => return self.sortPipeline(e),
+            .count_pipeline => return self.countBy(e),
             .reduce_by => return self.reduceBy(e),
             .aggregate_pipeline => |aggregate| {
                 const direct = self.facts.collected_streams.get(e.id);

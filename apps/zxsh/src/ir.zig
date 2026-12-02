@@ -245,6 +245,7 @@ pub const Op = enum(u8) {
     recovery_end,
     map_reduce,
     map_index,
+    list_sort_by,
 };
 
 pub const ReduceOp = enum(u32) { sum, min, max };

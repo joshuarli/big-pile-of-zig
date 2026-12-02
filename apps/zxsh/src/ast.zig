@@ -170,6 +170,13 @@ pub const PipelineStage = enum {
 };
 pub const AggregateStage = enum { sum, min, max };
 
+pub const KeyCallback = struct {
+    binding: []const u8,
+    binding_span: Span,
+    body: *Block,
+    named: ?*Expr = null,
+};
+
 pub const PipelineSuffix = union(enum) {
     none,
     sort: struct { span: Span, descending: ?*Expr, take: ?*Expr = null },
@@ -208,6 +215,8 @@ pub const Expr = struct {
         collect_stream: *Expr,
         take_stream: struct { source: *Expr, limit: *Expr, stage: Span },
         aggregate_pipeline: struct { source: *Expr, stage: Span, operator: AggregateStage },
+        sort_pipeline: struct { source: *Expr, stage: Span, descending: ?*Expr, key: ?KeyCallback },
+        count_pipeline: struct { source: *Expr, stage: Span, key: KeyCallback },
         fold_pipeline: struct {
             source: *Expr,
             initial: *Expr,

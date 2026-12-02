@@ -1882,12 +1882,7 @@ const Parser = struct {
         const suffix = &expression.kind.pipeline.suffix;
         if (self.isIdent("sort") and suffix.* == .none) {
             const name = self.tok.span;
-            var probe = self.lex;
-            const minus = probe.next();
-            if (minus.tag == .minus and minus.span.start == name.end) {
-                const by = probe.next();
-                if (by.tag == .ident and by.span.start == minus.span.end and std.mem.eql(u8, self.text(by.span), "by")) return false;
-            }
+            if (self.stageSuffix("by") != null) return false;
             self.advance();
             var descending: ?*ast.Expr = null;
             if (self.tok.tag == .lparen) {
@@ -1921,6 +1916,8 @@ const Parser = struct {
         }
         if (self.isIdent("count") and suffix.* == .none) {
             const name = self.tok.span;
+            var probe = self.lex;
+            if (probe.next().tag == .lbrace) return false;
             self.advance();
             const end = if (self.tok.tag == .lparen) blk: {
                 const args = try self.parseArgs(name);
@@ -1936,12 +1933,8 @@ const Parser = struct {
 
     fn parseReduceStage(self: *Parser, source: *ast.Expr, pipe: Span) Error!?*ast.Expr {
         if (!self.isIdent("reduce")) return null;
-        var probe = self.lex;
-        const minus = probe.next();
-        const by = probe.next();
-        if (minus.tag != .minus or by.tag != .ident or !std.mem.eql(u8, self.text(by.span), "by") or
-            self.tok.span.end != minus.span.start or minus.span.end != by.span.start) return null;
-        const stage = self.tok.span.join(by.span);
+        const by = self.stageSuffix("by") orelse return null;
+        const stage = self.tok.span.join(by);
         self.advance();
         self.advance();
         self.advance();
@@ -2026,6 +2019,102 @@ const Parser = struct {
         } });
     }
 
+    fn stageSuffix(self: *Parser, name: []const u8) ?Span {
+        var probe = self.lex;
+        const minus = probe.next();
+        if (minus.tag != .minus or minus.span.start != self.tok.span.end) return null;
+        const suffix = probe.next();
+        if (suffix.tag != .ident or suffix.span.start != minus.span.end or !std.mem.eql(u8, self.text(suffix.span), name)) return null;
+        return suffix.span;
+    }
+
+    fn parseSortStage(self: *Parser, source: *ast.Expr, pipe: Span) Error!?*ast.Expr {
+        if (!self.isIdent("sort")) return null;
+        const by = self.stageSuffix("by");
+        const name = if (by) |suffix| self.tok.span.join(suffix) else self.tok.span;
+        self.advance();
+        if (by != null) {
+            self.advance();
+            self.advance();
+        }
+        var end = name;
+        var descending: ?*ast.Expr = null;
+        var named_key: ?*ast.Expr = null;
+        if (self.tok.tag == .lparen) {
+            const args = try self.parseArgs(name);
+            if (args.positional.len > @as(usize, @intFromBool(by != null)) or args.named.len > 1 or
+                (args.named.len == 1 and !std.mem.eql(u8, args.named[0].name, "desc"))) return self.unsupported(pipe, "the `|>` operator");
+            if (args.named.len == 1) descending = args.named[0].value;
+            if (args.positional.len == 1) {
+                named_key = args.positional[0];
+                if (named_key.?.kind != .name) return self.unsupported(pipe, "the `|>` operator");
+            }
+            end = args.close;
+        }
+        const key = if (by != null) try self.parseKeyCallback(named_key, name, pipe, &end) else null;
+        if (self.tok.tag == .dot or self.tok.tag == .minus) return self.unsupported(pipe, "the `|>` operator");
+        return self.newExpr(source.span.join(end), .{ .sort_pipeline = .{
+            .source = source, .stage = name.join(end), .descending = descending, .key = key,
+        } });
+    }
+
+    fn parseKeyCallback(self: *Parser, named: ?*ast.Expr, stage: Span, pipe: Span, end: *Span) Error!ast.KeyCallback {
+        const binding = "\x00key-item";
+        if (named) |callback| {
+            if (self.tok.tag == .lbrace) return self.unsupported(pipe, "the `|>` operator");
+            const item = try self.newExpr(callback.span, .{ .name = binding });
+            const call = try self.newExpr(callback.span, .{ .call = .{
+                .callee = callback.kind.name, .callee_span = callback.span,
+                .args = try self.arena.dupe(*ast.Expr, &.{item}),
+            } });
+            return .{
+                .binding = binding, .binding_span = stage, .named = callback,
+                .body = try self.singleStatementBlock(try self.newStmt(call.span, .{ .expr = call })),
+            };
+        }
+        if (self.tok.tag == .dot) {
+            self.advance();
+            if (self.tok.tag != .ident) return self.unsupported(pipe, "the `|>` operator");
+            const field = self.tok.span;
+            self.advance();
+            switch (self.tok.tag) {
+                .dot, .lparen, .lbracket, .question => return self.unsupported(pipe, "the `|>` operator"),
+                else => {},
+            }
+            if (self.binaryOp() != null) return self.unsupported(pipe, "the `|>` operator");
+            end.* = field;
+            const item = try self.newExpr(stage, .{ .name = binding });
+            const value = try self.newExpr(field, .{ .field = .{ .target = item, .name = self.text(field), .name_span = field } });
+            return .{
+                .binding = binding, .binding_span = stage,
+                .body = try self.singleStatementBlock(try self.newStmt(value.span, .{ .expr = value })),
+            };
+        }
+        var probe = self.lex;
+        if (self.tok.tag != .lbrace or probe.next().tag != .pipe or
+            probe.next().tag != .ident or probe.next().tag != .pipe) return self.unsupported(pipe, "the `|>` operator");
+        var parameter: ?Span = null;
+        self.block_param = &parameter;
+        defer self.block_param = null;
+        const body = try self.parseBlock();
+        end.* = body.span;
+        return .{ .binding = self.text(parameter.?), .binding_span = parameter.?, .body = body };
+    }
+
+    fn parseCountStage(self: *Parser, source: *ast.Expr, pipe: Span) Error!?*ast.Expr {
+        if (!self.isIdent("count")) return null;
+        var probe = self.lex;
+        if (probe.next().tag != .lbrace) return null;
+        const start = self.tok.span;
+        self.advance();
+        var end = start;
+        const key = try self.parseKeyCallback(null, start, pipe, &end);
+        if (self.tok.tag == .dot) return self.unsupported(pipe, "the `|>` operator");
+        return self.newExpr(source.span.join(end), .{ .count_pipeline = .{
+            .source = source, .stage = start.join(end), .key = key,
+        } });
+    }
+
     fn parseBinary(self: *Parser, min_level: u8) Error!*ast.Expr {
         var lhs = try self.parseUnary();
         while (true) {
@@ -2078,6 +2167,14 @@ const Parser = struct {
                     continue;
                 }
                 if (try self.extendMapPipeline(lhs, operator)) continue;
+                if (try self.parseSortStage(lhs, operator)) |sorted| {
+                    lhs = sorted;
+                    continue;
+                }
+                if (try self.parseCountStage(lhs, operator)) |counted| {
+                    lhs = counted;
+                    continue;
+                }
                 if (try self.parseMapShorthand(lhs, operator)) |mapped| {
                     lhs = mapped;
                     continue;

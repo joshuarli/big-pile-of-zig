@@ -317,6 +317,8 @@ const CallbackUse = union(enum) { value, pure_statement, proc_statement, propaga
 const CallbackForwarding = enum { direct, forwarded, effect_outside_scheme, refused };
 const ValuePosition = enum { expression, proc_completion };
 pub const MapPipeline = struct { item: u32, mode: enum { complete, count_empty, produce } };
+pub const SortKeys = struct { item: u32, list: Type };
+const PipelineKeyDomain = enum { sort, count };
 const CallbackInstantiations = std.AutoHashMapUnmanaged(Type, []const Type);
 
 const BinaryRequirement = struct {
@@ -358,7 +360,7 @@ const ReceiverMethod = enum {
             .parent, .normalize => receiver == .path,
             .trim, .count_lines => receiver == .str or receiver == .bytes,
             .find => receiver == .str,
-            .len => switch (table.desc(receiver)) {
+            .len => receiver == .bytes or switch (table.desc(receiver)) {
                 .list, .map => true,
                 else => false,
             },
@@ -432,7 +434,7 @@ const OperatorRequirement = union(enum) {
     fallback: FallbackRequirement,
     receiver_method: struct { receiver: Type, method: ReceiverMethod, span: Span },
     byte_at: struct { receiver: Type, index: Type, span: Span },
-    sort_key: struct { item: Type, span: Span },
+    pipeline_key: struct { item: Type, span: Span, domain: PipelineKeyDomain },
     table_rows: TableRowsRequirement,
     sum: SumRequirement,
     extrema_item: struct { item: Type, stage: Span, inferred_literal_operands: bool },
@@ -507,7 +509,7 @@ const OperatorRequirement = union(enum) {
                 .poisoned
             else
                 .concrete,
-            .sort_key => |key| if (table.isOpen(key.item))
+            .pipeline_key => |key| if (table.isOpen(key.item))
                 .open
             else if (key.item == .poison)
                 .poisoned
@@ -535,6 +537,7 @@ pub const Instance = struct {
     value_ifs: std.AutoHashMapUnmanaged(*const ast.Stmt, Type) = .empty,
     calls: std.AutoHashMapUnmanaged(u32, u32) = .empty,
     stream_sources: std.AutoHashMapUnmanaged(u32, ForStream) = .empty,
+    sort_keys: std.AutoHashMapUnmanaged(u32, SortKeys) = .empty,
 };
 
 pub const GenericCall = struct {
@@ -569,7 +572,9 @@ pub const Facts = struct {
     map_pipelines: std.AutoHashMapUnmanaged(u32, MapPipeline) = .empty,
     reduce_items: std.AutoHashMapUnmanaged(u32, u32) = .empty,
     fold_slots: std.AutoHashMapUnmanaged(u32, struct { accumulator: u32, item: u32 }) = .empty,
+    sort_keys: std.AutoHashMapUnmanaged(u32, SortKeys) = .empty,
     instances: std.ArrayList(Instance) = .empty,
+    count_items: std.AutoHashMapUnmanaged(u32, u32) = .empty,
     function_instances: []u32 = &.{},
     entry_instances: std.AutoHashMapUnmanaged(u32, u32) = .empty,
     /// The member each `is` test checks for.
@@ -1072,6 +1077,10 @@ const Checker = struct {
         };
         for (info.expressions.items) |id| {
             try instance.types.put(self.arena, id, try self.solver.substitute(self.facts.types[id], variables, arguments));
+            if (self.facts.sort_keys.get(id)) |keys| {
+                const list = try self.solver.substitute(keys.list, variables, arguments);
+                try instance.sort_keys.put(self.arena, id, .{ .item = keys.item, .list = list });
+            }
             if (self.facts.collected_streams.get(id)) |source| {
                 if (self.facts.table.isOpen(source.cursor)) {
                     var stream = source;
@@ -1275,7 +1284,9 @@ const Checker = struct {
                     slot.* = try self.solver.fresh(param.span);
                 }
             }
-            if ((info.decl.kind == .pure and (info.decl.ret == null or untyped)) or ((info.decl.kind == .proc or info.decl.kind == .stream) and untyped)) info.signature = .pending;
+            if ((info.decl.kind == .pure and (info.decl.ret == null or untyped)) or
+                ((info.decl.kind == .proc or info.decl.kind == .stream) and untyped) or
+                hasInferredSortCompletion(info.decl)) info.signature = .pending;
             if (info.decl.kind == .stream) {
                 info.stream_item = if (info.decl.ret) |r| try self.resolveStreamItem(r) else null;
                 info.ret = .unit;
@@ -2409,7 +2420,7 @@ const Checker = struct {
             .result_match => |m| self.callsProc(m.value) or self.callsProc(m.failure) or self.callsProc(m.otherwise),
             .paren, .@"try" => |inner| self.callsProc(inner),
             .index => |x| self.callsProc(x.target) or self.callsProc(x.index),
-            .pipeline, .collect_stream, .take_stream, .aggregate_pipeline, .fold_pipeline, .reduce_by, .table_print => true,
+            .pipeline, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .fold_pipeline, .reduce_by, .table_print => true,
             .method => |m| blk: {
                 if (m.receiver.kind == .name) {
                     if (self.lookup(m.receiver.kind.name)) |binding| if (binding.ref == .module) break :blk true;
@@ -3455,7 +3466,7 @@ const Checker = struct {
                 .fallback => |fallback| try self.checkFallbackRequirement(fallback, .{ .declaration = fallback.span }),
                 .receiver_method => |method| try self.checkReceiverMethod(method.receiver, method.method, method.span),
                 .byte_at => |byte| try self.checkByteAtRequirement(byte.receiver, byte.index, byte.span),
-                .sort_key => |key| try self.checkSortKey(key.item, key.span, .stage),
+                .pipeline_key => |key| try self.checkPipelineKey(key.domain, key.item, key.span, .stage),
                 .table_rows => |rows| try self.checkTableRows(rows, .stage),
                 .sum => |sum| try self.checkSum(sum, .stage),
                 .extrema_item => |value| try self.checkExtremaItem(value.item, value.stage, .stage, value.inferred_literal_operands),
@@ -4812,7 +4823,7 @@ const Checker = struct {
                 }
                 return if (try self.foldConstant(b.op, lhs, rhs)) |v| .{ .value = v } else invalid;
             },
-            .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .block, .collect, .collect_stream, .take_stream, .aggregate_pipeline, .fold_pipeline, .reduce_by, .table_print, .pipeline, .recovery, .method, .@"try", .index, .spread, .named_spread => return outside,
+            .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .block, .collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .fold_pipeline, .reduce_by, .table_print, .pipeline, .recovery, .method, .@"try", .index, .spread, .named_spread => return outside,
             .record_spread, .record_update, .map, .is_type, .bytes, .variant => return unsupported_form,
             .call => |call| {
                 // A call to a declared function is outside the constant
@@ -5598,6 +5609,8 @@ const Checker = struct {
             else
                 self.extremaPipelineType(e, aggregate),
             .fold_pipeline => |fold| return self.foldPipelineType(e, fold),
+            .sort_pipeline => |sort| return self.sortPipelineType(e, sort),
+            .count_pipeline => |count| return self.countPipelineType(e, count),
             .reduce_by => |reduce| return self.reduceByType(e, reduce),
             .table_print => |table| return self.tablePrintType(e, table),
             .if_let_expr => |branch| {
@@ -5978,13 +5991,7 @@ const Checker = struct {
     }
 
     fn valuePipelineType(self: *Checker, expression: *const ast.Expr, pipeline: anytype) error{OutOfMemory}!Type {
-        if (pipeline.named_callback) |callback| {
-            const target = self.callableAliasTarget(callback) orelse return self.unsupportedTypeExpr(expression, "the `|>` operator");
-            const declaration = self.facts.funcs[target].decl;
-            if ((declaration.kind != .pure and declaration.kind != .proc) or declaration.cli) {
-                return self.unsupportedTypeExpr(expression, "the `|>` operator");
-            }
-        }
+        if (!self.runnableNamedStageCallback(pipeline.named_callback)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
         const statements = pipeline.body.stmts;
         if (statements.len == 0) return self.unsupportedTypeExpr(expression, "the `|>` operator");
         for (statements[0 .. statements.len - 1]) |statement| switch (statement.kind) {
@@ -6058,14 +6065,7 @@ const Checker = struct {
         if (pipeline.suffix == .sort) {
             const sort = pipeline.suffix.sort;
             if (sort.descending) |descending| try self.checkArgAs(descending, .bool);
-            const item = self.solver.resolve(mapped.item_type);
-            const key: OperatorRequirement = .{ .sort_key = .{ .item = item, .span = sort.span } };
-            if (key.status(self.facts.table) == .open) {
-                const function = self.ctx.func orelse return self.unsupportedTypeExpr(expression, "the `|>` operator");
-                const info = &self.facts.funcs[function];
-                if (info.signature != .active) return self.unsupportedTypeExpr(expression, "the `|>` operator");
-                try info.operator_requirements.append(self.arena, key);
-            } else if (!try self.checkSortKey(item, sort.span, .stage)) return .poison;
+            if (!try self.requirePipelineKey(.sort, mapped.item_type, sort.span)) return .poison;
         }
         try self.facts.map_pipelines.put(self.arena, expression.id, .{ .item = mapped.local, .mode = .produce });
         return result;
@@ -6120,15 +6120,88 @@ const Checker = struct {
         return if (pipeline.suffix == .count) .int else .poison;
     }
 
-    fn checkSortKey(self: *Checker, item: Type, at: Span, site: enum { stage, application }) error{OutOfMemory}!bool {
-        if (item.isScalarSortKey()) return true;
-        if (self.facts.table.view().isRecord(item) or item == .any) {
-            try self.unsupported(at, "a sort key of this type");
+    fn sortPipelineType(self: *Checker, expression: *const ast.Expr, sort: anytype) error{OutOfMemory}!Type {
+        const list = if (self.namedStreamProducer(sort.source)) |index| blk: {
+            var stream = (try self.checkNamedStream(index, sort.source, .value_pipeline)) orelse return .poison;
+            const item = self.facts.table.desc(stream.cursor).stream;
+            const collected = (try self.listOf(item)) orelse return self.unsupportedTypeExpr(expression, "the `|>` operator");
+            if (sort.key == null or stream.limit != null) stream.collected_list = collected;
+            try self.facts.collected_streams.put(self.arena, expression.id, stream);
+            break :blk collected;
+        } else try self.checkExpr(sort.source);
+        if (list == .poison) return .poison;
+        if (!self.isList(list)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
+        if (sort.descending) |descending| try self.checkArgAs(descending, .bool);
+        const item = self.itemOf(list);
+        if (sort.key) |callback| {
+            if (!self.runnableNamedStageCallback(callback.named)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
+            if (!plainValueCallback(callback.body)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
+            const keyed = try self.checkKeyCallback(callback, item);
+            if (keyed.ty == .poison or !try self.requirePipelineKey(.sort, keyed.ty, sort.stage)) return .poison;
+            const keys = (try self.listOf(keyed.ty)) orelse return self.unsupportedTypeExpr(expression, "the `|>` operator");
+            try self.facts.sort_keys.put(self.arena, expression.id, .{ .item = keyed.local, .list = keys });
+        } else if (!try self.requirePipelineKey(.sort, item, sort.stage)) return .poison;
+        return list;
+    }
+
+    fn countPipelineType(self: *Checker, expression: *const ast.Expr, count: anytype) error{OutOfMemory}!Type {
+        if (self.namedStreamProducer(count.source) != null) return self.unsupportedTypeExpr(expression, "the `|>` operator");
+        const input = try self.checkExpr(count.source);
+        if (input == .poison) return .poison;
+        if (!self.isList(input) or !plainValueCallback(count.key.body)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
+        const keyed = try self.checkKeyCallback(count.key, self.itemOf(input));
+        if (keyed.ty == .poison or !try self.requirePipelineKey(.count, keyed.ty, count.stage)) return .poison;
+        try self.facts.count_items.put(self.arena, expression.id, keyed.local);
+        return self.facts.table.map(self.arena, .str, .int);
+    }
+
+    fn runnableNamedStageCallback(self: *Checker, callback: ?*const ast.Expr) bool {
+        const expression = callback orelse return true;
+        const target = self.callableAliasTarget(expression) orelse return false;
+        const decl = self.facts.funcs[target].decl;
+        return (decl.kind == .pure or decl.kind == .proc) and !decl.cli;
+    }
+
+    fn checkKeyCallback(self: *Checker, callback: ast.KeyCallback, item: Type) error{OutOfMemory}!struct { local: u32, ty: Type } {
+        self.invalidateForLoop(callback.body);
+        try self.pushScope();
+        defer self.popScope();
+        const previous = self.ctx.in_pipeline;
+        self.ctx.in_pipeline = true;
+        defer self.ctx.in_pipeline = previous;
+        const binding = try self.declare(callback.binding, item, false, callback.binding_span);
+        return .{ .local = binding.local, .ty = try self.blockValue(callback.body, .expression) };
+    }
+
+    fn requirePipelineKey(self: *Checker, domain: PipelineKeyDomain, ty: Type, at: Span) error{OutOfMemory}!bool {
+        const item = self.solver.resolve(ty);
+        const key: OperatorRequirement = .{ .pipeline_key = .{ .item = item, .span = at, .domain = domain } };
+        if (key.status(self.facts.table) != .open) return self.checkPipelineKey(domain, item, at, .stage);
+        if (self.ctx.func) |function| {
+            const info = &self.facts.funcs[function];
+            if (info.signature == .active) {
+                try info.operator_requirements.append(self.arena, key);
+                return true;
+            }
+        }
+        try self.unsupported(at, "the `|>` operator");
+        return false;
+    }
+
+    fn checkPipelineKey(self: *Checker, domain: PipelineKeyDomain, item: Type, at: Span, site: enum { stage, application }) error{OutOfMemory}!bool {
+        const accepted = switch (domain) {
+            .sort => self.facts.table.view().isSortKey(item),
+            .count => item == .int or item == .uint or item == .str or item == .bool,
+        };
+        if (accepted) return true;
+        if ((domain == .sort and self.facts.table.view().isRecord(item)) or item == .any) {
+            try self.unsupported(at, if (domain == .sort) "a sort key of this type" else "a count key of this type");
             return false;
         }
         const prefix = if (site == .application) "callable application requirement failed: " else "";
-        const message = try self.diags.fmt("{s}SortKey does not support {s}", .{ prefix, try self.typeName(item) });
-        try self.err("check.stream-sort", message, at, message);
+        const trait = if (domain == .sort) "SortKey" else "CountKey";
+        const message = try self.diags.fmt("{s}{s} does not support {s}", .{ prefix, trait, try self.typeName(item) });
+        try self.err(if (domain == .sort) "check.stream-sort" else "check.stream-count-key", message, at, message);
         return false;
     }
 
@@ -7851,7 +7924,8 @@ const Checker = struct {
 
     fn binaryType(self: *Checker, e: *const ast.Expr, b: anytype) error{OutOfMemory}!Type {
         for ([_]*ast.Expr{ b.lhs, b.rhs }) |operand| {
-            if (operand.kind == .aggregate_pipeline or operand.kind == .fold_pipeline or (operand.kind == .pipeline and operand.kind.pipeline.stage != .each)) {
+            if (operand.kind == .aggregate_pipeline or operand.kind == .sort_pipeline or operand.kind == .count_pipeline or
+                operand.kind == .fold_pipeline or (operand.kind == .pipeline and operand.kind.pipeline.stage != .each)) {
                 try self.diags.add(.{
                     .phase = phase_grouping,
                     .code = "check.ambiguous-grouping",
@@ -9729,9 +9803,10 @@ const Checker = struct {
                 .shape = rows.shape,
                 .stage = rows.stage,
             } },
-            .sort_key => |key| .{ .sort_key = .{
+            .pipeline_key => |key| .{ .pipeline_key = .{
                 .item = try self.solver.substitute(key.item, variables, replacements),
                 .span = key.span,
+                .domain = key.domain,
             } },
             .byte_at => |byte| .{ .byte_at = .{
                 .receiver = try self.solver.substitute(byte.receiver, variables, replacements),
@@ -9752,7 +9827,7 @@ const Checker = struct {
             .fallback => |fallback| self.checkFallbackRequirement(fallback, .{ .application = at }),
             .receiver_method => |method| self.checkReceiverMethod(method.receiver, method.method, at),
             .byte_at => |byte| self.checkByteAtRequirement(byte.receiver, byte.index, at),
-            .sort_key => |key| self.checkSortKey(key.item, at, .application),
+            .pipeline_key => |key| self.checkPipelineKey(key.domain, key.item, at, .application),
             .table_rows => |rows| self.checkTableRows(rows, .{ .application = .{ .call = at } }),
             .sum => |sum| self.checkSum(sum, .{ .application = .{ .call = at } }),
             .extrema_item => |value| self.checkExtremaItem(value.item, at, .application, value.inferred_literal_operands),
@@ -10210,6 +10285,24 @@ const Checker = struct {
     }
 };
 
+fn hasInferredSortCompletion(declaration: *const ast.Func) bool {
+    if (declaration.kind != .proc or declaration.ret != null or declaration.exported or declaration.cli) return false;
+    const stmts = declaration.body.stmts;
+    if (stmts.len == 0) return false;
+    const tail = stmts[stmts.len - 1];
+    return tail.kind == .expr and unparen(tail.kind.expr).kind == .sort_pipeline;
+}
+
+fn plainValueCallback(body: *const ast.Block) bool {
+    const stmts = body.stmts;
+    if (stmts.len == 0 or stmts[stmts.len - 1].kind != .expr) return false;
+    for (stmts[0 .. stmts.len - 1]) |stmt| switch (stmt.kind) {
+        .let, .assign, .expr, .command => {},
+        else => return false,
+    };
+    return true;
+}
+
 fn directRecoveryPropagation(body: *const ast.Block) ?*const ast.Expr {
     if (body.stmts.len != 1 or body.stmts[0].kind != .expr) return null;
     const propagation = body.stmts[0].kind.expr;
@@ -10367,7 +10460,8 @@ fn unparen(e: *const ast.Expr) *const ast.Expr {
 }
 
 fn parensRequired(inner: *const ast.Expr, position: Checker.Position) bool {
-    if (inner.kind == .if_expr or inner.kind == .if_let_expr or inner.kind == .aggregate_pipeline or inner.kind == .fold_pipeline) return position != .none;
+    if (inner.kind == .if_expr or inner.kind == .if_let_expr or inner.kind == .aggregate_pipeline or
+        inner.kind == .sort_pipeline or inner.kind == .count_pipeline or inner.kind == .fold_pipeline) return position != .none;
     if (inner.kind == .pipeline and inner.kind.pipeline.stage != .each) return position != .none;
     if (inner.kind == .@"try" and inner.kind.@"try".kind == .aggregate_pipeline) return position != .none;
     if (inner.kind == .paren) return false;

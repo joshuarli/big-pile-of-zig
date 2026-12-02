@@ -455,6 +455,16 @@ fn ViewFor(comptime Descriptor: type) type {
         };
     }
 
+    pub fn isSortKey(self: Self, ty: Type) bool {
+        if (ty.isScalarSortKey()) return true;
+        return switch (self.desc(ty)) {
+            .record => |fields| for (fields) |field_value| {
+                if (!self.isSortKey(field_value.ty)) break false;
+            } else true,
+            else => false,
+        };
+    }
+
     fn isRecordExtremaItem(self: Self, ty: Type) bool {
         if (ty == .any or ty.isScalarSortKey()) return true;
         return switch (self.desc(ty)) {
