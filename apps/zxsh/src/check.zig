@@ -281,7 +281,8 @@ const ProjectionRequirement = struct {
         field: struct { name: []const u8, access: ProjectionAccess },
         present_payload,
         list_index,
-        callback: struct { expression: *const ast.Expr, argument: Type },
+        loop_item,
+        callback: struct { expression: *const ast.Expr, argument: Type, use: enum { value, statement } },
     },
 };
 
@@ -304,6 +305,7 @@ const ReceiverMethod = enum {
     trim,
     count_lines,
     find,
+    len,
 
     fn builtin(method: ReceiverMethod) Builtin {
         return switch (method) {
@@ -312,6 +314,7 @@ const ReceiverMethod = enum {
             .trim => .str_trim,
             .count_lines => .str_count_lines,
             .find => .str_find,
+            .len => .list_len,
         };
     }
 
@@ -320,21 +323,26 @@ const ReceiverMethod = enum {
             .parent => "PathParent",
             .normalize => "PathNormalize",
             .trim, .count_lines, .find => @tagName(method),
+            .len => "Length",
         };
     }
 
-    fn accepts(method: ReceiverMethod, receiver: Type) bool {
+    fn accepts(method: ReceiverMethod, receiver: Type, table: types.View) bool {
         return switch (method) {
             .parent, .normalize => receiver == .path,
             .trim, .count_lines => receiver == .str or receiver == .bytes,
             .find => receiver == .str,
+            .len => switch (table.desc(receiver)) {
+                .list, .map => true,
+                else => false,
+            },
         };
     }
 
     fn preservesReceiver(method: ReceiverMethod) bool {
         return switch (method) {
             .parent, .normalize, .trim => true,
-            .count_lines, .find => false,
+            .count_lines, .find, .len => false,
         };
     }
 };
@@ -6131,7 +6139,7 @@ const Checker = struct {
         }
         if (m.args.len == 0 and !propagated) {
             if (std.meta.stringToEnum(ReceiverMethod, m.name)) |method| {
-                if (method.accepts(receiver)) {
+                if (method != .len and method.accepts(receiver, self.facts.table.view())) {
                     self.facts.builtins[e.id] = method.builtin();
                     return if (method.preservesReceiver()) receiver else .int;
                 }
@@ -7426,6 +7434,11 @@ const Checker = struct {
         }
         const ty = try self.checkExpr(iterable);
         if (self.isList(ty)) return self.itemOf(ty);
+        if (stmt) |loop| {
+            if (!loop.kind.@"for".pipeline and self.facts.table.desc(ty) == .variable) {
+                if (try self.inferProjection(ty, iterable.span, .loop_item)) |item| return item;
+            }
+        }
         if (collected != null and self.facts.table.desc(ty) == .result) {
             const inner = self.facts.table.desc(ty).result;
             if (self.facts.table.desc(inner) == .result) {
@@ -7549,12 +7562,18 @@ const Checker = struct {
         const function = self.ctx.func orelse return null;
         const owner = &self.facts.funcs[function];
         if (owner.signature != .active or self.ctx.in_recovery or self.ctx.in_defer or self.ctx.in_default or
-            self.ctx.statement_expr == e.id or call.args.len != 1 or call.named.len != 0 or call.args[0].kind == .spread or
+            call.args.len != 1 or call.named.len != 0 or call.args[0].kind == .spread or
             binding.ref != .local or binding.ref.local >= owner.params.len or self.facts.table.desc(binding.ty) != .variable)
             return null;
         if (owner.decl.kind != .pure and (owner.decl.kind != .proc or owner.declared == null)) return null;
+        const statement = self.ctx.statement_expr == e.id;
+        if (statement and owner.decl.kind != .pure) return null;
         const argument = try self.checkExpr(call.args[0]);
-        return self.inferProjection(binding.ty, e.span, .{ .callback = .{ .expression = e, .argument = argument } });
+        return self.inferProjection(binding.ty, e.span, .{ .callback = .{
+            .expression = e,
+            .argument = argument,
+            .use = if (statement) .statement else .value,
+        } });
     }
 
     /// `Schema(args, named...)`: positional arguments fill fields in
@@ -8197,7 +8216,7 @@ const Checker = struct {
         for (info.projection_requirements.items) |requirement| {
             if (requirement.types.receiver != receiver or std.meta.activeTag(requirement.selection) != std.meta.activeTag(selection)) continue;
             switch (selection) {
-                .present_payload, .list_index => return requirement.types.field_type,
+                .present_payload, .list_index, .loop_item => return requirement.types.field_type,
                 .callback => {},
                 .field => |field| {
                     const prior = requirement.selection.field;
@@ -8205,7 +8224,7 @@ const Checker = struct {
                 },
             }
         }
-        const field_type = try self.solver.fresh(span);
+        const field_type = if (selection == .callback and selection.callback.use == .statement) .unit else try self.solver.fresh(span);
         try info.projection_requirements.append(self.arena, .{
             .types = .{ .receiver = receiver, .field_type = field_type },
             .span = span,
@@ -8235,6 +8254,7 @@ const Checker = struct {
                         .field => "a field projection with an unbound receiver",
                         .present_payload => "a presence pattern with an unbound subject",
                         .list_index => "an index with an unbound receiver",
+                        .loop_item => "iteration over an inferred type",
                         .callback => unreachable,
                     });
                     return .poison;
@@ -8266,7 +8286,7 @@ const Checker = struct {
                     .{ .payload_argument = at }
                 else
                     .{ .application = call.span },
-                .list_index => .{ .application = call.span },
+                .list_index, .loop_item => .{ .application = call.span },
                 .callback => unreachable,
             };
             if (!try self.resolveProjection(requirement, receiver, field_type, site)) return .poison;
@@ -8349,6 +8369,11 @@ const Checker = struct {
             try self.unsupported(call.span, "a callback result left unbound by a concrete call");
             return false;
         }
+        if (requirement.selection.callback.use == .statement and resolved_result != .unit) {
+            const message = try self.diags.fmt("callable application requirement failed: expected `Unit`, found `{s}`", .{try self.typeName(resolved_result)});
+            try self.err("check.callable-mismatch", message, call.span, message);
+            return false;
+        }
         const result = try self.solver.substitute(requirement.types.field_type, variables, call.arguments);
         try self.unifyTypes(result, resolved_result, call.span);
         return true;
@@ -8358,6 +8383,14 @@ const Checker = struct {
         if (receiver == .poison or expected == .poison) return true;
         const at = switch (site) { .declaration, .application, .write_argument, .payload_argument => |span| span };
         if (requirement.selection == .present_payload) return self.resolvePresentPayload(receiver, expected, at, site);
+        if (requirement.selection == .loop_item) {
+            if (self.isList(receiver)) {
+                try self.unifyTypes(expected, self.itemOf(receiver), at);
+                return true;
+            }
+            try self.unsupported(at, "iteration over an inferred type");
+            return false;
+        }
         if (requirement.selection == .list_index) {
             if (self.isList(receiver)) {
                 try self.unifyTypes(expected, self.itemOf(receiver), at);
@@ -8616,7 +8649,7 @@ const Checker = struct {
     }
 
     fn checkReceiverMethod(self: *Checker, receiver: Type, method: ReceiverMethod, at: Span) error{OutOfMemory}!bool {
-        if (method.accepts(receiver) or receiver == .poison) return true;
+        if (method.accepts(receiver, self.facts.table.view()) or receiver == .poison) return true;
         const message = try self.diags.fmt("callable application requirement failed: {s} has no canonical result for {s}", .{ method.schemeName(), try self.typeName(receiver) });
         try self.err("check.callable-mismatch", message, at, message);
         return false;

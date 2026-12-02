@@ -416,10 +416,14 @@ for each outer call. Repeated uses of the same callback parameter within
 one call share a signature. A proc that calls an inferred callback
 declares its effect bound, and a proc passed as the callback declares
 its effects. Specialization checks argument types and effect bounds at
-the outer call.
+the outer call. In a pure function, a call to an inferred callback in
+statement position requires a Unit result. A for loop over an inferred
+list projects its element type for the loop body. The inferred `.len()`
+method accepts lists and maps.
 Guard-dependent local storage and inferred local `UInt?` bindings remain
 unsupported, along with compound writes through inferred fields,
-additional arithmetic and methods, and iteration on an unknown receiver.
+additional arithmetic and methods, and iteration over inferred non-list
+collections.
 Peer calls that infer a nullable parameter from a null argument, mutually
 recursive functions with deferred field or operator requirements, forward
 references to unchecked globals, indexing inferred maps, and storing

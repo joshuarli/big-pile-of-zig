@@ -3748,10 +3748,10 @@ test "an inferred rest parameter is named as unsupported" {
 }
 
 
-test "iteration over an inferred type is named as unsupported" {
+test "iteration over an inferred non-List type is named as unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "pure f(values) { for value in values { let _ = value }; 1 }\n", .run)) {
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "pure f(values) { for value in values { let _ = value }; 1 }\nlet result = f(\"text\")\n", .run)) {
         .program => return error.TestUnexpectedResult,
         .rejected => |r| {
             try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);

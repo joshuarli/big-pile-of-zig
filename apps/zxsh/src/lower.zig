@@ -2182,7 +2182,9 @@ const Lowerer = struct {
                     return dst;
                 }
                 const dst = try self.temp(.int);
-                try self.emit(.{ .op = if (self.facts.builtins[e.id] == .map_len) .map_len else .list_len, .a = dst, .b = receiver });
+                const map_length = method_builtin == .map_len or
+                    (method_builtin == .list_len and self.facts.table.desc(self.typeOf(m.receiver)) == .map);
+                try self.emit(.{ .op = if (map_length) .map_len else .list_len, .a = dst, .b = receiver });
                 if (self.facts.builtins[e.id] == .list_is_empty) {
                     const result = try self.temp(.bool);
                     const zero = try self.constInt(0);
