@@ -995,7 +995,7 @@ test "compound assignment through an inferred field receiver is refused" {
 test "an assignment retains its refusal when its root type was refused" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    const source = "let empty: Map[Set[Int]] = {}\nvar values = empty\nvalues[\"x\"] = 2\n";
+    const source = "let empty: Map[Set[Str]] = {}\nvar values = empty\nvalues[\"x\"] = 2\n";
     const result = try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run);
     switch (result) {
         .program => return error.TestUnexpectedResult,

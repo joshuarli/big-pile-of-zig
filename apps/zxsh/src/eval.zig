@@ -260,6 +260,7 @@ const Slot = union(enum) {
     module_handle: *ChildModule,
     function_ref,
     list: *ListObj,
+    set: *ListObj,
     map: *ListObj,
     record: *RecordObj,
 };
@@ -306,7 +307,7 @@ fn slotTypeName(slot: Slot) []const u8 {
     return switch (slot) {
         .none => "Null", .unit => "Unit", .int => "Int", .float => "Float", .duration => "Duration",
         .boolean => "Bool", .str => "Str", .bytes => "Bytes", .path => "Path",
-        .regex => "Regex", .database => "SqliteDb", .module_handle => "Module", .list => "List", .map => "Map", .record => "Record",
+        .regex => "Regex", .database => "SqliteDb", .module_handle => "Module", .list => "List", .set => "Set", .map => "Map", .record => "Record",
         .result_ok, .result_fail => "Result",
         .typed_error => "Error",
         .function_ref => "callable",
@@ -564,7 +565,7 @@ const Machine = struct {
             .str, .bytes, .path, .regex => |text| if (text.obj) |o| {
                 o.refs += 1;
             },
-            .list, .map => |l| l.refs += 1,
+            .list, .set, .map => |l| l.refs += 1,
             .record => |r| r.refs += 1,
             .database => |db| db.refs += 1,
             .module_handle => |child| child.refs += 1,
@@ -586,7 +587,7 @@ const Machine = struct {
                     self.heap.destroy(o);
                 }
             },
-            .list, .map => |l| {
+            .list, .set, .map => |l| {
                 l.refs -= 1;
                 if (l.refs == 0) {
                     for (l.items.items) |item| self.release(item);
@@ -2131,7 +2132,7 @@ const Machine = struct {
                             const shared = share(.{ .path = value });
                             break :blk .{ .str = shared.path };
                         },
-                        .none, .unit, .result_ok, .result_fail, .typed_error, .bytes, .regex, .database, .module_handle, .function_ref, .stream, .list, .map, .record => unreachable,
+                        .none, .unit, .result_ok, .result_fail, .typed_error, .bytes, .regex, .database, .module_handle, .function_ref, .stream, .list, .set, .map, .record => unreachable,
                     };
                     self.store(&s[inst.a], shown);
                 },
@@ -2141,7 +2142,7 @@ const Machine = struct {
                     .record => |record| for (record.names) |field| {
                         if (std.mem.eql(u8, field.name, s[inst.b].str.bytes)) break true;
                     } else false,
-                    .list => |l| for (l.items.items) |item| {
+                    .list, .set => |l| for (l.items.items) |item| {
                         if (valuesEqual(item, s[inst.b])) break true;
                     } else false,
                     .map => |map| blk: {
@@ -2557,9 +2558,22 @@ const Machine = struct {
                         self.store(&s[inst.a], .{ .result_ok = success });
                     }
                 },
+                .set_from_list => {
+                    const set = try self.newList(&.{s[inst.b].list.items.items}, 0);
+                    const items = set.items.items;
+                    std.mem.sort(Slot, items, false, sortKeyLess);
+                    var unique: usize = 0;
+                    for (items) |item| {
+                        if (unique != 0 and items[unique - 1].int == item.int) continue;
+                        items[unique] = item;
+                        unique += 1;
+                    }
+                    set.items.items.len = unique;
+                    self.store(&s[inst.a], .{ .set = set });
+                },
                 .list_sum => {
                     const list = switch (s[inst.b]) {
-                        .list => |items| items,
+                        .list, .set => |items| items,
                         .result_ok => |value| value.?.value.list,
                         .result_fail => return self.fail(.{ .stream_stage = inst.span }),
                         else => unreachable,
@@ -2657,6 +2671,7 @@ const Machine = struct {
                 .typed_result => v == .result_ok or v == .result_fail,
                 .error_family => v == .typed_error and v.typed_error.family == t,
                 .list => v == .list,
+                .set => v == .set,
                 .stream => v == .stream,
                 .map => v == .map,
                 .record => v == .record,
@@ -3343,6 +3358,7 @@ fn writeDebug(w: *std.Io.Writer, v: Slot) std.Io.Writer.Error!void {
         .typed_error, .database, .module_handle, .stream => unreachable,
         .result_ok, .result_fail => try w.writeAll("Result"),
         .regex => try w.writeAll("Regex"),
+        .set => try w.writeAll("Set"),
         .none => try w.writeAll("null"),
         .unit => try w.writeAll("()"),
         .function_ref => try w.writeAll("callable"),
@@ -3495,9 +3511,14 @@ fn valuesEqual(a: Slot, b: Slot) bool {
         .stream => |stream| stream == b.stream,
         .path => |v| std.mem.eql(u8, v.bytes, b.path.bytes),
         .regex => |v| std.mem.eql(u8, v.bytes, b.regex.bytes),
-        .list => |l| l.items.items.len == b.list.items.items.len and for (l.items.items, b.list.items.items) |x, y| {
-            if (!valuesEqual(x, y)) break false;
-        } else true,
+        .list, .set => |l| blk: {
+            const other = if (b == .list) b.list else b.set;
+            if (l.items.items.len != other.items.items.len) break :blk false;
+            for (l.items.items, other.items.items) |x, y| {
+                if (!valuesEqual(x, y)) break :blk false;
+            }
+            break :blk true;
+        },
         .map => |m| blk: {
             const left = m.items.items;
             const right = b.map.items.items;

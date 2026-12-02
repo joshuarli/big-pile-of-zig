@@ -158,6 +158,7 @@ pub const Builtin = enum {
     str_lower,
     any_require,
     bytes_from_text,
+    set_from,
     map_get,
     map_len,
     record_get,
@@ -3080,6 +3081,11 @@ const Checker = struct {
             if (value == .unit) return self.unsupportedType(t, "this map type");
             return self.facts.table.map(self.arena, key, value);
         }
+        if (std.mem.eql(u8, t.name, "Set") and t.args.len == 1) {
+            const item = try self.resolveType(t.args[0]);
+            if (item == .poison) return .poison;
+            if (item == .int) return self.facts.table.intSet(self.arena);
+        }
         if (std.mem.eql(u8, t.name, "List") and t.args.len == 1) {
             const item = try self.resolveType(t.args[0]);
             if (item == .poison) return .poison;
@@ -3771,7 +3777,7 @@ const Checker = struct {
                 // empty one has a type.
                 const constructor = resultConstructor(l.value) and l.ty != null and
                     std.mem.eql(u8, l.ty.?.name, "Result") and l.ty.?.args.len == 2;
-                var early: ?Type = if (l.ty != null and (constructor or l.value.kind == .list or l.value.kind == .map or l.value.kind == .variant or l.value.kind == .record or unparen(l.value).kind == .collect or unparen(l.value).kind == .recovery)) try self.resolveType(l.ty.?) else null;
+                var early: ?Type = if (l.ty != null and (constructor or setConstructor(l.value) or l.value.kind == .list or l.value.kind == .map or l.value.kind == .variant or l.value.kind == .record or unparen(l.value).kind == .collect or unparen(l.value).kind == .recovery)) try self.resolveType(l.ty.?) else null;
                 if (l.ty == null and !l.mutable and l.name != null and l.value.kind == .list and l.value.kind.list.len == 0) {
                     if (self.ctx.func) |function| {
                         const info = &self.facts.funcs[function];
@@ -5621,7 +5627,7 @@ const Checker = struct {
         }
         const source = try self.checkExpr(sum.source);
         if (source == .poison) return .poison;
-        const list_item = self.facts.table.view().sumListItem(source);
+        const list_item = self.facts.table.view().sumItem(source);
         const requirement: SumRequirement = .{
             .value = list_item orelse source,
             .shape = if (list_item != null) .item else .collection,
@@ -5644,7 +5650,7 @@ const Checker = struct {
         };
         const collection = sum.shape == .collection;
         const item = if (collection)
-            self.facts.table.view().sumListItem(sum.value) orelse {
+            self.facts.table.view().sumItem(sum.value) orelse {
                 try self.unsupported(at, "the `|>` operator");
                 return false;
             }
@@ -7055,6 +7061,23 @@ const Checker = struct {
             self.facts.builtins[e.id] = .fs_cwd;
             return self.facts.table.result(self.arena, .path);
         }
+        if (setConstructor(e) and !propagated) {
+            const expected = self.facts.table.desc(self.list_expected orelse .poison);
+            self.list_expected = null;
+            const argument = unparen(m.args[0]);
+            if (expected == .set and argument.kind == .list and argument.kind.list.len == 0) {
+                self.list_expected = try self.listOf(expected.set);
+            }
+            const input = try self.checkExpr(m.args[0]);
+            if (input == .poison) return .poison;
+            const descriptor = self.facts.table.desc(input);
+            if (descriptor != .list or descriptor.list != .int) {
+                try self.unsupported(e.span, "set.from with this input type");
+                return .poison;
+            }
+            self.facts.builtins[e.id] = .set_from;
+            return self.facts.table.intSet(self.arena);
+        }
         if (std.mem.eql(u8, module, "bytes") and std.mem.eql(u8, m.name, "from_text") and m.args.len == 1 and m.named.len == 0 and !propagated) {
             try self.checkArgAs(m.args[0], .str);
             self.facts.builtins[e.id] = .bytes_from_text;
@@ -7774,12 +7797,14 @@ const Checker = struct {
                     try self.mismatch(lhs_span, .str, lhs);
                     return .bool;
                 }
-                if (view.isList(rhs)) {
-                    if (!view.assignable(lhs, view.item(rhs))) try self.mismatch(lhs_span, view.item(rhs), lhs);
+                const collection = view.desc(rhs);
+                if (collection == .list or collection == .set) {
+                    const item = if (collection == .list) collection.list else collection.set;
+                    if (!view.assignable(lhs, item)) try self.mismatch(lhs_span, item, lhs);
                     return .bool;
                 }
-                if (view.desc(rhs) == .map) {
-                    const key = view.desc(rhs).map.key;
+                if (collection == .map) {
+                    const key = collection.map.key;
                     if (key != .uint or lhs != .int) try self.mismatch(lhs_span, key, lhs);
                     return .bool;
                 }
@@ -10136,13 +10161,19 @@ fn isStandardModule(name: []const u8) bool {
     return false;
 }
 
-/// Names XSH defines that zxsh cannot represent yet; these are unsupported,
-/// not unknown.
 fn isNullList(expression: *const ast.Expr) bool {
     const value = unparen(expression);
     if (value.kind != .list or value.kind.list.len == 0) return false;
     for (value.kind.list) |item| if (unparen(item).kind != .null) return false;
     return true;
+}
+
+fn setConstructor(expression: *const ast.Expr) bool {
+    const e = unparen(expression);
+    if (e.kind != .method) return false;
+    const method = e.kind.method;
+    return method.receiver.kind == .name and std.mem.eql(u8, method.receiver.kind.name, "set") and
+        std.mem.eql(u8, method.name, "from") and method.args.len == 1 and method.named.len == 0;
 }
 
 fn resultConstructor(e: *const ast.Expr) bool {
@@ -10160,6 +10191,7 @@ fn isBroadResult(t: *const ast.TypeExpr) bool {
     return failure.module == null and !failure.optional and failure.args.len == 0 and std.mem.eql(u8, failure.name, "Error");
 }
 
+/// Names XSH defines that zxsh still refuses as unsupported.
 fn isXshTypeName(name: []const u8) bool {
     const names = [_][]const u8{
         "Any",    "Bytes",   "Command",       "Digest", "Duration", "Err",    "Error",  "Float",

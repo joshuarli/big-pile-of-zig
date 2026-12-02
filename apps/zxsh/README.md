@@ -468,12 +468,16 @@ A positional zero-argument record producer with an empty effect clause
 can also supply an inferred proc parameter used only once as a
 table input. The proc receives the cursor and pulls it after
 evaluating table options.
-The `sum` stage accepts a list of Int values or a direct zero-argument
-Int stream. It yields zero for empty input and checks each addition for
+The `sum` stage accepts a list of Int values, a `Set[Int]`, or a direct
+zero-argument Int stream. It yields zero for empty input and checks each addition for
 overflow. An overflow closes a stream before the next pull. Inferred
 callables check the input shape at each application. A
 `Result[List[Int], Str]` source supplies the list inside `Ok` or produces
 a stream-stage failure for `Err`.
+`set.from` constructs `Set[Int]` from `List[Int]`, removing duplicates.
+An explicit `Set[Int]` binding supplies the item type for an empty literal.
+Sets support membership and equality. `sum` visits their items in ascending
+order.
 Parenthesize an aggregate result used as a binary operand before propagation.
 The `min` and `max` stages return a Result with the selected
 item or an empty-stream failure. They compare statically sortable

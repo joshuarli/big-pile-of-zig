@@ -75,6 +75,7 @@ pub const Desc = union(enum) {
     /// `Union[...]` of two or more distinct scalar members, in written
     /// order. Unions with the same members are assignable to each other.
     @"union": []const Type,
+    set: Type,
 };
 
 pub const RuntimeDesc = union(enum) {
@@ -91,6 +92,7 @@ pub const RuntimeDesc = union(enum) {
     record: []const Field,
     @"union": []const Type,
     function_ref: u32,
+    set: Type,
 };
 
 /// The descriptor of each predefined type, by index.
@@ -134,7 +136,7 @@ pub const Table = struct {
     fn intern(self: *Table, arena: std.mem.Allocator, d: Desc) error{OutOfMemory}!Type {
         var depth: usize = 0;
         switch (d) {
-            .list, .stream, .result, .optional => |t| {
+            .list, .set, .stream, .result, .optional => |t| {
                 if (t == .poison) return .poison;
                 depth = self.depthOf(t) + 1;
             },
@@ -175,7 +177,7 @@ pub const Table = struct {
         }
         const open = switch (d) {
             .variable => true,
-            .list, .stream, .result, .optional => |t| self.isOpen(t),
+            .list, .set, .stream, .result, .optional => |t| self.isOpen(t),
             .map => |m| self.isOpen(m.key) or self.isOpen(m.value),
             .typed_result => |r| self.isOpen(r.item) or self.isOpen(r.failure),
             .record => |fields| for (fields) |f| {
@@ -244,6 +246,10 @@ pub const Table = struct {
 
     pub fn list(self: *Table, arena: std.mem.Allocator, of: Type) error{OutOfMemory}!Type {
         return self.intern(arena, .{ .list = of });
+    }
+
+    pub fn intSet(self: *Table, arena: std.mem.Allocator) error{OutOfMemory}!Type {
+        return self.intern(arena, .{ .set = .int });
     }
 
     pub fn stream(self: *Table, arena: std.mem.Allocator, of: Type) error{OutOfMemory}!Type {
@@ -321,6 +327,7 @@ fn ViewFor(comptime Descriptor: type) type {
             .module_handle => |contract| .{ .module_handle = contract },
             .function_ref => |declaration| .{ .function_ref = declaration },
             .list => |t| .{ .list = t },
+            .set => |t| .{ .set = t },
             .stream => |t| .{ .stream = t },
             .result => |t| .{ .result = t },
             .typed_result => |r| .{ .typed_result = r },
@@ -380,6 +387,7 @@ fn ViewFor(comptime Descriptor: type) type {
                     }
                 },
                 .list => |t| if (!earlier(t, i) or t == .unit or self.isOpaqueReference(t)) return "a list of an invalid item type",
+                .set => |t| if (t != .int or !earlier(t, i)) return "a set of an invalid item type",
                 .stream => |t| if (!earlier(t, i) or t == .unit or self.isOpaqueReference(t)) return "a stream of an invalid item type",
                 .map => |m| if (!earlier(m.key, i) or !earlier(m.value, i) or m.key == .unit or m.value == .unit or self.isOpaqueReference(m.key) or self.isOpaqueReference(m.value)) return "a map of invalid types",
                 .optional => |t| {
@@ -442,9 +450,10 @@ fn ViewFor(comptime Descriptor: type) type {
         };
     }
 
-    pub fn sumListItem(self: Self, input: Type) ?Type {
+    pub fn sumItem(self: Self, input: Type) ?Type {
         const descriptor = self.desc(input);
         if (descriptor == .list) return descriptor.list;
+        if (descriptor == .set) return descriptor.set;
         if (descriptor != .typed_result or descriptor.typed_result.failure != .str) return null;
         const success = self.desc(descriptor.typed_result.item);
         return if (success == .list) success.list else null;
@@ -526,7 +535,7 @@ fn ViewFor(comptime Descriptor: type) type {
     pub fn descriptorContainsTypedError(self: Self, descriptor: Descriptor) bool {
         return switch (asDesc(descriptor)) {
             .error_family, .typed_result => true,
-            .list, .stream, .result, .optional => |child| self.containsTypedError(child),
+            .list, .set, .stream, .result, .optional => |child| self.containsTypedError(child),
             .map => |m| self.containsTypedError(m.key) or self.containsTypedError(m.value),
             .record => |fields| for (fields) |entry| {
                 if (self.containsTypedError(entry.ty)) break true;
@@ -610,7 +619,8 @@ fn ViewFor(comptime Descriptor: type) type {
                         try w.writeAll(name_text);
                         continue;
                     }
-                    switch (asDesc(self.desc(ty))) {
+                    const descriptor = asDesc(self.desc(ty));
+                    switch (descriptor) {
                         .scalar => unreachable,
                         .variable => try w.writeAll("<type needs an annotation>"),
                         .module_handle => try w.writeAll("Module"),
@@ -635,8 +645,8 @@ fn ViewFor(comptime Descriptor: type) type {
                             pending.append(allocator, .{ .text = ", Error]" }) catch return error.WriteFailed;
                             pending.append(allocator, .{ .ty = inner }) catch return error.WriteFailed;
                         },
-                        .list => |inner| {
-                            try w.writeAll("List[");
+                        .list, .set => |inner| {
+                            try w.writeAll(if (descriptor == .list) "List[" else "Set[");
                             pending.append(allocator, .{ .byte = ']' }) catch return error.WriteFailed;
                             pending.append(allocator, .{ .ty = inner }) catch return error.WriteFailed;
                         },
@@ -704,6 +714,7 @@ fn equalDesc(a: Desc, b: Desc) bool {
         .module_handle => |contract| contract == b.module_handle,
         .function_ref => |declaration| declaration == b.function_ref,
         .list => |t| t == b.list,
+        .set => |t| t == b.set,
         .stream => |t| t == b.stream,
         .map => |m| m.key == b.map.key and m.value == b.map.value,
         .result => |t| t == b.result,
