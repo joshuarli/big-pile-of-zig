@@ -402,8 +402,10 @@ recursive numeric return can constrain that element through addition.
 An immutable alias of a named pure function or proc preserves its argument
 labels, rest parameters and captures. It can name a declaration in the
 same module or select an export by field from a static import without a
-module contract. Inferred callees specialize independently at each call
-through the alias.
+module contract. Indexing and `.get(key)?` also select exports with a
+string literal or a `const` string. The `?`
+form checks the enclosing return and effect rules. Inferred callees
+specialize independently at each call through the alias.
 Guard-dependent local storage and inferred local `UInt?` bindings remain
 unsupported, along with compound writes through inferred fields,
 additional arithmetic and methods, and iteration on an unknown receiver.

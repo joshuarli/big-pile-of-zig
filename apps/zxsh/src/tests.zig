@@ -1190,7 +1190,7 @@ test "a module's function used as a value is refused, not reported as an unknown
     }
 }
 
-test "indexing an unsupported module does not infer the index type" {
+test "indexing a module with a runtime key is named as unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -1201,7 +1201,7 @@ test "indexing an unsupported module does not infer the index type" {
     var env: std.process.Environ.Map = .init(arena);
     try env.put("XSH_MODULE_PATH", root);
     const path = try std.fs.path.join(arena, &.{ root, "main.xsh" });
-    switch (try zxsh.prepareScript(arena, testing.io, &env, path, "use implementation\nlet value = implementation[\"render\"]\n", .run)) {
+    switch (try zxsh.prepareScript(arena, testing.io, &env, path, "use implementation\nlet key = \"render\"\nlet value = implementation[key]\n", .run)) {
         .program => return error.TestUnexpectedResult,
         .rejected => |r| {
             try testing.expectEqual(@as(usize, 1), r.diagnostics.len);

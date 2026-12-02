@@ -2312,9 +2312,11 @@ const Checker = struct {
         const binding = stmt.kind.let;
         if (binding.mutable or binding.exported or binding.ty != null or binding.fields != null) return false;
         const name = binding.name orelse return false;
-        const target = self.callableAliasTarget(unparen(binding.value)) orelse return false;
+        const value = unparen(binding.value);
+        const target = self.callableAliasTarget(value) orelse return false;
         const decl = self.facts.funcs[target].decl;
         if ((decl.kind != .pure and decl.kind != .proc) or decl.cli) return false;
+        if (value.kind == .@"try") try self.requirePropagation(value.span);
         try self.checkBindingName(name, stmt.span);
         const ref: Ref = .{ .callable = target };
         try self.scopes.items[self.scopes.items.len - 1].append(self.arena, .{ .name = name, .ref = ref, .ty = .poison, .mutable = false });
@@ -2329,14 +2331,46 @@ const Checker = struct {
                 return self.moduleFuncs().get(name);
             },
             .field => |field| {
-                const receiver = unparen(field.target);
-                if (field.access == .guarded or receiver.kind != .name) return null;
-                const module = self.lookup(receiver.kind.name) orelse return null;
-                if (module.ref != .module or module.contract != null) return null;
-                return self.exportedFunc(module.ref.module, field.name);
+                if (field.access == .guarded) return null;
+                return self.moduleAliasTarget(field.target, field.name);
+            },
+            .index => |index| {
+                if (index.access == .guarded) return null;
+                const name = self.callableAliasKey(index.index) orelse return null;
+                return self.moduleAliasTarget(index.target, name);
+            },
+            .@"try" => |expression| {
+                if (self.ctx.in_recovery) return null;
+                const inner = unparen(expression);
+                if (inner.kind != .method) return null;
+                const method = inner.kind.method;
+                if (!std.mem.eql(u8, method.name, "get") or method.args.len != 1 or method.named.len != 0) return null;
+                const name = self.callableAliasKey(method.args[0]) orelse return null;
+                return self.moduleAliasTarget(method.receiver, name);
             },
             else => return null,
         }
+    }
+
+    fn moduleAliasTarget(self: *Checker, expression: *const ast.Expr, name: []const u8) ?u32 {
+        const receiver = unparen(expression);
+        if (receiver.kind != .name) return null;
+        const module = self.bindingInScope(receiver.kind.name) orelse return null;
+        if (module.ref != .module or module.contract != null) return null;
+        return self.exportedFunc(module.ref.module, name);
+    }
+
+    fn callableAliasKey(self: *const Checker, expression: *const ast.Expr) ?[]const u8 {
+        return switch (unparen(expression).kind) {
+            .string => |name| name,
+            .name => |name| blk: {
+                const binding = self.bindingInScope(name) orelse break :blk null;
+                if (binding.ref != .constant or self.constants.items[binding.ref.constant].state != .ready) break :blk null;
+                const value = self.facts.constants.items[binding.ref.constant];
+                break :blk if (value == .str) value.str else null;
+            },
+            else => null,
+        };
     }
 
     fn capture(self: *Checker, ref: Ref) error{OutOfMemory}!void {
