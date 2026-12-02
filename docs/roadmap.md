@@ -23,8 +23,11 @@ The zxsh campaign is working Z2 against XSH `3b22d0a44`.
   `default-parameters.xsh` tests pass. BPOZ-147 checks
   static module contracts, including explicit public Result signatures.
   Dynamic loads check scalar pure exports and evaluate omitted defaults in
-  the loaded module. The extracted private-capture and static stage-contract
-  tests pass. Their full test files still have unsupported constructs.
+  the loaded module. The private capture and static stage contract pass in
+  their original test files. The private inference file also exercises a
+  single-hole text pattern with an alias. Its remaining cases need
+  parameterized recovery, empty-list inference, stored Results and more
+  match patterns. The other stage runner case needs process helpers.
   [XSH issue 30](https://github.com/laputa-systems/xsh/issues/30) records
   the pinned verifier failure for an empty list inferred from a sibling.
 

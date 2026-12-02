@@ -1,5 +1,6 @@
 # Native test ids that match their recorded macOS outcome. Written by
 # `scripts/zxsh-parity.py --native ZXSHT --update-baseline`; never edit by hand.
+dev/tests/test-stage-runner.xsh::test_static_runner_satisfies_the_stage_contract
 tests/xsh/assert.xsh::test_assert_bounded_operands_do_not_hide_context
 tests/xsh/assert.xsh::test_assert_checks_unreached_message_effects_and_error_types
 tests/xsh/assert.xsh::test_assert_keyword_labels_and_external_argv_remain_literal
@@ -83,6 +84,10 @@ tests/xsh/ground-producer-contracts.xsh::test_populated_map_argument_reaches_a_d
 tests/xsh/guarded-control.xsh::test_guarded_return_narrows_selected_branch_and_falls_through
 tests/xsh/guarded-control.xsh::test_guarded_value_control_narrows_only_the_selected_payload
 tests/xsh/guarded-opaque-records.xsh::guarded_opaque_records_preserve_typed_fields
+tests/xsh/int-arithmetic-routes.xsh::test_int_constants_fold_truncating_division
+tests/xsh/int-arithmetic-routes.xsh::test_int_routes_report_each_failure_at_its_operator
+tests/xsh/int-arithmetic-routes.xsh::test_int_routes_truncate_toward_zero
+tests/xsh/int-arithmetic-routes.xsh::test_top_level_compound_assignment_truncates_toward_zero
 tests/xsh/local-inference.xsh::authored_immutable_collection_contract_is_shared_by_aliases
 tests/xsh/local-inference.xsh::top_level_blocks_retain_annotated_local_types
 tests/xsh/local-inference.xsh::unannotated_empty_record_does_not_become_map_from_later_use
@@ -144,6 +149,14 @@ tests/xsh/parametric-records.xsh::test_parametric_records_preserve_nominal_enum_
 tests/xsh/parametric-records.xsh::test_parametric_records_reject_invalid_parameters_and_expanding_types
 tests/xsh/parametric-records.xsh::test_parametric_records_reject_wrong_specializations_and_nonuniversal_defaults
 tests/xsh/parametric-records.xsh::test_parametric_records_use_declaring_private_dependencies
+tests/xsh/private-pure-inference.xsh::test_exported_pure_inference_publishes_rank_one_scheme
+tests/xsh/private-pure-inference.xsh::test_private_pure_inference_declaration_order
+tests/xsh/private-pure-inference.xsh::test_private_pure_inference_destructured_capture
+tests/xsh/private-pure-inference.xsh::test_private_pure_inference_imported_module_tag_variants
+tests/xsh/private-pure-inference.xsh::test_private_pure_inference_module_private_capture
+tests/xsh/private-pure-inference.xsh::test_private_pure_inference_preserves_prefix_capture_visibility
+tests/xsh/private-pure-inference.xsh::test_private_pure_inference_text_hole_capture_under_alias
+tests/xsh/private-pure-inference.xsh::test_private_pure_inference_values
 tests/xsh/proof-provenance.xsh::test_imported_error_family_capture_retains_its_declaration_identity
 tests/xsh/proof-provenance.xsh::test_record_projection_alias_dag_is_bounded_without_expansion
 tests/xsh/proof-provenance.xsh::test_record_projection_aliases_combine_presence_and_nullable_field_proofs
@@ -204,6 +217,7 @@ tests/xsh/statement-route-oracles.xsh::test_stmt_let_bool
 tests/xsh/statement-route-oracles.xsh::test_stmt_let_int
 tests/xsh/statement-route-oracles.xsh::test_stmt_let_record
 tests/xsh/statement-route-oracles.xsh::test_stmt_match
+tests/xsh/statement-route-oracles.xsh::test_stmt_pattern_if
 tests/xsh/statement-route-oracles.xsh::test_stmt_print
 tests/xsh/statement-route-oracles.xsh::test_stmt_return
 tests/xsh/statement-route-oracles.xsh::test_stmt_run
