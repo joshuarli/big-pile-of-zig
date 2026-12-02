@@ -625,7 +625,7 @@ pub const Facts = struct {
     builtins: []Builtin,
     /// Selected variant index for each typed error constructor expression.
     error_variants: []u32,
-    generic_ok: std.AutoHashMapUnmanaged(u32, void) = .empty,
+    generic_result_constructors: std.AutoHashMapUnmanaged(u32, Builtin) = .empty,
     guarded_displays: std.AutoHashMapUnmanaged(u32, void) = .empty,
     inferred_methods: std.AutoHashMapUnmanaged(u32, Builtin) = .empty,
     null_guard_tests: std.AutoHashMapUnmanaged(u32, NullGuardTest) = .empty,
@@ -1227,7 +1227,20 @@ const Checker = struct {
             }
             if (try self.refuseDepth(call.span)) return null;
             out.* = (try self.solver.concrete(argument, variables, arguments)) orelse {
-                try self.unsupported(call.span, "an inferred type left unbound by a concrete call");
+                const unresolved = try self.solver.substitute(argument, variables, arguments);
+                const copied_result = if (self.facts.table.desc(unresolved) == .typed_result) found: {
+                    for (info.callProjections()) |requirement| {
+                        if (requirement.selection == .copied_storage and
+                            self.solver.resolve(requirement.types.receiver) == self.solver.resolve(variable)) break :found true;
+                    }
+                    break :found false;
+                } else false;
+                if (copied_result) {
+                    const message = "generic call instantiation failed: sealed arithmetic operation remains unresolved";
+                    try self.err("check.local-inference", message, call.span, message);
+                } else {
+                    try self.unsupported(call.span, "an inferred type left unbound by a concrete call");
+                }
                 return null;
             };
         }
@@ -1319,7 +1332,14 @@ const Checker = struct {
         }
         const entry_calls = try self.genericCallsOwnedBy(null);
         for (entry_calls) |entry| {
-            if (try self.callInstance(entry.call, &.{}, &.{})) |target| try self.facts.entry_instances.put(self.arena, entry.id, target);
+            if (try self.callInstance(entry.call, &.{}, &.{})) |target| {
+                try self.facts.entry_instances.put(self.arena, entry.id, target);
+                if (self.facts.table.isOpen(self.facts.types[entry.id])) self.facts.types[entry.id] = self.facts.instances.items[target].ret;
+            }
+        }
+        var constructors = self.facts.generic_result_constructors.keyIterator();
+        while (constructors.next()) |expression| {
+            self.facts.types[expression.*] = try self.solver.substitute(self.facts.types[expression.*], &.{}, &.{});
         }
         var index: usize = 0;
         while (index < self.facts.instances.items.len) : (index += 1) {
@@ -5415,7 +5435,9 @@ const Checker = struct {
         switch (value.kind) {
             .name => {
                 const payload = view.present(replacement);
+                const descriptor = view.desc(payload);
                 if (view.desc(replacement) != .variable and !view.isRecord(payload) and !copiedCollection(view, payload) and
+                    descriptor != .result and descriptor != .typed_result and
                     replacement != .null and replacement != .int and replacement != .uint) return false;
                 const supplied = self.facts.refs[value.id];
                 if (supplied != .local or supplied.local >= info.params.len) return false;
@@ -9152,7 +9174,7 @@ const Checker = struct {
                 {
                     if (try self.inferProjection(lhs, e.span, .{ .fallback_constructor = desc.result })) |result| {
                         self.facts.builtins[constructor.id] = .none;
-                        try self.facts.generic_ok.put(self.arena, constructor.id, {});
+                        try self.facts.generic_result_constructors.put(self.arena, constructor.id, .result_ok);
                         self.facts.types[constructor.id] = result;
                         self.facts.types[b.rhs.id] = result;
                         return result;
@@ -9704,7 +9726,12 @@ const Checker = struct {
                 try self.err("check.type-mismatch", "type mismatch", e.span, label);
                 return .poison;
             }
-            self.facts.builtins[e.id] = if (failure) .result_error else .result_ok;
+            const constructor: Builtin = if (failure) .result_error else .result_ok;
+            if (self.facts.table.isOpen(wanted)) {
+                try self.facts.generic_result_constructors.put(self.arena, e.id, constructor);
+            } else {
+                self.facts.builtins[e.id] = constructor;
+            }
             return wanted;
         }
         if (std.mem.eql(u8, call.callee, "Err") and call.named.len == 0 and call.args.len == 1 and self.facts.table.desc(self.ctx.ret) == .typed_result) {
@@ -9736,7 +9763,7 @@ const Checker = struct {
             const item: Type = if (call.args.len == 0) .unit else try self.checkExpr(call.args[0]);
             const result = try self.facts.table.result(self.arena, item);
             if (self.facts.table.isOpen(result)) {
-                try self.facts.generic_ok.put(self.arena, e.id, {});
+                try self.facts.generic_result_constructors.put(self.arena, e.id, .result_ok);
             } else {
                 self.facts.builtins[e.id] = .result_ok;
             }
@@ -10332,6 +10359,38 @@ const Checker = struct {
         return false;
     }
 
+    fn copiedResultArgument(info: FuncInfo, args: []const *ast.Expr, named: []const ast.NamedArg, position: usize) ?*const ast.Expr {
+        if (named.len == 0) return if (position < args.len) args[position] else null;
+        if (args.len != 0) return null;
+        for (named) |argument| {
+            if (std.mem.eql(u8, argument.name, info.decl.params[position].name)) return argument.value;
+        }
+        return null;
+    }
+
+    fn primeCopiedResultArguments(self: *Checker, info: FuncInfo, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!void {
+        const scheme = info.scheme orelse return;
+        if (args.len + named.len != info.params.len) return;
+        for (info.callProjections()) |requirement| {
+            if (requirement.selection != .copied_storage) continue;
+            const copied = requirement.selection.copied_storage;
+            if (copied.when_present != null or copied.writes.items.len != 1) continue;
+            const source = self.copiedParameterPosition(scheme.params, requirement.types.receiver) orelse continue;
+            const replacement = self.copiedParameterPosition(scheme.params, copied.writes.items[0]) orelse continue;
+            const left = copiedResultArgument(info, args, named, source) orelse continue;
+            const right = copiedResultArgument(info, args, named, replacement) orelse continue;
+            if (!freshTextErr(left) and !freshTextErr(right)) continue;
+            if (self.facts.table.desc(self.solver.resolve(info.params[source])) != .variable or
+                self.facts.table.desc(self.solver.resolve(info.params[replacement])) != .variable) continue;
+            const item = try self.solver.fresh(if (freshTextErr(left)) left.span else right.span);
+            const result = try self.facts.table.typedResult(self.arena, item, .str);
+            try self.unifyTypes(info.params[source], result, left.span);
+            try self.unifyTypes(info.params[replacement], result, right.span);
+            info.params[source] = result;
+            info.params[replacement] = result;
+        }
+    }
+
     fn instantiateCallable(self: *Checker, e: *const ast.Expr, index: u32, info: FuncInfo, result: Type) error{OutOfMemory}!struct { params: []Type, ret: Type } {
         const scheme = info.scheme orelse return .{ .params = info.params, .ret = result };
         self.producer_contracts_required = true;
@@ -10560,6 +10619,7 @@ const Checker = struct {
             if (param.default != null) break true;
         } else false;
         var poisoned = false;
+        try self.primeCopiedResultArguments(info, args, named);
         if (named.len != 0 or (has_defaults and call.args.len < info.params.len)) {
             const result = try self.checkNamedCall(e, info, signature, call.args, named);
             if (result == .poison) return result;
@@ -10877,10 +10937,23 @@ const Checker = struct {
                     open_replacement = open_replacement or self.facts.table.isOpen(ty.*);
                 }
                 copied.writes = std.ArrayList(Type).fromOwnedSlice(resolved);
+                const view = self.facts.table.view();
+                if (copied.when_present == null and resolved.len == 1 and
+                    (self.facts.table.isOpen(receiver) or self.facts.table.isOpen(resolved[0])))
+                {
+                    const source_result = view.desc(receiver);
+                    const replacement_result = view.desc(resolved[0]);
+                    if (source_result == .typed_result and replacement_result == .typed_result and
+                        source_result.typed_result.failure == replacement_result.typed_result.failure)
+                    {
+                        try self.unifyTypes(receiver, resolved[0], call.span);
+                        try self.unifyTypes(field_type, receiver, call.span);
+                        continue;
+                    }
+                }
                 if (receiver == .null or self.facts.table.isOpen(receiver)) for (info.callOperators()) |operator| {
                     if (operator != .store or operator.store.kind != .nullable_parameter or operator.store.when_present != null or
                         self.solver.resolve(operator.store.value) != self.solver.resolve(requirement.types.receiver)) continue;
-                    const view = self.facts.table.view();
                     const bound = view.present(operator.store.destination);
                     if (bound == .uint) copied.null_requires_uint = true;
                     if (!view.isRecord(bound) and !copiedCollection(view, bound)) continue;
@@ -11223,6 +11296,14 @@ const Checker = struct {
             } else .null;
             if (write_payload == .null) {
                 if (!view.assignable(.null, receiver)) return self.rejectCopiedStorage(receiver, .null, at);
+                try self.unifyTypes(expected, receiver, at);
+                return true;
+            }
+            const source = view.desc(view.present(receiver));
+            if (source == .result or source == .typed_result) {
+                for (replacements) |replacement| {
+                    if (!view.assignable(replacement, receiver)) return self.rejectCopiedStorage(receiver, replacement, at);
+                }
                 try self.unifyTypes(expected, receiver, at);
                 return true;
             }
@@ -12474,6 +12555,14 @@ fn setConstructor(expression: *const ast.Expr) bool {
     const method = e.kind.method;
     return method.receiver.kind == .name and std.mem.eql(u8, method.receiver.kind.name, "set") and
         std.mem.eql(u8, method.name, "from") and method.args.len == 1 and method.named.len == 0;
+}
+
+fn freshTextErr(expression: *const ast.Expr) bool {
+    const value = unparen(expression);
+    if (value.kind != .call) return false;
+    const call = value.kind.call;
+    return call.named.len == 0 and call.args.len == 1 and std.mem.eql(u8, call.callee, "Err") and
+        (unparen(call.args[0]).kind == .string or unparen(call.args[0]).kind == .fstring);
 }
 
 fn resultConstructor(e: *const ast.Expr) bool {

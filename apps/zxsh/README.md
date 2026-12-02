@@ -436,7 +436,9 @@ the call. Copied lists, maps, and sets keep their element types. Shared
 positional parameters can take their type from a nonempty list or a present
 value when another argument is an empty list or exact `Null`. A cycle of
 copied parameters shares a storage type based on the supplied arguments and
-the values written into the cycle.
+the values written into the cycle. Copied `Result` values preserve their
+success and failure types. A fresh `Err` carrying text can take its success
+type from another argument to the copied store.
 A value-producing null guard or named presence pattern can copy and
 replace a local in its matched arm. An exact `Null` guard subject skips that
 arm at specialization. An immutable binding can retain exact `Null`.

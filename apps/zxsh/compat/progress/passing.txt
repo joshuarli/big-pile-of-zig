@@ -209,6 +209,7 @@ tests/xsh/full-inference-relational-constraints.xsh::test_full_inference_nullabl
 tests/xsh/full-inference-relational-constraints.xsh::test_full_inference_nullable_target_keeps_unsigned_validation
 tests/xsh/full-inference-relational-constraints.xsh::test_full_inference_nullable_target_preserves_source_presence
 tests/xsh/full-inference-relational-constraints.xsh::test_full_inference_optional_guard_preserves_original_immutable_reads
+tests/xsh/full-inference-result-storage.xsh::test_fresh_result_storage_uses_the_replacement_success_domain
 tests/xsh/full-inference-row-flow.xsh::test_full_inference_mutable_row_keeps_disjoint_refinement_after_write
 tests/xsh/full-inference-row-flow.xsh::test_full_inference_optional_join_instantiates_int_and_str_independently
 tests/xsh/full-inference-row-flow.xsh::test_full_inference_overlapping_row_write_invalidates_null_refinement
