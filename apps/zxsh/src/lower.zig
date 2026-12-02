@@ -167,6 +167,7 @@ fn statementReturns(stmt: *const ast.Stmt) bool {
             .block => |block| blockReturns(block),
             .@"if" => |nested| statementReturns(nested),
         } else false,
+        .if_let => |branch| if (branch.otherwise) |otherwise| blockReturns(branch.then) and blockReturns(otherwise) else false,
         else => false,
     };
 }
@@ -617,13 +618,10 @@ const Lowerer = struct {
         return slot;
     }
 
-    fn bindErrorFields(self: *Lowerer, fields: []const check.BindingField, value: u32, ty: ir.Type, at: Span) Error!void {
-        if (fields.len == 0) return;
-        const failure = try self.temp(self.facts.table.desc(ty).typed_result.failure);
-        try self.emit(.{ .op = .result_error_value, .a = failure, .b = value, .span = try self.span(at) });
+    fn bindErrorFields(self: *Lowerer, fields: []const check.BindingField, failure: u32, variant: u32) Error!void {
         for (fields) |field| if (field.ref) |ref| {
             const item = try self.temp(field.ty);
-            try self.emit(.{ .op = .error_field, .a = item, .b = failure, .c = field.index });
+            try self.emit(.{ .op = .error_field, .a = item, .b = failure, .c = field.index, .d = variant });
             try self.write(ref, item);
         };
     }
@@ -797,6 +795,14 @@ const Lowerer = struct {
         while (end < t.len and t[end] != '\n') end += 1;
         if (end < t.len) end += 1;
         return self.span(.{ .start = s.start, .end = end });
+    }
+
+    fn spanThroughLinePair(self: *Lowerer, origin: Span, at: Span) Error!u32 {
+        var end = at.end;
+        const text = self.source.text;
+        while (end < text.len and text[end] != '\n') end += 1;
+        if (end < text.len) end += 1;
+        return self.spanPair(origin, .{ .start = at.start, .end = end });
     }
 
     fn spanAssignment(self: *Lowerer, s: Span) Error!u32 {
@@ -1064,7 +1070,11 @@ const Lowerer = struct {
                 const branch = self.here();
                 try self.emit(.{ .op = .branch, .a = failed });
                 self.body.items[branch].b = self.here();
-                try self.bindErrorFields(plan.fields, value, self.typeOf(m.value), s.span);
+                if (plan.fields.len != 0) {
+                    const failure = try self.temp(self.facts.table.desc(self.typeOf(m.value)).typed_result.failure);
+                    try self.emit(.{ .op = .result_error_value, .a = failure, .b = value, .span = try self.span(s.span) });
+                    try self.bindErrorFields(plan.fields, failure, 0);
+                }
                 try self.stmt(m.failure);
                 const skip = if (statementReturns(m.failure)) null else self.here();
                 if (skip != null) try self.emit(.{ .op = .jump });
@@ -1196,6 +1206,7 @@ const Lowerer = struct {
                 self.patchTarget(skip, self.here());
             },
             .@"if" => |i| try self.ifStmt(i.cond, i.then, i.otherwise),
+            .if_let => try self.ifLet(s, null),
             .@"while" => |w| {
                 const top = self.here();
                 const cond = try self.expr(w.cond);
@@ -1554,12 +1565,20 @@ const Lowerer = struct {
                 const branch = self.here();
                 try self.emit(.{ .op = .branch, .a = failed });
                 self.body.items[branch].b = self.here();
-                try self.bindErrorFields(plan.fields, value, self.typeOf(m.value), e.span);
+                const failure = try self.temp(self.facts.table.desc(self.typeOf(m.value)).typed_result.failure);
+                try self.emit(.{ .op = .result_error_value, .a = failure, .b = value, .span = try self.span(e.span) });
+                const matches_variant = try self.temp(.bool);
+                try self.emit(.{ .op = .is_error_variant, .a = matches_variant, .b = failure, .c = plan.variant });
+                const variant_branch = self.here();
+                try self.emit(.{ .op = .branch, .a = matches_variant });
+                self.body.items[variant_branch].b = self.here();
+                try self.bindErrorFields(plan.fields, failure, plan.variant);
                 const matched = try self.expr(m.failure);
                 if (dst != ir.none) try self.copyInto(dst, matched);
                 const skip = self.here();
                 try self.emit(.{ .op = .jump });
                 self.body.items[branch].c = self.here();
+                self.body.items[variant_branch].c = self.body.items[branch].c;
                 const otherwise = try self.expr(m.otherwise);
                 if (dst != ir.none) try self.copyInto(dst, otherwise);
                 self.patchTarget(skip, self.here());
@@ -1890,7 +1909,7 @@ const Lowerer = struct {
                     const fields = try self.arena.alloc(u32, m.args.len);
                     for (m.args, fields) |arg, *field| field.* = try self.expr(arg);
                     const dst = try self.temp(self.typeOf(e));
-                    try self.emit(.{ .op = .typed_error_new, .a = dst, .b = try self.list(fields) });
+                    try self.emit(.{ .op = .typed_error_new, .a = dst, .b = try self.list(fields), .c = self.facts.error_variants[e.id] });
                     return dst;
                 }
                 if (self.facts.builtins[e.id] == .error_fail) {
@@ -1903,6 +1922,11 @@ const Lowerer = struct {
                 if (self.facts.builtins[e.id] == .test_temp) {
                     const dst = try self.temp(.path);
                     try self.testTemp(e, dst, try self.spanPair(e.span, e.span));
+                    return dst;
+                }
+                if (self.facts.builtins[e.id] == .fs_cwd) {
+                    const dst = try self.temp(self.typeOf(e));
+                    try self.emit(.{ .op = .fs_cwd, .a = dst });
                     return dst;
                 }
                 if (self.facts.builtins[e.id] == .bytes_from_text) {
@@ -2025,8 +2049,21 @@ const Lowerer = struct {
                     return ir.none;
                 }
                 if (self.facts.builtins[e.id] == .path_write or self.facts.builtins[e.id] == .path_write_atomic) {
-                    const data = try self.expr(if (m.args.len != 0) m.args[0] else m.named[0].value);
-                    try self.emit(.{ .op = .path_write, .a = @intFromBool(self.facts.builtins[e.id] == .path_write_atomic), .b = receiver, .c = data, .span = try self.spanPair(e.span, e.span) });
+                    const data_expr = if (m.args.len != 0) m.args[0] else if (std.mem.eql(u8, m.named[0].name, "data")) m.named[0].value else m.named[1].value;
+                    const has_mode = self.facts.builtins[e.id] == .path_write and m.named.len != 0 and (m.args.len != 0 or m.named.len == 2);
+                    const mode_expr = if (!has_mode) null else if (m.args.len != 0) m.named[0].value else if (std.mem.eql(u8, m.named[0].name, "mode")) m.named[0].value else m.named[1].value;
+                    var data: u32 = undefined;
+                    var mode: u32 = ir.none;
+                    if (mode_expr) |mode_arg| {
+                        if (mode_arg.span.start < data_expr.span.start) {
+                            mode = try self.expr(mode_arg);
+                            data = try self.expr(data_expr);
+                        } else {
+                            data = try self.expr(data_expr);
+                            mode = try self.expr(mode_arg);
+                        }
+                    } else data = try self.expr(data_expr);
+                    try self.emit(.{ .op = .path_write, .a = @intFromBool(self.facts.builtins[e.id] == .path_write_atomic), .b = receiver, .c = data, .d = mode, .span = try self.spanThroughLinePair(e.span, e.span) });
                     return ir.none;
                 }
                 if (self.facts.builtins[e.id] == .path_display) {
@@ -2069,7 +2106,7 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .result_unwrap, .a = dst, .b = result, .span = try self.spanPair(inner.span, e.span) });
                     return dst;
                 }
-                if (inner.kind == .method and switch (self.facts.builtins[inner.id]) { .error_fail, .record_get, .sqlite_open, .sqlite_memory, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => true, else => false }) {
+                if (inner.kind == .method and switch (self.facts.builtins[inner.id]) { .fs_cwd, .error_fail, .record_get, .sqlite_open, .sqlite_memory, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => true, else => false }) {
                     const value = try self.expr(inner);
                     const origin = try self.spanPair(inner.span, e.span);
                     const item = self.typeOf(e);
@@ -2115,8 +2152,21 @@ const Lowerer = struct {
                 }
                 if (self.facts.builtins[inner.id] == .path_write or self.facts.builtins[inner.id] == .path_write_atomic) {
                     const receiver = try self.expr(m.receiver);
-                    const data = try self.expr(if (m.args.len != 0) m.args[0] else m.named[0].value);
-                    try self.emit(.{ .op = .path_write, .a = @intFromBool(self.facts.builtins[inner.id] == .path_write_atomic), .b = receiver, .c = data, .span = spans });
+                    const data_expr = if (m.args.len != 0) m.args[0] else if (std.mem.eql(u8, m.named[0].name, "data")) m.named[0].value else m.named[1].value;
+                    const has_mode = self.facts.builtins[inner.id] == .path_write and m.named.len != 0 and (m.args.len != 0 or m.named.len == 2);
+                    const mode_expr = if (!has_mode) null else if (m.args.len != 0) m.named[0].value else if (std.mem.eql(u8, m.named[0].name, "mode")) m.named[0].value else m.named[1].value;
+                    var data: u32 = undefined;
+                    var mode: u32 = ir.none;
+                    if (mode_expr) |mode_arg| {
+                        if (mode_arg.span.start < data_expr.span.start) {
+                            mode = try self.expr(mode_arg);
+                            data = try self.expr(data_expr);
+                        } else {
+                            data = try self.expr(data_expr);
+                            mode = try self.expr(mode_arg);
+                        }
+                    } else data = try self.expr(data_expr);
+                    try self.emit(.{ .op = .path_write, .a = @intFromBool(self.facts.builtins[inner.id] == .path_write_atomic), .b = receiver, .c = data, .d = mode, .span = try self.spanThroughLinePair(inner.span, e.span) });
                     return ir.none;
                 }
                 const dst = try self.temp(self.typeOf(e));
@@ -2161,7 +2211,7 @@ const Lowerer = struct {
                         try self.emit(.{ .op = if (extended) .test_script_io else .test_script, .a = dst, .b = try self.list(if (extended) &operands else operands[0..7]), .c = kind, .span = spans });
                     },
                     .test_temp => try self.testTemp(inner, dst, spans),
-                    .none, .str_replace, .str_split, .regex_matches, .str_byte_len, .str_count_lines, .str_lines, .str_byte_at, .str_starts_with, .str_trim, .str_upper, .str_lower, .str_parse_int, .any_require, .bytes_from_text, .time_now, .map_get, .map_len, .record_get, .error_fail, .list_len, .list_join, .list_is_empty, .path_display, .path_parent, .path_normalize, .path_name, .path_write, .path_write_atomic, .path_mkdir, .path_construct, .module_call, .module_member, .construct, .result_ok, .result_error, .typed_error, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => unreachable,
+                    .none, .fs_cwd, .str_replace, .str_split, .regex_matches, .str_byte_len, .str_count_lines, .str_lines, .str_byte_at, .str_starts_with, .str_trim, .str_upper, .str_lower, .str_parse_int, .any_require, .bytes_from_text, .time_now, .map_get, .map_len, .record_get, .error_fail, .list_len, .list_join, .list_is_empty, .path_display, .path_parent, .path_normalize, .path_name, .path_write, .path_write_atomic, .path_mkdir, .path_construct, .module_call, .module_member, .construct, .result_ok, .result_error, .typed_error, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => unreachable,
                 }
                 return dst;
             },
@@ -2210,6 +2260,7 @@ const Lowerer = struct {
                 self.body.items[branch].b = self.here();
                 return dst;
             },
+            .if_let_expr => |branch| return self.ifValue(branch),
             .collect => |body| {
                 const slot = try self.temp(self.typeOf(e));
                 try self.emit(.{ .op = .list_new, .a = slot, .b = try self.list(&.{}) });
@@ -2273,11 +2324,62 @@ const Lowerer = struct {
         return value;
     }
 
+    fn ifLet(self: *Lowerer, stmt_node: *const ast.Stmt, dst: ?u32) Error!void {
+        const pattern = stmt_node.kind.if_let;
+        const value = try self.expr(pattern.value);
+        const condition = try self.temp(.bool);
+        switch (pattern.pattern) {
+            .ok => try self.emit(.{ .op = .is_result_fail, .a = condition, .b = value }),
+            .text => if (self.typeOf(pattern.value) == .str) {
+                try self.emit(.{ .op = .const_bool, .a = condition, .b = 1 });
+            } else {
+                try self.emit(.{ .op = .is_type, .a = condition, .b = value, .c = @intFromEnum(ir.Type.str) });
+            },
+        }
+        const branch = self.here();
+        try self.emit(.{ .op = .branch, .a = condition });
+        const matched = self.here();
+        const capture = self.facts.bindings.get(stmt_node);
+        const alias = self.facts.pattern_aliases.get(stmt_node);
+        if (capture != null or alias != null) {
+            const item = switch (pattern.pattern) {
+                .ok => blk: {
+                    const result = self.facts.table.desc(self.typeOf(pattern.value));
+                    const ty = if (result == .result) result.result else result.typed_result.item;
+                    const extracted = try self.temp(ty);
+                    if (ty == .unit) try self.emit(.{ .op = .const_unit, .a = extracted }) else try self.emit(.{ .op = .result_value, .a = extracted, .b = value, .span = try self.span(pattern.value.span) });
+                    break :blk extracted;
+                },
+                .text => if (self.typeOf(pattern.value) == .str) value else blk: {
+                    const text = try self.temp(.str);
+                    try self.emit(.{ .op = .any_require, .a = text, .b = value, .span = try self.spanPair(pattern.value.span, pattern.value.span) });
+                    break :blk text;
+                },
+            };
+            if (capture) |ref| try self.write(ref, item);
+            if (alias) |ref| try self.write(ref, item);
+        }
+        if (dst) |slot| try self.copyInto(slot, try self.blockValue(pattern.then)) else try self.block(pattern.then);
+        const skip = self.here();
+        try self.emit(.{ .op = .jump });
+        const fallback = self.here();
+        if (pattern.otherwise) |other| {
+            if (dst) |slot| try self.copyInto(slot, try self.blockValue(other)) else try self.block(other);
+        }
+        self.body.items[branch].b = if (pattern.pattern == .ok) fallback else matched;
+        self.body.items[branch].c = if (pattern.pattern == .ok) matched else fallback;
+        self.patchTarget(skip, self.here());
+    }
+
     fn ifValue(self: *Lowerer, s: *const ast.Stmt) Error!u32 {
-        const i = s.kind.@"if";
         const ty = if (self.instance) |instance| instance.value_ifs.get(s) orelse self.facts.value_ifs.get(s).? else self.facts.value_ifs.get(s).?;
         std.debug.assert(!self.facts.table.isOpen(ty));
         const dst = try self.temp(irType(ty));
+        if (s.kind == .if_let) {
+            try self.ifLet(s, dst);
+            return dst;
+        }
+        const i = s.kind.@"if";
         const cond = try self.expr(i.cond);
         const branch = self.here();
         try self.emit(.{ .op = .branch, .a = cond });
