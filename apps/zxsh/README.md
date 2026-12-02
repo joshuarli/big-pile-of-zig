@@ -429,6 +429,10 @@ directly or wraps a plain return value in a Result.
 A recursive call can forward an inferred callback unchanged in the same
 positional parameter. Mutually recursive procs with inferred effects
 include the selected callback's effects in each application.
+An inferred function or proc can forward its callback parameter to
+another inferred callable. For a proc forwarding to another proc, both
+effect contracts are inferred. A declared caller effect bound rejects
+the unresolved callee effect at the forwarding call.
 A for loop over an inferred list projects its element type for the loop
 body. The inferred `.len()` method accepts lists and maps.
 Guard-dependent local storage and inferred local `UInt?` bindings remain

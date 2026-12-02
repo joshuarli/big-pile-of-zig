@@ -1269,3 +1269,6 @@ local/inferred-mutual-proc-callback	local:cases/inferred-mutual-proc-callback.xs
 local/inferred-mutual-proc-callback-invalid	local:cases/inferred-mutual-proc-callback-invalid.xsh	[]
 local/inferred-recursive-callback-result	local:cases/inferred-recursive-callback-result.xsh	[]
 local/inferred-recursive-callback-result-invalid	local:cases/inferred-recursive-callback-result-invalid.xsh	[]
+local/inferred-forwarded-callback-denied	local:cases/inferred-forwarded-callback-denied.xsh	[]
+local/inferred-forwarded-callback-positive	local:cases/inferred-forwarded-callback-positive.xsh	[]
+local/inferred-forwarded-pure-callback	local:cases/inferred-forwarded-pure-callback.xsh	[]
