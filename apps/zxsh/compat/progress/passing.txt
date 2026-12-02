@@ -59,6 +59,7 @@ tests/xsh/diagnostic-cascades.xsh::test_failed_statement_callback_application_re
 tests/xsh/diagnostic-cascades.xsh::test_unresolved_parameter_is_not_reported_after_a_body_error
 tests/xsh/enum-declarations.xsh::test_enum_legacy_declaration_is_migration_error
 tests/xsh/frame-apply-oracles.xsh::test_frame_apply_byte_at_default_fold_routes
+tests/xsh/frame-apply-oracles.xsh::test_frame_apply_bytes_concat_keeps_element_order
 tests/xsh/frame-apply-oracles.xsh::test_frame_apply_empty_map
 tests/xsh/frame-apply-oracles.xsh::test_frame_apply_function_reference_value
 tests/xsh/frame-apply-oracles.xsh::test_frame_apply_path_from_preserves_type_errors
@@ -69,6 +70,7 @@ tests/xsh/frame-apply-oracles.xsh::test_frame_apply_string_predicate
 tests/xsh/frame-format-spans.xsh::test_formatted_runtime_error_uses_interpolation_span
 tests/xsh/frontend-indexed.xsh::test_nested_bindings_shadow_and_restore_outer_scope
 tests/xsh/full-inference-argument-closure.xsh::test_full_inference_annotated_record_with_empty_list_field_closes_generic_argument
+tests/xsh/full-inference-argument-closure.xsh::test_full_inference_forwarded_map_read_with_text_key_needs_no_uint_validation
 tests/xsh/full-inference-argument-closure.xsh::test_full_inference_generic_arguments_close_byte_at_and_optional_fallback
 tests/xsh/full-inference-argument-closure.xsh::test_full_inference_guard_scope_keeps_repeated_reads_of_an_unrelated_parameter
 tests/xsh/full-inference-argument-closure.xsh::test_full_inference_record_arguments_close_mutated_locals_beside_empty_lists
@@ -176,6 +178,7 @@ tests/xsh/full-inference-procedures.xsh::test_full_inference_generic_value_proc_
 tests/xsh/full-inference-procedures.xsh::test_full_inference_ground_proc_returns_a_generic_callee_application_result
 tests/xsh/full-inference-procedures.xsh::test_full_inference_inferred_callback_effects_reach_the_caller_bound
 tests/xsh/full-inference-procedures.xsh::test_full_inference_inferred_effect_callback_passes_through_an_inferred_proc
+tests/xsh/full-inference-procedures.xsh::test_full_inference_map_key_fixed_to_text_after_the_lookup_matches_its_annotated_twin
 tests/xsh/full-inference-procedures.xsh::test_full_inference_null_data_returns_keep_exact_shapes
 tests/xsh/full-inference-procedures.xsh::test_full_inference_only_proc_completions_convert_error_payloads
 tests/xsh/full-inference-procedures.xsh::test_full_inference_path_strip_prefix_on_an_annotated_local_of_a_generic_field

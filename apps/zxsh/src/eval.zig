@@ -3321,8 +3321,11 @@ const Machine = struct {
                     const items = s[inst.b].list.items.items;
                     const parts = try self.heap.alloc([]const u8, items.len);
                     defer self.heap.free(parts);
-                    for (items, parts) |item, *part| part.* = item.str.bytes;
-                    self.store(&s[inst.a], try self.ownStr(try std.mem.join(self.heap, s[inst.c].str.bytes, parts)));
+                    const bytes_only = inst.c == ir.none;
+                    for (items, parts) |item, *part| part.* = if (bytes_only) item.bytes.bytes else item.str.bytes;
+                    const separator = if (bytes_only) "" else s[inst.c].str.bytes;
+                    const joined = try self.ownStr(try std.mem.join(self.heap, separator, parts));
+                    self.store(&s[inst.a], if (bytes_only) .{ .bytes = joined.str } else joined);
                 },
                 .exit => return .{ .exit = .{ .status = try self.exitStatus(s[inst.a].int, "runtime.error", inst.span), .span = inst.span } },
                 .halt => return .{ .halt = if (inst.a == ir.none) 0 else try self.exitStatus(s[inst.a].int, "runtime.exit-status", inst.span) },
