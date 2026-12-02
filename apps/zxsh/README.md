@@ -371,14 +371,17 @@ Inferred `.byte_at()` checks for a `Str` or `Bytes` receiver and an
 Inferred `.trim()` and `.count_lines()` accept `Str` and `Bytes`
 receivers. `.trim()` preserves the receiver type. A bare inferred local
 used with `.byte_len()` takes type `Str`.
+Direct self-recursion in a pure function with fixed positional parameters
+shares one signature while checking the body. Each concrete specialization
+then calls itself with that signature.
 Guard-dependent local storage and inferred local `UInt?` bindings remain
 unsupported, along with compound writes through inferred fields,
 additional arithmetic and methods, and iteration on an unknown receiver.
-The checker also
-refuses recursion and forward calls when a signature needs inference, generic
-functions used as values, and calls that leave an inferred type unbound. It
-also refuses an instantiation that would produce a nested optional or `Null?`,
-and a `Unit` value used as data, including in a list, optional or parameter.
+Mutually recursive inferred signatures, self-calls that infer a nullable
+parameter from a null argument, forward references to unchecked globals,
+and generic functions used as values remain unsupported. A concrete call
+must bind every inferred type. Instantiation also rejects a nested optional,
+`Null?`, or a `Unit` value used as data in a list, optional or parameter.
 `proc` parameter inference is unsupported.
 
 ## Differences from XSH

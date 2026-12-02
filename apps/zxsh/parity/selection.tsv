@@ -1219,3 +1219,4 @@ local/inferred-byte-at-fallback-conflict	local:cases/inferred-byte-at-fallback-c
 local/inferred-text-methods	local:cases/inferred-text-methods.xsh	[]
 local/inferred-text-trim-optional	local:cases/inferred-text-trim-optional.xsh	[]
 local/inferred-text-width-invalid	local:cases/inferred-text-width-invalid.xsh	[]
+local/inferred-self-recursion	local:cases/inferred-self-recursion.xsh	[]

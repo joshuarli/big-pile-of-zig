@@ -732,8 +732,9 @@ const Lowerer = struct {
 
     fn callFunc(self: *Lowerer, e: *const ast.Expr, call_args: []const *ast.Expr, named: []const ast.NamedArg) Error!u32 {
         const index = self.facts.calls[e.id];
-        const target = if (self.facts.generic_calls.contains(e.id))
-            if (self.instance) |instance| instance.calls.get(e.id) orelse self.facts.entry_instances.get(e.id).? else self.facts.entry_instances.get(e.id).?
+        const specialized = if (self.instance) |instance| instance.calls.get(e.id) else null;
+        const target = specialized orelse if (self.facts.generic_calls.contains(e.id))
+            self.facts.entry_instances.get(e.id).?
         else
             self.facts.function_instances[index];
         const callee = self.facts.instances.items[target];

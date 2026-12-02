@@ -257,6 +257,7 @@ pub const FuncInfo = struct {
     /// Every local binding the body declares, parameters first.
     locals: std.ArrayList(Type) = .empty,
     expressions: std.ArrayList(u32) = .empty,
+    self_calls: std.ArrayList(u32) = .empty,
     operator_requirements: std.ArrayList(OperatorRequirement) = .empty,
     projection_requirements: std.ArrayList(ProjectionRequirement) = .empty,
     refused_inferred_field_write: bool = false,
@@ -704,6 +705,7 @@ const Context = struct {
     inferred_pure: bool = false,
     inferred_proc: bool = false,
     inferred_type: ?Type = null,
+    recursive_return: ?Type = null,
     inferred_poison: bool = false,
     inferred_conflict: bool = false,
     in_default: bool = false,
@@ -1044,6 +1046,7 @@ const Checker = struct {
             const info = self.facts.funcs[instance.func];
             const variables = if (info.scheme) |scheme| scheme.variables else &.{};
             var targets: std.AutoHashMapUnmanaged(u32, u32) = .empty;
+            for (info.self_calls.items) |id| try targets.put(self.arena, id, @intCast(index));
             const calls = try self.genericCallsOwnedBy(@intCast(instance.func));
             for (calls) |entry| {
                 if (try self.callInstance(entry.call, variables, instance.arguments)) |target| try targets.put(self.arena, entry.id, target);
@@ -2976,6 +2979,7 @@ const Checker = struct {
             if (func.ret == null) {
                 const inferred: Type = self.ctx.inferred_type orelse if (self.ctx.inferred_poison) .poison else .unit;
                 info.ret = if (self.ctx.inferred_proc and inferred != .poison and self.facts.table.desc(inferred) != .result) try self.facts.table.result(self.arena, inferred) else inferred;
+                if (self.ctx.recursive_return) |ret| try self.unifyTypes(ret, info.ret, func.body.span);
             }
             try self.generalize(info);
             info.signature = .inferred;
@@ -7606,6 +7610,15 @@ const Checker = struct {
             }
         }
         if (info.signature == .pending or info.signature == .active) {
+            if (info.signature == .active and self.ctx.func == index and info.decl.kind == .pure and
+                !info.decl.cli and !self.ctx.in_default and contract == null and named.len == 0 and
+                args.len == info.params.len and !self.facts.expanded_calls.contains(e.id))
+            {
+                const fixed = for (args, info.decl.params) |arg, param| {
+                    if (arg.kind == .spread or param.rest or param.default != null) break false;
+                } else true;
+                if (fixed) return self.checkSelfCall(e, index, args);
+            }
             for (args) |arg| _ = try self.checkExpr(arg);
             for (named) |arg| _ = try self.checkExpr(arg.value);
             try self.unsupported(e.span, if (info.signature == .active) "recursion with an inferred signature" else "a call before an inferred signature declaration");
@@ -7782,6 +7795,23 @@ const Checker = struct {
         const result = try self.checkCallRequirements(e, info.ret, args, named);
         if (poisoned and info.scheme != null and self.depth_refused) return .poison;
         return result;
+    }
+
+    fn checkSelfCall(self: *Checker, e: *const ast.Expr, index: u32, args: []const *ast.Expr) error{OutOfMemory}!Type {
+        const info = &self.facts.funcs[index];
+        for (args, info.params) |arg, parameter| {
+            const expected = try self.solver.substitute(parameter, &.{}, &.{});
+            const open = self.facts.table.isOpen(expected);
+            try self.checkParameterArgAs(arg, expected);
+            if (open and self.facts.types[arg.id] == .null) {
+                return self.unsupportedTypeExpr(arg, "a null argument to an inferred recursive parameter");
+            }
+        }
+        self.facts.calls[e.id] = index;
+        try info.self_calls.append(self.arena, e.id);
+        if (info.decl.ret != null) return info.ret;
+        if (self.ctx.recursive_return == null) self.ctx.recursive_return = try self.solver.fresh(e.span);
+        return self.ctx.recursive_return.?;
     }
 
     fn checkCallRequirements(self: *Checker, expression: *const ast.Expr, result: Type, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
