@@ -2196,42 +2196,37 @@ const Lowerer = struct {
 
     fn assertStmt(self: *Lowerer, cond_expr: *const ast.Expr, message: ?*const ast.Expr) Error!void {
         if (cond_expr.kind == .binary and cond_expr.kind.binary.op.isBoolean()) return self.logicalAssertion(cond_expr, message);
-        var left: u32 = ir.none;
-        var right: u32 = ir.none;
-        const cond = switch (cond_expr.kind) {
-            .binary => |b| if (b.op.isEquality() or b.op.isOrdering() or b.op.isMembership()) blk: {
-                left = try self.expr(b.lhs);
-                right = try self.expr(b.rhs);
-                break :blk try self.compare(b.op, left, right, b.lhs.span);
-            } else try self.expr(cond_expr),
-            else => try self.expr(cond_expr),
-        };
+        const observed = try self.assertionOperand(cond_expr);
         const branch = self.here();
-        try self.emit(.{ .op = .branch, .a = cond });
+        try self.emit(.{ .op = .branch, .a = observed.slot });
         self.body.items[branch].c = self.here();
-        const message_slot = if (message) |m| try self.expr(m) else ir.none;
-        const info: u32 = @intCast(self.assertions.items.len);
-        try self.assertions.append(self.arena, .{
-            .text = try self.string(self.source.slice(cond_expr.span)),
-            .left = left,
-            .right = right,
-            .message = message_slot,
-        });
-        try self.emitAssertion(info, cond_expr.span);
+        try self.failAssertion(cond_expr, message, if (observed.comparison) |detail| .{ .operands = detail.operands } else .condition);
         self.body.items[branch].b = self.here();
     }
 
-    fn comparisonAssertion(self: *Lowerer, operand: *const ast.Expr) Error!struct { slot: u32, detail: ir.AssertionComparison } {
-        const comparison = operand.kind.binary;
-        const left = try self.expr(comparison.lhs);
-        const right = try self.expr(comparison.rhs);
-        return .{ .slot = try self.compare(comparison.op, left, right, comparison.lhs.span), .detail = .{ .left = left, .right = right, .operator = try self.string(comparison.op.text()), .ordering = comparison.op.isOrdering() } };
+    fn assertionOperand(self: *Lowerer, operand: *const ast.Expr) Error!struct { slot: u32, comparison: ?ir.AssertionComparison } {
+        if (operand.kind == .binary) {
+            const comparison = operand.kind.binary;
+            if (comparison.op.isEquality() or comparison.op.isOrdering() or comparison.op.isMembership()) {
+                const left = try self.expr(comparison.lhs);
+                const right = try self.expr(comparison.rhs);
+                return .{
+                    .slot = try self.compare(comparison.op, left, right, comparison.lhs.span),
+                    .comparison = .{
+                        .operands = .{ .left = left, .right = right },
+                        .operator = try self.string(comparison.op.text()),
+                        .kind = if (comparison.op.isOrdering()) .ordering else if (comparison.op.isMembership()) .membership else .equality,
+                    },
+                };
+            }
+        }
+        return .{ .slot = try self.expr(operand), .comparison = null };
     }
 
-    fn failLogicalAssertion(self: *Lowerer, cond: *const ast.Expr, message: ?*const ast.Expr, first: ir.AssertionComparison, second: ?ir.AssertionComparison, skipped: bool) Error!void {
+    fn failAssertion(self: *Lowerer, cond: *const ast.Expr, message: ?*const ast.Expr, detail: ir.AssertionDetail) Error!void {
         const message_slot = if (message) |m| try self.expr(m) else ir.none;
         const info: u32 = @intCast(self.assertions.items.len);
-        try self.assertions.append(self.arena, .{ .text = try self.string(self.source.slice(cond.span)), .left = ir.none, .right = ir.none, .message = message_slot, .detail = first, .second = second, .skipped = skipped });
+        try self.assertions.append(self.arena, .{ .text = try self.string(self.source.slice(cond.span)), .message = message_slot, .detail = detail });
         try self.emitAssertion(info, cond.span);
     }
 
@@ -2246,23 +2241,25 @@ const Lowerer = struct {
 
     fn logicalAssertion(self: *Lowerer, cond: *const ast.Expr, message: ?*const ast.Expr) Error!void {
         const operation = cond.kind.binary;
-        const first = try self.comparisonAssertion(operation.lhs);
+        const first = try self.assertionOperand(operation.lhs);
         const branch = self.here();
         try self.emit(.{ .op = .branch, .a = first.slot });
         if (operation.op == .@"and") {
             self.body.items[branch].c = self.here();
-            try self.failLogicalAssertion(cond, message, first.detail, null, true);
+            try self.failAssertion(cond, message, .{ .short_circuit = first.comparison });
             self.body.items[branch].b = self.here();
         } else self.body.items[branch].c = self.here();
-        const second = try self.comparisonAssertion(operation.rhs);
+        const second = try self.assertionOperand(operation.rhs);
         const last = self.here();
         try self.emit(.{ .op = .branch, .a = second.slot });
         self.body.items[last].c = self.here();
-        if (operation.op == .@"and") {
-            try self.failLogicalAssertion(cond, message, second.detail, null, false);
-        } else {
-            try self.failLogicalAssertion(cond, message, first.detail, second.detail, false);
-        }
+        const detail: ir.AssertionDetail = if (operation.op == .@"or" and first.comparison != null)
+            .{ .alternatives = .{ .left = first.comparison.?, .right = second.comparison } }
+        else if (second.comparison) |comparison|
+            .{ .comparison = comparison }
+        else
+            .condition;
+        try self.failAssertion(cond, message, detail);
         self.body.items[last].b = self.here();
         if (operation.op == .@"or") self.body.items[branch].b = self.here();
     }
@@ -3420,14 +3417,19 @@ const Lowerer = struct {
         const pattern = stmt_node.kind.if_let;
         const value = try self.expr(pattern.value);
         const subject_type = self.typeOf(pattern.value);
-        if (pattern.pattern == .present and subject_type == .null) {
+        const subject = self.facts.table.desc(subject_type);
+        const kind: ast.IfPattern = if (pattern.continuation and pattern.pattern == .present and (subject == .result or subject == .typed_result))
+            .ok
+        else
+            pattern.pattern;
+        if (kind == .present and subject_type == .null) {
             if (pattern.otherwise) |other| {
                 if (dst) |slot| try self.copyInto(slot, try self.blockValue(other)) else try self.block(other);
             }
             return;
         }
         const condition = try self.temp(.bool);
-        switch (pattern.pattern) {
+        switch (kind) {
             .ok => try self.emit(.{ .op = .is_result_fail, .a = condition, .b = value }),
             .present => try self.emit(.{ .op = .is_null, .a = condition, .b = value }),
             .text => if (self.typeOf(pattern.value) == .str) {
@@ -3442,7 +3444,7 @@ const Lowerer = struct {
         const capture = self.facts.bindings.get(stmt_node);
         const alias = self.facts.pattern_aliases.get(stmt_node);
         if (capture != null or alias != null) {
-            const item = switch (pattern.pattern) {
+            const item = switch (kind) {
                 .ok => blk: {
                     const result = self.facts.table.desc(self.typeOf(pattern.value));
                     const ty = if (result == .result) result.result else result.typed_result.item;
@@ -3474,8 +3476,8 @@ const Lowerer = struct {
         if (pattern.otherwise) |other| {
             if (dst) |slot| try self.copyInto(slot, try self.blockValue(other)) else try self.block(other);
         }
-        self.body.items[branch].b = if (pattern.pattern == .text) matched else fallback;
-        self.body.items[branch].c = if (pattern.pattern == .text) fallback else matched;
+        self.body.items[branch].b = if (kind == .text) matched else fallback;
+        self.body.items[branch].c = if (kind == .text) fallback else matched;
         self.patchTarget(skip, self.here());
     }
 

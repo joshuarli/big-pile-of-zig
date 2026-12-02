@@ -861,7 +861,7 @@ const Parser = struct {
         self.advance();
         _ = try self.expect(.rparen, "`)`");
         _ = try self.expect(.fat_arrow, "`=>`");
-        const success = try self.parseStmt();
+        const success = try self.parseResultArmStatement();
         self.skipTerminators();
         const failure = first_failure orelse try self.parseFailureArm();
         self.skipTerminators();
@@ -892,7 +892,21 @@ const Parser = struct {
         }
         _ = try self.expect(.rparen, "`)`");
         _ = try self.expect(.fat_arrow, "`=>`");
-        return .{ .pattern = pattern, .binding = binding, .body = try self.parseStmt() };
+        return .{ .pattern = pattern, .binding = binding, .body = try self.parseResultArmStatement() };
+    }
+
+    fn parseResultArmStatement(self: *Parser) Error!*ast.Stmt {
+        if (self.tok.tag == .lbrace) {
+            var probe = self.lex;
+            var next = probe.next();
+            while (next.tag == .newline or next.tag == .semicolon) next = probe.next();
+            if (next.tag == .rbrace) {
+                const body = try self.parseBlock();
+                const value = try self.newExpr(body.span, .{ .block = body });
+                return self.newStmt(body.span, .{ .expr = value });
+            }
+        }
+        return self.parseStmt();
     }
 
     fn parseResultValue(self: *Parser) Error!*ast.Expr {
@@ -1227,7 +1241,7 @@ const Parser = struct {
         return self.newStmt(start.join(end), .{ .@"if" = .{ .cond = cond, .then = then, .otherwise = otherwise } });
     }
 
-    fn parsePatternBranch(self: *Parser, start: Span, kind: enum { conditional, loop }) Error!*ast.Stmt {
+    fn parsePatternBranch(self: *Parser, start: Span, kind: enum { conditional, loop, guard }) Error!*ast.Stmt {
         const let_span = self.tok.span;
         self.advance();
         var name_span: Span = undefined;
@@ -1284,7 +1298,11 @@ const Parser = struct {
             defer self.field_before_block = previous;
             break :value try self.parseExpr();
         };
-        const then = try self.parseBlock();
+        const then = if (kind == .guard) blk: {
+            const empty = try self.arena.create(ast.Block);
+            empty.* = .{ .span = value.span, .stmts = &.{} };
+            break :blk empty;
+        } else try self.parseBlock();
         var end = then.span;
         var otherwise: ?*ast.Block = null;
         if (kind == .loop) {
@@ -1292,11 +1310,21 @@ const Parser = struct {
         } else if (self.isIdent("else")) {
             self.advance();
             if (self.isIdent("if")) return self.unsupported(self.tok.span, "an else-if branch of a pattern guard");
+            if (kind == .guard and self.tok.tag == .lbrace) {
+                var probe = self.lex;
+                var next = probe.next();
+                while (next.tag == .newline) next = probe.next();
+                if (next.tag == .pipe) return self.unsupported(let_span, "a guard failure binding");
+            }
             const block = try self.parseBlock();
             end = block.span;
             otherwise = block;
         }
-        return self.newStmt(start.join(end), .{ .if_let = .{ .pattern = pattern, .name = name, .name_span = name_span, .value = value, .then = then, .otherwise = otherwise } });
+        if (kind == .guard and otherwise == null) return self.unsupported(self.tok.span, "this `guard` form");
+        return self.newStmt(start.join(end), .{ .if_let = .{
+            .pattern = pattern, .name = name, .name_span = name_span, .value = value, .then = then,
+            .otherwise = otherwise, .continuation = kind == .guard,
+        } });
     }
 
     fn parseCondition(self: *Parser) Error!*ast.Expr {
@@ -1408,6 +1436,7 @@ const Parser = struct {
     fn parseGuard(self: *Parser) Error!*ast.Stmt {
         const start = self.tok.span;
         self.advance();
+        if (self.isIdent("let")) return self.parsePatternBranch(start, .guard);
         const cond = try self.parseCondition();
         if (!self.isIdent("else")) return self.unsupported(self.tok.span, "this `guard` form");
         self.advance();
@@ -1583,6 +1612,11 @@ const Parser = struct {
         while (end < t.len and (std.ascii.isAlphanumeric(t[end]) or t[end] == '_')) end += 1;
         if (end == start + 1 or !isIdentText(t[start + 1 .. end])) {
             return self.unsupported(.{ .start = start, .end = start + 1 }, "this `$` form");
+        }
+        if (end < t.len and t[end] == '(') {
+            const call = try self.parseEmbedded(start + 1, self.lex.limit, true);
+            pos.* = call.span.end;
+            return call;
         }
         var e = try self.newExpr(.{ .start = start, .end = end }, .{ .name = t[start + 1 .. end] });
         // `$name.field.field`: a field path. A method call is not one.

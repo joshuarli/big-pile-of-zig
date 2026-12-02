@@ -390,6 +390,7 @@ const FallbackRequirement = struct {
     default_type: Type,
     span: Span,
     projected: bool,
+    guarded_sibling: bool,
     declared_result: bool,
 };
 
@@ -3700,7 +3701,7 @@ const Checker = struct {
                 continue;
             }
             if (last and ret != .unit and isValueIf(stmt)) {
-                const ty = try self.ifValue(stmt, .expression);
+                const ty = try self.ifValueExpected(stmt, .expression, if (ret.isScalar()) ret else null);
                 const desc = self.facts.table.desc(ret);
                 const expected = if (desc == .result and (self.facts.table.isOpen(ty) or self.facts.table.assignable(ty, desc.result))) desc.result else ret;
                 if (self.facts.table.isOpen(ty)) try self.unifyTypes(expected, ty, stmt.span) else try self.mismatch(stmt.span, expected, ty);
@@ -3896,7 +3897,7 @@ const Checker = struct {
                 // empty one has a type.
                 const constructor = resultConstructor(l.value) and l.ty != null and
                     std.mem.eql(u8, l.ty.?.name, "Result") and l.ty.?.args.len == 2;
-                var early: ?Type = if (l.ty != null and (constructor or setConstructor(l.value) or l.value.kind == .list or l.value.kind == .map or l.value.kind == .variant or l.value.kind == .record or unparen(l.value).kind == .collect or unparen(l.value).kind == .recovery)) try self.resolveType(l.ty.?) else null;
+                var early: ?Type = if (l.ty != null and (constructor or setConstructor(l.value) or l.value.kind == .if_expr or l.value.kind == .list or l.value.kind == .map or l.value.kind == .variant or l.value.kind == .record or unparen(l.value).kind == .collect or unparen(l.value).kind == .recovery)) try self.resolveType(l.ty.?) else null;
                 if (l.ty == null and !l.mutable and l.name != null and l.value.kind == .list and l.value.kind.list.len == 0) {
                     if (self.ctx.func) |function| {
                         const info = &self.facts.funcs[function];
@@ -3910,13 +3911,13 @@ const Checker = struct {
                 if (self.ctx.sorted_initializer) |initializer| {
                     if (stmt == initializer.binding) early = initializer.list;
                 }
-                self.list_expected = early;
+                self.list_expected = if (l.value.kind == .if_expr) null else early;
                 if (l.value.kind == .variant) self.variant_expected = early;
                 var ty = if (l.value.kind == .record and early != null and (self.facts.table.view().isRecord(early.?) or early.? == .erased_record or self.facts.table.desc(early.?) == .map)) blk: {
                     self.list_expected = null;
                     try self.checkArgAs(l.value, early.?);
                     break :blk self.facts.types[l.value.id];
-                } else try self.checkExprExpected(l.value, if (constructor) early else null);
+                } else try self.checkExprExpected(l.value, if (constructor or l.value.kind == .if_expr) early else null);
                 const unproduced_pipeline_list = if (self.facts.map_pipelines.get(l.value.id)) |pipeline|
                     pipeline.mode == .complete and l.value.kind.pipeline.suffix != .count
                 else
@@ -4263,9 +4264,12 @@ const Checker = struct {
                 if (!self.ctx.in_recovery) try self.requireAssertionEffect(stmt.span);
                 if (a.cond.kind == .binary and a.cond.kind.binary.op.isLogical()) {
                     const b = a.cond.kind.binary;
-                    if (!b.op.isBoolean() or b.lhs.kind != .binary or b.rhs.kind != .binary or
-                        !(b.lhs.kind.binary.op.isEquality() or b.lhs.kind.binary.op.isOrdering()) or
-                        !(b.rhs.kind.binary.op.isEquality() or b.rhs.kind.binary.op.isOrdering())) return self.unsupported(a.cond.span, "an `and` or `or` assertion");
+                    if (!b.op.isBoolean()) return self.unsupported(a.cond.span, "an `and` or `or` assertion");
+                    for ([_]*const ast.Expr{ b.lhs, b.rhs }) |part| {
+                        const operand = unparen(part);
+                        if (operand.kind == .binary and operand.kind.binary.op.isBoolean())
+                            return self.unsupported(a.cond.span, "an `and` or `or` assertion");
+                    }
                 }
                 const condition_type = try self.checkExpr(a.cond);
                 if (self.facts.table.isOpen(condition_type)) {
@@ -5744,12 +5748,14 @@ const Checker = struct {
                 defer self.empty_map_expected = saved_empty_map;
                 const expected = if (self.list_expected) |ty| if (self.facts.table.desc(ty) == .map) ty else null else null;
                 if (expected != null) self.list_expected = null;
+                const want = if (result_expected) |ty| if (ty.isScalar()) ty else null else null;
                 try self.condition(i.cond, "check.if-condition");
                 if (expected) |ty| self.expectEmptyMapTail(i.then, ty);
-                const then = try self.blockValueAssuming(i.then, i.cond, true, .expression);
+                const then = try self.blockValueAssuming(i.then, i.cond, true, .expression, want);
                 self.empty_map_expected = saved_empty_map;
                 self.expectEmptyMapTail(i.otherwise, expected orelse then);
-                const otherwise = try self.blockValueAssuming(i.otherwise, i.cond, false, .expression);
+                const otherwise = try self.blockValueAssuming(i.otherwise, i.cond, false, .expression, want);
+                if (want) |ty| return ty;
                 if (self.facts.table.isOpen(then) or self.facts.table.isOpen(otherwise)) {
                     if (then == .null) return self.facts.table.optional(self.arena, otherwise);
                     if (otherwise == .null) return self.facts.table.optional(self.arena, then);
@@ -8126,14 +8132,14 @@ const Checker = struct {
         return ty;
     }
 
-    fn blockValueAssuming(self: *Checker, block: *const ast.Block, cond: *const ast.Expr, outcome: bool, position: ValuePosition) error{OutOfMemory}!Type {
+    fn blockValueAssuming(self: *Checker, block: *const ast.Block, cond: *const ast.Expr, outcome: bool, position: ValuePosition, expected: ?Type) error{OutOfMemory}!Type {
         try self.pushScope();
         defer self.popScope();
         try self.assume(cond, outcome);
         const saved = self.scoped_null_guard;
         defer self.scoped_null_guard = saved;
         self.activateNullGuard(cond, outcome);
-        return self.blockValue(block, position);
+        return self.blockValueExpected(block, position, expected);
     }
 
     fn expectEmptyMapTail(self: *Checker, block: *const ast.Block, expected: Type) void {
@@ -8151,24 +8157,48 @@ const Checker = struct {
     }
 
     fn blockValue(self: *Checker, block: *const ast.Block, position: ValuePosition) error{OutOfMemory}!Type {
-        if ((self.ctx.inferred_pure or self.ctx.inferred_proc) and diverges(block)) {
+        return self.blockValueExpected(block, position, null);
+    }
+
+    fn blockValueExpected(self: *Checker, block: *const ast.Block, position: ValuePosition, expected: ?Type) error{OutOfMemory}!Type {
+        if ((expected != null or self.ctx.inferred_pure or self.ctx.inferred_proc) and diverges(block)) {
             try self.checkBlock(block);
             return .poison;
         }
         try self.pushScope();
         defer self.popScope();
-        if (block.stmts.len == 0) return .unit;
+        if (block.stmts.len == 0) {
+            if (expected) |want| try self.mismatch(block.span, want, .unit);
+            return if (expected != null) .poison else .unit;
+        }
         try self.hoistConstants(block.stmts);
         for (block.stmts[0 .. block.stmts.len - 1]) |stmt| try self.checkStmt(stmt);
         const tail = block.stmts[block.stmts.len - 1];
-        if (isValueIf(tail)) return self.ifValue(tail, position);
+        if (isValueIf(tail)) return self.ifValueExpected(tail, position, expected);
         if (tail.kind != .expr) {
             try self.checkStmt(tail);
-            return .unit;
+            if (expected) |want| try self.mismatch(tail.span, want, .unit);
+            return if (expected != null) .poison else .unit;
         }
         const expression = tail.kind.expr;
+        if (expected) |want| {
+            try self.checkArgAs(expression, want);
+            return want;
+        }
         if (block.stmts.len == 1 and expression.kind == .paren and expression.kind.paren.kind == .name) return self.checkOperand(expression);
         return self.checkValueExpression(expression, position);
+    }
+
+    fn narrowPresentPattern(self: *Checker, expression: *const ast.Expr, subject: Type, item: Type) error{OutOfMemory}!void {
+        if (!self.facts.table.view().isOptional(subject) and self.facts.table.desc(subject) != .variable) return;
+        const source = unparen(expression);
+        if (try self.projection(source)) |place| try self.narrowings.append(self.arena, .{
+            .ref = place.ref,
+            .path = place.path,
+            .state = .{ .typed = item },
+            .declared = self.projectionDeclared(source),
+            .mutable = place.mutable,
+        });
     }
 
     fn checkIfLet(self: *Checker, stmt: *const ast.Stmt, position: enum { statement, value }) error{OutOfMemory}!Type {
@@ -8184,6 +8214,16 @@ const Checker = struct {
             .present => |let_span| blk: {
                 const view = self.facts.table.view();
                 if (view.isOptional(subject)) break :blk view.present(subject);
+                if (branch.continuation) switch (view.desc(subject)) {
+                    .result => |payload| break :blk payload,
+                    .typed_result => |result| break :blk result.item,
+                    .variable => {},
+                    else => {
+                        const message = "`guard let` binding must produce a Result or an optional value";
+                        try self.err("check.guard-binding", message, stmt.span, message);
+                        break :blk subject;
+                    },
+                };
                 if (self.facts.table.isOpen(subject)) {
                     if (self.facts.table.desc(subject) == .variable and unparen(branch.value).kind == .name and branch.name != null) {
                         if (try self.inferProjection(subject, branch.value.span, .present_payload)) |payload| break :blk payload;
@@ -8204,20 +8244,26 @@ const Checker = struct {
                 break :blk .str;
             },
         };
+        if (branch.continuation) {
+            const failure = branch.otherwise.?;
+            const before = try self.saveProofState();
+            try self.checkBlock(failure);
+            self.restoreProofState(before);
+            if (!diverges(failure)) {
+                const message = "guard failure branch must leave the enclosing continuation on every reachable path";
+                try self.err("check.guard-fallthrough", message, failure.span, message);
+            }
+            if (branch.pattern == .present) try self.narrowPresentPattern(branch.value, subject, item);
+            if (branch.name) |name| try self.facts.bindings.put(self.arena, stmt, try self.declare(name, item, false, branch.name_span));
+            if (branch.pattern == .text) if (branch.pattern.text.alias) |span| {
+                try self.facts.pattern_aliases.put(self.arena, stmt, try self.declare(self.source.slice(span), .str, false, span));
+            };
+            return .unit;
+        }
         const matched = blk: {
             try self.pushScope();
             defer self.popScope();
-            if (branch.pattern == .present and (self.facts.table.view().isOptional(subject) or self.facts.table.desc(subject) == .variable)) {
-                if (try self.projection(unparen(branch.value))) |place| {
-                    try self.narrowings.append(self.arena, .{
-                        .ref = place.ref,
-                        .path = place.path,
-                        .state = .{ .typed = item },
-                        .declared = self.projectionDeclared(unparen(branch.value)),
-                        .mutable = place.mutable,
-                    });
-                }
-            }
+            if (branch.pattern == .present) try self.narrowPresentPattern(branch.value, subject, item);
             if (branch.name) |name| {
                 const ref = try self.declare(name, item, false, branch.name_span);
                 try self.facts.bindings.put(self.arena, stmt, ref);
@@ -8244,10 +8290,14 @@ const Checker = struct {
     }
 
     fn ifValue(self: *Checker, stmt: *const ast.Stmt, position: ValuePosition) error{OutOfMemory}!Type {
+        return self.ifValueExpected(stmt, position, null);
+    }
+
+    fn ifValueExpected(self: *Checker, stmt: *const ast.Stmt, position: ValuePosition, expected: ?Type) error{OutOfMemory}!Type {
         if (stmt.kind == .if_let) return self.checkIfLet(stmt, .value);
         const i = stmt.kind.@"if";
         try self.condition(i.cond, "check.if-condition");
-        const then = try self.blockValueAssuming(i.then, i.cond, true, position);
+        const then = try self.blockValueAssuming(i.then, i.cond, true, position, expected);
         const otherwise = otherwise: {
             try self.pushScope();
             defer self.popScope();
@@ -8256,8 +8306,8 @@ const Checker = struct {
             defer self.scoped_null_guard = saved;
             self.activateNullGuard(i.cond, false);
             break :otherwise switch (i.otherwise.?) {
-                .block => |b| try self.blockValue(b, position),
-                .@"if" => |nested| try self.ifValue(nested, position),
+                .block => |b| try self.blockValueExpected(b, position, expected),
+                .@"if" => |nested| try self.ifValueExpected(nested, position, expected),
             };
         };
         const else_span = switch (i.otherwise.?) {
@@ -8396,6 +8446,7 @@ const Checker = struct {
                             .default_type = rhs,
                             .span = b.lhs.span,
                             .projected = unparen(b.lhs).kind == .field,
+                            .guarded_sibling = try self.fallbackOnGuardedSibling(b.lhs),
                             .declared_result = returned != null,
                         } });
                         return rhs;
@@ -9225,7 +9276,7 @@ const Checker = struct {
         if (arg.kind == .variant) self.variant_expected = want;
         if (want == .erased_record) self.erased_record_literal_depth += 1;
         defer if (want == .erased_record) { self.erased_record_literal_depth -= 1; };
-        const actual = try self.checkExprExpected(arg, if (resultConstructor(arg)) want else null);
+        const actual = try self.checkExprExpected(arg, if (resultConstructor(arg) or arg.kind == .if_expr) want else null);
         if (want == .erased_record and self.facts.table.view().isRecord(actual) and self.facts.table.view().containsTypedError(actual)) {
             try self.unsupported(arg.span, "erasing a typed error or Result");
             self.facts.types[arg.id] = .poison;
@@ -9536,12 +9587,18 @@ const Checker = struct {
                     try self.unifyTypes(want, list, arg.span);
                     continue;
                 }
+                const diagnostics_start = self.diags.items.items.len;
                 try self.checkParameterArgAs(arg, want);
                 if (self.facts.types[arg.id] == .poison) poisoned = true;
+                if (info.scheme == null) {
+                    for (self.diags.items.items[diagnostics_start..]) |diagnostic| {
+                        if (std.mem.eql(u8, diagnostic.code, "check.type-mismatch")) poisoned = true;
+                    }
+                }
             }
         }
         const result = try self.checkCallRequirements(e, info.ret, args, named);
-        if (poisoned and info.scheme != null and self.depth_refused) return .poison;
+        if (poisoned and (info.scheme == null or self.depth_refused)) return .poison;
         return result;
     }
 
@@ -10164,6 +10221,7 @@ const Checker = struct {
                 .default_type = fallback.default_type,
                 .span = fallback.span,
                 .projected = fallback.projected,
+                .guarded_sibling = fallback.guarded_sibling,
                 .declared_result = fallback.declared_result,
             } },
             .receiver_method => |method| .{ .receiver_method = .{
@@ -10292,6 +10350,17 @@ const Checker = struct {
         return false;
     }
 
+    fn fallbackOnGuardedSibling(self: *Checker, expr: *const ast.Expr) error{OutOfMemory}!bool {
+        const field = unparen(expr);
+        if (field.kind != .field or try self.inferredPresence(field)) return false;
+        const place = (try self.projection(field)) orelse return false;
+        for (self.narrowings.items) |fact| {
+            if (fact.state == .inferred_present and fact.path.len != 0 and
+                std.meta.eql(fact.ref, place.ref) and !samePath(fact.path, place.path)) return true;
+        }
+        return false;
+    }
+
     fn checkFallbackRequirement(self: *Checker, fallback: FallbackRequirement, site: FallbackSite) error{OutOfMemory}!bool {
         if (fallback.value == .poison) return true;
         const at = switch (site) { .argument, .application, .declaration => |span| span };
@@ -10305,22 +10374,24 @@ const Checker = struct {
             return false;
         }
         const view = self.facts.table.view();
-        const payload = switch (view.desc(fallback.value)) {
+        const source = view.desc(fallback.value);
+        const payload = switch (source) {
             .optional, .result => |inner| inner,
             else => fallback.value,
         };
-        if (payload == fallback.default_type) return true;
-        if (view.assignable(payload, fallback.default_type)) {
+        const unsupported_source = fallback.guarded_sibling and source != .optional and source != .result;
+        if (!unsupported_source and payload == fallback.default_type) return true;
+        if (!unsupported_source and view.assignable(payload, fallback.default_type)) {
             try self.unsupported(at, "an inferred fallback with a different payload type");
             return false;
         }
-        if (fallback.declared_result and payload != .any) {
+        if (!unsupported_source and fallback.declared_result and payload != .any) {
             const label = try self.diags.fmt("expected {s}, found {s}", .{ try self.typeName(fallback.default_type), try self.typeName(payload) });
             try self.err("check.type-mismatch", "inferred types disagree", at, label);
             return false;
         }
-        const reason = if (payload == .any)
-            "fallback source is invalid: UnsupportedSource(Any)"
+        const reason = if (unsupported_source or payload == .any)
+            try self.diags.fmt("fallback source is invalid: UnsupportedSource({s})", .{try self.typeName(payload)})
         else
             try self.diags.fmt("fallback requires {s}, found {s}", .{ try self.typeName(payload), try self.typeName(fallback.default_type) });
         const message = try self.diags.fmt("{s}{s}", .{
@@ -10898,6 +10969,7 @@ fn parensRequired(inner: *const ast.Expr, position: Checker.Position) bool {
 fn isValueIf(stmt: *const ast.Stmt) bool {
     if (stmt.kind == .if_let) {
         const branch = stmt.kind.if_let;
+        if (branch.continuation) return false;
         return endsInValue(branch.then) and endsInValue(branch.otherwise orelse return false);
     }
     const i = switch (stmt.kind) {

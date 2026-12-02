@@ -130,6 +130,8 @@ and 8,192 items) and nothing is live at the end.
   with an optional return type. `proc` parameters need types. `pure`
   parameters can omit them where the inference rules below apply.
   `Str += Str` appends text to the target.
+  An `and` or `or` assertion can mix Boolean values with comparisons.
+  It short-circuits and reports the comparison that failed.
   A `for` loop can consume `range(end)` or `range(start, end)` directly.
   The loop captures the bounds once and steps toward the exclusive end.
   It enforces XSH's size limit before the first iteration.
@@ -164,8 +166,8 @@ and 8,192 items) and nothing is live at the end.
   belongs to the nearest enclosing collect block. A block with no yields
   needs a contextual list type.
 - Commands: `print` and `eprint` with words built from bare text, quoted
-  strings, `$name`, `${expr}`, typed arguments `(expr)`, `f"..."` and
-  unspaced calls; `run` with the same words, which asserts success.
+  strings, `$name`, `$call(args)`, `${expr}`, typed arguments `(expr)`,
+  `f"..."` and unspaced calls; `run` with the same words, which asserts success.
 - Types: `Int`, `Bool`, `Str`, `Path`, `Unit`, `List[T]` of value types, nested,
   and `T?`. The checker interns closed types in the indexed program and
   keeps open inference types separately. Types may nest up to 256 levels;
@@ -274,6 +276,8 @@ and 8,192 items) and nothing is live at the end.
   A match expression can name a variant and bind its fields. Other variants
   take the `else` arm. `if let Ok(name) = result` binds the success
   value in its branch.
+  `guard let name = value else { ... }` binds an Optional or Result
+  payload for the rest of the block. The failure branch must exit the block.
   A single-hole text pattern such as `if let f"{part}" as whole = value`
   binds both names to the matched string, including an empty string. An
   `Any` subject takes the else branch when it holds a different type.

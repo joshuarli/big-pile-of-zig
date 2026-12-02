@@ -4016,21 +4016,32 @@ const Machine = struct {
         try w.print("assertion failed: {s}", .{text[0..scalarPrefix(text, 512)]});
         if (info.message != ir.none) {
             try w.print(": {s}", .{self.slotsOf(frame)[info.message].str.bytes});
-        } else if (info.left == ir.none and info.detail == null) {
+        } else if (info.detail == .condition) {
             try w.writeAll(": evaluated to false");
         }
         try w.writeByte('\n');
-        if (info.detail) |detail| {
-            try w.print("{s}comparison failed: {s} {s} {s}", .{ if (detail.ordering) "ordering " else "", try self.debug(arena, frame, detail.left), self.p.strings[detail.operator], try self.debug(arena, frame, detail.right) });
-            if (info.skipped) try w.writeAll(" (right operand skipped)");
-            if (info.second) |second| try w.print("; {s}comparison failed: {s} {s} {s}", .{ if (second.ordering) "ordering " else "", try self.debug(arena, frame, second.left), self.p.strings[second.operator], try self.debug(arena, frame, second.right) });
-            try w.writeByte('\n');
-        }
-        if (info.left != ir.none) {
-            try w.print("left: {s}\nright: {s}\n", .{ try self.debug(arena, frame, info.left), try self.debug(arena, frame, info.right) });
-            if (self.slotsOf(frame)[info.left] == .str and self.slotsOf(frame)[info.right] == .str) {
-                const left = self.slotsOf(frame)[info.left].str.bytes;
-                const right = self.slotsOf(frame)[info.right].str.bytes;
+        switch (info.detail) {
+            .condition => {},
+            .comparison => |detail| {
+                try self.writeAssertionComparison(arena, w, frame, detail);
+                try w.writeByte('\n');
+            },
+            .short_circuit => |detail| {
+                try self.writeAssertionComparison(arena, w, frame, detail);
+                try w.writeAll(" (right operand skipped)\n");
+            },
+            .alternatives => |detail| {
+                try self.writeAssertionComparison(arena, w, frame, detail.left);
+                try w.writeAll("; ");
+                try self.writeAssertionComparison(arena, w, frame, detail.right);
+                try w.writeByte('\n');
+            },
+            .operands => |pair| {
+                try w.print("left: {s}\nright: {s}\n", .{ try self.debug(arena, frame, pair.left), try self.debug(arena, frame, pair.right) });
+                const slots = self.slotsOf(frame);
+                if (slots[pair.left] != .str or slots[pair.right] != .str) return body.written();
+                const left = slots[pair.left].str.bytes;
+                const right = slots[pair.right].str.bytes;
                 if (!std.mem.eql(u8, left, right) and left.len <= 4096 and right.len <= 4096 and
                     (std.mem.indexOfScalar(u8, left, '\n') != null or std.mem.indexOfScalar(u8, right, '\n') != null))
                 {
@@ -4038,9 +4049,22 @@ const Machine = struct {
                     try textdiff.write(arena, w, left, right);
                     try w.writeByte('\n');
                 }
-            }
+            },
         }
         return body.written();
+    }
+
+    fn writeAssertionComparison(self: *Machine, arena: std.mem.Allocator, w: *std.Io.Writer, frame: Frame, maybe: ?ir.AssertionComparison) Error!void {
+        const detail = maybe orelse return w.writeAll("boolean assertion failed");
+        const prefix = switch (detail.kind) {
+            .equality => "",
+            .ordering => "ordering ",
+            .membership => "membership ",
+        };
+        try w.print("{s}comparison failed: {s} {s} {s}", .{
+            prefix, try self.debug(arena, frame, detail.operands.left), self.p.strings[detail.operator],
+            try self.debug(arena, frame, detail.operands.right),
+        });
     }
 };
 

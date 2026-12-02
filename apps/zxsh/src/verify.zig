@@ -816,14 +816,13 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             }
             if (inst.b >= p.assertions.len) return "bad assert";
             const a = p.assertions[inst.b];
-            if ((a.left == ir.none) != (a.right == ir.none)) return "assertion has one comparison operand";
-            if (a.left != ir.none) {
-                const left = s.typeOf(a.left) orelse return "bad assertion operands";
-                const right = s.typeOf(a.right) orelse return "bad assertion operands";
+            for (a.detail.operandPairs()) |maybe| if (maybe) |pair| {
+                const left = s.typeOf(pair.left) orelse return "bad assertion operands";
+                const right = s.typeOf(pair.right) orelse return "bad assertion operands";
                 if (left == .unit or right == .unit) return "bad assertion operands";
-            }
-            for ([_]?ir.AssertionComparison{ a.detail, a.second }) |maybe| if (maybe) |detail| {
-                if (s.typeOf(detail.left) == null or s.typeOf(detail.right) == null or detail.operator >= p.strings.len) return "bad assertion detail";
+            };
+            for (a.detail.comparisons()) |maybe| if (maybe) |detail| {
+                if (detail.operator >= p.strings.len) return "bad assertion detail";
             };
             if (a.message != ir.none and !s.is(a.message, .str)) return "assertion message is not Str";
         },
@@ -1311,14 +1310,9 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
         .assert, .assert_capture => blk: {
             const a = p.assertions[inst.b];
             var n: usize = 0;
-            if (a.left != ir.none) {
-                buffer[0] = a.left;
-                buffer[1] = a.right;
-                n = 2;
-            }
-            for ([_]?ir.AssertionComparison{ a.detail, a.second }) |maybe| if (maybe) |detail| {
-                buffer[n] = detail.left;
-                buffer[n + 1] = detail.right;
+            for (a.detail.operandPairs()) |maybe| if (maybe) |pair| {
+                buffer[n] = pair.left;
+                buffer[n + 1] = pair.right;
                 n += 2;
             };
             if (a.message != ir.none) {

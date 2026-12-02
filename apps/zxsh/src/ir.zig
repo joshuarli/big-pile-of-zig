@@ -338,17 +338,44 @@ pub const ModuleMethod = struct {
 pub const Assertion = struct {
     /// The condition's source text, string pool index.
     text: u32,
-    /// Operand slots of a failed comparison, or `none`.
-    left: u32,
-    right: u32,
     /// Message slot (Str), or `none`.
     message: u32,
-    detail: ?AssertionComparison = null,
-    second: ?AssertionComparison = null,
-    skipped: bool = false,
+    detail: AssertionDetail,
 };
 
-pub const AssertionComparison = struct { left: u32, right: u32, operator: u32, ordering: bool };
+pub const AssertionOperands = struct { left: u32, right: u32 };
+
+pub const AssertionComparison = struct {
+    operands: AssertionOperands,
+    operator: u32,
+    kind: enum { equality, ordering, membership },
+};
+
+pub const AssertionDetail = union(enum) {
+    condition,
+    operands: AssertionOperands,
+    comparison: AssertionComparison,
+    short_circuit: ?AssertionComparison,
+    alternatives: struct { left: AssertionComparison, right: ?AssertionComparison },
+
+    pub fn comparisons(self: AssertionDetail) [2]?AssertionComparison {
+        return switch (self) {
+            .condition, .operands => .{ null, null },
+            .comparison => |detail| .{ detail, null },
+            .short_circuit => |detail| .{ detail, null },
+            .alternatives => |detail| .{ detail.left, detail.right },
+        };
+    }
+
+    pub fn operandPairs(self: AssertionDetail) [2]?AssertionOperands {
+        if (self == .operands) return .{ self.operands, null };
+        const entries = self.comparisons();
+        return .{
+            if (entries[0]) |entry| entry.operands else null,
+            if (entries[1]) |entry| entry.operands else null,
+        };
+    }
+};
 
 pub const CliForm = union(enum) {
     implicit,
