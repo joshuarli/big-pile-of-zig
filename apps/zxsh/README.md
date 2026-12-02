@@ -123,8 +123,11 @@ and 8,192 items) and nothing is live at the end.
   and display, `.name()`, `.parent()`, `.normalize()`, `.exists()?`,
   `.is_dir()?`, `.read_text()?`, `.write()`, `.write(data, mode:)`, `.write_atomic()` and
   `.mkdir()`. A direct `.exists()` or `.is_dir()` condition in `if` or
-  `while` propagates a filesystem failure. `Path.write` accepts permission bits from `0` through `0o7777`;
-  it applies the exact mode before truncating an existing file. A mode outside
+  `while` propagates a filesystem failure. A statement `match` can handle
+  `.read_text()` directly. File errors include the path and available
+  `errno`. Invalid UTF-8 reports the byte offset.
+  `Path.write` accepts permission bits from `0` through `0o7777` and
+  applies the exact mode before truncating an existing file. A mode outside
   that range fails without changing the file. Native test contexts expose
   `file` and `temp_root` as paths.
 - SQLite: `sqlite.open(path)` and `sqlite.memory()` return shared database

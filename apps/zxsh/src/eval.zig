@@ -803,12 +803,12 @@ const Machine = struct {
         return .{ .str = .{ .bytes = bytes, .obj = obj } };
     }
 
-    fn schemaResultFailure(self: *Machine, message: []const u8, span: u32) Error!Slot {
+    fn failureValue(self: *Machine, message: []const u8, kind: ?[]const u8, span: u32) Error!Slot {
         const owned_message = try self.ownStr(try self.heap.dupe(u8, message));
         errdefer self.release(owned_message);
         const failure = try self.heap.create(ResultFailure);
         errdefer self.heap.destroy(failure);
-        failure.* = .{ .message = owned_message.str.bytes, .origin = span + 1, .refs = 1, .message_owner = owned_message.str };
+        failure.* = .{ .message = owned_message.str.bytes, .kind_label = kind, .origin = span + 1, .refs = 1, .message_owner = owned_message.str };
         return .{ .result_fail = failure };
     }
 
@@ -2069,23 +2069,36 @@ const Machine = struct {
         }
     }
 
-    fn fileErrorDetail(self: *Machine, err: (std.Io.File.OpenError || std.Io.File.Reader.Error)) Error![]const u8 {
+    fn fileErrorDetail(allocator: std.mem.Allocator, err: anyerror) Error!struct { message: []const u8, errno: ?i64 } {
         const detail: struct { message: []const u8, errno: std.posix.E } = switch (err) {
             error.FileNotFound => .{ .message = "No such file or directory", .errno = .NOENT },
             error.AccessDenied => .{ .message = "Permission denied", .errno = .ACCES },
             error.NotDir => .{ .message = "Not a directory", .errno = .NOTDIR },
             error.IsDir => .{ .message = "Is a directory", .errno = .ISDIR },
             error.NameTooLong => .{ .message = "File name too long", .errno = .NAMETOOLONG },
-            else => return @errorName(err),
+            else => return .{ .message = @errorName(err), .errno = null },
         };
-        return std.fmt.allocPrint(self.arena, "{s} (os error {d})", .{ detail.message, @intFromEnum(detail.errno) });
+        const errno = @intFromEnum(detail.errno);
+        const message = try std.fmt.allocPrint(allocator, "{s} (os error {d})", .{ detail.message, errno });
+        return .{ .message = message, .errno = errno };
+    }
+
+    fn invalidUtf8Offset(data: []const u8) usize {
+        var index: usize = 0;
+        while (index < data.len) {
+            const length = std.unicode.utf8ByteSequenceLength(data[index]) catch return index;
+            if (length > data.len - index) return index;
+            _ = std.unicode.utf8Decode(data[index..][0..length]) catch return index;
+            index += length;
+        }
+        unreachable;
     }
 
     fn openFileLines(self: *Machine, path: []const u8, span: u32) (Error || error{Failed})!Slot {
         const file = std.Io.Dir.cwd().openFile(self.host.io, path, .{}) catch |err| {
             const host_path = if (std.fs.path.isAbsolute(path)) path else try std.fs.path.join(self.arena, &.{ self.cwd, path });
-            const detail = try self.fileErrorDetail(err);
-            const message = try std.fmt.allocPrint(self.arena, "{s}: {s}", .{ host_path, detail });
+            const detail = try fileErrorDetail(self.arena, err);
+            const message = try std.fmt.allocPrint(self.arena, "{s}: {s}", .{ host_path, detail.message });
             return self.propagate("fs-read", message, span);
         };
         errdefer file.close(self.host.io);
@@ -2118,7 +2131,8 @@ const Machine = struct {
             error.WriteFailed => return error.OutOfMemory,
             error.ReadFailed => {
                 self.closeFileLines(cursor);
-                const message = try self.fileErrorDetail(file.err.?);
+                const detail = try fileErrorDetail(self.arena, file.err.?);
+                const message = detail.message;
                 return self.fail(.{ .adapter_error = .{ .kind = "fs-read", .message = message, .span = span } });
             },
         };
@@ -2516,7 +2530,7 @@ const Machine = struct {
                                 break :blk try std.fmt.allocPrint(self.arena, "schema check failed at {s}: expected {s}, found {s}", .{ failure_path, name, slotTypeName(failure.value) });
                             };
                             if (returns_result) {
-                                self.store(&s[inst.a], try self.schemaResultFailure(message, inst.span));
+                                self.store(&s[inst.a], try self.failureValue(message, null, inst.span));
                                 return .next;
                             }
                             return self.propagate("schema", message, inst.span);
@@ -2526,7 +2540,7 @@ const Machine = struct {
                         const name = try view.name(self.arena, schema_type);
                         const message = try std.fmt.allocPrint(self.arena, "schema check failed at $: expected {s}, found {s}", .{ name, slotTypeName(s[inst.b]) });
                         if (returns_result) {
-                            self.store(&s[inst.a], try self.schemaResultFailure(message, inst.span));
+                            self.store(&s[inst.a], try self.failureValue(message, null, inst.span));
                             return .next;
                         }
                         return self.propagate("schema", message, inst.span);
@@ -2716,15 +2730,33 @@ const Machine = struct {
                     self.store(&s[inst.a], try self.ownStr(try self.heap.dupe(u8, name)));
                 },
                 .path_read_text => {
-                    const data = std.Io.Dir.cwd().readFileAlloc(self.host.io, s[inst.b].path.bytes, self.heap, .unlimited) catch |err| switch (err) {
-                        error.OutOfMemory => return error.OutOfMemory,
-                        else => return self.propagate("fs-read", @errorName(err), inst.span),
+                    const path = s[inst.b].path.bytes;
+                    const wraps = self.p.types[@intFromEnum(self.p.slot_types[f.slots.start + inst.a])] == .result;
+                    const data = std.Io.Dir.cwd().readFileAlloc(self.host.io, path, self.heap, .unlimited) catch |err| {
+                        if (err == error.OutOfMemory) return error.OutOfMemory;
+                        if (!wraps) return self.propagate("fs-read", @errorName(err), inst.span);
+                        var buffer = std.heap.ArenaAllocator.init(self.heap);
+                        defer buffer.deinit();
+                        const scratch = buffer.allocator();
+                        const shown = if (std.fs.path.isAbsolute(path)) path else try std.fs.path.resolve(scratch, &.{ self.cwd, path });
+                        const detail = try fileErrorDetail(scratch, err);
+                        const message = try std.fmt.allocPrint(scratch, "{s}: {s}", .{ shown, detail.message });
+                        const failure = try self.failureValue(message, "fs-read", inst.span);
+                        failure.result_fail.errno = detail.errno;
+                        self.store(&s[inst.a], failure);
+                        continue;
                     };
                     if (!std.unicode.utf8ValidateSlice(data)) {
-                        self.heap.free(data);
-                        return self.propagate("fs-read", "file is not valid UTF-8", inst.span);
+                        defer self.heap.free(data);
+                        if (!wraps) return self.propagate("fs-read", "file is not valid UTF-8", inst.span);
+                        var message_buffer: [96]u8 = undefined;
+                        const offset = invalidUtf8Offset(data);
+                        const message = std.fmt.bufPrint(&message_buffer, "file is not valid UTF-8 at byte {d}", .{offset}) catch unreachable;
+                        self.store(&s[inst.a], try self.failureValue(message, "fs-read", inst.span));
+                        continue;
                     }
-                    self.store(&s[inst.a], try self.ownStr(data));
+                    const text = try self.ownStr(data);
+                    self.store(&s[inst.a], if (wraps) try self.successValue(text) else text);
                 },
                 .path_exists => {
                     const exists = if (std.Io.Dir.cwd().statFile(self.host.io, s[inst.b].path.bytes, .{})) |_| true else |err| switch (err) {

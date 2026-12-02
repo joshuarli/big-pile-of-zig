@@ -939,6 +939,7 @@ const Context = struct {
     callback_tail: ?u32 = null,
     authored_error: ?struct { success: Type, payload: Type, span: Span } = null,
     result_branch: ?struct { expression: u32, span: Span } = null,
+    result_match_subject: ?u32 = null,
     pipeline_tail: ?*const ast.Stmt = null,
     sorted_initializer: ?struct { binding: *const ast.Stmt, list: Type } = null,
     completion_pipeline: ?struct { expression: u32, binding: enum { discarded, inferred, annotated } } = null,
@@ -4685,7 +4686,12 @@ const Checker = struct {
 
     fn checkResultMatch(self: *Checker, stmt: *const ast.Stmt) error{OutOfMemory}!void {
         const match = stmt.kind.result_match;
-        const result_type = try self.checkExpr(match.value);
+        const result_type = subject: {
+            const saved = self.ctx.result_match_subject;
+            self.ctx.result_match_subject = unparen(match.value).id;
+            defer self.ctx.result_match_subject = saved;
+            break :subject try self.checkExpr(match.value);
+        };
         const descriptor = self.facts.table.desc(result_type);
         const item = switch (descriptor) {
             .result => |ty| ty,
@@ -8137,13 +8143,15 @@ const Checker = struct {
             }
             try self.requireEffect(.fs, e.span, "path operation requires the `fs` effect");
             const read_text = std.mem.eql(u8, m.name, "read_text");
-            if (!propagated) {
-                if (read_text or self.implicit_path_condition != e.id) return self.resultValue(e);
-                try self.requireResultPropagation(e.span, "condition failure propagation requires the `error` effect");
-            }
             if (read_text) {
+                if (!propagated and self.ctx.result_match_subject != e.id) return self.resultValue(e);
                 self.facts.builtins[e.id] = .path_read_text;
+                if (!propagated) return self.facts.table.result(self.arena, .str);
                 return .str;
+            }
+            if (!propagated) {
+                if (self.implicit_path_condition != e.id) return self.resultValue(e);
+                try self.requireResultPropagation(e.span, "condition failure propagation requires the `error` effect");
             }
             self.facts.builtins[e.id] = if (std.mem.eql(u8, m.name, "exists")) .path_exists else .path_is_dir;
             return .bool;

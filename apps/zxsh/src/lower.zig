@@ -2887,6 +2887,12 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .typed_error_new, .a = dst, .b = try self.list(fields), .c = self.facts.error_variants[e.id] });
                     return dst;
                 }
+                if (self.facts.builtins[e.id] == .path_read_text) {
+                    const receiver = try self.expr(m.receiver);
+                    const dst = try self.temp(self.typeOf(e));
+                    try self.emit(.{ .op = .path_read_text, .a = dst, .b = receiver, .span = try self.spanPair(e.span, e.span) });
+                    return dst;
+                }
                 if (self.facts.builtins[e.id] == .error_fail) {
                     const message = try self.expr(if (m.args.len == 1) m.args[0] else m.named[0].value);
                     const dst = try self.temp(self.typeOf(e));

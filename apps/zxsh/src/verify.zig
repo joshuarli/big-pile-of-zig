@@ -712,7 +712,11 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             if ((source != .path and source != .rel_path) or !s.is(inst.a, source)) return "bad path operation";
         },
         .path_name => if (!s.is(inst.a, .str) or !s.is(inst.b, .path)) return "bad path name",
-        .path_read_text => if (pure or !s.is(inst.a, .str) or !s.is(inst.b, .path)) return "bad path read",
+        .path_read_text => {
+            const output = s.typeOf(inst.a) orelse return "bad path read";
+            const descriptor = s.table().desc(output);
+            if (pure or !s.is(inst.b, .path) or (output != .str and (descriptor != .result or descriptor.result != .str))) return "bad path read";
+        },
         .path_exists, .path_is_dir => if (pure or !s.is(inst.a, .bool) or !s.is(inst.b, .path)) return "bad path predicate",
         .path_write => if (pure or inst.a > 1 or (inst.a == 1 and inst.d != ir.none) or !s.is(inst.b, .path) or !(s.is(inst.c, .str) or s.is(inst.c, .bytes)) or (inst.d != ir.none and !s.is(inst.d, .int))) return "bad path write",
         .path_mkdir => if (pure or !s.is(inst.b, .path)) return "bad path mkdir",
