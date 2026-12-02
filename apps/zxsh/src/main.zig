@@ -54,5 +54,6 @@ pub fn main(init: std.process.Init) !u8 {
         .args = args,
         .arg_number_start = 2,
         .env = init.environ_map,
+        .stdout_file = .stdout(),
     });
 }

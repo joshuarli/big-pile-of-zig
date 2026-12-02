@@ -16,6 +16,7 @@ const sqlite = @import("sqlite");
 const unicode_text = @import("text");
 const diag = @import("diag.zig");
 const textdiff = @import("textdiff.zig");
+const table = @import("table.zig");
 const ir = @import("ir.zig");
 const loader = @import("loader.zig");
 const cli = @import("cli.zig");
@@ -55,6 +56,7 @@ pub const Host = struct {
     args: []const []const u8,
     env: *const std.process.Environ.Map,
     source: Source,
+    stdout_file: ?std.Io.File = null,
     compile_module: ?ModuleCompiler = null,
     /// Receives the run's allocation accounting when set.
     stats: ?*Stats = null,
@@ -2506,6 +2508,7 @@ const Machine = struct {
                     const other = s[inst.b].list;
                     try self.extend(&s[inst.a], other, other.items.items.len);
                 },
+                .table_print => try self.printTable(s[inst.a].list, if (inst.b == ir.none) null else s[inst.b].list),
                 .list_sort => {
                     var list = s[inst.a].list;
                     if (list.refs > 1) {
@@ -2867,6 +2870,56 @@ const Machine = struct {
         var out: std.Io.Writer.Allocating = .init(arena);
         try writeDebug(&out.writer, self.slotsOf(frame)[slot]);
         return out.written();
+    }
+
+    fn printTable(self: *Machine, source: *ListObj, configured: ?*ListObj) Error!void {
+        var scratch = std.heap.ArenaAllocator.init(self.heap);
+        defer scratch.deinit();
+        const arena = scratch.allocator();
+        const records = source.items.items;
+        const first = if (records.len == 0) null else records[0].record;
+        const names = if (first) |record| record.names else &.{};
+        const count = if (configured) |chosen| chosen.items.items.len else names.len;
+        const columns = try arena.alloc(table.Column, count);
+        const cell_count = std.math.mul(usize, records.len, count) catch return error.OutOfMemory;
+        const cells = try arena.alloc([]const u8, cell_count);
+        const view = ir.types.View{ .descs = self.p.types };
+        for (columns, 0..) |*column, index| {
+            const name = if (configured) |chosen| chosen.items.items[index].str.bytes else names[index].name;
+            column.* = .{ .header = try table.sanitize(arena, name), .right_aligned = false };
+            const field = for (names, 0..) |definition, entry| {
+                if (std.mem.eql(u8, definition.name, name)) break entry;
+            } else null;
+            if (field) |entry| {
+                for (records, 0..) |slot, ordinal| {
+                    const value = slot.record.values[entry];
+                    const typed = view.present(slot.record.names[entry].ty);
+                    if (ordinal == 0) column.right_aligned = switch (value) {
+                        .int => typed != .uint,
+                        .duration, .float => true,
+                        else => false,
+                    };
+                    cells[ordinal * count + index] = try table.sanitize(arena, try tableCell(arena, value, typed));
+                }
+            } else {
+                for (0..records.len) |ordinal| cells[ordinal * count + index] = "";
+            }
+        }
+        const terminal = if (self.host.stdout_file) |file| table.stdoutColumns(file) else null;
+        const width = table.columnsLimit(terminal, self.host.env.get("COLUMNS"));
+        try table.render(arena, self.host.out, columns, cells, records.len, width);
+    }
+
+    fn tableCell(arena: std.mem.Allocator, value: Slot, ty: ir.Type) Error![]const u8 {
+        return switch (value) {
+            .none, .unit => "",
+            .str, .path => |string| string.bytes,
+            .int => |n| if (ty == .uint) "<UInt>" else std.fmt.allocPrint(arena, "{d}", .{n}),
+            .float => |n| floatText(arena, n),
+            .duration => |n| std.fmt.allocPrint(arena, "{d}ms", .{n}),
+            .boolean => |b| if (b) "true" else "false",
+            else => std.fmt.allocPrint(arena, "<{s}>", .{slotTypeName(value)}),
+        };
     }
 
     fn runCommand(self: *Machine, s: []const Slot, inst: ir.Inst) (Error || error{Failed})!void {

@@ -455,6 +455,9 @@ A following `count` returns zero for an empty list and invokes the map
 block on the first item of a nonempty list.
 An explicit List or Any annotation lets unreachable code type-check a
 binding for the unproduced pipeline result.
+The `table.print` stage renders lists of records. It accepts an optional
+`columns` list, leaves missing fields blank, and wraps cells to fit
+the terminal width. It evaluates the source before its options.
 Guard-dependent local storage and inferred local `UInt?` bindings remain
 unsupported, along with compound writes through inferred fields,
 additional arithmetic and methods, and iteration over inferred non-list

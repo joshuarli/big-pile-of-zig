@@ -230,6 +230,7 @@ pub const Op = enum(u8) {
     /// a = slot whose type identifies the callable declaration.
     const_function_ref,
     list_sort,
+    table_print,
 };
 
 pub const Inst = struct {

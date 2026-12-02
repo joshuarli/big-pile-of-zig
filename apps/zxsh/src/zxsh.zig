@@ -25,6 +25,7 @@ pub const Options = struct {
     args: []const []const u8,
     arg_number_start: usize = 2,
     env: *const std.process.Environ.Map,
+    stdout_file: ?std.Io.File = null,
 };
 
 pub const Prepared = union(enum) {
@@ -179,6 +180,7 @@ pub fn runScript(options: Options) !u8 {
                 .executable = executable,
                 .args = options.args,
                 .env = options.env,
+                .stdout_file = options.stdout_file,
                 .source = p.source,
                 .compile_module = prepareModule,
             }, p.ir);

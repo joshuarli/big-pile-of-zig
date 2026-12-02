@@ -1291,3 +1291,5 @@ local/map-producing-sort-generic-invalid	local:cases/map-producing-sort-generic-
 local/typed-string-result	local:cases/typed-string-result.xsh	[]
 local/typed-string-result-invalid	local:cases/typed-string-result-invalid.xsh	[]
 local/typed-string-result-assertion	local:cases/typed-string-result-assertion.xsh	[]
+local/pipeline-table-list	local:cases/pipeline-table-list.xsh	[]
+local/pipeline-table-list-invalid	local:cases/pipeline-table-list-invalid.xsh	[]
