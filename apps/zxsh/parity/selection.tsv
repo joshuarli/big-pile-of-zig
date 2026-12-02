@@ -1416,3 +1416,5 @@ local/inferred-recursive-peer-effect-bound	local:cases/inferred-recursive-peer-e
 local/inferred-recursive-shared-guard	local:cases/inferred-recursive-shared-guard.xsh	[]
 local/inferred-guard-find-non-string	local:cases/inferred-guard-find-non-string.xsh	[]
 local/result-failure-pattern	local:cases/result-failure-pattern.xsh	[]
+local/inferred-string-add	local:cases/inferred-string-add.xsh	[]
+local/inferred-string-add-mismatch	local:cases/inferred-string-add-mismatch.xsh	[]

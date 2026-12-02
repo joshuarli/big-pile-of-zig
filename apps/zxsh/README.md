@@ -425,7 +425,7 @@ presence check first.
 Indexing an inferred list with an `Int` projects its element type. A
 recursive numeric return can constrain that element through addition.
 `Float` addition and multiplication can infer an operand from another
-`Float` operand.
+`Float` operand. Adding to a `Str` similarly requires a `Str` operand.
 An immutable alias of a named pure function or proc preserves its argument
 labels, rest parameters and captures. It can name a declaration in the
 same module or select an export by field from a static import without a

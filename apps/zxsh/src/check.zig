@@ -8515,12 +8515,14 @@ const Checker = struct {
                 if (info.signature == .active) {
                     const left_variable = self.facts.table.desc(lhs) == .variable;
                     const right_variable = self.facts.table.desc(rhs) == .variable;
-                    if ((b.op == .add or b.op == .mul) and
-                        ((lhs == .float and right_variable) or (rhs == .float and left_variable)) and
-                        !try self.inferredPresence(b.lhs) and !try self.inferredPresence(b.rhs))
-                    {
-                        try self.unifyTypes(.float, if (left_variable) lhs else rhs, if (left_variable) b.lhs.span else b.rhs.span);
-                        return .float;
+                    if (left_variable != right_variable) {
+                        const known = if (left_variable) rhs else lhs;
+                        if (((known == .float and (b.op == .add or b.op == .mul)) or (known == .str and b.op == .add)) and
+                            !try self.inferredPresence(b.lhs) and !try self.inferredPresence(b.rhs))
+                        {
+                            try self.unifyTypes(known, if (left_variable) lhs else rhs, if (left_variable) b.lhs.span else b.rhs.span);
+                            return known;
+                        }
                     }
                     if (b.op == .add and left_variable and right_variable) {
                         if (info.recursive_return) |recursive_return| {
