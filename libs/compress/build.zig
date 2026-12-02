@@ -12,11 +12,11 @@ const comptimePrint = std.fmt.comptimePrint;
 
 /// The codecs with an example CLI (examples/<codec>.zig). brotli's is
 /// decode-only.
-const example_codecs = [_][]const u8{ "brotli", "snappy", "flate", "gzip", "zlib", "zstd" };
+const example_codecs = [_][]const u8{ "brotli", "snappy", "lz4", "flate", "gzip", "zlib", "zstd" };
 
 /// The codecs with a local bench (src/<codec>/bench.zig).
 // The codecs with a local bench (src/<codec>/bench.zig).
-const bench_codecs = [_][]const u8{ "snappy", "flate", "gzip", "zlib", "zstd", "brotli" };
+const bench_codecs = [_][]const u8{ "snappy", "lz4", "flate", "gzip", "zlib", "zstd", "brotli" };
 
 /// The codecs with an oracle harness (src/<codec>/oracle.zig).
 const oracle_codecs = [_][]const u8{ "brotli", "bzip2", "flate", "gzip", "snappy", "xz", "zlib", "zstd" };

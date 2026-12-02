@@ -26,6 +26,8 @@ pub const flate = @import("flate/root.zig");
 /// buffers, no heap allocation. API: `src/gzip/README.md`. Format:
 /// docs/specs/rfc1952-gzip.txt.
 pub const gzip = @import("gzip/root.zig");
+/// Raw LZ4 blocks over caller-owned buffers. The output slice supplies the decoded length.
+pub const lz4 = @import("lz4/root.zig");
 /// LZMA and LZMA2 raw streams and `.lzma` files, read as liblzma reads
 /// them and written with its presets. API: `src/lzma/README.md`.
 pub const lzma = @import("lzma/root.zig");
@@ -56,6 +58,7 @@ test {
     _ = flate;
     _ = snappy;
     _ = gzip;
+    _ = lz4;
     _ = lzma;
     _ = xz;
     _ = zlib;
@@ -79,6 +82,8 @@ test {
     _ = gzip.decode.decompress;
     _ = gzip.Reader.streamAll;
     _ = gzip.Writer.streamAll;
+    _ = lz4.encode.compressBlock;
+    _ = lz4.decode.decompressBlock;
     _ = snappy.encode.compressBlock;
     _ = snappy.decode.decompressBlock;
     _ = snappy.Reader.streamAll;
