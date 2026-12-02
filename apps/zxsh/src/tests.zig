@@ -1806,11 +1806,11 @@ test "allocation failures release suspended stream frames" {
     try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ p, 0 });
 }
 
-test "stream values in signatures remain refused before execution" {
+test "unsupported stream signature positions are refused before execution" {
     for ([_][]const u8{
-        "proc consume(values: Stream[Int]) {}\nprint \"not reached\"\n",
+        "pure consume(values: Stream[Int]) -> Int { 0 }\nprint \"not reached\"\n",
         "proc consume(values: Stream[Unit]) {}\nprint \"not reached\"\n",
-        "type Rows = Stream[Int]\nproc consume(values: Rows) {}\nprint \"not reached\"\n",
+        "type Rows = List[Stream[Int]]\nproc consume(values: Rows) {}\nprint \"not reached\"\n",
     }) |source| {
         var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
         defer arena_state.deinit();
@@ -4096,15 +4096,15 @@ test "multiple with bindings are named as unsupported" {
     }
 }
 
-test "delegating an opaque Stream is refused before execution" {
-    const source = "stream parent(rows: Stream[Int]) -> Stream[Int] { yield @rows }\n";
+test "opaque stream delegation requires the error effect" {
+    const source = "stream parent(rows: Stream[Int]) [] -> Stream[Int] { yield @rows }\n";
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
         .program => return error.TestUnexpectedResult,
         .rejected => |r| {
-            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
-            try testing.expectEqualStrings("using a stream as a value is not supported by zxsh yet", r.diagnostics[0].message);
+            try testing.expectEqualStrings("check.effect-violation", r.diagnostics[0].code);
+            try testing.expectEqualStrings("`?` requires the `error` effect", r.diagnostics[0].message);
         },
     }
 }

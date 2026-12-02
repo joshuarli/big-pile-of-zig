@@ -1876,7 +1876,7 @@ const Lowerer = struct {
                 }
                 if (self.facts.stream_bindings.get(s)) |stream| {
                     const ref = self.facts.bindings.get(s).?;
-                    try self.emit(.{ .op = .stream_open, .a = ref.local, .b = self.facts.function_instances[stream.function] + 1, .span = try self.span(l.value.span) });
+                    try self.emitStreamOpen(stream, ref.local, try self.span(l.value.span));
                     return;
                 }
                 if (self.facts.bindings.get(s)) |ref| if (ref == .module or ref == .callable) return;
@@ -2116,22 +2116,24 @@ const Lowerer = struct {
                         try self.emit(.{ .op = .scope_enter, .span = where });
                         self.cleanup_depth += 1;
                         defer self.cleanup_depth -= 1;
-                        const cursor = try self.temp(child.stream.cursor);
-                        try self.emit(.{ .op = .stream_open, .a = cursor, .b = self.facts.function_instances[child.stream.function] + 1, .span = where });
-                        const next = try self.temp(child.stream.next);
+                        const stream: check.BoundStream = switch (child) {
+                            .direct => |direct| .{
+                                .slot = try self.openStream(direct.stream, where),
+                                .cursor = direct.stream.cursor,
+                                .next = direct.stream.next,
+                            },
+                            .bound => |bound| bind: {
+                                try self.emit(.{ .op = .stream_own, .a = bound.slot, .span = where });
+                                break :bind bound;
+                            },
+                        };
+                        const next = try self.temp(stream.next);
                         const top = self.here();
-                        try self.emit(.{ .op = .stream_next, .a = next, .b = cursor, .span = where });
-                        const empty = try self.temp(.bool);
-                        try self.emit(.{ .op = .is_null, .a = empty, .b = next });
-                        const branch = self.here();
-                        try self.emit(.{ .op = .branch, .a = empty });
-                        self.body.items[branch].c = self.here();
-                        const item_type = self.facts.table.desc(child.stream.cursor).stream;
-                        const element = try self.temp(item_type);
-                        try self.emit(.{ .op = .unwrap, .a = element, .b = next, .span = where });
-                        try self.emit(.{ .op = .stream_yield, .a = element });
+                        const item_type = self.facts.table.desc(stream.cursor).stream;
+                        const pulled = try self.nextStreamValue(stream.slot, next, item_type, where);
+                        try self.emit(.{ .op = .stream_yield, .a = pulled.item });
                         try self.emit(.{ .op = .jump, .a = top });
-                        self.body.items[branch].b = self.here();
+                        self.body.items[pulled.end_branch].b = self.here();
                         try self.emit(.{ .op = .scope_leave, .span = where });
                         return;
                     };
@@ -3422,6 +3424,11 @@ const Lowerer = struct {
 
     fn openStream(self: *Lowerer, stream_value: check.ForStream, where: u32) Error!u32 {
         const cursor = try self.temp(stream_value.cursor);
+        try self.emitStreamOpen(stream_value, cursor, where);
+        return cursor;
+    }
+
+    fn emitStreamOpen(self: *Lowerer, stream_value: check.ForStream, cursor: u32, where: u32) Error!void {
         const target = if (stream_value.application) |id|
             if (self.instance) |instance| instance.calls.get(id).? else self.facts.entry_instances.get(id).?
         else
@@ -3435,7 +3442,6 @@ const Lowerer = struct {
             const count = try self.expr(limit);
             try self.emit(.{ .op = .stream_limit, .a = cursor, .b = count });
         }
-        return cursor;
     }
 
     fn nextStreamValue(self: *Lowerer, cursor: u32, next: u32, item_type: ir.Type, where: u32) Error!struct { end_branch: u32, item: u32 } {

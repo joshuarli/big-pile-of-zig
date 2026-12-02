@@ -273,7 +273,7 @@ fn structure(p: ir.Program) error{OutOfMemory}!?Failure {
         for (p.slot_types[f.slots.start..][0..f.params]) |t| {
             if (t == .unit) return at(index, "a Unit parameter");
             const descriptor = table.desc(t);
-            if (descriptor == .stream and ((f.kind != .proc and f.kind != .pure) or !table.isStreamItem(descriptor.stream))) return at(index, "a stream parameter");
+            if (descriptor == .stream and ((f.kind != .proc and f.kind != .pure and f.kind != .stream) or !table.isStreamItem(descriptor.stream))) return at(index, "a stream parameter");
         }
         if (!fits(f.captures, p.captures.len)) return at(index, "capture range out of bounds");
         if (f.kind == .entry and f.captures.len != 0) return at(index, "the entry function captures globals");
@@ -395,6 +395,11 @@ const Slots = struct {
     fn flows(self: Slots, slot: u32, want: ir.Type) bool {
         const t = self.typeOf(slot) orelse return false;
         return t != .unit and self.table().desc(t) != .stream and self.table().desc(want) != .stream and self.table().assignable(t, want);
+    }
+
+    fn argument(self: Slots, slot: u32, want: ir.Type) bool {
+        if (self.table().desc(want) == .stream) return self.is(slot, want);
+        return self.flows(slot, want);
     }
 
     /// Whether `==` and assertion reports apply to the two slots: values of
@@ -734,8 +739,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             if (args.len != callee.params) return "call arity does not match the callee";
             for (args, 0..) |arg, i| {
                 const want = p.slot_types[callee.slots.start + i];
-                const stream_argument = (callee.kind == .proc or callee.kind == .pure) and s.table().desc(want) == .stream and s.is(arg, want);
-                if (!stream_argument and !s.flows(arg, want)) return "call argument type does not match the parameter";
+                if (!s.argument(arg, want)) return "call argument type does not match the parameter";
             }
             if (callee.ret == .unit) {
                 if (inst.a != ir.none) return "a Unit call writes a slot";
@@ -797,7 +801,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             const args = if (inst.d == ir.none) &.{} else operands(p, inst.d) orelse return "stream operands out of bounds";
             if (args.len != producer.params) return "stream arity does not match the producer";
             for (args, 0..) |arg, i| {
-                if (!s.flows(arg, p.slot_types[producer.slots.start + i])) return "stream argument type does not match the parameter";
+                if (!s.argument(arg, p.slot_types[producer.slots.start + i])) return "stream argument type does not match the parameter";
             }
         },
         .stream_limit => {
