@@ -553,7 +553,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
         .str_starts_with => if (!s.is(inst.a, .bool) or s.typeOf(inst.b) != s.typeOf(inst.c) or !(s.is(inst.b, .str) or s.is(inst.b, .bytes))) return "bad string prefix",
         .str_byte_at => {
             const result = s.typeOf(inst.a) orelse return "bad string byte";
-            if (!s.table().isOptional(result) or s.table().present(result) != .int or !(s.is(inst.b, .str) or s.is(inst.b, .bytes)) or !s.is(inst.c, .int)) return "bad string byte";
+            if (!s.table().isOptional(result) or s.table().present(result) != .int or !(s.is(inst.b, .str) or s.is(inst.b, .bytes)) or !(s.is(inst.c, .int) or s.is(inst.c, .uint))) return "bad string byte";
         },
         .const_unit => if (!s.is(inst.a, .any) and !s.is(inst.a, .unit)) return "bad unit value",
         .bytes_from_text => if (!s.is(inst.a, .bytes) or !s.is(inst.b, .str)) return "bad bytes conversion",
