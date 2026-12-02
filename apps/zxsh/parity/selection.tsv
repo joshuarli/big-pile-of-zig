@@ -1424,3 +1424,7 @@ local/inferred-proc-default-mismatch	local:cases/inferred-proc-default-mismatch.
 local/fail-statement-modifiers	local:cases/fail-statement-modifiers.xsh	[]
 local/fail-statement-modifier-type	local:cases/fail-statement-modifier-type.xsh	[]
 local/imported-stream	local:cases/imported-stream/main.xsh	[]
+local/cli-constant-defaults	local:cases/cli-constant-defaults.xsh	[]
+local/nested-constant-record	local:cases/nested-constant-record.xsh	[]
+local/inferred-multiply-mixed	local:cases/inferred-multiply-mixed.xsh	[]
+local/inferred-multiply-bool	local:cases/inferred-multiply-bool.xsh	[]

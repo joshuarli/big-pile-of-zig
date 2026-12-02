@@ -697,7 +697,7 @@ tests/xsh/full-inference-effect-union.xsh	2	test: `without`	test: this type
 tests/xsh/full-inference-equality.xsh	9	test: ERR check.standard-module-shadow	test: ERR check.type-mismatch	test: `!=` on an inferred type	test: `==` on an inferred type	test: `Err`	test: a field access under an inferred null guard	test: a spread of an inferred record type	test: a var store involving an inferred type	test: guarded access on an inferred value
 tests/xsh/full-inference-error-projections.xsh	3	test: `error` declarations	test: an empty list without a declared type	test: this type
 tests/xsh/full-inference-fsroot-calls.xsh	3	test: `tempdir`	test: this defer expression	test: this method
-tests/xsh/full-inference-generated.xsh	2	test: `cli.parse`	test: an empty list without a declared type
+tests/xsh/full-inference-generated.xsh	0
 tests/xsh/full-inference-ground-captures.xsh	5	test: ERR check.unresolved-name	test: a function used as a value	test: assignment whose target type could not be checked	test: callable types	test: this type
 tests/xsh/full-inference-ground-producers.xsh	9	test: ERR check.type-mismatch	test: `in` on an inferred type	test: `match`	test: a binding whose only value is `null`	test: an empty list without a declared type	test: method `push` on an inferred type	test: this `if let` pattern	test: this `is` pattern	test: this method
 tests/xsh/full-inference-hidden-resources.xsh	3	test: `fs.tempdir`	test: `match`	test: an enum variant with a payload
@@ -858,7 +858,7 @@ tests/xsh/project-module-path.xsh	3	`cd`	`env`	`run`
 tests/xsh/proof-provenance.xsh	0
 tests/xsh/public-result-errors.xsh	2	`run`	this comprehension
 tests/xsh/pure-error-return-domains.xsh	2	`error` declarations	this `is` pattern
-tests/xsh/rank1-inference.xsh	9	test: ERR check.type-mismatch	test: `*` on an inferred type	test: `error` declarations	test: an `and` or `or` assertion	test: callable types	test: guarded access on an inferred value	test: named argument spreads	test: this `is` pattern	test: this type
+tests/xsh/rank1-inference.xsh	10	test: ERR check.type-mismatch	test: `+` on an inferred type	test: `error` declarations	test: an `and` or `or` assertion	test: callable types	test: guarded access on an inferred value	test: multiplication with an unbound operand	test: named argument spreads	test: this `is` pattern	test: this type
 tests/xsh/record-constructors.xsh	2	`run`	assignment whose target type could not be checked
 tests/xsh/record-contract-removal.xsh	1	`run`
 tests/xsh/record-exactness.xsh	6	ERR parse.expected-token	`nominal`	`run`	a generic schema argument	an enum with a backing type	this `is` pattern
@@ -906,15 +906,15 @@ tests/xsh/statement-propagation.xsh	2	`run`	slicing
 tests/xsh/statement-route-oracles.xsh	4	test: `loop`	test: `match`	test: `retry`	test: a value-producing Result match
 tests/xsh/statement-value-contracts.xsh	17	test: ERR check.ignored-result	test: ERR check.redundant-parens	test: ERR check.type-mismatch	test: Result propagation in a try block	test: `?` on this expression	test: `Err`	test: `retry`	test: `run`	test: a Unit value used as data	test: a proc call in a try block	test: a value branch paired with an early return	test: calling a stream before stream execution is supported	test: propagating this typed error	test: statement modifiers	test: the `|>` operator	test: this `is` pattern	test: this delegated stream call
 tests/xsh/stdlib/archive.xsh	7	`cd`	`match`	`run`	interpolation width specs	slicing	the `|>` operator	this `is` pattern
-tests/xsh/stdlib/args.xsh	13	ERR check.unresolved-name	`?` on this expression	`cli.applet`	`cli.commands`	`cli.commands` with named arguments	`cli.parse_full`	`cli.parse`	`cli.tokens`	`cli.usage`	`fs.tempdir`	an empty list without a declared type	this constant form	this match subject
+tests/xsh/stdlib/args.xsh	13	ERR check.unresolved-name	`?` on this expression	`cli.applet`	`cli.commands`	`cli.commands` with named arguments	`cli.parse_full`	`cli.parse`	`cli.tokens`	`cli.usage`	`fs.tempdir`	an empty list without a declared type	this cli.parse descriptor	this match subject
 tests/xsh/stdlib/argument_label.xsh	1	`run`
 tests/xsh/stdlib/auth.xsh	6	`error` declarations	`match`	interpolation width specs	statement modifiers	the `as` operator	the `|>` operator
 tests/xsh/stdlib/bytes.xsh	3	slicing	the `as` operator	this `is` pattern
 tests/xsh/stdlib/bytes_files.xsh	2	`cd`	this `is` pattern
 tests/xsh/stdlib/bytes_views.xsh	1	slicing
 tests/xsh/stdlib/cli.xsh	1	a generic schema argument
-tests/xsh/stdlib/cli_commands_constants.xsh	8	test: ERR check.unresolved-name	test: `cli.applet`	test: `cli.commands`	test: `cli.parse_full`	test: `cli.parse`	test: an empty list without a declared type	test: named argument spreads	test: this constant form
-tests/xsh/stdlib/cli_constants.xsh	7	ERR check.unresolved-name	`cli.applet`	`cli.parse_full`	`cli.parse`	`test.error_kind`	an empty list without a declared type	this constant form
+tests/xsh/stdlib/cli_commands_constants.xsh	7	test: ERR check.unresolved-name	test: `cli.applet`	test: `cli.commands`	test: `cli.parse_full`	test: an empty list without a declared type	test: named argument spreads	test: this constant form
+tests/xsh/stdlib/cli_constants.xsh	7	ERR check.unresolved-name	`cli.applet`	`cli.parse_full`	`cli.parse`	`test.error_kind`	an empty list without a declared type	this cli.parse descriptor
 tests/xsh/stdlib/cli_gnu.xsh	1	`run`
 tests/xsh/stdlib/codec-file-context.xsh	3	the `as` operator	this `if let` pattern	this defer expression
 tests/xsh/stdlib/codec-sequences.xsh	1	this `if let` pattern

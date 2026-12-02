@@ -318,6 +318,7 @@ const ProjectionRequirement = struct {
         loop_item,
         extrema_source,
         shape_source,
+        integer_product: enum { left, right },
         callback: struct {
             expression: *const ast.Expr,
             argument: ?Type,
@@ -616,6 +617,7 @@ pub const Facts = struct {
     uint_list_inputs: std.AutoHashMapUnmanaged(u32, Type) = .empty,
     uint_record_inputs: std.AutoHashMapUnmanaged(u32, Type) = .empty,
     cli_constants: std.AutoHashMapUnmanaged(u32, ConstValue) = .empty,
+    cli_default_records: std.AutoHashMapUnmanaged(u32, ConstValue) = .empty,
     cli_constant_lists: std.AutoHashMapUnmanaged(u32, void) = .empty,
     cli_parameters: []const CliParameter = &.{},
     cli_name: ?[]const u8 = null,
@@ -4804,7 +4806,7 @@ const Checker = struct {
                     if (values[index] != null) return self.constExpr(e, depth);
                     const item = try self.constExprAs(field.value, fields[index].ty, depth + 1);
                     if (item == .failed) return item;
-                    if ((!item.value.typeOf().isScalar() and item.value != .list) or item.value.typeOf() != fields[index].ty) return self.constExpr(e, depth);
+                    if ((!item.value.typeOf().isScalar() and item.value != .list and item.value != .record) or item.value.typeOf() != fields[index].ty) return self.constExpr(e, depth);
                     values[index] = item.value;
                 }
                 const result = try self.arena.alloc(ConstValue, fields.len);
@@ -4866,11 +4868,12 @@ const Checker = struct {
                 for (fields, field_types, values) |field, *field_type, *slot| {
                     const item = try self.constExpr(field.value, depth + 1);
                     if (item == .failed) return item;
-                    if (!item.value.typeOf().isScalar() and item.value != .list) return unsupported_form;
+                    if (!item.value.typeOf().isScalar() and item.value != .list and item.value != .record) return unsupported_form;
                     field_type.* = .{ .name = field.name, .ty = item.value.typeOf() };
                     slot.* = item.value;
                 }
                 const ty = (try self.facts.table.record(self.arena, field_types)) orelse return outside;
+                if (ty == .poison) return outside;
                 const sorted = try self.arena.alloc(ConstValue, fields.len);
                 for (fields, values) |field, value| sorted[self.facts.table.view().field(ty, field.name).?] = value;
                 return .{ .value = .{ .record = .{ .ty = ty, .values = sorted } } };
@@ -7773,8 +7776,51 @@ const Checker = struct {
         return index;
     }
 
+    fn checkCliDefaults(self: *Checker, expression: *const ast.Expr, args: []const *ast.Expr) error{OutOfMemory}!Type {
+        self.list_expected = try self.listOf(.str);
+        _ = try self.checkExpr(args[0]);
+        const descriptor = args[1];
+        if (try self.checkExpr(descriptor) == .poison) return .poison;
+        const saved_steps = self.const_steps;
+        defer self.const_steps = saved_steps;
+        self.const_steps = 0;
+        const constant = try self.constExpr(descriptor, 0);
+        const reason = "this cli.parse descriptor";
+        if (constant != .value or constant.value != .record) return self.unsupportedTypeExpr(descriptor, reason);
+        const schema = constant.value.record;
+        const view = self.facts.table.view();
+        const fields = view.desc(schema.ty).record;
+        const output_fields = try self.arena.alloc(types.Field, fields.len);
+        const defaults = try self.arena.alloc(ConstValue, fields.len);
+        for (fields, schema.values, output_fields, defaults) |field, option, *output, *default| {
+            if (option != .record or !simpleCliOptionName(field.name)) return self.unsupportedTypeExpr(descriptor, reason);
+            const members = option.record.values;
+            if (members.len != 2) return self.unsupportedTypeExpr(descriptor, reason);
+            const kind = view.field(option.record.ty, "kind") orelse return self.unsupportedTypeExpr(descriptor, reason);
+            const value = view.field(option.record.ty, "default") orelse return self.unsupportedTypeExpr(descriptor, reason);
+            if (members[kind] != .str) return self.unsupportedTypeExpr(descriptor, reason);
+            const ty = members[value].typeOf();
+            const name = switch (ty) {
+                .int => "Int",
+                .str => "Str",
+                .bool => "Bool",
+                else => return self.unsupportedTypeExpr(descriptor, reason),
+            };
+            if (!std.mem.eql(u8, members[kind].str, name)) return self.unsupportedTypeExpr(descriptor, reason);
+            output.* = .{ .name = field.name, .ty = ty };
+            default.* = members[value];
+        }
+        const result = (try self.facts.table.record(self.arena, output_fields)) orelse return .poison;
+        try self.facts.cli_default_records.put(self.arena, expression.id, .{ .record = .{ .ty = result, .values = defaults } });
+        return self.facts.table.result(self.arena, result);
+    }
+
     fn moduleCall(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool) error{OutOfMemory}!Type {
         const module = m.receiver.kind.name;
+        if (std.mem.eql(u8, module, "cli") and std.mem.eql(u8, m.name, "parse") and m.args.len == 2 and m.named.len == 0) {
+            const argv = unparen(m.args[0]);
+            if (argv.kind == .list and argv.kind.list.len == 0) return self.checkCliDefaults(e, m.args);
+        }
         if (std.mem.eql(u8, module, "time") and std.mem.eql(u8, m.name, "now") and m.args.len == 0 and m.named.len == 0) {
             if (propagated) {
                 try self.unsupported(e.span, "propagation from a non-Result clock value");
@@ -8517,6 +8563,11 @@ const Checker = struct {
                     const right_variable = self.facts.table.desc(rhs) == .variable;
                     if (left_variable != right_variable) {
                         const known = if (left_variable) rhs else lhs;
+                        if (known == .int and b.op == .mul and !try self.inferredPresence(b.lhs) and !try self.inferredPresence(b.rhs)) {
+                            const operand = if (left_variable) lhs else rhs;
+                            return (try self.inferProjection(operand, e.span, .{ .integer_product = if (left_variable) .left else .right })) orelse
+                                self.unsupportedTypeExpr(e, "`*` on an inferred type");
+                        }
                         if (((known == .float and (b.op == .add or b.op == .mul)) or (known == .str and b.op == .add)) and
                             !try self.inferredPresence(b.lhs) and !try self.inferredPresence(b.rhs))
                         {
@@ -9872,6 +9923,9 @@ const Checker = struct {
             switch (selection) {
                 .present_payload, .list_index, .loop_item, .extrema_source, .shape_source => return requirement.types.field_type,
                 .callback => {},
+                .integer_product => |side| {
+                    if (requirement.selection.integer_product == side) return requirement.types.field_type;
+                },
                 .field => |field| {
                     const prior = requirement.selection.field;
                     if (std.mem.eql(u8, prior.name, field.name) and std.meta.eql(prior.access, field.access)) return requirement.types.field_type;
@@ -9924,6 +9978,7 @@ const Checker = struct {
                         .loop_item => "iteration over an inferred type",
                         .extrema_source => "an extrema stage with an unbound source",
                         .shape_source => "a shape stage with an unbound source",
+                        .integer_product => "multiplication with an unbound operand",
                         .callback => unreachable,
                     });
                     return .poison;
@@ -9955,7 +10010,7 @@ const Checker = struct {
                     .{ .payload_argument = at }
                 else
                     .{ .application = call.span },
-                .list_index, .loop_item, .extrema_source, .shape_source => .{ .application = call.span },
+                .list_index, .loop_item, .extrema_source, .shape_source, .integer_product => .{ .application = call.span },
                 .callback => unreachable,
             };
             if (requirement.selection == .field and requirement.selection.field.access == .read and
@@ -10174,6 +10229,24 @@ const Checker = struct {
         if (receiver == .poison or expected == .poison) return true;
         const at = switch (site) { .declaration, .application, .write_argument, .payload_argument => |span| span };
         if (requirement.selection == .present_payload) return self.resolvePresentPayload(receiver, expected, at, site);
+        if (requirement.selection == .integer_product) {
+            const product: Type = switch (receiver) {
+                .int, .uint => .int,
+                .duration => .duration,
+                else => {
+                    const operand = try self.typeName(receiver);
+                    const sides: [2][]const u8 = if (requirement.selection.integer_product == .left)
+                        .{ operand, "Int" }
+                    else
+                        .{ "Int", operand };
+                    const message = try self.diags.fmt("callable application requirement failed: Multiply is not defined for {s} and {s}", .{ sides[0], sides[1] });
+                    try self.err("check.operator-type", message, at, message);
+                    return false;
+                },
+            };
+            try self.unifyTypes(expected, product, at);
+            return true;
+        }
         if (requirement.selection == .shape_source) {
             const item = self.sumSourceItem(receiver) orelse {
                 try self.unsupported(at, "this shape stage input");
@@ -10903,6 +10976,13 @@ const Checker = struct {
         });
     }
 };
+
+fn simpleCliOptionName(name: []const u8) bool {
+    if (name.len == 0 or !std.ascii.isLower(name[0])) return false;
+    if (std.mem.eql(u8, name, "help") or std.mem.eql(u8, name, "gnu")) return false;
+    for (name[1..]) |byte| if (!std.ascii.isLower(byte) and !std.ascii.isDigit(byte) and byte != '_') return false;
+    return true;
+}
 
 fn isNonpositiveIntLiteral(expression: *const ast.Expr) bool {
     const value = unparen(expression);

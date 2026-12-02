@@ -98,6 +98,7 @@ tests/xsh/full-inference-equality.xsh::test_equality_rejects_incompatible_field
 tests/xsh/full-inference-error-projections.xsh::test_full_inference_closed_record_arguments_preserve_empty_fields
 tests/xsh/full-inference-generated.xsh::test_generated_alpha_names_and_grounded_type_shapes
 tests/xsh/full-inference-generated.xsh::test_generated_defaults_extraction_and_cleanup_traces
+tests/xsh/full-inference-generated.xsh::test_generated_inference_equivalences_and_type_mutants
 tests/xsh/full-inference-generated.xsh::test_generated_named_argument_order_and_failure_cleanup
 tests/xsh/full-inference-ground-captures.xsh::test_full_inference_ground_result_reader_observes_mutable_shared_updates
 tests/xsh/full-inference-ground-captures.xsh::test_top_level_initializer_calls_a_later_function_that_reads_no_globals
