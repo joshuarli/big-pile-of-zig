@@ -2115,6 +2115,22 @@ const Parser = struct {
         } });
     }
 
+    fn parseKeyStage(self: *Parser, source: *ast.Expr, pipe: Span) Error!?*ast.Expr {
+        const operator: ast.KeyStage = if (self.isIdent("group")) .group else if (self.isIdent("unique")) .unique else return null;
+        const by = self.stageSuffix("by") orelse return null;
+        const start = self.tok.span.join(by);
+        self.advance();
+        self.advance();
+        self.advance();
+        if (self.tok.tag != .lbrace) return self.unsupported(pipe, "the `|>` operator");
+        var end = start;
+        const key = try self.parseKeyCallback(null, start, pipe, &end);
+        if (self.tok.tag == .dot) return self.unsupported(pipe, "the `|>` operator");
+        return self.newExpr(source.span.join(end), .{ .key_pipeline = .{
+            .source = source, .stage = start.join(end), .key = key, .operator = operator,
+        } });
+    }
+
     fn parseBinary(self: *Parser, min_level: u8) Error!*ast.Expr {
         var lhs = try self.parseUnary();
         while (true) {
@@ -2173,6 +2189,10 @@ const Parser = struct {
                 }
                 if (try self.parseCountStage(lhs, operator)) |counted| {
                     lhs = counted;
+                    continue;
+                }
+                if (try self.parseKeyStage(lhs, operator)) |keyed| {
+                    lhs = keyed;
                     continue;
                 }
                 if (try self.parseMapShorthand(lhs, operator)) |mapped| {

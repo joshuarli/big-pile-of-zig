@@ -763,6 +763,45 @@ const Machine = struct {
         return l;
     }
 
+    fn newRecord(self: *Machine, names: []const ir.types.Field, values: []const Slot) Error!*RecordObj {
+        const record = try self.heap.create(RecordObj);
+        errdefer self.heap.destroy(record);
+        const copy = try self.heap.alloc(Slot, values.len);
+        for (values, copy) |value, *target| target.* = share(value);
+        record.* = .{ .refs = 1, .names = names, .values = copy };
+        return record;
+    }
+
+    fn groupAppend(self: *Machine, target: *Slot, fields: []const ir.types.Field, key: Slot, item: Slot) Error!void {
+        var groups = target.list;
+        if (groups.refs != 1) {
+            groups = try self.newList(&.{groups.items.items}, 0);
+            self.store(target, .{ .list = groups });
+        }
+        for (groups.items.items) |*entry| {
+            var row = entry.record;
+            if (!valuesEqual(row.values[1], key)) continue;
+            if (row.refs != 1) {
+                row = try self.newRecord(row.names, row.values);
+                self.store(entry, .{ .record = row });
+            }
+            const items = row.values[0].list;
+            if (items.refs == 1) {
+                try items.items.ensureUnusedCapacity(self.heap, 1);
+                items.items.appendAssumeCapacity(share(item));
+            } else {
+                const updated = try self.newList(&.{ items.items.items, &.{item} }, 0);
+                self.store(&row.values[0], .{ .list = updated });
+            }
+            return;
+        }
+        try groups.items.ensureUnusedCapacity(self.heap, 1);
+        const items: Slot = .{ .list = try self.newList(&.{&.{item}}, 0) };
+        defer self.release(items);
+        const row = try self.newRecord(fields, &.{ items, key });
+        groups.items.appendAssumeCapacity(.{ .record = row });
+    }
+
     fn appendString(self: *Machine, list: *ListObj, bytes: []const u8) Error!void {
         const value = try self.ownStr(try self.heap.dupe(u8, bytes));
         errdefer self.release(value);
@@ -2637,10 +2676,7 @@ const Machine = struct {
                     const index = for (record.names, 0..) |field, i| {
                         if (std.mem.eql(u8, field.name, name)) break i;
                     } else unreachable;
-                    const copy = try self.heap.create(RecordObj);
-                    errdefer self.heap.destroy(copy);
-                    copy.* = .{ .refs = 1, .names = record.names, .values = try self.heap.alloc(Slot, record.values.len) };
-                    for (record.values, copy.values) |value, *dst| dst.* = share(value);
+                    const copy = try self.newRecord(record.names, record.values);
                     self.store(&copy.values[index], share(s[args[1]]));
                     self.store(&s[inst.a], .{ .record = copy });
                 },
@@ -2816,6 +2852,12 @@ const Machine = struct {
                     const sorted = try self.newList(&.{}, rows.len);
                     for (indices) |index| sorted.items.appendAssumeCapacity(share(rows[index]));
                     self.store(&s[inst.a], .{ .list = sorted });
+                },
+                .group_append => {
+                    const view: ir.types.View = .{ .descs = self.p.types };
+                    const result_type = self.p.slot_types[f.slots.start + inst.a];
+                    const fields = view.desc(view.item(result_type)).record;
+                    try self.groupAppend(&s[inst.a], fields, s[inst.b], s[inst.c]);
                 },
                 .list_extend_global => {
                     if (!self.initialized[inst.a]) return self.fail(.{ .uninitialized = .{ .global = inst.a, .span = frame.call_span } });

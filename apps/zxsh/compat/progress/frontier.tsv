@@ -739,7 +739,7 @@ tests/xsh/generic-pipeline-callbacks.xsh	0
 tests/xsh/generic-pipeline-completion.xsh	0
 tests/xsh/generic-pipeline-folds.xsh	0
 tests/xsh/generic-pipeline-key-domains.xsh	0
-tests/xsh/generic-pipeline-keys.xsh	1	test: the `|>` operator
+tests/xsh/generic-pipeline-keys.xsh	0
 tests/xsh/generic-pipeline-observers.xsh	3	test: ERR parse.expected-token	test: the `|>` operator	test: this `is` pattern
 tests/xsh/generic-pipeline-parallel.xsh	1	test: the `|>` operator
 tests/xsh/generic-pipeline-reduce-by.xsh	1	test: the `|>` operator

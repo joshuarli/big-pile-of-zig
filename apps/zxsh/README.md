@@ -524,6 +524,10 @@ the source before evaluating `desc:`. `sort-by` evaluates `desc:` before
 the first pull and obtains one key per item.
 `count { |item| ... }` groups Int, UInt, Str or Bool keys into a
 `Map[Str, Int]` by their text.
+`group-by` returns `{key, items}` records in first-seen order. Items
+within a group retain their input order. `unique-by` keeps the first item
+per key. Both stages compare whole keys by equality, including Result
+values, and close a live producer when a key callback fails.
 `reduce-by(sum: true)` groups a List or a named producer by the
 `key: Str` field of each projected record. It sums Int, Float and
 same-shape records of those numbers in each group. The `min: true` and

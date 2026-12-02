@@ -1029,6 +1029,15 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
         },
         .list_sort => if (!s.list(inst.a) or !s.table().isSortKey(s.item(inst.a)) or !s.is(inst.b, .bool)) return "bad list_sort",
         .list_sort_by => if (!s.list(inst.a) or !s.list(inst.b) or !s.table().isSortKey(s.item(inst.b)) or !s.is(inst.c, .bool)) return "bad list_sort_by",
+        .group_append => {
+            if (!s.list(inst.a)) return "bad group list";
+            const view = s.table();
+            const row = view.desc(s.item(inst.a));
+            if (row != .record or row.record.len != 2 or !std.mem.eql(u8, row.record[0].name, "items") or
+                !std.mem.eql(u8, row.record[1].name, "key")) return "bad group row";
+            const items = view.desc(row.record[0].ty);
+            if (items != .list or !s.is(inst.b, row.record[1].ty) or !s.is(inst.c, items.list)) return "bad group operands";
+        },
         .table_print => {
             if (!s.list(inst.a) or !s.table().isRecord(s.item(inst.a))) return "bad table_print rows";
             if (inst.b != ir.none and (!s.list(inst.b) or s.item(inst.b) != .str)) return "bad table_print columns";
@@ -1184,7 +1193,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
             buffer[1] = inst.b;
             break :blk buffer[0..2];
         },
-        .list_sort_by => blk: {
+        .list_sort_by, .group_append => blk: {
             buffer[0] = inst.a;
             buffer[1] = inst.b;
             buffer[2] = inst.c;

@@ -177,6 +177,8 @@ pub const KeyCallback = struct {
     named: ?*Expr = null,
 };
 
+pub const KeyStage = enum { group, unique };
+
 pub const PipelineSuffix = union(enum) {
     none,
     sort: struct { span: Span, descending: ?*Expr, take: ?*Expr = null },
@@ -217,6 +219,7 @@ pub const Expr = struct {
         aggregate_pipeline: struct { source: *Expr, stage: Span, operator: AggregateStage },
         sort_pipeline: struct { source: *Expr, stage: Span, descending: ?*Expr, key: ?KeyCallback },
         count_pipeline: struct { source: *Expr, stage: Span, key: KeyCallback },
+        key_pipeline: struct { source: *Expr, stage: Span, key: KeyCallback, operator: KeyStage },
         fold_pipeline: struct {
             source: *Expr,
             initial: *Expr,
