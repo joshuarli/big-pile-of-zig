@@ -1413,3 +1413,5 @@ local/inferred-recursive-guard-null	local:cases/inferred-recursive-guard-null.xs
 local/inferred-recursive-named-callback	local:cases/inferred-recursive-named-callback.xsh	[]
 local/inferred-callback-named-mismatch	local:cases/inferred-callback-named-mismatch.xsh	[]
 local/inferred-recursive-peer-effect-bound	local:cases/inferred-recursive-peer-effect-bound.xsh	[]
+local/inferred-recursive-shared-guard	local:cases/inferred-recursive-shared-guard.xsh	[]
+local/inferred-guard-find-non-string	local:cases/inferred-guard-find-non-string.xsh	[]

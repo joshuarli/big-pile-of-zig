@@ -237,8 +237,9 @@ pub const EffectSite = union(enum) {
     call: struct { callee: u32, span: Span, expression: ?u32 = null, handles_error: bool = false },
 };
 
-const ComponentCallbacks = struct {
-    requirements: []const ProjectionRequirement,
+const ComponentRequirements = struct {
+    projections: []const ProjectionRequirement,
+    displays: ?[]const OperatorRequirement,
     effect_bound: ?EffectSet,
 };
 
@@ -282,7 +283,7 @@ pub const FuncInfo = struct {
     operator_requirements: std.ArrayList(OperatorRequirement) = .empty,
     empty_list_initializers: std.ArrayList(struct { item: Type, span: Span }) = .empty,
     projection_requirements: std.ArrayList(ProjectionRequirement) = .empty,
-    component_callbacks: ?ComponentCallbacks = null,
+    component_requirements: ?ComponentRequirements = null,
     rejected_callback_permission: bool = false,
     refused_inferred_field_write: bool = false,
     rejected_operator_application: bool = false,
@@ -292,11 +293,18 @@ pub const FuncInfo = struct {
     captures: std.ArrayList(u32) = .empty,
 
     fn callProjections(info: *const FuncInfo) []const ProjectionRequirement {
-        return if (info.component_callbacks) |component| component.requirements else info.projection_requirements.items;
+        return if (info.component_requirements) |component| component.projections else info.projection_requirements.items;
+    }
+
+    fn callOperators(info: *const FuncInfo) []const OperatorRequirement {
+        if (info.component_requirements) |component| {
+            if (component.displays) |displays| return displays;
+        }
+        return info.operator_requirements.items;
     }
 
     fn callbackEffectBound(info: *const FuncInfo) ?EffectSet {
-        return if (info.component_callbacks) |component| component.effect_bound else info.declared;
+        return if (info.component_requirements) |component| component.effect_bound else info.declared;
     }
 };
 
@@ -1151,8 +1159,9 @@ const Checker = struct {
         }
         if (try self.refuseDepth(call.span)) return null;
         const forwarded = if (call.owner) |owner| self.facts.funcs[owner].scheme != null else false;
-        if (!forwarded) for (info.operator_requirements.items) |template| {
-            const requirement = try self.callOperatorRequirement(info.operator_requirements.items, template, parameters, actual);
+        const requirements = info.callOperators();
+        if (!forwarded) for (requirements) |template| {
+            const requirement = try self.callOperatorRequirement(requirements, template, parameters, actual);
             if (requirement.status(self.facts.table) == .open) {
                 try self.unsupported(call.span, "an operation left open by a generic call");
                 return null;
@@ -3394,9 +3403,11 @@ const Checker = struct {
     }
 
     fn finishInference(self: *Checker, component: []const u32) error{OutOfMemory}!void {
-        const shared_callbacks: ?ComponentCallbacks = shared: {
+        const shared_requirements: ?ComponentRequirements = shared: {
             if (component.len < 2) break :shared null;
-            var requirements: std.ArrayList(ProjectionRequirement) = .empty;
+            var projections: std.ArrayList(ProjectionRequirement) = .empty;
+            var displays: std.ArrayList(OperatorRequirement) = .empty;
+            var has_presence = false;
             var effect_bound: ?EffectSet = null;
             for (component) |index| {
                 const member = &self.facts.funcs[index];
@@ -3404,24 +3415,46 @@ const Checker = struct {
                     if (effect_bound) |*bound| bound.setIntersection(declared) else effect_bound = declared;
                 }
                 for (member.projection_requirements.items) |requirement| {
-                    if (requirement.selection != .callback) break :shared null;
-                    try requirements.append(self.arena, requirement);
+                    switch (requirement.selection) {
+                        .callback => {},
+                        .present_payload => has_presence = true,
+                        else => break :shared null,
+                    }
+                    try projections.append(self.arena, requirement);
                 }
             }
-            if (requirements.items.len == 0) break :shared null;
-            break :shared .{ .requirements = requirements.items, .effect_bound = effect_bound };
+            if (projections.items.len == 0) break :shared null;
+            if (has_presence) for (component) |index| {
+                for (self.facts.funcs[index].operator_requirements.items) |template| {
+                    if (template == .display) {
+                        try displays.append(self.arena, template);
+                    } else {
+                        const requirement = try self.substituteOperatorRequirement(template, &.{}, &.{});
+                        if (requirement.status(self.facts.table) == .open) break :shared null;
+                    }
+                }
+            };
+            break :shared .{
+                .projections = projections.items,
+                .displays = if (has_presence) displays.items else null,
+                .effect_bound = effect_bound,
+            };
         };
         for (component) |index| {
             const info = &self.facts.funcs[index];
             if (component.len > 1) {
-                info.component_callbacks = shared_callbacks;
-                if (info.projection_requirements.items.len != 0 and shared_callbacks == null) {
+                info.component_requirements = shared_requirements;
+                if (info.projection_requirements.items.len != 0 and shared_requirements == null) {
                     try self.unsupported(info.decl.body.span, "a projection requirement shared by mutually recursive functions");
                 }
                 for (info.operator_requirements.items) |template| {
                     const requirement = try self.substituteOperatorRequirement(template, &.{}, &.{});
                     switch (requirement.status(self.facts.table)) {
-                        .open => try self.unsupported(info.decl.body.span, "an open operation shared by mutually recursive functions"),
+                        .open => {
+                            if (template != .display or shared_requirements == null or shared_requirements.?.displays == null) {
+                                try self.unsupported(info.decl.body.span, "an open operation shared by mutually recursive functions");
+                            }
+                        },
                         .concrete => if (requirement == .binary or requirement == .display) {
                             _ = try self.checkOperatorRequirement(requirement, info.decl.body.span);
                         },
@@ -7667,7 +7700,12 @@ const Checker = struct {
             if (info.signature != .active or try self.inferredPresence(method.receiver)) {
                 return self.unsupportedTypeExpr(e, "method `find` on an inferred type");
             }
-            try info.operator_requirements.append(self.arena, .{ .receiver_method = .{ .receiver = receiver, .method = .find, .span = method.receiver.span } });
+            if (self.isPresencePayload(info, receiver)) {
+                try self.unifyTypes(.str, receiver, method.receiver.span);
+                self.facts.types[method.receiver.id] = .str;
+            } else {
+                try info.operator_requirements.append(self.arena, .{ .receiver_method = .{ .receiver = receiver, .method = .find, .span = method.receiver.span } });
+            }
         } else if (receiver != .str) {
             const actual = try self.typeName(receiver);
             const message = try self.diags.fmt("unknown method `find` on {s}", .{actual});
@@ -10197,14 +10235,17 @@ const Checker = struct {
     }
 
     fn canCloseNullDisplayPayload(self: *Checker, info: FuncInfo, payload: Type) bool {
-        if (info.callProjections().len != 1 or self.facts.table.isOpen(self.solver.resolve(info.ret))) return false;
         const root = self.solver.resolve(payload);
-        const requirements = info.operator_requirements.items;
-        if (requirements.len == 0) return false;
-        for (requirements) |requirement| {
-            if (requirement != .display or self.solver.resolve(requirement.display.value) != root) return false;
+        if (self.solver.occurs(root, info.ret)) return false;
+        for (info.callProjections()) |requirement| {
+            if (self.solver.occurs(root, requirement.types.receiver)) return false;
         }
-        return true;
+        var displayed = false;
+        for (info.callOperators()) |requirement| {
+            if (requirement != .display or !self.isPresencePayload(&info, requirement.display.value)) return false;
+            if (self.solver.resolve(requirement.display.value) == root) displayed = true;
+        }
+        return displayed;
     }
 
     fn resolvePresentPayload(self: *Checker, subject: Type, expected: Type, at: Span, site: ProjectionSite) error{OutOfMemory}!bool {
@@ -10489,14 +10530,19 @@ const Checker = struct {
 
     fn recordDisplayRequirement(self: *Checker, expression: *const ast.Expr, value: Type, form: @FieldType(DisplayRequirement, "form")) error{OutOfMemory}!void {
         const info = &self.facts.funcs[self.ctx.func.?];
-        const presence_payload = for (info.projection_requirements.items) |requirement| {
-            if (requirement.selection == .present_payload and self.solver.resolve(requirement.types.field_type) == self.solver.resolve(value)) break true;
-        } else false;
-        const guarded = presence_payload or try self.inferredPresence(expression);
+        const guarded = self.isPresencePayload(info, value) or try self.inferredPresence(expression);
         if (guarded) try self.facts.guarded_displays.put(self.arena, expression.id, {});
         try info.operator_requirements.append(self.arena, .{
             .display = .{ .value = value, .span = expression.span, .form = form, .guarded = guarded },
         });
+    }
+
+    fn isPresencePayload(self: *const Checker, info: *const FuncInfo, value: Type) bool {
+        const root = self.solver.resolve(value);
+        for (info.callProjections()) |requirement| {
+            if (requirement.selection == .present_payload and self.solver.resolve(requirement.types.field_type) == root) return true;
+        }
+        return false;
     }
 
     fn displayFits(self: *Checker, value: Type, guarded: bool) bool {
@@ -10647,7 +10693,7 @@ const Checker = struct {
 
     fn applyOperatorRequirements(self: *Checker, call: GenericCall, expression: u32, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!void {
         const info = self.facts.funcs[call.callee];
-        const requirements = info.operator_requirements.items;
+        const requirements = info.callOperators();
         if (requirements.len == 0) return;
         const scheme = info.scheme.?;
         const arguments = try self.arena.alloc(Type, call.arguments.len);

@@ -403,7 +403,9 @@ the failure branch of a presence guard whose binder is used only as
 displayed text.
 Mutually recursive pure functions with fixed positional parameters infer
 their signatures together. Their bodies can use operations whose types
-resolve within the recursive component.
+resolve within the recursive component. Each call also checks the displayed
+presence binders of its peers. A `.find()` call on a presence binder
+constrains its payload to `Str`.
 A proc with inferred parameters can return the result of a fixed
 positional self-call. Its outer Result preserves an inner typed Result
 passed as a value.
