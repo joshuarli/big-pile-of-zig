@@ -3883,11 +3883,19 @@ const Checker = struct {
         if (tail.kind != .expr) return false;
         return switch (unparen(tail.kind.expr).kind) {
             .pipeline => |pipeline| pipeline.stage == .each or pipeline.stage == .tee,
-            .sort_pipeline, .name, .int, .boolean => true,
-            .call => |call| if (self.module_funcs[info.module].get(call.callee)) |callee|
-                self.facts.funcs[callee].decl.kind == .proc
-            else
-                false,
+            .sort_pipeline, .name, .int, .boolean, .null, .record => true,
+            .call => |call| direct: {
+                const callee = self.module_funcs[info.module].get(call.callee) orelse break :direct false;
+                const target = self.facts.funcs[callee].decl;
+                if (target.kind == .proc) break :direct true;
+                if (target.kind != .pure or target.ret != null or target.body.stmts.len == 0) break :direct false;
+                const value = target.body.stmts[target.body.stmts.len - 1];
+                if (value.kind != .expr) break :direct false;
+                break :direct switch (unparen(value.kind.expr).kind) {
+                    .int, .uint, .float, .duration, .boolean, .string, .path, .bytes, .regex, .null, .record, .list, .map => true,
+                    else => false,
+                };
+            },
             else => false,
         };
     }

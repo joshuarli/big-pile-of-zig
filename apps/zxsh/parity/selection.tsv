@@ -1576,3 +1576,5 @@ local/path-predicate-condition-missing	local:cases/path-predicate-condition-miss
 local/path-predicate-condition-effect	local:cases/path-predicate-condition-effect.xsh	[]
 local/loop-inferred-completion	local:cases/loop-inferred-completion.xsh	[]
 local/loop-inferred-breaking-completion	local:cases/loop-inferred-breaking-completion.xsh	[]
+local/null-proc-data	local:cases/null-proc-data.xsh	[]
+local/null-proc-data-mismatch	local:cases/null-proc-data-mismatch.xsh	[]
