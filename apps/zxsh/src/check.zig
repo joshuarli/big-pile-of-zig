@@ -329,6 +329,7 @@ const OperatorRequirement = union(enum) {
     store: StoreRequirement,
     guarded_field: struct { field_type: Type, declared: Type, span: Span },
     fallback: FallbackRequirement,
+    byte_at: struct { receiver: Type, index: Type, span: Span },
 
     fn status(requirement: OperatorRequirement, table: types.Table) enum { open, poisoned, concrete } {
         return switch (requirement) {
@@ -373,6 +374,12 @@ const OperatorRequirement = union(enum) {
             .fallback => |fallback| if (table.isOpen(fallback.value))
                 .open
             else if (fallback.value == .poison)
+                .poisoned
+            else
+                .concrete,
+            .byte_at => |byte| if (table.isOpen(byte.receiver) or table.isOpen(byte.index))
+                .open
+            else if (byte.receiver == .poison or byte.index == .poison)
                 .poisoned
             else
                 .concrete,
@@ -2998,6 +3005,7 @@ const Checker = struct {
                 .store => |store| try self.checkStoreRequirement(store, store.span),
                 .guarded_field => |field| try self.checkGuardedFieldRequirement(field.field_type, field.declared, field.span),
                 .fallback => |fallback| try self.checkFallbackRequirement(fallback, .{ .declaration = fallback.span }),
+                .byte_at => |byte| try self.checkByteAtRequirement(byte.receiver, byte.index, byte.span),
             };
         }
         info.ret = scheme.result;
@@ -5874,6 +5882,20 @@ const Checker = struct {
         }
         try self.redundantParens(m.receiver, .unary);
         var receiver = try self.checkOperand(m.receiver);
+        if (m.args.len == 1 and !propagated and std.mem.eql(u8, m.name, "byte_at") and
+            (receiver == .str or receiver == .bytes or
+                (self.facts.table.desc(receiver) == .variable and !try self.inferredPresence(m.receiver))))
+        {
+            const index = try self.checkExpr(m.args[0]);
+            if (self.facts.table.isOpen(receiver) or self.facts.table.isOpen(index)) {
+                const function = self.ctx.func orelse return self.unsupportedTypeExpr(e, "`byte_at` on an inferred type");
+                const info = &self.facts.funcs[function];
+                if (info.signature != .active) return self.unsupportedTypeExpr(e, "`byte_at` on an inferred type");
+                try info.operator_requirements.append(self.arena, .{ .byte_at = .{ .receiver = receiver, .index = index, .span = e.span } });
+            } else try self.mismatch(m.args[0].span, .int, index);
+            self.facts.builtins[e.id] = .str_byte_at;
+            return self.facts.table.optional(self.arena, .int);
+        }
         if (self.facts.table.isOpen(receiver) and m.args.len == 0 and m.named.len == 0 and !propagated and (std.mem.eql(u8, m.name, "name") or std.mem.eql(u8, m.name, "display"))) {
             try self.unifyTypes(.path, receiver, m.receiver.span);
             receiver = .path;
@@ -5961,11 +5983,6 @@ const Checker = struct {
                     self.facts.builtins[e.id] = .str_trim;
                     return receiver;
                 }
-            }
-            if (m.args.len == 1 and std.mem.eql(u8, m.name, "byte_at")) {
-                try self.mismatch(m.args[0].span, .int, try self.checkExpr(m.args[0]));
-                self.facts.builtins[e.id] = .str_byte_at;
-                return self.facts.table.optional(self.arena, .int);
             }
             if (m.args.len == 1 and std.mem.eql(u8, m.name, "starts_with")) {
                 try self.checkArgAs(m.args[0], receiver);
@@ -7890,6 +7907,11 @@ const Checker = struct {
                 .projected = fallback.projected,
                 .declared_result = fallback.declared_result,
             } },
+            .byte_at => |byte| .{ .byte_at = .{
+                .receiver = try self.solver.substitute(byte.receiver, variables, replacements),
+                .index = try self.solver.substitute(byte.index, variables, replacements),
+                .span = byte.span,
+            } },
         };
     }
 
@@ -7902,6 +7924,7 @@ const Checker = struct {
             .store => |store| self.checkStoreRequirement(store, at),
             .guarded_field => |field| self.checkGuardedFieldRequirement(field.field_type, field.declared, at),
             .fallback => |fallback| self.checkFallbackRequirement(fallback, .{ .application = at }),
+            .byte_at => |byte| self.checkByteAtRequirement(byte.receiver, byte.index, at),
         };
     }
 
@@ -8017,6 +8040,13 @@ const Checker = struct {
         return false;
     }
 
+    fn checkByteAtRequirement(self: *Checker, receiver: Type, index: Type, at: Span) error{OutOfMemory}!bool {
+        if (receiver == .poison or index == .poison or ((receiver == .str or receiver == .bytes) and index == .int)) return true;
+        const message = try self.diags.fmt("callable application requirement failed: byte_at has no canonical result for {s}", .{try self.typeName(receiver)});
+        try self.err("check.callable-mismatch", message, at, message);
+        return false;
+    }
+
     const DisplaySite = union(enum) { argument: Span, application: Span };
 
     fn recordDisplayRequirement(self: *Checker, expression: *const ast.Expr, value: Type, form: @FieldType(DisplayRequirement, "form")) error{OutOfMemory}!void {
@@ -8129,6 +8159,10 @@ const Checker = struct {
             },
             .negation => |*negation| {
                 negation.operand = try self.fallbackOperand(requirements, template.negation.operand, negation.operand);
+            },
+            .byte_at => |*byte| {
+                byte.receiver = try self.fallbackOperand(requirements, template.byte_at.receiver, byte.receiver);
+                byte.index = try self.fallbackOperand(requirements, template.byte_at.index, byte.index);
             },
             else => {},
         }
