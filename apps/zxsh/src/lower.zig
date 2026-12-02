@@ -2916,6 +2916,13 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .set_from_list, .a = dst, .b = source });
                     return dst;
                 }
+                if (self.facts.builtins[e.id] == .bytes_concat) {
+                    const argument = if (m.args.len == 1) m.args[0] else m.named[0].value;
+                    const chunks = try self.expr(argument);
+                    const dst = try self.temp(.bytes);
+                    try self.emit(.{ .op = .list_join, .a = dst, .b = chunks, .c = ir.none });
+                    return dst;
+                }
                 if (self.facts.builtins[e.id] == .bytes_from_text) {
                     const source = try self.expr(m.args[0]);
                     const dst = try self.temp(.bytes);
@@ -2965,7 +2972,7 @@ const Lowerer = struct {
                     }
                     return if (guard) |selection| self.finishGuardedSelection(selection, dst) else dst;
                 }
-                if (self.facts.builtins[e.id] == .map_get) {
+                if ((self.facts.inferred_methods.get(e.id) orelse self.facts.builtins[e.id]) == .map_get) {
                     return self.mapLookup(.map_get, receiver, m.args[0], self.typeOf(e), try self.spanPair(e.span, e.span));
                 }
                 if (self.facts.builtins[e.id] == .list_join) {
@@ -3258,7 +3265,7 @@ const Lowerer = struct {
                         try self.emit(.{ .op = if (extended) .test_script_io else .test_script, .a = dst, .b = try self.list(if (extended) &operands else operands[0..7]), .c = kind, .span = spans });
                     },
                     .test_temp => try self.testTemp(inner, dst, spans),
-                    .none, .fs_cwd, .str_replace, .str_split, .str_find, .regex_matches, .str_byte_len, .str_count_lines, .str_lines, .str_byte_at, .str_byte_slice, .str_starts_with, .str_ends_with, .str_trim, .str_upper, .str_lower, .str_parse_int, .str_parse_uint, .any_require, .bytes_from_text, .set_from, .time_now, .map_get, .map_len, .record_get, .json_get, .error_fail, .list_len, .list_join, .list_push, .list_is_empty, .path_display, .path_bytes, .path_strip_prefix, .path_parent, .path_normalize, .path_name, .path_write, .path_write_atomic, .path_mkdir, .path_construct, .module_call, .module_member, .construct, .result_ok, .result_error, .authored_proc_error, .typed_error, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => unreachable,
+                    .none, .fs_cwd, .str_replace, .str_split, .str_find, .regex_matches, .str_byte_len, .str_count_lines, .str_lines, .str_byte_at, .str_byte_slice, .str_starts_with, .str_ends_with, .str_trim, .str_upper, .str_lower, .str_parse_int, .str_parse_uint, .any_require, .bytes_from_text, .bytes_concat, .set_from, .time_now, .map_get, .map_len, .record_get, .json_get, .error_fail, .list_len, .list_join, .list_push, .list_is_empty, .path_display, .path_bytes, .path_strip_prefix, .path_parent, .path_normalize, .path_name, .path_write, .path_write_atomic, .path_mkdir, .path_construct, .module_call, .module_member, .construct, .result_ok, .result_error, .authored_proc_error, .typed_error, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => unreachable,
                 }
                 return dst;
             },

@@ -159,6 +159,7 @@ pub const Builtin = enum {
     str_lower,
     any_require,
     bytes_from_text,
+    bytes_concat,
     set_from,
     map_get,
     map_len,
@@ -325,6 +326,7 @@ const ProjectionRequirement = struct {
         guarded_optional,
         fallback_constructor: Type,
         result_part: enum { success, failure },
+        map_lookup: Type,
         copied_storage: struct {
             writes: std.ArrayList(Type),
             null_requires_uint: bool = false,
@@ -8032,6 +8034,15 @@ const Checker = struct {
             receiver = .path;
             self.facts.types[m.receiver.id] = .path;
         }
+        if (self.facts.table.desc(receiver) == .variable and !propagated and m.args.len == 1 and std.mem.eql(u8, m.name, "get")) {
+            const key = try self.checkExpr(m.args[0]);
+            if (key == .poison) return .poison;
+            if (try self.inferProjection(receiver, e.span, .{ .map_lookup = key })) |value| {
+                try self.facts.inferred_methods.put(self.arena, e.id, .map_get);
+                return self.facts.table.result(self.arena, value);
+            }
+            return self.unsupportedTypeExpr(e, "method `get` on an inferred type");
+        }
         if (self.facts.table.isOpen(receiver) and !(self.isList(receiver) and std.mem.eql(u8, m.name, "len") and m.args.len == 0 and m.named.len == 0 and !propagated)) {
             for (m.args) |arg| _ = try self.checkExpr(arg);
             for (m.named) |arg| _ = try self.checkExpr(arg.value);
@@ -8600,6 +8611,45 @@ const Checker = struct {
             }
             self.facts.builtins[e.id] = .set_from;
             return self.facts.table.set(self.arena, descriptor.list);
+        }
+        if (std.mem.eql(u8, module, "bytes") and std.mem.eql(u8, m.name, "concat") and !propagated) {
+            var argument: ?*const ast.Expr = null;
+            var positional: usize = 0;
+            var named: usize = 0;
+            while (positional < m.args.len or named < m.named.len) {
+                if (named == m.named.len or (positional < m.args.len and m.args[positional].span.start < m.named[named].span.start)) {
+                    const arg = m.args[positional];
+                    if (argument != null) {
+                        const message = "too many positional arguments";
+                        try self.err("check.arity", message, arg.span, message);
+                        return .poison;
+                    }
+                    argument = arg;
+                    positional += 1;
+                } else {
+                    const arg = m.named[named];
+                    if (!std.mem.eql(u8, arg.name, "chunks")) {
+                        const message = try self.diags.fmt("unknown named parameter `{s}`", .{arg.name});
+                        try self.err(if (m.args.len + m.named.len == 1) "check.named-arg" else "check.arity", message, arg.span, message);
+                        return .poison;
+                    }
+                    if (argument != null) {
+                        const message = "parameter `chunks` supplied more than once";
+                        try self.err("check.arity", message, arg.span, message);
+                        return .poison;
+                    }
+                    argument = arg.value;
+                    named += 1;
+                }
+            }
+            if (argument == null) {
+                const message = "missing required parameter `chunks`";
+                try self.err("check.arity", message, e.span, message);
+                return .poison;
+            }
+            try self.checkArgAs(argument.?, try self.facts.table.list(self.arena, .bytes));
+            self.facts.builtins[e.id] = .bytes_concat;
+            return .bytes;
         }
         if (std.mem.eql(u8, module, "bytes") and std.mem.eql(u8, m.name, "from_text") and m.args.len == 1 and m.named.len == 0 and !propagated) {
             try self.checkArgAs(m.args[0], .str);
@@ -9403,6 +9453,15 @@ const Checker = struct {
                     try self.facts.funcs[func].operator_requirements.append(self.arena, .{ .binary = .{ .kind = .uint_div, .left = lhs, .right = rhs } });
                     return .int;
                 }
+            }
+        }
+        if (b.op == .fallback) {
+            const result = self.facts.table.desc(lhs);
+            if (rhs == .bytes and result == .result and self.facts.table.isOpen(result.result) and
+                self.facts.inferred_methods.get(unparen(b.lhs).id) == .map_get)
+            {
+                try self.unifyTypes(result.result, rhs, b.rhs.span);
+                return rhs;
             }
         }
         if ((self.facts.table.isOpen(lhs) or self.facts.table.isOpen(rhs)) and b.op != .@"and" and b.op != .@"or") {
@@ -10367,7 +10426,7 @@ const Checker = struct {
             return found;
         }
         const view = self.facts.table.view();
-        if (arg.kind == .record and view.desc(want) == .map and view.desc(want).map.key == .str) {
+        if (arg.kind == .record and view.desc(want) == .map and (arg.kind.record.len == 0 or view.desc(want).map.key == .str)) {
             const map = view.desc(want).map;
             for (arg.kind.record) |field| {
                 const actual = try self.checkArgType(field.value, map.value, .expression);
@@ -11321,6 +11380,7 @@ const Checker = struct {
                 .present_payload, .guarded_optional, .list_index, .loop_item, .extrema_source, .shape_source => return requirement.types.field_type,
                 .fallback_constructor => |item| if (requirement.selection.fallback_constructor == item) return requirement.types.field_type,
                 .result_part => |part| if (requirement.selection.result_part == part) return requirement.types.field_type,
+                .map_lookup => |key| if (requirement.selection.map_lookup == key) return requirement.types.field_type,
                 .copied_storage => {},
                 .callback => {},
                 .integer_arithmetic => |arithmetic| {
@@ -11370,6 +11430,9 @@ const Checker = struct {
             const field_argument = try self.solver.substitute(requirement.types.field_type, scheme.variables, call.arguments);
             const receiver = try self.solver.substitute(receiver_argument, &.{}, &.{});
             const field_type = try self.solver.substitute(field_argument, &.{}, &.{});
+            if (requirement.selection == .map_lookup) {
+                requirement.selection.map_lookup = try self.solver.substitute(requirement.selection.map_lookup, scheme.variables, call.arguments);
+            }
             var open_replacement = false;
             if (requirement.selection == .copied_storage) {
                 const copied = &requirement.selection.copied_storage;
@@ -11452,6 +11515,7 @@ const Checker = struct {
                         .guarded_optional => "a null guard with an unbound subject",
                         .fallback_constructor => "a fallback with an unbound subject",
                         .result_part => "a Result match with an unbound subject",
+                        .map_lookup => "a map lookup with an unbound receiver",
                         .copied_storage => "copied record storage with an unbound input",
                         .list_index => "an index with an unbound receiver",
                         .loop_item => "iteration over an inferred type",
@@ -11515,7 +11579,7 @@ const Checker = struct {
                     }
                     break :blk .{ .application = call.span };
                 },
-                .guarded_optional, .copied_storage, .list_index, .loop_item, .extrema_source, .shape_source, .integer_arithmetic, .result_part => .{ .application = call.span },
+                .guarded_optional, .copied_storage, .list_index, .loop_item, .extrema_source, .shape_source, .integer_arithmetic, .result_part, .map_lookup => .{ .application = call.span },
                 .callback => unreachable,
             };
             if (requirement.selection == .field and requirement.selection.field.access == .read and
@@ -11761,6 +11825,39 @@ const Checker = struct {
             };
             try self.unifyTypes(expected, item, at);
             return true;
+        }
+        if (requirement.selection == .map_lookup) {
+            const key = try self.solver.substitute(requirement.selection.map_lookup, &.{}, &.{});
+            if (key == .poison) return true;
+            const descriptor = self.facts.table.desc(receiver);
+            if (descriptor == .map) {
+                const map = descriptor.map;
+                if (self.facts.table.desc(key) == .variable or self.mapKeyFits(map.key, key)) {
+                    if (self.facts.table.desc(key) == .variable) try self.unifyTypes(map.key, key, at);
+                    if (!self.facts.table.isOpen(expected) and !self.facts.table.assignable(map.value, expected)) {
+                        const message = try self.diags.fmt("callable application requirement failed: wrapper requires {s}, found {s}", .{
+                            try self.typeName(expected), try self.typeName(map.value),
+                        });
+                        try self.err("check.type-mismatch", message, at, message);
+                        return false;
+                    }
+                    try self.unifyTypes(expected, map.value, at);
+                    return true;
+                }
+                if (map.key == .uint) {
+                    const message = try self.diags.fmt("callable application requirement failed: indexing is not defined for {s} with key Some({s})", .{
+                        try self.typeName(receiver), try self.typeName(key),
+                    });
+                    try self.err("check.index-type", message, at, message);
+                    return false;
+                }
+            } else if (descriptor == .list and key == .int) {
+                try self.unsupported(at, "an inferred List get used as a Result value");
+                return false;
+            }
+            const message = try self.diags.fmt("callable application requirement failed: get has no canonical result for {s}", .{try self.typeName(receiver)});
+            try self.err("check.callable-mismatch", message, at, message);
+            return false;
         }
         if (requirement.selection == .guarded_optional) {
             try self.unifyTypes(expected, try self.facts.table.optional(self.arena, receiver), at);

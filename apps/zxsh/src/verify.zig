@@ -916,7 +916,11 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             if (f.kind != .entry) return "halt outside the entry function";
             if (inst.a != ir.none and (!(s.is(inst.a, .int) or s.is(inst.a, .uint)) or inst.span == ir.none)) return "bad halt status";
         },
-        .list_join => if (!s.is(inst.a, .str) or !s.list(inst.b) or s.item(inst.b) != .str or !s.is(inst.c, .str)) return "bad list_join",
+        .list_join => {
+            const item: ir.Type = if (inst.c == ir.none) .bytes else .str;
+            if (!s.is(inst.a, item) or !s.list(inst.b) or s.item(inst.b) != item or
+                (inst.c != ir.none and !s.is(inst.c, .str))) return "bad list_join";
+        },
         .list_len => if (!s.is(inst.a, .int) or !s.list(inst.b)) return "bad list_len",
         .map_len => {
             const ty = s.typeOf(inst.b) orelse return "bad map_len";
@@ -1291,6 +1295,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
         },
         .list_join => blk: {
             buffer[0] = inst.b;
+            if (inst.c == ir.none) break :blk buffer[0..1];
             buffer[1] = inst.c;
             break :blk buffer[0..2];
         },

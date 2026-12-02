@@ -241,8 +241,9 @@ and 8,192 items) and nothing is live at the end.
   binding or call result is null. A Result receiver propagates its failure
   before the lookup.
   `Map[T]` denotes a map with string keys and values of type `T`.
-  `.len()` counts its entries. An empty `{}` can initialize a field with a
-  declared map type. After a bracketed key, an identifier label supplies a
+  `.len()` counts its entries. In a generic callable, a map lookup with
+  `.get(key)` uses the key and value types of the concrete receiver. An
+  empty `{}` can initialize a declared map type. After a bracketed key, an identifier label supplies a
   string key.
 - Types: `type Name = T` and `export type`, hoisted, with record schemas
   `{field: T = default}`, aliases and module-qualified `alias.Name`;
@@ -606,7 +607,8 @@ count leaves a live producer unstarted. `range(start, end)` yields
 integers toward the exclusive end without pulling the source.
 `shuffle(seed: Int)` returns a deterministic permutation.
 The `text.lines()` adapter splits a Str into lines without their line
-endings. `bytes.chunks(size)` splits Bytes into pieces of up to the
+endings. `bytes.concat(chunks)` joins a list of byte strings in order.
+`bytes.chunks(size)` splits Bytes into pieces of up to the
 given positive size. `json.lines()` and `json.stream()` decode
 newline-delimited JSON into `List[Any]`. These adapters begin a
 structured pipeline. `json.get(value, path)` reads record or map
