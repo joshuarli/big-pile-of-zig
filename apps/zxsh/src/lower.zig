@@ -3829,7 +3829,8 @@ const Lowerer = struct {
             _ = try self.expr(lhs_expr);
             return self.expr(rhs_expr);
         }
-        const dst = try self.temp(self.typeOf(e));
+        const transfer = rhs_expr.kind == .block and rhs_expr.kind.block.fallback_handler;
+        const dst = if (transfer and self.typeOf(e) == .unit) ir.none else try self.temp(self.typeOf(e));
         const lhs = try self.expr(lhs_expr);
         const missing = try self.temp(.bool);
         const source = self.facts.table.desc(source_type);
@@ -3838,20 +3839,27 @@ const Lowerer = struct {
         const branch = self.here();
         try self.emit(.{ .op = .branch, .a = missing });
         self.body.items[branch].b = self.here();
-        const fallback = try self.expr(rhs_expr);
-        if (self.slots.items[dst] == .uint and self.slots.items[fallback] == .int) {
-            const message = try self.string("value violates UInt constraint in UInt");
-            try self.emit(.{ .op = .require_uint, .a = dst, .b = fallback, .c = message + 2, .span = try self.span(e.span) });
-        } else try self.copyInto(dst, fallback);
-        const skip = self.here();
-        try self.emit(.{ .op = .jump });
+        const skip = if (transfer) blk: {
+            try self.block(rhs_expr.kind.block);
+            break :blk null;
+        } else blk: {
+            const fallback = try self.expr(rhs_expr);
+            if (self.slots.items[dst] == .uint and self.slots.items[fallback] == .int) {
+                const message = try self.string("value violates UInt constraint in UInt");
+                try self.emit(.{ .op = .require_uint, .a = dst, .b = fallback, .c = message + 2, .span = try self.span(e.span) });
+            } else try self.copyInto(dst, fallback);
+            const jump = self.here();
+            try self.emit(.{ .op = .jump });
+            break :blk jump;
+        };
         self.body.items[branch].c = self.here();
+        if (dst == ir.none) return dst;
         const origin = if (is_result) try self.spanPair(lhs_expr.span, lhs_expr.span) else try self.span(lhs_expr.span);
         const payload = self.facts.table.view().fallbackPayload(source_type).?;
         const held = if (payload == self.slots.items[dst]) dst else try self.temp(payload);
         try self.emit(.{ .op = if (is_result) .result_value else .unwrap, .a = held, .b = lhs, .span = origin });
         if (held != dst) try self.copyInto(dst, held);
-        self.patchTarget(skip, self.here());
+        if (skip) |jump| self.patchTarget(jump, self.here());
         return dst;
     }
 

@@ -2701,6 +2701,22 @@ test "dynamic boundaries refuse records containing typed failures before executi
     }
 }
 
+test "a parse refusal preserves an unsupported fallback handler diagnostic" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source = "match 1 {}\nlet value = Ok(1) ?? { |_| 2 }\n";
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| {
+            for (result.diagnostics) |d| {
+                if (std.mem.eql(u8, d.code, "zxsh.unsupported") and
+                    std.mem.eql(u8, d.message, "a block with parameters is not supported by zxsh yet")) return;
+            }
+            return error.TestUnexpectedResult;
+        },
+    }
+}
+
 test "unsupported match forms remain refusals" {
     for ([_][]const u8{
         "let value: Result[Int, Str] = Err(\"details\")\nmatch value { Ok(item) => { print $item } Err(\"details\") => { print \"failure\" } }\n",

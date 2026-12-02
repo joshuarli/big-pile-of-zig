@@ -1179,6 +1179,26 @@ const Parser = struct {
         return effects.toOwnedSlice(self.arena);
     }
 
+    fn parseTransferFallback(self: *Parser) Error!?*ast.Expr {
+        if (self.tok.tag != .lbrace) return null;
+        var probe = self.lex;
+        if (probe.next().tag != .pipe) return null;
+        const binder = probe.next();
+        if (binder.tag != .ident or !std.mem.eql(u8, self.text(binder.span), "_") or probe.next().tag != .pipe) return null;
+        var parameter: ?Span = null;
+        self.block_param = &parameter;
+        defer self.block_param = null;
+        const block = try self.parseBlock();
+        if (block.stmts.len == 0) return self.unsupported(block.span, "a block with parameters");
+        switch (block.stmts[block.stmts.len - 1].kind) {
+            .@"break", .@"continue" => {},
+            else => return self.unsupported(block.span, "a block with parameters"),
+        }
+        block.fallback_handler = true;
+        const handler = try self.newExpr(block.span, .{ .block = block });
+        return handler;
+    }
+
     fn parseBlock(self: *Parser) Error!*ast.Block {
         return self.parseBlockWithPair(null);
     }
@@ -2614,7 +2634,10 @@ const Parser = struct {
             }
             self.skipNewlines();
             // `??` is right-associative.
-            const rhs = try self.parseBinary(if (op == .fallback) level else level + 1);
+            const rhs = if (op == .fallback)
+                (try self.parseTransferFallback()) orelse try self.parseBinary(level)
+            else
+                try self.parseBinary(level + 1);
             const span = lhs.span.join(rhs.span);
             if (op.isOrdering()) {
                 if (orderingOperand(lhs)) |inner| return self.chain(inner, op, rhs, span);

@@ -9391,7 +9391,32 @@ const Checker = struct {
         return joined;
     }
 
+    fn transferFallbackType(self: *Checker, lhs: *const ast.Expr, rhs: *const ast.Expr) error{OutOfMemory}!Type {
+        const source = try self.checkOperand(lhs);
+        const block = rhs.kind.block;
+        const transfer = block.stmts[block.stmts.len - 1];
+        if (self.ctx.loops == 0 and !self.ctx.in_defer) {
+            const message = if (transfer.kind == .@"break")
+                "`break` is valid only inside while or for loops"
+            else
+                "`continue` is valid only inside while or for loops";
+            try self.err("check.loop-control", message, transfer.span, message);
+            return .poison;
+        }
+        const success_proofs = try self.saveProofState();
+        try self.checkBlock(block);
+        self.restoreProofState(success_proofs);
+        self.facts.types[rhs.id] = .unit;
+        if (source == .poison) return .poison;
+        return switch (self.facts.table.desc(source)) {
+            .result => |item| item,
+            .typed_result => |result| result.item,
+            else => self.unsupportedTypeExpr(lhs, "a loop transfer fallback on a non-Result"),
+        };
+    }
+
     fn binaryType(self: *Checker, e: *const ast.Expr, b: anytype) error{OutOfMemory}!Type {
+        if (b.op == .fallback and b.rhs.kind == .block and b.rhs.kind.block.fallback_handler) return self.transferFallbackType(b.lhs, b.rhs);
         for ([_]*ast.Expr{ b.lhs, b.rhs }) |operand| {
             if (operand.kind == .aggregate_pipeline or operand.kind == .sort_pipeline or operand.kind == .count_pipeline or operand.kind == .key_pipeline or
                 operand.kind == .parallel_pipeline or operand.kind == .fold_pipeline or
