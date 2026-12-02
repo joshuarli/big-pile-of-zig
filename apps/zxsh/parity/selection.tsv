@@ -1232,3 +1232,5 @@ local/inferred-index-map-key-invalid	local:cases/inferred-index-map-key-invalid.
 local/str-find	local:cases/str-find.xsh	[]
 local/inferred-str-find-invalid	local:cases/inferred-str-find-invalid.xsh	[]
 local/inferred-mutual-procs	local:cases/inferred-mutual-procs.xsh	[]
+local/inferred-callable-alias	local:cases/inferred-callable-alias.xsh	[]
+local/imported-callable-alias	local:cases/imported-callable-alias/main.xsh	[]

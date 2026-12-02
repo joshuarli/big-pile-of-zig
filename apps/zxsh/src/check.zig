@@ -29,6 +29,8 @@ pub const Ref = union(enum) {
     constant: u32,
     /// An imported module's namespace, by module index.
     module: u32,
+    /// An immutable alias of a function declaration, with no value slot.
+    callable: u32,
 };
 
 /// One file of the program.
@@ -800,6 +802,13 @@ const Checker = struct {
 
     fn moduleFuncs(self: *Checker) *std.StringHashMapUnmanaged(u32) {
         return &self.module_funcs[self.module];
+    }
+
+    fn callableTarget(self: *Checker, name: []const u8) ?u32 {
+        if (self.bindingInScope(name)) |binding| {
+            if (binding.ref == .callable) return binding.ref.callable;
+        }
+        return self.moduleFuncs().get(name);
     }
 
     fn run(self: *Checker, modules: []const Module, order: []const u32) error{OutOfMemory}!void {
@@ -2184,7 +2193,7 @@ const Checker = struct {
     fn callsProc(self: *Checker, e: *const ast.Expr) bool {
         return switch (e.kind) {
             .call => |c| blk: {
-                if (self.moduleFuncs().get(c.callee)) |index| {
+                if (self.callableTarget(c.callee)) |index| {
                     if (self.facts.funcs[index].decl.kind == .proc) break :blk true;
                 }
                 for (c.args) |arg| if (self.callsProc(arg)) break :blk true;
@@ -2230,7 +2239,7 @@ const Checker = struct {
         };
     }
 
-    fn lookup(self: *Checker, name: []const u8) ?Binding {
+    fn bindingInScope(self: *const Checker, name: []const u8) ?Binding {
         var i = self.scopes.items.len;
         while (i > 0) {
             i -= 1;
@@ -2241,6 +2250,11 @@ const Checker = struct {
                 if (std.mem.eql(u8, scope[j].name, name)) return scope[j];
             }
         }
+        return null;
+    }
+
+    fn lookup(self: *Checker, name: []const u8) ?Binding {
+        if (self.bindingInScope(name)) |binding| return binding;
         if (self.forward_missing) |missing| if (self.pendingGlobal(name)) { missing.* = true; };
         return null;
     }
@@ -2271,15 +2285,19 @@ const Checker = struct {
         try self.err("check.standard-module-shadow", message, span, message);
     }
 
-    fn declare(self: *Checker, name: []const u8, ty: Type, mutable: bool, span: Span) error{OutOfMemory}!Ref {
+    fn checkBindingName(self: *Checker, name: []const u8, span: Span) error{OutOfMemory}!void {
         try self.checkModuleShadow(name, span);
-        const scope = &self.scopes.items[self.scopes.items.len - 1];
-        for (scope.items) |b| {
+        for (self.scopes.items[self.scopes.items.len - 1].items) |b| {
             if (std.mem.eql(u8, b.name, name)) {
                 try self.err("check.duplicate-name", "duplicate name in scope", span, "duplicate name in scope");
-                break;
+                return;
             }
         }
+    }
+
+    fn declare(self: *Checker, name: []const u8, ty: Type, mutable: bool, span: Span) error{OutOfMemory}!Ref {
+        try self.checkBindingName(name, span);
+        const scope = &self.scopes.items[self.scopes.items.len - 1];
         const ref: Ref = if (self.ctx.kind == .entry and self.scopes.items.len == 1) blk: {
             const index: u32 = @intCast(self.facts.globals.items.len);
             try self.facts.globals.append(self.arena, ty);
@@ -2288,6 +2306,37 @@ const Checker = struct {
         } else .{ .local = try self.newLocal(ty) };
         try scope.append(self.arena, .{ .name = name, .ref = ref, .ty = ty, .mutable = mutable });
         return ref;
+    }
+
+    fn bindCallableAlias(self: *Checker, stmt: *const ast.Stmt) error{OutOfMemory}!bool {
+        const binding = stmt.kind.let;
+        if (binding.mutable or binding.exported or binding.ty != null or binding.fields != null) return false;
+        const name = binding.name orelse return false;
+        const target = self.callableAliasTarget(unparen(binding.value)) orelse return false;
+        const decl = self.facts.funcs[target].decl;
+        if ((decl.kind != .pure and decl.kind != .proc) or decl.cli) return false;
+        try self.checkBindingName(name, stmt.span);
+        const ref: Ref = .{ .callable = target };
+        try self.scopes.items[self.scopes.items.len - 1].append(self.arena, .{ .name = name, .ref = ref, .ty = .poison, .mutable = false });
+        try self.facts.bindings.put(self.arena, stmt, ref);
+        return true;
+    }
+
+    fn callableAliasTarget(self: *Checker, value: *const ast.Expr) ?u32 {
+        switch (value.kind) {
+            .name => |name| {
+                if (self.lookup(name)) |binding| return if (binding.ref == .callable) binding.ref.callable else null;
+                return self.moduleFuncs().get(name);
+            },
+            .field => |field| {
+                const receiver = unparen(field.target);
+                if (field.access == .guarded or receiver.kind != .name) return null;
+                const module = self.lookup(receiver.kind.name) orelse return null;
+                if (module.ref != .module or module.contract != null) return null;
+                return self.exportedFunc(module.ref.module, field.name);
+            },
+            else => return null,
+        }
     }
 
     fn capture(self: *Checker, ref: Ref) error{OutOfMemory}!void {
@@ -3389,6 +3438,7 @@ const Checker = struct {
             .let => |l| {
                 if (l.exported and l.fields != null) return self.err("check.export-destructure", "destructured exports are not supported", stmt.span, "destructured exports are not supported");
                 if (l.constant) return self.checkConstant(stmt);
+                if (try self.bindCallableAlias(stmt)) return;
                 if (dynamicRequireShape(l.value)) |shape| {
                     if (self.lookup("module") == null) {
                         try self.bindDynamicRequire(stmt, shape);
@@ -3693,7 +3743,7 @@ const Checker = struct {
                             locals.items[slot] = resolved;
                             self.scopes.items[self.scopes.items.len - 1].items[self.scopes.items[self.scopes.items.len - 1].items.len - 1].ty = resolved;
                         },
-                        .global, .constant, .module => unreachable,
+                        .global, .constant, .module, .callable => unreachable,
                     };
                 }
             },
@@ -4284,7 +4334,7 @@ const Checker = struct {
                 return switch (binding.ref) {
                     .constant => |index| self.constDeclaration(index),
                     .local, .global => .{ .failed = .{ .span = e.span, .message = "const cannot reference a runtime binding" } },
-                    .module => .{ .failed = .{ .span = e.span, .message = "expression is outside the bounded constant data subset" } },
+                    .module, .callable => .{ .failed = .{ .span = e.span, .message = "expression is outside the bounded constant data subset" } },
                 };
             },
             .field => |field| {
@@ -4835,6 +4885,7 @@ const Checker = struct {
                     try self.unsupported(e.span, "a module used as a value");
                     return .poison;
                 }
+                if (binding.ref == .callable) return self.unsupportedTypeExpr(e, "a function used as a value");
                 if (self.facts.table.desc(binding.ty) == .stream) {
                     try self.unsupported(e.span, "using a stream as a value");
                     return .poison;
@@ -7377,7 +7428,7 @@ const Checker = struct {
             self.facts.builtins[e.id] = .path_construct;
             return .path;
         }
-        const index = self.moduleFuncs().get(call.callee) orelse {
+        const index = self.callableTarget(call.callee) orelse {
             if (self.module_types[self.module].get(call.callee)) |decl| return self.constructorType(e, decl, call.args, call.named);
             for (call.args) |arg| _ = try self.checkExpr(arg);
             if (std.mem.eql(u8, call.callee, "abort")) {

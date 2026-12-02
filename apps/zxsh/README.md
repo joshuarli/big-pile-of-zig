@@ -399,15 +399,20 @@ Indexing an inferred list with an `Int` projects its element type. A
 recursive numeric return can constrain that element through addition.
 `Float` addition and multiplication can infer an operand from another
 `Float` operand.
+An immutable alias of a named pure function or proc preserves its argument
+labels, rest parameters and captures. It can name a declaration in the
+same module or select an export by field from a static import without a
+module contract. Inferred callees specialize independently at each call
+through the alias.
 Guard-dependent local storage and inferred local `UInt?` bindings remain
 unsupported, along with compound writes through inferred fields,
 additional arithmetic and methods, and iteration on an unknown receiver.
 Peer calls that infer a nullable parameter from a null argument, mutually
 recursive functions with deferred
 field or operator requirements, forward references to unchecked globals,
-indexing inferred maps, and generic functions used as values remain
-unsupported. A concrete call
-must bind every inferred type. Instantiation also rejects a nested optional,
+indexing inferred maps, and passing or storing callable values remain
+unsupported. A concrete call must bind every inferred type. Instantiation
+also rejects a nested optional,
 `Null?`, or a `Unit` value used as data in a list, optional or parameter.
 `proc` parameter inference is unsupported.
 

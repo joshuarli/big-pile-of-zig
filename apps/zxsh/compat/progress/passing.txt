@@ -14,6 +14,10 @@ tests/xsh/assert.xsh::test_assert_short_circuit_and_operands_are_evaluated_once
 tests/xsh/assert.xsh::test_assert_without_the_error_effect_names_assert
 tests/xsh/assertion-tail-context.xsh::test_bool_tails_of_unit_bodies_are_rejected
 tests/xsh/assertion-tail-context.xsh::test_explicit_assert_tails_and_bool_value_tails
+tests/xsh/callable-aliases.xsh::test_callable_alias_keeps_imported_targets_and_lexical_shadowing
+tests/xsh/callable-aliases.xsh::test_callable_alias_keeps_lexical_shadowing_and_captured_aliases
+tests/xsh/callable-aliases.xsh::test_callable_alias_preserves_capture_snapshot_and_initializer_timing
+tests/xsh/callable-aliases.xsh::test_long_callable_alias_chain_verifies_its_producers
 tests/xsh/checked-producer-contracts.xsh::test_constructor_list_field_of_dynamic_records_accepts_an_empty_literal
 tests/xsh/checked-producer-contracts.xsh::test_empty_list_yielded_into_a_typed_collect_has_a_producer_contract
 tests/xsh/cli-scoped-preparation.xsh::script_without_signature_cli_keeps_preparation
@@ -38,6 +42,7 @@ tests/xsh/diagnostic-cascades.xsh::test_unresolved_parameter_is_not_reported_aft
 tests/xsh/enum-declarations.xsh::test_enum_legacy_declaration_is_migration_error
 tests/xsh/frame-apply-oracles.xsh::test_frame_apply_byte_at_default_fold_routes
 tests/xsh/frame-apply-oracles.xsh::test_frame_apply_empty_map
+tests/xsh/frame-apply-oracles.xsh::test_frame_apply_function_reference_value
 tests/xsh/frame-apply-oracles.xsh::test_frame_apply_path_from_preserves_type_errors
 tests/xsh/frame-apply-oracles.xsh::test_frame_apply_path_from_value
 tests/xsh/frame-apply-oracles.xsh::test_frame_apply_string_byte_at_keeps_optional_values
@@ -47,6 +52,8 @@ tests/xsh/full-inference-argument-closure.xsh::test_full_inference_generic_argum
 tests/xsh/full-inference-argument-closure.xsh::test_full_inference_guard_scope_keeps_repeated_reads_of_an_unrelated_parameter
 tests/xsh/full-inference-argument-closure.xsh::test_full_inference_record_arguments_close_mutated_locals_beside_empty_lists
 tests/xsh/full-inference-callables.xsh::test_full_inference_generic_body_reads_a_named_constant_at_independent_types
+tests/xsh/full-inference-callables.xsh::test_full_inference_imported_generic_alias_instantiates_int_str_bool
+tests/xsh/full-inference-callables.xsh::test_full_inference_inferred_alias_preserves_labels_rest_and_captures
 tests/xsh/full-inference-callables.xsh::test_full_inference_negation_rejects_operands_outside_its_domain
 tests/xsh/full-inference-callables.xsh::test_full_inference_ordering_rejects_operands_outside_its_domain
 tests/xsh/full-inference-callables.xsh::test_full_inference_private_generic_calls_infer_independent_instances
@@ -231,6 +238,7 @@ tests/xsh/rank1-inference.xsh::rank1_exported_composition_calls_identity_and_pro
 tests/xsh/rank1-inference.xsh::rank1_exported_identity_instantiates_each_import_root
 tests/xsh/rank1-inference.xsh::rank1_generic_default_parameters_use_defaults
 tests/xsh/rank1-inference.xsh::rank1_generic_rest_items_reject_wrong_element_types
+tests/xsh/rank1-inference.xsh::rank1_immutable_alias_instantiates_independent_direct_calls
 tests/xsh/rank1-inference.xsh::rank1_named_required_calls_preserve_source_argument_order
 tests/xsh/rank1-inference.xsh::rank1_nested_nominal_schemas_preserve_generic_parameters_and_returns
 tests/xsh/rank1-inference.xsh::rank1_private_and_exported_projections_accept_different_rows

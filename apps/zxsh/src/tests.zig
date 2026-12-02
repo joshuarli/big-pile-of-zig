@@ -1180,7 +1180,7 @@ test "a module's function used as a value is refused, not reported as an unknown
     var env: std.process.Environ.Map = .init(arena);
     try env.put("XSH_MODULE_PATH", root);
     const path = try std.fs.path.join(arena, &.{ root, "main.xsh" });
-    switch (try zxsh.prepareScript(arena, testing.io, &env, path, "use implementation\nlet f = implementation.render\nprint 1\n", .run)) {
+    switch (try zxsh.prepareScript(arena, testing.io, &env, path, "use implementation\nlet f = [implementation.render]\nprint 1\n", .run)) {
         .program => return error.TestUnexpectedResult,
         .rejected => |r| {
             try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
@@ -1320,7 +1320,7 @@ test "an unsupported literal, sigil or operator is named by its form" {
         .{ .source = "let a = [1] | [2]\n", .message = "set operators is not supported by zxsh yet" },
         .{ .source = "let a = [1] & [2]\n", .message = "set operators is not supported by zxsh yet" },
         .{ .source = "let a = [1]\nlet b = a[0](42)\n", .message = "calling an indexed value is not supported by zxsh yet" },
-        .{ .source = "pure f() -> Int { 1 }\nlet a = f\n", .message = "a function used as a value is not supported by zxsh yet" },
+        .{ .source = "pure f() -> Int { 1 }\nlet a = [f]\n", .message = "a function used as a value is not supported by zxsh yet" },
         .{ .source = "let a = [1]\nlet b = a[..1]\n", .message = "slicing is not supported by zxsh yet" },
         .{ .source = "let a = {key: value for value in [1]}\n", .message = "comprehensions is not supported by zxsh yet" },
         .{ .source = "let a = [1]\n  |> collect()\n", .message = "the `|>` operator is not supported by zxsh yet" },
@@ -3711,7 +3711,7 @@ test "a proc call inside a list pipeline requires the error effect" {
 test "a generic function used as a value is named as unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "pure identity(value) { value }\nlet f = identity\n", .run)) {
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "pure identity(value) { value }\nlet f = [identity]\n", .run)) {
         .program => return error.TestUnexpectedResult,
         .rejected => |r| {
             try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);

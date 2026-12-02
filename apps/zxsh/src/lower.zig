@@ -869,7 +869,7 @@ const Lowerer = struct {
     /// The slot holding a binding's value; `at` is where it is read.
     fn read(self: *Lowerer, ref: check.Ref, at: Span) Error!u32 {
         switch (ref) {
-            .module => unreachable,
+            .module, .callable => unreachable,
             .local => |slot| return slot,
             .global => |g| {
                 const slot = try self.temp(irType(self.facts.globals.items[g]));
@@ -962,7 +962,7 @@ const Lowerer = struct {
         switch (ref) {
             .local => |slot| if (slot != value) try self.emit(.{ .op = .copy, .a = slot, .b = value }),
             .global => |g| try self.emit(.{ .op = .store_global, .a = g, .b = value }),
-            .constant, .module => unreachable,
+            .constant, .module, .callable => unreachable,
         }
     }
 
@@ -1125,7 +1125,7 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .stream_open, .a = ref.local, .b = self.facts.function_instances[stream.function] + 1, .span = try self.span(l.value.span) });
                     return;
                 }
-                if (self.facts.bindings.get(s)) |ref| if (ref == .module) return;
+                if (self.facts.bindings.get(s)) |ref| if (ref == .module or ref == .callable) return;
                 var value = try self.expr(l.value);
                 if (l.name == null and l.fields == null) return;
                 if (value == ir.none and self.facts.types[l.value.id] == .unit) {
@@ -1139,7 +1139,7 @@ const Lowerer = struct {
                     const wanted = switch (ref) {
                         .local => |slot| self.slots.items[slot],
                         .global => |g| irType(self.facts.globals.items[g]),
-                        .constant, .module => unreachable,
+                        .constant, .module, .callable => unreachable,
                     };
                     if (wanted == .uint and self.slots.items[value] == .int) {
                         const converted = try self.temp(.uint);
@@ -1166,7 +1166,7 @@ const Lowerer = struct {
                 const target_type = switch (ref) {
                     .local => |slot| self.slots.items[slot],
                     .global => |g| irType(self.facts.globals.items[g]),
-                    .constant, .module => unreachable,
+                    .constant, .module, .callable => unreachable,
                 };
                 if (a.op == .set) {
                     if (self.slots.items[value] != target_type and self.facts.table.view().recordUintConvertible(self.slots.items[value], target_type)) {
@@ -1186,7 +1186,7 @@ const Lowerer = struct {
                     return switch (ref) {
                         .local => |slot| self.emit(.{ .op = .list_extend, .a = slot, .b = value }),
                         .global => |g| self.emit(.{ .op = .list_extend_global, .a = g, .b = value }),
-                        .constant, .module => unreachable,
+                        .constant, .module, .callable => unreachable,
                     };
                 }
                 const current = try self.read(ref, a.name_span);
