@@ -1628,6 +1628,29 @@ test "values are released on overwrite, return, alias drop and scope exit" {
     try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
 }
 
+test "nested constants share record types and values" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var source: std.Io.Writer.Allocating = .init(arena);
+    try source.writer.writeAll("const leaf = {item: 5}\n");
+    var parent: []const u8 = "leaf";
+    const levels = 20;
+    for (0..levels) |index| {
+        const name = try std.fmt.allocPrint(arena, "level_{d}", .{index});
+        try source.writer.print("const {s} = {{left: {s}, right: {s}}}\n", .{ name, parent, parent });
+        parent = name;
+    }
+    try source.writer.print("print {s}", .{parent});
+    for (0..levels) |_| try source.writer.writeAll(".left");
+    try source.writer.writeAll(".item\n");
+
+    const ran = try runCounted(arena, source.written(), &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("5\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+}
+
 test "a failed run releases every value it held" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -3395,7 +3418,7 @@ test "operators on inferred types are named as unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const cases = [_]struct { source: []const u8, refusal: []const u8 }{
-        .{ .source = "pure f(value) { value * 2 }\n", .refusal = "`*` on an inferred type" },
+        .{ .source = "pure f(left, right) { left * right }\n", .refusal = "`*` on an inferred type" },
         .{ .source = "pure f(left, right) { left + right }\n", .refusal = "`+` on an inferred type" },
         .{ .source = "pure f(left, right) { left - right }\n", .refusal = "`-` on an inferred type" },
         .{ .source = "pure f(value, default) { value ?? default }\n", .refusal = "`??` on an inferred type" },

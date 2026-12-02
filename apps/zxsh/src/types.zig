@@ -121,6 +121,7 @@ pub const Table = struct {
     depths: std.ArrayList(u16) = .empty,
     open_depths: std.ArrayList(u16) = .empty,
     typed_errors: std.ArrayList(bool) = .empty,
+    unit_data: std.ArrayList(bool) = .empty,
     open_typed_errors: std.ArrayList(bool) = .empty,
     depth_exceeded: bool = false,
 
@@ -129,12 +130,34 @@ pub const Table = struct {
         try table.descs.appendSlice(arena, &predefined);
         try table.depths.appendNTimes(arena, 0, predefined.len);
         try table.typed_errors.appendNTimes(arena, false, predefined.len);
+        try table.unit_data.appendNTimes(arena, false, predefined.len);
         return table;
     }
 
     pub fn desc(self: Table, t: Type) Desc {
         const index = @intFromEnum(t);
         return if (index & open_bit != 0) self.open_descs.items[index & ~open_bit] else self.descs.items[index];
+    }
+
+    pub fn containsUnitData(self: Table, t: Type) bool {
+        std.debug.assert(!self.isOpen(t));
+        return self.unit_data.items[@intFromEnum(t)];
+    }
+
+    fn descriptorUsesUnitData(self: Table, d: Desc) bool {
+        return switch (d) {
+            .list, .optional => |child| child == .unit or self.containsUnitData(child),
+            .result => |child| self.containsUnitData(child),
+            .typed_result => |pair| self.containsUnitData(pair.item),
+            .map => |pair| pair.key == .unit or pair.value == .unit or self.containsUnitData(pair.key) or self.containsUnitData(pair.value),
+            .record => |fields| for (fields) |field| {
+                if (field.ty == .unit or self.containsUnitData(field.ty)) break true;
+            } else false,
+            .@"union" => |members| for (members) |member| {
+                if (member == .unit or self.containsUnitData(member)) break true;
+            } else false,
+            else => false,
+        };
     }
 
     fn depthOf(self: Table, t: Type) usize {
@@ -217,6 +240,7 @@ pub const Table = struct {
         try self.descs.append(arena, d);
         try self.depths.append(arena, @intCast(depth));
         try self.typed_errors.append(arena, typed_error);
+        try self.unit_data.append(arena, self.descriptorUsesUnitData(d));
         return @enumFromInt(index);
     }
 

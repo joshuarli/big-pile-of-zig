@@ -201,6 +201,7 @@ pub const Solver = struct {
         if (!self.withinDepth(depth)) return false;
         const resolved = self.mapped(t, variables, replacements);
         if (resolved == .unit) return value_position;
+        if (variables.len == 0 and !self.table.isOpen(resolved)) return self.table.containsUnitData(resolved);
         return switch (self.table.desc(resolved)) {
             .list, .optional => |inner| self.needsUnitDataAt(inner, variables, replacements, true, depth + 1),
             .result => |inner| self.needsUnitDataAt(inner, variables, replacements, false, depth + 1),
@@ -223,6 +224,7 @@ pub const Solver = struct {
     fn needsNestedOptionalAt(self: *const Solver, t: Type, variables: []const Type, replacements: []const Type, depth: usize) bool {
         if (!self.withinDepth(depth)) return false;
         const resolved = self.mapped(t, variables, replacements);
+        if (variables.len == 0 and !self.table.isOpen(resolved)) return false;
         return switch (self.table.desc(resolved)) {
             .optional => |inner| blk: {
                 const item = self.mapped(inner, variables, replacements);
@@ -255,6 +257,7 @@ pub const Solver = struct {
         if (!self.withinDepth(depth)) return .poison;
         const resolved = self.resolve(t);
         for (variables, replacements) |variable, replacement| if (resolved == variable) return replacement;
+        if (variables.len == 0 and !self.table.isOpen(resolved)) return resolved;
         const desc = self.table.desc(resolved);
         return switch (desc) {
             .list => |inner| try self.table.list(self.arena, try self.substituteAt(inner, variables, replacements, depth + 1)),

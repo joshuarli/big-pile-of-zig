@@ -308,7 +308,8 @@ and 8,192 items) and nothing is live at the end.
 - The final top-level `Int` or `UInt` value supplies the exit status.
 - Constants: `const` initializers over `Int`, `Bool` and `Str` literals,
   other constants, unary and binary operators. A constant record can hold
-  scalar fields. A field such as `defaults.jobs` can initialize another
+  scalar fields, scalar lists and nested records. A field such as
+  `defaults.jobs` can initialize another
   constant or supply a parameter default. Constants are prepared during
   checking, so an invalid one (`const bad = 1 / 0`) rejects the script
   before anything runs, and they are visible throughout their scope. A
@@ -326,6 +327,9 @@ and 8,192 items) and nothing is live at the end.
   does. A `pure main` is not an entry. Text script arguments that are not
   UTF-8 are refused with status 2 before anything runs; a sole `List[Bytes]`
   rest parameter receives the original bytes instead.
+- With an empty argument list and a constant descriptor of `Int`, `Str`
+  or `Bool` defaults, `cli.parse` returns a Result containing the typed
+  default record.
 - `cli main` accepts `Str`, `Path`, `Int`, `UInt` and `Bool` parameters and defaulted
   lists of those types as options, and a final rest list of strings or paths.
   A constant `with` record can set the entry's displayed name and help.
@@ -432,6 +436,8 @@ Indexing an inferred list with an `Int` projects its element type. A
 recursive numeric return can constrain that element through addition.
 `Float` addition and multiplication can infer an operand from another
 `Float` operand. Adding to a `Str` similarly requires a `Str` operand.
+Multiplication with an `Int` operand returns `Int` for an inferred integer
+operand and `Duration` for an inferred duration operand.
 An immutable alias of a named pure function or proc preserves its argument
 labels, rest parameters and captures. It can name a declaration in the
 same module or select an export by field from a static import without a

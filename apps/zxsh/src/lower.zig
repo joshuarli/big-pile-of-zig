@@ -6,6 +6,7 @@ const std = @import("std");
 const ast = @import("ast.zig");
 const check = @import("check.zig");
 const ir = @import("ir.zig");
+const types = @import("types.zig");
 const diag = @import("diag.zig");
 const Source = @import("source.zig").Source;
 const Span = @import("source.zig").Span;
@@ -1588,33 +1589,37 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .load_global, .a = slot, .b = g, .span = try self.span(at) });
                 return slot;
             },
-            .constant => |index| return self.constantValue(self.facts.constants.items[index], 0),
+            .constant => |index| return self.constantValue(self.facts.constants.items[index]),
         }
     }
 
-    fn constantValue(self: *Lowerer, value: check.ConstValue, depth: u8) Error!u32 {
-        std.debug.assert(depth <= 2);
+    const ConstantAggregate = struct { ty: ir.Type, address: usize };
+    const ConstantSlots = std.AutoHashMapUnmanaged(ConstantAggregate, u32);
+
+    fn constantValue(self: *Lowerer, value: check.ConstValue) Error!u32 {
+        var slots: ConstantSlots = .empty;
+        defer slots.deinit(self.arena);
+        return self.materializeConstant(value, &slots, 0);
+    }
+
+    fn materializeConstant(self: *Lowerer, value: check.ConstValue, slots: *ConstantSlots, depth: usize) Error!u32 {
+        std.debug.assert(depth <= types.max_type_depth);
         return switch (value) {
-            .record => |record| blk: {
-                std.debug.assert(depth == 0);
-                const operands = try self.arena.alloc(u32, record.values.len);
-                for (record.values, operands) |field, *operand| {
-                    std.debug.assert(field != .record);
-                    operand.* = try self.constantValue(field, depth + 1);
+            .record, .list => blk: {
+                const aggregate: struct { ty: ir.Type, values: []const check.ConstValue } = switch (value) {
+                    .record => |record| .{ .ty = record.ty, .values = record.values },
+                    .list => |items| .{ .ty = items.ty, .values = items.values },
+                    else => unreachable,
+                };
+                const key: ConstantAggregate = .{ .ty = aggregate.ty, .address = @intFromPtr(aggregate.values.ptr) };
+                if (slots.get(key)) |slot| break :blk slot;
+                const operands = try self.arena.alloc(u32, aggregate.values.len);
+                for (aggregate.values, operands) |item, *operand| {
+                    operand.* = try self.materializeConstant(item, slots, depth + 1);
                 }
-                const dst = try self.temp(record.ty);
-                try self.emit(.{ .op = .record_new, .a = dst, .b = try self.list(operands) });
-                break :blk dst;
-            },
-            .list => |items| blk: {
-                std.debug.assert(depth <= 1);
-                const operands = try self.arena.alloc(u32, items.values.len);
-                for (items.values, operands) |item, *operand| {
-                    std.debug.assert(item != .record and item != .list);
-                    operand.* = try self.constantValue(item, depth + 1);
-                }
-                const dst = try self.temp(items.ty);
-                try self.emit(.{ .op = .list_new, .a = dst, .b = try self.list(operands) });
+                const dst = try self.temp(aggregate.ty);
+                try self.emit(.{ .op = if (value == .record) .record_new else .list_new, .a = dst, .b = try self.list(operands) });
+                try slots.put(self.arena, key, dst);
                 break :blk dst;
             },
             .enum_value => |v| blk: {
@@ -2334,6 +2339,12 @@ const Lowerer = struct {
     /// `ir.none` for a Unit call.
     fn expr(self: *Lowerer, e: *const ast.Expr) Error!u32 {
         if (self.facts.pipeline_stream_arguments.get(e.id)) |stream| return self.openStream(stream, try self.span(e.span));
+        if (self.facts.cli_default_records.get(e.id)) |record| {
+            const value = try self.constantValue(record);
+            const result = try self.temp(self.typeOf(e));
+            try self.emit(.{ .op = .result_ok, .a = result, .b = value });
+            return result;
+        }
         if (self.facts.function_values.contains(e.id)) {
             const slot = try self.temp(self.typeOf(e));
             try self.emit(.{ .op = .const_function_ref, .a = slot });
@@ -2942,6 +2953,7 @@ const Lowerer = struct {
                 return dst;
             },
             .@"try" => |inner| {
+                if (self.facts.cli_default_records.get(inner.id)) |record| return self.constantValue(record);
                 if (inner.kind == .method and self.facts.builtins[inner.id] == .map_get) {
                     const receiver = try self.expr(inner.kind.method.receiver);
                     const result = try self.mapLookup(.map_get, receiver, inner.kind.method.args[0], self.typeOf(inner), try self.spanPair(inner.span, e.span));
