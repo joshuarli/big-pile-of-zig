@@ -220,6 +220,7 @@ pub const Expr = struct {
         sort_pipeline: struct { source: *Expr, stage: Span, descending: ?*Expr, key: ?KeyCallback },
         count_pipeline: struct { source: *Expr, stage: Span, key: KeyCallback },
         key_pipeline: struct { source: *Expr, stage: Span, key: KeyCallback, operator: KeyStage },
+        parallel_pipeline: struct { source: *Expr, stage: Span, jobs: *Expr, callback: KeyCallback },
         fold_pipeline: struct {
             source: *Expr,
             initial: *Expr,

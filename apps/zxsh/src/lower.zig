@@ -900,6 +900,39 @@ const Lowerer = struct {
         return result;
     }
 
+    fn parMap(self: *Lowerer, expression: *const ast.Expr) Error!u32 {
+        const stage = expression.kind.parallel_pipeline;
+        const where = try self.span(stage.source.span);
+        const stage_span = try self.span(expression.span);
+        const input = if (self.pipelineStream(expression.id)) |stream| blk: {
+            try self.emit(.{ .op = .scope_enter, .span = where });
+            self.cleanup_depth += 1;
+            defer self.cleanup_depth -= 1;
+            const cursor = try self.openStream(stream, where);
+            const workers = try self.expr(stage.jobs);
+            try self.emit(.{ .op = .worker_count, .a = workers, .span = stage_span });
+            const rows = try self.collectStream(cursor, stream.next, stream.collected_list.?, where);
+            try self.emit(.{ .op = .scope_leave, .span = where });
+            break :blk rows;
+        } else blk: {
+            const rows = try self.temp(self.typeOf(stage.source));
+            try self.copyInto(rows, try self.expr(stage.source));
+            const workers = try self.expr(stage.jobs);
+            try self.emit(.{ .op = .worker_count, .a = workers, .span = stage_span });
+            break :blk rows;
+        };
+        const item = switch (self.facts.parallel_stages.get(expression.id).?) {
+            .identity => return input,
+            .single_worker => |slot| slot,
+        };
+        const result = try self.temp(self.typeOf(expression));
+        try self.emit(.{ .op = .list_new, .a = result, .b = try self.list(&.{}) });
+        const iteration = try self.beginKeyIteration(input, null, item, where);
+        try self.appendPipelineItem(result, try self.blockValue(stage.callback.body));
+        try self.endKeyIteration(iteration);
+        return result;
+    }
+
     fn capListLength(self: *Lowerer, length: u32, bound: *const ast.Expr) Error!void {
         const count = try self.expr(bound);
         const shorter = try self.temp(.bool);
@@ -2879,6 +2912,7 @@ const Lowerer = struct {
             .sort_pipeline => return self.sortPipeline(e),
             .count_pipeline => return self.countBy(e),
             .key_pipeline => return self.selectByKey(e),
+            .parallel_pipeline => return self.parMap(e),
             .reduce_by => return self.reduceBy(e),
             .aggregate_pipeline => |aggregate| {
                 const direct = self.facts.collected_streams.get(e.id);
@@ -2925,7 +2959,14 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .table_print, .a = rows, .b = columns });
                 return ir.none;
             },
-            .take_stream => unreachable,
+            .take_stream => |take| {
+                const result = try self.temp(self.typeOf(e));
+                const source = try self.temp(self.typeOf(take.source));
+                try self.copyInto(source, try self.expr(take.source));
+                const limit = try self.expr(take.limit);
+                try self.emit(.{ .op = .list_take, .a = result, .b = source, .c = limit, .span = try self.span(take.stage) });
+                return result;
+            },
             .collect_stream => |iterable| {
                 const stream = self.facts.collected_streams.get(e.id).?;
                 const where = try self.span(iterable.span);

@@ -2131,6 +2131,26 @@ const Parser = struct {
         } });
     }
 
+    fn parseParallelStage(self: *Parser, source: *ast.Expr, pipe: Span) Error!?*ast.Expr {
+        if (!self.isIdent("par")) return null;
+        const map = self.stageSuffix("map") orelse return null;
+        const start = self.tok.span.join(map);
+        self.advance();
+        self.advance();
+        self.advance();
+        if (self.tok.tag != .lparen) return self.unsupported(pipe, "the `|>` operator");
+        const args = try self.parseArgs(start);
+        if (args.positional.len != 0 or args.named.len != 1 or
+            !std.mem.eql(u8, args.named[0].name, "jobs")) return self.unsupported(pipe, "the `|>` operator");
+        if (self.tok.tag != .lbrace) return self.unsupported(pipe, "the `|>` operator");
+        var end = args.close;
+        const callback = try self.parseKeyCallback(null, start, pipe, &end);
+        if (self.tok.tag == .dot) return self.unsupported(pipe, "the `|>` operator");
+        return self.newExpr(source.span.join(end), .{ .parallel_pipeline = .{
+            .source = source, .stage = start.join(end), .jobs = args.named[0].value, .callback = callback,
+        } });
+    }
+
     fn parseBinary(self: *Parser, min_level: u8) Error!*ast.Expr {
         var lhs = try self.parseUnary();
         while (true) {
@@ -2193,6 +2213,10 @@ const Parser = struct {
                 }
                 if (try self.parseKeyStage(lhs, operator)) |keyed| {
                     lhs = keyed;
+                    continue;
+                }
+                if (try self.parseParallelStage(lhs, operator)) |parallel| {
+                    lhs = parallel;
                     continue;
                 }
                 if (try self.parseMapShorthand(lhs, operator)) |mapped| {
