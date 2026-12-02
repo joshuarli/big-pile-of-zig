@@ -1342,7 +1342,7 @@ const Checker = struct {
             var untyped = false;
             for (info.decl.params, info.params) |param, *slot| {
                 if (param.ty) |annotation| {
-                    slot.* = try self.resolveParameterType(annotation, info.decl.kind, param.rest);
+                    slot.* = try self.resolveParameterType(annotation, info.decl, param.rest);
                 } else {
                     untyped = true;
                     slot.* = try self.solver.fresh(param.span);
@@ -2025,7 +2025,7 @@ const Checker = struct {
 
     fn mainTextParameter(self: *const Checker, ty: Type, has_default: bool) bool {
         const item = if (has_default) self.facts.table.view().present(ty) else ty;
-        return item == .str or item == .path;
+        return item == .str or item == .path or (item == .rel_path and ty != item);
     }
 
     fn checkMain(self: *Checker, index: u32, stmts: []const *const ast.Stmt) error{OutOfMemory}!void {
@@ -3009,9 +3009,15 @@ const Checker = struct {
         }
     }
 
-    fn resolveParameterType(self: *Checker, t: *const ast.TypeExpr, kind: ast.FuncKind, rest: bool) error{OutOfMemory}!Type {
-        if (rest or (kind != .pure and kind != .proc) or t.optional or t.module != null or t.args.len != 0) return self.resolveType(t);
-        const index = self.module_types[self.module].get(t.name) orelse return self.resolveType(t);
+    fn resolveParameterType(self: *Checker, t: *const ast.TypeExpr, decl: *const ast.Func, rest: bool) error{OutOfMemory}!Type {
+        if (rest or (decl.kind != .pure and decl.kind != .proc) or t.module != null or t.args.len != 0) return self.resolveType(t);
+        const index = self.module_types[self.module].get(t.name) orelse {
+            if (t.optional and self.module == 0 and decl.kind == .proc and !decl.cli and std.mem.eql(u8, decl.name, "main") and std.mem.eql(u8, t.name, "RelPath")) {
+                return self.facts.table.optional(self.arena, .rel_path);
+            }
+            return self.resolveType(t);
+        };
+        if (t.optional) return self.resolveType(t);
         const syntax = self.type_decls.items[index].stmt.kind.type_decl;
         const contract = syntax.value.module_contract orelse return self.resolveType(t);
         if (syntax.parameters.len != 0 or contract.methods.len != 0) return self.resolveType(t);
@@ -7784,7 +7790,7 @@ const Checker = struct {
             self.facts.builtins[e.id] = .regex_matches;
             return .bool;
         }
-        if (receiver == .path and std.mem.eql(u8, m.name, "display") and m.args.len == 0 and !propagated) {
+        if ((receiver == .path or receiver == .rel_path) and std.mem.eql(u8, m.name, "display") and m.args.len == 0 and !propagated) {
             self.facts.builtins[e.id] = .path_display;
             return .str;
         }

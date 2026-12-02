@@ -463,14 +463,14 @@ const Lowerer = struct {
                 const branch = self.here();
                 try self.emit(.{ .op = .branch, .a = present });
                 self.body.items[branch].b = self.here();
-                try self.mainArgument(item, args, index, source_item, info.decl.span, status_span);
+                try self.mainArgument(item, args, index, source_item, info.decl.span, status_span, direct_call);
                 const skip = self.here();
                 try self.emit(.{ .op = .jump });
                 self.body.items[branch].c = self.here();
                 try self.copyInto(item, try self.expr(default));
                 self.patchTarget(skip, self.here());
             } else {
-                try self.mainArgument(item, args, index, source_item, info.decl.span, status_span);
+                try self.mainArgument(item, args, index, source_item, info.decl.span, status_span, direct_call);
             }
             try operands.append(self.arena, item);
         }
@@ -482,11 +482,20 @@ const Lowerer = struct {
         return operands.items;
     }
 
-    fn mainArgument(self: *Lowerer, dest: u32, args: u32, index: u32, source_item: ir.Type, decl_span: Span, status_span: Span) Error!void {
+    fn mainArgument(self: *Lowerer, dest: u32, args: u32, index: u32, source_item: ir.Type, decl_span: Span, status_span: Span, direct_call: bool) Error!void {
         const ty = self.slots.items[dest];
         const input = if (source_item == ty) dest else try self.temp(source_item);
         try self.emit(.{ .op = .list_get, .a = input, .b = args, .c = index, .span = try self.span(decl_span) });
-        if (input != dest) try self.emit(.{ .op = .main_cast_arg, .a = dest, .b = input, .c = @intFromEnum(ty), .span = try self.span(status_span) });
+        if (input == dest) return;
+        const implicit_rel_path = !direct_call and self.facts.table.view().present(ty) == .rel_path;
+        try self.emit(.{
+            .op = .main_cast_arg,
+            .a = dest,
+            .b = input,
+            .c = @intFromEnum(ty),
+            .d = if (implicit_rel_path) try self.span(decl_span) else ir.none,
+            .span = try self.span(status_span),
+        });
     }
 
     fn callCli(self: *Lowerer, main: check.Main, offset: u32) Error!void {

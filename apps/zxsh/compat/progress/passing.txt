@@ -256,6 +256,7 @@ tests/xsh/lowering-coverage.xsh::test_nested_declarations_are_checker_errors
 tests/xsh/lowering-coverage.xsh::test_top_level_record_bindings_feed_generic_calls
 tests/xsh/main-callable-path.xsh::test_conditional_main_splice_converts_paths_and_preserves_invocations
 tests/xsh/main-callable-path.xsh::test_conditional_main_splice_keeps_optional_paths_and_defaults
+tests/xsh/main-callable-path.xsh::test_entry_splice_keeps_refined_optional_parameter_checks
 tests/xsh/main-callable-path.xsh::test_fixed_splice_exception_belongs_only_to_script_main
 tests/xsh/main-callable-path.xsh::test_main_optional_path_binds_supplied_text_and_omitted_null
 tests/xsh/main-callable-path.xsh::test_main_optional_text_keeps_text_arguments

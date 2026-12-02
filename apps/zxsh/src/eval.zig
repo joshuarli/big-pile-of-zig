@@ -455,7 +455,7 @@ const Failure = union(enum) {
     expectation: struct { message: []const u8, span: u32 },
     nested_refusal: []const u8,
     dynamic_unsupported: struct { message: []const u8, span: u32 },
-    main_arity: struct { span: u32 },
+    main_dispatch: struct { span: u32 },
     main_cast: struct { span: u32, found: []const u8, expected: ?ir.Type },
     call_arity: struct { span: u32, required: u32, fixed: u32, rest: bool, found: usize },
     /// An `Err` propagated with `?` to the script. `span` is where it arose;
@@ -3290,7 +3290,7 @@ const Machine = struct {
                 },
                 .main_cast_arg => {
                     const ty: ir.Type = @enumFromInt(inst.c);
-                    self.store(&s[inst.a], try self.mainArgument(s[inst.b], ty, inst.span));
+                    self.store(&s[inst.a], try self.mainArgument(s[inst.b], ty, inst.span, inst.d));
                 },
                 .main_list_str => {
                     const items = s[inst.b].list.items.items;
@@ -3396,7 +3396,7 @@ const Machine = struct {
                         const rest = inst.c & ir.main_rest_arity != 0;
                         const fixed = inst.c & ~(ir.main_call_arity | ir.main_rest_arity);
                         if (count < inst.b or (!rest and count > fixed)) return self.fail(.{ .call_arity = .{ .span = inst.span, .required = inst.b, .fixed = fixed, .rest = rest, .found = count } });
-                    } else if (count < inst.b or (inst.c == 0 and count != inst.b) or (inst.c >= 2 and count > inst.c - 2)) return self.fail(.{ .main_arity = .{ .span = inst.span } });
+                    } else if (count < inst.b or (inst.c == 0 and count != inst.b) or (inst.c >= 2 and count > inst.c - 2)) return self.fail(.{ .main_dispatch = .{ .span = inst.span } });
                 },
             }
             return .next;
@@ -3415,19 +3415,26 @@ const Machine = struct {
         return parseDecimal(trimWhitespace(value)) orelse self.propagate("env-int", "environment value is not an integer", span);
     }
 
-    fn mainArgument(self: *Machine, value: Slot, ty: ir.Type, span: u32) (Error || error{Failed})!Slot {
+    fn mainArgument(self: *Machine, value: Slot, ty: ir.Type, span: u32, implicit_decl: u32) (Error || error{Failed})!Slot {
         const view: ir.types.View = .{ .descs = self.p.types };
         const item = view.present(ty);
         if (ty != item and value == .none) return .none;
         if (item == .str and value == .str) return share(value);
-        if (item == .path) switch (value) {
-            .path => return share(value),
-            .str => |str| {
-                if (std.mem.indexOfScalar(u8, str.bytes, 0) != null) return self.fail(.{ .nul_path = .{ .span = span } });
-                return self.ownPath(try self.heap.dupe(u8, str.bytes));
-            },
-            else => {},
-        };
+        if (item == .path or item == .rel_path) {
+            const path: ?[]const u8 = switch (value) {
+                .path => |text| text.bytes,
+                .str => |text| text.bytes,
+                else => null,
+            };
+            if (path) |bytes| {
+                if (value == .str and std.mem.indexOfScalar(u8, bytes, 0) != null) return self.fail(.{ .nul_path = .{ .span = span } });
+                if (item == .rel_path and !pathIsRelative(bytes)) {
+                    if (implicit_decl != ir.none) return self.fail(.{ .main_dispatch = .{ .span = implicit_decl } });
+                    return self.fail(.{ .main_cast = .{ .span = span, .found = "Path", .expected = ty } });
+                }
+                return if (value == .path) share(value) else self.ownPath(try self.heap.dupe(u8, bytes));
+            }
+        }
         return self.fail(.{ .main_cast = .{ .span = span, .found = slotTypeName(value), .expected = ty } });
     }
 
@@ -3459,6 +3466,7 @@ const Machine = struct {
             .bytes => v == .bytes,
             .regex => v == .regex,
             .path => v == .path,
+            .rel_path => v == .path and pathIsRelative(v.path.bytes),
             .null => v == .none,
             .unit => v == .unit,
             .any => true,
@@ -4013,7 +4021,7 @@ const Machine = struct {
                 try w.writeAll("err: index-out-of-range: list index\n");
                 span = x.span;
             },
-            .main_arity => |m| {
+            .main_dispatch => |m| {
                 const message = "proc main could not run in the compact runtime";
                 try diag.render(w, source, .{ .code = "runtime.compact-unsupported-main", .message = message, .span = self.p.spans[m.span], .label = "" });
                 try w.print("err: compact-unsupported-main: {s}\n", .{message});
@@ -4289,6 +4297,22 @@ fn writeDebugString(w: *std.Io.Writer, text: []const u8) std.Io.Writer.Error!voi
         else => try w.writeByte(c),
     };
     try w.writeByte('"');
+}
+
+fn pathIsRelative(path: []const u8) bool {
+    if (path.len == 0 or path[0] == '/') return false;
+    var depth: usize = 0;
+    var components = std.mem.splitScalar(u8, path, '/');
+    while (components.next()) |component| {
+        if (component.len == 0 or std.mem.eql(u8, component, ".")) continue;
+        if (std.mem.eql(u8, component, "..")) {
+            if (depth == 0) return false;
+            depth -= 1;
+        } else {
+            depth += 1;
+        }
+    }
+    return true;
 }
 
 fn pathName(path: []const u8) []const u8 {

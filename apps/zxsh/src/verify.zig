@@ -387,7 +387,7 @@ const Slots = struct {
 
     fn scalar(self: Slots, slot: u32) bool {
         const t = self.typeOf(slot) orelse return false;
-        return t == .int or t == .uint or t == .duration or t == .bool or t == .str or t == .path or t == .float;
+        return t.isDisplayable();
     }
 
     /// Whether a value of the slot's type may be stored where `want` is
@@ -1025,7 +1025,8 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
         .main_cast_arg => {
             const dest = s.typeOf(inst.a) orelse return "bad main_cast_arg";
             const item = s.table().present(dest);
-            if (f.kind != .entry or (item != .str and item != .path) or inst.c != @intFromEnum(dest) or s.typeOf(inst.b) == null) return "bad main_cast_arg";
+            if (f.kind != .entry or (item != .str and item != .path and item != .rel_path) or inst.c != @intFromEnum(dest) or s.typeOf(inst.b) == null) return "bad main_cast_arg";
+            if (inst.d != ir.none and (item != .rel_path or inst.d >= p.spans.len)) return "bad main_cast_arg declaration span";
         },
         .main_list_str => if (f.kind != .entry or !s.list(inst.a) or s.item(inst.a) != .str or !s.list(inst.b)) return "bad main_list_str",
         .list_tail => if (!s.list(inst.a) or !s.is(inst.b, s.typeOf(inst.a).?)) return "bad list_tail",

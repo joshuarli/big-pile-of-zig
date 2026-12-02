@@ -338,8 +338,10 @@ and 8,192 items) and nothing is live at the end.
   XSH requires each of them to be initialized when it is called, whether
   or not the read runs; otherwise the call fails (`runtime.error`, exit 3).
 - `proc main` accepts fixed `Str` and `Path` parameters, defaulted optional
-  `Str` and `Path` parameters, and a final `List[Str]` rest parameter. A
-  final top-level call such as `main(@args)?` replaces the implicit call.
+  `Str`, `Path`, and `RelPath` parameters, and a final `List[Str]` rest parameter.
+  Supplied `RelPath` arguments must be nonempty and relative. Component
+  traversal must stay at or below the starting directory. A final top-level
+  call such as `main(@args)?` replaces the implicit call.
   Otherwise, `main` runs after the top-level statements and any `Int` it returns
   supplies the exit status. Text arguments must be valid UTF-8. A sole
   `List[Bytes]` rest parameter receives the original argument bytes.

@@ -23,12 +23,13 @@ pub const Type = enum(u32) {
     regex,
     any,
     erased_record,
+    rel_path,
     _,
 
     pub const builtin_count = @typeInfo(Type).@"enum".field_names.len;
 
     pub fn isScalar(t: Type) bool {
-        return t == .int or t == .uint or t == .duration or t == .bool or t == .str or t == .bytes or t == .path or t == .float or t == .regex;
+        return t == .int or t == .uint or t == .duration or t == .bool or t == .str or t == .bytes or t == .path or t == .rel_path or t == .float or t == .regex;
     }
 
     pub fn isScalarSortKey(t: Type) bool {
@@ -36,7 +37,7 @@ pub const Type = enum(u32) {
     }
 
     pub fn isDisplayable(t: Type) bool {
-        return t == .int or t == .uint or t == .duration or t == .bool or t == .str or t == .path or t == .float;
+        return t == .int or t == .uint or t == .duration or t == .bool or t == .str or t == .path or t == .rel_path or t == .float;
     }
 };
 
@@ -578,7 +579,7 @@ fn ViewFor(comptime Descriptor: type) type {
 
     /// Whether `t` is `u` or one of its members.
     pub fn within(self: Self, t: Type, u: Type) bool {
-        if (t == u) return true;
+        if (t == u or (t == .rel_path and u == .path)) return true;
         if (u == .any or (u == .erased_record and self.isRecord(t))) return true;
         if (self.isUnion(t)) {
             for (self.desc(t).@"union") |m| {
@@ -598,7 +599,7 @@ fn ViewFor(comptime Descriptor: type) type {
         if (from == to or from == .poison or to == .poison) return true;
         if (self.isOpaqueReference(from) or self.isOpaqueReference(to)) return false;
         if (to == .any or (to == .erased_record and self.isRecord(from))) return !self.containsTypedError(from);
-        if (from == .uint and to == .int) return true;
+        if ((from == .uint and to == .int) or (from == .rel_path and to == .path)) return true;
         if (self.isUnion(to)) return self.within(from, to);
         const wanted = switch (self.desc(to)) {
             .optional => |inner| inner,
@@ -706,7 +707,7 @@ fn ViewFor(comptime Descriptor: type) type {
                     const scalar: ?[]const u8 = switch (ty) {
                         .unit => "Unit", .int => "Int", .bool => "Bool", .str => "Str",
                         .null => "Null", .poison => "<error>", .bytes => "Bytes",
-                        .path => "Path", .sqlite_db => "SqliteDb", .float => "Float",
+                        .path => "Path", .rel_path => "RelPath", .sqlite_db => "SqliteDb", .float => "Float",
                         .regex => "Regex", .uint => "UInt", .duration => "Duration",
                         .any => "Any", .erased_record => "Record", _ => null,
                     };
