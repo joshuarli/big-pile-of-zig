@@ -505,6 +505,9 @@ retain exact `Null` in their inferred value types.
 A direct `Err(...)` completion of an inferred proc can convert a
 displayable payload to ordinary `Error` when another completion
 establishes the success type.
+A named error carried by an ordinary `Result` retains its variant and
+message. An inferred pure branch can take the success type from its
+other branch.
 A proc exported from a statically imported module can infer its
 parameters and result. Direct calls and immutable aliases specialize it
 at its argument types and retain its effects.

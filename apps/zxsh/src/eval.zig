@@ -644,6 +644,7 @@ const Machine = struct {
     failure_rendered: ?[]const u8 = null,
     failure_secondary: ?[]const u8 = null,
     failure_identity: ?[]const u8 = null,
+    named_failure_labels: std.AutoHashMapUnmanaged(ErrorVariantIdentity, []const u8) = .empty,
     /// How many temporary paths the running test has named.
     temp_paths: u32 = 0,
     children: std.ArrayList(*ChildModule) = .empty,
@@ -808,6 +809,16 @@ const Machine = struct {
         errdefer self.heap.destroy(failure);
         failure.* = .{ .message = owned_message.str.bytes, .origin = span + 1, .refs = 1, .message_owner = owned_message.str };
         return .{ .result_fail = failure };
+    }
+
+    fn namedFailureLabel(self: *Machine, value: *const TypedError) Error![]const u8 {
+        const identity: ErrorVariantIdentity = .{ .family = value.family, .variant = value.variant };
+        if (self.named_failure_labels.get(identity)) |label| return label;
+        const family = self.p.types[@intFromEnum(value.family)].error_family;
+        const variant = family.variants[value.variant];
+        const label = try std.fmt.allocPrint(self.arena, "{s}.{s}", .{ family.name, variant.name });
+        try self.named_failure_labels.put(self.arena, identity, label);
+        return label;
     }
 
     fn propagatedFailure(self: *Machine, prior: *const ResultFailure, span: u32, call: ?ResultCall) Error!*ResultFailure {
@@ -2977,8 +2988,22 @@ const Machine = struct {
                 },
                 .result_fail => {
                     const failure = try self.heap.create(ResultFailure);
-                    const message = share(s[inst.b]).str;
-                    failure.* = .{ .message = message.bytes, .refs = 1, .message_owner = message };
+                    errdefer self.heap.destroy(failure);
+                    const source = s[inst.b];
+                    if (source == .typed_error) {
+                        const value = source.typed_error;
+                        const family = self.p.types[@intFromEnum(value.family)].error_family;
+                        const variant = family.variants[value.variant];
+                        const label = try self.namedFailureLabel(value);
+                        const message = if (@import("types.zig").streamErrorMessageField(variant)) |index|
+                            share(value.fields[index]).str
+                        else
+                            Str{ .bytes = label, .obj = null };
+                        failure.* = .{ .message = message.bytes, .kind_label = label, .refs = 1, .message_owner = message, .typed = share(source).typed_error };
+                    } else {
+                        const message = share(source).str;
+                        failure.* = .{ .message = message.bytes, .refs = 1, .message_owner = message };
+                    }
                     self.store(&s[inst.a], .{ .result_fail = failure });
                 },
                 .typed_error_new => {
@@ -3041,7 +3066,7 @@ const Machine = struct {
                         const message = error_value.fields[message_index].str;
                         observed.message = message.bytes;
                         observed.message_owner = message;
-                        observed.kind_label = try std.fmt.allocPrint(self.arena, "{s}.{s}", .{ family.name, variant.name });
+                        observed.kind_label = try self.namedFailureLabel(error_value);
                     }
                     const call: ?ResultCall = if (f.kind == .proc or f.kind == .pure) .{ .func = frame.func, .span = frame.call_span } else null;
                     const failure = try self.propagatedFailure(&observed, inst.span, call);

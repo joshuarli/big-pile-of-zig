@@ -936,6 +936,7 @@ const Context = struct {
     callback_try: ?u32 = null,
     callback_tail: ?u32 = null,
     authored_error: ?struct { success: Type, payload: Type, span: Span } = null,
+    result_branch: ?struct { expression: u32, span: Span } = null,
     pipeline_tail: ?*const ast.Stmt = null,
     sorted_initializer: ?struct { binding: *const ast.Stmt, list: Type } = null,
     completion_pipeline: ?struct { expression: u32, binding: enum { discarded, inferred, annotated } } = null,
@@ -4216,7 +4217,7 @@ const Checker = struct {
                 // A list literal takes its type from the annotation, so an
                 // empty one has a type.
                 const constructor = resultConstructor(l.value) and l.ty != null and
-                    std.mem.eql(u8, l.ty.?.name, "Result") and l.ty.?.args.len == 2;
+                    std.mem.eql(u8, l.ty.?.name, "Result") and (l.ty.?.args.len == 1 or l.ty.?.args.len == 2);
                 const context_call = unparen(l.value).kind == .call and l.ty != null and l.ty.?.module == null and
                     std.mem.eql(u8, l.ty.?.name, "List") and l.ty.?.args.len == 1 and l.ty.?.args[0].optional;
                 const context_value = context_call or l.value.kind == .if_expr or unparen(l.value).kind == .if_let_expr or unparen(l.value).kind == .@"try";
@@ -6253,10 +6254,11 @@ const Checker = struct {
                     if (ty.isScalar() or (self.isList(ty) and self.facts.table.view().isOptional(self.itemOf(ty)))) ty else self.guardedOptionalExpectation(i.cond, ty)
                 else null;
                 if (expected) |ty| self.expectEmptyMapTail(i.then, ty);
-                const then = try self.blockValueAssuming(i.then, i.cond, true, .expression, want);
+                const then_expected = want orelse try self.reverseResultExpectation(i.then, i.otherwise);
+                const then = try self.blockValueAssuming(i.then, i.cond, true, .expression, then_expected);
                 self.empty_map_expected = saved_empty_map;
                 self.expectEmptyMapTail(i.otherwise, expected orelse then);
-                const otherwise = try self.blockValueAssuming(i.otherwise, i.cond, false, .expression, want);
+                const otherwise = try self.checkResultAlternative(i.otherwise, i.cond, .expression, want, then, e.span);
                 if (want) |ty| return ty;
                 if (try self.guardOptionalResult(i.cond, then, otherwise, e.span)) |ty| return ty;
                 if (then == .null and otherwise.isScalar()) return self.facts.table.optional(self.arena, otherwise);
@@ -9088,9 +9090,13 @@ const Checker = struct {
         const i = stmt.kind.@"if";
         try self.condition(i.cond, "check.if-condition");
         const expected = if (contextual) |ty| if (self.facts.table.view().isOptional(ty)) self.guardedOptionalExpectation(i.cond, ty) else ty else null;
-        const then = try self.blockValueAssuming(i.then, i.cond, true, position, expected);
+        const then_expected = expected orelse switch (i.otherwise.?) {
+            .block => |block| if (position != .proc_completion) try self.reverseResultExpectation(i.then, block) else null,
+            .@"if" => null,
+        };
+        const then = try self.blockValueAssuming(i.then, i.cond, true, position, then_expected);
         const otherwise = switch (i.otherwise.?) {
-            .block => |block| try self.blockValueAssuming(block, i.cond, false, position, expected),
+            .block => |block| try self.checkResultAlternative(block, i.cond, position, expected, then, stmt.span),
             .@"if" => |nested| alternative: {
                 try self.pushScope();
                 defer self.popScope();
@@ -9106,6 +9112,31 @@ const Checker = struct {
             .@"if" => |nested| nested.span,
         };
         return self.joinIfValues(stmt, then, otherwise, else_span);
+    }
+
+    fn reverseResultExpectation(self: *Checker, first: *const ast.Block, second: *const ast.Block) error{OutOfMemory}!?Type {
+        const failure = resultTail(first, "Err") orelse return null;
+        if (resultTail(second, "Ok") == null) return null;
+        const arguments = failure.kind.call.args;
+        if (arguments.len != 1) return null;
+        const payload = unparen(arguments[0]);
+        if (payload.kind != .method and payload.kind != .field) return null;
+        const item = try self.solver.fresh(failure.span);
+        const result = try self.facts.table.result(self.arena, item);
+        return result;
+    }
+
+    fn checkResultAlternative(self: *Checker, block: *const ast.Block, condition_expr: *const ast.Expr, position: ValuePosition, expected: ?Type, prior: Type, span: Span) error{OutOfMemory}!Type {
+        const saved = self.ctx.result_branch;
+        defer self.ctx.result_branch = saved;
+        var want = expected;
+        if (want == null and position != .proc_completion and self.facts.table.desc(prior) == .result) {
+            if (resultTail(block, "Err")) |failure| {
+                self.ctx.result_branch = .{ .expression = failure.id, .span = span };
+                want = prior;
+            }
+        }
+        return self.blockValueAssuming(block, condition_expr, false, position, want);
     }
 
     fn guardedCopiedBranch(self: *const Checker, then: Type, otherwise: Type) ?Type {
@@ -9777,6 +9808,23 @@ const Checker = struct {
         }
     }
 
+    fn rejectResultBranch(self: *Checker, span: Span, join: Span, result: Type, item: Type, failure: Type) error{OutOfMemory}!void {
+        const actual = try self.typeName(failure);
+        if (self.ctx.inferred_pure) {
+            const resolved = self.solver.resolve(item);
+            const item_desc = self.facts.table.desc(resolved);
+            if (item_desc == .variable) {
+                const label = try self.diags.fmt("expected Error, found {s}", .{actual});
+                const origin = self.solver.variables.items[item_desc.variable].origin;
+                const secondary = try self.arena.dupe(diag.Secondary, &.{.{ .span = origin, .label = "type inference started here" }});
+                return self.diags.add(.{ .code = "check.type-mismatch", .message = "inferred types disagree", .span = join, .label = label, .secondary = secondary });
+            }
+        }
+        const item_name = if (self.ctx.inferred_pure) "<unknown>" else try self.typeName(item);
+        const label = try self.diags.fmt("expected {s}, found Result[{s}, {s}]", .{ try self.typeName(result), item_name, actual });
+        try self.err("check.type-mismatch", "type mismatch", if (self.ctx.inferred_pure) join else span, label);
+    }
+
     fn callType(self: *Checker, e: *const ast.Expr, call: anytype, result_expected: ?Type) error{OutOfMemory}!Type {
         if (self.deferred_copied_oks.get(e.id)) |pending| {
             const item = try self.checkExpr(call.args[0]);
@@ -9826,14 +9874,35 @@ const Checker = struct {
                 try self.facts.generic_result_constructors.put(self.arena, e.id, .authored_proc_error);
                 return self.facts.table.result(self.arena, success);
             }
-            if (wanted_desc == .result and (unparen(call.args[0]).kind == .string or unparen(call.args[0]).kind == .int)) {
-                const payload = try self.checkExpr(call.args[0]);
-                if (payload == .poison) return .poison;
-                const label = try self.diags.fmt("expected {s}, found Result[{s}, {s}]", .{
-                    try self.typeName(wanted), try self.typeName(wanted_desc.result), try self.typeName(payload),
-                });
-                try self.err("check.type-mismatch", "type mismatch", e.span, label);
-                return .poison;
+            if (wanted_desc == .result) {
+                const argument_expr = unparen(call.args[0]);
+                const branch = if (self.ctx.result_branch) |site| if (site.expression == e.id) site.span else null else null;
+                if (branch != null or argument_expr.kind == .method or argument_expr.kind == .field or
+                    argument_expr.kind == .string or argument_expr.kind == .int)
+                {
+                    const failure = try self.checkExpr(call.args[0]);
+                    if (failure == .poison) return .poison;
+                    if (self.facts.table.desc(failure) == .error_family) {
+                        if (self.facts.table.isOpen(wanted)) {
+                            try self.facts.generic_result_constructors.put(self.arena, e.id, .result_error);
+                        } else {
+                            self.facts.builtins[e.id] = .result_error;
+                        }
+                        return wanted;
+                    }
+                    if (branch) |join| {
+                        try self.rejectResultBranch(e.span, join, wanted, wanted_desc.result, failure);
+                        return .poison;
+                    }
+                    if (argument_expr.kind == .string or argument_expr.kind == .int) {
+                        const label = try self.diags.fmt("expected {s}, found Result[{s}, {s}]", .{
+                            try self.typeName(wanted), try self.typeName(wanted_desc.result), try self.typeName(failure),
+                        });
+                        try self.err("check.type-mismatch", "type mismatch", e.span, label);
+                        return .poison;
+                    }
+                    return self.unsupportedTypeExpr(e, "`Err` with this failure payload");
+                }
             }
         }
         if (std.mem.eql(u8, call.callee, "Err") and call.named.len == 0 and call.args.len == 1 and self.facts.table.desc(self.ctx.ret) == .typed_result) {
@@ -12757,6 +12826,15 @@ fn freshTextErr(expression: *const ast.Expr) bool {
     const call = value.kind.call;
     return call.named.len == 0 and call.args.len == 1 and std.mem.eql(u8, call.callee, "Err") and
         (unparen(call.args[0]).kind == .string or unparen(call.args[0]).kind == .fstring);
+}
+
+fn resultTail(block: *const ast.Block, callee: []const u8) ?*const ast.Expr {
+    if (block.stmts.len == 0) return null;
+    const tail = block.stmts[block.stmts.len - 1];
+    if (tail.kind != .expr) return null;
+    const value = unparen(tail.kind.expr);
+    if (value.kind != .call or value.kind.call.named.len != 0 or !std.mem.eql(u8, value.kind.call.callee, callee)) return null;
+    return value;
 }
 
 fn resultConstructor(e: *const ast.Expr) bool {

@@ -165,6 +165,7 @@ tests/xsh/full-inference-procedures.xsh::test_full_inference_generic_value_proc_
 tests/xsh/full-inference-procedures.xsh::test_full_inference_ground_proc_returns_a_generic_callee_application_result
 tests/xsh/full-inference-procedures.xsh::test_full_inference_inferred_callback_effects_reach_the_caller_bound
 tests/xsh/full-inference-procedures.xsh::test_full_inference_null_data_returns_keep_exact_shapes
+tests/xsh/full-inference-procedures.xsh::test_full_inference_only_proc_completions_convert_error_payloads
 tests/xsh/full-inference-procedures.xsh::test_full_inference_proc_branches_keep_one_int_or_str_result
 tests/xsh/full-inference-procedures.xsh::test_full_inference_proc_ending_in_a_returning_loop_has_no_unit_completion
 tests/xsh/full-inference-procedures.xsh::test_full_inference_proc_immutable_prefix_preserves_the_tail_type
@@ -264,6 +265,8 @@ tests/xsh/guarded-control.xsh::test_guarded_yield_keeps_cleanup_on_early_consume
 tests/xsh/guarded-control.xsh::test_guarded_yield_skips_unselected_items
 tests/xsh/guarded-opaque-records.xsh::guarded_opaque_records_preserve_typed_fields
 tests/xsh/guarded-requirements.xsh::guarded_requirements_without_payload_consumption
+tests/xsh/handled-error-tracebacks.xsh::test_a_handled_error_leaves_no_traceback_for_a_later_runtime_error
+tests/xsh/handled-error-tracebacks.xsh::test_a_repropagated_error_keeps_its_original_traceback
 tests/xsh/inferred-compound-list-append.xsh::inferred_compound_append_preserves_item_and_row_relationships
 tests/xsh/inferred-sort-keys.xsh::inferred_sort_keys_preserve_nullable_siblings_of_any_fields
 tests/xsh/inferred-sort-keys.xsh::inferred_sort_keys_wait_for_the_body_result_context
@@ -375,6 +378,7 @@ tests/xsh/proof-provenance.xsh::test_record_projection_proved_fallback_skips_run
 tests/xsh/proof-provenance.xsh::test_record_projection_type_and_presence_aliases
 tests/xsh/proof-provenance.xsh::test_top_level_boolean_alias_carries_field_nonnull_proof_across_statements
 tests/xsh/proof-provenance.xsh::test_top_level_boolean_alias_carries_nonnull_proof_across_statements
+tests/xsh/rank1-inference.xsh::rank1_concrete_module_error_branches_retain_callable_signatures
 tests/xsh/rank1-inference.xsh::rank1_explicit_any_and_monomorphic_prefix_body_keep_their_contracts
 tests/xsh/rank1-inference.xsh::rank1_exported_composition_calls_identity_and_projection
 tests/xsh/rank1-inference.xsh::rank1_exported_identity_instantiates_each_import_root
