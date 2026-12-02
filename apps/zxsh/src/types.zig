@@ -40,6 +40,8 @@ pub const Type = enum(u32) {
     }
 };
 
+pub const argv_word_types = [_]Type{ .str, .path };
+
 pub const Field = struct {
     name: []const u8,
     ty: Type,
@@ -536,6 +538,18 @@ fn ViewFor(comptime Descriptor: type) type {
 
     pub fn isRecord(self: Self, t: Type) bool {
         return self.desc(t) == .record;
+    }
+
+    pub fn isArgvWordList(self: Self, t: Type) bool {
+        if (!self.isList(t)) return false;
+        const ty = self.item(t);
+        if (!self.isUnion(ty)) return std.mem.indexOfScalar(Type, &argv_word_types, ty) != null;
+        const members = self.desc(ty).@"union";
+        if (members.len != argv_word_types.len) return false;
+        for (argv_word_types) |word| {
+            if (std.mem.indexOfScalar(Type, members, word) == null) return false;
+        }
+        return true;
     }
 
     /// A list's item type.

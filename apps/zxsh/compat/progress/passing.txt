@@ -151,6 +151,7 @@ tests/xsh/full-inference-projected-fallback.xsh::test_fallback_field_cannot_also
 tests/xsh/full-inference-projected-fallback.xsh::test_guarded_fallback_keeps_invariant_record_fields
 tests/xsh/full-inference-projected-fallback.xsh::test_guarded_fallback_rejects_dynamic_record_field
 tests/xsh/full-inference-projected-fallback.xsh::test_guarded_record_field_passes_to_inferred_fallback
+tests/xsh/full-inference-record-get.xsh::test_record_get_rejects_unvalidated_or_wrong_projection
 tests/xsh/full-inference-recursive-components.xsh::test_full_inference_mutual_recursion_guards_different_parameters
 tests/xsh/full-inference-recursive-components.xsh::test_full_inference_mutual_recursion_keeps_nested_guards
 tests/xsh/full-inference-recursive-components.xsh::test_full_inference_mutual_recursion_keeps_nested_guards_on_a_found_value
@@ -245,6 +246,16 @@ tests/xsh/lowered-scanners.xsh::test_scan_nested_depth
 tests/xsh/lowered-scanners.xsh::test_scan_statement_cohort_runs_on_forced_frames
 tests/xsh/lowered-scanners.xsh::test_scan_step_three
 tests/xsh/lowered-scanners.xsh::test_scan_str_lines
+tests/xsh/lowering-coverage.xsh::test_imported_procedures_can_share_path_method_names
+tests/xsh/lowering-coverage.xsh::test_map_parameter_defaults_encode_map_keys
+tests/xsh/lowering-coverage.xsh::test_nested_declarations_are_checker_errors
+tests/xsh/lowering-coverage.xsh::test_top_level_record_bindings_feed_generic_calls
+tests/xsh/main-callable-path.xsh::test_conditional_main_splice_converts_paths_and_preserves_invocations
+tests/xsh/main-callable-path.xsh::test_conditional_main_splice_keeps_optional_paths_and_defaults
+tests/xsh/main-callable-path.xsh::test_fixed_splice_exception_belongs_only_to_script_main
+tests/xsh/main-callable-path.xsh::test_main_optional_path_binds_supplied_text_and_omitted_null
+tests/xsh/main-callable-path.xsh::test_main_optional_text_keeps_text_arguments
+tests/xsh/main-callable-path.xsh::test_main_path_and_text_rest_keep_positional_binding
 tests/xsh/nested-accumulator-proof.xsh::test_nested_accumulator_list_store_minimal
 tests/xsh/nested-accumulator-proof.xsh::test_nested_accumulator_list_store_original
 tests/xsh/numeric-aggregate-regressions.xsh::aggregate_controls_and_numeric_routes
@@ -267,6 +278,7 @@ tests/xsh/operand-order-collections.xsh::test_expr_require_evaluates_value_once
 tests/xsh/operand-order-collections.xsh::test_expr_str_byte_at_evaluates_receiver_then_index_once
 tests/xsh/operand-order-collections.xsh::test_expr_str_byte_len_evaluates_receiver_once
 tests/xsh/operand-order-collections.xsh::test_expr_str_predicate_evaluates_receiver_then_needle_once
+tests/xsh/operand-order-resume-oracles.xsh::test_self_call_runs_multiple_named_arguments_in_written_order
 tests/xsh/operand-order-scalars.xsh::test_operand_order_bool_and_skips_or_reaches_right
 tests/xsh/operand-order-scalars.xsh::test_operand_order_bool_int_compare_is_left_to_right
 tests/xsh/operand-order-scalars.xsh::test_operand_order_bool_not_uses_its_membership_value

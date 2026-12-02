@@ -1354,9 +1354,6 @@ test "an unsupported literal, sigil or operator is named by its form" {
         .{ .source = "let a = [1]\nlet b = a[..1]\n", .message = "slicing is not supported by zxsh yet" },
         .{ .source = "let a = {key: value for value in [1]}\n", .message = "comprehensions is not supported by zxsh yet" },
         .{ .source = "let a = [1]\n  |> collect()\n", .message = "the `|>` operator is not supported by zxsh yet" },
-        .{ .source = "test example { |ctx| let input = p\"x\"; test.expect(ctx, \"\", status: 0, args: [input])? }\n", .message = "`test.expect` with Path arguments is not supported by zxsh yet" },
-        .{ .source = "test example { |ctx| let input = p\"x\"; let output = test.run_script(ctx, \"\", [input])? }\n", .message = "`test.run_script` with Path arguments is not supported by zxsh yet" },
-        .{ .source = "test example { |ctx| let input = p\"x\"; let output = test.run_xsh(ctx, \"\", script_args: [input])? }\n", .message = "`test.run_xsh` with Path arguments is not supported by zxsh yet" },
     };
     for (cases) |case| {
         switch (try zxsh.prepare(arena, "t.xsh", case.source, .run)) {
@@ -3096,6 +3093,31 @@ test "test script helper rejects unsupported xsh options by name" {
     }
 }
 
+test "test script argv preserves Path bytes and text order" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const text =
+        \\test t_paths { |ctx|
+        \\  let cmd = "printf '%s|%s' \"$1\" \"$2\""
+        \\  let paths = [p"one path", p"two"]
+        \\  let expected = test.expect(ctx, cmd, status: 0, args: paths)?
+        \\  assert expected.stdout == "one path|two"
+        \\  let mixed = test.run_script(ctx, cmd, [p"mixed path", "ordinary text"])?
+        \\  assert mixed.stdout == "mixed path|ordinary text"
+        \\  let words: List[Union[Path, Str]] = [p"last path", "last text"]
+        \\  let reversed = test.run_script(ctx, cmd, args: words)?
+        \\  assert reversed.stdout == "last path|last text"
+        \\}
+        \\
+    ;
+    const outcomes = try runScriptTests(arena, text, root, .fromSeconds(60));
+    try testing.expectEqualSlices(zxsh.eval.TestOutcome, &.{.passed}, outcomes);
+}
+
 test "test script helpers report invalid named arguments" {
     const cases = [_]struct { text: []const u8, code: []const u8, message: []const u8, label: []const u8 }{
         .{ .text = "test t { |ctx| test.expect(ctx, \"\", status: 0, stdin: \"x\")? }\n", .code = "check.type-mismatch", .message = "type mismatch", .label = "expected Bytes, found Str" },
@@ -3154,6 +3176,7 @@ test "verifier rejects malformed test helper instructions" {
     const p = try prepared(arena,
         \\test t { |ctx|
         \\  let file_path = test.temp_path(ctx, name: "x")
+        \\  let wrong_argv = [1]
         \\  let result = test.expect(ctx, "", status: 0, stdin: b"")?
         \\}
         \\
@@ -3164,8 +3187,14 @@ test "verifier rejects malformed test helper instructions" {
     try expectRejected(arena, m.program(), "bad test temporary operation");
     m.code[temp].c = 0;
     const script = m.find(1, .test_script_io);
-    m.extra[m.code[script].b + 3] = ir.none;
+    const operands = m.code[script].b + 1;
+    const status = m.extra[operands + 2];
+    m.extra[operands + 2] = ir.none;
     try expectRejected(arena, m.program(), "test expectation lacks status");
+    m.extra[operands + 2] = status;
+    const wrong_argv = m.find(1, .list_new);
+    m.extra[operands + 5] = m.code[wrong_argv].a;
+    try expectRejected(arena, m.program(), "test script argv has invalid item type");
 }
 
 test "nested invocation recording is optional and preserves arguments and stderr bytes" {

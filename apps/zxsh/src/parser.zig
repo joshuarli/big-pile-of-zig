@@ -2823,11 +2823,17 @@ const Parser = struct {
 
         if (self.tok.tag == .lbracket) {
             var entries: std.ArrayList(ast.MapEntry) = .empty;
-            while (self.tok.tag == .lbracket) {
+            while (self.tok.tag != .rbrace) {
                 const entry_start = self.tok.span;
-                self.advance();
-                const key = try self.parseExpr();
-                _ = try self.expect(.rbracket, "`]`");
+                const key = if (self.tok.tag == .lbracket) blk: {
+                    self.advance();
+                    const computed = try self.parseExpr();
+                    _ = try self.expect(.rbracket, "`]`");
+                    break :blk computed;
+                } else blk: {
+                    const label = try self.expect(.ident, "a map key");
+                    break :blk try self.newExpr(label.span, .{ .string = self.text(label.span) });
+                };
                 _ = try self.expect(.colon, "`:`");
                 const value = try self.parseExpr();
                 try entries.append(self.arena, .{ .key = key, .value = value, .span = entry_start.join(value.span) });

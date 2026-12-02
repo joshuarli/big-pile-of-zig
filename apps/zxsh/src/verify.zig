@@ -417,7 +417,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
     const needs_span = switch (inst.op) {
         .test_temp, .test_script_io => true,
         .require_uint_record, .range_bounds, .record_read, .assert_capture => true,
-        .add, .sub, .mul, .div, .rem, .neg, .inc, .call, .run, .assert, .require_uint, .require_uint_schema, .require_uint_list, .exit, .list_get, .load_global, .main_arity, .main_cast_str, .main_list_str, .list_get_try, .env_int, .list_index, .list_place_get, .list_set, .unwrap, .test_script, .path_interpolate, .path_read_text, .path_exists, .path_write, .path_mkdir => true,
+        .add, .sub, .mul, .div, .rem, .neg, .inc, .call, .run, .assert, .require_uint, .require_uint_schema, .require_uint_list, .exit, .list_get, .load_global, .main_arity, .main_cast_arg, .main_list_str, .list_get_try, .env_int, .list_index, .list_place_get, .list_set, .unwrap, .test_script, .path_interpolate, .path_read_text, .path_exists, .path_write, .path_mkdir => true,
         else => false,
     };
     if (needs_span and inst.span == ir.none) return "a fallible instruction has no span";
@@ -893,6 +893,8 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
                     if (t != w) return "test script operand of the wrong type";
                 } else if (i == 0 or i == 7) {
                     if (!s.table().isRecord(t)) return "test script record operand has wrong type";
+                } else if (i == 5 and inst.c != 2) {
+                    if (!s.table().isArgvWordList(t)) return "test script argv has invalid item type";
                 } else if (!s.list(arg) or s.item(arg) != .str) return "test script list operand is not List[Str]";
             }
         },
@@ -924,6 +926,8 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
                     if (t != w) return "test_script operand of the wrong type";
                 } else if (i == 0) {
                     if (!s.table().isRecord(t)) return "test_script context is not a record";
+                } else if (i == 5) {
+                    if (!s.table().isArgvWordList(t)) return "test script argv has invalid item type";
                 } else if (!s.list(arg) or s.item(arg) != .str) return "test_script list operand is not List[Str]";
             }
         },
@@ -991,7 +995,11 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
                 if (result != .result or result.result != map.value or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad map get";
             }
         },
-        .main_cast_str => if (f.kind != .entry or !s.is(inst.a, .str) or s.typeOf(inst.b) == null) return "bad main_cast_str",
+        .main_cast_arg => {
+            const dest = s.typeOf(inst.a) orelse return "bad main_cast_arg";
+            const item = s.table().present(dest);
+            if (f.kind != .entry or (item != .str and item != .path) or inst.c != @intFromEnum(dest) or s.typeOf(inst.b) == null) return "bad main_cast_arg";
+        },
         .main_list_str => if (f.kind != .entry or !s.list(inst.a) or s.item(inst.a) != .str or !s.list(inst.b)) return "bad main_list_str",
         .list_tail => if (!s.list(inst.a) or !s.is(inst.b, s.typeOf(inst.a).?)) return "bad list_tail",
         .cli_value, .cli_present => {
@@ -1208,7 +1216,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
             buffer[2] = inst.d;
             break :blk if (inst.d == ir.none) buffer[0..2] else buffer[0..3];
         },
-        .sqlite_close, .is_result_fail, .result_unwrap, .result_value, .result_error, .result_error_value, .failure_message, .error_field, .is_error_variant, .copy, .require_uint, .require_uint_schema, .require_uint_list, .any_require, .bytes_from_text, .set_from_list, .str_parse_int, .neg, .not, .display, .str_byte_len, .str_count_lines, .str_lines, .str_trim, .str_upper, .str_lower, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .path_mkdir, .module_require, .inc, .list_extend_global, .is_null, .unwrap, .field_get, .is_type, .list_tail, .main_cast_str, .main_list_str => blk: {
+        .sqlite_close, .is_result_fail, .result_unwrap, .result_value, .result_error, .result_error_value, .failure_message, .error_field, .is_error_variant, .copy, .require_uint, .require_uint_schema, .require_uint_list, .any_require, .bytes_from_text, .set_from_list, .str_parse_int, .neg, .not, .display, .str_byte_len, .str_count_lines, .str_lines, .str_trim, .str_upper, .str_lower, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .path_mkdir, .module_require, .inc, .list_extend_global, .is_null, .unwrap, .field_get, .is_type, .list_tail, .main_cast_arg, .main_list_str => blk: {
             buffer[0] = inst.b;
             break :blk buffer[0..1];
         },
@@ -1331,7 +1339,7 @@ fn writes(inst: ir.Inst) ?u32 {
         .fs_cwd, .record_read, .assert_capture, .time_now, .str_find, .const_function_ref => inst.a,
         .test_temp, .test_script_io, .typed_error_new, .result_error, .result_error_value, .failure_message, .error_field, .is_error_variant => inst.a,
         .require_uint_record, .list_set, .field_set, .list_place_get, .list_sort, .list_sum, .list_min, .list_max, .extrema_choose, .extrema_empty => inst.a,
-        .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .result_ok, .result_fail, .result_unwrap, .result_value, .const_int, .const_float, .const_unsigned, .const_unit, .any_require, .bytes_from_text, .set_from_list, .str_parse_int, .require_uint, .require_uint_schema, .require_uint_list, .const_str, .regex_matches, .str_replace, .str_split, .str_byte_len, .str_count_lines, .str_lines, .str_byte_at, .str_starts_with, .str_ends_with, .str_trim, .str_upper, .str_lower, .const_bool, .copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .eq, .ne, .lt, .le, .gt, .ge, .display, .path_interpolate, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .list_len, .map_len, .list_get, .inc, .list_get_try, .list_new, .map_new, .map_get, .map_index, .list_tail, .main_cast_str, .main_list_str, .cli_value, .cli_present, .cli_selected, .list_join, .list_concat, .env_int, .list_index, .const_null, .is_null, .is_result_fail, .unwrap, .record_new, .record_get, .field_get, .is_type, .contains, .test_script => inst.a,
+        .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .result_ok, .result_fail, .result_unwrap, .result_value, .const_int, .const_float, .const_unsigned, .const_unit, .any_require, .bytes_from_text, .set_from_list, .str_parse_int, .require_uint, .require_uint_schema, .require_uint_list, .const_str, .regex_matches, .str_replace, .str_split, .str_byte_len, .str_count_lines, .str_lines, .str_byte_at, .str_starts_with, .str_ends_with, .str_trim, .str_upper, .str_lower, .const_bool, .copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .eq, .ne, .lt, .le, .gt, .ge, .display, .path_interpolate, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .list_len, .map_len, .list_get, .inc, .list_get_try, .list_new, .map_new, .map_get, .map_index, .list_tail, .main_cast_arg, .main_list_str, .cli_value, .cli_present, .cli_selected, .list_join, .list_concat, .env_int, .list_index, .const_null, .is_null, .is_result_fail, .unwrap, .record_new, .record_get, .field_get, .is_type, .contains, .test_script => inst.a,
         .call => if (inst.a == ir.none) null else inst.a,
         .module_require, .module_call => inst.a,
         else => null,

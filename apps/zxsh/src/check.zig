@@ -933,7 +933,6 @@ const Checker = struct {
     collection_method_without_contract: bool = false,
     producer_contracts_required: bool = false,
     callback_effects: std.AutoArrayHashMapUnmanaged(u32, CallbackEffectApplication) = .empty,
-    script_argv: ?[]const u8 = null,
     variant_expected: ?Type = null,
     module_statements: []const *const ast.Stmt = &.{},
     statement_index: usize = 0,
@@ -1788,9 +1787,8 @@ const Checker = struct {
     fn implicitMain(self: *Checker, stmts: []const *const ast.Stmt) ?u32 {
         const index = self.moduleFuncs().get("main") orelse return null;
         if (self.facts.funcs[index].decl.kind != .proc) return null;
-        const last = stmts[stmts.len - 1];
-        if (last.kind == .expr and last.kind.expr.kind == .call and std.mem.eql(u8, last.kind.expr.kind.call.callee, "main")) {
-            const args = last.kind.expr.kind.call.args;
+        if (terminalMainCall(stmts)) |call| {
+            const args = call.kind.call.args;
             const other_spread = for (args) |arg| {
                 if (arg.kind != .spread) continue;
                 const source = arg.kind.spread;
@@ -1799,6 +1797,15 @@ const Checker = struct {
             if (!other_spread) return null;
         }
         return index;
+    }
+
+    fn terminalMainCall(stmts: []const *const ast.Stmt) ?*const ast.Expr {
+        const last = stmts[stmts.len - 1];
+        if (last.kind != .expr) return null;
+        var expression: *const ast.Expr = last.kind.expr;
+        while (expression.kind == .@"try") expression = expression.kind.@"try";
+        if (expression.kind != .call or !std.mem.eql(u8, expression.kind.call.callee, "main")) return null;
+        return expression;
     }
 
     fn cliMetadataError(self: *Checker, func: *const ast.Func, message: []const u8) error{OutOfMemory}!void {
@@ -1927,6 +1934,11 @@ const Checker = struct {
         }
     }
 
+    fn mainTextParameter(self: *const Checker, ty: Type, has_default: bool) bool {
+        const item = if (has_default) self.facts.table.view().present(ty) else ty;
+        return item == .str or item == .path;
+    }
+
     fn checkMain(self: *Checker, index: u32, stmts: []const *const ast.Stmt) error{OutOfMemory}!void {
         const info = self.facts.funcs[index];
         const parameters = try self.arena.alloc(CliParameter, info.params.len);
@@ -2035,7 +2047,7 @@ const Checker = struct {
                 try self.unsupported(param.span, "this main rest parameter type");
                 return;
             }
-            if (t == .str or t == .poison) continue;
+            if (t == .poison or self.mainTextParameter(t, param.default != null)) continue;
             const message = "proc main must use the spread form `(...argv: List[Str])` to receive script arguments; a fixed parameter of this type cannot bind script arguments in the compact runtime";
             const brace: Span = .{ .start = info.decl.body.span.start, .end = info.decl.body.span.start + 1 };
             return self.err("compact.main-missing-spread", message, brace, message);
@@ -3222,7 +3234,6 @@ const Checker = struct {
         const saved_list_expected = self.list_expected;
         const saved_literal_inference = self.literal_inference;
         const saved_variant_expected = self.variant_expected;
-        const saved_script_argv = self.script_argv;
         const saved_hoisting = self.hoisting;
         defer {
             self.ctx = saved_ctx;
@@ -3232,13 +3243,11 @@ const Checker = struct {
             self.list_expected = saved_list_expected;
             self.literal_inference = saved_literal_inference;
             self.variant_expected = saved_variant_expected;
-            self.script_argv = saved_script_argv;
             self.hoisting = saved_hoisting;
         }
         self.list_expected = null;
         self.literal_inference = null;
         self.variant_expected = null;
-        self.script_argv = null;
         self.hoisting = &.{};
         const inference_start = self.inference_stack.items.len;
         if (info.signature == .pending) {
@@ -3893,6 +3902,10 @@ const Checker = struct {
                 try self.statementValue(e, ty);
             },
             .let => |l| {
+                if (l.exported and self.scopes.items.len > 1) {
+                    const message = "declarations are allowed only at the top level of a script or module";
+                    return self.err("check.nested-declaration", message, stmt.span, message);
+                }
                 if (l.exported and l.fields != null) return self.err("check.export-destructure", "destructured exports are not supported", stmt.span, "destructured exports are not supported");
                 if (l.constant) return self.checkConstant(stmt);
                 if (try self.bindCallableAlias(stmt)) return;
@@ -6968,8 +6981,6 @@ const Checker = struct {
     fn listType(self: *Checker, e: *const ast.Expr, items: []const *ast.Expr) error{OutOfMemory}!Type {
         const expected = self.list_expected;
         self.list_expected = null;
-        const script_argv = self.script_argv;
-        self.script_argv = null;
         const surrounding = self.literalContext(e);
         if (items.len == 0) {
             if (expected) |t| if (self.isList(t)) return t;
@@ -6991,14 +7002,10 @@ const Checker = struct {
                     try self.checkArgAs(item, want);
                     break :blk self.facts.types[item.id];
                 } else try self.listItemType(item, want, surrounding);
-                if (script_argv != null and actual == .path) {
-                    try self.unsupported(item.span, script_argv.?);
-                } else {
-                    const found = self.pathLiteralAs(item, actual, want);
-                    if (self.facts.table.isOpen(want) or self.facts.table.isOpen(found)) {
-                        try self.unifyTypes(want, found, item.span);
-                    } else if (want != .uint or found != .int) try self.mismatch(item.span, want, found);
-                }
+                const found = self.pathLiteralAs(item, actual, want);
+                if (self.facts.table.isOpen(want) or self.facts.table.isOpen(found)) {
+                    try self.unifyTypes(want, found, item.span);
+                } else if (want != .uint or found != .int) try self.mismatch(item.span, want, found);
             }
             return t;
         };
@@ -8083,8 +8090,11 @@ const Checker = struct {
                         const label = try self.diags.fmt("expected Record, found {s}", .{try self.typeName(actual)});
                         try self.err("check.type-mismatch", "type mismatch", span, label);
                     }
-                } else if (std.mem.eql(u8, name, "args") or std.mem.eql(u8, name, "script_args")) {
-                    try self.checkScriptArgv(arg, list_str, m.name, span);
+                } else if (std.mem.eql(u8, name, "args")) {
+                    try self.checkScriptArgv(arg, span);
+                } else if (std.mem.eql(u8, name, "script_args")) {
+                    if (arg.kind == .list) self.list_expected = list_str;
+                    try self.mismatch(span, list_str, try self.checkExpr(arg));
                 } else if (std.mem.eql(u8, name, "xsh_args")) {
                     const before = self.diags.items.items.len;
                     if (arg.kind == .list) try self.checkArgAs(arg, list_str) else try self.mismatch(span, list_str, try self.checkExpr(arg));
@@ -8122,18 +8132,12 @@ const Checker = struct {
         return self.scriptOutput();
     }
 
-    fn checkScriptArgv(self: *Checker, arg: *const ast.Expr, want: Type, name: []const u8, span: Span) error{OutOfMemory}!void {
-        const label = try self.diags.fmt("`test.{s}` with Path arguments", .{name});
-        if (arg.kind == .list) {
-            self.list_expected = want;
-            self.script_argv = label;
-        }
+    fn checkScriptArgv(self: *Checker, arg: *const ast.Expr, span: Span) error{OutOfMemory}!void {
+        const word = try self.facts.table.@"union"(self.arena, &types.argv_word_types);
+        const want = try self.facts.table.list(self.arena, word);
+        if (arg.kind == .list) self.list_expected = want;
         const actual = try self.checkExpr(arg);
-        if (self.isList(actual) and self.itemOf(actual) == .path) {
-            try self.unsupported(arg.span, label);
-        } else {
-            try self.mismatch(span, want, actual);
-        }
+        if (!self.facts.table.view().isArgvWordList(actual)) try self.mismatch(span, want, actual);
     }
 
     fn resultValue(self: *Checker, e: *const ast.Expr) error{OutOfMemory}!Type {
@@ -8198,7 +8202,9 @@ const Checker = struct {
             const saved_callback_try = self.ctx.callback_try;
             self.ctx.callback_try = if (inner.kind == .call) inner.id else null;
             defer self.ctx.callback_try = saved_callback_try;
-            return self.checkPropagationType(try self.checkExpr(inner), e.span);
+            const ty = try self.checkExpr(inner);
+            if (ty == .unit and self.facts.main_spreads.contains(inner.id)) return .unit;
+            return self.checkPropagationType(ty, e.span);
         }
         if (inner.kind != .method) {
             _ = try self.checkExpr(inner);
@@ -9566,13 +9572,14 @@ const Checker = struct {
                 return .poison;
             }
             for (info.params, info.decl.params) |ty, param| {
-                if ((param.rest and self.isList(ty) and (self.itemOf(ty) == .str or self.itemOf(ty) == item)) or (!param.rest and ty == .str)) continue;
+                if ((param.rest and self.isList(ty) and (self.itemOf(ty) == .str or self.itemOf(ty) == item)) or (!param.rest and self.mainTextParameter(ty, param.default != null))) continue;
                 try self.unsupported(args[0].span, "this main argument spread");
                 return .poison;
             }
             const source = args[0].kind.spread;
             const script_args = source.kind == .name and std.mem.eql(u8, source.kind.name, "args");
-            try self.facts.main_spreads.put(self.arena, e.id, script_args);
+            const terminal = terminalMainCall(self.module_statements);
+            try self.facts.main_spreads.put(self.arena, e.id, script_args and terminal == e);
             return info.ret;
         }
         if (info.decl.cli) {

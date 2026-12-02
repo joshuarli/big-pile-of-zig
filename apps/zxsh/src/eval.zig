@@ -455,7 +455,7 @@ const Failure = union(enum) {
     nested_refusal: []const u8,
     dynamic_unsupported: struct { message: []const u8, span: u32 },
     main_arity: struct { span: u32 },
-    main_cast: struct { span: u32, found: []const u8, list: bool },
+    main_cast: struct { span: u32, found: []const u8, expected: ?ir.Type },
     call_arity: struct { span: u32, required: u32, fixed: u32, rest: bool, found: usize },
     /// An `Err` propagated with `?` to the script. `span` is where it arose;
     /// `span + 1` is the `?`.
@@ -3189,14 +3189,14 @@ const Machine = struct {
                         self.store(&s[inst.a], result);
                     }
                 },
-                .main_cast_str => {
-                    if (s[inst.b] != .str) return self.fail(.{ .main_cast = .{ .span = inst.span, .found = slotTypeName(s[inst.b]), .list = false } });
-                    self.store(&s[inst.a], share(s[inst.b]));
+                .main_cast_arg => {
+                    const ty: ir.Type = @enumFromInt(inst.c);
+                    self.store(&s[inst.a], try self.mainArgument(s[inst.b], ty, inst.span));
                 },
                 .main_list_str => {
                     const items = s[inst.b].list.items.items;
                     const start = @min(inst.c, items.len);
-                    for (items[start..]) |item| if (item != .str) return self.fail(.{ .main_cast = .{ .span = inst.span, .found = "List", .list = true } });
+                    for (items[start..]) |item| if (item != .str) return self.fail(.{ .main_cast = .{ .span = inst.span, .found = "List", .expected = null } });
                     const l = try self.newList(&.{items[start..]}, 0);
                     self.store(&s[inst.a], .{ .list = l });
                 },
@@ -3314,6 +3314,22 @@ const Machine = struct {
         const value = self.host.env.get(name) orelse return fallback;
         if (!std.unicode.utf8ValidateSlice(value)) return self.propagate("invalid-utf8", "environment value is not valid UTF-8", span);
         return parseDecimal(trimWhitespace(value)) orelse self.propagate("env-int", "environment value is not an integer", span);
+    }
+
+    fn mainArgument(self: *Machine, value: Slot, ty: ir.Type, span: u32) (Error || error{Failed})!Slot {
+        const view: ir.types.View = .{ .descs = self.p.types };
+        const item = view.present(ty);
+        if (ty != item and value == .none) return .none;
+        if (item == .str and value == .str) return share(value);
+        if (item == .path) switch (value) {
+            .path => return share(value),
+            .str => |str| {
+                if (std.mem.indexOfScalar(u8, str.bytes, 0) != null) return self.fail(.{ .nul_path = .{ .span = span } });
+                return self.ownPath(try self.heap.dupe(u8, str.bytes));
+            },
+            else => {},
+        };
+        return self.fail(.{ .main_cast = .{ .span = span, .found = slotTypeName(value), .expected = ty } });
     }
 
     fn uintRecordHolds(self: *Machine, value: Slot, input: ir.Type, wanted: ir.Type, depth: usize) bool {
@@ -3507,7 +3523,14 @@ const Machine = struct {
         var argv: std.ArrayList([]const u8) = .empty;
         defer argv.deinit(self.heap);
         try argv.appendSlice(self.heap, &.{ host.xsh_bin, path });
-        if (ops[5] != ir.none) for (s[ops[5]].list.items.items) |arg| try argv.append(self.heap, arg.str.bytes);
+        if (ops[5] != ir.none) for (s[ops[5]].list.items.items) |arg| {
+            const word = switch (arg) {
+                .str => |text| text.bytes,
+                .path => |arg_path| arg_path.bytes,
+                else => unreachable,
+            };
+            try argv.append(self.heap, word);
+        };
         try self.host.out.flush();
         try self.host.err.flush();
         var child = process.Child.spawn(self.host.gpa, self.host.io, .{
@@ -3795,7 +3818,9 @@ const Machine = struct {
                 call_path = true;
             },
             .main_cast => |m| {
-                const message = try std.fmt.allocPrint(self.arena, "lowered call expected {s}, found {s}", .{ if (m.list) "List[Str]" else "Str", m.found });
+                const view: ir.types.View = .{ .descs = self.p.types };
+                const expected = if (m.expected) |ty| try view.name(self.arena, ty) else "List[Str]";
+                const message = try std.fmt.allocPrint(self.arena, "lowered call expected {s}, found {s}", .{ expected, m.found });
                 try diag.render(w, source, .{ .code = "runtime.error", .message = message, .span = self.p.spans[m.span], .label = "" });
                 try w.print("err: type-error: {s}\n", .{message});
                 span = m.span;

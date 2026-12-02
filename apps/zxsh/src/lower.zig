@@ -439,7 +439,7 @@ const Lowerer = struct {
             const index = try self.temp(.int);
             try self.ints.append(self.arena, @intCast(i));
             try self.emit(.{ .op = .const_int, .a = index, .b = @intCast(self.ints.items.len - 1) });
-            const item = try self.temp(.str);
+            const item = try self.temp(irType(info.params[i]));
             if (info.decl.params[i].default) |default| {
                 const count = try self.temp(.int);
                 const present = try self.temp(.bool);
@@ -448,21 +448,15 @@ const Lowerer = struct {
                 const branch = self.here();
                 try self.emit(.{ .op = .branch, .a = present });
                 self.body.items[branch].b = self.here();
-                if (incompatible) {
-                    const value = try self.temp(source_item);
-                    try self.emit(.{ .op = .list_get, .a = value, .b = args, .c = index, .span = try self.span(info.decl.span) });
-                    try self.emit(.{ .op = .main_cast_str, .a = item, .b = value, .span = try self.span(status_span) });
-                } else try self.emit(.{ .op = .list_get, .a = item, .b = args, .c = index, .span = try self.span(info.decl.span) });
+                try self.mainArgument(item, args, index, source_item, info.decl.span, status_span);
                 const skip = self.here();
                 try self.emit(.{ .op = .jump });
                 self.body.items[branch].c = self.here();
                 try self.copyInto(item, try self.expr(default));
                 self.patchTarget(skip, self.here());
-            } else if (incompatible) {
-                const value = try self.temp(source_item);
-                try self.emit(.{ .op = .list_get, .a = value, .b = args, .c = index, .span = try self.span(info.decl.span) });
-                try self.emit(.{ .op = .main_cast_str, .a = item, .b = value, .span = try self.span(status_span) });
-            } else try self.emit(.{ .op = .list_get, .a = item, .b = args, .c = index, .span = try self.span(info.decl.span) });
+            } else {
+                try self.mainArgument(item, args, index, source_item, info.decl.span, status_span);
+            }
             try operands.append(self.arena, item);
         }
         if (has_rest) {
@@ -471,6 +465,13 @@ const Lowerer = struct {
             try operands.append(self.arena, tail);
         }
         return operands.items;
+    }
+
+    fn mainArgument(self: *Lowerer, dest: u32, args: u32, index: u32, source_item: ir.Type, decl_span: Span, status_span: Span) Error!void {
+        const ty = self.slots.items[dest];
+        const input = if (source_item == ty) dest else try self.temp(source_item);
+        try self.emit(.{ .op = .list_get, .a = input, .b = args, .c = index, .span = try self.span(decl_span) });
+        if (input != dest) try self.emit(.{ .op = .main_cast_arg, .a = dest, .b = input, .c = @intFromEnum(ty), .span = try self.span(status_span) });
     }
 
     fn callCli(self: *Lowerer, main: check.Main, offset: u32) Error!void {
@@ -2953,6 +2954,7 @@ const Lowerer = struct {
                 return dst;
             },
             .@"try" => |inner| {
+                if (self.typeOf(inner) == .unit and self.facts.main_spreads.contains(inner.id)) return self.expr(inner);
                 if (self.facts.cli_default_records.get(inner.id)) |record| return self.constantValue(record);
                 if (inner.kind == .method and self.facts.builtins[inner.id] == .map_get) {
                     const receiver = try self.expr(inner.kind.method.receiver);

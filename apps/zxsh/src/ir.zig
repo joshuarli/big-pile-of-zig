@@ -223,7 +223,7 @@ pub const Op = enum(u8) {
     /// exactly that many items: the script's arguments cannot bind to
     /// `proc main`'s fixed parameters.
     main_arity,
-    main_cast_str,
+    main_cast_arg,
     main_list_str,
     /// a = optional Int byte offset, b = Str receiver, c = needle and optional start slots
     str_find,

@@ -97,6 +97,8 @@ and 8,192 items) and nothing is live at the end.
   `test.run_script(ctx, source, args:, env:, stdin:, name:)`,
   `test.run_xsh(ctx, source, script_args:, env:, stdin:, name:)` and
   `test.expect(ctx, source, status:, stderr:, stdout:, args:, env:, stdin:, name:)`.
+  The `args:` lists for `test.run_script` and `test.expect` can contain Str and Path
+  values. Both pass each argument as a single word, preserving Path bytes.
   They write the source to the test's temporary root and run it with the
   `zxsh` beside `zxsht`. Relative paths resolve from the runner's working
   directory. The result contains the child's status, stdout and stderr. When a nested script exits
@@ -202,7 +204,8 @@ and 8,192 items) and nothing is live at the end.
   Use `.get(key)` for a `Result[Any]` that the caller can inspect or
   propagate. `Map[T]` denotes a map with string keys and values of type `T`.
   `.len()` counts its entries. An empty `{}` can initialize a field with a
-  declared map type.
+  declared map type. After a bracketed key, an identifier label supplies a
+  string key.
 - Types: `type Name = T` and `export type`, hoisted, with record schemas
   `{field: T = default}`, aliases and module-qualified `alias.Name`;
   schemas are structural. Constructors take positional arguments in field
@@ -319,14 +322,12 @@ and 8,192 items) and nothing is live at the end.
 - Script order: a function may be called above the bindings it names, but
   XSH requires each of them to be initialized when it is called, whether
   or not the read runs; otherwise the call fails (`runtime.error`, exit 3).
-- `proc main` with fixed `Str` parameters and an optional final `List[Str]`
-  rest parameter runs after the top-level statements with the script
-  arguments, unless the last statement calls it. An `Int` it returns is the
-  exit status; a parameter of another type
-  is refused, and a wrong argument count fails as XSH's compact runtime
-  does. A `pure main` is not an entry. Text script arguments that are not
-  UTF-8 are refused with status 2 before anything runs; a sole `List[Bytes]`
-  rest parameter receives the original bytes instead.
+- `proc main` accepts fixed `Str` and `Path` parameters, defaulted optional
+  `Str` and `Path` parameters, and a final `List[Str]` rest parameter. A
+  final top-level call such as `main(@args)?` replaces the implicit call.
+  Otherwise, `main` runs after the top-level statements and any `Int` it returns
+  supplies the exit status. Text arguments must be valid UTF-8. A sole
+  `List[Bytes]` rest parameter receives the original argument bytes.
 - With an empty argument list and a constant descriptor of `Int`, `Str`
   or `Bool` defaults, `cli.parse` returns a Result containing the typed
   default record.
