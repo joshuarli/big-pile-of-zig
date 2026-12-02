@@ -151,11 +151,22 @@ pub const Solver = struct {
         }
     }
 
-    pub fn generalize(self: *Solver, params: []Type, result: Type) error{OutOfMemory, UnanchoredVariable}!Scheme {
+    pub const Projection = struct { receiver: Type, field_type: Type };
+
+    pub fn generalize(self: *Solver, params: []Type, result: Type, projections: []const Projection) error{OutOfMemory, UnanchoredVariable}!Scheme {
         var variables: std.ArrayList(Type) = .empty;
         for (params) |*param| {
             param.* = try self.substitute(param.*, &.{}, &.{});
             try self.collect(param.*, &variables);
+        }
+        for (projections) |projection| {
+            var receiver_variables: std.ArrayList(Type) = .empty;
+            defer receiver_variables.deinit(self.arena);
+            try self.collect(try self.substitute(projection.receiver, &.{}, &.{}), &receiver_variables);
+            for (receiver_variables.items) |variable| {
+                if (std.mem.indexOfScalar(Type, variables.items, variable) == null) return error.UnanchoredVariable;
+            }
+            try self.collect(try self.substitute(projection.field_type, &.{}, &.{}), &variables);
         }
         const resolved = try self.substitute(result, &.{}, &.{});
         var result_variables: std.ArrayList(Type) = .empty;

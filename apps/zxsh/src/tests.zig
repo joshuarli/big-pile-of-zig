@@ -3265,20 +3265,22 @@ test "inference preserves conflict locations and rejects recursive types" {
     try testing.expectEqual(types.Type.int, solver.resolve(variable));
     const unanchored = try solver.fresh(.{ .start = 7, .end = 8 });
     var concrete_params = [_]types.Type{.int};
-    try testing.expectError(error.UnanchoredVariable, solver.generalize(&concrete_params, unanchored));
+    try testing.expectError(error.UnanchoredVariable, solver.generalize(&concrete_params, unanchored, &.{}));
     try testing.expectEqual(@as(?types.Type, null), try solver.concrete(unanchored, &.{}, &.{}));
     try testing.expectEqual(@as(?types.Type, .str), try solver.concrete(unanchored, &.{unanchored}, &.{.str}));
 }
 
 
-test "field access on an inferred type is named as unsupported" {
+test "an inferred field projection requires a record receiver" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "pure field(value) { value.name }\n", .run)) {
+    const source = "pure field(value) { value.name }\nprint field(1)\n";
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
         .program => return error.TestUnexpectedResult,
         .rejected => |r| {
-            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
-            try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, "field access on an inferred type") != null);
+            try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
+            try testing.expectEqualStrings("check.field-access", r.diagnostics[0].code);
+            try testing.expectEqualStrings("field(1)", source[r.diagnostics[0].span.start..r.diagnostics[0].span.end]);
         },
     }
 }
@@ -3379,7 +3381,7 @@ test "methods that require inferred receiver constraints are named as unsupporte
 }
 
 
-test "a refused inferred return does not cause caller mismatches" {
+test "a refused inferred fallback reports the independent projection mismatch" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const source =
@@ -3396,10 +3398,10 @@ test "a refused inferred return does not cause caller mismatches" {
         .program => return error.TestUnexpectedResult,
         .rejected => |r| {
             try testing.expectEqual(@as(usize, 2), r.diagnostics.len);
-            for (r.diagnostics) |d| {
-                try testing.expectEqualStrings("zxsh.unsupported", d.code);
-                try testing.expect(std.mem.indexOf(u8, d.message, "field access on an inferred type") != null);
-            }
+            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+            try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, "`??` on an inferred type") != null);
+            try testing.expectEqualStrings("check.type-mismatch", r.diagnostics[1].code);
+            try testing.expectEqualStrings("callable application requirement failed: field projection requires Str, found Str?", r.diagnostics[1].message);
         },
     }
 }
@@ -3408,7 +3410,7 @@ test "a refused inferred return preserves independent diagnostics" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const source =
-        \\pure broken(value) { value.missing }
+        \\pure broken(value) { value[0] }
         \\pure caller() -> Int { broken(1) }
         \\pure independent() -> Str { 1 }
     ;

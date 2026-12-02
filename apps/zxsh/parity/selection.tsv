@@ -1177,3 +1177,7 @@ local/inferred-negation-known-operand	local:cases/inferred-negation-known-operan
 local/inferred-negation-forwarded-body	local:cases/inferred-negation-forwarded-body.xsh	[]
 local/inferred-list-append	local:cases/inferred-list-append.xsh	[]
 local/inferred-list-append-mismatch	local:cases/inferred-list-append-mismatch.xsh	[]
+local/inferred-field-projection	local:cases/inferred-field-projection.xsh	[]
+local/inferred-field-projection-missing	local:cases/inferred-field-projection-missing.xsh	[]
+local/inferred-field-projection-scalar	local:cases/inferred-field-projection-scalar.xsh	[]
+local/inferred-field-projection-mismatch	local:cases/inferred-field-projection-mismatch.xsh	[]

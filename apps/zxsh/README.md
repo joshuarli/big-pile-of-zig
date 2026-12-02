@@ -333,18 +333,17 @@ The evaluator receives only closed types.
 The checker unifies open types at non-null typed parameters, typed bindings,
 declared returns, `if` value joins, list literals, boolean conditions and
 operands, schema fields, and the `Path.name()` and `Path.display()` receivers.
-Known record fields and known list iteration retain their open item types.
-At a concrete call, the checker validates equality of inferred operands
-and addition when either operand has type `Int`. The other operand of that
-addition must be `Int` or `UInt`, and the result has type `Int`. These
-requirements follow arguments through calls to other inferred functions.
-For a direct `UInt` return of division by `Int`, an inferred dividend must
-be `Int` or `UInt`; this requirement also follows calls.
-Diagnostic recovery when both an inferred function's body and its caller
-violate these requirements is unsupported.
-The checker refuses other inferred arithmetic, field access or iteration
-on an unknown receiver, other methods,
-mutable stores and nullable destinations. It also
+At a concrete call, the checker resolves inferred field reads against the
+argument's record layout. Field types carry through nested projections and
+calls to other inferred functions. Compound list append to an inferred
+local preserves the item type and the original list's aliases.
+The checker validates equality and ordering, unary negation, addition
+with an `Int` operand, and subtraction with a known numeric operand.
+For a direct `UInt` return of division by `Int`, the inferred dividend
+must be `Int` or `UInt`. These requirements follow generic calls.
+Guarded inferred payloads, inferred field writes and map keys, other
+inferred arithmetic and methods, iteration on an unknown receiver, and
+nullable stores are still unsupported. The checker also
 refuses recursion and forward calls when a signature needs inference, generic
 functions used as values, and calls that leave an inferred type unbound. It
 also refuses an instantiation that would produce a nested optional or `Null?`,

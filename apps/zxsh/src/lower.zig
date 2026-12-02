@@ -1905,7 +1905,9 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .field_get, .a = dst, .b = target, .c = index });
                 if (field_type != self.typeOf(e)) {
                     const narrowed = try self.temp(self.typeOf(e));
-                    if (field_type == .any) {
+                    if (self.facts.table.view().assignable(field_type, self.typeOf(e))) {
+                        try self.copyInto(narrowed, dst);
+                    } else if (field_type == .any) {
                         try self.emit(.{ .op = .any_require, .a = narrowed, .b = dst, .span = try self.spanPair(e.span, e.span) });
                     } else try self.emit(.{ .op = .unwrap, .a = narrowed, .b = dst, .span = try self.span(e.span) });
                     return narrowed;
