@@ -7957,14 +7957,15 @@ const Checker = struct {
     }
 
     fn canCheckRecursiveCall(self: *const Checker, caller: u32, callee: u32, args: []const *ast.Expr) bool {
-        if (self.facts.funcs[caller].signature != .active) return false;
+        const owner = &self.facts.funcs[caller];
+        if (owner.signature != .active) return false;
+        const kind = owner.decl.kind;
+        if (kind != .pure and kind != .proc) return false;
         for (args) |arg| if (arg.kind == .spread) return false;
-        const origin = self.facts.funcs[callee];
-        const first = @min(origin.inference_root, self.facts.funcs[caller].inference_root);
+        const first = @min(self.facts.funcs[callee].inference_root, owner.inference_root);
         for (self.inference_stack.items[first..]) |member| {
             const decl = self.facts.funcs[member].decl;
-            const direct_proc = decl.kind == .proc and caller == callee and member == callee;
-            if ((decl.kind != .pure and !direct_proc) or decl.cli) return false;
+            if (decl.kind != kind or decl.cli) return false;
             for (decl.params) |parameter| if (parameter.rest or parameter.default != null) return false;
         }
         return true;

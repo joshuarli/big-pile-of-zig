@@ -385,6 +385,8 @@ resolve within the recursive component.
 A proc with inferred parameters can return the result of a fixed
 positional self-call. Its outer Result preserves an inner typed Result
 passed as a value.
+Mutually recursive procs with fixed positional parameters infer their
+results together and propagate each peer's effects through the component.
 A recursive proc call used as a statement constrains its success type
 to `Unit` and propagates failure. A value-producing `if let` can infer a
 pattern binder from the other branch in a function with a declared
@@ -400,8 +402,8 @@ recursive numeric return can constrain that element through addition.
 Guard-dependent local storage and inferred local `UInt?` bindings remain
 unsupported, along with compound writes through inferred fields,
 additional arithmetic and methods, and iteration on an unknown receiver.
-Mutually recursive inferred procs, peer calls that infer a nullable
-parameter from a null argument, mutually recursive functions with deferred
+Peer calls that infer a nullable parameter from a null argument, mutually
+recursive functions with deferred
 field or operator requirements, forward references to unchecked globals,
 indexing inferred maps, and generic functions used as values remain
 unsupported. A concrete call

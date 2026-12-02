@@ -3207,12 +3207,12 @@ test "a value branch paired with an early return is named as unsupported" {
     }
 }
 
-test "return inference refuses an unanchored result and mutually recursive procs" {
+test "return inference refuses an unanchored result and named recursion" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const cases = [_]struct { source: []const u8, refusal: []const u8 }{
         .{ .source = "pure again() { again() }\n", .refusal = "an inferred return variable absent from the parameters" },
-        .{ .source = "proc left(value) { right(value) }\nproc right(value) { left(value) }\n", .refusal = "recursion with an inferred signature" },
+        .{ .source = "proc again(value) { again(value: value) }\n", .refusal = "recursion with an inferred signature" },
     };
     for (cases) |case| {
         switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", case.source, .run)) {
@@ -3222,6 +3222,33 @@ test "return inference refuses an unanchored result and mutually recursive procs
                 try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, case.refusal) != null);
             },
         }
+    }
+}
+
+test "a mutually recursive proc checks the effect bound of a peer call" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source =
+        \\proc left(value, count) [] {
+        \\  if count == 0 { return value }
+        \\  right(value, count - 1)
+        \\}
+        \\proc right(value, count) [io] {
+        \\  if count == 0 { print "right"; return value }
+        \\  left(value, count - 1)
+        \\}
+        \\let number = left(17, 3)?
+    ;
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |rejected| {
+            for (rejected.diagnostics) |diagnostic| {
+                if (!std.mem.eql(u8, diagnostic.code, "check.effect-violation")) continue;
+                try testing.expectEqualStrings("right(value, count - 1)", source[diagnostic.span.start..diagnostic.span.end]);
+                return;
+            }
+            return error.TestUnexpectedResult;
+        },
     }
 }
 
