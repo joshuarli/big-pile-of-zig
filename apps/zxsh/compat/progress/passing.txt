@@ -151,6 +151,7 @@ tests/xsh/full-inference-projected-fallback.xsh::test_fallback_field_cannot_also
 tests/xsh/full-inference-projected-fallback.xsh::test_guarded_fallback_keeps_invariant_record_fields
 tests/xsh/full-inference-projected-fallback.xsh::test_guarded_fallback_rejects_dynamic_record_field
 tests/xsh/full-inference-projected-fallback.xsh::test_guarded_record_field_passes_to_inferred_fallback
+tests/xsh/full-inference-record-get.xsh::test_module_get_keeps_its_export_contract
 tests/xsh/full-inference-record-get.xsh::test_record_get_preserves_visible_and_dynamic_fields
 tests/xsh/full-inference-record-get.xsh::test_record_get_rejects_unvalidated_or_wrong_projection
 tests/xsh/full-inference-record-get.xsh::test_record_get_with_annotated_and_inferred_names

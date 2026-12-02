@@ -93,7 +93,9 @@ and 8,192 items) and nothing is live at the end.
   Value exports can have type `Int`, `Str`, `Bool` or `Path`, including their
   nullable forms. A field or constant-string index reads the declared value.
   `get(key)` returns a Result, with a missing-field error when an optional
-  export is absent. Each handle reads from the module version it loaded.
+  export is absent. A loaded handle can be passed to a fixed `pure` or
+  `proc` parameter annotated with the same named value-only contract.
+  Each handle reads from the module version it loaded.
   First-class callable values, argument spreads and dynamic loads in
   pure functions, defaults, recovery or deferred cleanup are unsupported.
 - Native tests: `test NAME [effects] { |ctx| ... }`, run only by

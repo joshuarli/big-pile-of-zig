@@ -717,7 +717,7 @@ tests/xsh/full-inference-producers.xsh	3	test: calling a stream before stream ex
 tests/xsh/full-inference-projected-fallback.xsh	0
 tests/xsh/full-inference-record-constructors.xsh	4	test: `error` declarations	test: `nominal`	test: an inferred generic record constructor	test: an open argument to a nullable parameter
 tests/xsh/full-inference-record-erasure.xsh	1	`test.unix_fake`
-tests/xsh/full-inference-record-get.xsh	2	test: a module type in this position	test: a module used as a value
+tests/xsh/full-inference-record-get.xsh	0
 tests/xsh/full-inference-recursive-components.xsh	0
 tests/xsh/full-inference-relational-constraints.xsh	2	test: ERR check.result-fallback	test: `??` on an inferred type
 tests/xsh/full-inference-result-storage.xsh	4	test: `Err`	test: `error` declarations	test: a var store involving an inferred type	test: an inferred return variable absent from the parameters

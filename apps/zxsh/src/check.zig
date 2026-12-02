@@ -796,7 +796,6 @@ const Binding = struct {
     contract: ?u32 = null,
     generic_origin: ?GenericOrigin = null,
     inferred_method_result: bool = false,
-    dynamic_contract: ?u32 = null,
 };
 
 const GenericOrigin = struct { name: []const u8, args: []const Type };
@@ -825,6 +824,7 @@ const TypeDecl = struct {
     /// A record schema's fields in declaration order; null for an alias.
     schema: ?[]const SchemaField = null,
     contract: ?CheckedModuleContract = null,
+    runtime_contract: ?u32 = null,
 };
 
 const Constant = struct {
@@ -1336,7 +1336,7 @@ const Checker = struct {
             var untyped = false;
             for (info.decl.params, info.params) |param, *slot| {
                 if (param.ty) |annotation| {
-                    slot.* = try self.resolveType(annotation);
+                    slot.* = try self.resolveParameterType(annotation, info.decl.kind, param.rest);
                 } else {
                     untyped = true;
                     slot.* = try self.solver.fresh(param.span);
@@ -1502,29 +1502,51 @@ const Checker = struct {
         const decl_index = self.module_types[self.module].get(shape.contract_name) orelse return self.unsupported(shape.contract_span, "this dynamic module contract");
         const decl = self.type_decls.items[decl_index];
         if (decl.stmt.kind.type_decl.value.module_contract == null) return self.unsupported(shape.contract_span, "this dynamic module contract");
-        _ = try self.resolveDecl(decl_index, shape.contract_span);
-        const checked = self.type_decls.items[decl_index].contract orelse return;
-        const view = self.facts.table.view();
-        for (checked.values) |entry| {
-            if (!view.supportsModuleValue(entry.ty)) return self.unsupported(shape.contract_span, "this dynamic module value type");
-        }
-        for (checked.methods) |entry| {
-            if (entry.syntax.kind != .pure or entry.syntax.ret == null or entry.params.len > 8 or (entry.ret != .str and entry.ret != .int and entry.ret != .bool)) return self.unsupported(shape.contract_span, "this dynamic module signature");
-            for (entry.params, entry.syntax.params) |ty, param| {
-                if ((ty != .str and ty != .int and ty != .bool) or param.rest) return self.unsupported(shape.contract_span, "this dynamic module signature");
-            }
-        }
+        const contract = try self.runtimeModuleContract(decl_index, shape.contract_span) orelse return;
         try self.checkArgAs(shape.path, .path);
         try self.requireEffect(.fs, shape.load_span, "`module.load` requires the `fs` effect");
         try self.requireEffect(.@"error", shape.load_span, "`?` requires the `error` effect");
-        const contract: u32 = @intCast(self.facts.dynamic_contracts.items.len);
-        try self.facts.dynamic_contracts.append(self.arena, checked);
         const ty = try self.facts.table.moduleHandle(self.arena, contract);
         const ref = try self.declare(binding.name.?, ty, false, stmt.span);
-        self.scopes.items[self.scopes.items.len - 1].items[self.scopes.items[self.scopes.items.len - 1].items.len - 1].dynamic_contract = contract;
         try self.facts.bindings.put(self.arena, stmt, ref);
         self.facts.types[binding.value.id] = ty;
         try self.facts.dynamic_requires.put(self.arena, stmt, .{ .contract = contract, .path = shape.path, .load_span = shape.load_span, .require_span = shape.require_span });
+    }
+
+    fn dynamicContractOf(self: *Checker, binding: Binding) ?u32 {
+        return switch (self.facts.table.desc(binding.ty)) {
+            .module_handle => |contract| contract,
+            else => null,
+        };
+    }
+
+    fn runtimeModuleContract(self: *Checker, decl_index: u32, span: Span) error{OutOfMemory}!?u32 {
+        if (self.type_decls.items[decl_index].runtime_contract) |contract| return contract;
+        _ = try self.resolveDecl(decl_index, span);
+        const checked = self.type_decls.items[decl_index].contract orelse return null;
+        const view = self.facts.table.view();
+        for (checked.values) |entry| {
+            if (!view.supportsModuleValue(entry.ty)) {
+                try self.unsupported(span, "this dynamic module value type");
+                return null;
+            }
+        }
+        for (checked.methods) |entry| {
+            if (entry.syntax.kind != .pure or entry.syntax.ret == null or entry.params.len > 8 or (entry.ret != .str and entry.ret != .int and entry.ret != .bool)) {
+                try self.unsupported(span, "this dynamic module signature");
+                return null;
+            }
+            for (entry.params, entry.syntax.params) |ty, param| {
+                if ((ty != .str and ty != .int and ty != .bool) or param.rest) {
+                    try self.unsupported(span, "this dynamic module signature");
+                    return null;
+                }
+            }
+        }
+        const contract: u32 = @intCast(self.facts.dynamic_contracts.items.len);
+        try self.facts.dynamic_contracts.append(self.arena, checked);
+        self.type_decls.items[decl_index].runtime_contract = contract;
+        return contract;
     }
 
     fn bindStaticContract(self: *Checker, stmt: *const ast.Stmt, index: u32, source: Binding) error{OutOfMemory}!void {
@@ -2970,6 +2992,16 @@ const Checker = struct {
                 .help = "spell the broad error type this signature already has -> , Error",
             });
         }
+    }
+
+    fn resolveParameterType(self: *Checker, t: *const ast.TypeExpr, kind: ast.FuncKind, rest: bool) error{OutOfMemory}!Type {
+        if (rest or (kind != .pure and kind != .proc) or t.optional or t.module != null or t.args.len != 0) return self.resolveType(t);
+        const index = self.module_types[self.module].get(t.name) orelse return self.resolveType(t);
+        const syntax = self.type_decls.items[index].stmt.kind.type_decl;
+        const contract = syntax.value.module_contract orelse return self.resolveType(t);
+        if (syntax.parameters.len != 0 or contract.methods.len != 0) return self.resolveType(t);
+        const runtime = try self.runtimeModuleContract(index, t.span) orelse return .poison;
+        return self.facts.table.moduleHandle(self.arena, runtime);
     }
 
     fn resolveType(self: *Checker, t: *const ast.TypeExpr) error{OutOfMemory}!Type {
@@ -5496,7 +5528,7 @@ const Checker = struct {
                     try self.err("check.unresolved-name", message, e.span, "unresolved name");
                     return .poison;
                 };
-                if (binding.ref == .module or binding.dynamic_contract != null) {
+                if (binding.ref == .module or (self.dynamicContractOf(binding) != null and result_expected != binding.ty)) {
                     try self.unsupported(e.span, "a module used as a value");
                     return .poison;
                 }
@@ -5722,7 +5754,7 @@ const Checker = struct {
                 if (f.access == .guarded) return self.checkGuardedSelection(e, f.target);
                 if (f.target.kind == .name) {
                     if (self.lookup(f.target.kind.name)) |binding| {
-                        if (binding.dynamic_contract) |contract| {
+                        if (self.dynamicContractOf(binding)) |contract| {
                             return self.dynamicValueRead(e, binding, contract, f.name, false);
                         }
                     }
@@ -5805,7 +5837,7 @@ const Checker = struct {
                 const receiver = unparen(x.target);
                 if (receiver.kind == .name) {
                     if (self.lookup(receiver.kind.name)) |binding| {
-                        if (binding.dynamic_contract) |contract| {
+                        if (self.dynamicContractOf(binding)) |contract| {
                             const key = (try self.dynamicModuleKey(x.index)) orelse return .poison;
                             return self.dynamicValueRead(e, binding, contract, key, false);
                         }
@@ -7295,7 +7327,7 @@ const Checker = struct {
                 };
                 return self.moduleCall(e, m, propagated);
             };
-            if (binding.dynamic_contract) |contract| {
+            if (self.dynamicContractOf(binding)) |contract| {
                 const methods = self.facts.dynamic_contracts.items[contract].methods;
                 const method_index = for (methods, 0..) |method, i| {
                     if (std.mem.eql(u8, method.syntax.name, m.name)) break i;
@@ -9669,7 +9701,8 @@ const Checker = struct {
         const context = resultConstructor(arg) or arg.kind == .if_expr or child.kind == .if_let_expr or child.kind == .@"try";
         const wanted = view.desc(want);
         const call_result = child.kind == .call and wanted == .result and wanted.result == .unit;
-        const actual = try self.checkExprExpected(arg, if (context or call_result) want else null);
+        const module_argument = site == .parameter and wanted == .module_handle;
+        const actual = try self.checkExprExpected(arg, if (context or call_result or module_argument) want else null);
         if (want == .erased_record and self.facts.table.view().isRecord(actual) and self.facts.table.view().containsTypedError(actual)) {
             try self.unsupported(arg.span, "erasing a typed error or Result");
             self.facts.types[arg.id] = .poison;
