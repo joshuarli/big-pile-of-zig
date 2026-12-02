@@ -491,7 +491,9 @@ order. A field of type `Any` uses its runtime value, and different kinds
 compare by their type names. Enum values retain their tag kind when
 assigned to `Any`. List and Result items tie, so `min` selects
 the first and `max` selects the last. A directly following `?` propagates
-the failure. An `Any` list item requires validation before selection.
+the failure. In a Result match, `Err(error)` binds the failure so the
+arm can read `error.message`. A `Result[T, Str]` match binds the
+string directly. An `Any` list item requires validation before selection.
 An all-null literal takes a null item type when used as an extrema
 input, including through an inferred list parameter.
 Guard-dependent local storage and inferred local `UInt?` bindings remain

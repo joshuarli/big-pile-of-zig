@@ -1327,3 +1327,4 @@ local/pipeline-extrema-enum-assertion	local:cases/pipeline-extrema-enum-assertio
 local/pipeline-aggregate-stream-inference	local:cases/pipeline-aggregate-stream-inference.xsh	[]
 local/pipeline-aggregate-stream-parameter	local:cases/pipeline-aggregate-stream-parameter.xsh	[]
 local/pipeline-aggregate-stream-parameter-overflow	local:cases/pipeline-aggregate-stream-parameter-overflow.xsh	[]
+local/pipeline-extrema-error-match	local:cases/pipeline-extrema-error-match.xsh	[]

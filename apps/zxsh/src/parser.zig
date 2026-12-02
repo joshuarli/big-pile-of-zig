@@ -845,7 +845,7 @@ const Parser = struct {
             var probe = self.lex;
             const open = probe.next();
             const binding = probe.next();
-            if (open.tag != .lparen or binding.tag != .ident or !std.mem.eql(u8, self.text(binding.span), "_")) {
+            if (open.tag != .lparen or binding.tag != .ident or probe.next().tag != .rparen) {
                 const expression = try self.parseResultValueArms(start, value);
                 return self.newStmt(expression.span, .{ .expr = expression });
             }
@@ -867,10 +867,10 @@ const Parser = struct {
         if (self.tok.tag != .rbrace) return self.unsupported(self.tok.span, "this match arm");
         const close = self.tok.span;
         self.advance();
-        return self.newStmt(start.join(close), .{ .result_match = .{ .value = value, .success_name = self.text(success_name), .success_span = success_name, .success = success, .error_pattern = failure.pattern, .failure = failure.body } });
+        return self.newStmt(start.join(close), .{ .result_match = .{ .value = value, .success_name = self.text(success_name), .success_span = success_name, .success = success, .error_pattern = failure.pattern, .error_binding = failure.binding, .failure = failure.body } });
     }
 
-    fn parseFailureArm(self: *Parser) Error!struct { pattern: ?ast.ErrorFieldPattern, body: *ast.Stmt } {
+    fn parseFailureArm(self: *Parser) Error!struct { pattern: ?ast.ErrorFieldPattern, binding: ?ast.ErrorBinding, body: *ast.Stmt } {
         if (!self.isIdent("Err")) return self.unsupported(self.tok.span, "this match pattern");
         self.advance();
         _ = try self.expect(.lparen, "`(`");
@@ -878,7 +878,10 @@ const Parser = struct {
         const family = self.tok.span;
         self.advance();
         var pattern: ?ast.ErrorFieldPattern = null;
-        if (!std.mem.eql(u8, self.text(family), "_")) {
+        var binding: ?ast.ErrorBinding = null;
+        if (self.tok.tag == .rparen) {
+            if (!std.mem.eql(u8, self.text(family), "_")) binding = .{ .name = self.text(family), .span = family };
+        } else {
             _ = try self.expect(.dot, "`.`");
             if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this error match pattern");
             const variant = self.tok.span;
@@ -888,7 +891,7 @@ const Parser = struct {
         }
         _ = try self.expect(.rparen, "`)`");
         _ = try self.expect(.fat_arrow, "`=>`");
-        return .{ .pattern = pattern, .body = try self.parseStmt() };
+        return .{ .pattern = pattern, .binding = binding, .body = try self.parseStmt() };
     }
 
     fn parseResultValue(self: *Parser) Error!*ast.Expr {

@@ -238,6 +238,7 @@ pub const Op = enum(u8) {
     set_from_list,
     extrema_choose,
     extrema_empty,
+    failure_message,
 };
 
 pub const Inst = struct {

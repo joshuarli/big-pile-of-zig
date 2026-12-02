@@ -76,6 +76,7 @@ pub const Desc = union(enum) {
     /// order. Unions with the same members are assignable to each other.
     @"union": []const Type,
     set: Type,
+    failure,
 };
 
 pub const RuntimeDesc = union(enum) {
@@ -93,6 +94,7 @@ pub const RuntimeDesc = union(enum) {
     @"union": []const Type,
     function_ref: u32,
     set: Type,
+    failure,
 };
 
 /// The descriptor of each predefined type, by index.
@@ -240,6 +242,10 @@ pub const Table = struct {
         return self.intern(arena, .{ .typed_result = .{ .item = success, .failure = failure } });
     }
 
+    pub fn errorValue(self: *Table, arena: std.mem.Allocator) error{OutOfMemory}!Type {
+        return self.intern(arena, .failure);
+    }
+
     pub fn errorFamily(self: *Table, arena: std.mem.Allocator, family: ErrorFamily) error{OutOfMemory}!Type {
         return self.intern(arena, .{ .error_family = family });
     }
@@ -324,6 +330,7 @@ fn ViewFor(comptime Descriptor: type) type {
         if (Descriptor == Desc) return d;
         return switch (d) {
             .scalar => .scalar,
+            .failure => .failure,
             .module_handle => |contract| .{ .module_handle = contract },
             .function_ref => |declaration| .{ .function_ref = declaration },
             .list => |t| .{ .list = t },
@@ -342,7 +349,7 @@ fn ViewFor(comptime Descriptor: type) type {
 
     fn isOpaqueReference(self: Self, ty: Type) bool {
         const descriptor = self.desc(ty);
-        return descriptor == .module_handle or descriptor == .function_ref;
+        return descriptor == .module_handle or descriptor == .function_ref or descriptor == .failure;
     }
 
     /// Why the descriptors are not a table interning could have built, or
@@ -386,6 +393,7 @@ fn ViewFor(comptime Descriptor: type) type {
                         }
                     }
                 },
+                .failure => {},
                 .list => |t| if (!earlier(t, i) or t == .unit or self.isOpaqueReference(t)) return "a list of an invalid item type",
                 .set => |t| if (t != .int or !earlier(t, i)) return "a set of an invalid item type",
                 .stream => |t| if (!earlier(t, i) or t == .unit or self.isOpaqueReference(t)) return "a stream of an invalid item type",
@@ -534,7 +542,7 @@ fn ViewFor(comptime Descriptor: type) type {
 
     pub fn descriptorContainsTypedError(self: Self, descriptor: Descriptor) bool {
         return switch (asDesc(descriptor)) {
-            .error_family, .typed_result => true,
+            .error_family, .typed_result, .failure => true,
             .list, .set, .stream, .result, .optional => |child| self.containsTypedError(child),
             .map => |m| self.containsTypedError(m.key) or self.containsTypedError(m.value),
             .record => |fields| for (fields) |entry| {
@@ -622,6 +630,7 @@ fn ViewFor(comptime Descriptor: type) type {
                     const descriptor = asDesc(self.desc(ty));
                     switch (descriptor) {
                         .scalar => unreachable,
+                        .failure => try w.writeAll("Error"),
                         .variable => try w.writeAll("<type needs an annotation>"),
                         .module_handle => try w.writeAll("Module"),
                         .function_ref => try w.writeAll("callable"),
@@ -710,6 +719,7 @@ fn equalDesc(a: Desc, b: Desc) bool {
     if (std.meta.activeTag(a) != std.meta.activeTag(b)) return false;
     return switch (a) {
         .scalar => false,
+        .failure => true,
         .variable => |v| v == b.variable,
         .module_handle => |contract| contract == b.module_handle,
         .function_ref => |declaration| declaration == b.function_ref,
