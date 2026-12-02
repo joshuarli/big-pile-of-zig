@@ -2,6 +2,7 @@
 
 const std = @import("std");
 const testing = std.testing;
+const stdx = @import("stdx");
 const mem = std.mem;
 const math = std.math;
 const ascii = std.ascii;
@@ -1071,29 +1072,13 @@ fn enter(self: *Parser, mark: Mark) Error!void {
     self.depth += 1;
 }
 
-/// Check that the whole source is UTF-8, so no later scan has to.
+/// Check that the whole source is UTF-8, so no later scan has to. The offset
+/// of the first byte that breaks a sequence comes back with the check, so a
+/// source that fails is not walked twice.
 fn checkUtf8(self: *Parser) Error!void {
-    if (std.unicode.utf8ValidateSlice(self.source)) return;
-    return self.failUtf8(firstInvalidUtf8(self.source));
-}
-
-/// The offset of the first byte that is not part of a valid UTF-8 sequence.
-/// Only runs on a source `utf8ValidateSlice` already rejected.
-fn firstInvalidUtf8(source: []const u8) usize {
-    var at: usize = 0;
-    while (at < source.len) {
-        const length = std.unicode.utf8ByteSequenceLength(source[at]) catch return at;
-        if (at + length > source.len) return at;
-        switch (length) {
-            1 => {},
-            2 => _ = std.unicode.utf8Decode2(source[at..][0..2].*) catch return at,
-            3 => _ = std.unicode.utf8Decode3(source[at..][0..3].*) catch return at,
-            4 => _ = std.unicode.utf8Decode4(source[at..][0..4].*) catch return at,
-            else => unreachable,
-        }
-        at += length;
-    }
-    return at;
+    const at = stdx.utf8.validUpTo(self.source);
+    if (at == self.source.len) return;
+    return self.failUtf8(at);
 }
 
 fn failUtf8(self: *Parser, at: usize) Error {

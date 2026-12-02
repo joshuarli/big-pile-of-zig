@@ -172,6 +172,40 @@ test "a syntax error fills the diagnostics the caller passed" {
     try testing.expect(diagnostics.message().len != 0);
 }
 
+test "invalid UTF-8 is reported at the start of the sequence" {
+    var diagnostics: Diagnostics = undefined;
+    // `E4 B8` opens a three-byte sequence and the space breaks it. The
+    // diagnostic points at the lead byte, not at the byte that failed.
+    try testing.expectError(
+        error.SyntaxError,
+        parseFromSlice(testing.allocator, "a = \"\xE4\xB8 x\"\n", .{
+            .diagnostics = &diagnostics,
+        }),
+    );
+    try testing.expectEqual(@as(u32, 1), diagnostics.line);
+    try testing.expectEqual(@as(u32, 6), diagnostics.column);
+    try testing.expectEqual(@as(u32, 5), diagnostics.span.start);
+
+    // A lone continuation byte, and a sequence the document cuts short.
+    try testing.expectError(
+        error.SyntaxError,
+        parseFromSlice(testing.allocator, "a = \"x\x80\"\n", .{
+            .diagnostics = &diagnostics,
+        }),
+    );
+    try testing.expectEqual(@as(u32, 7), diagnostics.column);
+    try testing.expectEqual(@as(u32, 6), diagnostics.span.start);
+
+    try testing.expectError(
+        error.SyntaxError,
+        parseFromSlice(testing.allocator, "a = \"x\xE4", .{
+            .diagnostics = &diagnostics,
+        }),
+    );
+    try testing.expectEqual(@as(u32, 7), diagnostics.column);
+    try testing.expectEqual(@as(u32, 6), diagnostics.span.start);
+}
+
 test "a successful parse leaves the diagnostics alone" {
     var diagnostics: Diagnostics = .empty;
     diagnostics.line = 99;

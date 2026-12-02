@@ -4,6 +4,7 @@
     .fingerprint = 0x42ce80b914567d07,
     .minimum_zig_version = "0.17.1",
     .dependencies = .{
+        .stdx = .{ .path = "../stdx", .lazy = true },
         // The HTTP layer the interop example drives. Lazy: only that example
         // imports it, and the library never does.
         .http = .{

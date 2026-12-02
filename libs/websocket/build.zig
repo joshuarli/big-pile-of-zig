@@ -42,6 +42,23 @@ pub fn build(b: *std.Build) !void {
     const test_step = b.step("test", "Run unit tests");
     test_step.dependOn(&run_mod_tests.step);
 
+    if (b.dependencyLazy("stdx", .{ .target = target }) catch null) |stdx| {
+        const fragments_mod = b.createModule(.{
+            .root_source_file = b.path("test/utf8_fragments.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{
+                .{ .name = "websocket", .module = mod },
+                .{ .name = "stdx", .module = stdx.module("stdx") },
+            },
+        });
+        const fragments_tests = b.addTest(.{
+            .root_module = fragments_mod,
+            .test_runner = test_runner,
+        });
+        test_step.dependOn(&b.addRunArtifact(fragments_tests).step);
+    }
+
     // permessage-deflate in the test scaffolding needs zlib. Zig 0.17 has no
     // `@cImport`, so the build translates `test/zlib.h` and the echo programs
     // import the result as `c`.

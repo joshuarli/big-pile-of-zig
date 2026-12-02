@@ -2,7 +2,9 @@
 //!
 //! Callers provide all buffers. The parser handles header parsing, payload
 //! length decoding, and masking. Fragmentation sequencing and UTF-8 validation
-//! are the caller's responsibility.
+//! are the caller's responsibility. For UTF-8, `stdx.utf8.State` carries the
+//! position across fragments and `FrameHandler.messageOpcode` says when a
+//! chunk is text; `test/utf8_fragments.zig` is the worked example.
 //!
 //! ## Quick start
 //!

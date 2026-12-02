@@ -36,6 +36,7 @@
         .rootfs = .{ .path = "libs/rootfs" },
         .sqlite = .{ .path = "libs/sqlite" },
         .shakedown = .{ .path = "libs/shakedown" },
+        .sigv4 = .{ .path = "libs/sigv4" },
         .regex = .{ .path = "libs/regex" },
         .ssh = .{ .path = "libs/ssh" },
         .stdx = .{ .path = "libs/stdx" },

@@ -14,10 +14,12 @@ pub fn build(b: *std.Build) !void {
 
     // The one exported module. Everything below is a developer step, so a
     // consumer's fetch graph stops at this module.
+    const stdx = b.dependency("stdx", .{ .target = target, .optimize = optimize });
     const mod = b.addModule("toml", .{
         .root_source_file = b.path("src/root.zig"),
         .target = target,
         .optimize = optimize,
+        .imports = &.{.{ .name = "stdx", .module = stdx.module("stdx") }},
     });
 
 

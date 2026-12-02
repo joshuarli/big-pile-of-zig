@@ -409,6 +409,21 @@ fn FrameHandler(comptime is_server: bool) type {
             }
         }
 
+        /// The opcode of the message in progress: `.text` or `.binary`, from
+        /// its first frame. Read it while `feed` returns `.data`, which is
+        /// before `.data_end` reports it. A `.data` chunk of a compressed
+        /// message is not text until it is inflated, which `messageCompressed`
+        /// says.
+        pub fn messageOpcode(self: *const Self) Opcode {
+            return self.msg_opcode;
+        }
+
+        /// Whether the message in progress is compressed: RSV1 was set on its
+        /// first frame.
+        pub fn messageCompressed(self: *const Self) bool {
+            return self.msg_compressed;
+        }
+
         /// Reset to initial state, preserving options.
         pub fn reset(self: *Self) void {
             self.parser.reset();

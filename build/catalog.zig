@@ -56,6 +56,7 @@ pub const packages = [_]Package{
     .{ .name = "rootfs", .dependency = "rootfs", .module = "rootfs", .bench = .portable },
     .{ .name = "sqlite", .dependency = "sqlite", .module = "sqlite" },
     .{ .name = "shakedown", .dependency = "shakedown", .module = "shakedown" },
+    .{ .name = "sigv4", .dependency = "sigv4", .module = "sigv4", .bench = .portable },
     .{ .name = "regex", .dependency = "regex", .module = "regex" },
     .{ .name = "ssh", .dependency = "ssh", .module = "ssh" },
     .{ .name = "stdx", .dependency = "stdx", .module = "stdx", .bench = .portable, .has_fuzz = true },
