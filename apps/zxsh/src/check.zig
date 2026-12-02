@@ -5598,7 +5598,7 @@ const Checker = struct {
     }
 
     fn checkExtremaItem(self: *Checker, item: Type, at: Span, site: enum { stage, application }) error{OutOfMemory}!bool {
-        if (item.isExtremaItem()) return true;
+        if (self.facts.table.view().isExtremaItem(item)) return true;
         if (item != .any) {
             try self.unsupported(at, "the `|>` operator");
             return false;

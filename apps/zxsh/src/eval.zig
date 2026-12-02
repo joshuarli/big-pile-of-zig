@@ -283,9 +283,23 @@ fn orderValues(lhs: Slot, rhs: Slot) std.math.Order {
 fn extremaOrder(left: Slot, right: Slot) std.math.Order {
     return switch (left) {
         .int, .duration, .path, .boolean, .str => orderValues(left, right),
+        .record => |record| recordSortOrder(record, right.record),
         .float => |value| if (std.math.isFinite(value) and std.math.isFinite(right.float)) std.math.order(value, right.float) else .eq,
         else => .eq,
     };
+}
+
+fn recordSortOrder(left: *const RecordObj, right: *const RecordObj) std.math.Order {
+    const common = @min(left.names.len, right.names.len);
+    for (0..common) |index| {
+        const name_order = std.mem.order(u8, left.names[index].name, right.names[index].name);
+        if (name_order != .eq) return name_order;
+        const a = left.values[index];
+        const b = right.values[index];
+        const value_order = if (a == .record) recordSortOrder(a.record, b.record) else orderValues(a, b);
+        if (value_order != .eq) return value_order;
+    }
+    return std.math.order(left.names.len, right.names.len);
 }
 
 fn slotTypeName(slot: Slot) []const u8 {

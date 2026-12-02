@@ -471,8 +471,10 @@ evaluating table options.
 The `sum` stage accepts a list of Int values and yields zero when it is
 empty. It checks each addition for overflow. Inferred callables check
 the list or its element type at each application.
-The `min` and `max` stages return a Result with the selected scalar
-item or an empty-stream failure. A directly following `?` propagates
+The `min` and `max` stages return a Result with the selected
+item or an empty-stream failure. They compare statically sortable
+record fields in field-name order. List and Result items tie, so
+`min` selects the first and `max` selects the last. A directly following `?` propagates
 that failure. An `Any` list item requires validation before selection.
 An all-null literal takes a null item type when used as an extrema
 input, including through an inferred list parameter.

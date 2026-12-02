@@ -35,10 +35,6 @@ pub const Type = enum(u32) {
         return t == .int or t == .str or t == .bool or t == .path;
     }
 
-    pub fn isExtremaItem(t: Type) bool {
-        return t == .null or (t.isScalar() and t != .uint);
-    }
-
     pub fn isDisplayable(t: Type) bool {
         return t == .int or t == .uint or t == .duration or t == .bool or t == .str or t == .path or t == .float;
     }
@@ -427,6 +423,25 @@ fn ViewFor(comptime Descriptor: type) type {
         return self.desc(t) == .optional;
     }
 
+    pub fn isExtremaItem(self: Self, ty: Type) bool {
+        if (ty == .null or (ty.isScalar() and ty != .uint)) return true;
+        return switch (self.desc(ty)) {
+            .list, .result, .typed_result => true,
+            .record => self.isRecordSortKey(ty),
+            else => false,
+        };
+    }
+
+    fn isRecordSortKey(self: Self, ty: Type) bool {
+        if (ty.isScalarSortKey()) return true;
+        return switch (self.desc(ty)) {
+            .record => |fields| for (fields) |entry| {
+                if (!self.isRecordSortKey(entry.ty)) break false;
+            } else true,
+            else => false,
+        };
+    }
+
     pub fn isStreamItem(self: Self, ty: Type) bool {
         return ty.isScalar() or self.isList(ty) or self.isRecord(ty);
     }
@@ -485,8 +500,11 @@ fn ViewFor(comptime Descriptor: type) type {
 
     pub fn supportsTypedErrorEquality(self: Self, ty: Type) bool {
         if (!self.containsTypedError(ty)) return true;
-        const descriptor = self.desc(ty);
-        return descriptor == .typed_result and descriptor.typed_result.failure == .str and !self.containsTypedError(descriptor.typed_result.item);
+        return switch (self.desc(ty)) {
+            .result => |payload| self.supportsTypedErrorEquality(payload),
+            .typed_result => |result| result.failure == .str and self.supportsTypedErrorEquality(result.item),
+            else => false,
+        };
     }
 
     pub fn containsTypedError(self: Self, ty: Type) bool {
