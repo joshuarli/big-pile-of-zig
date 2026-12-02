@@ -179,6 +179,7 @@ tests/xsh/full-inference-row-flow.xsh::test_full_inference_whole_row_write_inval
 tests/xsh/full-inference-safety.xsh::test_full_inference_polymorphic_recursion_is_rejected
 tests/xsh/full-inference-safety.xsh::test_full_inference_recursive_infinite_type_is_rejected
 tests/xsh/full-inference-uint-arithmetic.xsh::test_inferred_uint_arithmetic_preserves_failures_and_cleanup
+tests/xsh/generic-optional-returns.xsh::generic_optional_returns_preserve_payloads_and_absence
 tests/xsh/generic-pipeline-adapters.xsh::test_generic_pipeline_adapters_keep_buffer_types_and_items
 tests/xsh/generic-pipeline-adapters.xsh::test_generic_pipeline_adapters_reject_invalid_sources_and_configuration
 tests/xsh/generic-pipeline-aggregates.xsh::generic_aggregate_domains

@@ -3430,7 +3430,7 @@ const Lowerer = struct {
         }
         const condition = try self.temp(.bool);
         switch (kind) {
-            .ok => try self.emit(.{ .op = .is_result_fail, .a = condition, .b = value }),
+            .ok, .err => try self.emit(.{ .op = .is_result_fail, .a = condition, .b = value }),
             .present => try self.emit(.{ .op = .is_null, .a = condition, .b = value }),
             .text => if (self.typeOf(pattern.value) == .str) {
                 try self.emit(.{ .op = .const_bool, .a = condition, .b = 1 });
@@ -3451,6 +3451,16 @@ const Lowerer = struct {
                     const extracted = try self.temp(ty);
                     if (ty == .unit) try self.emit(.{ .op = .const_unit, .a = extracted }) else try self.emit(.{ .op = .result_value, .a = extracted, .b = value, .span = try self.span(pattern.value.span) });
                     break :blk extracted;
+                },
+                .err => blk: {
+                    const binding_type = switch (capture.?) {
+                        .local => |slot| self.slots.items[slot],
+                        .global => |index| self.facts.globals.items[index],
+                        else => unreachable,
+                    };
+                    const item = try self.temp(binding_type);
+                    try self.emit(.{ .op = .result_error_value, .a = item, .b = value, .span = try self.span(pattern.value.span) });
+                    break :blk item;
                 },
                 .present => blk: {
                     const view = self.facts.table.view();
@@ -3476,8 +3486,9 @@ const Lowerer = struct {
         if (pattern.otherwise) |other| {
             if (dst) |slot| try self.copyInto(slot, try self.blockValue(other)) else try self.block(other);
         }
-        self.body.items[branch].b = if (kind == .text) matched else fallback;
-        self.body.items[branch].c = if (kind == .text) fallback else matched;
+        const matches_true = kind == .text or kind == .err;
+        self.body.items[branch].b = if (matches_true) matched else fallback;
+        self.body.items[branch].c = if (matches_true) fallback else matched;
         self.patchTarget(skip, self.here());
     }
 

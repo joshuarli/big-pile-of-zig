@@ -275,7 +275,7 @@ and 8,192 items) and nothing is live at the end.
   including a Unit success. The subject runs once.
   A match expression can name a variant and bind its fields. Other variants
   take the `else` arm. `if let Ok(name) = result` binds the success
-  value in its branch.
+  value. `if let Err(name) = result` binds the failure in its branch.
   `guard let name = value else { ... }` binds an Optional or Result
   payload for the rest of the block. The failure branch must exit the block.
   A single-hole text pattern such as `if let f"{part}" as whole = value`

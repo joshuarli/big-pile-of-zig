@@ -1415,3 +1415,4 @@ local/inferred-callback-named-mismatch	local:cases/inferred-callback-named-misma
 local/inferred-recursive-peer-effect-bound	local:cases/inferred-recursive-peer-effect-bound.xsh	[]
 local/inferred-recursive-shared-guard	local:cases/inferred-recursive-shared-guard.xsh	[]
 local/inferred-guard-find-non-string	local:cases/inferred-guard-find-non-string.xsh	[]
+local/result-failure-pattern	local:cases/result-failure-pattern.xsh	[]

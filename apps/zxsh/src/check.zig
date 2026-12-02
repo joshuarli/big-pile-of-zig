@@ -8263,6 +8263,11 @@ const Checker = struct {
                 .typed_result => |value| value.item,
                 else => return self.unsupportedTypeExpr(branch.value, "this `if let` subject"),
             },
+            .err => switch (self.facts.table.desc(subject)) {
+                .result => try self.facts.table.errorValue(self.arena),
+                .typed_result => |value| value.failure,
+                else => return self.unsupportedTypeExpr(branch.value, "this `if let` subject"),
+            },
             .present => |let_span| blk: {
                 const view = self.facts.table.view();
                 if (view.isOptional(subject)) break :blk view.present(subject);

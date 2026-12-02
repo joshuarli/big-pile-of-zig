@@ -452,6 +452,7 @@ pub const Else = union(enum) {
 
 pub const IfPattern = union(enum) {
     ok,
+    err,
     present: Span,
     text: struct { span: Span, alias: ?Span },
 };

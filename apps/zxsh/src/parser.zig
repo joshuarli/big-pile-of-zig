@@ -1245,14 +1245,21 @@ const Parser = struct {
         const let_span = self.tok.span;
         self.advance();
         var name_span: Span = undefined;
-        const pattern: ast.IfPattern = if (self.isIdent("Ok")) blk: {
+        const pattern: ast.IfPattern = if (self.isIdent("Ok") or (kind != .guard and self.isIdent("Err"))) blk: {
+            const matches_failure = self.isIdent("Err");
+            if (matches_failure) {
+                var probe = self.lex;
+                if (probe.next().tag != .lparen or probe.next().tag != .ident or probe.next().tag != .rparen) {
+                    return self.unsupported(self.tok.span, "this `if let` pattern");
+                }
+            }
             self.advance();
             _ = try self.expect(.lparen, "`(`");
             if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this `if let` binding");
             name_span = self.tok.span;
             self.advance();
             _ = try self.expect(.rparen, "`)`");
-            break :blk .ok;
+            break :blk if (matches_failure) .err else .ok;
         } else if (self.tok.tag == .fstring) blk: {
             const span = self.tok.span;
             const raw = self.text(span);
