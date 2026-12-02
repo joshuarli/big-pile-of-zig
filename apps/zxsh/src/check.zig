@@ -7661,7 +7661,7 @@ const Checker = struct {
                 args.len == info.params.len and !self.facts.expanded_calls.contains(e.id))
             {
                 if (self.ctx.func) |caller| {
-                    if (self.canCheckRecursiveCall(caller, index, args)) return self.checkRecursiveCall(e, caller, index, args);
+                    if (self.canCheckRecursiveCall(e.id, caller, index, args)) return self.checkRecursiveCall(e, caller, index, args);
                 }
             }
             for (args) |arg| _ = try self.checkExpr(arg);
@@ -7708,14 +7708,8 @@ const Checker = struct {
             return .poison;
         }
         if (info.decl.kind == .proc) {
-            self.invalidateMutableGlobals();
-            if (info.ret == .unit and self.ctx.in_pipeline and self.ctx.statement_expr == e.id) try self.requireEffect(.@"error", e.span, "statement failure propagation requires the `error` effect");
-        }
-        if (self.ctx.kind == .proc and info.decl.kind == .proc) {
-            try self.facts.funcs[self.ctx.func.?].sites.append(self.arena, .{ .call = .{ .callee = index, .span = e.span } });
-        }
-        if (self.ctx.kind == .pure and info.decl.kind == .proc) {
-            try self.diags.add(.{
+            try self.noteProcCall(e, index, info.ret);
+            if (self.ctx.kind == .pure) try self.diags.add(.{
                 .phase = phase_purity,
                 .code = "check.pure-effect",
                 .message = "effectful proc is not allowed in pure functions",
@@ -7842,14 +7836,24 @@ const Checker = struct {
         return result;
     }
 
-    fn canCheckRecursiveCall(self: *const Checker, caller: u32, callee: u32, args: []const *ast.Expr) bool {
+    fn noteProcCall(self: *Checker, e: *const ast.Expr, index: u32, ret: Type) error{OutOfMemory}!void {
+        self.invalidateMutableGlobals();
+        if (ret == .unit and self.ctx.in_pipeline and self.ctx.statement_expr == e.id) try self.requireEffect(.@"error", e.span, "statement failure propagation requires the `error` effect");
+        if (self.ctx.kind == .proc) {
+            try self.facts.funcs[self.ctx.func.?].sites.append(self.arena, .{ .call = .{ .callee = index, .span = e.span } });
+        }
+    }
+
+    fn canCheckRecursiveCall(self: *const Checker, expression: u32, caller: u32, callee: u32, args: []const *ast.Expr) bool {
         if (self.facts.funcs[caller].signature != .active) return false;
         for (args) |arg| if (arg.kind == .spread) return false;
         const origin = self.facts.funcs[callee];
         const first = @min(origin.inference_root, self.facts.funcs[caller].inference_root);
         for (self.inference_stack.items[first..]) |member| {
             const decl = self.facts.funcs[member].decl;
-            if (decl.kind != .pure or decl.cli) return false;
+            const direct_proc = decl.kind == .proc and caller == callee and member == callee and
+                (decl.ret != null or self.ctx.statement_expr != expression);
+            if ((decl.kind != .pure and !direct_proc) or decl.cli) return false;
             for (decl.params) |parameter| if (parameter.rest or parameter.default != null) return false;
         }
         return true;
@@ -7859,6 +7863,12 @@ const Checker = struct {
         const info = &self.facts.funcs[index];
         const owner = &self.facts.funcs[caller];
         owner.inference_root = @min(owner.inference_root, info.inference_root);
+        if (info.decl.ret == null and info.recursive_return == null) {
+            const result = try self.solver.fresh(e.span);
+            info.recursive_return = if (info.decl.kind == .proc) try self.facts.table.result(self.arena, result) else result;
+        }
+        const ret = if (info.decl.ret == null) info.recursive_return.? else info.ret;
+        if (info.decl.kind == .proc) try self.noteProcCall(e, index, ret);
         for (args, info.params) |arg, parameter| {
             const expected = try self.solver.substitute(parameter, &.{}, &.{});
             const open = self.facts.table.isOpen(expected);
@@ -7873,9 +7883,7 @@ const Checker = struct {
         } else {
             try owner.recursive_peers.append(self.arena, e);
         }
-        if (info.decl.ret != null) return info.ret;
-        if (info.recursive_return == null) info.recursive_return = try self.solver.fresh(e.span);
-        return info.recursive_return.?;
+        return ret;
     }
 
     fn checkCallRequirements(self: *Checker, expression: *const ast.Expr, result: Type, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {

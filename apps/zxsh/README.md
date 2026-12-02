@@ -377,13 +377,17 @@ then calls itself with that signature.
 Mutually recursive pure functions with fixed positional parameters infer
 their signatures together. Their bodies can use operations whose types
 resolve within the recursive component.
+A proc with inferred parameters can return the result of a fixed
+positional self-call. Its outer Result preserves an inner typed Result
+passed as a value.
 Guard-dependent local storage and inferred local `UInt?` bindings remain
 unsupported, along with compound writes through inferred fields,
 additional arithmetic and methods, and iteration on an unknown receiver.
-Recursive procs with inferred parameters, recursive calls that infer a
-nullable parameter from a null argument, mutually recursive functions with
-deferred field or operator requirements, forward references to unchecked
-globals, and generic functions used as values remain unsupported. A concrete call
+Mutually recursive inferred procs, self-calls used as statements before
+the proc's return type is known, recursive calls that infer a nullable
+parameter from a null argument, mutually recursive functions with deferred
+field or operator requirements, forward references to unchecked globals,
+and generic functions used as values remain unsupported. A concrete call
 must bind every inferred type. Instantiation also rejects a nested optional,
 `Null?`, or a `Unit` value used as data in a list, optional or parameter.
 `proc` parameter inference is unsupported.
