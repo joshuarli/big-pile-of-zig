@@ -1392,3 +1392,5 @@ local/pipeline-batch-config-failure	local:cases/pipeline-batch-config-failure.xs
 local/pipeline-repeat-capacity	local:cases/pipeline-repeat-capacity.xsh	[]
 local/pipeline-range-capacity	local:cases/pipeline-range-capacity.xsh	[]
 local/pipeline-repeat-zero-result	local:cases/pipeline-repeat-zero-result.xsh	[]
+local/pipeline-sort-result-context	local:cases/pipeline-sort-result-context.xsh	[]
+local/pipeline-sort-result-context-empty	local:cases/pipeline-sort-result-context-empty.xsh	[]

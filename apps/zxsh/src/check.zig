@@ -848,6 +848,7 @@ const Context = struct {
     callback_try: ?u32 = null,
     callback_tail: ?u32 = null,
     pipeline_tail: ?*const ast.Stmt = null,
+    sorted_initializer: ?struct { binding: *const ast.Stmt, list: Type } = null,
     completion_pipeline: ?struct { expression: u32, binding: enum { discarded, inferred, annotated } } = null,
     in_defer: bool = false,
     in_recovery: bool = false,
@@ -3608,7 +3609,31 @@ const Checker = struct {
         return self.facts.table.result(self.arena, payload);
     }
 
+    fn sortedInitializer(self: *Checker, body: *const ast.Block, ret: Type) @FieldType(Context, "sorted_initializer") {
+        const descriptor = self.facts.table.desc(ret);
+        const list = if (descriptor == .result) descriptor.result else ret;
+        if (!self.isList(list) or self.facts.table.isOpen(list) or body.stmts.len < 2) return null;
+        const tail = body.stmts[body.stmts.len - 1];
+        if (tail.kind != .expr) return null;
+        const expression = unparen(tail.kind.expr);
+        if (expression.kind != .sort_pipeline) return null;
+        const source = unparen(expression.kind.sort_pipeline.source);
+        if (source.kind != .name) return null;
+        var statements = std.mem.reverseIterator(body.stmts[0 .. body.stmts.len - 1]);
+        while (statements.next()) |stmt| {
+            if (stmt.kind != .let) continue;
+            const binding = stmt.kind.let;
+            if (!std.mem.eql(u8, binding.name orelse continue, source.kind.name)) continue;
+            const initializer = unparen(binding.value);
+            if (!binding.mutable or binding.ty != null or initializer.kind != .list or initializer.kind.list.len != 0) return null;
+            return .{ .binding = stmt, .list = list };
+        }
+        return null;
+    }
+
     fn checkBody(self: *Checker, body: *const ast.Block, ret: Type) error{OutOfMemory}!void {
+        self.ctx.sorted_initializer = self.sortedInitializer(body, ret);
+        defer self.ctx.sorted_initializer = null;
         try self.pushScope();
         defer self.popScope();
         try self.hoistConstants(body.stmts);
@@ -3876,6 +3901,9 @@ const Checker = struct {
                             early = try self.listOf(item);
                         }
                     }
+                }
+                if (self.ctx.sorted_initializer) |initializer| {
+                    if (stmt == initializer.binding) early = initializer.list;
                 }
                 self.list_expected = early;
                 if (l.value.kind == .variant) self.variant_expected = early;

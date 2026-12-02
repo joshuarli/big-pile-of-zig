@@ -538,6 +538,9 @@ producer, callback failure runs cleanup before another pull.
 preserves the input order of equal keys. On a live input, `sort` drains
 the source before evaluating `desc:`. `sort-by` evaluates `desc:` before
 the first pull and obtains one key per item.
+`sort-by { {name: .name} }` projects an item field from an implicit key
+block. When a callable ends by sorting a local initialized to `[]`, its
+declared List result can supply the local's item type before the first append.
 `count { |item| ... }` groups Int, UInt, Str or Bool keys into a
 `Map[Str, Int]` by their text.
 `group-by` returns `{key, items}` records in first-seen order. Items

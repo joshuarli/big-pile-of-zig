@@ -184,6 +184,8 @@ tests/xsh/guarded-control.xsh::test_guarded_value_control_narrows_only_the_selec
 tests/xsh/guarded-opaque-records.xsh::guarded_opaque_records_preserve_typed_fields
 tests/xsh/guarded-requirements.xsh::guarded_requirements_without_payload_consumption
 tests/xsh/inferred-compound-list-append.xsh::inferred_compound_append_preserves_item_and_row_relationships
+tests/xsh/inferred-sort-keys.xsh::inferred_sort_keys_preserve_nullable_siblings_of_any_fields
+tests/xsh/inferred-sort-keys.xsh::inferred_sort_keys_wait_for_the_body_result_context
 tests/xsh/int-arithmetic-routes.xsh::test_int_constants_fold_truncating_division
 tests/xsh/int-arithmetic-routes.xsh::test_int_routes_report_each_failure_at_its_operator
 tests/xsh/int-arithmetic-routes.xsh::test_int_routes_truncate_toward_zero

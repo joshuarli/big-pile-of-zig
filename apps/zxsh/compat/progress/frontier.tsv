@@ -765,7 +765,7 @@ tests/xsh/inferred-compound-list-append.xsh	0
 tests/xsh/inferred-proc-return.xsh	1	`run`
 tests/xsh/inferred-pure-result-completions.xsh	3	`error` declarations	a target-typed variant with a payload	this `is` pattern
 tests/xsh/inferred-require.xsh	3	an inferred proc parameter with a default	this `if let` pattern	this `is` pattern
-tests/xsh/inferred-sort-keys.xsh	1	the `|>` operator
+tests/xsh/inferred-sort-keys.xsh	0
 tests/xsh/inferred-stream-reassignment.xsh	1	test: calling a stream before stream execution is supported
 tests/xsh/int-arithmetic-routes.xsh	0
 tests/xsh/ir-coverage-tool.xsh	3	`run`	a generic schema argument	this comprehension

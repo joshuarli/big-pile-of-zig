@@ -87,6 +87,7 @@ const Parser = struct {
     /// Where the next block stores a leading `|name|` parameter, when it
     /// may have one.
     block_param: ?*?Span = null,
+    key_item: ?[]const u8 = null,
 
     fn advance(self: *Parser) void {
         self.tok = self.lex.next();
@@ -2266,15 +2267,22 @@ const Parser = struct {
                 .body = try self.singleStatementBlock(try self.newStmt(value.span, .{ .expr = value })),
             };
         }
+        if (self.tok.tag != .lbrace) return self.unsupported(pipe, "the `|>` operator");
         var probe = self.lex;
-        if (self.tok.tag != .lbrace or probe.next().tag != .pipe or
-            probe.next().tag != .ident or probe.next().tag != .pipe) return self.unsupported(pipe, "the `|>` operator");
+        const first = probe.next();
+        if (first.tag == .pipe and (probe.next().tag != .ident or probe.next().tag != .pipe))
+            return self.unsupported(pipe, "the `|>` operator");
         var parameter: ?Span = null;
         self.block_param = &parameter;
-        defer self.block_param = null;
+        const outer_item = self.key_item;
+        self.key_item = if (first.tag == .pipe) null else binding;
+        defer {
+            self.block_param = null;
+            self.key_item = outer_item;
+        }
         const body = try self.parseBlock();
         end.* = body.span;
-        return .{ .binding = self.text(parameter.?), .binding_span = parameter.?, .body = body };
+        return .{ .binding = if (parameter) |span| self.text(span) else binding, .binding_span = parameter orelse stage, .body = body };
     }
 
     fn parseCountStage(self: *Parser, source: *ast.Expr, pipe: Span) Error!?*ast.Expr {
@@ -3005,7 +3013,15 @@ const Parser = struct {
                     const name = self.tok.span;
                     if (self.tok.tag != .ident) return self.expectedExpression();
                     self.advance();
+                    if (self.key_item) |binding| {
+                        const item = try self.newExpr(t.span, .{ .name = binding });
+                        return self.newExpr(t.span.join(name), .{ .field = .{ .target = item, .name = self.text(name), .name_span = name } });
+                    }
                     return self.newExpr(t.span.join(name), .{ .variant = self.text(name) });
+                }
+                if (t.tag == .dot and self.key_item != null) {
+                    self.advance();
+                    return self.newExpr(t.span, .{ .name = self.key_item.? });
                 }
                 return self.expectedExpression();
             },
