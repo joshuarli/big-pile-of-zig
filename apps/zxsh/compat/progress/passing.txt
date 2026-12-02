@@ -190,7 +190,9 @@ tests/xsh/full-inference-row-flow.xsh::test_full_inference_overlapping_row_write
 tests/xsh/full-inference-row-flow.xsh::test_full_inference_whole_row_write_invalidates_null_refinement
 tests/xsh/full-inference-safety.xsh::test_full_inference_polymorphic_recursion_is_rejected
 tests/xsh/full-inference-safety.xsh::test_full_inference_recursive_infinite_type_is_rejected
+tests/xsh/full-inference-uint-arithmetic.xsh::test_inferred_uint_aliases_validate_at_the_later_boundary
 tests/xsh/full-inference-uint-arithmetic.xsh::test_inferred_uint_arithmetic_preserves_failures_and_cleanup
+tests/xsh/full-inference-uint-arithmetic.xsh::test_inferred_uint_arithmetic_preserves_intrinsic_results
 tests/xsh/generic-comprehension-list-builds.xsh::generic_comprehension_list_builds_reject_unproven_nonempty
 tests/xsh/generic-optional-returns.xsh::generic_optional_returns_preserve_payloads_and_absence
 tests/xsh/generic-pipeline-adapters.xsh::test_generic_pipeline_adapters_keep_buffer_types_and_items

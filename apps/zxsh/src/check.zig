@@ -318,7 +318,10 @@ const ProjectionRequirement = struct {
         loop_item,
         extrema_source,
         shape_source,
-        integer_product: enum { left, right },
+        integer_arithmetic: struct {
+            operation: enum { multiply, divide, remainder },
+            inferred_operand: enum { left, right },
+        },
         callback: struct {
             expression: *const ast.Expr,
             argument: ?Type,
@@ -418,7 +421,7 @@ const StoreRequirement = struct {
     destination: Type,
     value: Type,
     span: Span,
-    kind: enum { field, nullable_local, nullable_parameter },
+    kind: enum { field, nullable_local, nullable_parameter, unsigned_local },
     when_present: ?Type = null,
 };
 
@@ -488,7 +491,7 @@ const OperatorRequirement = union(enum) {
                 .poisoned
             else
                 .concrete,
-            .store => |store| if (store.when_present == .null)
+            .store => |store| if (store.when_present == .null and store.kind != .unsigned_local)
                 .concrete
             else if (table.isOpen(store.destination) or table.isOpen(store.value) or table.isOpen(store.when_present orelse .bool))
                 .open
@@ -4180,7 +4183,9 @@ const Checker = struct {
                             } });
                             self.facts.types[unparen(l.value).id] = declared;
                             self.facts.types[l.value.id] = declared;
-                        } else try self.unifyTypes(declared, ty, l.value.span);
+                        } else if (declared != .uint or !try self.recordUnsignedStore(ty, l.value.span)) {
+                            try self.unifyTypes(declared, ty, l.value.span);
+                        }
                     } else if (!(declared == .uint and ty == .int) and !self.facts.table.view().recordUintConvertible(ty, declared)) try self.mismatch(l.value.span, declared, ty);
                     ty = declared;
                     self.facts.types[l.value.id] = try self.solver.substitute(self.facts.types[l.value.id], &.{}, &.{});
@@ -8905,8 +8910,8 @@ const Checker = struct {
         lhs = try self.solver.substitute(lhs, &.{}, &.{});
         rhs = try self.solver.substitute(rhs, &.{}, &.{});
         const returned = if (self.return_expression) |position| (if (position.id == e.id) position.expected else null) else null;
-        if (returned == .uint and b.op == .div and rhs == .int and
-            self.facts.table.desc(lhs) == .variable)
+        if (returned == .uint and b.op == .div and self.facts.table.desc(lhs) == .variable and
+            (rhs == .int or self.facts.table.desc(rhs) == .variable))
         {
             if (self.ctx.func) |func| {
                 if (self.facts.funcs[func].signature == .active) {
@@ -8943,10 +8948,15 @@ const Checker = struct {
                     const right_variable = self.facts.table.desc(rhs) == .variable;
                     if (left_variable != right_variable) {
                         const known = if (left_variable) rhs else lhs;
-                        if (known == .int and b.op == .mul and !try self.inferredPresence(b.lhs) and !try self.inferredPresence(b.rhs)) {
+                        if (known == .int and (b.op == .mul or b.op == .div or b.op == .rem) and
+                            !try self.inferredPresence(b.lhs) and !try self.inferredPresence(b.rhs))
+                        {
                             const operand = if (left_variable) lhs else rhs;
-                            return (try self.inferProjection(operand, e.span, .{ .integer_product = if (left_variable) .left else .right })) orelse
-                                self.unsupportedTypeExpr(e, "`*` on an inferred type");
+                            const result = try self.inferProjection(operand, e.span, .{ .integer_arithmetic = .{
+                                .operation = switch (b.op) { .mul => .multiply, .div => .divide, .rem => .remainder, else => unreachable },
+                                .inferred_operand = if (left_variable) .left else .right,
+                            } });
+                            if (result) |resolved| return resolved;
                         }
                         if (((known == .float and (b.op == .add or b.op == .mul)) or (known == .str and b.op == .add)) and
                             !try self.inferredPresence(b.lhs) and !try self.inferredPresence(b.rhs))
@@ -9111,8 +9121,8 @@ const Checker = struct {
                 return .bool;
             },
             .eq, .ne => {
-                // XSH compares records of different shapes; zxsh does not.
                 if (view.isRecord(lhs) and view.isRecord(rhs) and lhs != rhs) {
+                    if (view.recordNumericEquality(lhs, rhs)) return .bool;
                     try self.unsupported(e.span, "comparing records of different shapes");
                     return .poison;
                 }
@@ -9813,6 +9823,8 @@ const Checker = struct {
                         if (self.facts.table.isOpen(found)) {
                             if (self.facts.table.view().isOptional(field_type)) {
                                 try self.unsupported(field.value.span, "an open argument to a nullable parameter");
+                            } else if (field_type == .uint and try self.recordUnsignedStore(found, field.value.span)) {
+                                break :blk .int;
                             } else try self.unifyTypes(field_type, found, field.value.span);
                         } else if (!converted) try self.mismatch(field.value.span, field_type, found);
                         break :blk found;
@@ -10362,8 +10374,8 @@ const Checker = struct {
             switch (selection) {
                 .present_payload, .list_index, .loop_item, .extrema_source, .shape_source => return requirement.types.field_type,
                 .callback => {},
-                .integer_product => |side| {
-                    if (requirement.selection.integer_product == side) return requirement.types.field_type;
+                .integer_arithmetic => |arithmetic| {
+                    if (std.meta.eql(requirement.selection.integer_arithmetic, arithmetic)) return requirement.types.field_type;
                 },
                 .field => |field| {
                     const prior = requirement.selection.field;
@@ -10417,7 +10429,11 @@ const Checker = struct {
                         .loop_item => "iteration over an inferred type",
                         .extrema_source => "an extrema stage with an unbound source",
                         .shape_source => "a shape stage with an unbound source",
-                        .integer_product => "multiplication with an unbound operand",
+                        .integer_arithmetic => |arithmetic| switch (arithmetic.operation) {
+                            .multiply => "multiplication with an unbound operand",
+                            .divide => "division with an unbound operand",
+                            .remainder => "remainder with an unbound operand",
+                        },
                         .callback => unreachable,
                     });
                     return .poison;
@@ -10449,7 +10465,7 @@ const Checker = struct {
                     .{ .payload_argument = at }
                 else
                     .{ .application = call.span },
-                .list_index, .loop_item, .extrema_source, .shape_source, .integer_product => .{ .application = call.span },
+                .list_index, .loop_item, .extrema_source, .shape_source, .integer_arithmetic => .{ .application = call.span },
                 .callback => unreachable,
             };
             if (requirement.selection == .field and requirement.selection.field.access == .read and
@@ -10668,23 +10684,24 @@ const Checker = struct {
         if (receiver == .poison or expected == .poison) return true;
         const at = switch (site) { .declaration, .application, .write_argument, .payload_argument => |span| span };
         if (requirement.selection == .present_payload) return self.resolvePresentPayload(receiver, expected, at, site);
-        if (requirement.selection == .integer_product) {
-            const product: Type = switch (receiver) {
+        if (requirement.selection == .integer_arithmetic) {
+            const arithmetic = requirement.selection.integer_arithmetic;
+            const result: ?Type = switch (receiver) {
                 .int, .uint => .int,
-                .duration => .duration,
-                else => {
-                    const operand = try self.typeName(receiver);
-                    const sides: [2][]const u8 = if (requirement.selection.integer_product == .left)
-                        .{ operand, "Int" }
-                    else
-                        .{ "Int", operand };
-                    const message = try self.diags.fmt("callable application requirement failed: Multiply is not defined for {s} and {s}", .{ sides[0], sides[1] });
-                    try self.err("check.operator-type", message, at, message);
-                    return false;
-                },
+                .duration => if (arithmetic.operation == .multiply or
+                    (arithmetic.operation == .divide and arithmetic.inferred_operand == .left)) .duration else null,
+                else => null,
             };
-            try self.unifyTypes(expected, product, at);
-            return true;
+            if (result) |ty| {
+                try self.unifyTypes(expected, ty, at);
+                return true;
+            }
+            const operand = try self.typeName(receiver);
+            const sides: [2][]const u8 = if (arithmetic.inferred_operand == .left) .{ operand, "Int" } else .{ "Int", operand };
+            const operation = switch (arithmetic.operation) { .multiply => "Multiply", .divide => "Divide", .remainder => "Remainder" };
+            const message = try self.diags.fmt("callable application requirement failed: {s} is not defined for {s} and {s}", .{ operation, sides[0], sides[1] });
+            try self.err("check.operator-type", message, at, message);
+            return false;
         }
         if (requirement.selection == .shape_source) {
             const item = self.sumSourceItem(receiver) orelse {
@@ -10924,11 +10941,31 @@ const Checker = struct {
         return true;
     }
 
+    fn recordUnsignedStore(self: *Checker, value: Type, at: Span) error{OutOfMemory}!bool {
+        const function = self.ctx.func orelse return false;
+        const info = &self.facts.funcs[function];
+        if (info.signature != .active) return false;
+        for (info.projection_requirements.items) |requirement| {
+            if (requirement.selection != .integer_arithmetic or requirement.selection.integer_arithmetic.operation == .multiply or
+                self.solver.resolve(requirement.types.field_type) != self.solver.resolve(value)) continue;
+            try info.operator_requirements.append(self.arena, .{ .store = .{
+                .destination = .uint, .value = value, .span = at, .kind = .unsigned_local,
+            } });
+            return true;
+        }
+        return false;
+    }
+
     fn checkStoreRequirement(self: *Checker, store: StoreRequirement, at: Span) error{OutOfMemory}!bool {
-        if (store.when_present == .null) return true;
+        if (store.when_present == .null and store.kind != .unsigned_local) return true;
         const view = self.facts.table.view();
         if (view.assignable(store.value, store.destination)) return true;
         switch (store.kind) {
+            .unsigned_local => {
+                if (store.value == .int) return true;
+                const message = try self.diags.fmt("callable application requirement failed: operation requires Int, found {s}", .{try self.typeName(store.value)});
+                try self.err("check.operator-type", message, at, message);
+            },
             .field => {
                 if (view.recordUintConvertible(store.value, store.destination) or (store.destination == .uint and store.value == .int)) return true;
                 const message = try self.diags.fmt("callable application requirement failed: storage requires {s}, found {s}", .{ try self.typeName(store.destination), try self.typeName(store.value) });
@@ -11163,7 +11200,9 @@ const Checker = struct {
         const left = requirement.left;
         const right = requirement.right;
         const valid = switch (requirement.kind) {
-            .integer_add, .uint_div => (left == .int or left == .uint) and (right == .int or right == .uint),
+            .integer_add => (left == .int or left == .uint) and (right == .int or right == .uint),
+            .uint_div => ((left == .int or left == .uint) and (right == .int or right == .uint)) or
+                (left == .duration and right == .duration),
             .recursive_add => left == right and (left == .int or left == .float),
             .subtract => if (subtractionResult(left)) |domain| domain == subtractionResult(right) else false,
             .equality => equalitySelection(self.facts.table, left, right),
@@ -11558,7 +11597,7 @@ fn equalitySelection(table: types.Table, left: Type, right: Type) bool {
     if (table.isOpen(left) or table.isOpen(right) or left == .poison or right == .poison or containsAny(table, left, 0) or containsAny(table, right, 0)) return false;
     if (!view.supportsTypedErrorEquality(left) or !view.supportsTypedErrorEquality(right)) return false;
     if (left == .regex or right == .regex) return false;
-    return table.assignable(left, right) or table.assignable(right, left);
+    return table.assignable(left, right) or table.assignable(right, left) or view.recordNumericEquality(left, right);
 }
 
 fn orderingOperand(ty: Type) bool {

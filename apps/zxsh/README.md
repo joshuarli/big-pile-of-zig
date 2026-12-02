@@ -397,8 +397,10 @@ sibling fields. Compound list append to an inferred
 local preserves the item type and the original list's aliases.
 The checker validates equality and ordering, unary negation, addition
 with an `Int` operand, and subtraction with a known numeric operand.
-For a direct `UInt` return of division by `Int`, the inferred dividend
-must be `Int` or `UInt`. These requirements follow generic calls.
+An `Int` operand anchors inferred division and remainder. Division
+can also preserve a `Duration` or produce an integer ratio of two
+durations. A `UInt` binding, field, or return checks the inferred integer
+at that boundary. These requirements follow generic calls.
 Lookups on a typed map check inferred keys against that map's key type.
 An `Int` key for a `UInt` map is checked at the lookup.
 Formatting and printing can display an inferred optional payload after a

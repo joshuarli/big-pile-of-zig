@@ -647,6 +647,10 @@ fn ViewFor(comptime Descriptor: type) type {
         return self.recordUintConvertibleAt(from, to, 0);
     }
 
+    pub fn recordNumericEquality(self: Self, left: Type, right: Type) bool {
+        return self.recordUintConvertible(left, right) or self.recordUintConvertible(right, left);
+    }
+
     fn recordUintConvertibleAt(self: Self, from: Type, to: Type, depth: usize) bool {
         std.debug.assert(depth <= max_type_depth + 1);
         if (depth > max_type_depth) return false;

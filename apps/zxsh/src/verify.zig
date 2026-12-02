@@ -411,7 +411,8 @@ const Slots = struct {
         if (ta == .unit or tb == .unit) return false;
         if (ta == .null and tb == .null) return false;
         if (self.table().desc(ta) == .function_ref or self.table().desc(tb) == .function_ref) return false;
-        return self.table().assignable(ta, tb) or self.table().assignable(tb, ta);
+        const view = self.table();
+        return view.assignable(ta, tb) or view.assignable(tb, ta) or view.recordNumericEquality(ta, tb);
     }
 };
 

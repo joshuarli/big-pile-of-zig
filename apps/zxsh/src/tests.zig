@@ -945,17 +945,13 @@ test "a fallible inferred procedure preserves its success and failure values" {
     try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
 }
 
-test "inferred UInt division refuses unrepresented operand requirements" {
+test "inferred duration division keeps its canonical result" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    const arena = arena_state.allocator();
-    const cases = [_][]const u8{
-        "pure half(value, divisor: Int) { value / divisor }\nprint half(9s, 2)\n",
-    };
-    for (cases) |source| switch (try zxsh.prepare(arena, "t.xsh", source, .run)) {
-        .program => return error.TestUnexpectedResult,
-        .rejected => |r| try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code),
-    };
+    const source = "pure half(value, divisor: Int) { value / divisor }\nprint half(8s, 2)\n";
+    const ran = try runCounted(arena_state.allocator(), source, &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("4s\n", ran.stdout);
 }
 
 test "a place assignment retains its unchecked target refusal after a parse refusal" {
