@@ -3,15 +3,6 @@ Next: 156
 
 `baskingspot/bs` stays out of scope; no experimental compiler lane is planned.
 
-### BPOZ-150 · P1 · Z2: test helper argument forms
-
-- **Area:** XSH campaign Z2
-- **Where:** apps/zxsh/src/check.zig and eval.zig, the `test` module helpers; Rust's test module (src/modules or src/runtime test helpers) and docs/TESTING.md
-- **Problem:** The native runner supports named temp helpers and script assertions. All eleven unchanged yield-delegation.xsh tests pass. Iterating and delegating through opaque stream parameters requires the error effect, and callers must allow the effects of creating their wrapper streams. Collect on an existing cursor shares its state and returns no rows after an early consumer closes it. Direct loops evaluate fixed producer arguments once, including inline child cursors and shared list snapshots. Typed failures preserve the variant while closing a delegated child before its parent. Delegated Path.lines now opens once, reads UTF-8 lines on demand, and closes at EOF or consumer exit. Its success and failure diagnostics match pinned XSH. test.expect and test.run_script accept one argument per Str or Path value, including typed aliases and mixed lists. test.run_xsh keeps its List[Str] script_args contract. The formerly masked lowering-coverage tests for mixed map keys and nested declarations pass. All eight unchanged main-callable-path.xsh tests pass. An explicit call terminating through a top-level exit can infer proc main parameters and pass fixed arguments and an argv spread. A defaulted optional RelPath parameter preserves absent arguments and checks supplied argv at both implicit dispatch and explicit spread calls. Implicit inferred main can fail indexed IR verification when it reads a typed rest parameter at the pin and on the Rust fork tip (https://github.com/laputa-systems/xsh/issues/42).
-- **Recommendation:** Consumer: tests/xsh/yield-delegation.xsh (one gap, `test.temp_path` with named arguments, 11 tests, by the closing-set rule); it closes when every test there matches. Port each helper's named and optional arguments as Rust defines them (names, defaults, validation errors, temp naming), with paired native cases for each form and its misuse.
-- **Fix with:** reference-parity
-- **Effort:** M
-
 ### BPOZ-11 · P2 · Native crypto technical qualification complete; owner production sign-off pending
 
 - **Area:** XSH campaign M3
