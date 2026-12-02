@@ -2013,9 +2013,7 @@ const Lowerer = struct {
                     self.cleanup_depth += 1;
                     defer self.cleanup_depth -= 1;
                     const cursor = if (direct_stream) |stream| blk: {
-                        const slot = try self.temp(stream.cursor);
-                        try self.emit(.{ .op = .stream_open, .a = slot, .b = self.facts.function_instances[stream.function] + 1, .span = iterable_span });
-                        break :blk slot;
+                        break :blk try self.openStream(stream, iterable_span);
                     } else blk: {
                         const slot = bound_stream.?.slot;
                         try self.emit(.{ .op = .stream_own, .a = slot });
@@ -3048,17 +3046,7 @@ const Lowerer = struct {
                 if (inner.kind == .method and (self.facts.dynamic_value_reads.contains(inner.id) or switch (self.facts.builtins[inner.id]) { .fs_cwd, .error_fail, .record_get, .sqlite_open, .sqlite_memory, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => true, else => false })) {
                     const value = try self.expr(inner);
                     const origin = try self.spanPair(inner.span, e.span);
-                    const item = self.typeOf(e);
-                    if (item == .unit) {
-                        const in_stream = if (self.instance) |instance| self.facts.funcs[instance.func].decl.kind == .stream else false;
-                        const typed = self.facts.table.desc(self.typeOf(inner)) == .typed_result;
-                        const op: ir.Op = if (in_stream and typed) .stream_propagate else .result_propagate;
-                        try self.emit(.{ .op = op, .a = value, .d = if (self.recovery != null) 1 else ir.none, .span = if (op == .stream_propagate) try self.spanPair(e.span, e.span) else origin });
-                        return ir.none;
-                    }
-                    const dst = try self.temp(item);
-                    try self.emit(.{ .op = .result_unwrap, .a = dst, .b = value, .d = if (self.recovery != null) 1 else ir.none, .span = origin });
-                    return dst;
+                    return self.propagateResult(value, self.typeOf(e), origin, e.span);
                 }
                 if (inner.kind == .method and self.facts.builtins[inner.id] == .any_require) {
                     const source = try self.expr(inner.kind.method.receiver);
@@ -3076,17 +3064,7 @@ const Lowerer = struct {
                     const value = try self.expr(inner);
                     const at = if (self.deferred_try == e.id) inner.span else e.span;
                     const origin = try self.spanPair(inner.span, at);
-                    const item = self.typeOf(e);
-                    if (item == .unit) {
-                        const in_stream = if (self.instance) |instance| self.facts.funcs[instance.func].decl.kind == .stream else false;
-                        const typed = self.facts.table.desc(self.typeOf(inner)) == .typed_result;
-                        const op: ir.Op = if (in_stream and typed) .stream_propagate else .result_propagate;
-                        try self.emit(.{ .op = op, .a = value, .d = if (self.recovery != null) 1 else ir.none, .span = if (op == .stream_propagate) try self.spanPair(at, at) else origin });
-                        return ir.none;
-                    }
-                    const dst = try self.temp(item);
-                    try self.emit(.{ .op = .result_unwrap, .a = dst, .b = value, .d = if (self.recovery != null) 1 else ir.none, .span = origin });
-                    return dst;
+                    return self.propagateResult(value, self.typeOf(e), origin, at);
                 }
                 const m = inner.kind.method;
                 const spans = try self.spanPair(inner.span, e.span);
@@ -3433,6 +3411,20 @@ const Lowerer = struct {
         const cursor = try self.temp(stream_value.cursor);
         try self.emitStreamOpen(stream_value, cursor, where);
         return cursor;
+    }
+
+    fn propagateResult(self: *Lowerer, value: u32, item: ir.Type, origin: u32, at: Span) Error!u32 {
+        const dest = if (item == .unit) ir.none else try self.temp(item);
+        const in_stream = if (self.instance) |instance| self.facts.funcs[instance.func].decl.kind == .stream else false;
+        const typed = self.facts.table.desc(self.slots.items[value]) == .typed_result;
+        if (in_stream and typed) {
+            try self.emit(.{ .op = .stream_propagate, .a = value, .b = dest, .span = try self.spanPair(at, at) });
+        } else if (item == .unit) {
+            try self.emit(.{ .op = .result_propagate, .a = value, .d = if (self.recovery != null) 1 else ir.none, .span = origin });
+        } else {
+            try self.emit(.{ .op = .result_unwrap, .a = dest, .b = value, .d = if (self.recovery != null) 1 else ir.none, .span = origin });
+        }
+        return dest;
     }
 
     fn emitStreamOpen(self: *Lowerer, stream_value: check.ForStream, cursor: u32, where: u32) Error!void {

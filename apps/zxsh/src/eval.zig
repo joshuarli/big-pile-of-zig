@@ -461,7 +461,7 @@ const Failure = union(enum) {
     /// An `Err` propagated with `?` to the script. `span` is where it arose;
     /// `span + 1` is the `?`.
     propagated: PropagatedError,
-    stream_producer: PropagatedError,
+    stream_producer: struct { kind: []const u8, message: ?[]const u8, span: u32, variant: ErrorVariantIdentity },
     result_failure: *ResultFailure,
     rendered: []const u8,
 
@@ -1129,7 +1129,8 @@ const Machine = struct {
         return switch (self.failure.?) {
             .assertion => |assertion| std.fmt.allocPrint(self.arena, "assertion:{d}:{s}", .{ assertion.span, try self.assertionBody(self.arena, assertion.info) }),
             .result_failure => |failure| std.fmt.allocPrint(self.arena, "{s}:{s}", .{ failure.kindName(), failure.message }),
-            .propagated, .stream_producer => |failure| std.fmt.allocPrint(self.arena, "{s}:{s}", .{ failure.kind, failure.message }),
+            .propagated => |failure| std.fmt.allocPrint(self.arena, "{s}:{s}", .{ failure.kind, failure.message }),
+            .stream_producer => |failure| if (failure.message) |message| std.fmt.allocPrint(self.arena, "{s}:{s}", .{ failure.kind, message }) else failure.kind,
             else => |failure| std.fmt.allocPrint(self.arena, "{s}:{any}", .{ @tagName(self.failure.?), failure }),
         };
     }
@@ -1205,7 +1206,7 @@ const Machine = struct {
             .uint_record => |failure| self.cleanupDiagnostic("type-error", if (failure.message == ir.none) "return violates UInt constraint in Record" else self.p.strings[failure.message], failure.span),
             .nul_path => |failure| self.cleanupDiagnostic("nul-path", "paths cannot contain NUL bytes", failure.span),
             .propagated => |failure| self.cleanupDiagnostic(failure.kind, failure.message, failure.span + 1),
-            .stream_producer => |failure| self.cleanupDiagnostic(failure.kind, failure.message, self.frames.items[self.frames.items.len - 1].stream.?.origin),
+            .stream_producer => |failure| self.cleanupDiagnostic(failure.kind, failure.message orelse failure.kind, self.frames.items[self.frames.items.len - 1].stream.?.origin),
             .result_failure => |failure| if (failure.origin) |span| self.cleanupDiagnostic(failure.kindName(), failure.message, span) else try self.renderFailure(),
             else => try self.renderFailure(),
         };
@@ -1829,7 +1830,8 @@ const Machine = struct {
         } else false;
         const recoverable: ?RecoverableError = if (can_recover) switch (self.failure.?) {
             .stream_producer => |failure| .{
-                .message = failure.message, .label = failure.kind, .origin = failure.span + 1,
+                .message = failure.message orelse failure.kind, .label = failure.kind, .origin = failure.span + 1,
+                .error_variant = failure.variant,
             },
             .result_failure => |failure| .{
                 .message = try self.arena.dupe(u8, failure.message),
@@ -2982,11 +2984,17 @@ const Machine = struct {
                         const error_value = s[inst.a].result_fail.typed.?;
                         const family = self.p.types[@intFromEnum(error_value.family)].error_family;
                         const variant = family.variants[error_value.variant];
-                        const message_index = @import("types.zig").streamErrorMessageField(variant).?;
-                        const message = try self.arena.dupe(u8, error_value.fields[message_index].str.bytes);
+                        const message_index = @import("types.zig").streamErrorMessageField(variant);
+                        const message = if (message_index) |index| try self.arena.dupe(u8, error_value.fields[index].str.bytes) else null;
                         const kind = try std.fmt.allocPrint(self.arena, "{s}.{s}", .{ family.name, variant.name });
-                        return self.fail(.{ .stream_producer = .{ .kind = kind, .message = message, .span = inst.span } });
+                        return self.fail(.{ .stream_producer = .{
+                            .kind = kind,
+                            .message = message,
+                            .span = inst.span,
+                            .variant = .{ .family = error_value.family, .variant = error_value.variant },
+                        } });
                     }
+                    if (inst.b != ir.none) self.store(&s[inst.b], share(s[inst.a].result_ok.?.value));
                 },
                 .ret => return .{ .returned = if (inst.a != ir.none) share(s[inst.a]) else .none },
                 .print => {
@@ -4123,12 +4131,23 @@ const Machine = struct {
                 try w.flush();
                 return;
             },
-            .propagated, .stream_producer => |e| {
+            .propagated => |e| {
                 if (crossed) {
                     try w.print("err[runtime.error]: {s}\n", .{e.message});
                     try diag.excerpt(w, source, self.p.spans[e.span], "");
                 }
                 try w.print("err: {s}: {s}\n", .{ e.kind, e.message });
+                span = e.span + 1;
+                call_path = true;
+            },
+            .stream_producer => |e| {
+                if (crossed) {
+                    try w.print("err[runtime.error]: {s}\n", .{e.message orelse e.kind});
+                    try diag.excerpt(w, source, self.p.spans[e.span], "");
+                }
+                try w.print("err: {s}", .{e.kind});
+                if (e.message) |message| if (message.len != 0) try w.print(": {s}", .{message});
+                try w.writeByte('\n');
                 span = e.span + 1;
                 call_path = true;
             },

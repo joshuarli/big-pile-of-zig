@@ -8478,7 +8478,7 @@ const Checker = struct {
         switch (descriptor) {
             .typed_result => |result| {
                 const context = self.facts.table.desc(self.ctx.ret);
-                const stream_failure = in_stream and result.item == .unit and self.facts.table.view().isStreamError(result.failure);
+                const stream_failure = in_stream and self.facts.table.desc(result.failure) == .error_family;
                 if (self.ctx.inferred_proc and !self.ctx.in_default and result.failure == .str) {
                     try self.noteInferredFailure(.string, at);
                 } else if (!stream_failure and (context != .typed_result or context.typed_result.failure != result.failure)) {
@@ -9162,7 +9162,10 @@ const Checker = struct {
                     continue;
                 };
                 const operand = unparen(yielded.value);
-                if (yielded.splice and operand.kind == .call and self.isList(self.facts.types[operand.id])) continue;
+                if (yielded.splice and self.isList(self.facts.types[operand.id])) {
+                    if (operand.kind == .call) continue;
+                    if (operand.kind == .@"try" and operand.kind.@"try".kind == .call) continue;
+                }
                 if (!streamSimpleExpr(yielded.value, 0)) {
                     try self.unsupported(part.span, "this stream yield");
                     return false;
@@ -9207,7 +9210,7 @@ const Checker = struct {
                 if (expression.kind == .@"try" and expression.kind.@"try".kind == .call) {
                     const descriptor = self.facts.table.desc(self.facts.types[expression.kind.@"try".id]);
                     if (descriptor == .typed_result and descriptor.typed_result.item == .unit and
-                        self.facts.table.view().isStreamError(descriptor.typed_result.failure)) continue;
+                        self.facts.table.desc(descriptor.typed_result.failure) == .error_family) continue;
                 }
                 try self.unsupported(part.span, "this stream producer body");
                 return false;
@@ -9259,8 +9262,8 @@ const Checker = struct {
         }
         const source = unparen(iterable);
         const limited = source.kind == .take_stream;
-        const accepts_positional = consumer == .aggregate or consumer == .value_pipeline;
-        if (limited and !accepts_positional) {
+        const accepts_positional = consumer != .pipeline;
+        if (limited and (consumer == .loop or !accepts_positional)) {
             try self.unsupported(source.kind.take_stream.stage, "the `|>` operator");
             return null;
         }
@@ -9717,6 +9720,15 @@ const Checker = struct {
     }
 
     fn checkParameterArgAs(self: *Checker, arg: *const ast.Expr, want: Type) error{OutOfMemory}!void {
+        if (self.facts.table.desc(want) == .stream and unparen(arg).kind != .take_stream) {
+            if (self.namedStreamProducer(arg)) |index| {
+                const stream = (try self.checkNamedStream(index, arg, .value_pipeline)) orelse return;
+                try self.mismatch(arg.span, want, stream.cursor);
+                self.facts.types[arg.id] = stream.cursor;
+                try self.facts.pipeline_stream_arguments.put(self.arena, arg.id, stream);
+                return;
+            }
+        }
         return self.checkConvertedArgument(arg, want, .parameter);
     }
 

@@ -705,7 +705,7 @@ tests/xsh/full-inference-host-results.xsh	5	test: `cd` scopes	test: `env` scopes
 tests/xsh/full-inference-index-conversion.xsh	2	test: the `as` operator	test: this `$name.` form
 tests/xsh/full-inference-lines-chain.xsh	3	test: method `lines` on an inferred type	test: slicing	test: this method
 tests/xsh/full-inference-membership.xsh	8	test: ERR check.callable-mismatch	test: `env`	test: `in` on an inferred type	test: `map.empty`	test: `match`	test: `set.empty`	test: an enum with a backing type	test: slicing
-tests/xsh/full-inference-metamorphic.xsh	3	test: `cli.parse`	test: calling a stream before stream execution is supported	test: this stream producer call
+tests/xsh/full-inference-metamorphic.xsh	2	test: `cli.parse`	test: calling a stream before stream execution is supported
 tests/xsh/full-inference-null-arguments.xsh	4	test: `==` on an inferred type	test: a list starting with `null` without a declared type	test: indexing an inferred type	test: this type
 tests/xsh/full-inference-operation-boundaries.xsh	0
 tests/xsh/full-inference-order.xsh	7	test: ERR check.null-safe-field	test: ERR check.type-mismatch	test: a binding whose only value is `null`	test: a var store involving an inferred type	test: an `and` or `or` assertion	test: an empty list without a declared type	test: an inferred value in nullable storage
@@ -724,7 +724,7 @@ tests/xsh/full-inference-result-storage.xsh	4	test: `Err`	test: `error` declarat
 tests/xsh/full-inference-row-flow.xsh	0
 tests/xsh/full-inference-safety.xsh	16	test: `env.get`	test: `error` declarations	test: `fs.tempdir`	test: `match`	test: a function used as a value	test: a generic function used as a value	test: an empty list without a declared type	test: assignment whose target type could not be checked	test: callable types	test: calling a local value	test: calling a stream before stream execution is supported	test: iteration over an inferred type	test: method `exists` on an inferred type	test: this `$name.` form	test: this method	test: this type
 tests/xsh/full-inference-signal-iteration.xsh	3	test: ERR check.type-mismatch	test: a Unit value used as data	test: a pattern guard with a non-value branch
-tests/xsh/full-inference-stream-effects.xsh	11	test: ERR check.arity	test: a generic function used as a value	test: a proc call in a try block	test: a stream in a callable signature	test: an inferred return variable absent from the parameters	test: calling a local value	test: calling a stream before stream execution is supported	test: comprehensions	test: named argument spreads	test: propagating this typed error	test: using this stream value
+tests/xsh/full-inference-stream-effects.xsh	10	test: ERR check.arity	test: a generic function used as a value	test: a proc call in a try block	test: a stream in a callable signature	test: an inferred return variable absent from the parameters	test: calling a local value	test: calling a stream before stream execution is supported	test: comprehensions	test: named argument spreads	test: using this stream value
 tests/xsh/full-inference-uint-arithmetic.xsh	3	test: `%` on an inferred type	test: `/` on an inferred type	test: comparing records of different shapes
 tests/xsh/generic-comprehension-list-builds.xsh	3	test: ERR check.type-mismatch	test: a proc call in a try block	test: this type
 tests/xsh/generic-constructors.xsh	7	test: ERR check.type-mismatch	test: ERR check.unknown-type	test: an empty list without a declared type	test: an inferred generic record constructor	test: named argument spreads	test: this constant form	test: this method
@@ -1063,4 +1063,4 @@ tests/xsh/with-resource.xsh	7	ERR parse.expected-expression	ERR parse.expected-t
 tests/xsh/within.xsh	5	`run`	`spawn`	`within`	slicing	this defer expression
 tests/xsh/without.xsh	2	`run`	`without`
 tests/xsh/xsh-cli.xsh	1	`run`
-tests/xsh/yield-delegation.xsh	3	test: propagating this typed error	test: this method	test: this stream producer call
+tests/xsh/yield-delegation.xsh	2	test: this method	test: this stream yield

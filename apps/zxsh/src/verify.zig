@@ -820,9 +820,12 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
         .stream_yield => if (f.kind != .stream or !s.flows(inst.a, f.ret)) return "bad stream yield",
         .stream_propagate => {
             const desc = s.table().desc(s.typeOf(inst.a) orelse return "bad stream error operand");
-            if (f.kind != .stream or desc != .typed_result or desc.typed_result.item != .unit or
-                !s.table().isStreamError(desc.typed_result.failure) or inst.span == ir.none or
-                p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad stream error propagation";
+            if (f.kind != .stream or desc != .typed_result or s.table().desc(desc.typed_result.failure) != .error_family or
+                inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad stream error propagation";
+            const item = desc.typed_result.item;
+            if (item == .unit) {
+                if (inst.b != ir.none) return "Unit stream propagation writes a slot";
+            } else if (!s.is(inst.b, item)) return "bad stream result payload";
         },
         .print => {
             if (pure) return "a pure function prints";
@@ -1368,6 +1371,7 @@ fn writes(inst: ir.Inst) ?u32 {
     return switch (inst.op) {
         .list_take, .reduce_key, .reduce_options, .bytes_chunks, .text_lines, .json_lines, .json_get, .list_repeat, .list_range, .list_shuffle, .batch_limits, .pipeline_list, .is_result_error_variant => inst.a,
         .stream_open, .stream_next => inst.a,
+        .stream_propagate => if (inst.b == ir.none) null else inst.b,
         .fs_cwd, .record_read, .assert_capture, .time_now, .str_find, .const_function_ref => inst.a,
         .test_temp, .test_script_io, .typed_error_new, .result_error, .result_error_value, .failure_message, .error_field, .is_error_variant => inst.a,
         .require_uint_record, .list_set, .field_set, .list_place_get, .list_sort, .list_sum, .list_min, .list_max, .extrema_choose, .extrema_empty => inst.a,

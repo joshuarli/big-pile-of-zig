@@ -484,3 +484,4 @@ tests/xsh/yield-delegation.xsh::test_yield_delegation_lists_and_parent_continuat
 tests/xsh/yield-delegation.xsh::test_yield_delegation_pulls_lazily_and_closes_child_first
 tests/xsh/yield-delegation.xsh::test_yield_delegation_rejects_item_and_effect_mismatches
 tests/xsh/yield-delegation.xsh::test_yield_delegation_requires_explicit_list_or_stream
+tests/xsh/yield-delegation.xsh::test_yield_delegation_result_handling_and_late_failure

@@ -145,13 +145,14 @@ and 8,192 items) and nothing is live at the end.
   A `for` loop can consume `range(end)` or `range(start, end)` directly.
   The loop captures the bounds once and steps toward the exclusive end.
   It enforces XSH's size limit before the first iteration.
-  A `for` loop can pull items from a zero-argument stream call. Inside
-  a proc, an immutable local can also bind that cursor for iteration.
+  A `for` loop can pull items from a stream call with fixed positional
+  arguments, evaluated once before iteration. Inside a proc, an immutable
+  local can also bind that cursor for iteration.
   An imported `export stream` can supply `collect()` with fixed positional
   arguments.
   Each pull resumes the producer, and `producer() |> collect()` pulls to
-  completion. Producers can delegate to a list, including the result of a
-  function call, or to a direct `yield @child()`. Breaking, returning, or
+  completion. Producers can delegate to a list, including one unwrapped
+  from a typed Result, or to a direct `yield @child()`. Breaking, returning, or
   failing closes the cursor and runs active defers, with a delegated child
   closing before its parent.
   A private `proc` or `stream` can receive a local cursor through a fixed
