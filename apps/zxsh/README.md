@@ -347,7 +347,11 @@ Lookups on a typed map check inferred keys against that map's key type.
 An `Int` key for a `UInt` map is checked at the lookup.
 Formatting and printing can display an inferred optional payload after a
 null guard proves that the value is present. A typed binding can read a
-guarded field when the annotation names its payload type. Other guarded
+guarded field when the annotation names its payload type. With an `Int` or
+`Str` default, inferred `??` validates the argument or field at
+specialization and evaluates the default when the value is absent or a
+`Result` has failed. Independent operators keep their own input
+requirements. Other guarded
 payload uses, compound writes through inferred fields, additional arithmetic
 and methods, iteration on an unknown receiver, and uses of open types in
 nullable bindings are still unsupported. The checker also

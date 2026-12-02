@@ -2523,6 +2523,10 @@ const Lowerer = struct {
 
     fn lowerFallback(self: *Lowerer, e: *const ast.Expr, lhs_expr: *const ast.Expr, rhs_expr: *const ast.Expr) Error!u32 {
         if (self.typeOf(lhs_expr) == self.typeOf(e)) return self.expr(lhs_expr);
+        if (self.typeOf(lhs_expr) == .null) {
+            _ = try self.expr(lhs_expr);
+            return self.expr(rhs_expr);
+        }
         const dst = try self.temp(self.typeOf(e));
         const lhs = try self.expr(lhs_expr);
         const missing = try self.temp(.bool);

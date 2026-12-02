@@ -67,6 +67,8 @@ tests/xsh/full-inference-defaults.xsh::test_full_inference_nested_row_projection
 tests/xsh/full-inference-defaults.xsh::test_full_inference_nested_row_projection_rejects_a_missing_field
 tests/xsh/full-inference-deferred-effects.xsh::test_full_inference_defer_contributes_effect_and_runs_before_return
 tests/xsh/full-inference-deferred-effects.xsh::test_full_inference_defer_effect_cannot_escape_a_bound_without_time
+tests/xsh/full-inference-deferred-fallback.xsh::test_dynamic_fallback_parameter_is_rejected
+tests/xsh/full-inference-deferred-fallback.xsh::test_method_result_rejects_incompatible_fallback_parameter
 tests/xsh/full-inference-equality.xsh::test_equality_does_not_widen_container_storage
 tests/xsh/full-inference-equality.xsh::test_equality_preserves_nullable_field_inputs
 tests/xsh/full-inference-equality.xsh::test_equality_rejects_incompatible_field
@@ -92,7 +94,9 @@ tests/xsh/full-inference-procedures.xsh::test_full_inference_proc_immutable_pref
 tests/xsh/full-inference-producers.xsh::test_full_inference_ordering_resolves_an_operand_after_the_other_constrains_it
 tests/xsh/full-inference-producers.xsh::test_full_inference_stream_rejects_incompatible_yield_types
 tests/xsh/full-inference-projected-fallback.xsh::test_guarded_fallback_keeps_invariant_record_fields
+tests/xsh/full-inference-projected-fallback.xsh::test_guarded_fallback_rejects_dynamic_record_field
 tests/xsh/full-inference-recursive-components.xsh::test_full_inference_rejected_recursive_proc_reports_its_own_error_not_an_effect_fault
+tests/xsh/full-inference-relational-constraints.xsh::test_full_inference_fallback_keeps_independent_numeric_requirements
 tests/xsh/full-inference-relational-constraints.xsh::test_full_inference_line_loop_items_remain_valid_generic_arguments
 tests/xsh/full-inference-relational-constraints.xsh::test_full_inference_nullable_target_keeps_any_validation_boundary
 tests/xsh/full-inference-row-flow.xsh::test_full_inference_mutable_row_keeps_disjoint_refinement_after_write

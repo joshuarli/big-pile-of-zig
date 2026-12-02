@@ -3293,7 +3293,7 @@ test "operators on inferred types are named as unsupported" {
         .{ .source = "pure f(value) { value * 2 }\n", .refusal = "`*` on an inferred type" },
         .{ .source = "pure f(left, right) { left + right }\n", .refusal = "`+` on an inferred type" },
         .{ .source = "pure f(left, right) { left - right }\n", .refusal = "`-` on an inferred type" },
-        .{ .source = "pure f(value) { value ?? 1 }\n", .refusal = "`??` on an inferred type" },
+        .{ .source = "pure f(value, default) { value ?? default }\n", .refusal = "`??` on an inferred type" },
         .{ .source = "pure f(value) { 1 in value }\n", .refusal = "`in` on an inferred type" },
     };
     for (cases) |case| {
@@ -3381,7 +3381,7 @@ test "methods that require inferred receiver constraints are named as unsupporte
 }
 
 
-test "a refused inferred fallback reports the independent projection mismatch" {
+test "an inferred fallback keeps the independent projection mismatch" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const source =
@@ -3397,11 +3397,9 @@ test "a refused inferred fallback reports the independent projection mismatch" {
     switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
         .program => return error.TestUnexpectedResult,
         .rejected => |r| {
-            try testing.expectEqual(@as(usize, 2), r.diagnostics.len);
-            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
-            try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, "`??` on an inferred type") != null);
-            try testing.expectEqualStrings("check.type-mismatch", r.diagnostics[1].code);
-            try testing.expectEqualStrings("callable application requirement failed: field projection requires Str, found Str?", r.diagnostics[1].message);
+            try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
+            try testing.expectEqualStrings("check.type-mismatch", r.diagnostics[0].code);
+            try testing.expectEqualStrings("callable application requirement failed: field projection requires Str, found Str?", r.diagnostics[0].message);
         },
     }
 }

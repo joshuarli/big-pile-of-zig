@@ -293,6 +293,16 @@ const DisplayRequirement = struct {
     guarded: bool,
 };
 
+const FallbackRequirement = struct {
+    value: Type,
+    default_type: Type,
+    span: Span,
+    projected: bool,
+    declared_result: bool,
+};
+
+const FallbackSite = union(enum) { argument: Span, application: Span, declaration: Span };
+
 const OperatorRequirement = union(enum) {
     binary: BinaryRequirement,
     negation: struct {
@@ -303,6 +313,7 @@ const OperatorRequirement = union(enum) {
     display: DisplayRequirement,
     store: struct { field_type: Type, value_type: Type, span: Span },
     guarded_field: struct { field_type: Type, declared: Type, span: Span },
+    fallback: FallbackRequirement,
 
     fn status(requirement: OperatorRequirement, table: types.Table) enum { open, poisoned, concrete } {
         return switch (requirement) {
@@ -339,6 +350,12 @@ const OperatorRequirement = union(enum) {
             .guarded_field => |field| if (table.isOpen(field.field_type))
                 .open
             else if (field.field_type == .poison or field.declared == .poison)
+                .poisoned
+            else
+                .concrete,
+            .fallback => |fallback| if (table.isOpen(fallback.value))
+                .open
+            else if (fallback.value == .poison)
                 .poisoned
             else
                 .concrete,
@@ -676,7 +693,7 @@ const Checker = struct {
     const_steps: u32 = 0,
     /// The declared type an empty list literal about to be checked takes.
     list_expected: ?Type = null,
-    uint_div_return: ?u32 = null,
+    return_expression: ?struct { id: u32, expected: Type } = null,
     empty_map_expected: ?struct { id: u32, ty: Type } = null,
     literal_inference: ?*LiteralInference = null,
     erased_record_literal_depth: u32 = 0,
@@ -886,7 +903,7 @@ const Checker = struct {
         const parameters = info.scheme.?.variables;
         const forwarded = if (call.owner) |owner| self.facts.funcs[owner].scheme != null else false;
         if (!forwarded) for (info.operator_requirements.items) |template| {
-            const requirement = try self.substituteOperatorRequirement(template, parameters, actual);
+            const requirement = try self.callOperatorRequirement(info.operator_requirements.items, template, parameters, actual);
             if (requirement.status(self.facts.table) == .open) {
                 try self.unsupported(call.span, "an operation left open by a generic call");
                 return null;
@@ -2959,6 +2976,7 @@ const Checker = struct {
                 .map_key => |key_check| try self.checkMapKeyRequirement(key_check.map, key_check.key, key_check.span),
                 .store => |store| try self.checkStoreRequirement(store.field_type, store.value_type, store.span),
                 .guarded_field => |field| try self.checkGuardedFieldRequirement(field.field_type, field.declared, field.span),
+                .fallback => |fallback| try self.checkFallbackRequirement(fallback, .{ .declaration = fallback.span }),
             };
         }
         info.ret = scheme.result;
@@ -3065,9 +3083,9 @@ const Checker = struct {
                 continue;
             }
             if (last and ret != .unit and stmt.kind == .expr) {
-                const saved_uint_div_return = self.uint_div_return;
-                self.uint_div_return = if (ret == .uint) stmt.kind.expr.id else null;
-                defer self.uint_div_return = saved_uint_div_return;
+                const saved_return_expression = self.return_expression;
+                self.return_expression = .{ .id = stmt.kind.expr.id, .expected = ret };
+                defer self.return_expression = saved_return_expression;
                 self.expectCollectType(stmt.kind.expr, ret);
                 if (stmt.kind.expr.kind == .recovery and self.facts.table.desc(ret) == .result) self.list_expected = ret;
                 if (stmt.kind.expr.kind == .list and self.isList(ret)) self.list_expected = ret;
@@ -6559,7 +6577,8 @@ const Checker = struct {
         }
         lhs = try self.solver.substitute(lhs, &.{}, &.{});
         rhs = try self.solver.substitute(rhs, &.{}, &.{});
-        if (self.uint_div_return == e.id and b.op == .div and rhs == .int and
+        const returned = if (self.return_expression) |position| (if (position.id == e.id) position.expected else null) else null;
+        if (returned == .uint and b.op == .div and rhs == .int and
             self.facts.table.desc(lhs) == .variable)
         {
             if (self.ctx.func) |func| {
@@ -6571,6 +6590,24 @@ const Checker = struct {
         }
         if ((self.facts.table.isOpen(lhs) or self.facts.table.isOpen(rhs)) and b.op != .@"and" and b.op != .@"or") {
             if (b.op.isEquality() and (lhs == .null or rhs == .null)) return .bool;
+            if (b.op == .fallback and self.facts.table.desc(lhs) == .variable and (rhs == .int or rhs == .str)) {
+                if (self.ctx.func) |function| {
+                    const info = &self.facts.funcs[function];
+                    if (info.signature == .active) {
+                        if (returned != null and returned.? != rhs) {
+                            return self.unsupportedTypeExpr(e, "an inferred fallback with a different declared result type");
+                        }
+                        try info.operator_requirements.append(self.arena, .{ .fallback = .{
+                            .value = lhs,
+                            .default_type = rhs,
+                            .span = b.lhs.span,
+                            .projected = unparen(b.lhs).kind == .field,
+                            .declared_result = returned != null,
+                        } });
+                        return rhs;
+                    }
+                }
+            }
             const integer_add = b.op == .add and (lhs == .int or rhs == .int);
             const subtraction_result = if (b.op == .sub)
                 subtractionResult(if (self.facts.table.isOpen(lhs)) rhs else lhs)
@@ -7640,6 +7677,13 @@ const Checker = struct {
                 .declared = field.declared,
                 .span = field.span,
             } },
+            .fallback => |fallback| .{ .fallback = .{
+                .value = try self.solver.substitute(fallback.value, variables, replacements),
+                .default_type = fallback.default_type,
+                .span = fallback.span,
+                .projected = fallback.projected,
+                .declared_result = fallback.declared_result,
+            } },
         };
     }
 
@@ -7651,6 +7695,7 @@ const Checker = struct {
             .display => |display| self.checkDisplayRequirement(display, .{ .application = at }),
             .store => |store| self.checkStoreRequirement(store.field_type, store.value_type, at),
             .guarded_field => |field| self.checkGuardedFieldRequirement(field.field_type, field.declared, at),
+            .fallback => |fallback| self.checkFallbackRequirement(fallback, .{ .application = at }),
         };
     }
 
@@ -7679,6 +7724,49 @@ const Checker = struct {
             return true;
         }
         try self.mismatch(at, declared, payload);
+        return false;
+    }
+
+    fn checkFallbackRequirement(self: *Checker, fallback: FallbackRequirement, site: FallbackSite) error{OutOfMemory}!bool {
+        if (fallback.value == .poison) return true;
+        const at = switch (site) { .argument, .application, .declaration => |span| span };
+        if (site == .declaration and fallback.value == fallback.default_type) {
+            try self.unsupported(at, "an inferred fallback source fixed by another requirement");
+            return false;
+        }
+        if (fallback.value == .null) {
+            if (!fallback.projected) return true;
+            try self.unsupported(at, "an inferred fallback on a field with no payload type");
+            return false;
+        }
+        const view = self.facts.table.view();
+        const payload = switch (view.desc(fallback.value)) {
+            .optional, .result => |inner| inner,
+            else => fallback.value,
+        };
+        if (payload == fallback.default_type) return true;
+        if (view.assignable(payload, fallback.default_type)) {
+            try self.unsupported(at, "an inferred fallback with a different payload type");
+            return false;
+        }
+        if (fallback.declared_result and payload != .any) {
+            const label = try self.diags.fmt("expected {s}, found {s}", .{ try self.typeName(fallback.default_type), try self.typeName(payload) });
+            try self.err("check.type-mismatch", "inferred types disagree", at, label);
+            return false;
+        }
+        const reason = if (payload == .any)
+            "fallback source is invalid: UnsupportedSource(Any)"
+        else
+            try self.diags.fmt("fallback requires {s}, found {s}", .{ try self.typeName(payload), try self.typeName(fallback.default_type) });
+        const message = try self.diags.fmt("{s}{s}", .{
+            switch (site) {
+                .argument => "wrapper argument relationship failed: ",
+                .application => "callable application requirement failed: ",
+                .declaration => "",
+            },
+            reason,
+        });
+        try self.err("check.result-fallback", message, at, message);
         return false;
     }
 
@@ -7770,6 +7858,36 @@ const Checker = struct {
         return false;
     }
 
+    fn fallbackOperand(self: *Checker, requirements: []const OperatorRequirement, operand: Type, actual: Type) error{OutOfMemory}!Type {
+        if (actual != .int and actual != .str and actual != .null) return actual;
+        const variable = self.solver.resolve(operand);
+        if (self.facts.table.desc(variable) != .variable) return actual;
+        for (requirements) |requirement| {
+            if (requirement != .fallback or self.solver.resolve(requirement.fallback.value) != variable) continue;
+            const fallback = requirement.fallback;
+            if (actual == fallback.default_type or (actual == .null and !fallback.projected)) {
+                return self.facts.table.optional(self.arena, fallback.default_type);
+            }
+        }
+        return actual;
+    }
+
+    fn callOperatorRequirement(self: *Checker, requirements: []const OperatorRequirement, template: OperatorRequirement, variables: []const Type, arguments: []const Type) error{OutOfMemory}!OperatorRequirement {
+        var requirement = try self.substituteOperatorRequirement(template, variables, arguments);
+        if (requirement.status(self.facts.table) != .concrete) return requirement;
+        switch (requirement) {
+            .binary => |*binary| {
+                binary.left = try self.fallbackOperand(requirements, template.binary.left, binary.left);
+                binary.right = try self.fallbackOperand(requirements, template.binary.right, binary.right);
+            },
+            .negation => |*negation| {
+                negation.operand = try self.fallbackOperand(requirements, template.negation.operand, negation.operand);
+            },
+            else => {},
+        }
+        return requirement;
+    }
+
     fn applyOperatorRequirements(self: *Checker, call: GenericCall, expression: u32, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!void {
         const info = self.facts.funcs[call.callee];
         const requirements = info.operator_requirements.items;
@@ -7778,7 +7896,7 @@ const Checker = struct {
         const arguments = try self.arena.alloc(Type, call.arguments.len);
         for (call.arguments, arguments) |replacement, *argument| argument.* = try self.solver.substitute(replacement, &.{}, &.{});
         for (requirements) |template| {
-            var requirement = try self.substituteOperatorRequirement(template, scheme.variables, arguments);
+            var requirement = try self.callOperatorRequirement(requirements, template, scheme.variables, arguments);
             switch (requirement.status(self.facts.table)) {
                 .open => if (call.owner) |owner| {
                     if (requirement == .negation) requirement.negation.source = .forwarded;
@@ -7786,9 +7904,16 @@ const Checker = struct {
                 },
                 .poisoned => continue,
                 .concrete => {
-                    const argument = if (template == .display) self.requirementArgumentSpan(template.display.value, scheme.params, expression, args, named) else null;
-                    const accepted = if (argument) |at|
-                        try self.checkDisplayRequirement(requirement.display, .{ .argument = at })
+                    const argument = switch (template) {
+                        .display => |display| self.requirementArgumentSpan(display.value, scheme.params, expression, args, named),
+                        .fallback => |fallback| self.requirementArgumentSpan(fallback.value, scheme.params, expression, args, named),
+                        else => null,
+                    };
+                    const accepted = if (argument) |at| switch (requirement) {
+                        .display => |display| try self.checkDisplayRequirement(display, .{ .argument = at }),
+                        .fallback => |fallback| try self.checkFallbackRequirement(fallback, .{ .argument = at }),
+                        else => unreachable,
+                    }
                     else
                         try self.checkOperatorRequirement(requirement, call.span);
                     if (accepted) continue;
