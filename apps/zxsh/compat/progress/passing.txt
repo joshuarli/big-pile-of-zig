@@ -260,6 +260,7 @@ tests/xsh/main-callable-path.xsh::test_fixed_splice_exception_belongs_only_to_sc
 tests/xsh/main-callable-path.xsh::test_main_optional_path_binds_supplied_text_and_omitted_null
 tests/xsh/main-callable-path.xsh::test_main_optional_text_keeps_text_arguments
 tests/xsh/main-callable-path.xsh::test_main_path_and_text_rest_keep_positional_binding
+tests/xsh/main-callable-path.xsh::test_quantified_main_splice_preserves_its_checked_invocation
 tests/xsh/nested-accumulator-proof.xsh::test_nested_accumulator_list_store_minimal
 tests/xsh/nested-accumulator-proof.xsh::test_nested_accumulator_list_store_original
 tests/xsh/numeric-aggregate-regressions.xsh::aggregate_controls_and_numeric_routes

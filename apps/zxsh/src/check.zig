@@ -1047,6 +1047,12 @@ const Checker = struct {
                     .func => |f| f,
                     else => continue,
                 };
+                if (untypedProcMainParam(func)) |param| {
+                    const stmts = module.program.stmts;
+                    if (!module.entry or func.exported or stmts[stmts.len - 1].kind != .exit) {
+                        return self.unsupported(param.span, "an untyped entry parameter");
+                    }
+                }
                 const index: u32 = @intCast(funcs.items.len);
                 try self.checkModuleShadow(func.name, stmt.span);
                 if (self.moduleFuncs().get(func.name)) |previous| {
@@ -1856,11 +1862,20 @@ const Checker = struct {
         } else self.ctx.inferred_failure = failure;
     }
 
+    fn untypedProcMainParam(decl: *const ast.Func) ?ast.Param {
+        if (decl.kind != .proc or decl.cli or !std.mem.eql(u8, decl.name, "main")) return null;
+        for (decl.params) |param| {
+            if (param.ty == null) return param;
+        }
+        return null;
+    }
+
     /// The `proc main` the script calls after its top-level statements:
     /// one exists and the last statement is not a call to it.
     fn implicitMain(self: *Checker, stmts: []const *const ast.Stmt) ?u32 {
         const index = self.moduleFuncs().get("main") orelse return null;
-        if (self.facts.funcs[index].decl.kind != .proc) return null;
+        const decl = self.facts.funcs[index].decl;
+        if (decl.kind != .proc or untypedProcMainParam(decl) != null) return null;
         if (terminalMainCall(stmts)) |call| {
             const args = call.kind.call.args;
             const other_spread = for (args) |arg| {

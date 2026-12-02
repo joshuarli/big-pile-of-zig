@@ -343,6 +343,8 @@ and 8,192 items) and nothing is live at the end.
   Otherwise, `main` runs after the top-level statements and any `Int` it returns
   supplies the exit status. Text arguments must be valid UTF-8. A sole
   `List[Bytes]` rest parameter receives the original argument bytes.
+  An explicit call can infer its `proc main` parameters when a top-level
+  `exit` ends the script.
 - With an empty argument list and a constant descriptor of `Int`, `Str`
   or `Bool` defaults, `cli.parse` returns a Result containing the typed
   default record.
