@@ -410,16 +410,17 @@ string literal or a `const` string. The `?` form checks the enclosing
 return and effect rules. Inferred callees specialize independently at
 each call through the alias.
 A top-level positional call can pass a named function to an inferred
-unary callback parameter. The callback can return a value or Unit. A
+callback parameter called with zero or one positional argument. A
 generic pure callback without deferred operations specializes separately
 for each outer call. Repeated uses of the same callback parameter within
 one call share a signature. A proc that calls an inferred callback
 declares its effect bound, and a proc passed as the callback declares
 its effects. Specialization checks argument types and effect bounds at
 the outer call. In a pure function, a call to an inferred callback in
-statement position requires a Unit result. A for loop over an inferred
-list projects its element type for the loop body. The inferred `.len()`
-method accepts lists and maps.
+statement position requires Unit. In a Result-returning proc, it requires
+`Result[Unit]` and propagates failures through the proc's `error` effect.
+A for loop over an inferred list projects its element type for the loop
+body. The inferred `.len()` method accepts lists and maps.
 Guard-dependent local storage and inferred local `UInt?` bindings remain
 unsupported, along with compound writes through inferred fields,
 additional arithmetic and methods, and iteration over inferred non-list

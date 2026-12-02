@@ -364,6 +364,7 @@ tests/xsh/typing-generic-body.xsh::test_typing_generic_body_captures_ground_muta
 tests/xsh/typing-generic-body.xsh::test_typing_generic_body_retains_cross_type_host_requirements
 tests/xsh/typing-generic-body.xsh::test_typing_generic_body_sequences_immutable_values_and_captures
 tests/xsh/typing-higher-order-contracts.xsh::test_full_inference_distinct_callback_binders_instantiate_independently
+tests/xsh/typing-higher-order-contracts.xsh::test_full_inference_proc_context_accepts_pure_but_pure_context_rejects_proc
 tests/xsh/typing-imported-pure.xsh::test_exported_value_from_a_generic_call_publishes_its_resolved_type
 tests/xsh/typing-imported-pure.xsh::test_imported_defaulted_and_rest_calls_infer_the_caller_parameter
 tests/xsh/yield-delegation.xsh::test_yield_delegation_evaluates_source_once_and_resumes
