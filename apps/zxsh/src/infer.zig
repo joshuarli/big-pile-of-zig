@@ -248,6 +248,7 @@ pub const Solver = struct {
         const desc = self.table.desc(resolved);
         return switch (desc) {
             .list => |inner| try self.table.list(self.arena, try self.substituteAt(inner, variables, replacements, depth + 1)),
+            .stream => |inner| try self.table.stream(self.arena, try self.substituteAt(inner, variables, replacements, depth + 1)),
             .result => |inner| try self.table.result(self.arena, try self.substituteAt(inner, variables, replacements, depth + 1)),
             .optional => |inner| try self.table.optional(self.arena, try self.substituteAt(inner, variables, replacements, depth + 1)),
             .map => |m| try self.table.map(self.arena, try self.substituteAt(m.key, variables, replacements, depth + 1), try self.substituteAt(m.value, variables, replacements, depth + 1)),

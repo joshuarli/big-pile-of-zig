@@ -615,27 +615,69 @@ const Lowerer = struct {
 
     fn mapList(self: *Lowerer, expression: *const ast.Expr, item: u32) Error!u32 {
         const pipeline = expression.kind.pipeline;
-        const source = try self.temp(self.typeOf(pipeline.iterable));
-        try self.copyInto(source, try self.expr(pipeline.iterable));
+        const direct = if (self.instance) |instance|
+            instance.stream_sources.get(expression.id) orelse self.facts.collected_streams.get(expression.id)
+        else
+            self.facts.collected_streams.get(expression.id);
+        const where = try self.span(pipeline.iterable.span);
+        if (direct != null) {
+            try self.emit(.{ .op = .scope_enter, .span = where });
+            self.cleanup_depth += 1;
+        }
+        defer if (direct != null) {
+            self.cleanup_depth -= 1;
+        };
+        const input = pipeline.iterable;
+        const leading = if (input.kind == .take_stream) input.kind.take_stream else null;
+        const source = if (direct) |stream| try self.openStream(stream, where) else blk: {
+            const input_list = if (leading) |take| take.source else input;
+            const saved = try self.temp(self.typeOf(input_list));
+            try self.copyInto(saved, try self.expr(input_list));
+            break :blk saved;
+        };
         const result_type = self.typeOf(expression);
         const result = try self.temp(result_type);
         try self.emit(.{ .op = .list_new, .a = result, .b = try self.list(&.{}) });
-        const cursor = try self.constInt(0);
-        const limit = try self.temp(.int);
-        try self.emit(.{ .op = .list_len, .a = limit, .b = source });
-        const more = try self.temp(.bool);
+        const bounded = direct == null or pipeline.suffix == .take;
+        const cursor = if (bounded) try self.constInt(0) else ir.none;
+        const limit = if (bounded) try self.temp(.int) else ir.none;
+        if (direct == null) {
+            try self.emit(.{ .op = .list_len, .a = limit, .b = source });
+            if (leading) |take| try self.capMapLength(limit, take.limit);
+        }
+        if (pipeline.suffix == .take) {
+            if (direct != null) {
+                try self.copyInto(limit, try self.expr(pipeline.suffix.take));
+            } else try self.capMapLength(limit, pipeline.suffix.take);
+        }
+        const next = if (direct) |stream| try self.temp(stream.next) else ir.none;
         const top = self.here();
-        try self.emit(.{ .op = .lt, .a = more, .b = cursor, .c = limit });
-        const branch = self.here();
-        try self.emit(.{ .op = .branch, .a = more, .b = branch + 1 });
-        try self.emit(.{ .op = .list_get, .a = item, .b = source, .c = cursor, .span = try self.span(pipeline.iterable.span) });
+        const bound_branch = if (bounded) blk: {
+            const more = try self.temp(.bool);
+            try self.emit(.{ .op = .lt, .a = more, .b = cursor, .c = limit });
+            const branch = self.here();
+            try self.emit(.{ .op = .branch, .a = more, .b = branch + 1 });
+            break :blk branch;
+        } else ir.none;
+        const stream_end = if (direct != null) blk: {
+            const step = try self.nextStreamValue(source, next, self.slots.items[item], where);
+            try self.copyInto(item, step.item);
+            break :blk step.end_branch;
+        } else blk: {
+            try self.emit(.{ .op = .list_get, .a = item, .b = source, .c = cursor, .span = where });
+            break :blk ir.none;
+        };
         const value = try self.blockValue(pipeline.body);
         const piece = try self.temp(result_type);
         try self.emit(.{ .op = .list_new, .a = piece, .b = try self.list(&.{value}) });
         try self.emit(.{ .op = .list_extend, .a = result, .b = piece });
-        try self.emit(.{ .op = .inc, .a = cursor, .b = cursor, .span = try self.span(expression.span) });
+        if (bounded) try self.emit(.{ .op = .inc, .a = cursor, .b = cursor, .span = try self.span(expression.span) });
         try self.emit(.{ .op = .jump, .a = top });
-        self.body.items[branch].c = self.here();
+        if (bounded) self.body.items[bound_branch].c = self.here();
+        if (direct != null) {
+            self.body.items[stream_end].b = self.here();
+            try self.emit(.{ .op = .scope_leave, .span = where });
+        }
         if (pipeline.suffix == .sort) {
             const sort = pipeline.suffix.sort;
             const descending = if (sort.descending) |option| try self.expr(option) else blk: {
@@ -646,6 +688,16 @@ const Lowerer = struct {
             try self.emit(.{ .op = .list_sort, .a = result, .b = descending, .span = try self.span(sort.span) });
         }
         return result;
+    }
+
+    fn capMapLength(self: *Lowerer, length: u32, bound: *const ast.Expr) Error!void {
+        const count = try self.expr(bound);
+        const shorter = try self.temp(.bool);
+        try self.emit(.{ .op = .lt, .a = shorter, .b = count, .c = length });
+        const branch = self.here();
+        try self.emit(.{ .op = .branch, .a = shorter, .b = branch + 1 });
+        try self.copyInto(length, count);
+        self.body.items[branch].c = self.here();
     }
 
     fn reduceBy(self: *Lowerer, expression: *const ast.Expr) Error!u32 {

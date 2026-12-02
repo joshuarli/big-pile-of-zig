@@ -534,6 +534,7 @@ pub const Instance = struct {
     types: std.AutoHashMapUnmanaged(u32, Type) = .empty,
     value_ifs: std.AutoHashMapUnmanaged(*const ast.Stmt, Type) = .empty,
     calls: std.AutoHashMapUnmanaged(u32, u32) = .empty,
+    stream_sources: std.AutoHashMapUnmanaged(u32, ForStream) = .empty,
 };
 
 pub const GenericCall = struct {
@@ -1057,6 +1058,14 @@ const Checker = struct {
         };
         for (info.expressions.items) |id| {
             try instance.types.put(self.arena, id, try self.solver.substitute(self.facts.types[id], variables, arguments));
+            if (self.facts.collected_streams.get(id)) |source| {
+                if (self.facts.table.isOpen(source.cursor)) {
+                    var stream = source;
+                    stream.cursor = try self.solver.substitute(source.cursor, variables, arguments);
+                    stream.next = try self.solver.substitute(source.next, variables, arguments);
+                    try instance.stream_sources.put(self.arena, id, stream);
+                }
+            }
         }
         var values = self.facts.value_ifs.iterator();
         while (values.next()) |entry| {
@@ -1115,6 +1124,10 @@ const Checker = struct {
         if (try self.refuseDepth(call.span)) return null;
         const instance = try self.addInstance(call.callee, actual);
         if (try self.refuseDepth(call.span)) return null;
+        if (info.decl.kind == .stream and !self.facts.table.view().isStreamItem(self.facts.instances.items[instance].ret)) {
+            try self.unsupported(call.span, "a non-scalar stream item");
+            return null;
+        }
         return instance;
     }
 
@@ -5887,19 +5900,32 @@ const Checker = struct {
         self.ctx.in_pipeline = true;
         defer self.ctx.in_pipeline = saved_pipeline;
         if (tail.kind == .@"return") return self.returningPipelineType(expression, pipeline);
-        if (tail.kind != .expr or (pipeline.suffix != .none and
-            (pipeline.suffix != .sort or pipeline.suffix.sort.take != null)))
-        {
+        if (tail.kind != .expr or pipeline.suffix == .count or
+            (pipeline.suffix == .sort and pipeline.suffix.sort.take != null)) {
             return self.unsupportedTypeExpr(expression, "the `|>` operator");
         }
-        const iterable = try self.checkExpr(pipeline.iterable);
-        if (iterable == .poison) return .poison;
-        if (!self.isList(iterable)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
+        const item_type = if (self.namedStreamProducer(pipeline.iterable)) |index| blk: {
+            if (pipeline.suffix == .sort or unparen(pipeline.iterable).kind == .take_stream) {
+                return self.unsupportedTypeExpr(expression, "the `|>` operator");
+            }
+            const stream = (try self.checkNamedStream(index, pipeline.iterable, .map)) orelse return .poison;
+            try self.facts.collected_streams.put(self.arena, expression.id, stream);
+            break :blk self.facts.table.desc(stream.cursor).stream;
+        } else blk: {
+            const input = pipeline.iterable;
+            const leading = if (input.kind == .take_stream) input.kind.take_stream else null;
+            const iterable = try self.checkExpr(if (leading) |take| take.source else input);
+            if (iterable == .poison) return .poison;
+            if (!self.isList(iterable)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
+            if (leading) |take| try self.checkArgAs(take.limit, .int);
+            break :blk self.itemOf(iterable);
+        };
+        if (pipeline.suffix == .take) try self.checkArgAs(pipeline.suffix.take, .int);
         self.invalidateForLoop(pipeline.body);
         const mapped = blk: {
             try self.pushScope();
             defer self.popScope();
-            const binding = try self.declare(pipeline.binding, self.itemOf(iterable), false, pipeline.binding_span);
+            const binding = try self.declare(pipeline.binding, item_type, false, pipeline.binding_span);
             break :blk .{ .local = binding.local, .item_type = try self.blockValue(pipeline.body, .expression) };
         };
         if (mapped.item_type == .poison) return .poison;
@@ -8105,7 +8131,7 @@ const Checker = struct {
         return if (self.facts.funcs[index].decl.kind == .stream) index else null;
     }
 
-    fn checkNamedStream(self: *Checker, index: u32, iterable: *const ast.Expr, consumer: enum { loop, pipeline, aggregate }) error{OutOfMemory}!?ForStream {
+    fn checkNamedStream(self: *Checker, index: u32, iterable: *const ast.Expr, consumer: enum { loop, pipeline, aggregate, map }) error{OutOfMemory}!?ForStream {
         var info = self.facts.funcs[index];
         for (self.diags.items.items) |diagnostic| {
             if (std.mem.eql(u8, diagnostic.code, "check.defer-control-flow") and diagnostic.span.start >= info.decl.span.start and diagnostic.span.end <= info.decl.span.end) return null;
@@ -8131,8 +8157,9 @@ const Checker = struct {
         }
         const producer = if (limited) unparen(source.kind.take_stream.source) else source;
         const call = producer.kind.call;
+        const accepts_positional = consumer == .aggregate or consumer == .map;
         if (call.named.len != 0 or call.args.len != info.decl.params.len or
-            (consumer != .aggregate and (call.args.len != 0 or info.decl.effects == null or info.decl.ret == null)))
+            (!accepts_positional and (call.args.len != 0 or info.decl.effects == null or info.decl.ret == null)))
         {
             try self.unsupported(iterable.span, "this stream producer call");
             return null;
@@ -8158,7 +8185,8 @@ const Checker = struct {
         const checked_item = try self.checkCallRequirements(iterable, signature.ret, call.args, &.{});
         const item = try self.solver.substitute(checked_item, &.{}, &.{});
         if (item == .poison) return null;
-        if (!self.facts.table.view().isStreamItem(item)) {
+        const view = self.facts.table.view();
+        if (!view.isStreamItem(item) and !(consumer == .map and view.desc(item) == .variable)) {
             try self.unsupported(iterable.span, "a non-scalar stream item");
             return null;
         }

@@ -494,6 +494,11 @@ A List can use `map(name)` or `map(block: name)` with a checked pure
 function, proc or immutable callable alias. Each item supplies the first
 argument and the call handles defaults and rest parameters. Result items
 stay in the List as values. A `map .field` stage projects a record field.
+A named producer can feed `map` directly, with a cursor specialized
+to the application's yielded type. A trailing `take(Int)` limits callback
+invocations and closes the producer after its last callback. A
+nonpositive limit skips startup. A List can use `take(Int)` before or
+after the callback stage.
 `reduce-by(sum: true)` groups a List or a named producer by the
 `key: Str` field of each projected record. It sums Int, Float and
 same-shape records of those numbers in each group. The `min: true` and
