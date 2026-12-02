@@ -660,6 +660,7 @@ fn dynamicRequireShape(expression: *const ast.Expr) ?DynamicRequireShape {
 
 pub const ResultMatch = struct {
     success: ?u32,
+    failure: ?u32,
     fields: []const BindingField,
 };
 
@@ -4202,9 +4203,21 @@ const Checker = struct {
             try self.checkStmt(match.success);
         }
         var fields: std.ArrayList(BindingField) = .empty;
+        var failure: ?u32 = null;
         {
             try self.pushScope();
             defer self.popScope();
+            if (match.error_binding) |binding| {
+                const failure_type = switch (descriptor) {
+                    .result => try self.facts.table.errorValue(self.arena),
+                    .typed_result => |result| if (result.failure == .str) .str else return self.unsupported(binding.span, "binding this typed failure"),
+                    else => unreachable,
+                };
+                const slot = try self.newLocal(failure_type);
+                const scope = &self.scopes.items[self.scopes.items.len - 1];
+                try scope.append(self.arena, .{ .name = binding.name, .ref = .{ .local = slot }, .ty = failure_type, .mutable = false });
+                failure = slot;
+            }
             if (match.error_pattern) |pattern| {
                 if (descriptor != .typed_result) return self.unsupported(stmt.span, "this error match pattern");
                 const family = self.facts.table.desc(descriptor.typed_result.failure).error_family;
@@ -4230,7 +4243,7 @@ const Checker = struct {
             }
             try self.checkStmt(match.failure);
         }
-        try self.facts.result_matches.put(self.arena, stmt, .{ .success = success, .fields = try fields.toOwnedSlice(self.arena) });
+        try self.facts.result_matches.put(self.arena, stmt, .{ .success = success, .failure = failure, .fields = try fields.toOwnedSlice(self.arena) });
     }
 
     fn resultMatchValue(self: *Checker, expression: *const ast.Expr) error{OutOfMemory}!Type {
@@ -5284,6 +5297,7 @@ const Checker = struct {
                     if (stmt.kind == .assert and constantBoolean(stmt.kind.assert.cond, 0) == false) break true;
                 } else false;
                 if (always_fails and (expected == null or self.facts.table.desc(expected.?) != .result)) {
+                    if (self.ctx.ret == .poison and self.ctx.func != null and self.facts.funcs[self.ctx.func.?].decl.ret != null) return .poison;
                     const message = "cannot infer try success type; annotate Result success type";
                     try self.err("check.try-success-type", message, e.span, message);
                     return .poison;
@@ -5422,6 +5436,10 @@ const Checker = struct {
                     return .poison;
                 }
                 const view = self.facts.table.view();
+                if (view.desc(target) == .failure) {
+                    if (std.mem.eql(u8, f.name, "message")) return .str;
+                    return self.unsupportedTypeExpr(e, "this Error field");
+                }
                 if (target == .erased_record) return .any;
                 if (view.isRecord(target)) {
                     if (view.field(target, f.name)) |index| return self.narrowedProjection(e, view.desc(target).record[index].ty);
@@ -10267,7 +10285,7 @@ fn isXshTypeName(name: []const u8) bool {
         "Any",    "Bytes",   "Command",       "Digest", "Duration", "Err",    "Error",  "Float",
         "List",   "Map",     "Module",        "Null",   "Ok",       "Path",   "ProcessError",
         "ProcessHandle",     "Proc",          "Pure",   "Record",   "Regex",  "Result", "Status",
-        "Stream", "UInt",    "Union",         "Set",
+        "Stream", "UInt",    "Union",         "Set",    "AssertionError",
     };
     for (names) |n| if (std.mem.eql(u8, name, n)) return true;
     return name.len != 0 and std.ascii.isUpper(name[0]) and isXshName(name);

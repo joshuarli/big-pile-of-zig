@@ -36,6 +36,7 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
     const runtime_types = try arena.alloc(ir.types.Desc, facts.table.descs.items.len);
     for (facts.table.descs.items, runtime_types) |desc, *out| out.* = switch (desc) {
         .scalar => .scalar,
+        .failure => .failure,
         .variable => unreachable,
         .module_handle => |contract| .{ .module_handle = contract },
         .function_ref => |declaration| .{ .function_ref = declaration },
@@ -1162,6 +1163,7 @@ const Lowerer = struct {
                 const branch = self.here();
                 try self.emit(.{ .op = .branch, .a = failed });
                 self.body.items[branch].b = self.here();
+                if (plan.failure) |slot| try self.emit(.{ .op = .result_error_value, .a = slot, .b = value, .span = try self.span(s.span) });
                 if (plan.fields.len != 0) {
                     const failure = try self.temp(self.facts.table.desc(self.typeOf(m.value)).typed_result.failure);
                     try self.emit(.{ .op = .result_error_value, .a = failure, .b = value, .span = try self.span(s.span) });
@@ -1904,6 +1906,11 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .list_index, .a = selected, .b = guard.present, .c = index, .span = try self.span(e.span) });
                     return self.finishGuardedSelection(guard, selected);
                 }
+                if (self.facts.table.desc(self.slots.items[target]) == .failure) {
+                    const dst = try self.temp(.str);
+                    try self.emit(.{ .op = .failure_message, .a = dst, .b = target });
+                    return dst;
+                }
                 if (self.slots.items[target] == .erased_record) {
                     const saved = try self.temp(.erased_record);
                     try self.copyInto(saved, target);
@@ -2020,6 +2027,11 @@ const Lowerer = struct {
                     const selected = try self.temp(view.desc(record_type).record[index].ty);
                     try self.emit(.{ .op = .field_get, .a = selected, .b = guard.present, .c = index });
                     return self.finishGuardedSelection(guard, selected);
+                }
+                if (self.facts.table.desc(self.slots.items[target]) == .failure) {
+                    const dst = try self.temp(.str);
+                    try self.emit(.{ .op = .failure_message, .a = dst, .b = target });
+                    return dst;
                 }
                 if (self.slots.items[target] == .erased_record) {
                     const key = try self.temp(.str);

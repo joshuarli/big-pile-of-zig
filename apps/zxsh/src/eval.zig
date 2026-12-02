@@ -2252,11 +2252,20 @@ const Machine = struct {
                 .result_error_value => {
                     if (s[inst.b] != .result_fail) return self.fail(.{ .null_unwrapped = .{ .span = inst.span } });
                     const failure = s[inst.b].result_fail;
-                    const value: Slot = if (self.p.slot_types[f.slots.start + inst.a] == .str)
+                    const ty = self.p.slot_types[f.slots.start + inst.a];
+                    const view: ir.types.View = .{ .descs = self.p.types };
+                    const value: Slot = if (ty == .str)
                         .{ .str = failure.message_owner.? }
+                    else if (view.desc(ty) == .failure)
+                        .{ .result_fail = failure }
                     else
                         .{ .typed_error = failure.typed orelse return self.fail(.{ .null_unwrapped = .{ .span = inst.span } }) };
                     self.store(&s[inst.a], share(value));
+                },
+                .failure_message => {
+                    const failure = s[inst.b].result_fail;
+                    const message = failure.message_owner orelse Str{ .bytes = failure.message, .obj = null };
+                    self.store(&s[inst.a], share(.{ .str = message }));
                 },
                 .is_error_variant => self.store(&s[inst.a], .{ .boolean = s[inst.b].typed_error.variant == inst.c }),
                 .error_field => {
@@ -2697,6 +2706,7 @@ const Machine = struct {
                 } else false,
                 .enumeration => v == .tag and v.tag.declaration == t,
                 .result => v == .result_ok or v == .result_fail,
+                .failure => v == .result_fail,
                 .typed_result => v == .result_ok or v == .result_fail,
                 .error_family => v == .typed_error and v.typed_error.family == t,
                 .list => v == .list,

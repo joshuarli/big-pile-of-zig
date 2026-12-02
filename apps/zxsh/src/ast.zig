@@ -247,6 +247,8 @@ pub const RecordEntry = union(enum) {
     }
 };
 
+pub const ErrorBinding = struct { name: []const u8, span: Span };
+
 pub const BindingField = struct {
     name: []const u8,
     span: Span,
@@ -386,6 +388,7 @@ pub const Stmt = struct {
             success_span: Span,
             success: *Stmt,
             error_pattern: ?ErrorFieldPattern,
+            error_binding: ?ErrorBinding,
             failure: *Stmt,
         },
         func: *Func,
