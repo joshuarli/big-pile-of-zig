@@ -19,6 +19,7 @@ tests/xsh/branch-mismatch.xsh::test_separate_mismatches_are_each_reported
 tests/xsh/callable-aliases.xsh::test_callable_alias_keeps_imported_targets_and_lexical_shadowing
 tests/xsh/callable-aliases.xsh::test_callable_alias_keeps_lexical_shadowing_and_captured_aliases
 tests/xsh/callable-aliases.xsh::test_callable_alias_preserves_capture_snapshot_and_initializer_timing
+tests/xsh/callable-aliases.xsh::test_callable_alias_retains_argument_order_and_typed_conversions
 tests/xsh/callable-aliases.xsh::test_callable_alias_retains_stream_stage_signature
 tests/xsh/callable-aliases.xsh::test_long_callable_alias_chain_verifies_its_producers
 tests/xsh/checked-producer-contracts.xsh::test_conditional_value_blocks_narrowed_by_a_null_test_keep_their_record_contract
@@ -58,6 +59,7 @@ tests/xsh/frame-apply-oracles.xsh::test_frame_apply_string_byte_at_keeps_optiona
 tests/xsh/frame-apply-oracles.xsh::test_frame_apply_string_byte_length
 tests/xsh/frame-apply-oracles.xsh::test_frame_apply_string_predicate
 tests/xsh/frame-format-spans.xsh::test_formatted_runtime_error_uses_interpolation_span
+tests/xsh/frontend-indexed.xsh::test_nested_bindings_shadow_and_restore_outer_scope
 tests/xsh/full-inference-argument-closure.xsh::test_full_inference_annotated_record_with_empty_list_field_closes_generic_argument
 tests/xsh/full-inference-argument-closure.xsh::test_full_inference_generic_arguments_close_byte_at_and_optional_fallback
 tests/xsh/full-inference-argument-closure.xsh::test_full_inference_guard_scope_keeps_repeated_reads_of_an_unrelated_parameter
@@ -90,6 +92,7 @@ tests/xsh/full-inference-defaults.xsh::test_full_inference_nested_row_projection
 tests/xsh/full-inference-deferred-effects.xsh::test_full_inference_defer_contributes_effect_and_runs_before_return
 tests/xsh/full-inference-deferred-effects.xsh::test_full_inference_defer_effect_cannot_escape_a_bound_without_time
 tests/xsh/full-inference-deferred-fallback.xsh::test_dynamic_fallback_parameter_is_rejected
+tests/xsh/full-inference-deferred-fallback.xsh::test_method_result_passes_to_inferred_fallback_parameter
 tests/xsh/full-inference-deferred-fallback.xsh::test_method_result_rejects_incompatible_fallback_parameter
 tests/xsh/full-inference-effect-union.xsh::test_imported_effect_union_preserves_promised_bounds_and_independent_types
 tests/xsh/full-inference-effect-union.xsh::test_imported_effect_union_reports_a_missing_capability
@@ -142,6 +145,7 @@ tests/xsh/full-inference-procedures.xsh::test_full_inference_generic_proc_exit_r
 tests/xsh/full-inference-procedures.xsh::test_full_inference_generic_proc_may_exit_the_script
 tests/xsh/full-inference-procedures.xsh::test_full_inference_generic_proc_with_a_value_return_may_end_in_exit
 tests/xsh/full-inference-procedures.xsh::test_full_inference_generic_statement_only_proc_returns_unit
+tests/xsh/full-inference-procedures.xsh::test_full_inference_generic_value_proc_ends_a_branch_in_exit
 tests/xsh/full-inference-procedures.xsh::test_full_inference_inferred_callback_effects_reach_the_caller_bound
 tests/xsh/full-inference-procedures.xsh::test_full_inference_proc_branches_keep_one_int_or_str_result
 tests/xsh/full-inference-procedures.xsh::test_full_inference_proc_immutable_prefix_preserves_the_tail_type

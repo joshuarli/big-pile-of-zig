@@ -218,6 +218,8 @@ const ResultFailureKind = enum {
     map_missing,
     cleanup,
     assertion_failed,
+    parse_int,
+    parse_uint,
     sqlite_closed,
     sqlite_open,
     sqlite_invalid_argument,
@@ -236,6 +238,8 @@ const ResultFailureKind = enum {
             .map_missing => "map-missing",
             .cleanup => "cleanup",
             .assertion_failed => "AssertionError.Failed",
+            .parse_int => "parse-int",
+            .parse_uint => "parse-uint",
             .sqlite_closed => "SqliteError.Closed",
             .sqlite_open => "SqliteError.Open",
             .sqlite_invalid_argument => "SqliteError.InvalidArgument",
@@ -455,7 +459,7 @@ const Failure = union(enum) {
     uint_record: struct { span: u32, message: u32 },
     exit_status: struct { code: []const u8, span: u32 },
     abort: struct { status: u8, span: u32 },
-    test_argument: struct { kind: []const u8, message: []const u8, span: u32 },
+    runtime_error: struct { kind: []const u8, message: []const u8, span: u32 },
     nul_path: struct { span: u32 },
     assertion: struct { info: u32, span: u32 },
     command: struct { kind: Command, argv: []const []const u8, span: u32 },
@@ -1518,6 +1522,25 @@ const Machine = struct {
         return self.fail(.{ .propagated = .{ .kind = kind, .message = message, .span = span } });
     }
 
+    fn failByteSlice(self: *Machine, message: []const u8, span: u32) error{Failed} {
+        return self.fail(.{ .runtime_error = .{ .kind = "text-byte-slice", .message = message, .span = span } });
+    }
+
+    fn byteSlice(self: *Machine, value: Slot, start: i64, length: ?i64, span: u32) error{Failed}!Slot {
+        const text = value.str.bytes;
+        if (start < 0) return self.failByteSlice("offset cannot be negative", span);
+        const offset: usize = @intCast(start);
+        if (offset > text.len) return self.failByteSlice("offset is past end of text", span);
+        const end = if (length) |count| blk: {
+            if (count < 0) return self.failByteSlice("length cannot be negative", span);
+            break :blk @min(offset +| @as(usize, @intCast(count)), text.len);
+        } else text.len;
+        if (!textBoundary(text, offset) or !textBoundary(text, end)) {
+            return self.failByteSlice("slice must align to UTF-8 boundaries", span);
+        }
+        return .{ .str = .{ .bytes = text[offset..end], .obj = share(value).str.obj } };
+    }
+
     fn loadChild(self: *Machine, path: []const u8, span: u32) (Error || error{Failed})!*ChildModule {
         const compiler = self.host.compile_module orelse return self.propagate("module-load", "module compilation is unavailable", span);
         var temporary: std.heap.ArenaAllocator = .init(self.heap);
@@ -2394,13 +2417,27 @@ const Machine = struct {
                     const shared = share(s[inst.b]);
                     self.store(&s[inst.a], .{ .bytes = shared.str });
                 },
-                .str_parse_int => {
+                .str_parse_int, .str_parse_uint => {
                     const text = s[inst.b].str.bytes;
-                    const number = std.fmt.parseInt(i64, trimWhitespace(text), 0) catch {
-                        const message = try std.fmt.allocPrint(self.arena, "invalid integer `{s}`", .{text});
-                        return self.propagate("parse-int", message, inst.span);
+                    const trimmed = trimWhitespace(text);
+                    const kind: ResultFailureKind = if (inst.op == .str_parse_int) .parse_int else .parse_uint;
+                    const number = (if (kind == .parse_int) parseSignedInteger(self.heap, trimmed) else parseUnsignedDecimal(trimmed)) catch |err| {
+                        if (err == error.OutOfMemory) return error.OutOfMemory;
+                        const signed = trimmed.len != 0 and (trimmed[0] == '+' or trimmed[0] == '-');
+                        const specific: ?[]const u8 = if (err == error.ExpectedDigits) "expected integer" else if (kind == .parse_uint and signed) "expected unsigned integer" else null;
+                        if (inst.span != ir.none) {
+                            const message = specific orelse try allocNumberError(self.arena, kind, text);
+                            return self.propagate(kind.name(), message, inst.span);
+                        }
+                        const message = if (specific) |bytes| Slot{ .str = .{ .bytes = bytes, .obj = null } } else try self.ownStr(try allocNumberError(self.heap, kind, text));
+                        errdefer self.release(message);
+                        const failure = try self.heap.create(ResultFailure);
+                        failure.* = .{ .kind = kind, .message = message.str.bytes, .refs = 1, .message_owner = message.str };
+                        self.store(&s[inst.a], .{ .result_fail = failure });
+                        continue;
                     };
-                    s[inst.a] = .{ .int = number };
+                    const value: Slot = .{ .int = number };
+                    self.store(&s[inst.a], if (inst.span == ir.none) try self.successValue(value) else value);
                 },
                 .any_require => {
                     const wanted = self.p.slot_types[f.slots.start + inst.a];
@@ -2521,6 +2558,10 @@ const Machine = struct {
                     const bytes = textBytes(s[inst.b]);
                     const index = s[inst.c].int;
                     s[inst.a] = if (index >= 0 and @as(u64, @intCast(index)) < bytes.len) .{ .int = bytes[@intCast(index)] } else .none;
+                },
+                .str_byte_slice => {
+                    const length = if (inst.d == ir.none) null else s[inst.d].int;
+                    self.store(&s[inst.a], try self.byteSlice(s[inst.b], s[inst.c].int, length, inst.span));
                 },
                 .str_starts_with => s[inst.a] = .{ .boolean = std.mem.startsWith(u8, textBytes(s[inst.b]), textBytes(s[inst.c])) },
                 .str_ends_with => s[inst.a] = .{ .boolean = std.mem.endsWith(u8, textBytes(s[inst.b]), textBytes(s[inst.c])) },
@@ -3741,13 +3782,13 @@ const Machine = struct {
                         var entries: std.ArrayList([]const u8) = .empty;
                         defer entries.deinit(self.heap);
                         for (list.items.items, 0..) |item, i| {
-                            if (item != .path) return self.fail(.{ .test_argument = .{ .kind = "env-value", .message = try std.fmt.allocPrint(self.arena, "an environment list value must be a List[Path], found an item of type {s}", .{slotTypeName(item)}), .span = inst.span } });
-                            if (std.mem.indexOfScalar(u8, item.path.bytes, ':') != null) return self.fail(.{ .test_argument = .{ .kind = "env-value", .message = try std.fmt.allocPrint(self.arena, "environment path list entry {d} contains the separator `:`", .{i}), .span = inst.span } });
+                            if (item != .path) return self.fail(.{ .runtime_error = .{ .kind = "env-value", .message = try std.fmt.allocPrint(self.arena, "an environment list value must be a List[Path], found an item of type {s}", .{slotTypeName(item)}), .span = inst.span } });
+                            if (std.mem.indexOfScalar(u8, item.path.bytes, ':') != null) return self.fail(.{ .runtime_error = .{ .kind = "env-value", .message = try std.fmt.allocPrint(self.arena, "environment path list entry {d} contains the separator `:`", .{i}), .span = inst.span } });
                             try entries.append(self.heap, item.path.bytes);
                         }
                         break :blk try std.mem.join(self.arena, ":", entries.items);
                     },
-                    else => return self.fail(.{ .test_argument = .{ .kind = "type-error", .message = try std.fmt.allocPrint(self.arena, "test.{s} env field `{s}` expected Str or Path, found {s}", .{ if (inst.c == 1) "expect" else if (inst.c == 2) "run_xsh" else "run_script", field.name, slotTypeName(value) }), .span = inst.span } }),
+                    else => return self.fail(.{ .runtime_error = .{ .kind = "type-error", .message = try std.fmt.allocPrint(self.arena, "test.{s} env field `{s}` expected Str or Path, found {s}", .{ if (inst.c == 1) "expect" else if (inst.c == 2) "run_xsh" else "run_script", field.name, slotTypeName(value) }), .span = inst.span } }),
                 };
                 try environment.?.put(field.name, text);
             }
@@ -4083,9 +4124,8 @@ const Machine = struct {
                 try w.print("err: exit-status: {s}\n", .{message});
                 span = e.span;
             },
-            .test_argument => |t| {
-                try diag.render(w, source, .{ .code = "runtime.error", .message = t.message, .span = self.p.spans[t.span], .label = "" });
-                try w.print("err: {s}: {s}\n", .{ t.kind, t.message });
+            .runtime_error => |t| {
+                try self.reportRuntimeError(w, t.kind, t.message, t.span);
                 span = t.span;
             },
             .nul_path => |p| {
@@ -4582,6 +4622,44 @@ fn parseDecimal(text: []const u8) ?i64 {
 
 /// `text` without leading and trailing Unicode `White_Space`, as Rust's
 /// `str::trim` removes it. `text` is valid UTF-8.
+fn textBoundary(text: []const u8, offset: usize) bool {
+    return offset == text.len or text[offset] & 0xc0 != 0x80;
+}
+
+fn parseSignedInteger(allocator: std.mem.Allocator, text: []const u8) (std.fmt.ParseIntError || error{ ExpectedDigits, OutOfMemory })!i64 {
+    const negative = text.len != 0 and text[0] == '-';
+    var digits = if (negative) text[1..] else text;
+    if (digits.len != 0 and digits[0] == '+') digits = digits[1..];
+    var radix: u8 = 10;
+    if (digits.len >= 2 and digits[0] == '0') {
+        radix = switch (std.ascii.toLower(digits[1])) { 'x' => 16, 'o' => 8, 'b' => 2, else => 10 };
+        if (radix != 10) digits = digits[2..];
+    }
+    const without_separators = if (std.mem.indexOfScalar(u8, digits, '_') != null) try allocator.alloc(u8, digits.len) else null;
+    defer if (without_separators) |buffer| allocator.free(buffer);
+    if (without_separators) |buffer| {
+        var count: usize = 0;
+        for (digits) |digit| {
+            if (digit == '_') continue;
+            buffer[count] = digit;
+            count += 1;
+        }
+        digits = buffer[0..count];
+    }
+    if (digits.len == 0) return error.ExpectedDigits;
+    const value = try std.fmt.parseInt(i64, digits, radix);
+    return if (negative) 0 -% value else value;
+}
+
+fn parseUnsignedDecimal(text: []const u8) std.fmt.ParseIntError!i64 {
+    for (text) |byte| if (!std.ascii.isDigit(byte)) return error.InvalidCharacter;
+    return std.fmt.parseInt(i64, text, 10);
+}
+
+fn allocNumberError(allocator: std.mem.Allocator, kind: ResultFailureKind, text: []const u8) error{OutOfMemory}![]u8 {
+    return std.fmt.allocPrint(allocator, "invalid {s} `{s}`", .{ if (kind == .parse_int) "integer" else "unsigned integer", text });
+}
+
 fn trimWhitespace(text: []const u8) []const u8 {
     var start: ?usize = null;
     var end: usize = 0;

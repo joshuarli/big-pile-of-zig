@@ -150,6 +150,7 @@ pub const Builtin = enum {
     str_split,
     str_find,
     str_byte_at,
+    str_byte_slice,
     str_starts_with,
     str_ends_with,
     str_replace,
@@ -165,6 +166,7 @@ pub const Builtin = enum {
     json_get,
     error_fail,
     str_parse_int,
+    str_parse_uint,
     list_len,
     list_join,
     list_is_empty,
@@ -414,6 +416,7 @@ const FallbackRequirement = struct {
     projected: bool,
     guarded_sibling: bool,
     declared_result: bool,
+    unsigned_return: bool = false,
 };
 
 const FallbackSite = union(enum) { argument: Span, application: Span, declaration: Span };
@@ -3905,7 +3908,7 @@ const Checker = struct {
                 } else if ((expected != .uint or actual != .int) and !self.facts.table.view().recordUintConvertible(actual, expected)) try self.mismatch(stmt.kind.expr.span, expected, actual);
                 continue;
             }
-            if (last and ret != .unit and isValueIf(stmt)) {
+            if (last and ret != .unit and (isValueIf(stmt) or (stmt.kind == .if_let and mixedValueIf(stmt)))) {
                 const ty = try self.ifValueExpected(stmt, .expression, if (ret.isScalar() or (stmt.kind == .@"if" and self.facts.table.view().isOptional(ret))) ret else null);
                 const desc = self.facts.table.desc(ret);
                 const expected = if (desc == .result and (self.facts.table.isOpen(ty) or self.facts.table.assignable(ty, desc.result))) desc.result else ret;
@@ -7604,6 +7607,7 @@ const Checker = struct {
         const find = !propagated and std.mem.eql(u8, m.name, "find");
         if (m.named.len != 0) {
             const receiver = try self.checkExpr(m.receiver);
+            if (receiver == .str and !propagated and std.mem.eql(u8, m.name, "byte_slice")) return self.byteSliceType(e, m);
             if (try self.recordGetType(e, m, receiver)) |result| return result;
             if (find and self.findMethodReceiver(receiver)) return self.checkFindMethod(e, m, receiver);
             if (receiver == .str and std.mem.eql(u8, m.name, "lower") and !propagated) {
@@ -7772,11 +7776,14 @@ const Checker = struct {
             try self.unsupported(e.span, try self.diags.fmt("method `{s}` on an inferred type", .{m.name}));
             return .poison;
         }
-        if (receiver == .str and std.mem.eql(u8, m.name, "parse_int") and m.args.len == 0 and m.named.len == 0) {
-            if (!propagated) return self.resultValue(e);
-            self.facts.builtins[e.id] = .str_parse_int;
-            return .int;
+        if (receiver == .str and m.args.len == 0 and m.named.len == 0) {
+            const parse_builtin: ?Builtin = if (std.mem.eql(u8, m.name, "parse_int")) .str_parse_int else if (std.mem.eql(u8, m.name, "parse_uint")) .str_parse_uint else null;
+            if (parse_builtin) |builtin| {
+                self.facts.builtins[e.id] = builtin;
+                return if (propagated) .int else self.facts.table.result(self.arena, .int);
+            }
         }
+        if (receiver == .str and !propagated and std.mem.eql(u8, m.name, "byte_slice")) return self.byteSliceType(e, m);
         if (receiver == .str and std.mem.eql(u8, m.name, "lower") and !propagated and m.named.len == 0) {
             if (m.args.len != 0) {
                 for (m.args) |arg| _ = try self.checkExpr(arg);
@@ -7940,6 +7947,30 @@ const Checker = struct {
     fn findMethodReceiver(self: *const Checker, receiver: Type) bool {
         const desc = self.facts.table.desc(receiver);
         return receiver == .str or receiver == .bytes or desc == .variable or desc == .optional;
+    }
+
+    fn byteSliceType(self: *Checker, e: *const ast.Expr, method: anytype) error{OutOfMemory}!Type {
+        if (method.named.len == 0 and method.args.len == 0) {
+            const message = "missing required parameter `offset`";
+            try self.err("check.arity", message, e.span, message);
+            return .poison;
+        }
+        if (method.named.len == 0 and method.args.len > 2) {
+            for (method.args) |arg| _ = try self.checkExpr(arg);
+            const message = "too many positional arguments";
+            try self.err("check.arity", message, method.args[2].span, message);
+            return .poison;
+        }
+        var omitted: ast.Expr = .{ .id = e.id, .span = e.span, .kind = .null };
+        const params = [_]ast.Param{
+            .{ .name = "offset", .span = e.span, .ty = null },
+            .{ .name = "length", .span = e.span, .ty = null, .default = &omitted },
+        };
+        const before = self.diags.items.items.len;
+        _ = try self.bindNamedArguments(e, &params, &.{ .int, .int }, null, method.args, method.named);
+        if (self.diags.items.items.len != before) return .poison;
+        self.facts.builtins[e.id] = .str_byte_slice;
+        return .str;
     }
 
     fn rejectOptionalMethod(self: *Checker, e: *const ast.Expr, name: []const u8, receiver: Type) error{OutOfMemory}!Type {
@@ -8860,7 +8891,7 @@ const Checker = struct {
             self.facts.funcs[function].signature == .active and (view.desc(then) == .variable or view.desc(otherwise) == .variable)
         else
             false;
-        const joined = if (declared_optional_join) self.ctx.ret else if (self.ctx.inferred_pure or self.ctx.inferred_proc or inferred_pattern or inferred_branch) try self.joinReturnTypes(then, otherwise, stmt.span) else if (self.facts.table.assignable(then, otherwise)) otherwise else if (self.facts.table.assignable(otherwise, then)) then else blk: {
+        const joined = if (then == .poison) otherwise else if (otherwise == .poison) then else if (declared_optional_join) self.ctx.ret else if (self.ctx.inferred_pure or self.ctx.inferred_proc or inferred_pattern or inferred_branch) try self.joinReturnTypes(then, otherwise, stmt.span) else if (self.facts.table.assignable(then, otherwise)) otherwise else if (self.facts.table.assignable(otherwise, then)) then else blk: {
             try self.mismatch(else_span, then, otherwise);
             break :blk then;
         };
@@ -8971,7 +9002,8 @@ const Checker = struct {
                 if (self.ctx.func) |function| {
                     const info = &self.facts.funcs[function];
                     if (info.signature == .active) {
-                        if (returned != null and returned.? != rhs) {
+                        const unsigned_return = returned == .uint and rhs == .int;
+                        if (returned != null and returned.? != rhs and !unsigned_return) {
                             return self.unsupportedTypeExpr(e, "an inferred fallback with a different declared result type");
                         }
                         try info.operator_requirements.append(self.arena, .{ .fallback = .{
@@ -8981,6 +9013,7 @@ const Checker = struct {
                             .projected = unparen(b.lhs).kind == .field,
                             .guarded_sibling = try self.fallbackOnGuardedSibling(b.lhs),
                             .declared_result = returned != null,
+                            .unsigned_return = unsigned_return,
                         } });
                         return rhs;
                     }
@@ -10938,6 +10971,7 @@ const Checker = struct {
                 .projected = fallback.projected,
                 .guarded_sibling = fallback.guarded_sibling,
                 .declared_result = fallback.declared_result,
+                .unsigned_return = fallback.unsigned_return,
             } },
             .receiver_method => |method| .{ .receiver_method = .{
                 .receiver = try self.solver.substitute(method.receiver, variables, replacements),
@@ -11114,7 +11148,9 @@ const Checker = struct {
             .optional, .result => |inner| inner,
             else => fallback.value,
         };
-        const unsupported_source = fallback.guarded_sibling and source != .optional and source != .result;
+        const wrapped = source == .optional or source == .result;
+        if (fallback.unsigned_return and payload == .uint and (wrapped or !fallback.guarded_sibling)) return true;
+        const unsupported_source = (fallback.guarded_sibling or fallback.unsigned_return) and !wrapped;
         if (!unsupported_source and payload == fallback.default_type) return true;
         if (!unsupported_source and view.assignable(payload, fallback.default_type)) {
             try self.unsupported(at, "an inferred fallback with a different payload type");
@@ -11782,6 +11818,12 @@ fn isValueIf(stmt: *const ast.Stmt) bool {
 }
 
 fn mixedValueIf(stmt: *const ast.Stmt) bool {
+    if (stmt.kind == .if_let) {
+        const branch = stmt.kind.if_let;
+        if (branch.continuation) return false;
+        const other = branch.otherwise orelse return false;
+        return (diverges(branch.then) and endsInValue(other)) or (endsInValue(branch.then) and diverges(other));
+    }
     if (stmt.kind != .@"if") return false;
     const branch = stmt.kind.@"if";
     const otherwise = branch.otherwise orelse return false;

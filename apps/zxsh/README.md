@@ -114,6 +114,11 @@ and 8,192 items) and nothing is live at the end.
   `test.temp_dir(ctx, name:)?` and `test.temp_file(ctx, name:, contents:)?`
   provide paths and resources in that root, with optional names and bytes.
 - Strings: `"""..."""`, `r"..."` and `r"""..."""`, with block layout.
+  `Str.parse_int()` and `Str.parse_uint()` return `Result[Int]` values that
+  can be stored, matched, forwarded or propagated. `parse_uint()` accepts
+  unsigned decimal text within the `Int` range. `Str.byte_slice(offset,
+  length:)` takes UTF-8 byte offsets and checks both boundaries. Omitting
+  `length` takes the remainder of the string.
 - Paths: `p"..."`, interpolated `fp"..."`, `Path(text)`, bytewise equality
   and display, `.name()`, `.parent()`, `.normalize()`, `.exists()?`,
   `.read_text()?`, `.write()`, `.write(data, mode:)`, `.write_atomic()` and
