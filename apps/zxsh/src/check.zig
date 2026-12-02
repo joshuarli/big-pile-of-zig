@@ -5911,7 +5911,7 @@ const Checker = struct {
                 try self.unsupported(e.span, "named argument spreads");
                 return .poison;
             },
-            .method => |m| return self.methodType(e, m, false, null),
+            .method => |m| return self.methodType(e, m, false, result_expected),
             .@"try" => |inner| return self.tryType(e, inner, result_expected),
             .record => |fields| {
                 if (self.empty_map_expected) |expected| if (e.id == expected.id) return expected.ty;
@@ -7685,7 +7685,7 @@ const Checker = struct {
                     }
                     break :blk null;
                 } else null;
-                const result = try self.checkCall(e, index, m.args, m.named, contract_entry, null);
+                const result = try self.checkCall(e, index, m.args, m.named, contract_entry, if (!propagated) expected else null);
                 if (self.facts.table.isOpen(result)) {
                     try self.facts.generic_module_calls.put(self.arena, e.id, {});
                 } else {
@@ -8808,7 +8808,12 @@ const Checker = struct {
             const saved_callback_try = self.ctx.callback_try;
             self.ctx.callback_try = if (inner.kind == .call) inner.id else null;
             defer self.ctx.callback_try = saved_callback_try;
-            const ty = try self.checkExpr(inner);
+            const operand_expected = if (expected) |payload| result: {
+                const descriptor = self.facts.table.desc(payload);
+                if (descriptor != .typed_result or descriptor.typed_result.failure != .str) break :result null;
+                break :result try self.facts.table.result(self.arena, payload);
+            } else null;
+            const ty = try self.checkExprExpected(inner, operand_expected);
             if (self.optional_record_receiver == e.id) {
                 const view = self.facts.table.view();
                 if (view.isOptional(ty)) {
@@ -9198,9 +9203,18 @@ const Checker = struct {
         }
         try self.redundantParens(b.lhs, .{ .lhs = b.op });
         try self.redundantParens(b.rhs, .{ .rhs = b.op });
-        const right_first: ?Type = if (b.lhs.kind == .variant and b.op.isEquality()) try self.checkOperand(b.rhs) else null;
-        if (right_first) |ty| self.variant_expected = ty;
-        var lhs = try self.checkOperand(b.lhs);
+        const equality = b.op.isEquality();
+        const right_first: ?Type = if (equality and (b.lhs.kind == .variant or (freshTextErr(b.lhs) and !freshTextErr(b.rhs))))
+            try self.checkOperand(b.rhs)
+        else
+            null;
+        if (b.lhs.kind == .variant) if (right_first) |ty| {
+            self.variant_expected = ty;
+        };
+        const left_expected = if (right_first) |ty|
+            if (freshTextErr(b.lhs) and self.isTextFailureResult(ty)) ty else null
+        else null;
+        var lhs = try self.checkOperandExpected(b.lhs, left_expected);
         const declared_lhs = self.projectionDeclared(unparen(b.lhs));
         const proven_fallback = b.op == .fallback and self.facts.table.view().isOptional(declared_lhs) and lhs == self.facts.table.view().present(declared_lhs);
         const before_fallback = if (proven_fallback) try self.saveProofState() else null;
@@ -9227,7 +9241,8 @@ const Checker = struct {
                     break :rhs self.facts.types[b.rhs.id];
                 }
             }
-            break :rhs if (right_first) |ty| ty else try self.checkOperand(b.rhs);
+            const right_expected = if (equality and freshTextErr(b.rhs) and self.isTextFailureResult(lhs)) lhs else null;
+            break :rhs if (right_first) |ty| ty else try self.checkOperandExpected(b.rhs, right_expected);
         };
         if (before_fallback) |state| self.restoreProofState(state);
         if (fallback_effects) |state| {
@@ -10639,6 +10654,27 @@ const Checker = struct {
         }
     }
 
+    fn isTextFailureResult(self: *const Checker, value: Type) bool {
+        const descriptor = self.facts.table.desc(value);
+        return descriptor == .typed_result and descriptor.typed_result.failure == .str;
+    }
+
+    fn contextualizeForwardedError(self: *Checker, info: FuncInfo, args: []const *ast.Expr, named: []const ast.NamedArg, expected: Type) error{OutOfMemory}!void {
+        const result = self.facts.table.desc(info.ret);
+        const wanted = self.facts.table.desc(expected);
+        if (result != .result or wanted != .result or !self.isTextFailureResult(wanted.result)) return;
+        const payload = self.solver.resolve(result.result);
+        if (self.facts.table.desc(payload) != .variable) return;
+        for (info.params, 0..) |*parameter, position| {
+            if (self.solver.resolve(parameter.*) != payload) continue;
+            const argument = copiedResultArgument(info, args, named, position) orelse continue;
+            if (!freshTextErr(argument)) continue;
+            try self.unifyTypes(payload, wanted.result, argument.span);
+            parameter.* = wanted.result;
+            break;
+        }
+    }
+
     fn instantiateCallable(self: *Checker, e: *const ast.Expr, index: u32, info: FuncInfo, result: Type) error{OutOfMemory}!struct { params: []Type, ret: Type } {
         const scheme = info.scheme orelse return .{ .params = info.params, .ret = result };
         self.producer_contracts_required = true;
@@ -10867,6 +10903,9 @@ const Checker = struct {
             if (param.default != null) break true;
         } else false;
         var poisoned = false;
+        if (expected_result) |expected| {
+            if (info.scheme != null and contract == null) try self.contextualizeForwardedError(info, args, named, expected);
+        }
         try self.primeCopiedResultArguments(e, info, args, named);
         if (named.len != 0 or (has_defaults and call.args.len < info.params.len)) {
             const result = try self.checkNamedCall(e, info, signature, call.args, named);

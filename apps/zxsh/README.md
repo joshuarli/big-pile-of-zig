@@ -508,6 +508,9 @@ establishes the success type.
 A named error carried by an ordinary `Result` retains its variant and
 message. An inferred pure branch can take the success type from its
 other branch.
+A typed `Result` annotation can supply the success type of a fresh
+text `Err` passed through a direct or statically imported generic proc.
+A comparison can take that type from its other operand.
 A proc exported from a statically imported module can infer its
 parameters and result. Direct calls and immutable aliases specialize it
 at its argument types and retain its effects.
