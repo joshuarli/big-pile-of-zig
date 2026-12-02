@@ -3278,7 +3278,7 @@ const Checker = struct {
                 if (a.value.kind == .list or unparen(a.value).kind == .collect) {
                     if (self.lookup(a.name)) |target| self.list_expected = target.ty;
                 }
-                const value_ty = if (a.op == .set and a.value.kind == .record and self.lookup(a.name) != null and self.facts.table.view().isRecord(self.lookup(a.name).?.ty)) blk: {
+                var value_ty = if (a.op == .set and a.value.kind == .record and self.lookup(a.name) != null and self.facts.table.view().isRecord(self.lookup(a.name).?.ty)) blk: {
                     try self.checkArgAs(a.value, self.lookup(a.name).?.ty);
                     break :blk self.facts.types[a.value.id];
                 } else try self.checkExpr(a.value);
@@ -3292,8 +3292,15 @@ const Checker = struct {
                     return self.err("check.assign-let", message, stmt.span, message);
                 }
                 if (self.facts.table.isOpen(binding.ty) or self.facts.table.isOpen(value_ty)) {
-                    try self.unsupported(stmt.span, "a var store involving an inferred type");
-                    return;
+                    const list_append = a.op == .add and binding.ref == .local and self.isList(value_ty) and
+                        (self.facts.table.desc(binding.ty) == .variable or self.isList(binding.ty));
+                    if (!list_append) return self.unsupported(stmt.span, "a var store involving an inferred type");
+
+                    const before = self.diags.items.items.len;
+                    try self.unifyTypes(binding.ty, value_ty, a.value.span);
+                    if (self.diags.items.items.len != before) return;
+                    binding.ty = try self.solver.substitute(binding.ty, &.{}, &.{});
+                    value_ty = try self.solver.substitute(value_ty, &.{}, &.{});
                 }
                 if (self.ctx.kind == .pure and binding.ref == .global) {
                     return self.unsupported(stmt.span, "assignment to a module binding from a pure function");
