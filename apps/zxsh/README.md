@@ -80,14 +80,25 @@ and 8,192 items) and nothing is live at the end.
   Calls through the binding expose the listed functions and use the
   implementation's defaults. A second binding can narrow those visible exports.
   An `exact module` contract checks extra callable and value exports and ignores
-  exported types. Rebinding an exact contract requires an exact source contract. Dynamic loading and callable values remain unsupported.
+  exported types. Rebinding an exact contract requires an exact source contract.
+  `let api = module.load(path)?.require(Api)?` loads and verifies the file
+  and its imports as a separate program. A handle keeps that version alive.
+  Reloading after an imported file changes picks up the new version.
+  The contract can declare pure functions with up to eight positional
+  `Str`, `Int`, or `Bool` parameters and a result of one of those types.
+  Parameter names and default presence must match. An omitted argument uses
+  the export's default, evaluated with the loaded module's private bindings.
+  Immutable top-level bindings in that module can use scalar literals.
+  First-class callable values, named dynamic arguments and dynamic loads in
+  pure functions, defaults, recovery or deferred cleanup are unsupported.
 - Native tests: `test NAME [effects] { |ctx| ... }`, run only by
   `zxsht test`; `ctx.name`, `test.skip(message)`, `test.fail(message)`,
   `test.run_script(ctx, source, args:, env:, stdin:, name:)`,
   `test.run_xsh(ctx, source, script_args:, env:, stdin:, name:)` and
   `test.expect(ctx, source, status:, stderr:, stdout:, args:, env:, stdin:, name:)`.
-  They run the source with the `zxsh` beside `zxsht` in the test's temporary
-  root and give back its status, stdout and stderr. When a nested script exits
+  They write the source to the test's temporary root and run it with the
+  `zxsh` beside `zxsht`. Relative paths resolve from the runner's working
+  directory. The result contains the child's status, stdout and stderr. When a nested script exits
   with only `zxsh.unsupported` diagnostics and no stdout, the enclosing test
   fails with those diagnostics instead of treating the refusal as a script
   result. Nonempty `xsh_args` and Path-valued script arguments are refused. `test.temp_path(ctx, name:)`,

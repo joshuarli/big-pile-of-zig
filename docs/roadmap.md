@@ -22,7 +22,9 @@ The zxsh campaign is working Z2 against XSH `3b22d0a44`.
   `generic-proc-bare-returns.xsh` match. Seven unchanged
   `default-parameters.xsh` tests pass. BPOZ-147 checks
   static module contracts, including explicit public Result signatures.
-  Dynamic module loading remains open.
+  Dynamic loads check scalar pure exports and evaluate omitted defaults in
+  the loaded module. The extracted private-capture and static stage-contract
+  tests pass. Their full test files still have unsupported constructs.
   [XSH issue 30](https://github.com/laputa-systems/xsh/issues/30) records
   the pinned verifier failure for an empty list inferred from a sibling.
 

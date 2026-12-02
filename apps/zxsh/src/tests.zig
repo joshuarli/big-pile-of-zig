@@ -2937,7 +2937,7 @@ test "nested invocation recording is optional and preserves arguments and stderr
 
 }
 
-test "a nested script's name cannot place it outside the test's temporary root" {
+test "nested scripts keep the runner working directory and a sanitized temporary path" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -2947,12 +2947,15 @@ test "a nested script's name cannot place it outside the test's temporary root" 
     const root = try tmp.dir.realPathFileAlloc(testing.io, "root", arena);
     const outcomes = try runScriptTests(arena,
         \\test t_name { |ctx|
-        \\  let r = test.expect(ctx, "ls -A", status: 0, name: "../a/b:c")?
-        \\  assert r.stdout == ".._a_b_c-1\n"
+        \\  test.expect(ctx, r"""pwd -P > "$0.cwd" """, status: 0, name: "../a/b:c")?
         \\}
         \\
     , root, .fromSeconds(60));
     try testing.expect(outcomes[0] == .passed);
+    try tmp.dir.access(testing.io, "root/.._a_b_c-1", .{});
+    const child_cwd = try tmp.dir.readFileAlloc(testing.io, "root/.._a_b_c-1.cwd", arena, .limited(64 * 1024));
+    const runner_cwd = try std.Io.Dir.cwd().realPathFileAlloc(testing.io, ".", arena);
+    try testing.expectEqualStrings(runner_cwd, std.mem.trimEnd(u8, child_cwd, "\n"));
     try testing.expectError(error.FileNotFound, tmp.dir.access(testing.io, "a", .{}));
 }
 
