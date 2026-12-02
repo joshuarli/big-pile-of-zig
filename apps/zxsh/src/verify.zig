@@ -412,7 +412,7 @@ const Slots = struct {
         if (ta == .null and tb == .null) return false;
         if (self.table().desc(ta) == .function_ref or self.table().desc(tb) == .function_ref) return false;
         const view = self.table();
-        return view.assignable(ta, tb) or view.assignable(tb, ta) or view.recordNumericEquality(ta, tb);
+        return view.assignable(ta, tb) or view.assignable(tb, ta) or view.recordNumericEquality(ta, tb) or view.resultPathEquality(ta, tb);
     }
 };
 
@@ -638,8 +638,10 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             } else if (inst.c >= p.strings.len) return "bad require_uint_record";
         },
         .const_str => {
-            if (!(s.is(inst.a, .str) or s.is(inst.a, .bytes) or s.is(inst.a, .path) or s.is(inst.a, .regex)) or inst.b >= p.strings.len) return "bad const_str";
+            if (!(s.is(inst.a, .str) or s.is(inst.a, .bytes) or s.is(inst.a, .path) or s.is(inst.a, .rel_path) or s.is(inst.a, .regex)) or inst.b >= p.strings.len) return "bad const_str";
             if (s.is(inst.a, .str) and !std.unicode.utf8ValidateSlice(p.strings[inst.b])) return "bad UTF-8 string";
+            if (s.is(inst.a, .rel_path) and (std.mem.indexOfScalar(u8, p.strings[inst.b], 0) != null or
+                @import("types.zig").relativePathProblem(p.strings[inst.b]) != null)) return "invalid RelPath literal";
             if (s.is(inst.a, .regex) and @import("regex_literal.zig").validate(p.strings[inst.b]) != .valid) return "bad regex pattern";
         },
         .regex_matches => if (!s.is(inst.a, .bool) or !s.is(inst.b, .regex) or !s.is(inst.c, .str)) return "bad regex match",
@@ -685,7 +687,10 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             const args = operands(p, inst.b) orelse return "path interpolation operands out of bounds";
             for (args) |arg| if (!s.is(arg, .str) and !s.is(arg, .path)) return "bad path interpolation operand";
         },
-        .path_parent, .path_normalize => if (!s.is(inst.a, .path) or !s.is(inst.b, .path)) return "bad path operation",
+        .path_parent, .path_normalize => {
+            const source = s.typeOf(inst.b) orelse return "bad path operation";
+            if ((source != .path and source != .rel_path) or !s.is(inst.a, source)) return "bad path operation";
+        },
         .path_name => if (!s.is(inst.a, .str) or !s.is(inst.b, .path)) return "bad path name",
         .path_read_text => if (pure or !s.is(inst.a, .str) or !s.is(inst.b, .path)) return "bad path read",
         .path_exists => if (pure or !s.is(inst.a, .bool) or !s.is(inst.b, .path)) return "bad path existence check",

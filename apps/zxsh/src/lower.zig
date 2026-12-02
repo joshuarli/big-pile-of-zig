@@ -1597,8 +1597,8 @@ const Lowerer = struct {
         return slot;
     }
 
-    fn constPath(self: *Lowerer, bytes: []const u8) Error!u32 {
-        const slot = try self.temp(.path);
+    fn constPath(self: *Lowerer, bytes: []const u8, ty: ir.Type) Error!u32 {
+        const slot = try self.temp(ty);
         try self.emit(.{ .op = .const_str, .a = slot, .b = try self.string(bytes) });
         return slot;
     }
@@ -1694,7 +1694,7 @@ const Lowerer = struct {
                 break :blk slot;
             },
             .str => |v| self.constStr(v),
-            .path => |v| self.constPath(v),
+            .path => |v| self.constPath(v, .path),
             .regex => |v| self.constRegex(v),
             .uint_list => |v| blk: {
                 var items: std.ArrayList(u32) = .empty;
@@ -2456,9 +2456,15 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .const_unsigned, .a = slot, .b = @intCast(self.ints.items.len - 1) });
                 return slot;
             },
-            .string => |bytes| return if (self.typeOf(e) == .path) self.constPath(bytes) else self.constStr(bytes),
+            .string => |bytes| {
+                const ty = self.typeOf(e);
+                return switch (ty) {
+                    .path, .rel_path => self.constPath(bytes, ty),
+                    else => self.constStr(bytes),
+                };
+            },
             .regex => |bytes| return self.constRegex(bytes),
-            .path => |bytes| return self.constPath(bytes),
+            .path => |bytes| return self.constPath(bytes, self.typeOf(e)),
             .bytes => |bytes| {
                 const slot = try self.temp(.bytes);
                 try self.emit(.{ .op = .const_str, .a = slot, .b = try self.string(bytes) });
@@ -3008,7 +3014,7 @@ const Lowerer = struct {
                     return dst;
                 }
                 if (method_builtin == .path_parent or method_builtin == .path_normalize) {
-                    const dst = try self.temp(.path);
+                    const dst = try self.temp(self.typeOf(e));
                     try self.emit(.{ .op = if (method_builtin == .path_parent) .path_parent else .path_normalize, .a = dst, .b = receiver });
                     return dst;
                 }

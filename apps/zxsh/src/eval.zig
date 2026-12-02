@@ -2380,7 +2380,12 @@ const Machine = struct {
                 .const_str => {
                     const text: Str = .{ .bytes = self.p.strings[inst.b], .obj = null };
                     const slot_type = self.p.slot_types[f.slots.start + inst.a];
-                    self.store(&s[inst.a], if (slot_type == .path) .{ .path = text } else if (slot_type == .bytes) .{ .bytes = text } else if (slot_type == .regex) .{ .regex = text } else .{ .str = text });
+                    self.store(&s[inst.a], switch (slot_type) {
+                        .path, .rel_path => .{ .path = text },
+                        .bytes => .{ .bytes = text },
+                        .regex => .{ .regex = text },
+                        else => .{ .str = text },
+                    });
                 },
                 .regex_matches => s[inst.a] = .{ .boolean = try @import("regex_literal.zig").matches(self.heap, s[inst.b].regex.bytes, s[inst.c].str.bytes) },
                 .const_unit => self.store(&s[inst.a], .unit),
@@ -3552,7 +3557,7 @@ const Machine = struct {
             };
             if (path) |bytes| {
                 if (value == .str and std.mem.indexOfScalar(u8, bytes, 0) != null) return self.fail(.{ .nul_path = .{ .span = span } });
-                if (item == .rel_path and !pathIsRelative(bytes)) {
+                if (item == .rel_path and @import("types.zig").relativePathProblem(bytes) != null) {
                     if (implicit_decl != ir.none) return self.fail(.{ .main_dispatch = .{ .span = implicit_decl } });
                     return self.fail(.{ .main_cast = .{ .span = span, .found = "Path", .expected = ty } });
                 }
@@ -3590,7 +3595,7 @@ const Machine = struct {
             .bytes => v == .bytes,
             .regex => v == .regex,
             .path => v == .path,
-            .rel_path => v == .path and pathIsRelative(v.path.bytes),
+            .rel_path => v == .path and @import("types.zig").relativePathProblem(v.path.bytes) == null,
             .null => v == .none,
             .unit => v == .unit,
             .any => true,
@@ -4436,22 +4441,6 @@ fn writeDebugString(w: *std.Io.Writer, text: []const u8) std.Io.Writer.Error!voi
         else => try w.writeByte(c),
     };
     try w.writeByte('"');
-}
-
-fn pathIsRelative(path: []const u8) bool {
-    if (path.len == 0 or path[0] == '/') return false;
-    var depth: usize = 0;
-    var components = std.mem.splitScalar(u8, path, '/');
-    while (components.next()) |component| {
-        if (component.len == 0 or std.mem.eql(u8, component, ".")) continue;
-        if (std.mem.eql(u8, component, "..")) {
-            if (depth == 0) return false;
-            depth -= 1;
-        } else {
-            depth += 1;
-        }
-    }
-    return true;
 }
 
 fn pathName(path: []const u8) []const u8 {

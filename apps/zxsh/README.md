@@ -422,8 +422,10 @@ when the body fixes the payload type. Guarded `?.` record fields and
 `?[...]` list indexes evaluate the receiver once. An absent optional
 receiver skips the field or index, including evaluation of the index
 expression. A failed `Result` propagates at its receiver.
-An inferred `Path` receiver supports `.parent()` and `.normalize()`.
-Both methods preserve the receiver type through specialization.
+Inferred `Path` and `RelPath` receivers support `.parent()` and `.normalize()`.
+Both methods preserve the receiver type through specialization. A literal in
+a `RelPath` context must be nonempty, relative, and stay within its starting
+directory when resolving `..` components.
 Inferred `.byte_at()` checks for a `Str` or `Bytes` receiver and an
 `Int` index. An index outside the receiver produces `null`.
 Inferred `.trim()` and `.count_lines()` accept `Str` and `Bytes`

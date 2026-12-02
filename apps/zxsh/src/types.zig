@@ -41,6 +41,25 @@ pub const Type = enum(u32) {
     }
 };
 
+pub const RelativePathProblem = enum { empty, absolute, escapes_start };
+
+pub fn relativePathProblem(path: []const u8) ?RelativePathProblem {
+    if (path.len == 0) return .empty;
+    if (path[0] == '/') return .absolute;
+    var depth: usize = 0;
+    var components = std.mem.splitScalar(u8, path, '/');
+    while (components.next()) |component| {
+        if (component.len == 0 or std.mem.eql(u8, component, ".")) continue;
+        if (std.mem.eql(u8, component, "..")) {
+            if (depth == 0) return .escapes_start;
+            depth -= 1;
+        } else {
+            depth += 1;
+        }
+    }
+    return null;
+}
+
 pub const argv_word_types = [_]Type{ .str, .path };
 
 pub const Field = struct {
@@ -649,6 +668,13 @@ fn ViewFor(comptime Descriptor: type) type {
 
     pub fn recordNumericEquality(self: Self, left: Type, right: Type) bool {
         return self.recordUintConvertible(left, right) or self.recordUintConvertible(right, left);
+    }
+
+    pub fn resultPathEquality(self: Self, left: Type, right: Type) bool {
+        const lhs = self.desc(left);
+        const rhs = self.desc(right);
+        if (lhs != .result or rhs != .result) return false;
+        return (lhs.result == .rel_path and rhs.result == .path) or (lhs.result == .path and rhs.result == .rel_path);
     }
 
     fn recordUintConvertibleAt(self: Self, from: Type, to: Type, depth: usize) bool {

@@ -731,7 +731,7 @@ tests/xsh/generic-constructors.xsh	7	test: ERR check.type-mismatch	test: ERR che
 tests/xsh/generic-env-values.xsh	2	test: `env`	test: `env` scopes
 tests/xsh/generic-nullary-variants.xsh	1	an enum with a backing type
 tests/xsh/generic-optional-returns.xsh	0
-tests/xsh/generic-path-transforms.xsh	1	this type
+tests/xsh/generic-path-transforms.xsh	0
 tests/xsh/generic-pattern-conditions.xsh	2	`error` declarations	a target-typed variant with a payload
 tests/xsh/generic-pipeline-adapters.xsh	0
 tests/xsh/generic-pipeline-aggregates.xsh	0
@@ -810,7 +810,7 @@ tests/xsh/list-inference-proof.xsh	2	test: `map.empty`	test: an empty list witho
 tests/xsh/list-pattern.xsh	3	`match`	this `if let` pattern	this `is` pattern
 tests/xsh/list-splice-proof.xsh	1	test: an empty list without a declared type
 tests/xsh/llvm-lines-repeat-offenders.xsh	2	ERR check.unresolved-name	`json.decode`
-tests/xsh/local-inference.xsh	17	test: ERR check.redundant-parens	test: ERR check.result-fallback	test: ERR check.type-mismatch	test: `?` on this expression	test: `Err`	test: `error.failure`	test: `export enum`	test: `map.empty`	test: `set.empty`	test: a binding whose only value is `null`	test: an empty list without a declared type	test: assignment whose target type could not be checked	test: this `if let` subject	test: this compound assignment	test: this method	test: this stream loop	test: this type
+tests/xsh/local-inference.xsh	16	test: ERR check.redundant-parens	test: ERR check.result-fallback	test: ERR check.type-mismatch	test: `?` on this expression	test: `Err`	test: `error.failure`	test: `export enum`	test: `map.empty`	test: `set.empty`	test: a binding whose only value is `null`	test: an empty list without a declared type	test: assignment whose target type could not be checked	test: this `if let` subject	test: this compound assignment	test: this method	test: this stream loop
 tests/xsh/lowered-scanners.xsh	0
 tests/xsh/lowering-coverage.xsh	12	test: `?` after a command	test: `env`	test: `linux.run_in_namespaces` with named arguments	test: `on`	test: `process.command_argv`	test: `run`	test: `tempdir`	test: a guard failure binding	test: interpolation width specs	test: propagating this typed error	test: this `if let` pattern	test: this method
 tests/xsh/main-callable-path.xsh	0
@@ -831,7 +831,7 @@ tests/xsh/opaque-any.xsh	3	a generic schema argument	the `|>` operator	this `if 
 tests/xsh/operand-order-collections.xsh	5	test: `cd`	test: `match`	test: `range`	test: an enum variant with a payload	test: slicing
 tests/xsh/operand-order-control-oracles.xsh	15	test: ERR check.unresolved-name	test: `ctx`	test: `env` scopes	test: `loop`	test: `match`	test: `retry`	test: a block with parameters	test: a guard failure binding	test: an enum variant with a payload	test: callable types	test: comprehensions	test: interpolation width specs	test: this `if let` pattern	test: this comprehension	test: this dynamic module signature
 tests/xsh/operand-order-host.xsh	1	this method
-tests/xsh/operand-order-resume-oracles.xsh	4	test: `fs.tempdir`	test: the `|>` operator	test: this method	test: this type
+tests/xsh/operand-order-resume-oracles.xsh	3	test: `fs.tempdir`	test: the `|>` operator	test: this method
 tests/xsh/operand-order-scalars.xsh	0
 tests/xsh/operand-order-simple-statements.xsh	2	test: `cd`	test: `env`
 tests/xsh/optional-access-diagnostics.xsh	1	test: `cd`

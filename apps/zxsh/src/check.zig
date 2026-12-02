@@ -381,7 +381,7 @@ const ReceiverMethod = enum {
 
     fn accepts(method: ReceiverMethod, receiver: Type, table: types.View) bool {
         return switch (method) {
-            .parent, .normalize => receiver == .path,
+            .parent, .normalize => receiver == .path or receiver == .rel_path,
             .trim, .count_lines => receiver == .str or receiver == .bytes,
             .find => receiver == .str,
             .len => receiver == .bytes or switch (table.desc(receiver)) {
@@ -3024,12 +3024,7 @@ const Checker = struct {
 
     fn resolveParameterType(self: *Checker, t: *const ast.TypeExpr, decl: *const ast.Func, rest: bool) error{OutOfMemory}!Type {
         if (rest or (decl.kind != .pure and decl.kind != .proc) or t.module != null or t.args.len != 0) return self.resolveType(t);
-        const index = self.module_types[self.module].get(t.name) orelse {
-            if (t.optional and self.module == 0 and decl.kind == .proc and !decl.cli and std.mem.eql(u8, decl.name, "main") and std.mem.eql(u8, t.name, "RelPath")) {
-                return self.facts.table.optional(self.arena, .rel_path);
-            }
-            return self.resolveType(t);
-        };
+        const index = self.module_types[self.module].get(t.name) orelse return self.resolveType(t);
         if (t.optional) return self.resolveType(t);
         const syntax = self.type_decls.items[index].stmt.kind.type_decl;
         const contract = syntax.value.module_contract orelse return self.resolveType(t);
@@ -3275,7 +3270,7 @@ const Checker = struct {
         }
         if (std.mem.eql(u8, t.name, "TestContext") and t.args.len == 0) return self.testContext();
         if (std.mem.eql(u8, t.name, "Union") and t.args.len != 0) return self.resolveUnion(t);
-        const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "UInt", .uint }, .{ "Duration", .duration }, .{ "Regex", .regex }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit }, .{ "Null", .null }, .{ "Any", .any }, .{ "Record", .erased_record }, .{ "Bytes", .bytes }, .{ "Path", .path }, .{ "SqliteDb", .sqlite_db }, .{ "Float", .float } };
+        const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "UInt", .uint }, .{ "Duration", .duration }, .{ "Regex", .regex }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit }, .{ "Null", .null }, .{ "Any", .any }, .{ "Record", .erased_record }, .{ "Bytes", .bytes }, .{ "Path", .path }, .{ "RelPath", .rel_path }, .{ "SqliteDb", .sqlite_db }, .{ "Float", .float } };
         if (t.args.len == 0) {
             for (simple) |entry| if (std.mem.eql(u8, t.name, entry[0])) return entry[1];
         }
@@ -3899,7 +3894,7 @@ const Checker = struct {
                     continue;
                 }
                 const candidate = if (self.facts.table.desc(ret) == .result and ty != ret) self.facts.table.desc(ret).result else ret;
-                const actual = self.pathLiteralAs(stmt.kind.expr, ty, candidate);
+                const actual = try self.pathLiteralAs(stmt.kind.expr, ty, candidate);
                 const expected = if (candidate != ret and !self.facts.table.isOpen(actual) and !self.facts.table.assignable(actual, candidate)) ret else candidate;
                 if (self.facts.table.isOpen(actual)) {
                     if (self.facts.table.view().isOptional(expected)) {
@@ -4154,7 +4149,7 @@ const Checker = struct {
                     if (ty == .unit and declared_desc == .result and declared_desc.result == .unit) {
                         ty = (try self.liftImplicitUnitResult(l.value)) orelse ty;
                     }
-                    ty = self.pathLiteralAs(l.value, ty, declared);
+                    ty = try self.pathLiteralAs(l.value, ty, declared);
                     if (annotation.module == null and annotation.args.len != 0 and self.facts.table.view().isRecord(declared) and self.facts.table.view().isRecord(ty) and !self.facts.table.assignable(ty, declared)) {
                         if (self.module_types[self.module].get(annotation.name)) |index| {
                             if (self.type_decls.items[index].stmt.kind.type_decl.value.record) |fields| for (fields) |field| {
@@ -4291,7 +4286,7 @@ const Checker = struct {
                 if (a.op != .set and !(binding.ty == .int or (binding.ty == .float and a.op != .rem) or (a.op == .add and (binding.ty == .str or self.isList(binding.ty))))) {
                     return self.unsupported(stmt.span, "this compound assignment");
                 }
-                const found = self.pathLiteralAs(a.value, value_ty, binding.ty);
+                const found = try self.pathLiteralAs(a.value, value_ty, binding.ty);
                 if (!self.facts.table.view().recordUintConvertible(found, binding.ty)) try self.mismatch(a.value.span, binding.ty, found);
                 self.invalidate(binding.ref);
                 try self.capture(binding.ref);
@@ -4443,7 +4438,7 @@ const Checker = struct {
                     if (self.ctx.inferred_ret and ty != .unit and ty != .poison) return self.unsupported(stmt.span, "an inferred return type");
                     if (self.facts.table.desc(self.ctx.ret) == .result and self.facts.funcs[self.ctx.func.?].decl.ret == null and ty != .unit and ty != self.ctx.ret and ty != .poison) return self.unsupported(v.span, "an inferred non-Unit Result return type");
                     const candidate = if (self.facts.table.desc(self.ctx.ret) == .result and ty != self.ctx.ret) self.facts.table.desc(self.ctx.ret).result else self.ctx.ret;
-                    const actual = self.pathLiteralAs(v, ty, candidate);
+                    const actual = try self.pathLiteralAs(v, ty, candidate);
                     const expected = if (candidate != self.ctx.ret and !self.facts.table.isOpen(actual) and !self.facts.table.assignable(actual, candidate)) self.ctx.ret else candidate;
                     if (self.facts.table.isOpen(actual)) {
                         if (self.facts.table.view().isOptional(expected)) {
@@ -7062,7 +7057,7 @@ const Checker = struct {
                     try self.checkArgAs(field.value, selected);
                     continue;
                 }
-                const actual = self.pathLiteralAs(value, try self.checkExpr(field.value), selected);
+                const actual = try self.pathLiteralAs(value, try self.checkExpr(field.value), selected);
                 if (updateNeedsValidation(self.facts.table.view(), actual, selected)) {
                     const message = "record update replacements require a checked field type";
                     try self.err("check.record-update-value", message, field.span, message);
@@ -7267,7 +7262,7 @@ const Checker = struct {
                     try self.checkArgAs(item, want);
                     break :blk self.facts.types[item.id];
                 } else try self.listItemType(item, want, surrounding);
-                const found = self.pathLiteralAs(item, actual, want);
+                const found = try self.pathLiteralAs(item, actual, want);
                 if (self.facts.table.isOpen(want) or self.facts.table.isOpen(found)) {
                     try self.unifyTypes(want, found, item.span);
                 } else if (want != .uint or found != .int) try self.mismatch(item.span, want, found);
@@ -9022,8 +9017,8 @@ const Checker = struct {
             return .poison;
         }
         if (b.op.isEquality()) {
-            lhs = self.pathLiteralAs(b.lhs, lhs, rhs);
-            rhs = self.pathLiteralAs(b.rhs, rhs, lhs);
+            lhs = try self.pathLiteralAs(b.lhs, lhs, if (rhs == .rel_path) .path else rhs);
+            rhs = try self.pathLiteralAs(b.rhs, rhs, if (lhs == .rel_path) .path else lhs);
         }
         const view = self.facts.table.view();
         const typed_fallback = b.op == .fallback and
@@ -9121,6 +9116,7 @@ const Checker = struct {
                 return .bool;
             },
             .eq, .ne => {
+                if (view.resultPathEquality(lhs, rhs)) return .bool;
                 if (view.isRecord(lhs) and view.isRecord(rhs) and lhs != rhs) {
                     if (view.recordNumericEquality(lhs, rhs)) return .bool;
                     try self.unsupported(e.span, "comparing records of different shapes");
@@ -9784,7 +9780,7 @@ const Checker = struct {
     fn checkArgType(self: *Checker, arg: *const ast.Expr, want: Type, site: ArgumentSite) error{OutOfMemory}!Type {
         if (self.splice_checked.get(arg.id)) |actual| {
             if (try self.recordNullableArgument(arg, want, actual, site)) return actual;
-            const found = self.pathLiteralAs(arg, actual, want);
+            const found = try self.pathLiteralAs(arg, actual, want);
             try self.mismatch(arg.span, want, found);
             return found;
         }
@@ -9882,7 +9878,7 @@ const Checker = struct {
             try self.unifyTypes(want, actual, arg.span);
             return actual;
         }
-        const found = self.pathLiteralAs(arg, actual, want);
+        const found = try self.pathLiteralAs(arg, actual, want);
         if (site != .result_constructor and !self.facts.table.view().recordUintConvertible(found, want)) try self.mismatch(arg.span, want, found);
         return found;
     }
@@ -9909,8 +9905,31 @@ const Checker = struct {
         if (actual != .int) try self.mismatch(arg.span, want, actual);
     }
 
-    fn pathLiteralAs(self: *Checker, expr: *const ast.Expr, actual: Type, expected: Type) Type {
-        if (actual != .str or self.facts.table.view().present(expected) != .path or expr.kind != .string) return actual;
+    fn pathLiteralAs(self: *Checker, expr: *const ast.Expr, actual: Type, expected: Type) error{OutOfMemory}!Type {
+        const target = self.facts.table.view().present(expected);
+        if (target == .rel_path) {
+            const literal = unparen(expr);
+            const bytes = switch (literal.kind) {
+                .path => |path| if (actual == .path) path else return actual,
+                .string => |string| if (actual == .str) string else return actual,
+                else => return actual,
+            };
+            if (std.mem.indexOfScalar(u8, bytes, 0) != null) return actual;
+            if (types.relativePathProblem(bytes)) |problem| {
+                const detail = switch (problem) {
+                    .empty => "is empty",
+                    .absolute => "is absolute",
+                    .escapes_start => "climbs above where it starts",
+                };
+                const message = try self.diags.fmt("this path {s}, so it is not a RelPath", .{detail});
+                try self.err("check.validated-literal", message, literal.span, "a RelPath is not empty, does not start with `/`, and has no `..` that leaves where it starts");
+                return .poison;
+            }
+            self.facts.types[literal.id] = .rel_path;
+            self.facts.types[expr.id] = .rel_path;
+            return .rel_path;
+        }
+        if (actual != .str or target != .path or expr.kind != .string) return actual;
         if (std.mem.indexOfScalar(u8, expr.kind.string, 0) != null) return actual;
         self.facts.types[expr.id] = .path;
         return .path;
@@ -11597,7 +11616,7 @@ fn equalitySelection(table: types.Table, left: Type, right: Type) bool {
     if (table.isOpen(left) or table.isOpen(right) or left == .poison or right == .poison or containsAny(table, left, 0) or containsAny(table, right, 0)) return false;
     if (!view.supportsTypedErrorEquality(left) or !view.supportsTypedErrorEquality(right)) return false;
     if (left == .regex or right == .regex) return false;
-    return table.assignable(left, right) or table.assignable(right, left) or view.recordNumericEquality(left, right);
+    return table.assignable(left, right) or table.assignable(right, left) or view.recordNumericEquality(left, right) or view.resultPathEquality(left, right);
 }
 
 fn orderingOperand(ty: Type) bool {

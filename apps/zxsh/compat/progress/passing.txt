@@ -195,6 +195,7 @@ tests/xsh/full-inference-uint-arithmetic.xsh::test_inferred_uint_arithmetic_pres
 tests/xsh/full-inference-uint-arithmetic.xsh::test_inferred_uint_arithmetic_preserves_intrinsic_results
 tests/xsh/generic-comprehension-list-builds.xsh::generic_comprehension_list_builds_reject_unproven_nonempty
 tests/xsh/generic-optional-returns.xsh::generic_optional_returns_preserve_payloads_and_absence
+tests/xsh/generic-path-transforms.xsh::generic_path_transforms_preserve_canonical_results
 tests/xsh/generic-pipeline-adapters.xsh::test_generic_pipeline_adapters_keep_buffer_types_and_items
 tests/xsh/generic-pipeline-adapters.xsh::test_generic_pipeline_adapters_reject_invalid_sources_and_configuration
 tests/xsh/generic-pipeline-aggregates.xsh::generic_aggregate_domains

@@ -911,7 +911,6 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
         "match 1 {\n}\n",
         "let g = g\"*.txt\"\n",
         "type Plugin = module {\n  proc run()\n}\n",
-        "proc f(rel: RelPath) {\n}\n",
         "run.text ls\n",
         "print @args\n",
         "let x = fp\"\"\"abc\"\"\"\n",
