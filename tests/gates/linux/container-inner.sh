@@ -1,9 +1,6 @@
 #!/bin/sh
-# Runs inside the digest-pinned Alpine container from verify-linux-container.sh.
 set -eu
 
-timeout 300 apk add --no-cache git ripgrep openssh-client pkgconf xz tar minisign tzdata util-linux openssh-server >/dev/null
-timeout 300 apk add --no-cache jaq --repository=https://dl-cdn.alpinelinux.org/alpine/edge/testing >/dev/null
 ln -s "$TLS_INTEROP_PYTHON" /usr/bin/python3
 
 probe_dir=$(mktemp -d "${TMPDIR:-/tmp}/bpoz-outer-probe.XXXXXX")

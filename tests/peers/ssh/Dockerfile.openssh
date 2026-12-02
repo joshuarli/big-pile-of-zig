@@ -17,6 +17,25 @@ RUN cd /src && tar xf openssh.tar.gz && cd openssh-10.2p1 && \
     install -m 644 /src/libressl-4.2.3/COPYING /out/usr/share/licenses/libressl/COPYING && \
     install -m 644 /usr/include/zlib.h /out/usr/share/licenses/zlib/zlib.h
 
+FROM scratch AS client-amd64
+ADD --checksum=sha256:ad09afefb9962a70d133fb16c38eb386fc217b3c981160769ac57f8d82de0b10 https://github.com/laputa-systems/ssh-build/releases/download/release-9aef85023dfbd71a1d8e496f79fa66dbbf893e6a/ssh-10.6p1-x86_64-unknown-linux-musl.tar.xz /ssh.tar.xz
+
+FROM scratch AS client-arm64
+ADD --checksum=sha256:c5b2c0276081b6090369d8d439ae4b014520fa9354970aeb1963a9393bc878e5 https://github.com/laputa-systems/ssh-build/releases/download/release-9aef85023dfbd71a1d8e496f79fa66dbbf893e6a/ssh-10.6p1-aarch64-unknown-linux-musl.tar.xz /ssh.tar.xz
+
+FROM client-${TARGETARCH} AS client
+FROM oci.17166969.xyz/owned-tools@sha256:be78618c72ffc8bba93ab4cab1ed965372d6a58050f749af1258f486513c2021 AS tools
+FROM oci.17166969.xyz/fleet/alpine@sha256:18e8d8bac0133eb0e38c6c29bf0ec278fab454b3af55de7326ef5b7afbddb793 AS qualification
+COPY --from=tools /opt/laputa/git /opt/laputa/git
+ENV PATH=/opt/laputa/git/bin:$PATH
+RUN apk add --no-cache pkgconf xz tar minisign tzdata util-linux
+RUN --mount=from=tools,source=/opt/laputa,target=/opt/laputa,ro \
+    install -m755 /opt/laputa/bin/rg /usr/bin/rg && install -m755 /opt/laputa/bin/jaq /usr/bin/jaq
+COPY --from=build /out/ /
+COPY licenses/musl-COPYRIGHT /usr/share/licenses/musl/COPYRIGHT
+RUN --mount=from=client,source=/ssh.tar.xz,target=/ssh.tar.xz \
+    tar -xJf /ssh.tar.xz -C /usr/bin && mkdir -p /var/empty /etc/ssh
+
 FROM alpine@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2 AS runtime
 COPY --from=build /out/ /
 COPY licenses/musl-COPYRIGHT /usr/share/licenses/musl/COPYRIGHT
