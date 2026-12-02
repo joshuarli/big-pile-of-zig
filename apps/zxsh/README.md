@@ -409,16 +409,20 @@ module contract. Indexing and `.get(key)?` also select exports with a
 string literal or a `const` string. The `?` form checks the enclosing
 return and effect rules. Inferred callees specialize independently at
 each call through the alias.
-A top-level positional call can pass a named function to an inferred
-callback parameter called with zero or one positional argument. A
-generic pure callback without deferred operations specializes separately
-for each outer call. Repeated uses of the same callback parameter within
-one call share a signature. A proc that calls an inferred callback
-declares its effect bound, and a proc passed as the callback declares
-its effects. Specialization checks argument types and effect bounds at
-the outer call. In a pure function, a call to an inferred callback in
-statement position requires Unit. In a Result-returning proc, it requires
-`Result[Unit]` and propagates failures through the proc's `error` effect.
+A positional call at top level or in a proc can pass a named function to
+an inferred callback parameter called with zero or one positional
+argument. A generic pure callback without deferred operations
+specializes separately for each outer call. Repeated uses of the same
+callback parameter within one call share a signature. A proc application
+inherits its selected callback's declared or inferred effects. Effect
+clauses constrain the callback application and its caller. In a pure
+function, a call to an inferred callback in statement position requires
+Unit. In a Result-returning proc, it requires `Result[Unit]` and
+propagates failures through the proc's `error` effect.
+An unannotated proc with a checked Unit completion supplies
+`Result[Unit]` when invoked through an inferred callback parameter
+if its body needs no `error` effect.
+The `?` operator also propagates an inferred callback's ordinary Result.
 A for loop over an inferred list projects its element type for the loop
 body. The inferred `.len()` method accepts lists and maps.
 Guard-dependent local storage and inferred local `UInt?` bindings remain

@@ -82,6 +82,8 @@ tests/xsh/full-inference-deferred-effects.xsh::test_full_inference_defer_contrib
 tests/xsh/full-inference-deferred-effects.xsh::test_full_inference_defer_effect_cannot_escape_a_bound_without_time
 tests/xsh/full-inference-deferred-fallback.xsh::test_dynamic_fallback_parameter_is_rejected
 tests/xsh/full-inference-deferred-fallback.xsh::test_method_result_rejects_incompatible_fallback_parameter
+tests/xsh/full-inference-effect-union.xsh::test_imported_effect_union_preserves_promised_bounds_and_independent_types
+tests/xsh/full-inference-effect-union.xsh::test_imported_effect_union_reports_a_missing_capability
 tests/xsh/full-inference-equality.xsh::test_equality_does_not_widen_container_storage
 tests/xsh/full-inference-equality.xsh::test_equality_preserves_nullable_field_inputs
 tests/xsh/full-inference-equality.xsh::test_equality_rejects_incompatible_field
@@ -114,6 +116,7 @@ tests/xsh/full-inference-procedures.xsh::test_full_inference_generic_statement_o
 tests/xsh/full-inference-procedures.xsh::test_full_inference_proc_branches_keep_one_int_or_str_result
 tests/xsh/full-inference-procedures.xsh::test_full_inference_proc_immutable_prefix_preserves_the_tail_type
 tests/xsh/full-inference-procedures.xsh::test_full_inference_pure_statement_callback_requires_a_unit_result
+tests/xsh/full-inference-procedures.xsh::test_full_inference_statement_callback_keeps_discard_and_effect_rules
 tests/xsh/full-inference-procedures.xsh::test_inferred_proc_forwards_its_callee_index_validation_beside_its_own
 tests/xsh/full-inference-producers.xsh::test_full_inference_mutual_recursive_returns_are_inferred_per_component
 tests/xsh/full-inference-producers.xsh::test_full_inference_ordering_resolves_an_operand_after_the_other_constrains_it

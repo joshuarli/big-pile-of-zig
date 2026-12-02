@@ -3688,6 +3688,24 @@ test "a list pipeline invalidates a captured mutable proof" {
     }
 }
 
+test "an implicit callback result cannot hide a fallible proc" {
+    const source =
+        \\proc check() [error] { assert false }
+        \\proc relay(callback) { callback(); 1 }
+        \\let recovered = relay(check) ?? 0
+    ;
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
+            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+            try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, "an implicit callback result with fallible completion") != null);
+        },
+    }
+}
+
 test "empty list pipelines check callbacks with an inferred item type" {
     const sources = [_][]const u8{
         "[] |> each { |_| print \"unused\" }\n",
