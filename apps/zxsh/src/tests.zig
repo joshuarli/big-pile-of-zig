@@ -945,10 +945,10 @@ test "map element assignment is refused as an indexed receiver" {
     }
 }
 
-test "assignment through an inferred field receiver is refused" {
+test "compound assignment through an inferred field receiver is refused" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    const result = try zxsh.prepare(arena_state.allocator(), "t.xsh", "pure f(r) { var x = r; x.value = 2 }\n", .run);
+    const result = try zxsh.prepare(arena_state.allocator(), "t.xsh", "pure f(r) { var x = r; x.value += 2 }\n", .run);
     switch (result) {
         .program => return error.TestUnexpectedResult,
         .rejected => |rejected| {
