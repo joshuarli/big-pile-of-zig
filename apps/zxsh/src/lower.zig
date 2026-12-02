@@ -2422,6 +2422,13 @@ const Lowerer = struct {
                 self.body.items[branch].b = self.here();
                 return zero;
             },
+            .table_print => |table| {
+                const rows = try self.temp(self.typeOf(table.source));
+                try self.copyInto(rows, try self.expr(table.source));
+                const columns = if (table.columns) |option| try self.expr(option) else ir.none;
+                try self.emit(.{ .op = .table_print, .a = rows, .b = columns });
+                return ir.none;
+            },
             .collect_stream => |iterable| {
                 const stream = self.facts.collected_streams.get(e.id).?;
                 const where = try self.span(iterable.span);

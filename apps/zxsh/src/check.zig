@@ -2326,7 +2326,7 @@ const Checker = struct {
             .result_match => |m| self.callsProc(m.value) or self.callsProc(m.failure) or self.callsProc(m.otherwise),
             .paren, .@"try" => |inner| self.callsProc(inner),
             .index => |x| self.callsProc(x.target) or self.callsProc(x.index),
-            .pipeline, .collect_stream => true,
+            .pipeline, .collect_stream, .table_print => true,
             .method => |m| blk: {
                 if (m.receiver.kind == .name) {
                     if (self.lookup(m.receiver.kind.name)) |binding| if (binding.ref == .module) break :blk true;
@@ -4687,7 +4687,7 @@ const Checker = struct {
                 }
                 return if (try self.foldConstant(b.op, lhs, rhs)) |v| .{ .value = v } else invalid;
             },
-            .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .block, .collect, .collect_stream, .pipeline, .recovery, .method, .@"try", .index, .spread, .named_spread => return outside,
+            .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .block, .collect, .collect_stream, .table_print, .pipeline, .recovery, .method, .@"try", .index, .spread, .named_spread => return outside,
             .record_spread, .record_update, .map, .is_type, .bytes, .variant => return unsupported_form,
             .call => |call| {
                 // A call to a declared function is outside the constant
@@ -5442,6 +5442,7 @@ const Checker = struct {
                 return (try self.listOf(item)) orelse .poison;
             },
             .pipeline => |p| return self.pipelineType(e, p),
+            .table_print => |table| return self.tablePrintType(e, table),
             .if_let_expr => |branch| {
                 if (!isValueIf(branch)) return self.unsupportedTypeExpr(e, "a pattern guard with a non-value branch");
                 return self.checkIfLet(branch, .value);
@@ -5525,6 +5526,23 @@ const Checker = struct {
         for (base.kind.list) |item| if (item.kind == .spread) return;
         const message = try self.diags.fmt("index -{d} is out of range for a list of {d} item(s)", .{ distance, base.kind.list.len });
         try self.err("check.index-out-of-range", message, index.span, message);
+    }
+
+    fn tablePrintType(self: *Checker, expression: *const ast.Expr, table: anytype) error{OutOfMemory}!Type {
+        const source = try self.checkExpr(table.source);
+        if (table.columns) |columns| try self.checkArgAs(columns, (try self.listOf(.str)).?);
+        if (source == .poison) return .poison;
+        const view = self.facts.table.view();
+        if (view.isList(source)) {
+            const item = view.item(source);
+            if (view.isRecord(item)) return .unit;
+            if (!self.facts.table.isOpen(item)) {
+                const message = "table.print requires record stream items";
+                try self.err("check.table-print", message, table.stage, message);
+                return .poison;
+            }
+        }
+        return self.unsupportedTypeExpr(expression, "the `|>` operator");
     }
 
     fn pipelineType(self: *Checker, e: *const ast.Expr, pipeline: anytype) error{OutOfMemory}!Type {
