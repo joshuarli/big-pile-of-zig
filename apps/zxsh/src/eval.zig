@@ -327,6 +327,11 @@ const Slot = union(enum) {
     record: *RecordObj,
 };
 
+fn mapKeyLess(_: void, lhs: Slot, rhs: Slot) bool {
+    if (lhs == .bytes) return std.mem.order(u8, lhs.bytes.bytes, rhs.bytes.bytes) == .lt;
+    return orderValues(lhs, rhs) == .lt;
+}
+
 fn sortKeyLess(descending: bool, lhs: Slot, rhs: Slot) bool {
     const ordering = sortKeyOrder(lhs, rhs);
     return if (descending) ordering == .gt else ordering == .lt;
@@ -3305,6 +3310,7 @@ const Machine = struct {
                     try w.writeByte('\n');
                     if (inst.c == 1) try w.flush();
                 },
+                .io_write_stderr => try self.host.err.writeAll(s[inst.a].str.bytes),
                 .run => try self.runCommand(s, inst),
                 .assert => return self.fail(.{ .assertion = .{ .info = inst.b, .span = inst.span } }),
                 .assert_capture => {
@@ -3418,6 +3424,16 @@ const Machine = struct {
                     self.store(&s[inst.a], .{ .list = result });
                 },
                 .map_len => s[inst.a] = .{ .int = @intCast(s[inst.b].map.items.items.len / 2) },
+                .map_keys => {
+                    const entries = s[inst.b].map.items.items;
+                    const keys = try self.newList(&.{}, entries.len / 2);
+                    var index: usize = 0;
+                    while (index < entries.len) : (index += 2) {
+                        keys.items.appendAssumeCapacity(share(entries[index]));
+                    }
+                    std.mem.sort(Slot, keys.items.items, {}, mapKeyLess);
+                    self.store(&s[inst.a], .{ .list = keys });
+                },
                 .list_get, .list_get_try => {
                     const items = s[inst.b].list.items.items;
                     const index = s[inst.c].int;
