@@ -288,6 +288,7 @@ const OperatorRequirement = union(enum) {
         operand: Type,
         source: union(enum) { local: Span, forwarded },
     },
+    map_key: struct { map: Type, key: Type, span: Span },
 
     fn status(requirement: OperatorRequirement, table: types.Table) enum { open, poisoned, concrete } {
         return switch (requirement) {
@@ -300,6 +301,12 @@ const OperatorRequirement = union(enum) {
             .negation => |negation| if (table.isOpen(negation.operand))
                 .open
             else if (negation.operand == .poison)
+                .poisoned
+            else
+                .concrete,
+            .map_key => |key_check| if (table.isOpen(key_check.key) or table.isOpen(key_check.map))
+                .open
+            else if (key_check.key == .poison or key_check.map == .poison)
                 .poisoned
             else
                 .concrete,
@@ -2914,13 +2921,16 @@ const Checker = struct {
         };
         if (try self.refuseDepth(info.decl.body.span)) return;
         for (info.operator_requirements.items) |requirement| {
-            if (requirement != .negation) continue;
-            const negation = requirement.negation;
-            const operand = try self.solver.substitute(negation.operand, &.{}, &.{});
-            if (self.facts.table.isOpen(operand) or operand == .poison) continue;
-            _ = switch (negation.source) {
-                .local => |at| try self.checkNegationRequirement(operand, at, .local),
-                .forwarded => try self.checkNegationRequirement(operand, info.decl.body.span, .forwarded),
+            if (requirement == .binary) continue;
+            const finalized = try self.substituteOperatorRequirement(requirement, &.{}, &.{});
+            if (finalized.status(self.facts.table) != .concrete) continue;
+            _ = switch (finalized) {
+                .binary => unreachable,
+                .negation => |negation| switch (negation.source) {
+                    .local => |at| try self.checkNegationRequirement(negation.operand, at, .local),
+                    .forwarded => try self.checkNegationRequirement(negation.operand, info.decl.body.span, .forwarded),
+                },
+                .map_key => |key_check| try self.checkMapKeyRequirement(key_check.map, key_check.key, key_check.span),
             };
         }
         info.ret = scheme.result;
@@ -5734,8 +5744,14 @@ const Checker = struct {
         if (self.facts.table.desc(receiver) == .map and std.mem.eql(u8, m.name, "get") and m.args.len == 1 and m.named.len == 0) {
             const map = self.facts.table.desc(receiver).map;
             const key = try self.checkExpr(m.args[0]);
-            if (self.facts.table.isOpen(key)) return self.unsupportedTypeExpr(m.args[0], "an inferred map key");
-            try self.mismatch(m.args[0].span, map.key, key);
+            if (self.facts.table.isOpen(key)) {
+                const function = self.ctx.func orelse return self.unsupportedTypeExpr(m.args[0], "an inferred map key");
+                const info = &self.facts.funcs[function];
+                if (info.signature != .active) return self.unsupportedTypeExpr(m.args[0], "an inferred map key");
+                try info.operator_requirements.append(self.arena, .{ .map_key = .{ .map = receiver, .key = key, .span = m.args[0].span } });
+            } else if (!self.mapKeyFits(map.key, key)) {
+                try self.mismatch(m.args[0].span, map.key, key);
+            }
             self.facts.builtins[e.id] = .map_get;
             return self.facts.table.result(self.arena, map.value);
         }
@@ -7514,6 +7530,11 @@ const Checker = struct {
                 .operand = try self.solver.substitute(negation.operand, variables, replacements),
                 .source = negation.source,
             } },
+            .map_key => |key_check| .{ .map_key = .{
+                .map = try self.solver.substitute(key_check.map, variables, replacements),
+                .key = try self.solver.substitute(key_check.key, variables, replacements),
+                .span = key_check.span,
+            } },
         };
     }
 
@@ -7521,7 +7542,20 @@ const Checker = struct {
         return switch (requirement) {
             .binary => |binary| self.checkBinaryRequirement(binary, at),
             .negation => |negation| self.checkNegationRequirement(negation.operand, at, .application),
+            .map_key => |key_check| self.checkMapKeyRequirement(key_check.map, key_check.key, at),
         };
+    }
+
+    fn mapKeyFits(self: *Checker, expected: Type, key: Type) bool {
+        return (expected == .uint and key == .int) or self.facts.table.assignable(key, expected);
+    }
+
+    fn checkMapKeyRequirement(self: *Checker, map: Type, key: Type, at: Span) error{OutOfMemory}!bool {
+        if (map == .poison or key == .poison) return true;
+        if (self.mapKeyFits(self.facts.table.desc(map).map.key, key)) return true;
+        const message = try self.diags.fmt("callable application requirement failed: indexing is not defined for {s} with key Some({s})", .{ try self.typeName(map), try self.typeName(key) });
+        try self.err("check.index-type", message, at, message);
+        return false;
     }
 
     fn checkNegationRequirement(self: *Checker, operand: Type, at: Span, site: enum { local, application, forwarded }) error{OutOfMemory}!bool {
