@@ -41,10 +41,14 @@ tests/xsh/default-parameters.xsh::test_default_parameters_keep_omitted_effects_i
 tests/xsh/default-parameters.xsh::test_default_parameters_keep_omitted_order_lazy_effects_and_cleanup
 tests/xsh/default-parameters.xsh::test_default_parameters_preserve_nullable_result_and_record_payload_types
 tests/xsh/default-parameters.xsh::test_default_parameters_resolve_imported_constants
+tests/xsh/defer-blocks.xsh::test_defer_block_failure_stops_its_body_and_keeps_other_actions
 tests/xsh/defer-blocks.xsh::test_defer_block_rejects_yield_delegation
 tests/xsh/defer-blocks.xsh::test_defer_block_restores_mutable_capture_types
+tests/xsh/defer-blocks.xsh::test_defer_blocks_preserve_primary_failure_and_report_secondary_cleanup
 tests/xsh/defer-blocks.xsh::test_defer_blocks_register_lexically_and_read_values_at_cleanup
 tests/xsh/defer-blocks.xsh::test_defer_blocks_reject_delegated_yield_during_checking
+tests/xsh/defer-blocks.xsh::test_defer_blocks_run_assertions_and_implicit_result_unit
+tests/xsh/defer-blocks.xsh::test_defer_blocks_skip_unregistered_actions_and_continue_expression_failures
 tests/xsh/defer-blocks.xsh::test_defer_blocks_unwind_return_and_keep_return_value
 tests/xsh/defer-blocks.xsh::test_defer_blocks_unwind_started_stream_on_early_consumer_exit
 tests/xsh/diagnostic-cascades.xsh::test_failed_callback_call_does_not_reject_later_valid_calls
@@ -154,6 +158,7 @@ tests/xsh/full-inference-pattern-guards.xsh::test_full_inference_null_test_over_
 tests/xsh/full-inference-pattern-guards.xsh::test_inferred_nested_optional_bindings_on_independent_sources_match_annotations
 tests/xsh/full-inference-pipeline-inputs.xsh::test_full_inference_pipeline_source_views_reject_nested_result_layers
 tests/xsh/full-inference-procedures.xsh::test_full_inference_authored_ok_and_err_join_in_a_generic_proc
+tests/xsh/full-inference-procedures.xsh::test_full_inference_empty_completion_branches_match_their_annotated_twins
 tests/xsh/full-inference-procedures.xsh::test_full_inference_explicit_empty_effect_bound_rejects_io_callback
 tests/xsh/full-inference-procedures.xsh::test_full_inference_failed_condition_propagates_from_a_generic_proc
 tests/xsh/full-inference-procedures.xsh::test_full_inference_finite_io_callback_passes_through_generic_proc
@@ -164,6 +169,7 @@ tests/xsh/full-inference-procedures.xsh::test_full_inference_generic_statement_o
 tests/xsh/full-inference-procedures.xsh::test_full_inference_generic_value_proc_ends_a_branch_in_exit
 tests/xsh/full-inference-procedures.xsh::test_full_inference_ground_proc_returns_a_generic_callee_application_result
 tests/xsh/full-inference-procedures.xsh::test_full_inference_inferred_callback_effects_reach_the_caller_bound
+tests/xsh/full-inference-procedures.xsh::test_full_inference_inferred_effect_callback_passes_through_an_inferred_proc
 tests/xsh/full-inference-procedures.xsh::test_full_inference_null_data_returns_keep_exact_shapes
 tests/xsh/full-inference-procedures.xsh::test_full_inference_only_proc_completions_convert_error_payloads
 tests/xsh/full-inference-procedures.xsh::test_full_inference_private_and_imported_generic_procs_preserve_result_values
@@ -435,6 +441,7 @@ tests/xsh/statement-route-oracles.xsh::test_stmt_let_int
 tests/xsh/statement-route-oracles.xsh::test_stmt_let_record
 tests/xsh/statement-route-oracles.xsh::test_stmt_loop
 tests/xsh/statement-route-oracles.xsh::test_stmt_match
+tests/xsh/statement-route-oracles.xsh::test_stmt_match_result
 tests/xsh/statement-route-oracles.xsh::test_stmt_pattern_if
 tests/xsh/statement-route-oracles.xsh::test_stmt_pattern_while
 tests/xsh/statement-route-oracles.xsh::test_stmt_print
@@ -459,6 +466,7 @@ tests/xsh/statement-value-contracts.xsh::explicit_propagation_failure
 tests/xsh/statement-value-contracts.xsh::final_top_level_int_is_the_exit_status
 tests/xsh/statement-value-contracts.xsh::non_tail_concrete_bool
 tests/xsh/statement-value-contracts.xsh::non_unit_statement_results_are_rejected
+tests/xsh/statement-value-contracts.xsh::omitted_private_proc_payloads
 tests/xsh/statement-value-contracts.xsh::omitted_private_pure_payloads
 tests/xsh/statement-value-contracts.xsh::unit_consuming_bool_statements_are_rejected
 tests/xsh/stdlib/fold-callbacks.xsh::test_fold_and_reduce_allow_explicit_callback_propagation

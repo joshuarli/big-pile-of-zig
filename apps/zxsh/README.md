@@ -511,6 +511,11 @@ other branch.
 A typed `Result` annotation can supply the success type of a fresh
 text `Err` passed through a direct or statically imported generic proc.
 A comparison can take that type from its other operand.
+Direct calls to an implicit Unit proc can use `?`. Statement
+`match` arms can complete with Unit, and a match on an inferred
+parameter takes its success and failure types from each call.
+A private ground proc can infer a value from a final conditional
+whose branches end in literals.
 A proc exported from a statically imported module can infer its
 parameters and result. Direct calls and immutable aliases specialize it
 at its argument types and retain its effects.

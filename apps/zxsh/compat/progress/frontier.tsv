@@ -684,7 +684,7 @@ tests/xsh/full-inference-bodies.xsh	1	`?` after this block
 tests/xsh/full-inference-callable-lists.xsh	2	test: callable types	test: calling an indexed value
 tests/xsh/full-inference-callable-relays.xsh	4	test: `env.get_or`	test: `json.encode`	test: a function used as a value	test: calling a local value
 tests/xsh/full-inference-callables.xsh	19	test: ERR check.type-mismatch	test: ERR parse.expected-expression	test: `+` on an inferred type	test: `-` on an inferred type	test: `/` on an inferred type	test: `??` on an inferred type	test: `?` on this expression	test: `errdefer`	test: `match`	test: a Unit value used as data	test: a block with parameters	test: a function used as a value	test: a var store involving an inferred type	test: callable types	test: calling a local value	test: guarded access on an inferred value	test: this `$name.` form	test: this stream loop	test: this stream yield
-tests/xsh/full-inference-captured-callables.xsh	7	test: `?` on this expression	test: a function used as a value	test: a generic function used as a value	test: assignment whose target type could not be checked	test: callable types	test: calling a local value	test: this method
+tests/xsh/full-inference-captured-callables.xsh	7	test: a Unit value used as data	test: a function used as a value	test: a generic function used as a value	test: assignment whose target type could not be checked	test: callable types	test: calling a local value	test: this method
 tests/xsh/full-inference-closed-callbacks.xsh	2	test: `match`	test: callable types
 tests/xsh/full-inference-collect-expressions.xsh	2	test: `match`	test: calling a stream before stream execution is supported
 tests/xsh/full-inference-completion-index.xsh	6	test: ERR check.field-access	test: ERR check.standard-module-shadow	test: indexing an inferred Map	test: propagating this typed error	test: this `is` pattern	test: this error constructor
@@ -712,7 +712,7 @@ tests/xsh/full-inference-order.xsh	0
 tests/xsh/full-inference-owner-optional.xsh	2	test: `fs.set_owner` with named arguments	test: `fs.stat`
 tests/xsh/full-inference-pattern-guards.xsh	18	test: ERR check.callable-mismatch	test: ERR check.display-conversion	test: ERR check.type-mismatch	test: `/` on an inferred type	test: `in` on an inferred type	test: `match`	test: `process.command_argv`	test: `unix.exec_env`	test: `unix.exec`	test: a `Result` value that is not propagated with `?`	test: a binding whose only value is `null`	test: a presence pattern with no inferred payload type	test: a var store involving an inferred type	test: an else-if branch of a pattern guard	test: an empty list without a declared type	test: an open argument to a nullable parameter	test: arithmetic or ordering on an inferred payload under a null guard	test: this `if let` pattern
 tests/xsh/full-inference-pipeline-inputs.xsh	4	test: `match`	test: calling a stream before stream execution is supported	test: iteration over an inferred type	test: this type
-tests/xsh/full-inference-procedures.xsh	19	test: `?` on this expression	test: `bytes.concat`	test: `error.failure`	test: `io.write_stderr`	test: `process.command_argv` with named arguments	test: `process.run`	test: `spawn`	test: `wait`	test: a Result-returning inferred callback	test: a block with parameters	test: a value-producing Result match	test: calling a stream before stream execution is supported	test: method `get` on an inferred type	test: method `keys` on an inferred type	test: method `set` on an inferred type	test: this `$name.` form	test: this match subject	test: this method	test: this type
+tests/xsh/full-inference-procedures.xsh	18	test: `bytes.concat`	test: `error.failure`	test: `io.write_stderr`	test: `process.command_argv` with named arguments	test: `process.run`	test: `spawn`	test: `wait`	test: a Result-returning inferred callback	test: a `Result` value that is not propagated with `?`	test: a block with parameters	test: calling a stream before stream execution is supported	test: method `get` on an inferred type	test: method `keys` on an inferred type	test: method `set` on an inferred type	test: this `$name.` form	test: this match subject	test: this method	test: this type
 tests/xsh/full-inference-producers.xsh	3	test: calling a stream before stream execution is supported	test: this `e"` string literal	test: this inferred stream parameter
 tests/xsh/full-inference-projected-fallback.xsh	0
 tests/xsh/full-inference-record-constructors.xsh	6	test: `Err`	test: `nominal`	test: a non-scalar error field	test: an inferred generic record constructor	test: an open argument to a nullable parameter	test: this match subject
@@ -893,7 +893,7 @@ tests/xsh/signature-cli-subcommands.xsh	1	`run`
 tests/xsh/signature-cli.xsh	2	`cd` scopes	`run`
 tests/xsh/size-literals.xsh	2	`match`	`run`
 tests/xsh/slicing.xsh	1	slicing
-tests/xsh/socket-effects.xsh	4	test: `?` on this expression	test: `linux.connect`	test: `linux.socket`	test: `without`
+tests/xsh/socket-effects.xsh	3	test: `linux.connect`	test: `linux.socket`	test: `without`
 tests/xsh/ssh-argv.xsh	4	`match`	a block with parameters	the `as` operator	the `|>` operator
 tests/xsh/ssh-connect.xsh	3	`match`	a block with parameters	this `is` pattern
 tests/xsh/ssh-exec.xsh	7	`match`	`spawn`	`wait`	a block with parameters	the `as` operator	the `|>` operator	this `is` pattern
@@ -903,8 +903,8 @@ tests/xsh/stage-functions.xsh	1	`run`
 tests/xsh/stage-list-stream-parity.xsh	1	the `|>` operator
 tests/xsh/statement-frame-oracles.xsh	1	`test.run_xsht_trace`
 tests/xsh/statement-propagation.xsh	2	`run`	slicing
-tests/xsh/statement-route-oracles.xsh	4	test: `loop`	test: `match`	test: `retry`	test: a value-producing Result match
-tests/xsh/statement-value-contracts.xsh	17	test: ERR check.ignored-result	test: ERR check.redundant-parens	test: ERR check.type-mismatch	test: Result propagation in a try block	test: `?` on this expression	test: `Err`	test: `retry`	test: `run`	test: a Unit value used as data	test: a proc call in a try block	test: a value branch paired with an early return	test: an inferred return type	test: calling a stream before stream execution is supported	test: propagating this typed error	test: the `|>` operator	test: this delegated stream call	test: this statement in a try block
+tests/xsh/statement-route-oracles.xsh	3	test: `loop`	test: `match`	test: `retry`
+tests/xsh/statement-value-contracts.xsh	16	test: ERR check.ignored-result	test: ERR check.redundant-parens	test: ERR check.type-mismatch	test: Result propagation in a try block	test: `?` on this expression	test: `Err`	test: `retry`	test: `run`	test: a Unit value used as data	test: a proc call in a try block	test: a value branch paired with an early return	test: calling a stream before stream execution is supported	test: propagating this typed error	test: the `|>` operator	test: this delegated stream call	test: this statement in a try block
 tests/xsh/stdlib/archive.xsh	7	`cd`	`match`	`run`	interpolation width specs	slicing	the `|>` operator	this `is` pattern
 tests/xsh/stdlib/args.xsh	13	ERR check.unresolved-name	`?` on this expression	`cli.applet`	`cli.commands`	`cli.commands` with named arguments	`cli.parse_full`	`cli.parse`	`cli.tokens`	`cli.usage`	`fs.tempdir`	an empty list without a declared type	this cli.parse descriptor	this match subject
 tests/xsh/stdlib/argument_label.xsh	1	`run`
