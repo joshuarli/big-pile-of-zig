@@ -2702,6 +2702,30 @@ const Machine = struct {
                     if (std.mem.indexOfScalar(u8, bytes.items, 0) != null) return self.fail(.{ .nul_path = .{ .span = inst.span } });
                     self.store(&s[inst.a], try self.ownPath(try bytes.toOwnedSlice(self.heap)));
                 },
+                .path_bytes => {
+                    const path = share(s[inst.b]).path;
+                    self.store(&s[inst.a], .{ .bytes = path });
+                },
+                .path_strip_prefix => {
+                    const path = s[inst.b].path.bytes;
+                    const prefix = s[inst.c].path.bytes;
+                    const remainder = if (prefix.len != 0) pathPrefixRemainder(path, prefix) else null;
+                    if (remainder) |suffix| {
+                        if (@import("types.zig").relativePathProblem(suffix) == null) {
+                            const value = try self.ownPath(try self.heap.dupe(u8, suffix));
+                            self.store(&s[inst.a], try self.successValue(value));
+                            continue;
+                        }
+                    }
+                    const message = if (prefix.len == 0) "prefix is empty" else if (remainder != null)
+                        "remainder climbs above the prefix"
+                    else
+                        "path does not start with prefix";
+                    const failure = try self.schemaResultFailure(message, inst.span);
+                    failure.result_fail.kind_label = "path-prefix";
+                    failure.result_fail.origin = null;
+                    self.store(&s[inst.a], failure);
+                },
                 .path_parent => {
                     const parent = pathParent(s[inst.b].path.bytes);
                     self.store(&s[inst.a], try self.ownPath(try self.heap.dupe(u8, parent)));
@@ -4597,6 +4621,26 @@ fn pathComponentEnd(path: []const u8, initial_end: usize) usize {
         }
         return end;
     }
+}
+
+fn nextPrefixComponent(iterator: *std.mem.TokenIterator(u8, .scalar)) ?[]const u8 {
+    while (iterator.next()) |component| {
+        if (!std.mem.eql(u8, component, ".") or component.ptr == iterator.buffer.ptr) return component;
+    }
+    return null;
+}
+
+fn pathPrefixRemainder(path: []const u8, prefix: []const u8) ?[]const u8 {
+    if (std.fs.path.isAbsolute(path) != std.fs.path.isAbsolute(prefix)) return null;
+    var source = std.mem.tokenizeScalar(u8, path, '/');
+    var base = std.mem.tokenizeScalar(u8, prefix, '/');
+    while (nextPrefixComponent(&base)) |component| {
+        const actual = nextPrefixComponent(&source) orelse return null;
+        if (!std.mem.eql(u8, component, actual)) return null;
+    }
+    const first = nextPrefixComponent(&source) orelse return ".";
+    const start = @intFromPtr(first.ptr) - @intFromPtr(path.ptr);
+    return path[start..pathComponentEnd(path, path.len)];
 }
 
 fn pathParent(path: []const u8) []const u8 {

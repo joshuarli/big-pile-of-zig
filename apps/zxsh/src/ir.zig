@@ -270,6 +270,8 @@ pub const Op = enum(u8) {
     list_shuffle,
     record_view,
     path_is_dir,
+    path_bytes,
+    path_strip_prefix,
 };
 
 pub const ReduceOp = enum(u32) { sum, min, max };
