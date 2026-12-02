@@ -368,6 +368,9 @@ An inferred `Path` receiver supports `.parent()` and `.normalize()`.
 Both methods preserve the receiver type through specialization.
 Inferred `.byte_at()` checks for a `Str` or `Bytes` receiver and an
 `Int` index. An index outside the receiver produces `null`.
+Inferred `.trim()` and `.count_lines()` accept `Str` and `Bytes`
+receivers. `.trim()` preserves the receiver type. A bare inferred local
+used with `.byte_len()` takes type `Str`.
 Guard-dependent local storage and inferred local `UInt?` bindings remain
 unsupported, along with compound writes through inferred fields,
 additional arithmetic and methods, and iteration on an unknown receiver.

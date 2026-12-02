@@ -288,22 +288,39 @@ const BinaryRequirement = struct {
     right: Type,
 };
 
-const PathTransform = enum {
+const ReceiverMethod = enum {
     parent,
     normalize,
+    trim,
+    count_lines,
 
-    fn builtin(transform: PathTransform) Builtin {
-        return switch (transform) {
+    fn builtin(method: ReceiverMethod) Builtin {
+        return switch (method) {
             .parent => .path_parent,
             .normalize => .path_normalize,
+            .trim => .str_trim,
+            .count_lines => .str_count_lines,
         };
     }
 
-    fn schemeName(transform: PathTransform) []const u8 {
-        return switch (transform) {
+    fn schemeName(method: ReceiverMethod) []const u8 {
+        return switch (method) {
             .parent => "PathParent",
             .normalize => "PathNormalize",
+            .trim, .count_lines => @tagName(method),
         };
+    }
+
+    fn requiresPath(method: ReceiverMethod) bool {
+        return method == .parent or method == .normalize;
+    }
+
+    fn accepts(method: ReceiverMethod, receiver: Type) bool {
+        return if (method.requiresPath()) receiver == .path else receiver == .str or receiver == .bytes;
+    }
+
+    fn resultType(method: ReceiverMethod, receiver: Type) Type {
+        return if (method == .count_lines) .int else receiver;
     }
 };
 
@@ -348,7 +365,7 @@ const OperatorRequirement = union(enum) {
     store: StoreRequirement,
     guarded_field: struct { field_type: Type, declared: Type, span: Span },
     fallback: FallbackRequirement,
-    path_transform: struct { receiver: Type, transform: PathTransform, span: Span },
+    receiver_method: struct { receiver: Type, method: ReceiverMethod, span: Span },
     byte_at: struct { receiver: Type, index: Type, span: Span },
 
     fn status(requirement: OperatorRequirement, table: types.Table) enum { open, poisoned, concrete } {
@@ -397,9 +414,9 @@ const OperatorRequirement = union(enum) {
                 .poisoned
             else
                 .concrete,
-            .path_transform => |transform| if (table.isOpen(transform.receiver))
+            .receiver_method => |method| if (table.isOpen(method.receiver))
                 .open
-            else if (transform.receiver == .poison)
+            else if (method.receiver == .poison)
                 .poisoned
             else
                 .concrete,
@@ -448,7 +465,7 @@ pub const Facts = struct {
     error_variants: []u32,
     generic_ok: std.AutoHashMapUnmanaged(u32, void) = .empty,
     guarded_displays: std.AutoHashMapUnmanaged(u32, void) = .empty,
-    inferred_path_transforms: std.AutoHashMapUnmanaged(u32, Builtin) = .empty,
+    inferred_methods: std.AutoHashMapUnmanaged(u32, Builtin) = .empty,
     null_guard_tests: std.AutoHashMapUnmanaged(u32, NullGuardTest) = .empty,
     generic_module_calls: std.AutoHashMapUnmanaged(u32, void) = .empty,
     generic_calls: std.AutoHashMapUnmanaged(u32, GenericCall) = .empty,
@@ -603,7 +620,7 @@ const Binding = struct {
     missing_collection_contract: bool = false,
     contract: ?u32 = null,
     generic_origin: ?GenericOrigin = null,
-    inferred_path_result: bool = false,
+    inferred_method_result: bool = false,
     dynamic_contract: ?u32 = null,
 };
 
@@ -3033,7 +3050,7 @@ const Checker = struct {
                 .store => |store| try self.checkStoreRequirement(store, store.span),
                 .guarded_field => |field| try self.checkGuardedFieldRequirement(field.field_type, field.declared, field.span),
                 .fallback => |fallback| try self.checkFallbackRequirement(fallback, .{ .declaration = fallback.span }),
-                .path_transform => |transform| try self.checkPathTransformRequirement(transform.receiver, transform.transform, transform.span),
+                .receiver_method => |method| try self.checkReceiverMethod(method.receiver, method.method, method.span),
                 .byte_at => |byte| try self.checkByteAtRequirement(byte.receiver, byte.index, byte.span),
             };
         }
@@ -3427,7 +3444,7 @@ const Checker = struct {
                     binding.missing_collection_contract = l.ty == null and !l.mutable and self.missingCollectionContract(l.value);
                     binding.exported = l.exported;
                     binding.generic_origin = if (l.ty) |annotation| try self.genericOrigin(annotation) else try self.expressionOrigin(l.value);
-                    binding.inferred_path_result = self.inferredPathResult(l.value);
+                    binding.inferred_method_result = self.inferredMethodResult(l.value);
                     if (!l.mutable and ty == .bool) {
                         binding.proofs = try proofs.toOwnedSlice(self.arena);
                         binding.false_proofs = try false_proofs.toOwnedSlice(self.arena);
@@ -5913,25 +5930,32 @@ const Checker = struct {
         try self.redundantParens(m.receiver, .unary);
         var receiver = try self.checkOperand(m.receiver);
         if (m.args.len == 0 and !propagated) {
-            if (std.meta.stringToEnum(PathTransform, m.name)) |transform| {
-                if (receiver == .path) {
-                    self.facts.builtins[e.id] = transform.builtin();
-                    return receiver;
+            if (std.meta.stringToEnum(ReceiverMethod, m.name)) |method| {
+                if (method.accepts(receiver)) {
+                    self.facts.builtins[e.id] = method.builtin();
+                    return method.resultType(receiver);
                 }
                 if (self.facts.table.desc(receiver) == .variable and !try self.inferredPresence(m.receiver)) {
                     if (self.ctx.func) |function| {
                         const info = &self.facts.funcs[function];
                         if (info.signature == .active) {
-                            try info.operator_requirements.append(self.arena, .{ .path_transform = .{
+                            try info.operator_requirements.append(self.arena, .{ .receiver_method = .{
                                 .receiver = receiver,
-                                .transform = transform,
+                                .method = method,
                                 .span = m.receiver.span,
                             } });
-                            try self.facts.inferred_path_transforms.put(self.arena, e.id, transform.builtin());
-                            return receiver;
+                            try self.facts.inferred_methods.put(self.arena, e.id, method.builtin());
+                            return method.resultType(receiver);
                         }
                     }
                 }
+            }
+            if (self.facts.table.desc(receiver) == .variable and unparen(m.receiver).kind == .name and
+                std.mem.eql(u8, m.name, "byte_len") and !try self.inferredPresence(m.receiver))
+            {
+                try self.unifyTypes(.str, receiver, m.receiver.span);
+                receiver = .str;
+                self.facts.types[m.receiver.id] = .str;
             }
         }
         if (m.args.len == 1 and !propagated and std.mem.eql(u8, m.name, "byte_at") and
@@ -6026,14 +6050,6 @@ const Checker = struct {
                 if (std.mem.eql(u8, m.name, "lines")) {
                     self.facts.builtins[e.id] = .str_lines;
                     return self.facts.table.list(self.arena, receiver);
-                }
-                if (std.mem.eql(u8, m.name, "count_lines")) {
-                    self.facts.builtins[e.id] = .str_count_lines;
-                    return .int;
-                }
-                if (std.mem.eql(u8, m.name, "trim")) {
-                    self.facts.builtins[e.id] = .str_trim;
-                    return receiver;
                 }
             }
             if (m.args.len == 1 and std.mem.eql(u8, m.name, "starts_with")) {
@@ -7480,8 +7496,8 @@ const Checker = struct {
             return .poison;
         }
         if (self.facts.table.isOpen(want) or self.facts.table.isOpen(actual)) {
-            if (site == .parameter and self.facts.table.isOpen(want) and self.facts.table.isOpen(actual) and self.inferredPathResult(arg)) {
-                return self.unsupportedTypeExpr(arg, "an inferred path-transform result passed to a generic function");
+            if (site == .parameter and self.facts.table.isOpen(want) and self.facts.table.isOpen(actual) and self.inferredMethodResult(arg)) {
+                return self.unsupportedTypeExpr(arg, "an inferred method result passed to a generic function");
             }
             if (self.facts.table.view().isOptional(want) and self.facts.table.isOpen(actual)) {
                 if (!try self.recordNullableArgument(arg, want, actual, site)) {
@@ -7954,10 +7970,10 @@ const Checker = struct {
                 .projected = fallback.projected,
                 .declared_result = fallback.declared_result,
             } },
-            .path_transform => |transform| .{ .path_transform = .{
-                .receiver = try self.solver.substitute(transform.receiver, variables, replacements),
-                .transform = transform.transform,
-                .span = transform.span,
+            .receiver_method => |method| .{ .receiver_method = .{
+                .receiver = try self.solver.substitute(method.receiver, variables, replacements),
+                .method = method.method,
+                .span = method.span,
             } },
             .byte_at => |byte| .{ .byte_at = .{
                 .receiver = try self.solver.substitute(byte.receiver, variables, replacements),
@@ -7976,7 +7992,7 @@ const Checker = struct {
             .store => |store| self.checkStoreRequirement(store, at),
             .guarded_field => |field| self.checkGuardedFieldRequirement(field.field_type, field.declared, at),
             .fallback => |fallback| self.checkFallbackRequirement(fallback, .{ .application = at }),
-            .path_transform => |transform| self.checkPathTransformRequirement(transform.receiver, transform.transform, at),
+            .receiver_method => |method| self.checkReceiverMethod(method.receiver, method.method, at),
             .byte_at => |byte| self.checkByteAtRequirement(byte.receiver, byte.index, at),
         };
     }
@@ -8093,24 +8109,27 @@ const Checker = struct {
         return false;
     }
 
-    fn checkPathTransformRequirement(self: *Checker, receiver: Type, transform: PathTransform, at: Span) error{OutOfMemory}!bool {
-        if (receiver == .path or receiver == .poison) return true;
-        const message = try self.diags.fmt("callable application requirement failed: {s} has no canonical result for {s}", .{ transform.schemeName(), try self.typeName(receiver) });
+    fn checkReceiverMethod(self: *Checker, receiver: Type, method: ReceiverMethod, at: Span) error{OutOfMemory}!bool {
+        if (method.accepts(receiver) or receiver == .poison) return true;
+        const message = try self.diags.fmt("callable application requirement failed: {s} has no canonical result for {s}", .{ method.schemeName(), try self.typeName(receiver) });
         try self.err("check.callable-mismatch", message, at, message);
         return false;
     }
 
-    fn inferredPathResult(self: *Checker, expression: *const ast.Expr) bool {
+    fn inferredMethodResult(self: *Checker, expression: *const ast.Expr) bool {
         const value = unparen(expression);
         if (value.kind == .name) {
-            if (self.lookup(value.kind.name)) |binding| return binding.inferred_path_result;
+            if (self.lookup(value.kind.name)) |binding| return binding.inferred_method_result;
             return false;
         }
         const call = self.facts.generic_calls.get(value.id) orelse return false;
         const info = self.facts.funcs[call.callee];
         const result = self.solver.resolve(info.scheme.?.result);
+        if (self.facts.table.desc(result) != .variable) return false;
         for (info.operator_requirements.items) |requirement| {
-            if (requirement == .path_transform and self.solver.resolve(requirement.path_transform.receiver) == result) return true;
+            if (requirement != .receiver_method) continue;
+            const operation = requirement.receiver_method;
+            if (self.solver.resolve(operation.method.resultType(operation.receiver)) == result) return true;
         }
         return false;
     }
@@ -8238,6 +8257,9 @@ const Checker = struct {
             .byte_at => |*byte| {
                 byte.receiver = try self.fallbackOperand(requirements, template.byte_at.receiver, byte.receiver);
                 byte.index = try self.fallbackOperand(requirements, template.byte_at.index, byte.index);
+            },
+            .receiver_method => |*method| {
+                method.receiver = try self.fallbackOperand(requirements, template.receiver_method.receiver, method.receiver);
             },
             else => {},
         }

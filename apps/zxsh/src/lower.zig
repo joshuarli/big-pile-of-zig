@@ -2088,7 +2088,8 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .str_split, .a = dst, .b = input, .c = try self.list(&.{ separator, limit }) });
                     return dst;
                 }
-                const string_op: ?ir.Op = switch (self.facts.builtins[e.id]) {
+                const method_builtin = self.facts.inferred_methods.get(e.id) orelse self.facts.builtins[e.id];
+                const string_op: ?ir.Op = switch (method_builtin) {
                     .str_byte_len => .str_byte_len,
                     .str_count_lines => .str_count_lines,
                     .str_lines => .str_lines,
@@ -2157,10 +2158,9 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .display, .a = dst, .b = receiver });
                     return dst;
                 }
-                const path_transform = self.facts.inferred_path_transforms.get(e.id) orelse self.facts.builtins[e.id];
-                if (path_transform == .path_parent or path_transform == .path_normalize) {
+                if (method_builtin == .path_parent or method_builtin == .path_normalize) {
                     const dst = try self.temp(.path);
-                    try self.emit(.{ .op = if (path_transform == .path_parent) .path_parent else .path_normalize, .a = dst, .b = receiver });
+                    try self.emit(.{ .op = if (method_builtin == .path_parent) .path_parent else .path_normalize, .a = dst, .b = receiver });
                     return dst;
                 }
                 if (self.facts.builtins[e.id] == .path_name) {
