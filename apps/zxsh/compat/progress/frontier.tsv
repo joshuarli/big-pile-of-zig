@@ -718,7 +718,7 @@ tests/xsh/full-inference-projected-fallback.xsh	0
 tests/xsh/full-inference-record-constructors.xsh	4	test: `error` declarations	test: `nominal`	test: an inferred generic record constructor	test: an open argument to a nullable parameter
 tests/xsh/full-inference-record-erasure.xsh	1	`test.unix_fake`
 tests/xsh/full-inference-record-get.xsh	1	`test.expect` with Path arguments
-tests/xsh/full-inference-recursive-components.xsh	4	test: a function used as a value	test: a presence pattern with no inferred payload type	test: a projection requirement shared by mutually recursive functions	test: an open operation shared by mutually recursive functions
+tests/xsh/full-inference-recursive-components.xsh	3	test: a presence pattern with no inferred payload type	test: a projection requirement shared by mutually recursive functions	test: an open operation shared by mutually recursive functions
 tests/xsh/full-inference-relational-constraints.xsh	2	test: ERR check.result-fallback	test: `??` on an inferred type
 tests/xsh/full-inference-result-storage.xsh	4	test: `Err`	test: `error` declarations	test: a var store involving an inferred type	test: an inferred return variable absent from the parameters
 tests/xsh/full-inference-row-flow.xsh	0

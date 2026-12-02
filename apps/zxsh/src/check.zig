@@ -237,6 +237,11 @@ pub const EffectSite = union(enum) {
     call: struct { callee: u32, span: Span, expression: ?u32 = null, handles_error: bool = false },
 };
 
+const ComponentCallbacks = struct {
+    requirements: []const ProjectionRequirement,
+    effect_bound: ?EffectSet,
+};
+
 const CallbackEffectApplication = struct {
     wrapper: u32,
     span: Span,
@@ -277,7 +282,7 @@ pub const FuncInfo = struct {
     operator_requirements: std.ArrayList(OperatorRequirement) = .empty,
     empty_list_initializers: std.ArrayList(struct { item: Type, span: Span }) = .empty,
     projection_requirements: std.ArrayList(ProjectionRequirement) = .empty,
-    component_callbacks: []const ProjectionRequirement = &.{},
+    component_callbacks: ?ComponentCallbacks = null,
     rejected_callback_permission: bool = false,
     refused_inferred_field_write: bool = false,
     rejected_operator_application: bool = false,
@@ -287,7 +292,11 @@ pub const FuncInfo = struct {
     captures: std.ArrayList(u32) = .empty,
 
     fn callProjections(info: *const FuncInfo) []const ProjectionRequirement {
-        return if (info.component_callbacks.len == 0) info.projection_requirements.items else info.component_callbacks;
+        return if (info.component_callbacks) |component| component.requirements else info.projection_requirements.items;
+    }
+
+    fn callbackEffectBound(info: *const FuncInfo) ?EffectSet {
+        return if (info.component_callbacks) |component| component.effect_bound else info.declared;
     }
 };
 
@@ -1672,7 +1681,7 @@ const Checker = struct {
                     break;
                 }
             }
-            const allowed = self.facts.funcs[application.wrapper].declared orelse continue;
+            const allowed = self.facts.funcs[application.wrapper].callbackEffectBound() orelse continue;
             if (!self.callbackEffects(application.targets).subsetOf(allowed)) try self.callbackEffectViolation(application.span);
         }
         for (self.facts.funcs) |info| {
@@ -3385,24 +3394,28 @@ const Checker = struct {
     }
 
     fn finishInference(self: *Checker, component: []const u32) error{OutOfMemory}!void {
-        const shared_callbacks: []const ProjectionRequirement = shared: {
-            if (component.len < 2) break :shared &.{};
+        const shared_callbacks: ?ComponentCallbacks = shared: {
+            if (component.len < 2) break :shared null;
             var requirements: std.ArrayList(ProjectionRequirement) = .empty;
+            var effect_bound: ?EffectSet = null;
             for (component) |index| {
                 const member = &self.facts.funcs[index];
-                if (member.decl.kind == .proc and member.declared != null) break :shared &.{};
+                if (member.declared) |declared| {
+                    if (effect_bound) |*bound| bound.setIntersection(declared) else effect_bound = declared;
+                }
                 for (member.projection_requirements.items) |requirement| {
-                    if (requirement.selection != .callback) break :shared &.{};
+                    if (requirement.selection != .callback) break :shared null;
                     try requirements.append(self.arena, requirement);
                 }
             }
-            break :shared requirements.items;
+            if (requirements.items.len == 0) break :shared null;
+            break :shared .{ .requirements = requirements.items, .effect_bound = effect_bound };
         };
         for (component) |index| {
             const info = &self.facts.funcs[index];
             if (component.len > 1) {
                 info.component_callbacks = shared_callbacks;
-                if (info.projection_requirements.items.len != 0 and shared_callbacks.len == 0) {
+                if (info.projection_requirements.items.len != 0 and shared_callbacks == null) {
                     try self.unsupported(info.decl.body.span, "a projection requirement shared by mutually recursive functions");
                 }
                 for (info.operator_requirements.items) |template| {
@@ -10035,7 +10048,7 @@ const Checker = struct {
                 try self.err("check.callable-mismatch", message, call.span, message);
                 return false;
             }
-            if (wrapper.declared) |allowed| {
+            if (wrapper.callbackEffectBound()) |allowed| {
                 if (callback.declared) |effects| {
                     if (!effects.subsetOf(allowed)) {
                         try self.callbackEffectViolation(call.span);

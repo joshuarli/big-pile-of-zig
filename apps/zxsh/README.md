@@ -451,7 +451,9 @@ of a final if statement. Each callback call returns an ordinary Result
 directly or wraps a plain return value in a Result.
 A recursive call can forward an inferred callback unchanged in the same
 positional parameter. Mutually recursive procs with inferred effects
-include the selected callback's effects in each application.
+include the selected callback's effects in each application. The selected
+callback's declared effects must fit each declared clause in the same
+recursive component.
 An inferred function or proc can forward its callback parameter to
 another inferred callable. For a proc forwarding to another proc, both
 effect contracts are inferred. A declared caller effect bound rejects
