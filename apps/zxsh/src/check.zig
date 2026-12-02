@@ -169,6 +169,7 @@ pub const Builtin = enum {
     str_parse_uint,
     list_len,
     list_join,
+    list_push,
     list_is_empty,
     list_get,
     path_display,
@@ -7863,6 +7864,11 @@ const Checker = struct {
         const find = !propagated and std.mem.eql(u8, m.name, "find");
         if (m.named.len != 0) {
             const receiver = try self.checkExpr(m.receiver);
+            if (self.isList(receiver) and !self.facts.table.isOpen(receiver) and !propagated and std.mem.eql(u8, m.name, "push") and
+                m.args.len == 0 and m.named.len == 1 and std.mem.eql(u8, m.named[0].name, "item"))
+            {
+                return self.listPushType(e, m.named[0].value, receiver);
+            }
             if (receiver == .str and !propagated and std.mem.eql(u8, m.name, "byte_slice")) return self.byteSliceType(e, m);
             if (try self.recordGetType(e, m, receiver)) |result| return result;
             if (find and self.findMethodReceiver(receiver)) return self.checkFindMethod(e, m, receiver);
@@ -8198,6 +8204,9 @@ const Checker = struct {
         }
         if (self.isList(receiver)) {
             if (std.mem.eql(u8, m.name, "join") and !propagated) return self.listJoinType(e, m, receiver);
+            if (std.mem.eql(u8, m.name, "push") and !propagated and m.args.len == 1) {
+                return self.listPushType(e, m.args[0], receiver);
+            }
             const is_empty = std.mem.eql(u8, m.name, "is_empty");
             if ((is_empty or std.mem.eql(u8, m.name, "len")) and m.args.len == 0 and !propagated) {
                 self.collection_method_without_contract = self.collection_method_without_contract or self.missingCollectionContract(m.receiver);
@@ -8299,6 +8308,12 @@ const Checker = struct {
         }
         self.facts.builtins[e.id] = ReceiverMethod.find.builtin();
         return self.facts.table.optional(self.arena, .int);
+    }
+
+    fn listPushType(self: *Checker, expression: *const ast.Expr, argument: *const ast.Expr, receiver: Type) error{OutOfMemory}!Type {
+        try self.checkConvertedArgument(argument, self.itemOf(receiver), .expression);
+        self.facts.builtins[expression.id] = .list_push;
+        return receiver;
     }
 
     fn listJoinType(self: *Checker, e: *const ast.Expr, m: anytype, receiver: Type) error{OutOfMemory}!Type {
