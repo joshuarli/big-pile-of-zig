@@ -138,18 +138,19 @@ and 8,192 items) and nothing is live at the end.
   FTS5, RTree, `dbstat`, `soundex` and `sqlite_stat4`; it rejects double-quoted
   string literals and treats blobs differently under `LIKE`.
 - Statements: `let`, `var`, `const`, the discard `let _ =`, assignment and
-  `+= -= *= /= %=`, `if`/`else if`/`else`, `while`, `for NAME in args`,
+  `+= -= *= /= %=`, `if`/`else if`/`else`, `loop`, `while`, `for NAME in args`,
   `break`, `continue`, `guard ... else`, `return`, `assert` (with an
   optional message), `exit`, and top-level `pure` and `proc` declarations
   with an optional return type. Their parameters can omit annotations
   where the inference rules below apply. A `return` or `fail` can use a
   trailing `when` or `unless` condition. A stream `yield` accepts both
   modifiers and skips evaluating its value when the condition excludes it.
+  A `break` or `continue` can use `when`. A constant-true loop contributes a
+  Unit completion when its body contains a `break` for that loop.
   `Str += Str` appends text to the target.
-  An `and` or `or` assertion can mix Boolean values with comparisons.
-  An `and` chain stops at its first false operand and reports the comparison
-  and each skipped right operand.
-  It short-circuits and reports the comparison that failed.
+  An `and` or `or` assertion can mix Boolean values with comparisons and
+  report the comparison that failed. An `and` chain stops at its first
+  false operand and reports each skipped right operand.
   A `for` loop can consume `range(end)` or `range(start, end)` directly.
   The loop captures the bounds once and steps toward the exclusive end.
   It enforces XSH's size limit before the first iteration.

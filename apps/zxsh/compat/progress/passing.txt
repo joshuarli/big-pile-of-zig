@@ -164,7 +164,9 @@ tests/xsh/full-inference-procedures.xsh::test_full_inference_generic_value_proc_
 tests/xsh/full-inference-procedures.xsh::test_full_inference_ground_proc_returns_a_generic_callee_application_result
 tests/xsh/full-inference-procedures.xsh::test_full_inference_inferred_callback_effects_reach_the_caller_bound
 tests/xsh/full-inference-procedures.xsh::test_full_inference_proc_branches_keep_one_int_or_str_result
+tests/xsh/full-inference-procedures.xsh::test_full_inference_proc_ending_in_a_returning_loop_has_no_unit_completion
 tests/xsh/full-inference-procedures.xsh::test_full_inference_proc_immutable_prefix_preserves_the_tail_type
+tests/xsh/full-inference-procedures.xsh::test_full_inference_proc_with_a_breaking_loop_still_completes_with_unit
 tests/xsh/full-inference-procedures.xsh::test_full_inference_pure_statement_callback_requires_a_unit_result
 tests/xsh/full-inference-procedures.xsh::test_full_inference_result_bool_condition_propagates_in_a_generic_proc
 tests/xsh/full-inference-procedures.xsh::test_full_inference_statement_callback_calls_propagate_through_a_generic_proc
@@ -424,6 +426,7 @@ tests/xsh/statement-route-oracles.xsh::test_stmt_let
 tests/xsh/statement-route-oracles.xsh::test_stmt_let_bool
 tests/xsh/statement-route-oracles.xsh::test_stmt_let_int
 tests/xsh/statement-route-oracles.xsh::test_stmt_let_record
+tests/xsh/statement-route-oracles.xsh::test_stmt_loop
 tests/xsh/statement-route-oracles.xsh::test_stmt_match
 tests/xsh/statement-route-oracles.xsh::test_stmt_pattern_if
 tests/xsh/statement-route-oracles.xsh::test_stmt_pattern_while
@@ -456,6 +459,7 @@ tests/xsh/stdlib/fold-callbacks.xsh::test_fold_and_reduce_reject_callback_result
 tests/xsh/stdlib/fold-callbacks.xsh::test_reduce_by_requires_explicit_record_callback_propagation
 tests/xsh/stdlib/stage-result-contracts.xsh::test_count_and_sort_by_require_direct_supported_keys
 tests/xsh/stdlib/stage-result-contracts.xsh::test_predicate_stages_require_direct_bool_callbacks
+tests/xsh/stream-loop-bindings.xsh::test_top_level_stream_loops_keep_bindings_current
 tests/xsh/sugar-conditionals.xsh::test_sugar_conditions_report_as_if_conditions
 tests/xsh/sugar-conditionals.xsh::test_valueless_tail_if_leaves_the_fall_through_rule_in_charge
 tests/xsh/test-declarations.xsh::context_parameter_has_test_context_type

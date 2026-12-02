@@ -181,6 +181,7 @@ fn blockReturns(block: *const ast.Block) bool {
 fn statementReturns(stmt: *const ast.Stmt) bool {
     return switch (stmt.kind) {
         .@"return", .@"fail", .exit => true,
+        .@"while" => |loop| loop.neverFallsThrough(),
         .expr => |e| e.kind == .block and blockReturns(e.kind.block),
         .result_match => |m| statementReturns(m.success) and statementReturns(m.failure),
         .@"with" => |scope| blockReturns(scope.body),
@@ -2000,16 +2001,21 @@ const Lowerer = struct {
             .@"if" => |i| try self.ifStmt(i.cond, i.then, i.otherwise),
             .if_let => try self.ifLet(s, null),
             .@"while" => |w| {
+                const constant = ast.literalBool(w.cond);
+                if (constant == false) return;
                 const top = self.here();
-                const cond = try self.expr(w.cond);
-                const branch = self.here();
-                try self.emit(.{ .op = .branch, .a = cond });
+                const branch = if (constant == true) null else at: {
+                    const cond = try self.expr(w.cond);
+                    const branch = self.here();
+                    try self.emit(.{ .op = .branch, .a = cond });
+                    break :at branch;
+                };
                 try self.loops.append(self.arena, .{ .continue_target = top, .cleanup_depth = self.cleanup_depth });
-                self.body.items[branch].b = self.here();
+                if (branch) |at| self.body.items[at].b = self.here();
                 try self.block(w.body);
                 try self.emit(.{ .op = .jump, .a = top });
                 const exit = self.here();
-                self.body.items[branch].c = exit;
+                if (branch) |at| self.body.items[at].c = exit;
                 var loop = self.loops.pop().?;
                 for (loop.breaks.items) |at| self.patchTarget(at, exit);
                 for (loop.continues.items) |at| self.patchTarget(at, top);

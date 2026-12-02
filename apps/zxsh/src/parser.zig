@@ -70,6 +70,7 @@ fn endsWithBlock(stmt: *const ast.Stmt) bool {
 }
 
 const Parser = struct {
+    loop_break: ?*bool = null,
     arena: std.mem.Allocator,
     source: Source,
     diags: *diag.List,
@@ -280,6 +281,7 @@ const Parser = struct {
             if (std.mem.eql(u8, word, "if")) return self.parseIf();
             if (std.mem.eql(u8, word, "match")) return self.parseBounded(.match);
             if (std.mem.eql(u8, word, "while")) return self.parseWhile();
+            if (std.mem.eql(u8, word, "loop")) return self.parseLoop();
             if (std.mem.eql(u8, word, "for")) return self.parseFor();
             if (std.mem.eql(u8, word, "with")) return self.parseWith();
             if (std.mem.eql(u8, word, "defer")) {
@@ -315,14 +317,8 @@ const Parser = struct {
             }
             if (std.mem.eql(u8, word, "assert")) return self.parseAssert();
             if (std.mem.eql(u8, word, "guard")) return self.parseGuard();
-            if (std.mem.eql(u8, word, "break")) {
-                self.advance();
-                return self.newStmt(start, .@"break");
-            }
-            if (std.mem.eql(u8, word, "continue")) {
-                self.advance();
-                return self.newStmt(start, .@"continue");
-            }
+            if (std.mem.eql(u8, word, "break")) return self.parseLoopTransfer(.@"break");
+            if (std.mem.eql(u8, word, "continue")) return self.parseLoopTransfer(.@"continue");
             if (std.mem.eql(u8, word, "print")) return self.parseCommand(.print);
             if (std.mem.eql(u8, word, "eprint")) return self.parseCommand(.eprint);
             if (std.mem.eql(u8, word, "run")) return self.parseCommand(.run);
@@ -396,6 +392,7 @@ const Parser = struct {
         const saved_cli_default = self.parsing_cli_default;
         const saved_block_param = self.block_param;
         const saved_places = self.place_assignments.items.len;
+        const saved_break = if (self.loop_break) |flag| flag.* else null;
         const saved_diagnostics = self.diags.items.items.len;
         return (switch (kind) {
             .match => self.parseResultMatch(),
@@ -413,6 +410,7 @@ const Parser = struct {
                 self.parsing_cli_default = saved_cli_default;
                 self.block_param = saved_block_param;
                 self.place_assignments.shrinkRetainingCapacity(saved_places);
+                if (saved_break) |flag| self.loop_break.?.* = flag;
                 self.diags.items.shrinkRetainingCapacity(saved_diagnostics);
                 return self.unsupported(saved_tok.span, if (kind == .match) "`match`" else "`error` declarations");
             },
@@ -648,6 +646,9 @@ const Parser = struct {
             self.advance();
             break :blk try self.parseExpr();
         } else null;
+        const saved_break = self.loop_break;
+        self.loop_break = null;
+        defer self.loop_break = saved_break;
         const stream_body = std.mem.eql(u8, word, "stream");
         if (stream_body) self.collect_depth += 1;
         defer {
@@ -936,6 +937,7 @@ const Parser = struct {
         const saved_cli_default = self.parsing_cli_default;
         const saved_block_param = self.block_param;
         const saved_places = self.place_assignments.items.len;
+        const saved_break = if (self.loop_break) |flag| flag.* else null;
         const saved_diagnostics = self.diags.items.items.len;
         return self.parseResultValue() catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
@@ -950,6 +952,7 @@ const Parser = struct {
                 self.parsing_cli_default = saved_cli_default;
                 self.block_param = saved_block_param;
                 self.place_assignments.shrinkRetainingCapacity(saved_places);
+                if (saved_break) |flag| self.loop_break.?.* = flag;
                 self.diags.items.shrinkRetainingCapacity(saved_diagnostics);
                 return self.unsupported(saved_tok.span, "`match`");
             },
@@ -1367,19 +1370,59 @@ const Parser = struct {
         return self.parseExpr();
     }
 
+    fn parseLoopTransfer(self: *Parser, kind: enum { @"break", @"continue" }) Error!*ast.Stmt {
+        const start = self.tok.span;
+        self.advance();
+        const transfer = try self.newStmt(start, if (kind == .@"break") .@"break" else .@"continue");
+        if (!self.isIdent("when")) {
+            if (kind == .@"break") if (self.loop_break) |flag| {
+                flag.* = true;
+            };
+            return transfer;
+        }
+        self.advance();
+        const cond = try self.parseExpr();
+        if (kind == .@"break" and ast.literalBool(cond) != false) if (self.loop_break) |flag| {
+            flag.* = true;
+        };
+        const body = try self.singleStatementBlock(transfer);
+        return self.newStmt(start.join(cond.span), .{ .@"if" = .{ .cond = cond, .then = body, .otherwise = null } });
+    }
+
+    fn parseLoopBody(self: *Parser) Error!struct { body: *ast.Block, has_break: bool } {
+        var has_break = false;
+        const saved = self.loop_break;
+        self.loop_break = &has_break;
+        defer self.loop_break = saved;
+        const body = try self.parseBlock();
+        return .{ .body = body, .has_break = has_break };
+    }
+
     fn parseWhile(self: *Parser) Error!*ast.Stmt {
         const start = self.tok.span;
         self.advance();
         if (self.isIdent("let")) {
+            const saved = self.loop_break;
+            self.loop_break = null;
+            defer self.loop_break = saved;
             const branch = try self.parsePatternBranch(start, .loop);
             return self.newStmt(branch.span, .{ .@"while" = .{
                 .cond = try self.newExpr(start, .{ .boolean = true }),
                 .body = try self.singleStatementBlock(branch),
+                .has_break = true,
             } });
         }
         const cond = try self.parseCondition();
-        const body = try self.parseBlock();
-        return self.newStmt(start.join(body.span), .{ .@"while" = .{ .cond = cond, .body = body } });
+        const body = try self.parseLoopBody();
+        return self.newStmt(start.join(body.body.span), .{ .@"while" = .{ .cond = cond, .body = body.body, .has_break = body.has_break } });
+    }
+
+    fn parseLoop(self: *Parser) Error!*ast.Stmt {
+        const start = self.tok.span;
+        self.advance();
+        const cond = try self.newExpr(start, .{ .boolean = true });
+        const body = try self.parseLoopBody();
+        return self.newStmt(start.join(body.body.span), .{ .@"while" = .{ .cond = cond, .body = body.body, .has_break = body.has_break } });
     }
 
     fn parseFor(self: *Parser) Error!*ast.Stmt {
@@ -1402,7 +1445,7 @@ const Parser = struct {
             defer self.field_before_block = previous;
             break :blk try self.parseExpr();
         };
-        const body = try self.parseBlock();
+        const body = (try self.parseLoopBody()).body;
         return self.newStmt(start.join(body.span), .{ .@"for" = .{
             .binding = binding,
             .iterable = iterable,

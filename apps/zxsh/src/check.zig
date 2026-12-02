@@ -3879,6 +3879,7 @@ const Checker = struct {
         const stmts = declaration.body.stmts;
         if (stmts.len == 0) return false;
         const tail = stmts[stmts.len - 1];
+        if (tail.kind == .@"while") return ast.literalBool(tail.kind.@"while".cond) == true;
         if (tail.kind != .expr) return false;
         return switch (unparen(tail.kind.expr).kind) {
             .pipeline => |pipeline| pipeline.stage == .each or pipeline.stage == .tee,
@@ -12630,6 +12631,7 @@ fn containsFailStatement(stmt: *const ast.Stmt) bool {
 fn alwaysReturns(stmt: *const ast.Stmt) bool {
     return switch (stmt.kind) {
         .@"return", .@"fail", .exit => true,
+        .@"while" => |loop| loop.neverFallsThrough(),
         .expr => |e| e.kind == .block and diverges(e.kind.block),
         .result_match => |m| alwaysReturns(m.success) and alwaysReturns(m.failure),
         .@"with" => |scope| diverges(scope.body),

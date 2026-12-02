@@ -465,6 +465,16 @@ pub const IfPattern = union(enum) {
     text: struct { span: Span, alias: ?Span },
 };
 
+pub const While = struct {
+    cond: *Expr,
+    body: *Block,
+    has_break: bool,
+
+    pub fn neverFallsThrough(self: While) bool {
+        return literalBool(self.cond) == true and !self.has_break;
+    }
+};
+
 pub const Stmt = struct {
     span: Span,
     kind: Kind,
@@ -495,7 +505,7 @@ pub const Stmt = struct {
             otherwise: ?*Block,
             continuation: bool = false,
         },
-        @"while": struct { cond: *Expr, body: *Block },
+        @"while": While,
         @"for": struct { binding: ForBinding, iterable: *Expr, body: *Block, pipeline: bool = false },
         @"with": struct { name: []const u8, name_span: Span, value: *Expr, body: *Block },
         @"return": ?*Expr,
