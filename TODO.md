@@ -165,15 +165,6 @@ Next: 156
 - **Fix with:** reference-parity
 - **Effort:** L
 
-### BPOZ-137 · P2 · Z2: Str.replace and the tests of full-inference-recursive-components.xsh
-
-- **Area:** XSH campaign Z2
-- **Where:** apps/zxsh/src/check.zig, lower.zig, eval; tests/xsh/full-inference-recursive-components.xsh at the target
-- **Problem:** The closing-set rule picks tests/xsh/full-inference-recursive-components.xsh (1 gap, 21 ids). Its only check gap is `this method`: `Str.replace(old, with: new)` building nested sources for test.run_xsh. Once it checks, its test bodies run nested scripts that exercise recursive inferred components, whose labels are not yet known. Str.find now accepts positional and named arguments and returns an optional byte offset, including for an inferred Str receiver. All twenty-one unchanged tests now match. A Null specialization with a displayed presence binder takes its failure branch, including when a self-recursive proc forwards that specialization. Mutually recursive calls share presence projections and the display requirements of guarded binders. The nested Str.find guards preserve the optional offset and the fallback text. A single named callback argument now checks against each selected declaration. The unchanged test for independent peer callback requirements passes. A callback application checks the declared effect clauses of its recursive component, including a bounded peer reached through an unbounded entry. The unchanged peer callback effect test passes.
-- **Recommendation:** Implement Str.replace with the `with:` named argument as Rust XSH does at the target (probe empty patterns, no match, overlapping and repeated matches first). Then run the file under the frontier and work its unmasked `test:` labels. A label owned by a BPOZ-135 increment other than (8) is out of this slice: stop and report the labels with their frontier rows. Accept when every test id in the file matches its recorded outcome, or at the reported stop. Status 2026-11-29: Str.replace landed (da2f242d). Its test bodies then exposed labels of BPOZ-135 increments 2, 3, 4, 6 and 7 (forward calls, untyped proc parameters, == and - on inferred types, if-let guards, byte_len on an inferred type); resume this slice after those increments land.
-- **Fix with:** reference-parity
-- **Effort:** M
-
 ### BPOZ-147 · P2 · Z2: module types and module.load(...).require
 
 - **Area:** XSH campaign Z2
