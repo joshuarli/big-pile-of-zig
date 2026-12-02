@@ -75,19 +75,34 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
             }
             result.* = .{ .name = method.syntax.name, .kind = if (method.syntax.kind == .pure) .pure else .proc, .params = method.params, .parameter_names = names, .parameter_defaults = defaults, .parameter_rest = rests, .ret = method.ret, .effects = effects };
         }
-        out.* = .{ .exact = contract.exact, .methods = methods };
+        const values = try arena.alloc(ir.ModuleValue, contract.values.len);
+        for (contract.values, values) |value, *result| result.* = .{
+            .name = value.name,
+            .ty = irType(value.ty),
+            .optional = value.optional,
+        };
+        out.* = .{ .exact = contract.exact, .methods = methods, .values = values };
     }
     var exports: std.ArrayList(ir.ModuleExport) = .empty;
     if (dynamic_module) for (modules[0].program.stmts) |stmt| switch (stmt.kind) {
         .let => |binding| if (binding.exported) {
             if (binding.name) |name| {
-                const ref = facts.bindings.get(stmt).?;
-                const ty = switch (ref) {
-                    .global => |global| facts.globals.items[global],
-                    .constant => |constant| facts.constants.items[constant].typeOf(),
-                    else => unreachable,
+                const ref, const ty = if (binding.constant) blk: {
+                    const exported = facts.constant_exports.get(stmt).?;
+                    break :blk .{ check.Ref{ .constant = exported.index }, exported.ty };
+                } else blk: {
+                    const global = facts.bindings.get(stmt).?;
+                    break :blk .{ global, facts.globals.items[global.global] };
                 };
-                try exports.append(arena, .{ .name = name, .kind = .value, .function = null, .value_type = ty });
+                const getter = if (facts.table.view().supportsModuleValue(ty)) blk: {
+                    const index = try l.lowerExportedValue(name, ref, ty, stmt.span);
+                    if (ref == .global) {
+                        l.functions.items[index].captures = .{ .start = @intCast(captures.items.len), .len = 1 };
+                        try captures.append(arena, ref.global);
+                    }
+                    break :blk index;
+                } else null;
+                try exports.append(arena, .{ .name = name, .kind = .value, .function = getter, .value_type = ty });
             }
         },
         else => {},
@@ -515,6 +530,15 @@ const Lowerer = struct {
         try self.emit(.{ .op = .call, .a = dst, .b = self.facts.function_instances[main.func] + 1, .c = try self.list(values.items), .span = try self.span(.{ .start = 0, .end = 0 }) });
         if (self.facts.table.desc(ret) == .result) try self.emit(.{ .op = .result_propagate, .a = dst, .span = try self.spanPair(.{ .start = 0, .end = 0 }, .{ .start = 0, .end = 0 }) });
         try self.emit(.{ .op = .halt, .a = if (ret == .int) dst else ir.none, .span = try self.span(main.status_span) });
+    }
+
+    fn lowerExportedValue(self: *Lowerer, name: []const u8, ref: check.Ref, ty: check.Type, at: Span) Error!u32 {
+        try self.begin(&.{});
+        const value = try self.read(ref, at);
+        try self.emit(.{ .op = .ret, .a = value });
+        const index: u32 = @intCast(self.functions.items.len);
+        try self.finish(name, .pure, 0, irType(ty));
+        return index;
     }
 
     fn lowerDefault(self: *Lowerer, info: check.FuncInfo, value: *const ast.Expr, ty: check.Type) Error!u32 {
@@ -2340,6 +2364,12 @@ const Lowerer = struct {
     /// Lowers an expression and returns the slot holding its value, or
     /// `ir.none` for a Unit call.
     fn expr(self: *Lowerer, e: *const ast.Expr) Error!u32 {
+        if (self.facts.dynamic_value_reads.get(e.id)) |value| {
+            const receiver = try self.read(value.receiver, e.span);
+            const dst = try self.temp(self.typeOf(e));
+            try self.emit(.{ .op = .module_value, .a = dst, .b = receiver, .c = value.field, .span = try self.span(e.span) });
+            return dst;
+        }
         if (self.facts.pipeline_stream_arguments.get(e.id)) |stream| return self.openStream(stream, try self.span(e.span));
         if (self.facts.cli_default_records.get(e.id)) |record| {
             const value = try self.constantValue(record);
@@ -2666,7 +2696,14 @@ const Lowerer = struct {
                 return dst;
             },
             .field => |f| {
-                if (self.facts.builtins[e.id] == .module_member) return self.read(self.facts.refs[e.id], e.span);
+                if (self.facts.builtins[e.id] == .module_member) {
+                    const value = try self.read(self.facts.refs[e.id], e.span);
+                    const ty = self.typeOf(e);
+                    if (self.slots.items[value] == ty) return value;
+                    const widened = try self.temp(ty);
+                    try self.copyInto(widened, value);
+                    return widened;
+                }
                 const target = try self.expr(f.target);
                 if (f.access == .guarded) {
                     const view = self.facts.table.view();
@@ -2978,7 +3015,7 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .result_unwrap, .a = dst, .b = result, .span = try self.spanPair(inner.span, e.span) });
                     return dst;
                 }
-                if (inner.kind == .method and switch (self.facts.builtins[inner.id]) { .fs_cwd, .error_fail, .record_get, .sqlite_open, .sqlite_memory, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => true, else => false }) {
+                if (inner.kind == .method and (self.facts.dynamic_value_reads.contains(inner.id) or switch (self.facts.builtins[inner.id]) { .fs_cwd, .error_fail, .record_get, .sqlite_open, .sqlite_memory, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => true, else => false })) {
                     const value = try self.expr(inner);
                     const origin = try self.spanPair(inner.span, e.span);
                     const item = self.typeOf(e);

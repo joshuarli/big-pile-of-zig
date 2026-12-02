@@ -999,52 +999,66 @@ const Parser = struct {
         const saved_depth = self.bracket_depth;
         defer self.bracket_depth = saved_depth;
         self.bracket_depth += 1;
-        self.skipNewlines();
-        var exports: std.ArrayList(ast.ModuleExport) = .empty;
+        self.skipTerminators();
+        var methods: std.ArrayList(ast.ModuleExport) = .empty;
+        var values: std.ArrayList(ast.ModuleValue) = .empty;
+        var names: std.StringHashMapUnmanaged(void) = .empty;
         while (self.tok.tag != .rbrace) {
             if (!self.isIdent("export")) return self.unsupported(self.tok.span, "this module contract entry");
             const entry_start = self.tok.span;
             self.advance();
-            const kind: ast.FuncKind = if (self.isIdent("pure")) .pure else if (self.isIdent("proc")) .proc else return self.unsupported(self.tok.span, "this module contract entry");
+            const optional = self.isIdent("optional");
+            if (optional) self.advance();
+            const kind: ?ast.FuncKind = if (self.isIdent("let"))
+                null
+            else if (!optional and self.isIdent("pure"))
+                .pure
+            else if (!optional and self.isIdent("proc"))
+                .proc
+            else
+                return self.unsupported(self.tok.span, "this module contract entry");
             self.advance();
             if (self.tok.tag != .ident) return self.fail("parse.expected-ident", "expected function name", self.tok.span, "expected function name");
             const name = self.tok.span;
             self.advance();
-            _ = try self.expect(.lparen, "`(`");
-            var params: std.ArrayList(ast.Param) = .empty;
-            self.skipNewlines();
-            while (self.tok.tag != .rparen) {
-                if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this module contract parameter");
-                const param = self.tok.span;
-                self.advance();
+            if (kind) |callable| {
+                _ = try self.expect(.lparen, "`(`");
+                var params: std.ArrayList(ast.Param) = .empty;
+                self.skipNewlines();
+                while (self.tok.tag != .rparen) {
+                    if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this module contract parameter");
+                    const param = self.tok.span;
+                    self.advance();
+                    _ = try self.expect(.colon, "`:`");
+                    const ty = try self.parseType();
+                    var default: ?*ast.Expr = null;
+                    if (self.tok.tag == .eq) {
+                        self.advance();
+                        default = try self.parseExpr();
+                    }
+                    try params.append(self.arena, .{ .name = self.text(param), .span = param, .ty = ty, .default = default });
+                    self.skipNewlines();
+                    if (self.tok.tag != .comma) break;
+                    self.advance();
+                    self.skipNewlines();
+                }
+                _ = try self.expect(.rparen, "`)`");
+                var effects: ?[]const ast.Effect = null;
+                if (self.tok.tag == .lbracket and callable == .proc) effects = try self.parseEffects();
+                var ret: ?*ast.TypeExpr = null;
+                if (self.tok.tag == .arrow) {
+                    self.advance();
+                    ret = try self.parseType();
+                }
+                try self.checkModuleEntryName(&names, name, entry_start);
+                try methods.append(self.arena, .{ .name = self.text(name), .span = name, .kind = callable, .params = try params.toOwnedSlice(self.arena), .ret = ret, .effects = effects });
+            } else {
                 _ = try self.expect(.colon, "`:`");
                 const ty = try self.parseType();
-                var default: ?*ast.Expr = null;
-                if (self.tok.tag == .eq) {
-                    self.advance();
-                    default = try self.parseExpr();
-                }
-                try params.append(self.arena, .{ .name = self.text(param), .span = param, .ty = ty, .default = default });
-                self.skipNewlines();
-                if (self.tok.tag != .comma) break;
-                self.advance();
-                self.skipNewlines();
+                try self.checkModuleEntryName(&names, name, entry_start);
+                try values.append(self.arena, .{ .name = self.text(name), .ty = ty, .optional = optional });
             }
-            _ = try self.expect(.rparen, "`)`");
-            var effects: ?[]const ast.Effect = null;
-            if (self.tok.tag == .lbracket and kind == .proc) effects = try self.parseEffects();
-            var ret: ?*ast.TypeExpr = null;
-            if (self.tok.tag == .arrow) {
-                self.advance();
-                ret = try self.parseType();
-            }
-            for (exports.items) |earlier| if (std.mem.eql(u8, earlier.name, self.text(name))) {
-                var end = self.tok.span.start;
-                while (end > entry_start.start and std.ascii.isWhitespace(self.source.text[end - 1])) end -= 1;
-                return self.fail("check.duplicate-name", "duplicate module contract export", .{ .start = entry_start.start, .end = end }, "duplicate module contract export");
-            };
-            try exports.append(self.arena, .{ .name = self.text(name), .span = name, .kind = kind, .params = try params.toOwnedSlice(self.arena), .ret = ret, .effects = effects });
-            self.skipNewlines();
+            self.skipTerminators();
             if (self.tok.tag == .comma) {
                 self.advance();
                 self.skipNewlines();
@@ -1054,8 +1068,17 @@ const Parser = struct {
         self.bracket_depth = saved_depth;
         self.advance();
         const t = try self.arena.create(ast.TypeExpr);
-        t.* = .{ .name = "", .span = start.join(end), .args = &.{}, .module_contract = .{ .exact = exact, .exports = try exports.toOwnedSlice(self.arena) } };
+        t.* = .{ .name = "", .span = start.join(end), .args = &.{}, .module_contract = .{ .exact = exact, .methods = try methods.toOwnedSlice(self.arena), .values = try values.toOwnedSlice(self.arena) } };
         return t;
+    }
+
+    fn checkModuleEntryName(self: *Parser, names: *std.StringHashMapUnmanaged(void), name: Span, entry: Span) Error!void {
+        const existing = try names.getOrPut(self.arena, self.text(name));
+        if (existing.found_existing) {
+            var end = self.tok.span.start;
+            while (end > entry.start and std.ascii.isWhitespace(self.source.text[end - 1])) end -= 1;
+            return self.fail("check.duplicate-name", "duplicate module contract export", .{ .start = entry.start, .end = end }, "duplicate module contract export");
+        }
     }
 
     fn parseSchema(self: *Parser) Error!*ast.TypeExpr {

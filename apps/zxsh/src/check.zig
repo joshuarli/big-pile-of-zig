@@ -660,9 +660,11 @@ pub const Facts = struct {
     pattern_aliases: std.AutoHashMapUnmanaged(*const ast.Stmt, Ref) = .empty,
     result_matches: std.AutoHashMapUnmanaged(*const ast.Stmt, ResultMatch) = .empty,
     result_value_matches: std.AutoHashMapUnmanaged(*const ast.Expr, ResultValueMatch) = .empty,
-    dynamic_contracts: std.ArrayList(DynamicContract) = .empty,
+    dynamic_contracts: std.ArrayList(CheckedModuleContract) = .empty,
     dynamic_requires: std.AutoHashMapUnmanaged(*const ast.Stmt, DynamicRequire) = .empty,
     dynamic_calls: std.AutoHashMapUnmanaged(u32, DynamicCall) = .empty,
+    dynamic_value_reads: std.AutoHashMapUnmanaged(u32, DynamicValueRead) = .empty,
+    constant_exports: std.AutoHashMapUnmanaged(*const ast.Stmt, ConstantExport) = .empty,
 };
 
 const ResultValueMatch = struct {
@@ -670,9 +672,21 @@ const ResultValueMatch = struct {
     fields: []const BindingField,
 };
 
-pub const DynamicContract = struct { exact: bool, methods: []const ContractExport };
+pub const CheckedModuleContract = struct {
+    exact: bool,
+    methods: []const ContractExport,
+    values: []const ContractValue,
+};
+
+pub const ContractValue = struct {
+    name: []const u8,
+    ty: Type,
+    optional: bool,
+};
 pub const DynamicRequire = struct { contract: u32, path: *const ast.Expr, load_span: Span, require_span: Span };
 pub const DynamicCall = struct { contract: u32, method: u32, receiver: Ref };
+pub const DynamicValueRead = struct { field: u32, receiver: Ref };
+pub const ConstantExport = struct { index: u32, ty: Type };
 
 const DynamicRequireShape = struct {
     path: *const ast.Expr,
@@ -804,7 +818,7 @@ const TypeDecl = struct {
     ty: Type = .poison,
     /// A record schema's fields in declaration order; null for an alias.
     schema: ?[]const SchemaField = null,
-    contract: ?[]const ContractExport = null,
+    contract: ?CheckedModuleContract = null,
 };
 
 const Constant = struct {
@@ -1442,11 +1456,11 @@ const Checker = struct {
             _ = try self.specializeDecl(index, arguments, stmt.kind.type_decl.name_span);
             return;
         }
-        if (stmt.kind.type_decl.value.module_contract) |contract| if (contract.exports.len == 0) {
+        if (stmt.kind.type_decl.value.module_contract) |contract| if (contract.methods.len == 0 and contract.values.len == 0) {
             try self.err("check.module-contract", "module contract needs at least one export", stmt.span, "module contract needs at least one export");
         };
         _ = try self.resolveDecl(index, stmt.kind.type_decl.name_span);
-        if (self.type_decls.items[index].contract) |entries| for (entries) |entry| {
+        if (self.type_decls.items[index].contract) |contract| for (contract.methods) |entry| {
             if (entry.syntax.ret == null or (entry.syntax.kind == .proc and entry.syntax.effects == null)) {
                 try self.unsupported(entry.syntax.span, "a module contract with an inferred signature");
                 continue;
@@ -1482,8 +1496,12 @@ const Checker = struct {
         const decl = self.type_decls.items[decl_index];
         if (decl.stmt.kind.type_decl.value.module_contract == null) return self.unsupported(shape.contract_span, "this dynamic module contract");
         _ = try self.resolveDecl(decl_index, shape.contract_span);
-        const entries = self.type_decls.items[decl_index].contract orelse return;
-        for (entries) |entry| {
+        const checked = self.type_decls.items[decl_index].contract orelse return;
+        const view = self.facts.table.view();
+        for (checked.values) |entry| {
+            if (!view.supportsModuleValue(entry.ty)) return self.unsupported(shape.contract_span, "this dynamic module value type");
+        }
+        for (checked.methods) |entry| {
             if (entry.syntax.kind != .pure or entry.syntax.ret == null or entry.params.len > 8 or (entry.ret != .str and entry.ret != .int and entry.ret != .bool)) return self.unsupported(shape.contract_span, "this dynamic module signature");
             for (entry.params, entry.syntax.params) |ty, param| {
                 if ((ty != .str and ty != .int and ty != .bool) or param.rest) return self.unsupported(shape.contract_span, "this dynamic module signature");
@@ -1493,7 +1511,7 @@ const Checker = struct {
         try self.requireEffect(.fs, shape.load_span, "`module.load` requires the `fs` effect");
         try self.requireEffect(.@"error", shape.load_span, "`?` requires the `error` effect");
         const contract: u32 = @intCast(self.facts.dynamic_contracts.items.len);
-        try self.facts.dynamic_contracts.append(self.arena, .{ .exact = decl.stmt.kind.type_decl.value.module_contract.?.exact, .methods = entries });
+        try self.facts.dynamic_contracts.append(self.arena, checked);
         const ty = try self.facts.table.moduleHandle(self.arena, contract);
         const ref = try self.declare(binding.name.?, ty, false, stmt.span);
         self.scopes.items[self.scopes.items.len - 1].items[self.scopes.items[self.scopes.items.len - 1].items.len - 1].dynamic_contract = contract;
@@ -1507,15 +1525,18 @@ const Checker = struct {
         if (binding.mutable or binding.fields != null or binding.name == null or binding.exported) return self.unsupported(stmt.span, "this module binding");
         const module = source.ref.module;
         const decl = self.type_decls.items[index];
-        const entries = decl.contract orelse return;
-        const original = if (source.contract) |id| self.type_decls.items[id] else null;
-        const Export = union(enum) { value, inferred, callable: ContractExport };
+        const checked = decl.contract orelse return;
+        const original = if (source.contract) |id| self.type_decls.items[id].contract else null;
+        const Export = union(enum) { value: ContractValue, inferred, callable: ContractExport };
         var exports: std.StringHashMapUnmanaged(Export) = .empty;
         if (original) |view| {
-            for (view.contract orelse return) |entry| try exports.put(self.arena, entry.syntax.name, .{ .callable = entry });
+            for (view.methods) |entry| try exports.put(self.arena, entry.syntax.name, .{ .callable = entry });
+            for (view.values) |entry| try exports.put(self.arena, entry.name, .{ .value = entry });
         } else {
             for (self.module_top[module]) |member| {
-                if (member.exported) try exports.put(self.arena, member.name, .value);
+                if (member.exported) try exports.put(self.arena, member.name, .{
+                    .value = .{ .name = member.name, .ty = self.exportedBindingType(member), .optional = false },
+                });
             }
             for (self.facts.funcs) |function| {
                 const f = function.decl;
@@ -1528,16 +1549,17 @@ const Checker = struct {
                 try exports.put(self.arena, f.name, member);
             }
         }
-        const required = try self.arena.dupe(ContractExport, entries);
+        const required = try self.arena.dupe(ContractExport, checked.methods);
         std.mem.sort(ContractExport, required, {}, struct {
             fn byName(_: void, a: ContractExport, b: ContractExport) bool {
                 return std.mem.order(u8, a.syntax.name, b.syntax.name) == .lt;
             }
         }.byName);
-        var reasons: std.ArrayList([]const u8) = .empty;
+        const ContractIssue = struct { name: []const u8, message: []const u8 };
+        var issues: std.ArrayList(ContractIssue) = .empty;
         for (required) |entry| {
             const member = exports.fetchRemove(entry.syntax.name) orelse {
-                try reasons.append(self.arena, try self.diags.fmt("missing export `{s}`", .{entry.syntax.name}));
+                try issues.append(self.arena, .{ .name = entry.syntax.name, .message = try self.diags.fmt("missing export `{s}`", .{entry.syntax.name}) });
                 continue;
             };
             const actual = member.value;
@@ -1563,10 +1585,31 @@ const Checker = struct {
                     continue;
                 }
             }
-            try reasons.append(self.arena, try self.diags.fmt("mismatched export `{s}`: its kind or signature differs from the contract", .{entry.syntax.name}));
+            try issues.append(self.arena, .{ .name = entry.syntax.name, .message = try self.diags.fmt("mismatched export `{s}`: its kind or signature differs from the contract", .{entry.syntax.name}) });
         }
-        if (decl.stmt.kind.type_decl.value.module_contract.?.exact) {
-            if (original != null and !original.?.stmt.kind.type_decl.value.module_contract.?.exact) {
+        const values = try self.arena.dupe(ContractValue, checked.values);
+        std.mem.sort(ContractValue, values, {}, struct {
+            fn byName(_: void, left: ContractValue, right: ContractValue) bool {
+                return std.mem.order(u8, left.name, right.name) == .lt;
+            }
+        }.byName);
+        for (values) |entry| {
+            const found = exports.fetchRemove(entry.name) orelse {
+                if (!entry.optional) try issues.append(self.arena, .{ .name = entry.name, .message = try self.diags.fmt("missing export `{s}`", .{entry.name}) });
+                continue;
+            };
+            if (found.value == .value and self.facts.table.assignable(found.value.value.ty, entry.ty) and (!found.value.value.optional or entry.optional)) continue;
+            try issues.append(self.arena, .{ .name = entry.name, .message = try self.diags.fmt("mismatched export `{s}`: its kind or signature differs from the contract", .{entry.name}) });
+        }
+        std.mem.sort(ContractIssue, issues.items, {}, struct {
+            fn byName(_: void, left: ContractIssue, right: ContractIssue) bool {
+                return std.mem.order(u8, left.name, right.name) == .lt;
+            }
+        }.byName);
+        var reasons: std.ArrayList([]const u8) = .empty;
+        for (issues.items) |issue| try reasons.append(self.arena, issue.message);
+        if (checked.exact) {
+            if (original != null and !original.?.exact) {
                 try reasons.append(self.arena, "the value's type does not say what else the module exports; an exact contract needs `.require(Contract)`");
             } else {
                 var extras: std.ArrayList([]const u8) = .empty;
@@ -2724,13 +2767,23 @@ const Checker = struct {
             if (valid) ty = try self.facts.table.errorFamily(self.arena, .{ .module = self.module, .name = name, .variants = variants });
         } else if (value.module_contract) |contract| {
             var entries: std.ArrayList(ContractExport) = .empty;
-            for (contract.exports) |entry| {
+            for (contract.methods) |entry| {
                 const params = try self.arena.alloc(Type, entry.params.len);
                 for (entry.params, params) |param, *slot| slot.* = try self.resolveType(param.ty.?);
                 const ret = if (entry.ret) |annotation| try self.resolveType(annotation) else .unit;
                 try entries.append(self.arena, .{ .syntax = entry, .params = params, .ret = ret });
             }
-            self.type_decls.items[index].contract = try entries.toOwnedSlice(self.arena);
+            const values = try self.arena.alloc(ContractValue, contract.values.len);
+            for (contract.values, values) |syntax, *entry| entry.* = .{
+                .name = syntax.name,
+                .ty = try self.resolveType(syntax.ty),
+                .optional = syntax.optional,
+            };
+            self.type_decls.items[index].contract = .{
+                .exact = contract.exact,
+                .methods = try entries.toOwnedSlice(self.arena),
+                .values = values,
+            };
         } else if (value.variants) |variants| {
             if (variants.len == 0) {
                 try self.unsupported(value.span, "an empty enum");
@@ -2895,7 +2948,10 @@ const Checker = struct {
     fn checkPublicType(self: *Checker, t: *const ast.TypeExpr) error{OutOfMemory}!void {
         for (t.args) |arg| try self.checkPublicType(arg);
         if (t.record) |fields| for (fields) |field| try self.checkPublicType(field.ty);
-        if (t.module_contract) |contract| for (contract.exports) |entry| try self.checkPublicSignature(entry.params, entry.ret);
+        if (t.module_contract) |contract| {
+            for (contract.methods) |entry| try self.checkPublicSignature(entry.params, entry.ret);
+            for (contract.values) |entry| try self.checkPublicType(entry.ty);
+        }
         if (t.module == null and t.args.len == 1 and std.mem.eql(u8, t.name, "Result")) {
             var span = t.span;
             if (t.optional) span.end -= 1;
@@ -5124,7 +5180,11 @@ const Checker = struct {
     /// does in addition to preparing it. The constant emits no code.
     fn checkConstant(self: *Checker, stmt: *const ast.Stmt) error{OutOfMemory}!void {
         const l = stmt.kind.let;
-        const declared = self.constants.items[self.const_index.get(stmt).?].declared;
+        const index = self.const_index.get(stmt).?;
+        const declared = self.constants.items[index].declared;
+        if (l.exported and l.name != null) {
+            try self.facts.constant_exports.put(self.arena, stmt, .{ .index = index, .ty = self.constants.items[index].ty });
+        }
         if (l.value.kind == .list) self.list_expected = declared;
         if (l.value.kind == .variant) self.variant_expected = declared;
         const ty = if (declared != null and l.value.kind == .record and self.facts.table.view().isRecord(declared.?)) blk: {
@@ -5651,10 +5711,25 @@ const Checker = struct {
             .field => |f| {
                 if (f.access == .guarded) return self.checkGuardedSelection(e, f.target);
                 if (f.target.kind == .name) {
+                    if (self.lookup(f.target.kind.name)) |binding| {
+                        if (binding.dynamic_contract) |contract| {
+                            return self.dynamicValueRead(e, binding, contract, f.name, false);
+                        }
+                    }
                     if (self.lookup(f.target.kind.name)) |binding| if (binding.ref == .module) {
-                        if (binding.contract != null) {
-                            try self.unsupported(e.span, "a member of a module contract used as a value");
-                            return .poison;
+                        if (binding.contract) |index| {
+                            const checked = self.type_decls.items[index].contract orelse return .poison;
+                            for (checked.values) |value| {
+                                if (!std.mem.eql(u8, value.name, f.name)) continue;
+                                for (self.module_top[binding.ref.module]) |member| {
+                                    if (member.exported and std.mem.eql(u8, member.name, f.name)) {
+                                        const actual = try self.moduleMember(e, binding.ref.module, f.name);
+                                        return if (actual == .poison) .poison else value.ty;
+                                    }
+                                }
+                                return self.unsupportedTypeExpr(e, "an absent optional module field");
+                            }
+                            return self.unsupportedTypeExpr(e, "a member of a module contract used as a value");
                         }
                         return self.moduleMember(e, binding.ref.module, f.name);
                     };
@@ -5717,6 +5792,15 @@ const Checker = struct {
             .index => |x| {
                 if (x.access == .guarded) return self.checkGuardedSelection(e, x.target);
                 try self.redundantParens(x.target, .unary);
+                const receiver = unparen(x.target);
+                if (receiver.kind == .name) {
+                    if (self.lookup(receiver.kind.name)) |binding| {
+                        if (binding.dynamic_contract) |contract| {
+                            const key = (try self.dynamicModuleKey(x.index)) orelse return .poison;
+                            return self.dynamicValueRead(e, binding, contract, key, false);
+                        }
+                    }
+                }
                 const target = try self.checkOperand(x.target);
                 if (target == .erased_record) {
                     try self.mismatch(x.index.span, .str, try self.checkExpr(x.index));
@@ -7197,6 +7281,10 @@ const Checker = struct {
                 const method_index = for (methods, 0..) |method, i| {
                     if (std.mem.eql(u8, method.syntax.name, m.name)) break i;
                 } else {
+                    if (std.mem.eql(u8, m.name, "get") and m.args.len == 1 and m.named.len == 0) {
+                        const key = (try self.dynamicModuleKey(m.args[0])) orelse return .poison;
+                        return self.dynamicValueRead(e, binding, contract, key, true);
+                    }
                     for (m.args) |arg| _ = try self.checkExpr(arg);
                     const message = try self.diags.fmt("unknown method `{s}` on Record", .{m.name});
                     try self.err("check.unknown-method", message, e.span, try self.diags.fmt("`{s}` is not defined for Record", .{m.name}));
@@ -7213,7 +7301,7 @@ const Checker = struct {
             }
             if (binding.ref == .module) {
                 if (binding.contract) |contract| {
-                    const entries = self.type_decls.items[contract].contract orelse &.{};
+                    const entries = if (self.type_decls.items[contract].contract) |checked| checked.methods else &.{};
                     const listed = for (entries) |entry| {
                         if (std.mem.eql(u8, entry.syntax.name, m.name)) break true;
                     } else false;
@@ -7238,7 +7326,7 @@ const Checker = struct {
                     return .poison;
                 };
                 const contract_entry: ?ContractExport = if (binding.contract) |contract| blk: {
-                    for (self.type_decls.items[contract].contract orelse &.{}) |entry| {
+                    for (if (self.type_decls.items[contract].contract) |checked| checked.methods else &.{}) |entry| {
                         if (std.mem.eql(u8, entry.syntax.name, m.name)) break :blk entry;
                     }
                     break :blk null;
@@ -7796,16 +7884,41 @@ const Checker = struct {
         return .str;
     }
 
+    fn dynamicModuleKey(self: *Checker, expression: *const ast.Expr) error{OutOfMemory}!?[]const u8 {
+        const ty = try self.checkExpr(expression);
+        if (ty == .poison) return null;
+        try self.mismatch(expression.span, .str, ty);
+        if (ty != .str) return null;
+        const key = try self.constExpr(expression, 0);
+        if (key == .value and key.value == .str) return key.value.str;
+        try self.unsupported(expression.span, "a dynamic key on a module value");
+        return null;
+    }
+
+    fn dynamicValueRead(self: *Checker, e: *const ast.Expr, binding: Binding, contract: u32, name: []const u8, returns_result: bool) error{OutOfMemory}!Type {
+        for (self.facts.dynamic_contracts.items[contract].values, 0..) |field, index| {
+            if (!std.mem.eql(u8, field.name, name)) continue;
+            try self.capture(binding.ref);
+            try self.facts.dynamic_value_reads.put(self.arena, e.id, .{ .field = @intCast(index), .receiver = binding.ref });
+            return if (returns_result) self.facts.table.result(self.arena, field.ty) else field.ty;
+        }
+        return self.unsupportedTypeExpr(e, "a module projection outside the checked value exports");
+    }
+
+    fn exportedBindingType(self: *const Checker, member: Binding) Type {
+        return switch (member.ref) {
+            .constant => |index| if (self.constants.items[index].state == .ready) self.constants.items[index].ty else .poison,
+            else => member.ty,
+        };
+    }
+
     fn moduleMember(self: *Checker, e: *const ast.Expr, module: u32, name: []const u8) error{OutOfMemory}!Type {
         for (self.module_top[module]) |member| {
             if (!member.exported or !std.mem.eql(u8, member.name, name)) continue;
             self.facts.refs[e.id] = member.ref;
             self.facts.builtins[e.id] = .module_member;
             try self.capture(member.ref);
-            return switch (member.ref) {
-                .constant => |c| if (self.constants.items[c].state == .ready) self.constants.items[c].ty else .poison,
-                else => member.ty,
-            };
+            return self.exportedBindingType(member);
         }
         if (self.exportedFunc(module, name) != null) {
             try self.unsupported(e.span, "a function used as a value");

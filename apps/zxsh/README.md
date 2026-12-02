@@ -76,9 +76,10 @@ and 8,192 items) and nothing is live at the end.
   its `##!` and `##` doc comments, its top level may only declare, and a
   cycle is rejected. Standard modules need no `use`.
   A binding such as `let api: Api = imported` can check a static module
-  against a `module` contract with explicitly typed callable exports.
-  Calls through the binding expose the listed functions and use the
-  implementation's defaults. A second binding can narrow those visible exports.
+  against a `module` contract with explicitly typed functions and values.
+  Calls through the binding use the implementation's defaults, and fields
+  read the listed value exports. A second binding can narrow those visible
+  exports.
   An `exact module` contract checks extra callable and value exports and ignores
   exported types. Rebinding an exact contract requires an exact source contract.
   `let api = module.load(path)?.require(Api)?` loads and verifies the file
@@ -89,7 +90,10 @@ and 8,192 items) and nothing is live at the end.
   Calls accept positional or named arguments and evaluate them in source
   order. Parameter names and default presence must match the contract. An
   omitted argument uses the export's default in the loaded module's scope.
-  Immutable top-level bindings in that module can use scalar literals.
+  Value exports can have type `Int`, `Str`, `Bool` or `Path`, including their
+  nullable forms. A field or constant-string index reads the declared value.
+  `get(key)` returns a Result, with a missing-field error when an optional
+  export is absent. Each handle reads from the module version it loaded.
   First-class callable values, argument spreads and dynamic loads in
   pure functions, defaults, recovery or deferred cleanup are unsupported.
 - Native tests: `test NAME [effects] { |ctx| ... }`, run only by

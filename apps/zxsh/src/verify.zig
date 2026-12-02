@@ -288,18 +288,25 @@ fn structure(p: ir.Program) error{OutOfMemory}!?Failure {
         }
     }.failure;
     for (p.types) |descriptor| if (descriptor == .module_handle and descriptor.module_handle >= p.module_contracts.len) return at("module handle contract out of bounds");
-    for (p.module_contracts) |contract| for (contract.methods, 0..) |method, i| {
-        if (method.kind != .pure) return at("module contract method is not supported");
-        if (method.ret != .int and method.ret != .str and method.ret != .bool) return at("module contract return type is invalid");
-        if (method.params.len != method.parameter_names.len or method.params.len != method.parameter_defaults.len or method.params.len != method.parameter_rest.len) return at("module contract parameter count mismatch");
-        if (method.effects) |effects| if (effects & 0x80 != 0) return at("module contract has unknown effects");
-        for (contract.methods[0..i]) |previous| if (std.mem.eql(u8, previous.name, method.name)) return at("duplicate module contract method");
-        for (method.params, 0..) |ty, param| {
-            if (ty != .int and ty != .str and ty != .bool) return at("module contract parameter type is invalid");
-            if (method.parameter_rest[param]) return at("module contract rest parameters are not supported");
-            for (method.parameter_names[0..param]) |previous| if (std.mem.eql(u8, previous, method.parameter_names[param])) return at("duplicate module contract parameter");
+    for (p.module_contracts) |contract| {
+        for (contract.values, 0..) |value, i| {
+            if (value.name.len == 0 or !table.valid(value.ty) or !table.supportsModuleValue(value.ty)) return at("invalid module contract value");
+            for (contract.values[0..i]) |previous| if (std.mem.eql(u8, previous.name, value.name)) return at("duplicate module contract value");
+            for (contract.methods) |method| if (std.mem.eql(u8, method.name, value.name)) return at("duplicate module contract export");
         }
-    };
+        for (contract.methods, 0..) |method, i| {
+            if (method.kind != .pure) return at("module contract method is not supported");
+            if (method.ret != .int and method.ret != .str and method.ret != .bool) return at("module contract return type is invalid");
+            if (method.params.len != method.parameter_names.len or method.params.len != method.parameter_defaults.len or method.params.len != method.parameter_rest.len) return at("module contract parameter count mismatch");
+            if (method.effects) |effects| if (effects & 0x80 != 0) return at("module contract has unknown effects");
+            for (contract.methods[0..i]) |previous| if (std.mem.eql(u8, previous.name, method.name)) return at("duplicate module contract method");
+            for (method.params, 0..) |ty, param| {
+                if (ty != .int and ty != .str and ty != .bool) return at("module contract parameter type is invalid");
+                if (method.parameter_rest[param]) return at("module contract rest parameters are not supported");
+                for (method.parameter_names[0..param]) |previous| if (std.mem.eql(u8, previous, method.parameter_names[param])) return at("duplicate module contract parameter");
+            }
+        }
+    }
     for (p.exports, 0..) |exported, i| {
         for (p.exports[0..i]) |previous| if (std.mem.eql(u8, previous.name, exported.name)) return at("duplicate module export");
         if (exported.kind == .callable) {
@@ -324,11 +331,16 @@ fn structure(p: ir.Program) error{OutOfMemory}!?Failure {
                 }
             }
         } else {
-            if (exported.function != null or exported.parameter_names.len != 0 or exported.parameter_defaults.len != 0 or exported.parameter_thunks.len != 0 or exported.parameter_rest.len != 0) return at("non-callable export has callable metadata");
+            if (exported.parameter_names.len != 0 or exported.parameter_defaults.len != 0 or exported.parameter_thunks.len != 0 or exported.parameter_rest.len != 0 or exported.effects != null) return at("non-callable export has callable metadata");
             if (exported.kind == .value) {
                 const ty = exported.value_type orelse return at("module value export lacks a type");
                 if (!table.valid(ty)) return at("module value export has an invalid type");
-            } else if (exported.value_type != null) return at("unsupported module export has a value type");
+                if (exported.function) |index| {
+                    if (!table.supportsModuleValue(ty) or index == 0 or index >= p.functions.len) return at("invalid module value getter");
+                    const getter = p.functions[index];
+                    if (getter.kind != .pure or getter.params != 0 or getter.ret != ty) return at("invalid module value getter signature");
+                } else if (table.supportsModuleValue(ty)) return at("module value export has no getter");
+            } else if (exported.value_type != null or exported.function != null) return at("unsupported module export has a value or function");
         }
     }
     for (p.assertions) |a| {
@@ -734,6 +746,20 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             const desc = s.table().desc(ty);
             if (pure or !s.is(inst.b, .path) or desc != .module_handle or desc.module_handle != inst.c or inst.c >= p.module_contracts.len) return "bad module requirement";
             if (inst.span == ir.none or p.spans.len < 4 or inst.span > p.spans.len - 4) return "module requirement lacks spans";
+        },
+        .module_value => {
+            if (inst.span == ir.none) return "module value lacks a span";
+            const receiver = s.typeOf(inst.b) orelse return "module value lacks a receiver";
+            const desc = s.table().desc(receiver);
+            if (desc != .module_handle) return "bad module value receiver";
+            const values = p.module_contracts[desc.module_handle].values;
+            if (inst.c >= values.len) return "bad module value index";
+            const value = values[inst.c];
+            const dest = s.typeOf(inst.a) orelse return "module value lacks a destination";
+            if (dest != value.ty) {
+                const result = s.table().desc(dest);
+                if (result != .result or result.result != value.ty) return "module value destination does not match the contract";
+            }
         },
         .module_call => {
             if (inst.span == ir.none or inst.span >= p.spans.len) return "bad module call span";
@@ -1217,7 +1243,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
             buffer[2] = inst.d;
             break :blk if (inst.d == ir.none) buffer[0..2] else buffer[0..3];
         },
-        .sqlite_close, .is_result_fail, .result_unwrap, .result_value, .result_error, .result_error_value, .failure_message, .error_field, .is_error_variant, .copy, .require_uint, .require_uint_schema, .require_uint_list, .any_require, .bytes_from_text, .set_from_list, .str_parse_int, .neg, .not, .display, .str_byte_len, .str_count_lines, .str_lines, .str_trim, .str_upper, .str_lower, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .path_mkdir, .module_require, .inc, .list_extend_global, .is_null, .unwrap, .field_get, .is_type, .list_tail, .main_cast_arg, .main_list_str => blk: {
+        .sqlite_close, .is_result_fail, .result_unwrap, .result_value, .result_error, .result_error_value, .failure_message, .error_field, .is_error_variant, .copy, .require_uint, .require_uint_schema, .require_uint_list, .any_require, .bytes_from_text, .set_from_list, .str_parse_int, .neg, .not, .display, .str_byte_len, .str_count_lines, .str_lines, .str_trim, .str_upper, .str_lower, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .path_mkdir, .module_require, .module_value, .inc, .list_extend_global, .is_null, .unwrap, .field_get, .is_type, .list_tail, .main_cast_arg, .main_list_str => blk: {
             buffer[0] = inst.b;
             break :blk buffer[0..1];
         },
@@ -1342,7 +1368,7 @@ fn writes(inst: ir.Inst) ?u32 {
         .require_uint_record, .list_set, .field_set, .list_place_get, .list_sort, .list_sum, .list_min, .list_max, .extrema_choose, .extrema_empty => inst.a,
         .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .result_ok, .result_fail, .result_unwrap, .result_value, .const_int, .const_float, .const_unsigned, .const_unit, .any_require, .bytes_from_text, .set_from_list, .str_parse_int, .require_uint, .require_uint_schema, .require_uint_list, .const_str, .regex_matches, .str_replace, .str_split, .str_byte_len, .str_count_lines, .str_lines, .str_byte_at, .str_starts_with, .str_ends_with, .str_trim, .str_upper, .str_lower, .const_bool, .copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .eq, .ne, .lt, .le, .gt, .ge, .display, .path_interpolate, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .list_len, .map_len, .list_get, .inc, .list_get_try, .list_new, .map_new, .map_get, .map_index, .list_tail, .main_cast_arg, .main_list_str, .cli_value, .cli_present, .cli_selected, .list_join, .list_concat, .env_int, .list_index, .const_null, .is_null, .is_result_fail, .unwrap, .record_new, .record_get, .field_get, .is_type, .contains, .test_script => inst.a,
         .call => if (inst.a == ir.none) null else inst.a,
-        .module_require, .module_call => inst.a,
+        .module_require, .module_call, .module_value => inst.a,
         else => null,
     };
 }

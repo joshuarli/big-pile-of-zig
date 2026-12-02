@@ -540,6 +540,13 @@ fn ViewFor(comptime Descriptor: type) type {
         return self.desc(t) == .record;
     }
 
+    pub fn supportsModuleValue(self: Self, t: Type) bool {
+        return switch (self.present(t)) {
+            .int, .str, .bool, .path => true,
+            else => false,
+        };
+    }
+
     pub fn isArgvWordList(self: Self, t: Type) bool {
         if (!self.isList(t)) return false;
         const ty = self.item(t);

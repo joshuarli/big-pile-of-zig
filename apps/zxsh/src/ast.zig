@@ -27,7 +27,14 @@ pub const ErrorVariant = struct {
 
 pub const ModuleContract = struct {
     exact: bool,
-    exports: []const ModuleExport,
+    methods: []const ModuleExport,
+    values: []const ModuleValue,
+};
+
+pub const ModuleValue = struct {
+    name: []const u8,
+    ty: *TypeExpr,
+    optional: bool,
 };
 
 pub const ModuleExport = struct {

@@ -614,7 +614,7 @@ tests/xsh/branch-mismatch.xsh	1	test: `match`
 tests/xsh/builtin-templates.xsh	1	`run`
 tests/xsh/bytes-length-scalar.xsh	1	slicing
 tests/xsh/call-depth.xsh	1	`test.timeout`
-tests/xsh/callable-aliases.xsh	11	test: ERR check.unknown-method	test: a `Result` value that is not propagated with `?`	test: a function used as a value	test: a proc call in a try block	test: a rejected dynamically loaded module	test: callable types	test: calling a local value	test: named argument spreads	test: the `|>` operator	test: this method	test: this module contract entry
+tests/xsh/callable-aliases.xsh	10	test: a `Result` value that is not propagated with `?`	test: a function used as a value	test: a module projection outside the checked value exports	test: a proc call in a try block	test: a rejected dynamically loaded module	test: callable types	test: calling a local value	test: named argument spreads	test: the `|>` operator	test: this method
 tests/xsh/ceremonial-propagation.xsh	2	`run`	this regex pattern
 tests/xsh/checked-producer-contracts.xsh	9	test: ERR check.type-mismatch	test: `Err`	test: `error.failure`	test: `json.decode`	test: a list starting with `null` without a declared type	test: a non-scalar schema argument	test: an empty list without a declared type	test: an exported inferred parameter with a default	test: this statement in a try block
 tests/xsh/checker-boundaries.xsh	1	`cd`
@@ -633,7 +633,7 @@ tests/xsh/command-operation-boundaries.xsh	1	test: this command argument type
 tests/xsh/compact-declarations.xsh	2	test: a binding whose only value is `null`	test: an inferred generic record constructor
 tests/xsh/compatibility-vocabulary.xsh	1	`run`
 tests/xsh/condition-propagation.xsh	1	`run`
-tests/xsh/constant-key-projections.xsh	1	this module contract entry
+tests/xsh/constant-key-projections.xsh	4	`test.error_kind`	a module projection outside the checked value exports	a record of a different shape here	named argument spreads
 tests/xsh/constant-resolution.xsh	5	test: `match`	test: an enum variant with a payload	test: multiple `with` bindings	test: splices	test: this constant form
 tests/xsh/constants.xsh	2	an enum variant with a payload	assignment whose target type could not be checked
 tests/xsh/constructor-application-boundaries.xsh	1	`run`
@@ -717,7 +717,7 @@ tests/xsh/full-inference-producers.xsh	3	test: calling a stream before stream ex
 tests/xsh/full-inference-projected-fallback.xsh	0
 tests/xsh/full-inference-record-constructors.xsh	4	test: `error` declarations	test: `nominal`	test: an inferred generic record constructor	test: an open argument to a nullable parameter
 tests/xsh/full-inference-record-erasure.xsh	1	`test.unix_fake`
-tests/xsh/full-inference-record-get.xsh	5	test: ERR check.dynamic-boundary	test: `?` on this expression	test: named argument spreads	test: this method	test: this module contract entry
+tests/xsh/full-inference-record-get.xsh	6	test: ERR check.dynamic-boundary	test: `?` on this expression	test: a module type in this position	test: a module used as a value	test: named argument spreads	test: this method
 tests/xsh/full-inference-recursive-components.xsh	0
 tests/xsh/full-inference-relational-constraints.xsh	2	test: ERR check.result-fallback	test: `??` on an inferred type
 tests/xsh/full-inference-result-storage.xsh	4	test: `Err`	test: `error` declarations	test: a var store involving an inferred type	test: an inferred return variable absent from the parameters
@@ -883,7 +883,7 @@ tests/xsh/run-accept.xsh	7	`match`	`run`	`spawn`	`try`	`wait`	assignment whose t
 tests/xsh/run-argv.xsh	5	`run`	`run` forms	`spawn`	`wait`	splices
 tests/xsh/run-cpumax.xsh	1	the `|>` operator
 tests/xsh/run.xsh	11	`cd`	`env`	`match`	`run`	`run` forms	`try`	redirections and pipelines	statement modifiers	the `|>` operator	this `fp"""` string literal	this defer expression
-tests/xsh/runtime-type-contracts.xsh	6	`env`	`try`	a generic schema argument	the `|>` operator	this `is` pattern	this module contract entry
+tests/xsh/runtime-type-contracts.xsh	5	`env`	`try`	a generic schema argument	the `|>` operator	this `is` pattern
 tests/xsh/scalar-iteration.xsh	6	`error` declarations	a target-typed variant with a payload	comprehensions	slicing	this `if let` pattern	this comprehension
 tests/xsh/schema-validation-boundaries.xsh	2	a generic schema argument	the `|>` operator
 tests/xsh/set.xsh	6	`run`	`run` forms	a generic schema argument	set operators	the `|>` operator	this comprehension
@@ -969,7 +969,7 @@ tests/xsh/stdlib/map.xsh	9	ERR parse.expected-token	`match`	a target-typed varia
 tests/xsh/stdlib/method_effects.xsh	2	test: `env.PATH`	test: this method
 tests/xsh/stdlib/methods.xsh	5	`error` declarations	`match`	`run`	assignment whose target type could not be checked	the `as` operator
 tests/xsh/stdlib/mime.xsh	5	`mime.lookup_ext`	`mime.lookup_path`	`mime.parse`	`test.error_kind`	this type
-tests/xsh/stdlib/module.xsh	4	`cd`	`env`	`run`	this module contract entry
+tests/xsh/stdlib/module.xsh	3	`cd`	`env`	`run`
 tests/xsh/stdlib/net.xsh	3	`within`	redirections and pipelines	the `as` operator
 tests/xsh/stdlib/net_redirects.xsh	5	`match`	`spawn`	`try`	the `as` operator	this defer expression
 tests/xsh/stdlib/net_trust.xsh	1	`match`
@@ -1058,7 +1058,7 @@ tests/xsh/value-blocks.xsh	4	`match`	`retry`	an enum variant with a payload	the 
 tests/xsh/value-pipeline-holes.xsh	1	the `|>` operator
 tests/xsh/verifier-corpus-witnesses.xsh	12	`env`	`match`	`retry`	`run`	`run` forms	a block with parameters	assignment whose target type could not be checked	callable types	calling an indexed value	this `if let` pattern	this `is` pattern	validated types
 tests/xsh/wait-until.xsh	5	`retry`	`run`	`wait`	statement modifiers	this `is` pattern
-tests/xsh/wire-enums.xsh	5	test: `export enum`	test: `match`	test: a generic schema argument	test: an enum with a backing type	test: this module contract entry
+tests/xsh/wire-enums.xsh	4	test: `export enum`	test: `match`	test: a generic schema argument	test: an enum with a backing type
 tests/xsh/with-resource.xsh	7	ERR parse.expected-expression	ERR parse.expected-terminator	`run`	`with`	statement modifiers	this `is` pattern	this `with` binding
 tests/xsh/within.xsh	5	`run`	`spawn`	`within`	slicing	this defer expression
 tests/xsh/without.xsh	2	`run`	`without`

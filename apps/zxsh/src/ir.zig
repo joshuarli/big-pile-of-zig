@@ -148,6 +148,7 @@ pub const Op = enum(u8) {
     module_require,
     /// a = result, b = handle, c = extra (contract, method, count, slots).
     module_call,
+    module_value,
     /// a = target instruction, relative to the function's code
     jump,
     /// a = cond (Bool), b = target if true, c = target if false
@@ -325,6 +326,13 @@ pub const ModuleExport = struct {
 pub const ModuleContract = struct {
     exact: bool,
     methods: []const ModuleMethod,
+    values: []const ModuleValue = &.{},
+};
+
+pub const ModuleValue = struct {
+    name: []const u8,
+    ty: Type,
+    optional: bool,
 };
 
 pub const ModuleMethod = struct {
