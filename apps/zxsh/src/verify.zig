@@ -911,7 +911,8 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             } else if (haystack == .erased_record or s.table().isRecord(haystack)) {
                 if (!s.is(inst.b, .str)) return "contains of a non-Str key in a Record";
             } else if (s.table().desc(haystack) == .set) {
-                if (!s.flows(inst.b, s.table().desc(haystack).set)) return "contains of a wrong set item type";
+                const needle = s.typeOf(inst.b) orelse return "contains without a set item";
+                if (!s.table().setMembershipFits(needle, s.table().desc(haystack).set)) return "contains of a wrong set item type";
             } else if (s.table().desc(haystack) == .map) {
                 if (!s.flows(inst.b, s.table().desc(haystack).map.key)) return "contains of a wrong map key type";
             } else if (!s.list(inst.c) or !s.flows(inst.b, s.item(inst.c))) return "bad contains";

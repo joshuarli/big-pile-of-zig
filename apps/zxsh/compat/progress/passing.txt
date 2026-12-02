@@ -132,10 +132,12 @@ tests/xsh/full-inference-order.xsh::test_copied_nullable_storage_uses_the_compat
 tests/xsh/full-inference-order.xsh::test_copied_root_storage_keeps_unsigned_checks
 tests/xsh/full-inference-order.xsh::test_copied_storage_accepts_null_without_an_optional_consumer
 tests/xsh/full-inference-order.xsh::test_copied_storage_combines_multiple_replacement_bounds
+tests/xsh/full-inference-order.xsh::test_copied_storage_joins_shared_input_arguments_in_either_order
 tests/xsh/full-inference-order.xsh::test_copied_storage_requirements_stay_in_a_non_null_comparison_guard
 tests/xsh/full-inference-order.xsh::test_copied_storage_requirements_stay_in_the_selected_guard
 tests/xsh/full-inference-order.xsh::test_copied_storage_selects_signed_witness_independent_of_write_order
 tests/xsh/full-inference-order.xsh::test_copied_storage_waits_for_all_call_arguments
+tests/xsh/full-inference-order.xsh::test_cyclic_copied_storage_combines_call_inputs
 tests/xsh/full-inference-order.xsh::test_guard_local_optional_assignments_keep_their_input_requirement
 tests/xsh/full-inference-order.xsh::test_guarded_copied_storage_rejects_an_incompatible_replacement
 tests/xsh/full-inference-order.xsh::test_guarded_known_nullable_call_keeps_its_requirement_in_the_guard

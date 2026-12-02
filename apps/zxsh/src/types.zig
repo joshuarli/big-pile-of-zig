@@ -32,6 +32,10 @@ pub const Type = enum(u32) {
         return t == .int or t == .uint or t == .duration or t == .bool or t == .str or t == .bytes or t == .path or t == .rel_path or t == .float or t == .regex;
     }
 
+    pub fn isSetItem(t: Type) bool {
+        return t == .int or t == .uint or t == .str;
+    }
+
     pub fn isScalarSortKey(t: Type) bool {
         return t == .int or t == .str or t == .bool or t == .path;
     }
@@ -448,7 +452,7 @@ fn ViewFor(comptime Descriptor: type) type {
                 },
                 .failure => {},
                 .list => |t| if (!earlier(t, i) or t == .unit or self.isOpaqueReference(t)) return "a list of an invalid item type",
-                .set => |t| if ((t != .int and t != .str) or !earlier(t, i)) return "a set of an invalid item type",
+                .set => |t| if (!t.isSetItem() or !earlier(t, i)) return "a set of an invalid item type",
                 .stream => |t| if (!earlier(t, i) or t == .unit or self.isOpaqueReference(t)) return "a stream of an invalid item type",
                 .map => |m| if (!earlier(m.key, i) or !earlier(m.value, i) or m.key == .unit or m.value == .unit or self.isOpaqueReference(m.key) or self.isOpaqueReference(m.value)) return "a map of invalid types",
                 .optional => |t| {
@@ -672,6 +676,10 @@ fn ViewFor(comptime Descriptor: type) type {
 
     pub fn recordUintConvertible(self: Self, from: Type, to: Type) bool {
         return self.recordUintConvertibleAt(from, to, 0);
+    }
+
+    pub fn setMembershipFits(self: Self, needle: Type, element: Type) bool {
+        return self.assignable(needle, element) or (needle == .int and element == .uint);
     }
 
     pub fn recordWidthFits(self: Self, from: Type, to: Type) bool {

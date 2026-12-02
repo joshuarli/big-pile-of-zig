@@ -321,7 +321,7 @@ const ProjectionRequirement = struct {
         copied_storage: struct {
             writes: std.ArrayList(Type),
             null_requires_uint: bool = false,
-            nullable_record_bound: ?Type = null,
+            nullable_storage_bound: ?Type = null,
             when_present: ?Type = null,
         },
         list_index,
@@ -440,6 +440,22 @@ const ArgumentSite = enum { expression, parameter, result_constructor, branch_va
 
 const NullGuardTest = struct { subject: *const ast.Expr, present_outcome: bool };
 const ScopedNullGuard = struct { function: u32, condition: u32, source: Type, comparison: NullGuardTest, subject_on_left: bool };
+const CopiedCycle = struct {
+    components: []const ?usize,
+    writes: []const Write,
+
+    const Write = struct {
+        source: usize,
+        replacement: union(enum) { parameter: usize, concrete: Type },
+    };
+
+    const Bound = struct {
+        payload: Type = .null,
+        nullable: bool = false,
+        open: bool = false,
+    };
+};
+
 const ScopedCopiedStore = struct {
     function: u32,
     block: *const ast.Block,
@@ -3327,7 +3343,7 @@ const Checker = struct {
         if (std.mem.eql(u8, t.name, "Set") and t.args.len == 1) {
             const item = try self.resolveType(t.args[0]);
             if (item == .poison) return .poison;
-            if (item == .int or item == .str) return self.facts.table.set(self.arena, item);
+            if (item.isSetItem()) return self.facts.table.set(self.arena, item);
         }
         if (std.mem.eql(u8, t.name, "List") and t.args.len == 1) {
             const item = try self.resolveType(t.args[0]);
@@ -5382,6 +5398,13 @@ const Checker = struct {
         return current;
     }
 
+    fn copiedCollection(view: types.View, ty: Type) bool {
+        return switch (view.desc(ty)) {
+            .list, .map, .set => true,
+            else => false,
+        };
+    }
+
     fn checkCopiedStore(self: *Checker, stmt: *const ast.Stmt, binding: Binding, replacement: Type) error{OutOfMemory}!bool {
         const view = self.facts.table.view();
         if (binding.ref != .local or view.desc(binding.ty) != .variable) return false;
@@ -5391,7 +5414,9 @@ const Checker = struct {
         const value = unparen(stmt.kind.assign.value);
         switch (value.kind) {
             .name => {
-                if (view.desc(replacement) != .variable and !view.isRecord(replacement) and replacement != .int and replacement != .uint) return false;
+                const payload = view.present(replacement);
+                if (view.desc(replacement) != .variable and !view.isRecord(payload) and !copiedCollection(view, payload) and
+                    replacement != .null and replacement != .int and replacement != .uint) return false;
                 const supplied = self.facts.refs[value.id];
                 if (supplied != .local or supplied.local >= info.params.len) return false;
             },
@@ -5402,7 +5427,7 @@ const Checker = struct {
                     else => return false,
                 };
             },
-            .int, .uint => {},
+            .int, .uint, .null => {},
             else => return false,
         }
         const guard = if (self.scoped_copied_store) |scope|
@@ -8364,13 +8389,13 @@ const Checker = struct {
             const expected = self.facts.table.desc(self.list_expected orelse .poison);
             self.list_expected = null;
             const argument = unparen(m.args[0]);
-            if (expected == .set and argument.kind == .list and argument.kind.list.len == 0) {
+            if (expected == .set and argument.kind == .list and (argument.kind.list.len == 0 or expected.set == .uint)) {
                 self.list_expected = try self.listOf(expected.set);
             }
             const input = try self.checkExpr(m.args[0]);
             if (input == .poison) return .poison;
             const descriptor = self.facts.table.desc(input);
-            if (descriptor != .list or (descriptor.list != .int and descriptor.list != .str)) {
+            if (descriptor != .list or !descriptor.list.isSetItem()) {
                 try self.unsupported(e.span, "set.from with this input type");
                 return .poison;
             }
@@ -9298,7 +9323,8 @@ const Checker = struct {
                 const collection = view.desc(rhs);
                 if (collection == .list or collection == .set) {
                     const item = if (collection == .list) collection.list else collection.set;
-                    if (!view.assignable(lhs, item)) try self.mismatch(lhs_span, item, lhs);
+                    const fits = if (collection == .set) view.setMembershipFits(lhs, item) else view.assignable(lhs, item);
+                    if (!fits) try self.mismatch(lhs_span, item, lhs);
                     return .bool;
                 }
                 if (collection == .map) {
@@ -10154,6 +10180,158 @@ const Checker = struct {
         return .path;
     }
 
+    fn copiedParameterPosition(self: *Checker, params: []const Type, value: Type) ?usize {
+        const root = self.solver.resolve(value);
+        if (self.facts.table.desc(root) != .variable) return null;
+        for (params, 0..) |parameter, position| {
+            if (self.solver.resolve(parameter) == root) return position;
+        }
+        return null;
+    }
+
+    fn copiedStorageCycles(self: *Checker, info: FuncInfo) error{OutOfMemory}!?CopiedCycle {
+        const scheme = info.scheme orelse return null;
+        if (info.callProjections().len < 2) return null;
+        var writes: std.ArrayList(CopiedCycle.Write) = .empty;
+        for (info.callProjections()) |requirement| {
+            if (requirement.selection != .copied_storage or requirement.selection.copied_storage.when_present != null) continue;
+            const source = self.copiedParameterPosition(scheme.params, requirement.types.receiver) orelse continue;
+            for (requirement.selection.copied_storage.writes.items) |replacement| {
+                const target: @FieldType(CopiedCycle.Write, "replacement") = if (self.copiedParameterPosition(scheme.params, replacement)) |position|
+                    .{ .parameter = position }
+                else
+                    .{ .concrete = self.solver.resolve(replacement) };
+                try writes.append(self.arena, .{ .source = source, .replacement = target });
+            }
+        }
+        if (writes.items.len < 2) return null;
+        const components = try self.arena.alloc(?usize, scheme.params.len);
+        @memset(components, null);
+        const forward = try self.arena.alloc(bool, components.len);
+        const reverse = try self.arena.alloc(bool, components.len);
+        var contains_cycle = false;
+        for (components, 0..) |component, start| {
+            if (component != null) continue;
+            @memset(forward, false);
+            @memset(reverse, false);
+            forward[start] = true;
+            reverse[start] = true;
+            var changed = true;
+            while (changed) {
+                changed = false;
+                for (writes.items) |write| {
+                    if (write.replacement != .parameter) continue;
+                    const target = write.replacement.parameter;
+                    if (forward[write.source] and !forward[target]) {
+                        forward[target] = true;
+                        changed = true;
+                    }
+                    if (reverse[target] and !reverse[write.source]) {
+                        reverse[write.source] = true;
+                        changed = true;
+                    }
+                }
+            }
+            var member_count: usize = 0;
+            for (forward, reverse) |out, in| {
+                if (out and in) member_count += 1;
+            }
+            if (member_count < 2) continue;
+            for (components, forward, reverse) |*member, out, in| {
+                if (out and in) member.* = start;
+            }
+            contains_cycle = true;
+        }
+        if (!contains_cycle) return null;
+        return .{ .components = components, .writes = writes.items };
+    }
+
+    fn mergeCopiedCycleBound(self: *Checker, into: *CopiedCycle.Bound, other: CopiedCycle.Bound, at: Span) error{OutOfMemory}!bool {
+        if (into.payload != .null and other.payload != .null and into.payload != other.payload) {
+            return self.rejectCopiedStorage(into.payload, other.payload, at);
+        }
+        if (into.payload == .null) into.payload = other.payload;
+        into.nullable = into.nullable or other.nullable;
+        into.open = into.open or other.open;
+        if (into.nullable and into.payload == .any) return self.rejectCopiedStorage(.null, .any, at);
+        return true;
+    }
+
+    fn copiedCycleBound(self: *const Checker, ty: Type) CopiedCycle.Bound {
+        const view = self.facts.table.view();
+        return .{ .payload = view.present(ty), .nullable = ty == .null or view.isOptional(ty), .open = self.facts.table.isOpen(ty) };
+    }
+
+    fn bindCopiedStorageCycles(self: *Checker, info: FuncInfo, cycle: CopiedCycle, args: []const *ast.Expr, at: Span) error{OutOfMemory}!bool {
+        const bounds = try self.arena.alloc(CopiedCycle.Bound, cycle.components.len);
+        @memset(bounds, .{});
+        for (args, cycle.components) |arg, component| {
+            const root = component orelse continue;
+            const bound = self.copiedCycleBound(self.facts.types[arg.id]);
+            if (bound.open) bounds[root].open = true else if (!try self.mergeCopiedCycleBound(&bounds[root], bound, at)) return false;
+        }
+        var changed = true;
+        while (changed) {
+            changed = false;
+            for (cycle.writes) |write| {
+                const root = cycle.components[write.source] orelse continue;
+                const replacement = switch (write.replacement) {
+                    .concrete => |ty| self.copiedCycleBound(ty),
+                    .parameter => |position| if (cycle.components[position]) |component|
+                        bounds[component]
+                    else
+                        self.copiedCycleBound(self.facts.types[args[position].id]),
+                };
+                const before = bounds[root];
+                if (replacement.open) bounds[root].open = true else if (!try self.mergeCopiedCycleBound(&bounds[root], replacement, at)) return false;
+                changed = changed or !std.meta.eql(before, bounds[root]);
+            }
+        }
+        for (args, info.params, cycle.components) |arg, parameter, component| {
+            const bound = bounds[component orelse continue];
+            const wanted = if (bound.open) self.facts.types[arg.id] else if (bound.nullable)
+                try self.facts.table.optional(self.arena, bound.payload)
+            else
+                bound.payload;
+            try self.unifyTypes(parameter, wanted, arg.span);
+        }
+        return true;
+    }
+
+    fn isSharedCopiedParameter(self: *Checker, info: FuncInfo, position: usize) bool {
+        const scheme = info.scheme orelse return false;
+        const shared = self.solver.resolve(scheme.params[position]);
+        if (self.facts.table.desc(shared) != .variable) return false;
+        for (info.callProjections()) |requirement| {
+            if (requirement.selection == .copied_storage and self.solver.resolve(requirement.types.receiver) == shared) return true;
+        }
+        return false;
+    }
+
+    fn primeCopiedArgumentOptionals(self: *Checker, info: FuncInfo, arguments: []const *ast.Expr) error{OutOfMemory}!void {
+        for (arguments, info.params, 0..) |argument, parameter, position| {
+            if (argument.kind != .null or !self.isSharedCopiedParameter(info, position) or
+                self.facts.table.desc(self.solver.resolve(parameter)) != .variable) continue;
+            for (arguments, info.params) |peer, peer_parameter| {
+                if (peer_parameter != parameter or peer.kind == .null) continue;
+                const payload = try self.solver.fresh(argument.span);
+                const optional = try self.facts.table.optional(self.arena, payload);
+                try self.unifyTypes(parameter, optional, argument.span);
+                break;
+            }
+        }
+    }
+
+    fn deferCopiedEmptyArgument(self: *Checker, info: FuncInfo, arguments: []const *ast.Expr, position: usize) bool {
+        const argument = arguments[position];
+        if (argument.kind != .list or argument.kind.list.len != 0 or !self.isSharedCopiedParameter(info, position)) return false;
+        const parameter = info.params[position];
+        for (arguments, info.params) |peer, peer_parameter| {
+            if (peer_parameter == parameter and peer.kind == .list and peer.kind.list.len != 0) return true;
+        }
+        return false;
+    }
+
     fn instantiateCallable(self: *Checker, e: *const ast.Expr, index: u32, info: FuncInfo, result: Type) error{OutOfMemory}!struct { params: []Type, ret: Type } {
         const scheme = info.scheme orelse return .{ .params = info.params, .ret = result };
         self.producer_contracts_required = true;
@@ -10396,7 +10574,16 @@ const Checker = struct {
             const optional_list_result = if (expected_result) |expected|
                 if (self.isList(expected) and self.facts.table.view().isOptional(self.itemOf(expected))) expected else null
             else null;
+            try self.primeCopiedArgumentOptionals(info, call.args);
+            const copied_cycles = try self.copiedStorageCycles(info);
             for (call.args, info.params, 0..) |arg, want, position| {
+                if (copied_cycles) |cycle| {
+                    if (cycle.components[position] != null) {
+                        if (try self.checkExpr(arg) == .poison) poisoned = true;
+                        continue;
+                    }
+                }
+                if (self.deferCopiedEmptyArgument(info, call.args, position)) continue;
                 if (try self.checkCallbackArgument(arg, want, info, position)) continue;
                 if (try self.checkPipelineStreamArgument(arg, want, info, position)) continue;
                 const contextual_list = if (want == info.ret and self.facts.table.desc(self.solver.resolve(want)) == .variable)
@@ -10404,7 +10591,12 @@ const Checker = struct {
                 else null;
                 const argument_type = if (contextual_list != null and isNullList(arg)) contextual_list.? else want;
                 const diagnostics_start = self.diags.items.items.len;
-                try self.checkParameterArgAs(arg, argument_type);
+                const resolved = self.solver.resolve(argument_type);
+                const effective = if (self.facts.table.view().isOptional(resolved) and self.isSharedCopiedParameter(info, position))
+                    try self.solver.substitute(resolved, &.{}, &.{})
+                else
+                    argument_type;
+                try self.checkParameterArgAs(arg, effective);
                 if (argument_type != want) try self.unifyTypes(want, argument_type, arg.span);
                 if (contextual_list) |expected| {
                     const inferred = self.solver.resolve(want);
@@ -10419,6 +10611,16 @@ const Checker = struct {
                         if (std.mem.eql(u8, diagnostic.code, "check.type-mismatch")) poisoned = true;
                     }
                 }
+            }
+            for (call.args, info.params, 0..) |arg, want, position| {
+                if (copied_cycles != null and copied_cycles.?.components[position] != null) continue;
+                if (!self.deferCopiedEmptyArgument(info, call.args, position)) continue;
+                const list = try self.solver.substitute(want, &.{}, &.{});
+                try self.checkParameterArgAs(arg, list);
+                if (self.facts.types[arg.id] == .poison) poisoned = true;
+            }
+            if (copied_cycles) |cycle| {
+                if (poisoned or !try self.bindCopiedStorageCycles(info, cycle, call.args, e.span)) return .poison;
             }
         }
         const result = try self.checkCallRequirements(e, info.ret, args, named);
@@ -10681,14 +10883,14 @@ const Checker = struct {
                     const view = self.facts.table.view();
                     const bound = view.present(operator.store.destination);
                     if (bound == .uint) copied.null_requires_uint = true;
-                    if (!view.isRecord(bound)) continue;
-                    if (copied.nullable_record_bound) |previous| {
+                    if (!view.isRecord(bound) and !copiedCollection(view, bound)) continue;
+                    if (copied.nullable_storage_bound) |previous| {
                         if (previous != bound) {
-                            try self.unsupported(call.span, "copied storage with different record bounds");
+                            try self.unsupported(call.span, "copied storage with different nullable bounds");
                             return .poison;
                         }
                     }
-                    copied.nullable_record_bound = bound;
+                    copied.nullable_storage_bound = bound;
                 };
             }
             if (self.facts.table.desc(receiver) == .variable or open_replacement) {
@@ -11014,12 +11216,38 @@ const Checker = struct {
         if (requirement.selection == .copied_storage) {
             const copied = requirement.selection.copied_storage;
             const replacements = copied.writes.items;
-            const record = replacements[0];
+            const first = replacements[0];
             const view = self.facts.table.view();
+            const write_payload = for (replacements) |replacement| {
+                if (replacement != .null) break view.present(replacement);
+            } else .null;
+            if (write_payload == .null) {
+                if (!view.assignable(.null, receiver)) return self.rejectCopiedStorage(receiver, .null, at);
+                try self.unifyTypes(expected, receiver, at);
+                return true;
+            }
+            if (copiedCollection(view, write_payload) or view.isRecord(write_payload)) {
+                const shared_type = for (replacements) |replacement| {
+                    if (replacement != .null and view.present(replacement) != write_payload) break false;
+                } else true;
+                const compatible_record = view.present(receiver) == write_payload or
+                    (receiver == .null and (copied.nullable_storage_bound orelse write_payload) == write_payload);
+                if (shared_type and (copiedCollection(view, write_payload) or compatible_record)) {
+                    const storage = if (receiver == .null) try self.facts.table.optional(self.arena, copied.nullable_storage_bound orelse write_payload) else receiver;
+                    for (replacements) |replacement| {
+                        if (!self.facts.table.assignable(replacement, storage)) return self.rejectCopiedStorage(receiver, replacement, at);
+                    }
+                    try self.unifyTypes(expected, storage, at);
+                    return true;
+                }
+            }
             var signed = false;
             const integers = for (replacements) |replacement| {
-                if (replacement != .int and replacement != .uint) break false;
-                signed = signed or replacement == .int;
+                if (replacement == .null and view.assignable(.null, receiver)) continue;
+                const present = view.present(replacement);
+                if (present != .int and present != .uint) break false;
+                if (view.isOptional(replacement) and replacement != receiver and receiver != .null) break false;
+                signed = signed or present == .int;
             } else true;
             if (integers) {
                 const input = view.present(receiver);
@@ -11028,10 +11256,11 @@ const Checker = struct {
                 else if (input == .int or input == .uint)
                     receiver
                 else
-                    return self.rejectCopiedStorage(receiver, record, at);
+                    return self.rejectCopiedStorage(receiver, first, at);
                 try self.unifyTypes(expected, storage, at);
                 return true;
             }
+            const record = first;
             for (replacements[1..]) |replacement| {
                 if (replacement == record) continue;
                 const incompatible_lists = view.isList(record) and view.isList(replacement) and
@@ -11051,8 +11280,8 @@ const Checker = struct {
             }
             const input = view.present(receiver);
             if (receiver == .null or input == record) {
-                const payload = if (receiver == .null) copied.nullable_record_bound orelse record else record;
-                if (record != payload and !view.recordWidthFits(record, payload)) return self.rejectCopiedStorage(receiver, record, at);
+                const payload = if (receiver == .null) copied.nullable_storage_bound orelse record else record;
+                if (record != payload and !view.recordWidthFits(record, payload)) return self.rejectCopiedStorage(receiver, first, at);
                 const storage = if (receiver == .null) try self.facts.table.optional(self.arena, payload) else receiver;
                 try self.unifyTypes(expected, storage, at);
                 return true;
@@ -11064,7 +11293,7 @@ const Checker = struct {
                 try self.unsupported(at, "copied storage with different record shapes");
                 return false;
             }
-            return self.rejectCopiedStorage(receiver, record, at);
+            return self.rejectCopiedStorage(receiver, first, at);
         }
         if (requirement.selection == .integer_arithmetic) {
             const arithmetic = requirement.selection.integer_arithmetic;

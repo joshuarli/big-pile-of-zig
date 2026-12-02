@@ -432,7 +432,12 @@ share one storage type. Numeric writes from `Null` choose signed storage if any 
 fixed `UInt?` parameter requires unsigned storage. Writes to unsigned storage
 check the value at assignment. An unsigned fallback checks its default only
 when selected. Calls to a `UInt?` parameter validate an inferred `Int` at
-the call. A value-producing null guard or named presence pattern can copy and
+the call. Copied lists, maps, and sets keep their element types. Shared
+positional parameters can take their type from a nonempty list or a present
+value when another argument is an empty list or exact `Null`. A cycle of
+copied parameters shares a storage type based on the supplied arguments and
+the values written into the cycle.
+A value-producing null guard or named presence pattern can copy and
 replace a local in its matched arm. An exact `Null` guard subject skips that
 arm at specialization. An immutable binding can retain exact `Null`.
 When a direct null comparison on a local
@@ -589,7 +594,7 @@ overflow. An overflow closes a stream before the next pull. Inferred
 callables check the input shape at each application. A
 `Result[List[Int], Str]` source supplies the list inside `Ok` or produces
 a stream-stage failure for `Err`.
-`set.from` constructs a `Set[Int]` or `Set[Str]` from a list of that
+`set.from` constructs a `Set[Int]`, `Set[UInt]`, or `Set[Str]` from a list of that
 item type and removes duplicates. An explicit Set binding supplies the
 item type for an empty literal.
 Sets support membership and equality. `sum` visits their items in ascending
