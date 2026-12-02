@@ -302,7 +302,7 @@ const ProjectionAccess = union(enum) {
     write: struct { root: Type, nested: bool },
 };
 const ProjectionSite = union(enum) { declaration: Span, application: Span, write_argument: Span, payload_argument: Span };
-const CallbackUse = enum { value, pure_statement, proc_statement, propagation };
+const CallbackUse = union(enum) { value, pure_statement, proc_statement, propagation, proc_tail: Type };
 const CallbackInstantiations = std.AutoHashMapUnmanaged(Type, []const Type);
 
 const BinaryRequirement = struct {
@@ -747,6 +747,7 @@ const Context = struct {
     in_pipeline: bool = false,
     statement_expr: ?u32 = null,
     callback_try: ?u32 = null,
+    callback_tail: ?struct { expression: u32, completion: ?Type = null } = null,
     pipeline_tail: ?*const ast.Stmt = null,
     in_defer: bool = false,
     in_recovery: bool = false,
@@ -1049,7 +1050,10 @@ const Checker = struct {
 
     fn unitCallbackResult(self: *const Checker, info: FuncInfo, variable: Type) bool {
         const callback_result = for (info.projection_requirements.items) |requirement| {
-            if (requirement.selection == .callback and self.solver.resolve(requirement.types.field_type) == variable) break true;
+            if (requirement.selection != .callback) continue;
+            if (self.solver.resolve(requirement.types.field_type) == variable) break true;
+            const use = requirement.selection.callback.use;
+            if (use == .proc_tail and self.solver.resolve(use.proc_tail) == variable) break true;
         } else false;
         if (!callback_result) return false;
         for (info.locals.items) |ty| if (self.solver.resolve(ty) == variable) return false;
@@ -3256,11 +3260,16 @@ const Checker = struct {
     }
 
     fn generalize(self: *Checker, info: *FuncInfo) error{OutOfMemory}!void {
-        const projections = try self.arena.alloc(infer.Solver.Projection, info.projection_requirements.items.len);
-        for (info.projection_requirements.items, projections) |requirement, *field_types| {
-            field_types.* = requirement.types;
+        var projections: std.ArrayList(infer.Solver.Projection) = .empty;
+        for (info.projection_requirements.items) |requirement| {
+            const field_types = requirement.types;
+            try projections.append(self.arena, field_types);
             const receiver = try self.solver.substitute(field_types.receiver, &.{}, &.{});
             if (requirement.selection == .callback) {
+                const use = requirement.selection.callback.use;
+                if (use == .proc_tail) {
+                    try projections.append(self.arena, .{ .receiver = field_types.field_type, .field_type = use.proc_tail });
+                }
                 if (self.facts.table.desc(receiver) != .variable) {
                     try self.unsupported(requirement.span, "a callback parameter constrained to a data type");
                 }
@@ -3276,7 +3285,7 @@ const Checker = struct {
                 _ = try self.resolveProjection(requirement, receiver, field_types.field_type, .{ .declaration = requirement.span });
             }
         }
-        const scheme = self.solver.generalize(info.params, info.ret, projections) catch |failure| switch (failure) {
+        const scheme = self.solver.generalize(info.params, info.ret, projections.items) catch |failure| switch (failure) {
             error.OutOfMemory => return error.OutOfMemory,
             error.UnanchoredVariable => {
                 try self.unsupported(info.decl.body.span, "an inferred return variable absent from the parameters");
@@ -3396,7 +3405,15 @@ const Checker = struct {
                 }
             }
             if (last and self.ctx.inferred_ret and (stmt.kind == .expr or isValueIf(stmt) or ((self.ctx.inferred_pure or self.ctx.inferred_proc) and mixedValueIf(stmt)))) {
-                const ty = if (stmt.kind == .expr) try self.checkExpr(stmt.kind.expr) else try self.ifValue(stmt);
+                const ty = if (stmt.kind == .expr) tail: {
+                    const expression = stmt.kind.expr;
+                    if (!self.ctx.inferred_proc) break :tail try self.checkExpr(expression);
+                    const saved_callback_tail = self.ctx.callback_tail;
+                    self.ctx.callback_tail = .{ .expression = unparen(expression).id };
+                    defer self.ctx.callback_tail = saved_callback_tail;
+                    const actual = try self.checkExpr(expression);
+                    break :tail self.ctx.callback_tail.?.completion orelse actual;
+                } else try self.ifValue(stmt);
                 if (!self.ctx.inferred_pure and !self.ctx.inferred_proc and stmt.kind == .expr and self.facts.table.desc(ty) == .result and self.facts.table.desc(ty).result == .unit) {
                     try self.statementValue(stmt.kind.expr, ty);
                     continue;
@@ -7626,7 +7643,11 @@ const Checker = struct {
         if (owner.decl.kind != .pure and owner.decl.kind != .proc) return null;
         const use: CallbackUse = if (self.ctx.callback_try == e.id)
             .propagation
-        else if (self.ctx.statement_expr != e.id)
+        else if (self.ctx.callback_tail != null and self.ctx.callback_tail.?.expression == e.id) tail: {
+            const item = try self.solver.fresh(e.span);
+            self.ctx.callback_tail.?.completion = try self.facts.table.result(self.arena, item);
+            break :tail .{ .proc_tail = item };
+        } else if (self.ctx.statement_expr != e.id)
             .value
         else if (owner.decl.kind == .pure)
             .pure_statement
@@ -8195,7 +8216,10 @@ const Checker = struct {
         if ((callee.signature != .declared and callee.signature != .inferred) or callee.decl.cli or
             (callee.decl.kind != .pure and callee.decl.kind != .proc))
             return false;
-        if (callee.scheme != null and (callee.decl.kind != .pure or callee.operator_requirements.items.len != 0 or callee.projection_requirements.items.len != 0)) return false;
+        if (callee.scheme != null) {
+            if (callee.projection_requirements.items.len != 0) return false;
+            for (callee.operator_requirements.items) |requirement| if (requirement != .display) return false;
+        }
         const ty = try self.facts.table.functionRef(self.arena, target);
         try self.unifyTypes(want, ty, arg.span);
         self.facts.types[arg.id] = ty;
@@ -8295,7 +8319,7 @@ const Checker = struct {
             }
         }
         const field_type = if (selection == .callback) switch (selection.callback.use) {
-            .value => try self.solver.fresh(span),
+            .value, .proc_tail => try self.solver.fresh(span),
             .pure_statement => .unit,
             .proc_statement => try self.facts.table.result(self.arena, .unit),
             .propagation => try self.facts.table.result(self.arena, try self.solver.fresh(span)),
@@ -8399,6 +8423,11 @@ const Checker = struct {
         return if (self.facts.table.assignable(actual, expected)) null else expected;
     }
 
+    fn callbackTypeMismatch(self: *Checker, span: Span, expected: []const u8, actual: Type) error{OutOfMemory}!void {
+        const message = try self.diags.fmt("callable application requirement failed: expected `{s}`, found `{s}`", .{ expected, try self.typeName(actual) });
+        try self.err("check.callable-mismatch", message, span, message);
+    }
+
     fn resolveCallbackRequirement(self: *Checker, call: GenericCall, requirement: ProjectionRequirement, instantiations: *CallbackInstantiations, effect_targets: *std.ArrayList(u32)) error{OutOfMemory}!bool {
         const variables = self.facts.funcs[call.callee].scheme.?.variables;
         const argument = if (requirement.selection.callback.argument) |input| blk: {
@@ -8437,8 +8466,7 @@ const Checker = struct {
         const arguments = try self.callbackArguments(instantiations, requirement.types.receiver, callback, call.span);
         if (argument) |actual| {
             if (try self.callbackArgumentMismatch(callback, arguments, actual, call.span)) |parameter| {
-                const message = try self.diags.fmt("callable application requirement failed: expected `{s}`, found `{s}`", .{ try self.typeName(parameter), try self.typeName(actual) });
-                try self.err("check.callable-mismatch", message, call.span, message);
+                try self.callbackTypeMismatch(call.span, try self.typeName(parameter), actual);
                 return false;
             }
         }
@@ -8459,6 +8487,19 @@ const Checker = struct {
             }
         }
         const callback_variables = if (callback.scheme) |scheme| scheme.variables else &.{};
+        if (callback.scheme != null) for (callback.operator_requirements.items) |template| {
+            const applied = try self.substituteOperatorRequirement(template, callback_variables, arguments);
+            const operation = try self.substituteOperatorRequirement(applied, &.{}, &.{});
+            if (operation.status(self.facts.table) == .open) {
+                try self.unsupported(call.span, "an operation left open by a generic callback");
+                return false;
+            }
+            const display = operation.display;
+            if (display.value != .poison and !self.displayFits(display.value, display.guarded)) {
+                try self.callbackTypeMismatch(call.span, "<type needs an annotation>", display.value);
+                return false;
+            }
+        };
         const callback_result = try self.solver.substitute(callback.ret, callback_variables, arguments);
         const resolved_result = if (callback.has_checked_unit_completion)
             try self.facts.table.result(self.arena, .unit)
@@ -8467,7 +8508,7 @@ const Checker = struct {
         const use = requirement.selection.callback.use;
         const result_desc = self.facts.table.desc(resolved_result);
         if ((use == .value and (result_desc == .result or result_desc == .typed_result)) or
-            ((use == .proc_statement or use == .propagation) and result_desc == .typed_result))
+            ((use == .proc_statement or use == .propagation or use == .proc_tail) and result_desc == .typed_result))
         {
             try self.unsupported(call.span, "a Result-returning inferred callback");
             return false;
@@ -8476,19 +8517,26 @@ const Checker = struct {
             try self.unsupported(call.span, "a callback result left unbound by a concrete call");
             return false;
         }
+        if (use == .proc_statement and result_desc == .result and result_desc.result != .unit) {
+            try self.callbackTypeMismatch(call.span, "Unit", result_desc.result);
+            return false;
+        }
         const expected: ?[]const u8 = switch (use) {
-            .value => null,
+            .value, .proc_tail => null,
             .pure_statement => if (resolved_result == .unit) null else "Unit",
             .proc_statement => if (resolved_result == requirement.types.field_type) null else "Result[Unit, <type needs an annotation>]",
             .propagation => if (result_desc == .result) null else "Result[<type needs an annotation>, <type needs an annotation>]",
         };
         if (expected) |expected_type| {
-            const message = try self.diags.fmt("callable application requirement failed: expected `{s}`, found `{s}`", .{ expected_type, try self.typeName(resolved_result) });
-            try self.err("check.callable-mismatch", message, call.span, message);
+            try self.callbackTypeMismatch(call.span, expected_type, resolved_result);
             return false;
         }
         const result = try self.solver.substitute(requirement.types.field_type, variables, call.arguments);
         try self.unifyTypes(result, resolved_result, call.span);
+        if (use == .proc_tail) {
+            const success = try self.solver.substitute(use.proc_tail, variables, call.arguments);
+            try self.unifyTypes(success, if (result_desc == .result) result_desc.result else resolved_result, call.span);
+        }
         if (callback.decl.kind == .proc and std.mem.indexOfScalar(u32, effect_targets.items, descriptor.function_ref) == null) {
             try effect_targets.append(self.arena, descriptor.function_ref);
         }

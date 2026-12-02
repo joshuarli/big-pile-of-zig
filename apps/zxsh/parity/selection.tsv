@@ -1258,3 +1258,6 @@ local/inferred-callback-effects-invalid	local:cases/inferred-callback-effects-in
 local/inferred-callback-effects-bound	local:cases/inferred-callback-effects-bound.xsh	[]
 local/inferred-callback-propagation	local:cases/inferred-callback-propagation.xsh	[]
 local/inferred-callback-propagation-invalid	local:cases/inferred-callback-propagation-invalid.xsh	[]
+local/inferred-callback-tail-results	local:cases/inferred-callback-tail-results.xsh	[]
+local/inferred-generic-proc-callback	local:cases/inferred-generic-proc-callback.xsh	[]
+local/inferred-generic-proc-callback-invalid	local:cases/inferred-generic-proc-callback-invalid.xsh	[]
