@@ -386,6 +386,7 @@ pub const Block = struct {
     span: Span,
     stmts: []const *Stmt,
     deferred_call: enum { none, implicit, propagated } = .none,
+    fallback_handler: bool = false,
 };
 
 pub const WordPart = union(enum) {
