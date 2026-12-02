@@ -32,6 +32,7 @@ pub const Op = enum(u8) {
     typed_error_new,
     result_error,
     result_error_value,
+    is_error_variant,
     error_field,
     is_result_fail,
     result_propagate,
@@ -77,6 +78,7 @@ pub const Op = enum(u8) {
     path_parent,
     path_normalize,
     path_name,
+    fs_cwd,
     path_read_text,
     path_exists,
     path_write,
@@ -229,6 +231,7 @@ pub const Inst = struct {
     a: u32 = 0,
     b: u32 = 0,
     c: u32 = 0,
+    d: u32 = none,
     /// Source span index, `none` when the instruction cannot fail.
     span: u32 = none,
 };

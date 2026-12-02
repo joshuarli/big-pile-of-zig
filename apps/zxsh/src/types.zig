@@ -44,9 +44,10 @@ pub const Field = struct {
 pub const ErrorFamily = struct {
     module: u32,
     name: []const u8,
-    variant: []const u8,
-    fields: []const Field,
+    variants: []const ErrorVariant,
 };
+
+pub const ErrorVariant = struct { name: []const u8, fields: []const Field };
 
 pub const TypedResult = struct { item: Type, failure: Type };
 
@@ -141,10 +142,10 @@ pub const Table = struct {
             },
             .error_family => |family| {
                 depth = 1;
-                for (family.fields) |field| {
+                for (family.variants) |variant| for (variant.fields) |field| {
                     if (field.ty == .poison) return .poison;
                     depth = @max(depth, self.depthOf(field.ty) + 1);
-                }
+                };
             },
             .record => |fields| {
                 depth = 1;
@@ -351,10 +352,14 @@ fn ViewFor(comptime Descriptor: type) type {
                     if (self.descs[@intFromEnum(r.item)] == .module_handle) return "a typed result of invalid types";
                 },
                 .error_family => |family| {
-                    if (family.name.len == 0 or family.variant.len == 0) return "an unnamed error family or variant";
-                    for (family.fields, 0..) |entry, fi| {
-                        if (!earlier(entry.ty, i) or !entry.ty.isScalar()) return "an error field of an invalid type";
-                        for (family.fields[0..fi]) |previous| if (std.mem.eql(u8, previous.name, entry.name)) return "a repeated error field";
+                    if (family.name.len == 0 or family.variants.len == 0) return "an unnamed error family or empty variant set";
+                    for (family.variants, 0..) |variant, vi| {
+                        if (variant.name.len == 0 or variant.fields.len == 0) return "an unnamed error variant or empty error fields";
+                        for (family.variants[0..vi]) |previous| if (std.mem.eql(u8, previous.name, variant.name)) return "a repeated error variant";
+                        for (variant.fields, 0..) |entry, fi| {
+                            if (!earlier(entry.ty, i) or !entry.ty.isScalar()) return "an error field of an invalid type";
+                            for (variant.fields[0..fi]) |previous| if (std.mem.eql(u8, previous.name, entry.name)) return "a repeated error field";
+                        }
                     }
                 },
                 .list => |t| if (!earlier(t, i) or t == .unit or self.descs[@intFromEnum(t)] == .module_handle) return "a list of an invalid item type",
