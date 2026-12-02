@@ -14,9 +14,7 @@ keys="$work/keys"
 logs="$work/logs"
 results="$work/results.jsonl"
 
-# Pins are fixed in the Dockerfiles and entry scripts under tests/peers/ssh:
-# alpine 3.23 digest, openssh-server 10.2_p1-r1, dropbear 2025.88-r1.
-openssh_image=bpoz71-openssh:10.2_p1-r1
+openssh_image=bpoz71-openssh:10.2p1-libressl4.2.3
 dropbear_image=bpoz71-dropbear:2025.88-r1
 openssh_container=bpoz71-verify-openssh
 dropbear_container=bpoz71-verify-dropbear
