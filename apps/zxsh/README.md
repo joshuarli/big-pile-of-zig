@@ -364,6 +364,8 @@ when the body fixes the payload type. Guarded `?.` record fields and
 `?[...]` list indexes evaluate the receiver once. An absent optional
 receiver skips the field or index, including evaluation of the index
 expression. A failed `Result` propagates at its receiver.
+An inferred `Path` receiver supports `.parent()` and `.normalize()`.
+Both methods preserve the receiver type through specialization.
 Guard-dependent local storage and inferred local `UInt?` bindings remain
 unsupported, along with compound writes through inferred fields,
 additional arithmetic and methods, and iteration on an unknown receiver.

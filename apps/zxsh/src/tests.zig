@@ -3367,7 +3367,7 @@ test "methods that require inferred receiver constraints are named as unsupporte
     defer arena_state.deinit();
     const cases = [_]struct { source: []const u8, refusal: []const u8 }{
         .{ .source = "pure f(value) { value.trim() }\n", .refusal = "method `trim` on an inferred type" },
-        .{ .source = "pure f(value) { value.parent() }\n", .refusal = "method `parent` on an inferred type" },
+        .{ .source = "pure f(value) { value.exists() }\n", .refusal = "method `exists` on an inferred type" },
         .{ .source = "pure f(value) { value.trim(mode: 1) }\n", .refusal = "method `trim` on an inferred type" },
     };
     for (cases) |case| {
@@ -3378,6 +3378,22 @@ test "methods that require inferred receiver constraints are named as unsupporte
                 try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, case.refusal) != null);
             },
         }
+    }
+}
+
+test "composing inferred path calls preserves the reference refusal" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source =
+        \\pure parent(value) { value.parent() }
+        \\pure nested(value) { var first = parent(value); parent(first) }
+    ;
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+            try testing.expect(std.mem.indexOf(u8, r.diagnostics[0].message, "an inferred path-transform result passed to a generic function") != null);
+        },
     }
 }
 
