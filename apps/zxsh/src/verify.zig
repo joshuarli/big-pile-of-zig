@@ -716,6 +716,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             const callee = p.functions[inst.b];
             if (callee.kind == .stream) return "a direct call to a stream";
             if (callee.kind == .@"test") return "a call to a test";
+            if (inst.d != ir.none and (inst.d != ir.call_observe_result or s.table().desc(callee.ret) != .result)) return "invalid call result observation";
             if (pure and callee.kind == .proc) return "a pure function calls a proc";
             const args = operands(p, inst.c) orelse return "call operands out of bounds";
             if (args.len != callee.params) return "call arity does not match the callee";

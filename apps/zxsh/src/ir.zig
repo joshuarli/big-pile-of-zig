@@ -153,7 +153,8 @@ pub const Op = enum(u8) {
     /// a = cond (Bool), b = target if true, c = target if false
     branch,
     /// a = dst (callee return type, or `none` for Unit), b = function, c = extra
-    /// pool index of the argument count followed by argument slots
+    /// pool index of the argument count followed by argument slots, d =
+    /// `call_observe_result` when the caller uses a Result without immediate propagation
     call,
     /// a = src, or `none` for a Unit function
     ret,
@@ -266,6 +267,8 @@ pub const Op = enum(u8) {
 };
 
 pub const ReduceOp = enum(u32) { sum, min, max };
+
+pub const call_observe_result: u32 = 0;
 
 pub const Inst = struct {
     op: Op,

@@ -389,6 +389,7 @@ const Frame = struct {
     ret_slot: u32,
     /// Span index of the call that created this frame.
     call_span: u32,
+    observes_result: bool = false,
     resource_base: usize,
     cleanup_base: usize,
     stream: ?*StreamCursor = null,
@@ -487,6 +488,7 @@ const CleanupFailure = struct {
     secondary: []const u8,
     identity: []const u8,
     recoverable: ?RecoverableError = null,
+    observed_error: ?RecoverableError = null,
 };
 
 const Step = union(enum) {
@@ -505,7 +507,7 @@ const Unwind = struct {
     mode: union(enum) {
         scope: u32,
         returned: Slot,
-        convert: CleanupFailure,
+        convert: struct { failure: CleanupFailure, observed: ?RecoverableError = null },
         fatal: CleanupFailure,
         recovered: CleanupFailure,
         action_failure: struct { target: usize, failure: CleanupFailure },
@@ -1775,12 +1777,27 @@ const Machine = struct {
             },
             else => null,
         } else null;
+        const observes_result = for (self.frames.items) |frame| {
+            if (frame.observes_result) break true;
+        } else false;
+        const observed_error: ?RecoverableError = if (observes_result) switch (self.failure.?) {
+            .assertion => |assertion| .{
+                .message = std.mem.trimEnd(u8, self.assertionBody(self.arena, assertion.info) catch return error.OutOfMemory, "\n"),
+                .kind = .assertion_failed,
+            },
+            .propagated => |failure| if (std.mem.eql(u8, failure.kind, "schema")) .{
+                .message = failure.message,
+                .label = failure.kind,
+            } else null,
+            else => null,
+        } else null;
         const captured: CleanupFailure = .{
             .failure = if (self.failure.? == .result_failure) .{ .rendered = rendered } else self.failure.?,
             .rendered = rendered,
             .secondary = self.renderCleanupFailure() catch return error.OutOfMemory,
             .identity = self.failureIdentity() catch return error.OutOfMemory,
             .recoverable = recoverable,
+            .observed_error = observed_error,
         };
         if (self.failure.? == .result_failure) self.release(.{ .result_fail = self.failure.?.result_failure });
         self.failure = null;
@@ -1829,6 +1846,11 @@ const Machine = struct {
         const frame = self.frames.items[self.frames.items.len - 1];
         if (frame.recovery) |recovery| {
             if (failure.recoverable != null) return self.beginUnwind(.{ .recovered = failure }, recovery.cleanup_base);
+        }
+        if (frame.observes_result) {
+            if (failure.observed_error) |observed| {
+                return self.beginUnwind(.{ .convert = .{ .failure = failure, .observed = observed } }, frame.cleanup_base);
+            }
         }
         return self.beginUnwind(.{ .fatal = failure }, frame.cleanup_base);
     }
@@ -1926,7 +1948,7 @@ const Machine = struct {
                             const frame = self.frames.items[owner];
                             const function = self.p.functions[frame.func];
                             if (!inside_action and function.kind == .proc and self.p.types[@intFromEnum(function.ret)] == .result) {
-                                try self.beginUnwind(.{ .convert = failure }, frame.cleanup_base);
+                                try self.beginUnwind(.{ .convert = .{ .failure = failure } }, frame.cleanup_base);
                             } else try self.beginFailure(failure);
                         }
                     },
@@ -1946,7 +1968,7 @@ const Machine = struct {
                             owned = false;
                             const function = self.p.functions[frame.func];
                             if (function.kind == .proc and self.p.types[@intFromEnum(function.ret)] == .result) {
-                                try self.beginUnwind(.{ .convert = failure }, frame.cleanup_base);
+                                try self.beginUnwind(.{ .convert = .{ .failure = failure } }, frame.cleanup_base);
                             } else try self.beginFailure(failure);
                         } else {
                             self.returnResult(frame, value);
@@ -1954,10 +1976,16 @@ const Machine = struct {
                             if (self.frames.items.len == 0) return 0;
                         }
                     },
-                    .convert => |failure| {
+                    .convert => |conversion| {
                         if (job.failure) |secondary| try self.host.err.writeAll(secondary.secondary);
+                        const failure = conversion.failure;
                         const result = try self.arena.create(ResultFailure);
-                        result.* = .{ .message = failure.identity, .kind = .cleanup, .cleanup_rendered = failure.rendered };
+                        result.* = .{
+                            .message = if (conversion.observed) |observed| observed.message else failure.identity,
+                            .kind = if (conversion.observed) |observed| observed.kind else .cleanup,
+                            .kind_label = if (conversion.observed) |observed| observed.label else null,
+                            .cleanup_rendered = if (conversion.observed == null) failure.rendered else null,
+                        };
                         const frame = self.frames.items[self.frames.items.len - 1];
                         self.returnResult(frame, .{ .result_fail = result });
                     },
@@ -2770,6 +2798,7 @@ const Machine = struct {
                     }
                     const caller = frame.*;
                     try self.newFrame(inst.b, inst.a, inst.span);
+                    self.frames.items[self.frames.items.len - 1].observes_result = inst.d == ir.call_observe_result;
                     const from = self.slotsOf(caller);
                     const to = self.slotsOf(self.frames.items[self.frames.items.len - 1]);
                     for (self.operands(inst.c), 0..) |arg, i| {

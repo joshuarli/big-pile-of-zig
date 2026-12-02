@@ -1463,9 +1463,10 @@ const Lowerer = struct {
         const args = try self.materializeCallArguments(initial_args, callee, try self.span(e.span));
         const ret = irType(callee.ret);
         const dst = if (ret == .unit) ir.none else try self.temp(ret);
-        try self.emit(.{ .op = .call, .a = dst, .b = target + 1, .c = try self.list(args), .span = try self.span(e.span) });
+        const observes_result = self.facts.table.desc(ret) == .result and !self.facts.eager_result_uses.contains(e.id);
+        try self.emit(.{ .op = .call, .a = dst, .b = target + 1, .c = try self.list(args), .d = if (observes_result) ir.call_observe_result else ir.none, .span = try self.span(e.span) });
         if (stream_scope) try self.emit(.{ .op = .scope_leave, .span = stream_span });
-        if (self.facts.callback_calls.contains(e.id)) {
+        if (self.facts.callback_calls.contains(e.id) or self.facts.implicit_unit_results.contains(e.id)) {
             const expected = self.typeOf(e);
             const desc = self.facts.table.desc(expected);
             const returned = self.facts.table.desc(ret);
@@ -2646,6 +2647,15 @@ const Lowerer = struct {
                 const dst = try self.temp(self.typeOf(e));
                 try self.emit(.{ .op = .map_new, .a = dst, .b = try self.list(values) });
                 return dst;
+            },
+            .is_result => |x| {
+                const value = try self.expr(x.value);
+                const failed = try self.temp(.bool);
+                try self.emit(.{ .op = .is_result_fail, .a = failed, .b = value });
+                if (x.variant == .err) return failed;
+                const ok = try self.temp(.bool);
+                try self.emit(.{ .op = .not, .a = ok, .b = failed });
+                return ok;
             },
             .is_type => |x| {
                 const value = try self.expr(x.value);

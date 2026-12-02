@@ -2510,7 +2510,7 @@ const Parser = struct {
             if (self.tok.tag == .pipe or self.tok.tag == .amp) return self.unsupported(self.tok.span, "set operators");
             if (self.isIdent("is") and min_level <= ast.BinaryOp.eq.level()) {
                 self.advance();
-                if (try self.parseResultErrorTest(lhs)) |test_expr| {
+                if (try self.parseResultPatternTest(lhs)) |test_expr| {
                     lhs = test_expr;
                     continue;
                 }
@@ -2992,12 +2992,28 @@ const Parser = struct {
         return self.newExpr(open.join(close), .{ .collect = outer });
     }
 
-    fn parseResultErrorTest(self: *Parser, value: *ast.Expr) Error!?*ast.Expr {
-        if (!self.isIdent("Err")) return null;
+    fn parseResultPatternTest(self: *Parser, value: *ast.Expr) Error!?*ast.Expr {
+        const ok = self.isIdent("Ok");
+        if (!ok and !self.isIdent("Err")) return null;
+        const start = self.tok.span;
         var probe = self.lex;
         if (probe.next().tag != .lparen) return null;
-        const family = probe.next();
-        if (family.tag != .ident or probe.next().tag != .dot) return null;
+        const payload = probe.next();
+        if (payload.tag != .ident) return null;
+        const after_payload = probe.next();
+        if (after_payload.tag == .rparen) {
+            const name = self.text(payload.span);
+            if (std.ascii.isUpper(name[0]) or eqlAny(name, &.{ "true", "false", "null" })) return null;
+            self.lex = probe;
+            self.advance();
+            return self.newExpr(value.span.join(after_payload.span), .{ .is_result = .{
+                .value = value,
+                .variant = if (ok) .ok else .err,
+                .pattern = start.join(after_payload.span),
+                .binding = if (std.mem.eql(u8, name, "_")) null else payload.span,
+            } });
+        }
+        if (ok or after_payload.tag != .dot) return null;
         const variant = probe.next();
         if (variant.tag != .ident) return null;
         const close = probe.next();
@@ -3005,7 +3021,7 @@ const Parser = struct {
         self.lex = probe;
         self.advance();
         const ty = try self.arena.create(ast.TypeExpr);
-        ty.* = .{ .name = self.text(family.span), .span = family.span, .args = &.{} };
+        ty.* = .{ .name = self.text(payload.span), .span = payload.span, .args = &.{} };
         return self.newExpr(value.span.join(close.span), .{ .is_type = .{
             .value = value, .ty = ty, .error_variant = self.text(variant.span),
         } });

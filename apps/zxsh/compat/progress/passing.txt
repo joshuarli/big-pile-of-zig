@@ -152,6 +152,7 @@ tests/xsh/full-inference-projected-fallback.xsh::test_guarded_fallback_keeps_inv
 tests/xsh/full-inference-projected-fallback.xsh::test_guarded_fallback_rejects_dynamic_record_field
 tests/xsh/full-inference-projected-fallback.xsh::test_guarded_record_field_passes_to_inferred_fallback
 tests/xsh/full-inference-record-get.xsh::test_record_get_rejects_unvalidated_or_wrong_projection
+tests/xsh/full-inference-record-get.xsh::test_record_get_with_annotated_and_inferred_names
 tests/xsh/full-inference-recursive-components.xsh::test_full_inference_mutual_recursion_guards_different_parameters
 tests/xsh/full-inference-recursive-components.xsh::test_full_inference_mutual_recursion_keeps_nested_guards
 tests/xsh/full-inference-recursive-components.xsh::test_full_inference_mutual_recursion_keeps_nested_guards_on_a_found_value
@@ -188,6 +189,7 @@ tests/xsh/full-inference-row-flow.xsh::test_full_inference_whole_row_write_inval
 tests/xsh/full-inference-safety.xsh::test_full_inference_polymorphic_recursion_is_rejected
 tests/xsh/full-inference-safety.xsh::test_full_inference_recursive_infinite_type_is_rejected
 tests/xsh/full-inference-uint-arithmetic.xsh::test_inferred_uint_arithmetic_preserves_failures_and_cleanup
+tests/xsh/generic-comprehension-list-builds.xsh::generic_comprehension_list_builds_reject_unproven_nonempty
 tests/xsh/generic-optional-returns.xsh::generic_optional_returns_preserve_payloads_and_absence
 tests/xsh/generic-pipeline-adapters.xsh::test_generic_pipeline_adapters_keep_buffer_types_and_items
 tests/xsh/generic-pipeline-adapters.xsh::test_generic_pipeline_adapters_reject_invalid_sources_and_configuration
@@ -400,8 +402,10 @@ tests/xsh/statement-value-contracts.xsh::annotated_effect_bound_rejected
 tests/xsh/statement-value-contracts.xsh::annotated_value_result_statement_rejected
 tests/xsh/statement-value-contracts.xsh::default_order_and_outer_scope
 tests/xsh/statement-value-contracts.xsh::discard_keeps_control_transfer
+tests/xsh/statement-value-contracts.xsh::empty_proc_success
 tests/xsh/statement-value-contracts.xsh::explicit_propagation_failure
 tests/xsh/statement-value-contracts.xsh::final_top_level_int_is_the_exit_status
+tests/xsh/statement-value-contracts.xsh::non_tail_concrete_bool
 tests/xsh/statement-value-contracts.xsh::non_unit_statement_results_are_rejected
 tests/xsh/statement-value-contracts.xsh::omitted_private_pure_payloads
 tests/xsh/statement-value-contracts.xsh::unit_consuming_bool_statements_are_rejected

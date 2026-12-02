@@ -198,7 +198,9 @@ and 8,192 items) and nothing is live at the end.
   accepts any record shape. Dot access and string indexing on that
   parameter produce `Any` and raise `missing-field` for an absent field.
   Use `.require(Schema)` to check an erased record against the fields in a
-  concrete schema. It returns a Result that can be stored, matched or
+  concrete schema. A scalar expectation can supply the target for
+  `value.require()?` in a typed binding or value branch. The Result from
+  `.require(Schema)` can be stored, matched or
   propagated with `?`. Nested records, lists and optional fields are checked.
   A string key with `in` or `not in` tests whether the record has that field.
   Use `.get(key)` for a `Result[Any]` that the caller can inspect or
@@ -278,6 +280,8 @@ and 8,192 items) and nothing is live at the end.
   compares matching success or failure values.
   A proc that propagates only Str failures can infer its success type
   separately for each application.
+  `is Ok(_)` and `is Err(_)` test either Result variant without binding its
+  payload. An asserted failure can be inspected in a stored ordinary Result.
   For both ordinary and typed Results, a statement match can discard the
   error with `Err(_)` in either arm order and discard a success with `Ok(_)`,
   including a Unit success. The subject runs once.
