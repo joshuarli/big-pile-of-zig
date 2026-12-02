@@ -351,9 +351,11 @@ guarded field when the annotation names its payload type. With an `Int` or
 `Str` default, inferred `??` validates the argument or field at
 specialization and evaluates the default when the value is absent or a
 `Result` has failed. Independent operators keep their own input
-requirements. A nullable local binding can accept a specialized present,
-optional, or null input while leaving its source type available to other
-uses. Guard-dependent nullable storage and inferred `UInt?` bindings
+requirements. A nullable local binding or fixed typed parameter can accept
+a specialized present, optional, or null input while leaving its source
+type available to other uses. Calls to a `UInt?` parameter validate an
+inferred `Int` at the call. Guard-dependent nullable storage and inferred
+local `UInt?` bindings
 remain unsupported, along with compound writes through inferred fields,
 additional arithmetic and methods, and iteration on an unknown receiver.
 The checker also

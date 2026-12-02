@@ -1197,3 +1197,6 @@ local/inferred-fallback-field-invalid	local:cases/inferred-fallback-field-invali
 local/inferred-fallback-operator	local:cases/inferred-fallback-operator.xsh	[]
 local/inferred-nullable-binding	local:cases/inferred-nullable-binding.xsh	[]
 local/inferred-nullable-binding-invalid	local:cases/inferred-nullable-binding-invalid.xsh	[]
+local/inferred-nullable-argument	local:cases/inferred-nullable-argument.xsh	[]
+local/inferred-nullable-argument-invalid	local:cases/inferred-nullable-argument-invalid.xsh	[]
+local/inferred-nullable-argument-uint-negative	local:cases/inferred-nullable-argument-uint-negative.xsh	[]

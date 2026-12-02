@@ -307,8 +307,10 @@ const StoreRequirement = struct {
     destination: Type,
     value: Type,
     span: Span,
-    kind: enum { field, nullable_binding },
+    kind: enum { field, nullable_local, nullable_parameter },
 };
+
+const ArgumentSite = enum { expression, parameter };
 
 const OperatorRequirement = union(enum) {
     binary: BinaryRequirement,
@@ -3344,20 +3346,9 @@ const Checker = struct {
                     }
                     if (self.facts.table.isOpen(ty)) {
                         if (self.facts.table.view().isOptional(declared)) {
-                            const info = if (self.ctx.func) |function| &self.facts.funcs[function] else null;
-                            const guarded = for (self.narrowings.items) |fact| {
-                                if (fact.state == .inferred_present) break true;
-                            } else false;
-                            if (info != null and info.?.signature == .active and self.facts.table.desc(ty) == .variable and !guarded and
-                                self.facts.table.view().present(declared) != .uint)
-                            {
-                                try info.?.operator_requirements.append(self.arena, .{ .store = .{
-                                    .destination = declared,
-                                    .value = ty,
-                                    .span = l.value.span,
-                                    .kind = .nullable_binding,
-                                } });
-                            } else try self.unsupported(l.value.span, "an inferred value in nullable storage");
+                            if (!try self.recordNullableStore(.{ .destination = declared, .value = ty, .span = l.value.span, .kind = .nullable_local })) {
+                                try self.unsupported(l.value.span, "an inferred value in nullable storage");
+                            }
                         } else if (unparen(l.value).kind == .field and try self.inferredPresence(l.value)) {
                             try self.facts.funcs[self.ctx.func.?].operator_requirements.append(self.arena, .{ .guarded_field = .{
                                 .field_type = ty,
@@ -7218,11 +7209,21 @@ const Checker = struct {
     }
 
     fn checkArgAs(self: *Checker, arg: *const ast.Expr, want: Type) error{OutOfMemory}!void {
-        _ = try self.checkArgType(arg, want);
+        _ = try self.checkArgType(arg, want, .expression);
     }
 
-    fn checkArgType(self: *Checker, arg: *const ast.Expr, want: Type) error{OutOfMemory}!Type {
+    fn checkParameterArgAs(self: *Checker, arg: *const ast.Expr, want: Type) error{OutOfMemory}!void {
+        return self.checkConvertedArgument(arg, want, .parameter);
+    }
+
+    fn recordNullableArgument(self: *Checker, arg: *const ast.Expr, want: Type, actual: Type, site: ArgumentSite) error{OutOfMemory}!bool {
+        if (site != .parameter or !self.facts.table.view().isOptional(want)) return false;
+        return self.recordNullableStore(.{ .destination = want, .value = actual, .span = arg.span, .kind = .nullable_parameter });
+    }
+
+    fn checkArgType(self: *Checker, arg: *const ast.Expr, want: Type, site: ArgumentSite) error{OutOfMemory}!Type {
         if (self.splice_checked.get(arg.id)) |actual| {
+            if (try self.recordNullableArgument(arg, want, actual, site)) return actual;
             const found = self.pathLiteralAs(arg, actual, want);
             try self.mismatch(arg.span, want, found);
             return found;
@@ -7231,7 +7232,7 @@ const Checker = struct {
         if (arg.kind == .record and view.desc(want) == .map and view.desc(want).map.key == .str) {
             const map = view.desc(want).map;
             for (arg.kind.record) |field| {
-                const actual = try self.checkArgType(field.value, map.value);
+                const actual = try self.checkArgType(field.value, map.value, .expression);
                 if (actual == .unit or actual == .null) try self.unsupported(field.value.span, "this type");
             }
             self.facts.types[arg.id] = want;
@@ -7265,7 +7266,7 @@ const Checker = struct {
                             } else try self.unifyTypes(field_type, found, field.value.span);
                         } else if (!converted) try self.mismatch(field.value.span, field_type, found);
                         break :blk found;
-                    } else try self.checkArgType(field.value, field_type);
+                    } else try self.checkArgType(field.value, field_type, .expression);
                     const converted = !self.facts.table.assignable(actual, field_type) and ((present == .uint and actual == .int) or (present == .int and actual == .uint));
                     const record_conversion = self.facts.table.view().recordUintConvertible(actual, field_type);
                     const accepted = self.facts.table.assignable(actual, field_type) or converted or record_conversion;
@@ -7293,7 +7294,9 @@ const Checker = struct {
         }
         if (self.facts.table.isOpen(want) or self.facts.table.isOpen(actual)) {
             if (self.facts.table.view().isOptional(want) and self.facts.table.isOpen(actual)) {
-                try self.unsupported(arg.span, "an open argument to a nullable parameter");
+                if (!try self.recordNullableArgument(arg, want, actual, site)) {
+                    try self.unsupported(arg.span, "an open argument to a nullable parameter");
+                }
                 return actual;
             }
             try self.unifyTypes(want, actual, arg.span);
@@ -7305,11 +7308,21 @@ const Checker = struct {
     }
 
     fn checkUintArgAs(self: *Checker, arg: *const ast.Expr, want: Type) error{OutOfMemory}!void {
-        if (self.facts.table.view().present(want) != .uint) return self.checkArgAs(arg, want);
+        return self.checkConvertedArgument(arg, want, .expression);
+    }
+
+    fn checkConvertedArgument(self: *Checker, arg: *const ast.Expr, want: Type, site: ArgumentSite) error{OutOfMemory}!void {
+        if (self.facts.table.view().present(want) != .uint) {
+            _ = try self.checkArgType(arg, want, site);
+            return;
+        }
         const actual = self.splice_checked.get(arg.id) orelse try self.checkExpr(arg);
         if (self.facts.table.isOpen(actual)) {
             if (self.facts.table.view().isOptional(want)) {
-                return self.unsupported(arg.span, "an open argument to a nullable parameter");
+                if (!try self.recordNullableArgument(arg, want, actual, site)) {
+                    try self.unsupported(arg.span, "an open argument to a nullable parameter");
+                }
+                return;
             }
             return self.unifyTypes(want, actual, arg.span);
         }
@@ -7476,7 +7489,7 @@ const Checker = struct {
                         }
                         plan[i] = .{ .positional = @intCast(pi) };
                         filled[i] = true;
-                        try self.checkUintArgAs(args[pi], info.params[i]);
+                        try self.checkParameterArgAs(args[pi], info.params[i]);
                     } else {
                         rest_start = @min(rest_start, pi);
                         if (args[pi].kind == .spread) {
@@ -7506,7 +7519,7 @@ const Checker = struct {
                     ni += 1;
                     continue;
                 }
-                try self.checkUintArgAs(arg.value, info.params[slot]);
+                try self.checkParameterArgAs(arg.value, info.params[slot]);
                 plan[slot] = .{ .named = @intCast(ni) };
                 filled[slot] = true;
                 ni += 1;
@@ -7556,7 +7569,7 @@ const Checker = struct {
                 return info.ret;
             }
             for (call.args, info.params) |arg, want| {
-                try self.checkUintArgAs(arg, want);
+                try self.checkParameterArgAs(arg, want);
                 if (self.facts.types[arg.id] == .poison) poisoned = true;
             }
         }
@@ -7725,6 +7738,21 @@ const Checker = struct {
         };
     }
 
+    fn recordNullableStore(self: *Checker, store: StoreRequirement) error{OutOfMemory}!bool {
+        const function = self.ctx.func orelse return false;
+        const info = &self.facts.funcs[function];
+        if (info.signature != .active or self.facts.table.desc(store.value) != .variable or self.facts.table.isOpen(store.destination) or
+            (store.kind == .nullable_local and self.facts.table.view().present(store.destination) == .uint))
+        {
+            return false;
+        }
+        for (self.narrowings.items) |fact| {
+            if (fact.state == .inferred_present) return false;
+        }
+        try info.operator_requirements.append(self.arena, .{ .store = store });
+        return true;
+    }
+
     fn checkStoreRequirement(self: *Checker, store: StoreRequirement, at: Span) error{OutOfMemory}!bool {
         const view = self.facts.table.view();
         if (view.assignable(store.value, store.destination)) return true;
@@ -7734,10 +7762,11 @@ const Checker = struct {
                 const message = try self.diags.fmt("callable application requirement failed: storage requires {s}, found {s}", .{ try self.typeName(store.destination), try self.typeName(store.value) });
                 try self.err("check.type-mismatch", message, at, message);
             },
-            .nullable_binding => {
+            .nullable_local, .nullable_parameter => {
                 const expected = view.present(store.destination);
                 const found = view.present(store.value);
-                if (expected == .int and found == .uint) {
+                if (store.kind == .nullable_parameter and expected == .uint and store.value == .int) return true;
+                if ((expected == .int and found == .uint) or (expected == .uint and found == .int)) {
                     try self.unsupported(at, "numeric conversion of an inferred value in nullable storage");
                     return false;
                 }
@@ -8025,7 +8054,7 @@ const Checker = struct {
                 };
                 plan[index] = .{ .positional = @intCast(pi) };
                 filled[index] = true;
-                try self.checkUintArgAs(args[pi], types_wanted[index]);
+                if (caller_defaults != null) try self.checkParameterArgAs(args[pi], types_wanted[index]) else try self.checkUintArgAs(args[pi], types_wanted[index]);
                 pi += 1;
                 continue;
             }
@@ -8050,7 +8079,7 @@ const Checker = struct {
             }
             plan[index] = .{ .named = @intCast(ni) };
             filled[index] = true;
-            try self.checkUintArgAs(arg.value, types_wanted[index]);
+            if (caller_defaults != null) try self.checkParameterArgAs(arg.value, types_wanted[index]) else try self.checkUintArgAs(arg.value, types_wanted[index]);
             ni += 1;
         }
         if (invalid_named) return .checked;
