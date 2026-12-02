@@ -6766,7 +6766,8 @@ const Checker = struct {
         const declared_payload = view.present(self.ctx.ret);
         const declared_optional_join = view.isOptional(self.ctx.ret) and
             ((then == .null and otherwise == declared_payload) or (then == declared_payload and otherwise == .null));
-        const joined = if (declared_optional_join) self.ctx.ret else if (self.ctx.inferred_pure or self.ctx.inferred_proc) try self.joinReturnTypes(then, otherwise, stmt.span) else if (self.facts.table.assignable(then, otherwise)) otherwise else if (self.facts.table.assignable(otherwise, then)) then else blk: {
+        const inferred_pattern = stmt.kind == .if_let and (self.facts.table.isOpen(then) or self.facts.table.isOpen(otherwise));
+        const joined = if (declared_optional_join) self.ctx.ret else if (self.ctx.inferred_pure or self.ctx.inferred_proc or inferred_pattern) try self.joinReturnTypes(then, otherwise, stmt.span) else if (self.facts.table.assignable(then, otherwise)) otherwise else if (self.facts.table.assignable(otherwise, then)) then else blk: {
             try self.mismatch(else_span, then, otherwise);
             break :blk then;
         };
@@ -7661,7 +7662,7 @@ const Checker = struct {
                 args.len == info.params.len and !self.facts.expanded_calls.contains(e.id))
             {
                 if (self.ctx.func) |caller| {
-                    if (self.canCheckRecursiveCall(e.id, caller, index, args)) return self.checkRecursiveCall(e, caller, index, args);
+                    if (self.canCheckRecursiveCall(caller, index, args)) return self.checkRecursiveCall(e, caller, index, args);
                 }
             }
             for (args) |arg| _ = try self.checkExpr(arg);
@@ -7844,15 +7845,14 @@ const Checker = struct {
         }
     }
 
-    fn canCheckRecursiveCall(self: *const Checker, expression: u32, caller: u32, callee: u32, args: []const *ast.Expr) bool {
+    fn canCheckRecursiveCall(self: *const Checker, caller: u32, callee: u32, args: []const *ast.Expr) bool {
         if (self.facts.funcs[caller].signature != .active) return false;
         for (args) |arg| if (arg.kind == .spread) return false;
         const origin = self.facts.funcs[callee];
         const first = @min(origin.inference_root, self.facts.funcs[caller].inference_root);
         for (self.inference_stack.items[first..]) |member| {
             const decl = self.facts.funcs[member].decl;
-            const direct_proc = decl.kind == .proc and caller == callee and member == callee and
-                (decl.ret != null or self.ctx.statement_expr != expression);
+            const direct_proc = decl.kind == .proc and caller == callee and member == callee;
             if ((decl.kind != .pure and !direct_proc) or decl.cli) return false;
             for (decl.params) |parameter| if (parameter.rest or parameter.default != null) return false;
         }
@@ -7867,8 +7867,15 @@ const Checker = struct {
             const result = try self.solver.fresh(e.span);
             info.recursive_return = if (info.decl.kind == .proc) try self.facts.table.result(self.arena, result) else result;
         }
-        const ret = if (info.decl.ret == null) info.recursive_return.? else info.ret;
-        if (info.decl.kind == .proc) try self.noteProcCall(e, index, ret);
+        var ret = if (info.decl.ret == null) info.recursive_return.? else info.ret;
+        if (info.decl.kind == .proc) {
+            if (info.decl.ret == null and self.ctx.statement_expr == e.id and self.ctx.return_reachable) {
+                const unit_result = try self.facts.table.result(self.arena, .unit);
+                try self.unifyTypes(unit_result, ret, e.span);
+                ret = unit_result;
+            }
+            try self.noteProcCall(e, index, ret);
+        }
         for (args, info.params) |arg, parameter| {
             const expected = try self.solver.substitute(parameter, &.{}, &.{});
             const open = self.facts.table.isOpen(expected);
