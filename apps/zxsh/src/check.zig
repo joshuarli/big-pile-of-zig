@@ -205,6 +205,7 @@ pub const Builtin = enum {
     result_ok,
     typed_error,
     result_error,
+    authored_proc_error,
     enum_variant,
     /// `test.run_script(...)?` or `test.expect(...)?`.
     test_script,
@@ -934,6 +935,7 @@ const Context = struct {
     statement_expr: ?u32 = null,
     callback_try: ?u32 = null,
     callback_tail: ?u32 = null,
+    authored_error: ?struct { success: Type, payload: Type, span: Span } = null,
     pipeline_tail: ?*const ast.Stmt = null,
     sorted_initializer: ?struct { binding: *const ast.Stmt, list: Type } = null,
     completion_pipeline: ?struct { expression: u32, binding: enum { discarded, inferred, annotated } } = null,
@@ -3523,6 +3525,20 @@ const Checker = struct {
             _ = try self.declare(param.name, ty, false, param.span);
         }
         try self.checkBody(func.body, info.ret);
+        if (self.ctx.authored_error) |authored| {
+            const success = self.solver.resolve(authored.success);
+            if (self.facts.table.desc(success) == .variable) {
+                const anchored = for (info.params) |parameter| {
+                    if (self.solver.occurs(success, parameter)) break true;
+                } else false;
+                if (!anchored) {
+                    const label = try self.diags.fmt("expected Error, found {s}", .{try self.typeName(authored.payload)});
+                    const secondary = try self.arena.dupe(diag.Secondary, &.{.{ .span = authored.span, .label = "type inference started here" }});
+                    try self.diags.add(.{ .code = "check.type-mismatch", .message = "inferred types disagree", .span = func.body.span, .label = label, .secondary = secondary });
+                    self.ctx.inferred_type = .poison;
+                }
+            }
+        }
         if (func.kind == .stream and func.ret == null) {
             if (stream_scope.item) |item| {
                 info.stream_item = try self.solver.substitute(item, &.{}, &.{});
@@ -3885,6 +3901,7 @@ const Checker = struct {
             .pipeline => |pipeline| pipeline.stage == .each or pipeline.stage == .tee,
             .sort_pipeline, .name, .int, .boolean, .null, .record => true,
             .call => |call| direct: {
+                if (resultConstructor(tail.kind.expr)) break :direct true;
                 const callee = self.module_funcs[info.module].get(call.callee) orelse break :direct false;
                 const target = self.facts.funcs[callee].decl;
                 if (target.kind == .proc) break :direct true;
@@ -4524,6 +4541,9 @@ const Checker = struct {
                     );
                 }
                 if (value) |v| {
+                    const saved_tail = self.ctx.callback_tail;
+                    defer self.ctx.callback_tail = saved_tail;
+                    if (self.ctx.inferred_proc and resultConstructor(v)) self.ctx.callback_tail = unparen(v).id;
                     self.expectCollectType(v, self.ctx.ret);
                     if (v.kind == .recovery and self.facts.table.desc(self.ctx.ret) == .result) self.list_expected = self.ctx.ret;
                     if (v.kind == .variant) self.variant_expected = if (self.facts.table.desc(self.ctx.ret) == .result) self.facts.table.desc(self.ctx.ret).result else self.ctx.ret;
@@ -9794,6 +9814,27 @@ const Checker = struct {
                 self.facts.builtins[e.id] = constructor;
             }
             return wanted;
+        }
+        if (std.mem.eql(u8, call.callee, "Err") and call.named.len == 0 and call.args.len == 1) {
+            if (self.ctx.inferred_proc and self.ctx.callback_tail == e.id) {
+                const payload = try self.checkExpr(call.args[0]);
+                if (payload == .poison) return .poison;
+                if (!payload.isDisplayable()) return self.unsupportedTypeExpr(e, "this authored proc error payload");
+                const success = try self.solver.fresh(e.span);
+                if (self.ctx.authored_error == null) self.ctx.authored_error = .{ .success = success, .payload = payload, .span = e.span };
+                try self.noteInferredFailure(.ordinary, e.span);
+                try self.facts.generic_result_constructors.put(self.arena, e.id, .authored_proc_error);
+                return self.facts.table.result(self.arena, success);
+            }
+            if (wanted_desc == .result and (unparen(call.args[0]).kind == .string or unparen(call.args[0]).kind == .int)) {
+                const payload = try self.checkExpr(call.args[0]);
+                if (payload == .poison) return .poison;
+                const label = try self.diags.fmt("expected {s}, found Result[{s}, {s}]", .{
+                    try self.typeName(wanted), try self.typeName(wanted_desc.result), try self.typeName(payload),
+                });
+                try self.err("check.type-mismatch", "type mismatch", e.span, label);
+                return .poison;
+            }
         }
         if (std.mem.eql(u8, call.callee, "Err") and call.named.len == 0 and call.args.len == 1 and self.facts.table.desc(self.ctx.ret) == .typed_result) {
             const result = self.facts.table.desc(self.ctx.ret).typed_result;

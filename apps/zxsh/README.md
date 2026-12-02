@@ -502,6 +502,9 @@ a direct proc call and keep the called proc's ordinary or typed `Result`.
 A private proc can also infer exact `Null` from a literal or an
 unannotated pure call with a literal tail. Records, lists and Results
 retain exact `Null` in their inferred value types.
+A direct `Err(...)` completion of an inferred proc can convert a
+displayable payload to ordinary `Error` when another completion
+establishes the success type.
 A proc exported from a statically imported module can infer its
 parameters and result. Direct calls and immutable aliases specialize it
 at its argument types and retain its effects.
