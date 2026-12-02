@@ -163,6 +163,7 @@ pub const Builtin = enum {
     set_from,
     map_get,
     map_len,
+    map_keys,
     record_get,
     json_get,
     error_fail,
@@ -188,6 +189,7 @@ pub const Builtin = enum {
     path_construct,
     env_int,
     time_now,
+    io_write_stderr,
     fs_cwd,
     sqlite_memory,
     sqlite_open,
@@ -327,6 +329,7 @@ const ProjectionRequirement = struct {
         fallback_constructor: Type,
         result_part: enum { success, failure },
         map_lookup: Type,
+        map_key_list,
         copied_storage: struct {
             writes: std.ArrayList(Type),
             null_requires_uint: bool = false,
@@ -3938,6 +3941,25 @@ const Checker = struct {
                 const target = self.facts.funcs[callee].decl;
                 if (target.kind == .proc) break :direct true;
                 break :direct target.kind == .pure and target.ret == null and literalBlockTail(target.body);
+            },
+            .method => |method| direct: {
+                if (method.receiver.kind != .name or !std.mem.eql(u8, method.receiver.kind.name, "io") or
+                    !std.mem.eql(u8, method.name, "write_stderr") or self.bindingInScope("io") != null)
+                    break :direct false;
+                for (declaration.params) |param| if (std.mem.eql(u8, param.name, "io")) break :direct false;
+                for ([_][]const *const ast.Stmt{ self.module_statements, stmts }) |scope| {
+                    for (scope) |stmt| {
+                        if (stmt.span.start >= tail.span.start) break;
+                        const binding = switch (stmt.kind) {
+                            .let => |binding| binding,
+                            else => continue,
+                        };
+                        if ((binding.name != null and std.mem.eql(u8, binding.name.?, "io")) or
+                            (binding.fields != null and pendingFieldsContain(binding.fields.?, "io", 0)))
+                            break :direct false;
+                    }
+                }
+                break :direct true;
             },
             else => false,
         };
@@ -8043,6 +8065,19 @@ const Checker = struct {
             }
             return self.unsupportedTypeExpr(e, "method `get` on an inferred type");
         }
+        if (m.args.len == 0 and m.named.len == 0 and !propagated and std.mem.eql(u8, m.name, "keys")) {
+            switch (self.facts.table.desc(receiver)) {
+                .map => |map| {
+                    self.facts.builtins[e.id] = .map_keys;
+                    return self.facts.table.list(self.arena, map.key);
+                },
+                .variable => if (try self.inferProjection(receiver, e.span, .map_key_list)) |key| {
+                    try self.facts.inferred_methods.put(self.arena, e.id, .map_keys);
+                    return self.facts.table.list(self.arena, key);
+                },
+                else => {},
+            }
+        }
         if (self.facts.table.isOpen(receiver) and !(self.isList(receiver) and std.mem.eql(u8, m.name, "len") and m.args.len == 0 and m.named.len == 0 and !propagated)) {
             for (m.args) |arg| _ = try self.checkExpr(arg);
             for (m.named) |arg| _ = try self.checkExpr(arg.value);
@@ -8550,6 +8585,16 @@ const Checker = struct {
             try self.requireEffect(.time, e.span, "`time.now` requires the `time` effect");
             self.facts.builtins[e.id] = .time_now;
             return .int;
+        }
+        if (std.mem.eql(u8, module, "io") and std.mem.eql(u8, m.name, "write_stderr")) {
+            const argument = if (m.args.len == 1 and m.named.len == 0) m.args[0]
+            else if (m.args.len == 0 and m.named.len == 1 and std.mem.eql(u8, m.named[0].name, "text")) m.named[0].value
+            else return self.unsupportedTypeExpr(e, "these arguments to `io.write_stderr`");
+            try self.checkArgAs(argument, .str);
+            if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful module API is not allowed in pure functions", e.span, "effectful module API is not allowed in pure functions");
+            try self.requireEffect(.io, e.span, "`io.write_stderr` requires the `io` effect");
+            self.facts.builtins[e.id] = .io_write_stderr;
+            return self.facts.table.result(self.arena, .unit);
         }
         const failure_value = std.mem.eql(u8, m.name, "failure");
         if (std.mem.eql(u8, module, "error") and (failure_value or std.mem.eql(u8, m.name, "fail"))) {
@@ -11377,7 +11422,7 @@ const Checker = struct {
         for (info.projection_requirements.items) |requirement| {
             if (requirement.types.receiver != receiver or std.meta.activeTag(requirement.selection) != std.meta.activeTag(selection)) continue;
             switch (selection) {
-                .present_payload, .guarded_optional, .list_index, .loop_item, .extrema_source, .shape_source => return requirement.types.field_type,
+                .present_payload, .guarded_optional, .list_index, .loop_item, .extrema_source, .shape_source, .map_key_list => return requirement.types.field_type,
                 .fallback_constructor => |item| if (requirement.selection.fallback_constructor == item) return requirement.types.field_type,
                 .result_part => |part| if (requirement.selection.result_part == part) return requirement.types.field_type,
                 .map_lookup => |key| if (requirement.selection.map_lookup == key) return requirement.types.field_type,
@@ -11516,6 +11561,7 @@ const Checker = struct {
                         .fallback_constructor => "a fallback with an unbound subject",
                         .result_part => "a Result match with an unbound subject",
                         .map_lookup => "a map lookup with an unbound receiver",
+                        .map_key_list => "map keys with an unbound receiver",
                         .copied_storage => "copied record storage with an unbound input",
                         .list_index => "an index with an unbound receiver",
                         .loop_item => "iteration over an inferred type",
@@ -11579,7 +11625,7 @@ const Checker = struct {
                     }
                     break :blk .{ .application = call.span };
                 },
-                .guarded_optional, .copied_storage, .list_index, .loop_item, .extrema_source, .shape_source, .integer_arithmetic, .result_part, .map_lookup => .{ .application = call.span },
+                .guarded_optional, .copied_storage, .list_index, .loop_item, .extrema_source, .shape_source, .integer_arithmetic, .result_part, .map_lookup, .map_key_list => .{ .application = call.span },
                 .callback => unreachable,
             };
             if (requirement.selection == .field and requirement.selection.field.access == .read and
@@ -11856,6 +11902,16 @@ const Checker = struct {
                 return false;
             }
             const message = try self.diags.fmt("callable application requirement failed: get has no canonical result for {s}", .{try self.typeName(receiver)});
+            try self.err("check.callable-mismatch", message, at, message);
+            return false;
+        }
+        if (requirement.selection == .map_key_list) {
+            const descriptor = self.facts.table.desc(receiver);
+            if (descriptor == .map) {
+                try self.unifyTypes(expected, descriptor.map.key, at);
+                return true;
+            }
+            const message = try self.diags.fmt("callable application requirement failed: keys has no canonical result for {s}", .{try self.typeName(receiver)});
             try self.err("check.callable-mismatch", message, at, message);
             return false;
         }

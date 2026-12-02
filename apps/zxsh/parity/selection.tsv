@@ -1611,3 +1611,8 @@ local/inferred-map-lookup-wrong-key	local:cases/inferred-map-lookup-wrong-key.xs
 local/bytes-concat-arguments	local:cases/bytes-concat-arguments.xsh	[]
 local/inferred-map-lookup-wrong-int-key	local:cases/inferred-map-lookup-wrong-int-key.xsh	[]
 local/inferred-map-lookup-wrong-value	local:cases/inferred-map-lookup-wrong-value.xsh	[]
+local/map-key-generic	local:cases/map-key-generic.xsh	[]
+local/map-key-order	local:cases/map-key-order.xsh	[]
+local/map-key-wrong-receiver	local:cases/map-key-wrong-receiver.xsh	[]
+local/io-write-stderr	local:cases/io-write-stderr.xsh	[]
+local/io-write-stderr-effect	local:cases/io-write-stderr-effect.xsh	[]

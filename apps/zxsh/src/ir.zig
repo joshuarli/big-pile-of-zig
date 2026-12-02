@@ -75,6 +75,7 @@ pub const Op = enum(u8) {
     map_new,
     map_get,
     map_len,
+    map_keys,
     str_parse_int,
     str_parse_uint,
     path_interpolate,
@@ -164,6 +165,7 @@ pub const Op = enum(u8) {
     ret,
     /// a = 0 for stdout, 1 for stderr; b = extra index (count, Str slots)
     print,
+    io_write_stderr,
     /// a = extra index (count, Str slots): argv
     run,
     /// b = assertion pool index. Always fails with `AssertionError.Failed`;
