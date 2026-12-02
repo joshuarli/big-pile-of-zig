@@ -229,6 +229,7 @@ pub const Op = enum(u8) {
     str_find,
     /// a = slot whose type identifies the callable declaration.
     const_function_ref,
+    list_sort,
 };
 
 pub const Inst = struct {

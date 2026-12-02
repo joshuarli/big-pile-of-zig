@@ -736,7 +736,7 @@ tests/xsh/generic-pattern-conditions.xsh	2	`error` declarations	a target-typed v
 tests/xsh/generic-pipeline-adapters.xsh	1	test: the `|>` operator
 tests/xsh/generic-pipeline-aggregates.xsh	3	test: `match`	test: an untyped parameter	test: the `|>` operator
 tests/xsh/generic-pipeline-callbacks.xsh	3	test: `match`	test: an untyped parameter	test: the `|>` operator
-tests/xsh/generic-pipeline-completion.xsh	4	test: `==` on an inferred type	test: `Err`	test: the `|>` operator	test: this Result error type
+tests/xsh/generic-pipeline-completion.xsh	3	test: `==` on an inferred type	test: `Err`	test: this Result error type
 tests/xsh/generic-pipeline-folds.xsh	3	test: `match`	test: an untyped parameter	test: the `|>` operator
 tests/xsh/generic-pipeline-key-domains.xsh	3	test: `match`	test: an untyped parameter	test: the `|>` operator
 tests/xsh/generic-pipeline-keys.xsh	3	test: `match`	test: an untyped parameter	test: the `|>` operator

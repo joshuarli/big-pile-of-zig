@@ -260,6 +260,22 @@ const Slot = union(enum) {
     record: *RecordObj,
 };
 
+fn sortKeyLess(descending: bool, lhs: Slot, rhs: Slot) bool {
+    const ordering = orderValues(lhs, rhs);
+    return if (descending) ordering == .gt else ordering == .lt;
+}
+
+fn orderValues(lhs: Slot, rhs: Slot) std.math.Order {
+    return switch (lhs) {
+        .int => |value| std.math.order(value, rhs.int),
+        .duration => |value| std.math.order(value, rhs.duration),
+        .str => |value| std.mem.order(u8, value.bytes, rhs.str.bytes),
+        .boolean => |value| std.math.order(@intFromBool(value), @intFromBool(rhs.boolean)),
+        .path => |value| std.mem.order(u8, value.bytes, rhs.path.bytes),
+        else => unreachable,
+    };
+}
+
 fn slotTypeName(slot: Slot) []const u8 {
     return switch (slot) {
         .none => "Null", .unit => "Unit", .int => "Int", .float => "Float", .duration => "Duration",
@@ -2482,6 +2498,14 @@ const Machine = struct {
                     const other = s[inst.b].list;
                     try self.extend(&s[inst.a], other, other.items.items.len);
                 },
+                .list_sort => {
+                    var list = s[inst.a].list;
+                    if (list.refs > 1) {
+                        list = try self.newList(&.{list.items.items}, 0);
+                        self.store(&s[inst.a], .{ .list = list });
+                    }
+                    std.mem.sort(Slot, list.items.items, s[inst.b].boolean, sortKeyLess);
+                },
                 .list_extend_global => {
                     if (!self.initialized[inst.a]) return self.fail(.{ .uninitialized = .{ .global = inst.a, .span = frame.call_span } });
                     const other = s[inst.b].list;
@@ -2827,12 +2851,7 @@ const Machine = struct {
 
     fn order(self: *Machine, frame: Frame, a: u32, b: u32) std.math.Order {
         const s = self.slotsOf(frame);
-        return switch (s[a]) {
-            .int => |v| std.math.order(v, s[b].int),
-            .duration => |v| std.math.order(v, s[b].duration),
-            .str => |v| std.mem.order(u8, v.bytes, s[b].str.bytes),
-            else => unreachable,
-        };
+        return orderValues(s[a], s[b]);
     }
 
     /// The value as an assertion report shows it: strings quoted.

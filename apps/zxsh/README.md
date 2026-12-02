@@ -439,7 +439,9 @@ An immutable local initialized by an empty list can acquire its element
 type from a later use in an inferred body. If the element type stays
 unbound, the initializer requires an annotation.
 A `map` block ending in an expression produces a list of the mapped
-values. A block ending in a return can complete the enclosing function
+values. A following `sort` consumes the map before evaluating its
+`desc` option and orders Int, Str, Bool, or Path values.
+A block ending in a return can complete the enclosing function
 or proc when the input list is known nonempty. Nonempty list
 literals, list splices of nonempty literals, and immutable aliases
 preserve that guarantee. The list is evaluated before the map block

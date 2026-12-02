@@ -31,6 +31,10 @@ pub const Type = enum(u32) {
         return t == .int or t == .uint or t == .duration or t == .bool or t == .str or t == .bytes or t == .path or t == .float or t == .regex;
     }
 
+    pub fn isScalarSortKey(t: Type) bool {
+        return t == .int or t == .str or t == .bool or t == .path;
+    }
+
     pub fn isDisplayable(t: Type) bool {
         return t == .int or t == .uint or t == .duration or t == .bool or t == .str or t == .path or t == .float;
     }

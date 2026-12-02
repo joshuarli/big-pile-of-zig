@@ -413,6 +413,7 @@ const OperatorRequirement = union(enum) {
     fallback: FallbackRequirement,
     receiver_method: struct { receiver: Type, method: ReceiverMethod, span: Span },
     byte_at: struct { receiver: Type, index: Type, span: Span },
+    sort_key: struct { item: Type, span: Span },
 
     fn status(requirement: OperatorRequirement, table: types.Table) enum { open, poisoned, concrete } {
         return switch (requirement) {
@@ -463,6 +464,12 @@ const OperatorRequirement = union(enum) {
             .receiver_method => |method| if (table.isOpen(method.receiver))
                 .open
             else if (method.receiver == .poison)
+                .poisoned
+            else
+                .concrete,
+            .sort_key => |key| if (table.isOpen(key.item))
+                .open
+            else if (key.item == .poison)
                 .poisoned
             else
                 .concrete,
@@ -3342,6 +3349,7 @@ const Checker = struct {
                 .fallback => |fallback| try self.checkFallbackRequirement(fallback, .{ .declaration = fallback.span }),
                 .receiver_method => |method| try self.checkReceiverMethod(method.receiver, method.method, method.span),
                 .byte_at => |byte| try self.checkByteAtRequirement(byte.receiver, byte.index, byte.span),
+                .sort_key => |key| try self.checkSortKey(key.item, key.span, .stage),
             };
         }
         info.ret = scheme.result;
@@ -5538,18 +5546,36 @@ const Checker = struct {
         self.ctx.in_pipeline = true;
         defer self.ctx.in_pipeline = saved_pipeline;
         if (tail.kind == .@"return") return self.returningPipelineType(expression, pipeline);
-        if (tail.kind != .expr or pipeline.suffix != .none) return self.unsupportedTypeExpr(expression, "the `|>` operator");
+        if (tail.kind != .expr or (pipeline.suffix != .none and
+            (pipeline.suffix != .sort or pipeline.suffix.sort.take != null)))
+        {
+            return self.unsupportedTypeExpr(expression, "the `|>` operator");
+        }
         const iterable = try self.checkExpr(pipeline.iterable);
         if (iterable == .poison) return .poison;
         if (!self.isList(iterable)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
         self.invalidateForLoop(pipeline.body);
-        try self.pushScope();
-        defer self.popScope();
-        const binding = try self.declare(pipeline.binding, self.itemOf(iterable), false, pipeline.binding_span);
-        const output = try self.blockValue(pipeline.body, .expression);
-        if (output == .poison) return .poison;
-        const list = (try self.listOf(output)) orelse return self.unsupportedTypeExpr(expression, "the `|>` operator");
-        try self.facts.map_pipelines.put(self.arena, expression.id, .{ .item = binding.local, .mode = .produce });
+        const mapped = blk: {
+            try self.pushScope();
+            defer self.popScope();
+            const binding = try self.declare(pipeline.binding, self.itemOf(iterable), false, pipeline.binding_span);
+            break :blk .{ .local = binding.local, .item_type = try self.blockValue(pipeline.body, .expression) };
+        };
+        if (mapped.item_type == .poison) return .poison;
+        const list = (try self.listOf(mapped.item_type)) orelse return self.unsupportedTypeExpr(expression, "the `|>` operator");
+        if (pipeline.suffix == .sort) {
+            const sort = pipeline.suffix.sort;
+            if (sort.descending) |descending| try self.checkArgAs(descending, .bool);
+            const item = self.solver.resolve(mapped.item_type);
+            const key: OperatorRequirement = .{ .sort_key = .{ .item = item, .span = sort.span } };
+            if (key.status(self.facts.table) == .open) {
+                const function = self.ctx.func orelse return self.unsupportedTypeExpr(expression, "the `|>` operator");
+                const info = &self.facts.funcs[function];
+                if (info.signature != .active) return self.unsupportedTypeExpr(expression, "the `|>` operator");
+                try info.operator_requirements.append(self.arena, key);
+            } else if (!try self.checkSortKey(item, sort.span, .stage)) return .poison;
+        }
+        try self.facts.map_pipelines.put(self.arena, expression.id, .{ .item = mapped.local, .mode = .produce });
         return list;
     }
 
@@ -5600,6 +5626,18 @@ const Checker = struct {
         });
         if (completes) self.ctx.return_reachable = false;
         return if (pipeline.suffix == .count) .int else .poison;
+    }
+
+    fn checkSortKey(self: *Checker, item: Type, at: Span, site: enum { stage, application }) error{OutOfMemory}!bool {
+        if (item.isScalarSortKey()) return true;
+        if (self.facts.table.view().isRecord(item) or item == .any) {
+            try self.unsupported(at, "a sort key of this type");
+            return false;
+        }
+        const prefix = if (site == .application) "callable application requirement failed: " else "";
+        const message = try self.diags.fmt("{s}SortKey does not support {s}", .{ prefix, try self.typeName(item) });
+        try self.err("check.stream-sort", message, at, message);
+        return false;
     }
 
     fn unboundPipelineResult(self: *Checker, function: u32) error{OutOfMemory}!Type {
@@ -8966,6 +9004,10 @@ const Checker = struct {
                 .method = method.method,
                 .span = method.span,
             } },
+            .sort_key => |key| .{ .sort_key = .{
+                .item = try self.solver.substitute(key.item, variables, replacements),
+                .span = key.span,
+            } },
             .byte_at => |byte| .{ .byte_at = .{
                 .receiver = try self.solver.substitute(byte.receiver, variables, replacements),
                 .index = try self.solver.substitute(byte.index, variables, replacements),
@@ -8985,6 +9027,7 @@ const Checker = struct {
             .fallback => |fallback| self.checkFallbackRequirement(fallback, .{ .application = at }),
             .receiver_method => |method| self.checkReceiverMethod(method.receiver, method.method, at),
             .byte_at => |byte| self.checkByteAtRequirement(byte.receiver, byte.index, at),
+            .sort_key => |key| self.checkSortKey(key.item, at, .application),
         };
     }
 

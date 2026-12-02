@@ -634,6 +634,15 @@ const Lowerer = struct {
         try self.emit(.{ .op = .inc, .a = cursor, .b = cursor, .span = try self.span(expression.span) });
         try self.emit(.{ .op = .jump, .a = top });
         self.body.items[branch].c = self.here();
+        if (pipeline.suffix == .sort) {
+            const sort = pipeline.suffix.sort;
+            const descending = if (sort.descending) |option| try self.expr(option) else blk: {
+                const slot = try self.temp(.bool);
+                try self.emit(.{ .op = .const_bool, .a = slot, .b = 0 });
+                break :blk slot;
+            };
+            try self.emit(.{ .op = .list_sort, .a = result, .b = descending, .span = try self.span(sort.span) });
+        }
         return result;
     }
 
