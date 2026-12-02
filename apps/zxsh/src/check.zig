@@ -308,6 +308,7 @@ const ProjectionAccess = union(enum) {
 };
 const ProjectionSite = union(enum) { declaration: Span, application: Span, write_argument: Span, payload_argument: Span };
 const CallbackUse = union(enum) { value, pure_statement, proc_statement, propagation, proc_tail: Type };
+const ValuePosition = enum { expression, proc_completion };
 const CallbackInstantiations = std.AutoHashMapUnmanaged(Type, []const Type);
 
 const BinaryRequirement = struct {
@@ -753,7 +754,7 @@ const Context = struct {
     in_pipeline: bool = false,
     statement_expr: ?u32 = null,
     callback_try: ?u32 = null,
-    callback_tail: ?struct { expression: u32, completion: ?Type = null } = null,
+    callback_tail: ?u32 = null,
     pipeline_tail: ?*const ast.Stmt = null,
     in_defer: bool = false,
     in_recovery: bool = false,
@@ -3426,15 +3427,8 @@ const Checker = struct {
                 }
             }
             if (last and self.ctx.inferred_ret and (stmt.kind == .expr or isValueIf(stmt) or ((self.ctx.inferred_pure or self.ctx.inferred_proc) and mixedValueIf(stmt)))) {
-                const ty = if (stmt.kind == .expr) tail: {
-                    const expression = stmt.kind.expr;
-                    if (!self.ctx.inferred_proc) break :tail try self.checkExpr(expression);
-                    const saved_callback_tail = self.ctx.callback_tail;
-                    self.ctx.callback_tail = .{ .expression = unparen(expression).id };
-                    defer self.ctx.callback_tail = saved_callback_tail;
-                    const actual = try self.checkExpr(expression);
-                    break :tail self.ctx.callback_tail.?.completion orelse actual;
-                } else try self.ifValue(stmt);
+                const position: ValuePosition = if (self.ctx.inferred_proc) .proc_completion else .expression;
+                const ty = if (stmt.kind == .expr) try self.checkValueExpression(stmt.kind.expr, position) else try self.ifValue(stmt, position);
                 if (!self.ctx.inferred_pure and !self.ctx.inferred_proc and stmt.kind == .expr and self.facts.table.desc(ty) == .result and self.facts.table.desc(ty).result == .unit) {
                     try self.statementValue(stmt.kind.expr, ty);
                     continue;
@@ -3475,7 +3469,7 @@ const Checker = struct {
                 continue;
             }
             if (last and ret != .unit and isValueIf(stmt)) {
-                const ty = try self.ifValue(stmt);
+                const ty = try self.ifValue(stmt, .expression);
                 const desc = self.facts.table.desc(ret);
                 const expected = if (desc == .result and (self.facts.table.isOpen(ty) or self.facts.table.assignable(ty, desc.result))) desc.result else ret;
                 if (self.facts.table.isOpen(ty)) try self.unifyTypes(expected, ty, stmt.span) else try self.mismatch(stmt.span, expected, ty);
@@ -3485,7 +3479,7 @@ const Checker = struct {
                 const branch = stmt.kind.@"if";
                 if (branch.otherwise == null and endsInValue(branch.then) and !(self.facts.table.desc(ret) == .result and self.facts.table.desc(ret).result == .unit)) {
                     try self.condition(branch.cond, "check.if-condition");
-                    const ty = try self.blockValue(branch.then);
+                    const ty = try self.blockValue(branch.then, .expression);
                     if (ty != .poison) {
                         if (ty == .unit) {
                             const tail = branch.then.stmts[branch.then.stmts.len - 1];
@@ -5135,7 +5129,7 @@ const Checker = struct {
                 }
                 self.ctx.in_recovery = true;
                 defer self.ctx.in_recovery = false;
-                const value = try self.blockValue(body);
+                const value = try self.blockValue(body, .expression);
                 if (value == .poison) return .poison;
                 if (value == .bool and expected != null and self.facts.table.desc(expected.?) == .result and self.facts.table.desc(expected.?).result == .unit) {
                     const tail = body.stmts[body.stmts.len - 1];
@@ -5337,7 +5331,7 @@ const Checker = struct {
                 try self.err("check.index-type", "indexing requires List or Record", e.span, "indexing requires List or Record");
                 return .poison;
             },
-            .block => |b| return self.blockValue(b),
+            .block => |b| return self.blockValue(b, .expression),
             .collect_stream => |iterable| {
                 const item = try self.forItemType(null, e.id, iterable);
                 if (item == .poison) return .poison;
@@ -5359,10 +5353,10 @@ const Checker = struct {
                 if (expected != null) self.list_expected = null;
                 try self.condition(i.cond, "check.if-condition");
                 if (expected) |ty| self.expectEmptyMapTail(i.then, ty);
-                const then = try self.blockValueAssuming(i.then, i.cond, true);
+                const then = try self.blockValueAssuming(i.then, i.cond, true, .expression);
                 self.empty_map_expected = saved_empty_map;
                 self.expectEmptyMapTail(i.otherwise, expected orelse then);
-                const otherwise = try self.blockValueAssuming(i.otherwise, i.cond, false);
+                const otherwise = try self.blockValueAssuming(i.otherwise, i.cond, false, .expression);
                 if (self.facts.table.isOpen(then) or self.facts.table.isOpen(otherwise)) {
                     if (then == .null) return self.facts.table.optional(self.arena, otherwise);
                     if (otherwise == .null) return self.facts.table.optional(self.arena, then);
@@ -6937,14 +6931,14 @@ const Checker = struct {
         return ty;
     }
 
-    fn blockValueAssuming(self: *Checker, block: *const ast.Block, cond: *const ast.Expr, outcome: bool) error{OutOfMemory}!Type {
+    fn blockValueAssuming(self: *Checker, block: *const ast.Block, cond: *const ast.Expr, outcome: bool, position: ValuePosition) error{OutOfMemory}!Type {
         try self.pushScope();
         defer self.popScope();
         try self.assume(cond, outcome);
         const saved = self.scoped_null_guard;
         defer self.scoped_null_guard = saved;
         self.activateNullGuard(cond, outcome);
-        return self.blockValue(block);
+        return self.blockValue(block, position);
     }
 
     fn expectEmptyMapTail(self: *Checker, block: *const ast.Block, expected: Type) void {
@@ -6953,7 +6947,15 @@ const Checker = struct {
         if (tail.kind == .expr and tail.kind.expr.kind == .record and tail.kind.expr.kind.record.len == 0) self.empty_map_expected = .{ .id = tail.kind.expr.id, .ty = expected };
     }
 
-    fn blockValue(self: *Checker, block: *const ast.Block) error{OutOfMemory}!Type {
+    fn checkValueExpression(self: *Checker, expression: *const ast.Expr, position: ValuePosition) error{OutOfMemory}!Type {
+        if (position != .proc_completion) return self.checkExpr(expression);
+        const saved_tail = self.ctx.callback_tail;
+        self.ctx.callback_tail = unparen(expression).id;
+        defer self.ctx.callback_tail = saved_tail;
+        return self.checkExpr(expression);
+    }
+
+    fn blockValue(self: *Checker, block: *const ast.Block, position: ValuePosition) error{OutOfMemory}!Type {
         if ((self.ctx.inferred_pure or self.ctx.inferred_proc) and diverges(block)) {
             try self.checkBlock(block);
             return .poison;
@@ -6964,14 +6966,14 @@ const Checker = struct {
         try self.hoistConstants(block.stmts);
         for (block.stmts[0 .. block.stmts.len - 1]) |stmt| try self.checkStmt(stmt);
         const tail = block.stmts[block.stmts.len - 1];
-        if (isValueIf(tail)) return self.ifValue(tail);
+        if (isValueIf(tail)) return self.ifValue(tail, position);
         if (tail.kind != .expr) {
             try self.checkStmt(tail);
             return .unit;
         }
         const expression = tail.kind.expr;
         if (block.stmts.len == 1 and expression.kind == .paren and expression.kind.paren.kind == .name) return self.checkOperand(expression);
-        return self.checkExpr(expression);
+        return self.checkValueExpression(expression, position);
     }
 
     fn checkIfLet(self: *Checker, stmt: *const ast.Stmt, position: enum { statement, value }) error{OutOfMemory}!Type {
@@ -7033,7 +7035,7 @@ const Checker = struct {
                 }
                 try self.facts.pattern_aliases.put(self.arena, stmt, try self.declare(name, .str, false, span));
             };
-            if (position == .value) break :blk try self.blockValue(branch.then);
+            if (position == .value) break :blk try self.blockValue(branch.then, .expression);
             try self.checkBlock(branch.then);
             break :blk Type.unit;
         };
@@ -7042,15 +7044,15 @@ const Checker = struct {
             try self.checkBlock(other);
             return .unit;
         }
-        const fallback = try self.blockValue(other);
+        const fallback = try self.blockValue(other, .expression);
         return self.joinIfValues(stmt, matched, fallback, if (other.stmts.len > 0) other.stmts[other.stmts.len - 1].span else other.span);
     }
 
-    fn ifValue(self: *Checker, stmt: *const ast.Stmt) error{OutOfMemory}!Type {
+    fn ifValue(self: *Checker, stmt: *const ast.Stmt, position: ValuePosition) error{OutOfMemory}!Type {
         if (stmt.kind == .if_let) return self.checkIfLet(stmt, .value);
         const i = stmt.kind.@"if";
         try self.condition(i.cond, "check.if-condition");
-        const then = try self.blockValueAssuming(i.then, i.cond, true);
+        const then = try self.blockValueAssuming(i.then, i.cond, true, position);
         const otherwise = otherwise: {
             try self.pushScope();
             defer self.popScope();
@@ -7059,8 +7061,8 @@ const Checker = struct {
             defer self.scoped_null_guard = saved;
             self.activateNullGuard(i.cond, false);
             break :otherwise switch (i.otherwise.?) {
-                .block => |b| try self.blockValue(b),
-                .@"if" => |nested| try self.ifValue(nested),
+                .block => |b| try self.blockValue(b, position),
+                .@"if" => |nested| try self.ifValue(nested, position),
             };
         };
         const else_span = switch (i.otherwise.?) {
@@ -7668,11 +7670,9 @@ const Checker = struct {
         if (owner.decl.kind != .pure and owner.decl.kind != .proc) return null;
         const use: CallbackUse = if (self.ctx.callback_try == e.id)
             .propagation
-        else if (self.ctx.callback_tail != null and self.ctx.callback_tail.?.expression == e.id) tail: {
-            const item = try self.solver.fresh(e.span);
-            self.ctx.callback_tail.?.completion = try self.facts.table.result(self.arena, item);
-            break :tail .{ .proc_tail = item };
-        } else if (self.ctx.statement_expr != e.id)
+        else if (self.ctx.callback_tail == e.id)
+            .{ .proc_tail = try self.solver.fresh(e.span) }
+        else if (self.ctx.statement_expr != e.id)
             .value
         else if (owner.decl.kind == .pure)
             .pure_statement
@@ -7687,7 +7687,9 @@ const Checker = struct {
             .argument = argument,
             .use = use,
         } });
-        if (result != null) try self.facts.callback_calls.put(self.arena, e.id, {});
+        if (result == null) return null;
+        try self.facts.callback_calls.put(self.arena, e.id, {});
+        if (use == .proc_tail) return try self.facts.table.result(self.arena, use.proc_tail);
         return result;
     }
 
