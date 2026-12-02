@@ -321,6 +321,7 @@ const ProjectionRequirement = struct {
         copied_storage: struct {
             writes: std.ArrayList(Type),
             null_requires_uint: bool = false,
+            nullable_record_bound: ?Type = null,
         },
         list_index,
         loop_item,
@@ -10609,7 +10610,21 @@ const Checker = struct {
                     open_replacement = open_replacement or self.facts.table.isOpen(ty.*);
                 }
                 copied.writes = std.ArrayList(Type).fromOwnedSlice(resolved);
-                copied.null_requires_uint = copied.null_requires_uint or self.copiedInputRequiresUInt(info, requirement.types.receiver);
+                if (receiver == .null or self.facts.table.isOpen(receiver)) for (info.callOperators()) |operator| {
+                    if (operator != .store or operator.store.kind != .nullable_parameter or operator.store.when_present != null or
+                        self.solver.resolve(operator.store.value) != self.solver.resolve(requirement.types.receiver)) continue;
+                    const view = self.facts.table.view();
+                    const bound = view.present(operator.store.destination);
+                    if (bound == .uint) copied.null_requires_uint = true;
+                    if (!view.isRecord(bound)) continue;
+                    if (copied.nullable_record_bound) |previous| {
+                        if (previous != bound) {
+                            try self.unsupported(call.span, "copied storage with different record bounds");
+                            return .poison;
+                        }
+                    }
+                    copied.nullable_record_bound = bound;
+                };
             }
             if (self.facts.table.desc(receiver) == .variable or open_replacement) {
                 const owner = call.owner orelse {
@@ -10682,11 +10697,6 @@ const Checker = struct {
                 try self.unifyTypes(field_type, .null, call.span);
                 continue;
             }
-            if (requirement.selection == .copied_storage and receiver == .null) {
-                for (requirement.selection.copied_storage.writes.items) |replacement| {
-                    if (!try self.copiedReplacementFitsBounds(info, requirement.types.receiver, replacement, call.span)) return .poison;
-                }
-            }
             if (!try self.resolveProjection(requirement, receiver, field_type, site)) return .poison;
         }
         if (rejected_permission) {
@@ -10710,43 +10720,11 @@ const Checker = struct {
         return self.solver.substitute(applied, &.{}, &.{});
     }
 
-    fn copiedReplacementFitsBounds(self: *Checker, info: FuncInfo, source: Type, replacement: Type, at: Span) error{OutOfMemory}!bool {
-        const view = self.facts.table.view();
-        if (!view.isRecord(replacement)) return true;
-        for (info.callOperators()) |requirement| {
-            if (requirement != .store or requirement.store.kind != .nullable_parameter or requirement.store.when_present != null or
-                self.solver.resolve(requirement.store.value) != self.solver.resolve(source)) continue;
-            const bound = view.present(requirement.store.destination);
-            if (!view.isRecord(bound) or bound == replacement) continue;
-            const fields = view.desc(replacement).record;
-            const wider = for (view.desc(bound).record) |field| {
-                const index = view.field(replacement, field.name) orelse break false;
-                if (fields[index].ty != field.ty) break false;
-            } else true;
-            if (wider) {
-                try self.unsupported(at, "copied storage with different record shapes");
-            } else {
-                return self.rejectCopiedStorage(.null, replacement, at);
-            }
-            return false;
-        }
-        return true;
-    }
-
     fn rejectCopiedStorage(self: *Checker, source: Type, replacement: Type, at: Span) error{OutOfMemory}!bool {
         const message = try self.diags.fmt("callable application requirement failed: storage requires {s}, found {s}", .{
             try self.typeName(source), try self.typeName(replacement),
         });
         try self.err("check.type-mismatch", message, at, message);
-        return false;
-    }
-
-    fn copiedInputRequiresUInt(self: *const Checker, info: FuncInfo, source: Type) bool {
-        for (info.callOperators()) |requirement| {
-            if (requirement != .store or requirement.store.kind != .nullable_parameter or requirement.store.when_present != null) continue;
-            if (self.solver.resolve(requirement.store.value) == self.solver.resolve(source) and
-                self.facts.table.view().present(requirement.store.destination) == .uint) return true;
-        }
         return false;
     }
 
@@ -11008,7 +10986,9 @@ const Checker = struct {
             }
             const input = view.present(receiver);
             if (receiver == .null or input == record) {
-                const storage = if (receiver == .null) try self.facts.table.optional(self.arena, record) else receiver;
+                const payload = if (receiver == .null) copied.nullable_record_bound orelse record else record;
+                if (record != payload and !view.recordWidthFits(record, payload)) return self.rejectCopiedStorage(receiver, record, at);
+                const storage = if (receiver == .null) try self.facts.table.optional(self.arena, payload) else receiver;
                 try self.unifyTypes(expected, storage, at);
                 return true;
             }

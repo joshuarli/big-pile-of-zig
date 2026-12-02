@@ -125,6 +125,7 @@ tests/xsh/full-inference-operation-boundaries.xsh::test_full_inference_byte_at_r
 tests/xsh/full-inference-operation-boundaries.xsh::test_full_inference_external_any_requires_a_reifiable_row_target
 tests/xsh/full-inference-operation-boundaries.xsh::test_full_inference_recursive_callback_effect_cannot_escape_an_empty_bound
 tests/xsh/full-inference-operation-boundaries.xsh::test_full_inference_recursive_callback_effects_propagate_through_an_scc
+tests/xsh/full-inference-order.xsh::test_copied_nullable_storage_uses_the_compatible_record_upper_bound
 tests/xsh/full-inference-order.xsh::test_copied_root_storage_keeps_unsigned_checks
 tests/xsh/full-inference-order.xsh::test_copied_storage_accepts_null_without_an_optional_consumer
 tests/xsh/full-inference-order.xsh::test_copied_storage_combines_multiple_replacement_bounds

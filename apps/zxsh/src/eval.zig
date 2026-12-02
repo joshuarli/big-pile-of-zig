@@ -1483,7 +1483,7 @@ const Machine = struct {
     }
 
     fn reduceSum(self: *Machine, left: Slot, right: Slot, span: u32, level: enum { group, field }) (Error || error{Failed})!Slot {
-        switch (left) {
+        if (std.meta.activeTag(left) == std.meta.activeTag(right)) switch (left) {
             .int => {
                 const sum = @addWithOverflow(left.int, right.int);
                 if (sum[1] != 0) return self.fail(.{ .arithmetic = .{ .kind = .overflow, .span = span } });
@@ -1494,6 +1494,9 @@ const Machine = struct {
                 if (level == .field) return .{ .list = try self.newList(&.{ left.list.items.items, right.list.items.items }, 0) };
             },
             .record => |record| {
+                if (record.names.len != right.record.names.len or record.names.ptr != right.record.names.ptr) {
+                    return self.reduceRecordFields(record, right.record, span);
+                }
                 const combined = try self.heap.create(RecordObj);
                 errdefer self.heap.destroy(combined);
                 const values = try self.heap.alloc(Slot, record.values.len);
@@ -1512,10 +1515,55 @@ const Machine = struct {
                 return .{ .record = combined };
             },
             else => {},
-        }
+        };
         if (level == .field) return share(left);
         const message = try std.fmt.allocPrint(self.arena, "reduce-by --sum cannot add {s} and {s}", .{ slotTypeName(left), slotTypeName(right) });
         return self.fail(.{ .reduce_type = .{ .span = span, .message = message } });
+    }
+
+    fn reduceRecordFields(self: *Machine, left: *const RecordObj, right: *const RecordObj, span: u32) (Error || error{Failed})!Slot {
+        var fields: std.ArrayList(ir.types.Field) = .empty;
+        defer fields.deinit(self.heap);
+        errdefer for (fields.items) |field| self.heap.free(field.name);
+        var values: std.ArrayList(Slot) = .empty;
+        defer values.deinit(self.heap);
+        errdefer for (values.items) |value| self.release(value);
+
+        var a: usize = 0;
+        var b: usize = 0;
+        while (a < left.names.len or b < right.names.len) {
+            const field_order: std.math.Order = if (a == left.names.len) .gt else if (b == right.names.len) .lt else
+                std.mem.order(u8, left.names[a].name, right.names[b].name);
+            const field = if (field_order == .gt) right.names[b] else left.names[a];
+            const name = try self.heap.dupe(u8, field.name);
+            errdefer self.heap.free(name);
+            const value = switch (field_order) {
+                .lt => share(left.values[a]),
+                .eq => try self.reduceSum(left.values[a], right.values[b], span, .field),
+                .gt => share(right.values[b]),
+            };
+            errdefer self.release(value);
+            try fields.ensureUnusedCapacity(self.heap, 1);
+            try values.ensureUnusedCapacity(self.heap, 1);
+            fields.appendAssumeCapacity(.{ .name = name, .ty = field.ty });
+            values.appendAssumeCapacity(value);
+            if (field_order != .gt) a += 1;
+            if (field_order != .lt) b += 1;
+        }
+
+        const record = try self.heap.create(RecordObj);
+        errdefer self.heap.destroy(record);
+        const names = try self.heap.create(RecordNames);
+        errdefer self.heap.destroy(names);
+        const owned_fields = try fields.toOwnedSlice(self.heap);
+        errdefer {
+            for (owned_fields) |field| self.heap.free(field.name);
+            self.heap.free(owned_fields);
+        }
+        const owned_values = try values.toOwnedSlice(self.heap);
+        names.* = .{ .fields = owned_fields };
+        record.* = .{ .refs = 1, .names = owned_fields, .owned_names = names, .values = owned_values };
+        return .{ .record = record };
     }
 
     fn propagate(self: *Machine, kind: []const u8, message: []const u8, span: u32) error{Failed} {
@@ -2720,7 +2768,7 @@ const Machine = struct {
                     std.Io.Dir.cwd().createDirPath(self.host.io, s[inst.b].path.bytes) catch |err| return self.propagate("fs-mkdir", @errorName(err), inst.span);
                 },
                 .const_bool => s[inst.a] = .{ .boolean = inst.b == 1 },
-                .copy => {
+                .copy, .record_view => {
                     self.store(&s[inst.a], share(s[inst.b]));
                 },
                 .load_global => {

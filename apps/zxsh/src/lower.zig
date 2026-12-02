@@ -1923,19 +1923,25 @@ const Lowerer = struct {
                     .constant, .module, .callable => unreachable,
                 };
                 if (a.op == .set) {
-                    if (self.slots.items[value] != target_type and self.facts.table.view().recordUintConvertible(self.slots.items[value], target_type)) {
+                    const view = self.facts.table.view();
+                    if (view.recordWidthFits(self.slots.items[value], view.present(target_type))) {
+                        const converted = try self.temp(target_type);
+                        try self.emit(.{ .op = .record_view, .a = converted, .b = value });
+                        return self.write(ref, converted);
+                    }
+                    if (self.slots.items[value] != target_type and view.recordUintConvertible(self.slots.items[value], target_type)) {
                         const message = try self.string("assignment violates UInt constraint in Record");
                         const converted = try self.temp(target_type);
                         try self.emit(.{ .op = .require_uint_record, .a = converted, .b = value, .c = message, .span = try self.spanThroughLine(s.span) });
                         return self.write(ref, converted);
                     }
-                    if (self.facts.table.view().present(target_type) == .uint and self.slots.items[value] == .int) {
+                    if (view.present(target_type) == .uint and self.slots.items[value] == .int) {
                         const converted = try self.temp(.uint);
                         const mode = if (target_type == .uint) 1 else 2 + try self.string("assignment violates UInt constraint in UInt?");
                         try self.emit(.{ .op = .require_uint, .a = converted, .b = value, .c = mode, .span = try self.spanThroughLine(s.span) });
                         return self.write(ref, converted);
                     }
-                    if (target_type != .int and self.facts.table.view().present(target_type) == .int and self.slots.items[value] == .uint) {
+                    if (target_type != .int and view.present(target_type) == .int and self.slots.items[value] == .uint) {
                         const widened = try self.temp(.int);
                         try self.copyInto(widened, value);
                         return self.write(ref, widened);

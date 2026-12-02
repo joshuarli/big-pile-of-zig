@@ -422,9 +422,10 @@ type available to other uses. A local `var` copied from an inferred argument
 can be replaced immediately with a record literal, integer literal, or
 another argument. Specialization checks the arguments before choosing the
 local's type. The local keeps the copied argument's optionality and uses the
-replacement's field types when the copied argument is `Null`. Subsequent
-straight-line writes are checked together against one storage type. Numeric
-writes from `Null` choose signed storage if any write is signed, unless a
+replacement's field types when the copied argument is `Null`. A fixed nullable
+record parameter can supply a narrower storage type. Extra fields stay in the
+value and still participate in equality and reduction. Straight-line writes
+share one storage type. Numeric writes from `Null` choose signed storage if any write is signed, unless a
 fixed `UInt?` parameter requires unsigned storage. Writes to unsigned storage
 check the value at assignment. An unsigned fallback checks its default only
 when selected. Calls to a `UInt?` parameter validate an inferred `Int` at

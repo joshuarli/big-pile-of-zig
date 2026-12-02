@@ -674,6 +674,18 @@ fn ViewFor(comptime Descriptor: type) type {
         return self.recordUintConvertibleAt(from, to, 0);
     }
 
+    pub fn recordWidthFits(self: Self, from: Type, to: Type) bool {
+        if (!self.isRecord(from) or !self.isRecord(to)) return false;
+        const source = self.desc(from).record;
+        const target = self.desc(to).record;
+        if (source.len <= target.len) return false;
+        for (target) |field_value| {
+            const index = self.field(from, field_value.name) orelse return false;
+            if (source[index].ty != field_value.ty) return false;
+        }
+        return true;
+    }
+
     pub fn recordNumericEquality(self: Self, left: Type, right: Type) bool {
         return self.recordUintConvertible(left, right) or self.recordUintConvertible(right, left);
     }

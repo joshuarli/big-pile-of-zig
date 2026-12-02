@@ -1537,3 +1537,6 @@ local/copied-multiple-list-conflict	local:cases/copied-multiple-list-conflict.xs
 local/copied-signed-results	local:cases/copied-signed-results.xsh	[]
 local/copied-unsigned-write-error	local:cases/copied-unsigned-write-error.xsh	[]
 local/copied-unsigned-fallback-error	local:cases/copied-unsigned-fallback-error.xsh	[]
+local/copied-record-width	local:cases/copied-record-width.xsh	[]
+local/copied-record-width-hidden	local:cases/copied-record-width-hidden.xsh	[]
+local/copied-record-width-sum	local:cases/copied-record-width-sum.xsh	[]
