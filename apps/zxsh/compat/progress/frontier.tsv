@@ -826,7 +826,7 @@ tests/xsh/nested-accumulator-proof.xsh	0
 tests/xsh/nested-machine-bounds.xsh	3	the `as` operator	this `is` pattern	this defer expression
 tests/xsh/nominal-types.xsh	5	`match`	`nominal`	a generic schema argument	the `|>` operator	this `is` pattern
 tests/xsh/non-empty.xsh	11	`match`	`run`	`run` forms	a generic schema argument	an enum with a backing type	assignment whose target type could not be checked	slicing	this `for` form	this `if let` pattern	this `is` pattern	this comprehension
-tests/xsh/numeric-aggregate-regressions.xsh	4	test: a stream without an item type	test: an untyped parameter	test: calling a stream before stream execution is supported	test: the `|>` operator
+tests/xsh/numeric-aggregate-regressions.xsh	4	test: a stream without an item type	test: an untyped parameter	test: the `|>` operator	test: this stream producer call
 tests/xsh/opaque-any.xsh	3	a generic schema argument	the `|>` operator	this `if let` pattern
 tests/xsh/operand-order-collections.xsh	5	test: `cd`	test: `match`	test: `range`	test: an enum variant with a payload	test: slicing
 tests/xsh/operand-order-control-oracles.xsh	15	test: ERR check.unresolved-name	test: `ctx`	test: `env` scopes	test: `loop`	test: `match`	test: `retry`	test: a block with parameters	test: an enum variant with a payload	test: an inferred proc parameter with a default	test: callable types	test: comprehensions	test: interpolation width specs	test: this `if let` pattern	test: this comprehension	test: this dynamic module signature

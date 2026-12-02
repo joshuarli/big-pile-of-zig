@@ -468,9 +468,11 @@ A positional zero-argument record producer with an empty effect clause
 can also supply an inferred proc parameter used only once as a
 table input. The proc receives the cursor and pulls it after
 evaluating table options.
-The `sum` stage accepts a list of Int values and yields zero when it is
-empty. It checks each addition for overflow. Inferred callables check
-the list or its element type at each application.
+The `sum` stage accepts a list of Int values or a direct zero-argument
+Int stream. It yields zero for empty input and checks each addition for
+overflow. An overflow closes a stream before the next pull. Inferred
+callables check a list or its element type at each application.
+Parenthesize an aggregate pipeline used as a binary operand.
 The `min` and `max` stages return a Result with the selected
 item or an empty-stream failure. They compare statically sortable
 record fields in field-name order. List and Result items tie, so

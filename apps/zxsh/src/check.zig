@@ -5612,6 +5612,13 @@ const Checker = struct {
     }
 
     fn sumPipelineType(self: *Checker, expression: *const ast.Expr, sum: anytype) error{OutOfMemory}!Type {
+        if (self.namedStreamProducer(sum.source)) |index| {
+            const stream = (try self.checkNamedStream(index, sum.source, .sum)) orelse return .poison;
+            const item = self.facts.table.desc(stream.cursor).stream;
+            if (!try self.checkSum(.{ .value = item, .shape = .item, .stage = sum.stage }, .stage)) return .poison;
+            try self.facts.collected_streams.put(self.arena, expression.id, stream);
+            return .int;
+        }
         const source = try self.checkExpr(sum.source);
         if (source == .poison) return .poison;
         const list = self.isList(source);
@@ -7532,19 +7539,26 @@ const Checker = struct {
     }
 
     fn binaryType(self: *Checker, e: *const ast.Expr, b: anytype) error{OutOfMemory}!Type {
-        if (b.op.isLogical()) {
-            for ([_]*ast.Expr{ b.lhs, b.rhs }) |operand| {
-                if (operand.kind == .binary and operand.kind.binary.op.isLogical() and operand.kind.binary.op != b.op) {
-                    // XSH reports the grouping and keeps checking the operands.
-                    try self.diags.add(.{
-                        .phase = phase_grouping,
-                        .code = "check.mixed-logical",
-                        .message = "group `and`, `or`, and `??` explicitly when mixing them",
-                        .span = operand.span,
-                        .label = "add parentheses around the intended operand",
-                        .help = try self.diags.fmt("add parentheses -> ({s})", .{self.source.slice(operand.span)}),
-                    });
-                }
+        for ([_]*ast.Expr{ b.lhs, b.rhs }) |operand| {
+            if (operand.kind == .aggregate_pipeline) {
+                try self.diags.add(.{
+                    .phase = phase_grouping,
+                    .code = "check.ambiguous-grouping",
+                    .message = "group a pipeline that an operator applies to",
+                    .span = operand.span,
+                    .label = "add parentheses around this operand",
+                    .help = try self.diags.fmt("add parentheses -> ({s})", .{self.source.slice(operand.span)}),
+                });
+            } else if (b.op.isLogical() and operand.kind == .binary and operand.kind.binary.op.isLogical() and operand.kind.binary.op != b.op) {
+                // XSH reports the grouping and keeps checking the operands.
+                try self.diags.add(.{
+                    .phase = phase_grouping,
+                    .code = "check.mixed-logical",
+                    .message = "group `and`, `or`, and `??` explicitly when mixing them",
+                    .span = operand.span,
+                    .label = "add parentheses around the intended operand",
+                    .help = try self.diags.fmt("add parentheses -> ({s})", .{self.source.slice(operand.span)}),
+                });
             }
         }
         try self.redundantParens(b.lhs, .{ .lhs = b.op });
@@ -7925,6 +7939,44 @@ const Checker = struct {
         return if (self.facts.funcs[index].decl.kind == .stream) index else null;
     }
 
+    fn checkNamedStream(self: *Checker, index: u32, iterable: *const ast.Expr, consumer: enum { loop, pipeline, sum }) error{OutOfMemory}!?ForStream {
+        const info = self.facts.funcs[index];
+        for (self.diags.items.items) |diagnostic| {
+            if (std.mem.eql(u8, diagnostic.code, "check.defer-control-flow") and diagnostic.span.start >= info.decl.span.start and diagnostic.span.end <= info.decl.span.end) return null;
+        }
+        try self.redundantParens(iterable, .none);
+        if (self.ctx.kind == .pure) {
+            const message = "stream producer is not allowed in pure functions";
+            try self.err("check.pure-effect", message, iterable.span, message);
+            if (consumer == .loop) {
+                const iterator = "`for` iterates over List, Stream, Map, Str, or Bytes values";
+                try self.err("check.for-iterator", iterator, iterable.span, iterator);
+            } else {
+                const pipeline = "structured pipelines require Stream or List input";
+                try self.err("check.stream-input", pipeline, iterable.span, pipeline);
+            }
+            return null;
+        }
+        const call = unparen(iterable).kind.call;
+        if (call.args.len != 0 or call.named.len != 0 or info.decl.params.len != 0 or
+            info.scheme != null or (info.decl.effects == null and consumer != .sum))
+        {
+            try self.unsupported(iterable.span, "this stream producer call");
+            return null;
+        }
+        var chain: [64]u32 = undefined;
+        if (!try self.runnableStream(index, &chain, 0, iterable.span)) return null;
+        const item = info.stream_item orelse return null;
+        if (!self.facts.table.view().isStreamItem(item)) {
+            try self.unsupported(iterable.span, "a non-scalar stream item");
+            return null;
+        }
+        const cursor = try self.facts.table.stream(self.arena, item);
+        const next = try self.facts.table.optional(self.arena, item);
+        if (self.ctx.kind == .proc) try self.facts.funcs[self.ctx.func.?].sites.append(self.arena, .{ .call = .{ .callee = index, .span = iterable.span } });
+        return .{ .function = index, .cursor = cursor, .next = next };
+    }
+
     fn forItemType(self: *Checker, stmt: ?*const ast.Stmt, collected: ?u32, iterable: *const ast.Expr) error{OutOfMemory}!Type {
         const expression = unparen(iterable);
         if (expression.kind == .name) if (self.lookup(expression.kind.name)) |binding| {
@@ -7940,44 +7992,14 @@ const Checker = struct {
                 return item;
             }
         };
+        if (self.namedStreamProducer(iterable)) |index| {
+            const stream = (try self.checkNamedStream(index, iterable, if (collected == null) .loop else .pipeline)) orelse return .poison;
+            if (stmt) |statement| try self.facts.for_streams.put(self.arena, statement, stream);
+            if (collected) |id| try self.facts.collected_streams.put(self.arena, id, stream);
+            return self.facts.table.desc(stream.cursor).stream;
+        }
         if (expression.kind == .call) {
             const call = expression.kind.call;
-            if (self.moduleFuncs().get(call.callee)) |index| if (self.lookup(call.callee) == null) {
-                const info = self.facts.funcs[index];
-                if (info.decl.kind == .stream) {
-                    for (self.diags.items.items) |diagnostic| {
-                        if (std.mem.eql(u8, diagnostic.code, "check.defer-control-flow") and diagnostic.span.start >= info.decl.span.start and diagnostic.span.end <= info.decl.span.end) return .poison;
-                    }
-                    try self.redundantParens(iterable, .none);
-                    if (self.ctx.kind == .pure) {
-                        try self.err("check.pure-effect", "stream producer is not allowed in pure functions", iterable.span, "stream producer is not allowed in pure functions");
-                        if (collected != null) {
-                            try self.err("check.stream-input", "structured pipelines require Stream or List input", iterable.span, "structured pipelines require Stream or List input");
-                        } else {
-                            try self.err("check.for-iterator", "`for` iterates over List, Stream, Map, Str, or Bytes values", iterable.span, "`for` iterates over List, Stream, Map, Str, or Bytes values");
-                        }
-                        return .poison;
-                    }
-                    if (call.args.len != 0 or call.named.len != 0 or info.decl.params.len != 0 or info.scheme != null or info.decl.effects == null) {
-                        try self.unsupported(iterable.span, "this stream producer call");
-                        return .poison;
-                    }
-                    var chain: [64]u32 = undefined;
-                    if (!try self.runnableStream(index, &chain, 0, iterable.span)) return .poison;
-                    const item = info.stream_item orelse return .poison;
-                    if (!self.facts.table.view().isStreamItem(item)) {
-                        try self.unsupported(iterable.span, "a non-scalar stream item");
-                        return .poison;
-                    }
-                    const cursor = try self.facts.table.stream(self.arena, item);
-                    const next = try self.facts.table.optional(self.arena, item);
-                    if (self.ctx.kind == .proc) try self.facts.funcs[self.ctx.func.?].sites.append(self.arena, .{ .call = .{ .callee = index, .span = iterable.span } });
-                    const stream: ForStream = .{ .function = index, .cursor = cursor, .next = next };
-                    if (stmt) |statement| try self.facts.for_streams.put(self.arena, statement, stream);
-                    if (collected) |id| try self.facts.collected_streams.put(self.arena, id, stream);
-                    return item;
-                }
-            };
             if (std.mem.eql(u8, call.callee, "range") and !self.moduleFuncs().contains(call.callee) and
                 !self.module_types[self.module].contains(call.callee) and self.lookup(call.callee) == null)
             {
@@ -9957,7 +9979,7 @@ fn unparen(e: *const ast.Expr) *const ast.Expr {
 }
 
 fn parensRequired(inner: *const ast.Expr, position: Checker.Position) bool {
-    if (inner.kind == .if_expr or inner.kind == .if_let_expr) return position != .none;
+    if (inner.kind == .if_expr or inner.kind == .if_let_expr or inner.kind == .aggregate_pipeline) return position != .none;
     if (inner.kind == .paren) return false;
     // `is` binds like equality.
     if (inner.kind == .is_type) return switch (position) {

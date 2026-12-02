@@ -2437,6 +2437,7 @@ const Lowerer = struct {
                 return zero;
             },
             .aggregate_pipeline => |aggregate| {
+                if (self.facts.collected_streams.get(e.id)) |stream| return self.sumStream(stream, aggregate.source.span, e.span);
                 const source = try self.expr(aggregate.source);
                 const result = try self.temp(self.typeOf(e));
                 const op: ir.Op = switch (aggregate.operator) { .sum => .list_sum, .min => .list_min, .max => .list_max };
@@ -2590,24 +2591,46 @@ const Lowerer = struct {
         return cursor;
     }
 
-    fn collectStream(self: *Lowerer, cursor: u32, next_type: ir.Type, list_type: ir.Type, where: u32) Error!u32 {
-        const rows = try self.temp(list_type);
-        try self.emit(.{ .op = .list_new, .a = rows, .b = try self.list(&.{}) });
-        const next = try self.temp(next_type);
-        const top = self.here();
+    fn nextStreamValue(self: *Lowerer, cursor: u32, next: u32, item_type: ir.Type, where: u32) Error!struct { end_branch: u32, item: u32 } {
         try self.emit(.{ .op = .stream_next, .a = next, .b = cursor, .span = where });
         const empty = try self.temp(.bool);
         try self.emit(.{ .op = .is_null, .a = empty, .b = next });
         const branch = self.here();
         try self.emit(.{ .op = .branch, .a = empty, .c = branch + 1 });
-        const item = try self.temp(self.facts.table.item(list_type));
+        const item = try self.temp(item_type);
         try self.emit(.{ .op = .unwrap, .a = item, .b = next, .span = where });
+        return .{ .end_branch = branch, .item = item };
+    }
+
+    fn collectStream(self: *Lowerer, cursor: u32, next_type: ir.Type, list_type: ir.Type, where: u32) Error!u32 {
+        const rows = try self.temp(list_type);
+        try self.emit(.{ .op = .list_new, .a = rows, .b = try self.list(&.{}) });
+        const next = try self.temp(next_type);
+        const top = self.here();
+        const step = try self.nextStreamValue(cursor, next, self.facts.table.item(list_type), where);
         const piece = try self.temp(list_type);
-        try self.emit(.{ .op = .list_new, .a = piece, .b = try self.list(&.{item}) });
+        try self.emit(.{ .op = .list_new, .a = piece, .b = try self.list(&.{step.item}) });
         try self.emit(.{ .op = .list_extend, .a = rows, .b = piece });
         try self.emit(.{ .op = .jump, .a = top });
-        self.body.items[branch].b = self.here();
+        self.body.items[step.end_branch].b = self.here();
         return rows;
+    }
+
+    fn sumStream(self: *Lowerer, stream: check.ForStream, source_span: Span, stage_span: Span) Error!u32 {
+        const where = try self.span(source_span);
+        try self.emit(.{ .op = .scope_enter, .span = where });
+        self.cleanup_depth += 1;
+        defer self.cleanup_depth -= 1;
+        const cursor = try self.openStream(stream, where);
+        const total = try self.constInt(0);
+        const next = try self.temp(stream.next);
+        const top = self.here();
+        const step = try self.nextStreamValue(cursor, next, .int, where);
+        try self.emit(.{ .op = .add, .a = total, .b = total, .c = step.item, .span = try self.span(stage_span) });
+        try self.emit(.{ .op = .jump, .a = top });
+        self.body.items[step.end_branch].b = self.here();
+        try self.emit(.{ .op = .scope_leave, .span = where });
+        return total;
     }
 
     fn blockValue(self: *Lowerer, b: *const ast.Block) Error!u32 {
