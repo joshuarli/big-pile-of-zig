@@ -261,8 +261,8 @@ pub const Table = struct {
         return self.intern(arena, .{ .list = of });
     }
 
-    pub fn intSet(self: *Table, arena: std.mem.Allocator) error{OutOfMemory}!Type {
-        return self.intern(arena, .{ .set = .int });
+    pub fn set(self: *Table, arena: std.mem.Allocator, of: Type) error{OutOfMemory}!Type {
+        return self.intern(arena, .{ .set = of });
     }
 
     pub fn stream(self: *Table, arena: std.mem.Allocator, of: Type) error{OutOfMemory}!Type {
@@ -402,7 +402,7 @@ fn ViewFor(comptime Descriptor: type) type {
                 },
                 .failure => {},
                 .list => |t| if (!earlier(t, i) or t == .unit or self.isOpaqueReference(t)) return "a list of an invalid item type",
-                .set => |t| if (t != .int or !earlier(t, i)) return "a set of an invalid item type",
+                .set => |t| if ((t != .int and t != .str) or !earlier(t, i)) return "a set of an invalid item type",
                 .stream => |t| if (!earlier(t, i) or t == .unit or self.isOpaqueReference(t)) return "a stream of an invalid item type",
                 .map => |m| if (!earlier(m.key, i) or !earlier(m.value, i) or m.key == .unit or m.value == .unit or self.isOpaqueReference(m.key) or self.isOpaqueReference(m.value)) return "a map of invalid types",
                 .optional => |t| {

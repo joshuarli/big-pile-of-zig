@@ -1048,6 +1048,35 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             }
         },
         .list_take => if (!s.list(inst.a) or !s.is(inst.b, s.typeOf(inst.a).?) or !s.is(inst.c, .int)) return "bad list take",
+        .pipeline_list => {
+            const source = s.typeOf(inst.b) orelse return "bad pipeline list input";
+            const item = s.table().sumItem(source) orelse return "bad pipeline list input";
+            if (!s.list(inst.a) or s.item(inst.a) != item or inst.span == ir.none) return "bad pipeline list output";
+        },
+        .batch_limits => {
+            const limits = operands(p, inst.b) orelse return "bad batch limits";
+            if (!s.is(inst.a, .int) or limits.len != 3 or inst.c > 1 or inst.span == ir.none) return "bad batch limits";
+            for (limits, [_]ir.Type{ .int, .int, .bool }) |slot, expected| {
+                if (slot != ir.none and !s.is(slot, expected)) return "bad batch limit";
+            }
+            if (inst.c == 0 and ((limits[0] == ir.none) == (limits[1] == ir.none) or limits[2] != ir.none)) return "bad single-limit batch";
+        },
+        .batch_push => {
+            const values = operands(p, inst.b) orelse return "bad batch item operands";
+            if (values.len != 5 or inst.span == ir.none or !s.list(inst.a)) return "bad batch item operands";
+            const row = s.table().desc(s.item(inst.a));
+            if (row != .list or !s.is(values[0], row.list) or !s.is(values[1], .int) or !s.is(values[4], .int)) return "bad batch item";
+            for (values[2..4]) |limit| if (limit != ir.none and !s.is(limit, .int)) return "bad batch limit";
+        },
+        .list_repeat, .list_shuffle => {
+            if (!s.list(inst.a) or !s.is(inst.b, s.typeOf(inst.a).?) or !s.is(inst.c, .int))
+                return "bad list shape operands";
+            if (inst.op == .list_repeat and inst.span == ir.none) return "missing repeat span";
+        },
+        .list_range => {
+            if (!s.list(inst.a) or s.item(inst.a) != .int or !s.is(inst.b, .int) or !s.is(inst.c, .int) or inst.span == ir.none)
+                return "bad list range operands";
+        },
         .group_append => {
             if (!s.list(inst.a)) return "bad group list";
             const view = s.table();
@@ -1222,18 +1251,22 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
             buffer[0] = inst.a;
             break :blk buffer[0..1];
         },
-        .reduce_key, .text_lines, .json_lines => blk: {
+        .reduce_key, .text_lines, .json_lines, .pipeline_list => blk: {
             buffer[0] = inst.b;
             break :blk buffer[0..1];
         },
-        .list_take, .bytes_chunks, .json_get => blk: {
+        .list_take, .bytes_chunks, .json_get, .list_repeat, .list_range, .list_shuffle => blk: {
             buffer[0] = inst.b;
             buffer[1] = inst.c;
             break :blk buffer[0..2];
         },
         .list_new, .list_set, .field_set, .map_new, .record_new, .path_interpolate => operands(p, inst.b).?,
-        .test_temp, .test_script, .test_script_io, .reduce_options => blk: {
+        .test_temp, .test_script, .test_script_io, .reduce_options, .batch_limits, .batch_push => blk: {
             var n: usize = 0;
+            if (inst.op == .batch_push) {
+                buffer[0] = inst.a;
+                n = 1;
+            }
             for (operands(p, inst.b).?) |arg| {
                 if (arg == ir.none) continue;
                 buffer[n] = arg;
@@ -1280,7 +1313,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
 
 fn writes(inst: ir.Inst) ?u32 {
     return switch (inst.op) {
-        .list_take, .reduce_key, .reduce_options, .bytes_chunks, .text_lines, .json_lines, .json_get => inst.a,
+        .list_take, .reduce_key, .reduce_options, .bytes_chunks, .text_lines, .json_lines, .json_get, .list_repeat, .list_range, .list_shuffle, .batch_limits, .pipeline_list => inst.a,
         .stream_open, .stream_next => inst.a,
         .fs_cwd, .record_read, .assert_capture, .time_now, .str_find, .const_function_ref => inst.a,
         .test_temp, .test_script_io, .typed_error_new, .result_error, .result_error_value, .failure_message, .error_field, .is_error_variant => inst.a,

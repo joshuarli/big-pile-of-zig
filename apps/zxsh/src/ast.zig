@@ -206,6 +206,20 @@ pub const KeyCallback = struct {
 
 pub const KeyStage = enum { group, unique };
 
+pub const ShapeStage = union(enum) {
+    batch: BatchStage,
+    repeat: *Expr,
+    range: []const RangeBound,
+    shuffle: ?*Expr,
+    zip: *Expr,
+};
+
+pub const BatchOption = enum { count, max_bytes, max_argv };
+pub const BatchArgument = struct { option: BatchOption, value: *Expr };
+pub const BatchStage = struct { arguments: []const BatchArgument, configured: bool };
+
+pub const RangeBound = struct { kind: enum { start, end }, value: *Expr };
+
 pub const PipelineSuffix = union(enum) {
     none,
     sort: struct { span: Span, descending: ?*Expr, take: ?*Expr = null },
@@ -247,6 +261,7 @@ pub const Expr = struct {
         sort_pipeline: struct { source: *Expr, stage: Span, descending: ?*Expr, key: ?KeyCallback },
         count_pipeline: struct { source: *Expr, stage: Span, key: KeyCallback },
         key_pipeline: struct { source: *Expr, stage: Span, key: KeyCallback, operator: KeyStage },
+        shape_pipeline: struct { source: *Expr, stage: Span, operator: ShapeStage },
         parallel_pipeline: struct { source: *Expr, stage: Span, jobs: *Expr, callback: KeyCallback },
         fold_pipeline: struct {
             source: *Expr,

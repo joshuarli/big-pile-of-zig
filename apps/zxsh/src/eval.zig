@@ -11,6 +11,7 @@
 //! Temporary buffers are freed by the instruction that made them.
 
 const std = @import("std");
+const builtin = @import("builtin");
 const json_codec = @import("json");
 const process = @import("process");
 const sqlite = @import("sqlite");
@@ -23,8 +24,22 @@ const loader = @import("loader.zig");
 const cli = @import("cli.zig");
 const Source = @import("source.zig").Source;
 
+// Rust XSH caps its Vec at a signed pointer offset divided by the 56-byte Value size.
+const max_shape_items = std.math.maxInt(isize) / 56;
+
 /// Open calls allowed beyond the script itself, as in XSH.
 pub const max_call_depth = 100_000;
+
+extern "c" fn sysconf(c_int) c_long;
+
+fn batchArgvLimit() i64 {
+    const limit = switch (builtin.os.tag) {
+        .macos => sysconf(1),
+        .linux => sysconf(0),
+        else => 0,
+    };
+    return std.math.clamp((if (limit > 0) @as(i64, limit) else @as(i64, 128 * 1024)) - 4096, 1, 128 * 1024);
+}
 
 fn epochMillis(nanos: i96) i64 {
     const millis = @divTrunc(nanos, std.time.ns_per_ms);
@@ -403,7 +418,7 @@ const Failure = union(enum) {
     map_index: struct { span: u32, message: []const u8 },
     reduce_type: struct { span: u32, message: []const u8 },
     adapter_error: PropagatedError,
-    range_size: u32,
+    shape_capacity: struct { kind: enum { range, repeat }, span: u32 },
     uint_conversion: struct { span: u32, mode: u32 },
     uint_schema: u32,
     uint_list: struct { span: u32 },
@@ -982,6 +997,50 @@ const Machine = struct {
         defer self.release(items);
         const row = try self.newRecord(fields, &.{ items, key });
         groups.items.appendAssumeCapacity(.{ .record = row });
+    }
+
+    fn batchItemBytes(item: Slot) usize {
+        return switch (item) {
+            .str => item.str.bytes.len,
+            .path => item.path.bytes.len,
+            .int => std.fmt.count("{d}", .{item.int}),
+            .float => if (specialFloat(item.float)) |text| text.len else std.fmt.count("{d}", .{item.float}),
+            else => slotTypeName(item).len,
+        };
+    }
+
+    fn batchPush(self: *Machine, output: *Slot, item: Slot, bytes: *Slot, count: i64, max_bytes: ?i64, max_argv: i64, at: u32) (Error || error{Failed})!void {
+        var rows = output.list;
+        const item_bytes: i64 = if (max_bytes != null or max_argv != 0) @intCast(batchItemBytes(item)) else 0;
+        if (max_bytes != null and item_bytes > max_bytes.?) return self.fail(.{ .adapter_error = .{
+            .kind = "argv-limit", .message = "batch item exceeds byte budget", .span = at,
+        } });
+        if (rows.refs > 1) {
+            rows = try self.newList(&.{rows.items.items}, 0);
+            self.store(output, .{ .list = rows });
+        }
+        const last = if (rows.items.items.len > 0) &rows.items.items[rows.items.items.len - 1] else null;
+        if (last) |current| {
+            const current_len: i64 = @intCast(current.list.items.items.len);
+            const next_bytes = bytes.int +| item_bytes;
+            if ((count == 0 or current_len < count) and
+                (max_bytes == null or next_bytes <= max_bytes.?) and
+                (max_argv == 0 or next_bytes +| current_len <= max_argv))
+            {
+                if (current.list.refs > 1) {
+                    const copied = try self.newList(&.{current.list.items.items}, 1);
+                    self.store(current, .{ .list = copied });
+                }
+                try current.list.items.ensureUnusedCapacity(self.heap, 1);
+                current.list.items.appendAssumeCapacity(share(item));
+                bytes.int = next_bytes;
+                return;
+            }
+        }
+        try rows.items.ensureUnusedCapacity(self.heap, 1);
+        const row = try self.newList(&.{&.{item}}, 0);
+        rows.items.appendAssumeCapacity(.{ .list = row });
+        bytes.int = item_bytes;
     }
 
     fn appendString(self: *Machine, list: *ListObj, bytes: []const u8) Error!void {
@@ -2480,11 +2539,8 @@ const Machine = struct {
                 .inc => s[inst.a] = .{ .int = std.math.add(i64, s[inst.b].int, 1) catch
                     return self.fail(.{ .arithmetic = .{ .kind = .overflow, .span = inst.span } }) },
                 .range_bounds => {
-                    // Rust XSH limits range cardinality to a signed pointer
-                    // offset divided by its 56-byte Value layout.
-                    const max_items = std.math.maxInt(isize) / 56;
                     const length = @abs(@as(i128, s[inst.b].int) - s[inst.c].int);
-                    if (length > max_items) return self.fail(.{ .range_size = inst.span });
+                    if (length > max_shape_items) return self.fail(.{ .shape_capacity = .{ .kind = .range, .span = inst.span } });
                 },
                 .concat => {
                     const joined = try std.mem.concat(self.heap, u8, &.{ s[inst.b].str.bytes, s[inst.c].str.bytes });
@@ -2839,6 +2895,74 @@ const Machine = struct {
                         .{ .list = try self.newList(&.{source.items.items[0..limit]}, 0) };
                     self.store(&s[inst.a], trimmed);
                 },
+                .pipeline_list => {
+                    const list = switch (s[inst.b]) {
+                        .set => |items| items,
+                        .result_ok => |value| value.?.value.list,
+                        .result_fail => return self.fail(.{ .stream_stage = inst.span }),
+                        else => unreachable,
+                    };
+                    self.store(&s[inst.a], share(.{ .list = list }));
+                },
+                .batch_limits => {
+                    const limits = self.operands(inst.b);
+                    if (limits[0] != ir.none and s[limits[0]].int <= 0) return self.fail(.{ .adapter_error = .{
+                        .kind = if (inst.c == 0) "stream-stage-option" else "stream-batch",
+                        .message = if (inst.c == 0) "count must be positive" else "batch count must be a positive Int",
+                        .span = inst.span,
+                    } });
+                    if (inst.c != 0 and limits[1] != ir.none and s[limits[1]].int <= 0) return self.fail(.{ .adapter_error = .{
+                        .kind = "stream-batch", .message = "batch max_bytes must be a positive Int", .span = inst.span,
+                    } });
+                    const argv = if (limits[2] != ir.none and s[limits[2]].boolean) batchArgvLimit() else 0;
+                    if (limits[0] == ir.none and limits[1] == ir.none and argv == 0) return self.fail(.{ .adapter_error = .{
+                        .kind = "stream-batch", .message = "batch requires an enabled limit", .span = inst.span,
+                    } });
+                    s[inst.a] = .{ .int = argv };
+                },
+                .batch_push => {
+                    const values = self.operands(inst.b);
+                    const count = if (values[2] == ir.none) 0 else s[values[2]].int;
+                    const max_bytes: ?i64 = if (values[3] == ir.none) null else @max(0, s[values[3]].int);
+                    try self.batchPush(&s[inst.a], s[values[0]], &s[values[1]], count, max_bytes, s[values[4]].int, inst.span);
+                },
+                .list_repeat => {
+                    const input = s[inst.b].list.items.items;
+                    const count = @max(0, s[inst.c].int);
+                    if (input.len == 0 or count == 1) {
+                        self.store(&s[inst.a], share(s[inst.b]));
+                        continue;
+                    }
+                    const total = @as(u128, input.len) * @as(u128, @intCast(count));
+                    if (total > max_shape_items) return self.fail(.{ .shape_capacity = .{ .kind = .repeat, .span = inst.span } });
+                    const result = try self.newList(&.{}, @intCast(total));
+                    for (0..@intCast(count)) |_| {
+                        for (input) |item| result.items.appendAssumeCapacity(share(item));
+                    }
+                    self.store(&s[inst.a], .{ .list = result });
+                },
+                .list_range => {
+                    const start = s[inst.b].int;
+                    const end = s[inst.c].int;
+                    const count = @abs(@as(i128, start) - end);
+                    if (count > max_shape_items) return self.fail(.{ .shape_capacity = .{ .kind = .range, .span = inst.span } });
+                    const result = try self.newList(&.{}, @intCast(count));
+                    const stride: i64 = if (start < end) 1 else -1;
+                    var value = start;
+                    while (value != end) : (value += stride) result.items.appendAssumeCapacity(.{ .int = value });
+                    self.store(&s[inst.a], .{ .list = result });
+                },
+                .list_shuffle => {
+                    const input = s[inst.b].list.items.items;
+                    const result = try self.newList(&.{input}, 0);
+                    var state = @as(u64, @bitCast(s[inst.c].int)) ^ (@as(u64, input.len) *% 0x9e3779b97f4a7c15);
+                    var remaining = input.len;
+                    while (remaining > 1) : (remaining -= 1) {
+                        state = state *% 6364136223846793005 +% 1;
+                        std.mem.swap(Slot, &result.items.items[remaining - 1], &result.items.items[@intCast(state % remaining)]);
+                    }
+                    self.store(&s[inst.a], .{ .list = result });
+                },
                 .map_len => s[inst.a] = .{ .int = @intCast(s[inst.b].map.items.items.len / 2) },
                 .list_get, .list_get_try => {
                     const items = s[inst.b].list.items.items;
@@ -3074,7 +3198,10 @@ const Machine = struct {
                     std.mem.sort(Slot, items, false, sortKeyLess);
                     var unique: usize = 0;
                     for (items) |item| {
-                        if (unique != 0 and items[unique - 1].int == item.int) continue;
+                        if (unique != 0 and sortKeyOrder(items[unique - 1], item) == .eq) {
+                            self.release(item);
+                            continue;
+                        }
                         items[unique] = item;
                         unique += 1;
                     }
@@ -3615,11 +3742,11 @@ const Machine = struct {
                 try self.reportRuntimeError(w, adapter.kind, adapter.message, adapter.span);
                 span = adapter.span;
             },
-            .range_size => |at| {
+            .shape_capacity => |capacity| {
                 const message = "Cannot allocate memory (os error 12)";
-                try diag.render(w, source, .{ .code = "runtime.error", .message = message, .span = self.p.spans[at], .label = "" });
-                try w.print("err: range: {s}\n", .{message});
-                span = at;
+                try diag.render(w, source, .{ .code = "runtime.error", .message = message, .span = self.p.spans[capacity.span], .label = "" });
+                try w.print("err: {s}: {s}\n", .{ @tagName(capacity.kind), message });
+                span = capacity.span;
             },
             .uint_conversion => |u| {
                 const message = if (u.mode == 0) "expected UInt, found Int" else if (u.mode == 1) "assignment violates UInt constraint in UInt" else if (u.mode == ir.none) "return violates UInt constraint in UInt" else self.p.strings[u.mode - 2];

@@ -995,7 +995,7 @@ test "compound assignment through an inferred field receiver is refused" {
 test "an assignment retains its refusal when its root type was refused" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    const source = "let empty: Map[Set[Str]] = {}\nvar values = empty\nvalues[\"x\"] = 2\n";
+    const source = "let empty: Map[Set[Bool]] = {}\nvar values = empty\nvalues[\"x\"] = 2\n";
     const result = try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run);
     switch (result) {
         .program => return error.TestUnexpectedResult,
@@ -2301,6 +2301,12 @@ test "every allocation failure during a run leaves nothing allocated" {
         \\assert (b"abc" |> bytes.chunks(2)) == [b"ab", b"c"]
         \\let parsed_json = "{\"items\":[{\"id\":\"ok\"}]}\n" |> json.lines()
         \\assert json.get(parsed_json[0], ["items", 0, "id"])? == "ok"
+        \\let repeated = ["left", "left"] |> repeat(2)
+        \\let unique = set.from(repeated)
+        \\let zipped = unique |> zip(["right"])
+        \\assert zipped == [{left: "left", right: "right"}]
+        \\let batches = repeated |> shuffle(seed: -1) |> batch(count: 3, max_bytes: 8)
+        \\assert batches == [["left", "left"], ["left", "left"]]
         \\assert "aaaaa".replace("aa", with: "x") == "xxa"
         \\assert "é€".replace("", with: "|") == "|é|€|"
         \\assert "straße ﬃ".upper() == "STRASSE FFI"

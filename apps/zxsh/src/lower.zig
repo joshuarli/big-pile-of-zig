@@ -1011,6 +1011,192 @@ const Lowerer = struct {
         return slots.accumulator;
     }
 
+    const ShapeInput = struct { slot: u32, next: ?ir.Type };
+
+    fn shapeInput(self: *Lowerer, expression: *const ast.Expr, direct: ?check.ForStream, where: u32) Error!ShapeInput {
+        if (direct) |stream| return .{ .slot = try self.openStream(stream, where), .next = stream.next };
+        const ty = self.typeOf(expression);
+        const value = try self.expr(expression);
+        if (self.facts.aggregate_stream_next.get(ty)) |next| return .{ .slot = value, .next = next };
+        const snapshot = try self.temp(ty);
+        try self.copyInto(snapshot, value);
+        return .{ .slot = snapshot, .next = null };
+    }
+
+    fn shapeListType(self: *Lowerer, item: ir.Type) ir.Type {
+        for (self.facts.table.descs.items, 0..) |desc, index| {
+            if (desc == .list and desc.list == item) return @enumFromInt(index);
+        }
+        unreachable;
+    }
+
+    fn shapeList(self: *Lowerer, slot: u32, where: u32) Error!u32 {
+        const ty = self.slots.items[slot];
+        if (self.facts.table.isList(ty)) return slot;
+        const desc = self.facts.table.view();
+        const list_type = self.shapeListType(desc.sumItem(ty).?);
+        const value = try self.temp(list_type);
+        try self.emit(.{ .op = .pipeline_list, .a = value, .b = slot, .span = where });
+        return value;
+    }
+
+    fn shapePipeline(self: *Lowerer, expression: *const ast.Expr) Error!u32 {
+        const stage = expression.kind.shape_pipeline;
+        const source_span = try self.span(stage.source.span);
+        const where = try self.span(expression.span);
+        const direct = self.pipelineStream(stage.source.id);
+        const other_direct = if (stage.operator == .zip) self.pipelineStream(stage.operator.zip.id) else null;
+        const owned = direct != null or other_direct != null;
+        if (owned) {
+            try self.emit(.{ .op = .scope_enter, .span = source_span });
+            self.cleanup_depth += 1;
+        }
+        defer if (owned) {
+            self.cleanup_depth -= 1;
+        };
+        const input = try self.shapeInput(stage.source, direct, source_span);
+        const ty = self.typeOf(expression);
+        const output = try self.temp(ty);
+        switch (stage.operator) {
+            .batch => |batch| try self.batchShape(input, batch, output, source_span, where),
+            .range => |bounds| {
+                var slots: [2]u32 = undefined;
+                for (bounds) |bound| {
+                    const snapshot = try self.temp(.int);
+                    try self.copyInto(snapshot, try self.expr(bound.value));
+                    slots[@intFromEnum(bound.kind)] = snapshot;
+                }
+                try self.emit(.{ .op = .list_range, .a = output, .b = slots[0], .c = slots[1], .span = where });
+            },
+            .shuffle => |seed| {
+                const saved_seed = if (seed) |value| blk: {
+                    const saved = try self.temp(.int);
+                    try self.copyInto(saved, try self.expr(value));
+                    break :blk saved;
+                } else try self.constInt(0);
+                const items = if (input.next) |next| try self.collectStream(input.slot, next, ty, source_span) else try self.shapeList(input.slot, where);
+                try self.emit(.{ .op = .list_shuffle, .a = output, .b = items, .c = saved_seed });
+            },
+            .repeat => |count| {
+                const amount = try self.temp(.int);
+                try self.copyInto(amount, try self.expr(count));
+                const more = try self.temp(.bool);
+                try self.emit(.{ .op = .gt, .a = more, .b = amount, .c = try self.constInt(0) });
+                const branch = self.here();
+                try self.emit(.{ .op = .branch, .a = more, .b = branch + 1 });
+                const collected = if (input.next) |next| try self.collectStream(input.slot, next, ty, source_span) else try self.shapeList(input.slot, where);
+                try self.emit(.{ .op = .list_repeat, .a = output, .b = collected, .c = amount, .span = where });
+                const skip = self.here();
+                try self.emit(.{ .op = .jump });
+                self.body.items[branch].c = self.here();
+                try self.emit(.{ .op = .list_new, .a = output, .b = try self.list(&.{}) });
+                self.patchTarget(skip, self.here());
+            },
+            .zip => |other| {
+                const right_span = try self.span(other.span);
+                const right = try self.shapeInput(other, other_direct, right_span);
+                try self.zipShape(input, right, output, source_span, right_span, where);
+            },
+        }
+        if (owned) try self.emit(.{ .op = .scope_leave, .span = source_span });
+        return output;
+    }
+
+    fn zipShape(self: *Lowerer, left: ShapeInput, right: ShapeInput, output: u32, left_span: u32, right_span: u32, where: u32) Error!void {
+        const rows = self.slots.items[output];
+        const row = self.facts.table.item(rows);
+        const fields = self.facts.table.desc(row).record;
+        const right_list_type = self.shapeListType(fields[1].ty);
+        const right_list = if (right.next) |next|
+            try self.collectStream(right.slot, next, right_list_type, right_span)
+        else
+            try self.shapeList(right.slot, where);
+        const left_list = if (left.next == null) try self.shapeList(left.slot, where) else ir.none;
+        const bound = try self.temp(.int);
+        try self.emit(.{ .op = .list_len, .a = bound, .b = right_list });
+        if (left.next == null) {
+            const left_len = try self.temp(.int);
+            try self.emit(.{ .op = .list_len, .a = left_len, .b = left_list });
+            const smaller = try self.temp(.bool);
+            try self.emit(.{ .op = .lt, .a = smaller, .b = left_len, .c = bound });
+            const shrink = self.here();
+            try self.emit(.{ .op = .branch, .a = smaller, .b = shrink + 1 });
+            try self.copyInto(bound, left_len);
+            self.body.items[shrink].c = self.here();
+        }
+        try self.emit(.{ .op = .list_new, .a = output, .b = try self.list(&.{}) });
+        const index = try self.constInt(0);
+        const next = if (left.next) |ty| try self.temp(ty) else ir.none;
+        const top = self.here();
+        const more = try self.temp(.bool);
+        try self.emit(.{ .op = .lt, .a = more, .b = index, .c = bound });
+        const end = self.here();
+        try self.emit(.{ .op = .branch, .a = more, .b = end + 1 });
+        var stream_end: ?u32 = null;
+        const left_value = if (left.next != null) blk: {
+            const step = try self.nextStreamValue(left.slot, next, fields[0].ty, left_span);
+            stream_end = step.end_branch;
+            break :blk step.item;
+        } else blk: {
+            const item = try self.temp(fields[0].ty);
+            try self.emit(.{ .op = .list_get, .a = item, .b = left_list, .c = index, .span = where });
+            break :blk item;
+        };
+        const right_value = try self.temp(fields[1].ty);
+        try self.emit(.{ .op = .list_get, .a = right_value, .b = right_list, .c = index, .span = where });
+        const paired = try self.temp(row);
+        try self.emit(.{ .op = .record_new, .a = paired, .b = try self.list(&.{ left_value, right_value }) });
+        const piece = try self.temp(rows);
+        try self.emit(.{ .op = .list_new, .a = piece, .b = try self.list(&.{paired}) });
+        try self.emit(.{ .op = .list_extend, .a = output, .b = piece });
+        try self.emit(.{ .op = .inc, .a = index, .b = index, .span = where });
+        try self.emit(.{ .op = .jump, .a = top });
+        self.body.items[end].c = self.here();
+        if (stream_end) |branch| self.body.items[branch].b = self.here();
+    }
+
+    fn batchShape(self: *Lowerer, input: ShapeInput, batch: ast.BatchStage, output: u32, source_span: u32, where: u32) Error!void {
+        var limits = [_]u32{ ir.none, ir.none, ir.none };
+        for (batch.arguments) |arg| {
+            const ty: ir.Type = if (arg.option == .max_argv) .bool else .int;
+            const saved = try self.temp(ty);
+            try self.copyInto(saved, try self.expr(arg.value));
+            limits[@intFromEnum(arg.option)] = saved;
+        }
+        const argv = try self.temp(.int);
+        try self.emit(.{ .op = .batch_limits, .a = argv, .b = try self.list(&limits), .c = @intFromBool(batch.configured), .span = where });
+        try self.emit(.{ .op = .list_new, .a = output, .b = try self.list(&.{}) });
+        const byte_count = try self.constInt(0);
+        const source = if (input.next == null) try self.shapeList(input.slot, where) else input.slot;
+        const row = self.facts.table.item(self.slots.items[output]);
+        const item_type = self.facts.table.item(row);
+        const index = if (input.next == null) try self.constInt(0) else ir.none;
+        const length = if (input.next == null) try self.temp(.int) else ir.none;
+        const next = if (input.next) |next_type| try self.temp(next_type) else ir.none;
+        if (input.next == null) try self.emit(.{ .op = .list_len, .a = length, .b = source });
+        const top = self.here();
+        var end_branch: u32 = undefined;
+        const item = if (input.next != null) blk: {
+            const step = try self.nextStreamValue(source, next, item_type, source_span);
+            end_branch = step.end_branch;
+            break :blk step.item;
+        } else blk: {
+            const more = try self.temp(.bool);
+            try self.emit(.{ .op = .lt, .a = more, .b = index, .c = length });
+            end_branch = self.here();
+            try self.emit(.{ .op = .branch, .a = more, .b = end_branch + 1 });
+            const slot = try self.temp(item_type);
+            try self.emit(.{ .op = .list_get, .a = slot, .b = source, .c = index, .span = where });
+            break :blk slot;
+        };
+        try self.emit(.{ .op = .batch_push, .a = output, .b = try self.list(&.{ item, byte_count, limits[0], limits[1], argv }), .span = where });
+        if (input.next == null) try self.emit(.{ .op = .inc, .a = index, .b = index, .span = where });
+        try self.emit(.{ .op = .jump, .a = top });
+        if (input.next == null) {
+            self.body.items[end_branch].c = self.here();
+        } else self.body.items[end_branch].b = self.here();
+    }
+
     fn reduceBy(self: *Lowerer, expression: *const ast.Expr) Error!u32 {
         const reduce = expression.kind.reduce_by;
         const source_span = try self.span(reduce.source.span);
@@ -2941,6 +3127,7 @@ const Lowerer = struct {
             .key_pipeline => return self.selectByKey(e),
             .parallel_pipeline => return self.parMap(e),
             .reduce_by => return self.reduceBy(e),
+            .shape_pipeline => return self.shapePipeline(e),
             .buffer_adapter => |adapter| {
                 const input = try self.expr(adapter.source);
                 const result = try self.temp(self.typeOf(e));
