@@ -281,6 +281,11 @@ fn orderValues(lhs: Slot, rhs: Slot) std.math.Order {
     };
 }
 
+fn selectExtrema(left: Slot, right: Slot, maximum: bool) Slot {
+    const order = extremaOrder(left, right);
+    return if (if (maximum) order != .gt else order == .gt) right else left;
+}
+
 fn extremaOrder(left: Slot, right: Slot) std.math.Order {
     return switch (left) {
         .int, .duration, .path, .boolean, .str => orderValues(left, right),
@@ -926,6 +931,13 @@ const Machine = struct {
     fn sqliteErrorDetail(self: *Machine, code: c_int) Error![]const u8 {
         const primary = code & 255;
         return std.fmt.allocPrint(self.arena, "Error code {d}: {s}", .{ code, std.mem.span(sqlite.c.sqlite3_errstr(primary)) });
+    }
+
+    fn emptyExtrema(self: *Machine) Error!Slot {
+        const message: Str = .{ .bytes = "stream was empty", .obj = null };
+        const failure = try self.heap.create(ResultFailure);
+        failure.* = .{ .kind = .empty_stream, .message = message.bytes, .refs = 1, .message_owner = message };
+        return .{ .result_fail = failure };
     }
 
     fn successValue(self: *Machine, value: Slot) Error!Slot {
@@ -2543,21 +2555,15 @@ const Machine = struct {
                 .list_min, .list_max => {
                     const items = s[inst.b].list.items.items;
                     if (items.len == 0) {
-                        const message: Str = .{ .bytes = "stream was empty", .obj = null };
-                        const failure = try self.heap.create(ResultFailure);
-                        failure.* = .{ .kind = .empty_stream, .message = message.bytes, .refs = 1, .message_owner = message };
-                        self.store(&s[inst.a], .{ .result_fail = failure });
+                        self.store(&s[inst.a], try self.emptyExtrema());
                     } else {
                         var selected = items[0];
-                        for (items[1..]) |item| {
-                            const ordering = extremaOrder(selected, item);
-                            if (if (inst.op == .list_min) ordering == .gt else ordering != .gt) selected = item;
-                        }
-                        const success = try self.heap.create(ResultSuccess);
-                        success.* = .{ .refs = 1, .value = share(selected) };
-                        self.store(&s[inst.a], .{ .result_ok = success });
+                        for (items[1..]) |item| selected = selectExtrema(selected, item, inst.op == .list_max);
+                        self.store(&s[inst.a], try self.successValue(share(selected)));
                     }
                 },
+                .extrema_choose => self.store(&s[inst.a], share(selectExtrema(s[inst.b], s[inst.c], inst.d != 0))),
+                .extrema_empty => self.store(&s[inst.a], try self.emptyExtrema()),
                 .set_from_list => {
                     const set = try self.newList(&.{s[inst.b].list.items.items}, 0);
                     const items = set.items.items;

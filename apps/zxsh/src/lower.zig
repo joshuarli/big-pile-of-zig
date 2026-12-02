@@ -2444,7 +2444,10 @@ const Lowerer = struct {
                 return zero;
             },
             .aggregate_pipeline => |aggregate| {
-                if (self.facts.collected_streams.get(e.id)) |stream| return self.sumStream(stream, aggregate.source.span, e.span);
+                if (self.facts.collected_streams.get(e.id)) |stream| return switch (aggregate.operator) {
+                    .sum => self.sumStream(stream, aggregate.source.span, e.span),
+                    .min, .max => self.extremaStream(stream, self.typeOf(e), aggregate.source.span, aggregate.operator == .max),
+                };
                 const source = try self.expr(aggregate.source);
                 const result = try self.temp(self.typeOf(e));
                 const op: ir.Op = switch (aggregate.operator) { .sum => .list_sum, .min => .list_min, .max => .list_max };
@@ -2638,6 +2641,34 @@ const Lowerer = struct {
         self.body.items[step.end_branch].b = self.here();
         try self.emit(.{ .op = .scope_leave, .span = where });
         return total;
+    }
+
+    fn extremaStream(self: *Lowerer, stream: check.ForStream, result_type: ir.Type, source_span: Span, maximum: bool) Error!u32 {
+        const where = try self.span(source_span);
+        try self.emit(.{ .op = .scope_enter, .span = where });
+        self.cleanup_depth += 1;
+        defer self.cleanup_depth -= 1;
+        const cursor = try self.openStream(stream, where);
+        const item_type = self.facts.table.desc(stream.cursor).stream;
+        const result = try self.temp(result_type);
+        const next = try self.temp(stream.next);
+        const first = try self.nextStreamValue(cursor, next, item_type, where);
+
+        const top = self.here();
+        const step = try self.nextStreamValue(cursor, next, item_type, where);
+        try self.emit(.{ .op = .extrema_choose, .a = first.item, .b = first.item, .c = step.item, .d = @intFromBool(maximum) });
+        try self.emit(.{ .op = .jump, .a = top });
+
+        self.body.items[step.end_branch].b = self.here();
+        try self.emit(.{ .op = .result_ok, .a = result, .b = first.item });
+        const done = self.here();
+        try self.emit(.{ .op = .jump });
+        self.body.items[first.end_branch].b = self.here();
+        try self.emit(.{ .op = .extrema_empty, .a = result });
+        self.body.items[done].a = self.here();
+
+        try self.emit(.{ .op = .scope_leave, .span = where });
+        return result;
     }
 
     fn blockValue(self: *Lowerer, b: *const ast.Block) Error!u32 {

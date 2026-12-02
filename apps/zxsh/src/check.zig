@@ -5585,6 +5585,13 @@ const Checker = struct {
     }
 
     fn extremaPipelineType(self: *Checker, expression: *const ast.Expr, aggregate: anytype) error{OutOfMemory}!Type {
+        if (self.namedStreamProducer(aggregate.source)) |index| {
+            const stream = (try self.checkNamedStream(index, aggregate.source, .aggregate)) orelse return .poison;
+            const item = self.facts.table.desc(stream.cursor).stream;
+            if (!try self.checkExtremaItem(item, aggregate.stage, .stage)) return .poison;
+            try self.facts.collected_streams.put(self.arena, expression.id, stream);
+            return self.facts.table.result(self.arena, item);
+        }
         if (isNullList(aggregate.source)) self.list_expected = try self.facts.table.list(self.arena, .null);
         const source = try self.checkExpr(aggregate.source);
         if (source == .poison) return .poison;
@@ -5619,7 +5626,7 @@ const Checker = struct {
 
     fn sumPipelineType(self: *Checker, expression: *const ast.Expr, sum: anytype) error{OutOfMemory}!Type {
         if (self.namedStreamProducer(sum.source)) |index| {
-            const stream = (try self.checkNamedStream(index, sum.source, .sum)) orelse return .poison;
+            const stream = (try self.checkNamedStream(index, sum.source, .aggregate)) orelse return .poison;
             const item = self.facts.table.desc(stream.cursor).stream;
             if (!try self.checkSum(.{ .value = item, .shape = .item, .stage = sum.stage }, .stage)) return .poison;
             try self.facts.collected_streams.put(self.arena, expression.id, stream);
@@ -7966,7 +7973,7 @@ const Checker = struct {
         return if (self.facts.funcs[index].decl.kind == .stream) index else null;
     }
 
-    fn checkNamedStream(self: *Checker, index: u32, iterable: *const ast.Expr, consumer: enum { loop, pipeline, sum }) error{OutOfMemory}!?ForStream {
+    fn checkNamedStream(self: *Checker, index: u32, iterable: *const ast.Expr, consumer: enum { loop, pipeline, aggregate }) error{OutOfMemory}!?ForStream {
         const info = self.facts.funcs[index];
         for (self.diags.items.items) |diagnostic| {
             if (std.mem.eql(u8, diagnostic.code, "check.defer-control-flow") and diagnostic.span.start >= info.decl.span.start and diagnostic.span.end <= info.decl.span.end) return null;
@@ -7986,7 +7993,7 @@ const Checker = struct {
         }
         const call = unparen(iterable).kind.call;
         if (call.args.len != 0 or call.named.len != 0 or info.decl.params.len != 0 or
-            info.scheme != null or (info.decl.effects == null and consumer != .sum))
+            info.scheme != null or (info.decl.effects == null and consumer != .aggregate))
         {
             try self.unsupported(iterable.span, "this stream producer call");
             return null;
@@ -10007,6 +10014,7 @@ fn unparen(e: *const ast.Expr) *const ast.Expr {
 
 fn parensRequired(inner: *const ast.Expr, position: Checker.Position) bool {
     if (inner.kind == .if_expr or inner.kind == .if_let_expr or inner.kind == .aggregate_pipeline) return position != .none;
+    if (inner.kind == .@"try" and inner.kind.@"try".kind == .aggregate_pipeline) return position != .none;
     if (inner.kind == .paren) return false;
     // `is` binds like equality.
     if (inner.kind == .is_type) return switch (position) {

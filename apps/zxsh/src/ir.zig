@@ -236,6 +236,8 @@ pub const Op = enum(u8) {
     list_min,
     list_max,
     set_from_list,
+    extrema_choose,
+    extrema_empty,
 };
 
 pub const Inst = struct {

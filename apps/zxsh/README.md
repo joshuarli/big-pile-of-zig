@@ -479,11 +479,12 @@ An explicit `Set[Int]` binding supplies the item type for an empty literal.
 Sets support membership and equality. `sum` visits their items in ascending
 order.
 Parenthesize an aggregate result used as a binary operand before propagation.
-The `min` and `max` stages return a Result with the selected
-item or an empty-stream failure. They compare statically sortable
-record fields in field-name order. List and Result items tie, so
-`min` selects the first and `max` selects the last. A directly following `?` propagates
-that failure. An `Any` list item requires validation before selection.
+The `min` and `max` stages accept lists and direct zero-argument streams.
+They close a producer before returning a Result with the selected item
+or an empty-stream failure. They compare statically sortable record
+fields in field-name order. List and Result items tie, so `min` selects
+the first and `max` selects the last. A directly following `?` propagates
+the failure. An `Any` list item requires validation before selection.
 An all-null literal takes a null item type when used as an extrema
 input, including through an inferred list parameter.
 Guard-dependent local storage and inferred local `UInt?` bindings remain
