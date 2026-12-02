@@ -371,6 +371,11 @@ Inferred `.byte_at()` checks for a `Str` or `Bytes` receiver and an
 Inferred `.trim()` and `.count_lines()` accept `Str` and `Bytes`
 receivers. `.trim()` preserves the receiver type. A bare inferred local
 used with `.byte_len()` takes type `Str`.
+`Str.find(needle, start: 0)` returns an optional `Int` byte offset. The
+start may point inside a UTF-8 character. An empty needle matches the
+start, including the end of the string. Starts outside the byte range
+and missing needles return `null`. Calls on an inferred receiver require
+a `Str` at specialization.
 Direct self-recursion in a pure function with fixed positional parameters
 shares one signature while checking the body. Each concrete specialization
 then calls itself with that signature.

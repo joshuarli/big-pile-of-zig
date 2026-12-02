@@ -146,6 +146,7 @@ pub const Builtin = enum {
     str_count_lines,
     str_lines,
     str_split,
+    str_find,
     str_byte_at,
     str_starts_with,
     str_replace,
@@ -298,6 +299,7 @@ const ReceiverMethod = enum {
     normalize,
     trim,
     count_lines,
+    find,
 
     fn builtin(method: ReceiverMethod) Builtin {
         return switch (method) {
@@ -305,6 +307,7 @@ const ReceiverMethod = enum {
             .normalize => .path_normalize,
             .trim => .str_trim,
             .count_lines => .str_count_lines,
+            .find => .str_find,
         };
     }
 
@@ -312,20 +315,23 @@ const ReceiverMethod = enum {
         return switch (method) {
             .parent => "PathParent",
             .normalize => "PathNormalize",
-            .trim, .count_lines => @tagName(method),
+            .trim, .count_lines, .find => @tagName(method),
         };
     }
 
-    fn requiresPath(method: ReceiverMethod) bool {
-        return method == .parent or method == .normalize;
-    }
-
     fn accepts(method: ReceiverMethod, receiver: Type) bool {
-        return if (method.requiresPath()) receiver == .path else receiver == .str or receiver == .bytes;
+        return switch (method) {
+            .parent, .normalize => receiver == .path,
+            .trim, .count_lines => receiver == .str or receiver == .bytes,
+            .find => receiver == .str,
+        };
     }
 
-    fn resultType(method: ReceiverMethod, receiver: Type) Type {
-        return if (method == .count_lines) .int else receiver;
+    fn preservesReceiver(method: ReceiverMethod) bool {
+        return switch (method) {
+            .parent, .normalize, .trim => true,
+            .count_lines, .find => false,
+        };
     }
 };
 
@@ -5879,8 +5885,10 @@ const Checker = struct {
                 return self.facts.table.result(self.arena, .unit);
             }
         }
+        const find = !propagated and std.mem.eql(u8, m.name, "find");
         if (m.named.len != 0) {
             const receiver = try self.checkExpr(m.receiver);
+            if (find and self.findMethodReceiver(receiver)) return self.checkFindMethod(e, m, receiver);
             if (receiver == .str and std.mem.eql(u8, m.name, "lower") and !propagated) {
                 for (m.args) |arg| _ = try self.checkExpr(arg);
                 for (m.named) |arg| _ = try self.checkExpr(arg.value);
@@ -5988,21 +5996,15 @@ const Checker = struct {
         }
         try self.redundantParens(m.receiver, .unary);
         var receiver = try self.checkOperand(m.receiver);
-        if (!propagated and m.args.len == 0 and m.named.len == 0 and
-            std.mem.eql(u8, m.name, "byte_len") and self.facts.table.view().isOptional(receiver))
-        {
-            const actual = try self.typeName(receiver);
-            const payload = try self.typeName(self.facts.table.view().present(receiver));
-            const message = try self.diags.fmt("method `byte_len` needs a present value, found {s}", .{actual});
-            const label = try self.diags.fmt("use `?.byte_len(...)` or test for null before calling a {s} method", .{payload});
-            try self.err("check.optional-method", message, e.span, label);
-            return .poison;
+        if (find and self.findMethodReceiver(receiver)) return self.checkFindMethod(e, m, receiver);
+        if (!propagated and m.args.len == 0 and std.mem.eql(u8, m.name, "byte_len") and self.facts.table.view().isOptional(receiver)) {
+            return self.rejectOptionalMethod(e, m.name, receiver);
         }
         if (m.args.len == 0 and !propagated) {
             if (std.meta.stringToEnum(ReceiverMethod, m.name)) |method| {
                 if (method.accepts(receiver)) {
                     self.facts.builtins[e.id] = method.builtin();
-                    return method.resultType(receiver);
+                    return if (method.preservesReceiver()) receiver else .int;
                 }
                 if (self.facts.table.desc(receiver) == .variable and !try self.inferredPresence(m.receiver)) {
                     if (self.ctx.func) |function| {
@@ -6014,7 +6016,7 @@ const Checker = struct {
                                 .span = m.receiver.span,
                             } });
                             try self.facts.inferred_methods.put(self.arena, e.id, method.builtin());
-                            return method.resultType(receiver);
+                            return if (method.preservesReceiver()) receiver else .int;
                         }
                     }
                 }
@@ -6215,6 +6217,61 @@ const Checker = struct {
         for (m.args) |arg| _ = try self.checkExpr(arg);
         if (receiver != .poison) try self.unsupported(e.span, "this method");
         return .poison;
+    }
+
+    fn findMethodReceiver(self: *const Checker, receiver: Type) bool {
+        const desc = self.facts.table.desc(receiver);
+        return receiver == .str or receiver == .bytes or desc == .variable or desc == .optional;
+    }
+
+    fn rejectOptionalMethod(self: *Checker, e: *const ast.Expr, name: []const u8, receiver: Type) error{OutOfMemory}!Type {
+        const actual = try self.typeName(receiver);
+        const payload = try self.typeName(self.facts.table.view().present(receiver));
+        const message = try self.diags.fmt("method `{s}` needs a present value, found {s}", .{ name, actual });
+        const label = try self.diags.fmt("use `?.{s}(...)` or test for null before calling a {s} method", .{ name, payload });
+        try self.err("check.optional-method", message, e.span, label);
+        return .poison;
+    }
+
+    fn checkFindMethod(self: *Checker, e: *const ast.Expr, method: anytype, receiver: Type) error{OutOfMemory}!Type {
+        if (self.facts.table.view().isOptional(receiver)) return self.rejectOptionalMethod(e, method.name, receiver);
+        if (method.named.len == 0) {
+            if (method.args.len == 0) {
+                const message = "missing required parameter `needle`";
+                try self.err("check.arity", message, e.span, message);
+                return .poison;
+            }
+            if (method.args.len > 2) {
+                for (method.args) |arg| _ = try self.checkExpr(arg);
+                const message = "too many positional arguments";
+                try self.err("check.arity", message, method.args[2].span, message);
+                return .poison;
+            }
+        }
+        var default_start: ast.Expr = .{ .id = e.id, .span = e.span, .kind = .{ .int = 0 } };
+        const params = [_]ast.Param{
+            .{ .name = "needle", .span = e.span, .ty = null },
+            .{ .name = "start", .span = e.span, .ty = null, .default = &default_start },
+        };
+        const before = self.diags.items.items.len;
+        _ = try self.bindNamedArguments(e, &params, &.{ .str, .int }, null, method.args, method.named);
+        if (receiver == .poison or self.diags.items.items.len != before) return .poison;
+        if (self.facts.table.desc(receiver) == .variable) {
+            const function = self.ctx.func orelse return self.unsupportedTypeExpr(e, "method `find` on an inferred type");
+            const info = &self.facts.funcs[function];
+            if (info.signature != .active or try self.inferredPresence(method.receiver)) {
+                return self.unsupportedTypeExpr(e, "method `find` on an inferred type");
+            }
+            try info.operator_requirements.append(self.arena, .{ .receiver_method = .{ .receiver = receiver, .method = .find, .span = method.receiver.span } });
+        } else if (receiver != .str) {
+            const actual = try self.typeName(receiver);
+            const message = try self.diags.fmt("unknown method `find` on {s}", .{actual});
+            const label = try self.diags.fmt("`find` is not defined for {s}", .{actual});
+            try self.err("check.unknown-method", message, e.span, label);
+            return .poison;
+        }
+        self.facts.builtins[e.id] = ReceiverMethod.find.builtin();
+        return self.facts.table.optional(self.arena, .int);
     }
 
     fn listJoinType(self: *Checker, e: *const ast.Expr, m: anytype, receiver: Type) error{OutOfMemory}!Type {
@@ -8323,7 +8380,7 @@ const Checker = struct {
         for (info.operator_requirements.items) |requirement| {
             if (requirement != .receiver_method) continue;
             const operation = requirement.receiver_method;
-            if (self.solver.resolve(operation.method.resultType(operation.receiver)) == result) return true;
+            if (operation.method.preservesReceiver() and self.solver.resolve(operation.receiver) == result) return true;
         }
         return false;
     }

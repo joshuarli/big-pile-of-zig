@@ -1797,6 +1797,18 @@ const Machine = struct {
                     s[inst.a] = if (index >= 0 and @as(u64, @intCast(index)) < bytes.len) .{ .int = bytes[@intCast(index)] } else .none;
                 },
                 .str_starts_with => s[inst.a] = .{ .boolean = std.mem.startsWith(u8, textBytes(s[inst.b]), textBytes(s[inst.c])) },
+                .str_find => {
+                    const args = self.operands(inst.c);
+                    const receiver = s[inst.b].str.bytes;
+                    const needle = s[args[0]].str.bytes;
+                    const start_value = if (args[1] == ir.none) 0 else s[args[1]].int;
+                    s[inst.a] = found: {
+                        const start = std.math.cast(usize, start_value) orelse break :found .none;
+                        if (start > receiver.len) break :found .none;
+                        const offset = std.mem.indexOf(u8, receiver[start..], needle) orelse break :found .none;
+                        break :found .{ .int = std.math.cast(i64, start + offset) orelse break :found .none };
+                    };
+                },
                 .str_replace => {
                     const args = self.operands(inst.c);
                     const input = textBytes(s[inst.b]);

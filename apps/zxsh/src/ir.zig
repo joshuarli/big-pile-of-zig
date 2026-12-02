@@ -225,6 +225,8 @@ pub const Op = enum(u8) {
     main_arity,
     main_cast_str,
     main_list_str,
+    /// a = optional Int byte offset, b = Str receiver, c = needle and optional start slots
+    str_find,
 };
 
 pub const Inst = struct {

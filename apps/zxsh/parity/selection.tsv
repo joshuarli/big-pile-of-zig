@@ -1229,3 +1229,5 @@ local/inferred-recursive-null-optional-method	local:cases/inferred-recursive-nul
 local/inferred-recursive-index	local:cases/inferred-recursive-index.xsh	[]
 local/inferred-list-index-invalid	local:cases/inferred-list-index-invalid.xsh	[]
 local/inferred-index-map-key-invalid	local:cases/inferred-index-map-key-invalid.xsh	[]
+local/str-find	local:cases/str-find.xsh	[]
+local/inferred-str-find-invalid	local:cases/inferred-str-find-invalid.xsh	[]

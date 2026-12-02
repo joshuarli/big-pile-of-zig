@@ -389,6 +389,25 @@ test "the verifier checks split operands and their initialization" {
     }
 }
 
+test "the verifier checks Str.find operand types and initialization" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "let offset = \"abc\".find(\"a\")\nlet later = 1\n");
+    {
+        var m = try Mutable.init(arena, p);
+        const find = m.find(0, .str_find);
+        m.extra[m.code[find].c + 2] = m.code[find].b;
+        try expectRejected(arena, m.program(), "bad string find operands");
+    }
+    {
+        var m = try Mutable.init(arena, p);
+        const find = m.find(0, .str_find);
+        m.extra[m.code[find].c + 2] = m.code[m.find(0, .const_int)].a;
+        try expectRejected(arena, m.program(), "read before it is written");
+    }
+}
+
 test "the verifier rejects lowercase on a non-string slot" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
