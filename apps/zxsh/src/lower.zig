@@ -762,12 +762,13 @@ const Lowerer = struct {
         const ret = irType(callee.ret);
         const dst = if (ret == .unit) ir.none else try self.temp(ret);
         try self.emit(.{ .op = .call, .a = dst, .b = target + 1, .c = try self.list(args), .span = try self.span(e.span) });
-        if (ret == .unit and self.facts.callback_calls.contains(e.id)) {
+        if (self.facts.callback_calls.contains(e.id)) {
             const expected = self.typeOf(e);
             const desc = self.facts.table.desc(expected);
-            if (desc == .result and desc.result == .unit) {
+            const returned = self.facts.table.desc(ret);
+            if (desc == .result and returned != .result and returned != .typed_result) {
                 const result = try self.temp(expected);
-                try self.emit(.{ .op = .result_ok, .a = result, .b = ir.none });
+                try self.emit(.{ .op = .result_ok, .a = result, .b = dst });
                 return result;
             }
         }
