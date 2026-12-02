@@ -207,8 +207,13 @@ and 8,192 items) and nothing is live at the end.
   `.require(Schema)` can be stored, matched or
   propagated with `?`. Nested records, lists and optional fields are checked.
   A string key with `in` or `not in` tests whether the record has that field.
-  Use `.get(key)` for a `Result[Any]` that the caller can inspect or
-  propagate. `Map[T]` denotes a map with string keys and values of type `T`.
+  On a checked record, a constant string key for a known field preserves
+  its declared type through indexing and `.get(key)`. The method returns
+  `Result[T]` for that field or `Result[Any]` for dynamic lookup.
+  `row?.get(key)` skips evaluation of the key when an optional record
+  binding or call result is null. A Result receiver propagates its failure
+  before the lookup.
+  `Map[T]` denotes a map with string keys and values of type `T`.
   `.len()` counts its entries. An empty `{}` can initialize a field with a
   declared map type. After a bracketed key, an identifier label supplies a
   string key.

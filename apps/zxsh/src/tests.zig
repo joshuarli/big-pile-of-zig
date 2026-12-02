@@ -2691,7 +2691,7 @@ test "dynamic boundaries refuse records containing typed failures before executi
     for ([_][]const u8{
         "let value: Any = bad()",
         "let value: Record = {answer: bad()}",
-        "let value = {answer: bad()}.get(\"answer\")?",
+        "let field = \"answer\"\nlet value = {answer: bad()}.get(field)?",
     }) |body| {
         var arena: std.heap.ArenaAllocator = .init(testing.allocator);
         defer arena.deinit();
@@ -2781,7 +2781,8 @@ test "the verifier refuses malformed record instructions" {
     const arena = arena_state.allocator();
     const p = try prepared(arena,
         \\let r = {name: "a", count: 2}
-        \\let lookup = r.get("name")
+        \\let key = "name"
+        \\let lookup = r.get(key)
         \\print ${r.count}
         \\
     );

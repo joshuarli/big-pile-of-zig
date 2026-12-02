@@ -2587,10 +2587,9 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .record_read, .a = dst, .b = saved, .c = key, .span = try self.span(e.span) });
                     return dst;
                 }
-                if (self.facts.table.view().isRecord(self.slots.items[target])) {
-                    const index = self.facts.table.view().field(self.slots.items[target], x.index.kind.string).?;
+                if (self.facts.record_indexes.get(e.id)) |field| {
                     const dst = try self.temp(self.typeOf(e));
-                    try self.emit(.{ .op = .field_get, .a = dst, .b = target, .c = index });
+                    try self.emit(.{ .op = .field_get, .a = dst, .b = target, .c = field });
                     return dst;
                 }
                 const index = try self.expr(x.index);
@@ -2843,19 +2842,35 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .sqlite_open, .a = dst, .b = path });
                     return dst;
                 }
-                const receiver = try self.expr(m.receiver);
+                const record_get = self.facts.record_gets.get(e.id);
+                const checked_receiver = if (record_get) |get| get.optional_receiver orelse m.receiver else m.receiver;
+                const receiver = try self.expr(checked_receiver);
                 if (self.facts.builtins[e.id] == .any_require) {
-                    const dst = try self.temp(self.typeOf(e));
-                    try self.emit(.{ .op = .any_require, .a = dst, .b = receiver, .span = try self.spanPair(e.span, e.span) });
-                    return dst;
+                    return self.requireSchema(receiver, self.typeOf(e), e.span, e.span);
                 }
-                if (self.facts.builtins[e.id] == .record_get) {
-                    const saved = try self.temp(self.slots.items[receiver]);
-                    try self.copyInto(saved, receiver);
-                    const key = try self.expr(m.args[0]);
-                    const dst = try self.temp(self.typeOf(e));
-                    try self.emit(.{ .op = .record_get, .a = dst, .b = saved, .c = key });
-                    return dst;
+                if (record_get) |get| {
+                    const guard = if (get.optional_receiver != null)
+                        try self.beginGuardedSelection(receiver, self.typeOf(e), checked_receiver.span)
+                    else
+                        null;
+                    const source = if (guard) |selection| selection.present else receiver;
+                    const ty = if (guard != null) self.facts.table.view().present(self.typeOf(e)) else self.typeOf(e);
+                    const dst = try self.temp(ty);
+                    switch (get.access) {
+                        .field => |field| {
+                            const field_type = self.facts.table.desc(self.slots.items[source]).record[field].ty;
+                            const item = try self.temp(field_type);
+                            try self.emit(.{ .op = .field_get, .a = item, .b = source, .c = field });
+                            try self.emit(.{ .op = .result_ok, .a = dst, .b = item });
+                        },
+                        .key => |key| {
+                            const saved = try self.temp(self.slots.items[source]);
+                            try self.copyInto(saved, source);
+                            const word = try self.expr(key);
+                            try self.emit(.{ .op = .record_get, .a = dst, .b = saved, .c = word });
+                        },
+                    }
+                    return if (guard) |selection| self.finishGuardedSelection(selection, dst) else dst;
                 }
                 if (self.facts.builtins[e.id] == .map_get) {
                     return self.mapLookup(.map_get, receiver, m.args[0], self.typeOf(e), try self.spanPair(e.span, e.span));
@@ -3032,9 +3047,7 @@ const Lowerer = struct {
                 }
                 if (inner.kind == .method and self.facts.builtins[inner.id] == .any_require) {
                     const source = try self.expr(inner.kind.method.receiver);
-                    const dst = try self.temp(self.typeOf(e));
-                    try self.emit(.{ .op = .any_require, .a = dst, .b = source, .span = try self.spanPair(inner.span, e.span) });
-                    return dst;
+                    return self.requireSchema(source, self.typeOf(e), inner.span, e.span);
                 }
                 if (inner.kind == .method and self.facts.builtins[inner.id] == .str_parse_int) {
                     const source = try self.expr(inner.kind.method.receiver);
@@ -3300,6 +3313,20 @@ const Lowerer = struct {
                 return dst;
             },
         }
+    }
+
+    fn requireSchema(self: *Lowerer, receiver: u32, ty: ir.Type, method_span: Span, use_span: Span) Error!u32 {
+        const input = switch (self.slots.items[receiver]) {
+            .any, .erased_record => receiver,
+            else => blk: {
+                const erased = try self.temp(.any);
+                try self.copyInto(erased, receiver);
+                break :blk erased;
+            },
+        };
+        const dst = try self.temp(ty);
+        try self.emit(.{ .op = .any_require, .a = dst, .b = input, .span = try self.spanPair(method_span, use_span) });
+        return dst;
     }
 
     fn copyInto(self: *Lowerer, dst: u32, src: u32) Error!void {

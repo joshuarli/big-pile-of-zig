@@ -665,6 +665,8 @@ pub const Facts = struct {
     dynamic_calls: std.AutoHashMapUnmanaged(u32, DynamicCall) = .empty,
     dynamic_value_reads: std.AutoHashMapUnmanaged(u32, DynamicValueRead) = .empty,
     constant_exports: std.AutoHashMapUnmanaged(*const ast.Stmt, ConstantExport) = .empty,
+    record_indexes: std.AutoHashMapUnmanaged(u32, u32) = .empty,
+    record_gets: std.AutoHashMapUnmanaged(u32, RecordGet) = .empty,
 };
 
 const ResultValueMatch = struct {
@@ -687,6 +689,10 @@ pub const DynamicRequire = struct { contract: u32, path: *const ast.Expr, load_s
 pub const DynamicCall = struct { contract: u32, method: u32, receiver: Ref };
 pub const DynamicValueRead = struct { field: u32, receiver: Ref };
 pub const ConstantExport = struct { index: u32, ty: Type };
+pub const RecordGet = struct {
+    access: union(enum) { field: u32, key: *const ast.Expr },
+    optional_receiver: ?*const ast.Expr = null,
+};
 
 const DynamicRequireShape = struct {
     path: *const ast.Expr,
@@ -964,6 +970,7 @@ const Checker = struct {
     /// The block whose constants are being prepared, at its entry.
     hoisting: []const *const ast.Stmt = &.{},
     ctx: Context = .{ .kind = .entry, .func = null, .ret = .unit },
+    optional_record_receiver: ?u32 = null,
 
     fn moduleFuncs(self: *Checker) *std.StringHashMapUnmanaged(u32) {
         return &self.module_funcs[self.module];
@@ -4930,6 +4937,9 @@ const Checker = struct {
             },
             .field => |field| {
                 if (field.access == .guarded) return unsupported_form;
+                if (self.facts.builtins[e.id] == .module_member and self.facts.refs[e.id] == .constant) {
+                    return self.constDeclaration(self.facts.refs[e.id].constant);
+                }
                 if (field.target.kind == .name) {
                     if (self.lookup(field.target.kind.name)) |binding| if (binding.ref == .module) return unsupported_form;
                 }
@@ -5818,10 +5828,16 @@ const Checker = struct {
                     return .poison;
                 }
                 if (target != .poison and self.facts.table.view().isRecord(target)) {
-                    try self.mismatch(x.index.span, .str, try self.checkExpr(x.index));
-                    if (x.index.kind == .string) {
-                        const view = self.facts.table.view();
-                        if (view.field(target, x.index.kind.string)) |index| return view.desc(target).record[index].ty;
+                    const key_type = try self.checkExpr(x.index);
+                    try self.mismatch(x.index.span, .str, key_type);
+                    if (key_type == .str) {
+                        if (try self.constantStringKey(x.index)) |key| {
+                            const view = self.facts.table.view();
+                            if (view.field(target, key)) |index| {
+                                try self.facts.record_indexes.put(self.arena, e.id, index);
+                                return view.desc(target).record[index].ty;
+                            }
+                        }
                     }
                     try self.unsupported(e.span, "dynamic record indexing");
                     return .poison;
@@ -7209,6 +7225,9 @@ const Checker = struct {
     }
 
     fn methodType(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool, expected: ?Type) error{OutOfMemory}!Type {
+        const saved_receiver = self.optional_record_receiver;
+        defer self.optional_record_receiver = saved_receiver;
+        if (!propagated and guardedRecordReceiver(m) != null) self.optional_record_receiver = m.receiver.id;
         if (m.receiver.kind == .name and std.mem.eql(u8, m.receiver.kind.name, "json") and
             std.mem.eql(u8, m.name, "get") and self.lookup("json") == null)
         {
@@ -7460,6 +7479,7 @@ const Checker = struct {
         const find = !propagated and std.mem.eql(u8, m.name, "find");
         if (m.named.len != 0) {
             const receiver = try self.checkExpr(m.receiver);
+            if (try self.recordGetType(e, m, receiver)) |result| return result;
             if (find and self.findMethodReceiver(receiver)) return self.checkFindMethod(e, m, receiver);
             if (receiver == .str and std.mem.eql(u8, m.name, "lower") and !propagated) {
                 for (m.args) |arg| _ = try self.checkExpr(arg);
@@ -7641,15 +7661,7 @@ const Checker = struct {
             self.facts.builtins[e.id] = .str_lower;
             return .str;
         }
-        if ((receiver == .erased_record or self.facts.table.view().isRecord(receiver)) and std.mem.eql(u8, m.name, "get") and m.args.len == 1) {
-            try self.checkArgAs(m.args[0], .str);
-            if (self.facts.table.view().containsTypedError(receiver)) {
-                try self.unsupported(e.span, "dynamic lookup on a record containing a typed error or Result");
-                return .poison;
-            }
-            self.facts.builtins[e.id] = .record_get;
-            return self.facts.table.result(self.arena, .any);
-        }
+        if (try self.recordGetType(e, m, receiver)) |result| return result;
         if (self.facts.table.desc(receiver) == .map and std.mem.eql(u8, m.name, "get") and m.args.len == 1 and m.named.len == 0) {
             const map = self.facts.table.desc(receiver).map;
             const key = try self.checkExpr(m.args[0]);
@@ -7664,7 +7676,7 @@ const Checker = struct {
             self.facts.builtins[e.id] = .map_get;
             return self.facts.table.result(self.arena, map.value);
         }
-        if ((receiver == .any or receiver == .erased_record) and std.mem.eql(u8, m.name, "require") and m.named.len == 0) {
+        if (receiver != .unit and receiver != .poison and self.facts.table.assignable(receiver, .any) and std.mem.eql(u8, m.name, "require") and m.named.len == 0) {
             const wanted = if (m.args.len == 1 and m.args[0].kind == .name) blk: {
                 const type_expr: ast.TypeExpr = .{ .name = m.args[0].kind.name, .span = m.args[0].span, .args = &.{} };
                 break :blk try self.resolveType(&type_expr);
@@ -7884,13 +7896,76 @@ const Checker = struct {
         return .str;
     }
 
+    fn guardedRecordReceiver(method: anytype) ?*const ast.Expr {
+        if (!std.mem.eql(u8, method.name, "get") or method.receiver.kind != .@"try") return null;
+        if (method.name_span.start <= method.receiver.span.end or method.name_span.start - method.receiver.span.end != 1) return null;
+        return method.receiver.kind.@"try";
+    }
+
+    fn recordGetType(self: *Checker, expression: *const ast.Expr, method: anytype, receiver: Type) error{OutOfMemory}!?Type {
+        if (!std.mem.eql(u8, method.name, "get") or self.facts.table.isOpen(receiver)) return null;
+        const view = self.facts.table.view();
+        const guarded = if (guardedRecordReceiver(method)) |candidate|
+            if (view.isOptional(receiver) and self.facts.types[candidate.id] == receiver) candidate else null
+        else
+            null;
+        const present = if (guarded != null) view.present(receiver) else receiver;
+        if (present != .erased_record and !view.isRecord(present)) return null;
+        const argument = recordGetArgument(method.args, method.named) orelse return null;
+        const selected = try self.checkRecordGet(expression, present, argument);
+        if (selected == .poison or guarded == null) return selected;
+        self.facts.record_gets.getPtr(expression.id).?.optional_receiver = guarded.?;
+        const wrapped = try self.facts.table.optional(self.arena, selected);
+        return wrapped;
+    }
+
+    fn recordGetArgument(args: []const *ast.Expr, named: []const ast.NamedArg) ?*const ast.Expr {
+        if (args.len == 0 and named.len == 1 and std.mem.eql(u8, named[0].name, "field")) return named[0].value;
+        if (args.len != 1 or named.len != 0) return null;
+        const argument = args[0];
+        if (argument.kind != .named_spread) return argument;
+        const shape = unparen(argument.kind.named_spread);
+        if (shape.kind != .record or shape.kind.record.len != 1 or !std.mem.eql(u8, shape.kind.record[0].name, "field")) return null;
+        return shape.kind.record[0].value;
+    }
+
+    fn checkRecordGet(self: *Checker, expression: *const ast.Expr, receiver: Type, key: *const ast.Expr) error{OutOfMemory}!Type {
+        const key_type = try self.checkExpr(key);
+        try self.mismatch(key.span, .str, key_type);
+        if (key_type != .str) return .poison;
+        if (self.facts.table.view().isRecord(receiver)) {
+            if (try self.constantStringKey(key)) |name| {
+                const view = self.facts.table.view();
+                if (view.field(receiver, name)) |field| {
+                    const item = view.desc(receiver).record[field].ty;
+                    try self.facts.record_gets.put(self.arena, expression.id, .{ .access = .{ .field = field } });
+                    self.facts.builtins[expression.id] = .record_get;
+                    return self.facts.table.result(self.arena, item);
+                }
+            }
+        }
+        if (self.facts.table.view().containsTypedError(receiver)) {
+            return self.unsupportedTypeExpr(expression, "dynamic lookup on a record containing a typed error or Result");
+        }
+        try self.facts.record_gets.put(self.arena, expression.id, .{ .access = .{ .key = key } });
+        self.facts.builtins[expression.id] = .record_get;
+        return self.facts.table.result(self.arena, .any);
+    }
+
+    fn constantStringKey(self: *Checker, expression: *const ast.Expr) error{OutOfMemory}!?[]const u8 {
+        const saved_steps = self.const_steps;
+        defer self.const_steps = saved_steps;
+        self.const_steps = 0;
+        const key = try self.constExpr(expression, 0);
+        return if (key == .value and key.value == .str) key.value.str else null;
+    }
+
     fn dynamicModuleKey(self: *Checker, expression: *const ast.Expr) error{OutOfMemory}!?[]const u8 {
         const ty = try self.checkExpr(expression);
         if (ty == .poison) return null;
         try self.mismatch(expression.span, .str, ty);
         if (ty != .str) return null;
-        const key = try self.constExpr(expression, 0);
-        if (key == .value and key.value == .str) return key.value.str;
+        if (try self.constantStringKey(expression)) |key| return key;
         try self.unsupported(expression.span, "a dynamic key on a module value");
         return null;
     }
@@ -8357,6 +8432,13 @@ const Checker = struct {
             self.ctx.callback_try = if (inner.kind == .call) inner.id else null;
             defer self.ctx.callback_try = saved_callback_try;
             const ty = try self.checkExpr(inner);
+            if (self.optional_record_receiver == e.id) {
+                const view = self.facts.table.view();
+                if (view.isOptional(ty)) {
+                    const item = view.present(ty);
+                    if (item == .erased_record or view.isRecord(item)) return ty;
+                }
+            }
             if (ty == .unit and self.facts.main_spreads.contains(inner.id)) return .unit;
             return self.checkPropagationType(ty, e.span);
         }

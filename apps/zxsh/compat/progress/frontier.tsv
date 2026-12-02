@@ -633,7 +633,7 @@ tests/xsh/command-operation-boundaries.xsh	1	test: this command argument type
 tests/xsh/compact-declarations.xsh	2	test: a binding whose only value is `null`	test: an inferred generic record constructor
 tests/xsh/compatibility-vocabulary.xsh	1	`run`
 tests/xsh/condition-propagation.xsh	1	`run`
-tests/xsh/constant-key-projections.xsh	4	`test.error_kind`	a module projection outside the checked value exports	a record of a different shape here	named argument spreads
+tests/xsh/constant-key-projections.xsh	3	`test.error_kind`	a module projection outside the checked value exports	a record of a different shape here
 tests/xsh/constant-resolution.xsh	5	test: `match`	test: an enum variant with a payload	test: multiple `with` bindings	test: splices	test: this constant form
 tests/xsh/constants.xsh	2	an enum variant with a payload	assignment whose target type could not be checked
 tests/xsh/constructor-application-boundaries.xsh	1	`run`
@@ -717,7 +717,7 @@ tests/xsh/full-inference-producers.xsh	3	test: calling a stream before stream ex
 tests/xsh/full-inference-projected-fallback.xsh	0
 tests/xsh/full-inference-record-constructors.xsh	4	test: `error` declarations	test: `nominal`	test: an inferred generic record constructor	test: an open argument to a nullable parameter
 tests/xsh/full-inference-record-erasure.xsh	1	`test.unix_fake`
-tests/xsh/full-inference-record-get.xsh	6	test: ERR check.dynamic-boundary	test: `?` on this expression	test: a module type in this position	test: a module used as a value	test: named argument spreads	test: this method
+tests/xsh/full-inference-record-get.xsh	2	test: a module type in this position	test: a module used as a value
 tests/xsh/full-inference-recursive-components.xsh	0
 tests/xsh/full-inference-relational-constraints.xsh	2	test: ERR check.result-fallback	test: `??` on an inferred type
 tests/xsh/full-inference-result-storage.xsh	4	test: `Err`	test: `error` declarations	test: a var store involving an inferred type	test: an inferred return variable absent from the parameters
