@@ -614,7 +614,7 @@ tests/xsh/branch-mismatch.xsh	1	an `and` or `or` assertion
 tests/xsh/builtin-templates.xsh	1	`run`
 tests/xsh/bytes-length-scalar.xsh	1	slicing
 tests/xsh/call-depth.xsh	1	`test.timeout`
-tests/xsh/callable-aliases.xsh	1	these dynamic module call arguments
+tests/xsh/callable-aliases.xsh	11	test: `?` on this expression	test: a `Result` value that is not propagated with `?`	test: a function used as a value	test: a generic function used as a value	test: a rejected dynamically loaded module	test: callable types	test: calling a local value	test: named argument spreads	test: the `|>` operator	test: this method	test: this module contract entry
 tests/xsh/ceremonial-propagation.xsh	2	`run`	this regex pattern
 tests/xsh/checked-producer-contracts.xsh	12	test: ERR check.type-mismatch	test: ERR check.unresolved-name	test: `?` on this expression	test: `Err`	test: `error.failure`	test: `json.decode`	test: `json.get`	test: `match`	test: a block after a field	test: a list starting with `null` without a declared type	test: an empty list without a declared type	test: an exported inferred parameter with a default
 tests/xsh/checker-boundaries.xsh	1	`cd`

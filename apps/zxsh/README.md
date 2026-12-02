@@ -84,12 +84,13 @@ and 8,192 items) and nothing is live at the end.
   `let api = module.load(path)?.require(Api)?` loads and verifies the file
   and its imports as a separate program. A handle keeps that version alive.
   Reloading after an imported file changes picks up the new version.
-  The contract can declare pure functions with up to eight positional
+  The contract can declare pure functions with up to eight
   `Str`, `Int`, or `Bool` parameters and a result of one of those types.
-  Parameter names and default presence must match. An omitted argument uses
-  the export's default, evaluated with the loaded module's private bindings.
+  Calls accept positional or named arguments and evaluate them in source
+  order. Parameter names and default presence must match the contract. An
+  omitted argument uses the export's default in the loaded module's scope.
   Immutable top-level bindings in that module can use scalar literals.
-  First-class callable values, named dynamic arguments and dynamic loads in
+  First-class callable values, argument spreads and dynamic loads in
   pure functions, defaults, recovery or deferred cleanup are unsupported.
 - Native tests: `test NAME [effects] { |ctx| ... }`, run only by
   `zxsht test`; `ctx.name`, `test.skip(message)`, `test.fail(message)`,

@@ -132,6 +132,7 @@ pub const ArgSource = union(enum) {
     positional: u32,
     named: u32,
     default: *const ast.Expr,
+    callee_default,
     empty_collection: Type,
     spread_field: struct { argument: u32, field: u32, ty: Type },
     rest: struct { start: u32, ty: Type },
@@ -5209,9 +5210,10 @@ const Checker = struct {
                     return .poison;
                 };
                 const method = methods[method_index];
-                if (m.named.len != 0 or m.args.len > method.params.len) return self.unsupportedTypeExpr(e, "these dynamic module call arguments");
-                for (method.syntax.params[m.args.len..]) |param| if (param.default == null) return self.unsupportedTypeExpr(e, "these dynamic module call arguments");
-                for (m.args, method.params[0..m.args.len]) |argument, ty| try self.checkArgAs(argument, ty);
+                for (m.args) |argument| {
+                    if (argument.kind == .spread or argument.kind == .named_spread) return self.unsupportedTypeExpr(argument, "argument spreads to a dynamic module");
+                }
+                _ = try self.bindNamedArguments(e, method.syntax.params, method.params, null, m.args, m.named);
                 try self.capture(binding.ref);
                 try self.facts.dynamic_calls.put(self.arena, e.id, .{ .contract = contract, .method = @intCast(method_index), .receiver = binding.ref });
                 return method.ret;
@@ -7126,14 +7128,31 @@ const Checker = struct {
     /// arguments fill parameters in order, named ones by name, defaults the
     /// rest.
     fn checkNamedCall(self: *Checker, e: *const ast.Expr, info: FuncInfo, signature: []const ast.Param, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
-        const params = signature;
+        const binding = try self.bindNamedArguments(e, signature, info.params, info.decl.params, args, named);
+        if (binding == .missing_export_default) return .poison;
+        if (info.scheme != null and self.depth_refused) {
+            for (args) |arg| if (self.facts.types[arg.id] == .poison) return .poison;
+            for (named) |arg| if (self.facts.types[arg.value.id] == .poison) return .poison;
+        }
+        return info.ret;
+    }
+
+    fn bindNamedArguments(
+        self: *Checker,
+        e: *const ast.Expr,
+        params: []const ast.Param,
+        types_wanted: []const Type,
+        caller_defaults: ?[]const ast.Param,
+        args: []const *ast.Expr,
+        named: []const ast.NamedArg,
+    ) error{OutOfMemory}!enum { checked, missing_export_default } {
         if (args.len > params.len) {
             for (args) |arg| _ = try self.checkExpr(arg);
             for (named) |arg| _ = try self.checkExpr(arg.value);
             const noun = if (params.len == 1) "argument" else "arguments";
             const message = try self.diags.fmt("incorrect function arity: expected {d} {s}, found {d}", .{ params.len, noun, args.len });
             try self.err("check.arity", message, e.span, message);
-            return info.ret;
+            return .checked;
         }
         const plan = try self.arena.alloc(ArgSource, params.len);
         const filled = try self.arena.alloc(bool, params.len);
@@ -7154,7 +7173,7 @@ const Checker = struct {
                 };
                 plan[index] = .{ .positional = @intCast(pi) };
                 filled[index] = true;
-                try self.checkUintArgAs(args[pi], info.params[index]);
+                try self.checkUintArgAs(args[pi], types_wanted[index]);
                 pi += 1;
                 continue;
             }
@@ -7179,16 +7198,20 @@ const Checker = struct {
             }
             plan[index] = .{ .named = @intCast(ni) };
             filled[index] = true;
-            try self.checkUintArgAs(arg.value, info.params[index]);
+            try self.checkUintArgAs(arg.value, types_wanted[index]);
             ni += 1;
         }
-        if (invalid_named) return info.ret;
+        if (invalid_named) return .checked;
         for (params, filled, plan, 0..) |param, done, *source, position| {
             if (done) continue;
             if (param.default != null) {
-                const default = info.decl.params[position].default orelse {
+                const declarations = caller_defaults orelse {
+                    source.* = .callee_default;
+                    continue;
+                };
+                const default = declarations[position].default orelse {
                     try self.unsupported(e.span, "a module contract default without an export default");
-                    return .poison;
+                    return .missing_export_default;
                 };
                 source.* = .{ .default = default };
                 continue;
@@ -7198,13 +7221,10 @@ const Checker = struct {
             if (args.len != 0) at = args[0].span.join(if (named.len != 0) named[named.len - 1].span else args[args.len - 1].span) else if (named.len != 0) at = named[0].span.join(named[named.len - 1].span);
             const message = try self.diags.fmt("missing required parameter `{s}`", .{param.name});
             try self.err("check.named-arg", message, at, message);
+            invalid_named = true;
         }
-        try self.facts.call_plans.put(self.arena, e.id, plan);
-        if (info.scheme != null and self.depth_refused) {
-            for (args) |arg| if (self.facts.types[arg.id] == .poison) return .poison;
-            for (named) |arg| if (self.facts.types[arg.value.id] == .poison) return .poison;
-        }
-        return info.ret;
+        if (!invalid_named) try self.facts.call_plans.put(self.arena, e.id, plan);
+        return .checked;
     }
 
     const Position = union(enum) {
