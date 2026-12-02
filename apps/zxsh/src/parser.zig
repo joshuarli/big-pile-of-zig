@@ -286,10 +286,11 @@ const Parser = struct {
                 self.advance();
                 if (self.tok.tag != .lbrace) {
                     const value = try self.parseExpr();
-                    if (value.kind != .call) return self.unsupported(start, "this defer expression");
+                    const implicit_failure = value.kind == .call;
+                    if (!implicit_failure and (value.kind != .@"try" or value.kind.@"try".kind != .call)) return self.unsupported(start, "this defer expression");
                     const action = try self.newStmt(value.span, .{ .expr = value });
                     const block = try self.arena.create(ast.Block);
-                    block.* = .{ .span = value.span, .stmts = try self.arena.dupe(*ast.Stmt, &.{action}), .deferred_expression = true };
+                    block.* = .{ .span = value.span, .stmts = try self.arena.dupe(*ast.Stmt, &.{action}), .deferred_call = if (implicit_failure) .implicit else .propagated };
                     const end = if (self.tok.tag == .semicolon) self.tok.span else value.span;
                     return self.newStmt(start.join(end), .{ .deferred = block });
                 }

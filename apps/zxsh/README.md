@@ -322,8 +322,9 @@ and 8,192 items) and nothing is live at the end.
   in reverse registration order and read the current bindings. Pending actions run
   across loop control, returns, script exit and language failures. A failed
   action reports a secondary diagnostic when a typed error is already
-  propagating. Propagating a Result directly inside the deferred block is
-  currently unsupported.
+  propagating. Use `defer cleanup()?` to propagate a Result from the
+  deferred call. During delegated stream closure, parent actions still run
+  after a child action fails, and the first failure is reported.
 - The final top-level `Int` or `UInt` value supplies the exit status.
 - Constants: `const` initializers over `Int`, `Bool` and `Str` literals,
   other constants, unary and binary operators. A constant record can hold

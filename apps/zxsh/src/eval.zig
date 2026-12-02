@@ -489,6 +489,7 @@ const CleanupFailure = struct {
     identity: []const u8,
     recoverable: ?RecoverableError = null,
     observed_error: ?RecoverableError = null,
+    from_stream_close: bool = false,
 };
 
 const Step = union(enum) {
@@ -1203,7 +1204,8 @@ const Machine = struct {
             .uint_list => |failure| self.cleanupDiagnostic("type-error", "value violates UInt constraint in List[UInt]", failure.span),
             .uint_record => |failure| self.cleanupDiagnostic("type-error", if (failure.message == ir.none) "return violates UInt constraint in Record" else self.p.strings[failure.message], failure.span),
             .nul_path => |failure| self.cleanupDiagnostic("nul-path", "paths cannot contain NUL bytes", failure.span),
-            .propagated, .stream_producer => |failure| self.cleanupDiagnostic(failure.kind, failure.message, failure.span + 1),
+            .propagated => |failure| self.cleanupDiagnostic(failure.kind, failure.message, failure.span + 1),
+            .stream_producer => |failure| self.cleanupDiagnostic(failure.kind, failure.message, self.frames.items[self.frames.items.len - 1].stream.?.origin),
             .result_failure => |failure| if (failure.origin) |span| self.cleanupDiagnostic(failure.kindName(), failure.message, span) else try self.renderFailure(),
             else => try self.renderFailure(),
         };
@@ -1918,9 +1920,12 @@ const Machine = struct {
     }
 
     fn addCleanupFailure(self: *Machine, index: usize, failure: CleanupFailure) Error!void {
-        if (self.unwinds.items[index].failure == null) {
-            self.unwinds.items[index].failure = failure;
-        } else try self.host.err.writeAll(failure.secondary);
+        const job = &self.unwinds.items[index];
+        if (job.failure) |first| {
+            const producer = self.frames.items[job.owner].stream != null;
+            if (producer and (first.from_stream_close or failure.from_stream_close)) return;
+            try self.host.err.writeAll(failure.secondary);
+        } else job.failure = failure;
     }
 
     fn beginUnwind(self: *Machine, mode: @FieldType(Unwind, "mode"), base: usize) Error!void {
@@ -2019,6 +2024,14 @@ const Machine = struct {
                         errdefer if (owned) self.release(value);
                         const frame = self.frames.items[self.frames.items.len - 1];
                         if (job.failure) |failure| {
+                            if (frame.stream_close_action) |action| {
+                                self.returnResult(frame, value);
+                                owned = false;
+                                var closed = failure;
+                                closed.from_stream_close = true;
+                                try self.addCleanupFailure(action, closed);
+                                continue;
+                            }
                             if (value == .result_fail) {
                                 try self.host.err.writeAll(failure.secondary);
                                 self.returnResult(frame, value);
@@ -4088,13 +4101,15 @@ const Machine = struct {
                 try diag.writeRange(w, source, self.p.spans[e.origin.?]);
                 try w.writeByte('\n');
                 var listed: usize = 0;
-                for (self.frames.items[1..]) |call| {
-                    if (self.p.functions[call.func].kind != .proc) continue;
+                const last_frame = self.frames.items.len - 1;
+                for (self.frames.items[1..], 1..) |call, index| {
+                    const called = self.p.functions[call.func];
+                    const stream = if (index == last_frame) call.stream else null;
+                    if (called.kind != .proc and stream == null) continue;
                     if (listed == 0) try w.writeAll("call path:\n");
                     listed += 1;
-                    const called = self.p.functions[call.func];
                     try w.print("  {d}. {s} {s} at ", .{ listed, @tagName(called.kind), called.name });
-                    try diag.writeRange(w, source, self.p.spans[call.call_span]);
+                    try diag.writeRange(w, source, self.p.spans[if (stream) |cursor| cursor.origin else call.call_span]);
                     try w.writeByte('\n');
                 }
                 for (e.calls) |call| {
@@ -4123,9 +4138,11 @@ const Machine = struct {
         try w.writeByte('\n');
         if (call_path) {
             var listed: u32 = 0;
-            for (self.frames.items[1..]) |frame| {
+            const show_producer = self.failure.? == .stream_producer or self.failure.? == .propagated;
+            const last_frame = self.frames.items.len - 1;
+            for (self.frames.items[1..], 1..) |frame, index| {
                 const f = self.p.functions[frame.func];
-                const stream = if (self.failure.? == .stream_producer) frame.stream else null;
+                const stream = if (show_producer and index == last_frame) frame.stream else null;
                 if (f.kind != .proc and f.kind != .pure and stream == null) continue;
                 if (listed == 0) try w.writeAll("call path:\n");
                 listed += 1;

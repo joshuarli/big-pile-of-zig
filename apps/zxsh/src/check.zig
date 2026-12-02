@@ -4266,7 +4266,7 @@ const Checker = struct {
             .command => |cmd| try self.checkCommand(stmt, cmd),
             .deferred => |block| {
                 if (self.ctx.kind == .pure) return self.unsupported(stmt.span, "defer in a pure function");
-                if (block.deferred_expression) try self.requireEffect(.@"error", stmt.span, "statement failure propagation requires the `error` effect");
+                if (block.deferred_call == .implicit) try self.requireEffect(.@"error", stmt.span, "statement failure propagation requires the `error` effect");
                 const saved_proofs = try self.saveProofState();
                 self.invalidateMutableProofs();
                 defer self.restoreProofState(saved_proofs);
@@ -8428,10 +8428,10 @@ const Checker = struct {
     fn checkPropagationType(self: *Checker, ty: Type, at: Span) error{OutOfMemory}!Type {
         if (ty == .poison) return .poison;
         const descriptor = self.facts.table.desc(ty);
+        const in_stream = if (self.ctx.func) |index| self.facts.funcs[index].decl.kind == .stream else false;
         switch (descriptor) {
             .typed_result => |result| {
                 const context = self.facts.table.desc(self.ctx.ret);
-                const in_stream = if (self.ctx.func) |index| self.facts.funcs[index].decl.kind == .stream else false;
                 const stream_failure = in_stream and result.item == .unit and self.facts.table.view().isStreamError(result.failure);
                 if (self.ctx.inferred_proc and !self.ctx.in_default and result.failure == .str) {
                     try self.noteInferredFailure(.string, at);
@@ -8447,7 +8447,9 @@ const Checker = struct {
                     try self.unsupported(at, "propagating an untyped error into a typed Result");
                     return .poison;
                 }
-                try self.requirePropagation(at);
+                if (in_stream and self.ctx.in_defer) {
+                    try self.requireEffect(.@"error", at, "`?` requires the `error` effect");
+                } else try self.requirePropagation(at);
                 return item;
             },
             else => {

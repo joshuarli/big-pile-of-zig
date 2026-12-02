@@ -385,7 +385,7 @@ pub const ErrorFieldPattern = struct {
 pub const Block = struct {
     span: Span,
     stmts: []const *Stmt,
-    deferred_expression: bool = false,
+    deferred_call: enum { none, implicit, propagated } = .none,
 };
 
 pub const WordPart = union(enum) {

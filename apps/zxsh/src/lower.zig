@@ -227,6 +227,7 @@ const Lowerer = struct {
     cleanup_depth: u32 = 0,
     collect_slot: ?u32 = null,
     recovery: ?*Recovery = null,
+    deferred_try: ?u32 = null,
 
     const Recovery = struct { result: u32, exits: std.ArrayList(u32) = .empty };
 
@@ -1967,6 +1968,9 @@ const Lowerer = struct {
                 const skip = self.here();
                 try self.emit(.{ .op = .jump });
                 self.body.items[registration].a = self.here();
+                const saved_try = self.deferred_try;
+                if (body.deferred_call == .propagated) self.deferred_try = body.stmts[0].kind.expr.id;
+                defer self.deferred_try = saved_try;
                 try self.block(body);
                 self.body.items[registration].b = self.here();
                 try self.emit(.{ .op = .defer_end, .span = try self.span(s.span) });
@@ -3068,13 +3072,14 @@ const Lowerer = struct {
                     self.facts.builtins[inner.id] == .module_call or self.facts.generic_module_calls.contains(inner.id))
                 {
                     const value = try self.expr(inner);
-                    const origin = try self.spanPair(inner.span, e.span);
+                    const at = if (self.deferred_try == e.id) inner.span else e.span;
+                    const origin = try self.spanPair(inner.span, at);
                     const item = self.typeOf(e);
                     if (item == .unit) {
                         const in_stream = if (self.instance) |instance| self.facts.funcs[instance.func].decl.kind == .stream else false;
                         const typed = self.facts.table.desc(self.typeOf(inner)) == .typed_result;
                         const op: ir.Op = if (in_stream and typed) .stream_propagate else .result_propagate;
-                        try self.emit(.{ .op = op, .a = value, .d = if (self.recovery != null) 1 else ir.none, .span = if (op == .stream_propagate) try self.spanPair(e.span, e.span) else origin });
+                        try self.emit(.{ .op = op, .a = value, .d = if (self.recovery != null) 1 else ir.none, .span = if (op == .stream_propagate) try self.spanPair(at, at) else origin });
                         return ir.none;
                     }
                     const dst = try self.temp(item);
