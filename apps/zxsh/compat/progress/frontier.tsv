@@ -64,7 +64,7 @@ core/tests/test-bb-sha512sum.xsh	4	a generic schema argument	an inferred proc pa
 core/tests/test-bb-sort.xsh	3	a generic schema argument	an inferred proc parameter with a default	slicing
 core/tests/test-bb-sum.xsh	4	a generic schema argument	an inferred proc parameter with a default	slicing	this comprehension
 core/tests/test-bb-tail.xsh	3	a generic schema argument	an inferred proc parameter with a default	slicing
-core/tests/test-bb-tar.xsh	4	a generic schema argument	an inferred proc parameter with a default	slicing	the `|>` operator
+core/tests/test-bb-tar.xsh	3	a generic schema argument	an inferred proc parameter with a default	slicing
 core/tests/test-bb-taskset.xsh	4	a generic schema argument	an inferred proc parameter with a default	slicing	the `as` operator
 core/tests/test-bb-tee.xsh	3	a generic schema argument	an inferred proc parameter with a default	slicing
 core/tests/test-bb-test.xsh	3	a generic schema argument	an inferred proc parameter with a default	slicing
@@ -677,7 +677,7 @@ tests/xsh/formatter.xsh	1	`run`
 tests/xsh/frame-apply-oracles.xsh	6	test: `bytes.concat`	test: `match`	test: `range`	test: an enum variant with a payload	test: slicing	test: this method
 tests/xsh/frame-format-spans.xsh	0
 tests/xsh/fresh-result-context.xsh	3	test: `Err`	test: `error.failure`	test: `match`
-tests/xsh/frontend-indexed.xsh	5	test: `loop`	test: `match`	test: the `|>` operator	test: this `if let` pattern	test: this method
+tests/xsh/frontend-indexed.xsh	4	test: `loop`	test: `match`	test: this `if let` pattern	test: this method
 tests/xsh/fs-path-frame-oracles.xsh	2	`tempdir`	this comprehension
 tests/xsh/full-inference-argument-closure.xsh	10	test: ERR check.type-mismatch	test: `loop`	test: `match`	test: a spread of an inferred record type	test: a var store involving an inferred type	test: an empty list without a declared type	test: an open argument to a nullable parameter	test: method `get` on an inferred type	test: method `is_empty` on an inferred type	test: this comprehension
 tests/xsh/full-inference-bodies.xsh	2	`?` after this block	this `if let` pattern
@@ -736,7 +736,7 @@ tests/xsh/generic-pattern-conditions.xsh	2	`error` declarations	a target-typed v
 tests/xsh/generic-pipeline-adapters.xsh	1	test: the `|>` operator
 tests/xsh/generic-pipeline-aggregates.xsh	3	test: `match`	test: an untyped parameter	test: the `|>` operator
 tests/xsh/generic-pipeline-callbacks.xsh	3	test: `match`	test: an untyped parameter	test: the `|>` operator
-tests/xsh/generic-pipeline-completion.xsh	1	test: the `|>` operator
+tests/xsh/generic-pipeline-completion.xsh	4	test: `==` on an inferred type	test: `Err`	test: the `|>` operator	test: this Result error type
 tests/xsh/generic-pipeline-folds.xsh	3	test: `match`	test: an untyped parameter	test: the `|>` operator
 tests/xsh/generic-pipeline-key-domains.xsh	3	test: `match`	test: an untyped parameter	test: the `|>` operator
 tests/xsh/generic-pipeline-keys.xsh	3	test: `match`	test: an untyped parameter	test: the `|>` operator
@@ -825,11 +825,11 @@ tests/xsh/negative-index.xsh	7	`match`	`run`	slicing	statement modifiers	the `|>
 tests/xsh/nested-accumulator-proof.xsh	0
 tests/xsh/nested-machine-bounds.xsh	3	the `as` operator	this `is` pattern	this defer expression
 tests/xsh/nominal-types.xsh	5	`match`	`nominal`	a generic schema argument	the `|>` operator	this `is` pattern
-tests/xsh/non-empty.xsh	12	`match`	`run`	`run` forms	a generic schema argument	an enum with a backing type	assignment whose target type could not be checked	slicing	the `|>` operator	this `for` form	this `if let` pattern	this `is` pattern	this comprehension
+tests/xsh/non-empty.xsh	11	`match`	`run`	`run` forms	a generic schema argument	an enum with a backing type	assignment whose target type could not be checked	slicing	this `for` form	this `if let` pattern	this `is` pattern	this comprehension
 tests/xsh/numeric-aggregate-regressions.xsh	2	test: an untyped parameter	test: the `|>` operator
 tests/xsh/opaque-any.xsh	3	a generic schema argument	the `|>` operator	this `if let` pattern
 tests/xsh/operand-order-collections.xsh	5	test: `cd`	test: `match`	test: `range`	test: an enum variant with a payload	test: slicing
-tests/xsh/operand-order-control-oracles.xsh	16	test: ERR check.unresolved-name	test: `ctx`	test: `env` scopes	test: `loop`	test: `match`	test: `retry`	test: a block with parameters	test: an enum variant with a payload	test: an inferred proc parameter with a default	test: callable types	test: comprehensions	test: interpolation width specs	test: the `|>` operator	test: this `if let` pattern	test: this comprehension	test: this dynamic module signature
+tests/xsh/operand-order-control-oracles.xsh	15	test: ERR check.unresolved-name	test: `ctx`	test: `env` scopes	test: `loop`	test: `match`	test: `retry`	test: a block with parameters	test: an enum variant with a payload	test: an inferred proc parameter with a default	test: callable types	test: comprehensions	test: interpolation width specs	test: this `if let` pattern	test: this comprehension	test: this dynamic module signature
 tests/xsh/operand-order-host.xsh	2	`test.expect` with Path arguments	this method
 tests/xsh/operand-order-resume-oracles.xsh	1	`test.expect` with Path arguments
 tests/xsh/operand-order-scalars.xsh	0

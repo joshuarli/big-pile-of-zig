@@ -313,7 +313,7 @@ const ProjectionSite = union(enum) { declaration: Span, application: Span, write
 const CallbackUse = union(enum) { value, pure_statement, proc_statement, propagation, proc_tail: Type };
 const CallbackForwarding = enum { direct, forwarded, effect_outside_scheme, refused };
 const ValuePosition = enum { expression, proc_completion };
-pub const ReturningPipeline = struct { item: u32, mode: enum { complete, count_empty } };
+pub const MapPipeline = struct { item: u32, mode: enum { complete, count_empty, produce } };
 const CallbackInstantiations = std.AutoHashMapUnmanaged(Type, []const Type);
 
 const BinaryRequirement = struct {
@@ -518,7 +518,7 @@ pub const Facts = struct {
     function_values: std.AutoHashMapUnmanaged(u32, void) = .empty,
     callback_calls: std.AutoHashMapUnmanaged(u32, void) = .empty,
     callback_parameter_arguments: std.AutoHashMapUnmanaged(u32, void) = .empty,
-    returning_pipelines: std.AutoHashMapUnmanaged(u32, ReturningPipeline) = .empty,
+    map_pipelines: std.AutoHashMapUnmanaged(u32, MapPipeline) = .empty,
     instances: std.ArrayList(Instance) = .empty,
     function_instances: []u32 = &.{},
     entry_instances: std.AutoHashMapUnmanaged(u32, u32) = .empty,
@@ -3733,7 +3733,10 @@ const Checker = struct {
                     try self.checkArgAs(l.value, early.?);
                     break :blk self.facts.types[l.value.id];
                 } else try self.checkExpr(l.value);
-                const unproduced_pipeline_list = self.facts.returning_pipelines.contains(l.value.id) and l.value.kind.pipeline.suffix != .count;
+                const unproduced_pipeline_list = if (self.facts.map_pipelines.get(l.value.id)) |pipeline|
+                    pipeline.mode == .complete and l.value.kind.pipeline.suffix != .count
+                else
+                    false;
                 if (ty == .poison and early == .erased_record) return;
                 if (l.fields) |fields| {
                     if (self.facts.table.isOpen(ty)) return self.unsupported(l.value.span, "destructuring an inferred type");
@@ -5504,7 +5507,7 @@ const Checker = struct {
     }
 
     fn pipelineType(self: *Checker, e: *const ast.Expr, pipeline: anytype) error{OutOfMemory}!Type {
-        if (pipeline.stage == .map) return self.returningPipelineType(e, pipeline);
+        if (pipeline.stage == .map) return self.mapPipelineType(e, pipeline);
         const iterable = try self.checkExpr(pipeline.iterable);
         if (iterable == .poison) return .poison;
         if (!self.isList(iterable)) {
@@ -5523,13 +5526,38 @@ const Checker = struct {
         return .unit;
     }
 
+    fn mapPipelineType(self: *Checker, expression: *const ast.Expr, pipeline: anytype) error{OutOfMemory}!Type {
+        const statements = pipeline.body.stmts;
+        if (statements.len == 0) return self.unsupportedTypeExpr(expression, "the `|>` operator");
+        for (statements[0 .. statements.len - 1]) |statement| switch (statement.kind) {
+            .let, .assign, .expr, .command => {},
+            else => return self.unsupportedTypeExpr(expression, "the `|>` operator"),
+        };
+        const tail = statements[statements.len - 1];
+        const saved_pipeline = self.ctx.in_pipeline;
+        self.ctx.in_pipeline = true;
+        defer self.ctx.in_pipeline = saved_pipeline;
+        if (tail.kind == .@"return") return self.returningPipelineType(expression, pipeline);
+        if (tail.kind != .expr or pipeline.suffix != .none) return self.unsupportedTypeExpr(expression, "the `|>` operator");
+        const iterable = try self.checkExpr(pipeline.iterable);
+        if (iterable == .poison) return .poison;
+        if (!self.isList(iterable)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
+        self.invalidateForLoop(pipeline.body);
+        try self.pushScope();
+        defer self.popScope();
+        const binding = try self.declare(pipeline.binding, self.itemOf(iterable), false, pipeline.binding_span);
+        const output = try self.blockValue(pipeline.body, .expression);
+        if (output == .poison) return .poison;
+        const list = (try self.listOf(output)) orelse return self.unsupportedTypeExpr(expression, "the `|>` operator");
+        try self.facts.map_pipelines.put(self.arena, expression.id, .{ .item = binding.local, .mode = .produce });
+        return list;
+    }
+
     fn returningPipelineType(self: *Checker, expression: *const ast.Expr, pipeline: anytype) error{OutOfMemory}!Type {
         const function = self.ctx.func orelse return self.unsupportedTypeExpr(expression, "the `|>` operator");
         const completion = self.ctx.completion_pipeline orelse return self.unsupportedTypeExpr(expression, "the `|>` operator");
         const kind = self.facts.funcs[function].decl.kind;
-        if ((kind != .pure and kind != .proc) or completion.expression != expression.id or
-            pipeline.body.stmts.len != 1 or pipeline.body.stmts[0].kind != .@"return")
-        {
+        if ((kind != .pure and kind != .proc) or completion.expression != expression.id) {
             return self.unsupportedTypeExpr(expression, "the `|>` operator");
         }
         const nonempty = self.knownNonemptyList(pipeline.iterable);
@@ -5566,7 +5594,7 @@ const Checker = struct {
         const binding = try self.declare(pipeline.binding, self.itemOf(iterable), false, pipeline.binding_span);
         try self.checkBlock(pipeline.body);
         const completes = nonempty or pipeline.suffix != .count;
-        try self.facts.returning_pipelines.put(self.arena, expression.id, .{
+        try self.facts.map_pipelines.put(self.arena, expression.id, .{
             .item = binding.local,
             .mode = if (completes) .complete else .count_empty,
         });

@@ -546,7 +546,7 @@ const Lowerer = struct {
                 else => null,
             };
             if (completion) |value| {
-                if (self.facts.returning_pipelines.get(value.id)) |pipeline| {
+                if (self.facts.map_pipelines.get(value.id)) |pipeline| {
                     if (pipeline.mode == .complete) {
                         const source = try self.expr(value.kind.pipeline.iterable);
                         try self.completeMap(value, source, pipeline.item);
@@ -609,6 +609,32 @@ const Lowerer = struct {
         const first = try self.constInt(0);
         try self.emit(.{ .op = .list_get, .a = item, .b = source, .c = first, .span = try self.span(pipeline.iterable.span) });
         try self.block(pipeline.body);
+    }
+
+    fn mapList(self: *Lowerer, expression: *const ast.Expr, item: u32) Error!u32 {
+        const pipeline = expression.kind.pipeline;
+        const source = try self.temp(self.typeOf(pipeline.iterable));
+        try self.copyInto(source, try self.expr(pipeline.iterable));
+        const result_type = self.typeOf(expression);
+        const result = try self.temp(result_type);
+        try self.emit(.{ .op = .list_new, .a = result, .b = try self.list(&.{}) });
+        const cursor = try self.constInt(0);
+        const limit = try self.temp(.int);
+        try self.emit(.{ .op = .list_len, .a = limit, .b = source });
+        const more = try self.temp(.bool);
+        const top = self.here();
+        try self.emit(.{ .op = .lt, .a = more, .b = cursor, .c = limit });
+        const branch = self.here();
+        try self.emit(.{ .op = .branch, .a = more, .b = branch + 1 });
+        try self.emit(.{ .op = .list_get, .a = item, .b = source, .c = cursor, .span = try self.span(pipeline.iterable.span) });
+        const value = try self.blockValue(pipeline.body);
+        const piece = try self.temp(result_type);
+        try self.emit(.{ .op = .list_new, .a = piece, .b = try self.list(&.{value}) });
+        try self.emit(.{ .op = .list_extend, .a = result, .b = piece });
+        try self.emit(.{ .op = .inc, .a = cursor, .b = cursor, .span = try self.span(expression.span) });
+        try self.emit(.{ .op = .jump, .a = top });
+        self.body.items[branch].c = self.here();
+        return result;
     }
 
     fn returnUint(self: *Lowerer, slot: u32, at: Span) Error!u32 {
@@ -2367,7 +2393,8 @@ const Lowerer = struct {
                 return result;
             },
             .pipeline => |pipeline| {
-                const completion = self.facts.returning_pipelines.get(e.id).?;
+                const completion = self.facts.map_pipelines.get(e.id).?;
+                if (completion.mode == .produce) return self.mapList(e, completion.item);
                 std.debug.assert(completion.mode == .count_empty);
                 const source = try self.expr(pipeline.iterable);
                 const length = try self.temp(.int);

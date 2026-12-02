@@ -1778,14 +1778,11 @@ const Parser = struct {
         while (self.tok.tag == .newline) self.advance();
     }
 
-    fn startsReturningMap(self: *Parser) bool {
+    fn startsMapBlock(self: *Parser) bool {
         if (!self.isIdent("map")) return false;
         var probe = self.lex;
-        if (probe.next().tag != .lbrace or probe.next().tag != .pipe or
-            probe.next().tag != .ident or probe.next().tag != .pipe) return false;
-        var first = probe.next();
-        while (first.tag == .newline) first = probe.next();
-        return first.tag == .ident and std.mem.eql(u8, self.text(first.span), "return");
+        return probe.next().tag == .lbrace and probe.next().tag == .pipe and
+            probe.next().tag == .ident and probe.next().tag == .pipe;
     }
 
     fn extendMapPipeline(self: *Parser, expression: *ast.Expr, operator: Span) Error!bool {
@@ -1864,7 +1861,7 @@ const Parser = struct {
                 if (try self.extendMapPipeline(lhs, operator)) continue;
                 const stage: ast.PipelineStage = if (self.isIdent("each"))
                     .each
-                else if (self.startsReturningMap())
+                else if (self.startsMapBlock())
                     .map
                 else
                     return self.unsupported(operator, "the `|>` operator");
@@ -1873,6 +1870,7 @@ const Parser = struct {
                 self.block_param = &binding_span;
                 defer self.block_param = null;
                 const body = try self.parseBlock();
+                if (stage == .map and self.tok.tag == .dot) return self.unsupported(operator, "the `|>` operator");
                 const binding = if (binding_span) |span| self.text(span) else "_";
                 const span = lhs.span.join(body.span);
                 lhs = try self.newExpr(span, .{ .pipeline = .{

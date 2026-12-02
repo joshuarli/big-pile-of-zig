@@ -151,6 +151,7 @@ tests/xsh/full-inference-row-flow.xsh::test_full_inference_whole_row_write_inval
 tests/xsh/full-inference-safety.xsh::test_full_inference_polymorphic_recursion_is_rejected
 tests/xsh/full-inference-safety.xsh::test_full_inference_recursive_infinite_type_is_rejected
 tests/xsh/full-inference-uint-arithmetic.xsh::test_inferred_uint_arithmetic_preserves_failures_and_cleanup
+tests/xsh/generic-pipeline-completion.xsh::completing_pipeline_and_effect_permissions_remain_checked
 tests/xsh/generic-pipeline-completion.xsh::named_pipeline_inputs_require_actual_nonempty_initializers
 tests/xsh/generic-pipeline-completion.xsh::nonproducing_pipeline_requires_actual_consumption
 tests/xsh/generic-proc-bare-returns.xsh::generic_proc_bare_returns_preserve_unit

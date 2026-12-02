@@ -438,8 +438,9 @@ body. The inferred `.len()` method accepts lists and maps.
 An immutable local initialized by an empty list can acquire its element
 type from a later use in an inferred body. If the element type stays
 unbound, the initializer requires an annotation.
-A `map` stage over a known nonempty list can complete the enclosing
-function or proc when its block consists of a return. Nonempty list
+A `map` block ending in an expression produces a list of the mapped
+values. A block ending in a return can complete the enclosing function
+or proc when the input list is known nonempty. Nonempty list
 literals, list splices of nonempty literals, and immutable aliases
 preserve that guarantee. The list is evaluated before the map block
 runs, and returning runs the enclosing cleanup. A following `sort`
