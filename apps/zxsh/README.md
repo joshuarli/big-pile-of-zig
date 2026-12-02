@@ -409,11 +409,14 @@ module contract. Indexing and `.get(key)?` also select exports with a
 string literal or a `const` string. The `?` form checks the enclosing
 return and effect rules. Inferred callees specialize independently at
 each call through the alias.
-A top-level positional call can pass a named function with a concrete
-signature to an inferred unary callback parameter. The callback can return
-a value directly. A proc that calls an inferred callback declares its
-effect bound, and a proc passed as the callback declares its effects.
-Specialization checks argument types and effect bounds at the outer call.
+A top-level positional call can pass a named function to an inferred
+unary callback parameter. The callback can return a value or Unit. A
+generic pure callback without deferred operations specializes separately
+for each outer call. Repeated uses of the same callback parameter within
+one call share a signature. A proc that calls an inferred callback
+declares its effect bound, and a proc passed as the callback declares
+its effects. Specialization checks argument types and effect bounds at
+the outer call.
 Guard-dependent local storage and inferred local `UInt?` bindings remain
 unsupported, along with compound writes through inferred fields,
 additional arithmetic and methods, and iteration on an unknown receiver.

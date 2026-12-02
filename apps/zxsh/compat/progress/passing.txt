@@ -38,6 +38,7 @@ tests/xsh/defer-blocks.xsh::test_defer_blocks_register_lexically_and_read_values
 tests/xsh/defer-blocks.xsh::test_defer_blocks_reject_delegated_yield_during_checking
 tests/xsh/defer-blocks.xsh::test_defer_blocks_unwind_return_and_keep_return_value
 tests/xsh/defer-blocks.xsh::test_defer_blocks_unwind_started_stream_on_early_consumer_exit
+tests/xsh/diagnostic-cascades.xsh::test_failed_callback_call_does_not_reject_later_valid_calls
 tests/xsh/diagnostic-cascades.xsh::test_unresolved_parameter_is_not_reported_after_a_body_error
 tests/xsh/enum-declarations.xsh::test_enum_legacy_declaration_is_migration_error
 tests/xsh/frame-apply-oracles.xsh::test_frame_apply_byte_at_default_fold_routes
@@ -60,6 +61,8 @@ tests/xsh/full-inference-callables.xsh::test_full_inference_negation_rejects_ope
 tests/xsh/full-inference-callables.xsh::test_full_inference_ordering_rejects_operands_outside_its_domain
 tests/xsh/full-inference-callables.xsh::test_full_inference_private_generic_calls_infer_independent_instances
 tests/xsh/full-inference-callables.xsh::test_full_inference_private_module_callables_remain_inaccessible
+tests/xsh/full-inference-callables.xsh::test_full_inference_statement_call_classifies_the_instantiated_result
+tests/xsh/full-inference-callables.xsh::test_full_inference_unannotated_callback_parameter_is_monomorphic_across_calls
 tests/xsh/full-inference-callables.xsh::test_full_inference_unannotated_conditional_selection_infers_one_callable
 tests/xsh/full-inference-completion-index.xsh::test_inferred_completion_rejects_bad_index_inputs
 tests/xsh/full-inference-constructors.xsh::test_full_inference_box_rejects_a_conflicting_element_context
@@ -358,6 +361,7 @@ tests/xsh/typed-scalar-route-oracles.xsh::test_prepared_constant_value_remains_4
 tests/xsh/typing-generic-body.xsh::test_typing_generic_body_captures_ground_mutable_state_independently
 tests/xsh/typing-generic-body.xsh::test_typing_generic_body_retains_cross_type_host_requirements
 tests/xsh/typing-generic-body.xsh::test_typing_generic_body_sequences_immutable_values_and_captures
+tests/xsh/typing-higher-order-contracts.xsh::test_full_inference_distinct_callback_binders_instantiate_independently
 tests/xsh/typing-imported-pure.xsh::test_exported_value_from_a_generic_call_publishes_its_resolved_type
 tests/xsh/typing-imported-pure.xsh::test_imported_defaulted_and_rest_calls_infer_the_caller_parameter
 tests/xsh/yield-delegation.xsh::test_yield_delegation_evaluates_source_once_and_resumes

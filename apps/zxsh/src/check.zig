@@ -290,6 +290,7 @@ const ProjectionAccess = union(enum) {
     write: struct { root: Type, nested: bool },
 };
 const ProjectionSite = union(enum) { declaration: Span, application: Span, write_argument: Span, payload_argument: Span };
+const CallbackInstantiations = std.AutoHashMapUnmanaged(Type, []const Type);
 
 const BinaryRequirement = struct {
     kind: enum { equality, ordering, integer_add, recursive_add, subtract, uint_div },
@@ -975,11 +976,15 @@ const Checker = struct {
     }
 
     fn callInstance(self: *Checker, call: GenericCall, variables: []const Type, arguments: []const Type) error{OutOfMemory}!?u32 {
+        const info = self.facts.funcs[call.callee];
+        const parameters = info.scheme.?.variables;
         const actual = try self.arena.alloc(Type, call.arguments.len);
-        for (call.arguments, actual) |argument, *out| {
+        for (call.arguments, actual, parameters) |argument, *out, variable| {
             if (self.solver.needsUnitData(argument, variables, arguments, true)) {
-                try self.unsupported(call.span, "a Unit value used as data");
-                return null;
+                if (try self.solver.substitute(argument, variables, arguments) != .unit or !self.unitCallbackResult(info, variable)) {
+                    try self.unsupported(call.span, "a Unit value used as data");
+                    return null;
+                }
             }
             if (try self.refuseDepth(call.span)) return null;
             if (self.solver.needsNestedOptional(argument, variables, arguments)) {
@@ -993,8 +998,6 @@ const Checker = struct {
             };
         }
         if (try self.refuseDepth(call.span)) return null;
-        const info = self.facts.funcs[call.callee];
-        const parameters = info.scheme.?.variables;
         const forwarded = if (call.owner) |owner| self.facts.funcs[owner].scheme != null else false;
         if (!forwarded) for (info.operator_requirements.items) |template| {
             const requirement = try self.callOperatorRequirement(info.operator_requirements.items, template, parameters, actual);
@@ -1019,6 +1022,15 @@ const Checker = struct {
         const instance = try self.addInstance(call.callee, actual);
         if (try self.refuseDepth(call.span)) return null;
         return instance;
+    }
+
+    fn unitCallbackResult(self: *const Checker, info: FuncInfo, variable: Type) bool {
+        const callback_result = for (info.projection_requirements.items) |requirement| {
+            if (requirement.selection == .callback and self.solver.resolve(requirement.types.field_type) == variable) break true;
+        } else false;
+        if (!callback_result) return false;
+        for (info.locals.items) |ty| if (self.solver.resolve(ty) == variable) return false;
+        return true;
     }
 
     fn closeInstances(self: *Checker) error{OutOfMemory}!void {
@@ -1072,11 +1084,23 @@ const Checker = struct {
             for (calls) |entry| {
                 if (try self.callInstance(entry.call, variables, instance.arguments)) |target| try targets.put(self.arena, entry.id, target);
             }
+            var callback_instances: CallbackInstantiations = .empty;
             for (info.projection_requirements.items) |requirement| {
                 if (requirement.selection != .callback) continue;
                 const receiver = try self.solver.substitute(requirement.types.receiver, variables, instance.arguments);
                 const declaration = self.facts.table.desc(receiver).function_ref;
-                try targets.put(self.arena, requirement.selection.callback.expression.id, self.facts.function_instances[declaration]);
+                const callback = &self.facts.funcs[declaration];
+                const expression = requirement.selection.callback.expression;
+                const target = if (callback.scheme != null) blk: {
+                    const arguments = try self.callbackArguments(&callback_instances, requirement.types.receiver, callback, expression.span);
+                    const actual = try self.solver.substitute(requirement.selection.callback.argument, variables, instance.arguments);
+                    if (try self.callbackArgumentMismatch(callback, arguments, actual, expression.span) != null) {
+                        try self.unsupported(expression.span, "a callback argument left unbound by a concrete call");
+                        continue;
+                    }
+                    break :blk (try self.callInstance(.{ .callee = declaration, .owner = instance.func, .arguments = arguments, .span = expression.span }, &.{}, &.{})) orelse continue;
+                } else self.facts.function_instances[declaration];
+                try targets.put(self.arena, expression.id, target);
             }
             self.facts.instances.items[index].calls = targets;
         }
@@ -8079,9 +8103,10 @@ const Checker = struct {
         if (!callback) return false;
         const target = self.callableAliasTarget(unparen(arg)) orelse return false;
         const callee = &self.facts.funcs[target];
-        if (callee.scheme != null or (callee.signature != .declared and callee.signature != .inferred) or callee.decl.cli or
+        if ((callee.signature != .declared and callee.signature != .inferred) or callee.decl.cli or
             (callee.decl.kind != .pure and callee.decl.kind != .proc))
             return false;
+        if (callee.scheme != null and (callee.decl.kind != .pure or callee.operator_requirements.items.len != 0 or callee.projection_requirements.items.len != 0)) return false;
         const ty = try self.facts.table.functionRef(self.arena, target);
         try self.unifyTypes(want, ty, arg.span);
         self.facts.types[arg.id] = ty;
@@ -8194,17 +8219,16 @@ const Checker = struct {
         if (info.projection_requirements.items.len == 0) return result;
         if (info.refused_inferred_field_write) return .poison;
         const scheme = info.scheme.?;
+        var callbacks: CallbackInstantiations = .empty;
         for (info.projection_requirements.items) |requirement| {
+            if (requirement.selection == .callback) {
+                if (!try self.resolveCallbackRequirement(call, requirement, &callbacks)) return .poison;
+                continue;
+            }
             const receiver_argument = try self.solver.substitute(requirement.types.receiver, scheme.variables, call.arguments);
             const field_argument = try self.solver.substitute(requirement.types.field_type, scheme.variables, call.arguments);
             const receiver = try self.solver.substitute(receiver_argument, &.{}, &.{});
             const field_type = try self.solver.substitute(field_argument, &.{}, &.{});
-            if (requirement.selection == .callback) {
-                const input = try self.solver.substitute(requirement.selection.callback.argument, scheme.variables, call.arguments);
-                const actual = try self.solver.substitute(input, &.{}, &.{});
-                if (!try self.resolveCallbackRequirement(call, receiver, actual, field_type)) return .poison;
-                continue;
-            }
             if (self.facts.table.desc(receiver) == .variable) {
                 const owner = call.owner orelse {
                     try self.unsupported(call.span, switch (requirement.selection) {
@@ -8250,7 +8274,34 @@ const Checker = struct {
         return self.solver.substitute(result, &.{}, &.{});
     }
 
-    fn resolveCallbackRequirement(self: *Checker, call: GenericCall, receiver: Type, argument: Type, result: Type) error{OutOfMemory}!bool {
+    fn callbackArguments(self: *Checker, instantiations: *CallbackInstantiations, receiver: Type, callback: *const FuncInfo, span: Span) error{OutOfMemory}![]const Type {
+        const scheme = callback.scheme orelse return &.{};
+        const entry = try instantiations.getOrPut(self.arena, self.solver.resolve(receiver));
+        if (!entry.found_existing) {
+            const arguments = try self.arena.alloc(Type, scheme.variables.len);
+            for (arguments) |*argument| argument.* = try self.solver.fresh(span);
+            entry.value_ptr.* = arguments;
+        }
+        return entry.value_ptr.*;
+    }
+
+    fn callbackArgumentMismatch(self: *Checker, callback: *const FuncInfo, arguments: []const Type, actual: Type, at: Span) error{OutOfMemory}!?Type {
+        const variables = if (callback.scheme) |scheme| scheme.variables else &.{};
+        const template = try self.solver.substitute(callback.params[0], variables, arguments);
+        const expected = try self.solver.substitute(template, &.{}, &.{});
+        if (self.facts.table.isOpen(expected)) {
+            const outcome = try self.solver.unify(expected, actual, at);
+            return if (outcome == .conflict) outcome.conflict.expected else null;
+        }
+        return if (self.facts.table.assignable(actual, expected)) null else expected;
+    }
+
+    fn resolveCallbackRequirement(self: *Checker, call: GenericCall, requirement: ProjectionRequirement, instantiations: *CallbackInstantiations) error{OutOfMemory}!bool {
+        const variables = self.facts.funcs[call.callee].scheme.?.variables;
+        const input = try self.solver.substitute(requirement.selection.callback.argument, variables, call.arguments);
+        const argument = try self.solver.substitute(input, &.{}, &.{});
+        const receiver_input = try self.solver.substitute(requirement.types.receiver, variables, call.arguments);
+        const receiver = try self.solver.substitute(receiver_input, &.{}, &.{});
         if (receiver == .poison or argument == .poison) return false;
         const descriptor = self.facts.table.desc(receiver);
         if (descriptor != .function_ref) {
@@ -8258,14 +8309,12 @@ const Checker = struct {
             return false;
         }
         const callback = &self.facts.funcs[descriptor.function_ref];
-        if (callback.params.len != 1 or callback.decl.params[0].rest or self.facts.table.isOpen(argument) or
-            self.facts.table.desc(callback.ret) == .result or self.facts.table.desc(callback.ret) == .typed_result)
-        {
+        if (callback.params.len != 1 or callback.decl.params[0].rest or self.facts.table.isOpen(argument)) {
             try self.unsupported(call.span, "this inferred callback signature");
             return false;
         }
-        const parameter = try self.solver.substitute(callback.params[0], &.{}, &.{});
-        if (!self.facts.table.assignable(argument, parameter)) {
+        const arguments = try self.callbackArguments(instantiations, requirement.types.receiver, callback, call.span);
+        if (try self.callbackArgumentMismatch(callback, arguments, argument, call.span)) |parameter| {
             const message = try self.diags.fmt("callable application requirement failed: expected `{s}`, found `{s}`", .{ try self.typeName(parameter), try self.typeName(argument) });
             try self.err("check.callable-mismatch", message, call.span, message);
             return false;
@@ -8286,7 +8335,22 @@ const Checker = struct {
                 return false;
             }
         }
-        try self.unifyTypes(result, callback.ret, call.span);
+        const callback_variables = if (callback.scheme) |scheme| scheme.variables else &.{};
+        const callback_result = try self.solver.substitute(callback.ret, callback_variables, arguments);
+        const resolved_result = try self.solver.substitute(callback_result, &.{}, &.{});
+        switch (self.facts.table.desc(resolved_result)) {
+            .result, .typed_result => {
+                try self.unsupported(call.span, "a Result-returning inferred callback");
+                return false;
+            },
+            else => {},
+        }
+        if (self.facts.table.isOpen(resolved_result)) {
+            try self.unsupported(call.span, "a callback result left unbound by a concrete call");
+            return false;
+        }
+        const result = try self.solver.substitute(requirement.types.field_type, variables, call.arguments);
+        try self.unifyTypes(result, resolved_result, call.span);
         return true;
     }
 
