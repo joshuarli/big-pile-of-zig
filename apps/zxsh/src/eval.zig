@@ -11,6 +11,7 @@
 //! Temporary buffers are freed by the instruction that made them.
 
 const std = @import("std");
+const json_codec = @import("json");
 const process = @import("process");
 const sqlite = @import("sqlite");
 const unicode_text = @import("text");
@@ -175,7 +176,13 @@ const RecordObj = struct {
     refs: u32,
     /// The type's fields, for reports; program data.
     names: []const ir.types.Field,
+    owned_names: ?*RecordNames = null,
     values: []Slot,
+};
+
+const RecordNames = struct {
+    refs: usize = 1,
+    fields: []ir.types.Field,
 };
 
 /// A value. Its tag says which references it holds, so ownership never
@@ -395,6 +402,7 @@ const Failure = union(enum) {
     reduce_jobs: u32,
     map_index: struct { span: u32, message: []const u8 },
     reduce_type: struct { span: u32, message: []const u8 },
+    adapter_error: PropagatedError,
     range_size: u32,
     uint_conversion: struct { span: u32, mode: u32 },
     uint_schema: u32,
@@ -653,6 +661,14 @@ const Machine = struct {
                 if (r.refs == 0) {
                     for (r.values) |value| self.release(value);
                     self.heap.free(r.values);
+                    if (r.owned_names) |names| {
+                        names.refs -= 1;
+                        if (names.refs == 0) {
+                            for (names.fields) |field| self.heap.free(field.name);
+                            self.heap.free(names.fields);
+                            self.heap.destroy(names);
+                        }
+                    }
                     self.heap.destroy(r);
                 }
             },
@@ -776,6 +792,168 @@ const Machine = struct {
         return record;
     }
 
+    fn cloneRecord(self: *Machine, record: *const RecordObj) Error!*RecordObj {
+        const copy = try self.newRecord(record.names, record.values);
+        if (record.owned_names) |names| {
+            names.refs += 1;
+            copy.owned_names = names;
+        }
+        return copy;
+    }
+
+    fn parseJsonLines(self: *Machine, input: []const u8, span: u32) (Error || error{Failed})!Slot {
+        var lines = json_codec.Lines.init(self.heap, input, .{});
+        const list = try self.newList(&.{}, 0);
+        errdefer self.release(.{ .list = list });
+        while (true) {
+            var record = (lines.next() catch |err| {
+                if (err == error.OutOfMemory) return error.OutOfMemory;
+                const problem = lines.diagnostics();
+                const kind: []const u8 = switch (problem.kind) {
+                    .syntax => "CodecError.Syntax",
+                    .duplicate_key => "CodecError.DuplicateKey",
+                    .overflow => "CodecError.Overflow",
+                    .limit => "CodecError.Limit",
+                    else => "CodecError.UnsupportedValue",
+                };
+                const message = try self.arena.dupe(u8, problem.message);
+                return self.fail(.{ .adapter_error = .{ .kind = kind, .message = message, .span = span } });
+            }) orelse break;
+            defer record.deinit();
+            var events: []const json_codec.Event = record.events.items.items;
+            const value = try self.jsonEventValue(&events);
+            errdefer self.release(value);
+            try list.items.append(self.heap, value);
+        }
+        return .{ .list = list };
+    }
+
+    fn jsonEventValue(self: *Machine, events: *[]const json_codec.Event) Error!Slot {
+        const event = events.*[0];
+        events.* = events.*[1..];
+        return switch (event) {
+            .null => .none,
+            .boolean => |value| .{ .boolean = value },
+            .integer => |value| .{ .int = value },
+            .float => |value| .{ .float = value },
+            .string => |value| self.ownStr(try self.heap.dupe(u8, value)),
+            .object_begin => .{ .record = try self.jsonEventRecord(events) },
+            .array_begin => blk: {
+                const list = try self.newList(&.{}, 0);
+                errdefer self.release(.{ .list = list });
+                while (events.*[0] != .array_end) {
+                    const item = try self.jsonEventValue(events);
+                    errdefer self.release(item);
+                    try list.items.append(self.heap, item);
+                }
+                events.* = events.*[1..];
+                break :blk .{ .list = list };
+            },
+            .key, .object_end, .array_end => unreachable,
+        };
+    }
+
+    fn jsonEventRecord(self: *Machine, events: *[]const json_codec.Event) Error!*RecordObj {
+        const Entry = struct {
+            name: []const u8,
+            value: Slot,
+
+            fn less(_: void, left: @This(), right: @This()) bool {
+                return std.mem.order(u8, left.name, right.name) == .lt;
+            }
+        };
+        var entries: std.ArrayList(Entry) = .empty;
+        defer entries.deinit(self.heap);
+        errdefer for (entries.items) |entry| self.release(entry.value);
+        while (events.*[0] != .object_end) {
+            const name = events.*[0].key;
+            events.* = events.*[1..];
+            const value = try self.jsonEventValue(events);
+            errdefer self.release(value);
+            try entries.append(self.heap, .{ .name = name, .value = value });
+        }
+        events.* = events.*[1..];
+        std.mem.sort(Entry, entries.items, {}, Entry.less);
+
+        const record = try self.heap.create(RecordObj);
+        errdefer self.heap.destroy(record);
+        const names = try self.heap.create(RecordNames);
+        errdefer self.heap.destroy(names);
+        const fields = try self.heap.alloc(ir.types.Field, entries.items.len);
+        errdefer self.heap.free(fields);
+        const values = try self.heap.alloc(Slot, entries.items.len);
+        errdefer self.heap.free(values);
+        var populated: usize = 0;
+        errdefer for (fields[0..populated]) |field| self.heap.free(field.name);
+        for (entries.items, fields, values) |entry, *field, *value| {
+            field.* = .{ .name = try self.heap.dupe(u8, entry.name), .ty = .any };
+            value.* = entry.value;
+            populated += 1;
+        }
+        names.* = .{ .fields = fields };
+        record.* = .{ .refs = 1, .names = fields, .owned_names = names, .values = values };
+        return record;
+    }
+
+    fn jsonPathError(self: *Machine, comptime format: []const u8, args: anytype) Error!Slot {
+        const message = try self.ownStr(try std.fmt.allocPrint(self.heap, format, args));
+        errdefer self.release(message);
+        const failure = try self.heap.create(ResultFailure);
+        failure.* = .{
+            .message = message.str.bytes,
+            .message_owner = message.str,
+            .kind_label = "json-path",
+            .refs = 1,
+        };
+        return .{ .result_fail = failure };
+    }
+
+    fn jsonPathGet(self: *Machine, input: Slot, path: []const Slot) Error!Slot {
+        for (path) |segment| switch (segment) {
+            .str => {},
+            .int => |index| if (index < 0) return self.jsonPathError("path list indexes must be non-negative", .{}),
+            else => return self.jsonPathError("path segments must be Str or Int, found {s}", .{slotTypeName(segment)}),
+        };
+
+        var current = input;
+        for (path) |segment| {
+            switch (segment) {
+                .int => |index| {
+                    if (current != .list) return self.jsonPathError("expected list at index {d}, found {s}", .{ index, slotTypeName(current) });
+                    const items = current.list.items.items;
+                    const offset: usize = @intCast(index);
+                    if (offset >= items.len) return self.jsonPathError("list index {d} out of bounds", .{index});
+                    current = items[offset];
+                },
+                .str => |key| {
+                    var found: ?Slot = null;
+                    switch (current) {
+                        .record => |record| {
+                            for (record.names, record.values) |field, value| {
+                                if (std.mem.eql(u8, field.name, key.bytes)) {
+                                    found = value;
+                                    break;
+                                }
+                            }
+                        },
+                        .map => |map| {
+                            const pairs = map.items.items;
+                            var index: usize = 0;
+                            while (index < pairs.len) : (index += 2) {
+                                if (pairs[index] != .str) return self.jsonPathError("JSON paths require Str map keys", .{});
+                                if (std.mem.eql(u8, pairs[index].str.bytes, key.bytes)) found = pairs[index + 1];
+                            }
+                        },
+                        else => return self.jsonPathError("expected object at key `{s}`, found {s}", .{ key.bytes, slotTypeName(current) }),
+                    }
+                    current = found orelse return self.jsonPathError("missing object key `{s}`", .{key.bytes});
+                },
+                else => unreachable,
+            }
+        }
+        return self.successValue(share(current));
+    }
+
     fn groupAppend(self: *Machine, target: *Slot, fields: []const ir.types.Field, key: Slot, item: Slot) Error!void {
         var groups = target.list;
         if (groups.refs != 1) {
@@ -786,7 +964,7 @@ const Machine = struct {
             var row = entry.record;
             if (!valuesEqual(row.values[1], key)) continue;
             if (row.refs != 1) {
-                row = try self.newRecord(row.names, row.values);
+                row = try self.cloneRecord(row);
                 self.store(entry, .{ .record = row });
             }
             const items = row.values[0].list;
@@ -915,6 +1093,7 @@ const Machine = struct {
             .reduce_jobs => |at| self.cleanupDiagnostic("stream-jobs", reduce_jobs_message, at),
             .map_index => |missing| self.cleanupDiagnostic("map-missing", missing.message, missing.span),
             .reduce_type => |invalid| self.cleanupDiagnostic("type-error", invalid.message, invalid.span),
+            .adapter_error => |failure| self.cleanupDiagnostic(failure.kind, failure.message, failure.span),
             .assertion => |assertion| self.cleanupDiagnostic("AssertionError.Failed", std.mem.trimEnd(u8, try self.assertionBody(self.arena, assertion.info), "\n"), assertion.span),
             .command => |failure| blk: {
                 const name = failure.argv[0];
@@ -1220,6 +1399,10 @@ const Machine = struct {
                     populated += 1;
                 }
                 combined.* = .{ .refs = 1, .names = record.names, .values = values };
+                if (record.owned_names) |names| {
+                    names.refs += 1;
+                    combined.owned_names = names;
+                }
                 return .{ .record = combined };
             },
             else => {},
@@ -1987,18 +2170,42 @@ const Machine = struct {
                     if (bytes.len != 0 and bytes[bytes.len - 1] != '\n') count += 1;
                     s[inst.a] = .{ .int = count };
                 },
-                .str_lines => {
+                .str_lines, .text_lines => {
                     const bytes = textBytes(s[inst.b]);
                     const list = try self.newList(&.{}, 0);
                     errdefer self.release(.{ .list = list });
                     var start: usize = 0;
                     while (start < bytes.len) {
                         const end = std.mem.indexOfScalarPos(u8, bytes, start, '\n') orelse bytes.len;
-                        const line_end = if ((end < bytes.len or s[inst.b] == .bytes) and end > start and bytes[end - 1] == '\r') end - 1 else end;
+                        const trim_cr = end < bytes.len or inst.op == .text_lines or s[inst.b] == .bytes;
+                        const line_end = if (trim_cr and end > start and bytes[end - 1] == '\r') end - 1 else end;
                         const text = try self.ownStr(try self.heap.dupe(u8, bytes[start..line_end]));
                         errdefer self.release(text);
                         try list.items.append(self.heap, if (s[inst.b] == .bytes) .{ .bytes = text.str } else text);
                         start = if (end < bytes.len) end + 1 else end;
+                    }
+                    self.store(&s[inst.a], .{ .list = list });
+                },
+                .json_lines => self.store(&s[inst.a], try self.parseJsonLines(s[inst.b].str.bytes, inst.span)),
+                .json_get => self.store(&s[inst.a], try self.jsonPathGet(s[inst.b], s[inst.c].list.items.items)),
+                .bytes_chunks => {
+                    const length = s[inst.c].int;
+                    if (length <= 0) return self.fail(.{ .adapter_error = .{
+                        .kind = "bytes-chunks",
+                        .message = "chunk size must be positive",
+                        .span = inst.span,
+                    } });
+                    const size: usize = @intCast(length);
+                    const bytes = textBytes(s[inst.b]);
+                    const list = try self.newList(&.{}, 0);
+                    errdefer self.release(.{ .list = list });
+                    var start: usize = 0;
+                    while (start < bytes.len) {
+                        const end = start + @min(size, bytes.len - start);
+                        const chunk = try self.ownStr(try self.heap.dupe(u8, bytes[start..end]));
+                        errdefer self.release(chunk);
+                        try list.items.append(self.heap, .{ .bytes = chunk.str });
+                        start = end;
                     }
                     self.store(&s[inst.a], .{ .list = list });
                 },
@@ -2715,7 +2922,7 @@ const Machine = struct {
                     const index = for (record.names, 0..) |field, i| {
                         if (std.mem.eql(u8, field.name, name)) break i;
                     } else unreachable;
-                    const copy = try self.newRecord(record.names, record.values);
+                    const copy = try self.cloneRecord(record);
                     self.store(&copy.values[index], share(s[args[1]]));
                     self.store(&s[inst.a], .{ .record = copy });
                 },
@@ -3403,6 +3610,10 @@ const Machine = struct {
             .reduce_type => |invalid| {
                 try self.reportRuntimeError(w, "type-error", invalid.message, invalid.span);
                 span = invalid.span;
+            },
+            .adapter_error => |adapter| {
+                try self.reportRuntimeError(w, adapter.kind, adapter.message, adapter.span);
+                span = adapter.span;
             },
             .range_size => |at| {
                 const message = "Cannot allocate memory (os error 12)";

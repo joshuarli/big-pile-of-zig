@@ -2529,6 +2529,14 @@ const Lowerer = struct {
             },
             .spread, .named_spread => unreachable,
             .method => |m| {
+                if (self.facts.builtins[e.id] == .json_get) {
+                    const input = try self.temp(self.typeOf(m.args[0]));
+                    try self.copyInto(input, try self.expr(m.args[0]));
+                    const path = try self.expr(m.args[1]);
+                    const result = try self.temp(self.typeOf(e));
+                    try self.emit(.{ .op = .json_get, .a = result, .b = input, .c = path });
+                    return result;
+                }
                 if (self.facts.dynamic_calls.get(e.id)) |call| {
                     const receiver = try self.read(call.receiver, m.receiver.span);
                     const args = try self.arguments(m.args, m.named, self.facts.call_plans.get(e.id).?);
@@ -2784,12 +2792,11 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .str_parse_int, .a = dst, .b = source, .span = try self.spanPair(inner.span, e.span) });
                     return dst;
                 }
-                if (inner.kind == .call or inner.kind == .name or inner.kind == .aggregate_pipeline or
+                if (inner.kind == .call or inner.kind == .name or inner.kind == .aggregate_pipeline or self.facts.builtins[inner.id] == .json_get or
                     self.facts.builtins[inner.id] == .module_call or self.facts.generic_module_calls.contains(inner.id))
                 {
                     const value = try self.expr(inner);
-                    const origin = try self.span(inner.span);
-                    _ = try self.span(e.span);
+                    const origin = try self.spanPair(inner.span, e.span);
                     const item = self.typeOf(e);
                     if (item == .unit) {
                         const in_stream = if (self.instance) |instance| self.facts.funcs[instance.func].decl.kind == .stream else false;
@@ -2870,7 +2877,7 @@ const Lowerer = struct {
                         try self.emit(.{ .op = if (extended) .test_script_io else .test_script, .a = dst, .b = try self.list(if (extended) &operands else operands[0..7]), .c = kind, .span = spans });
                     },
                     .test_temp => try self.testTemp(inner, dst, spans),
-                    .none, .fs_cwd, .str_replace, .str_split, .str_find, .regex_matches, .str_byte_len, .str_count_lines, .str_lines, .str_byte_at, .str_starts_with, .str_ends_with, .str_trim, .str_upper, .str_lower, .str_parse_int, .any_require, .bytes_from_text, .set_from, .time_now, .map_get, .map_len, .record_get, .error_fail, .list_len, .list_join, .list_is_empty, .path_display, .path_parent, .path_normalize, .path_name, .path_write, .path_write_atomic, .path_mkdir, .path_construct, .module_call, .module_member, .construct, .result_ok, .result_error, .typed_error, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => unreachable,
+                    .none, .fs_cwd, .str_replace, .str_split, .str_find, .regex_matches, .str_byte_len, .str_count_lines, .str_lines, .str_byte_at, .str_starts_with, .str_ends_with, .str_trim, .str_upper, .str_lower, .str_parse_int, .any_require, .bytes_from_text, .set_from, .time_now, .map_get, .map_len, .record_get, .json_get, .error_fail, .list_len, .list_join, .list_is_empty, .path_display, .path_parent, .path_normalize, .path_name, .path_write, .path_write_atomic, .path_mkdir, .path_construct, .module_call, .module_member, .construct, .result_ok, .result_error, .typed_error, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => unreachable,
                 }
                 return dst;
             },
@@ -2934,6 +2941,21 @@ const Lowerer = struct {
             .key_pipeline => return self.selectByKey(e),
             .parallel_pipeline => return self.parMap(e),
             .reduce_by => return self.reduceBy(e),
+            .buffer_adapter => |adapter| {
+                const input = try self.expr(adapter.source);
+                const result = try self.temp(self.typeOf(e));
+                switch (adapter.kind) {
+                    .text_lines => try self.emit(.{ .op = .text_lines, .a = result, .b = input }),
+                    .json_lines => try self.emit(.{ .op = .json_lines, .a = result, .b = input, .span = try self.span(e.span) }),
+                    .bytes_chunks => |amount| {
+                        const snapshot = try self.temp(.bytes);
+                        try self.copyInto(snapshot, input);
+                        const size = try self.expr(amount);
+                        try self.emit(.{ .op = .bytes_chunks, .a = result, .b = snapshot, .c = size, .span = try self.span(e.span) });
+                    },
+                }
+                return result;
+            },
             .aggregate_pipeline => |aggregate| {
                 const direct = self.facts.collected_streams.get(e.id);
                 const source_type = if (direct) |stream| stream.cursor else self.typeOf(aggregate.source);

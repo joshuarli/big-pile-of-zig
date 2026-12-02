@@ -4,6 +4,7 @@
     .fingerprint = 0x385f65535c67ecd6,
     .minimum_zig_version = "0.17.1",
     .dependencies = .{
+        .json = .{ .path = "../../libs/json" },
         .process = .{ .path = "../../libs/process" },
         .sqlite = .{ .path = "../../libs/sqlite" },
         .text = .{ .path = "../../libs/text" },

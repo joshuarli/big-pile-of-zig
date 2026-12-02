@@ -465,6 +465,13 @@ A following `count` returns zero for an empty list and invokes the map
 block on the first item of a nonempty list.
 An explicit List or Any annotation lets unreachable code type-check a
 binding for the unproduced pipeline result.
+The `text.lines()` adapter splits a Str into lines without their line
+endings. `bytes.chunks(size)` splits Bytes into pieces of up to the
+given positive size. `json.lines()` and `json.stream()` decode
+newline-delimited JSON into `List[Any]`. These adapters begin a
+structured pipeline. `json.get(value, path)` reads record or map
+fields by Str key and list items by Int index. It returns a Result
+containing the value or a path error.
 The `table.print` stage renders lists of records. It accepts an optional
 `columns` list, leaves missing fields blank, and wraps cells to fit
 the terminal width. It evaluates the source before its options.

@@ -608,6 +608,15 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
         .regex_matches => if (!s.is(inst.a, .bool) or !s.is(inst.b, .regex) or !s.is(inst.c, .str)) return "bad regex match",
         .str_byte_len, .str_count_lines => if (!s.is(inst.a, .int) or !(s.is(inst.b, .str) or s.is(inst.b, .bytes))) return "bad string count",
         .str_lines => if (!s.list(inst.a) or s.item(inst.a) != s.typeOf(inst.b) or !(s.is(inst.b, .str) or s.is(inst.b, .bytes))) return "bad string lines",
+        .text_lines => if (!s.list(inst.a) or s.item(inst.a) != .str or !s.is(inst.b, .str)) return "bad text lines",
+        .json_lines => if (!s.list(inst.a) or s.item(inst.a) != .any or !s.is(inst.b, .str) or inst.span == ir.none) return "bad JSON lines",
+        .json_get => {
+            const result = s.table().desc(s.typeOf(inst.a) orelse return "bad JSON lookup result");
+            if (result != .result or result.result != .any or s.typeOf(inst.b) == null or !s.list(inst.c))
+                return "bad JSON lookup";
+        },
+        .bytes_chunks => if (!s.list(inst.a) or s.item(inst.a) != .bytes or !s.is(inst.b, .bytes) or !s.is(inst.c, .int) or inst.span == ir.none)
+            return "bad bytes chunks",
         .str_trim => if (s.typeOf(inst.a) != s.typeOf(inst.b) or !(s.is(inst.b, .str) or s.is(inst.b, .bytes))) return "bad string trim",
         .str_upper => if (!s.is(inst.a, .str) or !s.is(inst.b, .str)) return "bad string uppercase",
         .str_lower => if (!s.is(inst.a, .str) or !s.is(inst.b, .str)) return "bad string lowercase",
@@ -1213,11 +1222,11 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
             buffer[0] = inst.a;
             break :blk buffer[0..1];
         },
-        .reduce_key => blk: {
+        .reduce_key, .text_lines, .json_lines => blk: {
             buffer[0] = inst.b;
             break :blk buffer[0..1];
         },
-        .list_take => blk: {
+        .list_take, .bytes_chunks, .json_get => blk: {
             buffer[0] = inst.b;
             buffer[1] = inst.c;
             break :blk buffer[0..2];
@@ -1271,7 +1280,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
 
 fn writes(inst: ir.Inst) ?u32 {
     return switch (inst.op) {
-        .list_take, .reduce_key, .reduce_options => inst.a,
+        .list_take, .reduce_key, .reduce_options, .bytes_chunks, .text_lines, .json_lines, .json_get => inst.a,
         .stream_open, .stream_next => inst.a,
         .fs_cwd, .record_read, .assert_capture, .time_now, .str_find, .const_function_ref => inst.a,
         .test_temp, .test_script_io, .typed_error_new, .result_error, .result_error_value, .failure_message, .error_field, .is_error_variant => inst.a,

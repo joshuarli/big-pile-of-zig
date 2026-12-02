@@ -162,6 +162,7 @@ pub const Builtin = enum {
     map_get,
     map_len,
     record_get,
+    json_get,
     error_fail,
     str_parse_int,
     list_len,
@@ -2431,7 +2432,7 @@ const Checker = struct {
             .result_match => |m| self.callsProc(m.value) or self.callsProc(m.failure) or self.callsProc(m.otherwise),
             .paren, .@"try" => |inner| self.callsProc(inner),
             .index => |x| self.callsProc(x.target) or self.callsProc(x.index),
-            .pipeline, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print => true,
+            .pipeline, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter => true,
             .method => |m| blk: {
                 if (m.receiver.kind == .name) {
                     if (self.lookup(m.receiver.kind.name)) |binding| if (binding.ref == .module) break :blk true;
@@ -3313,6 +3314,11 @@ const Checker = struct {
             if (func.ret == null and func.kind != .stream) {
                 const inferred: Type = self.ctx.inferred_type orelse if (self.ctx.inferred_poison) .poison else .unit;
                 info.ret = inferred;
+                const descriptor = self.facts.table.desc(inferred);
+                if (func.kind == .pure and descriptor == .list and descriptor.list == .any) {
+                    const message = try self.diags.fmt("pure `{s}` needs a return annotation: its return shape is underdetermined", .{func.name});
+                    try self.err("check.infer-return", message, func.span, message);
+                }
                 if (self.ctx.inferred_proc and inferred != .poison) {
                     const result = self.facts.table.desc(inferred);
                     if (self.ctx.inferred_failure == .string) {
@@ -4847,7 +4853,7 @@ const Checker = struct {
                 }
                 return if (try self.foldConstant(b.op, lhs, rhs)) |v| .{ .value = v } else invalid;
             },
-            .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .block, .collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .pipeline, .recovery, .method, .@"try", .index, .spread, .named_spread => return outside,
+            .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .block, .collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter, .pipeline, .recovery, .method, .@"try", .index, .spread, .named_spread => return outside,
             .record_spread, .record_update, .map, .is_type, .bytes, .variant => return unsupported_form,
             .call => |call| {
                 // A call to a declared function is outside the constant
@@ -5651,6 +5657,36 @@ const Checker = struct {
             .key_pipeline => |key| return self.keyPipelineType(e, key),
             .parallel_pipeline => |parallel| return self.parallelPipelineType(e, parallel),
             .reduce_by => |reduce| return self.reduceByType(e, reduce),
+            .buffer_adapter => |adapter| {
+                if (adapter.invalid_arity) {
+                    const message = "stream stage does not accept call arguments";
+                    try self.err("check.arity", message, adapter.stage, message);
+                }
+                switch (adapter.source.kind) {
+                    .pipeline, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline,
+                    .key_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter,
+                    => {
+                        const message = "adapter stages are valid only as the first structured pipeline stage";
+                        try self.err("check.stream-adapter", message, adapter.stage, message);
+                        return self.facts.table.list(self.arena, .any);
+                    },
+                    else => {},
+                }
+                const input = try self.checkExpr(adapter.source);
+                const item: Type = if (adapter.kind == .bytes_chunks) .bytes else .str;
+                if (self.facts.table.isOpen(input)) {
+                    try self.unifyTypes(item, input, adapter.stage);
+                } else try self.mismatch(adapter.stage, item, input);
+                if (adapter.kind == .bytes_chunks) {
+                    const size = adapter.kind.bytes_chunks;
+                    try self.checkArgAs(size, .int);
+                    if (isNonpositiveIntLiteral(size)) {
+                        const message = "stream option must be positive";
+                        try self.err("check.bytes-chunks", message, size.span, message);
+                    }
+                }
+                return self.facts.table.list(self.arena, if (adapter.kind == .json_lines) .any else item);
+            },
             .table_print => |table| return self.tablePrintType(e, table),
             .if_let_expr => |branch| {
                 if (!isValueIf(branch)) return self.unsupportedTypeExpr(e, "a pattern guard with a non-value branch");
@@ -6021,10 +6057,7 @@ const Checker = struct {
 
     fn checkReduceJobs(self: *Checker, expression: *const ast.Expr) error{OutOfMemory}!void {
         try self.checkArgAs(expression, .int);
-        const option = unparen(expression);
-        if ((option.kind == .int and option.kind.int <= 0) or
-            (option.kind == .unary and option.kind.unary.op == .neg and option.kind.unary.operand.kind == .int))
-        {
+        if (isNonpositiveIntLiteral(expression)) {
             const message = "stream option must be positive";
             try self.err("check.stream-jobs", message, expression.span, message);
         }
@@ -6852,6 +6885,22 @@ const Checker = struct {
     }
 
     fn methodType(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool) error{OutOfMemory}!Type {
+        if (m.receiver.kind == .name and std.mem.eql(u8, m.receiver.kind.name, "json") and
+            std.mem.eql(u8, m.name, "get") and self.lookup("json") == null)
+        {
+            if (m.args.len != 2 or m.named.len != 0) return self.unsupportedTypeExpr(e, "this json.get call");
+            _ = try self.checkExpr(m.args[0]);
+            const path = m.args[1];
+            const list_type = try self.facts.table.list(self.arena, .any);
+            if (path.kind == .list) {
+                try self.checkArgAs(path, list_type);
+            } else {
+                const actual = try self.checkExpr(path);
+                if (!self.isList(actual)) try self.mismatch(path.span, list_type, actual);
+            }
+            self.facts.builtins[e.id] = .json_get;
+            return self.facts.table.result(self.arena, .any);
+        }
         if (m.receiver.kind == .name) {
             if (self.module_types[self.module].get(m.receiver.kind.name)) |declaration| {
                 const syntax = self.type_decls.items[declaration].stmt.kind.type_decl.value;
@@ -10474,6 +10523,12 @@ const Checker = struct {
     }
 };
 
+fn isNonpositiveIntLiteral(expression: *const ast.Expr) bool {
+    const value = unparen(expression);
+    return (value.kind == .int and value.kind.int <= 0) or
+        (value.kind == .unary and value.kind.unary.op == .neg and value.kind.unary.operand.kind == .int);
+}
+
 fn hasInferredProcCompletion(declaration: *const ast.Func) bool {
     if (declaration.kind != .proc or declaration.ret != null or declaration.exported or declaration.cli) return false;
     const stmts = declaration.body.stmts;
@@ -10655,7 +10710,7 @@ fn unparen(e: *const ast.Expr) *const ast.Expr {
 fn parensRequired(inner: *const ast.Expr, position: Checker.Position) bool {
     if (inner.kind == .if_expr or inner.kind == .if_let_expr or inner.kind == .aggregate_pipeline or
         inner.kind == .sort_pipeline or inner.kind == .count_pipeline or inner.kind == .key_pipeline or
-        inner.kind == .parallel_pipeline or inner.kind == .fold_pipeline) return position != .none;
+        inner.kind == .parallel_pipeline or inner.kind == .fold_pipeline or inner.kind == .buffer_adapter) return position != .none;
     if (inner.kind == .pipeline and inner.kind.pipeline.stage != .each) return position != .none;
     if (inner.kind == .@"try" and inner.kind.@"try".kind == .aggregate_pipeline) return position != .none;
     if (inner.kind == .paren) return false;

@@ -1811,8 +1811,23 @@ const Parser = struct {
                 minus.span.end != map.span.start or !std.mem.eql(u8, self.text(map.span), "map")) return null;
             break :blk .flat_map;
         } else return null;
-        if (probe.next().tag != .lbrace or probe.next().tag != .pipe or
-            probe.next().tag != .ident or probe.next().tag != .pipe) return null;
+        if (probe.next().tag != .lbrace) return null;
+        var binding_probe = probe;
+        const explicit = binding_probe.next().tag == .pipe and
+            binding_probe.next().tag == .ident and binding_probe.next().tag == .pipe;
+        if (!explicit) {
+            if (stage != .map) return null;
+            var depth: usize = 1;
+            while (depth != 0) switch (probe.next().tag) {
+                .lbrace => depth += 1,
+                .rbrace => depth -= 1,
+                .eof => return null,
+                else => {},
+            };
+            if (probe.next().tag != .pipe_gt) return null;
+            const namespace = probe.next();
+            if (self.bufferAdapterKind(namespace, probe) == null) return null;
+        }
         return .{ .stage = stage, .tokens = if (stage == .flat_map) 3 else 1 };
     }
 
@@ -1980,6 +1995,48 @@ const Parser = struct {
         if (self.tok.tag == .dot) return self.unsupported(pipe, "the `|>` operator");
         return self.newExpr(source.span.join(body.span), .{ .reduce_by = .{
             .source = source, .stage = stage.join(body.span), .options = options, .binding = self.text(parameter), .binding_span = parameter, .body = body,
+        } });
+    }
+
+    const BufferAdapter = enum { bytes, json, text };
+
+    fn bufferAdapterKind(self: *Parser, namespace: Token, tail: lexer.Lexer) ?BufferAdapter {
+        if (namespace.tag != .ident) return null;
+        const kind = std.meta.stringToEnum(BufferAdapter, self.text(namespace.span)) orelse return null;
+        var probe = tail;
+        if (probe.next().tag != .dot) return null;
+        const member = probe.next();
+        if (member.tag != .ident) return null;
+        const name = self.text(member.span);
+        return if (std.mem.eql(u8, name, if (kind == .bytes) "chunks" else "lines") or
+            (kind == .json and std.mem.eql(u8, name, "stream"))) kind else null;
+    }
+
+    fn parseBufferAdapter(self: *Parser, source: *ast.Expr, pipe: Span) Error!?*ast.Expr {
+        const kind = self.bufferAdapterKind(self.tok, self.lex) orelse return null;
+        const start = self.tok.span;
+        self.advance();
+        self.advance();
+        self.advance();
+        if (self.tok.tag != .lparen) return self.unsupported(pipe, "the `|>` operator");
+        const args = try self.parseArgs(start);
+        const stage = start.join(args.close);
+        if (kind == .bytes) {
+            const size = if (args.positional.len == 1 and args.named.len == 0)
+                args.positional[0]
+            else if (args.positional.len == 0 and args.named.len == 1 and std.mem.eql(u8, args.named[0].name, "size"))
+                args.named[0].value
+            else
+                return self.unsupported(pipe, "the `|>` operator");
+            return self.newExpr(source.span.join(stage), .{ .buffer_adapter = .{
+                .source = source, .stage = stage, .kind = .{ .bytes_chunks = size },
+            } });
+        }
+        return self.newExpr(source.span.join(stage), .{ .buffer_adapter = .{
+            .source = source,
+            .stage = stage,
+            .kind = if (kind == .json) .json_lines else .text_lines,
+            .invalid_arity = args.positional.len != 0 or args.named.len != 0,
         } });
     }
 
@@ -2215,6 +2272,10 @@ const Parser = struct {
                     lhs = reduced;
                     continue;
                 }
+                if (try self.parseBufferAdapter(lhs, operator)) |adapted| {
+                    lhs = adapted;
+                    continue;
+                }
                 if (try self.parseFoldStage(lhs, operator)) |folded| {
                     lhs = folded;
                     continue;
@@ -2273,6 +2334,12 @@ const Parser = struct {
                     .binding_span = binding_span orelse operator,
                     .body = body,
                 } });
+                if (stage == .map and binding_span == null) {
+                    if (self.tok.tag != .pipe_gt) return self.unsupported(operator, "the `|>` operator");
+                    const adapter_pipe = self.tok.span;
+                    self.advance();
+                    lhs = (try self.parseBufferAdapter(lhs, adapter_pipe)) orelse return self.unsupported(operator, "the `|>` operator");
+                }
                 continue;
             }
             if (self.tok.tag == .pipe or self.tok.tag == .amp) return self.unsupported(self.tok.span, "set operators");

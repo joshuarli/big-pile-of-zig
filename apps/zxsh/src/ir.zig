@@ -251,6 +251,10 @@ pub const Op = enum(u8) {
     list_take,
     reduce_key,
     reduce_options,
+    bytes_chunks,
+    text_lines,
+    json_lines,
+    json_get,
 };
 
 pub const ReduceOp = enum(u32) { sum, min, max };

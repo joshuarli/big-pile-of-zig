@@ -267,6 +267,12 @@ pub const Expr = struct {
             body: *Block,
         },
         table_print: struct { source: *Expr, columns: ?*Expr, stage: Span },
+        buffer_adapter: struct {
+            source: *Expr,
+            stage: Span,
+            kind: union(enum) { text_lines, bytes_chunks: *Expr, json_lines },
+            invalid_arity: bool = false,
+        },
         recovery: *Block,
         pipeline: struct {
             stage: PipelineStage,

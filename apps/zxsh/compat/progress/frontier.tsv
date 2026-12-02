@@ -616,7 +616,7 @@ tests/xsh/bytes-length-scalar.xsh	1	slicing
 tests/xsh/call-depth.xsh	1	`test.timeout`
 tests/xsh/callable-aliases.xsh	11	test: ERR check.unknown-method	test: a `Result` value that is not propagated with `?`	test: a function used as a value	test: a proc call in a try block	test: a rejected dynamically loaded module	test: callable types	test: calling a local value	test: named argument spreads	test: the `|>` operator	test: this method	test: this module contract entry
 tests/xsh/ceremonial-propagation.xsh	2	`run`	this regex pattern
-tests/xsh/checked-producer-contracts.xsh	11	test: ERR check.type-mismatch	test: ERR check.unresolved-name	test: `Err`	test: `error.failure`	test: `json.decode`	test: `json.get`	test: a block after a field	test: a list starting with `null` without a declared type	test: an empty list without a declared type	test: an exported inferred parameter with a default	test: this statement in a try block
+tests/xsh/checked-producer-contracts.xsh	10	test: ERR check.type-mismatch	test: `Err`	test: `error.failure`	test: `json.decode`	test: a block after a field	test: a list starting with `null` without a declared type	test: a non-scalar schema argument	test: an empty list without a declared type	test: an exported inferred parameter with a default	test: this statement in a try block
 tests/xsh/checker-boundaries.xsh	1	`cd`
 tests/xsh/checker-commands.xsh	1	`run`
 tests/xsh/checker-control-flow.xsh	2	`run`	the `|>` operator
@@ -733,7 +733,7 @@ tests/xsh/generic-nullary-variants.xsh	1	an enum with a backing type
 tests/xsh/generic-optional-returns.xsh	1	this `if let` pattern
 tests/xsh/generic-path-transforms.xsh	1	this type
 tests/xsh/generic-pattern-conditions.xsh	2	`error` declarations	a target-typed variant with a payload
-tests/xsh/generic-pipeline-adapters.xsh	1	test: the `|>` operator
+tests/xsh/generic-pipeline-adapters.xsh	0
 tests/xsh/generic-pipeline-aggregates.xsh	0
 tests/xsh/generic-pipeline-callbacks.xsh	0
 tests/xsh/generic-pipeline-completion.xsh	0
@@ -922,7 +922,7 @@ tests/xsh/stdlib/codec-table.xsh	1	this `if let` pattern
 tests/xsh/stdlib/codec-typed.xsh	5	ERR parse.expected-token	a generic schema argument	an enum with a backing type	this `if let` pattern	validated types
 tests/xsh/stdlib/codec.xsh	1	this `if let` pattern
 tests/xsh/stdlib/compression.xsh	9	`bytes.concat`	`compression.transform`	`compression.transform` with named arguments	`process.command_argv` with named arguments	`process.run`	`test.error_kind`	an empty list without a declared type	this constant form	this method
-tests/xsh/stdlib/config-codecs.xsh	17	ERR check.type-mismatch	ERR check.unresolved-name	`ini.decode`	`json.decode`	`json.encode`	`json.get`	`test.error_kind`	`toml.decode`	`toml.encode`	`toml.read`	`toml.write`	`yaml.decode`	`yaml.encode`	`yaml.read`	`yaml.write`	a list starting with `null` without a declared type	an empty list without a declared type
+tests/xsh/stdlib/config-codecs.xsh	14	`ini.decode`	`json.decode`	`json.encode`	`test.error_kind`	`toml.decode`	`toml.encode`	`toml.read`	`toml.write`	`yaml.decode`	`yaml.encode`	`yaml.read`	`yaml.write`	a list starting with `null` without a declared type	an empty list without a declared type
 tests/xsh/stdlib/cpu.xsh	1	`cpu.count`
 tests/xsh/stdlib/crypto.xsh	1	slicing
 tests/xsh/stdlib/diff.xsh	1	`diff.unified` with named arguments
@@ -948,7 +948,7 @@ tests/xsh/stdlib/fs_write_mode.xsh	1	`run`
 tests/xsh/stdlib/fs_xattr.xsh	2	this `if let` pattern	this `is` pattern
 tests/xsh/stdlib/group.xsh	1	`run`
 tests/xsh/stdlib/hash.xsh	15	`bytes.zero`	`hash.checksum`	`hash.crc32`	`hash.crc32c`	`hash.digest_file`	`hash.digest_file` with named arguments	`hash.md5`	`hash.parse_check_line`	`hash.sha1`	`hash.sha256`	`hash.sha512`	`hash.verify_file` with named arguments	`test.error_kind`	`test.expect` with Path arguments	a value-producing Result match
-tests/xsh/stdlib/ini.xsh	9	ERR check.unresolved-name	`ini.decode`	`ini.encode`	`ini.read`	`ini.write`	`ini.write` with named arguments	`json.encode`	`json.get`	`test.error_kind`
+tests/xsh/stdlib/ini.xsh	9	ERR check.unresolved-name	`ini.decode`	`ini.encode`	`ini.read`	`ini.write`	`ini.write` with named arguments	`json.encode`	`test.error_kind`	this json.get call
 tests/xsh/stdlib/io.xsh	1	`run`
 tests/xsh/stdlib/json.xsh	4	`match`	a generic schema argument	the `|>` operator	this `if let` pattern
 tests/xsh/stdlib/linux.xsh	6	`spawn`	`wait`	statement modifiers	the `as` operator	the `|>` operator	this `is` pattern

@@ -57,7 +57,13 @@ pub const Parser = struct {
         while (true) {
             const token = self.scanner.nextAllocMax(self.gpa, .alloc_always, self.options.max_len) catch |err| {
                 if (err == error.OutOfMemory) return self.oom();
-                return self.fail(mapScannerError(err), scannerMessage(err));
+                const message = if (err == error.SyntaxError and self.currentKeyPosition())
+                    "expected map key"
+                else if (err == error.SyntaxError and self.events != 0 and self.frames.items.len == 0)
+                    "garbage after input"
+                else
+                    scannerMessage(err);
+                return self.fail(mapScannerError(err), message);
             };
             switch (token) {
                 .end_of_document => {

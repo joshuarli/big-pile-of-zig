@@ -8,17 +8,20 @@ pub fn build(b: *std.Build) void {
     const zio = b.dependency("zio", args).module("zio");
     const sqlite = b.dependency("sqlite", args).module("sqlite");
     const text = b.dependency("text", args).module("text");
+    const json = b.dependency("json", args).module("json");
+    const imports: []const std.Build.Module.Import = &.{
+        .{ .name = "json", .module = json },
+        .{ .name = "process", .module = process },
+        .{ .name = "zio", .module = zio },
+        .{ .name = "sqlite", .module = sqlite },
+        .{ .name = "text", .module = text },
+    };
 
     const root = b.createModule(.{
         .root_source_file = b.path("src/main.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{
-            .{ .name = "process", .module = process },
-            .{ .name = "zio", .module = zio },
-            .{ .name = "sqlite", .module = sqlite },
-            .{ .name = "text", .module = text },
-        },
+        .imports = imports,
     });
     const exe = b.addExecutable(.{ .name = "zxsh", .root_module = root });
     b.installArtifact(exe);
@@ -27,12 +30,7 @@ pub fn build(b: *std.Build) void {
         .root_source_file = b.path("src/main_xsht.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{
-            .{ .name = "process", .module = process },
-            .{ .name = "zio", .module = zio },
-            .{ .name = "sqlite", .module = sqlite },
-            .{ .name = "text", .module = text },
-        },
+        .imports = imports,
     }) });
     b.installArtifact(tool);
 
@@ -40,12 +38,7 @@ pub fn build(b: *std.Build) void {
         .root_source_file = b.path("src/tests.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{
-            .{ .name = "process", .module = process },
-            .{ .name = "zio", .module = zio },
-            .{ .name = "sqlite", .module = sqlite },
-            .{ .name = "text", .module = text },
-        },
+        .imports = imports,
     }) });
     b.step("test", "Run zxsh unit tests").dependOn(&b.addRunArtifact(tests).step);
 }

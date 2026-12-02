@@ -2298,6 +2298,9 @@ test "every allocation failure during a run leaves nothing allocated" {
         \\}
         \\assert "a\nb".lines() == ["a", "b"]
         \\assert b" a\nb ".trim().lines() == [b"a", b"b"]
+        \\assert (b"abc" |> bytes.chunks(2)) == [b"ab", b"c"]
+        \\let parsed_json = "{\"items\":[{\"id\":\"ok\"}]}\n" |> json.lines()
+        \\assert json.get(parsed_json[0], ["items", 0, "id"])? == "ok"
         \\assert "aaaaa".replace("aa", with: "x") == "xxa"
         \\assert "é€".replace("", with: "|") == "|é|€|"
         \\assert "straße ﬃ".upper() == "STRASSE FFI"
