@@ -1998,6 +1998,104 @@ const Parser = struct {
         } });
     }
 
+    fn parseShapeStage(self: *Parser, source: *ast.Expr, pipe: Span) Error!?*ast.Expr {
+        const kind: enum { batch, repeat, range, shuffle, zip } = if (self.isIdent("batch"))
+            .batch
+        else if (self.isIdent("repeat"))
+            .repeat
+        else if (self.isIdent("range"))
+            .range
+        else if (self.isIdent("shuffle"))
+            .shuffle
+        else if (self.isIdent("zip"))
+            .zip
+        else
+            return null;
+        const name = self.tok.span;
+        self.advance();
+        if (self.tok.tag != .lparen) {
+            if (kind != .shuffle) return self.unsupported(pipe, "the `|>` operator");
+            return self.newExpr(source.span.join(name), .{ .shape_pipeline = .{
+                .source = source, .stage = name, .operator = .{ .shuffle = null },
+            } });
+        }
+        const args = try self.parseArgs(name);
+        if (args.positional.len != 0 and args.named.len != 0) return self.unsupported(pipe, "the `|>` operator");
+        const stage = name.join(args.close);
+        const operator: ast.ShapeStage = switch (kind) {
+            .batch => .{ .batch = try self.parseBatchOptions(args, pipe) },
+            .repeat, .shuffle, .zip => blk: {
+                const parameter = switch (kind) { .repeat => "count", .shuffle => "seed", .zip => "other", else => unreachable };
+                const value: ?*ast.Expr = if (args.positional.len == 1)
+                    args.positional[0]
+                else if (args.named.len == 1 and std.mem.eql(u8, args.named[0].name, parameter))
+                    args.named[0].value
+                else if (kind == .shuffle and args.positional.len == 0 and args.named.len == 0)
+                    null
+                else
+                    return self.unsupported(pipe, "the `|>` operator");
+                break :blk switch (kind) {
+                    .repeat => .{ .repeat = value.? },
+                    .shuffle => .{ .shuffle = value },
+                    .zip => .{ .zip = value.? },
+                    else => unreachable,
+                };
+            },
+            .range => blk: {
+                var bounds: [2]ast.RangeBound = undefined;
+                if (args.positional.len == 2) {
+                    bounds = .{ .{ .kind = .start, .value = args.positional[0] }, .{ .kind = .end, .value = args.positional[1] } };
+                } else if (args.named.len == 2) {
+                    for (args.named, &bounds) |argument, *bound| {
+                        const bound_kind: @FieldType(ast.RangeBound, "kind") = if (std.mem.eql(u8, argument.name, "start"))
+                            .start
+                        else if (std.mem.eql(u8, argument.name, "end"))
+                            .end
+                        else
+                            return self.unsupported(pipe, "the `|>` operator");
+                        bound.* = .{ .kind = bound_kind, .value = argument.value };
+                    }
+                    if (bounds[0].kind == bounds[1].kind) return self.unsupported(pipe, "the `|>` operator");
+                } else return self.unsupported(pipe, "the `|>` operator");
+                break :blk .{ .range = try self.arena.dupe(ast.RangeBound, &bounds) };
+            },
+        };
+        if (self.tok.tag == .dot) return self.unsupported(pipe, "the `|>` operator");
+        return self.newExpr(source.span.join(stage), .{ .shape_pipeline = .{ .source = source, .stage = stage, .operator = operator } });
+    }
+
+    fn parseBatchOptions(self: *Parser, args: Args, pipe: Span) Error!ast.BatchStage {
+        const refusal = "the `|>` operator";
+        if (args.positional.len == 1 and args.named.len == 0 and args.positional[0].kind != .named_spread) {
+            const message = "stage configuration parameters must be named";
+            return self.fail("check.named-arg", message, args.positional[0].span, message);
+        }
+        var values: [3]ast.BatchArgument = undefined;
+        var count: usize = 0;
+        if (args.positional.len == 0 and args.named.len <= values.len) {
+            for (args.named) |arg| {
+                const option = std.meta.stringToEnum(ast.BatchOption, arg.name) orelse return self.unsupported(pipe, refusal);
+                values[count] = .{ .option = option, .value = arg.value };
+                count += 1;
+            }
+        } else if (args.positional.len == 1 and args.named.len == 0 and args.positional[0].kind == .named_spread) {
+            const record = args.positional[0].kind.named_spread;
+            if (record.kind != .record or record.kind.record.len > values.len) return self.unsupported(pipe, refusal);
+            for (record.kind.record) |field| {
+                const option = std.meta.stringToEnum(ast.BatchOption, field.name) orelse return self.unsupported(pipe, refusal);
+                if (field.path_tail.len != 0) return self.unsupported(pipe, refusal);
+                values[count] = .{ .option = option, .value = field.value };
+                count += 1;
+            }
+        } else return self.unsupported(pipe, refusal);
+        var seen: std.EnumSet(ast.BatchOption) = .empty;
+        for (values[0..count]) |arg| {
+            if (seen.contains(arg.option)) return self.unsupported(pipe, refusal);
+            seen.insert(arg.option);
+        }
+        return .{ .arguments = try self.arena.dupe(ast.BatchArgument, values[0..count]), .configured = count != 1 or values[0].option == .max_argv };
+    }
+
     const BufferAdapter = enum { bytes, json, text };
 
     fn bufferAdapterKind(self: *Parser, namespace: Token, tail: lexer.Lexer) ?BufferAdapter {
@@ -2274,6 +2372,10 @@ const Parser = struct {
                 }
                 if (try self.parseBufferAdapter(lhs, operator)) |adapted| {
                     lhs = adapted;
+                    continue;
+                }
+                if (try self.parseShapeStage(lhs, operator)) |shaped| {
+                    lhs = shaped;
                     continue;
                 }
                 if (try self.parseFoldStage(lhs, operator)) |folded| {

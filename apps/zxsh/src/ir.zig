@@ -255,6 +255,12 @@ pub const Op = enum(u8) {
     text_lines,
     json_lines,
     json_get,
+    pipeline_list,
+    batch_limits,
+    batch_push,
+    list_repeat,
+    list_range,
+    list_shuffle,
 };
 
 pub const ReduceOp = enum(u32) { sum, min, max };

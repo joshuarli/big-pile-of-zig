@@ -300,6 +300,7 @@ const ProjectionRequirement = struct {
         list_index,
         loop_item,
         extrema_source,
+        shape_source,
         callback: struct {
             expression: *const ast.Expr,
             argument: ?Type,
@@ -2432,7 +2433,7 @@ const Checker = struct {
             .result_match => |m| self.callsProc(m.value) or self.callsProc(m.failure) or self.callsProc(m.otherwise),
             .paren, .@"try" => |inner| self.callsProc(inner),
             .index => |x| self.callsProc(x.target) or self.callsProc(x.index),
-            .pipeline, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter => true,
+            .pipeline, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter => true,
             .method => |m| blk: {
                 if (m.receiver.kind == .name) {
                     if (self.lookup(m.receiver.kind.name)) |binding| if (binding.ref == .module) break :blk true;
@@ -3145,7 +3146,7 @@ const Checker = struct {
         if (std.mem.eql(u8, t.name, "Set") and t.args.len == 1) {
             const item = try self.resolveType(t.args[0]);
             if (item == .poison) return .poison;
-            if (item == .int) return self.facts.table.intSet(self.arena);
+            if (item == .int or item == .str) return self.facts.table.set(self.arena, item);
         }
         if (std.mem.eql(u8, t.name, "List") and t.args.len == 1) {
             const item = try self.resolveType(t.args[0]);
@@ -4853,7 +4854,7 @@ const Checker = struct {
                 }
                 return if (try self.foldConstant(b.op, lhs, rhs)) |v| .{ .value = v } else invalid;
             },
-            .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .block, .collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter, .pipeline, .recovery, .method, .@"try", .index, .spread, .named_spread => return outside,
+            .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .block, .collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter, .pipeline, .recovery, .method, .@"try", .index, .spread, .named_spread => return outside,
             .record_spread, .record_update, .map, .is_type, .bytes, .variant => return unsupported_form,
             .call => |call| {
                 // A call to a declared function is outside the constant
@@ -5420,7 +5421,7 @@ const Checker = struct {
                     }
                 }
                 const descriptor = self.facts.table.desc(value);
-                if (value != .unit and !value.isScalar() and descriptor != .result and descriptor != .typed_result) {
+                if (value != .unit and !value.isScalar() and descriptor != .list and descriptor != .result and descriptor != .typed_result) {
                     try self.unsupported(e.span, "this try success type");
                     return .poison;
                 }
@@ -5657,6 +5658,7 @@ const Checker = struct {
             .key_pipeline => |key| return self.keyPipelineType(e, key),
             .parallel_pipeline => |parallel| return self.parallelPipelineType(e, parallel),
             .reduce_by => |reduce| return self.reduceByType(e, reduce),
+            .shape_pipeline => |stage| return self.shapePipelineType(e, stage),
             .buffer_adapter => |adapter| {
                 if (adapter.invalid_arity) {
                     const message = "stream stage does not accept call arguments";
@@ -5664,7 +5666,7 @@ const Checker = struct {
                 }
                 switch (adapter.source.kind) {
                     .pipeline, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline,
-                    .key_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter,
+                    .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter,
                     => {
                         const message = "adapter stages are valid only as the first structured pipeline stage";
                         try self.err("check.stream-adapter", message, adapter.stage, message);
@@ -6004,6 +6006,73 @@ const Checker = struct {
         } else try self.mismatch(fold.stage, initial, updated);
         try self.facts.fold_slots.put(self.arena, expression.id, .{ .accumulator = accumulator.local, .item = item.local });
         return initial;
+    }
+
+    fn shapeItemType(self: *Checker, source: *const ast.Expr, at: *const ast.Expr) error{OutOfMemory}!Type {
+        if (self.namedStreamProducer(source)) |index| {
+            var stream = (try self.checkNamedStream(index, source, .value_pipeline)) orelse return .poison;
+            const item = self.facts.table.desc(stream.cursor).stream;
+            stream.collected_list = try self.facts.table.list(self.arena, item);
+            try self.facts.collected_streams.put(self.arena, source.id, stream);
+            self.facts.types[source.id] = stream.cursor;
+            if (self.ctx.func) |function| try self.facts.funcs[function].expressions.append(self.arena, source.id);
+            return item;
+        }
+        const input = try self.checkExpr(source);
+        if (input == .poison) return .poison;
+        if (self.sumSourceItem(input)) |item| {
+            _ = try self.facts.table.list(self.arena, item);
+            return item;
+        }
+        if (self.facts.table.desc(input) == .variable) {
+            const item = (try self.inferProjection(input, source.span, .shape_source)) orelse
+                return self.unsupportedTypeExpr(at, "the `|>` operator");
+            try self.facts.aggregate_sources.put(self.arena, unparen(source).id, {});
+            return item;
+        }
+        return self.unsupportedTypeExpr(at, "this shape stage input");
+    }
+
+    fn shapePipelineType(self: *Checker, expression: *const ast.Expr, stage: anytype) error{OutOfMemory}!Type {
+        const item = try self.shapeItemType(stage.source, expression);
+        if (item == .poison) return .poison;
+        switch (stage.operator) {
+            .batch => |batch| {
+                var enabled = false;
+                for (batch.arguments) |arg| {
+                    const value = unparen(arg.value);
+                    if (arg.option == .max_argv) {
+                        try self.checkArgAs(value, .bool);
+                        enabled = enabled or value.kind != .boolean or value.kind.boolean;
+                    } else {
+                        try self.checkArgAs(value, .int);
+                        if (isNonpositiveIntLiteral(value)) {
+                            const message = "stream option must be positive";
+                            try self.err("check.stream-batch", message, value.span, message);
+                        }
+                        enabled = true;
+                    }
+                }
+                if (!enabled) {
+                    const message = "batch requires an enabled count or byte limit";
+                    try self.err("check.stream-batch", message, stage.stage, message);
+                }
+                const row = try self.facts.table.list(self.arena, item);
+                return self.facts.table.list(self.arena, row);
+            },
+            .zip => |other| {
+                const right = try self.shapeItemType(other, expression);
+                if (right == .poison) return .poison;
+                const row = (try self.facts.table.record(self.arena, &.{
+                    .{ .name = "left", .ty = item }, .{ .name = "right", .ty = right },
+                })).?;
+                return self.facts.table.list(self.arena, row);
+            },
+            .repeat => |count| try self.checkArgAs(count, .int),
+            .shuffle => |seed| if (seed) |value| try self.checkArgAs(value, .int),
+            .range => |bounds| for (bounds) |bound| try self.checkArgAs(bound.value, .int),
+        }
+        return self.facts.table.list(self.arena, if (stage.operator == .range) .int else item);
     }
 
     fn reduceByType(self: *Checker, expression: *const ast.Expr, reduce: anytype) error{OutOfMemory}!Type {
@@ -7638,12 +7707,12 @@ const Checker = struct {
             const input = try self.checkExpr(m.args[0]);
             if (input == .poison) return .poison;
             const descriptor = self.facts.table.desc(input);
-            if (descriptor != .list or descriptor.list != .int) {
+            if (descriptor != .list or (descriptor.list != .int and descriptor.list != .str)) {
                 try self.unsupported(e.span, "set.from with this input type");
                 return .poison;
             }
             self.facts.builtins[e.id] = .set_from;
-            return self.facts.table.intSet(self.arena);
+            return self.facts.table.set(self.arena, descriptor.list);
         }
         if (std.mem.eql(u8, module, "bytes") and std.mem.eql(u8, m.name, "from_text") and m.args.len == 1 and m.named.len == 0 and !propagated) {
             try self.checkArgAs(m.args[0], .str);
@@ -7935,7 +8004,7 @@ const Checker = struct {
                 const descriptor = self.facts.table.desc(ty);
                 if (self.ctx.direct_recovery == e) {
                     if (descriptor == .typed_result and descriptor.typed_result.failure == .str) return descriptor.typed_result.item;
-                    if (self.callsProc(inner)) return self.unsupportedTypeExpr(e, "a proc call in a try block");
+                    if (descriptor != .result and self.callsProc(inner)) return self.unsupportedTypeExpr(e, "a proc call in a try block");
                 }
                 if (descriptor == .result) return descriptor.result;
                 if (ty == .poison) return .poison;
@@ -9596,7 +9665,7 @@ const Checker = struct {
         for (info.projection_requirements.items) |requirement| {
             if (requirement.types.receiver != receiver or std.meta.activeTag(requirement.selection) != std.meta.activeTag(selection)) continue;
             switch (selection) {
-                .present_payload, .list_index, .loop_item, .extrema_source => return requirement.types.field_type,
+                .present_payload, .list_index, .loop_item, .extrema_source, .shape_source => return requirement.types.field_type,
                 .callback => {},
                 .field => |field| {
                     const prior = requirement.selection.field;
@@ -9649,6 +9718,7 @@ const Checker = struct {
                         .list_index => "an index with an unbound receiver",
                         .loop_item => "iteration over an inferred type",
                         .extrema_source => "an extrema stage with an unbound source",
+                        .shape_source => "a shape stage with an unbound source",
                         .callback => unreachable,
                     });
                     return .poison;
@@ -9680,7 +9750,7 @@ const Checker = struct {
                     .{ .payload_argument = at }
                 else
                     .{ .application = call.span },
-                .list_index, .loop_item, .extrema_source => .{ .application = call.span },
+                .list_index, .loop_item, .extrema_source, .shape_source => .{ .application = call.span },
                 .callback => unreachable,
             };
             if (!try self.resolveProjection(requirement, receiver, field_type, site)) return .poison;
@@ -9883,6 +9953,15 @@ const Checker = struct {
         if (receiver == .poison or expected == .poison) return true;
         const at = switch (site) { .declaration, .application, .write_argument, .payload_argument => |span| span };
         if (requirement.selection == .present_payload) return self.resolvePresentPayload(receiver, expected, at, site);
+        if (requirement.selection == .shape_source) {
+            const item = self.sumSourceItem(receiver) orelse {
+                try self.unsupported(at, "this shape stage input");
+                return false;
+            };
+            _ = try self.facts.table.list(self.arena, item);
+            try self.unifyTypes(expected, item, at);
+            return true;
+        }
         if (requirement.selection == .loop_item or requirement.selection == .extrema_source) {
             const descriptor = self.facts.table.desc(receiver);
             if (descriptor == .list) {
@@ -10710,7 +10789,7 @@ fn unparen(e: *const ast.Expr) *const ast.Expr {
 fn parensRequired(inner: *const ast.Expr, position: Checker.Position) bool {
     if (inner.kind == .if_expr or inner.kind == .if_let_expr or inner.kind == .aggregate_pipeline or
         inner.kind == .sort_pipeline or inner.kind == .count_pipeline or inner.kind == .key_pipeline or
-        inner.kind == .parallel_pipeline or inner.kind == .fold_pipeline or inner.kind == .buffer_adapter) return position != .none;
+        inner.kind == .parallel_pipeline or inner.kind == .fold_pipeline or inner.kind == .buffer_adapter or inner.kind == .shape_pipeline) return position != .none;
     if (inner.kind == .pipeline and inner.kind.pipeline.stage != .each) return position != .none;
     if (inner.kind == .@"try" and inner.kind.@"try".kind == .aggregate_pipeline) return position != .none;
     if (inner.kind == .paren) return false;

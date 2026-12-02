@@ -465,6 +465,14 @@ A following `count` returns zero for an empty list and invokes the map
 block on the first item of a nonempty list.
 An explicit List or Any annotation lets unreachable code type-check a
 binding for the unproduced pipeline result.
+The `batch` stage groups items by count, total bytes, or the current
+platform's argv budget. It checks limits before pulling a live source.
+`zip` collects its right input first and pairs available items as
+`{left, right}` records. It stops pulling the left input when the right
+side runs out. `repeat(count)` repeats the input in order. A nonpositive
+count leaves a live producer unstarted. `range(start, end)` yields
+integers toward the exclusive end without pulling the source.
+`shuffle(seed: Int)` returns a deterministic permutation.
 The `text.lines()` adapter splits a Str into lines without their line
 endings. `bytes.chunks(size)` splits Bytes into pieces of up to the
 given positive size. `json.lines()` and `json.stream()` decode
@@ -490,8 +498,9 @@ overflow. An overflow closes a stream before the next pull. Inferred
 callables check the input shape at each application. A
 `Result[List[Int], Str]` source supplies the list inside `Ok` or produces
 a stream-stage failure for `Err`.
-`set.from` constructs `Set[Int]` from `List[Int]`, removing duplicates.
-An explicit `Set[Int]` binding supplies the item type for an empty literal.
+`set.from` constructs a `Set[Int]` or `Set[Str]` from a list of that
+item type and removes duplicates. An explicit Set binding supplies the
+item type for an empty literal.
 Sets support membership and equality. `sum` visits their items in ascending
 order.
 Parenthesize an aggregate result used as a binary operand before propagation.
