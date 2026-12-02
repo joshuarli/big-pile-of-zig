@@ -406,7 +406,13 @@ const TableRowsRequirement = struct {
     shape: enum { row, collection },
     stage: Span,
 };
-const TableRequirementSite = union(enum) {
+const SumRequirement = struct {
+    value: Type,
+    shape: enum { item, collection },
+    stage: Span,
+};
+
+const PipelineRequirementSite = union(enum) {
     stage,
     application: struct { call: Span, argument: ?Span = null },
 };
@@ -426,6 +432,7 @@ const OperatorRequirement = union(enum) {
     byte_at: struct { receiver: Type, index: Type, span: Span },
     sort_key: struct { item: Type, span: Span },
     table_rows: TableRowsRequirement,
+    sum: SumRequirement,
 
     fn status(requirement: OperatorRequirement, table: types.Table) enum { open, poisoned, concrete } {
         return switch (requirement) {
@@ -476,6 +483,12 @@ const OperatorRequirement = union(enum) {
             .receiver_method => |method| if (table.isOpen(method.receiver))
                 .open
             else if (method.receiver == .poison)
+                .poisoned
+            else
+                .concrete,
+            .sum => |sum| if (table.isOpen(sum.value))
+                .open
+            else if (sum.value == .poison)
                 .poisoned
             else
                 .concrete,
@@ -2349,7 +2362,7 @@ const Checker = struct {
             .result_match => |m| self.callsProc(m.value) or self.callsProc(m.failure) or self.callsProc(m.otherwise),
             .paren, .@"try" => |inner| self.callsProc(inner),
             .index => |x| self.callsProc(x.target) or self.callsProc(x.index),
-            .pipeline, .collect_stream, .table_print => true,
+            .pipeline, .collect_stream, .sum_pipeline, .table_print => true,
             .method => |m| blk: {
                 if (m.receiver.kind == .name) {
                     if (self.lookup(m.receiver.kind.name)) |binding| if (binding.ref == .module) break :blk true;
@@ -3374,6 +3387,7 @@ const Checker = struct {
                 .byte_at => |byte| try self.checkByteAtRequirement(byte.receiver, byte.index, byte.span),
                 .sort_key => |key| try self.checkSortKey(key.item, key.span, .stage),
                 .table_rows => |rows| try self.checkTableRows(rows, .stage),
+                .sum => |sum| try self.checkSum(sum, .stage),
             };
         }
         info.ret = scheme.result;
@@ -4711,7 +4725,7 @@ const Checker = struct {
                 }
                 return if (try self.foldConstant(b.op, lhs, rhs)) |v| .{ .value = v } else invalid;
             },
-            .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .block, .collect, .collect_stream, .table_print, .pipeline, .recovery, .method, .@"try", .index, .spread, .named_spread => return outside,
+            .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .block, .collect, .collect_stream, .sum_pipeline, .table_print, .pipeline, .recovery, .method, .@"try", .index, .spread, .named_spread => return outside,
             .record_spread, .record_update, .map, .is_type, .bytes, .variant => return unsupported_form,
             .call => |call| {
                 // A call to a declared function is outside the constant
@@ -5466,6 +5480,7 @@ const Checker = struct {
                 return (try self.listOf(item)) orelse .poison;
             },
             .pipeline => |p| return self.pipelineType(e, p),
+            .sum_pipeline => |sum| return self.sumPipelineType(e, sum),
             .table_print => |table| return self.tablePrintType(e, table),
             .if_let_expr => |branch| {
                 if (!isValueIf(branch)) return self.unsupportedTypeExpr(e, "a pattern guard with a non-value branch");
@@ -5552,6 +5567,57 @@ const Checker = struct {
         try self.err("check.index-out-of-range", message, index.span, message);
     }
 
+    fn sumPipelineType(self: *Checker, expression: *const ast.Expr, sum: anytype) error{OutOfMemory}!Type {
+        const source = try self.checkExpr(sum.source);
+        if (source == .poison) return .poison;
+        const list = self.isList(source);
+        const requirement: SumRequirement = .{
+            .value = if (list) self.itemOf(source) else source,
+            .shape = if (list) .item else .collection,
+            .stage = sum.stage,
+        };
+        if (self.facts.table.isOpen(requirement.value)) {
+            const function = self.ctx.func orelse return self.unsupportedTypeExpr(expression, "the `|>` operator");
+            const info = &self.facts.funcs[function];
+            if (info.signature != .active) return self.unsupportedTypeExpr(expression, "the `|>` operator");
+            try info.operator_requirements.append(self.arena, .{ .sum = requirement });
+            return .int;
+        }
+        return if (try self.checkSum(requirement, .stage)) .int else .poison;
+    }
+
+    fn checkSum(self: *Checker, sum: SumRequirement, site: PipelineRequirementSite) error{OutOfMemory}!bool {
+        const at = switch (site) {
+            .stage => sum.stage,
+            .application => |application| application.argument orelse application.call,
+        };
+        const collection = sum.shape == .collection;
+        if (collection and !self.isList(sum.value)) {
+            try self.unsupported(at, "the `|>` operator");
+            return false;
+        }
+        const item = if (collection) self.itemOf(sum.value) else sum.value;
+        if (item == .int) return true;
+        if (item == .uint) {
+            try self.unsupported(at, "the `|>` operator");
+            return false;
+        }
+        if (site == .application and collection) {
+            const label = try self.diags.fmt("expected Int, found {s}", .{try self.typeName(item)});
+            const notes = try self.arena.dupe(diag.Secondary, &.{
+                .{ .span = site.application.call, .label = "type inference started here" },
+            });
+            try self.diags.add(.{
+                .code = "check.type-mismatch",
+                .message = "inferred types disagree",
+                .span = at,
+                .label = label,
+                .secondary = notes,
+            });
+        } else try self.mismatch(at, .int, item);
+        return false;
+    }
+
     fn tablePrintType(self: *Checker, expression: *const ast.Expr, table: anytype) error{OutOfMemory}!Type {
         if (self.namedStreamProducer(table.source) != null) {
             const item = try self.forItemType(null, expression.id, table.source);
@@ -5585,7 +5651,7 @@ const Checker = struct {
         return .poison;
     }
 
-    fn checkTableRows(self: *Checker, rows: TableRowsRequirement, site: TableRequirementSite) error{OutOfMemory}!bool {
+    fn checkTableRows(self: *Checker, rows: TableRowsRequirement, site: PipelineRequirementSite) error{OutOfMemory}!bool {
         const view = self.facts.table.view();
         const list = rows.shape == .collection and view.isList(rows.value);
         const stream = rows.shape == .collection and view.desc(rows.value) == .stream;
@@ -9186,6 +9252,11 @@ const Checker = struct {
                 .method = method.method,
                 .span = method.span,
             } },
+            .sum => |sum| .{ .sum = .{
+                .value = try self.solver.substitute(sum.value, variables, replacements),
+                .shape = sum.shape,
+                .stage = sum.stage,
+            } },
             .table_rows => |rows| .{ .table_rows = .{
                 .value = try self.solver.substitute(rows.value, variables, replacements),
                 .shape = rows.shape,
@@ -9216,6 +9287,7 @@ const Checker = struct {
             .byte_at => |byte| self.checkByteAtRequirement(byte.receiver, byte.index, at),
             .sort_key => |key| self.checkSortKey(key.item, at, .application),
             .table_rows => |rows| self.checkTableRows(rows, .{ .application = .{ .call = at } }),
+            .sum => |sum| self.checkSum(sum, .{ .application = .{ .call = at } }),
         };
     }
 
@@ -9509,12 +9581,14 @@ const Checker = struct {
                         .display => |display| self.requirementArgumentSpan(display.value, scheme.params, expression, args, named),
                         .fallback => |fallback| self.requirementArgumentSpan(fallback.value, scheme.params, expression, args, named),
                         .table_rows => |rows| self.requirementArgumentSpan(rows.value, scheme.params, expression, args, named),
+                        .sum => |sum| self.requirementArgumentSpan(sum.value, scheme.params, expression, args, named),
                         else => null,
                     };
                     const accepted = if (argument) |at| switch (requirement) {
                         .display => |display| try self.checkDisplayRequirement(display, .{ .argument = at }),
                         .fallback => |fallback| try self.checkFallbackRequirement(fallback, .{ .argument = at }),
                         .table_rows => |rows| try self.checkTableRows(rows, .{ .application = .{ .call = call.span, .argument = at } }),
+                        .sum => |sum| try self.checkSum(sum, .{ .application = .{ .call = call.span, .argument = at } }),
                         else => unreachable,
                     }
                     else

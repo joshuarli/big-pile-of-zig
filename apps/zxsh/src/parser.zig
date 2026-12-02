@@ -1873,15 +1873,22 @@ const Parser = struct {
                 if (min_level != 1) return lhs;
                 const operator = self.tok.span;
                 self.advance();
-                if (self.isIdent("collect")) {
+                if (self.isIdent("collect") or self.isIdent("sum")) {
+                    const sum = self.isIdent("sum");
                     const name = self.tok.span;
                     self.advance();
                     const end = if (self.tok.tag == .lparen) blk: {
                         const args = try self.parseArgs(name);
-                        if (args.positional.len != 0 or args.named.len != 0) return self.unsupported(name.join(args.close), "arguments to pipeline collect");
+                        if (args.positional.len != 0 or args.named.len != 0) {
+                            return self.unsupported(name.join(args.close), if (sum) "arguments to pipeline sum" else "arguments to pipeline collect");
+                        }
                         break :blk args.close;
                     } else name;
-                    lhs = try self.newExpr(lhs.span.join(end), .{ .collect_stream = lhs });
+                    const kind: ast.Expr.Kind = if (sum)
+                        .{ .sum_pipeline = .{ .source = lhs, .stage = name.join(end) } }
+                    else
+                        .{ .collect_stream = lhs };
+                    lhs = try self.newExpr(lhs.span.join(end), kind);
                     continue;
                 }
                 if (try self.parseTableStage(lhs, operator)) |table| {

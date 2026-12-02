@@ -468,6 +468,9 @@ A positional zero-argument record producer with an empty effect clause
 can also supply an inferred proc parameter used only once as a
 table input. The proc receives the cursor and pulls it after
 evaluating table options.
+The `sum` stage accepts a list of Int values and yields zero when it is
+empty. It checks each addition for overflow. Inferred callables check
+the list or its element type at each application.
 Guard-dependent local storage and inferred local `UInt?` bindings remain
 unsupported, along with compound writes through inferred fields,
 additional arithmetic and methods, and iteration over inferred non-list

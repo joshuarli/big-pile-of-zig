@@ -2434,6 +2434,12 @@ const Lowerer = struct {
                 self.body.items[branch].b = self.here();
                 return zero;
             },
+            .sum_pipeline => |sum| {
+                const source = try self.expr(sum.source);
+                const result = try self.temp(.int);
+                try self.emit(.{ .op = .list_sum, .a = result, .b = source, .span = try self.span(e.span) });
+                return result;
+            },
             .table_print => |table| {
                 const direct = self.facts.collected_streams.get(e.id);
                 const source_type = if (direct) |producer| producer.cursor else self.typeOf(table.source);
