@@ -351,10 +351,12 @@ guarded field when the annotation names its payload type. With an `Int` or
 `Str` default, inferred `??` validates the argument or field at
 specialization and evaluates the default when the value is absent or a
 `Result` has failed. Independent operators keep their own input
-requirements. Other guarded
-payload uses, compound writes through inferred fields, additional arithmetic
-and methods, iteration on an unknown receiver, and uses of open types in
-nullable bindings are still unsupported. The checker also
+requirements. A nullable local binding can accept a specialized present,
+optional, or null input while leaving its source type available to other
+uses. Guard-dependent nullable storage and inferred `UInt?` bindings
+remain unsupported, along with compound writes through inferred fields,
+additional arithmetic and methods, and iteration on an unknown receiver.
+The checker also
 refuses recursion and forward calls when a signature needs inference, generic
 functions used as values, and calls that leave an inferred type unbound. It
 also refuses an instantiation that would produce a nested optional or `Null?`,

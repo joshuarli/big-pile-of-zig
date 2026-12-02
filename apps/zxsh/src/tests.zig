@@ -3345,7 +3345,8 @@ test "inferred values in nullable storage and parameters are named as unsupporte
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const cases = [_]struct { source: []const u8, refusal: []const u8 }{
-        .{ .source = "pure f(value) { let item: Str? = value; item }\n", .refusal = "an inferred value in nullable storage" },
+        .{ .source = "pure f(value, enabled) { if enabled != null { let item: Str? = value; item } else { null } }\n", .refusal = "an inferred value in nullable storage" },
+        .{ .source = "pure f(value) { let item: UInt? = value; item }\n", .refusal = "an inferred value in nullable storage" },
         .{ .source = "pure f(value) -> Str? { value }\n", .refusal = "an inferred value in nullable storage" },
         .{ .source = "pure want(value: UInt?) -> Int { 1 }\npure f(value) { want(value) }\n", .refusal = "an open argument to a nullable parameter" },
     };

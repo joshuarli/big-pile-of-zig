@@ -303,6 +303,13 @@ const FallbackRequirement = struct {
 
 const FallbackSite = union(enum) { argument: Span, application: Span, declaration: Span };
 
+const StoreRequirement = struct {
+    destination: Type,
+    value: Type,
+    span: Span,
+    kind: enum { field, nullable_binding },
+};
+
 const OperatorRequirement = union(enum) {
     binary: BinaryRequirement,
     negation: struct {
@@ -311,7 +318,7 @@ const OperatorRequirement = union(enum) {
     },
     map_key: struct { map: Type, key: Type, span: Span },
     display: DisplayRequirement,
-    store: struct { field_type: Type, value_type: Type, span: Span },
+    store: StoreRequirement,
     guarded_field: struct { field_type: Type, declared: Type, span: Span },
     fallback: FallbackRequirement,
 
@@ -341,9 +348,9 @@ const OperatorRequirement = union(enum) {
                 .poisoned
             else
                 .concrete,
-            .store => |store| if (table.isOpen(store.field_type) or table.isOpen(store.value_type))
+            .store => |store| if (table.isOpen(store.destination) or table.isOpen(store.value))
                 .open
-            else if (store.field_type == .poison or store.value_type == .poison)
+            else if (store.destination == .poison or store.value == .poison)
                 .poisoned
             else
                 .concrete,
@@ -2974,7 +2981,7 @@ const Checker = struct {
                     .forwarded => try self.checkNegationRequirement(negation.operand, info.decl.body.span, .forwarded),
                 },
                 .map_key => |key_check| try self.checkMapKeyRequirement(key_check.map, key_check.key, key_check.span),
-                .store => |store| try self.checkStoreRequirement(store.field_type, store.value_type, store.span),
+                .store => |store| try self.checkStoreRequirement(store, store.span),
                 .guarded_field => |field| try self.checkGuardedFieldRequirement(field.field_type, field.declared, field.span),
                 .fallback => |fallback| try self.checkFallbackRequirement(fallback, .{ .declaration = fallback.span }),
             };
@@ -3337,7 +3344,20 @@ const Checker = struct {
                     }
                     if (self.facts.table.isOpen(ty)) {
                         if (self.facts.table.view().isOptional(declared)) {
-                            try self.unsupported(l.value.span, "an inferred value in nullable storage");
+                            const info = if (self.ctx.func) |function| &self.facts.funcs[function] else null;
+                            const guarded = for (self.narrowings.items) |fact| {
+                                if (fact.state == .inferred_present) break true;
+                            } else false;
+                            if (info != null and info.?.signature == .active and self.facts.table.desc(ty) == .variable and !guarded and
+                                self.facts.table.view().present(declared) != .uint)
+                            {
+                                try info.?.operator_requirements.append(self.arena, .{ .store = .{
+                                    .destination = declared,
+                                    .value = ty,
+                                    .span = l.value.span,
+                                    .kind = .nullable_binding,
+                                } });
+                            } else try self.unsupported(l.value.span, "an inferred value in nullable storage");
                         } else if (unparen(l.value).kind == .field and try self.inferredPresence(l.value)) {
                             try self.facts.funcs[self.ctx.func.?].operator_requirements.append(self.arena, .{ .guarded_field = .{
                                 .field_type = ty,
@@ -4488,7 +4508,12 @@ const Checker = struct {
             const function = self.ctx.func orelse return self.unsupported(stmt.span, "a var store involving an inferred type");
             const info = &self.facts.funcs[function];
             if (info.signature != .active) return self.unsupported(stmt.span, "a var store involving an inferred type");
-            try info.operator_requirements.append(self.arena, .{ .store = .{ .field_type = target_ty, .value_type = value_ty, .span = value.span } });
+            try info.operator_requirements.append(self.arena, .{ .store = .{
+                .destination = target_ty,
+                .value = value_ty,
+                .span = value.span,
+                .kind = .field,
+            } });
         } else if (target_ty == .float and op == .rem) {
             return self.err("check.operator-type", "`%=` is not defined for Float", assignment_span, "compound assignment requires Int or Float operands");
         } else if (target_ty == .duration and op != .set) {
@@ -7668,9 +7693,10 @@ const Checker = struct {
                 .guarded = display.guarded,
             } },
             .store => |store| .{ .store = .{
-                .field_type = try self.solver.substitute(store.field_type, variables, replacements),
-                .value_type = try self.solver.substitute(store.value_type, variables, replacements),
+                .destination = try self.solver.substitute(store.destination, variables, replacements),
+                .value = try self.solver.substitute(store.value, variables, replacements),
                 .span = store.span,
+                .kind = store.kind,
             } },
             .guarded_field => |field| .{ .guarded_field = .{
                 .field_type = try self.solver.substitute(field.field_type, variables, replacements),
@@ -7693,18 +7719,32 @@ const Checker = struct {
             .negation => |negation| self.checkNegationRequirement(negation.operand, at, .application),
             .map_key => |key_check| self.checkMapKeyRequirement(key_check.map, key_check.key, at),
             .display => |display| self.checkDisplayRequirement(display, .{ .application = at }),
-            .store => |store| self.checkStoreRequirement(store.field_type, store.value_type, at),
+            .store => |store| self.checkStoreRequirement(store, at),
             .guarded_field => |field| self.checkGuardedFieldRequirement(field.field_type, field.declared, at),
             .fallback => |fallback| self.checkFallbackRequirement(fallback, .{ .application = at }),
         };
     }
 
-    fn checkStoreRequirement(self: *Checker, field_type: Type, value_type: Type, at: Span) error{OutOfMemory}!bool {
+    fn checkStoreRequirement(self: *Checker, store: StoreRequirement, at: Span) error{OutOfMemory}!bool {
         const view = self.facts.table.view();
-        if (view.assignable(value_type, field_type) or view.recordUintConvertible(value_type, field_type) or
-            (field_type == .uint and value_type == .int)) return true;
-        const message = try self.diags.fmt("callable application requirement failed: storage requires {s}, found {s}", .{ try self.typeName(field_type), try self.typeName(value_type) });
-        try self.err("check.type-mismatch", message, at, message);
+        if (view.assignable(store.value, store.destination)) return true;
+        switch (store.kind) {
+            .field => {
+                if (view.recordUintConvertible(store.value, store.destination) or (store.destination == .uint and store.value == .int)) return true;
+                const message = try self.diags.fmt("callable application requirement failed: storage requires {s}, found {s}", .{ try self.typeName(store.destination), try self.typeName(store.value) });
+                try self.err("check.type-mismatch", message, at, message);
+            },
+            .nullable_binding => {
+                const expected = view.present(store.destination);
+                const found = view.present(store.value);
+                if (expected == .int and found == .uint) {
+                    try self.unsupported(at, "numeric conversion of an inferred value in nullable storage");
+                    return false;
+                }
+                const message = try self.diags.fmt("callable application requirement failed: expected `{s}`, found `{s}`", .{ try self.typeName(expected), try self.typeName(found) });
+                try self.err("check.callable-mismatch", message, at, message);
+            },
+        }
         return false;
     }
 
