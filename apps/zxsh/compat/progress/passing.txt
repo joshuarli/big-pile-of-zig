@@ -159,6 +159,7 @@ tests/xsh/full-inference-uint-arithmetic.xsh::test_inferred_uint_arithmetic_pres
 tests/xsh/generic-pipeline-aggregates.xsh::generic_aggregate_domains
 tests/xsh/generic-pipeline-aggregates.xsh::generic_aggregate_null_item
 tests/xsh/generic-pipeline-aggregates.xsh::generic_aggregates
+tests/xsh/generic-pipeline-callbacks.xsh::generic_callbacks
 tests/xsh/generic-pipeline-completion.xsh::completing_pipeline_and_effect_permissions_remain_checked
 tests/xsh/generic-pipeline-completion.xsh::generic_pipeline_completion
 tests/xsh/generic-pipeline-completion.xsh::named_pipeline_inputs_require_actual_nonempty_initializers

@@ -233,7 +233,7 @@ pub const EffectSet = std.EnumSet(ast.Effect);
 /// call to a proc whose effects it inherits.
 pub const EffectSite = union(enum) {
     direct: struct { effect: ast.Effect, span: Span, message: []const u8, reported: bool = false, needs_result: bool = false },
-    call: struct { callee: u32, span: Span, expression: ?u32 = null },
+    call: struct { callee: u32, span: Span, expression: ?u32 = null, handles_error: bool = false },
 };
 
 const CallbackEffectApplication = struct {
@@ -593,6 +593,7 @@ pub const Facts = struct {
     for_ranges: std.AutoHashMapUnmanaged(*const ast.Stmt, ForRange) = .empty,
     for_streams: std.AutoHashMapUnmanaged(*const ast.Stmt, ForStream) = .empty,
     collected_streams: std.AutoHashMapUnmanaged(u32, ForStream) = .empty,
+    string_recoveries: std.AutoHashMapUnmanaged(u32, *const ast.Expr) = .empty,
     table_sources: std.AutoHashMapUnmanaged(u32, void) = .empty,
     table_stream_types: std.AutoHashMapUnmanaged(Type, struct { list: Type, next: Type }) = .empty,
     aggregate_sources: std.AutoHashMapUnmanaged(u32, void) = .empty,
@@ -801,6 +802,8 @@ const CollectScope = struct {
     item: ?Type = null,
 };
 
+const InferredFailure = enum { ordinary, string };
+
 const Context = struct {
     kind: enum { entry, pure, proc },
     /// Inside a `test` body, where the `test` module's control helpers work.
@@ -811,6 +814,7 @@ const Context = struct {
     inferred_pure: bool = false,
     inferred_proc: bool = false,
     inferred_type: ?Type = null,
+    inferred_failure: ?InferredFailure = null,
     inferred_poison: bool = false,
     inferred_conflict: bool = false,
     in_default: bool = false,
@@ -822,6 +826,7 @@ const Context = struct {
     completion_pipeline: ?struct { expression: u32, binding: enum { discarded, inferred, annotated } } = null,
     in_defer: bool = false,
     in_recovery: bool = false,
+    direct_recovery: ?*const ast.Expr = null,
     return_reachable: bool = true,
     loops: u32 = 0,
     collect: ?*CollectScope = null,
@@ -1655,13 +1660,13 @@ const Checker = struct {
 
     fn callEffects(self: *const Checker, call: @FieldType(EffectSite, "call")) EffectSet {
         const callee = self.facts.funcs[call.callee];
-        if (callee.declared) |declared| return declared;
-        var required = callee.effects;
-        if (call.expression) |expression| {
+        var required = callee.declared orelse callee.effects;
+        if (callee.declared == null) if (call.expression) |expression| {
             if (self.callback_effects.get(expression)) |application| {
                 required.setUnion(self.callbackEffects(application.targets));
             }
-        }
+        };
+        if (call.handles_error) required.remove(.@"error");
         return required;
     }
 
@@ -1694,6 +1699,7 @@ const Checker = struct {
     }
 
     fn requirePropagation(self: *Checker, span: Span) error{OutOfMemory}!void {
+        try self.noteInferredFailure(.ordinary, span);
         const inferred_proc_result = self.ctx.kind == .proc and self.facts.funcs[self.ctx.func.?].decl.ret == null;
         const needs_result = self.facts.table.desc(self.ctx.ret) != .result and !inferred_proc_result;
         if (self.ctx.kind == .pure and needs_result) {
@@ -1704,12 +1710,20 @@ const Checker = struct {
 
     fn requireAssertionEffect(self: *Checker, span: Span) error{OutOfMemory}!void {
         if (self.ctx.kind != .proc) return;
+        try self.noteInferredFailure(.ordinary, span);
         const info = &self.facts.funcs[self.ctx.func.?];
         const message = "`assert` requires the `error` effect";
         info.effects.insert(.@"error");
         const reported = if (info.declared) |declared| !allows(declared, .@"error") else false;
         if (reported) try self.err("check.effect-violation", message, span, message);
         try info.sites.append(self.arena, .{ .direct = .{ .effect = .@"error", .span = span, .message = message, .reported = reported } });
+    }
+
+    fn noteInferredFailure(self: *Checker, failure: InferredFailure, span: Span) error{OutOfMemory}!void {
+        if (!self.ctx.inferred_proc or self.ctx.in_recovery) return;
+        if (self.ctx.inferred_failure) |prior| {
+            if (prior != failure) try self.unsupported(span, "inferred mixed Result failure types");
+        } else self.ctx.inferred_failure = failure;
     }
 
     /// The `proc main` the script calls after its top-level statements:
@@ -3266,7 +3280,19 @@ const Checker = struct {
         if (info.signature == .active) {
             if (func.ret == null and func.kind != .stream) {
                 const inferred: Type = self.ctx.inferred_type orelse if (self.ctx.inferred_poison) .poison else .unit;
-                info.ret = if (self.ctx.inferred_proc and inferred != .poison and self.facts.table.desc(inferred) != .result) try self.facts.table.result(self.arena, inferred) else inferred;
+                info.ret = inferred;
+                if (self.ctx.inferred_proc and inferred != .poison) {
+                    const result = self.facts.table.desc(inferred);
+                    if (self.ctx.inferred_failure == .string) {
+                        switch (result) {
+                            .result => try self.unsupported(func.body.span, "inferred mixed Result failure types"),
+                            .typed_result => if (result.typed_result.failure != .str) {
+                                try self.unsupported(func.body.span, "inferred mixed Result failure types");
+                            },
+                            else => info.ret = try self.facts.table.typedResult(self.arena, inferred, .str),
+                        }
+                    } else if (result != .result) info.ret = try self.facts.table.result(self.arena, inferred);
+                }
                 if (info.recursive_return) |ret| try self.unifyTypes(ret, info.ret, func.body.span);
                 info.recursive_return = info.ret;
             }
@@ -4135,6 +4161,7 @@ const Checker = struct {
                 if (self.ctx.in_defer) return self.unsupported(stmt.span, "failure in a defer block");
                 if (self.ctx.kind == .entry) return self.err("check.return-outside-callable", "`return` is valid only inside a callable body", stmt.span, "`return` is valid only inside a callable body");
                 if (self.facts.table.desc(self.ctx.ret) == .typed_result) return self.unsupported(stmt.span, "`fail` in a typed Result callable");
+                try self.noteInferredFailure(.ordinary, stmt.span);
                 try self.mismatch(value.span, .str, try self.checkExpr(value));
                 if (self.facts.table.desc(self.ctx.ret) != .result and self.ctx.ret != .poison) {
                     const keyword: Span = .{ .start = stmt.span.start, .end = stmt.span.start + 4 };
@@ -4439,6 +4466,7 @@ const Checker = struct {
         }
         if (cmd.kind == .run and self.ctx.in_defer) return self.unsupported(stmt.span, "a command in a defer block");
         if (cmd.kind == .run) {
+            try self.noteInferredFailure(.ordinary, stmt.span);
             try self.requireEffect(.process, stmt.span, "`run` requires the `process` effect");
             try self.requireEffect(.@"error", stmt.span, "statement failure propagation requires the `error` effect");
         }
@@ -5079,7 +5107,8 @@ const Checker = struct {
     }
 
     fn checkExprExpected(self: *Checker, e: *const ast.Expr, result_expected: ?Type) error{OutOfMemory}!Type {
-        if (self.ctx.in_recovery and self.callsProc(e)) {
+        const allowed_proc = if (self.ctx.direct_recovery) |expr| e == expr or e == expr.kind.@"try" else false;
+        if (self.ctx.in_recovery and !allowed_proc and self.callsProc(e)) {
             try self.unsupported(e.span, "a proc call in a try block");
             return .poison;
         }
@@ -5316,9 +5345,22 @@ const Checker = struct {
                     return .poison;
                 }
                 self.ctx.in_recovery = true;
-                defer self.ctx.in_recovery = false;
+                self.ctx.direct_recovery = directRecoveryPropagation(body);
+                defer {
+                    self.ctx.in_recovery = false;
+                    self.ctx.direct_recovery = null;
+                }
                 const value = try self.blockValue(body, .expression);
                 if (value == .poison) return .poison;
+                if (self.ctx.direct_recovery) |propagation| {
+                    const call = propagation.kind.@"try";
+                    const result = self.facts.types[call.id];
+                    const layout = self.facts.table.desc(result);
+                    if (layout == .typed_result and layout.typed_result.failure == .str) {
+                        try self.facts.string_recoveries.put(self.arena, e.id, call);
+                        return result;
+                    }
+                }
                 if (value == .bool and expected != null and self.facts.table.desc(expected.?) == .result and self.facts.table.desc(expected.?).result == .unit) {
                     const tail = body.stmts[body.stmts.len - 1];
                     if (tail.kind == .expr) {
@@ -7513,7 +7555,9 @@ const Checker = struct {
                 const context = self.facts.table.desc(self.ctx.ret);
                 const in_stream = if (self.ctx.func) |index| self.facts.funcs[index].decl.kind == .stream else false;
                 const stream_failure = in_stream and result.item == .unit and self.facts.table.view().isStreamError(result.failure);
-                if (!stream_failure and (context != .typed_result or context.typed_result.failure != result.failure)) {
+                if (self.ctx.inferred_proc and !self.ctx.in_default and result.failure == .str) {
+                    try self.noteInferredFailure(.string, at);
+                } else if (!stream_failure and (context != .typed_result or context.typed_result.failure != result.failure)) {
                     try self.unsupported(at, "propagating this typed error");
                     return .poison;
                 }
@@ -7540,6 +7584,10 @@ const Checker = struct {
             if (inner.kind == .call or inner.kind == .name) {
                 const ty = try self.checkExpr(inner);
                 const descriptor = self.facts.table.desc(ty);
+                if (self.ctx.direct_recovery == e) {
+                    if (descriptor == .typed_result and descriptor.typed_result.failure == .str) return descriptor.typed_result.item;
+                    if (self.callsProc(inner)) return self.unsupportedTypeExpr(e, "a proc call in a try block");
+                }
                 if (descriptor == .result) return descriptor.result;
                 if (ty == .poison) return .poison;
             }
@@ -9095,7 +9143,13 @@ const Checker = struct {
         self.invalidateMutableGlobals();
         if (ret == .unit and self.ctx.in_pipeline and self.ctx.statement_expr == e.id) try self.requireEffect(.@"error", e.span, "statement failure propagation requires the `error` effect");
         if (self.ctx.kind == .proc) {
-            try self.facts.funcs[self.ctx.func.?].sites.append(self.arena, .{ .call = .{ .callee = index, .span = e.span, .expression = e.id } });
+            const handles_error = if (self.ctx.direct_recovery) |propagation| propagation.kind.@"try" == e else false;
+            try self.facts.funcs[self.ctx.func.?].sites.append(self.arena, .{ .call = .{
+                .callee = index,
+                .span = e.span,
+                .expression = e.id,
+                .handles_error = handles_error,
+            } });
         }
     }
 
@@ -10101,6 +10155,19 @@ const Checker = struct {
         });
     }
 };
+
+fn directRecoveryPropagation(body: *const ast.Block) ?*const ast.Expr {
+    if (body.stmts.len != 1 or body.stmts[0].kind != .expr) return null;
+    const propagation = body.stmts[0].kind.expr;
+    if (propagation.kind != .@"try" or propagation.kind.@"try".kind != .call) return null;
+    const call = propagation.kind.@"try".kind.call;
+    if (call.named.len != 0) return null;
+    for (call.args) |argument| switch (argument.kind) {
+        .int, .uint, .float, .duration, .string, .path, .bytes, .name, .boolean, .null => {},
+        else => return null,
+    };
+    return propagation;
+}
 
 fn constantBoolean(e: *const ast.Expr, depth: u16) ?bool {
     if (depth == 256) return null;

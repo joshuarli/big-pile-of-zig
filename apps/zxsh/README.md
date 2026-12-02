@@ -252,6 +252,10 @@ and 8,192 items) and nothing is live at the end.
   local bindings, assertions and expressions, with a scalar, Unit or Result
   success value. A producer runs its cleanup before recovery. Fatal runtime
   errors still escape the block.
+  A single-expression `try { proc_call(args)? }` also handles a
+  `Result[T, Str]`, with direct positional literal or binding arguments.
+  The block handles the call's error effect and retains the string in its
+  result.
   An error family can carry variants with named scalar fields. A function
   returning `Result[T, Family]` can construct either case, propagate a
   failure of that family with `?`, and return the success value, including
@@ -262,6 +266,8 @@ and 8,192 items) and nothing is live at the end.
   `Ok` can construct it in an annotated binding, an argument, or a
   callable completion. Propagation preserves the string, and equality
   compares matching success or failure values.
+  A proc that propagates only Str failures can infer its success type
+  separately for each application.
   For both ordinary and typed Results, a statement match can discard the
   error with `Err(_)` in either arm order and discard a success with `Ok(_)`,
   including a Unit success. The subject runs once.

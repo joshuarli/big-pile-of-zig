@@ -539,7 +539,12 @@ const Lowerer = struct {
             self.cleanup_depth += 1;
         }
         const ret = irType(instance.ret);
-        self.current_return = ret;
+        self.current_return = if (info.decl.kind == .stream) .unit else ret;
+        const return_item: ?ir.Type = switch (self.facts.table.desc(self.current_return)) {
+            .result => |item| item,
+            .typed_result => |result| result.item,
+            else => null,
+        };
         const stmts = info.decl.body.stmts;
         for (stmts, 0..) |s, i| {
             const completion: ?*const ast.Expr = switch (s.kind) {
@@ -557,9 +562,9 @@ const Lowerer = struct {
                 }
             }
             const last = i + 1 == stmts.len;
-            if (last and ret != .unit and s.kind == .expr) {
+            if (last and self.current_return != .unit and s.kind == .expr) {
                 var slot = try self.expr(s.kind.expr);
-                if (self.facts.table.desc(ret) == .result and self.typeOf(s.kind.expr) != ret) {
+                if (return_item != null and self.typeOf(s.kind.expr) != ret) {
                     const result = try self.temp(ret);
                     try self.emit(.{ .op = .result_ok, .a = result, .b = slot });
                     try self.emit(.{ .op = .ret, .a = result });
@@ -569,9 +574,9 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .ret, .a = slot });
                 break;
             }
-            if (last and ret != .unit and self.facts.value_ifs.contains(s)) {
+            if (last and self.current_return != .unit and self.facts.value_ifs.contains(s)) {
                 var slot = try self.ifValue(s);
-                if (self.facts.table.desc(ret) == .result and self.slots.items[slot] != ret) {
+                if (return_item != null and self.slots.items[slot] != ret) {
                     const result = try self.temp(ret);
                     try self.emit(.{ .op = .result_ok, .a = result, .b = slot });
                     slot = result;
@@ -582,16 +587,16 @@ const Lowerer = struct {
             try self.stmt(s);
             if (statementReturns(s)) break;
         } else {
-            if (ret == .unit) {
+            if (self.current_return == .unit) {
                 try self.emit(.{ .op = .ret, .a = ir.none });
-            } else if (self.facts.table.desc(ret) == .result and self.facts.table.desc(ret).result == .unit) {
+            } else if (return_item == .unit) {
                 const result = try self.temp(ret);
                 try self.emit(.{ .op = .result_ok, .a = result, .b = ir.none });
                 try self.emit(.{ .op = .ret, .a = result });
             }
         }
         if (info.decl.kind == .stream or self.body.items.len == 0 or !ir.isTerminator(self.body.items[self.body.items.len - 1].op)) {
-            if (self.facts.table.desc(ret) == .result and self.facts.table.desc(ret).result == .unit) {
+            if (return_item == .unit) {
                 const result = try self.temp(ret);
                 try self.emit(.{ .op = .result_ok, .a = result, .b = ir.none });
                 try self.emit(.{ .op = .ret, .a = result });
@@ -2591,6 +2596,20 @@ const Lowerer = struct {
             },
             .block => |b| return self.blockValue(b),
             .recovery => |b| {
+                if (self.facts.string_recoveries.get(e.id)) |call| {
+                    const source = try self.expr(call);
+                    const result = try self.temp(self.typeOf(e));
+                    try self.copyInto(result, source);
+                    const failed = try self.temp(.bool);
+                    try self.emit(.{ .op = .is_result_fail, .a = failed, .b = source });
+                    const branch = self.here();
+                    try self.emit(.{ .op = .branch, .a = failed, .b = branch + 1 });
+                    const message = try self.temp(.str);
+                    try self.emit(.{ .op = .result_error_value, .a = message, .b = source, .span = try self.span(e.span) });
+                    try self.emit(.{ .op = .result_error, .a = result, .b = message });
+                    self.body.items[branch].c = self.here();
+                    return result;
+                }
                 const result = try self.temp(self.typeOf(e));
                 var recovery: Recovery = .{ .result = result };
                 const outer = self.recovery;

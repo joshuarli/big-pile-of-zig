@@ -1354,3 +1354,5 @@ local/pipeline-map-inferred-stream	local:cases/pipeline-map-inferred-stream.xsh	
 local/pipeline-where-flat-map-order	local:cases/pipeline-where-flat-map-order.xsh	[]
 local/pipeline-where-flat-map-type	local:cases/pipeline-where-flat-map-type.xsh	[]
 local/pipeline-any-all-order	local:cases/pipeline-any-all-order.xsh	[]
+local/pipeline-map-inferred-str-failure	local:cases/pipeline-map-inferred-str-failure.xsh	[]
+local/try-proc-str-failure	local:cases/try-proc-str-failure.xsh	[]

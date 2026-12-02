@@ -63,6 +63,7 @@ pub const Solver = struct {
         if (variable == resolved) return true;
         return switch (self.table.desc(resolved)) {
             .list, .result, .optional => |inner| self.occursAt(variable, inner, depth + 1),
+            .typed_result => |r| self.occursAt(variable, r.item, depth + 1) or self.occursAt(variable, r.failure, depth + 1),
             .map => |m| self.occursAt(variable, m.key, depth + 1) or self.occursAt(variable, m.value, depth + 1),
             .record => |fields| for (fields) |field| {
                 if (self.occursAt(variable, field.ty, depth + 1)) break true;
@@ -91,6 +92,9 @@ pub const Solver = struct {
             switch (ad) {
                 .list => |inner| return self.unifyAt(inner, bd.list, span, depth + 1),
                 .result => |inner| return self.unifyAt(inner, bd.result, span, depth + 1),
+                .typed_result => |result| if (result.failure == bd.typed_result.failure) {
+                    return self.unifyAt(result.item, bd.typed_result.item, span, depth + 1);
+                },
                 .optional => |inner| return self.unifyAt(inner, bd.optional, span, depth + 1),
                 .map => |m| {
                     const first = try self.unifyAt(m.key, bd.map.key, span, depth + 1);
@@ -141,6 +145,10 @@ pub const Solver = struct {
                 if (std.mem.indexOfScalar(Type, variables.items, resolved) == null) try variables.append(self.arena, resolved);
             },
             .list, .result, .optional => |inner| try self.collectAt(inner, variables, depth + 1),
+            .typed_result => |r| {
+                try self.collectAt(r.item, variables, depth + 1);
+                try self.collectAt(r.failure, variables, depth + 1);
+            },
             .map => |m| {
                 try self.collectAt(m.key, variables, depth + 1);
                 try self.collectAt(m.value, variables, depth + 1);
@@ -196,6 +204,7 @@ pub const Solver = struct {
         return switch (self.table.desc(resolved)) {
             .list, .optional => |inner| self.needsUnitDataAt(inner, variables, replacements, true, depth + 1),
             .result => |inner| self.needsUnitDataAt(inner, variables, replacements, false, depth + 1),
+            .typed_result => |r| self.needsUnitDataAt(r.item, variables, replacements, false, depth + 1),
             .map => |m| self.needsUnitDataAt(m.key, variables, replacements, true, depth + 1) or self.needsUnitDataAt(m.value, variables, replacements, true, depth + 1),
             .record => |fields| for (fields) |field| {
                 if (self.needsUnitDataAt(field.ty, variables, replacements, true, depth + 1)) break true;
@@ -221,6 +230,7 @@ pub const Solver = struct {
                 break :blk self.needsNestedOptionalAt(item, variables, replacements, depth + 1);
             },
             .list, .result => |inner| self.needsNestedOptionalAt(inner, variables, replacements, depth + 1),
+            .typed_result => |r| self.needsNestedOptionalAt(r.item, variables, replacements, depth + 1),
             .map => |m| self.needsNestedOptionalAt(m.key, variables, replacements, depth + 1) or self.needsNestedOptionalAt(m.value, variables, replacements, depth + 1),
             .record => |fields| for (fields) |field| {
                 if (self.needsNestedOptionalAt(field.ty, variables, replacements, depth + 1)) break true;
@@ -250,6 +260,7 @@ pub const Solver = struct {
             .list => |inner| try self.table.list(self.arena, try self.substituteAt(inner, variables, replacements, depth + 1)),
             .stream => |inner| try self.table.stream(self.arena, try self.substituteAt(inner, variables, replacements, depth + 1)),
             .result => |inner| try self.table.result(self.arena, try self.substituteAt(inner, variables, replacements, depth + 1)),
+            .typed_result => |r| try self.table.typedResult(self.arena, try self.substituteAt(r.item, variables, replacements, depth + 1), try self.substituteAt(r.failure, variables, replacements, depth + 1)),
             .optional => |inner| try self.table.optional(self.arena, try self.substituteAt(inner, variables, replacements, depth + 1)),
             .map => |m| try self.table.map(self.arena, try self.substituteAt(m.key, variables, replacements, depth + 1), try self.substituteAt(m.value, variables, replacements, depth + 1)),
             .record => |fields| blk: {

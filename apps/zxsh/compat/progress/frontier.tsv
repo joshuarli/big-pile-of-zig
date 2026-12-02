@@ -735,7 +735,7 @@ tests/xsh/generic-path-transforms.xsh	1	this type
 tests/xsh/generic-pattern-conditions.xsh	2	`error` declarations	a target-typed variant with a payload
 tests/xsh/generic-pipeline-adapters.xsh	1	test: the `|>` operator
 tests/xsh/generic-pipeline-aggregates.xsh	0
-tests/xsh/generic-pipeline-callbacks.xsh	3	test: a proc call in a try block	test: propagating this typed error	test: this match subject
+tests/xsh/generic-pipeline-callbacks.xsh	0
 tests/xsh/generic-pipeline-completion.xsh	0
 tests/xsh/generic-pipeline-folds.xsh	1	test: the `|>` operator
 tests/xsh/generic-pipeline-key-domains.xsh	1	test: the `|>` operator

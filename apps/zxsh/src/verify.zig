@@ -565,7 +565,14 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
         },
         .result_propagate => {
             const t = s.typeOf(inst.a) orelse return "bad result operand";
-            if (s.table().desc(t) != .result or (s.table().desc(t).result != .unit and f.kind != .entry) or inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad result propagation";
+            const source = s.table().desc(t);
+            if (inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad result propagation";
+            if (source == .typed_result) {
+                const target = s.table().desc(f.ret);
+                if (inst.d != ir.none or source.typed_result.item != .unit or target != .typed_result or target.typed_result.failure != source.typed_result.failure) return "bad typed result propagation";
+                return null;
+            }
+            if (source != .result or (source.result != .unit and f.kind != .entry)) return "bad result propagation";
             if (s.table().desc(f.ret) == .typed_result) return "untyped error cannot propagate to a typed return";
             if (inst.d == ir.none and pure and s.table().desc(f.ret) != .result) return "a pure function propagates without a Result";
         },
