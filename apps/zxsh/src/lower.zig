@@ -1575,8 +1575,19 @@ const Lowerer = struct {
     }
 
     fn displayed(self: *Lowerer, e: *const ast.Expr) Error!u32 {
-        const value = try self.expr(e);
-        if (self.typeOf(e) == .str) return value;
+        var value = try self.expr(e);
+        var ty = self.typeOf(e);
+        if (self.facts.guarded_displays.contains(e.id)) {
+            if (ty == .null) return self.constStr("");
+            const view = self.facts.table.view();
+            if (view.isOptional(ty)) {
+                ty = view.present(ty);
+                const payload = try self.temp(ty);
+                try self.emit(.{ .op = .unwrap, .a = payload, .b = value, .span = try self.span(e.span) });
+                value = payload;
+            }
+        }
+        if (ty == .str) return value;
         const text = try self.temp(.str);
         try self.emit(.{ .op = .display, .a = text, .b = value });
         return text;

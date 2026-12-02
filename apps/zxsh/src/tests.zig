@@ -312,7 +312,7 @@ test "generic display refuses non-displayable instances" {
     const source = "proc show(value) [io] { print $value }\nproc forward(value) [io, error] { show(value)? }\nforward([1, 2])?\n";
     switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
         .program => return error.TestUnexpectedResult,
-        .rejected => |rejected| try testing.expectEqualStrings("zxsh.unsupported", rejected.diagnostics[0].code),
+        .rejected => |rejected| try testing.expectEqualStrings("check.type-mismatch", rejected.diagnostics[0].code),
     }
 }
 
@@ -322,7 +322,7 @@ test "generic formatted display refuses non-displayable instances" {
     const source = "pure label(value) { f\"{value}\" }\nlet shown = label([1, 2])\n";
     switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
         .program => return error.TestUnexpectedResult,
-        .rejected => |rejected| try testing.expectEqualStrings("zxsh.unsupported", rejected.diagnostics[0].code),
+        .rejected => |rejected| try testing.expectEqualStrings("check.type-mismatch", rejected.diagnostics[0].code),
     }
 }
 

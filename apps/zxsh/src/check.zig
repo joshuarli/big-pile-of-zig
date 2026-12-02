@@ -257,7 +257,6 @@ pub const FuncInfo = struct {
     /// Every local binding the body declares, parameters first.
     locals: std.ArrayList(Type) = .empty,
     expressions: std.ArrayList(u32) = .empty,
-    display_uses: std.ArrayList(u32) = .empty,
     operator_requirements: std.ArrayList(OperatorRequirement) = .empty,
     projection_requirements: std.ArrayList(ProjectionRequirement) = .empty,
     refused_inferred_field_write: bool = false,
@@ -282,6 +281,13 @@ const BinaryRequirement = struct {
     right: Type,
 };
 
+const DisplayRequirement = struct {
+    value: Type,
+    span: Span,
+    form: enum { print, format },
+    guarded: bool,
+};
+
 const OperatorRequirement = union(enum) {
     binary: BinaryRequirement,
     negation: struct {
@@ -289,6 +295,7 @@ const OperatorRequirement = union(enum) {
         source: union(enum) { local: Span, forwarded },
     },
     map_key: struct { map: Type, key: Type, span: Span },
+    display: DisplayRequirement,
 
     fn status(requirement: OperatorRequirement, table: types.Table) enum { open, poisoned, concrete } {
         return switch (requirement) {
@@ -307,6 +314,12 @@ const OperatorRequirement = union(enum) {
             .map_key => |key_check| if (table.isOpen(key_check.key) or table.isOpen(key_check.map))
                 .open
             else if (key_check.key == .poison or key_check.map == .poison)
+                .poisoned
+            else
+                .concrete,
+            .display => |display| if (table.isOpen(display.value))
+                .open
+            else if (display.value == .poison)
                 .poisoned
             else
                 .concrete,
@@ -348,6 +361,7 @@ pub const Facts = struct {
     /// Selected variant index for each typed error constructor expression.
     error_variants: []u32,
     generic_ok: std.AutoHashMapUnmanaged(u32, void) = .empty,
+    guarded_displays: std.AutoHashMapUnmanaged(u32, void) = .empty,
     generic_module_calls: std.AutoHashMapUnmanaged(u32, void) = .empty,
     generic_calls: std.AutoHashMapUnmanaged(u32, GenericCall) = .empty,
     instances: std.ArrayList(Instance) = .empty,
@@ -851,16 +865,6 @@ const Checker = struct {
         if (try self.refuseDepth(call.span)) return null;
         const info = self.facts.funcs[call.callee];
         const parameters = info.scheme.?.variables;
-        for (info.display_uses.items) |id| {
-            const ty = (try self.solver.concrete(self.facts.types[id], parameters, actual)) orelse {
-                try self.unsupported(call.span, "an unbound inferred display type");
-                return null;
-            };
-            if (!ty.isDisplayable()) {
-                try self.unsupported(call.span, "this inferred display type");
-                return null;
-            }
-        }
         const forwarded = if (call.owner) |owner| self.facts.funcs[owner].scheme != null else false;
         if (!forwarded) for (info.operator_requirements.items) |template| {
             const requirement = try self.substituteOperatorRequirement(template, parameters, actual);
@@ -910,12 +914,15 @@ const Checker = struct {
         for (self.facts.funcs, 0..) |info, index| {
             if (info.decl.kind == .stream and !used[index]) continue;
             if (info.scheme == null) {
-                for (info.display_uses.items) |id| {
-                    const ty = (try self.solver.concrete(self.facts.types[id], &.{}, &.{})) orelse {
-                        try self.unsupported(info.decl.span, "an unbound inferred display type");
-                        continue;
-                    };
-                    if (!ty.isDisplayable()) try self.unsupported(info.decl.span, "this inferred display type");
+                for (info.operator_requirements.items) |template| {
+                    if (template != .display) continue;
+                    const display = template.display;
+                    const value = try self.solver.substitute(display.value, &.{}, &.{});
+                    if (self.facts.table.isOpen(value)) {
+                        try self.unsupported(display.span, "an unbound inferred display type");
+                    } else if (value != .poison and !self.displayFits(value, display.guarded)) {
+                        try self.displayConversion(display.span, value, if (display.form == .print) "print" else "fmt string");
+                    }
                 }
                 self.facts.function_instances[index] = try self.addInstance(@intCast(index), &.{});
             }
@@ -2921,11 +2928,11 @@ const Checker = struct {
         };
         if (try self.refuseDepth(info.decl.body.span)) return;
         for (info.operator_requirements.items) |requirement| {
-            if (requirement == .binary) continue;
+            if (requirement == .binary or requirement == .display) continue;
             const finalized = try self.substituteOperatorRequirement(requirement, &.{}, &.{});
             if (finalized.status(self.facts.table) != .concrete) continue;
             _ = switch (finalized) {
-                .binary => unreachable,
+                .binary, .display => unreachable,
                 .negation => |negation| switch (negation.source) {
                     .local => |at| try self.checkNegationRequirement(negation.operand, at, .local),
                     .forwarded => try self.checkNegationRequirement(negation.operand, info.decl.body.span, .forwarded),
@@ -3869,7 +3876,7 @@ const Checker = struct {
                     const ty = try self.checkExpr(e);
                     if (self.facts.table.isOpen(ty)) {
                         if (cmd.kind == .print and self.facts.table.desc(ty) == .variable and self.ctx.func != null) {
-                            try self.facts.funcs[self.ctx.func.?].display_uses.append(self.arena, e.id);
+                            try self.recordDisplayRequirement(e, ty, .print);
                             continue;
                         }
                         try self.unsupported(e.span, "display of an inferred type");
@@ -4548,7 +4555,7 @@ const Checker = struct {
                         const ty = try self.checkExpr(inner);
                         if (self.facts.table.isOpen(ty)) {
                             if (e.kind == .fstring and self.facts.table.desc(ty) == .variable and self.ctx.func != null) {
-                                try self.facts.funcs[self.ctx.func.?].display_uses.append(self.arena, inner.id);
+                                try self.recordDisplayRequirement(inner, ty, .format);
                             } else try self.unsupported(inner.span, "display of an inferred type");
                         } else if (ty != .poison and !ty.isDisplayable()) try self.displayConversion(inner.span, ty, "fmt string");
                     },
@@ -7283,14 +7290,10 @@ const Checker = struct {
             return .poison;
         }
         self.facts.calls[e.id] = index;
-        var generic_replacements: ?[]const Type = null;
-        var generic_variables: ?[]const Type = null;
         if (info.scheme) |scheme| {
             self.producer_contracts_required = true;
             const replacements = try self.arena.alloc(Type, scheme.variables.len);
             for (replacements) |*replacement| replacement.* = try self.solver.fresh(e.span);
-            generic_replacements = replacements;
-            generic_variables = scheme.variables;
             const params = try self.arena.alloc(Type, scheme.params.len);
             for (scheme.params, params) |param, *out| out.* = try self.solver.substitute(param, scheme.variables, replacements);
             info.params = params;
@@ -7421,7 +7424,7 @@ const Checker = struct {
             }
             plan[fixed] = .{ .rest = .{ .start = @intCast(rest_start), .ty = rest_ty } };
             try self.facts.call_plans.put(self.arena, e.id, plan);
-            return self.applyCallProjections(e.id, info.ret);
+            return self.checkCallRequirements(e, info.ret, args, named);
         }
         for (args) |arg| if (arg.kind == .spread) {
             const item = try self.checkCallSpread(arg);
@@ -7454,17 +7457,20 @@ const Checker = struct {
                 if (self.facts.types[arg.id] == .poison) poisoned = true;
             }
         }
-        const result = try self.applyCallProjections(e.id, info.ret);
-        if (result == .poison) return result;
-        if (generic_variables) |variables| if (generic_replacements) |replacements| {
-            try self.applyOperatorRequirements(index, variables, replacements, e.span);
-        };
+        const result = try self.checkCallRequirements(e, info.ret, args, named);
         if (poisoned and info.scheme != null and self.depth_refused) return .poison;
         return result;
     }
 
-    fn applyCallProjections(self: *Checker, expression: u32, result: Type) error{OutOfMemory}!Type {
-        const call = self.facts.generic_calls.get(expression) orelse return result;
+    fn checkCallRequirements(self: *Checker, expression: *const ast.Expr, result: Type, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
+        const call = self.facts.generic_calls.get(expression.id) orelse return result;
+        const projected = try self.applyCallProjections(call, result);
+        if (projected == .poison) return projected;
+        try self.applyOperatorRequirements(call, expression.id, args, named);
+        return projected;
+    }
+
+    fn applyCallProjections(self: *Checker, call: GenericCall, result: Type) error{OutOfMemory}!Type {
         const info = self.facts.funcs[call.callee];
         if (info.projection_requirements.items.len == 0) return result;
         if (info.refused_inferred_field_write) return .poison;
@@ -7535,6 +7541,12 @@ const Checker = struct {
                 .key = try self.solver.substitute(key_check.key, variables, replacements),
                 .span = key_check.span,
             } },
+            .display => |display| .{ .display = .{
+                .value = try self.solver.substitute(display.value, variables, replacements),
+                .span = display.span,
+                .form = display.form,
+                .guarded = display.guarded,
+            } },
         };
     }
 
@@ -7543,7 +7555,50 @@ const Checker = struct {
             .binary => |binary| self.checkBinaryRequirement(binary, at),
             .negation => |negation| self.checkNegationRequirement(negation.operand, at, .application),
             .map_key => |key_check| self.checkMapKeyRequirement(key_check.map, key_check.key, at),
+            .display => |display| self.checkDisplayRequirement(display, .{ .application = at }),
         };
+    }
+
+    const DisplaySite = union(enum) { argument: Span, application: Span };
+
+    fn recordDisplayRequirement(self: *Checker, expression: *const ast.Expr, value: Type, form: @FieldType(DisplayRequirement, "form")) error{OutOfMemory}!void {
+        const guarded = try self.inferredPresence(expression);
+        if (guarded) try self.facts.guarded_displays.put(self.arena, expression.id, {});
+        try self.facts.funcs[self.ctx.func.?].operator_requirements.append(self.arena, .{
+            .display = .{ .value = value, .span = expression.span, .form = form, .guarded = guarded },
+        });
+    }
+
+    fn displayFits(self: *Checker, value: Type, guarded: bool) bool {
+        if (!guarded) return value.isDisplayable();
+        return value == .null or self.facts.table.view().present(value).isDisplayable();
+    }
+
+    fn checkDisplayRequirement(self: *Checker, display: DisplayRequirement, site: DisplaySite) error{OutOfMemory}!bool {
+        if (display.value == .poison or self.displayFits(display.value, display.guarded)) return true;
+        const name = try self.typeName(display.value);
+        const message = switch (site) {
+            .argument => try self.diags.fmt("{s} cannot be used here: the generic parameter it is bound to is used as displayed text", .{name}),
+            .application => try self.diags.fmt("callable application requirement failed: field projection requires <type needs an annotation>, found {s}", .{name}),
+        };
+        const at = switch (site) { .argument, .application => |span| span };
+        try self.err("check.type-mismatch", message, at, message);
+        return false;
+    }
+
+    fn displayArgumentSpan(self: *Checker, value: Type, parameters: []const Type, expression: u32, args: []const *ast.Expr, named: []const ast.NamedArg) ?Span {
+        const parameter = for (parameters, 0..) |param, index| {
+            if (self.solver.resolve(param) == self.solver.resolve(value)) break index;
+        } else return null;
+        if (self.facts.call_plans.get(expression)) |plan| {
+            return switch (plan[parameter]) {
+                .positional => |index| args[index].span,
+                .named => |index| named[index].span,
+                .spread_field => |field| args[field.argument].span,
+                .default, .callee_default, .empty_collection, .rest => null,
+            };
+        }
+        return if (parameter < args.len) args[parameter].span else null;
     }
 
     fn mapKeyFits(self: *Checker, expected: Type, key: Type) bool {
@@ -7592,22 +7647,30 @@ const Checker = struct {
         return false;
     }
 
-    fn applyOperatorRequirements(self: *Checker, callee: u32, variables: []const Type, replacements: []const Type, at: Span) error{OutOfMemory}!void {
-        const requirements = self.facts.funcs[callee].operator_requirements.items;
+    fn applyOperatorRequirements(self: *Checker, call: GenericCall, expression: u32, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!void {
+        const info = self.facts.funcs[call.callee];
+        const requirements = info.operator_requirements.items;
         if (requirements.len == 0) return;
-        const arguments = try self.arena.alloc(Type, replacements.len);
-        for (replacements, arguments) |replacement, *argument| argument.* = try self.solver.substitute(replacement, &.{}, &.{});
+        const scheme = info.scheme.?;
+        const arguments = try self.arena.alloc(Type, call.arguments.len);
+        for (call.arguments, arguments) |replacement, *argument| argument.* = try self.solver.substitute(replacement, &.{}, &.{});
         for (requirements) |template| {
-            var requirement = try self.substituteOperatorRequirement(template, variables, arguments);
+            var requirement = try self.substituteOperatorRequirement(template, scheme.variables, arguments);
             switch (requirement.status(self.facts.table)) {
-                .open => if (self.ctx.func) |owner| {
+                .open => if (call.owner) |owner| {
                     if (requirement == .negation) requirement.negation.source = .forwarded;
                     try self.facts.funcs[owner].operator_requirements.append(self.arena, requirement);
                 },
                 .poisoned => continue,
-                .concrete => if (!try self.checkOperatorRequirement(requirement, at)) {
-                    if (self.facts.funcs[callee].rejected_operator_application) try self.unsupported(at, "an invalid generic application inside an already rejected declaration");
-                    if (self.ctx.func) |owner| self.facts.funcs[owner].rejected_operator_application = true;
+                .concrete => {
+                    const argument = if (template == .display) self.displayArgumentSpan(template.display.value, scheme.params, expression, args, named) else null;
+                    const accepted = if (argument) |at|
+                        try self.checkDisplayRequirement(requirement.display, .{ .argument = at })
+                    else
+                        try self.checkOperatorRequirement(requirement, call.span);
+                    if (accepted) continue;
+                    if (info.rejected_operator_application) try self.unsupported(call.span, "an invalid generic application inside an already rejected declaration");
+                    if (call.owner) |owner| self.facts.funcs[owner].rejected_operator_application = true;
                     return;
                 },
             }
