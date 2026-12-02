@@ -169,6 +169,7 @@ tests/xsh/generic-pipeline-folds.xsh::generic_folds
 tests/xsh/generic-pipeline-key-domains.xsh::generic_key_domains
 tests/xsh/generic-pipeline-keys.xsh::generic_keys
 tests/xsh/generic-pipeline-parallel.xsh::generic_parallel
+tests/xsh/generic-pipeline-reduce-by.xsh::generic_reduce_by
 tests/xsh/generic-pipeline-table.xsh::test_generic_pipeline_table_rejects_nonrecord_and_invalid_column_inputs
 tests/xsh/generic-pipeline-table.xsh::test_generic_pipeline_table_retains_rows_and_stream_cleanup
 tests/xsh/generic-proc-bare-returns.xsh::generic_proc_bare_returns_preserve_unit
@@ -343,6 +344,7 @@ tests/xsh/statement-value-contracts.xsh::default_order_and_outer_scope
 tests/xsh/statement-value-contracts.xsh::discard_keeps_control_transfer
 tests/xsh/statement-value-contracts.xsh::explicit_propagation_failure
 tests/xsh/statement-value-contracts.xsh::final_top_level_int_is_the_exit_status
+tests/xsh/statement-value-contracts.xsh::non_unit_statement_results_are_rejected
 tests/xsh/statement-value-contracts.xsh::omitted_private_pure_payloads
 tests/xsh/statement-value-contracts.xsh::unit_consuming_bool_statements_are_rejected
 tests/xsh/stdlib/fold-callbacks.xsh::test_fold_and_reduce_allow_explicit_callback_propagation

@@ -533,14 +533,16 @@ A callback that returns its input directly also accepts any positive
 worker count. The stage buffers its source before calling the callback,
 and later stages process its completed output. A callback cannot assign
 directly to a captured binding.
-`reduce-by(sum: true)` groups a List or a named producer by the
-`key: Str` field of each projected record. It sums Int, Float and
-same-shape records of those numbers in each group. The `min: true` and
-`max: true` modes select an Int or Float value. The projection must
-return a record with `key` and `value` fields. Use `?` to unwrap a
-Result before returning the record. Use `groups[key]` to read a group
-directly, or `groups.get(key)` for a Result. Integer overflow stops a
-live producer and runs its cleanup before reporting the failure.
+`reduce-by` projects each item to a record with `key` and `value` fields.
+The key can be Str, Int or Bool and becomes the text key of the result.
+The stage evaluates `sum:`, `min:`, `max:` and `jobs:` in written order
+before pulling a live source. Exactly one reduction mode must be enabled,
+and `jobs:` must be positive. The standalone stage does its reductions
+in input order. Sum adds Int and Float values and merges same-shape
+records, including concatenating List fields. Min and max select by the
+extrema ordering and keep the first value on ties. Use `groups[key]` to
+read a group directly or `groups.get(key)` for a Result. A failed callback
+or checked integer overflow runs active producer cleanup.
 A producer can propagate a `Result[Unit, Family]` with `?` when every
 variant has a `message: Str` field. A failure runs the producer's cleanup
 and reports the typed error with its producer call site.

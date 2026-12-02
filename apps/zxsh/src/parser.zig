@@ -1940,17 +1940,38 @@ const Parser = struct {
         self.advance();
         if (self.tok.tag != .lparen) return self.unsupported(pipe, "the `|>` operator");
         const args = try self.parseArgs(stage);
-        if (args.positional.len != 0 or args.named.len != 1) return self.unsupported(pipe, "the `|>` operator");
-        const option = args.named[0];
-        if (option.value.kind != .boolean or !option.value.kind.boolean) return self.unsupported(pipe, "the `|>` operator");
-        const op: ast.AggregateStage = if (std.mem.eql(u8, option.name, "sum"))
-            .sum
-        else if (std.mem.eql(u8, option.name, "min"))
-            .min
-        else if (std.mem.eql(u8, option.name, "max"))
-            .max
+        if (args.positional.len != 0 or args.named.len > 4) return self.unsupported(pipe, "the `|>` operator");
+        var seen: std.EnumSet(ast.ReduceOption) = .empty;
+        var configured: [4]ast.ReduceArgument = undefined;
+        var modes: [3]ast.AggregateStage = undefined;
+        var mode_count: usize = 0;
+        var dynamic_mode = false;
+        var jobs: ?*ast.Expr = null;
+        for (args.named, configured[0..args.named.len]) |argument, *destination| {
+            const option = std.meta.stringToEnum(ast.ReduceOption, argument.name) orelse return self.unsupported(pipe, "the `|>` operator");
+            if (seen.contains(option)) return self.unsupported(pipe, "the `|>` operator");
+            seen.insert(option);
+            destination.* = .{ .option = option, .value = argument.value };
+            const mode = option.mode() orelse {
+                jobs = argument.value;
+                continue;
+            };
+            const flag = if (argument.value.kind == .paren) argument.value.kind.paren else argument.value;
+            if (flag.kind == .boolean) {
+                if (!flag.kind.boolean) continue;
+            } else dynamic_mode = true;
+            modes[mode_count] = mode;
+            mode_count += 1;
+        }
+        const options: ast.ReduceOptions = if (dynamic_mode)
+            .{ .configured = .{
+                .arguments = try self.arena.dupe(ast.ReduceArgument, configured[0..args.named.len]),
+                .possible_modes = try self.arena.dupe(ast.AggregateStage, modes[0..mode_count]),
+            } }
+        else if (mode_count == 1)
+            .{ .fixed = .{ .mode = modes[0], .jobs = jobs } }
         else
-            return self.unsupported(pipe, "the `|>` operator");
+            .{ .invalid_literal = jobs };
         var binding: ?Span = null;
         self.block_param = &binding;
         defer self.block_param = null;
@@ -1958,7 +1979,7 @@ const Parser = struct {
         const parameter = binding orelse return self.unsupported(pipe, "the `|>` operator");
         if (self.tok.tag == .dot) return self.unsupported(pipe, "the `|>` operator");
         return self.newExpr(source.span.join(body.span), .{ .reduce_by = .{
-            .source = source, .stage = stage.join(body.span), .operator = op, .binding = self.text(parameter), .binding_span = parameter, .body = body,
+            .source = source, .stage = stage.join(body.span), .options = options, .binding = self.text(parameter), .binding_span = parameter, .body = body,
         } });
     }
 

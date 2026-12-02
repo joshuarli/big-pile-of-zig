@@ -722,7 +722,7 @@ tests/xsh/full-inference-recursive-components.xsh	5	test: a function used as a v
 tests/xsh/full-inference-relational-constraints.xsh	3	test: ERR check.result-fallback	test: `??` on an inferred type	test: this `if let` pattern
 tests/xsh/full-inference-result-storage.xsh	4	test: `Err`	test: `error` declarations	test: a var store involving an inferred type	test: an inferred return variable absent from the parameters
 tests/xsh/full-inference-row-flow.xsh	0
-tests/xsh/full-inference-safety.xsh	17	test: `?` on this expression	test: `env.get`	test: `error` declarations	test: `fs.tempdir`	test: `match`	test: a function used as a value	test: a generic function used as a value	test: an empty list without a declared type	test: assignment whose target type could not be checked	test: callable types	test: calling a local value	test: calling a stream before stream execution is supported	test: iteration over an inferred type	test: method `exists` on an inferred type	test: this `$name.` form	test: this method	test: this type
+tests/xsh/full-inference-safety.xsh	16	test: `env.get`	test: `error` declarations	test: `fs.tempdir`	test: `match`	test: a function used as a value	test: a generic function used as a value	test: an empty list without a declared type	test: assignment whose target type could not be checked	test: callable types	test: calling a local value	test: calling a stream before stream execution is supported	test: iteration over an inferred type	test: method `exists` on an inferred type	test: this `$name.` form	test: this method	test: this type
 tests/xsh/full-inference-signal-iteration.xsh	3	test: ERR check.type-mismatch	test: a Unit value used as data	test: a pattern guard with a non-value branch
 tests/xsh/full-inference-stream-effects.xsh	11	test: ERR check.arity	test: a generic function used as a value	test: a proc call in a try block	test: a stream in a callable signature	test: an inferred return variable absent from the parameters	test: calling a local value	test: calling a stream before stream execution is supported	test: comprehensions	test: named argument spreads	test: propagating this typed error	test: using this stream value
 tests/xsh/full-inference-uint-arithmetic.xsh	3	test: `%` on an inferred type	test: `/` on an inferred type	test: comparing records of different shapes
@@ -742,7 +742,7 @@ tests/xsh/generic-pipeline-key-domains.xsh	0
 tests/xsh/generic-pipeline-keys.xsh	0
 tests/xsh/generic-pipeline-observers.xsh	3	test: ERR parse.expected-token	test: the `|>` operator	test: this `is` pattern
 tests/xsh/generic-pipeline-parallel.xsh	0
-tests/xsh/generic-pipeline-reduce-by.xsh	1	test: the `|>` operator
+tests/xsh/generic-pipeline-reduce-by.xsh	0
 tests/xsh/generic-pipeline-shapes.xsh	1	test: the `|>` operator
 tests/xsh/generic-pipeline-table.xsh	0
 tests/xsh/generic-proc-bare-returns.xsh	0
@@ -904,7 +904,7 @@ tests/xsh/stage-list-stream-parity.xsh	1	the `|>` operator
 tests/xsh/statement-frame-oracles.xsh	1	`test.run_xsht_trace`
 tests/xsh/statement-propagation.xsh	2	`run`	slicing
 tests/xsh/statement-route-oracles.xsh	5	test: `loop`	test: `match`	test: `retry`	test: a value-producing Result match	test: this `if let` pattern
-tests/xsh/statement-value-contracts.xsh	14	test: ERR check.redundant-parens	test: ERR check.type-mismatch	test: `?` on this expression	test: `Err`	test: `retry`	test: `run`	test: a Unit value used as data	test: a value branch paired with an early return	test: an inferred return type	test: calling a stream before stream execution is supported	test: statement modifiers	test: the `|>` operator	test: this `is` pattern	test: this delegated stream call
+tests/xsh/statement-value-contracts.xsh	13	test: ERR check.redundant-parens	test: ERR check.type-mismatch	test: `?` on this expression	test: `Err`	test: `retry`	test: `run`	test: a Unit value used as data	test: a value branch paired with an early return	test: calling a stream before stream execution is supported	test: statement modifiers	test: the `|>` operator	test: this `is` pattern	test: this delegated stream call
 tests/xsh/stdlib/archive.xsh	7	`cd`	`match`	`run`	interpolation width specs	slicing	the `|>` operator	this `is` pattern
 tests/xsh/stdlib/args.xsh	13	ERR check.unresolved-name	`?` on this expression	`cli.applet`	`cli.commands`	`cli.commands` with named arguments	`cli.parse_full`	`cli.parse`	`cli.tokens`	`cli.usage`	`fs.tempdir`	an empty list without a declared type	this constant form	this match subject
 tests/xsh/stdlib/argument_label.xsh	1	`run`

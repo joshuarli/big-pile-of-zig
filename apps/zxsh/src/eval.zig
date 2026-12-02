@@ -391,7 +391,10 @@ const Failure = union(enum) {
     arithmetic: struct { kind: ArithmeticFailure, span: u32 },
     stream_stage: u32,
     stream_jobs: u32,
+    reduce_mode: u32,
+    reduce_jobs: u32,
     map_index: struct { span: u32, message: []const u8 },
+    reduce_type: struct { span: u32, message: []const u8 },
     range_size: u32,
     uint_conversion: struct { span: u32, mode: u32 },
     uint_schema: u32,
@@ -896,6 +899,8 @@ const Machine = struct {
     const stream_stage_kind = "stream-stage-error";
     const stream_stage_message = "stream stage failed with Str";
     const stream_jobs_message = "stream worker count must be positive";
+    const reduce_mode_message = "reduce-by requires exactly one enabled reduction mode";
+    const reduce_jobs_message = "stream worker count must be a positive Int";
 
     fn renderCleanupFailure(self: *Machine) Error![]const u8 {
         if (self.failure_secondary) |rendered| return rendered;
@@ -906,7 +911,10 @@ const Machine = struct {
             },
             .stream_stage => |at| self.cleanupDiagnostic(stream_stage_kind, stream_stage_message, at),
             .stream_jobs => |at| self.cleanupDiagnostic("stream-jobs", stream_jobs_message, at),
+            .reduce_mode => |at| self.cleanupDiagnostic("stream-reduce-mode", reduce_mode_message, at),
+            .reduce_jobs => |at| self.cleanupDiagnostic("stream-jobs", reduce_jobs_message, at),
             .map_index => |missing| self.cleanupDiagnostic("map-missing", missing.message, missing.span),
+            .reduce_type => |invalid| self.cleanupDiagnostic("type-error", invalid.message, invalid.span),
             .assertion => |assertion| self.cleanupDiagnostic("AssertionError.Failed", std.mem.trimEnd(u8, try self.assertionBody(self.arena, assertion.info), "\n"), assertion.span),
             .command => |failure| blk: {
                 const name = failure.argv[0];
@@ -1189,7 +1197,7 @@ const Machine = struct {
         return error.Failed;
     }
 
-    fn reduceSum(self: *Machine, left: Slot, right: Slot, span: u32) (Error || error{Failed})!Slot {
+    fn reduceSum(self: *Machine, left: Slot, right: Slot, span: u32, level: enum { group, field }) (Error || error{Failed})!Slot {
         switch (left) {
             .int => {
                 const sum = @addWithOverflow(left.int, right.int);
@@ -1197,6 +1205,9 @@ const Machine = struct {
                 return .{ .int = sum[0] };
             },
             .float => return .{ .float = left.float + right.float },
+            .list => {
+                if (level == .field) return .{ .list = try self.newList(&.{ left.list.items.items, right.list.items.items }, 0) };
+            },
             .record => |record| {
                 const combined = try self.heap.create(RecordObj);
                 errdefer self.heap.destroy(combined);
@@ -1205,14 +1216,17 @@ const Machine = struct {
                 var populated: usize = 0;
                 errdefer for (values[0..populated]) |value| self.release(value);
                 for (record.values, right.record.values, values) |a, b, *value| {
-                    value.* = try self.reduceSum(a, b, span);
+                    value.* = try self.reduceSum(a, b, span, .field);
                     populated += 1;
                 }
                 combined.* = .{ .refs = 1, .names = record.names, .values = values };
                 return .{ .record = combined };
             },
-            else => unreachable,
+            else => {},
         }
+        if (level == .field) return share(left);
+        const message = try std.fmt.allocPrint(self.arena, "reduce-by --sum cannot add {s} and {s}", .{ slotTypeName(left), slotTypeName(right) });
+        return self.fail(.{ .reduce_type = .{ .span = span, .message = message } });
     }
 
     fn propagate(self: *Machine, kind: []const u8, message: []const u8, span: u32) error{Failed} {
@@ -2597,6 +2611,18 @@ const Machine = struct {
                 .halt => return .{ .halt = if (inst.a == ir.none) 0 else try self.exitStatus(s[inst.a].int, "runtime.exit-status", inst.span) },
                 .list_len => s[inst.a] = .{ .int = @intCast(s[inst.b].list.items.items.len) },
                 .worker_count => if (s[inst.a].int <= 0) return self.fail(.{ .stream_jobs = inst.span }),
+                .reduce_options => {
+                    const options = self.operands(inst.b);
+                    var selected: ?i64 = null;
+                    for (options[0..3], 0..) |slot, mode| {
+                        if (slot == ir.none or !s[slot].boolean) continue;
+                        if (selected != null) return self.fail(.{ .reduce_mode = inst.span });
+                        selected = @intCast(mode);
+                    }
+                    const jobs = options[3];
+                    if (jobs != ir.none and s[jobs].int <= 0) return self.fail(.{ .reduce_jobs = inst.span });
+                    s[inst.a] = .{ .int = selected orelse return self.fail(.{ .reduce_mode = inst.span }) };
+                },
                 .list_take => {
                     const source = s[inst.b].list;
                     const limit = std.math.cast(usize, @max(0, s[inst.c].int)) orelse source.items.items.len;
@@ -2741,7 +2767,7 @@ const Machine = struct {
                         const previous = &items[found + 1];
                         const op: ir.ReduceOp = @enumFromInt(inst.d);
                         switch (op) {
-                            .sum => self.store(previous, try self.reduceSum(previous.*, item, inst.span)),
+                            .sum => self.store(previous, try self.reduceSum(previous.*, item, inst.span, .group)),
                             .min, .max => {
                                 const preferred: std.math.Order = if (op == .min) .lt else .gt;
                                 if (extremaOrder(item, previous.*) == preferred) self.store(previous, share(item));
@@ -2754,6 +2780,23 @@ const Machine = struct {
                         std.mem.copyBackwards(Slot, updated[position + 2 ..], updated[position .. updated.len - 2]);
                         updated[position] = share(key);
                         updated[position + 1] = share(item);
+                    }
+                },
+                .reduce_key => {
+                    const ty = self.p.slot_types[f.slots.start + inst.b];
+                    const key = s[inst.b];
+                    const converted: ?Slot = switch (key) {
+                        .str => share(key),
+                        .boolean => |value| .{ .str = .{ .bytes = if (value) "true" else "false", .obj = null } },
+                        .int => |value| if (ty == .int) try self.ownStr(try std.fmt.allocPrint(self.heap, "{d}", .{value})) else null,
+                        else => null,
+                    };
+                    if (converted) |text| {
+                        self.store(&s[inst.a], text);
+                    } else {
+                        const name = if (ty == .uint) "UInt" else slotTypeName(key);
+                        const message = try std.fmt.allocPrint(self.arena, "reduce-by key must be Str, Int, or Bool, found {s}", .{name});
+                        return self.fail(.{ .reduce_type = .{ .span = inst.span, .message = message } });
                     }
                 },
                 .map_get, .map_index => {
@@ -3345,9 +3388,21 @@ const Machine = struct {
                 try self.reportRuntimeError(w, "stream-jobs", stream_jobs_message, at);
                 span = at;
             },
+            .reduce_mode => |at| {
+                try self.reportRuntimeError(w, "stream-reduce-mode", reduce_mode_message, at);
+                span = at;
+            },
+            .reduce_jobs => |at| {
+                try self.reportRuntimeError(w, "stream-jobs", reduce_jobs_message, at);
+                span = at;
+            },
             .map_index => |missing| {
                 try self.reportRuntimeError(w, "map-missing", missing.message, missing.span);
                 span = missing.span;
+            },
+            .reduce_type => |invalid| {
+                try self.reportRuntimeError(w, "type-error", invalid.message, invalid.span);
+                span = invalid.span;
             },
             .range_size => |at| {
                 const message = "Cannot allocate memory (os error 12)";

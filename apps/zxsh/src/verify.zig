@@ -947,7 +947,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             const value = desc.map.value;
             const supported = switch (op) {
                 .sum => s.table().isReduceSumItem(value),
-                .min, .max => value == .int or value == .float,
+                .min, .max => s.table().isExtremaItem(value),
             };
             if (!supported) return "bad reduce-by value";
         },
@@ -1030,6 +1030,14 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
         .list_sort => if (!s.list(inst.a) or !s.table().isSortKey(s.item(inst.a)) or !s.is(inst.b, .bool)) return "bad list_sort",
         .list_sort_by => if (!s.list(inst.a) or !s.list(inst.b) or !s.table().isSortKey(s.item(inst.b)) or !s.is(inst.c, .bool)) return "bad list_sort_by",
         .worker_count => if (!s.is(inst.a, .int) or inst.span == ir.none) return "bad worker count",
+        .reduce_key => if (!s.is(inst.a, .str) or s.typeOf(inst.b) == null or s.is(inst.b, .unit) or inst.span == ir.none) return "bad reduce-by key",
+        .reduce_options => {
+            const options = operands(p, inst.b) orelse return "bad reduce-by options";
+            if (!s.is(inst.a, .int) or options.len != 4 or inst.span == ir.none) return "bad reduce-by options";
+            for (options, [_]ir.Type{ .bool, .bool, .bool, .int }) |slot, expected| {
+                if (slot != ir.none and !s.is(slot, expected)) return "bad reduce-by option";
+            }
+        },
         .list_take => if (!s.list(inst.a) or !s.is(inst.b, s.typeOf(inst.a).?) or !s.is(inst.c, .int)) return "bad list take",
         .group_append => {
             if (!s.list(inst.a)) return "bad group list";
@@ -1205,13 +1213,17 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
             buffer[0] = inst.a;
             break :blk buffer[0..1];
         },
+        .reduce_key => blk: {
+            buffer[0] = inst.b;
+            break :blk buffer[0..1];
+        },
         .list_take => blk: {
             buffer[0] = inst.b;
             buffer[1] = inst.c;
             break :blk buffer[0..2];
         },
         .list_new, .list_set, .field_set, .map_new, .record_new, .path_interpolate => operands(p, inst.b).?,
-        .test_temp, .test_script, .test_script_io => blk: {
+        .test_temp, .test_script, .test_script_io, .reduce_options => blk: {
             var n: usize = 0;
             for (operands(p, inst.b).?) |arg| {
                 if (arg == ir.none) continue;
@@ -1259,7 +1271,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
 
 fn writes(inst: ir.Inst) ?u32 {
     return switch (inst.op) {
-        .list_take => inst.a,
+        .list_take, .reduce_key, .reduce_options => inst.a,
         .stream_open, .stream_next => inst.a,
         .fs_cwd, .record_read, .assert_capture, .time_now, .str_find, .const_function_ref => inst.a,
         .test_temp, .test_script_io, .typed_error_new, .result_error, .result_error_value, .failure_message, .error_field, .is_error_variant => inst.a,

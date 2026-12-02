@@ -485,10 +485,10 @@ fn ViewFor(comptime Descriptor: type) type {
     }
 
     pub fn isReduceSumItem(self: Self, ty: Type) bool {
-        if (ty == .int or ty == .float) return true;
+        if (ty == .int or ty == .float or ty == .str or ty == .bool) return true;
         return switch (self.desc(ty)) {
             .record => |fields| for (fields) |field_value| {
-                if (!self.isReduceSumItem(field_value.ty)) break false;
+                if (!self.isList(field_value.ty) and !self.isReduceSumItem(field_value.ty)) break false;
             } else true,
             else => false,
         };

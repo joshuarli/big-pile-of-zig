@@ -1014,56 +1014,76 @@ const Lowerer = struct {
     fn reduceBy(self: *Lowerer, expression: *const ast.Expr) Error!u32 {
         const reduce = expression.kind.reduce_by;
         const source_span = try self.span(reduce.source.span);
-        const direct = self.facts.collected_streams.get(expression.id);
-        const source = if (direct) |stream| blk: {
+        const direct = self.pipelineStream(expression.id);
+        if (direct != null) {
             try self.emit(.{ .op = .scope_enter, .span = source_span });
             self.cleanup_depth += 1;
-            break :blk try self.openStream(stream, source_span);
-        } else blk: {
+        }
+        defer if (direct != null) {
+            self.cleanup_depth -= 1;
+        };
+        const source = if (direct) |stream| try self.openStream(stream, source_span) else blk: {
             const saved = try self.temp(self.typeOf(reduce.source));
             try self.copyInto(saved, try self.expr(reduce.source));
             break :blk saved;
         };
-        defer if (direct != null) {
-            self.cleanup_depth -= 1;
+        const where = try self.span(expression.span);
+        if (reduce.options == .fixed) if (reduce.options.fixed.jobs) |jobs| {
+            try self.emit(.{ .op = .worker_count, .a = try self.expr(jobs), .span = where });
         };
+        const selected_mode = if (reduce.options == .configured) blk: {
+            var option_slots: [4]u32 = @splat(ir.none);
+            for (reduce.options.configured.arguments) |argument| {
+                const snapshot = try self.temp(if (argument.option == .jobs) .int else .bool);
+                try self.copyInto(snapshot, try self.expr(argument.value));
+                option_slots[@intFromEnum(argument.option)] = snapshot;
+            }
+            const selected = try self.temp(.int);
+            try self.emit(.{ .op = .reduce_options, .a = selected, .b = try self.list(&option_slots), .span = where });
+            break :blk selected;
+        } else ir.none;
         const result = try self.temp(self.typeOf(expression));
         try self.emit(.{ .op = .map_new, .a = result, .b = try self.list(&.{}) });
-        const index = if (direct == null) try self.constInt(0) else ir.none;
-        const length = if (direct == null) try self.temp(.int) else ir.none;
-        const next = if (direct) |stream| try self.temp(stream.next) else ir.none;
-        if (direct == null) try self.emit(.{ .op = .list_len, .a = length, .b = source });
-        const top = self.here();
         const item = self.facts.reduce_items.get(expression.id).?;
-        const branch = if (direct != null) blk: {
-            const step = try self.nextStreamValue(source, next, self.slots.items[item], source_span);
-            try self.copyInto(item, step.item);
-            break :blk step.end_branch;
-        } else blk: {
-            const more = try self.temp(.bool);
-            try self.emit(.{ .op = .lt, .a = more, .b = index, .c = length });
-            const end = self.here();
-            try self.emit(.{ .op = .branch, .a = more, .b = end + 1 });
-            try self.emit(.{ .op = .list_get, .a = item, .b = source, .c = index, .span = source_span });
-            break :blk end;
-        };
-        const where = try self.span(expression.span);
+        const iteration = try self.beginKeyIteration(source, if (direct) |stream| stream.next else null, item, source_span);
         const projection = try self.blockValue(reduce.body);
         const view = self.facts.table.view();
         const projection_type = self.slots.items[projection];
-        const key = try self.temp(.str);
+        const key_index = view.field(projection_type, "key").?;
+        const key_type = view.desc(projection_type).record[key_index].ty;
+        const raw_key = try self.temp(key_type);
         const value = try self.temp(view.desc(self.typeOf(expression)).map.value);
-        try self.emit(.{ .op = .field_get, .a = key, .b = projection, .c = view.field(projection_type, "key").? });
+        try self.emit(.{ .op = .field_get, .a = raw_key, .b = projection, .c = key_index });
+        const key = if (key_type == .str) raw_key else blk: {
+            const text = try self.temp(.str);
+            try self.emit(.{ .op = .reduce_key, .a = text, .b = raw_key, .span = where });
+            break :blk text;
+        };
         try self.emit(.{ .op = .field_get, .a = value, .b = projection, .c = view.field(projection_type, "value").? });
-        const op: ir.ReduceOp = switch (reduce.operator) { .sum => .sum, .min => .min, .max => .max };
-        try self.emit(.{ .op = .map_reduce, .a = result, .b = key, .c = value, .d = @intFromEnum(op), .span = where });
-        if (direct == null) try self.emit(.{ .op = .inc, .a = index, .b = index, .span = where });
-        try self.emit(.{ .op = .jump, .a = top });
-        if (direct != null) {
-            self.body.items[branch].b = self.here();
-            try self.emit(.{ .op = .scope_leave, .span = source_span });
-        } else self.body.items[branch].c = self.here();
+        var insertion: ir.Inst = .{ .op = .map_reduce, .a = result, .b = key, .c = value, .span = where };
+        switch (reduce.options) {
+            .fixed => |fixed| {
+                insertion.d = @intFromEnum(reduceOp(fixed.mode));
+                try self.emit(insertion);
+            },
+            .configured => |configuration| for (configuration.possible_modes) |mode| {
+                insertion.d = @intFromEnum(reduceOp(mode));
+                const matches = try self.temp(.bool);
+                try self.emit(.{ .op = .eq, .a = matches, .b = selected_mode, .c = try self.constInt(insertion.d) });
+                const branch = self.here();
+                try self.emit(.{ .op = .branch, .a = matches, .b = branch + 1 });
+                try self.emit(insertion);
+                self.body.items[branch].c = self.here();
+            },
+            .invalid_literal => unreachable,
+        }
+        try self.endKeyIteration(iteration);
+        if (direct != null) try self.emit(.{ .op = .scope_leave, .span = source_span });
         return result;
+    }
+
+    fn reduceOp(mode: ast.AggregateStage) ir.ReduceOp {
+        return switch (mode) { .sum => .sum, .min => .min, .max => .max };
     }
 
     fn returnUint(self: *Lowerer, slot: u32, at: Span) Error!u32 {

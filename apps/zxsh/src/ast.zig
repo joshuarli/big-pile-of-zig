@@ -170,6 +170,33 @@ pub const PipelineStage = enum {
 };
 pub const AggregateStage = enum { sum, min, max };
 
+pub const ReduceOption = enum {
+    sum,
+    min,
+    max,
+    jobs,
+
+    pub fn mode(self: ReduceOption) ?AggregateStage {
+        return switch (self) {
+            .sum => .sum,
+            .min => .min,
+            .max => .max,
+            .jobs => null,
+        };
+    }
+};
+
+pub const ReduceOptions = union(enum) {
+    fixed: struct { mode: AggregateStage, jobs: ?*Expr },
+    configured: struct {
+        arguments: []const ReduceArgument,
+        possible_modes: []const AggregateStage,
+    },
+    invalid_literal: ?*Expr,
+};
+
+pub const ReduceArgument = struct { option: ReduceOption, value: *Expr };
+
 pub const KeyCallback = struct {
     binding: []const u8,
     binding_span: Span,
@@ -234,7 +261,7 @@ pub const Expr = struct {
         reduce_by: struct {
             source: *Expr,
             stage: Span,
-            operator: AggregateStage,
+            options: ReduceOptions,
             binding: []const u8,
             binding_span: Span,
             body: *Block,

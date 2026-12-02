@@ -249,6 +249,8 @@ pub const Op = enum(u8) {
     group_append,
     worker_count,
     list_take,
+    reduce_key,
+    reduce_options,
 };
 
 pub const ReduceOp = enum(u32) { sum, min, max };

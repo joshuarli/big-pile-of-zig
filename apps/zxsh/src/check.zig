@@ -439,6 +439,7 @@ const OperatorRequirement = union(enum) {
     table_rows: TableRowsRequirement,
     sum: SumRequirement,
     extrema_item: struct { item: Type, stage: Span, inferred_literal_operands: bool },
+    reduce_value: struct { item: Type, stage: Span, mode: ast.AggregateStage },
 
     fn status(requirement: OperatorRequirement, table: types.Table) enum { open, poisoned, concrete } {
         return switch (requirement) {
@@ -493,6 +494,12 @@ const OperatorRequirement = union(enum) {
             else
                 .concrete,
             .extrema_item => |value| if (table.isOpen(value.item))
+                .open
+            else if (value.item == .poison)
+                .poisoned
+            else
+                .concrete,
+            .reduce_value => |value| if (table.isOpen(value.item))
                 .open
             else if (value.item == .poison)
                 .poisoned
@@ -1290,7 +1297,7 @@ const Checker = struct {
             }
             if ((info.decl.kind == .pure and (info.decl.ret == null or untyped)) or
                 ((info.decl.kind == .proc or info.decl.kind == .stream) and untyped) or
-                hasInferredSortCompletion(info.decl)) info.signature = .pending;
+                hasInferredProcCompletion(info.decl)) info.signature = .pending;
             if (info.decl.kind == .stream) {
                 info.stream_item = if (info.decl.ret) |r| try self.resolveStreamItem(r) else null;
                 info.ret = .unit;
@@ -3474,6 +3481,7 @@ const Checker = struct {
                 .table_rows => |rows| try self.checkTableRows(rows, .stage),
                 .sum => |sum| try self.checkSum(sum, .stage),
                 .extrema_item => |value| try self.checkExtremaItem(value.item, value.stage, .stage, value.inferred_literal_operands),
+                .reduce_value => |value| try self.checkReduceValue(value.item, value.mode, value.stage),
             };
         }
         if (info.decl.kind == .stream) {
@@ -5963,9 +5971,10 @@ const Checker = struct {
     }
 
     fn reduceByType(self: *Checker, expression: *const ast.Expr, reduce: anytype) error{OutOfMemory}!Type {
-        if (reduce.body.stmts.len != 1 or reduce.body.stmts[0].kind != .expr) return self.unsupportedTypeExpr(expression, "the `|>` operator");
+        if (!plainValueCallback(reduce.body)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
         const item_type = if (self.namedStreamProducer(reduce.source)) |index| blk: {
-            const stream = (try self.checkNamedStream(index, reduce.source, .aggregate)) orelse return .poison;
+            if (unparen(reduce.source).kind == .take_stream) return self.unsupportedTypeExpr(expression, "the `|>` operator");
+            const stream = (try self.checkNamedStream(index, reduce.source, .value_pipeline)) orelse return .poison;
             try self.facts.collected_streams.put(self.arena, expression.id, stream);
             break :blk self.facts.table.desc(stream.cursor).stream;
         } else blk: {
@@ -5974,31 +5983,94 @@ const Checker = struct {
             if (!self.isList(iterable)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
             break :blk self.itemOf(iterable);
         };
+        switch (reduce.options) {
+            .fixed => |fixed| if (fixed.jobs) |jobs| try self.checkReduceJobs(jobs),
+            .configured => |configuration| for (configuration.arguments) |argument| {
+                if (argument.option == .jobs) try self.checkReduceJobs(argument.value) else try self.checkArgAs(argument.value, .bool);
+            },
+            .invalid_literal => |maybe_jobs| {
+                if (maybe_jobs) |jobs| try self.checkReduceJobs(jobs);
+                const message = "reduce-by requires exactly one enabled reduction mode";
+                try self.err("check.stream-reduce-mode", message, reduce.stage, message);
+            },
+        }
         self.invalidateForLoop(reduce.body);
         try self.pushScope();
         defer self.popScope();
         const binding = try self.declare(reduce.binding, item_type, false, reduce.binding_span);
-        const projected = try self.blockValue(reduce.body, .expression);
+        const previous = self.ctx.in_pipeline;
+        self.ctx.in_pipeline = true;
+        defer self.ctx.in_pipeline = previous;
+        const projected = self.solver.resolve(try self.blockValue(reduce.body, .expression));
         if (projected == .poison) return .poison;
-        if (self.facts.table.isOpen(projected)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
-        const view = self.facts.table.view();
-        const record = view.isRecord(projected);
-        const key = if (record) view.field(projected, "key") else null;
-        const value = if (record) view.field(projected, "value") else null;
-        if (key == null or value == null) {
-            const message = "reduce-by requires a record with key and value fields";
-            try self.err("check.type-mismatch", message, reduce.stage, message);
-            return .poison;
+        const key = (try self.reduceField(projected, "key", reduce.stage)) orelse return .poison;
+        const value = (try self.reduceField(projected, "value", reduce.stage)) orelse return .poison;
+        if (key == .any) return self.unsupportedTypeExpr(expression, "this reduce-by key type");
+        switch (reduce.options) {
+            .fixed => |fixed| if (!try self.requireReduceValue(value, fixed.mode, reduce.stage)) return .poison,
+            .configured => |configuration| {
+                for (configuration.possible_modes) |mode| {
+                    if (!try self.requireReduceValue(value, mode, reduce.stage)) return .poison;
+                }
+            },
+            .invalid_literal => {},
         }
-        const fields = view.desc(projected).record;
-        const value_type = fields[value.?].ty;
-        const supported = switch (reduce.operator) {
-            .sum => view.isReduceSumItem(value_type),
-            .min, .max => value_type == .int or value_type == .float,
-        };
-        if (fields[key.?].ty != .str or !supported) return self.unsupportedTypeExpr(expression, "this reduce-by projection");
         try self.facts.reduce_items.put(self.arena, expression.id, binding.local);
-        return self.facts.table.map(self.arena, .str, value_type);
+        return self.facts.table.map(self.arena, .str, value);
+    }
+
+    fn checkReduceJobs(self: *Checker, expression: *const ast.Expr) error{OutOfMemory}!void {
+        try self.checkArgAs(expression, .int);
+        const option = unparen(expression);
+        if ((option.kind == .int and option.kind.int <= 0) or
+            (option.kind == .unary and option.kind.unary.op == .neg and option.kind.unary.operand.kind == .int))
+        {
+            const message = "stream option must be positive";
+            try self.err("check.stream-jobs", message, expression.span, message);
+        }
+    }
+
+    fn reduceField(self: *Checker, record: Type, name: []const u8, stage: Span) error{OutOfMemory}!?Type {
+        const view = self.facts.table.view();
+        switch (view.desc(record)) {
+            .variable => {
+                if (try self.inferProjection(record, stage, .{ .field = .{ .name = name, .access = .{ .read = null } } })) |field| return field;
+                try self.unsupported(stage, "an inferred reduce-by projection");
+                return null;
+            },
+            .record => |fields| if (view.field(record, name)) |index| return fields[index].ty,
+            else => {},
+        }
+        const message = "reduce-by requires a record with key and value fields";
+        try self.err("check.type-mismatch", message, stage, message);
+        return null;
+    }
+
+    fn requireReduceValue(self: *Checker, ty: Type, mode: ast.AggregateStage, stage: Span) error{OutOfMemory}!bool {
+        const item = self.solver.resolve(ty);
+        if (self.facts.table.isOpen(item)) {
+            if (self.ctx.func) |function| {
+                const info = &self.facts.funcs[function];
+                if (info.signature == .active) {
+                    try info.operator_requirements.append(self.arena, .{ .reduce_value = .{ .item = item, .mode = mode, .stage = stage } });
+                    return true;
+                }
+            }
+            try self.unsupported(stage, "this reduce-by value type");
+            return false;
+        }
+        return self.checkReduceValue(item, mode, stage);
+    }
+
+    fn checkReduceValue(self: *Checker, item: Type, mode: ast.AggregateStage, at: Span) error{OutOfMemory}!bool {
+        const view = self.facts.table.view();
+        const supported = switch (mode) {
+            .sum => view.isReduceSumItem(item),
+            .min, .max => view.isExtremaItem(item),
+        };
+        if (supported) return true;
+        try self.unsupported(at, "this reduce-by value type");
+        return false;
     }
 
     fn pipelineType(self: *Checker, e: *const ast.Expr, pipeline: anytype) error{OutOfMemory}!Type {
@@ -8070,10 +8142,14 @@ const Checker = struct {
             defer self.popScope();
             if (b.op == .@"and") try self.assume(b.lhs, true);
             if (b.op == .@"or") try self.assume(b.lhs, false);
-            if (b.op == .fallback and (b.rhs.kind == .list or (b.rhs.kind == .record and b.rhs.kind.record.len == 0))) {
+            if (b.op == .fallback and (b.rhs.kind == .list or b.rhs.kind == .record)) {
                 const view = self.facts.table.view();
                 const expected = if (view.desc(lhs) == .result) view.desc(lhs).result else view.present(lhs);
                 if (b.rhs.kind == .list or view.desc(expected) == .map) self.list_expected = expected;
+                if (b.rhs.kind == .record and view.isRecord(expected)) {
+                    try self.checkArgAs(b.rhs, expected);
+                    break :rhs self.facts.types[b.rhs.id];
+                }
             }
             break :rhs if (right_first) |ty| ty else try self.checkOperand(b.rhs);
         };
@@ -8209,7 +8285,12 @@ const Checker = struct {
             rhs = self.pathLiteralAs(b.rhs, rhs, lhs);
         }
         const view = self.facts.table.view();
+        const typed_fallback = b.op == .fallback and
+            ((view.isOptional(lhs) and view.present(lhs) == rhs) or (view.desc(lhs) == .result and view.desc(lhs).result == rhs));
+        const typed_map_membership = b.op.isMembership() and view.desc(rhs) == .map and !view.containsTypedError(lhs);
         if ((view.containsTypedError(lhs) or view.containsTypedError(rhs)) and
+            !typed_fallback and
+            !typed_map_membership and
             !(b.op.isEquality() and view.supportsTypedErrorEquality(lhs) and view.supportsTypedErrorEquality(rhs)))
         {
             try self.unsupported(e.span, "an operator on a typed error or Result");
@@ -9895,6 +9976,11 @@ const Checker = struct {
                 .stage = value.stage,
                 .inferred_literal_operands = value.inferred_literal_operands,
             } },
+            .reduce_value => |value| .{ .reduce_value = .{
+                .item = try self.solver.substitute(value.item, variables, replacements),
+                .stage = value.stage,
+                .mode = value.mode,
+            } },
             .sum => |sum| .{ .sum = .{
                 .value = try self.solver.substitute(sum.value, variables, replacements),
                 .shape = sum.shape,
@@ -9933,6 +10019,7 @@ const Checker = struct {
             .table_rows => |rows| self.checkTableRows(rows, .{ .application = .{ .call = at } }),
             .sum => |sum| self.checkSum(sum, .{ .application = .{ .call = at } }),
             .extrema_item => |value| self.checkExtremaItem(value.item, at, .application, value.inferred_literal_operands),
+            .reduce_value => |value| self.checkReduceValue(value.item, value.mode, at),
         };
     }
 
@@ -10387,12 +10474,16 @@ const Checker = struct {
     }
 };
 
-fn hasInferredSortCompletion(declaration: *const ast.Func) bool {
+fn hasInferredProcCompletion(declaration: *const ast.Func) bool {
     if (declaration.kind != .proc or declaration.ret != null or declaration.exported or declaration.cli) return false;
     const stmts = declaration.body.stmts;
     if (stmts.len == 0) return false;
     const tail = stmts[stmts.len - 1];
-    return tail.kind == .expr and unparen(tail.kind.expr).kind == .sort_pipeline;
+    if (tail.kind != .expr) return false;
+    return switch (unparen(tail.kind.expr).kind) {
+        .sort_pipeline, .name, .int, .boolean => true,
+        else => false,
+    };
 }
 
 fn plainValueCallback(body: *const ast.Block) bool {
