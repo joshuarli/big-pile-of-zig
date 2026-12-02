@@ -254,6 +254,7 @@ const Slot = union(enum) {
     regex: Str,
     database: *Database,
     module_handle: *ChildModule,
+    function_ref,
     list: *ListObj,
     map: *ListObj,
     record: *RecordObj,
@@ -266,6 +267,7 @@ fn slotTypeName(slot: Slot) []const u8 {
         .regex => "Regex", .database => "SqliteDb", .module_handle => "Module", .list => "List", .map => "Map", .record => "Record",
         .result_ok, .result_fail => "Result",
         .typed_error => "Error",
+        .function_ref => "callable",
         .stream => "Stream",
     };
 }
@@ -527,7 +529,7 @@ const Machine = struct {
             .result_fail => |failure| if (failure.refs != 0) { failure.refs += 1; },
             .typed_error => |value| value.refs += 1,
             .stream => |value| value.refs += 1,
-            .none, .unit, .int, .float, .duration, .boolean => {},
+            .none, .unit, .int, .float, .duration, .boolean, .function_ref => {},
         }
         return v;
     }
@@ -607,7 +609,7 @@ const Machine = struct {
                     self.heap.destroy(failure);
                 }
             },
-            .none, .unit, .int, .float, .duration, .boolean => {},
+            .none, .unit, .int, .float, .duration, .boolean, .function_ref => {},
         }
     }
 
@@ -1688,6 +1690,7 @@ const Machine = struct {
                 },
                 .regex_matches => s[inst.a] = .{ .boolean = try @import("regex_literal.zig").matches(self.heap, s[inst.b].regex.bytes, s[inst.c].str.bytes) },
                 .const_unit => self.store(&s[inst.a], .unit),
+                .const_function_ref => self.store(&s[inst.a], .function_ref),
                 .bytes_from_text => {
                     const shared = share(s[inst.b]);
                     self.store(&s[inst.a], .{ .bytes = shared.str });
@@ -2080,7 +2083,7 @@ const Machine = struct {
                             const shared = share(.{ .path = value });
                             break :blk .{ .str = shared.path };
                         },
-                        .none, .unit, .result_ok, .result_fail, .typed_error, .bytes, .regex, .database, .module_handle, .stream, .list, .map, .record => unreachable,
+                        .none, .unit, .result_ok, .result_fail, .typed_error, .bytes, .regex, .database, .module_handle, .function_ref, .stream, .list, .map, .record => unreachable,
                     };
                     self.store(&s[inst.a], shown);
                 },
@@ -2547,6 +2550,7 @@ const Machine = struct {
             .sqlite_db => v == .database,
             _ => switch (view.desc(t)) {
                 .module_handle => v == .module_handle,
+                .function_ref => v == .function_ref,
                 .@"union" => |members| for (members) |m| {
                     if (self.holds(v, m)) break true;
                 } else false,
@@ -3189,6 +3193,7 @@ fn writeDebug(w: *std.Io.Writer, v: Slot) std.Io.Writer.Error!void {
         .regex => try w.writeAll("Regex"),
         .none => try w.writeAll("null"),
         .unit => try w.writeAll("()"),
+        .function_ref => try w.writeAll("callable"),
         .int => |n| try w.print("{d}", .{n}),
         .float => |n| if (specialFloat(n)) |text| try w.writeAll(text) else try w.print("{d}", .{n}),
         .duration => |n| {
@@ -3324,7 +3329,7 @@ fn valuesEqual(a: Slot, b: Slot) bool {
             for (value.fields, other.fields) |left, right| if (!valuesEqual(left, right)) break :blk false;
             break :blk true;
         },
-        .none, .unit => true,
+        .none, .unit, .function_ref => true,
         .result_ok => |v| if (v) |value| if (b.result_ok) |other| valuesEqual(value.value, other.value) else false else b.result_ok == null,
         .result_fail => |v| (v.kind != .cleanup and b.result_fail.kind != .cleanup or v.kind == b.result_fail.kind) and if (v.typed) |typed| if (b.result_fail.typed) |other| valuesEqual(.{ .typed_error = typed }, .{ .typed_error = other }) else false else b.result_fail.typed == null and std.mem.eql(u8, v.message, b.result_fail.message),
         .int => |v| v == b.int,

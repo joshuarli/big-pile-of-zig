@@ -408,6 +408,20 @@ test "the verifier checks Str.find operand types and initialization" {
     }
 }
 
+test "the verifier requires a function reference destination" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena,
+        \\pure apply(callback, value) { callback(value) }
+        \\pure increment(value: Int) -> Int { value + 1 }
+        \\let result = apply(increment, 1)
+    );
+    var m = try Mutable.init(arena, p);
+    m.code[m.find(0, .const_function_ref)].a = m.code[m.find(0, .const_int)].a;
+    try expectRejected(arena, m.program(), "bad function reference");
+}
+
 test "the verifier rejects lowercase on a non-string slot" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

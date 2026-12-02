@@ -281,6 +281,7 @@ const ProjectionRequirement = struct {
         field: struct { name: []const u8, access: ProjectionAccess },
         present_payload,
         list_index,
+        callback: struct { expression: *const ast.Expr, argument: Type },
     },
 };
 
@@ -482,6 +483,7 @@ pub const Facts = struct {
     null_guard_tests: std.AutoHashMapUnmanaged(u32, NullGuardTest) = .empty,
     generic_module_calls: std.AutoHashMapUnmanaged(u32, void) = .empty,
     generic_calls: std.AutoHashMapUnmanaged(u32, GenericCall) = .empty,
+    function_values: std.AutoHashMapUnmanaged(u32, void) = .empty,
     instances: std.ArrayList(Instance) = .empty,
     function_instances: []u32 = &.{},
     entry_instances: std.AutoHashMapUnmanaged(u32, u32) = .empty,
@@ -1069,6 +1071,12 @@ const Checker = struct {
             const calls = try self.genericCallsOwnedBy(@intCast(instance.func));
             for (calls) |entry| {
                 if (try self.callInstance(entry.call, variables, instance.arguments)) |target| try targets.put(self.arena, entry.id, target);
+            }
+            for (info.projection_requirements.items) |requirement| {
+                if (requirement.selection != .callback) continue;
+                const receiver = try self.solver.substitute(requirement.types.receiver, variables, instance.arguments);
+                const declaration = self.facts.table.desc(receiver).function_ref;
+                try targets.put(self.arena, requirement.selection.callback.expression.id, self.facts.function_instances[declaration]);
             }
             self.facts.instances.items[index].calls = targets;
         }
@@ -3165,6 +3173,18 @@ const Checker = struct {
         for (info.projection_requirements.items, projections) |requirement, *field_types| {
             field_types.* = requirement.types;
             const receiver = try self.solver.substitute(field_types.receiver, &.{}, &.{});
+            if (requirement.selection == .callback) {
+                if (self.facts.table.desc(receiver) != .variable) {
+                    try self.unsupported(requirement.span, "a callback parameter constrained to a data type");
+                }
+                for (info.expressions.items) |expression| {
+                    if (self.solver.resolve(self.facts.types[expression]) == receiver) {
+                        try self.unsupported(requirement.span, "a callback parameter used as data");
+                        break;
+                    }
+                }
+                continue;
+            }
             if (self.facts.table.desc(receiver) != .variable) {
                 _ = try self.resolveProjection(requirement, receiver, field_types.field_type, .{ .declaration = requirement.span });
             }
@@ -6721,6 +6741,7 @@ const Checker = struct {
     }
 
     fn checkPropagationType(self: *Checker, ty: Type, at: Span) error{OutOfMemory}!Type {
+        if (ty == .poison) return .poison;
         const descriptor = self.facts.table.desc(ty);
         switch (descriptor) {
             .typed_result => |result| {
@@ -7464,6 +7485,9 @@ const Checker = struct {
         }
         const index = self.callableTarget(call.callee) orelse {
             if (self.module_types[self.module].get(call.callee)) |decl| return self.constructorType(e, decl, call.args, call.named);
+            if (self.bindingInScope(call.callee)) |binding| {
+                if (try self.checkCallbackCall(e, call, binding)) |result| return result;
+            }
             for (call.args) |arg| _ = try self.checkExpr(arg);
             if (std.mem.eql(u8, call.callee, "abort")) {
                 const args_text = if (call.args.len == 0) "" else self.source.slice(call.args[0].span.join(call.args[call.args.len - 1].span));
@@ -7495,6 +7519,18 @@ const Checker = struct {
             return .poison;
         };
         return self.checkCall(e, index, call.args, call.named, null);
+    }
+
+    fn checkCallbackCall(self: *Checker, e: *const ast.Expr, call: anytype, binding: Binding) error{OutOfMemory}!?Type {
+        const function = self.ctx.func orelse return null;
+        const owner = &self.facts.funcs[function];
+        if (owner.signature != .active or self.ctx.in_recovery or self.ctx.in_defer or self.ctx.in_default or
+            self.ctx.statement_expr == e.id or call.args.len != 1 or call.named.len != 0 or call.args[0].kind == .spread or
+            binding.ref != .local or binding.ref.local >= owner.params.len or self.facts.table.desc(binding.ty) != .variable)
+            return null;
+        if (owner.decl.kind != .pure and (owner.decl.kind != .proc or owner.declared == null)) return null;
+        const argument = try self.checkExpr(call.args[0]);
+        return self.inferProjection(binding.ty, e.span, .{ .callback = .{ .expression = e, .argument = argument } });
     }
 
     /// `Schema(args, named...)`: positional arguments fill fields in
@@ -8023,7 +8059,8 @@ const Checker = struct {
                 try self.err("check.arity", message, e.span, message);
                 return info.ret;
             }
-            for (call.args, info.params) |arg, want| {
+            for (call.args, info.params, 0..) |arg, want, position| {
+                if (try self.checkCallbackArgument(arg, want, info, position)) continue;
                 try self.checkParameterArgAs(arg, want);
                 if (self.facts.types[arg.id] == .poison) poisoned = true;
             }
@@ -8031,6 +8068,25 @@ const Checker = struct {
         const result = try self.checkCallRequirements(e, info.ret, args, named);
         if (poisoned and info.scheme != null and self.depth_refused) return .poison;
         return result;
+    }
+
+    fn checkCallbackArgument(self: *Checker, arg: *const ast.Expr, want: Type, info: FuncInfo, position: usize) error{OutOfMemory}!bool {
+        const scheme = info.scheme orelse return false;
+        if (self.ctx.kind != .entry or unparen(arg).kind != .name) return false;
+        const callback = for (info.projection_requirements.items) |requirement| {
+            if (requirement.selection == .callback and self.solver.resolve(requirement.types.receiver) == self.solver.resolve(scheme.params[position])) break true;
+        } else false;
+        if (!callback) return false;
+        const target = self.callableAliasTarget(unparen(arg)) orelse return false;
+        const callee = &self.facts.funcs[target];
+        if (callee.scheme != null or (callee.signature != .declared and callee.signature != .inferred) or callee.decl.cli or
+            (callee.decl.kind != .pure and callee.decl.kind != .proc))
+            return false;
+        const ty = try self.facts.table.functionRef(self.arena, target);
+        try self.unifyTypes(want, ty, arg.span);
+        self.facts.types[arg.id] = ty;
+        try self.facts.function_values.put(self.arena, arg.id, {});
+        return true;
     }
 
     fn noteProcCall(self: *Checker, e: *const ast.Expr, index: u32, ret: Type) error{OutOfMemory}!void {
@@ -8117,6 +8173,7 @@ const Checker = struct {
             if (requirement.types.receiver != receiver or std.meta.activeTag(requirement.selection) != std.meta.activeTag(selection)) continue;
             switch (selection) {
                 .present_payload, .list_index => return requirement.types.field_type,
+                .callback => {},
                 .field => |field| {
                     const prior = requirement.selection.field;
                     if (std.mem.eql(u8, prior.name, field.name) and std.meta.eql(prior.access, field.access)) return requirement.types.field_type;
@@ -8142,12 +8199,19 @@ const Checker = struct {
             const field_argument = try self.solver.substitute(requirement.types.field_type, scheme.variables, call.arguments);
             const receiver = try self.solver.substitute(receiver_argument, &.{}, &.{});
             const field_type = try self.solver.substitute(field_argument, &.{}, &.{});
+            if (requirement.selection == .callback) {
+                const input = try self.solver.substitute(requirement.selection.callback.argument, scheme.variables, call.arguments);
+                const actual = try self.solver.substitute(input, &.{}, &.{});
+                if (!try self.resolveCallbackRequirement(call, receiver, actual, field_type)) return .poison;
+                continue;
+            }
             if (self.facts.table.desc(receiver) == .variable) {
                 const owner = call.owner orelse {
                     try self.unsupported(call.span, switch (requirement.selection) {
                         .field => "a field projection with an unbound receiver",
                         .present_payload => "a presence pattern with an unbound subject",
                         .list_index => "an index with an unbound receiver",
+                        .callback => unreachable,
                     });
                     return .poison;
                 };
@@ -8179,10 +8243,51 @@ const Checker = struct {
                 else
                     .{ .application = call.span },
                 .list_index => .{ .application = call.span },
+                .callback => unreachable,
             };
             if (!try self.resolveProjection(requirement, receiver, field_type, site)) return .poison;
         }
         return self.solver.substitute(result, &.{}, &.{});
+    }
+
+    fn resolveCallbackRequirement(self: *Checker, call: GenericCall, receiver: Type, argument: Type, result: Type) error{OutOfMemory}!bool {
+        if (receiver == .poison or argument == .poison) return false;
+        const descriptor = self.facts.table.desc(receiver);
+        if (descriptor != .function_ref) {
+            try self.unsupported(call.span, "an argument whose callable target is not statically known");
+            return false;
+        }
+        const callback = &self.facts.funcs[descriptor.function_ref];
+        if (callback.params.len != 1 or callback.decl.params[0].rest or self.facts.table.isOpen(argument) or
+            self.facts.table.desc(callback.ret) == .result or self.facts.table.desc(callback.ret) == .typed_result)
+        {
+            try self.unsupported(call.span, "this inferred callback signature");
+            return false;
+        }
+        const parameter = try self.solver.substitute(callback.params[0], &.{}, &.{});
+        if (!self.facts.table.assignable(argument, parameter)) {
+            const message = try self.diags.fmt("callable application requirement failed: expected `{s}`, found `{s}`", .{ try self.typeName(parameter), try self.typeName(argument) });
+            try self.err("check.callable-mismatch", message, call.span, message);
+            return false;
+        }
+        if (callback.decl.kind == .proc) {
+            const allowed = self.facts.funcs[call.callee].declared orelse EffectSet.empty;
+            const effects = callback.declared orelse {
+                try self.unsupported(call.span, "a callback with an inferred effect contract");
+                return false;
+            };
+            if (!effects.subsetOf(allowed)) {
+                const message = "callable application requirement failed: application effects violate the required contract";
+                try self.err("check.effect-violation", message, call.span, message);
+                return false;
+            }
+            if (self.facts.funcs[call.callee].decl.kind == .pure) {
+                try self.unsupported(call.span, "a proc callback in a pure function");
+                return false;
+            }
+        }
+        try self.unifyTypes(result, callback.ret, call.span);
+        return true;
     }
 
     fn resolveProjection(self: *Checker, requirement: ProjectionRequirement, receiver: Type, expected: Type, site: ProjectionSite) error{OutOfMemory}!bool {

@@ -409,13 +409,18 @@ module contract. Indexing and `.get(key)?` also select exports with a
 string literal or a `const` string. The `?` form checks the enclosing
 return and effect rules. Inferred callees specialize independently at
 each call through the alias.
+A top-level positional call can pass a named function with a concrete
+signature to an inferred unary callback parameter. The callback can return
+a value directly. A proc that calls an inferred callback declares its
+effect bound, and a proc passed as the callback declares its effects.
+Specialization checks argument types and effect bounds at the outer call.
 Guard-dependent local storage and inferred local `UInt?` bindings remain
 unsupported, along with compound writes through inferred fields,
 additional arithmetic and methods, and iteration on an unknown receiver.
 Peer calls that infer a nullable parameter from a null argument, mutually
 recursive functions with deferred field or operator requirements, forward
-references to unchecked globals, indexing inferred maps, and passing or
-storing callable values remain unsupported. A concrete call must bind
+references to unchecked globals, indexing inferred maps, and storing
+callable values remain unsupported. A concrete call must bind
 every inferred type. Instantiation rejects nested optionals, `Null?`,
 and a `Unit` value used as data in a list, optional or parameter.
 A proc exported from the entry module requires parameter annotations.

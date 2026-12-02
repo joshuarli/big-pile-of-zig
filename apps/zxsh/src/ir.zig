@@ -227,6 +227,8 @@ pub const Op = enum(u8) {
     main_list_str,
     /// a = optional Int byte offset, b = Str receiver, c = needle and optional start slots
     str_find,
+    /// a = slot whose type identifies the callable declaration.
+    const_function_ref,
 };
 
 pub const Inst = struct {

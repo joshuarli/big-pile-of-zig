@@ -38,6 +38,7 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
         .scalar => .scalar,
         .variable => unreachable,
         .module_handle => |contract| .{ .module_handle = contract },
+        .function_ref => |declaration| .{ .function_ref = declaration },
         .list => |t| .{ .list = t },
         .stream => |t| .{ .stream = t },
         .result => |t| .{ .result = t },
@@ -731,13 +732,13 @@ const Lowerer = struct {
     }
 
     fn callFunc(self: *Lowerer, e: *const ast.Expr, call_args: []const *ast.Expr, named: []const ast.NamedArg) Error!u32 {
-        const index = self.facts.calls[e.id];
         const specialized = if (self.instance) |instance| instance.calls.get(e.id) else null;
         const target = specialized orelse if (self.facts.generic_calls.contains(e.id))
             self.facts.entry_instances.get(e.id).?
         else
-            self.facts.function_instances[index];
+            self.facts.function_instances[self.facts.calls[e.id]];
         const callee = self.facts.instances.items[target];
+        const index = callee.func;
         const positional = self.facts.expanded_calls.get(e.id) orelse call_args;
         const initial_args = if (self.facts.main_spreads.get(e.id)) |script_args| blk: {
             const source = try self.expr(positional[0].kind.spread);
@@ -1623,6 +1624,11 @@ const Lowerer = struct {
     /// Lowers an expression and returns the slot holding its value, or
     /// `ir.none` for a Unit call.
     fn expr(self: *Lowerer, e: *const ast.Expr) Error!u32 {
+        if (self.facts.function_values.contains(e.id)) {
+            const slot = try self.temp(self.typeOf(e));
+            try self.emit(.{ .op = .const_function_ref, .a = slot });
+            return slot;
+        }
         switch (e.kind) {
             .result_match => |m| {
                 const plan = self.facts.result_value_matches.get(e).?;
