@@ -679,7 +679,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             if (pure or inst.b == 0 or inst.b >= p.functions.len or inst.span == ir.none) return "bad stream producer";
             const producer = p.functions[inst.b];
             const cursor_type = s.typeOf(inst.a) orelse return "bad stream cursor";
-            if (producer.kind != .stream or producer.params != 0 or (!producer.ret.isScalar() and !s.table().isList(producer.ret)) or s.table().desc(cursor_type) != .stream or s.table().desc(cursor_type).stream != producer.ret) return "bad stream producer";
+            if (producer.kind != .stream or producer.params != 0 or !s.table().isStreamItem(producer.ret) or s.table().desc(cursor_type) != .stream or s.table().desc(cursor_type).stream != producer.ret) return "bad stream producer";
         },
         .stream_next => {
             const cursor_type = s.typeOf(inst.b) orelse return "bad stream cursor";

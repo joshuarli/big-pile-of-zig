@@ -1298,3 +1298,4 @@ local/pipeline-table-inferred-invalid	local:cases/pipeline-table-inferred-invali
 local/pipeline-table-inferred-any	local:cases/pipeline-table-inferred-any.xsh	[]
 local/pipeline-table-inferred-bad-list	local:cases/pipeline-table-inferred-bad-list.xsh	[]
 local/text-ends-with	local:cases/text-ends-with.xsh	[]
+local/pipeline-table-record-stream	local:cases/pipeline-table-record-stream.xsh	[]

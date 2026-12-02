@@ -569,6 +569,7 @@ pub const Facts = struct {
     for_ranges: std.AutoHashMapUnmanaged(*const ast.Stmt, ForRange) = .empty,
     for_streams: std.AutoHashMapUnmanaged(*const ast.Stmt, ForStream) = .empty,
     collected_streams: std.AutoHashMapUnmanaged(u32, ForStream) = .empty,
+    table_stream_lists: std.AutoHashMapUnmanaged(u32, Type) = .empty,
     delegated_streams: std.AutoHashMapUnmanaged(u32, DelegatedStream) = .empty,
     stream_bindings: std.AutoHashMapUnmanaged(*const ast.Stmt, ForStream) = .empty,
     bound_stream_loops: std.AutoHashMapUnmanaged(*const ast.Stmt, BoundStream) = .empty,
@@ -5548,6 +5549,15 @@ const Checker = struct {
     }
 
     fn tablePrintType(self: *Checker, expression: *const ast.Expr, table: anytype) error{OutOfMemory}!Type {
+        if (self.namedStreamProducer(table.source) != null) {
+            const item = try self.forItemType(null, expression.id, table.source);
+            if (table.columns) |columns| try self.checkArgAs(columns, (try self.listOf(.str)).?);
+            if (item == .poison) return .poison;
+            if (!try self.checkTableRows(.{ .value = item, .shape = .row, .stage = table.stage }, .stage)) return .poison;
+            const list = (try self.listOf(item)) orelse return .poison;
+            try self.facts.table_stream_lists.put(self.arena, expression.id, list);
+            return .unit;
+        }
         const source = try self.checkExpr(table.source);
         if (table.columns) |columns| try self.checkArgAs(columns, (try self.listOf(.str)).?);
         if (source == .poison) return .poison;
@@ -7716,6 +7726,9 @@ const Checker = struct {
             .list => |items| for (items) |item| {
                 if (!streamSimpleExpr(item, depth + 1)) break false;
             } else true,
+            .record => |fields| for (fields) |field| {
+                if (!streamSimpleExpr(field.value, depth + 1)) break false;
+            } else true,
             else => false,
         };
     }
@@ -7784,6 +7797,15 @@ const Checker = struct {
         return true;
     }
 
+    fn namedStreamProducer(self: *Checker, expression: *const ast.Expr) ?u32 {
+        const value = unparen(expression);
+        if (value.kind != .call) return null;
+        const name = value.kind.call.callee;
+        if (self.lookup(name) != null) return null;
+        const index = self.moduleFuncs().get(name) orelse return null;
+        return if (self.facts.funcs[index].decl.kind == .stream) index else null;
+    }
+
     fn forItemType(self: *Checker, stmt: ?*const ast.Stmt, collected: ?u32, iterable: *const ast.Expr) error{OutOfMemory}!Type {
         const expression = unparen(iterable);
         if (expression.kind == .name) if (self.lookup(expression.kind.name)) |binding| {
@@ -7824,7 +7846,7 @@ const Checker = struct {
                     var chain: [64]u32 = undefined;
                     if (!try self.runnableStream(index, &chain, 0, iterable.span)) return .poison;
                     const item = info.stream_item orelse return .poison;
-                    if (!item.isScalar() and !self.isList(item)) {
+                    if (!self.facts.table.view().isStreamItem(item)) {
                         try self.unsupported(iterable.span, "a non-scalar stream item");
                         return .poison;
                     }

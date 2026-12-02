@@ -423,6 +423,10 @@ fn ViewFor(comptime Descriptor: type) type {
         return self.desc(t) == .optional;
     }
 
+    pub fn isStreamItem(self: Self, ty: Type) bool {
+        return ty.isScalar() or self.isList(ty) or self.isRecord(ty);
+    }
+
     pub fn isRecord(self: Self, t: Type) bool {
         return self.desc(t) == .record;
     }

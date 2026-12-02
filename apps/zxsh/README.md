@@ -461,6 +461,9 @@ The `table.print` stage renders lists of records. It accepts an optional
 the terminal width. It evaluates the source before its options.
 An inferred parameter can supply a record or an entire list of records.
 Each call checks its own record shape.
+A direct zero-argument stream producer can supply records to the table.
+The stage evaluates its options before pulling elements and closes the
+stream before rendering.
 Guard-dependent local storage and inferred local `UInt?` bindings remain
 unsupported, along with compound writes through inferred fields,
 additional arithmetic and methods, and iteration over inferred non-list
