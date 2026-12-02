@@ -596,6 +596,14 @@ fn ViewFor(comptime Descriptor: type) type {
         return self.desc(t) == .@"union";
     }
 
+    pub fn fallbackPayload(self: Self, ty: Type) ?Type {
+        return switch (self.desc(ty)) {
+            .optional, .result => |payload| payload,
+            .typed_result => |result| result.item,
+            else => null,
+        };
+    }
+
     /// Whether `t` is `u` or one of its members.
     pub fn within(self: Self, t: Type, u: Type) bool {
         if (t == u or (t == .rel_path and u == .path)) return true;

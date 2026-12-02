@@ -3702,7 +3702,8 @@ const Lowerer = struct {
         const dst = try self.temp(self.typeOf(e));
         const lhs = try self.expr(lhs_expr);
         const missing = try self.temp(.bool);
-        const is_result = self.facts.table.desc(self.typeOf(lhs_expr)) == .result;
+        const source = self.facts.table.desc(self.typeOf(lhs_expr));
+        const is_result = source == .result or source == .typed_result;
         try self.emit(.{ .op = if (is_result) .is_result_fail else .is_null, .a = missing, .b = lhs });
         const branch = self.here();
         try self.emit(.{ .op = .branch, .a = missing });
