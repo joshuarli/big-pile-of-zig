@@ -1272,3 +1272,6 @@ local/inferred-recursive-callback-result-invalid	local:cases/inferred-recursive-
 local/inferred-forwarded-callback-denied	local:cases/inferred-forwarded-callback-denied.xsh	[]
 local/inferred-forwarded-callback-positive	local:cases/inferred-forwarded-callback-positive.xsh	[]
 local/inferred-forwarded-pure-callback	local:cases/inferred-forwarded-pure-callback.xsh	[]
+local/inferred-map-completion	local:cases/inferred-map-completion.xsh	[]
+local/inferred-map-completion-annotation	local:cases/inferred-map-completion-annotation.xsh	[]
+local/inferred-map-completion-unreachable	local:cases/inferred-map-completion-unreachable.xsh	[]

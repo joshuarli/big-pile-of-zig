@@ -540,6 +540,21 @@ const Lowerer = struct {
         self.current_return = ret;
         const stmts = info.decl.body.stmts;
         for (stmts, 0..) |s, i| {
+            const completion: ?*const ast.Expr = switch (s.kind) {
+                .expr => |value| value,
+                .let => |binding| binding.value,
+                else => null,
+            };
+            if (completion) |value| {
+                if (self.facts.returning_pipelines.get(value.id)) |item| {
+                    const pipeline = value.kind.pipeline;
+                    const source = try self.expr(pipeline.iterable);
+                    const first = try self.constInt(0);
+                    try self.emit(.{ .op = .list_get, .a = item, .b = source, .c = first, .span = try self.span(pipeline.iterable.span) });
+                    try self.block(pipeline.body);
+                    break;
+                }
+            }
             const last = i + 1 == stmts.len;
             if (last and ret != .unit and s.kind == .expr) {
                 var slot = try self.expr(s.kind.expr);

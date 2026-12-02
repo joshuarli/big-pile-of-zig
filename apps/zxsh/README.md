@@ -435,6 +435,11 @@ effect contracts are inferred. A declared caller effect bound rejects
 the unresolved callee effect at the forwarding call.
 A for loop over an inferred list projects its element type for the loop
 body. The inferred `.len()` method accepts lists and maps.
+A single `map` stage over a nonempty list literal can complete the
+enclosing function or proc when its block consists of a return. The list
+is evaluated before the map block runs, and returning runs the enclosing
+cleanup. An explicit List or Any annotation lets unreachable code
+type-check a binding for the unproduced pipeline result.
 Guard-dependent local storage and inferred local `UInt?` bindings remain
 unsupported, along with compound writes through inferred fields,
 additional arithmetic and methods, and iteration over inferred non-list

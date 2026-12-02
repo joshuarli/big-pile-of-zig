@@ -152,6 +152,8 @@ pub const FPart = union(enum) {
     dollar_name: struct { name: []const u8, span: Span },
 };
 
+pub const PipelineStage = enum { each, map };
+
 pub const Expr = struct {
     id: u32,
     span: Span,
@@ -182,7 +184,7 @@ pub const Expr = struct {
         collect: *Block,
         collect_stream: *Expr,
         recovery: *Block,
-        pipeline: struct { iterable: *Expr, binding: []const u8, binding_span: Span, body: *Block },
+        pipeline: struct { stage: PipelineStage, iterable: *Expr, binding: []const u8, binding_span: Span, body: *Block },
         paren: *Expr,
         list: []const *Expr,
         spread: *Expr,

@@ -335,7 +335,7 @@ const Parser = struct {
             }
         }
         const value = try self.parseExpr();
-        if (value.kind == .pipeline) {
+        if (value.kind == .pipeline and value.kind.pipeline.stage == .each) {
             const pipeline = value.kind.pipeline;
             return self.newStmt(value.span, .{ .@"for" = .{
                 .binding = .{ .name = pipeline.binding },
@@ -1778,6 +1778,16 @@ const Parser = struct {
         while (self.tok.tag == .newline) self.advance();
     }
 
+    fn startsReturningMap(self: *Parser) bool {
+        if (!self.isIdent("map")) return false;
+        var probe = self.lex;
+        if (probe.next().tag != .lbrace or probe.next().tag != .pipe or
+            probe.next().tag != .ident or probe.next().tag != .pipe) return false;
+        var first = probe.next();
+        while (first.tag == .newline) first = probe.next();
+        return first.tag == .ident and std.mem.eql(u8, self.text(first.span), "return");
+    }
+
     fn parseBinary(self: *Parser, min_level: u8) Error!*ast.Expr {
         var lhs = try self.parseUnary();
         while (true) {
@@ -1800,7 +1810,12 @@ const Parser = struct {
                     lhs = try self.newExpr(lhs.span.join(end), .{ .collect_stream = lhs });
                     continue;
                 }
-                if (self.tok.tag != .ident or !std.mem.eql(u8, self.text(self.tok.span), "each")) return self.unsupported(operator, "the `|>` operator");
+                const stage: ast.PipelineStage = if (self.isIdent("each"))
+                    .each
+                else if (self.startsReturningMap())
+                    .map
+                else
+                    return self.unsupported(operator, "the `|>` operator");
                 self.advance();
                 var binding_span: ?Span = null;
                 self.block_param = &binding_span;
@@ -1809,6 +1824,7 @@ const Parser = struct {
                 const binding = if (binding_span) |span| self.text(span) else "_";
                 const span = lhs.span.join(body.span);
                 lhs = try self.newExpr(span, .{ .pipeline = .{
+                    .stage = stage,
                     .iterable = lhs,
                     .binding = binding,
                     .binding_span = binding_span orelse operator,

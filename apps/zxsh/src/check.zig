@@ -516,6 +516,7 @@ pub const Facts = struct {
     function_values: std.AutoHashMapUnmanaged(u32, void) = .empty,
     callback_calls: std.AutoHashMapUnmanaged(u32, void) = .empty,
     callback_parameter_arguments: std.AutoHashMapUnmanaged(u32, void) = .empty,
+    returning_pipelines: std.AutoHashMapUnmanaged(u32, u32) = .empty,
     instances: std.ArrayList(Instance) = .empty,
     function_instances: []u32 = &.{},
     entry_instances: std.AutoHashMapUnmanaged(u32, u32) = .empty,
@@ -665,6 +666,7 @@ const Binding = struct {
     false_proofs: []Narrowing = &.{},
     exported: bool = false,
     missing_collection_contract: bool = false,
+    unproduced_pipeline_list: bool = false,
     contract: ?u32 = null,
     generic_origin: ?GenericOrigin = null,
     inferred_method_result: bool = false,
@@ -759,6 +761,7 @@ const Context = struct {
     callback_try: ?u32 = null,
     callback_tail: ?u32 = null,
     pipeline_tail: ?*const ast.Stmt = null,
+    completion_pipeline: ?u32 = null,
     in_defer: bool = false,
     in_recovery: bool = false,
     return_reachable: bool = true,
@@ -3421,6 +3424,13 @@ const Checker = struct {
         defer self.popScope();
         try self.hoistConstants(body.stmts);
         for (body.stmts, 0..) |stmt, i| {
+            const saved_pipeline = self.ctx.completion_pipeline;
+            self.ctx.completion_pipeline = switch (stmt.kind) {
+                .expr => |expression| expression.id,
+                .let => |binding| if (binding.fields == null and !binding.mutable and !binding.constant) binding.value.id else null,
+                else => null,
+            };
+            defer self.ctx.completion_pipeline = saved_pipeline;
             const last = i + 1 == body.stmts.len;
             if (last and stmt.kind == .result_match and (self.ctx.inferred_ret or ret != .unit)) {
                 const m = stmt.kind.result_match;
@@ -3670,6 +3680,7 @@ const Checker = struct {
                     try self.checkArgAs(l.value, early.?);
                     break :blk self.facts.types[l.value.id];
                 } else try self.checkExpr(l.value);
+                const unproduced_pipeline_list = self.facts.returning_pipelines.contains(l.value.id);
                 if (ty == .poison and early == .erased_record) return;
                 if (l.fields) |fields| {
                     if (self.facts.table.isOpen(ty)) return self.unsupported(l.value.span, "destructuring an inferred type");
@@ -3679,6 +3690,11 @@ const Checker = struct {
                 }
                 if (l.ty) |annotation| {
                     const declared = early orelse try self.resolveType(annotation);
+                    if (unproduced_pipeline_list and declared != .poison and declared != .any and !self.isList(declared)) {
+                        const label = try self.diags.fmt("expected {s}, found List[<unknown>]", .{try self.typeName(declared)});
+                        try self.err("check.type-mismatch", "type mismatch", l.value.span, label);
+                        return;
+                    }
                     ty = self.pathLiteralAs(l.value, ty, declared);
                     if (annotation.module == null and annotation.args.len != 0 and self.facts.table.view().isRecord(declared) and self.facts.table.view().isRecord(ty) and !self.facts.table.assignable(ty, declared)) {
                         if (self.module_types[self.module].get(annotation.name)) |index| {
@@ -3726,6 +3742,7 @@ const Checker = struct {
                     try self.facts.bindings.put(self.arena, stmt, ref);
                     const scope = &self.scopes.items[self.scopes.items.len - 1];
                     const binding = &scope.items[scope.items.len - 1];
+                    binding.unproduced_pipeline_list = unproduced_pipeline_list and l.ty == null;
                     binding.missing_collection_contract = l.ty == null and !l.mutable and self.missingCollectionContract(l.value);
                     binding.exported = l.exported;
                     binding.generic_origin = if (l.ty) |annotation| try self.genericOrigin(annotation) else try self.expressionOrigin(l.value);
@@ -5062,6 +5079,7 @@ const Checker = struct {
                     return .poison;
                 }
                 if (binding.ref == .callable) return self.unsupportedTypeExpr(e, "a function used as a value");
+                if (binding.unproduced_pipeline_list) return self.unsupportedTypeExpr(e, "reading an unannotated result of a completing pipeline");
                 if (self.facts.table.desc(binding.ty) == .stream) {
                     try self.unsupported(e.span, "using a stream as a value");
                     return .poison;
@@ -5431,6 +5449,7 @@ const Checker = struct {
     }
 
     fn pipelineType(self: *Checker, e: *const ast.Expr, pipeline: anytype) error{OutOfMemory}!Type {
+        if (pipeline.stage == .map) return self.returningPipelineType(e, pipeline);
         const iterable = try self.checkExpr(pipeline.iterable);
         if (iterable == .poison) return .poison;
         if (!self.isList(iterable)) {
@@ -5447,6 +5466,31 @@ const Checker = struct {
         try self.checkBlock(pipeline.body);
         if (self.diags.items.items.len == before) try self.unsupported(e.span, "executing this value pipeline");
         return .unit;
+    }
+
+    fn returningPipelineType(self: *Checker, expression: *const ast.Expr, pipeline: anytype) error{OutOfMemory}!Type {
+        const function = self.ctx.func orelse return self.unsupportedTypeExpr(expression, "the `|>` operator");
+        const kind = self.facts.funcs[function].decl.kind;
+        const source = unparen(pipeline.iterable);
+        if ((kind != .pure and kind != .proc) or self.ctx.completion_pipeline != expression.id or
+            source.kind != .list or pipeline.body.stmts.len != 1 or pipeline.body.stmts[0].kind != .@"return")
+        {
+            return self.unsupportedTypeExpr(expression, "the `|>` operator");
+        }
+        const nonempty = for (source.kind.list) |element| {
+            if (element.kind != .spread) break true;
+        } else false;
+        if (!nonempty) return self.unsupportedTypeExpr(expression, "the `|>` operator");
+        const iterable = try self.checkExpr(pipeline.iterable);
+        if (iterable == .poison) return .poison;
+        if (!self.isList(iterable)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
+        try self.pushScope();
+        defer self.popScope();
+        const binding = try self.declare(pipeline.binding, self.itemOf(iterable), false, pipeline.binding_span);
+        try self.checkBlock(pipeline.body);
+        try self.facts.returning_pipelines.put(self.arena, expression.id, binding.local);
+        self.ctx.return_reachable = false;
+        return .poison;
     }
 
     fn literalContext(self: *Checker, e: *const ast.Expr) ?*LiteralInference {
