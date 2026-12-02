@@ -351,6 +351,7 @@ fn arithmeticDescription(kind: ArithmeticFailure) struct { []const u8, []const u
 
 const Failure = union(enum) {
     arithmetic: struct { kind: ArithmeticFailure, span: u32 },
+    stream_stage: u32,
     range_size: u32,
     uint_conversion: struct { span: u32, mode: u32 },
     uint_schema: u32,
@@ -802,6 +803,9 @@ const Machine = struct {
         };
     }
 
+    const stream_stage_kind = "stream-stage-error";
+    const stream_stage_message = "stream stage failed with Str";
+
     fn renderCleanupFailure(self: *Machine) Error![]const u8 {
         if (self.failure_secondary) |rendered| return rendered;
         return switch (self.failure.?) {
@@ -809,6 +813,7 @@ const Machine = struct {
                 const message, const kind = arithmeticDescription(failure.kind);
                 break :blk self.cleanupDiagnostic(kind, message, failure.span);
             },
+            .stream_stage => |at| self.cleanupDiagnostic(stream_stage_kind, stream_stage_message, at),
             .assertion => |assertion| self.cleanupDiagnostic("AssertionError.Failed", std.mem.trimEnd(u8, try self.assertionBody(self.arena, assertion.info), "\n"), assertion.span),
             .command => |failure| blk: {
                 const name = failure.argv[0];
@@ -2553,8 +2558,14 @@ const Machine = struct {
                     }
                 },
                 .list_sum => {
+                    const list = switch (s[inst.b]) {
+                        .list => |items| items,
+                        .result_ok => |value| value.?.value.list,
+                        .result_fail => return self.fail(.{ .stream_stage = inst.span }),
+                        else => unreachable,
+                    };
                     var total: i64 = 0;
-                    for (s[inst.b].list.items.items) |item| {
+                    for (list.items.items) |item| {
                         const value = @addWithOverflow(total, item.int);
                         if (value[1] != 0) return self.fail(.{ .arithmetic = .{ .kind = .overflow, .span = inst.span } });
                         total = value[0];
@@ -3006,6 +3017,11 @@ const Machine = struct {
         return self.fail(.{ .command = .{ .kind = kind, .argv = kept, .span = span } });
     }
 
+    fn reportRuntimeError(self: *Machine, w: *std.Io.Writer, kind: []const u8, message: []const u8, at: u32) Error!void {
+        try diag.render(w, self.host.source, .{ .code = "runtime.error", .message = message, .span = self.p.spans[at], .label = "" });
+        try w.print("err: {s}: {s}\n", .{ kind, message });
+    }
+
     fn report(self: *Machine, w: *std.Io.Writer) Error!void {
         const source = self.host.source;
         const failure = self.failure.?;
@@ -3024,9 +3040,12 @@ const Machine = struct {
             },
             .arithmetic => |a| {
                 const message, const kind = arithmeticDescription(a.kind);
-                try diag.render(w, source, .{ .code = "runtime.error", .message = message, .span = self.p.spans[a.span], .label = "" });
-                try w.print("err: {s}: {s}\n", .{ kind, message });
+                try self.reportRuntimeError(w, kind, message, a.span);
                 span = a.span;
+            },
+            .stream_stage => |at| {
+                try self.reportRuntimeError(w, stream_stage_kind, stream_stage_message, at);
+                span = at;
             },
             .range_size => |at| {
                 const message = "Cannot allocate memory (os error 12)";

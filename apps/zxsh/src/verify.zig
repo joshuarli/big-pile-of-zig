@@ -923,7 +923,10 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             const output = s.table().desc(s.typeOf(inst.a) orelse return "bad extrema result");
             if (!s.list(inst.b) or !s.table().isExtremaItem(s.item(inst.b)) or output != .result or output.result != s.item(inst.b) or inst.span == ir.none) return "bad list extrema";
         },
-        .list_sum => if (!s.is(inst.a, .int) or !s.list(inst.b) or s.item(inst.b) != .int or inst.span == ir.none) return "bad list_sum",
+        .list_sum => {
+            const input = s.typeOf(inst.b) orelse return "bad list_sum input";
+            if (!s.is(inst.a, .int) or s.table().sumListItem(input) != .int or inst.span == ir.none) return "bad list_sum";
+        },
         .list_sort => if (!s.list(inst.a) or !s.item(inst.a).isScalarSortKey() or !s.is(inst.b, .bool)) return "bad list_sort",
         .table_print => {
             if (!s.list(inst.a) or !s.table().isRecord(s.item(inst.a))) return "bad table_print rows";

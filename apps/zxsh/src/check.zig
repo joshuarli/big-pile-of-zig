@@ -5621,10 +5621,10 @@ const Checker = struct {
         }
         const source = try self.checkExpr(sum.source);
         if (source == .poison) return .poison;
-        const list = self.isList(source);
+        const list_item = self.facts.table.view().sumListItem(source);
         const requirement: SumRequirement = .{
-            .value = if (list) self.itemOf(source) else source,
-            .shape = if (list) .item else .collection,
+            .value = list_item orelse source,
+            .shape = if (list_item != null) .item else .collection,
             .stage = sum.stage,
         };
         if (self.facts.table.isOpen(requirement.value)) {
@@ -5643,11 +5643,13 @@ const Checker = struct {
             .application => |application| application.argument orelse application.call,
         };
         const collection = sum.shape == .collection;
-        if (collection and !self.isList(sum.value)) {
-            try self.unsupported(at, "the `|>` operator");
-            return false;
-        }
-        const item = if (collection) self.itemOf(sum.value) else sum.value;
+        const item = if (collection)
+            self.facts.table.view().sumListItem(sum.value) orelse {
+                try self.unsupported(at, "the `|>` operator");
+                return false;
+            }
+        else
+            sum.value;
         if (item == .int) return true;
         if (item == .uint) {
             try self.unsupported(at, "the `|>` operator");

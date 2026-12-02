@@ -442,6 +442,14 @@ fn ViewFor(comptime Descriptor: type) type {
         };
     }
 
+    pub fn sumListItem(self: Self, input: Type) ?Type {
+        const descriptor = self.desc(input);
+        if (descriptor == .list) return descriptor.list;
+        if (descriptor != .typed_result or descriptor.typed_result.failure != .str) return null;
+        const success = self.desc(descriptor.typed_result.item);
+        return if (success == .list) success.list else null;
+    }
+
     pub fn isStreamItem(self: Self, ty: Type) bool {
         return ty.isScalar() or self.isList(ty) or self.isRecord(ty);
     }
