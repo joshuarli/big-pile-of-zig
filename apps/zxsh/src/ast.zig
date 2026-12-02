@@ -208,6 +208,16 @@ pub const Expr = struct {
         collect_stream: *Expr,
         take_stream: struct { source: *Expr, limit: *Expr, stage: Span },
         aggregate_pipeline: struct { source: *Expr, stage: Span, operator: AggregateStage },
+        fold_pipeline: struct {
+            source: *Expr,
+            initial: *Expr,
+            stage: Span,
+            accumulator: []const u8,
+            accumulator_span: Span,
+            item: []const u8,
+            item_span: Span,
+            body: *Block,
+        },
         reduce_by: struct {
             source: *Expr,
             stage: Span,

@@ -568,6 +568,7 @@ pub const Facts = struct {
     callback_parameter_arguments: std.AutoHashMapUnmanaged(u32, void) = .empty,
     map_pipelines: std.AutoHashMapUnmanaged(u32, MapPipeline) = .empty,
     reduce_items: std.AutoHashMapUnmanaged(u32, u32) = .empty,
+    fold_slots: std.AutoHashMapUnmanaged(u32, struct { accumulator: u32, item: u32 }) = .empty,
     instances: std.ArrayList(Instance) = .empty,
     function_instances: []u32 = &.{},
     entry_instances: std.AutoHashMapUnmanaged(u32, u32) = .empty,
@@ -672,7 +673,15 @@ pub const ForRange = struct {
     end: *const ast.Expr,
 };
 
-pub const ForStream = struct { function: u32, cursor: Type, next: Type, arguments: []const *ast.Expr = &.{}, application: ?u32 = null, limit: ?*const ast.Expr = null };
+pub const ForStream = struct {
+    function: u32,
+    cursor: Type,
+    next: Type,
+    arguments: []const *ast.Expr = &.{},
+    application: ?u32 = null,
+    limit: ?*const ast.Expr = null,
+    collected_list: ?Type = null,
+};
 pub const DelegatedStream = struct { owner: u32, stream: ForStream };
 pub const BoundStream = struct { slot: u32, cursor: Type, next: Type };
 
@@ -1068,6 +1077,7 @@ const Checker = struct {
                     var stream = source;
                     stream.cursor = try self.solver.substitute(source.cursor, variables, arguments);
                     stream.next = try self.solver.substitute(source.next, variables, arguments);
+                    if (source.collected_list) |list| stream.collected_list = try self.solver.substitute(list, variables, arguments);
                     try instance.stream_sources.put(self.arena, id, stream);
                 }
             }
@@ -2399,7 +2409,7 @@ const Checker = struct {
             .result_match => |m| self.callsProc(m.value) or self.callsProc(m.failure) or self.callsProc(m.otherwise),
             .paren, .@"try" => |inner| self.callsProc(inner),
             .index => |x| self.callsProc(x.target) or self.callsProc(x.index),
-            .pipeline, .collect_stream, .take_stream, .aggregate_pipeline, .reduce_by, .table_print => true,
+            .pipeline, .collect_stream, .take_stream, .aggregate_pipeline, .fold_pipeline, .reduce_by, .table_print => true,
             .method => |m| blk: {
                 if (m.receiver.kind == .name) {
                     if (self.lookup(m.receiver.kind.name)) |binding| if (binding.ref == .module) break :blk true;
@@ -4802,7 +4812,7 @@ const Checker = struct {
                 }
                 return if (try self.foldConstant(b.op, lhs, rhs)) |v| .{ .value = v } else invalid;
             },
-            .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .block, .collect, .collect_stream, .take_stream, .aggregate_pipeline, .reduce_by, .table_print, .pipeline, .recovery, .method, .@"try", .index, .spread, .named_spread => return outside,
+            .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .block, .collect, .collect_stream, .take_stream, .aggregate_pipeline, .fold_pipeline, .reduce_by, .table_print, .pipeline, .recovery, .method, .@"try", .index, .spread, .named_spread => return outside,
             .record_spread, .record_update, .map, .is_type, .bytes, .variant => return unsupported_form,
             .call => |call| {
                 // A call to a declared function is outside the constant
@@ -5587,6 +5597,7 @@ const Checker = struct {
                 self.sumPipelineType(e, aggregate)
             else
                 self.extremaPipelineType(e, aggregate),
+            .fold_pipeline => |fold| return self.foldPipelineType(e, fold),
             .reduce_by => |reduce| return self.reduceByType(e, reduce),
             .table_print => |table| return self.tablePrintType(e, table),
             .if_let_expr => |branch| {
@@ -5864,6 +5875,49 @@ const Checker = struct {
         return false;
     }
 
+    fn foldPipelineType(self: *Checker, expression: *const ast.Expr, fold: anytype) error{OutOfMemory}!Type {
+        const statements = fold.body.stmts;
+        if (statements.len == 0 or statements[statements.len - 1].kind != .expr) return self.unsupportedTypeExpr(expression, "the `|>` operator");
+        for (statements[0 .. statements.len - 1]) |statement| switch (statement.kind) {
+            .let, .assign, .expr, .command => {},
+            else => return self.unsupportedTypeExpr(expression, "the `|>` operator"),
+        };
+        const item_type = if (self.namedStreamProducer(fold.source)) |index| blk: {
+            var stream = (try self.checkNamedStream(index, fold.source, .value_pipeline)) orelse return .poison;
+            const item = self.facts.table.desc(stream.cursor).stream;
+            if (stream.limit != null) {
+                stream.collected_list = (try self.listOf(item)) orelse return self.unsupportedTypeExpr(expression, "the `|>` operator");
+            }
+            try self.facts.collected_streams.put(self.arena, expression.id, stream);
+            break :blk item;
+        } else blk: {
+            const leading = if (fold.source.kind == .take_stream) fold.source.kind.take_stream else null;
+            const input = try self.checkExpr(if (leading) |take| take.source else fold.source);
+            if (input == .poison) return .poison;
+            if (!self.isList(input)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
+            if (leading) |take| try self.checkArgAs(take.limit, .int);
+            break :blk self.itemOf(input);
+        };
+        const initial = try self.checkExpr(fold.initial);
+        if (initial == .poison) return .poison;
+        if (initial == .unit) return self.unsupportedTypeExpr(expression, "a Unit fold accumulator");
+        self.invalidateForLoop(fold.body);
+        try self.pushScope();
+        defer self.popScope();
+        const accumulator = try self.declare(fold.accumulator, initial, false, fold.accumulator_span);
+        const item = try self.declare(fold.item, item_type, false, fold.item_span);
+        const previous = self.ctx.in_pipeline;
+        self.ctx.in_pipeline = true;
+        defer self.ctx.in_pipeline = previous;
+        const updated = try self.blockValue(fold.body, .expression);
+        if (updated == .poison) return .poison;
+        if (self.facts.table.isOpen(initial) or self.facts.table.isOpen(updated)) {
+            try self.unifyTypes(initial, updated, fold.stage);
+        } else try self.mismatch(fold.stage, initial, updated);
+        try self.facts.fold_slots.put(self.arena, expression.id, .{ .accumulator = accumulator.local, .item = item.local });
+        return initial;
+    }
+
     fn reduceByType(self: *Checker, expression: *const ast.Expr, reduce: anytype) error{OutOfMemory}!Type {
         if (reduce.body.stmts.len != 1 or reduce.body.stmts[0].kind != .expr) return self.unsupportedTypeExpr(expression, "the `|>` operator");
         const item_type = if (self.namedStreamProducer(reduce.source)) |index| blk: {
@@ -5956,7 +6010,7 @@ const Checker = struct {
             if (pipeline.suffix == .sort or unparen(pipeline.iterable).kind == .take_stream) {
                 return self.unsupportedTypeExpr(expression, "the `|>` operator");
             }
-            const stream = (try self.checkNamedStream(index, pipeline.iterable, .map)) orelse return .poison;
+            const stream = (try self.checkNamedStream(index, pipeline.iterable, .value_pipeline)) orelse return .poison;
             try self.facts.collected_streams.put(self.arena, expression.id, stream);
             break :blk self.facts.table.desc(stream.cursor).stream;
         } else blk: {
@@ -7797,7 +7851,7 @@ const Checker = struct {
 
     fn binaryType(self: *Checker, e: *const ast.Expr, b: anytype) error{OutOfMemory}!Type {
         for ([_]*ast.Expr{ b.lhs, b.rhs }) |operand| {
-            if (operand.kind == .aggregate_pipeline or (operand.kind == .pipeline and operand.kind.pipeline.stage != .each)) {
+            if (operand.kind == .aggregate_pipeline or operand.kind == .fold_pipeline or (operand.kind == .pipeline and operand.kind.pipeline.stage != .each)) {
                 try self.diags.add(.{
                     .phase = phase_grouping,
                     .code = "check.ambiguous-grouping",
@@ -8208,7 +8262,7 @@ const Checker = struct {
         return if (self.facts.funcs[index].decl.kind == .stream) index else null;
     }
 
-    fn checkNamedStream(self: *Checker, index: u32, iterable: *const ast.Expr, consumer: enum { loop, pipeline, aggregate, map }) error{OutOfMemory}!?ForStream {
+    fn checkNamedStream(self: *Checker, index: u32, iterable: *const ast.Expr, consumer: enum { loop, pipeline, aggregate, value_pipeline }) error{OutOfMemory}!?ForStream {
         var info = self.facts.funcs[index];
         for (self.diags.items.items) |diagnostic| {
             if (std.mem.eql(u8, diagnostic.code, "check.defer-control-flow") and diagnostic.span.start >= info.decl.span.start and diagnostic.span.end <= info.decl.span.end) return null;
@@ -8228,13 +8282,13 @@ const Checker = struct {
         }
         const source = unparen(iterable);
         const limited = source.kind == .take_stream;
-        if (limited and consumer != .aggregate) {
+        const accepts_positional = consumer == .aggregate or consumer == .value_pipeline;
+        if (limited and !accepts_positional) {
             try self.unsupported(source.kind.take_stream.stage, "the `|>` operator");
             return null;
         }
         const producer = if (limited) unparen(source.kind.take_stream.source) else source;
         const call = producer.kind.call;
-        const accepts_positional = consumer == .aggregate or consumer == .map;
         if (call.named.len != 0 or call.args.len != info.decl.params.len or
             (!accepts_positional and (call.args.len != 0 or info.decl.effects == null or info.decl.ret == null)))
         {
@@ -8263,7 +8317,7 @@ const Checker = struct {
         const item = try self.solver.substitute(checked_item, &.{}, &.{});
         if (item == .poison) return null;
         const view = self.facts.table.view();
-        if (!view.isStreamItem(item) and !(consumer == .map and view.desc(item) == .variable)) {
+        if (!view.isStreamItem(item) and !(consumer == .value_pipeline and view.desc(item) == .variable)) {
             try self.unsupported(iterable.span, "a non-scalar stream item");
             return null;
         }
@@ -10313,7 +10367,7 @@ fn unparen(e: *const ast.Expr) *const ast.Expr {
 }
 
 fn parensRequired(inner: *const ast.Expr, position: Checker.Position) bool {
-    if (inner.kind == .if_expr or inner.kind == .if_let_expr or inner.kind == .aggregate_pipeline) return position != .none;
+    if (inner.kind == .if_expr or inner.kind == .if_let_expr or inner.kind == .aggregate_pipeline or inner.kind == .fold_pipeline) return position != .none;
     if (inner.kind == .pipeline and inner.kind.pipeline.stage != .each) return position != .none;
     if (inner.kind == .@"try" and inner.kind.@"try".kind == .aggregate_pipeline) return position != .none;
     if (inner.kind == .paren) return false;

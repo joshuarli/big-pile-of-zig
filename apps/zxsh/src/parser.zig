@@ -1137,6 +1137,10 @@ const Parser = struct {
     }
 
     fn parseBlock(self: *Parser) Error!*ast.Block {
+        return self.parseBlockWithPair(null);
+    }
+
+    fn parseBlockWithPair(self: *Parser, parameters: ?*[2]Span) Error!*ast.Block {
         const saved_depth = self.bracket_depth;
         self.bracket_depth = 0;
         defer self.bracket_depth = saved_depth;
@@ -1146,7 +1150,13 @@ const Parser = struct {
             return self.fail("parse.expected-token", "expected `{` to start block", at, "expected `{` to start block");
         }
         self.advance();
-        if (self.block_param) |slot| {
+        if (parameters) |pair| {
+            _ = try self.expect(.pipe, "`|`");
+            pair[0] = (try self.expect(.ident, "accumulator parameter")).span;
+            _ = try self.expect(.comma, "`,`");
+            pair[1] = (try self.expect(.ident, "item parameter")).span;
+            _ = try self.expect(.pipe, "`|`");
+        } else if (self.block_param) |slot| {
             self.block_param = null;
             if (self.tok.tag == .pipe) {
                 self.advance();
@@ -1985,6 +1995,37 @@ const Parser = struct {
         return expression;
     }
 
+    fn parseFoldStage(self: *Parser, source: *ast.Expr, pipe: Span) Error!?*ast.Expr {
+        if (!self.isIdent("fold") and !self.isIdent("reduce")) return null;
+        const stage = self.tok.span;
+        self.advance();
+        if (self.tok.tag != .lparen) return self.unsupported(pipe, "the `|>` operator");
+        const args = try self.parseArgs(stage);
+        const initial = if (args.positional.len == 1 and args.named.len == 0) blk: {
+            const argument = args.positional[0];
+            if (argument.kind != .named_spread) break :blk argument;
+            const record = argument.kind.named_spread;
+            if (record.kind != .record or record.kind.record.len != 1 or
+                !std.mem.eql(u8, record.kind.record[0].name, "init")) return self.unsupported(pipe, "the `|>` operator");
+            break :blk record.kind.record[0].value;
+        } else if (args.positional.len == 0 and args.named.len == 1 and std.mem.eql(u8, args.named[0].name, "init"))
+            args.named[0].value
+        else
+            return self.unsupported(pipe, "the `|>` operator");
+        var probe = self.lex;
+        if (self.tok.tag != .lbrace or probe.next().tag != .pipe or probe.next().tag != .ident or
+            probe.next().tag != .comma or probe.next().tag != .ident or probe.next().tag != .pipe)
+            return self.unsupported(pipe, "the `|>` operator");
+        var parameters: [2]Span = undefined;
+        const body = try self.parseBlockWithPair(&parameters);
+        if (self.tok.tag == .dot) return self.unsupported(pipe, "the `|>` operator");
+        return self.newExpr(source.span.join(body.span), .{ .fold_pipeline = .{
+            .source = source, .initial = initial, .stage = stage.join(body.span),
+            .accumulator = self.text(parameters[0]), .accumulator_span = parameters[0],
+            .item = self.text(parameters[1]), .item_span = parameters[1], .body = body,
+        } });
+    }
+
     fn parseBinary(self: *Parser, min_level: u8) Error!*ast.Expr {
         var lhs = try self.parseUnary();
         while (true) {
@@ -2026,6 +2067,10 @@ const Parser = struct {
                 }
                 if (try self.parseReduceStage(lhs, operator)) |reduced| {
                     lhs = reduced;
+                    continue;
+                }
+                if (try self.parseFoldStage(lhs, operator)) |folded| {
+                    lhs = folded;
                     continue;
                 }
                 if (try self.parseTableStage(lhs, operator)) |table| {

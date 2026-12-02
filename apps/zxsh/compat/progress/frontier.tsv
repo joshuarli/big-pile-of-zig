@@ -737,7 +737,7 @@ tests/xsh/generic-pipeline-adapters.xsh	1	test: the `|>` operator
 tests/xsh/generic-pipeline-aggregates.xsh	0
 tests/xsh/generic-pipeline-callbacks.xsh	0
 tests/xsh/generic-pipeline-completion.xsh	0
-tests/xsh/generic-pipeline-folds.xsh	1	test: the `|>` operator
+tests/xsh/generic-pipeline-folds.xsh	0
 tests/xsh/generic-pipeline-key-domains.xsh	1	test: the `|>` operator
 tests/xsh/generic-pipeline-keys.xsh	1	test: the `|>` operator
 tests/xsh/generic-pipeline-observers.xsh	3	test: ERR parse.expected-token	test: the `|>` operator	test: this `is` pattern
@@ -810,7 +810,7 @@ tests/xsh/list-inference-proof.xsh	2	test: `map.empty`	test: an empty list witho
 tests/xsh/list-pattern.xsh	3	`match`	this `if let` pattern	this `is` pattern
 tests/xsh/list-splice-proof.xsh	1	test: an empty list without a declared type
 tests/xsh/llvm-lines-repeat-offenders.xsh	4	ERR check.unresolved-name	`json.decode`	`test.expect` with Path arguments	`test.run_script` with Path arguments
-tests/xsh/local-inference.xsh	15	test: ERR check.redundant-parens	test: ERR check.result-fallback	test: ERR check.type-mismatch	test: `?` on this expression	test: `export enum`	test: `map.empty`	test: `set.empty`	test: a binding whose only value is `null`	test: an empty list without a declared type	test: assignment whose target type could not be checked	test: the `|>` operator	test: this `if let` pattern	test: this compound assignment	test: this stream loop	test: this type
+tests/xsh/local-inference.xsh	14	test: ERR check.redundant-parens	test: ERR check.result-fallback	test: ERR check.type-mismatch	test: `?` on this expression	test: `export enum`	test: `map.empty`	test: `set.empty`	test: a binding whose only value is `null`	test: an empty list without a declared type	test: assignment whose target type could not be checked	test: this `if let` pattern	test: this compound assignment	test: this stream loop	test: this type
 tests/xsh/lowered-scanners.xsh	0
 tests/xsh/lowering-coverage.xsh	1	`test.expect` with Path arguments
 tests/xsh/main-callable-path.xsh	1	`test.expect` with Path arguments
@@ -931,7 +931,7 @@ tests/xsh/stdlib/elf.xsh	5	`bytes.pack_le`	`bytes.write_at`	`bytes.zero`	`elf.in
 tests/xsh/stdlib/embedded_sealing.xsh	1	`cd`
 tests/xsh/stdlib/env.xsh	4	`env`	`run`	the `as` operator	this `e"` string literal
 tests/xsh/stdlib/env_path_list.xsh	4	`env`	`env` scopes	`run`	the `as` operator
-tests/xsh/stdlib/fold-callbacks.xsh	2	test: `match`	test: the `|>` operator
+tests/xsh/stdlib/fold-callbacks.xsh	1	test: `match`
 tests/xsh/stdlib/fs.xsh	7	statement modifiers	the `as` operator	the `|>` operator	this `if let` pattern	this `is` pattern	this comprehension	this defer expression
 tests/xsh/stdlib/fs_children.xsh	1	the `|>` operator
 tests/xsh/stdlib/fs_control.xsh	2	this `if let` pattern	this `is` pattern
@@ -1001,7 +1001,7 @@ tests/xsh/stdlib/source_locks.xsh	3	a generic schema argument	this `is` pattern	
 tests/xsh/stdlib/sqlite.xsh	5	`cd`	`with`	`within`	the `|>` operator	this `is` pattern
 tests/xsh/stdlib/stage-engine-oracles.xsh	1	the `|>` operator
 tests/xsh/stdlib/stage-result-contracts.xsh	2	test: the `|>` operator	test: this `is` pattern
-tests/xsh/stdlib/streams.xsh	4	`cd`	`run`	redirections and pipelines	the `|>` operator
+tests/xsh/stdlib/streams.xsh	5	`cd`	`match`	`run`	redirections and pipelines	the `|>` operator
 tests/xsh/stdlib/system.xsh	5	`system.execution_units`	`system.hostname`	`system.memory`	`system.os_release`	`system.uname`
 tests/xsh/stdlib/template.xsh	5	`json.decode`	`template.render`	`test.error_kind`	a value-producing Result match	this method
 tests/xsh/stdlib/test.xsh	4	`test.error_kind`	`test.run_xsh` with `xsh_args:`	`test.run_xsht_trace`	an empty list without a declared type
