@@ -5312,11 +5312,8 @@ const Checker = struct {
                         return .poison;
                     }
                 }
-                if (self.facts.table.desc(value) == .result or self.facts.table.desc(value) == .typed_result) {
-                    try self.unsupported(e.span, "a Result value in a try block");
-                    return .poison;
-                }
-                if (value != .unit and !value.isScalar()) {
+                const descriptor = self.facts.table.desc(value);
+                if (value != .unit and !value.isScalar() and descriptor != .result and descriptor != .typed_result) {
                     try self.unsupported(e.span, "this try success type");
                     return .poison;
                 }
@@ -7431,6 +7428,12 @@ const Checker = struct {
 
     fn tryType(self: *Checker, e: *const ast.Expr, inner: *const ast.Expr) error{OutOfMemory}!Type {
         if (self.ctx.in_recovery) {
+            if (inner.kind == .call or inner.kind == .name) {
+                const ty = try self.checkExpr(inner);
+                const descriptor = self.facts.table.desc(ty);
+                if (descriptor == .result) return descriptor.result;
+                if (ty == .poison) return .poison;
+            }
             try self.unsupported(e.span, "Result propagation in a try block");
             return .poison;
         }

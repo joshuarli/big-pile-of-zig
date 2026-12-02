@@ -734,7 +734,7 @@ tests/xsh/generic-optional-returns.xsh	1	this `if let` pattern
 tests/xsh/generic-path-transforms.xsh	1	this type
 tests/xsh/generic-pattern-conditions.xsh	2	`error` declarations	a target-typed variant with a payload
 tests/xsh/generic-pipeline-adapters.xsh	1	test: the `|>` operator
-tests/xsh/generic-pipeline-aggregates.xsh	2	test: Result propagation in a try block	test: this match subject
+tests/xsh/generic-pipeline-aggregates.xsh	0
 tests/xsh/generic-pipeline-callbacks.xsh	1	test: the `|>` operator
 tests/xsh/generic-pipeline-completion.xsh	0
 tests/xsh/generic-pipeline-folds.xsh	1	test: the `|>` operator
@@ -904,7 +904,7 @@ tests/xsh/stage-list-stream-parity.xsh	1	the `|>` operator
 tests/xsh/statement-frame-oracles.xsh	1	`test.run_xsht_trace`
 tests/xsh/statement-propagation.xsh	2	`run`	slicing
 tests/xsh/statement-route-oracles.xsh	5	test: `loop`	test: `match`	test: `retry`	test: a value-producing Result match	test: this `if let` pattern
-tests/xsh/statement-value-contracts.xsh	15	test: ERR check.redundant-parens	test: ERR check.type-mismatch	test: Result propagation in a try block	test: `?` on this expression	test: `Err`	test: `retry`	test: `run`	test: a Unit value used as data	test: a value branch paired with an early return	test: an inferred return type	test: calling a stream before stream execution is supported	test: statement modifiers	test: the `|>` operator	test: this `is` pattern	test: this delegated stream call
+tests/xsh/statement-value-contracts.xsh	14	test: ERR check.redundant-parens	test: ERR check.type-mismatch	test: `?` on this expression	test: `Err`	test: `retry`	test: `run`	test: a Unit value used as data	test: a value branch paired with an early return	test: an inferred return type	test: calling a stream before stream execution is supported	test: statement modifiers	test: the `|>` operator	test: this `is` pattern	test: this delegated stream call
 tests/xsh/stdlib/archive.xsh	7	`cd`	`match`	`run`	interpolation width specs	slicing	the `|>` operator	this `is` pattern
 tests/xsh/stdlib/args.xsh	13	ERR check.unresolved-name	`?` on this expression	`cli.applet`	`cli.commands`	`cli.commands` with named arguments	`cli.parse_full`	`cli.parse`	`cli.tokens`	`cli.usage`	`fs.tempdir`	an empty list without a declared type	this constant form	this match subject
 tests/xsh/stdlib/argument_label.xsh	1	`run`

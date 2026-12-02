@@ -2320,11 +2320,11 @@ const Lowerer = struct {
                         const in_stream = if (self.instance) |instance| self.facts.funcs[instance.func].decl.kind == .stream else false;
                         const typed = self.facts.table.desc(self.typeOf(inner)) == .typed_result;
                         const op: ir.Op = if (in_stream and typed) .stream_propagate else .result_propagate;
-                        try self.emit(.{ .op = op, .a = value, .span = if (op == .stream_propagate) try self.spanPair(e.span, e.span) else origin });
+                        try self.emit(.{ .op = op, .a = value, .d = if (self.recovery != null) 1 else ir.none, .span = if (op == .stream_propagate) try self.spanPair(e.span, e.span) else origin });
                         return ir.none;
                     }
                     const dst = try self.temp(item);
-                    try self.emit(.{ .op = .result_unwrap, .a = dst, .b = value, .span = origin });
+                    try self.emit(.{ .op = .result_unwrap, .a = dst, .b = value, .d = if (self.recovery != null) 1 else ir.none, .span = origin });
                     return dst;
                 }
                 if (inner.kind == .method and self.facts.builtins[inner.id] == .any_require) {
@@ -2350,11 +2350,11 @@ const Lowerer = struct {
                         const in_stream = if (self.instance) |instance| self.facts.funcs[instance.func].decl.kind == .stream else false;
                         const typed = self.facts.table.desc(self.typeOf(inner)) == .typed_result;
                         const op: ir.Op = if (in_stream and typed) .stream_propagate else .result_propagate;
-                        try self.emit(.{ .op = op, .a = value, .span = if (op == .stream_propagate) try self.spanPair(e.span, e.span) else origin });
+                        try self.emit(.{ .op = op, .a = value, .d = if (self.recovery != null) 1 else ir.none, .span = if (op == .stream_propagate) try self.spanPair(e.span, e.span) else origin });
                         return ir.none;
                     }
                     const dst = try self.temp(item);
-                    try self.emit(.{ .op = .result_unwrap, .a = dst, .b = value, .span = origin });
+                    try self.emit(.{ .op = .result_unwrap, .a = dst, .b = value, .d = if (self.recovery != null) 1 else ir.none, .span = origin });
                     return dst;
                 }
                 const m = inner.kind.method;
@@ -2436,6 +2436,8 @@ const Lowerer = struct {
                 const outer = self.recovery;
                 self.recovery = &recovery;
                 defer self.recovery = outer;
+                const recovery_start = self.here();
+                try self.emit(.{ .op = .recovery_begin, .a = result });
                 var value = try self.blockValue(b);
                 const result_type = self.facts.table.desc(self.typeOf(e));
                 if (result_type == .result and result_type.result == .uint and value != ir.none and self.slots.items[value] == .int) {
@@ -2446,7 +2448,9 @@ const Lowerer = struct {
                 }
                 try self.emit(.{ .op = .result_ok, .a = result, .b = value });
                 const end = self.here();
+                self.body.items[recovery_start].b = end;
                 for (recovery.exits.items) |exit| self.patchTarget(exit, end);
+                try self.emit(.{ .op = .recovery_end });
                 return result;
             },
             .pipeline => |pipeline| {

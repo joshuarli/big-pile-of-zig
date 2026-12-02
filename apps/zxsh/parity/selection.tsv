@@ -1331,3 +1331,4 @@ local/pipeline-extrema-error-match	local:cases/pipeline-extrema-error-match.xsh	
 local/pipeline-aggregate-stream-take	local:cases/pipeline-aggregate-stream-take.xsh	[]
 local/pipeline-stream-late-error	local:cases/pipeline-stream-late-error.xsh	[]
 local/pipeline-stream-result-item	local:cases/pipeline-stream-result-item.xsh	[]
+local/pipeline-stream-late-recovery	local:cases/pipeline-stream-late-recovery.xsh	[]

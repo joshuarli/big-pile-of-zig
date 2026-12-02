@@ -228,12 +228,17 @@ const ResultFailureKind = enum {
 const ResultFailure = struct {
     message: []const u8,
     kind: ResultFailureKind = .validation,
+    kind_label: ?[]const u8 = null,
     origin: ?u32 = null,
     calls: []const ResultCall = &.{},
     typed: ?*TypedError = null,
     refs: u32 = 0,
     message_owner: ?Str = null,
     cleanup_rendered: ?[]const u8 = null,
+
+    fn kindName(self: *const ResultFailure) []const u8 {
+        return self.kind_label orelse self.kind.name();
+    }
 };
 
 const TypedError = struct { refs: u32, family: ir.Type, variant: u32, fields: []Slot };
@@ -331,6 +336,8 @@ fn slotTypeName(slot: Slot) []const u8 {
     };
 }
 
+const Recovery = struct { slot: u32, end: u32, cleanup_base: usize };
+
 const Frame = struct {
     func: u32,
     /// Offset of this frame's slots in the machine's value stack.
@@ -343,6 +350,7 @@ const Frame = struct {
     cleanup_base: usize,
     stream: ?*StreamCursor = null,
     stream_close_action: ?usize = null,
+    recovery: ?Recovery = null,
 };
 
 const Cleanup = union(enum) {
@@ -415,11 +423,20 @@ const Failure = union(enum) {
     };
 };
 
+const RecoverableError = struct {
+    message: []const u8,
+    kind: ResultFailureKind = .validation,
+    label: ?[]const u8 = null,
+    origin: ?u32 = null,
+    cleanup_rendered: ?[]const u8 = null,
+};
+
 const CleanupFailure = struct {
     failure: Failure,
     rendered: []const u8,
     secondary: []const u8,
     identity: []const u8,
+    recoverable: ?RecoverableError = null,
 };
 
 const Step = union(enum) {
@@ -440,6 +457,7 @@ const Unwind = struct {
         returned: Slot,
         convert: CleanupFailure,
         fatal: CleanupFailure,
+        recovered: CleanupFailure,
         action_failure: struct { target: usize, failure: CleanupFailure },
         halt: u8,
         exit: u8,
@@ -710,7 +728,7 @@ const Machine = struct {
         if (call) |item| calls[0] = item;
         @memcpy(calls[@intFromBool(call != null)..], prior.calls);
         const typed = if (prior.typed) |value| share(.{ .typed_error = value }).typed_error else null;
-        failure.* = .{ .message = message.str.bytes, .typed = typed, .cleanup_rendered = prior.cleanup_rendered, .kind = prior.kind, .origin = prior.origin orelse span + 1, .calls = calls, .refs = 1, .message_owner = message.str };
+        failure.* = .{ .message = message.str.bytes, .typed = typed, .cleanup_rendered = prior.cleanup_rendered, .kind = prior.kind, .kind_label = prior.kind_label, .origin = prior.origin orelse span + 1, .calls = calls, .refs = 1, .message_owner = message.str };
         return failure;
     }
 
@@ -804,7 +822,7 @@ const Machine = struct {
         if (self.failure_identity) |identity| return identity;
         return switch (self.failure.?) {
             .assertion => |assertion| std.fmt.allocPrint(self.arena, "assertion:{d}:{s}", .{ assertion.span, try self.assertionBody(self.arena, assertion.info) }),
-            .result_failure => |failure| std.fmt.allocPrint(self.arena, "{s}:{s}", .{ failure.kind.name(), failure.message }),
+            .result_failure => |failure| std.fmt.allocPrint(self.arena, "{s}:{s}", .{ failure.kindName(), failure.message }),
             .propagated, .stream_producer => |failure| std.fmt.allocPrint(self.arena, "{s}:{s}", .{ failure.kind, failure.message }),
             else => |failure| std.fmt.allocPrint(self.arena, "{s}:{any}", .{ @tagName(self.failure.?), failure }),
         };
@@ -872,7 +890,7 @@ const Machine = struct {
             .uint_record => |failure| self.cleanupDiagnostic("type-error", if (failure.message == ir.none) "return violates UInt constraint in Record" else self.p.strings[failure.message], failure.span),
             .nul_path => |failure| self.cleanupDiagnostic("nul-path", "paths cannot contain NUL bytes", failure.span),
             .propagated, .stream_producer => |failure| self.cleanupDiagnostic(failure.kind, failure.message, failure.span + 1),
-            .result_failure => |failure| if (failure.origin) |span| self.cleanupDiagnostic(failure.kind.name(), failure.message, span) else try self.renderFailure(),
+            .result_failure => |failure| if (failure.origin) |span| self.cleanupDiagnostic(failure.kindName(), failure.message, span) else try self.renderFailure(),
             else => try self.renderFailure(),
         };
     }
@@ -1392,11 +1410,28 @@ const Machine = struct {
 
     fn captureFailure(self: *Machine) error{OutOfMemory}!CleanupFailure {
         const rendered = try self.renderFailure();
+        const can_recover = for (self.frames.items) |frame| {
+            if (frame.recovery != null) break true;
+        } else false;
+        const recoverable: ?RecoverableError = if (can_recover) switch (self.failure.?) {
+            .stream_producer => |failure| .{
+                .message = failure.message, .label = failure.kind, .origin = failure.span + 1,
+            },
+            .result_failure => |failure| .{
+                .message = try self.arena.dupe(u8, failure.message),
+                .kind = failure.kind,
+                .label = failure.kind_label,
+                .origin = failure.origin,
+                .cleanup_rendered = failure.cleanup_rendered,
+            },
+            else => null,
+        } else null;
         const captured: CleanupFailure = .{
             .failure = if (self.failure.? == .result_failure) .{ .rendered = rendered } else self.failure.?,
             .rendered = rendered,
             .secondary = self.renderCleanupFailure() catch return error.OutOfMemory,
             .identity = self.failureIdentity() catch return error.OutOfMemory,
+            .recoverable = recoverable,
         };
         if (self.failure.? == .result_failure) self.release(.{ .result_fail = self.failure.?.result_failure });
         self.failure = null;
@@ -1408,11 +1443,11 @@ const Machine = struct {
 
     fn cleanupResultFailure(self: *Machine, result: *ResultFailure, call_span: u32) Error!CleanupFailure {
         const rendered = result.cleanup_rendered orelse try self.cleanupDiagnostic(
-            result.kind.name(),
+            result.kindName(),
             result.message,
             if (call_span != ir.none) call_span else result.origin orelse 0,
         );
-        const identity = try std.fmt.allocPrint(self.arena, "{s}:{s}", .{ result.kind.name(), result.message });
+        const identity = try std.fmt.allocPrint(self.arena, "{s}:{s}", .{ result.kindName(), result.message });
         return .{
             .failure = .{ .rendered = rendered },
             .rendered = rendered,
@@ -1437,8 +1472,16 @@ const Machine = struct {
             const base = if (owner == action.owner) action.action_base else self.frames.items[owner].cleanup_base;
             try self.unwinds.append(self.heap, .{ .owner = owner, .base = base, .mode = .{ .action_failure = .{ .target = target, .failure = failure } } });
         } else {
-            try self.unwinds.append(self.heap, .{ .owner = owner, .base = self.frames.items[owner].cleanup_base, .mode = .{ .fatal = failure } });
+            try self.routeFailure(failure);
         }
+    }
+
+    fn routeFailure(self: *Machine, failure: CleanupFailure) Error!void {
+        const frame = self.frames.items[self.frames.items.len - 1];
+        if (frame.recovery) |recovery| {
+            if (failure.recoverable != null) return self.beginUnwind(.{ .recovered = failure }, recovery.cleanup_base);
+        }
+        return self.beginUnwind(.{ .fatal = failure }, frame.cleanup_base);
     }
 
     fn addCleanupFailure(self: *Machine, index: usize, failure: CleanupFailure) Error!void {
@@ -1580,8 +1623,23 @@ const Machine = struct {
                             self.failure_identity = failure.identity;
                             return error.Failed;
                         }
-                        const frame = self.frames.items[self.frames.items.len - 1];
-                        try self.beginUnwind(.{ .fatal = failure }, frame.cleanup_base);
+                        try self.routeFailure(failure);
+                    },
+                    .recovered => |failure| {
+                        if (job.failure) |secondary| try self.host.err.writeAll(secondary.secondary);
+                        const error_value = failure.recoverable.?;
+                        const result = try self.arena.create(ResultFailure);
+                        result.* = .{
+                            .message = error_value.message,
+                            .kind = error_value.kind,
+                            .kind_label = error_value.label,
+                            .origin = error_value.origin,
+                            .cleanup_rendered = error_value.cleanup_rendered,
+                        };
+                        const frame = &self.frames.items[job.owner];
+                        const recovery = frame.recovery.?;
+                        self.store(&self.slotsOf(frame.*)[recovery.slot], .{ .result_fail = result });
+                        frame.pc = recovery.end;
                     },
                     .action_failure => |context| {
                         if (job.failure) |secondary| try self.host.err.writeAll(secondary.secondary);
@@ -1643,7 +1701,7 @@ const Machine = struct {
                 },
                 .exit => |exit| {
                     const primary = for (self.unwinds.items) |old| {
-                        if (old.failure != null or old.mode == .exit or old.mode == .fatal or old.mode == .convert or old.mode == .action_failure or (old.mode == .returned and old.mode.returned == .result_fail)) break true;
+                        if (old.failure != null or old.mode == .exit or old.mode == .fatal or old.mode == .recovered or old.mode == .convert or old.mode == .action_failure or (old.mode == .returned and old.mode.returned == .result_fail)) break true;
                     } else false;
                     if (primary and self.activeAction() != null) {
                         const message = try std.fmt.allocPrint(self.arena, "script aborted with status {d}", .{exit.status});
@@ -2277,11 +2335,16 @@ const Machine = struct {
                     if (error_value.variant != inst.d) return self.fail(.{ .rendered = "zxsh internal error: typed error field projection used the wrong variant\n" });
                     self.store(&s[inst.a], share(error_value.fields[inst.c]));
                 },
+                .recovery_begin => self.frames.items[self.frames.items.len - 1].recovery = .{
+                    .slot = inst.a, .end = inst.b, .cleanup_base = self.cleanups.items.len,
+                },
+                .recovery_end => self.frames.items[self.frames.items.len - 1].recovery = null,
                 .result_propagate, .result_unwrap, .result_value => {
                     const result = if (inst.op == .result_propagate) s[inst.a] else s[inst.b];
                     if (result == .result_fail) {
                         const prior = result.result_fail;
-                        const returns_result = self.p.types[@intFromEnum(f.ret)] == .result or self.p.types[@intFromEnum(f.ret)] == .typed_result;
+                        const returns_result = inst.d == ir.none and
+                            (self.p.types[@intFromEnum(f.ret)] == .result or self.p.types[@intFromEnum(f.ret)] == .typed_result);
                         const call: ?ResultCall = if (returns_result and (f.kind == .proc or f.kind == .pure)) .{ .func = frame.func, .span = frame.call_span } else null;
                         const failure = try self.propagatedFailure(prior, inst.span, call);
                         if (returns_result) return .{ .returned = .{ .result_fail = failure } };
@@ -3300,7 +3363,7 @@ const Machine = struct {
                     try w.flush();
                     return;
                 }
-                try w.print("err: {s}: {s}\nexecutable: {s}\nat ", .{ e.kind.name(), e.message, self.host.executable });
+                try w.print("err: {s}: {s}\nexecutable: {s}\nat ", .{ e.kindName(), e.message, self.host.executable });
                 try diag.writeRange(w, source, self.p.spans[e.origin.?]);
                 try w.writeByte('\n');
                 var listed: usize = 0;

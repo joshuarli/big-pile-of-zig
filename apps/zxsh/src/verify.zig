@@ -44,6 +44,7 @@ pub fn verify(gpa: std.mem.Allocator, p: ir.Program) error{OutOfMemory}!Result {
     for (p.functions, 0..) |f, fi| {
         const index: u32 = @intCast(fi);
         if (deferRanges(p.code[f.code.start..f.code.end()])) |at| return fail(index, at, "bad defer control flow");
+        if (recoveryRanges(p.code[f.code.start..f.code.end()])) |at| return fail(index, at, "bad recovery control flow");
         if (!ir.isTerminator(p.code[f.code.end() - 1].op)) {
             return fail(index, f.code.len - 1, "control falls off the end of the function");
         }
@@ -110,6 +111,33 @@ fn deferRanges(code: []const ir.Inst) ?u32 {
     return null;
 }
 
+fn recoveryRanges(code: []const ir.Inst) ?u32 {
+    var end: ?usize = null;
+    for (code, 0..) |inst, i| switch (inst.op) {
+        .recovery_begin => {
+            if (end != null or inst.b <= i or inst.b >= code.len or code[inst.b].op != .recovery_end) return @intCast(i);
+            end = inst.b;
+            for (code, 0..) |member, j| {
+                const inside = j > i and j <= inst.b;
+                switch (member.op) {
+                    .jump => if (inside != (member.a > i and member.a <= inst.b)) return @intCast(j),
+                    .branch => if (inside != (member.b > i and member.b <= inst.b) or inside != (member.c > i and member.c <= inst.b)) return @intCast(j),
+                    .defer_register => if (inside or (member.a > i and member.a <= inst.b)) return @intCast(j),
+                    .ret, .halt, .exit, .stream_yield => if (inside) return @intCast(j),
+                    else => {},
+                }
+            }
+        },
+        .recovery_end => {
+            if (end != i) return @intCast(i);
+            end = null;
+        },
+        .result_unwrap, .result_propagate => if (inst.d != ir.none and (inst.d != 1 or end == null)) return @intCast(i),
+        else => {},
+    };
+    return null;
+}
+
 fn cleanupScopes(gpa: std.mem.Allocator, code: []const ir.Inst) error{OutOfMemory}!?u32 {
     if (code.len == 0) return null;
     const depths = try gpa.alloc(?usize, code.len);
@@ -133,6 +161,7 @@ fn cleanupScopes(gpa: std.mem.Allocator, code: []const ir.Inst) error{OutOfMemor
             .jump => blk: { targets[0] = inst.a; break :blk 1; },
             .branch => blk: { targets[0] = inst.b; targets[1] = inst.c; break :blk 2; },
             .defer_register => blk: { targets[0] = at + 1; targets[1] = inst.a; break :blk 2; },
+            .recovery_begin => blk: { targets[0] = at + 1; targets[1] = inst.b; break :blk 2; },
             .ret, .exit, .halt, .assert, .test_stop, .defer_end => 0,
             else => blk: { targets[0] = at + 1; break :blk 1; },
         };
@@ -400,6 +429,11 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
     switch (inst.op) {
         .scope_enter, .scope_leave, .defer_end => if (inst.span == ir.none or inst.span >= p.spans.len) return "bad cleanup span",
         .defer_register => if (pure or inst.a >= f.code.len or inst.b >= f.code.len or inst.a > inst.b or p.code[f.code.start + inst.b].op != .defer_end) return "bad defer range",
+        .recovery_begin => {
+            const result = s.typeOf(inst.a) orelse return "bad recovery result";
+            if (f.kind == .stream or s.table().desc(result) != .result) return "bad recovery result";
+        },
+        .recovery_end => {},
         .resource_enter => if (pure or !s.is(inst.a, .sqlite_db)) return "bad resource entry",
         .resource_leave => if (pure or inst.span == ir.none or inst.span >= p.spans.len) return "bad resource exit",
         .fs_cwd => {
@@ -527,13 +561,13 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
                 if (ret != .typed_result or ret.typed_result.failure != s.table().desc(t).typed_result.failure) return "typed error cannot propagate to the return type";
             }
             if (inst.op == .result_unwrap and s.table().desc(t) == .result and s.table().desc(f.ret) == .typed_result) return "untyped error cannot propagate to a typed return";
-            if (inst.op == .result_unwrap and pure and s.table().desc(f.ret) != .result and s.table().desc(f.ret) != .typed_result) return "a pure function propagates without a Result";
+            if (inst.op == .result_unwrap and inst.d == ir.none and pure and s.table().desc(f.ret) != .result and s.table().desc(f.ret) != .typed_result) return "a pure function propagates without a Result";
         },
         .result_propagate => {
             const t = s.typeOf(inst.a) orelse return "bad result operand";
             if (s.table().desc(t) != .result or (s.table().desc(t).result != .unit and f.kind != .entry) or inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad result propagation";
             if (s.table().desc(f.ret) == .typed_result) return "untyped error cannot propagate to a typed return";
-            if (pure and s.table().desc(f.ret) != .result) return "a pure function propagates without a Result";
+            if (inst.d == ir.none and pure and s.table().desc(f.ret) != .result) return "a pure function propagates without a Result";
         },
         .const_int => {
             const t = s.typeOf(inst.a) orelse return "bad const_int";
@@ -1016,7 +1050,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
             buffer[0] = inst.b;
             break :blk buffer[0..1];
         },
-        .extrema_empty, .const_int, .const_float, .const_unsigned, .const_unit, .const_function_ref, .const_str, .const_bool, .load_global, .jump, .const_null, .cli_value, .cli_present, .cli_selected, .scope_enter, .scope_leave, .defer_register, .defer_end, .fs_cwd, .resource_leave, .time_now => &.{},
+        .recovery_begin, .recovery_end, .extrema_empty, .const_int, .const_float, .const_unsigned, .const_unit, .const_function_ref, .const_str, .const_bool, .load_global, .jump, .const_null, .cli_value, .cli_present, .cli_selected, .scope_enter, .scope_leave, .defer_register, .defer_end, .fs_cwd, .resource_leave, .time_now => &.{},
         .resource_enter => blk: {
             buffer[0] = inst.a;
             break :blk buffer[0..1];
@@ -1235,13 +1269,19 @@ fn initialization(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function) error{O
                 successors[1] = inst.a;
                 count = 2;
             },
+            .recovery_begin => {
+                successors[0] = at + 1;
+                successors[1] = inst.b;
+                count = 2;
+            },
             .ret, .exit, .halt, .assert, .test_stop, .defer_end => {},
             else => {
                 successors[0] = at + 1;
                 count = 1;
             },
         }
-        for (successors[0..count]) |next| {
+        for (successors[0..count], 0..) |next, edge| {
+            if (inst.op == .recovery_begin and edge == 1) current.set(inst.a);
             if (!reached[next]) {
                 reached[next] = true;
                 states[next].unsetAll();
