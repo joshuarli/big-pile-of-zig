@@ -191,6 +191,7 @@ pub const Expr = struct {
         block: *Block,
         collect: *Block,
         collect_stream: *Expr,
+        take_stream: struct { source: *Expr, limit: *Expr, stage: Span },
         aggregate_pipeline: struct { source: *Expr, stage: Span, operator: AggregateStage },
         table_print: struct { source: *Expr, columns: ?*Expr, stage: Span },
         recovery: *Block,

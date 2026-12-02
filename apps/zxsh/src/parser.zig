@@ -1910,6 +1910,15 @@ const Parser = struct {
                     continue;
                 }
                 if (try self.extendMapPipeline(lhs, operator)) continue;
+                if (self.isIdent("take")) {
+                    const name = self.tok.span;
+                    self.advance();
+                    if (self.tok.tag != .lparen) return self.unsupported(operator, "the `|>` operator");
+                    const args = try self.parseArgs(name);
+                    if (args.positional.len != 1 or args.named.len != 0 or self.tok.tag == .dot) return self.unsupported(operator, "the `|>` operator");
+                    lhs = try self.newExpr(lhs.span.join(args.close), .{ .take_stream = .{ .source = lhs, .limit = args.positional[0], .stage = name.join(args.close) } });
+                    continue;
+                }
                 const stage: ast.PipelineStage = if (self.isIdent("each"))
                     .each
                 else if (self.startsMapBlock())

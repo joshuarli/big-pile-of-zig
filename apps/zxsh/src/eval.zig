@@ -237,7 +237,7 @@ const ResultFailure = struct {
 };
 
 const TypedError = struct { refs: u32, family: ir.Type, variant: u32, fields: []Slot };
-const StreamCursor = struct { refs: u32, function: u32, pc: u32, slots: []Slot, cleanups: std.ArrayList(Cleanup) = .empty, finished: bool = false };
+const StreamCursor = struct { refs: u32, function: u32, pc: u32, slots: []Slot, cleanups: std.ArrayList(Cleanup) = .empty, remaining: ?u64 = null, finished: bool = false };
 
 const ResultCall = struct { func: u32, span: u32 };
 
@@ -2375,9 +2375,12 @@ const Machine = struct {
                     errdefer self.release(stream);
                     try self.cleanups.append(self.heap, .{ .stream = stream.stream });
                 },
+                .stream_limit => s[inst.a].stream.remaining = @intCast(@max(0, s[inst.b].int)),
                 .stream_next => {
                     const cursor = s[inst.b].stream;
-                    if (cursor.finished) {
+                    const exhausted = cursor.remaining == 0;
+                    if (cursor.finished or (exhausted and cursor.pc == 0)) {
+                        cursor.finished = true;
                         self.store(&s[inst.a], .none);
                     } else {
                         if (self.frames.items.len - 1 >= max_call_depth) return self.fail(.{ .stack_overflow = .{ .span = inst.span, .callee = cursor.function } });
@@ -2386,6 +2389,12 @@ const Machine = struct {
                             if (!self.initialized[g]) return self.fail(.{ .uninitialized = .{ .global = g, .span = inst.span } });
                         }
                         try self.resumeStream(cursor, inst.a, inst.span, null);
+                        if (exhausted) {
+                            const producer = self.frames.items[self.frames.items.len - 1];
+                            try self.beginUnwind(.{ .returned = .none }, producer.cleanup_base);
+                        } else if (cursor.remaining) |*remaining| {
+                            remaining.* -= 1;
+                        }
                     }
                 },
                 .stream_yield => return .{ .yielded = share(s[inst.a]) },

@@ -2505,6 +2505,7 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .table_print, .a = rows, .b = columns });
                 return ir.none;
             },
+            .take_stream => unreachable,
             .collect_stream => |iterable| {
                 const stream = self.facts.collected_streams.get(e.id).?;
                 const where = try self.span(iterable.span);
@@ -2635,6 +2636,10 @@ const Lowerer = struct {
             break :blk try self.list(try self.materializeCallArguments(given, self.facts.instances.items[target], where));
         };
         try self.emit(.{ .op = .stream_open, .a = cursor, .b = target + 1, .d = argument_slots, .span = where });
+        if (stream_value.limit) |limit| {
+            const count = try self.expr(limit);
+            try self.emit(.{ .op = .stream_limit, .a = cursor, .b = count });
+        }
         return cursor;
     }
 
