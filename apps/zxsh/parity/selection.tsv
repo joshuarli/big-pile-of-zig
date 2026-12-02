@@ -1421,3 +1421,5 @@ local/inferred-string-add-mismatch	local:cases/inferred-string-add-mismatch.xsh	
 local/inferred-proc-default	local:cases/inferred-proc-default.xsh	[]
 local/inferred-proc-default-effect-bound	local:cases/inferred-proc-default-effect-bound.xsh	[]
 local/inferred-proc-default-mismatch	local:cases/inferred-proc-default-mismatch.xsh	[]
+local/fail-statement-modifiers	local:cases/fail-statement-modifiers.xsh	[]
+local/fail-statement-modifier-type	local:cases/fail-statement-modifier-type.xsh	[]

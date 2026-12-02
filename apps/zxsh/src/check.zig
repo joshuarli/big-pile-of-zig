@@ -3208,9 +3208,6 @@ const Checker = struct {
             for (func.params) |param| if (param.ty == null and func.exported and self.module == 0) {
                 return self.unsupported(param.span, "an exported inferred proc parameter");
             };
-            if (func.ret == null and containsFail(func.body)) {
-                for (func.params) |param| if (param.ty == null) return self.unsupported(func.body.span, "an inferred proc failure return");
-            }
         }
         const index = self.facts.func_index.get(func) orelse return;
         const info = &self.facts.funcs[index];
@@ -3249,7 +3246,10 @@ const Checker = struct {
         }
         var stream_scope: CollectScope = .{ .expected = info.stream_item };
         self.ctx = .{ .kind = if (func.kind == .pure) .pure else .proc, .func = index, .ret = info.ret, .in_test = func.kind == .@"test", .inferred_ret = func.ret == null and func.kind != .@"test" and info.ret == .unit, .inferred_pure = func.ret == null and func.kind == .pure, .collect = if (func.kind == .stream) &stream_scope else null };
-        if (func.kind == .proc and func.ret == null and info.signature == .active) self.ctx.inferred_proc = true;
+        if (func.kind == .proc and func.ret == null and info.signature == .active) {
+            self.ctx.inferred_proc = true;
+            self.ctx.inferred_ret = true;
+        }
         // A body sees the globals declared before it, then its parameters.
         self.scopes = .empty;
         self.narrowings = .empty;

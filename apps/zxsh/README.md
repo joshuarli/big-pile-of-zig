@@ -128,7 +128,8 @@ and 8,192 items) and nothing is live at the end.
   `break`, `continue`, `guard ... else`, `return`, `assert` (with an
   optional message), `exit`, and top-level `pure` and `proc` declarations
   with an optional return type. Their parameters can omit annotations
-  where the inference rules below apply.
+  where the inference rules below apply. A `return` or `fail` can use a
+  trailing `when` or `unless` condition.
   `Str += Str` appends text to the target.
   An `and` or `or` assertion can mix Boolean values with comparisons.
   It short-circuits and reports the comparison that failed.
@@ -410,7 +411,8 @@ presence binders of its peers. A `.find()` call on a presence binder
 constrains its payload to `Str`.
 A proc with inferred parameters can return the result of a fixed
 positional self-call. Its outer Result preserves an inner typed Result
-passed as a value.
+passed as a value. An ordinary `fail` in an inferred proc can coexist with
+an inferred success value.
 A proc exported from a statically imported module can infer its
 parameters and result. Direct calls and immutable aliases specialize it
 at its argument types and retain its effects.

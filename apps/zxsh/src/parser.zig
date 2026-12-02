@@ -308,7 +308,8 @@ const Parser = struct {
             if (std.mem.eql(u8, word, "fail") and self.operandFollowsOnLine() and start.end < self.source.text.len and (self.source.text[start.end] == ' ' or self.source.text[start.end] == '\t')) {
                 self.advance();
                 const value = try self.parseExpr();
-                return self.newStmt(start.join(value.span), .{ .@"fail" = value });
+                const failed = try self.newStmt(start.join(value.span), .{ .@"fail" = value });
+                return self.parseStatementModifier(failed);
             }
             if (std.mem.eql(u8, word, "assert")) return self.parseAssert();
             if (std.mem.eql(u8, word, "guard")) return self.parseGuard();
@@ -1413,18 +1414,22 @@ const Parser = struct {
         }
         const value = if (self.isIdent("when") or self.isIdent("unless")) null else try self.parseExpr();
         const returned = try self.newStmt(if (value) |v| start.join(v.span) else start, .{ .@"return" = value });
+        return self.parseStatementModifier(returned);
+    }
+
+    fn parseStatementModifier(self: *Parser, statement: *ast.Stmt) Error!*ast.Stmt {
         const inverted = self.isIdent("unless");
-        if (!self.isIdent("when") and !inverted) return returned;
+        if (!self.isIdent("when") and !inverted) return statement;
         self.advance();
         const cond = try self.parseCondition();
-        const body = try self.arena.create(ast.Block);
-        body.* = .{ .span = returned.span, .stmts = try self.arena.dupe(*ast.Stmt, &.{returned}) };
+        const span = statement.span.join(cond.span);
+        const body = try self.singleStatementBlock(statement);
         if (inverted) {
             const empty = try self.arena.create(ast.Block);
-            empty.* = .{ .span = returned.span, .stmts = &.{} };
-            return self.newStmt(start.join(cond.span), .{ .@"if" = .{ .cond = cond, .then = empty, .otherwise = .{ .block = body } } });
+            empty.* = .{ .span = statement.span, .stmts = &.{} };
+            return self.newStmt(span, .{ .@"if" = .{ .cond = cond, .then = empty, .otherwise = .{ .block = body } } });
         }
-        return self.newStmt(start.join(cond.span), .{ .@"if" = .{ .cond = cond, .then = body, .otherwise = null } });
+        return self.newStmt(span, .{ .@"if" = .{ .cond = cond, .then = body, .otherwise = null } });
     }
 
     fn parseAssert(self: *Parser) Error!*ast.Stmt {

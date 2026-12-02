@@ -916,7 +916,6 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
         "print @args\n",
         "let x = fp\"\"\"abc\"\"\"\n",
         "let v = Err(1)\n",
-        "proc choose(bad: Bool) { if bad { fail \"bad\" }; 7 }\nprint ${choose(false)?}\n",
     };
     for (cases) |text| {
         switch (try zxsh.prepare(arena, "t.xsh", text, .run)) {
@@ -927,6 +926,23 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
             .rejected => |r| try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code),
         }
     }
+}
+
+test "a fallible inferred procedure preserves its success and failure values" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const ran = try runCounted(arena_state.allocator(),
+        \\proc choose(bad: Bool) { if bad { fail "bad" }; 7 }
+        \\print ${choose(false)?}
+        \\match choose(true) {
+        \\  Ok(value) => print $value
+        \\  Err(problem) => print $problem.message
+        \\}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("7\nbad\n", ran.stdout);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
 }
 
 test "inferred UInt division refuses unrepresented operand requirements" {

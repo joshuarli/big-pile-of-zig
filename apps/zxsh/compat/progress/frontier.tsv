@@ -667,7 +667,7 @@ tests/xsh/exported-effects.xsh	2	`run`	the `|>` operator
 tests/xsh/expression-boundaries.xsh	2	`run`	the `|>` operator
 tests/xsh/expression-continuations.xsh	1	this comprehension
 tests/xsh/expression-route-oracles.xsh	1	`match`
-tests/xsh/fail.xsh	6	`error` declarations	`match`	`run`	a target-typed variant with a payload	statement modifiers	this comprehension
+tests/xsh/fail.xsh	5	`error` declarations	`match`	`run`	a target-typed variant with a payload	this comprehension
 tests/xsh/fallback-blocks.xsh	4	`error` declarations	`run`	a block with parameters	a target-typed variant with a payload
 tests/xsh/field-labels.xsh	3	`run`	assignment whose target type could not be checked	this `if let` pattern
 tests/xsh/float-equality.xsh	2	`match`	the `|>` operator
@@ -697,7 +697,7 @@ tests/xsh/full-inference-effect-union.xsh	2	test: `without`	test: this type
 tests/xsh/full-inference-equality.xsh	9	test: ERR check.standard-module-shadow	test: ERR check.type-mismatch	test: `!=` on an inferred type	test: `==` on an inferred type	test: `Err`	test: a field access under an inferred null guard	test: a spread of an inferred record type	test: a var store involving an inferred type	test: guarded access on an inferred value
 tests/xsh/full-inference-error-projections.xsh	3	test: `error` declarations	test: an empty list without a declared type	test: this type
 tests/xsh/full-inference-fsroot-calls.xsh	3	test: `tempdir`	test: this defer expression	test: this method
-tests/xsh/full-inference-generated.xsh	2	test: `export stream`	test: statement modifiers
+tests/xsh/full-inference-generated.xsh	1	test: `export stream`
 tests/xsh/full-inference-ground-captures.xsh	5	test: ERR check.unresolved-name	test: a function used as a value	test: assignment whose target type could not be checked	test: callable types	test: this type
 tests/xsh/full-inference-ground-producers.xsh	9	test: ERR check.type-mismatch	test: `in` on an inferred type	test: `match`	test: a binding whose only value is `null`	test: an empty list without a declared type	test: method `push` on an inferred type	test: this `if let` pattern	test: this `is` pattern	test: this method
 tests/xsh/full-inference-hidden-resources.xsh	3	test: `fs.tempdir`	test: `match`	test: an enum variant with a payload
@@ -757,7 +757,7 @@ tests/xsh/guarded-opaque-records.xsh	0
 tests/xsh/guarded-requirements.xsh	3	test: `env`	test: callable types	test: this `is` pattern
 tests/xsh/guarded-row-null-input.xsh	1	test: `env`
 tests/xsh/guarded-statements.xsh	3	`run`	assignment whose target type could not be checked	statement modifiers
-tests/xsh/handled-error-tracebacks.xsh	8	test: ERR check.redundant-parens	test: ERR check.type-mismatch	test: `?` on this expression	test: `Err`	test: `match`	test: statement modifiers	test: the `as` operator	test: this `$name.` form
+tests/xsh/handled-error-tracebacks.xsh	7	test: ERR check.redundant-parens	test: ERR check.type-mismatch	test: `?` on this expression	test: `Err`	test: `match`	test: the `as` operator	test: this `$name.` form
 tests/xsh/implicit-result-return.xsh	1	`error` declarations
 tests/xsh/imported-enum-diagnostics.xsh	2	test: `export enum`	test: this `is` pattern
 tests/xsh/imported-exit.xsh	1	`run`
@@ -821,7 +821,7 @@ tests/xsh/module-command-contracts.xsh	2	test: a module function called in comma
 tests/xsh/named-argument-spreading.xsh	3	assignment whose target type could not be checked	this `if let` pattern	this `is` pattern
 tests/xsh/named-arguments.xsh	1	`run`
 tests/xsh/narrowing-loop-back-edges.xsh	1	this constant form
-tests/xsh/negative-index.xsh	7	`match`	`run`	slicing	statement modifiers	the `|>` operator	this `is` pattern	this comprehension
+tests/xsh/negative-index.xsh	6	`match`	`run`	slicing	the `|>` operator	this `is` pattern	this comprehension
 tests/xsh/nested-accumulator-proof.xsh	0
 tests/xsh/nested-machine-bounds.xsh	3	the `as` operator	this `is` pattern	this defer expression
 tests/xsh/nominal-types.xsh	4	`match`	`nominal`	a generic schema argument	this `is` pattern
@@ -872,7 +872,7 @@ tests/xsh/resource-ownership.xsh	13	`error` declarations	`export stream`	`loop`	
 tests/xsh/resource-scope-failure-tail.xsh	1	test: `tempdir`
 tests/xsh/resource-scope-return.xsh	3	test: `loop`	test: `tempdir`	test: `with`
 tests/xsh/result-annotation-lint.xsh	1	`run`
-tests/xsh/result-chaining.xsh	4	`run`	slicing	statement modifiers	this `is` pattern
+tests/xsh/result-chaining.xsh	3	`run`	slicing	this `is` pattern
 tests/xsh/result-contexts.xsh	3	test: `match`	test: an enum variant with a payload	test: this `is` pattern
 tests/xsh/retry-no-completion.xsh	3	test: `loop`	test: `match`	test: `retry`
 tests/xsh/retry.xsh	2	`retry`	`run`
