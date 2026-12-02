@@ -2,7 +2,7 @@
 
 ## Status
 
-The zxsh campaign is working Z2 against XSH `3b22d0a44`.
+Winding down 2026-12-02. The zxsh campaign is at Z2 against XSH `3b22d0a44`.
 
 - All eleven unchanged `parametric-records.xsh` tests pass. A runtime schema
   check reports nested field or list failures through its Result.
