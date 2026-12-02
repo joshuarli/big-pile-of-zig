@@ -5980,6 +5980,16 @@ const Checker = struct {
         }
         try self.redundantParens(m.receiver, .unary);
         var receiver = try self.checkOperand(m.receiver);
+        if (!propagated and m.args.len == 0 and m.named.len == 0 and
+            std.mem.eql(u8, m.name, "byte_len") and self.facts.table.view().isOptional(receiver))
+        {
+            const actual = try self.typeName(receiver);
+            const payload = try self.typeName(self.facts.table.view().present(receiver));
+            const message = try self.diags.fmt("method `byte_len` needs a present value, found {s}", .{actual});
+            const label = try self.diags.fmt("use `?.byte_len(...)` or test for null before calling a {s} method", .{payload});
+            try self.err("check.optional-method", message, e.span, label);
+            return .poison;
+        }
         if (m.args.len == 0 and !propagated) {
             if (std.meta.stringToEnum(ReceiverMethod, m.name)) |method| {
                 if (method.accepts(receiver)) {
@@ -7547,6 +7557,16 @@ const Checker = struct {
             self.facts.types[arg.id] = .poison;
             return .poison;
         }
+        if (site == .parameter and self.facts.table.isOpen(want)) {
+            const current = self.facts.table.view();
+            if (current.isOptional(want)) {
+                if (actual == .null or actual == want) return actual;
+                if ((!self.facts.table.isOpen(actual) or current.isOptional(actual)) and actual != .any) {
+                    try self.unifyTypes(current.present(want), current.present(actual), arg.span);
+                    return actual;
+                }
+            }
+        }
         if (self.facts.table.isOpen(want) or self.facts.table.isOpen(actual)) {
             if (site == .parameter and self.facts.table.isOpen(want) and self.facts.table.isOpen(actual) and self.inferredMethodResult(arg)) {
                 return self.unsupportedTypeExpr(arg, "an inferred method result passed to a generic function");
@@ -7878,9 +7898,16 @@ const Checker = struct {
         }
         for (args, info.params) |arg, parameter| {
             const expected = try self.solver.substitute(parameter, &.{}, &.{});
+            if (caller == index and self.facts.table.desc(expected) == .variable and unparen(arg).kind == .null) {
+                _ = try self.checkExpr(arg);
+                const payload = try self.solver.fresh(arg.span);
+                const nullable = try self.facts.table.optional(self.arena, payload);
+                try self.unifyTypes(expected, nullable, arg.span);
+                continue;
+            }
             const open = self.facts.table.isOpen(expected);
             try self.checkParameterArgAs(arg, expected);
-            if (open and self.facts.types[arg.id] == .null) {
+            if (open and !self.facts.table.view().isOptional(expected) and self.facts.types[arg.id] == .null) {
                 return self.unsupportedTypeExpr(arg, "a null argument to an inferred recursive parameter");
             }
         }

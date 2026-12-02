@@ -384,10 +384,14 @@ A recursive proc call used as a statement constrains its success type
 to `Unit` and propagates failure. A value-producing `if let` can infer a
 pattern binder from the other branch in a function with a declared
 return type.
+A `null` literal passed to an open parameter in a direct self-call makes
+that parameter nullable. Concrete callers can specialize its payload
+independently. Calling `.byte_len()` on the nullable value requires a
+presence check first.
 Guard-dependent local storage and inferred local `UInt?` bindings remain
 unsupported, along with compound writes through inferred fields,
 additional arithmetic and methods, and iteration on an unknown receiver.
-Mutually recursive inferred procs, recursive calls that infer a nullable
+Mutually recursive inferred procs, peer calls that infer a nullable
 parameter from a null argument, mutually recursive functions with deferred
 field or operator requirements, forward references to unchecked globals,
 and generic functions used as values remain unsupported. A concrete call
