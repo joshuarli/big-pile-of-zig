@@ -1275,3 +1275,6 @@ local/inferred-forwarded-pure-callback	local:cases/inferred-forwarded-pure-callb
 local/inferred-map-completion	local:cases/inferred-map-completion.xsh	[]
 local/inferred-map-completion-annotation	local:cases/inferred-map-completion-annotation.xsh	[]
 local/inferred-map-completion-unreachable	local:cases/inferred-map-completion-unreachable.xsh	[]
+local/map-sort-completion	local:cases/map-sort-completion.xsh	[]
+local/map-sort-maybe-empty	local:cases/map-sort-maybe-empty.xsh	[]
+local/map-take-zero	local:cases/map-take-zero.xsh	[]

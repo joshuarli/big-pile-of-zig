@@ -667,6 +667,7 @@ const Binding = struct {
     exported: bool = false,
     missing_collection_contract: bool = false,
     unproduced_pipeline_list: bool = false,
+    nonempty_list: bool = false,
     contract: ?u32 = null,
     generic_origin: ?GenericOrigin = null,
     inferred_method_result: bool = false,
@@ -761,7 +762,7 @@ const Context = struct {
     callback_try: ?u32 = null,
     callback_tail: ?u32 = null,
     pipeline_tail: ?*const ast.Stmt = null,
-    completion_pipeline: ?u32 = null,
+    completion_pipeline: ?struct { expression: u32, binding: enum { discarded, inferred, annotated } } = null,
     in_defer: bool = false,
     in_recovery: bool = false,
     return_reachable: bool = true,
@@ -3426,8 +3427,11 @@ const Checker = struct {
         for (body.stmts, 0..) |stmt, i| {
             const saved_pipeline = self.ctx.completion_pipeline;
             self.ctx.completion_pipeline = switch (stmt.kind) {
-                .expr => |expression| expression.id,
-                .let => |binding| if (binding.fields == null and !binding.mutable and !binding.constant) binding.value.id else null,
+                .expr => |expression| .{ .expression = expression.id, .binding = .discarded },
+                .let => |binding| if (binding.fields == null and !binding.mutable and !binding.constant) .{
+                    .expression = binding.value.id,
+                    .binding = if (binding.ty != null) .annotated else if (binding.name != null) .inferred else .discarded,
+                } else null,
                 else => null,
             };
             defer self.ctx.completion_pipeline = saved_pipeline;
@@ -3732,6 +3736,7 @@ const Checker = struct {
                 if (ty == .unit and (l.name != null or l.fields != null or l.ty != null)) try self.unsupported(l.value.span, "a Unit value used as data");
                 if (ty == .null) try self.unsupported(l.value.span, "a binding whose only value is `null`");
                 if (l.name) |name| {
+                    const nonempty_list = !l.mutable and self.isList(ty) and self.knownNonemptyList(l.value);
                     var proofs: std.ArrayList(Narrowing) = .empty;
                     var false_proofs: std.ArrayList(Narrowing) = .empty;
                     if (!l.mutable and ty == .bool) {
@@ -3743,6 +3748,7 @@ const Checker = struct {
                     const scope = &self.scopes.items[self.scopes.items.len - 1];
                     const binding = &scope.items[scope.items.len - 1];
                     binding.unproduced_pipeline_list = unproduced_pipeline_list and l.ty == null;
+                    binding.nonempty_list = nonempty_list;
                     binding.missing_collection_contract = l.ty == null and !l.mutable and self.missingCollectionContract(l.value);
                     binding.exported = l.exported;
                     binding.generic_origin = if (l.ty) |annotation| try self.genericOrigin(annotation) else try self.expressionOrigin(l.value);
@@ -5470,20 +5476,42 @@ const Checker = struct {
 
     fn returningPipelineType(self: *Checker, expression: *const ast.Expr, pipeline: anytype) error{OutOfMemory}!Type {
         const function = self.ctx.func orelse return self.unsupportedTypeExpr(expression, "the `|>` operator");
+        const completion = self.ctx.completion_pipeline orelse return self.unsupportedTypeExpr(expression, "the `|>` operator");
         const kind = self.facts.funcs[function].decl.kind;
-        const source = unparen(pipeline.iterable);
-        if ((kind != .pure and kind != .proc) or self.ctx.completion_pipeline != expression.id or
-            source.kind != .list or pipeline.body.stmts.len != 1 or pipeline.body.stmts[0].kind != .@"return")
+        if ((kind != .pure and kind != .proc) or completion.expression != expression.id or
+            pipeline.body.stmts.len != 1 or pipeline.body.stmts[0].kind != .@"return")
         {
             return self.unsupportedTypeExpr(expression, "the `|>` operator");
         }
-        const nonempty = for (source.kind.list) |element| {
-            if (element.kind != .spread) break true;
-        } else false;
-        if (!nonempty) return self.unsupportedTypeExpr(expression, "the `|>` operator");
+        const nonempty = self.knownNonemptyList(pipeline.iterable);
+        const unbound_result = completion.binding == .inferred and self.facts.funcs[function].signature == .active;
+        if (!nonempty and (pipeline.suffix != .sort or !unbound_result)) {
+            return self.unsupportedTypeExpr(expression, "the `|>` operator");
+        }
         const iterable = try self.checkExpr(pipeline.iterable);
         if (iterable == .poison) return .poison;
         if (!self.isList(iterable)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
+        switch (pipeline.suffix) {
+            .none => {},
+            .take => |count| {
+                const limit = unparen(count);
+                if (limit.kind != .int) return self.unsupportedTypeExpr(expression, "the `|>` operator");
+                if (limit.kind.int == 0) {
+                    if (unbound_result) return self.unboundPipelineResult(function);
+                    return self.unsupportedTypeExpr(expression, "the `|>` operator");
+                }
+                try self.checkArgAs(count, .int);
+            },
+            .sort => |sort| {
+                if (sort.descending) |descending| try self.checkArgAs(descending, .bool);
+                if (sort.take) |take| try self.checkArgAs(take, .int);
+                if (!nonempty) {
+                    const message = "SortKey does not support <unknown>";
+                    try self.err("check.stream-sort", message, sort.span, message);
+                    return self.unboundPipelineResult(function);
+                }
+            },
+        }
         try self.pushScope();
         defer self.popScope();
         const binding = try self.declare(pipeline.binding, self.itemOf(iterable), false, pipeline.binding_span);
@@ -5491,6 +5519,30 @@ const Checker = struct {
         try self.facts.returning_pipelines.put(self.arena, expression.id, binding.local);
         self.ctx.return_reachable = false;
         return .poison;
+    }
+
+    fn unboundPipelineResult(self: *Checker, function: u32) error{OutOfMemory}!Type {
+        const start = self.facts.funcs[function].decl.body.span.start;
+        const message = "callable generalization failed: Build(RecoveryType)";
+        try self.err("check.local-inference", message, .{ .start = start, .end = start + 1 }, message);
+        return .poison;
+    }
+
+    fn knownNonemptyList(self: *Checker, expression: *const ast.Expr) bool {
+        const input = unparen(expression);
+        if (input.kind == .name) {
+            const binding = self.lookup(input.kind.name) orelse return false;
+            return binding.nonempty_list;
+        }
+        if (input.kind != .list) return false;
+        for (input.kind.list) |element| {
+            if (element.kind != .spread) return true;
+            const spread = unparen(element.kind.spread);
+            if (spread.kind == .list) {
+                for (spread.kind.list) |item| if (item.kind != .spread) return true;
+            }
+        }
+        return false;
     }
 
     fn literalContext(self: *Checker, e: *const ast.Expr) ?*LiteralInference {

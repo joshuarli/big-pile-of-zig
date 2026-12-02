@@ -1788,6 +1788,45 @@ const Parser = struct {
         return first.tag == .ident and std.mem.eql(u8, self.text(first.span), "return");
     }
 
+    fn extendMapPipeline(self: *Parser, expression: *ast.Expr, operator: Span) Error!bool {
+        if (expression.kind != .pipeline or expression.kind.pipeline.stage != .map) return false;
+        const suffix = &expression.kind.pipeline.suffix;
+        if (self.isIdent("sort") and suffix.* == .none) {
+            const name = self.tok.span;
+            self.advance();
+            var descending: ?*ast.Expr = null;
+            if (self.tok.tag == .lparen) {
+                const args = try self.parseArgs(name);
+                if (args.positional.len != 0 or args.named.len > 1 or
+                    (args.named.len == 1 and !std.mem.eql(u8, args.named[0].name, "desc")))
+                {
+                    return self.unsupported(operator, "the `|>` operator");
+                }
+                if (args.named.len == 1) descending = args.named[0].value;
+                expression.span = expression.span.join(args.close);
+            } else {
+                expression.span = expression.span.join(name);
+            }
+            suffix.* = .{ .sort = .{ .span = name, .descending = descending } };
+            return true;
+        }
+        if (self.isIdent("take") and (suffix.* == .none or (suffix.* == .sort and suffix.sort.take == null))) {
+            const name = self.tok.span;
+            self.advance();
+            if (self.tok.tag != .lparen) return self.unsupported(operator, "the `|>` operator");
+            const args = try self.parseArgs(name);
+            if (args.positional.len != 1 or args.named.len != 0) return self.unsupported(operator, "the `|>` operator");
+            expression.span = expression.span.join(args.close);
+            if (suffix.* == .sort) {
+                suffix.sort.take = args.positional[0];
+            } else {
+                suffix.* = .{ .take = args.positional[0] };
+            }
+            return true;
+        }
+        return false;
+    }
+
     fn parseBinary(self: *Parser, min_level: u8) Error!*ast.Expr {
         var lhs = try self.parseUnary();
         while (true) {
@@ -1810,6 +1849,7 @@ const Parser = struct {
                     lhs = try self.newExpr(lhs.span.join(end), .{ .collect_stream = lhs });
                     continue;
                 }
+                if (try self.extendMapPipeline(lhs, operator)) continue;
                 const stage: ast.PipelineStage = if (self.isIdent("each"))
                     .each
                 else if (self.startsReturningMap())

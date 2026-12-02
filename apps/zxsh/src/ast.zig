@@ -154,6 +154,12 @@ pub const FPart = union(enum) {
 
 pub const PipelineStage = enum { each, map };
 
+pub const PipelineSuffix = union(enum) {
+    none,
+    sort: struct { span: Span, descending: ?*Expr, take: ?*Expr = null },
+    take: *Expr,
+};
+
 pub const Expr = struct {
     id: u32,
     span: Span,
@@ -184,7 +190,14 @@ pub const Expr = struct {
         collect: *Block,
         collect_stream: *Expr,
         recovery: *Block,
-        pipeline: struct { stage: PipelineStage, iterable: *Expr, binding: []const u8, binding_span: Span, body: *Block },
+        pipeline: struct {
+            stage: PipelineStage,
+            iterable: *Expr,
+            binding: []const u8,
+            binding_span: Span,
+            body: *Block,
+            suffix: PipelineSuffix = .none,
+        },
         paren: *Expr,
         list: []const *Expr,
         spread: *Expr,
