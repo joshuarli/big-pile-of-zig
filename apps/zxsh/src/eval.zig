@@ -274,7 +274,26 @@ const ResultFailure = struct {
 };
 
 const TypedError = struct { refs: u32, family: ir.Type, variant: u32, fields: []Slot };
-const StreamCursor = struct { refs: u32, function: u32, pc: u32, slots: []Slot, origin: u32, cleanups: std.ArrayList(Cleanup) = .empty, remaining: ?u64 = null, finished: bool = false };
+const StreamCursor = struct {
+    refs: u32,
+    origin: u32,
+    remaining: ?u64 = null,
+    finished: bool = false,
+    source: union(enum) {
+        producer: struct {
+            function: u32,
+            slots: []Slot,
+            pc: u32 = 0,
+            cleanups: std.ArrayList(Cleanup) = .empty,
+        },
+        file_lines: *FileLines,
+    },
+};
+
+const FileLines = struct {
+    reader: std.Io.File.Reader,
+    buffer: [4096]u8,
+};
 
 const ResultCall = struct { func: u32, span: u32 };
 
@@ -735,10 +754,18 @@ const Machine = struct {
             .stream => |value| {
                 value.refs -= 1;
                 if (value.refs == 0) {
-                    for (value.cleanups.items) |cleanup| if (cleanup == .stream) self.release(.{ .stream = cleanup.stream });
-                    value.cleanups.deinit(self.heap);
-                    for (value.slots) |slot| self.release(slot);
-                    self.heap.free(value.slots);
+                    switch (value.source) {
+                        .producer => |*producer| {
+                            for (producer.cleanups.items) |cleanup| if (cleanup == .stream) self.release(.{ .stream = cleanup.stream });
+                            producer.cleanups.deinit(self.heap);
+                            for (producer.slots) |slot| self.release(slot);
+                            self.heap.free(producer.slots);
+                        },
+                        .file_lines => |lines| {
+                            self.closeFileLines(value);
+                            self.heap.destroy(lines);
+                        },
+                    }
                     self.heap.destroy(value);
                 }
             },
@@ -1959,17 +1986,86 @@ const Machine = struct {
         }
     }
 
+    fn fileErrorDetail(self: *Machine, err: (std.Io.File.OpenError || std.Io.File.Reader.Error)) Error![]const u8 {
+        const detail: struct { message: []const u8, errno: std.posix.E } = switch (err) {
+            error.FileNotFound => .{ .message = "No such file or directory", .errno = .NOENT },
+            error.AccessDenied => .{ .message = "Permission denied", .errno = .ACCES },
+            error.NotDir => .{ .message = "Not a directory", .errno = .NOTDIR },
+            error.IsDir => .{ .message = "Is a directory", .errno = .ISDIR },
+            error.NameTooLong => .{ .message = "File name too long", .errno = .NAMETOOLONG },
+            else => return @errorName(err),
+        };
+        return std.fmt.allocPrint(self.arena, "{s} (os error {d})", .{ detail.message, @intFromEnum(detail.errno) });
+    }
+
+    fn openFileLines(self: *Machine, path: []const u8, span: u32) (Error || error{Failed})!Slot {
+        const file = std.Io.Dir.cwd().openFile(self.host.io, path, .{}) catch |err| {
+            const host_path = if (std.fs.path.isAbsolute(path)) path else try std.fs.path.join(self.arena, &.{ self.cwd, path });
+            const detail = try self.fileErrorDetail(err);
+            const message = try std.fmt.allocPrint(self.arena, "{s}: {s}", .{ host_path, detail });
+            return self.propagate("fs-read", message, span);
+        };
+        errdefer file.close(self.host.io);
+        const cursor = try self.heap.create(StreamCursor);
+        errdefer self.heap.destroy(cursor);
+        const lines = try self.heap.create(FileLines);
+        errdefer self.heap.destroy(lines);
+        lines.reader = std.Io.File.Reader.initStreaming(file, self.host.io, &lines.buffer);
+        cursor.* = .{ .refs = 2, .origin = span, .source = .{ .file_lines = lines } };
+        try self.cleanups.append(self.heap, .{ .stream = cursor });
+        return .{ .stream = cursor };
+    }
+
+    fn closeFileLines(self: *Machine, cursor: *StreamCursor) void {
+        if (cursor.finished) return;
+        cursor.source.file_lines.reader.file.close(self.host.io);
+        cursor.finished = true;
+    }
+
+    fn nextFileLine(self: *Machine, cursor: *StreamCursor, span: u32) (Error || error{Failed})!Slot {
+        if (cursor.finished or cursor.remaining == 0) {
+            self.closeFileLines(cursor);
+            return .none;
+        }
+        const file = &cursor.source.file_lines.reader;
+        const reader = &file.interface;
+        var line = std.Io.Writer.Allocating.init(self.heap);
+        defer line.deinit();
+        _ = reader.streamDelimiterEnding(&line.writer, '\n') catch |err| switch (err) {
+            error.WriteFailed => return error.OutOfMemory,
+            error.ReadFailed => {
+                self.closeFileLines(cursor);
+                const message = try self.fileErrorDetail(file.err.?);
+                return self.fail(.{ .adapter_error = .{ .kind = "fs-read", .message = message, .span = span } });
+            },
+        };
+        if (reader.bufferedLen() != 0) {
+            reader.toss(1);
+            if (std.mem.endsWith(u8, line.written(), "\r")) line.writer.end -= 1;
+        } else {
+            self.closeFileLines(cursor);
+            if (line.written().len == 0) return .none;
+        }
+        if (!std.unicode.utf8ValidateSlice(line.written())) {
+            self.closeFileLines(cursor);
+            return self.fail(.{ .adapter_error = .{ .kind = "invalid-utf8", .message = "stream did not contain valid UTF-8", .span = span } });
+        }
+        if (cursor.remaining) |*remaining| remaining.* -= 1;
+        return self.ownStr(try line.toOwnedSlice());
+    }
+
     fn resumeStream(self: *Machine, stream: *StreamCursor, ret_slot: u32, span: u32, close_action: ?usize) Error!void {
-        try self.cleanups.ensureUnusedCapacity(self.heap, stream.cleanups.items.len);
-        try self.newFrame(stream.function, ret_slot, span);
+        const state = &stream.source.producer;
+        try self.cleanups.ensureUnusedCapacity(self.heap, state.cleanups.items.len);
+        try self.newFrame(state.function, ret_slot, span);
         const producer = &self.frames.items[self.frames.items.len - 1];
         producer.stream = stream;
         producer.stream_close_action = close_action;
-        producer.pc = stream.pc;
-        @memcpy(self.slotsOf(producer.*), stream.slots);
-        @memset(stream.slots, .none);
-        self.cleanups.appendSliceAssumeCapacity(stream.cleanups.items);
-        stream.cleanups.clearRetainingCapacity();
+        producer.pc = state.pc;
+        @memcpy(self.slotsOf(producer.*), state.slots);
+        @memset(state.slots, .none);
+        self.cleanups.appendSliceAssumeCapacity(state.cleanups.items);
+        state.cleanups.clearRetainingCapacity();
     }
 
     fn drive(self: *Machine) (Error || error{Failed})!u8 {
@@ -1992,7 +2088,8 @@ const Machine = struct {
                         .stream => |stream| {
                             var owned = true;
                             errdefer if (owned) self.release(.{ .stream = stream });
-                            if (stream.finished or stream.pc == 0) {
+                            if (stream.source == .file_lines) self.closeFileLines(stream);
+                            if (stream.finished or stream.source.producer.pc == 0) {
                                 self.release(.{ .stream = stream });
                                 owned = false;
                             } else {
@@ -2180,11 +2277,11 @@ const Machine = struct {
                     errdefer self.release(value);
                     const frame = self.frames.items[self.frames.items.len - 1];
                     const stream = frame.stream.?;
-                    try stream.cleanups.appendSlice(self.heap, self.cleanups.items[frame.cleanup_base..]);
+                    try stream.source.producer.cleanups.appendSlice(self.heap, self.cleanups.items[frame.cleanup_base..]);
                     self.cleanups.shrinkRetainingCapacity(frame.cleanup_base);
                     _ = self.frames.pop();
-                    stream.pc = frame.pc;
-                    @memcpy(stream.slots, self.slotsOf(frame));
+                    stream.source.producer.pc = frame.pc;
+                    @memcpy(stream.source.producer.slots, self.slotsOf(frame));
                     self.stack.shrinkRetainingCapacity(frame.base);
                     const caller = self.frames.items[self.frames.items.len - 1];
                     self.store(&self.slotsOf(caller)[frame.ret_slot], value);
@@ -2944,7 +3041,7 @@ const Machine = struct {
                     const slots = try self.heap.alloc(Slot, self.p.functions[inst.b].slots.len);
                     errdefer self.heap.free(slots);
                     @memset(slots, .none);
-                    cursor.* = .{ .refs = 2, .function = inst.b, .pc = 0, .slots = slots, .origin = inst.span };
+                    cursor.* = .{ .refs = 2, .source = .{ .producer = .{ .function = inst.b, .slots = slots } }, .origin = inst.span };
                     try self.cleanups.append(self.heap, .{ .stream = cursor });
                     if (inst.d != ir.none) {
                         for (self.operands(inst.d), 0..) |argument, i| slots[i] = share(s[argument]);
@@ -2957,15 +3054,21 @@ const Machine = struct {
                     try self.cleanups.append(self.heap, .{ .stream = stream.stream });
                 },
                 .stream_limit => s[inst.a].stream.remaining = @intCast(@max(0, s[inst.b].int)),
+                .path_lines_open => self.store(&s[inst.a], try self.openFileLines(s[inst.b].path.bytes, inst.span)),
                 .stream_next => {
                     const cursor = s[inst.b].stream;
+                    if (cursor.source == .file_lines) {
+                        self.store(&s[inst.a], try self.nextFileLine(cursor, inst.span));
+                        continue;
+                    }
+                    const producer_state = &cursor.source.producer;
                     const exhausted = cursor.remaining == 0;
-                    if (cursor.finished or (exhausted and cursor.pc == 0)) {
+                    if (cursor.finished or (exhausted and producer_state.pc == 0)) {
                         cursor.finished = true;
                         self.store(&s[inst.a], .none);
                     } else {
-                        if (self.frames.items.len - 1 >= max_call_depth) return self.fail(.{ .stack_overflow = .{ .span = inst.span, .callee = cursor.function } });
-                        const callee = self.p.functions[cursor.function];
+                        if (self.frames.items.len - 1 >= max_call_depth) return self.fail(.{ .stack_overflow = .{ .span = inst.span, .callee = producer_state.function } });
+                        const callee = self.p.functions[producer_state.function];
                         for (self.p.captures[callee.captures.start..][0..callee.captures.len]) |g| {
                             if (!self.initialized[g]) return self.fail(.{ .uninitialized = .{ .global = g, .span = inst.span } });
                         }

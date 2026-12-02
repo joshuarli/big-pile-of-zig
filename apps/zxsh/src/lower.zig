@@ -2124,11 +2124,19 @@ const Lowerer = struct {
                                 try self.emit(.{ .op = .stream_own, .a = bound.slot, .span = where });
                                 break :bind bound;
                             },
+                            .file_lines => |file| open: {
+                                const path = try self.expr(file.path);
+                                const cursor = try self.temp(file.cursor);
+                                const at = try self.spanPair(file.method_span, item.value.span);
+                                try self.emit(.{ .op = .path_lines_open, .a = cursor, .b = path, .span = at });
+                                break :open .{ .slot = cursor, .cursor = file.cursor, .next = file.next };
+                            },
                         };
                         const next = try self.temp(stream.next);
                         const top = self.here();
                         const item_type = self.facts.table.desc(stream.cursor).stream;
-                        const pulled = try self.nextStreamValue(stream.slot, next, item_type, where);
+                        const pull_span = if (child == .file_lines) try self.span(s.span) else where;
+                        const pulled = try self.nextStreamValue(stream.slot, next, item_type, pull_span);
                         try self.emit(.{ .op = .stream_yield, .a = pulled.item });
                         try self.emit(.{ .op = .jump, .a = top });
                         self.body.items[pulled.end_branch].b = self.here();

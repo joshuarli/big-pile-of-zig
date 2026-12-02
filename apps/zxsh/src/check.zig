@@ -744,6 +744,7 @@ pub const ForStream = struct {
 pub const DelegatedStream = union(enum) {
     direct: struct { owner: u32, stream: ForStream },
     bound: BoundStream,
+    file_lines: struct { path: *const ast.Expr, method_span: Span, cursor: Type, next: Type },
 };
 pub const BoundStream = struct { slot: u32, cursor: Type, next: Type };
 
@@ -975,6 +976,7 @@ const Checker = struct {
     hoisting: []const *const ast.Stmt = &.{},
     ctx: Context = .{ .kind = .entry, .func = null, .ret = .unit },
     optional_record_receiver: ?u32 = null,
+    path_line_method: ?u32 = null,
 
     fn moduleFuncs(self: *Checker) *std.StringHashMapUnmanaged(u32) {
         return &self.module_funcs[self.module];
@@ -7137,8 +7139,8 @@ const Checker = struct {
             try self.err("check.yield", message, span, message);
             return;
         };
+        const operand = unparen(value);
         if (!splice) {
-            const operand = unparen(value);
             if (operand.kind == .call) {
                 const call = operand.kind.call;
                 if (call.args.len == 0 and call.named.len == 0 and self.lookup(call.callee) == null) {
@@ -7184,7 +7186,29 @@ const Checker = struct {
                 }
             }
         }
-        var item = if (delegated) |item| item else try self.checkExpr(value);
+        const in_stream = if (self.ctx.func) |function| self.facts.funcs[function].decl.kind == .stream else false;
+        const line_method = if (splice and in_stream and operand.kind == .@"try" and operand.kind.@"try".kind == .method and
+            std.mem.eql(u8, operand.kind.@"try".kind.method.name, "lines"))
+            operand.kind.@"try"
+        else
+            null;
+        const saved_method = self.path_line_method;
+        self.path_line_method = if (line_method) |method| method.id else null;
+        defer self.path_line_method = saved_method;
+        var item = if (delegated) |known| known else try self.checkExpr(value);
+        if (line_method) |method| {
+            if (self.facts.table.desc(item) == .stream) {
+                const next = try self.facts.table.optional(self.arena, .str);
+                try self.facts.delegated_streams.put(self.arena, value.id, .{ .file_lines = .{
+                    .path = method.kind.method.receiver,
+                    .method_span = method.span,
+                    .cursor = item,
+                    .next = next,
+                } });
+                delegated = .str;
+                item = .str;
+            }
+        }
         if (splice and delegated == null and item != .poison) {
             if (self.isList(item)) {
                 item = self.itemOf(item);
@@ -7845,6 +7869,12 @@ const Checker = struct {
                 self.facts.builtins[e.id] = .path_name;
                 return .str;
             }
+        }
+        if (receiver == .path and propagated and self.path_line_method == e.id and
+            m.args.len == 0 and m.named.len == 0 and std.mem.eql(u8, m.name, "lines"))
+        {
+            try self.requireEffect(.fs, e.span, "method `lines` requires the `fs` effect");
+            return self.facts.table.stream(self.arena, .str);
         }
         if (receiver == .path and m.args.len == 0 and (std.mem.eql(u8, m.name, "read_text") or std.mem.eql(u8, m.name, "exists"))) {
             if (self.ctx.kind == .pure) {
@@ -8568,6 +8598,10 @@ const Checker = struct {
         }
         const ty = try self.methodType(inner, inner.kind.method, true, expected);
         self.facts.types[inner.id] = ty;
+        if (self.path_line_method == inner.id and self.facts.table.desc(ty) == .stream) {
+            try self.requireEffect(.@"error", e.span, "`?` requires the `error` effect");
+            return ty;
+        }
         try self.requirePropagation(e.span);
         if (self.facts.table.desc(ty) == .result) return self.facts.table.desc(ty).result;
         return ty;

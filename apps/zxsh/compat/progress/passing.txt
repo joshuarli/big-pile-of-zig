@@ -481,6 +481,7 @@ tests/xsh/yield-delegation.xsh::test_yield_delegation_cleanup_failure_still_clos
 tests/xsh/yield-delegation.xsh::test_yield_delegation_evaluates_source_once_and_resumes
 tests/xsh/yield-delegation.xsh::test_yield_delegation_guard_and_zero_take_do_not_evaluate_source
 tests/xsh/yield-delegation.xsh::test_yield_delegation_lists_and_parent_continuation
+tests/xsh/yield-delegation.xsh::test_yield_delegation_live_source_and_list_snapshot
 tests/xsh/yield-delegation.xsh::test_yield_delegation_pulls_lazily_and_closes_child_first
 tests/xsh/yield-delegation.xsh::test_yield_delegation_rejects_item_and_effect_mismatches
 tests/xsh/yield-delegation.xsh::test_yield_delegation_requires_explicit_list_or_stream

@@ -152,9 +152,11 @@ and 8,192 items) and nothing is live at the end.
   arguments.
   Each pull resumes the producer, and `producer() |> collect()` pulls to
   completion. Producers can delegate to a list, including one unwrapped
-  from a typed Result, or to a direct `yield @child()`. Breaking, returning, or
-  failing closes the cursor and runs active defers, with a delegated child
-  closing before its parent.
+  from a typed Result, or to a direct `yield @child()`.
+  `yield @path.lines()?` opens the file at the call and reads UTF-8 lines on
+  demand, stripping LF and CRLF endings. Breaking, returning, or failing
+  closes the cursor and runs active defers, with a delegated child closing
+  before its parent.
   A private `proc` or `stream` can receive a local cursor through a fixed
   `Stream[T]` parameter. A `for` loop or `yield @source` on that parameter
   requires the `error` effect. A wrapper shares the cursor with its caller,

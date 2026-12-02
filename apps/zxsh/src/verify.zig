@@ -151,7 +151,7 @@ fn cleanupScopes(gpa: std.mem.Allocator, code: []const ir.Inst) error{OutOfMemor
         const inst = code[at];
         var depth = depths[at].?;
         if (inst.op == .scope_enter) depth += 1;
-        if ((inst.op == .stream_open or inst.op == .stream_own) and depth == 0) return at;
+        if ((inst.op == .stream_open or inst.op == .stream_own or inst.op == .path_lines_open) and depth == 0) return at;
         if (inst.op == .scope_leave) {
             if (depth == 0) return at;
             depth -= 1;
@@ -804,6 +804,12 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
                 if (!s.argument(arg, p.slot_types[producer.slots.start + i])) return "stream argument type does not match the parameter";
             }
         },
+        .path_lines_open => {
+            const target = s.typeOf(inst.a) orelse return "bad file line stream cursor";
+            const descriptor = s.table().desc(target);
+            if (f.kind != .stream or descriptor != .stream or descriptor.stream != .str or !s.is(inst.b, .path) or
+                inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad file line stream";
+        },
         .stream_limit => {
             const cursor_type = s.typeOf(inst.a) orelse return "bad limited stream cursor";
             if (pure or s.table().desc(cursor_type) != .stream or !s.is(inst.b, .int)) return "bad stream limit";
@@ -1190,7 +1196,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
         .map_reduce => blk: { buffer[0] = inst.a; buffer[1] = inst.b; buffer[2] = inst.c; break :blk buffer[0..3]; },
         .stream_limit => blk: { buffer[0] = inst.a; buffer[1] = inst.b; break :blk buffer[0..2]; },
         .stream_own => blk: { buffer[0] = inst.a; break :blk buffer[0..1]; },
-        .stream_next => blk: { buffer[0] = inst.b; break :blk buffer[0..1]; },
+        .stream_next, .path_lines_open => blk: { buffer[0] = inst.b; break :blk buffer[0..1]; },
         .stream_yield, .stream_propagate => blk: { buffer[0] = inst.a; break :blk buffer[0..1]; },
         .require_uint_record, .list_sum, .list_min, .list_max => blk: {
             buffer[0] = inst.b;
@@ -1370,7 +1376,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
 fn writes(inst: ir.Inst) ?u32 {
     return switch (inst.op) {
         .list_take, .reduce_key, .reduce_options, .bytes_chunks, .text_lines, .json_lines, .json_get, .list_repeat, .list_range, .list_shuffle, .batch_limits, .pipeline_list, .is_result_error_variant => inst.a,
-        .stream_open, .stream_next => inst.a,
+        .stream_open, .stream_next, .path_lines_open => inst.a,
         .stream_propagate => if (inst.b == ir.none) null else inst.b,
         .fs_cwd, .record_read, .assert_capture, .time_now, .str_find, .const_function_ref => inst.a,
         .test_temp, .test_script_io, .typed_error_new, .result_error, .result_error_value, .failure_message, .error_field, .is_error_variant => inst.a,
