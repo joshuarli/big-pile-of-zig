@@ -35,6 +35,10 @@ pub const Type = enum(u32) {
         return t == .int or t == .str or t == .bool or t == .path;
     }
 
+    pub fn isExtremaItem(t: Type) bool {
+        return t == .null or (t.isScalar() and t != .uint);
+    }
+
     pub fn isDisplayable(t: Type) bool {
         return t == .int or t == .uint or t == .duration or t == .bool or t == .str or t == .path or t == .float;
     }

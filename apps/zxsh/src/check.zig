@@ -433,6 +433,7 @@ const OperatorRequirement = union(enum) {
     sort_key: struct { item: Type, span: Span },
     table_rows: TableRowsRequirement,
     sum: SumRequirement,
+    extrema_item: struct { item: Type, stage: Span },
 
     fn status(requirement: OperatorRequirement, table: types.Table) enum { open, poisoned, concrete } {
         return switch (requirement) {
@@ -483,6 +484,12 @@ const OperatorRequirement = union(enum) {
             .receiver_method => |method| if (table.isOpen(method.receiver))
                 .open
             else if (method.receiver == .poison)
+                .poisoned
+            else
+                .concrete,
+            .extrema_item => |value| if (table.isOpen(value.item))
+                .open
+            else if (value.item == .poison)
                 .poisoned
             else
                 .concrete,
@@ -2362,7 +2369,7 @@ const Checker = struct {
             .result_match => |m| self.callsProc(m.value) or self.callsProc(m.failure) or self.callsProc(m.otherwise),
             .paren, .@"try" => |inner| self.callsProc(inner),
             .index => |x| self.callsProc(x.target) or self.callsProc(x.index),
-            .pipeline, .collect_stream, .sum_pipeline, .table_print => true,
+            .pipeline, .collect_stream, .aggregate_pipeline, .table_print => true,
             .method => |m| blk: {
                 if (m.receiver.kind == .name) {
                     if (self.lookup(m.receiver.kind.name)) |binding| if (binding.ref == .module) break :blk true;
@@ -3388,6 +3395,7 @@ const Checker = struct {
                 .sort_key => |key| try self.checkSortKey(key.item, key.span, .stage),
                 .table_rows => |rows| try self.checkTableRows(rows, .stage),
                 .sum => |sum| try self.checkSum(sum, .stage),
+                .extrema_item => |value| try self.checkExtremaItem(value.item, value.stage, .stage),
             };
         }
         info.ret = scheme.result;
@@ -4725,7 +4733,7 @@ const Checker = struct {
                 }
                 return if (try self.foldConstant(b.op, lhs, rhs)) |v| .{ .value = v } else invalid;
             },
-            .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .block, .collect, .collect_stream, .sum_pipeline, .table_print, .pipeline, .recovery, .method, .@"try", .index, .spread, .named_spread => return outside,
+            .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .block, .collect, .collect_stream, .aggregate_pipeline, .table_print, .pipeline, .recovery, .method, .@"try", .index, .spread, .named_spread => return outside,
             .record_spread, .record_update, .map, .is_type, .bytes, .variant => return unsupported_form,
             .call => |call| {
                 // A call to a declared function is outside the constant
@@ -5480,7 +5488,10 @@ const Checker = struct {
                 return (try self.listOf(item)) orelse .poison;
             },
             .pipeline => |p| return self.pipelineType(e, p),
-            .sum_pipeline => |sum| return self.sumPipelineType(e, sum),
+            .aggregate_pipeline => |aggregate| return if (aggregate.operator == .sum)
+                self.sumPipelineType(e, aggregate)
+            else
+                self.extremaPipelineType(e, aggregate),
             .table_print => |table| return self.tablePrintType(e, table),
             .if_let_expr => |branch| {
                 if (!isValueIf(branch)) return self.unsupportedTypeExpr(e, "a pattern guard with a non-value branch");
@@ -5565,6 +5576,34 @@ const Checker = struct {
         for (base.kind.list) |item| if (item.kind == .spread) return;
         const message = try self.diags.fmt("index -{d} is out of range for a list of {d} item(s)", .{ distance, base.kind.list.len });
         try self.err("check.index-out-of-range", message, index.span, message);
+    }
+
+    fn extremaPipelineType(self: *Checker, expression: *const ast.Expr, aggregate: anytype) error{OutOfMemory}!Type {
+        const source = try self.checkExpr(aggregate.source);
+        if (source == .poison) return .poison;
+        if (!self.isList(source)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
+        const item = self.itemOf(source);
+        if (self.facts.table.isOpen(item)) {
+            const function = self.ctx.func orelse return self.unsupportedTypeExpr(expression, "the `|>` operator");
+            const info = &self.facts.funcs[function];
+            if (info.signature != .active) return self.unsupportedTypeExpr(expression, "the `|>` operator");
+            try info.operator_requirements.append(self.arena, .{ .extrema_item = .{ .item = item, .stage = aggregate.stage } });
+        } else if (!try self.checkExtremaItem(item, aggregate.stage, .stage)) return .poison;
+        return self.facts.table.result(self.arena, item);
+    }
+
+    fn checkExtremaItem(self: *Checker, item: Type, at: Span, site: enum { stage, application }) error{OutOfMemory}!bool {
+        if (item.isExtremaItem()) return true;
+        if (item != .any) {
+            try self.unsupported(at, "the `|>` operator");
+            return false;
+        }
+        const message = switch (site) {
+            .stage => "unchecked Any used as an ordering operand must be validated; validate with `.require(Type)` or use a checked type pattern",
+            .application => "callable application requirement failed: MinMaxItem does not support Any",
+        };
+        try self.err("check.dynamic-boundary", message, at, message);
+        return false;
     }
 
     fn sumPipelineType(self: *Checker, expression: *const ast.Expr, sum: anytype) error{OutOfMemory}!Type {
@@ -7285,6 +7324,9 @@ const Checker = struct {
         if (self.ctx.in_recovery) {
             try self.unsupported(e.span, "Result propagation in a try block");
             return .poison;
+        }
+        if (inner.kind == .aggregate_pipeline and inner.kind.aggregate_pipeline.operator != .sum) {
+            return self.checkPropagationType(try self.checkExpr(inner), e.span);
         }
         const static_module = if (inner.kind == .method and inner.kind.method.receiver.kind == .name)
             self.lookup(inner.kind.method.receiver.kind.name)
@@ -9252,6 +9294,10 @@ const Checker = struct {
                 .method = method.method,
                 .span = method.span,
             } },
+            .extrema_item => |value| .{ .extrema_item = .{
+                .item = try self.solver.substitute(value.item, variables, replacements),
+                .stage = value.stage,
+            } },
             .sum => |sum| .{ .sum = .{
                 .value = try self.solver.substitute(sum.value, variables, replacements),
                 .shape = sum.shape,
@@ -9288,6 +9334,7 @@ const Checker = struct {
             .sort_key => |key| self.checkSortKey(key.item, at, .application),
             .table_rows => |rows| self.checkTableRows(rows, .{ .application = .{ .call = at } }),
             .sum => |sum| self.checkSum(sum, .{ .application = .{ .call = at } }),
+            .extrema_item => |value| self.checkExtremaItem(value.item, at, .application),
         };
     }
 

@@ -2313,7 +2313,9 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .str_parse_int, .a = dst, .b = source, .span = try self.spanPair(inner.span, e.span) });
                     return dst;
                 }
-                if (inner.kind == .call or inner.kind == .name or self.facts.builtins[inner.id] == .module_call or self.facts.generic_module_calls.contains(inner.id)) {
+                if (inner.kind == .call or inner.kind == .name or inner.kind == .aggregate_pipeline or
+                    self.facts.builtins[inner.id] == .module_call or self.facts.generic_module_calls.contains(inner.id))
+                {
                     const value = try self.expr(inner);
                     const origin = try self.span(inner.span);
                     _ = try self.span(e.span);
@@ -2434,10 +2436,11 @@ const Lowerer = struct {
                 self.body.items[branch].b = self.here();
                 return zero;
             },
-            .sum_pipeline => |sum| {
-                const source = try self.expr(sum.source);
-                const result = try self.temp(.int);
-                try self.emit(.{ .op = .list_sum, .a = result, .b = source, .span = try self.span(e.span) });
+            .aggregate_pipeline => |aggregate| {
+                const source = try self.expr(aggregate.source);
+                const result = try self.temp(self.typeOf(e));
+                const op: ir.Op = switch (aggregate.operator) { .sum => .list_sum, .min => .list_min, .max => .list_max };
+                try self.emit(.{ .op = op, .a = result, .b = source, .span = try self.span(e.span) });
                 return result;
             },
             .table_print => |table| {

@@ -153,6 +153,7 @@ pub const FPart = union(enum) {
 };
 
 pub const PipelineStage = enum { each, map };
+pub const AggregateStage = enum { sum, min, max };
 
 pub const PipelineSuffix = union(enum) {
     none,
@@ -190,7 +191,7 @@ pub const Expr = struct {
         block: *Block,
         collect: *Block,
         collect_stream: *Expr,
-        sum_pipeline: struct { source: *Expr, stage: Span },
+        aggregate_pipeline: struct { source: *Expr, stage: Span, operator: AggregateStage },
         table_print: struct { source: *Expr, columns: ?*Expr, stage: Span },
         recovery: *Block,
         pipeline: struct {

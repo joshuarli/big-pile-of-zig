@@ -471,6 +471,9 @@ evaluating table options.
 The `sum` stage accepts a list of Int values and yields zero when it is
 empty. It checks each addition for overflow. Inferred callables check
 the list or its element type at each application.
+The `min` and `max` stages return a Result with the selected scalar
+item or an empty-stream failure. A directly following `?` propagates
+that failure. An `Any` list item requires validation before selection.
 Guard-dependent local storage and inferred local `UInt?` bindings remain
 unsupported, along with compound writes through inferred fields,
 additional arithmetic and methods, and iteration over inferred non-list

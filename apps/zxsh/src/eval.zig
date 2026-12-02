@@ -188,6 +188,7 @@ const Database = struct {
 };
 
 const ResultFailureKind = enum {
+    empty_stream,
     missing_field,
     validation,
     map_missing,
@@ -205,6 +206,7 @@ const ResultFailureKind = enum {
 
     fn name(self: ResultFailureKind) []const u8 {
         return switch (self) {
+            .empty_stream => "empty-stream",
             .missing_field => "missing-field",
             .validation => "validation",
             .map_missing => "map-missing",
@@ -275,6 +277,14 @@ fn orderValues(lhs: Slot, rhs: Slot) std.math.Order {
         .boolean => |value| std.math.order(@intFromBool(value), @intFromBool(rhs.boolean)),
         .path => |value| std.mem.order(u8, value.bytes, rhs.path.bytes),
         else => unreachable,
+    };
+}
+
+fn extremaOrder(left: Slot, right: Slot) std.math.Order {
+    return switch (left) {
+        .int, .duration, .path, .boolean, .str => orderValues(left, right),
+        .float => |value| if (std.math.isFinite(value) and std.math.isFinite(right.float)) std.math.order(value, right.float) else .eq,
+        else => .eq,
     };
 }
 
@@ -2510,6 +2520,24 @@ const Machine = struct {
                     try self.extend(&s[inst.a], other, other.items.items.len);
                 },
                 .table_print => try self.printTable(s[inst.a].list, if (inst.b == ir.none) null else s[inst.b].list),
+                .list_min, .list_max => {
+                    const items = s[inst.b].list.items.items;
+                    if (items.len == 0) {
+                        const message: Str = .{ .bytes = "stream was empty", .obj = null };
+                        const failure = try self.heap.create(ResultFailure);
+                        failure.* = .{ .kind = .empty_stream, .message = message.bytes, .refs = 1, .message_owner = message };
+                        self.store(&s[inst.a], .{ .result_fail = failure });
+                    } else {
+                        var selected = items[0];
+                        for (items[1..]) |item| {
+                            const ordering = extremaOrder(selected, item);
+                            if (if (inst.op == .list_min) ordering == .gt else ordering != .gt) selected = item;
+                        }
+                        const success = try self.heap.create(ResultSuccess);
+                        success.* = .{ .refs = 1, .value = share(selected) };
+                        self.store(&s[inst.a], .{ .result_ok = success });
+                    }
+                },
                 .list_sum => {
                     var total: i64 = 0;
                     for (s[inst.b].list.items.items) |item| {

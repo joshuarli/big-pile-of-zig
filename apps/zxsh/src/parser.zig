@@ -1873,22 +1873,32 @@ const Parser = struct {
                 if (min_level != 1) return lhs;
                 const operator = self.tok.span;
                 self.advance();
-                if (self.isIdent("collect") or self.isIdent("sum")) {
-                    const sum = self.isIdent("sum");
+                const aggregate: ?ast.AggregateStage = if (self.isIdent("sum")) .sum else if (self.isIdent("min")) .min else if (self.isIdent("max")) .max else null;
+                if (self.isIdent("collect") or aggregate != null) {
                     const name = self.tok.span;
                     self.advance();
                     const end = if (self.tok.tag == .lparen) blk: {
                         const args = try self.parseArgs(name);
                         if (args.positional.len != 0 or args.named.len != 0) {
-                            return self.unsupported(name.join(args.close), if (sum) "arguments to pipeline sum" else "arguments to pipeline collect");
+                            const description = if (aggregate) |stage| switch (stage) {
+                                .sum => "arguments to pipeline sum",
+                                .min => "arguments to pipeline min",
+                                .max => "arguments to pipeline max",
+                            } else "arguments to pipeline collect";
+                            return self.unsupported(name.join(args.close), description);
                         }
                         break :blk args.close;
                     } else name;
-                    const kind: ast.Expr.Kind = if (sum)
-                        .{ .sum_pipeline = .{ .source = lhs, .stage = name.join(end) } }
+                    const kind: ast.Expr.Kind = if (aggregate) |stage|
+                        .{ .aggregate_pipeline = .{ .source = lhs, .stage = name.join(end), .operator = stage } }
                     else
                         .{ .collect_stream = lhs };
                     lhs = try self.newExpr(lhs.span.join(end), kind);
+                    if (aggregate != null and self.tok.tag == .question and self.tok.span.start == end.end) {
+                        const mark = self.tok.span;
+                        self.advance();
+                        lhs = try self.newExpr(lhs.span.join(mark), .{ .@"try" = lhs });
+                    }
                     continue;
                 }
                 if (try self.parseTableStage(lhs, operator)) |table| {
