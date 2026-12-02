@@ -1803,6 +1803,7 @@ const Checker = struct {
         var names: std.ArrayList([]const u8) = .empty;
         var cursor = expr;
         while (cursor.kind == .field) {
+            if (cursor.kind.field.access == .guarded) return null;
             try names.append(self.arena, cursor.kind.field.name);
             cursor = cursor.kind.field.target;
         }
@@ -1854,6 +1855,7 @@ const Checker = struct {
         return switch (expr.kind) {
             .name => |name| if (self.lookup(name)) |binding| binding.ty else .poison,
             .field => |field| blk: {
+                if (field.access == .guarded) break :blk .poison;
                 const parent = self.facts.types[field.target.id];
                 const view = self.facts.table.view();
                 if (!view.isRecord(parent)) break :blk .poison;
@@ -4172,6 +4174,7 @@ const Checker = struct {
                 };
             },
             .field => |field| {
+                if (field.access == .guarded) return unsupported_form;
                 if (field.target.kind == .name) {
                     if (self.lookup(field.target.kind.name)) |binding| if (binding.ref == .module) return unsupported_form;
                 }
@@ -4882,6 +4885,7 @@ const Checker = struct {
                 return .bool;
             },
             .field => |f| {
+                if (f.access == .guarded) return self.checkGuardedSelection(e, f.target);
                 if (f.target.kind == .name) {
                     if (self.lookup(f.target.kind.name)) |binding| if (binding.ref == .module) {
                         if (binding.contract != null) {
@@ -4931,7 +4935,11 @@ const Checker = struct {
                     return .poison;
                 }
                 if (view.isOptional(target)) {
-                    try self.unsupported(e.span, "field access on an optional value");
+                    const payload = view.present(target);
+                    const name = if (view.isRecord(payload)) "Record" else try self.typeName(payload);
+                    const message = try self.diags.fmt("field `{s}` needs a present value, found {s}?", .{ f.name, name });
+                    const label = try self.diags.fmt("use `?.{s}` or test for null before reading a {s} field", .{ f.name, name });
+                    try self.err("check.field-access", message, e.span, label);
                     return .poison;
                 }
                 const message = "field access requires a record-like value";
@@ -4939,6 +4947,7 @@ const Checker = struct {
                 return .poison;
             },
             .index => |x| {
+                if (x.access == .guarded) return self.checkGuardedSelection(e, x.target);
                 try self.redundantParens(x.target, .unary);
                 const target = try self.checkOperand(x.target);
                 if (target == .erased_record) {
@@ -5019,6 +5028,46 @@ const Checker = struct {
                 return then;
             },
         }
+    }
+
+    fn checkGuardedSelection(self: *Checker, expression: *const ast.Expr, target_expr: *const ast.Expr) error{OutOfMemory}!Type {
+        try self.redundantParens(target_expr, .unary);
+        const target = try self.solver.substitute(try self.checkOperand(target_expr), &.{}, &.{});
+        if (target == .poison) return .poison;
+        const view = self.facts.table.view();
+        if (self.facts.table.isOpen(target)) return self.unsupportedTypeExpr(expression, "guarded access on an inferred value");
+        const propagates = view.desc(target) == .result or view.desc(target) == .typed_result;
+        if (!propagates and !view.isOptional(target)) {
+            if (expression.kind == .field) {
+                const message = "`?.` requires an Optional or Result value";
+                try self.err("check.null-safe-field", message, expression.span, message);
+            } else {
+                const message = "guarded indexing requires a checked Optional or Result receiver";
+                try self.err("check.null-safe-index", message, expression.span, message);
+            }
+            return .poison;
+        }
+        if (propagates and self.ctx.in_recovery) return self.unsupportedTypeExpr(expression, "Result propagation in a try block");
+        const present = if (propagates) try self.checkPropagationType(target, expression.span) else view.present(target);
+        if (present == .poison) return .poison;
+        const selected = switch (expression.kind) {
+            .field => |field| blk: {
+                if (!view.isRecord(present)) return self.unsupportedTypeExpr(expression, "guarded field access on this receiver");
+                const index = view.field(present, field.name) orelse {
+                    const message = try self.diags.fmt("unknown field `{s}` on known record type", .{field.name});
+                    try self.err("check.unknown-field", message, expression.span, "unknown field on known record type");
+                    return .poison;
+                };
+                break :blk view.desc(present).record[index].ty;
+            },
+            .index => |index| blk: {
+                if (!self.isList(present)) return self.unsupportedTypeExpr(expression, "guarded indexing on this receiver");
+                try self.mismatch(index.index.span, .int, try self.checkExpr(index.index));
+                break :blk self.itemOf(present);
+            },
+            else => unreachable,
+        };
+        return if (propagates) selected else self.facts.table.optional(self.arena, selected);
     }
 
     fn checkLiteralIndex(self: *Checker, target: *const ast.Expr, index: *const ast.Expr) error{OutOfMemory}!void {
@@ -6383,6 +6432,33 @@ const Checker = struct {
         return .poison;
     }
 
+    fn checkPropagationType(self: *Checker, ty: Type, at: Span) error{OutOfMemory}!Type {
+        const descriptor = self.facts.table.desc(ty);
+        switch (descriptor) {
+            .typed_result => |result| {
+                const context = self.facts.table.desc(self.ctx.ret);
+                if (context != .typed_result or context.typed_result.failure != result.failure) {
+                    try self.unsupported(at, "propagating this typed error");
+                    return .poison;
+                }
+                try self.requireEffect(.@"error", at, "`?` requires the `error` effect");
+                return result.item;
+            },
+            .result => |item| {
+                if (self.facts.table.desc(self.ctx.ret) == .typed_result) {
+                    try self.unsupported(at, "propagating an untyped error into a typed Result");
+                    return .poison;
+                }
+                try self.requirePropagation(at);
+                return item;
+            },
+            else => {
+                try self.unsupported(at, "`?` on this expression");
+                return .poison;
+            },
+        }
+    }
+
     fn tryType(self: *Checker, e: *const ast.Expr, inner: *const ast.Expr) error{OutOfMemory}!Type {
         if (self.ctx.in_recovery) {
             try self.unsupported(e.span, "Result propagation in a try block");
@@ -6392,27 +6468,7 @@ const Checker = struct {
             self.lookup(inner.kind.method.receiver.kind.name)
         else null;
         if (inner.kind == .call or inner.kind == .name or (static_module != null and static_module.?.ref == .module)) {
-            const ty = try self.checkExpr(inner);
-            if (self.facts.table.desc(ty) == .typed_result) {
-                const result = self.facts.table.desc(ty).typed_result;
-                const context = self.facts.table.desc(self.ctx.ret);
-                if (context != .typed_result or context.typed_result.failure != result.failure) {
-                    try self.unsupported(e.span, "propagating this typed error");
-                    return .poison;
-                }
-                try self.requireEffect(.@"error", e.span, "`?` requires the `error` effect");
-                return result.item;
-            }
-            if (self.facts.table.desc(ty) == .result) {
-                if (self.facts.table.desc(self.ctx.ret) == .typed_result) {
-                    try self.unsupported(e.span, "propagating an untyped error into a typed Result");
-                    return .poison;
-                }
-                try self.requirePropagation(e.span);
-                return self.facts.table.desc(ty).result;
-            }
-            try self.unsupported(e.span, "`?` on this expression");
-            return .poison;
+            return self.checkPropagationType(try self.checkExpr(inner), e.span);
         }
         if (inner.kind != .method) {
             _ = try self.checkExpr(inner);

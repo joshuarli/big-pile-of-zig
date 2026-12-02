@@ -104,6 +104,7 @@ tests/xsh/full-inference-recursive-components.xsh::test_full_inference_rejected_
 tests/xsh/full-inference-relational-constraints.xsh::test_full_inference_fallback_keeps_independent_numeric_requirements
 tests/xsh/full-inference-relational-constraints.xsh::test_full_inference_line_loop_items_remain_valid_generic_arguments
 tests/xsh/full-inference-relational-constraints.xsh::test_full_inference_nullable_target_keeps_any_validation_boundary
+tests/xsh/full-inference-relational-constraints.xsh::test_full_inference_nullable_target_keeps_nullable_field_rejection
 tests/xsh/full-inference-relational-constraints.xsh::test_full_inference_nullable_target_keeps_unsigned_validation
 tests/xsh/full-inference-relational-constraints.xsh::test_full_inference_nullable_target_preserves_source_presence
 tests/xsh/full-inference-row-flow.xsh::test_full_inference_mutable_row_keeps_disjoint_refinement_after_write
@@ -173,6 +174,8 @@ tests/xsh/operand-order-simple-statements.xsh::test_path_assignment_evaluates_th
 tests/xsh/operand-order-simple-statements.xsh::test_print_statement_evaluates_arguments_left_to_right_once
 tests/xsh/operand-order-simple-statements.xsh::test_run_statement_evaluates_arguments_left_to_right_once
 tests/xsh/operand-order-simple-statements.xsh::test_simple_statement_expression_payloads_evaluate_once
+tests/xsh/optional-access-diagnostics.xsh::test_optional_access_preserves_present_narrowing_and_guarded_values
+tests/xsh/optional-access-diagnostics.xsh::test_optional_field_diagnostic_names_presence_and_guarded_access
 tests/xsh/optional-access-diagnostics.xsh::test_optional_index_diagnostic_keeps_its_recovery
 tests/xsh/parametric-records.xsh::test_parametric_record_aliases_keep_selected_field_types
 tests/xsh/parametric-records.xsh::test_parametric_record_instances_keep_exact_field_types

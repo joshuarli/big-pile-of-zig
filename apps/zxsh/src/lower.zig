@@ -1801,6 +1801,14 @@ const Lowerer = struct {
             },
             .index => |x| {
                 const target = try self.expr(x.target);
+                if (x.access == .guarded) {
+                    const guard = try self.beginGuardedSelection(target, self.typeOf(e), x.target.span);
+                    const item = self.facts.table.desc(self.slots.items[guard.present]).list;
+                    const index = try self.expr(x.index);
+                    const selected = try self.temp(item);
+                    try self.emit(.{ .op = .list_index, .a = selected, .b = guard.present, .c = index, .span = try self.span(e.span) });
+                    return self.finishGuardedSelection(guard, selected);
+                }
                 if (self.slots.items[target] == .erased_record) {
                     const saved = try self.temp(.erased_record);
                     try self.copyInto(saved, target);
@@ -1909,6 +1917,15 @@ const Lowerer = struct {
             .field => |f| {
                 if (self.facts.builtins[e.id] == .module_member) return self.read(self.facts.refs[e.id], e.span);
                 const target = try self.expr(f.target);
+                if (f.access == .guarded) {
+                    const view = self.facts.table.view();
+                    const guard = try self.beginGuardedSelection(target, self.typeOf(e), f.target.span);
+                    const record_type = self.slots.items[guard.present];
+                    const index = view.field(record_type, f.name).?;
+                    const selected = try self.temp(view.desc(record_type).record[index].ty);
+                    try self.emit(.{ .op = .field_get, .a = selected, .b = guard.present, .c = index });
+                    return self.finishGuardedSelection(guard, selected);
+                }
                 if (self.slots.items[target] == .erased_record) {
                     const key = try self.temp(.str);
                     try self.emit(.{ .op = .const_str, .a = key, .b = try self.string(f.name) });
@@ -2364,6 +2381,52 @@ const Lowerer = struct {
 
     fn copyInto(self: *Lowerer, dst: u32, src: u32) Error!void {
         try self.emit(.{ .op = .copy, .a = dst, .b = src });
+    }
+
+    const GuardedSelection = struct {
+        present: u32,
+        completion: union(enum) { optional: struct { dst: u32, skip: u32 }, propagated },
+    };
+
+    fn beginGuardedSelection(self: *Lowerer, target: u32, returned: ir.Type, at: Span) Error!GuardedSelection {
+        const target_type = self.slots.items[target];
+        const descriptor = self.facts.table.desc(target_type);
+        const result_item: ?ir.Type = switch (descriptor) {
+            .result => |item| item,
+            .typed_result => |result| result.item,
+            else => null,
+        };
+        if (result_item) |item| {
+            const present = try self.temp(item);
+            try self.emit(.{ .op = .result_unwrap, .a = present, .b = target, .span = try self.spanPair(at, at) });
+            return .{ .present = present, .completion = .propagated };
+        }
+        const dst = try self.temp(returned);
+        const missing = try self.temp(.bool);
+        try self.emit(.{ .op = .is_null, .a = missing, .b = target });
+        const branch = self.here();
+        try self.emit(.{ .op = .branch, .a = missing });
+        self.body.items[branch].b = self.here();
+        const nil = try self.temp(.null);
+        try self.emit(.{ .op = .const_null, .a = nil });
+        try self.copyInto(dst, nil);
+        const skip = self.here();
+        try self.emit(.{ .op = .jump });
+        self.body.items[branch].c = self.here();
+        const present = try self.temp(self.facts.table.view().present(target_type));
+        try self.emit(.{ .op = .unwrap, .a = present, .b = target, .span = try self.span(at) });
+        return .{ .present = present, .completion = .{ .optional = .{ .dst = dst, .skip = skip } } };
+    }
+
+    fn finishGuardedSelection(self: *Lowerer, guard: GuardedSelection, selected: u32) Error!u32 {
+        switch (guard.completion) {
+            .optional => |optional| {
+                try self.copyInto(optional.dst, selected);
+                self.patchTarget(optional.skip, self.here());
+                return optional.dst;
+            },
+            .propagated => return selected,
+        }
     }
 
     fn mapLookup(self: *Lowerer, receiver: u32, key_expr: *const ast.Expr, result_type: ir.Type, failure_spans: u32) Error!u32 {

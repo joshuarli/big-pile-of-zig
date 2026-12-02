@@ -360,7 +360,10 @@ paths where that binding can be present. An `if let` or `while let`
 pattern can extract an optional payload and narrow its subject in the
 matched body. A named pattern over an inferred local value resolves
 its payload at specialization, with an absent branch for exact `Null`
-when the body fixes the payload type.
+when the body fixes the payload type. Guarded `?.` record fields and
+`?[...]` list indexes evaluate the receiver once. An absent optional
+receiver skips the field or index, including evaluation of the index
+expression. A failed `Result` propagates at its receiver.
 Guard-dependent local storage and inferred local `UInt?` bindings remain
 unsupported, along with compound writes through inferred fields,
 additional arithmetic and methods, and iteration on an unknown receiver.

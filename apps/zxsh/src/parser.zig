@@ -357,8 +357,8 @@ const Parser = struct {
             var root = value;
             while (true) {
                 root = switch (root.kind) {
-                    .field => |f| f.target,
-                    .index => |i| i.target,
+                    .field => |f| if (f.access == .direct) f.target else return self.unsupported(value.span, "assignment to this target"),
+                    .index => |i| if (i.access == .direct) i.target else return self.unsupported(value.span, "assignment to this target"),
                     .name => break,
                     else => return self.unsupported(value.span, "assignment to this target"),
                 };
@@ -1945,26 +1945,55 @@ const Parser = struct {
                 .question => {
                     const mark = self.tok.span;
                     self.advance();
+                    if (mark.start == e.span.end and self.tok.span.start == mark.end) {
+                        if (self.tok.tag == .lbracket) {
+                            e = try self.parseIndexSuffix(e, .guarded);
+                            continue;
+                        }
+                        if (self.tok.tag == .dot) {
+                            var probe = self.lex;
+                            const member = probe.next();
+                            const after = probe.next();
+                            if (member.tag == .ident and after.tag == .lparen and after.span.start == member.span.end) {
+                                e = try self.newExpr(e.span.join(mark), .{ .@"try" = e });
+                                continue;
+                            }
+                            const dot = self.tok.span;
+                            self.advance();
+                            if (self.tok.tag != .ident) return self.fail("parse.expected-ident", "expected field name after `.`", self.tok.span, "expected field name after `.`");
+                            if (self.tok.span.start != dot.end) return self.unsupported(dot, "this suffix");
+                            const name = self.tok.span;
+                            self.advance();
+                            e = try self.newExpr(e.span.join(name), .{ .field = .{ .target = e, .name = self.text(name), .name_span = name, .access = .guarded } });
+                            continue;
+                        }
+                    }
                     e = try self.newExpr(e.span.join(mark), .{ .@"try" = e });
                 },
                 .lbracket => {
                     if (self.tok.span.start != e.span.end) return self.unsupported(self.tok.span, "this suffix");
-                    try self.enter(self.tok.span);
-                    defer self.leave();
-                    self.advance();
-                    self.bracket_depth += 1;
-                    if (self.tok.tag == .dotdot) return self.unsupported(self.tok.span, "slicing");
-                    const index = try self.parseExpr();
-                    self.bracket_depth -= 1;
-                    if (self.tok.tag == .dotdot) return self.unsupported(self.tok.span, "slicing");
-                    if (self.tok.tag != .rbracket) return self.fail("parse.expected-token", "expected `]`", self.tok.span, "expected `]`");
-                    const close = self.tok.span;
-                    self.advance();
-                    e = try self.newExpr(e.span.join(close), .{ .index = .{ .target = e, .index = index } });
+                    e = try self.parseIndexSuffix(e, .direct);
                 },
                 else => return e,
             }
         }
+    }
+
+    fn parseIndexSuffix(self: *Parser, target: *ast.Expr, access: ast.SelectorAccess) Error!*ast.Expr {
+        try self.enter(self.tok.span);
+        defer self.leave();
+        self.advance();
+        const index = index: {
+            self.bracket_depth += 1;
+            defer self.bracket_depth -= 1;
+            if (self.tok.tag == .dotdot) return self.unsupported(self.tok.span, "slicing");
+            break :index try self.parseExpr();
+        };
+        if (self.tok.tag == .dotdot) return self.unsupported(self.tok.span, "slicing");
+        if (self.tok.tag != .rbracket) return self.fail("parse.expected-token", "expected `]`", self.tok.span, "expected `]`");
+        const close = self.tok.span;
+        self.advance();
+        return self.newExpr(target.span.join(close), .{ .index = .{ .target = target, .index = index, .access = access } });
     }
 
     const BraceForm = enum { record, set, block };

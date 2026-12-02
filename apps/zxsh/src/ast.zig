@@ -192,16 +192,18 @@ pub const Expr = struct {
         method: struct { receiver: *Expr, name: []const u8, name_span: Span, args: []const *Expr, named: []const NamedArg = &.{} },
         /// Postfix `?`.
         @"try": *Expr,
-        index: struct { target: *Expr, index: *Expr },
+        index: struct { target: *Expr, index: *Expr, access: SelectorAccess = .direct },
         record: []const RecordField,
         record_spread: []const RecordEntry,
         record_update: []const RecordEntry,
         map: []const MapEntry,
-        field: struct { target: *Expr, name: []const u8, name_span: Span },
+        field: struct { target: *Expr, name: []const u8, name_span: Span, access: SelectorAccess = .direct },
         /// `value is Type`
         is_type: struct { value: *Expr, ty: *TypeExpr },
     };
 };
+
+pub const SelectorAccess = enum { direct, guarded };
 
 pub const MapEntry = struct { key: *Expr, value: *Expr, span: Span };
 
