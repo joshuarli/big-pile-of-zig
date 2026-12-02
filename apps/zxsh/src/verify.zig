@@ -523,7 +523,8 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
         },
         .result_fail => {
             const t = s.typeOf(inst.a) orelse return "bad result destination";
-            if (s.table().desc(t) != .result or !s.is(inst.b, .str)) return "bad result failure";
+            const operand = s.typeOf(inst.b) orelse return "bad result failure";
+            if (s.table().desc(t) != .result or (operand != .str and s.table().desc(operand) != .error_family)) return "bad result failure";
         },
         .typed_error_new => {
             const t = s.typeOf(inst.a) orelse return "bad error destination";

@@ -2977,8 +2977,22 @@ const Machine = struct {
                 },
                 .result_fail => {
                     const failure = try self.heap.create(ResultFailure);
-                    const message = share(s[inst.b]).str;
-                    failure.* = .{ .message = message.bytes, .refs = 1, .message_owner = message };
+                    errdefer self.heap.destroy(failure);
+                    const source = s[inst.b];
+                    if (source == .typed_error) {
+                        const value = source.typed_error;
+                        const family = self.p.types[@intFromEnum(value.family)].error_family;
+                        const variant = family.variants[value.variant];
+                        const label = try std.fmt.allocPrint(self.arena, "{s}.{s}", .{ family.name, variant.name });
+                        const message = if (@import("types.zig").streamErrorMessageField(variant)) |index|
+                            share(value.fields[index]).str
+                        else
+                            Str{ .bytes = label, .obj = null };
+                        failure.* = .{ .message = message.bytes, .kind_label = label, .refs = 1, .message_owner = message, .typed = share(source).typed_error };
+                    } else {
+                        const message = share(source).str;
+                        failure.* = .{ .message = message.bytes, .refs = 1, .message_owner = message };
+                    }
                     self.store(&s[inst.a], .{ .result_fail = failure });
                 },
                 .typed_error_new => {

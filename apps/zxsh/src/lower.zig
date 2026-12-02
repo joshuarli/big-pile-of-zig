@@ -2618,8 +2618,10 @@ const Lowerer = struct {
                 const result_constructor = self.facts.generic_result_constructors.get(e.id) orelse self.facts.builtins[e.id];
                 if (result_constructor == .result_error) {
                     const failure = try self.expr(call.args[0]);
-                    const dst = try self.temp(self.typeOf(e));
-                    try self.emit(.{ .op = .result_error, .a = dst, .b = failure });
+                    const result_type = self.typeOf(e);
+                    const dst = try self.temp(result_type);
+                    const op: ir.Op = if (self.facts.table.desc(result_type) == .result) .result_fail else .result_error;
+                    try self.emit(.{ .op = op, .a = dst, .b = failure });
                     return dst;
                 }
                 if (result_constructor == .result_ok) {
