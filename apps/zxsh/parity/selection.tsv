@@ -1591,3 +1591,4 @@ local/unit-proc-completion-explicit	local:cases/unit-proc-completion-explicit.xs
 local/unit-proc-completion-wrong-subject	local:cases/unit-proc-completion-wrong-subject.xsh	[]
 local/unit-proc-completion-mixed	local:cases/unit-proc-completion-mixed.xsh	[]
 local/unit-proc-completion-error-display	local:cases/unit-proc-completion-error-display.xsh	[]
+local/pure-stream-effect	local:cases/pure-stream-effect.xsh	[]

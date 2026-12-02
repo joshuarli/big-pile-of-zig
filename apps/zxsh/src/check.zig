@@ -10758,7 +10758,18 @@ const Checker = struct {
         }
         var info = self.facts.funcs[index];
         if (info.decl.kind == .stream) {
-            try self.unsupported(e.span, "calling a stream before stream execution is supported");
+            if (self.ctx.kind == .pure) {
+                const message = "stream producer is not allowed in pure functions";
+                try self.diags.add(.{
+                    .phase = phase_purity,
+                    .code = "check.pure-effect",
+                    .message = message,
+                    .span = e.span,
+                    .label = message,
+                });
+            } else {
+                try self.unsupported(e.span, "calling a stream before stream execution is supported");
+            }
             return .poison;
         }
         if (contract) |entry| {
