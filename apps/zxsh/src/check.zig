@@ -282,7 +282,11 @@ const ProjectionRequirement = struct {
         present_payload,
         list_index,
         loop_item,
-        callback: struct { expression: *const ast.Expr, argument: Type, use: enum { value, statement } },
+        callback: struct {
+            expression: *const ast.Expr,
+            argument: ?Type,
+            use: CallbackUse,
+        },
     },
 };
 
@@ -291,6 +295,7 @@ const ProjectionAccess = union(enum) {
     write: struct { root: Type, nested: bool },
 };
 const ProjectionSite = union(enum) { declaration: Span, application: Span, write_argument: Span, payload_argument: Span };
+const CallbackUse = enum { value, pure_statement, proc_statement };
 const CallbackInstantiations = std.AutoHashMapUnmanaged(Type, []const Type);
 
 const BinaryRequirement = struct {
@@ -1101,10 +1106,12 @@ const Checker = struct {
                 const expression = requirement.selection.callback.expression;
                 const target = if (callback.scheme != null) blk: {
                     const arguments = try self.callbackArguments(&callback_instances, requirement.types.receiver, callback, expression.span);
-                    const actual = try self.solver.substitute(requirement.selection.callback.argument, variables, instance.arguments);
-                    if (try self.callbackArgumentMismatch(callback, arguments, actual, expression.span) != null) {
-                        try self.unsupported(expression.span, "a callback argument left unbound by a concrete call");
-                        continue;
+                    if (requirement.selection.callback.argument) |argument| {
+                        const actual = try self.solver.substitute(argument, variables, instance.arguments);
+                        if (try self.callbackArgumentMismatch(callback, arguments, actual, expression.span) != null) {
+                            try self.unsupported(expression.span, "a callback argument left unbound by a concrete call");
+                            continue;
+                        }
                     }
                     break :blk (try self.callInstance(.{ .callee = declaration, .owner = instance.func, .arguments = arguments, .span = expression.span }, &.{}, &.{})) orelse continue;
                 } else self.facts.function_instances[declaration];
@@ -7562,17 +7569,24 @@ const Checker = struct {
         const function = self.ctx.func orelse return null;
         const owner = &self.facts.funcs[function];
         if (owner.signature != .active or self.ctx.in_recovery or self.ctx.in_defer or self.ctx.in_default or
-            call.args.len != 1 or call.named.len != 0 or call.args[0].kind == .spread or
+            call.args.len > 1 or call.named.len != 0 or (call.args.len == 1 and call.args[0].kind == .spread) or
             binding.ref != .local or binding.ref.local >= owner.params.len or self.facts.table.desc(binding.ty) != .variable)
             return null;
         if (owner.decl.kind != .pure and (owner.decl.kind != .proc or owner.declared == null)) return null;
-        const statement = self.ctx.statement_expr == e.id;
-        if (statement and owner.decl.kind != .pure) return null;
-        const argument = try self.checkExpr(call.args[0]);
+        const use: CallbackUse = if (self.ctx.statement_expr != e.id)
+            .value
+        else if (owner.decl.kind == .pure)
+            .pure_statement
+        else if (self.ctx.inferred_proc or self.facts.table.desc(self.ctx.ret) == .result)
+            .proc_statement
+        else
+            return null;
+        const argument = if (call.args.len == 1) try self.checkExpr(call.args[0]) else null;
+        if (owner.decl.kind == .proc) self.invalidateMutableGlobals();
         return self.inferProjection(binding.ty, e.span, .{ .callback = .{
             .expression = e,
             .argument = argument,
-            .use = if (statement) .statement else .value,
+            .use = use,
         } });
     }
 
@@ -8224,7 +8238,11 @@ const Checker = struct {
                 },
             }
         }
-        const field_type = if (selection == .callback and selection.callback.use == .statement) .unit else try self.solver.fresh(span);
+        const field_type = if (selection == .callback) switch (selection.callback.use) {
+            .value => try self.solver.fresh(span),
+            .pure_statement => .unit,
+            .proc_statement => try self.facts.table.result(self.arena, .unit),
+        } else try self.solver.fresh(span);
         try info.projection_requirements.append(self.arena, .{
             .types = .{ .receiver = receiver, .field_type = field_type },
             .span = span,
@@ -8318,8 +8336,10 @@ const Checker = struct {
 
     fn resolveCallbackRequirement(self: *Checker, call: GenericCall, requirement: ProjectionRequirement, instantiations: *CallbackInstantiations) error{OutOfMemory}!bool {
         const variables = self.facts.funcs[call.callee].scheme.?.variables;
-        const input = try self.solver.substitute(requirement.selection.callback.argument, variables, call.arguments);
-        const argument = try self.solver.substitute(input, &.{}, &.{});
+        const argument = if (requirement.selection.callback.argument) |input| blk: {
+            const substituted = try self.solver.substitute(input, variables, call.arguments);
+            break :blk try self.solver.substitute(substituted, &.{}, &.{});
+        } else null;
         const receiver_input = try self.solver.substitute(requirement.types.receiver, variables, call.arguments);
         const receiver = try self.solver.substitute(receiver_input, &.{}, &.{});
         if (receiver == .poison or argument == .poison) return false;
@@ -8329,15 +8349,33 @@ const Checker = struct {
             return false;
         }
         const callback = &self.facts.funcs[descriptor.function_ref];
-        if (callback.params.len != 1 or callback.decl.params[0].rest or self.facts.table.isOpen(argument)) {
+        const argument_count: usize = @intFromBool(argument != null);
+        if (callback.decl.params.len > argument_count) {
+            const missing = callback.decl.params[argument_count];
+            if (missing.default != null or missing.rest) {
+                try self.unsupported(call.span, "an omitted callback default or rest argument");
+                return false;
+            }
+            const message = try self.diags.fmt("callable application requirement failed: missing required parameter `{s}`", .{missing.name});
+            try self.err("check.callable-mismatch", message, call.span, message);
+            return false;
+        }
+        if (argument_count > callback.decl.params.len) {
+            const message = "callable application requirement failed: too many positional arguments";
+            try self.err("check.callable-mismatch", message, call.span, message);
+            return false;
+        }
+        if (argument != null and (callback.decl.params[0].rest or self.facts.table.isOpen(argument.?))) {
             try self.unsupported(call.span, "this inferred callback signature");
             return false;
         }
         const arguments = try self.callbackArguments(instantiations, requirement.types.receiver, callback, call.span);
-        if (try self.callbackArgumentMismatch(callback, arguments, argument, call.span)) |parameter| {
-            const message = try self.diags.fmt("callable application requirement failed: expected `{s}`, found `{s}`", .{ try self.typeName(parameter), try self.typeName(argument) });
-            try self.err("check.callable-mismatch", message, call.span, message);
-            return false;
+        if (argument) |actual| {
+            if (try self.callbackArgumentMismatch(callback, arguments, actual, call.span)) |parameter| {
+                const message = try self.diags.fmt("callable application requirement failed: expected `{s}`, found `{s}`", .{ try self.typeName(parameter), try self.typeName(actual) });
+                try self.err("check.callable-mismatch", message, call.span, message);
+                return false;
+            }
         }
         if (callback.decl.kind == .proc) {
             const allowed = self.facts.funcs[call.callee].declared orelse EffectSet.empty;
@@ -8358,19 +8396,21 @@ const Checker = struct {
         const callback_variables = if (callback.scheme) |scheme| scheme.variables else &.{};
         const callback_result = try self.solver.substitute(callback.ret, callback_variables, arguments);
         const resolved_result = try self.solver.substitute(callback_result, &.{}, &.{});
-        switch (self.facts.table.desc(resolved_result)) {
-            .result, .typed_result => {
-                try self.unsupported(call.span, "a Result-returning inferred callback");
-                return false;
-            },
-            else => {},
+        const use = requirement.selection.callback.use;
+        const result_desc = self.facts.table.desc(resolved_result);
+        if ((use == .value and (result_desc == .result or result_desc == .typed_result)) or
+            (use == .proc_statement and result_desc == .typed_result))
+        {
+            try self.unsupported(call.span, "a Result-returning inferred callback");
+            return false;
         }
         if (self.facts.table.isOpen(resolved_result)) {
             try self.unsupported(call.span, "a callback result left unbound by a concrete call");
             return false;
         }
-        if (requirement.selection.callback.use == .statement and resolved_result != .unit) {
-            const message = try self.diags.fmt("callable application requirement failed: expected `Unit`, found `{s}`", .{try self.typeName(resolved_result)});
+        if (use != .value and resolved_result != requirement.types.field_type) {
+            const expected = if (use == .pure_statement) "Unit" else "Result[Unit, <type needs an annotation>]";
+            const message = try self.diags.fmt("callable application requirement failed: expected `{s}`, found `{s}`", .{ expected, try self.typeName(resolved_result) });
             try self.err("check.callable-mismatch", message, call.span, message);
             return false;
         }
