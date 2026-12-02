@@ -126,14 +126,14 @@ core/tests/test-dhcp-arp.xsh	3	slicing	this `if let` pattern	this `is` pattern
 core/tests/test-dhcp-client.xsh	19	`ctx`	`error` declarations	`export enum`	`match`	a block after a field	a block with parameters	a target-typed variant with a payload	an else-if branch of a pattern guard	assignment whose target type could not be checked	callable types	interpolation width specs	slicing	statement modifiers	the `|>` operator	this `for` form	this `if let` pattern	this `is` pattern	this comprehension	this defer expression
 core/tests/test-dhcp-dns.xsh	17	`error` declarations	`export enum`	`match`	a block after a field	a block with parameters	a target-typed variant with a payload	an else-if branch of a pattern guard	assignment whose target type could not be checked	interpolation width specs	slicing	statement modifiers	the `|>` operator	this `for` form	this `if let` pattern	this `is` pattern	this comprehension	this defer expression
 core/tests/test-dhcp-frame.xsh	12	`error` declarations	`match`	a block after a field	a target-typed variant with a payload	assignment whose target type could not be checked	slicing	statement modifiers	the `|>` operator	this `if let` pattern	this `is` pattern	this comprehension	this defer expression
-core/tests/test-dhcp-integration.xsh	13	`error` declarations	`export enum`	`match`	a block after a field	a target-typed variant with a payload	assignment whose target type could not be checked	slicing	statement modifiers	the `|>` operator	this `if let` pattern	this `is` pattern	this comprehension	this defer expression
-core/tests/test-dhcp-machine.xsh	12	`error` declarations	`export enum`	`match`	a block after a field	a target-typed variant with a payload	assignment whose target type could not be checked	slicing	statement modifiers	the `|>` operator	this `if let` pattern	this `is` pattern	this comprehension
-core/tests/test-dhcp-net.xsh	12	`error` declarations	`export enum`	`match`	a block after a field	a target-typed variant with a payload	assignment whose target type could not be checked	slicing	statement modifiers	the `|>` operator	this `if let` pattern	this `is` pattern	this comprehension
-core/tests/test-dhcp-reference.xsh	13	`error` declarations	`export enum`	`match`	a block after a field	a target-typed variant with a payload	assignment whose target type could not be checked	slicing	statement modifiers	the `|>` operator	this `if let` pattern	this `is` pattern	this comprehension	this defer expression
+core/tests/test-dhcp-integration.xsh	12	`error` declarations	`export enum`	`match`	a block after a field	a target-typed variant with a payload	assignment whose target type could not be checked	slicing	statement modifiers	this `if let` pattern	this `is` pattern	this comprehension	this defer expression
+core/tests/test-dhcp-machine.xsh	11	`error` declarations	`export enum`	`match`	a block after a field	a target-typed variant with a payload	assignment whose target type could not be checked	slicing	statement modifiers	this `if let` pattern	this `is` pattern	this comprehension
+core/tests/test-dhcp-net.xsh	11	`error` declarations	`export enum`	`match`	a block after a field	a target-typed variant with a payload	assignment whose target type could not be checked	slicing	statement modifiers	this `if let` pattern	this `is` pattern	this comprehension
+core/tests/test-dhcp-reference.xsh	12	`error` declarations	`export enum`	`match`	a block after a field	a target-typed variant with a payload	assignment whose target type could not be checked	slicing	statement modifiers	this `if let` pattern	this `is` pattern	this comprehension	this defer expression
 core/tests/test-dhcp-route-identity.xsh	1	this `if let` pattern
-core/tests/test-dhcp-store.xsh	13	`error` declarations	`export enum`	`match`	a block after a field	a block with parameters	a target-typed variant with a payload	assignment whose target type could not be checked	slicing	statement modifiers	the `|>` operator	this `if let` pattern	this `is` pattern	this comprehension
+core/tests/test-dhcp-store.xsh	12	`error` declarations	`export enum`	`match`	a block after a field	a block with parameters	a target-typed variant with a payload	assignment whose target type could not be checked	slicing	statement modifiers	this `if let` pattern	this `is` pattern	this comprehension
 core/tests/test-dhcp-wire.xsh	11	`error` declarations	`match`	a block after a field	a target-typed variant with a payload	assignment whose target type could not be checked	slicing	statement modifiers	the `|>` operator	this `if let` pattern	this `is` pattern	this comprehension
-core/tests/test-dhcp-world.xsh	13	`error` declarations	`export enum`	`match`	a block after a field	a target-typed variant with a payload	assignment whose target type could not be checked	slicing	statement modifiers	the `|>` operator	this `if let` pattern	this `is` pattern	this comprehension	this defer expression
+core/tests/test-dhcp-world.xsh	12	`error` declarations	`export enum`	`match`	a block after a field	a target-typed variant with a payload	assignment whose target type could not be checked	slicing	statement modifiers	this `if let` pattern	this `is` pattern	this comprehension	this defer expression
 core/tests/test-diff.xsh	8	a block after a field	an inferred proc parameter with a default	slicing	statement modifiers	the `as` operator	the `|>` operator	this `if let` pattern	this comprehension
 core/tests/test-dig.xsh	11	`error` declarations	`match`	`run`	a block after a field	an inferred proc parameter with a default	interpolation width specs	slicing	the `as` operator	this `if let` pattern	this `is` pattern	this regex pattern
 core/tests/test-dir.xsh	1	an inferred proc parameter with a default
@@ -734,7 +734,7 @@ tests/xsh/generic-optional-returns.xsh	1	this `if let` pattern
 tests/xsh/generic-path-transforms.xsh	1	this type
 tests/xsh/generic-pattern-conditions.xsh	2	`error` declarations	a target-typed variant with a payload
 tests/xsh/generic-pipeline-adapters.xsh	1	test: the `|>` operator
-tests/xsh/generic-pipeline-aggregates.xsh	1	test: the `|>` operator
+tests/xsh/generic-pipeline-aggregates.xsh	6	test: Result propagation in a try block	test: `Err`	test: a typed Result with Unit success	test: this error constructor	test: this match subject	test: this stream producer body
 tests/xsh/generic-pipeline-callbacks.xsh	1	test: the `|>` operator
 tests/xsh/generic-pipeline-completion.xsh	0
 tests/xsh/generic-pipeline-folds.xsh	1	test: the `|>` operator
@@ -917,7 +917,7 @@ tests/xsh/stdlib/cli_commands_constants.xsh	8	test: ERR check.unresolved-name	te
 tests/xsh/stdlib/cli_constants.xsh	7	ERR check.unresolved-name	`cli.applet`	`cli.parse_full`	`cli.parse`	`test.error_kind`	an empty list without a declared type	this constant form
 tests/xsh/stdlib/cli_gnu.xsh	1	`run`
 tests/xsh/stdlib/codec-file-context.xsh	3	the `as` operator	this `if let` pattern	this defer expression
-tests/xsh/stdlib/codec-sequences.xsh	2	the `|>` operator	this `if let` pattern
+tests/xsh/stdlib/codec-sequences.xsh	1	this `if let` pattern
 tests/xsh/stdlib/codec-table.xsh	1	this `if let` pattern
 tests/xsh/stdlib/codec-typed.xsh	5	ERR parse.expected-token	a generic schema argument	an enum with a backing type	this `if let` pattern	validated types
 tests/xsh/stdlib/codec.xsh	1	this `if let` pattern
@@ -1063,4 +1063,4 @@ tests/xsh/with-resource.xsh	8	ERR parse.expected-expression	ERR parse.expected-t
 tests/xsh/within.xsh	7	`run`	`spawn`	`within`	a block after a field	slicing	this `is` pattern	this defer expression
 tests/xsh/without.xsh	2	`run`	`without`
 tests/xsh/xsh-cli.xsh	1	`run`
-tests/xsh/yield-delegation.xsh	12	test: `Err`	test: a stream in a callable signature	test: a typed Result with Unit success	test: propagating this typed error	test: statement modifiers	test: the `|>` operator	test: this defer expression	test: this error constructor	test: this method	test: this stream producer call	test: using a stream as a value	test: using this stream value
+tests/xsh/yield-delegation.xsh	11	test: `Err`	test: a stream in a callable signature	test: a typed Result with Unit success	test: propagating this typed error	test: statement modifiers	test: this defer expression	test: this error constructor	test: this method	test: this stream producer call	test: using a stream as a value	test: using this stream value

@@ -1328,3 +1328,4 @@ local/pipeline-aggregate-stream-inference	local:cases/pipeline-aggregate-stream-
 local/pipeline-aggregate-stream-parameter	local:cases/pipeline-aggregate-stream-parameter.xsh	[]
 local/pipeline-aggregate-stream-parameter-overflow	local:cases/pipeline-aggregate-stream-parameter-overflow.xsh	[]
 local/pipeline-extrema-error-match	local:cases/pipeline-extrema-error-match.xsh	[]
+local/pipeline-aggregate-stream-take	local:cases/pipeline-aggregate-stream-take.xsh	[]

@@ -669,7 +669,7 @@ pub const ForRange = struct {
     end: *const ast.Expr,
 };
 
-pub const ForStream = struct { function: u32, cursor: Type, next: Type, arguments: []const *ast.Expr = &.{}, application: ?u32 = null };
+pub const ForStream = struct { function: u32, cursor: Type, next: Type, arguments: []const *ast.Expr = &.{}, application: ?u32 = null, limit: ?*const ast.Expr = null };
 pub const DelegatedStream = struct { owner: u32, stream: ForStream };
 pub const BoundStream = struct { slot: u32, cursor: Type, next: Type };
 
@@ -2371,7 +2371,7 @@ const Checker = struct {
             .result_match => |m| self.callsProc(m.value) or self.callsProc(m.failure) or self.callsProc(m.otherwise),
             .paren, .@"try" => |inner| self.callsProc(inner),
             .index => |x| self.callsProc(x.target) or self.callsProc(x.index),
-            .pipeline, .collect_stream, .aggregate_pipeline, .table_print => true,
+            .pipeline, .collect_stream, .take_stream, .aggregate_pipeline, .table_print => true,
             .method => |m| blk: {
                 if (m.receiver.kind == .name) {
                     if (self.lookup(m.receiver.kind.name)) |binding| if (binding.ref == .module) break :blk true;
@@ -4761,7 +4761,7 @@ const Checker = struct {
                 }
                 return if (try self.foldConstant(b.op, lhs, rhs)) |v| .{ .value = v } else invalid;
             },
-            .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .block, .collect, .collect_stream, .aggregate_pipeline, .table_print, .pipeline, .recovery, .method, .@"try", .index, .spread, .named_spread => return outside,
+            .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .block, .collect, .collect_stream, .take_stream, .aggregate_pipeline, .table_print, .pipeline, .recovery, .method, .@"try", .index, .spread, .named_spread => return outside,
             .record_spread, .record_update, .map, .is_type, .bytes, .variant => return unsupported_form,
             .call => |call| {
                 // A call to a declared function is outside the constant
@@ -5511,6 +5511,10 @@ const Checker = struct {
                 return .poison;
             },
             .block => |b| return self.blockValue(b, .expression),
+            .take_stream => |take| {
+                try self.unsupported(take.stage, "the `|>` operator");
+                return .poison;
+            },
             .collect_stream => |iterable| {
                 const item = try self.forItemType(null, e.id, iterable);
                 if (item == .poison) return .poison;
@@ -8010,7 +8014,8 @@ const Checker = struct {
     }
 
     fn namedStreamProducer(self: *Checker, expression: *const ast.Expr) ?u32 {
-        const value = unparen(expression);
+        const argument = unparen(expression);
+        const value = if (argument.kind == .take_stream) unparen(argument.kind.take_stream.source) else argument;
         if (value.kind != .call) return null;
         const name = value.kind.call.callee;
         if (self.lookup(name) != null) return null;
@@ -8036,7 +8041,14 @@ const Checker = struct {
             }
             return null;
         }
-        const call = unparen(iterable).kind.call;
+        const source = unparen(iterable);
+        const limited = source.kind == .take_stream;
+        if (limited and consumer != .aggregate) {
+            try self.unsupported(source.kind.take_stream.stage, "the `|>` operator");
+            return null;
+        }
+        const producer = if (limited) unparen(source.kind.take_stream.source) else source;
+        const call = producer.kind.call;
         if (call.named.len != 0 or call.args.len != info.decl.params.len or
             (consumer != .aggregate and (call.args.len != 0 or info.decl.effects == null or info.decl.ret == null)))
         {
@@ -8059,6 +8071,8 @@ const Checker = struct {
         }
         const signature = try self.instantiateCallable(iterable, index, info, declared_item);
         for (signature.params, call.args) |ty, argument| try self.checkParameterArgAs(argument, ty);
+        const limit = if (limited) source.kind.take_stream.limit else null;
+        if (limit) |count| try self.checkArgAs(count, .int);
         const checked_item = try self.checkCallRequirements(iterable, signature.ret, call.args, &.{});
         const item = try self.solver.substitute(checked_item, &.{}, &.{});
         if (item == .poison) return null;
@@ -8069,7 +8083,7 @@ const Checker = struct {
         const cursor = try self.facts.table.stream(self.arena, item);
         const next = try self.facts.table.optional(self.arena, item);
         if (self.ctx.kind == .proc) try self.facts.funcs[self.ctx.func.?].sites.append(self.arena, .{ .call = .{ .callee = index, .span = iterable.span } });
-        return .{ .function = index, .cursor = cursor, .next = next, .arguments = call.args, .application = if (info.scheme != null) iterable.id else null };
+        return .{ .function = index, .cursor = cursor, .next = next, .arguments = call.args, .application = if (info.scheme != null) iterable.id else null, .limit = limit };
     }
 
     fn forItemType(self: *Checker, stmt: ?*const ast.Stmt, collected: ?u32, iterable: *const ast.Expr) error{OutOfMemory}!Type {

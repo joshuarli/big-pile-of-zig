@@ -704,6 +704,10 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
                 if (!s.flows(arg, p.slot_types[producer.slots.start + i])) return "stream argument type does not match the parameter";
             }
         },
+        .stream_limit => {
+            const cursor_type = s.typeOf(inst.a) orelse return "bad limited stream cursor";
+            if (pure or s.table().desc(cursor_type) != .stream or !s.is(inst.b, .int)) return "bad stream limit";
+        },
         .stream_next => {
             const cursor_type = s.typeOf(inst.b) orelse return "bad stream cursor";
             const result_type = s.typeOf(inst.a) orelse return "bad stream result";
@@ -998,6 +1002,7 @@ fn captured(p: ir.Program, f: ir.Function, g: u32) bool {
 fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
     return switch (inst.op) {
         .stream_open => if (inst.d == ir.none) &.{} else operands(p, inst.d).?,
+        .stream_limit => blk: { buffer[0] = inst.a; buffer[1] = inst.b; break :blk buffer[0..2]; },
         .stream_own => blk: { buffer[0] = inst.a; break :blk buffer[0..1]; },
         .stream_next => blk: { buffer[0] = inst.b; break :blk buffer[0..1]; },
         .stream_yield => blk: { buffer[0] = inst.a; break :blk buffer[0..1]; },

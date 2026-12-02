@@ -484,7 +484,9 @@ fixed positional arguments are evaluated before the first pull. A producer
 can infer those parameters and its yielded item separately at each
 aggregate application. A positional producer can supply an inferred
 function that consumes the parameter once with `sum`, `min`, or `max`.
-The caller owns the cursor and its cleanup scope.
+The caller owns the cursor and its cleanup scope. A `take(Int)` stage
+can limit a named producer before it reaches the aggregate. A zero or
+negative limit leaves the producer unstarted.
 The extrema stages close a producer before returning a Result with the selected item
 or an empty-stream failure. They compare record fields in field-name
 order. A field of type `Any` uses its runtime value, and different kinds
