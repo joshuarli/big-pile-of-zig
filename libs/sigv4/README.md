@@ -1,9 +1,4 @@
-<h1>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/static/logo-dark.svg">
-    <img src="docs/static/logo.svg" alt="sigv4" height="48">
-  </picture>
-</h1>
+# SigV4
 
 AWS Signature Version 4 request signing in Zig: the canonical request, the
 string to sign, and the HMAC-SHA256 signing key, with no I/O.
@@ -23,7 +18,7 @@ a string you supply.
 const value = try sigv4.signing.writeAuthorization(&field, &creq, request, credentials);
 ```
 
-The AWS signing test suite is vendored unmodified, and `just test` runs every
+The AWS signing test suite is vendored unmodified, and the package tests run every
 case through the same code: the canonical request, the string to sign, the
 signature, and the field value, for both the header and the query form.
 
@@ -63,31 +58,24 @@ exe.root_module.addImport("sigv4", sigv4.module("sigv4"));
 
 - The [guide](https://baskingspot.dev/sigv4/) covers the request, the canonical form, the key chain, the field, presigning, and the limits, with examples that compile.
 - The [API reference](https://baskingspot.dev/sigv4/api/) documents every public symbol.
-- [`docs/examples/`](docs/examples/) is the code the guide shows, compiled by `just test`.
+- [`docs/examples/`](docs/examples/) contains the guide examples compiled by the package tests.
 - [`test/fixtures/`](test/fixtures/) is the vendored AWS signing test suite and the botocore-signed vectors; [`THIRD_PARTY.md`](THIRD_PARTY.md) records where they came from.
-- [`AGENTS.md`](AGENTS.md) has the working notes for the repository.
 
-## Work on it
+## Run the tests
+
+From the repository root, run the SigV4 unit tests, signing fixtures, and
+public API examples.
 
 ```sh
-just ci
+./zig build test-unit -Dmodule=sigv4
 ```
-
-`nix develop` provides the toolchain and the site tools. `just` lists the
-recipes, and `just ci` runs what CI runs: the tests, lint, and the site build.
-`just guide` serves the guide with live reload, and `just doc` builds the whole
-site into `zig-out/site/sigv4/`.
 
 ## License
 
 MIT. See [`LICENSE`](LICENSE). The AWS signing test suite in
 `test/fixtures/aws-signing-suite/` is Apache-2.0, and its `LICENSE` and
-`NOTICE` travel with it. See [`THIRD_PARTY.md`](THIRD_PARTY.md). The logo
-files in `docs/static/` are baskingspot marks and are not covered by the
-license; see [`docs/static/LICENSE`](docs/static/LICENSE).
+`NOTICE` travel with it. See [`THIRD_PARTY.md`](THIRD_PARTY.md).
 
 ## How it's made
 
 Built with LLM assistance. [How, in detail](https://github.com/baskingspot/.github/blob/main/docs/AI.md).
-
-<a href="https://github.com/baskingspot"><img src="https://raw.githubusercontent.com/baskingspot/.github/main/brand/assets/badge.svg" alt="baskingspot" height="24"></a>

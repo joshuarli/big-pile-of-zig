@@ -11,8 +11,8 @@ The suite is Copyright Amazon.com, Inc. or its affiliates, licensed under the
 Apache License 2.0. `test/fixtures/aws-signing-suite/LICENSE` and `NOTICE` are
 copied with it, and the Apache-2.0 terms apply to those files only.
 
-`just test` runs every case, both the header signature and the presigned
-variant, through the public module.
+`./zig build test-unit -Dmodule=sigv4` runs every case through the public
+module, including the header signature and presigned variants.
 
 ## The reference vectors
 
