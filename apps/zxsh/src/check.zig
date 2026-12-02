@@ -7431,6 +7431,12 @@ const Checker = struct {
 
     fn tryType(self: *Checker, e: *const ast.Expr, inner: *const ast.Expr) error{OutOfMemory}!Type {
         if (self.ctx.in_recovery) {
+            if (inner.kind == .call or inner.kind == .name) {
+                const ty = try self.checkExpr(inner);
+                const descriptor = self.facts.table.desc(ty);
+                if (descriptor == .result) return descriptor.result;
+                if (ty == .poison) return .poison;
+            }
             try self.unsupported(e.span, "Result propagation in a try block");
             return .poison;
         }

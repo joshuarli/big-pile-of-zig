@@ -241,6 +241,8 @@ pub const Op = enum(u8) {
     failure_message,
     stream_limit,
     stream_propagate,
+    recovery_begin,
+    recovery_end,
 };
 
 pub const Inst = struct {
