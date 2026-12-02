@@ -231,7 +231,13 @@ pub const EffectSet = std.EnumSet(ast.Effect);
 /// call to a proc whose effects it inherits.
 pub const EffectSite = union(enum) {
     direct: struct { effect: ast.Effect, span: Span, message: []const u8, reported: bool = false, needs_result: bool = false },
-    call: struct { callee: u32, span: Span },
+    call: struct { callee: u32, span: Span, expression: ?u32 = null },
+};
+
+const CallbackEffectApplication = struct {
+    wrapper: u32,
+    span: Span,
+    targets: []const u32,
 };
 
 pub const FuncInfo = struct {
@@ -295,7 +301,7 @@ const ProjectionAccess = union(enum) {
     write: struct { root: Type, nested: bool },
 };
 const ProjectionSite = union(enum) { declaration: Span, application: Span, write_argument: Span, payload_argument: Span };
-const CallbackUse = enum { value, pure_statement, proc_statement };
+const CallbackUse = enum { value, pure_statement, proc_statement, propagation };
 const CallbackInstantiations = std.AutoHashMapUnmanaged(Type, []const Type);
 
 const BinaryRequirement = struct {
@@ -738,6 +744,7 @@ const Context = struct {
     in_default: bool = false,
     in_pipeline: bool = false,
     statement_expr: ?u32 = null,
+    callback_try: ?u32 = null,
     pipeline_tail: ?*const ast.Stmt = null,
     in_defer: bool = false,
     in_recovery: bool = false,
@@ -799,6 +806,7 @@ const Checker = struct {
     missing_collection_contracts: std.AutoHashMapUnmanaged(u32, void) = .empty,
     collection_method_without_contract: bool = false,
     producer_contracts_required: bool = false,
+    callback_effects: std.AutoArrayHashMapUnmanaged(u32, CallbackEffectApplication) = .empty,
     script_argv: ?[]const u8 = null,
     variant_expected: ?Type = null,
     module_statements: []const *const ast.Stmt = &.{},
@@ -1518,14 +1526,17 @@ const Checker = struct {
                         .call => |call| call,
                         .direct => continue,
                     };
-                    const callee = self.facts.funcs[call.callee];
-                    const required = callee.declared orelse callee.effects;
+                    const required = self.callEffects(call);
                     if (!required.subsetOf(info.effects)) {
                         info.effects.setUnion(required);
                         changed = true;
                     }
                 }
             }
+        }
+        for (self.callback_effects.values()) |application| {
+            const allowed = self.facts.funcs[application.wrapper].declared orelse continue;
+            if (!self.callbackEffects(application.targets).subsetOf(allowed)) try self.callbackEffectViolation(application.span);
         }
         for (self.facts.funcs) |info| {
             const declared = info.declared orelse continue;
@@ -1536,7 +1547,7 @@ const Checker = struct {
                 },
                 .call => |call| {
                     const callee = self.facts.funcs[call.callee];
-                    var required = (callee.declared orelse callee.effects).iterator();
+                    var required = self.callEffects(call).iterator();
                     while (required.next()) |effect| {
                         if (allows(declared, effect)) continue;
                         const message = try self.diags.fmt("effect `{s}` required by `{s}` is not in caller's declared effects", .{ @tagName(effect), callee.decl.name });
@@ -1545,6 +1556,32 @@ const Checker = struct {
                 },
             };
         }
+    }
+
+    fn callEffects(self: *const Checker, call: @FieldType(EffectSite, "call")) EffectSet {
+        const callee = self.facts.funcs[call.callee];
+        if (callee.declared) |declared| return declared;
+        var required = callee.effects;
+        if (call.expression) |expression| {
+            if (self.callback_effects.get(expression)) |application| {
+                required.setUnion(self.callbackEffects(application.targets));
+            }
+        }
+        return required;
+    }
+
+    fn callbackEffects(self: *const Checker, targets: []const u32) EffectSet {
+        var effects: EffectSet = .empty;
+        for (targets) |target| {
+            const callee = self.facts.funcs[target];
+            effects.setUnion(callee.declared orelse callee.effects);
+        }
+        return effects;
+    }
+
+    fn callbackEffectViolation(self: *Checker, span: Span) error{OutOfMemory}!void {
+        const message = "callable application requirement failed: application effects violate the required contract";
+        try self.err("check.effect-violation", message, span, message);
     }
 
     /// Records that the current proc needs `effect`; `checkEffects` reports
@@ -6816,6 +6853,9 @@ const Checker = struct {
             self.lookup(inner.kind.method.receiver.kind.name)
         else null;
         if (inner.kind == .call or inner.kind == .name or (static_module != null and static_module.?.ref == .module)) {
+            const saved_callback_try = self.ctx.callback_try;
+            self.ctx.callback_try = if (inner.kind == .call) inner.id else null;
+            defer self.ctx.callback_try = saved_callback_try;
             return self.checkPropagationType(try self.checkExpr(inner), e.span);
         }
         if (inner.kind != .method) {
@@ -7572,8 +7612,10 @@ const Checker = struct {
             call.args.len > 1 or call.named.len != 0 or (call.args.len == 1 and call.args[0].kind == .spread) or
             binding.ref != .local or binding.ref.local >= owner.params.len or self.facts.table.desc(binding.ty) != .variable)
             return null;
-        if (owner.decl.kind != .pure and (owner.decl.kind != .proc or owner.declared == null)) return null;
-        const use: CallbackUse = if (self.ctx.statement_expr != e.id)
+        if (owner.decl.kind != .pure and owner.decl.kind != .proc) return null;
+        const use: CallbackUse = if (self.ctx.callback_try == e.id)
+            .propagation
+        else if (self.ctx.statement_expr != e.id)
             .value
         else if (owner.decl.kind == .pure)
             .pure_statement
@@ -8129,7 +8171,8 @@ const Checker = struct {
 
     fn checkCallbackArgument(self: *Checker, arg: *const ast.Expr, want: Type, info: FuncInfo, position: usize) error{OutOfMemory}!bool {
         const scheme = info.scheme orelse return false;
-        if (self.ctx.kind != .entry or unparen(arg).kind != .name) return false;
+        if ((self.ctx.kind != .entry and self.ctx.kind != .proc) or self.ctx.in_default or
+            self.ctx.in_recovery or self.ctx.in_defer or unparen(arg).kind != .name) return false;
         const callback = for (info.projection_requirements.items) |requirement| {
             if (requirement.selection == .callback and self.solver.resolve(requirement.types.receiver) == self.solver.resolve(scheme.params[position])) break true;
         } else false;
@@ -8151,7 +8194,7 @@ const Checker = struct {
         self.invalidateMutableGlobals();
         if (ret == .unit and self.ctx.in_pipeline and self.ctx.statement_expr == e.id) try self.requireEffect(.@"error", e.span, "statement failure propagation requires the `error` effect");
         if (self.ctx.kind == .proc) {
-            try self.facts.funcs[self.ctx.func.?].sites.append(self.arena, .{ .call = .{ .callee = index, .span = e.span } });
+            try self.facts.funcs[self.ctx.func.?].sites.append(self.arena, .{ .call = .{ .callee = index, .span = e.span, .expression = e.id } });
         }
     }
 
@@ -8242,6 +8285,7 @@ const Checker = struct {
             .value => try self.solver.fresh(span),
             .pure_statement => .unit,
             .proc_statement => try self.facts.table.result(self.arena, .unit),
+            .propagation => try self.facts.table.result(self.arena, try self.solver.fresh(span)),
         } else try self.solver.fresh(span);
         try info.projection_requirements.append(self.arena, .{
             .types = .{ .receiver = receiver, .field_type = field_type },
@@ -8257,9 +8301,10 @@ const Checker = struct {
         if (info.refused_inferred_field_write) return .poison;
         const scheme = info.scheme.?;
         var callbacks: CallbackInstantiations = .empty;
+        var effect_targets: std.ArrayList(u32) = .empty;
         for (info.projection_requirements.items) |requirement| {
             if (requirement.selection == .callback) {
-                if (!try self.resolveCallbackRequirement(call, requirement, &callbacks)) return .poison;
+                if (!try self.resolveCallbackRequirement(call, requirement, &callbacks, &effect_targets)) return .poison;
                 continue;
             }
             const receiver_argument = try self.solver.substitute(requirement.types.receiver, scheme.variables, call.arguments);
@@ -8309,6 +8354,13 @@ const Checker = struct {
             };
             if (!try self.resolveProjection(requirement, receiver, field_type, site)) return .poison;
         }
+        if (effect_targets.items.len != 0) {
+            try self.callback_effects.put(self.arena, expression, .{
+                .wrapper = call.callee,
+                .span = call.span,
+                .targets = effect_targets.items,
+            });
+        }
         return self.solver.substitute(result, &.{}, &.{});
     }
 
@@ -8334,7 +8386,7 @@ const Checker = struct {
         return if (self.facts.table.assignable(actual, expected)) null else expected;
     }
 
-    fn resolveCallbackRequirement(self: *Checker, call: GenericCall, requirement: ProjectionRequirement, instantiations: *CallbackInstantiations) error{OutOfMemory}!bool {
+    fn resolveCallbackRequirement(self: *Checker, call: GenericCall, requirement: ProjectionRequirement, instantiations: *CallbackInstantiations, effect_targets: *std.ArrayList(u32)) error{OutOfMemory}!bool {
         const variables = self.facts.funcs[call.callee].scheme.?.variables;
         const argument = if (requirement.selection.callback.argument) |input| blk: {
             const substituted = try self.solver.substitute(input, variables, call.arguments);
@@ -8378,19 +8430,19 @@ const Checker = struct {
             }
         }
         if (callback.decl.kind == .proc) {
-            const allowed = self.facts.funcs[call.callee].declared orelse EffectSet.empty;
-            const effects = callback.declared orelse {
-                try self.unsupported(call.span, "a callback with an inferred effect contract");
-                return false;
-            };
-            if (!effects.subsetOf(allowed)) {
-                const message = "callable application requirement failed: application effects violate the required contract";
-                try self.err("check.effect-violation", message, call.span, message);
+            const wrapper = self.facts.funcs[call.callee];
+            if (wrapper.decl.kind == .pure) {
+                const message = "callable application requirement failed: requires a pure callable, found a proc callable";
+                try self.err("check.callable-mismatch", message, call.span, message);
                 return false;
             }
-            if (self.facts.funcs[call.callee].decl.kind == .pure) {
-                try self.unsupported(call.span, "a proc callback in a pure function");
-                return false;
+            if (wrapper.declared) |allowed| {
+                if (callback.declared) |effects| {
+                    if (!effects.subsetOf(allowed)) {
+                        try self.callbackEffectViolation(call.span);
+                        return false;
+                    }
+                }
             }
         }
         const callback_variables = if (callback.scheme) |scheme| scheme.variables else &.{};
@@ -8399,7 +8451,7 @@ const Checker = struct {
         const use = requirement.selection.callback.use;
         const result_desc = self.facts.table.desc(resolved_result);
         if ((use == .value and (result_desc == .result or result_desc == .typed_result)) or
-            (use == .proc_statement and result_desc == .typed_result))
+            ((use == .proc_statement or use == .propagation) and result_desc == .typed_result))
         {
             try self.unsupported(call.span, "a Result-returning inferred callback");
             return false;
@@ -8408,14 +8460,22 @@ const Checker = struct {
             try self.unsupported(call.span, "a callback result left unbound by a concrete call");
             return false;
         }
-        if (use != .value and resolved_result != requirement.types.field_type) {
-            const expected = if (use == .pure_statement) "Unit" else "Result[Unit, <type needs an annotation>]";
-            const message = try self.diags.fmt("callable application requirement failed: expected `{s}`, found `{s}`", .{ expected, try self.typeName(resolved_result) });
+        const expected: ?[]const u8 = switch (use) {
+            .value => null,
+            .pure_statement => if (resolved_result == .unit) null else "Unit",
+            .proc_statement => if (resolved_result == requirement.types.field_type) null else "Result[Unit, <type needs an annotation>]",
+            .propagation => if (result_desc == .result) null else "Result[<type needs an annotation>, <type needs an annotation>]",
+        };
+        if (expected) |expected_type| {
+            const message = try self.diags.fmt("callable application requirement failed: expected `{s}`, found `{s}`", .{ expected_type, try self.typeName(resolved_result) });
             try self.err("check.callable-mismatch", message, call.span, message);
             return false;
         }
         const result = try self.solver.substitute(requirement.types.field_type, variables, call.arguments);
         try self.unifyTypes(result, resolved_result, call.span);
+        if (callback.decl.kind == .proc and std.mem.indexOfScalar(u32, effect_targets.items, descriptor.function_ref) == null) {
+            try effect_targets.append(self.arena, descriptor.function_ref);
+        }
         return true;
     }
 
