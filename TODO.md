@@ -7,7 +7,7 @@ Next: 156
 
 - **Area:** XSH campaign Z2
 - **Where:** apps/zxsh/src/check.zig and eval.zig, the `test` module helpers; Rust's test module (src/modules or src/runtime test helpers) and docs/TESTING.md
-- **Problem:** The native runner supports named temp helpers and script assertions. Two of the eleven unchanged yield-delegation.xsh tests pass, covering invalid delegation operands and lazy list delegation that resumes its parent. Direct stream loops and collect() consume one item at a time. The remaining cases exercise child streams, shared cursors and cleanup on early termination.
+- **Problem:** The native runner supports named temp helpers and script assertions. Five of the eleven unchanged yield-delegation.xsh tests pass, including child-first cleanup, one-time evaluation of a delegated list call, and invalid operands. Remaining tests need opaque or parameterized streams, guarded yields, pipeline stages, typed errors, or deferred propagation.
 - **Recommendation:** Consumer: tests/xsh/yield-delegation.xsh (one gap, `test.temp_path` with named arguments, 11 tests, by the closing-set rule); it closes when every test there matches. Port each helper's named and optional arguments as Rust defines them (names, defaults, validation errors, temp naming), with paired native cases for each form and its misuse.
 - **Fix with:** reference-parity
 - **Effort:** M
@@ -150,8 +150,8 @@ Next: 156
 ### BPOZ-125 · P2 · zxsh has no streams
 
 - **Area:** XSH campaign Z2
-- **Where:** apps/zxsh/src (parser refuses `stream` and `yield` as statement heads); XSH docs/SPEC.md streams; tests/xsh/ergonomics-extended.xsh:70
-- **Problem:** `stream NAME() -> Stream[T] { yield ... }` definitions, `yield`, and stream delegation `yield @child()` are refused with the frontier labels `stream` and `yield`. Five Z2 closing-set files carry them at 29c8d423. Consuming a stream (`|> collect`) also needs BPOZ-107's pipelines.
+- **Where:** apps/zxsh/src/{check,lower,eval,verify}.zig; XSH docs/SPEC.md streams; tests/xsh/yield-delegation.xsh
+- **Problem:** Explicit streams support lazy iteration, list splices, direct child delegation, and child-first deferred cleanup. Procs can bind a zero-argument producer to a local cursor. Stream parameters, general cursor values, and additional pipeline consumers remain open. The unchanged yield-delegation.xsh file passes 5 of 11 cases.
 - **Recommendation:** Add stream definitions, `yield`, `yield @stream` delegation and the stream consumption the closing-set files use, with XSH's laziness, ordering and diagnostics; probe each against Rust XSH first. Accept when no file in apps/zxsh/compat/progress/Z2.closing.txt has a frontier label this ticket owns in the docs/roadmap.md gap owners table, with authored paired cases for definition, yield, delegation and early exit matching through the paired runner.
 - **Fix with:** reference-parity
 - **Effort:** L

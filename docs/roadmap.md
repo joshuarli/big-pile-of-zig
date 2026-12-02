@@ -22,14 +22,19 @@ The zxsh campaign is working Z2 against XSH `3b22d0a44`.
   `generic-proc-bare-returns.xsh` match. Seven unchanged
   `default-parameters.xsh` tests pass. BPOZ-147 checks
   static module contracts, including explicit public Result signatures.
-  Dynamic loads check scalar pure exports and evaluate omitted defaults in
-  the loaded module. The private capture and static stage contract pass in
-  their original test files. The private inference file also exercises a
+  Dynamic loads check scalar pure exports, bind named arguments and evaluate
+  omitted defaults in the loaded module. The private capture and static
+  stage contract pass in their original test files. The private inference
+  file also exercises a
   single-hole text pattern with an alias. Its remaining cases need
   parameterized recovery, empty-list inference, stored Results and more
   match patterns. The other stage runner case needs process helpers.
   [XSH issue 30](https://github.com/laputa-systems/xsh/issues/30) records
   the pinned verifier failure for an empty list inferred from a sibling.
+- Five unchanged yield-delegation tests pass. Stream iteration closes
+  delegated children before parents on early exit, and delegated list calls
+  run once. The remaining tests need stream arguments and cursor sharing,
+  guarded yields, pipeline stages, typed errors or deferred propagation.
 
 This repository is the library foundation for `zxsh`, a Zig implementation of
 XSH (`laputa-systems/xsh`), and from Z0 on it also holds `zxsh` itself under
