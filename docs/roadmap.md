@@ -2,39 +2,22 @@
 
 ## Status
 
-Winding down 2026-12-02. The zxsh campaign is at Z2 against XSH `3b22d0a44`.
+Paused 2026-12-02 at zxsh Z2, BPOZ-135, against XSH `3b22d0a44`.
+To “resume the roadmap”, start with `git status --short --branch`, then follow [Working the campaign](#working-the-campaign).
+Local `main` is green at `ef941003`, including the map lookup and byte concatenation candidate `1e36837b`. 557 native tests and 354 of 863 Z2 tests match, with 46 of 137 whole Z2 files and 3,993 frontier gaps.
+All 1,610 selected cases match. The sweep found zero divergences and six unmeasured fixtures. The final integration and pause are local.
 
-- All eleven unchanged `parametric-records.xsh` tests pass. A runtime schema
-  check reports nested field or list failures through its Result.
-- All eight unchanged `record-update.xsh` tests pass. If a replacement
-  throws, deferred cleanup runs, the caller can match the typed error, and
-  the original record and its aliases retain their values.
-- All eight unchanged `signature-cli-metadata.xsh` tests pass. The CLI
-  supports subcommand dispatch, group and entry help, signature forms and
-  numeric minimums. The subcommand script's invocations are covered in the
-  paired selection. Its outer test file still needs process capture.
-- All fifteen unchanged `proof-provenance.xsh` tests pass. Deferred
-  cleanup preserves proofs about immutable captures. Mutable proofs expire
-  across stream, defer, recovery and callback boundaries.
-- BPOZ-135 checks forward pure calls in declaration scope and infers private
-  pure parameter types from concrete defaults. Private procs with inferred
-  parameters support guarded and bare returns. All ten assertions in
-  `generic-proc-bare-returns.xsh` match. Seven unchanged
-  `default-parameters.xsh` tests pass. BPOZ-147 checks
-  static module contracts, including explicit public Result signatures.
-  Dynamic loads check scalar pure exports, bind named arguments and evaluate
-  omitted defaults in the loaded module. The private capture and static
-  stage contract pass in their original test files. The private inference
-  file also exercises a
-  single-hole text pattern with an alias. Its remaining cases need
-  parameterized recovery, empty-list inference, stored Results and more
-  match patterns. The other stage runner case needs process helpers.
-  [XSH issue 30](https://github.com/laputa-systems/xsh/issues/30) records
-  the pinned verifier failure for an empty list inferred from a sibling.
-- Five unchanged yield-delegation tests pass. Stream iteration closes
-  delegated children before parents on early exit, and delegated list calls
-  run once. The remaining tests need stream arguments and cursor sharing,
-  guarded yields, pipeline stages, typed errors or deferred propagation.
+- `campaign/resume-z2-map-method-family` at `f5f98ab1` adds map key iteration and exact stderr writes. Focused and exploratory native/frontier checks passed. Apply standards and run the [zxsh checks](#checks-for-a-zxsh-change) before integration.
+- `campaign/resume-z2-loop-fallback` at `8eae4c73` handles Result fallbacks ending in `break` or `continue`. Focused checks passed. Rebase after the map lane, regenerate the native/frontier ratchets and run the zxsh checks.
+- Then use `test_full_inference_statement_callback_failure_joins_the_proc_error` in `tests/xsh/full-inference-procedures.xsh` to resume BPOZ-135's callback error inference.
+
+The four current worktrees were retired. The reboot audit still has 78 inherited worktrees, 13 with uncommitted changes. Preserve those changes before removing `.work/`.
+Compare these inherited `campaign/` branches with accepted work before reusing them:
+- Streams, aggregates and operators: `bpoz-110-integrated`, `bpoz-110-optional-record`, `bpoz-150-helper`, `bpoz-operator-routing`, `resume-z2-aggregate-integration-preview`.
+- CLI, inference and modules: `bpoz-124-combined`, `bpoz-135-if-let-text`, `bpoz-135-uint-div`, `bpoz-147-stage`, `bpoz-147-stage-combined`, `resume-z2-inferred-order`, `resume-z2-named`.
+- Constructors and collect: `bpoz-151-constructor-inference`, `bpoz-151-constructor-regressions`, `bpoz-152-collect-context`, `bpoz-152-leading-splice`, `bpoz-z2-followthrough`.
+
+## Repository and pins
 
 This repository is the library foundation for `zxsh`, a Zig implementation of
 XSH (`laputa-systems/xsh`), and from Z0 on it also holds `zxsh` itself under
