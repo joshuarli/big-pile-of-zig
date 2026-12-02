@@ -308,9 +308,13 @@ const StoreRequirement = struct {
     value: Type,
     span: Span,
     kind: enum { field, nullable_local, nullable_parameter },
+    when_present: ?Type = null,
 };
 
 const ArgumentSite = enum { expression, parameter };
+
+const NullGuardTest = struct { subject: *const ast.Expr, present_outcome: bool };
+const ScopedNullGuard = struct { function: u32, condition: u32, source: Type, comparison: NullGuardTest };
 
 const OperatorRequirement = union(enum) {
     binary: BinaryRequirement,
@@ -350,7 +354,9 @@ const OperatorRequirement = union(enum) {
                 .poisoned
             else
                 .concrete,
-            .store => |store| if (table.isOpen(store.destination) or table.isOpen(store.value))
+            .store => |store| if (store.when_present == .null)
+                .concrete
+            else if (table.isOpen(store.destination) or table.isOpen(store.value) or table.isOpen(store.when_present orelse .bool))
                 .open
             else if (store.destination == .poison or store.value == .poison)
                 .poisoned
@@ -407,6 +413,7 @@ pub const Facts = struct {
     error_variants: []u32,
     generic_ok: std.AutoHashMapUnmanaged(u32, void) = .empty,
     guarded_displays: std.AutoHashMapUnmanaged(u32, void) = .empty,
+    null_guard_tests: std.AutoHashMapUnmanaged(u32, NullGuardTest) = .empty,
     generic_module_calls: std.AutoHashMapUnmanaged(u32, void) = .empty,
     generic_calls: std.AutoHashMapUnmanaged(u32, GenericCall) = .empty,
     instances: std.ArrayList(Instance) = .empty,
@@ -719,6 +726,7 @@ const Checker = struct {
     /// narrower type than it was declared with. A scope removes the facts
     /// added inside it when it ends.
     narrowings: std.ArrayList(Narrowing) = .empty,
+    scoped_null_guard: ?ScopedNullGuard = null,
     narrowing_marks: std.ArrayList(usize) = .empty,
     /// The block whose constants are being prepared, at its entry.
     hoisting: []const *const ast.Stmt = &.{},
@@ -3468,7 +3476,7 @@ const Checker = struct {
             .@"if" => |i| {
                 try self.condition(i.cond, "check.if-condition");
                 const before = try self.saveProofState();
-                try self.checkBlockAssuming(i.then, i.cond, true);
+                try self.checkBlockAssuming(i.then, i.cond, true, .if_branch);
                 const then_leaves = diverges(i.then);
                 if (then_leaves) self.restoreProofState(before);
                 const after_then = try self.saveProofState();
@@ -3476,6 +3484,9 @@ const Checker = struct {
                     try self.pushScope();
                     defer self.popScope();
                     try self.assume(i.cond, false);
+                    const saved = self.scoped_null_guard;
+                    defer self.scoped_null_guard = saved;
+                    self.activateNullGuard(i.cond, false);
                     switch (otherwise) {
                         .block => |b| try self.checkBlock(b),
                         .@"if" => |nested| try self.checkStmt(nested),
@@ -3499,7 +3510,7 @@ const Checker = struct {
                 try self.condition(w.cond, "check.while-condition");
                 self.ctx.loops += 1;
                 defer self.ctx.loops -= 1;
-                try self.checkBlockAssuming(w.body, w.cond, true);
+                try self.checkBlockAssuming(w.body, w.cond, true, .other);
             },
             .@"with" => |w| {
                 const ty = try self.checkExpr(w.value);
@@ -3663,7 +3674,7 @@ const Checker = struct {
             .guard => |g| {
                 try self.condition(g.cond, "check.if-condition");
                 const before = try self.saveProofState();
-                try self.checkBlockAssuming(g.otherwise, g.cond, false);
+                try self.checkBlockAssuming(g.otherwise, g.cond, false, .other);
                 if (!diverges(g.otherwise)) try self.unsupported(g.otherwise.span, "a `guard` whose `else` can fall through");
                 if (diverges(g.otherwise)) self.restoreProofState(before);
                 try self.assume(g.cond, true);
@@ -3850,10 +3861,33 @@ const Checker = struct {
         );
     }
 
-    fn checkBlockAssuming(self: *Checker, block: *const ast.Block, cond: *const ast.Expr, outcome: bool) error{OutOfMemory}!void {
+    fn activateNullGuard(self: *Checker, condition_expr: *const ast.Expr, outcome: bool) void {
+        const function = self.ctx.func orelse return;
+        const condition_expr_unwrapped = unparen(condition_expr);
+        if (condition_expr_unwrapped.kind != .binary) return;
+        const binary = condition_expr_unwrapped.kind.binary;
+        if (!binary.op.isEquality() or (binary.op == .ne) != outcome) return;
+        const subject = if (binary.rhs.kind == .null) binary.lhs else if (binary.lhs.kind == .null) binary.rhs else return;
+        if (subject.kind != .name) return;
+        const binding = self.lookup(subject.kind.name) orelse return;
+        if (binding.ref != .local) return;
+        const source = self.facts.types[subject.id];
+        if (self.facts.table.desc(source) != .variable) return;
+        self.scoped_null_guard = .{
+            .function = function,
+            .condition = condition_expr.id,
+            .source = source,
+            .comparison = .{ .subject = subject, .present_outcome = outcome },
+        };
+    }
+
+    fn checkBlockAssuming(self: *Checker, block: *const ast.Block, cond: *const ast.Expr, outcome: bool, site: enum { if_branch, other }) error{OutOfMemory}!void {
         try self.pushScope();
         defer self.popScope();
         try self.assume(cond, outcome);
+        const saved = self.scoped_null_guard;
+        defer self.scoped_null_guard = saved;
+        if (site == .if_branch) self.activateNullGuard(cond, outcome);
         try self.checkBlock(block);
     }
 
@@ -6412,6 +6446,9 @@ const Checker = struct {
         try self.pushScope();
         defer self.popScope();
         try self.assume(cond, outcome);
+        const saved = self.scoped_null_guard;
+        defer self.scoped_null_guard = saved;
+        self.activateNullGuard(cond, outcome);
         return self.blockValue(block);
     }
 
@@ -6499,6 +6536,9 @@ const Checker = struct {
             try self.pushScope();
             defer self.popScope();
             try self.assume(i.cond, false);
+            const saved = self.scoped_null_guard;
+            defer self.scoped_null_guard = saved;
+            self.activateNullGuard(i.cond, false);
             break :otherwise switch (i.otherwise.?) {
                 .block => |b| try self.blockValue(b),
                 .@"if" => |nested| try self.ifValue(nested),
@@ -7710,6 +7750,7 @@ const Checker = struct {
                 .value = try self.solver.substitute(store.value, variables, replacements),
                 .span = store.span,
                 .kind = store.kind,
+                .when_present = if (store.when_present) |guard| try self.solver.substitute(guard, variables, replacements) else null,
             } },
             .guarded_field => |field| .{ .guarded_field = .{
                 .field_type = try self.solver.substitute(field.field_type, variables, replacements),
@@ -7746,14 +7787,25 @@ const Checker = struct {
         {
             return false;
         }
+        const guard = if (store.kind == .nullable_parameter and self.scoped_null_guard != null and self.scoped_null_guard.?.function == function)
+            self.scoped_null_guard
+        else
+            null;
         for (self.narrowings.items) |fact| {
-            if (fact.state == .inferred_present) return false;
+            if (fact.state != .inferred_present) continue;
+            if (guard == null or self.solver.resolve(guard.?.source) != self.solver.resolve(fact.declared)) return false;
         }
-        try info.operator_requirements.append(self.arena, .{ .store = store });
+        var requirement = store;
+        if (guard) |scope| {
+            requirement.when_present = scope.source;
+            try self.facts.null_guard_tests.put(self.arena, scope.condition, scope.comparison);
+        }
+        try info.operator_requirements.append(self.arena, .{ .store = requirement });
         return true;
     }
 
     fn checkStoreRequirement(self: *Checker, store: StoreRequirement, at: Span) error{OutOfMemory}!bool {
+        if (store.when_present == .null) return true;
         const view = self.facts.table.view();
         if (view.assignable(store.value, store.destination)) return true;
         switch (store.kind) {

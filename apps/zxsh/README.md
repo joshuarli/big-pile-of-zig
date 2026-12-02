@@ -354,9 +354,11 @@ specialization and evaluates the default when the value is absent or a
 requirements. A nullable local binding or fixed typed parameter can accept
 a specialized present, optional, or null input while leaving its source
 type available to other uses. Calls to a `UInt?` parameter validate an
-inferred `Int` at the call. Guard-dependent nullable storage and inferred
-local `UInt?` bindings
-remain unsupported, along with compound writes through inferred fields,
+inferred `Int` at the call. When a direct null comparison on a local
+binding guards a call, specialization checks its nullable argument on
+paths where that binding can be present.
+Guard-dependent local storage and inferred local `UInt?` bindings remain
+unsupported, along with compound writes through inferred fields,
 additional arithmetic and methods, and iteration on an unknown receiver.
 The checker also
 refuses recursion and forward calls when a signature needs inference, generic

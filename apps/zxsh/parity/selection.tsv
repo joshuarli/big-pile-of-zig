@@ -1200,3 +1200,5 @@ local/inferred-nullable-binding-invalid	local:cases/inferred-nullable-binding-in
 local/inferred-nullable-argument	local:cases/inferred-nullable-argument.xsh	[]
 local/inferred-nullable-argument-invalid	local:cases/inferred-nullable-argument-invalid.xsh	[]
 local/inferred-nullable-argument-uint-negative	local:cases/inferred-nullable-argument-uint-negative.xsh	[]
+local/guarded-nullable-argument	local:cases/guarded-nullable-argument.xsh	[]
+local/guarded-nullable-argument-invalid	local:cases/guarded-nullable-argument-invalid.xsh	[]

@@ -1447,8 +1447,14 @@ const Lowerer = struct {
         }
     }
 
+    fn foldedNullGuard(self: *Lowerer, condition: *const ast.Expr) ?bool {
+        const comparison = self.facts.null_guard_tests.get(condition.id) orelse return null;
+        return if (self.typeOf(comparison.subject) == .null) !comparison.present_outcome else null;
+    }
+
     fn ifStmt(self: *Lowerer, cond_expr: *const ast.Expr, then: *const ast.Block, otherwise: ?ast.Else) Error!void {
-        if (ast.literalBool(cond_expr)) |value| {
+        const selected = self.foldedNullGuard(cond_expr) orelse ast.literalBool(cond_expr);
+        if (selected) |value| {
             if (value) return self.block(then);
             if (otherwise) |o| switch (o) {
                 .block => |b| return self.block(b),
@@ -2337,6 +2343,10 @@ const Lowerer = struct {
             },
             .if_expr => |i| {
                 const dst = try self.temp(self.typeOf(e));
+                if (self.foldedNullGuard(i.cond)) |value| {
+                    try self.copyInto(dst, try self.blockValue(if (value) i.then else i.otherwise));
+                    return dst;
+                }
                 const cond = try self.expr(i.cond);
                 const branch = self.here();
                 try self.emit(.{ .op = .branch, .a = cond });
@@ -2458,6 +2468,10 @@ const Lowerer = struct {
             return dst;
         }
         const i = s.kind.@"if";
+        if (self.foldedNullGuard(i.cond)) |value| {
+            try self.lowerIfValueArm(dst, if (value) .{ .block = i.then } else i.otherwise.?);
+            return dst;
+        }
         const cond = try self.expr(i.cond);
         const branch = self.here();
         try self.emit(.{ .op = .branch, .a = cond });
@@ -2472,7 +2486,13 @@ const Lowerer = struct {
             break :blk at;
         };
         self.body.items[branch].c = self.here();
-        switch (i.otherwise.?) {
+        try self.lowerIfValueArm(dst, i.otherwise.?);
+        if (skip) |at| self.patchTarget(at, self.here());
+        return dst;
+    }
+
+    fn lowerIfValueArm(self: *Lowerer, dst: u32, arm: ast.Else) Error!void {
+        switch (arm) {
             .block => |b| if (blockReturns(b)) {
                 try self.block(b);
             } else {
@@ -2480,8 +2500,6 @@ const Lowerer = struct {
             },
             .@"if" => |nested| try self.copyInto(dst, try self.ifValue(nested)),
         }
-        if (skip) |at| self.patchTarget(at, self.here());
-        return dst;
     }
 
     fn compare(self: *Lowerer, op: ast.BinaryOp, lhs: u32, rhs: u32, lhs_span: Span) Error!u32 {
