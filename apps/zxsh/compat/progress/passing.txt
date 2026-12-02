@@ -340,6 +340,7 @@ tests/xsh/statement-value-contracts.xsh::final_top_level_int_is_the_exit_status
 tests/xsh/statement-value-contracts.xsh::omitted_private_pure_payloads
 tests/xsh/statement-value-contracts.xsh::unit_consuming_bool_statements_are_rejected
 tests/xsh/stdlib/fold-callbacks.xsh::test_reduce_by_requires_explicit_record_callback_propagation
+tests/xsh/stdlib/stage-result-contracts.xsh::test_predicate_stages_require_direct_bool_callbacks
 tests/xsh/sugar-conditionals.xsh::test_sugar_conditions_report_as_if_conditions
 tests/xsh/sugar-conditionals.xsh::test_valueless_tail_if_leaves_the_fall_through_rule_in_charge
 tests/xsh/test-declarations.xsh::context_parameter_has_test_context_type

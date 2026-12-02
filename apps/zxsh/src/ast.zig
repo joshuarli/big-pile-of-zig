@@ -152,7 +152,22 @@ pub const FPart = union(enum) {
     dollar_name: struct { name: []const u8, span: Span },
 };
 
-pub const PipelineStage = enum { each, map };
+pub const PipelineStage = enum {
+    each,
+    map,
+    where,
+    flat_map,
+    any,
+    all,
+
+    pub fn stopOn(self: PipelineStage) ?bool {
+        return switch (self) {
+            .any => true,
+            .all => false,
+            else => null,
+        };
+    }
+};
 pub const AggregateStage = enum { sum, min, max };
 
 pub const PipelineSuffix = union(enum) {
@@ -205,6 +220,7 @@ pub const Expr = struct {
         recovery: *Block,
         pipeline: struct {
             stage: PipelineStage,
+            stage_span: Span,
             iterable: *Expr,
             binding: []const u8,
             binding_span: Span,

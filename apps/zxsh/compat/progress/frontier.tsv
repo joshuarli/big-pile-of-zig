@@ -194,7 +194,7 @@ core/tests/test-gnu-install.xsh	3	a generic schema argument	an inferred proc par
 core/tests/test-gnu-join.xsh	3	a generic schema argument	an inferred proc parameter with a default	slicing
 core/tests/test-gnu-ln.xsh	6	a block after a field	a generic schema argument	an inferred proc parameter with a default	slicing	the `as` operator	this `if let` pattern
 core/tests/test-gnu-ls.xsh	8	a block after a field	a generic schema argument	an inferred proc parameter with a default	slicing	statement modifiers	the `as` operator	this `if let` pattern	this comprehension
-core/tests/test-gnu-misc.xsh	8	`run`	a generic schema argument	an inferred proc parameter with a default	slicing	the `as` operator	the `|>` operator	this `if let` pattern	this `is` pattern
+core/tests/test-gnu-misc.xsh	7	`run`	a generic schema argument	an inferred proc parameter with a default	slicing	the `as` operator	this `if let` pattern	this `is` pattern
 core/tests/test-gnu-mkdir.xsh	3	a generic schema argument	an inferred proc parameter with a default	slicing
 core/tests/test-gnu-mktemp.xsh	6	a generic schema argument	an inferred proc parameter with a default	slicing	the `as` operator	the `|>` operator	this `if let` pattern
 core/tests/test-gnu-mv.xsh	7	a generic schema argument	an inferred proc parameter with a default	slicing	statement modifiers	the `as` operator	the `|>` operator	this defer expression
@@ -620,7 +620,7 @@ tests/xsh/checked-producer-contracts.xsh	11	test: ERR check.type-mismatch	test: 
 tests/xsh/checker-boundaries.xsh	1	`cd`
 tests/xsh/checker-commands.xsh	1	`run`
 tests/xsh/checker-control-flow.xsh	2	`run`	the `|>` operator
-tests/xsh/checker-modules.xsh	3	`run`	the `as` operator	the `|>` operator
+tests/xsh/checker-modules.xsh	2	`run`	the `as` operator
 tests/xsh/checker-records.xsh	1	`run`
 tests/xsh/checker-results.xsh	1	`run`
 tests/xsh/checker-signal-hooks.xsh	1	`run`
@@ -657,7 +657,7 @@ tests/xsh/effects.xsh	2	`run`	`run` forms
 tests/xsh/empty-membership.xsh	1	an empty list without a declared type
 tests/xsh/enum-declarations.xsh	5	test: `export enum`	test: `match`	test: `run`	test: an empty enum	test: an enum variant with a payload
 tests/xsh/ergonomics-extended.xsh	6	`error` declarations	a block with parameters	a target-typed variant with a payload	assignment whose target type could not be checked	this `if let` pattern	this comprehension binding
-tests/xsh/ergonomics.xsh	5	`retry`	slicing	the `|>` operator	this `is` pattern	this comprehension binding
+tests/xsh/ergonomics.xsh	4	`retry`	slicing	this `is` pattern	this comprehension binding
 tests/xsh/errdefer.xsh	3	`errdefer`	`error` declarations	`run`
 tests/xsh/error-context-blocks.xsh	6	`ctx`	`error` declarations	`retry`	a `ctx` block	a target-typed variant with a payload	this `if let` pattern
 tests/xsh/error-families.xsh	6	`error` declarations	`match`	`run`	a target-typed variant with a payload	callable types	this `is` pattern
@@ -735,7 +735,7 @@ tests/xsh/generic-path-transforms.xsh	1	this type
 tests/xsh/generic-pattern-conditions.xsh	2	`error` declarations	a target-typed variant with a payload
 tests/xsh/generic-pipeline-adapters.xsh	1	test: the `|>` operator
 tests/xsh/generic-pipeline-aggregates.xsh	0
-tests/xsh/generic-pipeline-callbacks.xsh	1	test: the `|>` operator
+tests/xsh/generic-pipeline-callbacks.xsh	3	test: a proc call in a try block	test: propagating this typed error	test: this match subject
 tests/xsh/generic-pipeline-completion.xsh	0
 tests/xsh/generic-pipeline-folds.xsh	1	test: the `|>` operator
 tests/xsh/generic-pipeline-key-domains.xsh	1	test: the `|>` operator
@@ -846,7 +846,7 @@ tests/xsh/parser-diagnostics.xsh	1	`run`
 tests/xsh/parser-forms.xsh	2	`run`	this regex pattern
 tests/xsh/pattern-aliases.xsh	4	`match`	an enum variant with a payload	this `if let` pattern	this `is` pattern
 tests/xsh/pattern-conditionals.xsh	7	`error` declarations	`match`	`run`	an enum variant with a payload	comprehensions	statement modifiers	this `if let` pattern
-tests/xsh/pattern-tests.xsh	8	`error` declarations	`match`	`run`	a target-typed variant with a payload	an enum variant with a payload	the `|>` operator	this `is` pattern	this comprehension
+tests/xsh/pattern-tests.xsh	7	`error` declarations	`match`	`run`	a target-typed variant with a payload	an enum variant with a payload	this `is` pattern	this comprehension
 tests/xsh/private-error-alias.xsh	2	test: `match`	test: a target-typed variant with a payload
 tests/xsh/private-proc-effects.xsh	1	`run`
 tests/xsh/private-proc-returns.xsh	4	`match`	`run`	the `as` operator	this `is` pattern

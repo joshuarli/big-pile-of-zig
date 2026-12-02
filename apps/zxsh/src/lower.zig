@@ -613,13 +613,27 @@ const Lowerer = struct {
         try self.block(pipeline.body);
     }
 
-    fn mapList(self: *Lowerer, expression: *const ast.Expr, item: u32) Error!u32 {
+    fn listPipeline(self: *Lowerer, expression: *const ast.Expr) Error!u32 {
         const pipeline = expression.kind.pipeline;
+        var stages: std.ArrayList(*const ast.Expr) = .empty;
+        var first = expression;
+        try stages.append(self.arena, first);
+        if (pipeline.stage != .map) {
+            while (first.kind.pipeline.iterable.kind == .pipeline) {
+                const predecessor = first.kind.pipeline.iterable;
+                const stage = predecessor.kind.pipeline;
+                if ((stage.stage != .map and stage.stage != .where) or stage.suffix != .none) break;
+                first = predecessor;
+                try stages.append(self.arena, first);
+            }
+        }
+        const input = first.kind.pipeline.iterable;
+        const item = self.facts.map_pipelines.get(first.id).?.item;
         const direct = if (self.instance) |instance|
-            instance.stream_sources.get(expression.id) orelse self.facts.collected_streams.get(expression.id)
+            instance.stream_sources.get(first.id) orelse self.facts.collected_streams.get(first.id)
         else
-            self.facts.collected_streams.get(expression.id);
-        const where = try self.span(pipeline.iterable.span);
+            self.facts.collected_streams.get(first.id);
+        const where = try self.span(input.span);
         if (direct != null) {
             try self.emit(.{ .op = .scope_enter, .span = where });
             self.cleanup_depth += 1;
@@ -627,7 +641,6 @@ const Lowerer = struct {
         defer if (direct != null) {
             self.cleanup_depth -= 1;
         };
-        const input = pipeline.iterable;
         const leading = if (input.kind == .take_stream) input.kind.take_stream else null;
         const source = if (direct) |stream| try self.openStream(stream, where) else blk: {
             const input_list = if (leading) |take| take.source else input;
@@ -637,7 +650,12 @@ const Lowerer = struct {
         };
         const result_type = self.typeOf(expression);
         const result = try self.temp(result_type);
-        try self.emit(.{ .op = .list_new, .a = result, .b = try self.list(&.{}) });
+        const stop_on = pipeline.stage.stopOn();
+        if (stop_on) |value| {
+            try self.emit(.{ .op = .const_bool, .a = result, .b = @intFromBool(!value) });
+        } else {
+            try self.emit(.{ .op = .list_new, .a = result, .b = try self.list(&.{}) });
+        }
         const bounded = direct == null or pipeline.suffix == .take;
         const cursor = if (bounded) try self.constInt(0) else ir.none;
         const limit = if (bounded) try self.temp(.int) else ir.none;
@@ -667,13 +685,48 @@ const Lowerer = struct {
             try self.emit(.{ .op = .list_get, .a = item, .b = source, .c = cursor, .span = where });
             break :blk ir.none;
         };
-        const value = try self.blockValue(pipeline.body);
-        const piece = try self.temp(result_type);
-        try self.emit(.{ .op = .list_new, .a = piece, .b = try self.list(&.{value}) });
-        try self.emit(.{ .op = .list_extend, .a = result, .b = piece });
+        var skipped: std.ArrayList(u32) = .empty;
+        var decision: u32 = ir.none;
+        var value = item;
+        var index = stages.items.len;
+        while (index != 0) {
+            index -= 1;
+            const node = stages.items[index];
+            const binding = self.facts.map_pipelines.get(node.id).?.item;
+            if (binding != value) try self.copyInto(binding, value);
+            const mapped = try self.blockValue(node.kind.pipeline.body);
+            switch (node.kind.pipeline.stage) {
+                .map, .flat_map => value = mapped,
+                .where => {
+                    const branch = self.here();
+                    try self.emit(.{ .op = .branch, .a = mapped, .b = branch + 1 });
+                    try skipped.append(self.arena, branch);
+                },
+                .any, .all => {
+                    try self.copyInto(result, mapped);
+                    decision = self.here();
+                    var branch: ir.Inst = .{ .op = .branch, .a = mapped };
+                    if (stop_on.?) branch.c = decision + 1 else branch.b = decision + 1;
+                    try self.emit(branch);
+                },
+                .each => unreachable,
+            }
+        }
+        if (stop_on == null) {
+            const piece = if (pipeline.stage == .flat_map) value else blk: {
+                const rows = try self.temp(result_type);
+                try self.emit(.{ .op = .list_new, .a = rows, .b = try self.list(&.{value}) });
+                break :blk rows;
+            };
+            try self.emit(.{ .op = .list_extend, .a = result, .b = piece });
+        }
+        for (skipped.items) |branch| self.body.items[branch].c = self.here();
         if (bounded) try self.emit(.{ .op = .inc, .a = cursor, .b = cursor, .span = try self.span(expression.span) });
         try self.emit(.{ .op = .jump, .a = top });
         if (bounded) self.body.items[bound_branch].c = self.here();
+        if (stop_on) |truth| {
+            if (truth) self.body.items[decision].b = self.here() else self.body.items[decision].c = self.here();
+        }
         if (direct != null) {
             self.body.items[stream_end].b = self.here();
             try self.emit(.{ .op = .scope_leave, .span = where });
@@ -2562,7 +2615,7 @@ const Lowerer = struct {
             },
             .pipeline => |pipeline| {
                 const completion = self.facts.map_pipelines.get(e.id).?;
-                if (completion.mode == .produce) return self.mapList(e, completion.item);
+                if (completion.mode == .produce) return self.listPipeline(e);
                 std.debug.assert(completion.mode == .count_empty);
                 const source = try self.expr(pipeline.iterable);
                 const length = try self.temp(.int);

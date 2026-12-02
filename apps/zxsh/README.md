@@ -499,6 +499,11 @@ to the application's yielded type. A trailing `take(Int)` limits callback
 invocations and closes the producer after its last callback. A
 nonpositive limit skips startup. A List can use `take(Int)` before or
 after the callback stage.
+`where` keeps items whose callback returns true. A terminal `flat-map`
+appends each callback's List in order. Adjacent `map`, `where` and
+terminal `flat-map` callbacks run for each input before pulling the next.
+`any` and `all` take Bool callbacks and stop on the first true or false
+respectively. A live source closes before the result is returned.
 `reduce-by(sum: true)` groups a List or a named producer by the
 `key: Str` field of each projected record. It sums Int, Float and
 same-shape records of those numbers in each group. The `min: true` and

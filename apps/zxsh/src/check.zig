@@ -5862,7 +5862,7 @@ const Checker = struct {
     }
 
     fn pipelineType(self: *Checker, e: *const ast.Expr, pipeline: anytype) error{OutOfMemory}!Type {
-        if (pipeline.stage == .map) return self.mapPipelineType(e, pipeline);
+        if (pipeline.stage != .each) return self.valuePipelineType(e, pipeline);
         const iterable = try self.checkExpr(pipeline.iterable);
         if (iterable == .poison) return .poison;
         if (!self.isList(iterable)) {
@@ -5881,7 +5881,7 @@ const Checker = struct {
         return .unit;
     }
 
-    fn mapPipelineType(self: *Checker, expression: *const ast.Expr, pipeline: anytype) error{OutOfMemory}!Type {
+    fn valuePipelineType(self: *Checker, expression: *const ast.Expr, pipeline: anytype) error{OutOfMemory}!Type {
         if (pipeline.named_callback) |callback| {
             const target = self.callableAliasTarget(callback) orelse return self.unsupportedTypeExpr(expression, "the `|>` operator");
             const declaration = self.facts.funcs[target].decl;
@@ -5899,10 +5899,16 @@ const Checker = struct {
         const saved_pipeline = self.ctx.in_pipeline;
         self.ctx.in_pipeline = true;
         defer self.ctx.in_pipeline = saved_pipeline;
-        if (tail.kind == .@"return") return self.returningPipelineType(expression, pipeline);
+        if (tail.kind == .@"return" and pipeline.stage == .map) return self.returningPipelineType(expression, pipeline);
         if (tail.kind != .expr or pipeline.suffix == .count or
             (pipeline.suffix == .sort and pipeline.suffix.sort.take != null)) {
             return self.unsupportedTypeExpr(expression, "the `|>` operator");
+        }
+        if (pipeline.iterable.kind == .pipeline) {
+            const predecessor = pipeline.iterable.kind.pipeline;
+            if (predecessor.stage == .flat_map or (predecessor.stage == .where and pipeline.stage == .map)) {
+                return self.unsupportedTypeExpr(expression, "the `|>` operator");
+            }
         }
         const item_type = if (self.namedStreamProducer(pipeline.iterable)) |index| blk: {
             if (pipeline.suffix == .sort or unparen(pipeline.iterable).kind == .take_stream) {
@@ -5929,7 +5935,30 @@ const Checker = struct {
             break :blk .{ .local = binding.local, .item_type = try self.blockValue(pipeline.body, .expression) };
         };
         if (mapped.item_type == .poison) return .poison;
-        const list = (try self.listOf(mapped.item_type)) orelse return self.unsupportedTypeExpr(expression, "the `|>` operator");
+        const result = switch (pipeline.stage) {
+            .map => (try self.listOf(mapped.item_type)) orelse return self.unsupportedTypeExpr(expression, "the `|>` operator"),
+            .where, .any, .all => blk: {
+                const predicate = self.solver.resolve(mapped.item_type);
+                if (self.facts.table.desc(predicate) == .variable) {
+                    try self.unifyTypes(predicate, .bool, pipeline.stage_span);
+                } else if (predicate != .bool) {
+                    try self.mismatch(pipeline.stage_span, .bool, predicate);
+                    return .poison;
+                }
+                if (pipeline.stage != .where) break :blk .bool;
+                break :blk (try self.listOf(item_type)) orelse return self.unsupportedTypeExpr(expression, "the `|>` operator");
+            },
+            .flat_map => blk: {
+                if (self.isList(mapped.item_type)) break :blk mapped.item_type;
+                if (self.facts.table.isOpen(mapped.item_type) or self.facts.table.desc(mapped.item_type) == .stream) {
+                    return self.unsupportedTypeExpr(expression, "the `|>` operator");
+                }
+                const message = "flat-map blocks must produce List or Stream";
+                try self.err("check.flat-map", message, pipeline.stage_span, message);
+                return .poison;
+            },
+            .each => unreachable,
+        };
         if (pipeline.suffix == .sort) {
             const sort = pipeline.suffix.sort;
             if (sort.descending) |descending| try self.checkArgAs(descending, .bool);
@@ -5943,7 +5972,7 @@ const Checker = struct {
             } else if (!try self.checkSortKey(item, sort.span, .stage)) return .poison;
         }
         try self.facts.map_pipelines.put(self.arena, expression.id, .{ .item = mapped.local, .mode = .produce });
-        return list;
+        return result;
     }
 
     fn returningPipelineType(self: *Checker, expression: *const ast.Expr, pipeline: anytype) error{OutOfMemory}!Type {
@@ -7720,7 +7749,7 @@ const Checker = struct {
 
     fn binaryType(self: *Checker, e: *const ast.Expr, b: anytype) error{OutOfMemory}!Type {
         for ([_]*ast.Expr{ b.lhs, b.rhs }) |operand| {
-            if (operand.kind == .aggregate_pipeline or (operand.kind == .pipeline and operand.kind.pipeline.stage == .map)) {
+            if (operand.kind == .aggregate_pipeline or (operand.kind == .pipeline and operand.kind.pipeline.stage != .each)) {
                 try self.diags.add(.{
                     .phase = phase_grouping,
                     .code = "check.ambiguous-grouping",
@@ -10218,7 +10247,7 @@ fn unparen(e: *const ast.Expr) *const ast.Expr {
 
 fn parensRequired(inner: *const ast.Expr, position: Checker.Position) bool {
     if (inner.kind == .if_expr or inner.kind == .if_let_expr or inner.kind == .aggregate_pipeline) return position != .none;
-    if (inner.kind == .pipeline and inner.kind.pipeline.stage == .map) return position != .none;
+    if (inner.kind == .pipeline and inner.kind.pipeline.stage != .each) return position != .none;
     if (inner.kind == .@"try" and inner.kind.@"try".kind == .aggregate_pipeline) return position != .none;
     if (inner.kind == .paren) return false;
     // `is` binds like equality.

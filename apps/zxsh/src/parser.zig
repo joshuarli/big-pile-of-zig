@@ -1782,11 +1782,28 @@ const Parser = struct {
         while (self.tok.tag == .newline) self.advance();
     }
 
-    fn startsMapBlock(self: *Parser) bool {
-        if (!self.isIdent("map")) return false;
+    const ValueBlockStage = struct { stage: ast.PipelineStage, tokens: u2 };
+
+    fn valueBlockStage(self: *Parser) ?ValueBlockStage {
         var probe = self.lex;
-        return probe.next().tag == .lbrace and probe.next().tag == .pipe and
-            probe.next().tag == .ident and probe.next().tag == .pipe;
+        const stage: ast.PipelineStage = if (self.isIdent("map"))
+            .map
+        else if (self.isIdent("where"))
+            .where
+        else if (self.isIdent("any"))
+            .any
+        else if (self.isIdent("all"))
+            .all
+        else if (self.isIdent("flat")) blk: {
+            const minus = probe.next();
+            const map = probe.next();
+            if (minus.tag != .minus or map.tag != .ident or self.tok.span.end != minus.span.start or
+                minus.span.end != map.span.start or !std.mem.eql(u8, self.text(map.span), "map")) return null;
+            break :blk .flat_map;
+        } else return null;
+        if (probe.next().tag != .lbrace or probe.next().tag != .pipe or
+            probe.next().tag != .ident or probe.next().tag != .pipe) return null;
+        return .{ .stage = stage, .tokens = if (stage == .flat_map) 3 else 1 };
     }
 
     fn parseMapShorthand(self: *Parser, source: *ast.Expr, operator: Span) Error!?*ast.Expr {
@@ -1841,6 +1858,7 @@ const Parser = struct {
         }
         return self.newExpr(source.span.join(end), .{ .pipeline = .{
             .stage = .map,
+            .stage_span = value.span,
             .iterable = source,
             .binding = binding,
             .binding_span = stage,
@@ -2028,22 +2046,21 @@ const Parser = struct {
                     lhs = try self.newExpr(lhs.span.join(args.close), .{ .take_stream = .{ .source = lhs, .limit = args.positional[0], .stage = name.join(args.close) } });
                     continue;
                 }
-                const stage: ast.PipelineStage = if (self.isIdent("each"))
-                    .each
-                else if (self.startsMapBlock())
-                    .map
-                else
-                    return self.unsupported(operator, "the `|>` operator");
-                self.advance();
+                const stage_start = self.tok.span;
+                const selected: ValueBlockStage = if (self.isIdent("each")) .{ .stage = .each, .tokens = 1 } else
+                    (self.valueBlockStage() orelse return self.unsupported(operator, "the `|>` operator"));
+                const stage = selected.stage;
+                for (0..selected.tokens) |_| self.advance();
                 var binding_span: ?Span = null;
                 self.block_param = &binding_span;
                 defer self.block_param = null;
                 const body = try self.parseBlock();
-                if (stage == .map and self.tok.tag == .dot) return self.unsupported(operator, "the `|>` operator");
+                if (stage != .each and self.tok.tag == .dot) return self.unsupported(operator, "the `|>` operator");
                 const binding = if (binding_span) |span| self.text(span) else "_";
                 const span = lhs.span.join(body.span);
                 lhs = try self.newExpr(span, .{ .pipeline = .{
                     .stage = stage,
+                    .stage_span = stage_start.join(body.span),
                     .iterable = lhs,
                     .binding = binding,
                     .binding_span = binding_span orelse operator,
