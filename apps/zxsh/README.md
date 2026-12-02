@@ -375,6 +375,7 @@ Inferred `.byte_at()` checks for a `Str` or `Bytes` receiver and an
 Inferred `.trim()` and `.count_lines()` accept `Str` and `Bytes`
 receivers. `.trim()` preserves the receiver type. A bare inferred local
 used with `.byte_len()` takes type `Str`.
+`Str.ends_with` and `Bytes.ends_with` accept a suffix of the receiver type.
 `Str.find(needle, start: 0)` returns an optional `Int` byte offset. The
 start may point inside a UTF-8 character. An empty needle matches the
 start, including the end of the string. Starts outside the byte range
@@ -458,6 +459,8 @@ binding for the unproduced pipeline result.
 The `table.print` stage renders lists of records. It accepts an optional
 `columns` list, leaves missing fields blank, and wraps cells to fit
 the terminal width. It evaluates the source before its options.
+An inferred parameter can supply a record or an entire list of records.
+Each call checks its own record shape.
 Guard-dependent local storage and inferred local `UInt?` bindings remain
 unsupported, along with compound writes through inferred fields,
 additional arithmetic and methods, and iteration over inferred non-list

@@ -231,6 +231,7 @@ pub const Op = enum(u8) {
     const_function_ref,
     list_sort,
     table_print,
+    str_ends_with,
 };
 
 pub const Inst = struct {

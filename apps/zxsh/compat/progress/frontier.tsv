@@ -674,7 +674,7 @@ tests/xsh/float-equality.xsh	2	`match`	the `|>` operator
 tests/xsh/for-index.xsh	2	`run`	this `for` form
 tests/xsh/formatter-layout.xsh	1	`run`
 tests/xsh/formatter.xsh	1	`run`
-tests/xsh/frame-apply-oracles.xsh	6	test: `bytes.concat`	test: `match`	test: `range`	test: an enum variant with a payload	test: slicing	test: this method
+tests/xsh/frame-apply-oracles.xsh	5	test: `bytes.concat`	test: `match`	test: `range`	test: an enum variant with a payload	test: slicing
 tests/xsh/frame-format-spans.xsh	0
 tests/xsh/fresh-result-context.xsh	3	test: `Err`	test: `error.failure`	test: `match`
 tests/xsh/frontend-indexed.xsh	4	test: `loop`	test: `match`	test: this `if let` pattern	test: this method
@@ -744,7 +744,7 @@ tests/xsh/generic-pipeline-observers.xsh	5	test: ERR parse.expected-token	test: 
 tests/xsh/generic-pipeline-parallel.xsh	3	test: `match`	test: an untyped parameter	test: the `|>` operator
 tests/xsh/generic-pipeline-reduce-by.xsh	3	test: `match`	test: an untyped parameter	test: the `|>` operator
 tests/xsh/generic-pipeline-shapes.xsh	3	test: `match`	test: an untyped parameter	test: the `|>` operator
-tests/xsh/generic-pipeline-table.xsh	1	this method
+tests/xsh/generic-pipeline-table.xsh	1	test: calling a stream before stream execution is supported
 tests/xsh/generic-proc-bare-returns.xsh	0
 tests/xsh/generic-proc-statement-bodies.xsh	2	`loop`	`run`
 tests/xsh/generic-record-field-guards.xsh	1	an `and` or `or` assertion
@@ -1004,7 +1004,7 @@ tests/xsh/stdlib/stage-result-contracts.xsh	2	test: the `|>` operator	test: this
 tests/xsh/stdlib/streams.xsh	4	`cd`	`run`	redirections and pipelines	the `|>` operator
 tests/xsh/stdlib/system.xsh	5	`system.execution_units`	`system.hostname`	`system.memory`	`system.os_release`	`system.uname`
 tests/xsh/stdlib/template.xsh	1	`match`
-tests/xsh/stdlib/test.xsh	5	`test.error_kind`	`test.run_xsh` with `xsh_args:`	`test.run_xsht_trace`	an empty list without a declared type	this method
+tests/xsh/stdlib/test.xsh	4	`test.error_kind`	`test.run_xsh` with `xsh_args:`	`test.run_xsht_trace`	an empty list without a declared type
 tests/xsh/stdlib/test_expect.xsh	1	`match`
 tests/xsh/stdlib/text.xsh	4	ERR check.redundant-parens	`test.error_kind`	an empty list without a declared type	this method
 tests/xsh/stdlib/time.xsh	1	this `is` pattern

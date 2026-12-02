@@ -49,6 +49,7 @@ tests/xsh/frame-apply-oracles.xsh::test_frame_apply_path_from_preserves_type_err
 tests/xsh/frame-apply-oracles.xsh::test_frame_apply_path_from_value
 tests/xsh/frame-apply-oracles.xsh::test_frame_apply_string_byte_at_keeps_optional_values
 tests/xsh/frame-apply-oracles.xsh::test_frame_apply_string_byte_length
+tests/xsh/frame-apply-oracles.xsh::test_frame_apply_string_predicate
 tests/xsh/frame-format-spans.xsh::test_formatted_runtime_error_uses_interpolation_span
 tests/xsh/full-inference-argument-closure.xsh::test_full_inference_annotated_record_with_empty_list_field_closes_generic_argument
 tests/xsh/full-inference-argument-closure.xsh::test_full_inference_generic_arguments_close_byte_at_and_optional_fallback
@@ -157,6 +158,7 @@ tests/xsh/generic-pipeline-completion.xsh::completing_pipeline_and_effect_permis
 tests/xsh/generic-pipeline-completion.xsh::generic_pipeline_completion
 tests/xsh/generic-pipeline-completion.xsh::named_pipeline_inputs_require_actual_nonempty_initializers
 tests/xsh/generic-pipeline-completion.xsh::nonproducing_pipeline_requires_actual_consumption
+tests/xsh/generic-pipeline-table.xsh::test_generic_pipeline_table_rejects_nonrecord_and_invalid_column_inputs
 tests/xsh/generic-proc-bare-returns.xsh::generic_proc_bare_returns_preserve_unit
 tests/xsh/ground-producer-contracts.xsh::test_empty_map_literal_reaches_a_map_of_any_in_every_argument_position
 tests/xsh/ground-producer-contracts.xsh::test_populated_map_argument_reaches_a_dynamic_map_parameter_by_name

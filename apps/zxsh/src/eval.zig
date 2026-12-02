@@ -1818,6 +1818,7 @@ const Machine = struct {
                     s[inst.a] = if (index >= 0 and @as(u64, @intCast(index)) < bytes.len) .{ .int = bytes[@intCast(index)] } else .none;
                 },
                 .str_starts_with => s[inst.a] = .{ .boolean = std.mem.startsWith(u8, textBytes(s[inst.b]), textBytes(s[inst.c])) },
+                .str_ends_with => s[inst.a] = .{ .boolean = std.mem.endsWith(u8, textBytes(s[inst.b]), textBytes(s[inst.c])) },
                 .str_find => {
                     const args = self.operands(inst.c);
                     const receiver = s[inst.b].str.bytes;

@@ -151,6 +151,7 @@ pub const Builtin = enum {
     str_find,
     str_byte_at,
     str_starts_with,
+    str_ends_with,
     str_replace,
     str_trim,
     str_upper,
@@ -400,6 +401,16 @@ const ArgumentSite = enum { expression, parameter, result_constructor };
 const NullGuardTest = struct { subject: *const ast.Expr, present_outcome: bool };
 const ScopedNullGuard = struct { function: u32, condition: u32, source: Type, comparison: NullGuardTest };
 
+const TableRowsRequirement = struct {
+    value: Type,
+    shape: enum { row, collection },
+    stage: Span,
+};
+const TableRequirementSite = union(enum) {
+    stage,
+    application: struct { call: Span, argument: ?Span = null },
+};
+
 const OperatorRequirement = union(enum) {
     binary: BinaryRequirement,
     negation: struct {
@@ -414,6 +425,7 @@ const OperatorRequirement = union(enum) {
     receiver_method: struct { receiver: Type, method: ReceiverMethod, span: Span },
     byte_at: struct { receiver: Type, index: Type, span: Span },
     sort_key: struct { item: Type, span: Span },
+    table_rows: TableRowsRequirement,
 
     fn status(requirement: OperatorRequirement, table: types.Table) enum { open, poisoned, concrete } {
         return switch (requirement) {
@@ -464,6 +476,12 @@ const OperatorRequirement = union(enum) {
             .receiver_method => |method| if (table.isOpen(method.receiver))
                 .open
             else if (method.receiver == .poison)
+                .poisoned
+            else
+                .concrete,
+            .table_rows => |rows| if (table.isOpen(rows.value))
+                .open
+            else if (rows.value == .poison)
                 .poisoned
             else
                 .concrete,
@@ -3350,6 +3368,7 @@ const Checker = struct {
                 .receiver_method => |method| try self.checkReceiverMethod(method.receiver, method.method, method.span),
                 .byte_at => |byte| try self.checkByteAtRequirement(byte.receiver, byte.index, byte.span),
                 .sort_key => |key| try self.checkSortKey(key.item, key.span, .stage),
+                .table_rows => |rows| try self.checkTableRows(rows, .stage),
             };
         }
         info.ret = scheme.result;
@@ -5533,16 +5552,60 @@ const Checker = struct {
         if (table.columns) |columns| try self.checkArgAs(columns, (try self.listOf(.str)).?);
         if (source == .poison) return .poison;
         const view = self.facts.table.view();
-        if (view.isList(source)) {
-            const item = view.item(source);
-            if (view.isRecord(item)) return .unit;
-            if (!self.facts.table.isOpen(item)) {
-                const message = "table.print requires record stream items";
-                try self.err("check.table-print", message, table.stage, message);
-                return .poison;
-            }
+        const is_list = view.isList(source);
+        const rows: TableRowsRequirement = .{
+            .value = if (is_list) view.item(source) else source,
+            .shape = if (is_list) .row else .collection,
+            .stage = table.stage,
+        };
+        if (is_list and view.isRecord(rows.value)) return .unit;
+        if (self.facts.table.isOpen(rows.value)) {
+            const function = self.ctx.func orelse return self.unsupportedTypeExpr(expression, "the `|>` operator");
+            const info = &self.facts.funcs[function];
+            if (info.signature != .active) return self.unsupportedTypeExpr(expression, "the `|>` operator");
+            try info.operator_requirements.append(self.arena, .{ .table_rows = rows });
+            return .unit;
         }
-        return self.unsupportedTypeExpr(expression, "the `|>` operator");
+        if (!is_list) return self.unsupportedTypeExpr(expression, "the `|>` operator");
+        _ = try self.checkTableRows(rows, .stage);
+        return .poison;
+    }
+
+    fn checkTableRows(self: *Checker, rows: TableRowsRequirement, site: TableRequirementSite) error{OutOfMemory}!bool {
+        const view = self.facts.table.view();
+        const list = rows.shape == .collection and view.isList(rows.value);
+        const actual = if (list) view.item(rows.value) else rows.value;
+        if ((rows.shape == .row or list) and view.isRecord(actual)) return true;
+        const application = switch (site) {
+            .stage => {
+                const message = "table.print requires record stream items";
+                try self.err("check.table-print", message, rows.stage, message);
+                return false;
+            },
+            .application => |call| call,
+        };
+        if (actual == .any) {
+            const message = "generic call instantiation failed: row argument remains unresolved";
+            try self.err("check.local-inference", message, application.call, message);
+            return false;
+        }
+        if (view.desc(actual) == .stream) {
+            try self.unsupported(application.call, "a stream supplied to table.print");
+            return false;
+        }
+        const label = try self.diags.fmt("expected <type needs an annotation>, found {s}", .{try self.typeName(actual)});
+        const notes: []const diag.Secondary = &.{
+            .{ .span = application.call, .label = "type inference started here" },
+            .{ .span = application.call, .label = "type established here" },
+        };
+        try self.diags.add(.{
+            .code = "check.type-mismatch",
+            .message = "inferred types disagree",
+            .span = application.argument orelse application.call,
+            .label = label,
+            .secondary = try self.arena.dupe(diag.Secondary, if (list) notes[0..1] else notes),
+        });
+        return false;
     }
 
     fn pipelineType(self: *Checker, e: *const ast.Expr, pipeline: anytype) error{OutOfMemory}!Type {
@@ -6596,9 +6659,9 @@ const Checker = struct {
                     return self.facts.table.list(self.arena, receiver);
                 }
             }
-            if (m.args.len == 1 and std.mem.eql(u8, m.name, "starts_with")) {
+            if (m.args.len == 1 and (std.mem.eql(u8, m.name, "starts_with") or std.mem.eql(u8, m.name, "ends_with"))) {
                 try self.checkArgAs(m.args[0], receiver);
-                self.facts.builtins[e.id] = .str_starts_with;
+                self.facts.builtins[e.id] = if (std.mem.eql(u8, m.name, "starts_with")) .str_starts_with else .str_ends_with;
                 return .bool;
             }
         }
@@ -9061,6 +9124,11 @@ const Checker = struct {
                 .method = method.method,
                 .span = method.span,
             } },
+            .table_rows => |rows| .{ .table_rows = .{
+                .value = try self.solver.substitute(rows.value, variables, replacements),
+                .shape = rows.shape,
+                .stage = rows.stage,
+            } },
             .sort_key => |key| .{ .sort_key = .{
                 .item = try self.solver.substitute(key.item, variables, replacements),
                 .span = key.span,
@@ -9085,6 +9153,7 @@ const Checker = struct {
             .receiver_method => |method| self.checkReceiverMethod(method.receiver, method.method, at),
             .byte_at => |byte| self.checkByteAtRequirement(byte.receiver, byte.index, at),
             .sort_key => |key| self.checkSortKey(key.item, at, .application),
+            .table_rows => |rows| self.checkTableRows(rows, .{ .application = .{ .call = at } }),
         };
     }
 
@@ -9377,11 +9446,13 @@ const Checker = struct {
                     const argument = switch (template) {
                         .display => |display| self.requirementArgumentSpan(display.value, scheme.params, expression, args, named),
                         .fallback => |fallback| self.requirementArgumentSpan(fallback.value, scheme.params, expression, args, named),
+                        .table_rows => |rows| self.requirementArgumentSpan(rows.value, scheme.params, expression, args, named),
                         else => null,
                     };
                     const accepted = if (argument) |at| switch (requirement) {
                         .display => |display| try self.checkDisplayRequirement(display, .{ .argument = at }),
                         .fallback => |fallback| try self.checkFallbackRequirement(fallback, .{ .argument = at }),
+                        .table_rows => |rows| try self.checkTableRows(rows, .{ .application = .{ .call = call.span, .argument = at } }),
                         else => unreachable,
                     }
                     else
