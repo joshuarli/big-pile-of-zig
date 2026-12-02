@@ -1324,3 +1324,4 @@ local/pipeline-aggregate-stream-arguments	local:cases/pipeline-aggregate-stream-
 local/pipeline-aggregate-stream-argument-uint	local:cases/pipeline-aggregate-stream-argument-uint.xsh	[]
 local/pipeline-extrema-dynamic-record	local:cases/pipeline-extrema-dynamic-record.xsh	[]
 local/pipeline-extrema-enum-assertion	local:cases/pipeline-extrema-enum-assertion.xsh	[]
+local/pipeline-aggregate-stream-inference	local:cases/pipeline-aggregate-stream-inference.xsh	[]

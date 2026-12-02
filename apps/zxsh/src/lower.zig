@@ -2602,7 +2602,10 @@ const Lowerer = struct {
 
     fn openStream(self: *Lowerer, stream_value: check.ForStream, where: u32) Error!u32 {
         const cursor = try self.temp(stream_value.cursor);
-        const target = self.facts.function_instances[stream_value.function];
+        const target = if (stream_value.application) |id|
+            if (self.instance) |instance| instance.calls.get(id).? else self.facts.entry_instances.get(id).?
+        else
+            self.facts.function_instances[stream_value.function];
         const argument_slots = if (stream_value.arguments.len == 0) ir.none else blk: {
             const given = try self.arguments(stream_value.arguments, &.{}, null);
             break :blk try self.list(try self.materializeCallArguments(given, self.facts.instances.items[target], where));

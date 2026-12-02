@@ -480,7 +480,9 @@ Sets support membership and equality. `sum` visits their items in ascending
 order.
 Parenthesize an aggregate result used as a binary operand before propagation.
 The `min` and `max` stages accept lists and direct streams. A producer's
-fixed typed positional arguments are evaluated before the first pull.
+fixed positional arguments are evaluated before the first pull. A producer
+can infer those parameters and its yielded item separately at each
+aggregate application.
 They close a producer before returning a Result with the selected item
 or an empty-stream failure. They compare record fields in field-name
 order. A field of type `Any` uses its runtime value, and different kinds

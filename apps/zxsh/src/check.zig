@@ -665,7 +665,7 @@ pub const ForRange = struct {
     end: *const ast.Expr,
 };
 
-pub const ForStream = struct { function: u32, cursor: Type, next: Type, arguments: []const *ast.Expr = &.{} };
+pub const ForStream = struct { function: u32, cursor: Type, next: Type, arguments: []const *ast.Expr = &.{}, application: ?u32 = null };
 pub const DelegatedStream = struct { owner: u32, stream: ForStream };
 pub const BoundStream = struct { slot: u32, cursor: Type, next: Type };
 
@@ -1242,12 +1242,9 @@ const Checker = struct {
                     slot.* = try self.solver.fresh(param.span);
                 }
             }
-            if ((info.decl.kind == .pure and (info.decl.ret == null or untyped)) or (info.decl.kind == .proc and untyped)) info.signature = .pending;
+            if ((info.decl.kind == .pure and (info.decl.ret == null or untyped)) or ((info.decl.kind == .proc or info.decl.kind == .stream) and untyped)) info.signature = .pending;
             if (info.decl.kind == .stream) {
-                info.stream_item = if (info.decl.ret) |r| try self.resolveStreamItem(r) else blk: {
-                    try self.unsupported(info.decl.body.span, "a stream without an item type");
-                    break :blk null;
-                };
+                info.stream_item = if (info.decl.ret) |r| try self.resolveStreamItem(r) else null;
                 info.ret = .unit;
             } else {
                 info.ret = if (info.decl.ret) |r| try self.resolveType(r) else if (containsFail(info.decl.body)) try self.facts.table.result(self.arena, .unit) else .unit;
@@ -3238,12 +3235,19 @@ const Checker = struct {
             _ = try self.declare(param.name, ty, false, param.span);
         }
         try self.checkBody(func.body, info.ret);
+        if (func.kind == .stream and func.ret == null) {
+            if (stream_scope.item) |item| {
+                info.stream_item = try self.solver.substitute(item, &.{}, &.{});
+            } else {
+                try self.unsupported(func.body.span, "a stream without an item type");
+            }
+        }
         if (unresolved_default) {
             const message = "callable generalization failed: Build(RecoveryType)";
             try self.err("check.local-inference", message, func.body.span, message);
         }
         if (info.signature == .active) {
-            if (func.ret == null) {
+            if (func.ret == null and func.kind != .stream) {
                 const inferred: Type = self.ctx.inferred_type orelse if (self.ctx.inferred_poison) .poison else .unit;
                 info.ret = if (self.ctx.inferred_proc and inferred != .poison and self.facts.table.desc(inferred) != .result) try self.facts.table.result(self.arena, inferred) else inferred;
                 if (info.recursive_return) |ret| try self.unifyTypes(ret, info.ret, func.body.span);
@@ -3373,7 +3377,7 @@ const Checker = struct {
             }
         }
         try self.checkEmptyListInitializers(info, projections.items);
-        const scheme = self.solver.generalize(info.params, info.ret, projections.items) catch |failure| switch (failure) {
+        const scheme = self.solver.generalize(info.params, info.stream_item orelse info.ret, projections.items) catch |failure| switch (failure) {
             error.OutOfMemory => return error.OutOfMemory,
             error.UnanchoredVariable => {
                 try self.unsupported(info.decl.body.span, "an inferred return variable absent from the parameters");
@@ -3404,7 +3408,9 @@ const Checker = struct {
                 .extrema_item => |value| try self.checkExtremaItem(value.item, value.stage, .stage, value.inferred_literal_operands),
             };
         }
-        info.ret = scheme.result;
+        if (info.decl.kind == .stream) {
+            if (info.stream_item != null) info.stream_item = scheme.result;
+        } else info.ret = scheme.result;
         if (scheme.variables.len != 0) info.scheme = scheme;
     }
 
@@ -7984,7 +7990,7 @@ const Checker = struct {
     }
 
     fn checkNamedStream(self: *Checker, index: u32, iterable: *const ast.Expr, consumer: enum { loop, pipeline, aggregate }) error{OutOfMemory}!?ForStream {
-        const info = self.facts.funcs[index];
+        var info = self.facts.funcs[index];
         for (self.diags.items.items) |diagnostic| {
             if (std.mem.eql(u8, diagnostic.code, "check.defer-control-flow") and diagnostic.span.start >= info.decl.span.start and diagnostic.span.end <= info.decl.span.end) return null;
         }
@@ -8002,24 +8008,31 @@ const Checker = struct {
             return null;
         }
         const call = unparen(iterable).kind.call;
-        if (call.named.len != 0 or call.args.len != info.decl.params.len or info.scheme != null or
-            (consumer != .aggregate and (call.args.len != 0 or info.decl.effects == null)))
+        if (call.named.len != 0 or call.args.len != info.decl.params.len or
+            (consumer != .aggregate and (call.args.len != 0 or info.decl.effects == null or info.decl.ret == null)))
         {
             try self.unsupported(iterable.span, "this stream producer call");
             return null;
         }
-        for (info.decl.params, info.params, call.args) |param, ty, argument| {
-            if (param.ty == null or param.rest or param.default != null or
-                argument.kind == .spread or argument.kind == .named_spread)
-            {
+        for (info.decl.params, call.args) |param, argument| {
+            if (param.rest or param.default != null or argument.kind == .spread or argument.kind == .named_spread) {
                 try self.unsupported(iterable.span, "this stream producer call");
                 return null;
             }
-            try self.checkParameterArgAs(argument, ty);
         }
         var chain: [64]u32 = undefined;
         if (!try self.runnableStream(index, &chain, 0, iterable.span)) return null;
-        const item = info.stream_item orelse return null;
+        info = self.facts.funcs[index];
+        const declared_item = info.stream_item orelse return null;
+        if (info.signature == .active) {
+            try self.unsupported(iterable.span, "recursive stream producers");
+            return null;
+        }
+        const signature = try self.instantiateCallable(iterable, index, info, declared_item);
+        for (signature.params, call.args) |ty, argument| try self.checkParameterArgAs(argument, ty);
+        const checked_item = try self.checkCallRequirements(iterable, signature.ret, call.args, &.{});
+        const item = try self.solver.substitute(checked_item, &.{}, &.{});
+        if (item == .poison) return null;
         if (!self.facts.table.view().isStreamItem(item)) {
             try self.unsupported(iterable.span, "a non-scalar stream item");
             return null;
@@ -8027,7 +8040,7 @@ const Checker = struct {
         const cursor = try self.facts.table.stream(self.arena, item);
         const next = try self.facts.table.optional(self.arena, item);
         if (self.ctx.kind == .proc) try self.facts.funcs[self.ctx.func.?].sites.append(self.arena, .{ .call = .{ .callee = index, .span = iterable.span } });
-        return .{ .function = index, .cursor = cursor, .next = next, .arguments = call.args };
+        return .{ .function = index, .cursor = cursor, .next = next, .arguments = call.args, .application = if (info.scheme != null) iterable.id else null };
     }
 
     fn forItemType(self: *Checker, stmt: ?*const ast.Stmt, collected: ?u32, iterable: *const ast.Expr) error{OutOfMemory}!Type {
@@ -8544,6 +8557,18 @@ const Checker = struct {
         return .path;
     }
 
+    fn instantiateCallable(self: *Checker, e: *const ast.Expr, index: u32, info: FuncInfo, result: Type) error{OutOfMemory}!struct { params: []Type, ret: Type } {
+        const scheme = info.scheme orelse return .{ .params = info.params, .ret = result };
+        self.producer_contracts_required = true;
+        const replacements = try self.arena.alloc(Type, scheme.variables.len);
+        for (replacements) |*replacement| replacement.* = try self.solver.fresh(e.span);
+        const params = try self.arena.alloc(Type, scheme.params.len);
+        for (scheme.params, params) |param, *out| out.* = try self.solver.substitute(param, scheme.variables, replacements);
+        const ret = try self.solver.substitute(scheme.result, scheme.variables, replacements);
+        try self.facts.generic_calls.put(self.arena, e.id, .{ .callee = index, .owner = if (self.ctx.in_default) null else self.ctx.func, .arguments = replacements, .span = e.span });
+        return .{ .params = params, .ret = ret };
+    }
+
     /// A call of callable `index` with `args`, wherever it was named.
     fn checkCall(self: *Checker, e: *const ast.Expr, index: u32, args: []const *ast.Expr, named: []const ast.NamedArg, contract: ?ContractExport) error{OutOfMemory}!Type {
         var expanded: std.ArrayList(*ast.Expr) = .empty;
@@ -8621,16 +8646,9 @@ const Checker = struct {
             return .poison;
         }
         self.facts.calls[e.id] = index;
-        if (info.scheme) |scheme| {
-            self.producer_contracts_required = true;
-            const replacements = try self.arena.alloc(Type, scheme.variables.len);
-            for (replacements) |*replacement| replacement.* = try self.solver.fresh(e.span);
-            const params = try self.arena.alloc(Type, scheme.params.len);
-            for (scheme.params, params) |param, *out| out.* = try self.solver.substitute(param, scheme.variables, replacements);
-            info.params = params;
-            info.ret = try self.solver.substitute(scheme.result, scheme.variables, replacements);
-            try self.facts.generic_calls.put(self.arena, e.id, .{ .callee = index, .owner = if (self.ctx.in_default) null else self.ctx.func, .arguments = replacements, .span = e.span });
-        }
+        const specialization = try self.instantiateCallable(e, index, info, info.ret);
+        info.params = specialization.params;
+        info.ret = specialization.ret;
         if (self.ctx.kind == .entry and info.decl.kind == .proc and std.mem.eql(u8, info.name, "main") and args.len == 1 and named.len == 0 and args[0].kind == .spread) {
             const item = try self.checkCallSpread(args[0]);
             const rest_only = info.params.len == 1 and info.decl.params[0].rest;
