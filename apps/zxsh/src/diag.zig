@@ -66,11 +66,20 @@ pub fn render(w: *std.Io.Writer, source: Source, d: Diagnostic) std.Io.Writer.Er
     } else {
         const pos = source.position(d.span.start);
         try w.print("  {s}:{d}:{d}\n", .{ source.pathAt(d.span.start), pos.line, pos.column });
-        for (d.secondary) |secondary| try marker(w, source, secondary.span, secondary.label, '-');
+        for (d.secondary) |secondary| {
+            if (beforePrimaryLabel(secondary.span, d.span)) try marker(w, source, secondary.span, secondary.label, '-');
+        }
         try marker(w, source, d.span, d.label, '^');
+        for (d.secondary) |secondary| {
+            if (!beforePrimaryLabel(secondary.span, d.span)) try marker(w, source, secondary.span, secondary.label, '-');
+        }
     }
     if (d.note) |note| try w.print("note: {s}\n", .{note});
     if (d.help) |help| try w.print("help: {s}\n", .{help});
+}
+
+fn beforePrimaryLabel(secondary: Span, primary: Span) bool {
+    return secondary.start < primary.start or (secondary.start == primary.start and secondary.end < primary.end);
 }
 
 /// The location, source line and marker that follow a diagnostic's header.

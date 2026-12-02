@@ -2993,7 +2993,7 @@ const Checker = struct {
 
     /// A list of `t`, when zxsh can represent one.
     fn listOf(self: *Checker, t: Type) error{OutOfMemory}!?Type {
-        if (t == .unit or t == .null or t == .poison) return null;
+        if (t == .unit or t == .poison) return null;
         const list = try self.facts.table.list(self.arena, t);
         return list;
     }
@@ -3742,15 +3742,16 @@ const Checker = struct {
 
     fn unifyTypes(self: *Checker, expected: Type, found: Type, span: Span) error{OutOfMemory}!void {
         const result = try self.solver.unify(expected, found, span);
-        if (result == .conflict) {
-            const conflict = result.conflict;
-            const label = try self.diags.fmt("expected {s}, found {s}", .{ try self.typeName(conflict.expected), try self.typeName(conflict.found) });
-            const secondary = try self.arena.dupe(diag.Secondary, &.{
-                .{ .span = conflict.origin, .label = "type inference started here" },
-                .{ .span = conflict.established, .label = "type established here" },
-            });
-            try self.diags.add(.{ .code = "check.type-mismatch", .message = "inferred types disagree", .span = span, .label = label, .secondary = secondary });
-        }
+        if (result == .conflict) try self.reportInferenceConflict(result.conflict, span);
+    }
+
+    fn reportInferenceConflict(self: *Checker, conflict: infer.Conflict, span: Span) error{OutOfMemory}!void {
+        const label = try self.diags.fmt("expected {s}, found {s}", .{ try self.typeName(conflict.expected), try self.typeName(conflict.found) });
+        const secondary = try self.arena.dupe(diag.Secondary, &.{
+            .{ .span = conflict.origin, .label = "type inference started here" },
+            .{ .span = conflict.established, .label = "type established here" },
+        });
+        try self.diags.add(.{ .code = "check.type-mismatch", .message = "inferred types disagree", .span = span, .label = label, .secondary = secondary });
     }
 
     fn joinReturnTypes(self: *Checker, prior: Type, ty: Type, span: Span) error{OutOfMemory}!Type {
@@ -4106,7 +4107,9 @@ const Checker = struct {
                 // empty one has a type.
                 const constructor = resultConstructor(l.value) and l.ty != null and
                     std.mem.eql(u8, l.ty.?.name, "Result") and l.ty.?.args.len == 2;
-                const context_value = l.value.kind == .if_expr or unparen(l.value).kind == .if_let_expr or unparen(l.value).kind == .@"try";
+                const context_call = unparen(l.value).kind == .call and l.ty != null and l.ty.?.module == null and
+                    std.mem.eql(u8, l.ty.?.name, "List") and l.ty.?.args.len == 1 and l.ty.?.args[0].optional;
+                const context_value = context_call or l.value.kind == .if_expr or unparen(l.value).kind == .if_let_expr or unparen(l.value).kind == .@"try";
                 var early: ?Type = if (l.ty != null and (constructor or setConstructor(l.value) or context_value or l.value.kind == .list or l.value.kind == .map or l.value.kind == .variant or l.value.kind == .record or unparen(l.value).kind == .collect or unparen(l.value).kind == .recovery)) try self.resolveType(l.ty.?) else null;
                 if (l.ty == null and !l.mutable and l.name != null and l.value.kind == .list and l.value.kind.list.len == 0) {
                     if (self.ctx.func) |function| {
@@ -6041,7 +6044,9 @@ const Checker = struct {
                 const expected = if (self.list_expected) |ty| if (self.facts.table.desc(ty) == .map) ty else null else null;
                 if (expected != null) self.list_expected = null;
                 try self.condition(i.cond, "check.if-condition");
-                const want = if (result_expected) |ty| if (ty.isScalar()) ty else self.guardedOptionalExpectation(i.cond, ty) else null;
+                const want = if (result_expected) |ty|
+                    if (ty.isScalar() or (self.isList(ty) and self.facts.table.view().isOptional(self.itemOf(ty)))) ty else self.guardedOptionalExpectation(i.cond, ty)
+                else null;
                 if (expected) |ty| self.expectEmptyMapTail(i.then, ty);
                 const then = try self.blockValueAssuming(i.then, i.cond, true, .expression, want);
                 self.empty_map_expected = saved_empty_map;
@@ -6127,7 +6132,6 @@ const Checker = struct {
             try self.facts.collected_streams.put(self.arena, expression.id, stream);
             return self.facts.table.result(self.arena, item);
         }
-        if (isNullList(aggregate.source)) self.list_expected = try self.facts.table.list(self.arena, .null);
         const source = try self.checkExpr(aggregate.source);
         if (source == .poison) return .poison;
         const item = if (self.isList(source))
@@ -7281,10 +7285,6 @@ const Checker = struct {
             inference.empty.deinit(self.arena);
         }
         const first = try self.listItemType(items[0], null, scope);
-        if (first == .null) {
-            try self.unsupported(items[0].span, "a list starting with `null` without a declared type");
-            return .poison;
-        }
         for (items[1..]) |item| {
             if (item.kind == .list) self.list_expected = first;
             const actual = try self.listItemType(item, first, scope);
@@ -7475,7 +7475,7 @@ const Checker = struct {
                     }
                     break :blk null;
                 } else null;
-                const result = try self.checkCall(e, index, m.args, m.named, contract_entry);
+                const result = try self.checkCall(e, index, m.args, m.named, contract_entry, null);
                 if (self.facts.table.isOpen(result)) {
                     try self.facts.generic_module_calls.put(self.arena, e.id, {});
                 } else {
@@ -9592,7 +9592,7 @@ const Checker = struct {
             try self.err("check.unresolved-call", message, e.span, "unresolved pure function call");
             return .poison;
         };
-        const actual = try self.checkCall(e, index, call.args, call.named, null);
+        const actual = try self.checkCall(e, index, call.args, call.named, null, result_expected);
         if (result_expected != null and actual == .unit and wanted_desc == .result and wanted_desc.result == .unit) {
             if (try self.liftImplicitUnitResult(e)) |result| return result;
         }
@@ -10003,7 +10003,7 @@ const Checker = struct {
     }
 
     /// A call of callable `index` with `args`, wherever it was named.
-    fn checkCall(self: *Checker, e: *const ast.Expr, index: u32, args: []const *ast.Expr, named: []const ast.NamedArg, contract: ?ContractExport) error{OutOfMemory}!Type {
+    fn checkCall(self: *Checker, e: *const ast.Expr, index: u32, args: []const *ast.Expr, named: []const ast.NamedArg, contract: ?ContractExport, expected_result: ?Type) error{OutOfMemory}!Type {
         var expanded: std.ArrayList(*ast.Expr) = .empty;
         var changed = false;
         for (args) |arg| {
@@ -10038,7 +10038,7 @@ const Checker = struct {
         if (changed) {
             const flattened = try expanded.toOwnedSlice(self.arena);
             try self.facts.expanded_calls.put(self.arena, e.id, flattened);
-            return self.checkCall(e, index, flattened, named, contract);
+            return self.checkCall(e, index, flattened, named, contract, expected_result);
         }
         var info = self.facts.funcs[index];
         if (info.decl.kind == .stream) {
@@ -10229,18 +10229,26 @@ const Checker = struct {
                 try self.err("check.arity", message, e.span, message);
                 return info.ret;
             }
+            const optional_list_result = if (expected_result) |expected|
+                if (self.isList(expected) and self.facts.table.view().isOptional(self.itemOf(expected))) expected else null
+            else null;
             for (call.args, info.params, 0..) |arg, want, position| {
                 if (try self.checkCallbackArgument(arg, want, info, position)) continue;
                 if (try self.checkPipelineStreamArgument(arg, want, info, position)) continue;
-                if (isNullList(arg) and self.hasExtremaListProjection(info, position)) {
-                    const list = try self.facts.table.list(self.arena, .null);
-                    self.list_expected = list;
-                    try self.checkParameterArgAs(arg, list);
-                    try self.unifyTypes(want, list, arg.span);
-                    continue;
-                }
+                const contextual_list = if (want == info.ret and self.facts.table.desc(self.solver.resolve(want)) == .variable)
+                    optional_list_result
+                else null;
+                const argument_type = if (contextual_list != null and isNullList(arg)) contextual_list.? else want;
                 const diagnostics_start = self.diags.items.items.len;
-                try self.checkParameterArgAs(arg, want);
+                try self.checkParameterArgAs(arg, argument_type);
+                if (argument_type != want) try self.unifyTypes(want, argument_type, arg.span);
+                if (contextual_list) |expected| {
+                    const inferred = self.solver.resolve(want);
+                    if (self.isList(inferred) and self.itemOf(inferred) == .null) {
+                        try self.reportInferenceConflict(.{ .origin = e.span, .established = arg.span, .expected = expected, .found = inferred }, e.span);
+                        return .poison;
+                    }
+                }
                 if (self.facts.types[arg.id] == .poison) poisoned = true;
                 if (info.scheme == null) {
                     for (self.diags.items.items[diagnostics_start..]) |diagnostic| {
@@ -10252,18 +10260,6 @@ const Checker = struct {
         const result = try self.checkCallRequirements(e, info.ret, args, named);
         if (poisoned and (info.scheme == null or self.depth_refused)) return .poison;
         return result;
-    }
-
-    fn hasExtremaListProjection(self: *Checker, call: FuncInfo, position: usize) bool {
-        const scheme = call.scheme orelse return false;
-        const parameter = self.solver.resolve(scheme.params[position]);
-        for (call.callProjections()) |projected| {
-            if (projected.selection != .extrema_source or self.solver.resolve(projected.types.receiver) != parameter) continue;
-            for (call.operator_requirements.items) |requirement| {
-                if (requirement == .extrema_item and self.solver.resolve(requirement.extrema_item.item) == self.solver.resolve(projected.types.field_type)) return true;
-            }
-        }
-        return false;
     }
 
     fn registerTableStream(self: *Checker, stream: ForStream, item: Type) error{OutOfMemory}!bool {

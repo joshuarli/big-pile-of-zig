@@ -423,7 +423,11 @@ a typed optional local from the matched payload or the absent branch.
 An `if` value guarded by `value != null` can initialize a typed optional
 or supply an optional return. A conditional that selects the value when
 present and `null` otherwise specializes exact `Null` inputs to the absent
-branch. Guarded `?.` record fields and
+branch. A list literal whose items are all `null` has type `List[Null]`.
+A typed optional-item list destination can supply the item type to a fresh
+literal passed positionally to an inferred call that returns the same type.
+The same destination types the list-producing branches of a conditional.
+Guarded `?.` record fields and
 `?[...]` list indexes evaluate the receiver once. An absent optional
 receiver skips the field or index, including evaluation of the index
 expression. A failed `Result` propagates at its receiver.
