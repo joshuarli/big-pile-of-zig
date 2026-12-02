@@ -736,7 +736,7 @@ tests/xsh/generic-pattern-conditions.xsh	2	`error` declarations	a target-typed v
 tests/xsh/generic-pipeline-adapters.xsh	1	test: the `|>` operator
 tests/xsh/generic-pipeline-aggregates.xsh	3	test: `match`	test: an untyped parameter	test: the `|>` operator
 tests/xsh/generic-pipeline-callbacks.xsh	3	test: `match`	test: an untyped parameter	test: the `|>` operator
-tests/xsh/generic-pipeline-completion.xsh	2	test: an empty list without a declared type	test: the `|>` operator
+tests/xsh/generic-pipeline-completion.xsh	1	test: the `|>` operator
 tests/xsh/generic-pipeline-folds.xsh	3	test: `match`	test: an untyped parameter	test: the `|>` operator
 tests/xsh/generic-pipeline-key-domains.xsh	3	test: `match`	test: an untyped parameter	test: the `|>` operator
 tests/xsh/generic-pipeline-keys.xsh	3	test: `match`	test: an untyped parameter	test: the `|>` operator
@@ -858,7 +858,7 @@ tests/xsh/project-module-path.xsh	3	`cd`	`env`	`run`
 tests/xsh/proof-provenance.xsh	0
 tests/xsh/public-result-errors.xsh	2	`run`	this comprehension
 tests/xsh/pure-error-return-domains.xsh	3	`error` declarations	this `if let` pattern	this `is` pattern
-tests/xsh/rank1-inference.xsh	10	test: ERR check.type-mismatch	test: `*` on an inferred type	test: `error` declarations	test: an `and` or `or` assertion	test: an empty list without a declared type	test: callable types	test: guarded access on an inferred value	test: named argument spreads	test: this `is` pattern	test: this type
+tests/xsh/rank1-inference.xsh	9	test: ERR check.type-mismatch	test: `*` on an inferred type	test: `error` declarations	test: an `and` or `or` assertion	test: callable types	test: guarded access on an inferred value	test: named argument spreads	test: this `is` pattern	test: this type
 tests/xsh/record-constructors.xsh	2	`run`	assignment whose target type could not be checked
 tests/xsh/record-contract-removal.xsh	1	`run`
 tests/xsh/record-exactness.xsh	7	ERR parse.expected-token	`nominal`	`run`	a generic schema argument	an enum with a backing type	this `if let` pattern	this `is` pattern

@@ -435,6 +435,9 @@ effect contracts are inferred. A declared caller effect bound rejects
 the unresolved callee effect at the forwarding call.
 A for loop over an inferred list projects its element type for the loop
 body. The inferred `.len()` method accepts lists and maps.
+An immutable local initialized by an empty list can acquire its element
+type from a later use in an inferred body. If the element type stays
+unbound, the initializer requires an annotation.
 A `map` stage over a known nonempty list can complete the enclosing
 function or proc when its block consists of a return. Nonempty list
 literals, list splices of nonempty literals, and immutable aliases

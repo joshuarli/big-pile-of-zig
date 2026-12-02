@@ -272,6 +272,7 @@ pub const FuncInfo = struct {
     expressions: std.ArrayList(u32) = .empty,
     self_calls: std.ArrayList(u32) = .empty,
     operator_requirements: std.ArrayList(OperatorRequirement) = .empty,
+    empty_list_initializers: std.ArrayList(struct { item: Type, span: Span }) = .empty,
     projection_requirements: std.ArrayList(ProjectionRequirement) = .empty,
     component_callbacks: []const ProjectionRequirement = &.{},
     rejected_callback_permission: bool = false,
@@ -3315,6 +3316,7 @@ const Checker = struct {
                 _ = try self.resolveProjection(requirement, receiver, field_types.field_type, .{ .declaration = requirement.span });
             }
         }
+        try self.checkEmptyListInitializers(info, projections.items);
         const scheme = self.solver.generalize(info.params, info.ret, projections.items) catch |failure| switch (failure) {
             error.OutOfMemory => return error.OutOfMemory,
             error.UnanchoredVariable => {
@@ -3344,6 +3346,42 @@ const Checker = struct {
         }
         info.ret = scheme.result;
         if (scheme.variables.len != 0) info.scheme = scheme;
+    }
+
+    fn checkEmptyListInitializers(self: *Checker, info: *FuncInfo, projections: []const infer.Solver.Projection) error{OutOfMemory}!void {
+        if (info.empty_list_initializers.items.len == 0) return;
+        var anchored: std.ArrayList(Type) = .empty;
+        for (info.params) |parameter| try self.solver.collect(parameter, &anchored);
+        for (projections) |requirement| try self.solver.collect(requirement.field_type, &anchored);
+        var deferred: std.ArrayList(Type) = .empty;
+        const owner = self.facts.func_index.get(info.decl).?;
+        var calls = self.facts.generic_calls.valueIterator();
+        while (calls.next()) |call| {
+            if (call.owner != owner) continue;
+            const declaration = self.facts.funcs[call.callee].decl.span;
+            const refused = for (self.diags.items.items) |diagnostic| {
+                if (diagnostic.span.start >= declaration.start and diagnostic.span.end <= declaration.end and
+                    std.mem.eql(u8, diagnostic.code, "zxsh.unsupported")) break true;
+            } else false;
+            if (refused) for (call.arguments) |argument| try self.solver.collect(argument, &deferred);
+        }
+        var remaining: std.ArrayList(Type) = .empty;
+        for (info.empty_list_initializers.items) |initializer| {
+            remaining.clearRetainingCapacity();
+            try self.solver.collect(initializer.item, &remaining);
+            for (remaining.items) |variable| {
+                if (std.mem.indexOfScalar(Type, anchored.items, variable) != null or
+                    std.mem.indexOfScalar(Type, deferred.items, variable) != null) continue;
+                try self.diags.add(.{
+                    .code = "check.local-inference",
+                    .message = "local type needs an annotation",
+                    .span = initializer.span,
+                    .label = "no unique concrete type or input relationship is established for this initializer",
+                });
+                info.ret = .poison;
+                break;
+            }
+        }
     }
 
     fn unifyTypes(self: *Checker, expected: Type, found: Type, span: Span) error{OutOfMemory}!void {
@@ -3677,7 +3715,17 @@ const Checker = struct {
                 }
                 // A list literal takes its type from the annotation, so an
                 // empty one has a type.
-                const early: ?Type = if (l.ty != null and (l.value.kind == .list or l.value.kind == .map or l.value.kind == .variant or l.value.kind == .record or unparen(l.value).kind == .collect or unparen(l.value).kind == .recovery)) try self.resolveType(l.ty.?) else null;
+                var early: ?Type = if (l.ty != null and (l.value.kind == .list or l.value.kind == .map or l.value.kind == .variant or l.value.kind == .record or unparen(l.value).kind == .collect or unparen(l.value).kind == .recovery)) try self.resolveType(l.ty.?) else null;
+                if (l.ty == null and !l.mutable and l.name != null and l.value.kind == .list and l.value.kind.list.len == 0) {
+                    if (self.ctx.func) |function| {
+                        const info = &self.facts.funcs[function];
+                        if (info.signature == .active) {
+                            const item = try self.solver.fresh(l.value.span);
+                            try info.empty_list_initializers.append(self.arena, .{ .item = item, .span = l.value.span });
+                            early = try self.listOf(item);
+                        }
+                    }
+                }
                 self.list_expected = early;
                 if (l.value.kind == .variant) self.variant_expected = early;
                 var ty = if (l.value.kind == .record and early != null and (self.facts.table.view().isRecord(early.?) or early.? == .erased_record or self.facts.table.desc(early.?) == .map)) blk: {

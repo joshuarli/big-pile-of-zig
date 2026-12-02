@@ -152,6 +152,7 @@ tests/xsh/full-inference-safety.xsh::test_full_inference_polymorphic_recursion_i
 tests/xsh/full-inference-safety.xsh::test_full_inference_recursive_infinite_type_is_rejected
 tests/xsh/full-inference-uint-arithmetic.xsh::test_inferred_uint_arithmetic_preserves_failures_and_cleanup
 tests/xsh/generic-pipeline-completion.xsh::named_pipeline_inputs_require_actual_nonempty_initializers
+tests/xsh/generic-pipeline-completion.xsh::nonproducing_pipeline_requires_actual_consumption
 tests/xsh/generic-proc-bare-returns.xsh::generic_proc_bare_returns_preserve_unit
 tests/xsh/ground-producer-contracts.xsh::test_empty_map_literal_reaches_a_map_of_any_in_every_argument_position
 tests/xsh/ground-producer-contracts.xsh::test_populated_map_argument_reaches_a_dynamic_map_parameter_by_name
@@ -259,6 +260,7 @@ tests/xsh/rank1-inference.xsh::rank1_generic_rest_items_reject_wrong_element_typ
 tests/xsh/rank1-inference.xsh::rank1_immutable_alias_instantiates_independent_direct_calls
 tests/xsh/rank1-inference.xsh::rank1_named_required_calls_preserve_source_argument_order
 tests/xsh/rank1-inference.xsh::rank1_nested_nominal_schemas_preserve_generic_parameters_and_returns
+tests/xsh/rank1-inference.xsh::rank1_nongeneric_unresolved_function_material_still_needs_annotation
 tests/xsh/rank1-inference.xsh::rank1_private_and_exported_projections_accept_different_rows
 tests/xsh/rank1-inference.xsh::rank1_quantified_bodies_accept_immutable_prefixes_and_explicit_returns
 tests/xsh/record-update.xsh::test_record_update_disjoint_paths_match_nested_spreads
