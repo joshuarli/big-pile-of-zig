@@ -333,9 +333,11 @@ The evaluator receives only closed types.
 The checker unifies open types at non-null typed parameters, typed bindings,
 declared returns, `if` value joins, list literals, boolean conditions and
 operands, schema fields, and the `Path.name()` and `Path.display()` receivers.
-At a concrete call, the checker resolves inferred field reads against the
-argument's record layout. Field types carry through nested projections and
-calls to other inferred functions. Compound list append to an inferred
+At a concrete call, the checker resolves inferred field reads and simple
+field assignments against the argument's record layout. Field types carry
+through nested projections and calls to other inferred functions. A field
+assignment ends null guards on overlapping paths and preserves guards on
+sibling fields. Compound list append to an inferred
 local preserves the item type and the original list's aliases.
 The checker validates equality and ordering, unary negation, addition
 with an `Int` operand, and subtraction with a known numeric operand.
@@ -344,9 +346,11 @@ must be `Int` or `UInt`. These requirements follow generic calls.
 Lookups on a typed map check inferred keys against that map's key type.
 An `Int` key for a `UInt` map is checked at the lookup.
 Formatting and printing can display an inferred optional payload after a
-null guard proves that the value is present. Other uses of guarded inferred
-payloads, inferred field writes, additional arithmetic and methods, iteration
-on an unknown receiver, and nullable stores are still unsupported. The checker also
+null guard proves that the value is present. A typed binding can read a
+guarded field when the annotation names its payload type. Other guarded
+payload uses, compound writes through inferred fields, additional arithmetic
+and methods, iteration on an unknown receiver, and uses of open types in
+nullable bindings are still unsupported. The checker also
 refuses recursion and forward calls when a signature needs inference, generic
 functions used as values, and calls that leave an inferred type unbound. It
 also refuses an instantiation that would produce a nested optional or `Null?`,

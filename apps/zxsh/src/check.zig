@@ -271,9 +271,14 @@ const ProjectionRequirement = struct {
     types: infer.Solver.Projection,
     field: []const u8,
     span: Span,
+    access: ProjectionAccess,
 };
 
-const ProjectionSite = union(enum) { declaration: Span, application: Span };
+const ProjectionAccess = union(enum) {
+    read: ?Type,
+    write: struct { root: Type, nested: bool },
+};
+const ProjectionSite = union(enum) { declaration: Span, application: Span, write_argument: Span };
 
 const BinaryRequirement = struct {
     kind: enum { equality, ordering, integer_add, subtract, uint_div },
@@ -296,6 +301,8 @@ const OperatorRequirement = union(enum) {
     },
     map_key: struct { map: Type, key: Type, span: Span },
     display: DisplayRequirement,
+    store: struct { field_type: Type, value_type: Type, span: Span },
+    guarded_field: struct { field_type: Type, declared: Type, span: Span },
 
     fn status(requirement: OperatorRequirement, table: types.Table) enum { open, poisoned, concrete } {
         return switch (requirement) {
@@ -320,6 +327,18 @@ const OperatorRequirement = union(enum) {
             .display => |display| if (table.isOpen(display.value))
                 .open
             else if (display.value == .poison)
+                .poisoned
+            else
+                .concrete,
+            .store => |store| if (table.isOpen(store.field_type) or table.isOpen(store.value_type))
+                .open
+            else if (store.field_type == .poison or store.value_type == .poison)
+                .poisoned
+            else
+                .concrete,
+            .guarded_field => |field| if (table.isOpen(field.field_type))
+                .open
+            else if (field.field_type == .poison or field.declared == .poison)
                 .poisoned
             else
                 .concrete,
@@ -569,7 +588,7 @@ const ConstResult = union(enum) {
 const max_const_depth = 128;
 const max_const_steps = 100_000;
 
-const NarrowingState = union(enum) { typed: Type, inferred_present, invalidated };
+const NarrowingState = union(enum) { typed: Type, inferred_present, invalidated, place_overwritten };
 
 const Narrowing = struct {
     ref: Ref,
@@ -1893,13 +1912,13 @@ const Checker = struct {
 
     fn invalidateProjection(self: *Checker, place: Projection) void {
         for (self.narrowings.items) |*fact| {
-            if (std.meta.eql(fact.ref, place.ref) and overlaps(fact.path, place.path)) fact.state = .invalidated;
+            if (std.meta.eql(fact.ref, place.ref) and overlaps(fact.path, place.path)) fact.state = .place_overwritten;
         }
         for (self.scopes.items) |*scope| for (scope.items) |*binding| {
             for (binding.proofs) |*fact| if (std.meta.eql(fact.ref, place.ref) and overlaps(fact.path, place.path)) {
-                fact.state = .invalidated;
+                fact.state = .place_overwritten;
             };
-            for (binding.false_proofs) |*fact| if (std.meta.eql(fact.ref, place.ref) and overlaps(fact.path, place.path)) { fact.state = .invalidated; };
+            for (binding.false_proofs) |*fact| if (std.meta.eql(fact.ref, place.ref) and overlaps(fact.path, place.path)) { fact.state = .place_overwritten; };
         };
     }
 
@@ -2938,6 +2957,8 @@ const Checker = struct {
                     .forwarded => try self.checkNegationRequirement(negation.operand, info.decl.body.span, .forwarded),
                 },
                 .map_key => |key_check| try self.checkMapKeyRequirement(key_check.map, key_check.key, key_check.span),
+                .store => |store| try self.checkStoreRequirement(store.field_type, store.value_type, store.span),
+                .guarded_field => |field| try self.checkGuardedFieldRequirement(field.field_type, field.declared, field.span),
             };
         }
         info.ret = scheme.result;
@@ -3299,6 +3320,14 @@ const Checker = struct {
                     if (self.facts.table.isOpen(ty)) {
                         if (self.facts.table.view().isOptional(declared)) {
                             try self.unsupported(l.value.span, "an inferred value in nullable storage");
+                        } else if (unparen(l.value).kind == .field and try self.inferredPresence(l.value)) {
+                            try self.facts.funcs[self.ctx.func.?].operator_requirements.append(self.arena, .{ .guarded_field = .{
+                                .field_type = ty,
+                                .declared = declared,
+                                .span = l.value.span,
+                            } });
+                            self.facts.types[unparen(l.value).id] = declared;
+                            self.facts.types[l.value.id] = declared;
                         } else try self.unifyTypes(declared, ty, l.value.span);
                     } else if (!(declared == .uint and ty == .int) and !self.facts.table.view().recordUintConvertible(ty, declared)) try self.mismatch(l.value.span, declared, ty);
                     ty = declared;
@@ -3350,7 +3379,10 @@ const Checker = struct {
                 if (self.facts.table.isOpen(binding.ty) or self.facts.table.isOpen(value_ty)) {
                     const list_append = a.op == .add and binding.ref == .local and self.isList(value_ty) and
                         (self.facts.table.desc(binding.ty) == .variable or self.isList(binding.ty));
-                    if (!list_append) return self.unsupported(stmt.span, "a var store involving an inferred type");
+                    if (!list_append) {
+                        self.invalidate(binding.ref);
+                        return self.unsupported(stmt.span, "a var store involving an inferred type");
+                    }
 
                     const before = self.diags.items.items.len;
                     try self.unifyTypes(binding.ty, value_ty, a.value.span);
@@ -4336,7 +4368,7 @@ const Checker = struct {
 
     // Expressions ------------------------------------------------------------
 
-    fn checkPlaceType(self: *Checker, target: *const ast.Expr, root_type: Type, span: Span) error{OutOfMemory}!Type {
+    fn checkPlaceType(self: *Checker, target: *const ast.Expr, root_type: Type, op: ast.AssignOp, span: Span) error{OutOfMemory}!Type {
         var path: std.ArrayList(*const ast.Expr) = .empty;
         var root = target;
         while (root.kind != .name) {
@@ -4363,6 +4395,11 @@ const Checker = struct {
                     const view = self.facts.table.view();
                     if (!view.isRecord(current)) {
                         if (self.facts.table.isOpen(current)) {
+                            if (op == .set and self.facts.table.desc(current) == .variable and !try self.inferredPresence(field.target)) {
+                                if (try self.inferField(current, field.name, part.span, .{ .write = .{ .root = root_type, .nested = remaining + 1 != path.items.len } })) |ty| {
+                                    break :blk ty;
+                                }
+                            }
                             try self.unsupported(part.span, "assignment through this field receiver");
                         } else {
                             const message = "field assignment requires a record value";
@@ -4393,6 +4430,9 @@ const Checker = struct {
                 else => unreachable,
             };
             self.facts.types[part.id] = current;
+            if (self.facts.table.isOpen(current)) {
+                if (self.ctx.func) |function| try self.facts.funcs[function].expressions.append(self.arena, part.id);
+            }
         }
         return current;
     }
@@ -4412,7 +4452,7 @@ const Checker = struct {
         }
         if (self.ctx.kind == .pure and binding.ref == .global) return self.unsupported(stmt.span, "assignment to a module binding from a pure function");
         const root_type = try self.solver.substitute(binding.ty, &.{}, &.{});
-        const target_ty = try self.checkPlaceType(target, root_type, assignment_span);
+        const target_ty = try self.checkPlaceType(target, root_type, op, assignment_span);
         if (target_ty == .poison) {
             if (target.kind == .field and self.facts.table.desc(root_type) == .variable) {
                 if (self.ctx.func) |function| self.facts.funcs[function].refused_inferred_field_write = true;
@@ -4425,9 +4465,15 @@ const Checker = struct {
             break :blk self.facts.types[value.id];
         } else try self.checkExpr(value);
         if (target_ty == .poison or value_ty == .poison) return;
-        if (self.facts.table.isOpen(target_ty) or self.facts.table.isOpen(value_ty)) return self.unsupported(stmt.span, "a var store involving an inferred type");
-        if (target_ty == .float and op == .rem) return self.err("check.operator-type", "`%=` is not defined for Float", assignment_span, "compound assignment requires Int or Float operands");
-        if (target_ty == .duration and op != .set) {
+        if (self.facts.table.isOpen(target_ty) or self.facts.table.isOpen(value_ty)) {
+            if (op != .set or target.kind != .field) return self.unsupported(stmt.span, "a var store involving an inferred type");
+            const function = self.ctx.func orelse return self.unsupported(stmt.span, "a var store involving an inferred type");
+            const info = &self.facts.funcs[function];
+            if (info.signature != .active) return self.unsupported(stmt.span, "a var store involving an inferred type");
+            try info.operator_requirements.append(self.arena, .{ .store = .{ .field_type = target_ty, .value_type = value_ty, .span = value.span } });
+        } else if (target_ty == .float and op == .rem) {
+            return self.err("check.operator-type", "`%=` is not defined for Float", assignment_span, "compound assignment requires Int or Float operands");
+        } else if (target_ty == .duration and op != .set) {
             const expected: Type = switch (op) {
                 .add, .sub => .duration,
                 .mul, .div => .int,
@@ -4783,21 +4829,16 @@ const Checker = struct {
                 const target = try self.solver.substitute(try self.checkOperand(f.target), &.{}, &.{});
                 if (self.facts.table.isOpen(target) and !self.facts.table.view().isRecord(target)) {
                     if (try self.inferredPresence(f.target)) return self.unsupportedTypeExpr(e, "a field access under an inferred null guard");
-                    if (self.facts.table.desc(target) == .variable) if (self.ctx.func) |function| {
-                        const info = &self.facts.funcs[function];
-                        if (info.signature == .active) {
-                            for (info.projection_requirements.items) |requirement| {
-                                if (requirement.types.receiver == target and std.mem.eql(u8, requirement.field, f.name)) return requirement.types.field_type;
-                            }
-                            const field_type = try self.solver.fresh(e.span);
-                            try info.projection_requirements.append(self.arena, .{
-                                .types = .{ .receiver = target, .field_type = field_type },
-                                .field = f.name,
-                                .span = e.span,
-                            });
-                            return field_type;
-                        }
-                    };
+                    if (self.facts.table.desc(target) == .variable) {
+                        const invalidated_root = blk: {
+                            const proof = (try self.projectionProof(e)) orelse break :blk null;
+                            if (proof.state != .place_overwritten) break :blk null;
+                            var root = unparen(f.target);
+                            while (root.kind == .field) root = unparen(root.kind.field.target);
+                            break :blk self.facts.types[root.id];
+                        };
+                        if (try self.inferField(target, f.name, e.span, .{ .read = invalidated_root })) |ty| return ty;
+                    }
                     try self.unsupported(f.target.span, "field access on an inferred type");
                     return .poison;
                 }
@@ -7464,20 +7505,37 @@ const Checker = struct {
 
     fn checkCallRequirements(self: *Checker, expression: *const ast.Expr, result: Type, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
         const call = self.facts.generic_calls.get(expression.id) orelse return result;
-        const projected = try self.applyCallProjections(call, result);
+        const projected = try self.applyCallProjections(call, expression.id, result, args, named);
         if (projected == .poison) return projected;
         try self.applyOperatorRequirements(call, expression.id, args, named);
         return projected;
     }
 
-    fn applyCallProjections(self: *Checker, call: GenericCall, result: Type) error{OutOfMemory}!Type {
+    fn inferField(self: *Checker, receiver: Type, field: []const u8, span: Span, access: ProjectionAccess) error{OutOfMemory}!?Type {
+        const function = self.ctx.func orelse return null;
+        const info = &self.facts.funcs[function];
+        if (info.signature != .active) return null;
+        for (info.projection_requirements.items) |requirement| {
+            if (requirement.types.receiver == receiver and std.mem.eql(u8, requirement.field, field) and std.meta.eql(requirement.access, access)) return requirement.types.field_type;
+        }
+        const field_type = try self.solver.fresh(span);
+        try info.projection_requirements.append(self.arena, .{
+            .types = .{ .receiver = receiver, .field_type = field_type },
+            .field = field,
+            .span = span,
+            .access = access,
+        });
+        return field_type;
+    }
+
+    fn applyCallProjections(self: *Checker, call: GenericCall, expression: u32, result: Type, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
         const info = self.facts.funcs[call.callee];
         if (info.projection_requirements.items.len == 0) return result;
         if (info.refused_inferred_field_write) return .poison;
-        const variables = info.scheme.?.variables;
+        const scheme = info.scheme.?;
         for (info.projection_requirements.items) |requirement| {
-            const receiver_argument = try self.solver.substitute(requirement.types.receiver, variables, call.arguments);
-            const field_argument = try self.solver.substitute(requirement.types.field_type, variables, call.arguments);
+            const receiver_argument = try self.solver.substitute(requirement.types.receiver, scheme.variables, call.arguments);
+            const field_argument = try self.solver.substitute(requirement.types.field_type, scheme.variables, call.arguments);
             const receiver = try self.solver.substitute(receiver_argument, &.{}, &.{});
             const field_type = try self.solver.substitute(field_argument, &.{}, &.{});
             if (self.facts.table.desc(receiver) == .variable) {
@@ -7485,28 +7543,53 @@ const Checker = struct {
                     try self.unsupported(call.span, "a field projection with an unbound receiver");
                     return .poison;
                 };
+                const access: ProjectionAccess = switch (requirement.access) {
+                    .read => |root| .{ .read = if (root) |ty| try self.solver.substitute(ty, scheme.variables, call.arguments) else null },
+                    .write => |write| .{ .write = .{
+                        .root = try self.solver.substitute(write.root, scheme.variables, call.arguments),
+                        .nested = write.nested,
+                    } },
+                };
                 try self.facts.funcs[owner].projection_requirements.append(self.arena, .{
                     .types = .{ .receiver = receiver, .field_type = field_type },
                     .field = requirement.field,
                     .span = call.span,
+                    .access = access,
                 });
                 continue;
             }
-            if (!try self.resolveProjection(requirement, receiver, field_type, .{ .application = call.span })) return .poison;
+            const site: ProjectionSite = switch (requirement.access) {
+                .read => |root| .{ .application = if (root) |ty|
+                    self.requirementArgumentSpan(ty, scheme.params, expression, args, named) orelse call.span
+                else
+                    call.span },
+                .write => |write| .{ .write_argument = self.requirementArgumentSpan(write.root, scheme.params, expression, args, named) orelse call.span },
+            };
+            if (!try self.resolveProjection(requirement, receiver, field_type, site)) return .poison;
         }
         return self.solver.substitute(result, &.{}, &.{});
     }
 
     fn resolveProjection(self: *Checker, requirement: ProjectionRequirement, receiver: Type, expected: Type, site: ProjectionSite) error{OutOfMemory}!bool {
         if (receiver == .poison or expected == .poison) return true;
-        const at = switch (site) { .declaration, .application => |span| span };
+        const at = switch (site) { .declaration, .application, .write_argument => |span| span };
         const prefix = if (site == .application) "callable application requirement failed: " else "";
         const view = self.facts.table.view();
         const record = view.isRecord(receiver);
         const index = if (record) view.field(receiver, requirement.field) else null;
-        const actual: Type = if (receiver == .erased_record) .any else if (index) |field|
+        const actual: Type = if (receiver == .erased_record and requirement.access == .read) .any else if (index) |field|
             view.desc(receiver).record[field].ty
         else {
+            if (site == .write_argument and requirement.access == .write) {
+                if (record and !requirement.access.write.nested) {
+                    const message = try self.diags.fmt("unknown field `{s}` on known record type", .{requirement.field});
+                    try self.err("check.unknown-field", message, at, "unknown field on known record type");
+                } else {
+                    const label = try self.diags.fmt("expected a record with field `{s}`, found {s}", .{ requirement.field, try self.typeName(receiver) });
+                    try self.err("check.type-mismatch", "inferred types disagree", at, label);
+                }
+                return false;
+            }
             const message = if (record)
                 try self.diags.fmt("{s}unknown field `{s}` on Record", .{ prefix, requirement.field })
             else
@@ -7547,6 +7630,16 @@ const Checker = struct {
                 .form = display.form,
                 .guarded = display.guarded,
             } },
+            .store => |store| .{ .store = .{
+                .field_type = try self.solver.substitute(store.field_type, variables, replacements),
+                .value_type = try self.solver.substitute(store.value_type, variables, replacements),
+                .span = store.span,
+            } },
+            .guarded_field => |field| .{ .guarded_field = .{
+                .field_type = try self.solver.substitute(field.field_type, variables, replacements),
+                .declared = field.declared,
+                .span = field.span,
+            } },
         };
     }
 
@@ -7556,7 +7649,37 @@ const Checker = struct {
             .negation => |negation| self.checkNegationRequirement(negation.operand, at, .application),
             .map_key => |key_check| self.checkMapKeyRequirement(key_check.map, key_check.key, at),
             .display => |display| self.checkDisplayRequirement(display, .{ .application = at }),
+            .store => |store| self.checkStoreRequirement(store.field_type, store.value_type, at),
+            .guarded_field => |field| self.checkGuardedFieldRequirement(field.field_type, field.declared, at),
         };
+    }
+
+    fn checkStoreRequirement(self: *Checker, field_type: Type, value_type: Type, at: Span) error{OutOfMemory}!bool {
+        const view = self.facts.table.view();
+        if (view.assignable(value_type, field_type) or view.recordUintConvertible(value_type, field_type) or
+            (field_type == .uint and value_type == .int)) return true;
+        const message = try self.diags.fmt("callable application requirement failed: storage requires {s}, found {s}", .{ try self.typeName(field_type), try self.typeName(value_type) });
+        try self.err("check.type-mismatch", message, at, message);
+        return false;
+    }
+
+    fn checkGuardedFieldRequirement(self: *Checker, field_type: Type, declared: Type, at: Span) error{OutOfMemory}!bool {
+        if (field_type == .poison or declared == .poison) return true;
+        if (field_type == .null) {
+            try self.unsupported(at, "an inferred field with no payload type");
+            return false;
+        }
+        const view = self.facts.table.view();
+        const payload = view.present(field_type);
+        if (view.assignable(payload, declared)) {
+            if (view.isOptional(field_type) and payload != declared) {
+                try self.unsupported(at, "a guarded field payload with a different binding type");
+                return false;
+            }
+            return true;
+        }
+        try self.mismatch(at, declared, payload);
+        return false;
     }
 
     const DisplaySite = union(enum) { argument: Span, application: Span };
@@ -7586,7 +7709,7 @@ const Checker = struct {
         return false;
     }
 
-    fn displayArgumentSpan(self: *Checker, value: Type, parameters: []const Type, expression: u32, args: []const *ast.Expr, named: []const ast.NamedArg) ?Span {
+    fn requirementArgumentSpan(self: *Checker, value: Type, parameters: []const Type, expression: u32, args: []const *ast.Expr, named: []const ast.NamedArg) ?Span {
         const parameter = for (parameters, 0..) |param, index| {
             if (self.solver.resolve(param) == self.solver.resolve(value)) break index;
         } else return null;
@@ -7663,7 +7786,7 @@ const Checker = struct {
                 },
                 .poisoned => continue,
                 .concrete => {
-                    const argument = if (template == .display) self.displayArgumentSpan(template.display.value, scheme.params, expression, args, named) else null;
+                    const argument = if (template == .display) self.requirementArgumentSpan(template.display.value, scheme.params, expression, args, named) else null;
                     const accepted = if (argument) |at|
                         try self.checkDisplayRequirement(requirement.display, .{ .argument = at })
                     else
