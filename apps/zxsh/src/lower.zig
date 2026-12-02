@@ -2140,9 +2140,10 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .display, .a = dst, .b = receiver });
                     return dst;
                 }
-                if (self.facts.builtins[e.id] == .path_parent or self.facts.builtins[e.id] == .path_normalize) {
+                const path_transform = self.facts.inferred_path_transforms.get(e.id) orelse self.facts.builtins[e.id];
+                if (path_transform == .path_parent or path_transform == .path_normalize) {
                     const dst = try self.temp(.path);
-                    try self.emit(.{ .op = if (self.facts.builtins[e.id] == .path_parent) .path_parent else .path_normalize, .a = dst, .b = receiver });
+                    try self.emit(.{ .op = if (path_transform == .path_parent) .path_parent else .path_normalize, .a = dst, .b = receiver });
                     return dst;
                 }
                 if (self.facts.builtins[e.id] == .path_name) {
