@@ -62,12 +62,14 @@ if [ "$mode" = qualify ]; then
     fi
 fi
 
+image=$("$docker" build --quiet --platform "linux/$arch" --target qualification \
+    -f "$source/tests/peers/ssh/Dockerfile.openssh" "$source/tests/peers/ssh")
 if [ "$mode" = verify ]; then
     "$docker" run --rm --platform "linux/$arch" --security-opt seccomp=unconfined \
         -e "VERIFY_EXECUTION=$execution" -e TLS_INTEROP_PYTHON=/tls-python/bin/python3.15 \
         -v "$python_root:/tls-python:ro" \
         -v "$source:/src-ro:ro" -v "$outdir:/out" \
-        alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2 \
+        "$image" \
         sh /src-ro/scripts/verify-linux-container-inner.sh
 else
     "$docker" run --rm --platform "linux/$arch" --security-opt seccomp=unconfined \
@@ -76,7 +78,7 @@ else
         -e "VERIFY_EXECUTION=$execution" -e TLS_INTEROP_PYTHON=/tls-python/bin/python3.15 \
         -v "$python_root:/tls-python:ro" \
         -v "$source:/src-ro:ro" -v "$outdir:/out" \
-        alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2 \
+        "$image" \
         sh /src-ro/tests/gates/linux/container-inner.sh
 fi
 printf 'verify-linux-container: results copied to %s\n' "$outdir"

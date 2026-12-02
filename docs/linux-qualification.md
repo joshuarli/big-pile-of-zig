@@ -67,9 +67,9 @@ open finding; the corpus lane's own exit status is recorded here.
 release, filesystem fragment size and available blocks. Each `results.json`
 also records the exact revision, host, compiler's native target, compiler
 version, caller execution attestation, and the per-profile exit status and log
-path. The pinned container is
-`alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2`;
-only the lane prerequisites are installed and the compiler stays vendored.
+path. The qualification image uses the fleet Alpine base, the fleet OpenSSH client,
+and the same LibreSSL-backed server as the standalone OpenSSH peer. The gate
+uses the vendored Zig compiler.
 
 ## Commands
 

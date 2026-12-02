@@ -86,13 +86,10 @@ and logs for the exact integrated revision.
 `scripts/verify-linux-container.sh` reproduces the Linux gates on a macOS
 host with OrbStack Docker: linux/arm64 classified native and linux/amd64
 classified emulated (Rosetta). It uses `docker` from `PATH`; set `DOCKER` to
-the OrbStack CLI path when it is not installed there. It copies the given
-checkout into a
-disposable container created from the digest-pinned `alpine:3.23` image,
-installs only the lane prerequisites
-(`git`, `python3`, `jaq`, `ripgrep`, pkgconf) — the compiler stays
-the vendored toolchain — and copies the `zig-out/verify` records back to a
-caller-chosen output directory. The source must be a clean, fully committed
+the OrbStack CLI path when it is not installed there. It builds the qualification target in `tests/peers/ssh/Dockerfile.openssh`,
+mounts the owned Python runtime, and copies the checkout into the container.
+The gate runs with the vendored Zig compiler and copies the `zig-out/verify`
+records to the caller's output directory. The source must be a clean, fully committed
 git checkout with a real `.git` directory (no uncommitted or untracked files;
 a linked worktree's `.git` file is invalid inside the container), because
 `verify` records HEAD and runs the lanes from a worktree of the committed
