@@ -267,7 +267,7 @@ pub const FuncInfo = struct {
 };
 
 const BinaryRequirement = struct {
-    kind: enum { equality, ordering, integer_add, uint_div },
+    kind: enum { equality, ordering, integer_add, subtract, uint_div },
     left: Type,
     right: Type,
     span: Span,
@@ -6397,8 +6397,12 @@ const Checker = struct {
         if ((self.facts.table.isOpen(lhs) or self.facts.table.isOpen(rhs)) and b.op != .@"and" and b.op != .@"or") {
             if (b.op.isEquality() and (lhs == .null or rhs == .null)) return .bool;
             const integer_add = b.op == .add and (lhs == .int or rhs == .int);
+            const subtraction_result = if (b.op == .sub)
+                subtractionResult(if (self.facts.table.isOpen(lhs)) rhs else lhs)
+            else
+                null;
             const ordering = b.op.isOrdering();
-            if (b.op.isEquality() or ordering or integer_add) if (self.ctx.func) |function| {
+            if (b.op.isEquality() or ordering or integer_add or subtraction_result != null) if (self.ctx.func) |function| {
                 if (self.facts.funcs[function].signature == .active) {
                     if (ordering) {
                         if (lhs == .poison or rhs == .poison) return .poison;
@@ -6411,9 +6415,16 @@ const Checker = struct {
                         }
                         try self.unifyTypes(lhs, rhs, b.rhs.span);
                     }
-                    const kind: @FieldType(BinaryRequirement, "kind") = if (ordering) .ordering else if (integer_add) .integer_add else .equality;
+                    const kind: @FieldType(BinaryRequirement, "kind") = if (ordering)
+                        .ordering
+                    else if (integer_add)
+                        .integer_add
+                    else if (subtraction_result != null)
+                        .subtract
+                    else
+                        .equality;
                     try self.facts.funcs[function].binary_requirements.append(self.arena, .{ .kind = kind, .left = lhs, .right = rhs, .span = e.span });
-                    return if (integer_add) .int else .bool;
+                    return if (integer_add) .int else subtraction_result orelse .bool;
                 }
             };
             try self.unsupported(e.span, try self.diags.fmt("`{s}` on an inferred type", .{b.op.text()}));
@@ -7323,6 +7334,7 @@ const Checker = struct {
     fn checkBinaryRequirement(self: *Checker, requirement: BinaryRequirement, left: Type, right: Type, at: Span) error{OutOfMemory}!bool {
         const valid = switch (requirement.kind) {
             .integer_add, .uint_div => (left == .int or left == .uint) and (right == .int or right == .uint),
+            .subtract => if (subtractionResult(left)) |domain| domain == subtractionResult(right) else false,
             .equality => equalitySelection(self.facts.table, left, right),
             .ordering => left == right and orderingOperand(left),
         };
@@ -7333,8 +7345,8 @@ const Checker = struct {
                 try self.diags.fmt("callable application requirement failed: operation requires Int, found {s}", .{try self.typeName(left)})
             else
                 try self.diags.fmt("callable application requirement failed: Divide is not defined for {s} and {s}", .{ try self.typeName(left), try self.typeName(right) }),
-            .integer_add, .equality => try self.diags.fmt("callable application requirement failed: {s} is not defined for {s} and {s}", .{
-                if (requirement.kind == .integer_add) "Add" else "equality", try self.typeName(left), try self.typeName(right),
+            .integer_add, .subtract, .equality => try self.diags.fmt("callable application requirement failed: {s} is not defined for {s} and {s}", .{
+                switch (requirement.kind) { .integer_add => "Add", .subtract => "Subtract", else => "equality" }, try self.typeName(left), try self.typeName(right),
             }),
         };
         try self.err(if (requirement.kind == .equality) "check.type-mismatch" else "check.operator-type", message, at, message);
@@ -7602,6 +7614,14 @@ fn orderingOperand(ty: Type) bool {
     return switch (ty) {
         .int, .uint, .float, .duration, .str => true,
         else => false,
+    };
+}
+
+fn subtractionResult(operand: Type) ?Type {
+    return switch (operand) {
+        .int, .uint => .int,
+        .float, .duration => operand,
+        else => null,
     };
 }
 
