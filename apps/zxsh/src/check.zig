@@ -3266,7 +3266,7 @@ const Checker = struct {
             const ty = slot.*;
             if (param.rest and (!self.isList(ty) or param.default != null)) try self.unsupported(param.span, "this rest parameter");
             if (param.default) |default| {
-                if (param.ty == null and (func.kind == .pure or func.cli)) {
+                if (param.ty == null and (func.kind == .pure or func.kind == .proc or func.cli)) {
                     if (func.exported) {
                         try self.unsupported(param.span, "an exported inferred parameter with a default");
                         slot.* = .poison;
@@ -9177,9 +9177,7 @@ const Checker = struct {
             filled[field] = .{ .named = @intCast(k) };
             const diagnostics_start = self.diags.items.items.len;
             try self.checkUintArgAs(arg.value, schema[field].ty);
-            for (self.diags.items.items[diagnostics_start..]) |*diagnostic| {
-                if (std.mem.eql(u8, diagnostic.code, "check.type-mismatch") and diagnostic.span.start == arg.value.span.start and diagnostic.span.end == arg.value.span.end) diagnostic.span = arg.span;
-            }
+            self.spanNamedArgumentMismatch(diagnostics_start, arg);
         }
         for (schema, filled) |f, *slot| {
             if (slot.* != null) continue;
@@ -10763,6 +10761,16 @@ const Checker = struct {
         return info.ret;
     }
 
+    fn spanNamedArgumentMismatch(self: *Checker, diagnostics_start: usize, argument: ast.NamedArg) void {
+        for (self.diags.items.items[diagnostics_start..]) |*diagnostic| {
+            if (std.mem.eql(u8, diagnostic.code, "check.type-mismatch") and
+                diagnostic.span.start == argument.value.span.start and diagnostic.span.end == argument.value.span.end)
+            {
+                diagnostic.span = argument.span;
+            }
+        }
+    }
+
     fn bindNamedArguments(
         self: *Checker,
         e: *const ast.Expr,
@@ -10824,7 +10832,11 @@ const Checker = struct {
             }
             plan[index] = .{ .named = @intCast(ni) };
             filled[index] = true;
-            if (caller_defaults != null) try self.checkParameterArgAs(arg.value, types_wanted[index]) else try self.checkUintArgAs(arg.value, types_wanted[index]);
+            const diagnostics_start = self.diags.items.items.len;
+            if (caller_defaults) |declarations| {
+                try self.checkParameterArgAs(arg.value, types_wanted[index]);
+                if (declarations[index].ty == null and declarations[index].default != null) self.spanNamedArgumentMismatch(diagnostics_start, arg);
+            } else try self.checkUintArgAs(arg.value, types_wanted[index]);
             ni += 1;
         }
         if (invalid_named) return .checked;

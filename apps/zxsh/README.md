@@ -127,8 +127,8 @@ and 8,192 items) and nothing is live at the end.
   `+= -= *= /= %=`, `if`/`else if`/`else`, `while`, `for NAME in args`,
   `break`, `continue`, `guard ... else`, `return`, `assert` (with an
   optional message), `exit`, and top-level `pure` and `proc` declarations
-  with an optional return type. `proc` parameters need types. `pure`
-  parameters can omit them where the inference rules below apply.
+  with an optional return type. Their parameters can omit annotations
+  where the inference rules below apply.
   `Str += Str` appends text to the target.
   An `and` or `or` assertion can mix Boolean values with comparisons.
   It short-circuits and reports the comparison that failed.
@@ -219,7 +219,9 @@ and 8,192 items) and nothing is live at the end.
   before its declaration when its body uses values already in scope.
   Named arguments, puns and parameter defaults use supported
   expressions for user callables. Supplied arguments evaluate once in source
-  order, then omitted defaults evaluate in parameter order. A final typed rest
+  order, then omitted defaults evaluate in parameter order. A private proc
+  parameter can infer its concrete type from its default. The proc's effect
+  clause also applies to the default expression. A final typed rest
   parameter collects trailing positional arguments. Fixed arguments can be
   supplied by name or use defaults. The implicit `main` entry supports
   `List[Str]` rest arguments and a sole `List[Bytes]` rest parameter for raw
