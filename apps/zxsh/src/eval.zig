@@ -249,6 +249,7 @@ const Slot = union(enum) {
     typed_error: *TypedError,
     stream: *StreamCursor,
     int: i64,
+    tag: struct { declaration: ir.Type, ordinal: i64 },
     float: f64,
     duration: u64,
     boolean: bool,
@@ -287,12 +288,22 @@ fn selectExtrema(left: Slot, right: Slot, maximum: bool) Slot {
 }
 
 fn extremaOrder(left: Slot, right: Slot) std.math.Order {
-    return switch (left) {
-        .int, .duration, .path, .boolean, .str => orderValues(left, right),
-        .record => |record| recordSortOrder(record, right.record),
-        .float => |value| if (std.math.isFinite(value) and std.math.isFinite(right.float)) std.math.order(value, right.float) else .eq,
-        else => .eq,
-    };
+    if (left == .duration and right == .duration) return orderValues(left, right);
+    if (left == .float and right == .float and std.math.isFinite(left.float) and std.math.isFinite(right.float)) {
+        return std.math.order(left.float, right.float);
+    }
+    return sortKeyOrder(left, right);
+}
+
+fn sortKeyOrder(left: Slot, right: Slot) std.math.Order {
+    if (std.meta.activeTag(left) == std.meta.activeTag(right)) {
+        switch (left) {
+            .int, .path, .boolean, .str => return orderValues(left, right),
+            .record => |record| return recordSortOrder(record, right.record),
+            else => {},
+        }
+    }
+    return std.mem.order(u8, slotTypeName(left), slotTypeName(right));
 }
 
 fn recordSortOrder(left: *const RecordObj, right: *const RecordObj) std.math.Order {
@@ -302,7 +313,7 @@ fn recordSortOrder(left: *const RecordObj, right: *const RecordObj) std.math.Ord
         if (name_order != .eq) return name_order;
         const a = left.values[index];
         const b = right.values[index];
-        const value_order = if (a == .record) recordSortOrder(a.record, b.record) else orderValues(a, b);
+        const value_order = sortKeyOrder(a, b);
         if (value_order != .eq) return value_order;
     }
     return std.math.order(left.names.len, right.names.len);
@@ -310,7 +321,7 @@ fn recordSortOrder(left: *const RecordObj, right: *const RecordObj) std.math.Ord
 
 fn slotTypeName(slot: Slot) []const u8 {
     return switch (slot) {
-        .none => "Null", .unit => "Unit", .int => "Int", .float => "Float", .duration => "Duration",
+        .none => "Null", .unit => "Unit", .int => "Int", .tag => "Tag", .float => "Float", .duration => "Duration",
         .boolean => "Bool", .str => "Str", .bytes => "Bytes", .path => "Path",
         .regex => "Regex", .database => "SqliteDb", .module_handle => "Module", .list => "List", .set => "Set", .map => "Map", .record => "Record",
         .result_ok, .result_fail => "Result",
@@ -578,7 +589,7 @@ const Machine = struct {
             .result_fail => |failure| if (failure.refs != 0) { failure.refs += 1; },
             .typed_error => |value| value.refs += 1,
             .stream => |value| value.refs += 1,
-            .none, .unit, .int, .float, .duration, .boolean, .function_ref => {},
+            .none, .unit, .int, .tag, .float, .duration, .boolean, .function_ref => {},
         }
         return v;
     }
@@ -658,7 +669,7 @@ const Machine = struct {
                     self.heap.destroy(failure);
                 }
             },
-            .none, .unit, .int, .float, .duration, .boolean, .function_ref => {},
+            .none, .unit, .int, .tag, .float, .duration, .boolean, .function_ref => {},
         }
     }
 
@@ -955,7 +966,7 @@ const Machine = struct {
             return;
         };
         const result = switch (inst.op) {
-            .sqlite_begin => connection.begin(if (inst.c == ir.none) .deferred else switch (slots[inst.c].int) { 0 => .deferred, 1 => .immediate, 2 => .exclusive, else => unreachable }),
+            .sqlite_begin => connection.begin(if (inst.c == ir.none) .deferred else switch (slots[inst.c].tag.ordinal) { 0 => .deferred, 1 => .immediate, 2 => .exclusive, else => unreachable }),
             .sqlite_commit => connection.commit(),
             .sqlite_rollback => connection.rollback(),
             else => unreachable,
@@ -1719,7 +1730,16 @@ const Machine = struct {
                     };
                     self.store(&s[inst.a], slot);
                 },
-                .const_int => s[inst.a] = .{ .int = self.p.ints[inst.b] },
+                .const_int => {
+                    const ty = self.p.slot_types[f.slots.start + inst.a];
+                    const view: ir.types.View = .{ .descs = self.p.types };
+                    const integer = self.p.ints[inst.b];
+                    const value: Slot = if (view.desc(ty) == .enumeration)
+                        .{ .tag = .{ .declaration = ty, .ordinal = integer } }
+                    else
+                        .{ .int = integer };
+                    self.store(&s[inst.a], value);
+                },
                 .const_float => s[inst.a] = .{ .float = @bitCast(self.p.ints[inst.b]) },
                 .const_unsigned => {
                     const value: u64 = @bitCast(self.p.ints[inst.b]);
@@ -2144,7 +2164,7 @@ const Machine = struct {
                             const shared = share(.{ .path = value });
                             break :blk .{ .str = shared.path };
                         },
-                        .none, .unit, .result_ok, .result_fail, .typed_error, .bytes, .regex, .database, .module_handle, .function_ref, .stream, .list, .set, .map, .record => unreachable,
+                        .none, .unit, .result_ok, .result_fail, .typed_error, .bytes, .regex, .tag, .database, .module_handle, .function_ref, .stream, .list, .set, .map, .record => unreachable,
                     };
                     self.store(&s[inst.a], shown);
                 },
@@ -2675,7 +2695,7 @@ const Machine = struct {
                 .@"union" => |members| for (members) |m| {
                     if (self.holds(v, m)) break true;
                 } else false,
-                .enumeration => v == .int,
+                .enumeration => v == .tag and v.tag.declaration == t,
                 .result => v == .result_ok or v == .result_fail,
                 .typed_result => v == .result_ok or v == .result_fail,
                 .error_family => v == .typed_error and v.typed_error.family == t,
@@ -3368,6 +3388,7 @@ fn writeDebug(w: *std.Io.Writer, v: Slot) std.Io.Writer.Error!void {
         .result_ok, .result_fail => try w.writeAll("Result"),
         .regex => try w.writeAll("Regex"),
         .set => try w.writeAll("Set"),
+        .tag => try w.writeAll("Tag"),
         .none => try w.writeAll("null"),
         .unit => try w.writeAll("()"),
         .function_ref => try w.writeAll("callable"),
@@ -3510,6 +3531,7 @@ fn valuesEqual(a: Slot, b: Slot) bool {
         .result_ok => |v| if (v) |value| if (b.result_ok) |other| valuesEqual(value.value, other.value) else false else b.result_ok == null,
         .result_fail => |v| (v.kind != .cleanup and b.result_fail.kind != .cleanup or v.kind == b.result_fail.kind) and if (v.typed) |typed| if (b.result_fail.typed) |other| valuesEqual(.{ .typed_error = typed }, .{ .typed_error = other }) else false else b.result_fail.typed == null and std.mem.eql(u8, v.message, b.result_fail.message),
         .int => |v| v == b.int,
+        .tag => |v| v.declaration == b.tag.declaration and v.ordinal == b.tag.ordinal,
         .float => |v| v == b.float,
         .duration => |v| v == b.duration,
         .boolean => |v| v == b.boolean,

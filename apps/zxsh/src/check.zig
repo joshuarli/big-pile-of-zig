@@ -434,7 +434,7 @@ const OperatorRequirement = union(enum) {
     sort_key: struct { item: Type, span: Span },
     table_rows: TableRowsRequirement,
     sum: SumRequirement,
-    extrema_item: struct { item: Type, stage: Span },
+    extrema_item: struct { item: Type, stage: Span, inferred_literal_operands: bool },
 
     fn status(requirement: OperatorRequirement, table: types.Table) enum { open, poisoned, concrete } {
         return switch (requirement) {
@@ -3401,7 +3401,7 @@ const Checker = struct {
                 .sort_key => |key| try self.checkSortKey(key.item, key.span, .stage),
                 .table_rows => |rows| try self.checkTableRows(rows, .stage),
                 .sum => |sum| try self.checkSum(sum, .stage),
-                .extrema_item => |value| try self.checkExtremaItem(value.item, value.stage, .stage),
+                .extrema_item => |value| try self.checkExtremaItem(value.item, value.stage, .stage, value.inferred_literal_operands),
             };
         }
         info.ret = scheme.result;
@@ -5588,7 +5588,7 @@ const Checker = struct {
         if (self.namedStreamProducer(aggregate.source)) |index| {
             const stream = (try self.checkNamedStream(index, aggregate.source, .aggregate)) orelse return .poison;
             const item = self.facts.table.desc(stream.cursor).stream;
-            if (!try self.checkExtremaItem(item, aggregate.stage, .stage)) return .poison;
+            if (!try self.checkExtremaItem(item, aggregate.stage, .stage, false)) return .poison;
             try self.facts.collected_streams.put(self.arena, expression.id, stream);
             return self.facts.table.result(self.arena, item);
         }
@@ -5605,13 +5605,23 @@ const Checker = struct {
             const function = self.ctx.func orelse return self.unsupportedTypeExpr(expression, "the `|>` operator");
             const info = &self.facts.funcs[function];
             if (info.signature != .active) return self.unsupportedTypeExpr(expression, "the `|>` operator");
-            try info.operator_requirements.append(self.arena, .{ .extrema_item = .{ .item = item, .stage = aggregate.stage } });
-        } else if (!try self.checkExtremaItem(item, aggregate.stage, .stage)) return .poison;
+            const source_expr = unparen(aggregate.source);
+            try info.operator_requirements.append(self.arena, .{ .extrema_item = .{
+                .item = item,
+                .stage = aggregate.stage,
+                .inferred_literal_operands = source_expr.kind == .list and source_expr.kind.list.len > 1,
+            } });
+        } else if (!try self.checkExtremaItem(item, aggregate.stage, .stage, false)) return .poison;
         return self.facts.table.result(self.arena, item);
     }
 
-    fn checkExtremaItem(self: *Checker, item: Type, at: Span, site: enum { stage, application }) error{OutOfMemory}!bool {
-        if (self.facts.table.view().isExtremaItem(item)) return true;
+    fn checkExtremaItem(self: *Checker, item: Type, at: Span, site: enum { stage, application }, inferred_literal_operands: bool) error{OutOfMemory}!bool {
+        const view = self.facts.table.view();
+        if (inferred_literal_operands and view.isRecord(item) and containsAny(self.facts.table, item, 0)) {
+            try self.unsupported(at, "an extrema stage over inferred record operands with Any");
+            return false;
+        }
+        if (view.isExtremaItem(item)) return true;
         if (item != .any) {
             try self.unsupported(at, "the `|>` operator");
             return false;
@@ -9386,6 +9396,7 @@ const Checker = struct {
             .extrema_item => |value| .{ .extrema_item = .{
                 .item = try self.solver.substitute(value.item, variables, replacements),
                 .stage = value.stage,
+                .inferred_literal_operands = value.inferred_literal_operands,
             } },
             .sum => |sum| .{ .sum = .{
                 .value = try self.solver.substitute(sum.value, variables, replacements),
@@ -9423,7 +9434,7 @@ const Checker = struct {
             .sort_key => |key| self.checkSortKey(key.item, at, .application),
             .table_rows => |rows| self.checkTableRows(rows, .{ .application = .{ .call = at } }),
             .sum => |sum| self.checkSum(sum, .{ .application = .{ .call = at } }),
-            .extrema_item => |value| self.checkExtremaItem(value.item, at, .application),
+            .extrema_item => |value| self.checkExtremaItem(value.item, at, .application, value.inferred_literal_operands),
         };
     }
 

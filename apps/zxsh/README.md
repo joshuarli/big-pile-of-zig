@@ -482,8 +482,10 @@ Parenthesize an aggregate result used as a binary operand before propagation.
 The `min` and `max` stages accept lists and direct streams. A producer's
 fixed typed positional arguments are evaluated before the first pull.
 They close a producer before returning a Result with the selected item
-or an empty-stream failure. They compare statically sortable record
-fields in field-name order. List and Result items tie, so `min` selects
+or an empty-stream failure. They compare record fields in field-name
+order. A field of type `Any` uses its runtime value, and different kinds
+compare by their type names. Enum values retain their tag kind when
+assigned to `Any`. List and Result items tie, so `min` selects
 the first and `max` selects the last. A directly following `?` propagates
 the failure. An `Any` list item requires validation before selection.
 An all-null literal takes a null item type when used as an extrema
