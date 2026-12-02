@@ -155,9 +155,10 @@ and 8,192 items) and nothing is live at the end.
   failing closes the cursor and runs active defers, with a delegated child
   closing before its parent.
   A private `proc` or `stream` can receive a local cursor through a fixed
-  `Stream[T]` parameter. Iterating or delegating through that parameter
+  `Stream[T]` parameter. A `for` loop or `yield @source` on that parameter
   requires the `error` effect. A wrapper shares the cursor with its caller,
   and closing the wrapper after a pull also closes the delegated cursor.
+  A bound cursor can feed `collect()` to drain its remaining items.
   Recursive delegation and cursors that escape through returned or
   aggregate values are unsupported.
   A list loop can bind record fields with `for {name, size: bytes} in entries`.

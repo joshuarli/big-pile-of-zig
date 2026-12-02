@@ -641,6 +641,7 @@ pub const Facts = struct {
     delegated_streams: std.AutoHashMapUnmanaged(u32, DelegatedStream) = .empty,
     stream_bindings: std.AutoHashMapUnmanaged(*const ast.Stmt, ForStream) = .empty,
     bound_stream_loops: std.AutoHashMapUnmanaged(*const ast.Stmt, BoundStream) = .empty,
+    bound_stream_collections: std.AutoHashMapUnmanaged(u32, BoundStream) = .empty,
     bindings: std.AutoHashMapUnmanaged(*const ast.Stmt, Ref) = .empty,
     binding_fields: std.AutoHashMapUnmanaged(*const ast.BindingField, BindingField) = .empty,
     func_index: std.AutoHashMapUnmanaged(*const ast.Func, u32) = .empty,
@@ -5965,6 +5966,16 @@ const Checker = struct {
                 return source;
             },
             .collect_stream => |iterable| {
+                const source = unparen(iterable);
+                if (source.kind == .name) {
+                    if (self.lookup(source.kind.name)) |binding| {
+                        if (try self.boundStream(binding)) |stream| {
+                            try self.redundantParens(iterable, .none);
+                            try self.facts.bound_stream_collections.put(self.arena, e.id, stream);
+                            return (try self.listOf(self.facts.table.desc(stream.cursor).stream)) orelse .poison;
+                        }
+                    }
+                }
                 const item = try self.forItemType(null, e.id, iterable);
                 if (item == .poison) return .poison;
                 if (!self.facts.collected_streams.contains(e.id)) {

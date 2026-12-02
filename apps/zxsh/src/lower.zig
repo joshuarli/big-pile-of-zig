@@ -3290,13 +3290,20 @@ const Lowerer = struct {
                 return result;
             },
             .collect_stream => |iterable| {
-                const stream = self.facts.collected_streams.get(e.id).?;
                 const where = try self.span(iterable.span);
                 try self.emit(.{ .op = .scope_enter, .span = where });
                 self.cleanup_depth += 1;
                 defer self.cleanup_depth -= 1;
-                const cursor = try self.openStream(stream, where);
-                const rows = try self.collectStream(cursor, stream.next, self.typeOf(e), where);
+                const stream: check.BoundStream = if (self.facts.collected_streams.get(e.id)) |direct| .{
+                    .slot = try self.openStream(direct, where),
+                    .cursor = direct.cursor,
+                    .next = direct.next,
+                } else bound: {
+                    const bound = self.facts.bound_stream_collections.get(e.id).?;
+                    try self.emit(.{ .op = .stream_own, .a = bound.slot, .span = where });
+                    break :bound bound;
+                };
+                const rows = try self.collectStream(stream.slot, stream.next, self.typeOf(e), where);
                 try self.emit(.{ .op = .scope_leave, .span = where });
                 return rows;
             },
