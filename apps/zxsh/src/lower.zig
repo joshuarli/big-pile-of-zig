@@ -1929,10 +1929,16 @@ const Lowerer = struct {
                         try self.emit(.{ .op = .require_uint_record, .a = converted, .b = value, .c = message, .span = try self.spanThroughLine(s.span) });
                         return self.write(ref, converted);
                     }
-                    if (target_type == .uint and self.slots.items[value] == .int) {
+                    if (self.facts.table.view().present(target_type) == .uint and self.slots.items[value] == .int) {
                         const converted = try self.temp(.uint);
-                        try self.emit(.{ .op = .require_uint, .a = converted, .b = value, .c = 1, .span = try self.spanThroughLine(s.span) });
+                        const mode = if (target_type == .uint) 1 else 2 + try self.string("assignment violates UInt constraint in UInt?");
+                        try self.emit(.{ .op = .require_uint, .a = converted, .b = value, .c = mode, .span = try self.spanThroughLine(s.span) });
                         return self.write(ref, converted);
+                    }
+                    if (target_type != .int and self.facts.table.view().present(target_type) == .int and self.slots.items[value] == .uint) {
+                        const widened = try self.temp(.int);
+                        try self.copyInto(widened, value);
+                        return self.write(ref, widened);
                     }
                     return self.write(ref, value);
                 }
@@ -3720,7 +3726,11 @@ const Lowerer = struct {
         const branch = self.here();
         try self.emit(.{ .op = .branch, .a = missing });
         self.body.items[branch].b = self.here();
-        try self.copyInto(dst, try self.expr(rhs_expr));
+        const fallback = try self.expr(rhs_expr);
+        if (self.slots.items[dst] == .uint and self.slots.items[fallback] == .int) {
+            const message = try self.string("value violates UInt constraint in UInt");
+            try self.emit(.{ .op = .require_uint, .a = dst, .b = fallback, .c = message + 2, .span = try self.span(e.span) });
+        } else try self.copyInto(dst, fallback);
         const skip = self.here();
         try self.emit(.{ .op = .jump });
         self.body.items[branch].c = self.here();

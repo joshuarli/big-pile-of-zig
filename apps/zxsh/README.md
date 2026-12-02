@@ -419,12 +419,16 @@ failure remains a value. Independent operators keep their own input
 requirements. A nullable local binding or fixed typed parameter can accept
 a specialized present, optional, or null input while leaving its source
 type available to other uses. A local `var` copied from an inferred argument
-can be replaced immediately with a record literal or another argument.
-Specialization checks both arguments before choosing the local's type. The
-local keeps the copied argument's optionality and uses the replacement's
-field types when the copied argument is `Null`. Subsequent record writes are
-checked together against the same storage type. Calls to a `UInt?` parameter
-validate an inferred `Int` at the call.
+can be replaced immediately with a record literal, integer literal, or
+another argument. Specialization checks the arguments before choosing the
+local's type. The local keeps the copied argument's optionality and uses the
+replacement's field types when the copied argument is `Null`. Subsequent
+straight-line writes are checked together against one storage type. Numeric
+writes from `Null` choose signed storage if any write is signed, unless a
+fixed `UInt?` parameter requires unsigned storage. Writes to unsigned storage
+check the value at assignment. An unsigned fallback checks its default only
+when selected. Calls to a `UInt?` parameter validate an inferred `Int` at
+the call.
 When a direct null comparison on a local
 binding guards a call, specialization checks its nullable argument on
 paths where that binding can be present. An `if let` or `while let`

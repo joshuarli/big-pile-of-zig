@@ -318,7 +318,10 @@ const ProjectionRequirement = struct {
         present_payload,
         guarded_optional,
         fallback_constructor: Type,
-        copied_record_storage: std.ArrayList(Type),
+        copied_storage: struct {
+            writes: std.ArrayList(Type),
+            null_requires_uint: bool = false,
+        },
         list_index,
         loop_item,
         extrema_source,
@@ -4255,7 +4258,7 @@ const Checker = struct {
                     return self.err("check.assign-let", message, stmt.span, message);
                 }
                 if (self.facts.table.isOpen(binding.ty) or self.facts.table.isOpen(value_ty)) {
-                    if (a.op == .set and try self.checkCopiedRecordStore(stmt, binding, value_ty)) return;
+                    if (a.op == .set and try self.checkCopiedStore(stmt, binding, value_ty)) return;
                     const list_append = a.op == .add and binding.ref == .local and self.isList(value_ty) and
                         (self.facts.table.desc(binding.ty) == .variable or self.isList(binding.ty));
                     if (!list_append) {
@@ -5369,7 +5372,7 @@ const Checker = struct {
         return current;
     }
 
-    fn checkCopiedRecordStore(self: *Checker, stmt: *const ast.Stmt, binding: Binding, replacement: Type) error{OutOfMemory}!bool {
+    fn checkCopiedStore(self: *Checker, stmt: *const ast.Stmt, binding: Binding, replacement: Type) error{OutOfMemory}!bool {
         const view = self.facts.table.view();
         if (binding.ref != .local or view.desc(binding.ty) != .variable) return false;
         const function = self.ctx.func orelse return false;
@@ -5378,7 +5381,7 @@ const Checker = struct {
         const value = unparen(stmt.kind.assign.value);
         switch (value.kind) {
             .name => {
-                if (view.desc(replacement) != .variable and !view.isRecord(replacement)) return false;
+                if (view.desc(replacement) != .variable and !view.isRecord(replacement) and replacement != .int and replacement != .uint) return false;
                 const supplied = self.facts.refs[value.id];
                 if (supplied != .local or supplied.local >= info.params.len) return false;
             },
@@ -5389,6 +5392,7 @@ const Checker = struct {
                     else => return false,
                 };
             },
+            .int, .uint => {},
             else => return false,
         }
         const statements = info.decl.body.stmts;
@@ -5400,7 +5404,7 @@ const Checker = struct {
         } else return false;
         if (local.copied_storage_projection) |index| {
             const selection = &info.projection_requirements.items[index].selection;
-            try selection.copied_record_storage.append(self.arena, replacement);
+            try selection.copied_storage.writes.append(self.arena, replacement);
         } else {
             if (position == 0) return false;
             const initializer = statements[position - 1];
@@ -5414,7 +5418,7 @@ const Checker = struct {
             const index = info.projection_requirements.items.len;
             var values: std.ArrayList(Type) = .empty;
             try values.append(self.arena, replacement);
-            const storage = (try self.inferProjection(binding.ty, stmt.span, .{ .copied_record_storage = values })) orelse return false;
+            const storage = (try self.inferProjection(binding.ty, stmt.span, .{ .copied_storage = .{ .writes = values } })) orelse return false;
             local.copied_storage_projection = index;
             local.ty = storage;
             info.locals.items[binding.ref.local] = storage;
@@ -9178,7 +9182,8 @@ const Checker = struct {
             rhs = try self.pathLiteralAs(b.rhs, rhs, if (lhs == .rel_path) .path else lhs);
         }
         const view = self.facts.table.view();
-        const typed_fallback = b.op == .fallback and view.fallbackPayload(lhs) == rhs;
+        const fallback_payload = view.fallbackPayload(lhs);
+        const typed_fallback = b.op == .fallback and (fallback_payload == rhs or (fallback_payload == .uint and rhs == .int));
         const typed_map_membership = b.op.isMembership() and view.desc(rhs) == .map and !view.containsTypedError(lhs);
         if ((view.containsTypedError(lhs) or view.containsTypedError(rhs)) and
             !typed_fallback and
@@ -9250,11 +9255,11 @@ const Checker = struct {
             .fallback => {
                 if (lhs == .poison) return .poison;
                 if (proven_fallback) {
-                    try self.mismatch(rhs_span, lhs, rhs);
+                    if (lhs != .uint or rhs != .int) try self.mismatch(rhs_span, lhs, rhs);
                     return lhs;
                 }
-                if (view.fallbackPayload(lhs)) |item| {
-                    try self.mismatch(rhs_span, item, rhs);
+                if (fallback_payload) |item| {
+                    if (item != .uint or rhs != .int) try self.mismatch(rhs_span, item, rhs);
                     return item;
                 }
                 const message = "`??` requires a Result or Optional value";
@@ -10545,7 +10550,7 @@ const Checker = struct {
             switch (selection) {
                 .present_payload, .guarded_optional, .list_index, .loop_item, .extrema_source, .shape_source => return requirement.types.field_type,
                 .fallback_constructor => |item| if (requirement.selection.fallback_constructor == item) return requirement.types.field_type,
-                .copied_record_storage => {},
+                .copied_storage => {},
                 .callback => {},
                 .integer_arithmetic => |arithmetic| {
                     if (std.meta.eql(requirement.selection.integer_arithmetic, arithmetic)) return requirement.types.field_type;
@@ -10595,14 +10600,16 @@ const Checker = struct {
             const receiver = try self.solver.substitute(receiver_argument, &.{}, &.{});
             const field_type = try self.solver.substitute(field_argument, &.{}, &.{});
             var open_replacement = false;
-            if (requirement.selection == .copied_record_storage) {
-                const replacements = requirement.selection.copied_record_storage.items;
+            if (requirement.selection == .copied_storage) {
+                const copied = &requirement.selection.copied_storage;
+                const replacements = copied.writes.items;
                 const resolved = try self.arena.alloc(Type, replacements.len);
                 for (replacements, resolved) |replacement, *ty| {
                     ty.* = try self.applicationType(replacement, scheme.variables, call.arguments);
                     open_replacement = open_replacement or self.facts.table.isOpen(ty.*);
                 }
-                requirement.selection.copied_record_storage = std.ArrayList(Type).fromOwnedSlice(resolved);
+                copied.writes = std.ArrayList(Type).fromOwnedSlice(resolved);
+                copied.null_requires_uint = copied.null_requires_uint or self.copiedInputRequiresUInt(info, requirement.types.receiver);
             }
             if (self.facts.table.desc(receiver) == .variable or open_replacement) {
                 const owner = call.owner orelse {
@@ -10611,7 +10618,7 @@ const Checker = struct {
                         .present_payload => "a presence pattern with an unbound subject",
                         .guarded_optional => "a null guard with an unbound subject",
                         .fallback_constructor => "a fallback with an unbound subject",
-                        .copied_record_storage => "copied record storage with an unbound input",
+                        .copied_storage => "copied record storage with an unbound input",
                         .list_index => "an index with an unbound receiver",
                         .loop_item => "iteration over an inferred type",
                         .extrema_source => "an extrema stage with an unbound source",
@@ -10664,7 +10671,7 @@ const Checker = struct {
                     }
                     break :blk .{ .application = call.span };
                 },
-                .guarded_optional, .copied_record_storage, .list_index, .loop_item, .extrema_source, .shape_source, .integer_arithmetic => .{ .application = call.span },
+                .guarded_optional, .copied_storage, .list_index, .loop_item, .extrema_source, .shape_source, .integer_arithmetic => .{ .application = call.span },
                 .callback => unreachable,
             };
             if (requirement.selection == .field and requirement.selection.field.access == .read and
@@ -10675,8 +10682,8 @@ const Checker = struct {
                 try self.unifyTypes(field_type, .null, call.span);
                 continue;
             }
-            if (requirement.selection == .copied_record_storage and receiver == .null) {
-                for (requirement.selection.copied_record_storage.items) |replacement| {
+            if (requirement.selection == .copied_storage and receiver == .null) {
+                for (requirement.selection.copied_storage.writes.items) |replacement| {
                     if (!try self.copiedReplacementFitsBounds(info, requirement.types.receiver, replacement, call.span)) return .poison;
                 }
             }
@@ -10731,6 +10738,15 @@ const Checker = struct {
             try self.typeName(source), try self.typeName(replacement),
         });
         try self.err("check.type-mismatch", message, at, message);
+        return false;
+    }
+
+    fn copiedInputRequiresUInt(self: *const Checker, info: FuncInfo, source: Type) bool {
+        for (info.callOperators()) |requirement| {
+            if (requirement != .store or requirement.store.kind != .nullable_parameter or requirement.store.when_present != null) continue;
+            if (self.solver.resolve(requirement.store.value) == self.solver.resolve(source) and
+                self.facts.table.view().present(requirement.store.destination) == .uint) return true;
+        }
         return false;
     }
 
@@ -10952,10 +10968,27 @@ const Checker = struct {
             try self.err("check.local-inference", message, at, message);
             return false;
         }
-        if (requirement.selection == .copied_record_storage) {
-            const replacements = requirement.selection.copied_record_storage.items;
+        if (requirement.selection == .copied_storage) {
+            const copied = requirement.selection.copied_storage;
+            const replacements = copied.writes.items;
             const record = replacements[0];
             const view = self.facts.table.view();
+            var signed = false;
+            const integers = for (replacements) |replacement| {
+                if (replacement != .int and replacement != .uint) break false;
+                signed = signed or replacement == .int;
+            } else true;
+            if (integers) {
+                const input = view.present(receiver);
+                const storage = if (receiver == .null)
+                    try self.facts.table.optional(self.arena, if (copied.null_requires_uint or !signed) .uint else .int)
+                else if (input == .int or input == .uint)
+                    receiver
+                else
+                    return self.rejectCopiedStorage(receiver, record, at);
+                try self.unifyTypes(expected, storage, at);
+                return true;
+            }
             for (replacements[1..]) |replacement| {
                 if (replacement == record) continue;
                 const incompatible_lists = view.isList(record) and view.isList(replacement) and

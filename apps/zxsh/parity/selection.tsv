@@ -1534,3 +1534,6 @@ local/copied-replacement-upper-bound	local:cases/copied-replacement-upper-bound.
 local/copied-multiple-replacements	local:cases/copied-multiple-replacements.xsh	[]
 local/copied-multiple-replacements-mismatch	local:cases/copied-multiple-replacements-mismatch.xsh	[]
 local/copied-multiple-list-conflict	local:cases/copied-multiple-list-conflict.xsh	[]
+local/copied-signed-results	local:cases/copied-signed-results.xsh	[]
+local/copied-unsigned-write-error	local:cases/copied-unsigned-write-error.xsh	[]
+local/copied-unsigned-fallback-error	local:cases/copied-unsigned-fallback-error.xsh	[]

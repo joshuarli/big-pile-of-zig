@@ -3484,7 +3484,7 @@ test "two levels of failed generic arithmetic identify the unsupported recovery"
 test "a var store involving an inferred type is named as unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "pure store(value) { var local = value; local = 1; local }\n", .run)) {
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", "pure store(value) { var local = value; local = true; local }\n", .run)) {
         .program => return error.TestUnexpectedResult,
         .rejected => |r| {
             try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
