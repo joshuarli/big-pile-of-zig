@@ -2,6 +2,7 @@
 # `scripts/zxsh-parity.py --native ZXSHT --update-baseline`; never edit by hand.
 dev/tests/test-stage-runner.xsh::test_static_runner_satisfies_the_stage_contract
 tests/xsh/assert.xsh::test_assert_bounded_operands_do_not_hide_context
+tests/xsh/assert.xsh::test_assert_cannot_narrow_core_failure_to_a_nominal_error
 tests/xsh/assert.xsh::test_assert_checks_unreached_message_effects_and_error_types
 tests/xsh/assert.xsh::test_assert_keyword_labels_and_external_argv_remain_literal
 tests/xsh/assert.xsh::test_assert_message_is_optional

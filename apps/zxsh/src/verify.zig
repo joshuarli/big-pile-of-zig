@@ -718,6 +718,12 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             if (pure or s.table().desc(cursor_type) != .stream) return "bad stream cursor";
         },
         .stream_yield => if (f.kind != .stream or !s.flows(inst.a, f.ret)) return "bad stream yield",
+        .stream_propagate => {
+            const desc = s.table().desc(s.typeOf(inst.a) orelse return "bad stream error operand");
+            if (f.kind != .stream or desc != .typed_result or desc.typed_result.item != .unit or
+                !s.table().isStreamError(desc.typed_result.failure) or inst.span == ir.none or
+                p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad stream error propagation";
+        },
         .print => {
             if (pure) return "a pure function prints";
             if (inst.a > 1) return "print stream is neither stdout nor stderr";
@@ -1005,7 +1011,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
         .stream_limit => blk: { buffer[0] = inst.a; buffer[1] = inst.b; break :blk buffer[0..2]; },
         .stream_own => blk: { buffer[0] = inst.a; break :blk buffer[0..1]; },
         .stream_next => blk: { buffer[0] = inst.b; break :blk buffer[0..1]; },
-        .stream_yield => blk: { buffer[0] = inst.a; break :blk buffer[0..1]; },
+        .stream_yield, .stream_propagate => blk: { buffer[0] = inst.a; break :blk buffer[0..1]; },
         .require_uint_record, .list_sum, .list_min, .list_max => blk: {
             buffer[0] = inst.b;
             break :blk buffer[0..1];

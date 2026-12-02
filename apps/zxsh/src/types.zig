@@ -53,6 +53,13 @@ pub const ErrorFamily = struct {
 
 pub const ErrorVariant = struct { name: []const u8, fields: []const Field };
 
+pub fn streamErrorMessageField(variant: ErrorVariant) ?usize {
+    for (variant.fields, 0..) |field, index| {
+        if (field.ty == .str and std.mem.eql(u8, field.name, "message")) return index;
+    }
+    return null;
+}
+
 pub const TypedResult = struct { item: Type, failure: Type };
 
 pub const Desc = union(enum) {
@@ -468,7 +475,19 @@ fn ViewFor(comptime Descriptor: type) type {
     }
 
     pub fn isStreamItem(self: Self, ty: Type) bool {
-        return ty.isScalar() or self.isList(ty) or self.isRecord(ty);
+        if (ty.isScalar()) return true;
+        return switch (self.desc(ty)) {
+            .list, .record, .result, .typed_result => true,
+            else => false,
+        };
+    }
+
+    pub fn isStreamError(self: Self, ty: Type) bool {
+        const descriptor = self.desc(ty);
+        if (descriptor != .error_family) return false;
+        return for (descriptor.error_family.variants) |variant| {
+            if (streamErrorMessageField(variant) == null) break false;
+        } else true;
     }
 
     pub fn isRecord(self: Self, t: Type) bool {

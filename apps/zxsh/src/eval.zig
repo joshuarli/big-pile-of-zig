@@ -237,7 +237,7 @@ const ResultFailure = struct {
 };
 
 const TypedError = struct { refs: u32, family: ir.Type, variant: u32, fields: []Slot };
-const StreamCursor = struct { refs: u32, function: u32, pc: u32, slots: []Slot, cleanups: std.ArrayList(Cleanup) = .empty, remaining: ?u64 = null, finished: bool = false };
+const StreamCursor = struct { refs: u32, function: u32, pc: u32, slots: []Slot, origin: u32, cleanups: std.ArrayList(Cleanup) = .empty, remaining: ?u64 = null, finished: bool = false };
 
 const ResultCall = struct { func: u32, span: u32 };
 
@@ -366,6 +366,8 @@ fn arithmeticDescription(kind: ArithmeticFailure) struct { []const u8, []const u
     };
 }
 
+const PropagatedError = struct { kind: []const u8, message: []const u8, span: u32 };
+
 const Failure = union(enum) {
     arithmetic: struct { kind: ArithmeticFailure, span: u32 },
     stream_stage: u32,
@@ -400,7 +402,8 @@ const Failure = union(enum) {
     call_arity: struct { span: u32, required: u32, fixed: u32, rest: bool, found: usize },
     /// An `Err` propagated with `?` to the script. `span` is where it arose;
     /// `span + 1` is the `?`.
-    propagated: struct { kind: []const u8, message: []const u8, span: u32 },
+    propagated: PropagatedError,
+    stream_producer: PropagatedError,
     result_failure: *ResultFailure,
     rendered: []const u8,
 
@@ -802,7 +805,7 @@ const Machine = struct {
         return switch (self.failure.?) {
             .assertion => |assertion| std.fmt.allocPrint(self.arena, "assertion:{d}:{s}", .{ assertion.span, try self.assertionBody(self.arena, assertion.info) }),
             .result_failure => |failure| std.fmt.allocPrint(self.arena, "{s}:{s}", .{ failure.kind.name(), failure.message }),
-            .propagated => |failure| std.fmt.allocPrint(self.arena, "{s}:{s}", .{ failure.kind, failure.message }),
+            .propagated, .stream_producer => |failure| std.fmt.allocPrint(self.arena, "{s}:{s}", .{ failure.kind, failure.message }),
             else => |failure| std.fmt.allocPrint(self.arena, "{s}:{any}", .{ @tagName(self.failure.?), failure }),
         };
     }
@@ -868,7 +871,7 @@ const Machine = struct {
             .uint_list => |failure| self.cleanupDiagnostic("type-error", "value violates UInt constraint in List[UInt]", failure.span),
             .uint_record => |failure| self.cleanupDiagnostic("type-error", if (failure.message == ir.none) "return violates UInt constraint in Record" else self.p.strings[failure.message], failure.span),
             .nul_path => |failure| self.cleanupDiagnostic("nul-path", "paths cannot contain NUL bytes", failure.span),
-            .propagated => |failure| self.cleanupDiagnostic(failure.kind, failure.message, failure.span + 1),
+            .propagated, .stream_producer => |failure| self.cleanupDiagnostic(failure.kind, failure.message, failure.span + 1),
             .result_failure => |failure| if (failure.origin) |span| self.cleanupDiagnostic(failure.kind.name(), failure.message, span) else try self.renderFailure(),
             else => try self.renderFailure(),
         };
@@ -1568,6 +1571,7 @@ const Machine = struct {
                     },
                     .fatal => |failure| {
                         if (job.failure) |secondary| try self.host.err.writeAll(secondary.secondary);
+                        if (self.frames.items[job.owner].stream) |stream| stream.finished = true;
                         self.popFrame();
                         if (self.frames.items.len == 0) {
                             self.failure = failure.failure;
@@ -2363,7 +2367,7 @@ const Machine = struct {
                     const slots = try self.heap.alloc(Slot, self.p.functions[inst.b].slots.len);
                     errdefer self.heap.free(slots);
                     @memset(slots, .none);
-                    cursor.* = .{ .refs = 2, .function = inst.b, .pc = 0, .slots = slots };
+                    cursor.* = .{ .refs = 2, .function = inst.b, .pc = 0, .slots = slots, .origin = inst.span };
                     try self.cleanups.append(self.heap, .{ .stream = cursor });
                     if (inst.d != ir.none) {
                         for (self.operands(inst.d), 0..) |argument, i| slots[i] = share(s[argument]);
@@ -2398,6 +2402,17 @@ const Machine = struct {
                     }
                 },
                 .stream_yield => return .{ .yielded = share(s[inst.a]) },
+                .stream_propagate => {
+                    if (s[inst.a] == .result_fail) {
+                        const error_value = s[inst.a].result_fail.typed.?;
+                        const family = self.p.types[@intFromEnum(error_value.family)].error_family;
+                        const variant = family.variants[error_value.variant];
+                        const message_index = @import("types.zig").streamErrorMessageField(variant).?;
+                        const message = try self.arena.dupe(u8, error_value.fields[message_index].str.bytes);
+                        const kind = try std.fmt.allocPrint(self.arena, "{s}.{s}", .{ family.name, variant.name });
+                        return self.fail(.{ .stream_producer = .{ .kind = kind, .message = message, .span = inst.span } });
+                    }
+                },
                 .ret => return .{ .returned = if (inst.a != ir.none) share(s[inst.a]) else .none },
                 .print => {
                     const w = if (inst.a == 0) self.host.out else self.host.err;
@@ -3309,7 +3324,7 @@ const Machine = struct {
                 try w.flush();
                 return;
             },
-            .propagated => |e| {
+            .propagated, .stream_producer => |e| {
                 if (crossed) {
                     try w.print("err[runtime.error]: {s}\n", .{e.message});
                     try diag.excerpt(w, source, self.p.spans[e.span], "");
@@ -3326,11 +3341,12 @@ const Machine = struct {
             var listed: u32 = 0;
             for (self.frames.items[1..]) |frame| {
                 const f = self.p.functions[frame.func];
-                if (f.kind != .proc and f.kind != .pure) continue;
+                const stream = if (self.failure.? == .stream_producer) frame.stream else null;
+                if (f.kind != .proc and f.kind != .pure and stream == null) continue;
                 if (listed == 0) try w.writeAll("call path:\n");
                 listed += 1;
                 try w.print("  {d}. {s} {s} at ", .{ listed, @tagName(f.kind), f.name });
-                try diag.writeRange(w, source, self.p.spans[frame.call_span]);
+                try diag.writeRange(w, source, self.p.spans[if (stream) |cursor| cursor.origin else frame.call_span]);
                 try w.writeByte('\n');
             }
         }

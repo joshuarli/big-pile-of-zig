@@ -556,7 +556,7 @@ dev/tests/test-native-workflows.xsh	14	`ctx`	`env`	`export enum`	`match`	`run`	a
 dev/tests/test-ratchets.xsh	7	`match`	a block after a field	a target-typed variant with a payload	assignment whose target type could not be checked	comprehensions	statement modifiers	the `|>` operator
 dev/tests/test-repository-contracts.xsh	3	`process.command_argv`	`process.run`	`test.timeout`
 dev/tests/test-source-metrics.xsh	7	`match`	a block after a field	a target-typed variant with a payload	assignment whose target type could not be checked	comprehensions	statement modifiers	the `|>` operator
-dev/tests/test-stage-runner.xsh	6	test: `Err`	test: `process.command_argv` with named arguments	test: `process.run`	test: `process.which`	test: a `Result` value that is not propagated with `?`	test: this error constructor
+dev/tests/test-stage-runner.xsh	5	test: `Err`	test: `process.command_argv` with named arguments	test: `process.run`	test: `process.which`	test: a `Result` value that is not propagated with `?`
 dev/tests/test-targets.xsh	21	ERR parse.expected-terminator	`cd`	`ctx`	`env`	`export enum`	`match`	`run`	a block after a field	an else-if branch of a pattern guard	an inferred proc parameter with a default	assignment whose target type could not be checked	interpolation width specs	slicing	statement modifiers	the `as` operator	the `|>` operator	this `$` expression	this `if let` pattern	this `is` pattern	this comprehension	this regex pattern
 dev/tests/test-tour-html.xsh	8	`error` declarations	`match`	`run`	an enum variant with a payload	slicing	this `if let` pattern	this `rx"""` string literal	this regex pattern
 dev/tests/test-verification.xsh	13	`ctx`	`env`	`export enum`	`match`	`run`	a block after a field	an inferred proc parameter with a default	slicing	statement modifiers	the `|>` operator	this `if let` pattern	this `is` pattern	this comprehension
@@ -599,7 +599,7 @@ showcase/tests/test-xfetch.xsh	1	`run`
 tests/xsh/absence-lookups.xsh	4	`test.error_kind`	a `Result` value that is not propagated with `?`	this method	this type
 tests/xsh/api-tool.xsh	3	`run`	the `|>` operator	this comprehension
 tests/xsh/as-conversion.xsh	5	`atomically`	`match`	`run`	the `as` operator	this `is` pattern
-tests/xsh/assert.xsh	5	test: `retry`	test: a proc call in a try block	test: a typed Result with Unit success	test: an `and` or `or` assertion	test: this statement in a try block
+tests/xsh/assert.xsh	4	test: `retry`	test: a proc call in a try block	test: an `and` or `or` assertion	test: this statement in a try block
 tests/xsh/assertion-merge.xsh	5	test: `keys` on a module value	test: `match`	test: `retry`	test: this method	test: this type
 tests/xsh/assertion-tail-context.xsh	2	test: `match`	test: a `Result` value that is not propagated with `?`
 tests/xsh/assertions.xsh	1	this method
@@ -712,7 +712,7 @@ tests/xsh/full-inference-order.xsh	7	test: ERR check.type-mismatch	test: a bindi
 tests/xsh/full-inference-owner-optional.xsh	2	test: `fs.set_owner` with named arguments	test: `fs.stat`
 tests/xsh/full-inference-pattern-guards.xsh	13	test: ERR check.display-conversion	test: ERR check.type-mismatch	test: `error` declarations	test: `match`	test: a `Result` value that is not propagated with `?`	test: a binding whose only value is `null`	test: a block after a field	test: a presence pattern with no inferred payload type	test: a var store involving an inferred type	test: an else-if branch of a pattern guard	test: arithmetic or ordering on an inferred payload under a null guard	test: this `if let` pattern	test: this command argument
 tests/xsh/full-inference-pipeline-inputs.xsh	4	test: `match`	test: calling a stream before stream execution is supported	test: iteration over an inferred type	test: this type
-tests/xsh/full-inference-procedures.xsh	28	test: ERR check.callable-mismatch	test: ERR check.missing-return	test: `+` on an inferred type	test: `?` on this expression	test: `Err`	test: `error.failure`	test: `io.write_stderr`	test: `loop`	test: `process.command_argv` with named arguments	test: `process.run`	test: `spawn`	test: `wait`	test: a `Result` value that is not propagated with `?`	test: a binding whose only value is `null`	test: a block with parameters	test: a list starting with `null` without a declared type	test: a typed Result with Unit success	test: a value-producing Result match	test: an inferred return type	test: calling a stream before stream execution is supported	test: method `get` on an inferred type	test: method `keys` on an inferred type	test: method `set` on an inferred type	test: this `$name.` form	test: this command argument	test: this match subject	test: this method	test: this type
+tests/xsh/full-inference-procedures.xsh	27	test: ERR check.missing-return	test: `+` on an inferred type	test: `?` on this expression	test: `Err`	test: `error.failure`	test: `io.write_stderr`	test: `loop`	test: `process.command_argv` with named arguments	test: `process.run`	test: `spawn`	test: `wait`	test: a Result-returning inferred callback	test: a `Result` value that is not propagated with `?`	test: a binding whose only value is `null`	test: a block with parameters	test: a list starting with `null` without a declared type	test: a value-producing Result match	test: an inferred return type	test: calling a stream before stream execution is supported	test: method `get` on an inferred type	test: method `keys` on an inferred type	test: method `set` on an inferred type	test: this `$name.` form	test: this command argument	test: this match subject	test: this method	test: this type
 tests/xsh/full-inference-producers.xsh	3	test: calling a stream before stream execution is supported	test: this `e"` string literal	test: this inferred stream parameter
 tests/xsh/full-inference-projected-fallback.xsh	1	test: a block after a field
 tests/xsh/full-inference-record-constructors.xsh	4	test: `error` declarations	test: `nominal`	test: an inferred generic record constructor	test: an open argument to a nullable parameter
@@ -734,7 +734,7 @@ tests/xsh/generic-optional-returns.xsh	1	this `if let` pattern
 tests/xsh/generic-path-transforms.xsh	1	this type
 tests/xsh/generic-pattern-conditions.xsh	2	`error` declarations	a target-typed variant with a payload
 tests/xsh/generic-pipeline-adapters.xsh	1	test: the `|>` operator
-tests/xsh/generic-pipeline-aggregates.xsh	6	test: Result propagation in a try block	test: `Err`	test: a typed Result with Unit success	test: this error constructor	test: this match subject	test: this stream producer body
+tests/xsh/generic-pipeline-aggregates.xsh	2	test: Result propagation in a try block	test: this match subject
 tests/xsh/generic-pipeline-callbacks.xsh	1	test: the `|>` operator
 tests/xsh/generic-pipeline-completion.xsh	0
 tests/xsh/generic-pipeline-folds.xsh	1	test: the `|>` operator
@@ -757,7 +757,7 @@ tests/xsh/guarded-opaque-records.xsh	0
 tests/xsh/guarded-requirements.xsh	3	test: `env`	test: callable types	test: this `is` pattern
 tests/xsh/guarded-row-null-input.xsh	1	test: `env`
 tests/xsh/guarded-statements.xsh	3	`run`	assignment whose target type could not be checked	statement modifiers
-tests/xsh/handled-error-tracebacks.xsh	10	test: ERR check.redundant-parens	test: ERR check.type-mismatch	test: `?` on this expression	test: `Err`	test: `match`	test: statement modifiers	test: the `as` operator	test: the `|>` operator	test: this `$name.` form	test: this error constructor
+tests/xsh/handled-error-tracebacks.xsh	9	test: ERR check.redundant-parens	test: ERR check.type-mismatch	test: `?` on this expression	test: `Err`	test: `match`	test: statement modifiers	test: the `as` operator	test: the `|>` operator	test: this `$name.` form
 tests/xsh/implicit-result-return.xsh	4	`error` declarations	an inferred proc parameter with a default	the `|>` operator	this `if let` pattern
 tests/xsh/imported-enum-diagnostics.xsh	2	test: `export enum`	test: this `is` pattern
 tests/xsh/imported-exit.xsh	1	`run`
@@ -1063,4 +1063,4 @@ tests/xsh/with-resource.xsh	8	ERR parse.expected-expression	ERR parse.expected-t
 tests/xsh/within.xsh	7	`run`	`spawn`	`within`	a block after a field	slicing	this `is` pattern	this defer expression
 tests/xsh/without.xsh	2	`run`	`without`
 tests/xsh/xsh-cli.xsh	1	`run`
-tests/xsh/yield-delegation.xsh	11	test: `Err`	test: a stream in a callable signature	test: a typed Result with Unit success	test: propagating this typed error	test: statement modifiers	test: this defer expression	test: this error constructor	test: this method	test: this stream producer call	test: using a stream as a value	test: using this stream value
+tests/xsh/yield-delegation.xsh	8	test: a stream in a callable signature	test: propagating this typed error	test: statement modifiers	test: this defer expression	test: this method	test: this stream producer call	test: using a stream as a value	test: using this stream value

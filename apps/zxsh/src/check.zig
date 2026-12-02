@@ -3066,7 +3066,6 @@ const Checker = struct {
             const item = try self.resolveType(t.args[0]);
             const failure = try self.resolveType(t.args[1]);
             if (item == .poison or failure == .poison) return .poison;
-            if (item == .unit) return self.unsupportedType(t, "a typed Result with Unit success");
             if (failure != .str and self.facts.table.desc(failure) != .error_family) return self.unsupportedType(t.args[1], "this Result error type");
             return self.facts.table.typedResult(self.arena, item, failure);
         }
@@ -6423,11 +6422,26 @@ const Checker = struct {
                         return .poison;
                     };
                     const variant = family.variants[variant_index];
-                    if (m.named.len != 0 or m.args.len != variant.fields.len or propagated) {
+                    if (propagated or (m.args.len != 0 and m.named.len != 0) or m.args.len + m.named.len != variant.fields.len) {
                         try self.unsupported(e.span, "this error constructor");
                         return .poison;
                     }
-                    for (m.args, variant.fields) |arg, field| try self.checkArgAs(arg, field.ty);
+                    if (m.named.len == 0) {
+                        for (m.args, variant.fields) |arg, field| try self.checkArgAs(arg, field.ty);
+                    } else {
+                        const plan = try self.arena.alloc(ArgSource, variant.fields.len);
+                        for (variant.fields, plan) |field, *source| {
+                            const argument = for (m.named, 0..) |arg, i| {
+                                if (std.mem.eql(u8, field.name, arg.name)) break i;
+                            } else {
+                                try self.unsupported(e.span, "this error constructor");
+                                return .poison;
+                            };
+                            try self.checkArgAs(m.named[argument].value, field.ty);
+                            source.* = .{ .named = @intCast(argument) };
+                        }
+                        try self.facts.call_plans.put(self.arena, e.id, plan);
+                    }
                     self.facts.builtins[e.id] = .typed_error;
                     self.facts.error_variants[e.id] = @intCast(variant_index);
                     return ty;
@@ -7391,7 +7405,9 @@ const Checker = struct {
         switch (descriptor) {
             .typed_result => |result| {
                 const context = self.facts.table.desc(self.ctx.ret);
-                if (context != .typed_result or context.typed_result.failure != result.failure) {
+                const in_stream = if (self.ctx.func) |index| self.facts.funcs[index].decl.kind == .stream else false;
+                const stream_failure = in_stream and result.item == .unit and self.facts.table.view().isStreamError(result.failure);
+                if (!stream_failure and (context != .typed_result or context.typed_result.failure != result.failure)) {
                     try self.unsupported(at, "propagating this typed error");
                     return .poison;
                 }
@@ -8003,6 +8019,15 @@ const Checker = struct {
             },
             .command => |command| if (command.kind == .run) {
                 try self.unsupported(part.span, "this stream command");
+                return false;
+            },
+            .expr => |expression| {
+                if (expression.kind == .@"try" and expression.kind.@"try".kind == .call) {
+                    const descriptor = self.facts.table.desc(self.facts.types[expression.kind.@"try".id]);
+                    if (descriptor == .typed_result and descriptor.typed_result.item == .unit and
+                        self.facts.table.view().isStreamError(descriptor.typed_result.failure)) continue;
+                }
+                try self.unsupported(part.span, "this stream producer body");
                 return false;
             },
             else => {

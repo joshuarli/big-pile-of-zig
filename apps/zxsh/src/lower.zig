@@ -2102,8 +2102,7 @@ const Lowerer = struct {
                     return result;
                 }
                 if (self.facts.builtins[e.id] == .typed_error) {
-                    const fields = try self.arena.alloc(u32, m.args.len);
-                    for (m.args, fields) |arg, *field| field.* = try self.expr(arg);
+                    const fields = try self.arguments(m.args, m.named, self.facts.call_plans.get(e.id));
                     const dst = try self.temp(self.typeOf(e));
                     try self.emit(.{ .op = .typed_error_new, .a = dst, .b = try self.list(fields), .c = self.facts.error_variants[e.id] });
                     return dst;
@@ -2318,7 +2317,10 @@ const Lowerer = struct {
                     const origin = try self.spanPair(inner.span, e.span);
                     const item = self.typeOf(e);
                     if (item == .unit) {
-                        try self.emit(.{ .op = .result_propagate, .a = value, .span = origin });
+                        const in_stream = if (self.instance) |instance| self.facts.funcs[instance.func].decl.kind == .stream else false;
+                        const typed = self.facts.table.desc(self.typeOf(inner)) == .typed_result;
+                        const op: ir.Op = if (in_stream and typed) .stream_propagate else .result_propagate;
+                        try self.emit(.{ .op = op, .a = value, .span = if (op == .stream_propagate) try self.spanPair(e.span, e.span) else origin });
                         return ir.none;
                     }
                     const dst = try self.temp(item);
@@ -2345,7 +2347,10 @@ const Lowerer = struct {
                     _ = try self.span(e.span);
                     const item = self.typeOf(e);
                     if (item == .unit) {
-                        try self.emit(.{ .op = .result_propagate, .a = value, .span = origin });
+                        const in_stream = if (self.instance) |instance| self.facts.funcs[instance.func].decl.kind == .stream else false;
+                        const typed = self.facts.table.desc(self.typeOf(inner)) == .typed_result;
+                        const op: ir.Op = if (in_stream and typed) .stream_propagate else .result_propagate;
+                        try self.emit(.{ .op = op, .a = value, .span = if (op == .stream_propagate) try self.spanPair(e.span, e.span) else origin });
                         return ir.none;
                     }
                     const dst = try self.temp(item);
