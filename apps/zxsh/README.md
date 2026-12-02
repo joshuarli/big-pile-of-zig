@@ -341,7 +341,9 @@ The checker validates equality and ordering, unary negation, addition
 with an `Int` operand, and subtraction with a known numeric operand.
 For a direct `UInt` return of division by `Int`, the inferred dividend
 must be `Int` or `UInt`. These requirements follow generic calls.
-Guarded inferred payloads, inferred field writes and map keys, other
+Lookups on a typed map check inferred keys against that map's key type.
+An `Int` key for a `UInt` map is checked at the lookup.
+Guarded inferred payloads, inferred field writes, other
 inferred arithmetic and methods, iteration on an unknown receiver, and
 nullable stores are still unsupported. The checker also
 refuses recursion and forward calls when a signature needs inference, generic

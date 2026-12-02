@@ -2895,6 +2895,7 @@ const Machine = struct {
             .uint_schema => |at| {
                 try w.writeAll("err: schema: schema check failed: expected UInt, found Int\n");
                 span = at;
+                call_path = true;
             },
             .main_cast => |m| {
                 const message = try std.fmt.allocPrint(self.arena, "lowered call expected {s}, found {s}", .{ if (m.list) "List[Str]" else "Str", m.found });
