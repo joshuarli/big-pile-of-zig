@@ -566,7 +566,7 @@ fn ViewFor(comptime Descriptor: type) type {
         if (!self.containsTypedError(ty)) return true;
         return switch (self.desc(ty)) {
             .list, .result => |payload| self.supportsTypedErrorEquality(payload),
-            .typed_result => |result| result.failure == .str and self.supportsTypedErrorEquality(result.item),
+            .typed_result => |result| (result.failure == .str or self.isStreamError(result.failure)) and self.supportsTypedErrorEquality(result.item),
             .record => |fields| for (fields) |field_value| {
                 if (!self.supportsTypedErrorEquality(field_value.ty)) break false;
             } else true,

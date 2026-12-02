@@ -170,6 +170,7 @@ tests/xsh/generic-pipeline-completion.xsh::nonproducing_pipeline_requires_actual
 tests/xsh/generic-pipeline-folds.xsh::generic_folds
 tests/xsh/generic-pipeline-key-domains.xsh::generic_key_domains
 tests/xsh/generic-pipeline-keys.xsh::generic_keys
+tests/xsh/generic-pipeline-observers.xsh::generic_observers
 tests/xsh/generic-pipeline-parallel.xsh::generic_parallel
 tests/xsh/generic-pipeline-reduce-by.xsh::generic_reduce_by
 tests/xsh/generic-pipeline-shapes.xsh::generic_shapes

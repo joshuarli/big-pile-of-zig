@@ -651,11 +651,11 @@ const Lowerer = struct {
             break :blk saved;
         };
         const result_type = self.typeOf(expression);
-        const result = try self.temp(result_type);
+        const result = if (pipeline.stage == .each) ir.none else try self.temp(result_type);
         const stop_on = pipeline.stage.stopOn();
         if (stop_on) |value| {
             try self.emit(.{ .op = .const_bool, .a = result, .b = @intFromBool(!value) });
-        } else {
+        } else if (result != ir.none) {
             try self.emit(.{ .op = .list_new, .a = result, .b = try self.list(&.{}) });
         }
         const bounded = direct == null or pipeline.suffix == .take;
@@ -699,6 +699,10 @@ const Lowerer = struct {
             const mapped = try self.blockValue(node.kind.pipeline.body);
             switch (node.kind.pipeline.stage) {
                 .map, .flat_map => value = mapped,
+                .each, .tee => if (mapped != ir.none) {
+                    const stage = node.kind.pipeline;
+                    try self.emit(.{ .op = .observer_propagate, .a = mapped, .span = try self.spanPair(stage.stage_span, stage.stage_span) });
+                },
                 .where => {
                     const branch = self.here();
                     try self.emit(.{ .op = .branch, .a = mapped, .b = branch + 1 });
@@ -711,10 +715,9 @@ const Lowerer = struct {
                     if (stop_on.?) branch.c = decision + 1 else branch.b = decision + 1;
                     try self.emit(branch);
                 },
-                .each => unreachable,
             }
         }
-        if (stop_on == null) {
+        if (stop_on == null and result != ir.none) {
             if (pipeline.stage == .flat_map) {
                 try self.emit(.{ .op = .list_extend, .a = result, .b = value });
             } else try self.appendPipelineItem(result, value);
@@ -2638,7 +2641,9 @@ const Lowerer = struct {
             .is_type => |x| {
                 const value = try self.expr(x.value);
                 const dst = try self.temp(.bool);
-                try self.emit(.{ .op = .is_type, .a = dst, .b = value, .c = @intFromEnum(self.facts.tested[e.id]) });
+                if (self.facts.tested_error_variants.get(e.id)) |variant| {
+                    try self.emit(.{ .op = .is_result_error_variant, .a = dst, .b = value, .c = @intFromEnum(self.facts.tested[e.id]), .d = variant });
+                } else try self.emit(.{ .op = .is_type, .a = dst, .b = value, .c = @intFromEnum(self.facts.tested[e.id]) });
                 return dst;
             },
             .field => |f| {

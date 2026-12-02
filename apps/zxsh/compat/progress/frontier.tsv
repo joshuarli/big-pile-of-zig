@@ -740,7 +740,7 @@ tests/xsh/generic-pipeline-completion.xsh	0
 tests/xsh/generic-pipeline-folds.xsh	0
 tests/xsh/generic-pipeline-key-domains.xsh	0
 tests/xsh/generic-pipeline-keys.xsh	0
-tests/xsh/generic-pipeline-observers.xsh	3	test: ERR parse.expected-token	test: the `|>` operator	test: this `is` pattern
+tests/xsh/generic-pipeline-observers.xsh	0
 tests/xsh/generic-pipeline-parallel.xsh	0
 tests/xsh/generic-pipeline-reduce-by.xsh	0
 tests/xsh/generic-pipeline-shapes.xsh	0
@@ -904,7 +904,7 @@ tests/xsh/stage-list-stream-parity.xsh	1	the `|>` operator
 tests/xsh/statement-frame-oracles.xsh	1	`test.run_xsht_trace`
 tests/xsh/statement-propagation.xsh	2	`run`	slicing
 tests/xsh/statement-route-oracles.xsh	5	test: `loop`	test: `match`	test: `retry`	test: a value-producing Result match	test: this `if let` pattern
-tests/xsh/statement-value-contracts.xsh	13	test: ERR check.redundant-parens	test: ERR check.type-mismatch	test: `?` on this expression	test: `Err`	test: `retry`	test: `run`	test: a Unit value used as data	test: a value branch paired with an early return	test: calling a stream before stream execution is supported	test: statement modifiers	test: the `|>` operator	test: this `is` pattern	test: this delegated stream call
+tests/xsh/statement-value-contracts.xsh	17	test: ERR check.ignored-result	test: ERR check.redundant-parens	test: ERR check.type-mismatch	test: Result propagation in a try block	test: `?` on this expression	test: `Err`	test: `retry`	test: `run`	test: a Unit value used as data	test: a proc call in a try block	test: a value branch paired with an early return	test: calling a stream before stream execution is supported	test: propagating this typed error	test: statement modifiers	test: the `|>` operator	test: this `is` pattern	test: this delegated stream call
 tests/xsh/stdlib/archive.xsh	7	`cd`	`match`	`run`	interpolation width specs	slicing	the `|>` operator	this `is` pattern
 tests/xsh/stdlib/args.xsh	13	ERR check.unresolved-name	`?` on this expression	`cli.applet`	`cli.commands`	`cli.commands` with named arguments	`cli.parse_full`	`cli.parse`	`cli.tokens`	`cli.usage`	`fs.tempdir`	an empty list without a declared type	this constant form	this match subject
 tests/xsh/stdlib/argument_label.xsh	1	`run`

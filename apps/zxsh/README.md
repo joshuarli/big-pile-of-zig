@@ -526,6 +526,11 @@ appends each callback's List in order. Adjacent `map`, `where` and
 terminal `flat-map` callbacks run for each input before pulling the next.
 `any` and `all` take Bool callbacks and stop on the first true or false
 respectively. A live source closes before the result is returned.
+`each` runs an observer for every item. `tee` runs the observer and
+forwards the original item. Either stage accepts a named callback or a
+block with a Unit or Result[Unit] completion. A trailing `take` limits
+`tee` before pulling the next item. An observer failure closes a live
+source. A caught failure retains its message and error variant.
 `fold(init)` and `reduce(init)` accept a List or named producer and a
 `{ |acc, item| ... }` callback. The stage evaluates its initial value once,
 then uses each callback result as the next accumulator. An empty input

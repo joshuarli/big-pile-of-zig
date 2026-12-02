@@ -336,7 +336,7 @@ const Parser = struct {
             }
         }
         const value = try self.parseExpr();
-        if (value.kind == .pipeline and value.kind.pipeline.stage == .each) {
+        if (value.kind == .pipeline and value.kind.pipeline.stage == .each and !value.eachUsesCallback()) {
             const pipeline = value.kind.pipeline;
             return self.newStmt(value.span, .{ .@"for" = .{
                 .binding = .{ .name = pipeline.binding },
@@ -1799,6 +1799,8 @@ const Parser = struct {
         var probe = self.lex;
         const stage: ast.PipelineStage = if (self.isIdent("map"))
             .map
+        else if (self.isIdent("tee"))
+            .tee
         else if (self.isIdent("where"))
             .where
         else if (self.isIdent("any"))
@@ -1832,11 +1834,14 @@ const Parser = struct {
         return .{ .stage = stage, .tokens = if (stage == .flat_map) 3 else 1 };
     }
 
-    fn parseMapShorthand(self: *Parser, source: *ast.Expr, operator: Span) Error!?*ast.Expr {
-        if (!self.isIdent("map")) return null;
+    fn parseCallbackShorthand(self: *Parser, source: *ast.Expr, operator: Span) Error!?*ast.Expr {
+        const operation: ast.PipelineStage = if (self.isIdent("map")) .map
+            else if (self.isIdent("each")) .each
+            else if (self.isIdent("tee")) .tee
+            else return null;
         var probe = self.lex;
         const next = probe.next().tag;
-        if (next != .lparen and next != .dot) return null;
+        if (next != .lparen and (operation != .map or next != .dot)) return null;
 
         const stage = self.tok.span;
         self.advance();
@@ -1883,7 +1888,7 @@ const Parser = struct {
             return self.unsupported(operator, "the `|>` operator");
         }
         return self.newExpr(source.span.join(end), .{ .pipeline = .{
-            .stage = .map,
+            .stage = operation,
             .stage_span = value.span,
             .iterable = source,
             .binding = binding,
@@ -1893,10 +1898,12 @@ const Parser = struct {
         } });
     }
 
-    fn extendMapPipeline(self: *Parser, expression: *ast.Expr, operator: Span) Error!bool {
-        if (expression.kind != .pipeline or expression.kind.pipeline.stage != .map) return false;
+    fn extendValuePipeline(self: *Parser, expression: *ast.Expr, operator: Span) Error!bool {
+        if (expression.kind != .pipeline) return false;
+        const stage = expression.kind.pipeline.stage;
+        if (stage != .map and stage != .tee) return false;
         const suffix = &expression.kind.pipeline.suffix;
-        if (self.isIdent("sort") and suffix.* == .none) {
+        if (stage == .map and self.isIdent("sort") and suffix.* == .none) {
             const name = self.tok.span;
             if (self.stageSuffix("by") != null) return false;
             self.advance();
@@ -1930,7 +1937,7 @@ const Parser = struct {
             }
             return true;
         }
-        if (self.isIdent("count") and suffix.* == .none) {
+        if (stage == .map and self.isIdent("count") and suffix.* == .none) {
             const name = self.tok.span;
             var probe = self.lex;
             if (probe.next().tag == .lbrace) return false;
@@ -2394,7 +2401,7 @@ const Parser = struct {
                     lhs = table;
                     continue;
                 }
-                if (try self.extendMapPipeline(lhs, operator)) continue;
+                if (try self.extendValuePipeline(lhs, operator)) continue;
                 if (try self.parseSortStage(lhs, operator)) |sorted| {
                     lhs = sorted;
                     continue;
@@ -2411,7 +2418,7 @@ const Parser = struct {
                     lhs = parallel;
                     continue;
                 }
-                if (try self.parseMapShorthand(lhs, operator)) |mapped| {
+                if (try self.parseCallbackShorthand(lhs, operator)) |mapped| {
                     lhs = mapped;
                     continue;
                 }
@@ -2455,6 +2462,10 @@ const Parser = struct {
             if (self.tok.tag == .pipe or self.tok.tag == .amp) return self.unsupported(self.tok.span, "set operators");
             if (self.isIdent("is") and min_level <= ast.BinaryOp.eq.level()) {
                 self.advance();
+                if (try self.parseResultErrorTest(lhs)) |test_expr| {
+                    lhs = test_expr;
+                    continue;
+                }
                 if (self.tok.tag != .ident or !std.ascii.isUpper(self.text(self.tok.span)[0])) return self.unsupported(self.tok.span, "this `is` pattern");
                 const ty = try self.parseType();
                 if (self.tok.tag == .lparen or self.tok.tag == .pipe) return self.unsupported(self.tok.span, "this `is` pattern");
@@ -2925,6 +2936,25 @@ const Parser = struct {
         const outer = try self.arena.create(ast.Block);
         outer.* = .{ .span = open.join(close), .stmts = try self.arena.dupe(*ast.Stmt, &.{loop}) };
         return self.newExpr(open.join(close), .{ .collect = outer });
+    }
+
+    fn parseResultErrorTest(self: *Parser, value: *ast.Expr) Error!?*ast.Expr {
+        if (!self.isIdent("Err")) return null;
+        var probe = self.lex;
+        if (probe.next().tag != .lparen) return null;
+        const family = probe.next();
+        if (family.tag != .ident or probe.next().tag != .dot) return null;
+        const variant = probe.next();
+        if (variant.tag != .ident) return null;
+        const close = probe.next();
+        if (close.tag != .rparen) return null;
+        self.lex = probe;
+        self.advance();
+        const ty = try self.arena.create(ast.TypeExpr);
+        ty.* = .{ .name = self.text(family.span), .span = family.span, .args = &.{} };
+        return self.newExpr(value.span.join(close.span), .{ .is_type = .{
+            .value = value, .ty = ty, .error_variant = self.text(variant.span),
+        } });
     }
 
     fn parsePrimary(self: *Parser) Error!*ast.Expr {

@@ -2338,6 +2338,26 @@ test "every allocation failure during a run leaves nothing allocated" {
     try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ p, 0 });
 }
 
+test "allocation failure releases observed typed failures and live inputs" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source =
+        \\var closed = 0
+        \\error Refusal = Rejected(message: Str)
+        \\stream input() { defer { closed += 1 }; yield 1; yield 2 }
+        \\proc reject(value: Int) -> Result[Unit, Refusal] {
+        \\  Err(Refusal.Rejected(message: f"rejected {value}"))
+        \\}
+        \\proc consume() -> Result[List[Int]] { input() |> tee(reject) }
+        \\let recovered = try { consume()? }
+        \\assert recovered is Err(Refusal.Rejected)
+        \\assert closed == 1
+    ;
+    const p = try zxsh.prepare(arena_state.allocator(), "observe.xsh", source, .run);
+    try testing.expect(p == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ p, 0 });
+}
+
 test "allocation failures during nested cleanup release retained values" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
