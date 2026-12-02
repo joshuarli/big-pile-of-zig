@@ -1531,3 +1531,6 @@ local/copied-record-storage-mismatch	local:cases/copied-record-storage-mismatch.
 local/copied-record-storage-null-access	local:cases/copied-record-storage-null-access.xsh	[]
 local/copied-replacement-arguments	local:cases/copied-replacement-arguments.xsh	[]
 local/copied-replacement-upper-bound	local:cases/copied-replacement-upper-bound.xsh	[]
+local/copied-multiple-replacements	local:cases/copied-multiple-replacements.xsh	[]
+local/copied-multiple-replacements-mismatch	local:cases/copied-multiple-replacements-mismatch.xsh	[]
+local/copied-multiple-list-conflict	local:cases/copied-multiple-list-conflict.xsh	[]

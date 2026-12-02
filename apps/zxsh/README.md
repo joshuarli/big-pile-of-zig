@@ -422,7 +422,8 @@ type available to other uses. A local `var` copied from an inferred argument
 can be replaced immediately with a record literal or another argument.
 Specialization checks both arguments before choosing the local's type. The
 local keeps the copied argument's optionality and uses the replacement's
-field types when the copied argument is `Null`. Calls to a `UInt?` parameter
+field types when the copied argument is `Null`. Subsequent record writes are
+checked together against the same storage type. Calls to a `UInt?` parameter
 validate an inferred `Int` at the call.
 When a direct null comparison on a local
 binding guards a call, specialization checks its nullable argument on
