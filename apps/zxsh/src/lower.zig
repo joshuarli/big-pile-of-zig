@@ -658,7 +658,7 @@ const Lowerer = struct {
         return converted;
     }
 
-    fn listRecordItem(self: *Lowerer, slot: u32, wanted: ir.Type, at: Span) Error!u32 {
+    fn convertRecordUint(self: *Lowerer, slot: u32, wanted: ir.Type, at: Span) Error!u32 {
         if (self.slots.items[slot] == wanted or !self.facts.table.view().recordUintConvertible(self.slots.items[slot], wanted)) return slot;
         const converted = try self.temp(wanted);
         const message = try self.string("value violates UInt constraint in List[Record]");
@@ -1470,7 +1470,7 @@ const Lowerer = struct {
                 if (item.splice) {
                     try self.emit(.{ .op = .list_extend, .a = list_slot, .b = value });
                 } else {
-                    const element = try self.listRecordItem(value, self.facts.table.item(list_type), item.value.span);
+                    const element = try self.convertRecordUint(value, self.facts.table.item(list_type), item.value.span);
                     const piece = try self.temp(list_type);
                     try self.emit(.{ .op = .list_new, .a = piece, .b = try self.list(&.{element}) });
                     try self.emit(.{ .op = .list_extend, .a = list_slot, .b = piece });
@@ -1858,8 +1858,13 @@ const Lowerer = struct {
                     return dst;
                 }
                 if (self.facts.builtins[e.id] == .result_ok or self.facts.generic_ok.contains(e.id)) {
-                    const dst = try self.temp(self.typeOf(e));
-                    const item = if (call.args.len == 0) ir.none else try self.expr(call.args[0]);
+                    const result_type = self.typeOf(e);
+                    const dst = try self.temp(result_type);
+                    var item = if (call.args.len == 0) ir.none else try self.expr(call.args[0]);
+                    const descriptor = self.facts.table.view().desc(result_type);
+                    if (item != ir.none and descriptor == .typed_result and descriptor.typed_result.failure == .str) {
+                        item = try self.convertRecordUint(item, descriptor.typed_result.item, call.args[0].span);
+                    }
                     try self.emit(.{ .op = .result_ok, .a = dst, .b = item });
                     return dst;
                 }
@@ -2033,7 +2038,7 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .list_new, .a = dst, .b = try self.list(&.{}) });
                     for (items) |item| {
                         const piece = if (item.kind == .spread) try self.expr(item.kind.spread) else blk: {
-                            const value = try self.listRecordItem(try self.expr(item), self.facts.table.item(source_type), e.span);
+                            const value = try self.convertRecordUint(try self.expr(item), self.facts.table.item(source_type), e.span);
                             const single = try self.temp(source_type);
                             try self.emit(.{ .op = .list_new, .a = single, .b = try self.list(&.{value}) });
                             break :blk single;
@@ -2047,7 +2052,7 @@ const Lowerer = struct {
                 }
                 var operands: std.ArrayList(u32) = .empty;
                 for (items) |item| try operands.append(self.arena, try self.expr(item));
-                for (operands.items) |*value| value.* = try self.listRecordItem(value.*, self.facts.table.item(source_type), e.span);
+                for (operands.items) |*value| value.* = try self.convertRecordUint(value.*, self.facts.table.item(source_type), e.span);
                 const dst = try self.temp(source_type);
                 try self.emit(.{ .op = .list_new, .a = dst, .b = try self.list(operands.items) });
                 if (source_type == self.typeOf(e)) return dst;

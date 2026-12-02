@@ -2178,12 +2178,20 @@ const Machine = struct {
                 },
                 .result_error => {
                     const failure = try self.heap.create(ResultFailure);
-                    failure.* = .{ .message = "", .refs = 1, .message_owner = Str.empty, .typed = share(s[inst.b]).typed_error };
+                    failure.* = if (s[inst.b] == .str) blk: {
+                        const message = share(s[inst.b]).str;
+                        break :blk .{ .message = message.bytes, .refs = 1, .message_owner = message };
+                    } else .{ .message = "", .refs = 1, .message_owner = Str.empty, .typed = share(s[inst.b]).typed_error };
                     self.store(&s[inst.a], .{ .result_fail = failure });
                 },
                 .result_error_value => {
-                    if (s[inst.b] != .result_fail or s[inst.b].result_fail.typed == null) return self.fail(.{ .null_unwrapped = .{ .span = inst.span } });
-                    self.store(&s[inst.a], share(.{ .typed_error = s[inst.b].result_fail.typed.? }));
+                    if (s[inst.b] != .result_fail) return self.fail(.{ .null_unwrapped = .{ .span = inst.span } });
+                    const failure = s[inst.b].result_fail;
+                    const value: Slot = if (self.p.slot_types[f.slots.start + inst.a] == .str)
+                        .{ .str = failure.message_owner.? }
+                    else
+                        .{ .typed_error = failure.typed orelse return self.fail(.{ .null_unwrapped = .{ .span = inst.span } }) };
+                    self.store(&s[inst.a], share(value));
                 },
                 .is_error_variant => self.store(&s[inst.a], .{ .boolean = s[inst.b].typed_error.variant == inst.c }),
                 .error_field => {
@@ -3208,7 +3216,8 @@ fn durationText(arena: std.mem.Allocator, value: u64) std.mem.Allocator.Error![]
 
 fn writeDebug(w: *std.Io.Writer, v: Slot) std.Io.Writer.Error!void {
     switch (v) {
-        .result_ok, .result_fail, .typed_error, .database, .module_handle, .stream => unreachable,
+        .typed_error, .database, .module_handle, .stream => unreachable,
+        .result_ok, .result_fail => try w.writeAll("Result"),
         .regex => try w.writeAll("Regex"),
         .none => try w.writeAll("null"),
         .unit => try w.writeAll("()"),

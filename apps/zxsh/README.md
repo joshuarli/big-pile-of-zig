@@ -255,6 +255,10 @@ and 8,192 items) and nothing is live at the end.
   returning `Result[T, Family]` can construct either case, propagate a
   failure of that family with `?`, and return the success value. A two-arm
   statement match can read the success value or the named error fields.
+  A `Result[T, Str]` has a string failure payload. A contextual `Err` or
+  `Ok` can construct it in an annotated binding, an argument, or a
+  callable completion. Propagation preserves the string, and equality
+  compares matching success or failure values.
   For both ordinary and typed Results, a statement match can discard the
   error with `Err(_)` in either arm order and discard a success with `Ok(_)`,
   including a Unit success. The subject runs once.

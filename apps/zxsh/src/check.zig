@@ -395,7 +395,7 @@ const StoreRequirement = struct {
     when_present: ?Type = null,
 };
 
-const ArgumentSite = enum { expression, parameter };
+const ArgumentSite = enum { expression, parameter, result_constructor };
 
 const NullGuardTest = struct { subject: *const ast.Expr, present_outcome: bool };
 const ScopedNullGuard = struct { function: u32, condition: u32, source: Type, comparison: NullGuardTest };
@@ -3022,7 +3022,7 @@ const Checker = struct {
             const failure = try self.resolveType(t.args[1]);
             if (item == .poison or failure == .poison) return .poison;
             if (item == .unit) return self.unsupportedType(t, "a typed Result with Unit success");
-            if (self.facts.table.desc(failure) != .error_family) return self.unsupportedType(t.args[1], "this Result error type");
+            if (failure != .str and self.facts.table.desc(failure) != .error_family) return self.unsupportedType(t.args[1], "this Result error type");
             return self.facts.table.typedResult(self.arena, item, failure);
         }
         if (std.mem.eql(u8, t.name, "Map") and (t.args.len == 1 or t.args.len == 2)) {
@@ -3723,7 +3723,9 @@ const Checker = struct {
                 }
                 // A list literal takes its type from the annotation, so an
                 // empty one has a type.
-                var early: ?Type = if (l.ty != null and (l.value.kind == .list or l.value.kind == .map or l.value.kind == .variant or l.value.kind == .record or unparen(l.value).kind == .collect or unparen(l.value).kind == .recovery)) try self.resolveType(l.ty.?) else null;
+                const constructor = resultConstructor(l.value) and l.ty != null and
+                    std.mem.eql(u8, l.ty.?.name, "Result") and l.ty.?.args.len == 2;
+                var early: ?Type = if (l.ty != null and (constructor or l.value.kind == .list or l.value.kind == .map or l.value.kind == .variant or l.value.kind == .record or unparen(l.value).kind == .collect or unparen(l.value).kind == .recovery)) try self.resolveType(l.ty.?) else null;
                 if (l.ty == null and !l.mutable and l.name != null and l.value.kind == .list and l.value.kind.list.len == 0) {
                     if (self.ctx.func) |function| {
                         const info = &self.facts.funcs[function];
@@ -3740,7 +3742,7 @@ const Checker = struct {
                     self.list_expected = null;
                     try self.checkArgAs(l.value, early.?);
                     break :blk self.facts.types[l.value.id];
-                } else try self.checkExpr(l.value);
+                } else try self.checkExprExpected(l.value, if (constructor) early else null);
                 const unproduced_pipeline_list = if (self.facts.map_pipelines.get(l.value.id)) |pipeline|
                     pipeline.mode == .complete and l.value.kind.pipeline.suffix != .count
                 else
@@ -4986,12 +4988,16 @@ const Checker = struct {
     }
 
     fn checkExpr(self: *Checker, e: *const ast.Expr) error{OutOfMemory}!Type {
+        return self.checkExprExpected(e, null);
+    }
+
+    fn checkExprExpected(self: *Checker, e: *const ast.Expr, result_expected: ?Type) error{OutOfMemory}!Type {
         if (self.ctx.in_recovery and self.callsProc(e)) {
             try self.unsupported(e.span, "a proc call in a try block");
             return .poison;
         }
         try self.redundantParens(e, .none);
-        return self.checkOperand(e);
+        return self.checkOperandExpected(e, result_expected);
     }
 
     fn invalidCliPathDefault(self: *Checker, expression: *const ast.Expr, ty: Type) bool {
@@ -5007,9 +5013,13 @@ const Checker = struct {
 
     /// Checks an operand whose parentheses its operator already judged.
     fn checkOperand(self: *Checker, e: *const ast.Expr) error{OutOfMemory}!Type {
+        return self.checkOperandExpected(e, null);
+    }
+
+    fn checkOperandExpected(self: *Checker, e: *const ast.Expr, result_expected: ?Type) error{OutOfMemory}!Type {
         const inference = self.literalContext(e);
         const list_annotated = e.kind == .list and inference == null and self.isList(self.list_expected orelse .poison);
-        const raw = try self.exprType(e);
+        const raw = try self.exprType(e, result_expected);
         if (try self.refuseDepth(e.span)) return .poison;
         if (self.solver.needsUnitData(raw, &.{}, &.{}, false)) {
             self.facts.types[e.id] = .poison;
@@ -5038,7 +5048,7 @@ const Checker = struct {
         return ty;
     }
 
-    fn exprType(self: *Checker, e: *const ast.Expr) error{OutOfMemory}!Type {
+    fn exprType(self: *Checker, e: *const ast.Expr, result_expected: ?Type) error{OutOfMemory}!Type {
         switch (e.kind) {
             .result_match => return self.resultMatchValue(e),
             .int => return .int,
@@ -5168,7 +5178,10 @@ const Checker = struct {
                     else => return self.narrowed(binding),
                 }
             },
-            .paren => |inner| return self.checkLiteralPart(inner, self.literalContext(e)),
+            .paren => |inner| {
+                if (result_expected != null) return self.checkOperandExpected(inner, result_expected);
+                return self.checkLiteralPart(inner, self.literalContext(e));
+            },
             .unary => |u| {
                 try self.redundantParens(u.operand, .unary);
                 const operand = try self.checkOperand(u.operand);
@@ -5196,7 +5209,7 @@ const Checker = struct {
                 return want;
             },
             .binary => |b| return self.binaryType(e, b),
-            .call => |call| return self.callType(e, call),
+            .call => |call| return self.callType(e, call, result_expected),
             .list => |items| return self.listType(e, items),
             .collect => |body| return self.collectType(e, body),
             .recovery => |body| {
@@ -7485,7 +7498,9 @@ const Checker = struct {
             rhs = self.pathLiteralAs(b.rhs, rhs, lhs);
         }
         const view = self.facts.table.view();
-        if (view.containsTypedError(lhs) or view.containsTypedError(rhs)) {
+        if ((view.containsTypedError(lhs) or view.containsTypedError(rhs)) and
+            !(b.op.isEquality() and view.supportsTypedErrorEquality(lhs) and view.supportsTypedErrorEquality(rhs)))
+        {
             try self.unsupported(e.span, "an operator on a typed error or Result");
             return .poison;
         }
@@ -7799,7 +7814,31 @@ const Checker = struct {
         }
     }
 
-    fn callType(self: *Checker, e: *const ast.Expr, call: anytype) error{OutOfMemory}!Type {
+    fn callType(self: *Checker, e: *const ast.Expr, call: anytype, result_expected: ?Type) error{OutOfMemory}!Type {
+        const wanted = result_expected orelse self.ctx.ret;
+        const wanted_desc = self.facts.table.desc(wanted);
+        if (wanted_desc == .typed_result and wanted_desc.typed_result.failure == .str and
+            call.named.len == 0 and call.args.len == 1 and resultConstructor(e))
+        {
+            const failure = std.mem.eql(u8, call.callee, "Err");
+            const item = wanted_desc.typed_result.item;
+            const expected: Type = if (failure) .str else item;
+            const argument = try self.checkArgType(call.args[0], expected, .result_constructor);
+            if (argument == .poison) return .poison;
+            if (!self.facts.table.isOpen(argument) and !self.facts.table.assignable(argument, expected) and
+                !self.facts.table.view().recordUintConvertible(argument, expected))
+            {
+                const label = try self.diags.fmt("expected {s}, found Result[{s}, {s}]", .{
+                    try self.typeName(wanted),
+                    try self.typeName(if (failure) item else argument),
+                    try self.typeName(if (failure) argument else .str),
+                });
+                try self.err("check.type-mismatch", "type mismatch", e.span, label);
+                return .poison;
+            }
+            self.facts.builtins[e.id] = if (failure) .result_error else .result_ok;
+            return wanted;
+        }
         if (std.mem.eql(u8, call.callee, "Err") and call.named.len == 0 and call.args.len == 1 and self.facts.table.desc(self.ctx.ret) == .typed_result) {
             const result = self.facts.table.desc(self.ctx.ret).typed_result;
             const actual = try self.checkExpr(call.args[0]);
@@ -8145,7 +8184,7 @@ const Checker = struct {
         if (arg.kind == .variant) self.variant_expected = want;
         if (want == .erased_record) self.erased_record_literal_depth += 1;
         defer if (want == .erased_record) { self.erased_record_literal_depth -= 1; };
-        const actual = try self.checkExpr(arg);
+        const actual = try self.checkExprExpected(arg, if (resultConstructor(arg)) want else null);
         if (want == .erased_record and self.facts.table.view().isRecord(actual) and self.facts.table.view().containsTypedError(actual)) {
             try self.unsupported(arg.span, "erasing a typed error or Result");
             self.facts.types[arg.id] = .poison;
@@ -8175,7 +8214,7 @@ const Checker = struct {
             return actual;
         }
         const found = self.pathLiteralAs(arg, actual, want);
-        if (!self.facts.table.view().recordUintConvertible(found, want)) try self.mismatch(arg.span, want, found);
+        if (site != .result_constructor and !self.facts.table.view().recordUintConvertible(found, want)) try self.mismatch(arg.span, want, found);
         return found;
     }
 
@@ -9569,7 +9608,7 @@ fn shareable(view: types.View, a: Type, b: Type) bool {
 fn equalitySelection(table: types.Table, left: Type, right: Type) bool {
     const view = table.view();
     if (table.isOpen(left) or table.isOpen(right) or left == .poison or right == .poison or containsAny(table, left, 0) or containsAny(table, right, 0)) return false;
-    if (view.containsTypedError(left) or view.containsTypedError(right)) return false;
+    if (!view.supportsTypedErrorEquality(left) or !view.supportsTypedErrorEquality(right)) return false;
     if (left == .regex or right == .regex) return false;
     return table.assignable(left, right) or table.assignable(right, left);
 }
@@ -9779,6 +9818,13 @@ fn isStandardModule(name: []const u8) bool {
 
 /// Names XSH defines that zxsh cannot represent yet; these are unsupported,
 /// not unknown.
+fn resultConstructor(e: *const ast.Expr) bool {
+    const value = unparen(e);
+    if (value.kind != .call) return false;
+    const callee = value.kind.call.callee;
+    return std.mem.eql(u8, callee, "Ok") or std.mem.eql(u8, callee, "Err");
+}
+
 fn isBroadResult(t: *const ast.TypeExpr) bool {
     if (!std.mem.eql(u8, t.name, "Result")) return false;
     if (t.args.len == 1) return true;

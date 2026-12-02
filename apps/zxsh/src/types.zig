@@ -364,7 +364,8 @@ fn ViewFor(comptime Descriptor: type) type {
                 },
                 .result => |t| if (!earlier(t, i) or self.isOpaqueReference(t)) return "a result of an invalid type",
                 .typed_result => |r| {
-                    if (!earlier(r.item, i) or !earlier(r.failure, i) or self.descs[@intFromEnum(r.failure)] != .error_family) return "a typed result of invalid types";
+                    if (!earlier(r.item, i) or !earlier(r.failure, i) or
+                        (r.failure != .str and self.descs[@intFromEnum(r.failure)] != .error_family)) return "a typed result of invalid types";
                     if (self.isOpaqueReference(r.item)) return "a typed result of invalid types";
                 },
                 .error_family => |family| {
@@ -472,6 +473,12 @@ fn ViewFor(comptime Descriptor: type) type {
             else => return false,
         };
         return from == .null or self.within(from, wanted);
+    }
+
+    pub fn supportsTypedErrorEquality(self: Self, ty: Type) bool {
+        if (!self.containsTypedError(ty)) return true;
+        const descriptor = self.desc(ty);
+        return descriptor == .typed_result and descriptor.typed_result.failure == .str and !self.containsTypedError(descriptor.typed_result.item);
     }
 
     pub fn containsTypedError(self: Self, ty: Type) bool {
