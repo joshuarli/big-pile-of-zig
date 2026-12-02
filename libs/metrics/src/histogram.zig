@@ -19,13 +19,15 @@
 //! A histogram is additive, which is what a per-worker collect-then-aggregate
 //! scrape needs: `merge` adds one histogram into another and `mergeAll` folds a
 //! slice of them into one `Snapshot`, adding the buckets, the count, and the
-//! sum. Both wrap like the counters they add, and neither takes a lock.
+//! sum. `mergeAllPtrs` is the same fold over pointers, for histograms that live
+//! in another struct. All of it wraps like the counters it adds, and none of it
+//! takes a lock.
 
 const std = @import("std");
-const builtin = @import("builtin");
 const testing = std.testing;
 const assert = std.debug.assert;
 const math = std.math;
+const builtin = @import("builtin");
 
 const counter = @import("counter.zig");
 
@@ -37,6 +39,7 @@ pub fn Fixed(comptime S: type, comptime bounds: []const f64) type {
     return struct {
         const Self = @This();
 
+        /// The bucket limits, the array `writeHistogram` takes.
         pub const Bounds = bounds;
         pub const Slot = S;
 
@@ -48,8 +51,8 @@ pub fn Fixed(comptime S: type, comptime bounds: []const f64) type {
         /// slots need it filled; a local histogram can take `counts` and skip
         /// the copy.
         pub const Snapshot = struct {
-            /// The bounds this snapshot counts, so a writer can take a folded
-            /// `Snapshot` where it takes the histogram it came from.
+            /// The bucket limits this snapshot counts, so a writer can take a
+            /// folded `Snapshot` where it takes the histogram it came from.
             pub const Bounds = bounds;
 
             buckets: [bounds.len]u64,
@@ -83,6 +86,15 @@ pub fn Fixed(comptime S: type, comptime bounds: []const f64) type {
                 for (others) |*other| out.merge(other);
                 return out;
             }
+
+            /// `mergeAll` over a slice of pointers, for the snapshots that
+            /// live in another struct instead of in a buffer of their own. The
+            /// two agree count for count; only the indirection differs.
+            pub fn mergeAllPtrs(others: []const *const Snapshot) Snapshot {
+                var out: Snapshot = .zero;
+                for (others) |other| out.merge(other);
+                return out;
+            }
         };
 
         buckets: [bounds.len]S,
@@ -104,7 +116,7 @@ pub fn Fixed(comptime S: type, comptime bounds: []const f64) type {
         /// histogram's own bytes rather than a copy.
         pub fn counts(self: *const Self) []const u64 {
             comptime assert(!is_atomic);
-            return bucketWords(self);
+            return bucketWordsConst(self);
         }
 
         /// One observation of `v`. Every bucket whose bound is at or above `v`
@@ -126,7 +138,7 @@ pub fn Fixed(comptime S: type, comptime bounds: []const f64) type {
         /// may be the same histogram, which doubles it.
         pub fn merge(self: *Self, other: *const Self) void {
             comptime assert(!is_atomic);
-            addBuckets(bounds.len, bucketWordsMut(self), bucketWords(other));
+            addBuckets(bounds.len, bucketWords(self), bucketWordsConst(other));
             self.observed.add(other.observed.get());
             self.total.add(other.total.get());
         }
@@ -138,27 +150,51 @@ pub fn Fixed(comptime S: type, comptime bounds: []const f64) type {
         pub fn mergeAll(histograms: []const Self) Snapshot {
             comptime assert(!is_atomic);
             var out: Snapshot = .zero;
-            for (histograms) |*histogram| {
-                addBuckets(bounds.len, &out.buckets, bucketWords(histogram));
-                out.observed +%= histogram.observed.get();
-                out.total +%= histogram.total.get();
-            }
+            for (histograms) |*histogram| foldInto(histogram, &out);
             return out;
         }
 
-        /// The buckets as plain words, borrowed. A slot is one integer with
-        /// nothing beside it, so this is the histogram's own storage rather
-        /// than a copy, and the length is the bound count.
-        fn bucketWords(self: *const Self) *const [bounds.len]u64 {
+        /// `mergeAll` over a slice of pointers, for the histograms that live
+        /// in another struct instead of in a run of their own: a worker's
+        /// histogram is a field of the worker's struct, not next to the next
+        /// worker's, and copying it into an array to fold it is the work this
+        /// avoids. The two agree count for count; only the indirection
+        /// differs.
+        pub fn mergeAllPtrs(histograms: []const *const Self) Snapshot {
             comptime assert(!is_atomic);
-            comptime assert(@sizeOf(Slot) == @sizeOf(u64));
-            comptime assert(@alignOf(Slot) == @alignOf(u64));
+            var out: Snapshot = .zero;
+            for (histograms) |histogram| foldInto(histogram, &out);
+            return out;
+        }
+
+        /// One histogram's numbers added into a snapshot, which is the whole
+        /// body of both folds.
+        fn foldInto(histogram: *const Self, out: *Snapshot) void {
+            addBuckets(bounds.len, &out.buckets, bucketWordsConst(histogram));
+            out.observed +%= histogram.observed.get();
+            out.total +%= histogram.total.get();
+        }
+
+        /// The buckets as plain words, borrowed and writable, which is what a
+        /// merge adds into.
+        fn bucketWords(self: *Self) *[bounds.len]u64 {
+            comptime checkSlots();
             return @ptrCast(&self.buckets);
         }
 
-        /// The same view, writable. Anything holding `*Self` may write it.
-        fn bucketWordsMut(self: *Self) *[bounds.len]u64 {
-            return @constCast(bucketWords(self));
+        /// The same view, read-only, which is what `counts` hands out and what
+        /// a fold reads.
+        fn bucketWordsConst(self: *const Self) *const [bounds.len]u64 {
+            comptime checkSlots();
+            return @ptrCast(&self.buckets);
+        }
+
+        /// What makes a slot readable as a plain word: one integer per slot
+        /// with no padding, and not atomic, where a plain read would race.
+        fn checkSlots() void {
+            comptime assert(!is_atomic);
+            comptime assert(@sizeOf(Slot) == @sizeOf(u64));
+            comptime assert(@alignOf(Slot) == @alignOf(u64));
         }
 
         /// A histogram with nothing observed.
@@ -185,10 +221,11 @@ else
 /// scalar for each count that does not fill one. Wrapping, because the counts
 /// are counters.
 fn addBuckets(comptime n: usize, dest: *[n]u64, src: *const [n]u64) void {
+    const Vec = @Vector(lanes, u64);
     comptime var i: usize = 0;
     inline while (i + lanes <= n) : (i += lanes) {
-        const a: @Vector(lanes, u64) = dest[i..][0..lanes].*;
-        const b: @Vector(lanes, u64) = src[i..][0..lanes].*;
+        const a: Vec = dest[i..][0..lanes].*;
+        const b: Vec = src[i..][0..lanes].*;
         dest[i..][0..lanes].* = a +% b;
     }
     inline while (i < n) : (i += 1) dest[i] +%= src[i];
@@ -447,28 +484,42 @@ test "a fold is the merge loop, count for count" {
     var snapshots: [workers.len]Histogram.Snapshot = undefined;
     for (&workers, 0..) |*histogram, i| histogram.snapshot(&snapshots[i]);
 
-    const folded = Histogram.mergeAll(&workers);
-    const folded_snapshots = Histogram.Snapshot.mergeAll(&snapshots);
+    var pointers: [workers.len]*const Histogram = undefined;
+    for (&workers, 0..) |*histogram, i| pointers[i] = histogram;
+
+    var snapshot_pointers: [workers.len]*const Histogram.Snapshot = undefined;
+    for (&snapshots, 0..) |*snap, i| snapshot_pointers[i] = snap;
 
     var from_loop: Histogram.Snapshot = undefined;
     looped.snapshot(&from_loop);
-    try testing.expectEqualSlices(u64, &from_loop.buckets, &folded.buckets);
-    try testing.expectEqualSlices(u64, &from_loop.buckets, &folded_snapshots.buckets);
-    try testing.expectEqual(from_loop.observed, folded.observed);
-    try testing.expectEqual(from_loop.total, folded.total);
-    try testing.expectEqual(from_loop.observed, folded_snapshots.observed);
-    try testing.expectEqual(from_loop.total, folded_snapshots.total);
+
+    // Every entry point is the loop, count for count, and the value and
+    // pointer forms of a fold agree with each other.
+    const folds = [_]Histogram.Snapshot{
+        Histogram.mergeAll(&workers),
+        Histogram.mergeAllPtrs(&pointers),
+        Histogram.Snapshot.mergeAll(&snapshots),
+        Histogram.Snapshot.mergeAllPtrs(&snapshot_pointers),
+    };
+    for (folds) |folded| {
+        try testing.expectEqualSlices(u64, &from_loop.buckets, &folded.buckets);
+        try testing.expectEqual(from_loop.observed, folded.observed);
+        try testing.expectEqual(from_loop.total, folded.total);
+    }
 }
 
 test "a fold of nothing is the empty snapshot" {
     const Histogram = Fixed(counter.Local(u64), &.{ 1, 10 });
-    const folded = Histogram.mergeAll(&.{});
-    try testing.expectEqualSlices(u64, &.{ 0, 0 }, &folded.buckets);
-    try testing.expectEqual(@as(u64, 0), folded.observed);
-    try testing.expectEqual(@as(u64, 0), folded.total);
-
-    const none: []const Histogram.Snapshot = &.{};
-    try testing.expectEqualDeep(Histogram.Snapshot.zero, Histogram.Snapshot.mergeAll(none));
+    const folds = [_]Histogram.Snapshot{
+        Histogram.mergeAll(&.{}),
+        Histogram.mergeAllPtrs(&.{}),
+        Histogram.Snapshot.mergeAll(&.{}),
+        Histogram.Snapshot.mergeAllPtrs(&.{}),
+    };
+    for (folds) |folded| {
+        try testing.expectEqualDeep(Histogram.Snapshot.zero, folded);
+        try testing.expectEqualSlices(u64, &.{ 0, 0 }, &folded.buckets);
+    }
 }
 
 test "a merge wraps like the counters it adds" {
@@ -508,7 +559,10 @@ test "a fold past a vector boundary still adds every bucket" {
             histogram.total.add(i + 1);
         }
 
-        const folded = Histogram.mergeAll(&workers);
+        var pointers: [workers.len]*const Histogram = undefined;
+        for (&workers, 0..) |*histogram, i| pointers[i] = histogram;
+
+        const folded = Histogram.mergeAllPtrs(&pointers);
         // Bucket `b` holds 1 + 2 + 3 observations and every bucket above it
         // holds at least as many, because nothing observed exceeds a bound.
         for (folded.buckets) |count| try testing.expectEqual(@as(u64, 6), count);
