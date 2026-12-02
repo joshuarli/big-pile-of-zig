@@ -1410,3 +1410,5 @@ local/nested-call-argument-rejection	local:cases/nested-call-argument-rejection.
 local/conditional-empty-branch-rejection	local:cases/conditional-empty-branch-rejection.xsh	[]
 local/projected-byte-len-guard-scope	local:cases/projected-byte-len-guard-scope.xsh	[]
 local/inferred-recursive-guard-null	local:cases/inferred-recursive-guard-null.xsh	[]
+local/inferred-recursive-named-callback	local:cases/inferred-recursive-named-callback.xsh	[]
+local/inferred-callback-named-mismatch	local:cases/inferred-callback-named-mismatch.xsh	[]

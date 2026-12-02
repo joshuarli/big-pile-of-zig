@@ -9014,7 +9014,7 @@ const Checker = struct {
         const function = self.ctx.func orelse return null;
         const owner = &self.facts.funcs[function];
         if (owner.signature != .active or self.ctx.in_recovery or self.ctx.in_defer or self.ctx.in_default or
-            call.args.len > 1 or call.named.len != 0 or (call.args.len == 1 and call.args[0].kind == .spread) or
+            call.args.len + call.named.len > 1 or (call.args.len == 1 and call.args[0].kind == .spread) or
             binding.ref != .local or binding.ref.local >= owner.params.len or self.facts.table.desc(binding.ty) != .variable)
             return null;
         if (owner.decl.kind != .pure and owner.decl.kind != .proc) return null;
@@ -9030,7 +9030,12 @@ const Checker = struct {
             .proc_statement
         else
             return null;
-        const argument = if (call.args.len == 1) try self.checkExpr(call.args[0]) else null;
+        const argument = if (call.args.len == 1)
+            try self.checkExpr(call.args[0])
+        else if (call.named.len == 1)
+            try self.checkExpr(call.named[0].value)
+        else
+            null;
         if (owner.decl.kind == .proc) self.invalidateMutableGlobals();
         const result = try self.inferProjection(binding.ty, e.span, .{ .callback = .{
             .expression = e,
@@ -9040,6 +9045,7 @@ const Checker = struct {
         } });
         if (result == null) return null;
         try self.facts.callback_calls.put(self.arena, e.id, {});
+        if (call.named.len == 1) try self.facts.call_plans.put(self.arena, e.id, &.{.{ .named = 0 }});
         if (use == .proc_tail) {
             const completion = try self.facts.table.result(self.arena, use.proc_tail);
             return completion;
@@ -9988,8 +9994,16 @@ const Checker = struct {
         }
         const callback = &self.facts.funcs[descriptor.function_ref];
         const argument_count: usize = @intFromBool(argument != null);
+        const named = requirement.selection.callback.expression.kind.call.named;
+        const filled = if (named.len == 0) 0 else for (callback.decl.params, 0..) |param, index| {
+            if (std.mem.eql(u8, param.name, named[0].name)) break index;
+        } else {
+            const message = try self.diags.fmt("callable application requirement failed: unknown named parameter `{s}`", .{named[0].name});
+            try self.err("check.callable-mismatch", message, call.span, message);
+            return false;
+        };
         if (callback.decl.params.len > argument_count) {
-            const missing = callback.decl.params[argument_count];
+            const missing = callback.decl.params[if (argument_count == 1 and filled == 0) 1 else 0];
             if (missing.default != null or missing.rest) {
                 try self.unsupported(call.span, "an omitted callback default or rest argument");
                 return false;

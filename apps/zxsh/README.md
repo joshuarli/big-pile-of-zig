@@ -432,8 +432,9 @@ string literal or a `const` string. The `?` form checks the enclosing
 return and effect rules. Inferred callees specialize independently at
 each call through the alias.
 A positional call at top level or in a proc can pass a named function to
-an inferred callback parameter called with zero or one positional
-argument. A generic callback with no deferred operations other than
+an inferred callback parameter called with zero or one argument. The
+call can name that argument using the selected target's parameter name.
+A generic callback with no deferred operations other than
 display conversion specializes separately for each outer call. Repeated
 uses of the same callback parameter within one call share a signature.
 A proc application inherits its selected callback's declared or inferred
