@@ -473,9 +473,9 @@ here with its branch and one line on what it fixes. The owner decides which to
 open.
 
 The December 2026 resync found no previously staged Baskingspot drafts. Two
-downstream fixes were verified against current upstream and filed as drafts.
+downstream fixes were verified against current upstream and sent for review.
 
-| Upstream draft | Fork branch | Change |
+| Upstream pull request | Fork branch | Change |
 | --- | --- | --- |
 | [crypto #1](https://github.com/baskingspot/crypto/pull/1) | `laputa-systems/crypto:fix/native-entropy-without-libc` | Use the Linux entropy syscall when libc is absent. |
 | [ziglint #40](https://github.com/baskingspot/ziglint/pull/40) | `laputa-systems/ziglint:fix/invalid-source-status` | Return failure when the CLI cannot access an explicit source path. |
