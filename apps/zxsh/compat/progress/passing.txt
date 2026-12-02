@@ -123,6 +123,7 @@ tests/xsh/full-inference-order.xsh::test_guard_local_optional_assignments_keep_t
 tests/xsh/full-inference-order.xsh::test_guarded_known_nullable_call_keeps_its_requirement_in_the_guard
 tests/xsh/full-inference-order.xsh::test_guarded_known_nullable_call_rejects_a_selected_incompatible_argument
 tests/xsh/full-inference-order.xsh::test_optional_destinations_do_not_widen_required_inputs
+tests/xsh/full-inference-order.xsh::test_repeated_optional_guards_keep_their_payload_views
 tests/xsh/full-inference-order.xsh::test_repeated_optional_guards_reject_a_wrong_payload
 tests/xsh/full-inference-order.xsh::test_required_inputs_reject_nullable_callers_after_optional_destinations
 tests/xsh/full-inference-pattern-guards.xsh::test_full_inference_fallback_on_a_null_tested_field_matches_its_annotated_twin

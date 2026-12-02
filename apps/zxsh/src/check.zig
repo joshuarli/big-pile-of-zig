@@ -6031,8 +6031,7 @@ const Checker = struct {
             .table_print => |table| return self.tablePrintType(e, table),
             .if_let_expr => |branch| {
                 if (!isValueIf(branch)) return self.unsupportedTypeExpr(e, "a pattern guard with a non-value branch");
-                const expected = if (result_expected) |ty| if (ty.isScalar()) ty else null else null;
-                return self.checkIfLet(branch, .value, expected);
+                return self.checkIfLet(branch, .value, result_expected);
             },
             .if_expr => |i| {
                 const saved_empty_map = self.empty_map_expected;
@@ -8740,6 +8739,10 @@ const Checker = struct {
             };
             return .unit;
         }
+        const view = self.facts.table.view();
+        const value_type = if (expected) |ty| if (ty.isScalar() or
+            (branch.pattern == .present and view.desc(subject) == .variable and view.isOptional(ty) and
+                view.present(ty).isScalar() and view.present(ty) != .uint)) ty else null else null;
         const matched = blk: {
             try self.pushScope();
             defer self.popScope();
@@ -8756,7 +8759,23 @@ const Checker = struct {
                 }
                 try self.facts.pattern_aliases.put(self.arena, stmt, try self.declare(name, .str, false, span));
             };
-            if (position == .value) break :blk try self.blockValueExpected(branch.then, .expression, expected);
+            if (position == .value) {
+                if (value_type) |ty| {
+                    if (view.isOptional(ty)) {
+                        const value = try self.blockValue(branch.then, .expression);
+                        const span = if (branch.then.stmts.len != 0) branch.then.stmts[branch.then.stmts.len - 1].span else branch.then.span;
+                        if (self.facts.table.isOpen(value)) {
+                            if (!try self.recordNullableStore(.{ .destination = ty, .value = value, .span = span, .kind = .nullable_local })) {
+                                try self.unsupported(span, "an inferred value in nullable storage");
+                            }
+                        } else {
+                            try self.mismatch(span, ty, value);
+                        }
+                        break :blk ty;
+                    }
+                }
+                break :blk try self.blockValueExpected(branch.then, .expression, value_type);
+            }
             try self.checkBlock(branch.then);
             break :blk Type.unit;
         };
@@ -8765,7 +8784,7 @@ const Checker = struct {
             try self.checkBlock(other);
             return .unit;
         }
-        const fallback = try self.blockValueExpected(other, .expression, expected);
+        const fallback = try self.blockValueExpected(other, .expression, value_type);
         return self.joinIfValues(stmt, matched, fallback, if (other.stmts.len > 0) other.stmts[other.stmts.len - 1].span else other.span);
     }
 
@@ -10490,7 +10509,7 @@ const Checker = struct {
             if (requirement.selection == .field and requirement.selection.field.access == .read and
                 try self.provenCallField(receiver, field_type, requirement, scheme.params, expression, args, named)) continue;
             if (requirement.selection == .present_payload and receiver == .null and
-                self.facts.table.desc(field_type) == .variable and self.canCloseNullDisplayPayload(info, requirement.types.field_type))
+                self.facts.table.desc(field_type) == .variable and self.canCloseNullPresencePayload(info, requirement.types.field_type))
             {
                 try self.unifyTypes(field_type, .null, call.span);
                 continue;
@@ -10800,18 +10819,23 @@ const Checker = struct {
         return true;
     }
 
-    fn canCloseNullDisplayPayload(self: *Checker, info: FuncInfo, payload: Type) bool {
+    fn canCloseNullPresencePayload(self: *Checker, info: FuncInfo, payload: Type) bool {
         const root = self.solver.resolve(payload);
         if (self.solver.occurs(root, info.ret)) return false;
         for (info.callProjections()) |requirement| {
             if (self.solver.occurs(root, requirement.types.receiver)) return false;
         }
-        var displayed = false;
+        var constrained = false;
         for (info.callOperators()) |requirement| {
-            if (requirement != .display or !self.isPresencePayload(&info, requirement.display.value)) return false;
-            if (self.solver.resolve(requirement.display.value) == root) displayed = true;
+            const value = switch (requirement) {
+                .display => |display| display.value,
+                .store => |store| if (store.kind == .nullable_local) store.value else return false,
+                else => return false,
+            };
+            if (!self.isPresencePayload(&info, value)) return false;
+            if (self.solver.resolve(value) == root) constrained = true;
         }
-        return displayed;
+        return constrained;
     }
 
     fn resolvePresentPayload(self: *Checker, subject: Type, expected: Type, at: Span, site: ProjectionSite) error{OutOfMemory}!bool {
