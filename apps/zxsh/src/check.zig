@@ -172,6 +172,8 @@ pub const Builtin = enum {
     list_is_empty,
     list_get,
     path_display,
+    path_bytes,
+    path_strip_prefix,
     path_parent,
     path_normalize,
     path_name,
@@ -4334,6 +4336,10 @@ const Checker = struct {
                     ty = declared;
                     self.facts.types[l.value.id] = try self.solver.substitute(self.facts.types[l.value.id], &.{}, &.{});
                 }
+                if (l.exported and self.facts.table.isOpen(ty)) {
+                    try self.requireClosedExport(stmt, l.value, ty);
+                    ty = .poison;
+                }
                 if (ty == .unit and (l.name != null or l.fields != null or l.ty != null)) try self.unsupported(l.value.span, "a Unit value used as data");
                 if (ty == .null and (l.mutable or l.fields != null)) try self.unsupported(l.value.span, "a binding whose only value is `null`");
                 if (l.name) |name| {
@@ -8119,6 +8125,15 @@ const Checker = struct {
             self.facts.builtins[e.id] = .regex_matches;
             return .bool;
         }
+        if ((receiver == .path or receiver == .rel_path) and std.mem.eql(u8, m.name, "bytes") and m.args.len == 0 and m.named.len == 0 and !propagated) {
+            self.facts.builtins[e.id] = .path_bytes;
+            return .bytes;
+        }
+        if (receiver == .path and std.mem.eql(u8, m.name, "strip_prefix") and m.args.len == 1 and m.named.len == 0) {
+            try self.checkArgAs(m.args[0], .path);
+            self.facts.builtins[e.id] = .path_strip_prefix;
+            return self.facts.table.result(self.arena, .rel_path);
+        }
         if ((receiver == .path or receiver == .rel_path) and std.mem.eql(u8, m.name, "display") and m.args.len == 0 and !propagated) {
             self.facts.builtins[e.id] = .path_display;
             return .str;
@@ -8400,6 +8415,29 @@ const Checker = struct {
         return self.unsupportedTypeExpr(e, "a module projection outside the checked value exports");
     }
 
+    fn requireClosedExport(self: *Checker, statement: *const ast.Stmt, value: *const ast.Expr, ty: Type) error{OutOfMemory}!void {
+        const expression = unparen(value);
+        if (self.facts.generic_calls.contains(expression.id)) {
+            const message = "generic call instantiation failed: type argument remains unresolved";
+            try self.err("check.local-inference", message, expression.span, message);
+            if (self.module == 0) return;
+        }
+        var variables: std.ArrayList(Type) = .empty;
+        try self.solver.collect(ty, &variables);
+        const secondary = if (variables.items.len != 0) secondary: {
+            const index = self.facts.table.desc(variables.items[0]).variable;
+            const origin = self.solver.variables.items[index].origin;
+            break :secondary try self.arena.dupe(diag.Secondary, &.{.{ .span = origin, .label = "type inference started here" }});
+        } else &.{};
+        try self.diags.add(.{
+            .code = "check.local-inference",
+            .message = "material type needs an annotation",
+            .span = statement.span,
+            .label = "no unique concrete type is established for this value",
+            .secondary = secondary,
+        });
+    }
+
     fn exportedBindingType(self: *const Checker, member: Binding) Type {
         return switch (member.ref) {
             .constant => |index| if (self.constants.items[index].state == .ready) self.constants.items[index].ty else .poison,
@@ -8410,10 +8448,12 @@ const Checker = struct {
     fn moduleMember(self: *Checker, e: *const ast.Expr, module: u32, name: []const u8) error{OutOfMemory}!Type {
         for (self.module_top[module]) |member| {
             if (!member.exported or !std.mem.eql(u8, member.name, name)) continue;
+            const ty = self.exportedBindingType(member);
+            if (ty == .poison) return .poison;
             self.facts.refs[e.id] = member.ref;
             self.facts.builtins[e.id] = .module_member;
             try self.capture(member.ref);
-            return self.exportedBindingType(member);
+            return ty;
         }
         if (self.exportedFunc(module, name) != null) {
             try self.unsupported(e.span, "a function used as a value");
@@ -10368,6 +10408,15 @@ const Checker = struct {
             }
         }
         if (arg.kind == .list or arg.kind == .map or unparen(arg).kind == .collect or unparen(arg).kind == .recovery or (arg.kind == .if_expr and view.desc(want) == .map)) self.list_expected = want;
+        if (site == .parameter and arg.kind == .list and arg.kind.list.len == 0 and
+            self.facts.table.desc(self.solver.resolve(want)) == .variable and
+            self.ctx.func == null and self.statement_index < self.module_statements.len)
+        {
+            const statement = self.module_statements[self.statement_index];
+            if (statement.kind == .let and statement.kind.let.exported) {
+                self.list_expected = try self.facts.table.list(self.arena, try self.solver.fresh(arg.span));
+            }
+        }
         if (arg.kind == .variant) self.variant_expected = want;
         if (want == .erased_record) self.erased_record_literal_depth += 1;
         defer if (want == .erased_record) { self.erased_record_literal_depth -= 1; };

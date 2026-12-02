@@ -119,13 +119,16 @@ and 8,192 items) and nothing is live at the end.
   unsigned decimal text within the `Int` range. `Str.byte_slice(offset,
   length:)` takes UTF-8 byte offsets and checks both boundaries. Omitting
   `length` takes the remainder of the string.
-- Paths: `p"..."`, interpolated `fp"..."`, `Path(text)`, bytewise equality
-  and display, `.name()`, `.parent()`, `.normalize()`, `.exists()?`,
+- Paths support `p"..."`, interpolated `fp"..."`, `Path(text)`, bytewise equality
+  and display, `.bytes()`, `.name()`, `.parent()`, `.normalize()`, `.exists()?`,
   `.is_dir()?`, `.read_text()?`, `.write()`, `.write(data, mode:)`, `.write_atomic()` and
   `.mkdir()`. A direct `.exists()` or `.is_dir()` condition in `if` or
   `while` propagates a filesystem failure. A statement `match` can handle
   `.read_text()` directly. File errors include the path and available
   `errno`. Invalid UTF-8 reports the byte offset.
+  `.strip_prefix(base)` returns a `Result[RelPath]` and preserves the suffix's
+  lexical components. A suffix that climbs above the prefix yields an error.
+  A print operand can call a method using `$name.method(...)`.
   `Path.write` accepts permission bits from `0` through `0o7777` and
   applies the exact mode before truncating an existing file. A mode outside
   that range fails without changing the file. Native test contexts expose

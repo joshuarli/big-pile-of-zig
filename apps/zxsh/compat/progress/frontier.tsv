@@ -683,7 +683,7 @@ tests/xsh/full-inference-argument-closure.xsh	9	test: ERR check.type-mismatch	te
 tests/xsh/full-inference-bodies.xsh	1	`?` after this block
 tests/xsh/full-inference-callable-lists.xsh	2	test: callable types	test: calling an indexed value
 tests/xsh/full-inference-callable-relays.xsh	4	test: `env.get_or`	test: `json.encode`	test: a function used as a value	test: calling a local value
-tests/xsh/full-inference-callables.xsh	19	test: ERR check.type-mismatch	test: ERR parse.expected-expression	test: `+` on an inferred type	test: `-` on an inferred type	test: `/` on an inferred type	test: `??` on an inferred type	test: `?` on this expression	test: `errdefer`	test: `match`	test: a Unit value used as data	test: a block with parameters	test: a function used as a value	test: a var store involving an inferred type	test: callable types	test: calling a local value	test: guarded access on an inferred value	test: this `$name.` form	test: this stream loop	test: this stream yield
+tests/xsh/full-inference-callables.xsh	19	test: ERR check.type-mismatch	test: ERR parse.expected-expression	test: `+` on an inferred type	test: `-` on an inferred type	test: `/` on an inferred type	test: `??` on an inferred type	test: `?` on this expression	test: `errdefer`	test: `match`	test: a Unit value used as data	test: a block with parameters	test: a function used as a value	test: a var store involving an inferred type	test: an empty list without a declared type	test: callable types	test: calling a local value	test: guarded access on an inferred value	test: this stream loop	test: this stream yield
 tests/xsh/full-inference-captured-callables.xsh	7	test: a Unit value used as data	test: a function used as a value	test: a generic function used as a value	test: assignment whose target type could not be checked	test: callable types	test: calling a local value	test: this method
 tests/xsh/full-inference-closed-callbacks.xsh	2	test: `match`	test: callable types
 tests/xsh/full-inference-collect-expressions.xsh	2	test: `match`	test: calling a stream before stream execution is supported
@@ -702,7 +702,7 @@ tests/xsh/full-inference-ground-captures.xsh	5	test: ERR check.unresolved-name	t
 tests/xsh/full-inference-ground-producers.xsh	9	test: ERR check.type-mismatch	test: `in` on an inferred type	test: `json.decode`	test: `match`	test: a binding whose only value is `null`	test: an empty list without a declared type	test: method `push` on an inferred type	test: this `if let` pattern	test: this method
 tests/xsh/full-inference-hidden-resources.xsh	3	test: `fs.tempdir`	test: `match`	test: an enum variant with a payload
 tests/xsh/full-inference-host-results.xsh	5	test: `cd` scopes	test: `env` scopes	test: `run`	test: a `ctx` block	test: this `is` pattern
-tests/xsh/full-inference-index-conversion.xsh	2	test: the `as` operator	test: this `$name.` form
+tests/xsh/full-inference-index-conversion.xsh	1	test: the `as` operator
 tests/xsh/full-inference-lines-chain.xsh	3	test: method `lines` on an inferred type	test: slicing	test: this method
 tests/xsh/full-inference-membership.xsh	8	test: ERR check.callable-mismatch	test: `env`	test: `in` on an inferred type	test: `map.empty`	test: `match`	test: `set.empty`	test: an enum with a backing type	test: slicing
 tests/xsh/full-inference-metamorphic.xsh	2	test: `cli.parse`	test: calling a stream before stream execution is supported
@@ -712,7 +712,7 @@ tests/xsh/full-inference-order.xsh	0
 tests/xsh/full-inference-owner-optional.xsh	2	test: `fs.set_owner` with named arguments	test: `fs.stat`
 tests/xsh/full-inference-pattern-guards.xsh	18	test: ERR check.callable-mismatch	test: ERR check.display-conversion	test: ERR check.type-mismatch	test: `/` on an inferred type	test: `in` on an inferred type	test: `match`	test: `process.command_argv`	test: `unix.exec_env`	test: `unix.exec`	test: a `Result` value that is not propagated with `?`	test: a binding whose only value is `null`	test: a presence pattern with no inferred payload type	test: a var store involving an inferred type	test: an else-if branch of a pattern guard	test: an empty list without a declared type	test: an open argument to a nullable parameter	test: arithmetic or ordering on an inferred payload under a null guard	test: this `if let` pattern
 tests/xsh/full-inference-pipeline-inputs.xsh	4	test: `match`	test: calling a stream before stream execution is supported	test: iteration over an inferred type	test: this type
-tests/xsh/full-inference-procedures.xsh	15	test: `bytes.concat`	test: `io.write_stderr`	test: `process.command_argv` with named arguments	test: `process.run`	test: `spawn`	test: `wait`	test: a Result-returning inferred callback	test: a block with parameters	test: method `get` on an inferred type	test: method `keys` on an inferred type	test: method `set` on an inferred type	test: this `$name.` form	test: this match subject	test: this method	test: this type
+tests/xsh/full-inference-procedures.xsh	14	test: `bytes.concat`	test: `io.write_stderr`	test: `process.command_argv` with named arguments	test: `process.run`	test: `spawn`	test: `wait`	test: a Result-returning inferred callback	test: a block with parameters	test: method `get` on an inferred type	test: method `keys` on an inferred type	test: method `set` on an inferred type	test: this match subject	test: this method	test: this type
 tests/xsh/full-inference-producers.xsh	3	test: calling a stream before stream execution is supported	test: this `e"` string literal	test: this inferred stream parameter
 tests/xsh/full-inference-projected-fallback.xsh	0
 tests/xsh/full-inference-record-constructors.xsh	6	test: `Err`	test: `nominal`	test: a non-scalar error field	test: an inferred generic record constructor	test: an open argument to a nullable parameter	test: this match subject
@@ -722,7 +722,7 @@ tests/xsh/full-inference-recursive-components.xsh	0
 tests/xsh/full-inference-relational-constraints.xsh	0
 tests/xsh/full-inference-result-storage.xsh	0
 tests/xsh/full-inference-row-flow.xsh	0
-tests/xsh/full-inference-safety.xsh	15	test: `env.get`	test: `fs.tempdir`	test: `match`	test: a function used as a value	test: a generic function used as a value	test: an empty list without a declared type	test: assignment whose target type could not be checked	test: callable types	test: calling a local value	test: calling a stream before stream execution is supported	test: iteration over an inferred type	test: method `exists` on an inferred type	test: this `$name.` form	test: this method	test: this type
+tests/xsh/full-inference-safety.xsh	14	test: `env.get`	test: `fs.tempdir`	test: `match`	test: a function used as a value	test: a generic function used as a value	test: an empty list without a declared type	test: assignment whose target type could not be checked	test: callable types	test: calling a local value	test: calling a stream before stream execution is supported	test: iteration over an inferred type	test: method `exists` on an inferred type	test: this method	test: this type
 tests/xsh/full-inference-signal-iteration.xsh	3	test: ERR check.type-mismatch	test: a Unit value used as data	test: a pattern guard with a non-value branch
 tests/xsh/full-inference-stream-effects.xsh	10	test: ERR check.arity	test: a generic function used as a value	test: a proc call in a try block	test: a stream in a callable signature	test: an inferred return variable absent from the parameters	test: calling a local value	test: calling a stream before stream execution is supported	test: comprehensions	test: named argument spreads	test: using this stream value
 tests/xsh/full-inference-uint-arithmetic.xsh	0
@@ -757,7 +757,7 @@ tests/xsh/guarded-opaque-records.xsh	0
 tests/xsh/guarded-requirements.xsh	4	test: ERR check.effect-violation	test: `env.get_or`	test: `env`	test: callable types
 tests/xsh/guarded-row-null-input.xsh	1	test: `env`
 tests/xsh/guarded-statements.xsh	3	`run`	assignment whose target type could not be checked	statement modifiers
-tests/xsh/handled-error-tracebacks.xsh	6	test: ERR check.redundant-parens	test: ERR check.type-mismatch	test: `?` on this expression	test: `match`	test: the `as` operator	test: this `$name.` form
+tests/xsh/handled-error-tracebacks.xsh	6	test: ERR check.redundant-parens	test: ERR check.type-mismatch	test: `?` on this expression	test: `match`	test: a multi-worker par-map callback	test: the `as` operator
 tests/xsh/implicit-result-return.xsh	1	`error` declarations
 tests/xsh/imported-enum-diagnostics.xsh	2	test: `export enum`	test: this `is` pattern
 tests/xsh/imported-exit.xsh	1	`run`
@@ -1050,7 +1050,7 @@ tests/xsh/typing-capability-witnesses.xsh	1	`run`
 tests/xsh/typing-generic-body.xsh	9	test: ERR check.type-mismatch	test: `hash.sha256`	test: `match`	test: a var store involving an inferred type	test: callable types	test: method `lines` on an inferred type	test: method `parse_int` on an inferred type	test: this method	test: this type
 tests/xsh/typing-generic-comprehensions.xsh	5	test: `error` declarations	test: a generic schema argument	test: a target-typed variant with a payload	test: comprehensions	test: this comprehension
 tests/xsh/typing-higher-order-contracts.xsh	6	test: ERR check.infer-param	test: `env.get_or`	test: a callback parameter used as data	test: a function used as a value	test: an argument whose callable target is not statically known	test: calling a local value
-tests/xsh/typing-imported-pure.xsh	12	test: ERR check.unknown-method	test: `error` declarations	test: `export enum`	test: `match`	test: a function used as a value	test: a generic schema argument	test: a guard failure binding	test: a target-typed variant with a payload	test: an argument whose callable target is not statically known	test: the `|>` operator	test: this `$name.` form	test: this comprehension
+tests/xsh/typing-imported-pure.xsh	11	test: ERR check.unknown-method	test: `error` declarations	test: `export enum`	test: `match`	test: a function used as a value	test: a generic schema argument	test: a guard failure binding	test: a target-typed variant with a payload	test: an argument whose callable target is not statically known	test: the `|>` operator	test: this comprehension
 tests/xsh/uint-mutation.xsh	2	ERR check.type-mismatch	assignment through this indexed receiver
 tests/xsh/union-types.xsh	10	`match`	`run`	a generic schema argument	an enum variant with a payload	an enum with a backing type	assignment whose target type could not be checked	statement modifiers	this `if let` pattern	this `is` pattern	this comprehension
 tests/xsh/unix-spawn-ownership.xsh	1	`system.uname`

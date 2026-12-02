@@ -1701,13 +1701,17 @@ const Parser = struct {
             return call;
         }
         var e = try self.newExpr(.{ .start = start, .end = end }, .{ .name = t[start + 1 .. end] });
-        // `$name.field.field`: a field path. A method call is not one.
         while (end < t.len and t[end] == '.') {
             var field_end = end + 1;
             while (field_end < t.len and (std.ascii.isAlphanumeric(t[field_end]) or t[field_end] == '_')) field_end += 1;
             const field = t[end + 1 .. field_end];
-            if (field.len == 0 or !isIdentText(field) or (field_end < t.len and t[field_end] == '(')) {
+            if (field.len == 0 or !isIdentText(field)) {
                 return self.unsupported(.{ .start = start, .end = field_end }, "this `$name.` form");
+            }
+            if (field_end < t.len and t[field_end] == '(') {
+                const call = try self.parseEmbedded(start + 1, self.lex.limit, true);
+                pos.* = call.span.end;
+                return call;
             }
             const name_span: Span = .{ .start = end + 1, .end = field_end };
             e = try self.newExpr(.{ .start = start, .end = field_end }, .{ .field = .{ .target = e, .name = field, .name_span = name_span } });
