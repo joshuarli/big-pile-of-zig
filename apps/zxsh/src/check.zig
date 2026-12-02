@@ -5370,16 +5370,26 @@ const Checker = struct {
 
     fn checkCopiedRecordStore(self: *Checker, stmt: *const ast.Stmt, binding: Binding, replacement: Type) error{OutOfMemory}!bool {
         const view = self.facts.table.view();
-        if (binding.ref != .local or view.desc(binding.ty) != .variable or !view.isRecord(replacement) or self.facts.table.isOpen(replacement)) return false;
-        const value = unparen(stmt.kind.assign.value);
-        if (value.kind != .record) return false;
-        for (value.kind.record) |field| switch (unparen(field.value).kind) {
-            .int, .uint, .float, .duration, .boolean, .null, .string, .path, .bytes, .regex => {},
-            else => return false,
-        };
+        if (binding.ref != .local or view.desc(binding.ty) != .variable) return false;
         const function = self.ctx.func orelse return false;
         const info = &self.facts.funcs[function];
         if (info.signature != .active) return false;
+        const value = unparen(stmt.kind.assign.value);
+        switch (value.kind) {
+            .name => {
+                if (view.desc(replacement) != .variable and !view.isRecord(replacement)) return false;
+                const supplied = self.facts.refs[value.id];
+                if (supplied != .local or supplied.local >= info.params.len) return false;
+            },
+            .record => |fields| {
+                if (!view.isRecord(replacement) or self.facts.table.isOpen(replacement)) return false;
+                for (fields) |field| switch (unparen(field.value).kind) {
+                    .int, .uint, .float, .duration, .boolean, .null, .string, .path, .bytes, .regex => {},
+                    else => return false,
+                };
+            },
+            else => return false,
+        }
         const statements = info.decl.body.stmts;
         const position = for (statements, 0..) |candidate, index| {
             if (candidate == stmt) break index;
@@ -10559,7 +10569,8 @@ const Checker = struct {
         var callbacks: CallbackInstantiations = .empty;
         var effect_targets: std.ArrayList(u32) = .empty;
         var rejected_permission = false;
-        for (projections) |requirement| {
+        for (projections) |template| {
+            var requirement = template;
             if (requirement.selection == .callback) {
                 switch (try self.forwardCallbackRequirement(call, requirement)) {
                     .direct => if (!try self.resolveCallbackRequirement(call, requirement, &callbacks, &effect_targets)) return .poison,
@@ -10573,7 +10584,12 @@ const Checker = struct {
             const field_argument = try self.solver.substitute(requirement.types.field_type, scheme.variables, call.arguments);
             const receiver = try self.solver.substitute(receiver_argument, &.{}, &.{});
             const field_type = try self.solver.substitute(field_argument, &.{}, &.{});
-            if (self.facts.table.desc(receiver) == .variable) {
+            const open_replacement = if (requirement.selection == .copied_record_storage) blk: {
+                const replacement = try self.applicationType(requirement.selection.copied_record_storage, scheme.variables, call.arguments);
+                requirement.selection.copied_record_storage = replacement;
+                break :blk self.facts.table.isOpen(replacement);
+            } else false;
+            if (self.facts.table.desc(receiver) == .variable or open_replacement) {
                 const owner = call.owner orelse {
                     try self.unsupported(call.span, switch (requirement.selection) {
                         .field => "a field projection with an unbound receiver",
@@ -10644,6 +10660,8 @@ const Checker = struct {
                 try self.unifyTypes(field_type, .null, call.span);
                 continue;
             }
+            if (requirement.selection == .copied_record_storage and receiver == .null and
+                !try self.copiedReplacementFitsBounds(info, requirement.types.receiver, requirement.selection.copied_record_storage, call.span)) return .poison;
             if (!try self.resolveProjection(requirement, receiver, field_type, site)) return .poison;
         }
         if (rejected_permission) {
@@ -10665,6 +10683,30 @@ const Checker = struct {
     fn applicationType(self: *Checker, template: Type, variables: []const Type, arguments: []const Type) error{OutOfMemory}!Type {
         const applied = try self.solver.substitute(template, variables, arguments);
         return self.solver.substitute(applied, &.{}, &.{});
+    }
+
+    fn copiedReplacementFitsBounds(self: *Checker, info: FuncInfo, source: Type, replacement: Type, at: Span) error{OutOfMemory}!bool {
+        const view = self.facts.table.view();
+        if (!view.isRecord(replacement)) return true;
+        for (info.callOperators()) |requirement| {
+            if (requirement != .store or requirement.store.kind != .nullable_parameter or requirement.store.when_present != null or
+                self.solver.resolve(requirement.store.value) != self.solver.resolve(source)) continue;
+            const bound = view.present(requirement.store.destination);
+            if (!view.isRecord(bound) or bound == replacement) continue;
+            const fields = view.desc(replacement).record;
+            const wider = for (view.desc(bound).record) |field| {
+                const index = view.field(replacement, field.name) orelse break false;
+                if (fields[index].ty != field.ty) break false;
+            } else true;
+            if (wider) {
+                try self.unsupported(at, "copied storage with different record shapes");
+            } else {
+                const message = "callable application requirement failed: storage requires Null, found Record";
+                try self.err("check.type-mismatch", message, at, message);
+            }
+            return false;
+        }
+        return true;
     }
 
     fn forwardCallbackRequirement(self: *Checker, call: GenericCall, requirement: ProjectionRequirement) error{OutOfMemory}!CallbackForwarding {
@@ -10888,6 +10930,10 @@ const Checker = struct {
         if (requirement.selection == .copied_record_storage) {
             const record = requirement.selection.copied_record_storage;
             const view = self.facts.table.view();
+            if (!view.isRecord(record)) {
+                try self.unsupported(at, "copied storage with a nonrecord replacement");
+                return false;
+            }
             const input = view.present(receiver);
             if (receiver == .null or input == record) {
                 const storage = if (receiver == .null) try self.facts.table.optional(self.arena, record) else receiver;

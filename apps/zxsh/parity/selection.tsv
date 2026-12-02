@@ -1529,3 +1529,5 @@ local/nested-result-fallback-mismatch	local:cases/nested-result-fallback-mismatc
 local/copied-record-storage	local:cases/copied-record-storage.xsh	[]
 local/copied-record-storage-mismatch	local:cases/copied-record-storage-mismatch.xsh	[]
 local/copied-record-storage-null-access	local:cases/copied-record-storage-null-access.xsh	[]
+local/copied-replacement-arguments	local:cases/copied-replacement-arguments.xsh	[]
+local/copied-replacement-upper-bound	local:cases/copied-replacement-upper-bound.xsh	[]
