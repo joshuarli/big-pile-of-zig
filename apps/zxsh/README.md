@@ -495,7 +495,8 @@ constrains its payload to `Str`.
 A proc with inferred parameters can return the result of a fixed
 positional self-call. Its outer Result preserves an inner typed Result
 passed as a value. An ordinary `fail` in an inferred proc can coexist with
-an inferred success value.
+an inferred success value. A private proc with an inferred return can end in
+a direct proc call and keep the called proc's ordinary or typed `Result`.
 A proc exported from a statically imported module can infer its
 parameters and result. Direct calls and immutable aliases specialize it
 at its argument types and retain its effects.

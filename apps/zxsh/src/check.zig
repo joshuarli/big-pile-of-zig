@@ -1421,7 +1421,7 @@ const Checker = struct {
             }
             if ((info.decl.kind == .pure and (info.decl.ret == null or untyped)) or
                 ((info.decl.kind == .proc or info.decl.kind == .stream) and untyped) or
-                hasInferredProcCompletion(info.decl)) info.signature = .pending;
+                self.hasInferredProcCompletion(info.*)) info.signature = .pending;
             if (info.decl.kind == .stream) {
                 info.stream_item = if (info.decl.ret) |r| try self.resolveStreamItem(r) else null;
                 info.ret = .unit;
@@ -3547,7 +3547,7 @@ const Checker = struct {
                             },
                             else => info.ret = try self.facts.table.typedResult(self.arena, inferred, .str),
                         }
-                    } else if (result != .result) info.ret = try self.facts.table.result(self.arena, inferred);
+                    } else if (result != .result and result != .typed_result) info.ret = try self.facts.table.result(self.arena, inferred);
                 }
                 if (info.recursive_return) |ret| try self.unifyTypes(ret, info.ret, func.body.span);
                 info.recursive_return = info.ret;
@@ -3865,6 +3865,24 @@ const Checker = struct {
         };
         const body = self.facts.funcs[self.ctx.func.?].decl.body.span;
         self.ctx.inferred_type = try self.joinCompletions(prior, ty, .{ .start = body.start, .end = body.start + 1 });
+    }
+
+    fn hasInferredProcCompletion(self: *const Checker, info: FuncInfo) bool {
+        const declaration = info.decl;
+        if (declaration.kind != .proc or declaration.ret != null or declaration.exported or declaration.cli) return false;
+        const stmts = declaration.body.stmts;
+        if (stmts.len == 0) return false;
+        const tail = stmts[stmts.len - 1];
+        if (tail.kind != .expr) return false;
+        return switch (unparen(tail.kind.expr).kind) {
+            .pipeline => |pipeline| pipeline.stage == .each or pipeline.stage == .tee,
+            .sort_pipeline, .name, .int, .boolean => true,
+            .call => |call| if (self.module_funcs[info.module].get(call.callee)) |callee|
+                self.facts.funcs[callee].decl.kind == .proc
+            else
+                false,
+            else => false,
+        };
     }
 
     fn joinCompletions(self: *Checker, first: Type, second: Type, span: Span) error{OutOfMemory}!Type {
@@ -12287,19 +12305,6 @@ fn isNonpositiveIntLiteral(expression: *const ast.Expr) bool {
     const value = unparen(expression);
     return (value.kind == .int and value.kind.int <= 0) or
         (value.kind == .unary and value.kind.unary.op == .neg and value.kind.unary.operand.kind == .int);
-}
-
-fn hasInferredProcCompletion(declaration: *const ast.Func) bool {
-    if (declaration.kind != .proc or declaration.ret != null or declaration.exported or declaration.cli) return false;
-    const stmts = declaration.body.stmts;
-    if (stmts.len == 0) return false;
-    const tail = stmts[stmts.len - 1];
-    if (tail.kind != .expr) return false;
-    return switch (unparen(tail.kind.expr).kind) {
-        .pipeline => |pipeline| pipeline.stage == .each or pipeline.stage == .tee,
-        .sort_pipeline, .name, .int, .boolean => true,
-        else => false,
-    };
 }
 
 fn plainValueCallback(body: *const ast.Block) bool {
