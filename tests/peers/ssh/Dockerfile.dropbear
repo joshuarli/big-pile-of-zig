@@ -1,6 +1,11 @@
-FROM alpine@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2
-RUN apk add --no-cache dropbear=2025.88-r1
+FROM alpine@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2 AS runtime
+RUN apk add --no-cache dropbear=2025.88-r1 && apk del apk-tools ssl_client libssl3 libcrypto3
 COPY entry-dropbear.sh /usr/local/bin/entry.sh
 RUN chmod 0755 /usr/local/bin/entry.sh
+
+FROM scratch
+COPY --from=runtime / /
+ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+WORKDIR /
 EXPOSE 22
 ENTRYPOINT ["/usr/local/bin/entry.sh"]

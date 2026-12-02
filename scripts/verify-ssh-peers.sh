@@ -14,8 +14,8 @@ keys="$work/keys"
 logs="$work/logs"
 results="$work/results.jsonl"
 
-openssh_image=bpoz71-openssh:10.2p1-libressl4.2.3
-dropbear_image=bpoz71-dropbear:2025.88-r1
+openssh_image=bpoz71-openssh:10.2p1-libressl4.2.3-minimal
+dropbear_image=bpoz71-dropbear:2025.88-r1-minimal
 openssh_container=bpoz71-verify-openssh
 dropbear_container=bpoz71-verify-dropbear
 malformed_pid=
