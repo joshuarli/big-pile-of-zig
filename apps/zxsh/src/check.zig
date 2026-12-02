@@ -665,7 +665,7 @@ pub const ForRange = struct {
     end: *const ast.Expr,
 };
 
-pub const ForStream = struct { function: u32, cursor: Type, next: Type };
+pub const ForStream = struct { function: u32, cursor: Type, next: Type, arguments: []const *ast.Expr = &.{} };
 pub const DelegatedStream = struct { owner: u32, stream: ForStream };
 pub const BoundStream = struct { slot: u32, cursor: Type, next: Type };
 
@@ -7992,11 +7992,20 @@ const Checker = struct {
             return null;
         }
         const call = unparen(iterable).kind.call;
-        if (call.args.len != 0 or call.named.len != 0 or info.decl.params.len != 0 or
-            info.scheme != null or (info.decl.effects == null and consumer != .aggregate))
+        if (call.named.len != 0 or call.args.len != info.decl.params.len or info.scheme != null or
+            (consumer != .aggregate and (call.args.len != 0 or info.decl.effects == null)))
         {
             try self.unsupported(iterable.span, "this stream producer call");
             return null;
+        }
+        for (info.decl.params, info.params, call.args) |param, ty, argument| {
+            if (param.ty == null or param.rest or param.default != null or
+                argument.kind == .spread or argument.kind == .named_spread)
+            {
+                try self.unsupported(iterable.span, "this stream producer call");
+                return null;
+            }
+            try self.checkParameterArgAs(argument, ty);
         }
         var chain: [64]u32 = undefined;
         if (!try self.runnableStream(index, &chain, 0, iterable.span)) return null;
@@ -8008,7 +8017,7 @@ const Checker = struct {
         const cursor = try self.facts.table.stream(self.arena, item);
         const next = try self.facts.table.optional(self.arena, item);
         if (self.ctx.kind == .proc) try self.facts.funcs[self.ctx.func.?].sites.append(self.arena, .{ .call = .{ .callee = index, .span = iterable.span } });
-        return .{ .function = index, .cursor = cursor, .next = next };
+        return .{ .function = index, .cursor = cursor, .next = next, .arguments = call.args };
     }
 
     fn forItemType(self: *Checker, stmt: ?*const ast.Stmt, collected: ?u32, iterable: *const ast.Expr) error{OutOfMemory}!Type {

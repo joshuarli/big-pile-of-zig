@@ -469,7 +469,7 @@ can also supply an inferred proc parameter used only once as a
 table input. The proc receives the cursor and pulls it after
 evaluating table options.
 The `sum` stage accepts a list of Int values, a `Set[Int]`, or a direct
-zero-argument Int stream. It yields zero for empty input and checks each addition for
+Int stream. It yields zero for empty input and checks each addition for
 overflow. An overflow closes a stream before the next pull. Inferred
 callables check the input shape at each application. A
 `Result[List[Int], Str]` source supplies the list inside `Ok` or produces
@@ -479,7 +479,8 @@ An explicit `Set[Int]` binding supplies the item type for an empty literal.
 Sets support membership and equality. `sum` visits their items in ascending
 order.
 Parenthesize an aggregate result used as a binary operand before propagation.
-The `min` and `max` stages accept lists and direct zero-argument streams.
+The `min` and `max` stages accept lists and direct streams. A producer's
+fixed typed positional arguments are evaluated before the first pull.
 They close a producer before returning a Result with the selected item
 or an empty-stream failure. They compare statically sortable record
 fields in field-name order. List and Result items tie, so `min` selects

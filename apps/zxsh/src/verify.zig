@@ -687,7 +687,12 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             if (pure or inst.b == 0 or inst.b >= p.functions.len or inst.span == ir.none) return "bad stream producer";
             const producer = p.functions[inst.b];
             const cursor_type = s.typeOf(inst.a) orelse return "bad stream cursor";
-            if (producer.kind != .stream or producer.params != 0 or !s.table().isStreamItem(producer.ret) or s.table().desc(cursor_type) != .stream or s.table().desc(cursor_type).stream != producer.ret) return "bad stream producer";
+            if (producer.kind != .stream or !s.table().isStreamItem(producer.ret) or s.table().desc(cursor_type) != .stream or s.table().desc(cursor_type).stream != producer.ret) return "bad stream producer";
+            const args = if (inst.d == ir.none) &.{} else operands(p, inst.d) orelse return "stream operands out of bounds";
+            if (args.len != producer.params) return "stream arity does not match the producer";
+            for (args, 0..) |arg, i| {
+                if (!s.flows(arg, p.slot_types[producer.slots.start + i])) return "stream argument type does not match the parameter";
+            }
         },
         .stream_next => {
             const cursor_type = s.typeOf(inst.b) orelse return "bad stream cursor";
@@ -982,7 +987,7 @@ fn captured(p: ir.Program, f: ir.Function, g: u32) bool {
 /// operand lists come from the extra pool.
 fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
     return switch (inst.op) {
-        .stream_open => &.{},
+        .stream_open => if (inst.d == ir.none) &.{} else operands(p, inst.d).?,
         .stream_own => blk: { buffer[0] = inst.a; break :blk buffer[0..1]; },
         .stream_next => blk: { buffer[0] = inst.b; break :blk buffer[0..1]; },
         .stream_yield => blk: { buffer[0] = inst.a; break :blk buffer[0..1]; },

@@ -1320,3 +1320,5 @@ local/pipeline-aggregate-result-error	local:cases/pipeline-aggregate-result-erro
 local/pipeline-sum-set	local:cases/pipeline-sum-set.xsh	[]
 local/pipeline-extrema-stream	local:cases/pipeline-extrema-stream.xsh	[]
 local/pipeline-extrema-stream-empty	local:cases/pipeline-extrema-stream-empty.xsh	[]
+local/pipeline-aggregate-stream-arguments	local:cases/pipeline-aggregate-stream-arguments.xsh	[]
+local/pipeline-aggregate-stream-argument-uint	local:cases/pipeline-aggregate-stream-argument-uint.xsh	[]

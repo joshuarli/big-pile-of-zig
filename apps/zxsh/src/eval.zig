@@ -2336,6 +2336,9 @@ const Machine = struct {
                     @memset(slots, .none);
                     cursor.* = .{ .refs = 2, .function = inst.b, .pc = 0, .slots = slots };
                     try self.cleanups.append(self.heap, .{ .stream = cursor });
+                    if (inst.d != ir.none) {
+                        for (self.operands(inst.d), 0..) |argument, i| slots[i] = share(s[argument]);
+                    }
                     self.store(&s[inst.a], .{ .stream = cursor });
                 },
                 .stream_own => {
