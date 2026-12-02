@@ -318,6 +318,7 @@ const ProjectionRequirement = struct {
         present_payload,
         guarded_optional,
         fallback_constructor: Type,
+        copied_record_storage: Type,
         list_index,
         loop_item,
         extrema_source,
@@ -4253,6 +4254,7 @@ const Checker = struct {
                     return self.err("check.assign-let", message, stmt.span, message);
                 }
                 if (self.facts.table.isOpen(binding.ty) or self.facts.table.isOpen(value_ty)) {
+                    if (a.op == .set and try self.checkCopiedRecordStore(stmt, binding, value_ty)) return;
                     const list_append = a.op == .add and binding.ref == .local and self.isList(value_ty) and
                         (self.facts.table.desc(binding.ty) == .variable or self.isList(binding.ty));
                     if (!list_append) {
@@ -5364,6 +5366,42 @@ const Checker = struct {
             }
         }
         return current;
+    }
+
+    fn checkCopiedRecordStore(self: *Checker, stmt: *const ast.Stmt, binding: Binding, replacement: Type) error{OutOfMemory}!bool {
+        const view = self.facts.table.view();
+        if (binding.ref != .local or view.desc(binding.ty) != .variable or !view.isRecord(replacement) or self.facts.table.isOpen(replacement)) return false;
+        const value = unparen(stmt.kind.assign.value);
+        if (value.kind != .record) return false;
+        for (value.kind.record) |field| switch (unparen(field.value).kind) {
+            .int, .uint, .float, .duration, .boolean, .null, .string, .path, .bytes, .regex => {},
+            else => return false,
+        };
+        const function = self.ctx.func orelse return false;
+        const info = &self.facts.funcs[function];
+        if (info.signature != .active) return false;
+        const statements = info.decl.body.stmts;
+        const position = for (statements, 0..) |candidate, index| {
+            if (candidate == stmt) break index;
+        } else return false;
+        if (position == 0) return false;
+        const initializer = statements[position - 1];
+        if (initializer.kind != .let or initializer.kind.let.ty != null) return false;
+        const initialized = self.facts.bindings.get(initializer) orelse return false;
+        if (initialized != .local or initialized.local != binding.ref.local) return false;
+        const input = unparen(initializer.kind.let.value);
+        if (input.kind != .name) return false;
+        const source = self.facts.refs[input.id];
+        if (source != .local or source.local >= info.params.len) return false;
+        const local = for (self.scopes.items[self.scopes.items.len - 1].items) |*candidate| {
+            if (candidate.ref == .local and candidate.ref.local == binding.ref.local) break candidate;
+        } else return false;
+        const storage = (try self.inferProjection(binding.ty, stmt.span, .{ .copied_record_storage = replacement })) orelse return false;
+        local.ty = storage;
+        info.locals.items[binding.ref.local] = storage;
+        self.invalidate(binding.ref);
+        try self.facts.bindings.put(self.arena, stmt, binding.ref);
+        return true;
     }
 
     fn checkPlaceAssignment(self: *Checker, stmt: *const ast.Stmt, name: []const u8, name_span: Span, target: *const ast.Expr, op: ast.AssignOp, value: *const ast.Expr) error{OutOfMemory}!void {
@@ -10487,6 +10525,7 @@ const Checker = struct {
             switch (selection) {
                 .present_payload, .guarded_optional, .list_index, .loop_item, .extrema_source, .shape_source => return requirement.types.field_type,
                 .fallback_constructor => |item| if (requirement.selection.fallback_constructor == item) return requirement.types.field_type,
+                .copied_record_storage => |record| if (record == requirement.selection.copied_record_storage) return requirement.types.field_type,
                 .callback => {},
                 .integer_arithmetic => |arithmetic| {
                     if (std.meta.eql(requirement.selection.integer_arithmetic, arithmetic)) return requirement.types.field_type;
@@ -10541,6 +10580,7 @@ const Checker = struct {
                         .present_payload => "a presence pattern with an unbound subject",
                         .guarded_optional => "a null guard with an unbound subject",
                         .fallback_constructor => "a fallback with an unbound subject",
+                        .copied_record_storage => "copied record storage with an unbound input",
                         .list_index => "an index with an unbound receiver",
                         .loop_item => "iteration over an inferred type",
                         .extrema_source => "an extrema stage with an unbound source",
@@ -10593,7 +10633,7 @@ const Checker = struct {
                     }
                     break :blk .{ .application = call.span };
                 },
-                .guarded_optional, .list_index, .loop_item, .extrema_source, .shape_source, .integer_arithmetic => .{ .application = call.span },
+                .guarded_optional, .copied_record_storage, .list_index, .loop_item, .extrema_source, .shape_source, .integer_arithmetic => .{ .application = call.span },
                 .callback => unreachable,
             };
             if (requirement.selection == .field and requirement.selection.field.access == .read and
@@ -10843,6 +10883,25 @@ const Checker = struct {
             }
             const message = "generic call instantiation failed: wrapper relationship has no complete call evidence";
             try self.err("check.local-inference", message, at, message);
+            return false;
+        }
+        if (requirement.selection == .copied_record_storage) {
+            const record = requirement.selection.copied_record_storage;
+            const view = self.facts.table.view();
+            const input = view.present(receiver);
+            if (receiver == .null or input == record) {
+                const storage = if (receiver == .null) try self.facts.table.optional(self.arena, record) else receiver;
+                try self.unifyTypes(expected, storage, at);
+                return true;
+            }
+            if (view.isRecord(input)) {
+                try self.unsupported(at, "copied storage with different record shapes");
+                return false;
+            }
+            const message = try self.diags.fmt("callable application requirement failed: storage requires {s}, found {s}", .{
+                try self.typeName(receiver), try self.typeName(record),
+            });
+            try self.err("check.type-mismatch", message, at, message);
             return false;
         }
         if (requirement.selection == .integer_arithmetic) {

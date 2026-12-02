@@ -418,8 +418,11 @@ fallback takes its error type from that inner `Result`. A present inner
 failure remains a value. Independent operators keep their own input
 requirements. A nullable local binding or fixed typed parameter can accept
 a specialized present, optional, or null input while leaving its source
-type available to other uses. Calls to a `UInt?` parameter validate an
-inferred `Int` at the call. When a direct null comparison on a local
+type available to other uses. A local `var` copied from an inferred argument
+can be replaced immediately with a record literal. The local keeps the
+argument's optionality and uses the literal's field types when the argument
+is `Null`. Calls to a `UInt?` parameter validate an inferred `Int` at the call.
+When a direct null comparison on a local
 binding guards a call, specialization checks its nullable argument on
 paths where that binding can be present. An `if let` or `while let`
 pattern can extract an optional payload and narrow its subject in the
