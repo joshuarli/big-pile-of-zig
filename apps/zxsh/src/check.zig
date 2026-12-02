@@ -318,6 +318,7 @@ const CallbackForwarding = enum { direct, forwarded, effect_outside_scheme, refu
 const ValuePosition = enum { expression, proc_completion };
 pub const MapPipeline = struct { item: u32, mode: enum { complete, count_empty, produce } };
 pub const KeyStageLayout = struct { item: u32, keys: ?Type = null };
+pub const ParallelLayout = union(enum) { identity, single_worker: u32 };
 const PipelineKeyDomain = enum { sort, count };
 const CallbackInstantiations = std.AutoHashMapUnmanaged(Type, []const Type);
 
@@ -574,6 +575,7 @@ pub const Facts = struct {
     fold_slots: std.AutoHashMapUnmanaged(u32, struct { accumulator: u32, item: u32 }) = .empty,
     key_stages: std.AutoHashMapUnmanaged(u32, KeyStageLayout) = .empty,
     instances: std.ArrayList(Instance) = .empty,
+    parallel_stages: std.AutoHashMapUnmanaged(u32, ParallelLayout) = .empty,
     function_instances: []u32 = &.{},
     entry_instances: std.AutoHashMapUnmanaged(u32, u32) = .empty,
     /// The member each `is` test checks for.
@@ -832,6 +834,7 @@ const Context = struct {
     inferred_conflict: bool = false,
     in_default: bool = false,
     in_pipeline: bool = false,
+    parallel_scope: ?usize = null,
     statement_expr: ?u32 = null,
     callback_try: ?u32 = null,
     callback_tail: ?u32 = null,
@@ -2421,7 +2424,7 @@ const Checker = struct {
             .result_match => |m| self.callsProc(m.value) or self.callsProc(m.failure) or self.callsProc(m.otherwise),
             .paren, .@"try" => |inner| self.callsProc(inner),
             .index => |x| self.callsProc(x.target) or self.callsProc(x.index),
-            .pipeline, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .fold_pipeline, .reduce_by, .table_print => true,
+            .pipeline, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print => true,
             .method => |m| blk: {
                 if (m.receiver.kind == .name) {
                     if (self.lookup(m.receiver.kind.name)) |binding| if (binding.ref == .module) break :blk true;
@@ -3945,6 +3948,18 @@ const Checker = struct {
                 }
             },
             .assign => |a| {
+                if (self.ctx.parallel_scope) |start| {
+                    const local = for (self.scopes.items[start..]) |scope| {
+                        for (scope.items) |binding| {
+                            if (std.mem.eql(u8, binding.name, a.name)) break;
+                        } else continue;
+                        break true;
+                    } else false;
+                    if (!local and self.bindingInScope(a.name) != null) {
+                        const message = try self.diags.fmt("a `par-map` callback cannot assign to `{s}`, which is declared outside it: each worker runs on its own copy, so the write would be lost", .{a.name});
+                        return self.err("check.par-map-captured-write", message, stmt.span, message);
+                    }
+                }
                 if (a.target) |target| {
                     try self.checkPlaceAssignment(stmt, a.name, a.name_span, target, a.op, a.value);
                     return;
@@ -4824,7 +4839,7 @@ const Checker = struct {
                 }
                 return if (try self.foldConstant(b.op, lhs, rhs)) |v| .{ .value = v } else invalid;
             },
-            .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .block, .collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .fold_pipeline, .reduce_by, .table_print, .pipeline, .recovery, .method, .@"try", .index, .spread, .named_spread => return outside,
+            .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .block, .collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .pipeline, .recovery, .method, .@"try", .index, .spread, .named_spread => return outside,
             .record_spread, .record_update, .map, .is_type, .bytes, .variant => return unsupported_form,
             .call => |call| {
                 // A call to a declared function is outside the constant
@@ -5592,8 +5607,21 @@ const Checker = struct {
             },
             .block => |b| return self.blockValue(b, .expression),
             .take_stream => |take| {
-                try self.unsupported(take.stage, "the `|>` operator");
-                return .poison;
+                const input = unparen(take.source);
+                const lazy = switch (input.kind) {
+                    .pipeline => |stage| stage.stage == .where or stage.stage == .flat_map,
+                    .key_pipeline => |stage| stage.operator == .unique,
+                    else => false,
+                };
+                if (lazy or self.namedStreamProducer(take.source) != null) {
+                    try self.unsupported(take.stage, "the `|>` operator");
+                    return .poison;
+                }
+                const source = try self.checkExpr(take.source);
+                if (source == .poison) return .poison;
+                if (!self.isList(source)) return self.unsupportedTypeExpr(e, "the `|>` operator");
+                try self.checkArgAs(take.limit, .int);
+                return source;
             },
             .collect_stream => |iterable| {
                 const item = try self.forItemType(null, e.id, iterable);
@@ -5613,6 +5641,7 @@ const Checker = struct {
             .sort_pipeline => |sort| return self.sortPipelineType(e, sort),
             .count_pipeline => |count| return self.countPipelineType(e, count),
             .key_pipeline => |key| return self.keyPipelineType(e, key),
+            .parallel_pipeline => |parallel| return self.parallelPipelineType(e, parallel),
             .reduce_by => |reduce| return self.reduceByType(e, reduce),
             .table_print => |table| return self.tablePrintType(e, table),
             .if_let_expr => |branch| {
@@ -6185,6 +6214,46 @@ const Checker = struct {
                 return (try self.listOf(row)) orelse return self.unsupportedTypeExpr(expression, "this pipeline key type");
             },
         }
+    }
+
+    fn parallelPipelineType(self: *Checker, expression: *const ast.Expr, stage: anytype) error{OutOfMemory}!Type {
+        const callback = stage.callback;
+        if (!plainValueCallback(callback.body)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
+        const statements = callback.body.stmts;
+        const tail = statements[statements.len - 1].kind.expr;
+        const identity = statements.len == 1 and tail.kind == .name and std.mem.eql(u8, tail.kind.name, callback.binding);
+        const jobs = unparen(stage.jobs);
+        if (!identity and (jobs.kind != .int or jobs.kind.int != 1)) {
+            return self.unsupportedTypeExpr(expression, "a multi-worker par-map callback");
+        }
+        const list = if (self.namedStreamProducer(stage.source)) |index| blk: {
+            if (unparen(stage.source).kind == .take_stream) return self.unsupportedTypeExpr(expression, "the `|>` operator");
+            var stream = (try self.checkNamedStream(index, stage.source, .value_pipeline)) orelse return .poison;
+            const item = self.facts.table.desc(stream.cursor).stream;
+            const collected = (try self.listOf(item)) orelse return self.unsupportedTypeExpr(expression, "the `|>` operator");
+            stream.collected_list = collected;
+            try self.facts.collected_streams.put(self.arena, expression.id, stream);
+            break :blk collected;
+        } else try self.checkExpr(stage.source);
+        if (list == .poison) return .poison;
+        if (!self.isList(list)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
+        try self.checkArgAs(stage.jobs, .int);
+        if (identity) {
+            try self.facts.parallel_stages.put(self.arena, expression.id, .identity);
+            return list;
+        }
+        const previous_scope = self.ctx.parallel_scope;
+        self.ctx.parallel_scope = self.scopes.items.len;
+        defer self.ctx.parallel_scope = previous_scope;
+        const mapped = try self.checkKeyCallback(callback, self.itemOf(list));
+        if (mapped.ty == .poison) return .poison;
+        if (mapped.ty == .unit) {
+            const message = "par-map requires a tail value";
+            try self.err("check.map-tail", message, stage.stage, message);
+            return .poison;
+        }
+        try self.facts.parallel_stages.put(self.arena, expression.id, .{ .single_worker = mapped.local });
+        return (try self.listOf(mapped.ty)) orelse return self.unsupportedTypeExpr(expression, "the `|>` operator");
     }
 
     fn runnableNamedStageCallback(self: *Checker, callback: ?*const ast.Expr) bool {
@@ -7957,7 +8026,8 @@ const Checker = struct {
     fn binaryType(self: *Checker, e: *const ast.Expr, b: anytype) error{OutOfMemory}!Type {
         for ([_]*ast.Expr{ b.lhs, b.rhs }) |operand| {
             if (operand.kind == .aggregate_pipeline or operand.kind == .sort_pipeline or operand.kind == .count_pipeline or operand.kind == .key_pipeline or
-                operand.kind == .fold_pipeline or (operand.kind == .pipeline and operand.kind.pipeline.stage != .each)) {
+                operand.kind == .parallel_pipeline or operand.kind == .fold_pipeline or
+                (operand.kind == .pipeline and operand.kind.pipeline.stage != .each)) {
                 try self.diags.add(.{
                     .phase = phase_grouping,
                     .code = "check.ambiguous-grouping",
@@ -10493,7 +10563,8 @@ fn unparen(e: *const ast.Expr) *const ast.Expr {
 
 fn parensRequired(inner: *const ast.Expr, position: Checker.Position) bool {
     if (inner.kind == .if_expr or inner.kind == .if_let_expr or inner.kind == .aggregate_pipeline or
-        inner.kind == .sort_pipeline or inner.kind == .count_pipeline or inner.kind == .key_pipeline or inner.kind == .fold_pipeline) return position != .none;
+        inner.kind == .sort_pipeline or inner.kind == .count_pipeline or inner.kind == .key_pipeline or
+        inner.kind == .parallel_pipeline or inner.kind == .fold_pipeline) return position != .none;
     if (inner.kind == .pipeline and inner.kind.pipeline.stage != .each) return position != .none;
     if (inner.kind == .@"try" and inner.kind.@"try".kind == .aggregate_pipeline) return position != .none;
     if (inner.kind == .paren) return false;

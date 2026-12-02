@@ -528,6 +528,11 @@ the first pull and obtains one key per item.
 within a group retain their input order. `unique-by` keeps the first item
 per key. Both stages compare whole keys by equality, including Result
 values, and close a live producer when a key callback fails.
+`par-map(jobs: 1)` accepts a block, named callback or field projection.
+A callback that returns its input directly also accepts any positive
+worker count. The stage buffers its source before calling the callback,
+and later stages process its completed output. A callback cannot assign
+directly to a captured binding.
 `reduce-by(sum: true)` groups a List or a named producer by the
 `key: Str` field of each projected record. It sums Int, Float and
 same-shape records of those numbers in each group. The `min: true` and

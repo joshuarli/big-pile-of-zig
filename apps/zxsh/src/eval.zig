@@ -390,6 +390,7 @@ const PropagatedError = struct { kind: []const u8, message: []const u8, span: u3
 const Failure = union(enum) {
     arithmetic: struct { kind: ArithmeticFailure, span: u32 },
     stream_stage: u32,
+    stream_jobs: u32,
     map_index: struct { span: u32, message: []const u8 },
     range_size: u32,
     uint_conversion: struct { span: u32, mode: u32 },
@@ -894,6 +895,7 @@ const Machine = struct {
 
     const stream_stage_kind = "stream-stage-error";
     const stream_stage_message = "stream stage failed with Str";
+    const stream_jobs_message = "stream worker count must be positive";
 
     fn renderCleanupFailure(self: *Machine) Error![]const u8 {
         if (self.failure_secondary) |rendered| return rendered;
@@ -903,6 +905,7 @@ const Machine = struct {
                 break :blk self.cleanupDiagnostic(kind, message, failure.span);
             },
             .stream_stage => |at| self.cleanupDiagnostic(stream_stage_kind, stream_stage_message, at),
+            .stream_jobs => |at| self.cleanupDiagnostic("stream-jobs", stream_jobs_message, at),
             .map_index => |missing| self.cleanupDiagnostic("map-missing", missing.message, missing.span),
             .assertion => |assertion| self.cleanupDiagnostic("AssertionError.Failed", std.mem.trimEnd(u8, try self.assertionBody(self.arena, assertion.info), "\n"), assertion.span),
             .command => |failure| blk: {
@@ -2593,6 +2596,16 @@ const Machine = struct {
                 .exit => return .{ .exit = .{ .status = try self.exitStatus(s[inst.a].int, "runtime.error", inst.span), .span = inst.span } },
                 .halt => return .{ .halt = if (inst.a == ir.none) 0 else try self.exitStatus(s[inst.a].int, "runtime.exit-status", inst.span) },
                 .list_len => s[inst.a] = .{ .int = @intCast(s[inst.b].list.items.items.len) },
+                .worker_count => if (s[inst.a].int <= 0) return self.fail(.{ .stream_jobs = inst.span }),
+                .list_take => {
+                    const source = s[inst.b].list;
+                    const limit = std.math.cast(usize, @max(0, s[inst.c].int)) orelse source.items.items.len;
+                    const trimmed: Slot = if (limit >= source.items.items.len)
+                        share(s[inst.b])
+                    else
+                        .{ .list = try self.newList(&.{source.items.items[0..limit]}, 0) };
+                    self.store(&s[inst.a], trimmed);
+                },
                 .map_len => s[inst.a] = .{ .int = @intCast(s[inst.b].map.items.items.len / 2) },
                 .list_get, .list_get_try => {
                     const items = s[inst.b].list.items.items;
@@ -3326,6 +3339,10 @@ const Machine = struct {
             },
             .stream_stage => |at| {
                 try self.reportRuntimeError(w, stream_stage_kind, stream_stage_message, at);
+                span = at;
+            },
+            .stream_jobs => |at| {
+                try self.reportRuntimeError(w, "stream-jobs", stream_jobs_message, at);
                 span = at;
             },
             .map_index => |missing| {
