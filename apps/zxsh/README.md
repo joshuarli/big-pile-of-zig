@@ -413,7 +413,9 @@ null guard proves that the value is present. A typed binding can read a
 guarded field when the annotation names its payload type. With an `Int` or
 `Str` default, inferred `??` validates the argument or field at
 specialization and evaluates the default when the value is absent or a
-`Result` has failed. Independent operators keep their own input
+`Result` has failed. When the left operand wraps a `Result`, an `Ok(...)`
+fallback takes its error type from that inner `Result`. A present inner
+failure remains a value. Independent operators keep their own input
 requirements. A nullable local binding or fixed typed parameter can accept
 a specialized present, optional, or null input while leaving its source
 type available to other uses. Calls to a `UInt?` parameter validate an

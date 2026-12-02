@@ -317,6 +317,7 @@ const ProjectionRequirement = struct {
         field: struct { name: []const u8, access: ProjectionAccess },
         present_payload,
         guarded_optional,
+        fallback_constructor: Type,
         list_index,
         loop_item,
         extrema_source,
@@ -8948,7 +8949,7 @@ const Checker = struct {
             if (b.op == .@"or") try self.assume(b.lhs, false);
             if (b.op == .fallback and (b.rhs.kind == .list or b.rhs.kind == .record)) {
                 const view = self.facts.table.view();
-                const expected = if (view.desc(lhs) == .result) view.desc(lhs).result else view.present(lhs);
+                const expected = view.fallbackPayload(lhs) orelse lhs;
                 if (b.rhs.kind == .list or view.desc(expected) == .map) self.list_expected = expected;
                 if (b.rhs.kind == .record and view.isRecord(expected)) {
                     try self.checkArgAs(b.rhs, expected);
@@ -8998,6 +8999,21 @@ const Checker = struct {
         }
         if ((self.facts.table.isOpen(lhs) or self.facts.table.isOpen(rhs)) and b.op != .@"and" and b.op != .@"or") {
             if (b.op.isEquality() and (lhs == .null or rhs == .null)) return .bool;
+            if (b.op == .fallback and self.facts.table.desc(lhs) == .variable) {
+                const constructor = unparen(b.rhs);
+                const desc = self.facts.table.desc(rhs);
+                if (self.facts.builtins[constructor.id] == .result_ok and desc == .result and
+                    !self.facts.table.isOpen(rhs) and desc.result != .unit)
+                {
+                    if (try self.inferProjection(lhs, e.span, .{ .fallback_constructor = desc.result })) |result| {
+                        self.facts.builtins[constructor.id] = .none;
+                        try self.facts.generic_ok.put(self.arena, constructor.id, {});
+                        self.facts.types[constructor.id] = result;
+                        self.facts.types[b.rhs.id] = result;
+                        return result;
+                    }
+                }
+            }
             if (b.op == .fallback and self.facts.table.desc(lhs) == .variable and (rhs == .int or rhs == .str)) {
                 if (self.ctx.func) |function| {
                     const info = &self.facts.funcs[function];
@@ -9104,8 +9120,7 @@ const Checker = struct {
             rhs = try self.pathLiteralAs(b.rhs, rhs, if (lhs == .rel_path) .path else lhs);
         }
         const view = self.facts.table.view();
-        const typed_fallback = b.op == .fallback and
-            ((view.isOptional(lhs) and view.present(lhs) == rhs) or (view.desc(lhs) == .result and view.desc(lhs).result == rhs));
+        const typed_fallback = b.op == .fallback and view.fallbackPayload(lhs) == rhs;
         const typed_map_membership = b.op.isMembership() and view.desc(rhs) == .map and !view.containsTypedError(lhs);
         if ((view.containsTypedError(lhs) or view.containsTypedError(rhs)) and
             !typed_fallback and
@@ -9180,18 +9195,13 @@ const Checker = struct {
                     try self.mismatch(rhs_span, lhs, rhs);
                     return lhs;
                 }
-                if (view.desc(lhs) == .result) {
-                    const item = view.desc(lhs).result;
+                if (view.fallbackPayload(lhs)) |item| {
                     try self.mismatch(rhs_span, item, rhs);
                     return item;
                 }
-                if (!view.isOptional(lhs)) {
-                    const message = "`??` requires a Result or Optional value";
-                    try self.err("check.result-fallback", message, b.lhs.span, message);
-                    return .poison;
-                }
-                try self.mismatch(rhs_span, view.present(lhs), rhs);
-                return view.present(lhs);
+                const message = "`??` requires a Result or Optional value";
+                try self.err("check.result-fallback", message, b.lhs.span, message);
+                return .poison;
             },
             .@"and", .@"or" => {
                 try self.mismatch(lhs_span, .bool, lhs);
@@ -10476,6 +10486,7 @@ const Checker = struct {
             if (requirement.types.receiver != receiver or std.meta.activeTag(requirement.selection) != std.meta.activeTag(selection)) continue;
             switch (selection) {
                 .present_payload, .guarded_optional, .list_index, .loop_item, .extrema_source, .shape_source => return requirement.types.field_type,
+                .fallback_constructor => |item| if (requirement.selection.fallback_constructor == item) return requirement.types.field_type,
                 .callback => {},
                 .integer_arithmetic => |arithmetic| {
                     if (std.meta.eql(requirement.selection.integer_arithmetic, arithmetic)) return requirement.types.field_type;
@@ -10529,6 +10540,7 @@ const Checker = struct {
                         .field => "a field projection with an unbound receiver",
                         .present_payload => "a presence pattern with an unbound subject",
                         .guarded_optional => "a null guard with an unbound subject",
+                        .fallback_constructor => "a fallback with an unbound subject",
                         .list_index => "an index with an unbound receiver",
                         .loop_item => "iteration over an inferred type",
                         .extrema_source => "an extrema stage with an unbound source",
@@ -10569,6 +10581,18 @@ const Checker = struct {
                     .{ .payload_argument = at }
                 else
                     .{ .application = call.span },
+                .fallback_constructor => blk: {
+                    const view = self.facts.table.view();
+                    if (view.fallbackPayload(receiver)) |payload| {
+                        const shape = view.desc(payload);
+                        if (shape == .result or shape == .typed_result) {
+                            if (self.requirementArgumentSpan(requirement.types.receiver, scheme.params, expression, args, named)) |at| {
+                                break :blk .{ .payload_argument = at };
+                            }
+                        }
+                    }
+                    break :blk .{ .application = call.span };
+                },
                 .guarded_optional, .list_index, .loop_item, .extrema_source, .shape_source, .integer_arithmetic => .{ .application = call.span },
                 .callback => unreachable,
             };
@@ -10791,6 +10815,35 @@ const Checker = struct {
         if (requirement.selection == .guarded_optional) {
             try self.unifyTypes(expected, try self.facts.table.optional(self.arena, receiver), at);
             return true;
+        }
+        if (requirement.selection == .fallback_constructor) {
+            const view = self.facts.table.view();
+            if (view.fallbackPayload(receiver)) |payload| {
+                const result = view.desc(payload);
+                const item: ?Type = switch (result) {
+                    .result => |value| value,
+                    .typed_result => |typed| typed.item,
+                    else => null,
+                };
+                if (item) |success| {
+                    const fallback = requirement.selection.fallback_constructor;
+                    if (view.assignable(fallback, success)) {
+                        try self.unifyTypes(expected, payload, at);
+                        return true;
+                    }
+                    const found = if (result == .result)
+                        try self.facts.table.result(self.arena, fallback)
+                    else
+                        try self.facts.table.typedResult(self.arena, fallback, result.typed_result.failure);
+                    const prefix = if (site == .payload_argument) "wrapper argument relationship failed: " else "callable application requirement failed: ";
+                    const message = try self.diags.fmt("{s}fallback requires {s}, found {s}", .{ prefix, try self.typeName(payload), try self.typeName(found) });
+                    try self.err("check.result-fallback", message, at, message);
+                    return false;
+                }
+            }
+            const message = "generic call instantiation failed: wrapper relationship has no complete call evidence";
+            try self.err("check.local-inference", message, at, message);
+            return false;
         }
         if (requirement.selection == .integer_arithmetic) {
             const arithmetic = requirement.selection.integer_arithmetic;
@@ -11143,14 +11196,10 @@ const Checker = struct {
             return false;
         }
         const view = self.facts.table.view();
-        const source = view.desc(fallback.value);
-        const payload = switch (source) {
-            .optional, .result => |inner| inner,
-            else => fallback.value,
-        };
-        const wrapped = source == .optional or source == .result;
-        if (fallback.unsigned_return and payload == .uint and (wrapped or !fallback.guarded_sibling)) return true;
-        const unsupported_source = (fallback.guarded_sibling or fallback.unsigned_return) and !wrapped;
+        const wrapped = view.fallbackPayload(fallback.value);
+        const payload = wrapped orelse fallback.value;
+        if (fallback.unsigned_return and payload == .uint and (wrapped != null or !fallback.guarded_sibling)) return true;
+        const unsupported_source = (fallback.guarded_sibling or fallback.unsigned_return) and wrapped == null;
         if (!unsupported_source and payload == fallback.default_type) return true;
         if (!unsupported_source and view.assignable(payload, fallback.default_type)) {
             try self.unsupported(at, "an inferred fallback with a different payload type");

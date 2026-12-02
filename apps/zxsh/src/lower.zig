@@ -3707,14 +3707,15 @@ const Lowerer = struct {
     fn lowerFallback(self: *Lowerer, e: *const ast.Expr, lhs_expr: *const ast.Expr, rhs_expr: *const ast.Expr) Error!u32 {
         const source_type = self.typeOf(lhs_expr);
         if (source_type == self.typeOf(e) or (source_type == .uint and self.typeOf(e) == .int)) return self.expr(lhs_expr);
-        if (self.typeOf(lhs_expr) == .null) {
+        if (source_type == .null) {
             _ = try self.expr(lhs_expr);
             return self.expr(rhs_expr);
         }
         const dst = try self.temp(self.typeOf(e));
         const lhs = try self.expr(lhs_expr);
         const missing = try self.temp(.bool);
-        const is_result = self.facts.table.desc(self.typeOf(lhs_expr)) == .result;
+        const source = self.facts.table.desc(source_type);
+        const is_result = source == .result or source == .typed_result;
         try self.emit(.{ .op = if (is_result) .is_result_fail else .is_null, .a = missing, .b = lhs });
         const branch = self.here();
         try self.emit(.{ .op = .branch, .a = missing });
@@ -3724,7 +3725,7 @@ const Lowerer = struct {
         try self.emit(.{ .op = .jump });
         self.body.items[branch].c = self.here();
         const origin = if (is_result) try self.spanPair(lhs_expr.span, lhs_expr.span) else try self.span(lhs_expr.span);
-        const payload = if (is_result) self.facts.table.desc(self.typeOf(lhs_expr)).result else self.facts.table.view().present(self.typeOf(lhs_expr));
+        const payload = self.facts.table.view().fallbackPayload(source_type).?;
         const held = if (payload == self.slots.items[dst]) dst else try self.temp(payload);
         try self.emit(.{ .op = if (is_result) .result_value else .unwrap, .a = held, .b = lhs, .span = origin });
         if (held != dst) try self.copyInto(dst, held);
