@@ -303,7 +303,8 @@ const Parser = struct {
                 if (splice) self.advance();
                 const value = try self.parseExpr();
                 const end = if (self.tok.tag == .semicolon) self.tok.span else value.span;
-                return self.newStmt(start.join(end), .{ .yield = .{ .value = value, .splice = splice } });
+                const yielded = try self.newStmt(start.join(end), .{ .yield = .{ .value = value, .splice = splice } });
+                return self.parseStatementModifier(yielded);
             }
             if (std.mem.eql(u8, word, "fail") and self.operandFollowsOnLine() and start.end < self.source.text.len and (self.source.text[start.end] == ' ' or self.source.text[start.end] == '\t')) {
                 self.advance();

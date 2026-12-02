@@ -137,7 +137,8 @@ and 8,192 items) and nothing is live at the end.
   optional message), `exit`, and top-level `pure` and `proc` declarations
   with an optional return type. Their parameters can omit annotations
   where the inference rules below apply. A `return` or `fail` can use a
-  trailing `when` or `unless` condition.
+  trailing `when` or `unless` condition. A stream `yield` accepts both
+  modifiers and skips evaluating its value when the condition excludes it.
   `Str += Str` appends text to the target.
   An `and` or `or` assertion can mix Boolean values with comparisons.
   It short-circuits and reports the comparison that failed.

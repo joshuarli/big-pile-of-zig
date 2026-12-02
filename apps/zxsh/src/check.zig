@@ -9137,6 +9137,20 @@ const Checker = struct {
                 }
                 if (!try self.runnableStreamBlock(loop.body, chain, stream_depth, block_depth + 1)) return false;
             },
+            .@"if" => |branch| {
+                if (!streamSimpleExpr(branch.cond, 0)) {
+                    try self.unsupported(branch.cond.span, "this stream condition");
+                    return false;
+                }
+                if (!try self.runnableStreamBlock(branch.then, chain, stream_depth, block_depth + 1)) return false;
+                if (branch.otherwise) |alternative| {
+                    if (alternative != .block) {
+                        try self.unsupported(alternative.@"if".span, "an else-if in a stream producer");
+                        return false;
+                    }
+                    if (!try self.runnableStreamBlock(alternative.block, chain, stream_depth, block_depth + 1)) return false;
+                }
+            },
             .command => |command| if (command.kind == .run) {
                 try self.unsupported(part.span, "this stream command");
                 return false;

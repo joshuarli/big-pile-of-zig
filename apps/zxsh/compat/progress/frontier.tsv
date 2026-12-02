@@ -111,7 +111,7 @@ core/tests/test-cksum.xsh	2	statement modifiers	the `as` operator
 core/tests/test-clear.xsh	4	`process.command_argv`	`process.run`	this TestContext field	this method
 core/tests/test-cmp.xsh	4	slicing	statement modifiers	the `as` operator	this comprehension
 core/tests/test-comm.xsh	4	`process.command_argv`	`process.run`	this TestContext field	this method
-core/tests/test-compress.xsh	8	`match`	`run`	`run` forms	`try`	interpolation width specs	slicing	statement modifiers	the `as` operator
+core/tests/test-compress.xsh	7	`match`	`run`	`run` forms	`try`	interpolation width specs	slicing	the `as` operator
 core/tests/test-coreutils.xsh	1	the `as` operator
 core/tests/test-cp.xsh	6	`cd`	`run`	`run` forms	a generic schema argument	slicing	the `as` operator
 core/tests/test-cpio.xsh	5	`match`	assignment whose target type could not be checked	slicing	the `as` operator	the `|>` operator
@@ -347,7 +347,7 @@ core/tests/test-su.xsh	3	ERR parse.expected-terminator	`run`	this `$` expression
 core/tests/test-sum.xsh	1	the `as` operator
 core/tests/test-switch_root.xsh	2	`test.linux_fake`	this TestContext field
 core/tests/test-sync.xsh	8	`applet.current_euid`	`fs.mkfifo`	`process.command_argv`	`process.run`	`system.uname`	`test.timeout`	this TestContext field	this method
-core/tests/test-sys-block.xsh	12	`error` declarations	`export enum`	`match`	a generic schema argument	a guard failure binding	a target-typed variant with a payload	comprehensions	statement modifiers	the `as` operator	the `|>` operator	this comprehension	this defer expression
+core/tests/test-sys-block.xsh	11	`error` declarations	`export enum`	`match`	a generic schema argument	a guard failure binding	a target-typed variant with a payload	comprehensions	the `as` operator	the `|>` operator	this comprehension	this defer expression
 core/tests/test-sys-ipc.xsh	8	`error` declarations	`export enum`	`match`	slicing	statement modifiers	the `as` operator	the `|>` operator	this `if let` pattern
 core/tests/test-sys-mount.xsh	9	`error` declarations	`export enum`	`match`	a generic schema argument	a guard failure binding	a target-typed variant with a payload	the `|>` operator	this comprehension	this defer expression
 core/tests/test-sys-pci.xsh	10	`error` declarations	`export enum`	`match`	a generic schema argument	a guard failure binding	a target-typed variant with a payload	the `as` operator	the `|>` operator	this comprehension	this defer expression
@@ -377,7 +377,7 @@ core/tests/test-true.xsh	4	`process.command_argv`	`process.run`	this TestContext
 core/tests/test-truncate.xsh	1	the `as` operator
 core/tests/test-tsort.xsh	1	the `as` operator
 core/tests/test-tty.xsh	2	`spawn`	`wait`
-core/tests/test-tui-browser.xsh	6	`export enum`	`match`	a target-typed variant with a payload	slicing	statement modifiers	this comprehension
+core/tests/test-tui-browser.xsh	5	`export enum`	`match`	a target-typed variant with a payload	slicing	this comprehension
 core/tests/test-tui-colors.xsh	5	`export enum`	`match`	a target-typed variant with a payload	slicing	statement modifiers
 core/tests/test-tui-input.xsh	4	`export enum`	`match`	a target-typed variant with a payload	slicing
 core/tests/test-tui-surface.xsh	5	`export enum`	`match`	interpolation width specs	slicing	statement modifiers
@@ -453,9 +453,9 @@ core/tests/test-uu-id.xsh	4	a generic schema argument	slicing	the `as` operator	
 core/tests/test-uu-install-1.xsh	6	`spawn`	`wait`	a generic schema argument	slicing	the `as` operator	this defer expression
 core/tests/test-uu-install-2.xsh	3	a generic schema argument	slicing	the `as` operator
 core/tests/test-uu-join.xsh	3	a generic schema argument	slicing	the `as` operator
-core/tests/test-uu-kill.xsh	8	`run`	`spawn`	`wait`	a generic schema argument	slicing	statement modifiers	the `as` operator	this regex pattern
+core/tests/test-uu-kill.xsh	7	`run`	`spawn`	`wait`	a generic schema argument	slicing	the `as` operator	this regex pattern
 core/tests/test-uu-link.xsh	2	a generic schema argument	slicing
-core/tests/test-uu-ln.xsh	8	`match`	`spawn`	`wait`	a generic schema argument	slicing	statement modifiers	the `as` operator	this defer expression
+core/tests/test-uu-ln.xsh	7	`match`	`spawn`	`wait`	a generic schema argument	slicing	the `as` operator	this defer expression
 core/tests/test-uu-logname.xsh	2	a generic schema argument	slicing
 core/tests/test-uu-ls-1.xsh	10	`match`	`spawn`	`wait`	a generic schema argument	slicing	statement modifiers	the `as` operator	this comprehension	this defer expression	this regex pattern
 core/tests/test-uu-ls-2.xsh	7	a generic schema argument	slicing	the `as` operator	the `|>` operator	this comprehension	this defer expression	this regex pattern
@@ -496,7 +496,7 @@ core/tests/test-uu-sha256sum.xsh	2	a generic schema argument	slicing
 core/tests/test-uu-sha384sum.xsh	2	a generic schema argument	slicing
 core/tests/test-uu-sha512sum.xsh	2	a generic schema argument	slicing
 core/tests/test-uu-shred.xsh	6	`match`	a generic schema argument	slicing	statement modifiers	the `as` operator	this defer expression
-core/tests/test-uu-shuf.xsh	6	a generic schema argument	slicing	statement modifiers	the `as` operator	the `|>` operator	this regex pattern
+core/tests/test-uu-shuf.xsh	5	a generic schema argument	slicing	the `as` operator	the `|>` operator	this regex pattern
 core/tests/test-uu-sleep.xsh	5	`spawn`	a generic schema argument	slicing	the `as` operator	this defer expression
 core/tests/test-uu-sort-1.xsh	5	`spawn`	a generic schema argument	slicing	the `as` operator	this defer expression
 core/tests/test-uu-sort-2.xsh	4	a generic schema argument	slicing	the `as` operator	this comprehension
@@ -777,33 +777,33 @@ tests/xsh/lexical-effect-bounds.xsh	1	`without`
 tests/xsh/lint-annotations.xsh	2	`run`	`run` forms
 tests/xsh/lint-callables.xsh	2	`run`	`run` forms
 tests/xsh/lint-collections.xsh	2	`run`	`run` forms
-tests/xsh/lint-commands.xsh	3	`run`	`run` forms	statement modifiers
-tests/xsh/lint-dead-code.xsh	3	`run`	`run` forms	statement modifiers
+tests/xsh/lint-commands.xsh	2	`run`	`run` forms
+tests/xsh/lint-dead-code.xsh	3	`run`	`run` forms	this regex pattern
 tests/xsh/lint-effects.xsh	2	`run`	`run` forms
 tests/xsh/lint-fix-selection.xsh	1	`run`
 tests/xsh/lint-guards.xsh	2	`run`	`run` forms
 tests/xsh/lint-imports.xsh	2	`run`	`run` forms
 tests/xsh/lint-list-updates.xsh	2	`run`	`run` forms
-tests/xsh/lint-locals.xsh	3	`run`	`run` forms	statement modifiers
+tests/xsh/lint-locals.xsh	3	`run`	`run` forms	this regex pattern
 tests/xsh/lint-membership.xsh	2	`run`	`run` forms
 tests/xsh/lint-named-arguments.xsh	1	`run`
 tests/xsh/lint-notes.xsh	1	`run`
 tests/xsh/lint-only-keyed-rules.xsh	3	`cd` scopes	`run`	statement modifiers
-tests/xsh/lint-paths.xsh	3	`run`	`run` forms	statement modifiers
+tests/xsh/lint-paths.xsh	2	`run`	`run` forms
 tests/xsh/lint-redundant-close.xsh	1	`run`
-tests/xsh/lint-returns.xsh	4	`run`	`run` forms	statement modifiers	this regex pattern
+tests/xsh/lint-returns.xsh	3	`run`	`run` forms	this regex pattern
 tests/xsh/lint-rule-repairs.xsh	1	`run`
 tests/xsh/lint-slices-destructuring.xsh	2	`run`	`run` forms
 tests/xsh/lint-strings.xsh	2	`run`	`run` forms
-tests/xsh/lint-unused-export.xsh	2	`cd` scopes	statement modifiers
+tests/xsh/lint-unused-export.xsh	2	`cd` scopes	this regex pattern
 tests/xsh/lint2-accumulators.xsh	2	`cd` scopes	`run`
 tests/xsh/lint2-annotations.xsh	2	`cd` scopes	`run`
 tests/xsh/lint2-effects.xsh	2	`cd` scopes	`run`
 tests/xsh/lint2-expressions.xsh	2	`cd` scopes	`run`
-tests/xsh/lint2-guards.xsh	3	`cd` scopes	`run`	statement modifiers
+tests/xsh/lint2-guards.xsh	2	`cd` scopes	`run`
 tests/xsh/lint2-records.xsh	4	`cd` scopes	`run`	statement modifiers	this regex pattern
 tests/xsh/lint2-recovery.xsh	2	`cd` scopes	`run`
-tests/xsh/lint2-statements.xsh	3	`cd` scopes	`run`	statement modifiers
+tests/xsh/lint2-statements.xsh	2	`cd` scopes	`run`
 tests/xsh/lint2-values.xsh	2	`cd` scopes	`run`
 tests/xsh/list-assignment.xsh	4	an empty list without a declared type	assignment through this indexed receiver	assignment whose target type could not be checked	this method
 tests/xsh/list-inference-proof.xsh	2	test: `map.empty`	test: an empty list without a declared type
@@ -882,7 +882,7 @@ tests/xsh/run-accept-stream-capture.xsh	4	`match`	`run`	the `as` operator	this `
 tests/xsh/run-accept.xsh	7	`match`	`run`	`spawn`	`try`	`wait`	assignment whose target type could not be checked	this command argument
 tests/xsh/run-argv.xsh	5	`run`	`run` forms	`spawn`	`wait`	splices
 tests/xsh/run-cpumax.xsh	1	the `|>` operator
-tests/xsh/run.xsh	11	`cd`	`env`	`match`	`run`	`run` forms	`try`	redirections and pipelines	statement modifiers	the `|>` operator	this `fp"""` string literal	this defer expression
+tests/xsh/run.xsh	10	`cd`	`env`	`match`	`run`	`run` forms	`try`	redirections and pipelines	the `|>` operator	this `fp"""` string literal	this defer expression
 tests/xsh/runtime-type-contracts.xsh	5	`env`	`try`	a generic schema argument	the `|>` operator	this `is` pattern
 tests/xsh/scalar-iteration.xsh	6	`error` declarations	a target-typed variant with a payload	comprehensions	slicing	this `if let` pattern	this comprehension
 tests/xsh/schema-validation-boundaries.xsh	2	a generic schema argument	the `|>` operator
@@ -953,8 +953,8 @@ tests/xsh/stdlib/io.xsh	1	`run`
 tests/xsh/stdlib/json.xsh	4	`match`	a generic schema argument	the `|>` operator	this `if let` pattern
 tests/xsh/stdlib/linux.xsh	5	`spawn`	`wait`	statement modifiers	the `as` operator	the `|>` operator
 tests/xsh/stdlib/linux_block_control.xsh	2	slicing	this `is` pattern
-tests/xsh/stdlib/linux_capabilities.xsh	2	comprehensions	statement modifiers
-tests/xsh/stdlib/linux_confined.xsh	3	`match`	statement modifiers	this defer expression
+tests/xsh/stdlib/linux_capabilities.xsh	1	comprehensions
+tests/xsh/stdlib/linux_confined.xsh	2	`match`	this defer expression
 tests/xsh/stdlib/linux_fileattrs.xsh	8	`linux.file_attrs`	`linux.file_project`	`linux.file_version`	`linux.set_file_attrs`	`linux.set_file_project`	`linux.set_file_version`	`system.uname`	this method
 tests/xsh/stdlib/linux_ipc.xsh	6	`linux.posix_message_queue_messages`	`linux.posix_semaphore_value`	`linux.system_v_semaphore_element`	`system.uname`	`test.error_kind`	`test.linux_fake`
 tests/xsh/stdlib/linux_namespaces.xsh	5	`spawn`	interpolation width specs	statement modifiers	the `as` operator	this comprehension
@@ -1022,7 +1022,7 @@ tests/xsh/stream-loop-bindings.xsh	1	test: statement modifiers
 tests/xsh/stream-options.xsh	1	`run`
 tests/xsh/stream-producers.xsh	4	`run`	interpolation width specs	statement modifiers	the `as` operator
 tests/xsh/string-patterns.xsh	4	`match`	`run`	this `is` pattern	this text pattern
-tests/xsh/sugar-conditionals.xsh	4	test: `run`	test: a Unit value used as data	test: a `guard` whose `else` can fall through	test: statement modifiers
+tests/xsh/sugar-conditionals.xsh	5	test: `run`	test: a Unit value used as data	test: a `guard` whose `else` can fall through	test: statement modifiers	test: this method
 tests/xsh/system-report-collect.xsh	9	`error` declarations	`export enum`	`match`	a generic schema argument	a guard failure binding	a target-typed variant with a payload	the `|>` operator	this comprehension	this defer expression
 tests/xsh/system-report.xsh	13	ERR parse.expected-terminator	`error` declarations	`export enum`	`match`	`run`	a generic schema argument	a guard failure binding	a target-typed variant with a payload	the `as` operator	the `|>` operator	this `$` expression	this comprehension	this defer expression
 tests/xsh/target-typed-variants.xsh	1	`run`
@@ -1032,10 +1032,10 @@ tests/xsh/test-declarations.xsh	5	test: `ctx`	test: `export test`	test: `loop`	t
 tests/xsh/tooling-check-session.xsh	2	`cd`	`cd` scopes
 tests/xsh/tooling-check.xsh	4	`cd`	`env`	`run`	this regex pattern
 tests/xsh/tooling-commands.xsh	2	`cd` scopes	`run`
-tests/xsh/tooling-config.xsh	3	`cd`	statement modifiers	this regex pattern
+tests/xsh/tooling-config.xsh	2	`cd`	this regex pattern
 tests/xsh/tooling-fmt.xsh	2	`cd`	`run`
 tests/xsh/tooling-lint-migrations.xsh	2	`cd`	this `for` form
-tests/xsh/tooling-lint.xsh	4	`cd`	`run`	statement modifiers	this regex pattern
+tests/xsh/tooling-lint.xsh	3	`cd`	`run`	this regex pattern
 tests/xsh/tooling-test.xsh	4	`cd`	`run`	interpolation width specs	this comprehension
 tests/xsh/tooling-trace.xsh	3	`run`	the `as` operator	the `|>` operator
 tests/xsh/try-capture.xsh	1	`test.run_xsht_trace`
@@ -1063,4 +1063,4 @@ tests/xsh/with-resource.xsh	7	ERR parse.expected-expression	ERR parse.expected-t
 tests/xsh/within.xsh	5	`run`	`spawn`	`within`	slicing	this defer expression
 tests/xsh/without.xsh	2	`run`	`without`
 tests/xsh/xsh-cli.xsh	1	`run`
-tests/xsh/yield-delegation.xsh	8	test: a stream in a callable signature	test: propagating this typed error	test: statement modifiers	test: this defer expression	test: this method	test: this stream producer call	test: using a stream as a value	test: using this stream value
+tests/xsh/yield-delegation.xsh	7	test: a stream in a callable signature	test: propagating this typed error	test: this defer expression	test: this method	test: this stream producer call	test: using a stream as a value	test: using this stream value
