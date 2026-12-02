@@ -659,6 +659,7 @@ const Lowerer = struct {
         for (sources, out) |source, *slot| slot.* = switch (source) {
             .positional => |i| given[i],
             .named => |k| by_name[k],
+            .callee_default => ir.none,
             .default => |default| blk: {
                 if (self.default_depth == 64) {
                     try self.diags.add(.{ .code = "zxsh.unsupported", .message = "deeply nested parameter defaults are not supported by zxsh yet", .span = default.span, .label = "unsupported" });
@@ -1900,13 +1901,10 @@ const Lowerer = struct {
             .method => |m| {
                 if (self.facts.dynamic_calls.get(e.id)) |call| {
                     const receiver = try self.read(call.receiver, m.receiver.span);
+                    const args = try self.arguments(m.args, m.named, self.facts.call_plans.get(e.id).?);
                     var operands_list: std.ArrayList(u32) = .empty;
-                    try operands_list.append(self.arena, call.contract);
-                    try operands_list.append(self.arena, call.method);
-                    const method = self.facts.dynamic_contracts.items[call.contract].methods[call.method];
-                    try operands_list.append(self.arena, @intCast(method.params.len));
-                    for (m.args) |arg| try operands_list.append(self.arena, try self.expr(arg));
-                    for (m.args.len..method.params.len) |_| try operands_list.append(self.arena, ir.none);
+                    try operands_list.appendSlice(self.arena, &.{ call.contract, call.method, @intCast(args.len) });
+                    try operands_list.appendSlice(self.arena, args);
                     const result = try self.temp(self.typeOf(e));
                     try self.emit(.{ .op = .module_call, .a = result, .b = receiver, .c = try self.list(operands_list.items), .span = try self.span(e.span) });
                     return result;
