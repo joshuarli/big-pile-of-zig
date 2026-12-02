@@ -420,7 +420,10 @@ matched body. A named pattern over an inferred local value resolves
 its payload at specialization, with an absent branch for exact `Null`
 when the body fixes the payload type. An `if let` expression can initialize
 a typed optional local from the matched payload or the absent branch.
-Guarded `?.` record fields and
+An `if` value guarded by `value != null` can initialize a typed optional
+or supply an optional return. A conditional that selects the value when
+present and `null` otherwise specializes exact `Null` inputs to the absent
+branch. Guarded `?.` record fields and
 `?[...]` list indexes evaluate the receiver once. An absent optional
 receiver skips the field or index, including evaluation of the index
 expression. A failed `Result` propagates at its receiver.

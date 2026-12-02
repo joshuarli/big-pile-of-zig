@@ -122,6 +122,8 @@ tests/xsh/full-inference-operation-boundaries.xsh::test_full_inference_recursive
 tests/xsh/full-inference-order.xsh::test_guard_local_optional_assignments_keep_their_input_requirement
 tests/xsh/full-inference-order.xsh::test_guarded_known_nullable_call_keeps_its_requirement_in_the_guard
 tests/xsh/full-inference-order.xsh::test_guarded_known_nullable_call_rejects_a_selected_incompatible_argument
+tests/xsh/full-inference-order.xsh::test_guarded_local_keeps_its_annotation_contract
+tests/xsh/full-inference-order.xsh::test_guarded_values_flow_into_locals_and_returns
 tests/xsh/full-inference-order.xsh::test_optional_destinations_do_not_widen_required_inputs
 tests/xsh/full-inference-order.xsh::test_repeated_optional_guards_keep_their_payload_views
 tests/xsh/full-inference-order.xsh::test_repeated_optional_guards_reject_a_wrong_payload

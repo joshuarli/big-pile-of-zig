@@ -314,6 +314,7 @@ const ProjectionRequirement = struct {
     selection: union(enum) {
         field: struct { name: []const u8, access: ProjectionAccess },
         present_payload,
+        guarded_optional,
         list_index,
         loop_item,
         extrema_source,
@@ -421,14 +422,14 @@ const StoreRequirement = struct {
     destination: Type,
     value: Type,
     span: Span,
-    kind: enum { field, nullable_local, nullable_parameter, unsigned_local },
+    kind: enum { field, nullable_local, nullable_parameter, nullable_branch, unsigned_local },
     when_present: ?Type = null,
 };
 
-const ArgumentSite = enum { expression, parameter, result_constructor };
+const ArgumentSite = enum { expression, parameter, result_constructor, branch_value };
 
 const NullGuardTest = struct { subject: *const ast.Expr, present_outcome: bool };
-const ScopedNullGuard = struct { function: u32, condition: u32, source: Type, comparison: NullGuardTest };
+const ScopedNullGuard = struct { function: u32, condition: u32, source: Type, comparison: NullGuardTest, subject_on_left: bool };
 
 const TableRowsRequirement = struct {
     value: Type,
@@ -3884,7 +3885,7 @@ const Checker = struct {
                 const ty = if (stmt.kind.expr.kind == .record and self.facts.table.view().isRecord(ret)) blk: {
                     try self.checkArgAs(stmt.kind.expr, ret);
                     break :blk self.facts.types[stmt.kind.expr.id];
-                } else try self.checkExpr(stmt.kind.expr);
+                } else try self.checkExprExpected(stmt.kind.expr, if (unparen(stmt.kind.expr).kind == .if_expr and self.facts.table.view().isOptional(ret)) ret else null);
                 if (self.facts.table.desc(ret) == .result and self.facts.funcs[self.ctx.func.?].decl.ret == null and ty != .unit and ty != ret and ty != .poison) {
                     try self.unsupported(stmt.kind.expr.span, "an inferred non-Unit Result return type");
                     continue;
@@ -3904,7 +3905,7 @@ const Checker = struct {
                 continue;
             }
             if (last and ret != .unit and isValueIf(stmt)) {
-                const ty = try self.ifValueExpected(stmt, .expression, if (ret.isScalar()) ret else null);
+                const ty = try self.ifValueExpected(stmt, .expression, if (ret.isScalar() or (stmt.kind == .@"if" and self.facts.table.view().isOptional(ret))) ret else null);
                 const desc = self.facts.table.desc(ret);
                 const expected = if (desc == .result and (self.facts.table.isOpen(ty) or self.facts.table.assignable(ty, desc.result))) desc.result else ret;
                 if (self.facts.table.isOpen(ty)) try self.unifyTypes(expected, ty, stmt.span) else try self.mismatch(stmt.span, expected, ty);
@@ -4428,7 +4429,7 @@ const Checker = struct {
                     const ty = if (v.kind == .record and self.facts.table.view().isRecord(self.ctx.ret)) blk: {
                         try self.checkArgAs(v, self.ctx.ret);
                         break :blk self.facts.types[v.id];
-                    } else try self.checkExpr(v);
+                    } else try self.checkExprExpected(v, if (unparen(v).kind == .if_expr and self.facts.table.view().isOptional(self.ctx.ret)) self.ctx.ret else null);
                     if (self.facts.table.desc(self.ctx.ret) == .typed_result) {
                         if (ty != self.ctx.ret) try self.mismatch(v.span, self.facts.table.desc(self.ctx.ret).typed_result.item, ty);
                         return;
@@ -4725,6 +4726,7 @@ const Checker = struct {
             .condition = condition_expr.id,
             .source = source,
             .comparison = .{ .subject = subject, .present_outcome = outcome },
+            .subject_on_left = binary.rhs.kind == .null,
         };
     }
 
@@ -6038,14 +6040,15 @@ const Checker = struct {
                 defer self.empty_map_expected = saved_empty_map;
                 const expected = if (self.list_expected) |ty| if (self.facts.table.desc(ty) == .map) ty else null else null;
                 if (expected != null) self.list_expected = null;
-                const want = if (result_expected) |ty| if (ty.isScalar()) ty else null else null;
                 try self.condition(i.cond, "check.if-condition");
+                const want = if (result_expected) |ty| if (ty.isScalar()) ty else self.guardedOptionalExpectation(i.cond, ty) else null;
                 if (expected) |ty| self.expectEmptyMapTail(i.then, ty);
                 const then = try self.blockValueAssuming(i.then, i.cond, true, .expression, want);
                 self.empty_map_expected = saved_empty_map;
                 self.expectEmptyMapTail(i.otherwise, expected orelse then);
                 const otherwise = try self.blockValueAssuming(i.otherwise, i.cond, false, .expression, want);
                 if (want) |ty| return ty;
+                if (try self.guardOptionalResult(i.cond, then, otherwise, e.span)) |ty| return ty;
                 if (self.facts.table.isOpen(then) or self.facts.table.isOpen(otherwise)) {
                     if (then == .null) return self.facts.table.optional(self.arena, otherwise);
                     if (otherwise == .null) return self.facts.table.optional(self.arena, then);
@@ -8656,7 +8659,7 @@ const Checker = struct {
         }
         const expression = tail.kind.expr;
         if (expected) |want| {
-            try self.checkArgAs(expression, want);
+            _ = try self.checkArgType(expression, want, .branch_value);
             return want;
         }
         if (block.stmts.len == 1 and expression.kind == .paren and expression.kind.paren.kind == .name) return self.checkOperand(expression);
@@ -8792,13 +8795,41 @@ const Checker = struct {
         return self.ifValueExpected(stmt, position, null);
     }
 
-    fn ifValueExpected(self: *Checker, stmt: *const ast.Stmt, position: ValuePosition, expected: ?Type) error{OutOfMemory}!Type {
+    fn inferredNullComparison(self: *const Checker, condition_expr: *const ast.Expr) ?NullGuardTest {
+        const guard = unparen(condition_expr);
+        if (guard.kind != .binary) return null;
+        const comparison = guard.kind.binary;
+        if (!comparison.op.isEquality() or comparison.lhs.kind != .name or comparison.rhs.kind != .null) return null;
+        if (self.facts.table.desc(self.facts.types[comparison.lhs.id]) != .variable) return null;
+        return .{ .subject = comparison.lhs, .present_outcome = comparison.op == .ne };
+    }
+
+    fn guardedOptionalExpectation(self: *const Checker, condition_expr: *const ast.Expr, wanted: Type) ?Type {
+        const view = self.facts.table.view();
+        if (!view.isOptional(wanted)) return null;
+        const payload = view.present(wanted);
+        if (!payload.isScalar() or payload == .uint) return null;
+        return if (self.inferredNullComparison(condition_expr) == null) null else wanted;
+    }
+
+    fn guardOptionalResult(self: *Checker, condition_expr: *const ast.Expr, then: Type, otherwise: Type, span: Span) error{OutOfMemory}!?Type {
+        const comparison = self.inferredNullComparison(condition_expr) orelse return null;
+        const source = self.facts.types[comparison.subject.id];
+        const present, const absent = if (comparison.present_outcome) .{ then, otherwise } else .{ otherwise, then };
+        if (absent != .null or self.solver.resolve(present) != self.solver.resolve(source)) return null;
+        const projected = (try self.inferProjection(source, span, .guarded_optional)) orelse return null;
+        try self.facts.null_guard_tests.put(self.arena, condition_expr.id, comparison);
+        return projected;
+    }
+
+    fn ifValueExpected(self: *Checker, stmt: *const ast.Stmt, position: ValuePosition, contextual: ?Type) error{OutOfMemory}!Type {
         if (stmt.kind == .if_let) {
-            const scalar = if (expected) |ty| if (ty.isScalar()) ty else null else null;
+            const scalar = if (contextual) |ty| if (ty.isScalar()) ty else null else null;
             return self.checkIfLet(stmt, .value, scalar);
         }
         const i = stmt.kind.@"if";
         try self.condition(i.cond, "check.if-condition");
+        const expected = if (contextual) |ty| if (self.facts.table.view().isOptional(ty)) self.guardedOptionalExpectation(i.cond, ty) else ty else null;
         const then = try self.blockValueAssuming(i.then, i.cond, true, position, expected);
         const otherwise = otherwise: {
             try self.pushScope();
@@ -9792,8 +9823,13 @@ const Checker = struct {
     }
 
     fn recordNullableArgument(self: *Checker, arg: *const ast.Expr, want: Type, actual: Type, site: ArgumentSite) error{OutOfMemory}!bool {
-        if (site != .parameter or !self.facts.table.view().isOptional(want)) return false;
-        return self.recordNullableStore(.{ .destination = want, .value = actual, .span = arg.span, .kind = .nullable_parameter });
+        if (!self.facts.table.view().isOptional(want)) return false;
+        if (site == .branch_value) {
+            const scope = self.scoped_null_guard orelse return false;
+            if (!scope.subject_on_left or self.solver.resolve(scope.source) != self.solver.resolve(actual)) return false;
+            return self.recordNullableStore(.{ .destination = want, .value = actual, .span = arg.span, .kind = .nullable_branch });
+        }
+        return if (site == .parameter) self.recordNullableStore(.{ .destination = want, .value = actual, .span = arg.span, .kind = .nullable_parameter }) else false;
     }
 
     fn checkArgType(self: *Checker, arg: *const ast.Expr, want: Type, site: ArgumentSite) error{OutOfMemory}!Type {
@@ -9890,7 +9926,7 @@ const Checker = struct {
             }
             if (self.facts.table.view().isOptional(want) and self.facts.table.isOpen(actual)) {
                 if (!try self.recordNullableArgument(arg, want, actual, site)) {
-                    try self.unsupported(arg.span, "an open argument to a nullable parameter");
+                    try self.unsupported(arg.span, if (site == .branch_value) "an inferred value in a nullable branch" else "an open argument to a nullable parameter");
                 }
                 return actual;
             }
@@ -10410,7 +10446,7 @@ const Checker = struct {
         for (info.projection_requirements.items) |requirement| {
             if (requirement.types.receiver != receiver or std.meta.activeTag(requirement.selection) != std.meta.activeTag(selection)) continue;
             switch (selection) {
-                .present_payload, .list_index, .loop_item, .extrema_source, .shape_source => return requirement.types.field_type,
+                .present_payload, .guarded_optional, .list_index, .loop_item, .extrema_source, .shape_source => return requirement.types.field_type,
                 .callback => {},
                 .integer_arithmetic => |arithmetic| {
                     if (std.meta.eql(requirement.selection.integer_arithmetic, arithmetic)) return requirement.types.field_type;
@@ -10463,6 +10499,7 @@ const Checker = struct {
                     try self.unsupported(call.span, switch (requirement.selection) {
                         .field => "a field projection with an unbound receiver",
                         .present_payload => "a presence pattern with an unbound subject",
+                        .guarded_optional => "a null guard with an unbound subject",
                         .list_index => "an index with an unbound receiver",
                         .loop_item => "iteration over an inferred type",
                         .extrema_source => "an extrema stage with an unbound source",
@@ -10503,7 +10540,7 @@ const Checker = struct {
                     .{ .payload_argument = at }
                 else
                     .{ .application = call.span },
-                .list_index, .loop_item, .extrema_source, .shape_source, .integer_arithmetic => .{ .application = call.span },
+                .guarded_optional, .list_index, .loop_item, .extrema_source, .shape_source, .integer_arithmetic => .{ .application = call.span },
                 .callback => unreachable,
             };
             if (requirement.selection == .field and requirement.selection.field.access == .read and
@@ -10722,6 +10759,10 @@ const Checker = struct {
         if (receiver == .poison or expected == .poison) return true;
         const at = switch (site) { .declaration, .application, .write_argument, .payload_argument => |span| span };
         if (requirement.selection == .present_payload) return self.resolvePresentPayload(receiver, expected, at, site);
+        if (requirement.selection == .guarded_optional) {
+            try self.unifyTypes(expected, try self.facts.table.optional(self.arena, receiver), at);
+            return true;
+        }
         if (requirement.selection == .integer_arithmetic) {
             const arithmetic = requirement.selection.integer_arithmetic;
             const result: ?Type = switch (receiver) {
@@ -10963,11 +11004,11 @@ const Checker = struct {
         const function = self.ctx.func orelse return false;
         const info = &self.facts.funcs[function];
         if (info.signature != .active or self.facts.table.desc(store.value) != .variable or self.facts.table.isOpen(store.destination) or
-            (store.kind == .nullable_local and self.facts.table.view().present(store.destination) == .uint))
+            (store.kind != .nullable_parameter and self.facts.table.view().present(store.destination) == .uint))
         {
             return false;
         }
-        const guard = if (store.kind == .nullable_parameter and self.scoped_null_guard != null and self.scoped_null_guard.?.function == function)
+        const guard = if ((store.kind == .nullable_parameter or store.kind == .nullable_branch) and self.scoped_null_guard != null and self.scoped_null_guard.?.function == function)
             self.scoped_null_guard
         else
             null;
@@ -11014,7 +11055,7 @@ const Checker = struct {
                 const message = try self.diags.fmt("callable application requirement failed: storage requires {s}, found {s}", .{ try self.typeName(store.destination), try self.typeName(store.value) });
                 try self.err("check.type-mismatch", message, at, message);
             },
-            .nullable_local, .nullable_parameter => {
+            .nullable_local, .nullable_parameter, .nullable_branch => {
                 const expected = view.present(store.destination);
                 const found = view.present(store.value);
                 if (store.kind == .nullable_parameter and expected == .uint and store.value == .int) return true;
