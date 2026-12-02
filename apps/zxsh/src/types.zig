@@ -555,7 +555,7 @@ fn ViewFor(comptime Descriptor: type) type {
     pub fn supportsTypedErrorEquality(self: Self, ty: Type) bool {
         if (!self.containsTypedError(ty)) return true;
         return switch (self.desc(ty)) {
-            .result => |payload| self.supportsTypedErrorEquality(payload),
+            .list, .result => |payload| self.supportsTypedErrorEquality(payload),
             .typed_result => |result| result.failure == .str and self.supportsTypedErrorEquality(result.item),
             else => false,
         };

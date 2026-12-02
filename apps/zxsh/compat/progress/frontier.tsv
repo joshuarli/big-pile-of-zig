@@ -93,7 +93,7 @@ core/tests/test-btop-performance.xsh	19	`error` declarations	`export enum`	`matc
 core/tests/test-btop-process-tree.xsh	17	`error` declarations	`export enum`	`match`	a block after a field	a target-typed variant with a payload	an else-if branch of a pattern guard	an inferred proc parameter with a default	assignment whose target type could not be checked	comprehensions	interpolation width specs	slicing	statement modifiers	the `as` operator	the `|>` operator	this `if let` pattern	this `is` pattern	this comprehension
 core/tests/test-btop-render.xsh	19	`error` declarations	`export enum`	`match`	a block after a field	a target-typed variant with a payload	an else-if branch of a pattern guard	an inferred proc parameter with a default	assignment whose target type could not be checked	comprehensions	interpolation width specs	slicing	statement modifiers	the `as` operator	the `|>` operator	this `if let` pattern	this `is` pattern	this comprehension	this defer expression	this regex pattern
 core/tests/test-btop-replay.xsh	19	`error` declarations	`export enum`	`match`	a block after a field	a target-typed variant with a payload	an else-if branch of a pattern guard	an inferred proc parameter with a default	assignment whose target type could not be checked	comprehensions	interpolation width specs	slicing	statement modifiers	the `as` operator	the `|>` operator	this `if let` pattern	this `is` pattern	this comprehension	this defer expression	this regex pattern
-core/tests/test-btop-schedule.xsh	5	`export enum`	`match`	a block after a field	the `|>` operator	this `is` pattern
+core/tests/test-btop-schedule.xsh	4	`export enum`	`match`	a block after a field	this `is` pattern
 core/tests/test-btop-sensors.xsh	19	`error` declarations	`export enum`	`match`	a block after a field	a target-typed variant with a payload	an else-if branch of a pattern guard	an inferred proc parameter with a default	assignment whose target type could not be checked	comprehensions	interpolation width specs	slicing	statement modifiers	the `as` operator	the `|>` operator	this `if let` pattern	this `is` pattern	this comprehension	this defer expression	this regex pattern
 core/tests/test-btop-sources.xsh	19	`error` declarations	`export enum`	`match`	a block after a field	a target-typed variant with a payload	an else-if branch of a pattern guard	an inferred proc parameter with a default	assignment whose target type could not be checked	comprehensions	interpolation width specs	slicing	statement modifiers	the `as` operator	the `|>` operator	this `if let` pattern	this `is` pattern	this comprehension	this defer expression	this regex pattern
 core/tests/test-btop-surface.xsh	10	`export enum`	`match`	a block after a field	an inferred proc parameter with a default	interpolation width specs	slicing	statement modifiers	this `if let` pattern	this `is` pattern	this regex pattern
@@ -604,7 +604,7 @@ tests/xsh/assertion-merge.xsh	5	test: `keys` on a module value	test: `match`	tes
 tests/xsh/assertion-tail-context.xsh	2	test: `match`	test: a `Result` value that is not propagated with `?`
 tests/xsh/assertions.xsh	1	this method
 tests/xsh/atomically.xsh	4	`atomically`	`run`	the `|>` operator	this `is` pattern
-tests/xsh/basic.xsh	3	interpolation width specs	the `|>` operator	this `if let` pattern
+tests/xsh/basic.xsh	2	interpolation width specs	this `if let` pattern
 tests/xsh/binding-defects.xsh	3	`error` declarations	a target-typed variant with a payload	this `if let` pattern
 tests/xsh/block-parameters.xsh	1	`run`
 tests/xsh/block-strings.xsh	10	ERR lex.invalid-escape	ERR lex.unterminated-string	ERR parse.block-string-margin	ERR parse.expected-expression	ERR parse.expected-terminator	ERR parse.expected-token	`run`	this `$` expression	this `fp"""` string literal	this backslash
@@ -614,7 +614,7 @@ tests/xsh/branch-mismatch.xsh	1	an `and` or `or` assertion
 tests/xsh/builtin-templates.xsh	1	`run`
 tests/xsh/bytes-length-scalar.xsh	1	slicing
 tests/xsh/call-depth.xsh	1	`test.timeout`
-tests/xsh/callable-aliases.xsh	10	test: a `Result` value that is not propagated with `?`	test: a function used as a value	test: a proc call in a try block	test: a rejected dynamically loaded module	test: callable types	test: calling a local value	test: named argument spreads	test: the `|>` operator	test: this method	test: this module contract entry
+tests/xsh/callable-aliases.xsh	11	test: ERR check.unknown-method	test: a `Result` value that is not propagated with `?`	test: a function used as a value	test: a proc call in a try block	test: a rejected dynamically loaded module	test: callable types	test: calling a local value	test: named argument spreads	test: the `|>` operator	test: this method	test: this module contract entry
 tests/xsh/ceremonial-propagation.xsh	2	`run`	this regex pattern
 tests/xsh/checked-producer-contracts.xsh	11	test: ERR check.type-mismatch	test: ERR check.unresolved-name	test: `Err`	test: `error.failure`	test: `json.decode`	test: `json.get`	test: a block after a field	test: a list starting with `null` without a declared type	test: an empty list without a declared type	test: an exported inferred parameter with a default	test: this statement in a try block
 tests/xsh/checker-boundaries.xsh	1	`cd`
@@ -631,7 +631,7 @@ tests/xsh/collections.xsh	12	`error` declarations	`match`	a target-typed variant
 tests/xsh/command-continuation.xsh	1	`run`
 tests/xsh/command-operation-boundaries.xsh	1	test: this command argument type
 tests/xsh/compact-declarations.xsh	2	test: a binding whose only value is `null`	test: an inferred generic record constructor
-tests/xsh/compatibility-vocabulary.xsh	3	`run`	the `|>` operator	this `is` pattern
+tests/xsh/compatibility-vocabulary.xsh	2	`run`	this `is` pattern
 tests/xsh/condition-propagation.xsh	1	`run`
 tests/xsh/constant-key-projections.xsh	1	this module contract entry
 tests/xsh/constant-resolution.xsh	6	test: `match`	test: an enum variant with a payload	test: an inferred proc parameter with a default	test: multiple `with` bindings	test: splices	test: this constant form
@@ -720,7 +720,7 @@ tests/xsh/full-inference-record-erasure.xsh	1	`test.unix_fake`
 tests/xsh/full-inference-record-get.xsh	1	`test.expect` with Path arguments
 tests/xsh/full-inference-recursive-components.xsh	5	test: a function used as a value	test: a presence pattern with no inferred payload type	test: a projection requirement shared by mutually recursive functions	test: an open operation shared by mutually recursive functions	test: calling a local value
 tests/xsh/full-inference-relational-constraints.xsh	3	test: ERR check.result-fallback	test: `??` on an inferred type	test: this `if let` pattern
-tests/xsh/full-inference-result-storage.xsh	5	test: `Err`	test: `error` declarations	test: a var store involving an inferred type	test: an inferred return variable absent from the parameters	test: an operator on a typed error or Result
+tests/xsh/full-inference-result-storage.xsh	4	test: `Err`	test: `error` declarations	test: a var store involving an inferred type	test: an inferred return variable absent from the parameters
 tests/xsh/full-inference-row-flow.xsh	0
 tests/xsh/full-inference-safety.xsh	17	test: `?` on this expression	test: `env.get`	test: `error` declarations	test: `fs.tempdir`	test: `match`	test: a function used as a value	test: a generic function used as a value	test: an empty list without a declared type	test: assignment whose target type could not be checked	test: callable types	test: calling a local value	test: calling a stream before stream execution is supported	test: iteration over an inferred type	test: method `exists` on an inferred type	test: this `$name.` form	test: this method	test: this type
 tests/xsh/full-inference-signal-iteration.xsh	3	test: ERR check.type-mismatch	test: a Unit value used as data	test: a pattern guard with a non-value branch
@@ -818,13 +818,13 @@ tests/xsh/match-else.xsh	3	`match`	`run`	an enum variant with a payload
 tests/xsh/match-exhaustive.xsh	5	`error` declarations	`match`	a target-typed variant with a payload	an enum variant with a payload	an enum with a backing type
 tests/xsh/mistakes.xsh	2	`run`	this comprehension
 tests/xsh/module-command-contracts.xsh	2	test: a module function called in command style	test: this defer expression
-tests/xsh/named-argument-spreading.xsh	4	assignment whose target type could not be checked	the `|>` operator	this `if let` pattern	this `is` pattern
+tests/xsh/named-argument-spreading.xsh	3	assignment whose target type could not be checked	this `if let` pattern	this `is` pattern
 tests/xsh/named-arguments.xsh	1	`run`
 tests/xsh/narrowing-loop-back-edges.xsh	1	this constant form
 tests/xsh/negative-index.xsh	7	`match`	`run`	slicing	statement modifiers	the `|>` operator	this `is` pattern	this comprehension
 tests/xsh/nested-accumulator-proof.xsh	0
 tests/xsh/nested-machine-bounds.xsh	3	the `as` operator	this `is` pattern	this defer expression
-tests/xsh/nominal-types.xsh	5	`match`	`nominal`	a generic schema argument	the `|>` operator	this `is` pattern
+tests/xsh/nominal-types.xsh	4	`match`	`nominal`	a generic schema argument	this `is` pattern
 tests/xsh/non-empty.xsh	11	`match`	`run`	`run` forms	a generic schema argument	an enum with a backing type	assignment whose target type could not be checked	slicing	this `for` form	this `if let` pattern	this `is` pattern	this comprehension
 tests/xsh/numeric-aggregate-regressions.xsh	1	test: the `|>` operator
 tests/xsh/opaque-any.xsh	3	a generic schema argument	the `|>` operator	this `if let` pattern

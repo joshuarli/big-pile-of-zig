@@ -490,6 +490,10 @@ function that consumes the parameter once with `sum`, `min`, or `max`.
 The caller owns the cursor and its cleanup scope. A `take(Int)` stage
 can limit a named producer before it reaches the aggregate. A zero or
 negative limit leaves the producer unstarted.
+A List can use `map(name)` or `map(block: name)` with a checked pure
+function, proc or immutable callable alias. Each item supplies the first
+argument and the call handles defaults and rest parameters. Result items
+stay in the List as values. A `map .field` stage projects a record field.
 `reduce-by(sum: true)` groups a List or a named producer by the
 `key: Str` field of each projected record. It sums Int, Float and
 same-shape records of those numbers in each group. The `min: true` and

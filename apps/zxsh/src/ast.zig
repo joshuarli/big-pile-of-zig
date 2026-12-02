@@ -210,6 +210,7 @@ pub const Expr = struct {
             binding_span: Span,
             body: *Block,
             suffix: PipelineSuffix = .none,
+            named_callback: ?*Expr = null,
         },
         paren: *Expr,
         list: []const *Expr,

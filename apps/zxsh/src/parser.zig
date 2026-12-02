@@ -1789,11 +1789,77 @@ const Parser = struct {
             probe.next().tag == .ident and probe.next().tag == .pipe;
     }
 
+    fn parseMapShorthand(self: *Parser, source: *ast.Expr, operator: Span) Error!?*ast.Expr {
+        if (!self.isIdent("map")) return null;
+        var probe = self.lex;
+        const next = probe.next().tag;
+        if (next != .lparen and next != .dot) return null;
+
+        const stage = self.tok.span;
+        self.advance();
+        const binding = "\x00map-item";
+        var named_callback: ?*ast.Expr = null;
+        var end: Span = undefined;
+        const value = if (next == .lparen) blk: {
+            const args = try self.parseArgs(stage);
+            const chosen = if (args.positional.len == 1 and args.named.len == 0)
+                args.positional[0]
+            else if (args.positional.len == 0 and args.named.len == 1 and std.mem.eql(u8, args.named[0].name, "block"))
+                args.named[0].value
+            else
+                return self.unsupported(operator, "the `|>` operator");
+            if (chosen.kind != .name or self.tok.tag == .lbrace) return self.unsupported(operator, "the `|>` operator");
+            named_callback = chosen;
+            end = args.close;
+            const item = try self.newExpr(chosen.span, .{ .name = binding });
+            break :blk try self.newExpr(chosen.span, .{ .call = .{
+                .callee = chosen.kind.name,
+                .callee_span = chosen.span,
+                .args = try self.arena.dupe(*ast.Expr, &.{item}),
+            } });
+        } else blk: {
+            self.advance();
+            if (self.tok.tag != .ident) return self.unsupported(operator, "the `|>` operator");
+            const field = self.tok.span;
+            self.advance();
+            switch (self.tok.tag) {
+                .lparen, .lbracket, .question => return self.unsupported(operator, "the `|>` operator"),
+                else => {},
+            }
+            end = field;
+            const item = try self.newExpr(stage, .{ .name = binding });
+            break :blk try self.newExpr(stage.join(field), .{ .field = .{
+                .target = item,
+                .name = self.text(field),
+                .name_span = field,
+            } });
+        };
+        if (self.tok.tag == .dot) return self.unsupported(operator, "the `|>` operator");
+        if (self.binaryOp() != null or self.isIdent("in") or self.isIdent("not")) {
+            if (named_callback != null) return self.expectedExpression();
+            return self.unsupported(operator, "the `|>` operator");
+        }
+        return self.newExpr(source.span.join(end), .{ .pipeline = .{
+            .stage = .map,
+            .iterable = source,
+            .binding = binding,
+            .binding_span = stage,
+            .body = try self.singleStatementBlock(try self.newStmt(value.span, .{ .expr = value })),
+            .named_callback = named_callback,
+        } });
+    }
+
     fn extendMapPipeline(self: *Parser, expression: *ast.Expr, operator: Span) Error!bool {
         if (expression.kind != .pipeline or expression.kind.pipeline.stage != .map) return false;
         const suffix = &expression.kind.pipeline.suffix;
         if (self.isIdent("sort") and suffix.* == .none) {
             const name = self.tok.span;
+            var probe = self.lex;
+            const minus = probe.next();
+            if (minus.tag == .minus and minus.span.start == name.end) {
+                const by = probe.next();
+                if (by.tag == .ident and by.span.start == minus.span.end and std.mem.eql(u8, self.text(by.span), "by")) return false;
+            }
             self.advance();
             var descending: ?*ast.Expr = null;
             if (self.tok.tag == .lparen) {
@@ -1949,6 +2015,10 @@ const Parser = struct {
                     continue;
                 }
                 if (try self.extendMapPipeline(lhs, operator)) continue;
+                if (try self.parseMapShorthand(lhs, operator)) |mapped| {
+                    lhs = mapped;
+                    continue;
+                }
                 if (self.isIdent("take")) {
                     const name = self.tok.span;
                     self.advance();

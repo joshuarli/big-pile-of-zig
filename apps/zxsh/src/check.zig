@@ -5869,6 +5869,13 @@ const Checker = struct {
     }
 
     fn mapPipelineType(self: *Checker, expression: *const ast.Expr, pipeline: anytype) error{OutOfMemory}!Type {
+        if (pipeline.named_callback) |callback| {
+            const target = self.callableAliasTarget(callback) orelse return self.unsupportedTypeExpr(expression, "the `|>` operator");
+            const declaration = self.facts.funcs[target].decl;
+            if ((declaration.kind != .pure and declaration.kind != .proc) or declaration.cli) {
+                return self.unsupportedTypeExpr(expression, "the `|>` operator");
+            }
+        }
         const statements = pipeline.body.stmts;
         if (statements.len == 0) return self.unsupportedTypeExpr(expression, "the `|>` operator");
         for (statements[0 .. statements.len - 1]) |statement| switch (statement.kind) {
@@ -7687,7 +7694,7 @@ const Checker = struct {
 
     fn binaryType(self: *Checker, e: *const ast.Expr, b: anytype) error{OutOfMemory}!Type {
         for ([_]*ast.Expr{ b.lhs, b.rhs }) |operand| {
-            if (operand.kind == .aggregate_pipeline) {
+            if (operand.kind == .aggregate_pipeline or (operand.kind == .pipeline and operand.kind.pipeline.stage == .map)) {
                 try self.diags.add(.{
                     .phase = phase_grouping,
                     .code = "check.ambiguous-grouping",
@@ -10183,6 +10190,7 @@ fn unparen(e: *const ast.Expr) *const ast.Expr {
 
 fn parensRequired(inner: *const ast.Expr, position: Checker.Position) bool {
     if (inner.kind == .if_expr or inner.kind == .if_let_expr or inner.kind == .aggregate_pipeline) return position != .none;
+    if (inner.kind == .pipeline and inner.kind.pipeline.stage == .map) return position != .none;
     if (inner.kind == .@"try" and inner.kind.@"try".kind == .aggregate_pipeline) return position != .none;
     if (inner.kind == .paren) return false;
     // `is` binds like equality.
