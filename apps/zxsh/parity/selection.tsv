@@ -1278,3 +1278,5 @@ local/inferred-map-completion-unreachable	local:cases/inferred-map-completion-un
 local/map-sort-completion	local:cases/map-sort-completion.xsh	[]
 local/map-sort-maybe-empty	local:cases/map-sort-maybe-empty.xsh	[]
 local/map-take-zero	local:cases/map-take-zero.xsh	[]
+local/map-count-completion	local:cases/map-count-completion.xsh	[]
+local/map-count-annotation	local:cases/map-count-annotation.xsh	[]

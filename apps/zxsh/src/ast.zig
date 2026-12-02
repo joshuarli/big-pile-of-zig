@@ -158,6 +158,7 @@ pub const PipelineSuffix = union(enum) {
     none,
     sort: struct { span: Span, descending: ?*Expr, take: ?*Expr = null },
     take: *Expr,
+    count,
 };
 
 pub const Expr = struct {

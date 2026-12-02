@@ -546,13 +546,12 @@ const Lowerer = struct {
                 else => null,
             };
             if (completion) |value| {
-                if (self.facts.returning_pipelines.get(value.id)) |item| {
-                    const pipeline = value.kind.pipeline;
-                    const source = try self.expr(pipeline.iterable);
-                    const first = try self.constInt(0);
-                    try self.emit(.{ .op = .list_get, .a = item, .b = source, .c = first, .span = try self.span(pipeline.iterable.span) });
-                    try self.block(pipeline.body);
-                    break;
+                if (self.facts.returning_pipelines.get(value.id)) |pipeline| {
+                    if (pipeline.mode == .complete) {
+                        const source = try self.expr(value.kind.pipeline.iterable);
+                        try self.completeMap(value, source, pipeline.item);
+                        break;
+                    }
                 }
             }
             const last = i + 1 == stmts.len;
@@ -603,6 +602,13 @@ const Lowerer = struct {
             .@"test" => .@"test",
         };
         try self.finish(info.name, kind, @intCast(instance.params.len), ret);
+    }
+
+    fn completeMap(self: *Lowerer, expression: *const ast.Expr, source: u32, item: u32) Error!void {
+        const pipeline = expression.kind.pipeline;
+        const first = try self.constInt(0);
+        try self.emit(.{ .op = .list_get, .a = item, .b = source, .c = first, .span = try self.span(pipeline.iterable.span) });
+        try self.block(pipeline.body);
     }
 
     fn returnUint(self: *Lowerer, slot: u32, at: Span) Error!u32 {
@@ -2360,7 +2366,21 @@ const Lowerer = struct {
                 for (recovery.exits.items) |exit| self.patchTarget(exit, end);
                 return result;
             },
-            .pipeline => unreachable,
+            .pipeline => |pipeline| {
+                const completion = self.facts.returning_pipelines.get(e.id).?;
+                std.debug.assert(completion.mode == .count_empty);
+                const source = try self.expr(pipeline.iterable);
+                const length = try self.temp(.int);
+                try self.emit(.{ .op = .list_len, .a = length, .b = source });
+                const zero = try self.constInt(0);
+                const empty = try self.temp(.bool);
+                try self.emit(.{ .op = .eq, .a = empty, .b = length, .c = zero });
+                const branch = self.here();
+                try self.emit(.{ .op = .branch, .a = empty, .c = branch + 1 });
+                try self.completeMap(e, source, completion.item);
+                self.body.items[branch].b = self.here();
+                return zero;
+            },
             .collect_stream => |iterable| {
                 const stream = self.facts.collected_streams.get(e.id).?;
                 const where = try self.span(iterable.span);

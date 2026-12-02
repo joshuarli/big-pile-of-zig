@@ -312,6 +312,7 @@ const ProjectionSite = union(enum) { declaration: Span, application: Span, write
 const CallbackUse = union(enum) { value, pure_statement, proc_statement, propagation, proc_tail: Type };
 const CallbackForwarding = enum { direct, forwarded, effect_outside_scheme, refused };
 const ValuePosition = enum { expression, proc_completion };
+pub const ReturningPipeline = struct { item: u32, mode: enum { complete, count_empty } };
 const CallbackInstantiations = std.AutoHashMapUnmanaged(Type, []const Type);
 
 const BinaryRequirement = struct {
@@ -516,7 +517,7 @@ pub const Facts = struct {
     function_values: std.AutoHashMapUnmanaged(u32, void) = .empty,
     callback_calls: std.AutoHashMapUnmanaged(u32, void) = .empty,
     callback_parameter_arguments: std.AutoHashMapUnmanaged(u32, void) = .empty,
-    returning_pipelines: std.AutoHashMapUnmanaged(u32, u32) = .empty,
+    returning_pipelines: std.AutoHashMapUnmanaged(u32, ReturningPipeline) = .empty,
     instances: std.ArrayList(Instance) = .empty,
     function_instances: []u32 = &.{},
     entry_instances: std.AutoHashMapUnmanaged(u32, u32) = .empty,
@@ -3684,7 +3685,7 @@ const Checker = struct {
                     try self.checkArgAs(l.value, early.?);
                     break :blk self.facts.types[l.value.id];
                 } else try self.checkExpr(l.value);
-                const unproduced_pipeline_list = self.facts.returning_pipelines.contains(l.value.id);
+                const unproduced_pipeline_list = self.facts.returning_pipelines.contains(l.value.id) and l.value.kind.pipeline.suffix != .count;
                 if (ty == .poison and early == .erased_record) return;
                 if (l.fields) |fields| {
                     if (self.facts.table.isOpen(ty)) return self.unsupported(l.value.span, "destructuring an inferred type");
@@ -5485,14 +5486,14 @@ const Checker = struct {
         }
         const nonempty = self.knownNonemptyList(pipeline.iterable);
         const unbound_result = completion.binding == .inferred and self.facts.funcs[function].signature == .active;
-        if (!nonempty and (pipeline.suffix != .sort or !unbound_result)) {
+        if (!nonempty and pipeline.suffix != .count and (pipeline.suffix != .sort or !unbound_result)) {
             return self.unsupportedTypeExpr(expression, "the `|>` operator");
         }
         const iterable = try self.checkExpr(pipeline.iterable);
         if (iterable == .poison) return .poison;
         if (!self.isList(iterable)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
         switch (pipeline.suffix) {
-            .none => {},
+            .none, .count => {},
             .take => |count| {
                 const limit = unparen(count);
                 if (limit.kind != .int) return self.unsupportedTypeExpr(expression, "the `|>` operator");
@@ -5516,9 +5517,13 @@ const Checker = struct {
         defer self.popScope();
         const binding = try self.declare(pipeline.binding, self.itemOf(iterable), false, pipeline.binding_span);
         try self.checkBlock(pipeline.body);
-        try self.facts.returning_pipelines.put(self.arena, expression.id, binding.local);
-        self.ctx.return_reachable = false;
-        return .poison;
+        const completes = nonempty or pipeline.suffix != .count;
+        try self.facts.returning_pipelines.put(self.arena, expression.id, .{
+            .item = binding.local,
+            .mode = if (completes) .complete else .count_empty,
+        });
+        if (completes) self.ctx.return_reachable = false;
+        return if (pipeline.suffix == .count) .int else .poison;
     }
 
     fn unboundPipelineResult(self: *Checker, function: u32) error{OutOfMemory}!Type {

@@ -441,6 +441,8 @@ literals, list splices of nonempty literals, and immutable aliases
 preserve that guarantee. The list is evaluated before the map block
 runs, and returning runs the enclosing cleanup. A following `sort`
 consumes the map before evaluating its options or a later `take`.
+A following `count` returns zero for an empty list and invokes the map
+block on the first item of a nonempty list.
 An explicit List or Any annotation lets unreachable code type-check a
 binding for the unproduced pipeline result.
 Guard-dependent local storage and inferred local `UInt?` bindings remain

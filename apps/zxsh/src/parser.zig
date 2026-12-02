@@ -1824,6 +1824,18 @@ const Parser = struct {
             }
             return true;
         }
+        if (self.isIdent("count") and suffix.* == .none) {
+            const name = self.tok.span;
+            self.advance();
+            const end = if (self.tok.tag == .lparen) blk: {
+                const args = try self.parseArgs(name);
+                if (args.positional.len != 0 or args.named.len != 0) return self.unsupported(operator, "the `|>` operator");
+                break :blk args.close;
+            } else name;
+            suffix.* = .count;
+            expression.span = expression.span.join(end);
+            return true;
+        }
         return false;
     }
 
