@@ -256,6 +256,8 @@ pub const Op = enum(u8) {
     json_lines,
     json_get,
     pipeline_list,
+    observer_propagate,
+    is_result_error_variant,
     batch_limits,
     batch_push,
     list_repeat,

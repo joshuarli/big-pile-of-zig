@@ -249,6 +249,8 @@ const ResultFailureKind = enum {
     }
 };
 
+const ErrorVariantIdentity = struct { family: ir.Type, variant: u32 };
+
 const ResultFailure = struct {
     message: []const u8,
     kind: ResultFailureKind = .validation,
@@ -256,9 +258,15 @@ const ResultFailure = struct {
     origin: ?u32 = null,
     calls: []const ResultCall = &.{},
     typed: ?*TypedError = null,
+    recovered_variant: ?ErrorVariantIdentity = null,
     refs: u32 = 0,
     message_owner: ?Str = null,
     cleanup_rendered: ?[]const u8 = null,
+
+    fn errorVariant(self: *const ResultFailure) ?ErrorVariantIdentity {
+        if (self.typed) |value| return .{ .family = value.family, .variant = value.variant };
+        return self.recovered_variant;
+    }
 
     fn kindName(self: *const ResultFailure) []const u8 {
         return self.kind_label orelse self.kind.name();
@@ -466,6 +474,7 @@ const Failure = union(enum) {
 
 const RecoverableError = struct {
     message: []const u8,
+    error_variant: ?ErrorVariantIdentity = null,
     kind: ResultFailureKind = .validation,
     label: ?[]const u8 = null,
     origin: ?u32 = null,
@@ -777,7 +786,7 @@ const Machine = struct {
         if (call) |item| calls[0] = item;
         @memcpy(calls[@intFromBool(call != null)..], prior.calls);
         const typed = if (prior.typed) |value| share(.{ .typed_error = value }).typed_error else null;
-        failure.* = .{ .message = message.str.bytes, .typed = typed, .cleanup_rendered = prior.cleanup_rendered, .kind = prior.kind, .kind_label = prior.kind_label, .origin = prior.origin orelse span + 1, .calls = calls, .refs = 1, .message_owner = message.str };
+        failure.* = .{ .message = message.str.bytes, .typed = typed, .recovered_variant = prior.recovered_variant, .cleanup_rendered = prior.cleanup_rendered, .kind = prior.kind, .kind_label = prior.kind_label, .origin = prior.origin orelse span + 1, .calls = calls, .refs = 1, .message_owner = message.str };
         return failure;
     }
 
@@ -1758,6 +1767,7 @@ const Machine = struct {
             },
             .result_failure => |failure| .{
                 .message = try self.arena.dupe(u8, failure.message),
+                .error_variant = failure.errorVariant(),
                 .kind = failure.kind,
                 .label = failure.kind_label,
                 .origin = failure.origin,
@@ -1970,6 +1980,7 @@ const Machine = struct {
                         const result = try self.arena.create(ResultFailure);
                         result.* = .{
                             .message = error_value.message,
+                            .recovered_variant = error_value.error_variant,
                             .kind = error_value.kind,
                             .kind_label = error_value.label,
                             .origin = error_value.origin,
@@ -2706,6 +2717,28 @@ const Machine = struct {
                     .slot = inst.a, .end = inst.b, .cleanup_base = self.cleanups.items.len,
                 },
                 .recovery_end => self.frames.items[self.frames.items.len - 1].recovery = null,
+                .is_result_error_variant => {
+                    const value = s[inst.b];
+                    const variant = if (value == .result_fail) value.result_fail.errorVariant() else null;
+                    s[inst.a] = .{ .boolean = if (variant) |tag| @intFromEnum(tag.family) == inst.c and tag.variant == inst.d else false };
+                },
+                .observer_propagate => {
+                    if (s[inst.a] != .result_fail) continue;
+                    var observed = s[inst.a].result_fail.*;
+                    if (observed.typed) |error_value| {
+                        const family = self.p.types[@intFromEnum(error_value.family)].error_family;
+                        const variant = family.variants[error_value.variant];
+                        const message_index = @import("types.zig").streamErrorMessageField(variant).?;
+                        const message = error_value.fields[message_index].str;
+                        observed.message = message.bytes;
+                        observed.message_owner = message;
+                        observed.kind_label = try std.fmt.allocPrint(self.arena, "{s}.{s}", .{ family.name, variant.name });
+                    }
+                    const call: ?ResultCall = if (f.kind == .proc or f.kind == .pure) .{ .func = frame.func, .span = frame.call_span } else null;
+                    const failure = try self.propagatedFailure(&observed, inst.span, call);
+                    if (self.p.types[@intFromEnum(f.ret)] == .result) return .{ .returned = .{ .result_fail = failure } };
+                    return self.fail(.{ .result_failure = failure });
+                },
                 .result_propagate, .result_unwrap, .result_value => {
                     const result = if (inst.op == .result_propagate) s[inst.a] else s[inst.b];
                     if (result == .result_fail) {
@@ -4183,7 +4216,7 @@ fn valuesEqual(a: Slot, b: Slot) bool {
         },
         .none, .unit, .function_ref => true,
         .result_ok => |v| if (v) |value| if (b.result_ok) |other| valuesEqual(value.value, other.value) else false else b.result_ok == null,
-        .result_fail => |v| (v.kind != .cleanup and b.result_fail.kind != .cleanup or v.kind == b.result_fail.kind) and if (v.typed) |typed| if (b.result_fail.typed) |other| valuesEqual(.{ .typed_error = typed }, .{ .typed_error = other }) else false else b.result_fail.typed == null and std.mem.eql(u8, v.message, b.result_fail.message),
+        .result_fail => |v| (v.kind != .cleanup and b.result_fail.kind != .cleanup or v.kind == b.result_fail.kind) and if (v.typed) |typed| if (b.result_fail.typed) |other| valuesEqual(.{ .typed_error = typed }, .{ .typed_error = other }) else false else b.result_fail.typed == null and std.meta.eql(v.recovered_variant, b.result_fail.recovered_variant) and std.mem.eql(u8, v.message, b.result_fail.message),
         .int => |v| v == b.int,
         .tag => |v| v.declaration == b.tag.declaration and v.ordinal == b.tag.ordinal,
         .float => |v| v == b.float,

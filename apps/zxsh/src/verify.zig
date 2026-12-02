@@ -563,6 +563,25 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             if (inst.op == .result_unwrap and s.table().desc(t) == .result and s.table().desc(f.ret) == .typed_result) return "untyped error cannot propagate to a typed return";
             if (inst.op == .result_unwrap and inst.d == ir.none and pure and s.table().desc(f.ret) != .result and s.table().desc(f.ret) != .typed_result) return "a pure function propagates without a Result";
         },
+        .is_result_error_variant => {
+            const view = s.table();
+            const result = view.desc(s.typeOf(inst.b) orelse return "bad error variant subject");
+            const family: ir.Type = @enumFromInt(inst.c);
+            if (!s.is(inst.a, .bool) or (result != .result and result != .typed_result) or !view.valid(family)) return "bad error variant test";
+            const def = view.desc(family);
+            if (def != .error_family or inst.d >= def.error_family.variants.len) return "bad error variant test";
+        },
+        .observer_propagate => {
+            const t = s.typeOf(inst.a) orelse return "bad observer result";
+            const view = s.table();
+            const valid = switch (view.desc(t)) {
+                .result => |item| item == .unit,
+                .typed_result => |typed| typed.item == .unit and view.isStreamError(typed.failure),
+                else => false,
+            };
+            if (!valid or (f.kind != .entry and view.desc(f.ret) != .result)) return "bad observer result";
+            if (inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad observer origin";
+        },
         .result_propagate => {
             const t = s.typeOf(inst.a) orelse return "bad result operand";
             const source = s.table().desc(t);
@@ -1208,7 +1227,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
             buffer[0] = inst.b;
             break :blk buffer[0..1];
         },
-        .result_propagate => blk: {
+        .result_propagate, .observer_propagate => blk: {
             buffer[0] = inst.a;
             break :blk buffer[0..1];
         },
@@ -1251,7 +1270,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
             buffer[0] = inst.a;
             break :blk buffer[0..1];
         },
-        .reduce_key, .text_lines, .json_lines, .pipeline_list => blk: {
+        .reduce_key, .text_lines, .json_lines, .pipeline_list, .is_result_error_variant => blk: {
             buffer[0] = inst.b;
             break :blk buffer[0..1];
         },
@@ -1313,7 +1332,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
 
 fn writes(inst: ir.Inst) ?u32 {
     return switch (inst.op) {
-        .list_take, .reduce_key, .reduce_options, .bytes_chunks, .text_lines, .json_lines, .json_get, .list_repeat, .list_range, .list_shuffle, .batch_limits, .pipeline_list => inst.a,
+        .list_take, .reduce_key, .reduce_options, .bytes_chunks, .text_lines, .json_lines, .json_get, .list_repeat, .list_range, .list_shuffle, .batch_limits, .pipeline_list, .is_result_error_variant => inst.a,
         .stream_open, .stream_next => inst.a,
         .fs_cwd, .record_read, .assert_capture, .time_now, .str_find, .const_function_ref => inst.a,
         .test_temp, .test_script_io, .typed_error_new, .result_error, .result_error_value, .failure_message, .error_field, .is_error_variant => inst.a,

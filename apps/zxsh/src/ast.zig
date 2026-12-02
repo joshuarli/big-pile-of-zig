@@ -154,6 +154,7 @@ pub const FPart = union(enum) {
 
 pub const PipelineStage = enum {
     each,
+    tee,
     map,
     where,
     flat_map,
@@ -231,6 +232,13 @@ pub const Expr = struct {
     id: u32,
     span: Span,
     kind: Kind,
+
+    pub fn eachUsesCallback(self: *const Expr) bool {
+        if (self.kind != .pipeline or self.kind.pipeline.stage != .each) return false;
+        const pipeline = self.kind.pipeline;
+        return pipeline.named_callback != null or
+            (pipeline.body.stmts.len == 1 and pipeline.body.stmts[0].kind == .expr);
+    }
 
     pub const Kind = union(enum) {
         int: i64,
@@ -315,7 +323,7 @@ pub const Expr = struct {
         map: []const MapEntry,
         field: struct { target: *Expr, name: []const u8, name_span: Span, access: SelectorAccess = .direct },
         /// `value is Type`
-        is_type: struct { value: *Expr, ty: *TypeExpr },
+        is_type: struct { value: *Expr, ty: *TypeExpr, error_variant: ?[]const u8 = null },
     };
 };
 
