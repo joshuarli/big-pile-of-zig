@@ -2415,9 +2415,17 @@ const Lowerer = struct {
     fn ifLet(self: *Lowerer, stmt_node: *const ast.Stmt, dst: ?u32) Error!void {
         const pattern = stmt_node.kind.if_let;
         const value = try self.expr(pattern.value);
+        const subject_type = self.typeOf(pattern.value);
+        if (pattern.pattern == .present and subject_type == .null) {
+            if (pattern.otherwise) |other| {
+                if (dst) |slot| try self.copyInto(slot, try self.blockValue(other)) else try self.block(other);
+            }
+            return;
+        }
         const condition = try self.temp(.bool);
         switch (pattern.pattern) {
             .ok => try self.emit(.{ .op = .is_result_fail, .a = condition, .b = value }),
+            .present => try self.emit(.{ .op = .is_null, .a = condition, .b = value }),
             .text => if (self.typeOf(pattern.value) == .str) {
                 try self.emit(.{ .op = .const_bool, .a = condition, .b = 1 });
             } else {
@@ -2438,6 +2446,14 @@ const Lowerer = struct {
                     if (ty == .unit) try self.emit(.{ .op = .const_unit, .a = extracted }) else try self.emit(.{ .op = .result_value, .a = extracted, .b = value, .span = try self.span(pattern.value.span) });
                     break :blk extracted;
                 },
+                .present => blk: {
+                    const view = self.facts.table.view();
+                    if (!view.isOptional(subject_type)) break :blk value;
+                    const item_type = view.present(subject_type);
+                    const item = try self.temp(item_type);
+                    try self.emit(.{ .op = .unwrap, .a = item, .b = value, .span = try self.span(pattern.value.span) });
+                    break :blk item;
+                },
                 .text => if (self.typeOf(pattern.value) == .str) value else blk: {
                     const text = try self.temp(.str);
                     try self.emit(.{ .op = .any_require, .a = text, .b = value, .span = try self.spanPair(pattern.value.span, pattern.value.span) });
@@ -2454,8 +2470,8 @@ const Lowerer = struct {
         if (pattern.otherwise) |other| {
             if (dst) |slot| try self.copyInto(slot, try self.blockValue(other)) else try self.block(other);
         }
-        self.body.items[branch].b = if (pattern.pattern == .ok) fallback else matched;
-        self.body.items[branch].c = if (pattern.pattern == .ok) matched else fallback;
+        self.body.items[branch].b = if (pattern.pattern == .text) matched else fallback;
+        self.body.items[branch].c = if (pattern.pattern == .text) fallback else matched;
         self.patchTarget(skip, self.here());
     }
 

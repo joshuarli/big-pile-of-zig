@@ -1202,3 +1202,7 @@ local/inferred-nullable-argument-invalid	local:cases/inferred-nullable-argument-
 local/inferred-nullable-argument-uint-negative	local:cases/inferred-nullable-argument-uint-negative.xsh	[]
 local/guarded-nullable-argument	local:cases/guarded-nullable-argument.xsh	[]
 local/guarded-nullable-argument-invalid	local:cases/guarded-nullable-argument-invalid.xsh	[]
+local/optional-pattern-binding	local:cases/optional-pattern-binding.xsh	[]
+local/optional-pattern-irrefutable	local:cases/optional-pattern-irrefutable.xsh	[]
+local/optional-pattern-inferred-invalid	local:cases/optional-pattern-inferred-invalid.xsh	[]
+local/optional-pattern-inferred-dynamic	local:cases/optional-pattern-inferred-dynamic.xsh	[]

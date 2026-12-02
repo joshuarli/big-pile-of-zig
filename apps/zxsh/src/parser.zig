@@ -1213,6 +1213,7 @@ const Parser = struct {
     }
 
     fn parsePatternBranch(self: *Parser, start: Span, kind: enum { conditional, loop }) Error!*ast.Stmt {
+        const let_span = self.tok.span;
         self.advance();
         var name_span: Span = undefined;
         const pattern: ast.IfPattern = if (self.isIdent("Ok")) blk: {
@@ -1254,10 +1255,20 @@ const Parser = struct {
                 break :alias at;
             } else null;
             break :blk .{ .text = .{ .span = span, .alias = alias } };
+        } else if (self.tok.tag == .ident and !isKeyword(self.text(self.tok.span))) blk: {
+            name_span = self.tok.span;
+            self.advance();
+            if (self.tok.tag != .eq) return self.unsupported(name_span, "this `if let` pattern");
+            break :blk .{ .present = let_span };
         } else return self.unsupported(self.tok.span, "this `if let` pattern");
         const name = if (std.mem.eql(u8, self.text(name_span), "_")) null else self.text(name_span);
         _ = try self.expect(.eq, "`=`");
-        const value = try self.parseExpr();
+        const value = value: {
+            const previous = self.field_before_block;
+            self.field_before_block = previous or pattern == .present;
+            defer self.field_before_block = previous;
+            break :value try self.parseExpr();
+        };
         const then = try self.parseBlock();
         var end = then.span;
         var otherwise: ?*ast.Block = null;
