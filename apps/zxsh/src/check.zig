@@ -5579,10 +5579,15 @@ const Checker = struct {
     }
 
     fn extremaPipelineType(self: *Checker, expression: *const ast.Expr, aggregate: anytype) error{OutOfMemory}!Type {
+        if (isNullList(aggregate.source)) self.list_expected = try self.facts.table.list(self.arena, .null);
         const source = try self.checkExpr(aggregate.source);
         if (source == .poison) return .poison;
-        if (!self.isList(source)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
-        const item = self.itemOf(source);
+        const item = if (self.isList(source))
+            self.itemOf(source)
+        else if (self.facts.table.desc(source) == .variable)
+            (try self.inferProjection(source, aggregate.source.span, .loop_item)) orelse return self.unsupportedTypeExpr(expression, "the `|>` operator")
+        else
+            return self.unsupportedTypeExpr(expression, "the `|>` operator");
         if (self.facts.table.isOpen(item)) {
             const function = self.ctx.func orelse return self.unsupportedTypeExpr(expression, "the `|>` operator");
             const info = &self.facts.funcs[function];
@@ -8700,6 +8705,13 @@ const Checker = struct {
             for (call.args, info.params, 0..) |arg, want, position| {
                 if (try self.checkCallbackArgument(arg, want, info, position)) continue;
                 if (try self.checkTableStreamArgument(arg, want, info, position)) continue;
+                if (isNullList(arg) and self.hasExtremaListProjection(info, position)) {
+                    const list = try self.facts.table.list(self.arena, .null);
+                    self.list_expected = list;
+                    try self.checkParameterArgAs(arg, list);
+                    try self.unifyTypes(want, list, arg.span);
+                    continue;
+                }
                 try self.checkParameterArgAs(arg, want);
                 if (self.facts.types[arg.id] == .poison) poisoned = true;
             }
@@ -8707,6 +8719,18 @@ const Checker = struct {
         const result = try self.checkCallRequirements(e, info.ret, args, named);
         if (poisoned and info.scheme != null and self.depth_refused) return .poison;
         return result;
+    }
+
+    fn hasExtremaListProjection(self: *Checker, call: FuncInfo, position: usize) bool {
+        const scheme = call.scheme orelse return false;
+        const parameter = self.solver.resolve(scheme.params[position]);
+        for (call.callProjections()) |projected| {
+            if (projected.selection != .loop_item or self.solver.resolve(projected.types.receiver) != parameter) continue;
+            for (call.operator_requirements.items) |requirement| {
+                if (requirement == .extrema_item and self.solver.resolve(requirement.extrema_item.item) == self.solver.resolve(projected.types.field_type)) return true;
+            }
+        }
+        return false;
     }
 
     fn registerTableStream(self: *Checker, stream: ForStream, item: Type) error{OutOfMemory}!bool {
@@ -10090,6 +10114,13 @@ fn isStandardModule(name: []const u8) bool {
 
 /// Names XSH defines that zxsh cannot represent yet; these are unsupported,
 /// not unknown.
+fn isNullList(expression: *const ast.Expr) bool {
+    const value = unparen(expression);
+    if (value.kind != .list or value.kind.list.len == 0) return false;
+    for (value.kind.list) |item| if (unparen(item).kind != .null) return false;
+    return true;
+}
+
 fn resultConstructor(e: *const ast.Expr) bool {
     const value = unparen(e);
     if (value.kind != .call) return false;

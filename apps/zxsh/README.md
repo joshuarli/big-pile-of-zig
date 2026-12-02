@@ -474,6 +474,8 @@ the list or its element type at each application.
 The `min` and `max` stages return a Result with the selected scalar
 item or an empty-stream failure. A directly following `?` propagates
 that failure. An `Any` list item requires validation before selection.
+An all-null literal takes a null item type when used as an extrema
+input, including through an inferred list parameter.
 Guard-dependent local storage and inferred local `UInt?` bindings remain
 unsupported, along with compound writes through inferred fields,
 additional arithmetic and methods, and iteration over inferred non-list

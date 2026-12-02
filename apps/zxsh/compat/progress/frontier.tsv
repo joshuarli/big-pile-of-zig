@@ -734,7 +734,7 @@ tests/xsh/generic-optional-returns.xsh	1	this `if let` pattern
 tests/xsh/generic-path-transforms.xsh	1	this type
 tests/xsh/generic-pattern-conditions.xsh	2	`error` declarations	a target-typed variant with a payload
 tests/xsh/generic-pipeline-adapters.xsh	1	test: the `|>` operator
-tests/xsh/generic-pipeline-aggregates.xsh	4	test: `match`	test: a list starting with `null` without a declared type	test: an untyped parameter	test: the `|>` operator
+tests/xsh/generic-pipeline-aggregates.xsh	3	test: `match`	test: an untyped parameter	test: the `|>` operator
 tests/xsh/generic-pipeline-callbacks.xsh	3	test: `match`	test: an untyped parameter	test: the `|>` operator
 tests/xsh/generic-pipeline-completion.xsh	0
 tests/xsh/generic-pipeline-folds.xsh	3	test: `match`	test: an untyped parameter	test: the `|>` operator

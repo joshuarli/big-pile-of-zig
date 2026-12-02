@@ -155,6 +155,7 @@ tests/xsh/full-inference-safety.xsh::test_full_inference_polymorphic_recursion_i
 tests/xsh/full-inference-safety.xsh::test_full_inference_recursive_infinite_type_is_rejected
 tests/xsh/full-inference-uint-arithmetic.xsh::test_inferred_uint_arithmetic_preserves_failures_and_cleanup
 tests/xsh/generic-pipeline-aggregates.xsh::generic_aggregate_domains
+tests/xsh/generic-pipeline-aggregates.xsh::generic_aggregate_null_item
 tests/xsh/generic-pipeline-completion.xsh::completing_pipeline_and_effect_permissions_remain_checked
 tests/xsh/generic-pipeline-completion.xsh::generic_pipeline_completion
 tests/xsh/generic-pipeline-completion.xsh::named_pipeline_inputs_require_actual_nonempty_initializers
@@ -194,6 +195,7 @@ tests/xsh/lowered-scanners.xsh::test_scan_step_three
 tests/xsh/lowered-scanners.xsh::test_scan_str_lines
 tests/xsh/nested-accumulator-proof.xsh::test_nested_accumulator_list_store_minimal
 tests/xsh/nested-accumulator-proof.xsh::test_nested_accumulator_list_store_original
+tests/xsh/numeric-aggregate-regressions.xsh::finite_extrema_compare_values
 tests/xsh/operand-order-collections.xsh::test_expr_binary_evaluates_left_then_right_once
 tests/xsh/operand-order-collections.xsh::test_expr_checked_value_evaluates_constrained_value_once
 tests/xsh/operand-order-collections.xsh::test_expr_field_evaluates_receiver_once
