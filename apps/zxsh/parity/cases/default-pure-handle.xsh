@@ -31,3 +31,8 @@ pure bounded(count: UInt = 2 + 3) -> Int { count }
 let has_bound: Pure = bounded
 print ${has_bound.call().require(Int)?}
 print ${has_bound.call(8).require(Int)?}
+
+pure positive() -> Int { 3 }
+pure combine_defaults(count: UInt = positive(), factor: Int = positive()) -> Int { count * factor }
+let switched: Pure = combine_defaults
+print ${switched.call().require(Int)?}
