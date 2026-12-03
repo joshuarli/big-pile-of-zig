@@ -89,6 +89,7 @@ const Parser = struct {
     /// may have one.
     block_param: ?*?Span = null,
     key_item: ?[]const u8 = null,
+    shorthand_pipeline_depth: ?u32 = null,
 
     fn advance(self: *Parser) void {
         self.tok = self.lex.next();
@@ -2503,18 +2504,16 @@ const Parser = struct {
             };
         }
         if (self.tok.tag == .dot) {
-            self.advance();
-            if (self.tok.tag != .ident) return self.unsupported(pipe, "the `|>` operator");
-            const field = self.tok.span;
-            self.advance();
-            switch (self.tok.tag) {
-                .dot, .lparen, .lbracket, .question => return self.unsupported(pipe, "the `|>` operator"),
-                else => {},
+            const saved_item = self.key_item;
+            const saved_depth = self.shorthand_pipeline_depth;
+            self.key_item = binding;
+            self.shorthand_pipeline_depth = self.depth;
+            defer {
+                self.key_item = saved_item;
+                self.shorthand_pipeline_depth = saved_depth;
             }
-            if (self.binaryOp() != null) return self.unsupported(pipe, "the `|>` operator");
-            end.* = field;
-            const item = try self.newExpr(stage, .{ .name = binding });
-            const value = try self.newExpr(field, .{ .field = .{ .target = item, .name = self.text(field), .name_span = field } });
+            const value = try self.parseBinary(1);
+            end.* = value.span;
             return .{
                 .binding = binding, .binding_span = stage,
                 .body = try self.singleStatementBlock(try self.newStmt(value.span, .{ .expr = value })),
@@ -2559,7 +2558,6 @@ const Parser = struct {
         self.advance();
         self.advance();
         self.advance();
-        if (self.tok.tag != .lbrace) return self.unsupported(pipe, "the `|>` operator");
         var end = start;
         const key = try self.parseKeyCallback(null, start, pipe, &end);
         if (self.tok.tag == .dot) return self.unsupported(pipe, "the `|>` operator");
@@ -2582,7 +2580,6 @@ const Parser = struct {
                 !std.mem.eql(u8, args.named[0].name, "jobs")) return self.unsupported(pipe, "the `|>` operator");
             jobs = args.named[0].value;
         }
-        if (self.tok.tag != .lbrace) return self.unsupported(pipe, "the `|>` operator");
         var end = start;
         const callback = try self.parseKeyCallback(null, start, pipe, &end);
         if (self.tok.tag == .dot) return self.unsupported(pipe, "the `|>` operator");
@@ -2636,6 +2633,7 @@ const Parser = struct {
                 return self.fail("parse.unsupported-boolean-operator", "use `or` and `and` for Boolean operators", self.tok.span, "unsupported Boolean operator");
             }
             if (self.tok.tag == .pipe_gt) {
+                if (self.shorthand_pipeline_depth != null and self.shorthand_pipeline_depth.? == self.depth) return lhs;
                 if (min_level != 1) return lhs;
                 const operator = self.tok.span;
                 self.advance();
