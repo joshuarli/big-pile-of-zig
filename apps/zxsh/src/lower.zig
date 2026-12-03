@@ -3982,6 +3982,9 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .recovery_begin, .a = result });
                 var value = try self.blockValue(b);
                 const result_type = self.facts.table.desc(self.typeOf(e));
+                if (result_type == .result and result_type.result == .unit and value != ir.none and self.slots.items[value] == self.typeOf(e)) {
+                    value = try self.propagateResult(value, .unit, try self.spanPair(b.span, b.span), b.span);
+                }
                 if (result_type == .result and result_type.result == .uint and value != ir.none and self.slots.items[value] == .int) {
                     const converted = try self.temp(.uint);
                     const message = try self.string("expected Result[UInt], found Result");

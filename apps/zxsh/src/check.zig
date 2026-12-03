@@ -4730,6 +4730,22 @@ const Checker = struct {
         }
         if (self.ctx.retry_attempt != null and (self.facts.table.desc(ty) == .result or self.facts.table.desc(ty) == .typed_result)) return self.unsupported(e.span, "implicit Result propagation in a retry attempt");
         if (self.ctx.in_recovery and (self.facts.table.desc(ty) == .result or self.facts.table.desc(ty) == .typed_result)) return self.unsupported(e.span, "Result propagation in a try block");
+        const descriptor = self.facts.table.desc(ty);
+        if (descriptor == .typed_result and descriptor.typed_result.item == .unit and self.facts.table.desc(descriptor.typed_result.failure) == .error_family) {
+            const target = self.facts.table.desc(self.ctx.ret);
+            if (target == .typed_result and target.typed_result.failure != descriptor.typed_result.failure) {
+                try self.unsupported(e.span, "propagating a different nominal error family");
+                return;
+            }
+            if (self.ctx.kind == .pure and target != .result and target != .typed_result) {
+                const message = "a statement-position `Result[Unit]` propagates its failure, which requires a Result-returning context";
+                try self.err("check.try-context", message, e.span, message);
+                return;
+            }
+            try self.facts.eager_result_uses.put(self.arena, unparen(e).id, {});
+            try self.requireEffect(.@"error", e.span, "statement failure propagation requires the `error` effect");
+            return;
+        }
         if ((self.facts.table.desc(ty) == .result and self.facts.table.desc(ty).result == .unit) or
             (self.facts.callback_calls.contains(unparen(e).id) and self.facts.table.desc(ty) == .typed_result and self.facts.table.desc(ty).typed_result.item == .unit)) {
             if (self.facts.table.desc(self.ctx.ret) == .typed_result) return self.unsupported(e.span, "propagating an untyped error into a typed Result");
@@ -6975,6 +6991,11 @@ const Checker = struct {
                         return result;
                     }
                     if (layout == .typed_result and self.facts.table.desc(layout.typed_result.failure) == .error_family) return result;
+                }
+                if (expected) |context| {
+                    const destination = self.facts.table.desc(context);
+                    const source = self.facts.table.desc(value);
+                    if (destination == .result and destination.result == .unit and source == .result and source.result == .unit) return context;
                 }
                 const expected_result = if (expected) |context| self.facts.table.desc(context) == .result else false;
                 if (!expected_result) if (self.ctx.recovery_failure) |failure| return try self.facts.table.typedResult(self.arena, value, failure);
