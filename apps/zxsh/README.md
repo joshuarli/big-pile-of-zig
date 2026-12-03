@@ -970,13 +970,10 @@ A proc exported from the entry module requires parameter annotations.
   sandbox that cannot read this checkout, with fresh caches, then relocated,
   and runs a script that checks, verifies, runs a command and prints.
 
-The runner is portable. On Linux arm64, in XSH's pinned test image
-(`oci.17166969.xyz/xsh/test`, `dev/images.lock` at the target), with XSH
-built there for `aarch64-unknown-linux-musl` with its `verification` profile
-and zxsh cross-compiled with `-Dtarget=aarch64-linux-musl`, BPOZ
-`095f4500` gives the same results as macOS in qualifying runs: 20 of 20
-controls, 108 of 108 cases, and a sweep of 1,556 files with 28 executed
-matches, 25 shared rejections, 1,497 refusals, 0 divergent, 0 invalid and 6
-unmeasured. Pass both binaries with `--reference`, `--reference-provenance` and
-`--candidate`, `XSH_REPO` pointing at an XSH clone that has the target, and
-`ZXSH_PARITY_EXECUTION=linux-arm64-container`.
+### Linux arm64 verification
+
+At BPOZ `e034d8e0` and XSH `389b6ab57`, the native Linux arm64 container ran all 55 controls successfully. The selected suite matched 2,142 of 2,143 cases. The remaining case was `local/pipeline-reduce-generic`, which disagreed on checker diagnostics. The sweep measured 1,565 files: 128 executed matches, 51 shared rejections, 164 matching test files run as scripts, 1,215 unsupported refusals, one divergence, zero invalid runs and six unmeasured fixtures. The divergence was `docs/snippets/tour/07-backup.xsh`. Five of 20 comparisons of the reference executable against itself produced different ordering of concurrent tar diagnostics. A separate single-process invalid-option case also showed a stable difference in the child’s invoked name.
+
+Linux `zxsht` ran the 1,069-file inventory and matched all 739 passing IDs, with 15,065 IDs refused as unsupported. Pinned Linux `xsht` independently executed those same 739 IDs, with 739 passes and zero skips. The inventory records macOS outcomes for the other IDs.
+
+Reproduce the Linux run with the XSH test image from `dev/images.lock` at the pin, `oci.17166969.xyz/xsh/test@sha256:8adf5e3ff2ff0891fb6708a5116557317ab24bc53af2773b55bd807b1df75307`. Build Rust `xsh` and `xsht` with Cargo’s locked verification profile for `aarch64-unknown-linux-musl`. Build the paired Zig binaries with `./zig build --build-file apps/zxsh/build.zig -Dtarget=aarch64-linux-musl`. In the container, use `ZXSH_PARITY_EXECUTION=linux-arm64-container` and set `XSH_REPO` to the reference clone. Run the parity script with `--reference` and `--reference-provenance` for the pinned binary, then `--self-test`, `--candidate ZXSH`, `--sweep --candidate ZXSH` and `--native ZXSHT`. Run Linux `xsht test --exact-ids-file IDS -j 1` at the XSH root with the noncomment IDs from `compat/progress/passing.txt` as a JSON array.
