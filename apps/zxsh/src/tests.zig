@@ -262,6 +262,51 @@ fn expectRejected(arena: std.mem.Allocator, p: ir.Program, reason: []const u8) !
     }
 }
 
+test "Pure handle entry points retain their checked signatures" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const p = try prepared(arena,
+        \\pure offset(value: Int = 7) -> Int { value + 1 }
+        \\proc effectful() -> Int { print "effect"; 8 }
+        \\pure choose(callback = offset) -> Pure { callback }
+        \\let handle = choose()
+        \\print ${handle.call().require(Int)?}
+        \\
+    );
+    var mutated = try Mutable.init(arena, p);
+    const construct = mutated.find(0, .const_pure_handle);
+    const target = p.code[construct].b;
+    const proc_index = for (p.functions, 0..) |function, i| {
+        if (function.kind == .proc) break @as(u32, @intCast(i));
+    } else return error.TestUnexpectedResult;
+    mutated.code[construct].b = proc_index;
+    try expectRejected(arena, mutated.program(), "bad Pure handle");
+
+    mutated.code[construct].b = target;
+    const entries = p.functions[target].pure_entrypoints.?;
+    mutated.extra[entries.start] = proc_index;
+    try expectRejected(arena, mutated.program(), "bad Pure entry signature");
+}
+
+test "the verifier checks a prepared Pure default's diagnostic span mode" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const p = try prepared(arena,
+        \\pure bounded(count: UInt = -1) -> Int { count }
+        \\let handle: Pure = bounded
+        \\print ${handle.call().require(Int)?}
+        \\
+    );
+    var mutated = try Mutable.init(arena, p);
+    const check = for (mutated.code) |*instruction| {
+        if (instruction.op == .require_uint and instruction.d == ir.constraint_caller_span) break instruction;
+    } else return error.TestUnexpectedResult;
+    check.d = 1;
+    try expectRejected(arena, mutated.program(), "bad unsigned argument span");
+}
+
 test "module handles retain their verified contract" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
@@ -907,6 +952,26 @@ test "the verifier confines stream suspension to producer frames" {
     try expectRejected(arena, m.program(), "bad stream producer");
 }
 
+test "the verifier checks omitted stream arguments and default initialization" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const source = "stream rows(required: Int, defaulted: Int = 7) [] -> Stream[Int] { yield required + defaulted }\nfor item in rows(1) { let _ = item }\n";
+    const p = try prepared(arena, source);
+    var m = try Mutable.init(arena, p);
+    const open = m.find(0, .stream_open);
+    const producer = m.code[open].b;
+    const required_arg = m.code[open].d + 1;
+    const supplied = m.extra[required_arg];
+    m.extra[required_arg] = ir.none;
+    try expectRejected(arena, m.program(), "missing required stream argument");
+    m.extra[required_arg] = supplied;
+
+    const branch = m.find(producer, .stream_default);
+    m.code[branch].c = m.code[branch].b;
+    try expectRejected(arena, m.program(), "a slot is read before it is written on some path");
+}
+
 test "the verifier rejects recursive suspended producer ownership" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -1167,6 +1232,7 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const cases = [_][]const u8{
+        "export pure choose(value: Int = { let x = 1; x }) -> Int { value }\n",
         "proc choose(value = if true { return \"12\".parse_int()? } else { 4 }) -> Result[Int] { Ok(value) }\nprint ${choose()?}\n",
         "export pure choose(value: Int = if true { return 7 } else { 4 }) -> Int { value }\n",
         "proc choose(value = if true { fail \"failed\" } else { 4 }) -> Result[Int] { Ok(value) }\nprint ${choose()?}\n",
@@ -3246,7 +3312,7 @@ test "a parse refusal preserves an unsupported fallback handler diagnostic" {
 test "unsupported match forms remain refusals" {
     for ([_][]const u8{
         "let value: Result[Int, Str] = Err(\"details\")\nmatch value { Ok(item) => { print $item } Err(\"details\") => { print \"failure\" } }\n",
-        "let result = match value { Err(_) => true, Ok(_) => false }\n",
+        "let value: Result[Int, Str] = Err(\"details\")\nlet result = match value { Err(\"details\") => true, Ok(_) => false }\n",
     }) |source| {
         var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
         defer arena_state.deinit();
@@ -4196,19 +4262,16 @@ test "a concrete default fixes an inferred parameter type" {
     }
 }
 
-test "deeply nested block defaults refuse instead of exhausting the stack" {
+test "mutable local bindings in defaults are refused before lowering" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    var source: std.Io.Writer.Allocating = .init(arena);
-    try source.writer.writeAll("pure step_0() -> Int { 1 }\n");
-    for (1..100) |i| try source.writer.print("pure step_{d}(value = {{ let x = step_{d}(); x }}) -> Int {{ value }}\n", .{ i, i - 1 });
-    try source.writer.writeAll("let _ = step_99()\n");
-    switch (try zxsh.prepare(arena, "t.xsh", source.written(), .run)) {
+    const source = "pure f(value = { var x = 1; x += 1; x }) -> Int { value }\nprint ${f()}\n";
+    switch (try zxsh.prepare(arena, "t.xsh", source, .run)) {
         .program => return error.TestUnexpectedResult,
         .rejected => |result| {
             try testing.expectEqualStrings("zxsh.unsupported", result.diagnostics[0].code);
-            try testing.expect(std.mem.indexOf(u8, result.diagnostics[0].message, "deeply nested parameter defaults") != null);
+            try testing.expect(std.mem.indexOf(u8, result.diagnostics[0].message, "local bindings in this parameter default") != null);
         },
     }
 }
@@ -4231,19 +4294,16 @@ test "recursive default graphs refuse instead of endlessly creating frames" {
     }
 }
 
-test "deep default frames refuse conditional defaults with local bindings" {
+test "conditional defaults with mutable local bindings are refused" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    var source: std.Io.Writer.Allocating = .init(arena);
-    try source.writer.writeAll("pure step_0() -> Int { 5 }\n");
-    for (1..80) |i| try source.writer.print("pure step_{d}(value = if true {{ let x = step_{d}(); x }} else {{ 0 }}) -> Int {{ value }}\n", .{ i, i - 1 });
-    try source.writer.writeAll("let _ = step_79()\n");
-    switch (try zxsh.prepare(arena, "t.xsh", source.written(), .run)) {
+    const source = "pure f(value = if true { var x = 1; x += 1; x } else { 0 }) -> Int { value }\nprint ${f()}\n";
+    switch (try zxsh.prepare(arena, "t.xsh", source, .run)) {
         .program => return error.TestUnexpectedResult,
         .rejected => |result| {
             try testing.expectEqualStrings("zxsh.unsupported", result.diagnostics[0].code);
-            try testing.expect(std.mem.indexOf(u8, result.diagnostics[0].message, "deeply nested parameter defaults") != null);
+            try testing.expect(std.mem.indexOf(u8, result.diagnostics[0].message, "local bindings in this parameter default") != null);
         },
     }
 }

@@ -112,7 +112,7 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
     };
     if (dynamic_module) for (facts.funcs, 0..) |info, index| {
         if (info.module != 0 or !info.decl.exported) continue;
-        if (info.scheme != null) {
+        if (info.scheme != null or info.decl.kind == .stream) {
             try exports.append(arena, .{ .name = info.name, .kind = .unsupported, .function = null });
             continue;
         }
@@ -139,6 +139,8 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
         }
         try exports.append(arena, .{ .name = info.name, .kind = .callable, .function = facts.function_instances[index] + 1, .parameter_names = names, .parameter_defaults = defaults, .parameter_thunks = thunks, .parameter_rest = rests, .effects = effects });
     };
+    var pure_values = facts.pure_values.valueIterator();
+    while (pure_values.next()) |value| try l.lowerPureEntrypoints(value.target, &captures);
     var worker: usize = 0;
     while (worker < l.parallel_callbacks.items.len) : (worker += 1) {
         try l.lowerParallelCallback(l.parallel_callbacks.items[worker], &captures);
@@ -146,7 +148,7 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
     var frame: usize = 0;
     while (frame < l.default_frames.items.len) : (frame += 1) {
         const pending = l.default_frames.items[frame];
-        const function = try l.lowerDefaultFrame(pending.value, pending.ty, &captures);
+        const function = try l.lowerDefaultFrame(pending.value, pending.ty, pending.owner, &captures);
         const owner = l.functions.items[pending.parent];
         l.code.items[owner.code.start + pending.instruction].b = function;
     }
@@ -290,8 +292,9 @@ const Lowerer = struct {
     };
 
     const Recovery = struct { result: u32, exits: std.ArrayList(u32) = .empty };
-    const DefaultReturn = struct { result: u32, ret: ir.Type, call_span: Span, cleanup_depth: u32, recovery: ?*Recovery = null, exits: std.ArrayList(u32) = .empty };
-    const DefaultFrame = struct { parent: u32, instruction: u32, value: *const ast.Expr, ty: ir.Type };
+    const DefaultReturn = struct { result: u32, ret: ir.Type, owner: u32, call_span: Span, cleanup_depth: u32, recovery: ?*Recovery = null, exits: std.ArrayList(u32) = .empty };
+    const DefaultFrame = struct { parent: u32, instruction: u32, value: *const ast.Expr, ty: ir.Type, owner: ?u32 };
+    const FrameCheckTask = union(enum) { expression: *const ast.Expr, complete: u32 };
 
     fn begin(self: *Lowerer, locals: []const check.Type) Error!void {
         self.body = .empty;
@@ -630,9 +633,10 @@ const Lowerer = struct {
         return index;
     }
 
-    fn lowerDefaultFrame(self: *Lowerer, value: *const ast.Expr, ty: ir.Type, captures: *std.ArrayList(u32)) Error!u32 {
-        self.instance = null;
-        try self.begin(&.{});
+    fn lowerDefaultFrame(self: *Lowerer, value: *const ast.Expr, ty: ir.Type, owner: ?u32, captures: *std.ArrayList(u32)) Error!u32 {
+        self.instance = if (owner) |index| &self.facts.instances.items[index] else null;
+        defer self.instance = null;
+        try self.begin(if (self.instance) |instance| instance.locals else &.{});
         self.current_return = ty;
         var frame_globals: std.ArrayList(u32) = .empty;
         self.frame_captures = &frame_globals;
@@ -644,6 +648,53 @@ const Lowerer = struct {
         self.functions.items[index].captures = .{ .start = @intCast(captures.items.len), .len = @intCast(frame_globals.items.len) };
         try captures.appendSlice(self.arena, frame_globals.items);
         return index;
+    }
+
+    fn lowerPureEntrypoints(self: *Lowerer, declaration: u32, captures: *std.ArrayList(u32)) Error!void {
+        const index = self.facts.function_instances[declaration];
+        const function = index + 1;
+        if (self.functions.items[function].pure_entrypoints != null) return;
+        const info = self.facts.funcs[declaration];
+        const instance = &self.facts.instances.items[index];
+        const first_default = for (info.decl.params, 0..) |parameter, i| {
+            if (parameter.default != null) break i;
+        } else info.decl.params.len;
+        const entrypoints = try self.arena.alloc(u32, info.decl.params.len - first_default + 1);
+        for (entrypoints[0 .. entrypoints.len - 1], first_default..) |*entrypoint, arity| {
+            self.instance = instance;
+            defer self.instance = null;
+            self.current_return = irType(instance.ret);
+            try self.begin(instance.params[0..arity]);
+            const destination = if (instance.ret == .unit) ir.none else try self.temp(irType(instance.ret));
+            const call_site = info.decl.name_span;
+            var default_return: DefaultReturn = .{ .result = destination, .ret = instance.ret, .owner = index, .call_span = call_site, .cleanup_depth = self.cleanup_depth };
+            self.pending_default_return = &default_return;
+            defer self.pending_default_return = null;
+            const plan = try self.arena.alloc(check.ArgSource, instance.params.len);
+            const args = try self.arena.alloc(u32, instance.params.len);
+            for (args[0..arity], plan[0..arity], 0..) |*arg, *source, i| {
+                arg.* = @intCast(i);
+                source.* = .{ .positional = @intCast(i) };
+            }
+            for (info.decl.params[arity..], plan[arity..]) |parameter, *source| source.* = .{ .default = parameter.default.? };
+            const where = try self.span(call_site);
+            @memcpy(args[arity..], try self.argumentsWithMode(&.{}, &.{}, plan[arity..], .{ .call = .{
+                .callee = instance.*,
+                .span = where,
+                .use_caller_span = true,
+            } }));
+            const checked = try self.materializeCallArguments(args, instance.*, where, plan);
+            try self.emit(.{ .op = .call, .a = destination, .b = function, .c = try self.list(checked), .span = where });
+            for (default_return.exits.items) |exit| self.patchTarget(exit, self.here());
+            try self.emit(.{ .op = .ret, .a = destination });
+            entrypoint.* = @intCast(self.functions.items.len);
+            try self.finish(info.name, .pure, @intCast(arity), irType(instance.ret));
+            self.functions.items[entrypoint.*].captures = .{ .start = @intCast(captures.items.len), .len = @intCast(info.captures.items.len) };
+            try captures.appendSlice(self.arena, info.captures.items);
+        }
+        entrypoints[entrypoints.len - 1] = function;
+        const start = try self.list(entrypoints);
+        self.functions.items[function].pure_entrypoints = .{ .start = start + 1, .len = @intCast(entrypoints.len) };
     }
 
     fn lowerFunc(self: *Lowerer, info: check.FuncInfo, instance: *const check.Instance) Error!void {
@@ -659,6 +710,7 @@ const Lowerer = struct {
         }
         const ret = irType(instance.ret);
         self.current_return = if (info.decl.kind == .stream) .unit else ret;
+        const stream_defaults = if (info.decl.kind == .stream) try self.lowerStreamDefaults(info, instance) else &.{};
         const return_item: ?ir.Type = switch (self.facts.table.desc(self.current_return)) {
             .result => |item| item,
             .typed_result => |result| result.item,
@@ -736,6 +788,32 @@ const Lowerer = struct {
             .@"test" => .@"test",
         };
         try self.finish(info.name, kind, @intCast(instance.params.len), ret);
+        self.functions.items[self.functions.items.len - 1].stream_defaults = stream_defaults;
+    }
+
+    fn lowerStreamDefaults(self: *Lowerer, info: check.FuncInfo, instance: *const check.Instance) Error![]const bool {
+        var defaults: []bool = &.{};
+        for (info.decl.params, 0..) |param, i| {
+            const value = param.default orelse continue;
+            if (self.preparedUnsignedDefault(instance.*, value) != null) continue;
+            if (defaults.len == 0) {
+                defaults = try self.arena.alloc(bool, info.decl.params.len);
+                @memset(defaults, false);
+            }
+            defaults[i] = true;
+            const branch = self.here();
+            const slot: u32 = @intCast(i);
+            try self.emit(.{ .op = .stream_default, .a = slot, .c = branch + 1 });
+            const result = try self.expr(value);
+            if (instance.params[i] == .unit) {
+                try self.emit(.{ .op = .const_unit, .a = slot });
+            } else {
+                const converted = try self.materializeCallArgument(result, instance.*, i, try self.span(value.span), .parameter_default);
+                try self.copyInto(slot, converted);
+            }
+            self.body.items[branch].b = self.here();
+        }
+        return defaults;
     }
 
     fn completeMap(self: *Lowerer, expression: *const ast.Expr, source: u32, item: u32) Error!void {
@@ -1440,7 +1518,7 @@ const Lowerer = struct {
         return result;
     }
 
-    fn reduceOp(mode: ast.AggregateStage) ir.ReduceOp {
+    fn reduceOp(mode: ast.ReduceMode) ir.ReduceOp {
         return switch (mode) { .sum => .sum, .min => .min, .max => .max };
     }
 
@@ -1502,8 +1580,7 @@ const Lowerer = struct {
 
     fn canFrameDefault(self: *Lowerer, value: *const ast.Expr) Error!bool {
         const Visit = enum { active, complete };
-        const Task = union(enum) { expression: *const ast.Expr, complete: u32 };
-        var pending: std.ArrayList(Task) = .empty;
+        var pending: std.ArrayList(FrameCheckTask) = .empty;
         var seen: std.AutoHashMapUnmanaged(u32, Visit) = .empty;
         try pending.append(self.arena, .{ .expression = value });
         while (pending.pop()) |task| {
@@ -1514,15 +1591,17 @@ const Lowerer = struct {
                 },
                 .expression => |expression| expression,
             };
-            const ty = self.typeOf(current);
-            if (ty != self.facts.types[current.id] or self.facts.table.isOpen(ty) or ty == .unit) return false;
+            const declared_type = self.facts.types[current.id];
+            if (declared_type == .poison or self.facts.table.isOpen(declared_type)) return false;
+            const ty = if (self.instance) |instance| instance.types.get(current.id) orelse declared_type else declared_type;
+            if (ty != declared_type or self.facts.table.isOpen(ty) or ty == .unit) return false;
             switch (self.facts.table.desc(ty)) {
                 .result, .typed_result, .stream, .module_handle, .loaded_module, .module_callable, .function_ref => return false,
                 else => {},
             }
             switch (current.kind) {
                 .int, .uint, .float, .duration, .string, .path, .bytes, .boolean, .null => {},
-                .name => switch (self.facts.refs[current.id]) { .global, .constant => {}, else => return false },
+                .name => switch (self.facts.refs[current.id]) { .global, .constant, .local => {}, else => return false },
                 .paren => |inner| try pending.append(self.arena, .{ .expression = inner }),
                 .unary => |unary| try pending.append(self.arena, .{ .expression = unary.operand }),
                 .binary => |operation| {
@@ -1530,12 +1609,10 @@ const Lowerer = struct {
                     try pending.append(self.arena, .{ .expression = operation.rhs });
                 },
                 .if_expr => |conditional| {
-                    if (conditional.then.stmts.len != 1 or conditional.otherwise.stmts.len != 1 or
-                        conditional.then.stmts[0].kind != .expr or conditional.otherwise.stmts[0].kind != .expr) return false;
+                    if (!try self.appendFrameBlock(&pending, conditional.then) or !try self.appendFrameBlock(&pending, conditional.otherwise)) return false;
                     try pending.append(self.arena, .{ .expression = conditional.cond });
-                    try pending.append(self.arena, .{ .expression = conditional.then.stmts[0].kind.expr });
-                    try pending.append(self.arena, .{ .expression = conditional.otherwise.stmts[0].kind.expr });
                 },
+                .block => |body| if (!try self.appendFrameBlock(&pending, body)) return false,
                 .call => |call| {
                     if (call.args.len != 0 or call.named.len != 0 or self.facts.builtins[current.id] != .none or self.facts.generic_calls.contains(current.id) or
                         self.facts.generic_constructors.contains(current.id) or self.facts.constructs.contains(current.id) or self.facts.callback_calls.contains(current.id) or
@@ -1559,9 +1636,50 @@ const Lowerer = struct {
         return true;
     }
 
+    fn appendFrameBlock(self: *Lowerer, pending: *std.ArrayList(FrameCheckTask), body: *const ast.Block) Error!bool {
+        if (body.stmts.len == 0) return false;
+        for (body.stmts) |statement| switch (statement.kind) {
+            .let => |binding| {
+                if (binding.mutable or binding.constant or binding.fields != null or binding.name == null) return false;
+                const ref = self.facts.bindings.get(statement) orelse return false;
+                if (ref != .local) return false;
+                try pending.append(self.arena, .{ .expression = binding.value });
+            },
+            .expr => |expression| try pending.append(self.arena, .{ .expression = expression }),
+            else => return false,
+        };
+        return body.stmts[body.stmts.len - 1].kind == .expr;
+    }
+
     /// Evaluates the written arguments in source order, then lays them out
     /// as `plan` says, evaluating defaults where it names them.
     fn arguments(self: *Lowerer, positional: []const *ast.Expr, named: []const ast.NamedArg, plan: ?[]const check.ArgSource) Error![]const u32 {
+        return self.argumentsWithMode(positional, named, plan, .normal);
+    }
+
+    const DefaultBinding = struct { callee: check.Instance, span: u32, use_caller_span: bool = false };
+    const ArgumentMode = union(enum) { normal, call: DefaultBinding, stream: DefaultBinding };
+
+    fn lowerGivenArgument(self: *Lowerer, expression: *const ast.Expr, mode: ArgumentMode) Error!u32 {
+        const existing_slots = self.slots.items.len;
+        const value = try self.expr(expression);
+        if (value == ir.none and self.typeOf(expression) == .unit) {
+            const unit = try self.temp(.unit);
+            try self.emit(.{ .op = .const_unit, .a = unit });
+            return unit;
+        }
+        if (mode == .stream and value < existing_slots) {
+            const ty = self.slots.items[value];
+            // Stream bindings are immutable and retain their cursor identity.
+            if (ty == .unit or self.facts.table.desc(ty) == .stream) return value;
+            const snapshot = try self.temp(ty);
+            try self.copyInto(snapshot, value);
+            return snapshot;
+        }
+        return value;
+    }
+
+    fn argumentsWithMode(self: *Lowerer, positional: []const *ast.Expr, named: []const ast.NamedArg, plan: ?[]const check.ArgSource, mode: ArgumentMode) Error![]const u32 {
         const given = try self.arena.alloc(u32, positional.len);
         const by_name = try self.arena.alloc(u32, named.len);
         var pi: usize = 0;
@@ -1575,52 +1693,32 @@ const Lowerer = struct {
                     try self.copyInto(snapshot, source);
                     given[pi] = snapshot;
                 } else {
-                    given[pi] = try self.expr(arg);
-                    if (given[pi] == ir.none and self.typeOf(arg) == .unit) {
-                        given[pi] = try self.temp(.unit);
-                        try self.emit(.{ .op = .const_unit, .a = given[pi] });
-                    }
+                    given[pi] = try self.lowerGivenArgument(arg, mode);
                 }
                 pi += 1;
             } else {
-                by_name[ni] = try self.expr(named[ni].value);
-                if (by_name[ni] == ir.none and self.typeOf(named[ni].value) == .unit) {
-                    by_name[ni] = try self.temp(.unit);
-                    try self.emit(.{ .op = .const_unit, .a = by_name[ni] });
-                }
+                by_name[ni] = try self.lowerGivenArgument(named[ni].value, mode);
                 ni += 1;
             }
         }
         const sources = plan orelse return given;
         const out = try self.arena.alloc(u32, sources.len);
-        for (sources, out) |source, *slot| slot.* = switch (source) {
+        @memset(out, ir.none);
+        // Prepared defaults are bound before any initializer runs.
+        switch (mode) {
+            .normal => {},
+            .call, .stream => |binding| try self.bindPreparedDefaults(sources, out, binding),
+        }
+        for (sources, out, 0..) |source, *slot, position| slot.* = if (slot.* != ir.none) slot.* else switch (source) {
             .positional => |i| given[i],
             .named => |k| by_name[k],
             .callee_default => ir.none,
             .default => |default| blk: {
-                if (self.default_depth >= 32 and try self.canFrameDefault(default)) {
-                    const ty = self.typeOf(default);
-                    const result = try self.temp(ty);
-                    const instruction = self.here();
-                    try self.emit(.{ .op = .call, .a = result, .b = ir.none, .c = try self.list(&.{}), .span = try self.span(default.span) });
-                    try self.default_frames.append(self.arena, .{ .parent = @intCast(self.functions.items.len), .instruction = instruction, .value = default, .ty = ty });
-                    break :blk result;
-                }
-                if (self.default_depth == 64) {
-                    try self.diags.add(.{ .code = "zxsh.unsupported", .message = "deeply nested parameter defaults are not supported by zxsh yet", .span = default.span, .label = "unsupported" });
-                    return error.Reported;
-                }
-                self.default_depth += 1;
-                defer self.default_depth -= 1;
-                const saved_return = self.active_default_return;
-                self.active_default_return = self.pending_default_return;
-                defer self.active_default_return = saved_return;
-                if (self.active_default_return) |target| target.recovery = self.recovery;
-                const value = try self.expr(default);
-                if (value != ir.none or self.typeOf(default) != .unit) break :blk value;
-                const unit = try self.temp(.unit);
-                try self.emit(.{ .op = .const_unit, .a = unit });
-                break :blk unit;
+                const value = try self.lowerArgumentDefault(default);
+                if (mode != .call or value == ir.none) break :blk value;
+                const binding = mode.call;
+                const parameter = binding.callee.params.len - sources.len + position;
+                break :blk try self.materializeCallArgument(value, binding.callee, parameter, try self.span(default.span), .parameter_default);
             },
             .empty_collection => |ty| blk: {
                 const result = try self.temp(irType(ty));
@@ -1656,6 +1754,64 @@ const Lowerer = struct {
         return out;
     }
 
+    fn lowerArgumentDefault(self: *Lowerer, default: *const ast.Expr) Error!u32 {
+        const has_locals = self.facts.default_locals.contains(default.id);
+        const owner = if (self.pending_default_return) |target| owner: {
+            const info = self.facts.funcs[self.facts.instances.items[target.owner].func];
+            for (info.decl.params) |parameter| if (parameter.default == default) break :owner target.owner;
+            break :owner null;
+        } else null;
+        const can_frame = if (has_locals or self.default_depth >= 32) try self.canFrameDefault(default) else false;
+        if (has_locals and (owner == null or !can_frame)) {
+            try self.diags.add(.{ .code = "zxsh.unsupported", .message = "local bindings in this parameter default are not supported by zxsh yet", .span = default.span, .label = "unsupported" });
+            return error.Reported;
+        }
+        if (can_frame) {
+            const ty = self.typeOf(default);
+            const result = try self.temp(ty);
+            const instruction = self.here();
+            try self.emit(.{ .op = .call, .a = result, .b = ir.none, .c = try self.list(&.{}), .span = try self.span(default.span) });
+            try self.default_frames.append(self.arena, .{ .parent = @intCast(self.functions.items.len), .instruction = instruction, .value = default, .ty = ty, .owner = owner });
+            return result;
+        }
+        if (self.default_depth == 64) {
+            try self.diags.add(.{ .code = "zxsh.unsupported", .message = "deeply nested parameter defaults are not supported by zxsh yet", .span = default.span, .label = "unsupported" });
+            return error.Reported;
+        }
+        self.default_depth += 1;
+        defer self.default_depth -= 1;
+        const saved_return = self.active_default_return;
+        self.active_default_return = self.pending_default_return;
+        defer self.active_default_return = saved_return;
+        if (self.active_default_return) |target| target.recovery = self.recovery;
+        const value = try self.expr(default);
+        if (value != ir.none or self.typeOf(default) != .unit) return value;
+        const unit = try self.temp(.unit);
+        try self.emit(.{ .op = .const_unit, .a = unit });
+        return unit;
+    }
+
+    fn preparedUnsignedDefault(self: *const Lowerer, callee: check.Instance, value: *const ast.Expr) ?check.ConstValue {
+        if (self.facts.funcs[callee.func].scheme != null) return null;
+        return self.facts.prepared_uint_defaults.get(value.id);
+    }
+
+    fn bindPreparedDefaults(self: *Lowerer, sources: []const check.ArgSource, out: []u32, binding: DefaultBinding) Error!void {
+        const parameters = self.facts.funcs[binding.callee.func].decl.params;
+        // A caller with an already bound positional prefix can pass just the omitted suffix.
+        const first = parameters.len - sources.len;
+        for (sources, out, first..) |source, *slot, index| {
+            const default = switch (source) {
+                .default => |value| value,
+                .callee_default => parameters[index].default orelse continue,
+                else => continue,
+            };
+            const value = self.preparedUnsignedDefault(binding.callee, default) orelse continue;
+            const argument = try self.constantValue(value);
+            slot.* = try self.materializeCallArgument(argument, binding.callee, index, binding.span, if (binding.use_caller_span) .dynamic_call else .supplied);
+        }
+    }
+
     fn construct(self: *Lowerer, e: *const ast.Expr, positional: []const *ast.Expr, named: []const ast.NamedArg) Error!u32 {
         const fields = self.facts.table.desc(self.typeOf(e)).record;
         const plan = try self.arena.dupe(check.ArgSource, self.facts.constructs.get(e.id).?);
@@ -1680,23 +1836,37 @@ const Lowerer = struct {
         return dst;
     }
 
-    fn materializeCallArguments(self: *Lowerer, given: []const u32, callee: check.Instance, where: u32) Error![]const u32 {
+    fn materializeCallArguments(self: *Lowerer, given: []const u32, callee: check.Instance, where: u32, plan: ?[]const check.ArgSource) Error![]const u32 {
         const args = try self.arena.dupe(u32, given);
-        for (args, callee.params, 0..) |*arg, param, i| {
-            if (self.slots.items[arg.*] != param and self.facts.table.view().recordUintConvertible(self.slots.items[arg.*], param)) {
-                const name = if (self.facts.funcs[callee.func].decl.params[i].ty) |ty| ty.name else "Record";
-                const message = try self.string(try std.fmt.allocPrint(self.arena, "lowered call expected {s}, found Record", .{name}));
-                const converted = try self.temp(param);
-                try self.emit(.{ .op = .require_uint_record, .a = converted, .b = arg.*, .c = message, .span = where });
-                arg.* = converted;
-            }
-            if (self.facts.table.view().present(param) != .uint or self.slots.items[arg.*] != .int) continue;
-            const message = try self.string(if (param == .uint) "lowered call expected UInt, found Int" else "lowered call expected UInt?, found Int");
-            const converted = try self.temp(.uint);
-            try self.emit(.{ .op = .require_uint, .a = converted, .b = arg.*, .c = message + 2, .span = where });
-            arg.* = converted;
+        for (args, 0..) |*arg, i| {
+            if (arg.* == ir.none) continue;
+            if (plan) |sources| if (sources[i] == .default) continue;
+            arg.* = try self.materializeCallArgument(arg.*, callee, i, where, .supplied);
         }
         return args;
+    }
+
+    fn materializeCallArgument(self: *Lowerer, arg: u32, callee: check.Instance, index: usize, where: u32, origin: enum { supplied, parameter_default, dynamic_call }) Error!u32 {
+        const param = callee.params[index];
+        const arg_type = self.slots.items[arg];
+        const span_mode = if (origin == .dynamic_call) ir.constraint_caller_span else ir.none;
+        if (arg_type != param and self.facts.table.view().recordUintConvertible(arg_type, param)) {
+            const name = if (self.facts.funcs[callee.func].decl.params[index].ty) |ty| ty.name else "Record";
+            const subject = if (origin == .parameter_default) "parameter default" else "lowered call";
+            const message = try self.string(try std.fmt.allocPrint(self.arena, "{s} expected {s}, found Record", .{ subject, name }));
+            const converted = try self.temp(param);
+            try self.emit(.{ .op = .require_uint_record, .a = converted, .b = arg, .c = message, .d = span_mode, .span = where });
+            return converted;
+        }
+        if (self.facts.table.view().present(param) == .uint and arg_type == .int) {
+            const subject = if (origin == .parameter_default) "parameter default" else "lowered call";
+            const expected = if (param == .uint) "UInt" else "UInt?";
+            const message = try self.string(try std.fmt.allocPrint(self.arena, "{s} expected {s}, found Int", .{ subject, expected }));
+            const converted = try self.temp(.uint);
+            try self.emit(.{ .op = .require_uint, .a = converted, .b = arg, .c = message + 2, .d = span_mode, .span = where });
+            return converted;
+        }
+        return arg;
     }
 
     fn callFunc(self: *Lowerer, e: *const ast.Expr, call_args: []const *ast.Expr, named: []const ast.NamedArg) Error!u32 {
@@ -1719,15 +1889,15 @@ const Lowerer = struct {
         defer if (stream_scope) { self.cleanup_depth -= 1; };
         const ret = irType(callee.ret);
         const dst = if (ret == .unit) ir.none else try self.temp(ret);
-        var default_return: DefaultReturn = .{ .result = dst, .ret = ret, .call_span = e.span, .cleanup_depth = self.cleanup_depth };
+        var default_return: DefaultReturn = .{ .result = dst, .ret = ret, .owner = target, .call_span = e.span, .cleanup_depth = self.cleanup_depth };
         const saved_default_return = self.pending_default_return;
         self.pending_default_return = &default_return;
         defer self.pending_default_return = saved_default_return;
         const initial_args = if (self.facts.main_spreads.get(e.id)) |script_args| blk: {
             const source = try self.expr(positional[0].kind.spread);
             break :blk try self.mainArguments(self.facts.funcs[index], source, if (script_args) self.entry_status_span else e.span, !script_args);
-        } else try self.arguments(positional, named, self.facts.call_plans.get(e.id));
-        const args = try self.materializeCallArguments(initial_args, callee, try self.span(e.span));
+        } else try self.argumentsWithMode(positional, named, self.facts.call_plans.get(e.id), .{ .call = .{ .callee = callee, .span = try self.span(e.span) } });
+        const args = try self.materializeCallArguments(initial_args, callee, try self.span(e.span), self.facts.call_plans.get(e.id));
         const observes_result = self.facts.table.desc(ret) == .result and !self.facts.eager_result_uses.contains(e.id);
         try self.emit(.{ .op = .call, .a = dst, .b = target + 1, .c = try self.list(args), .d = if (observes_result) ir.call_observe_result else ir.none, .span = try self.span(e.span) });
         for (default_return.exits.items) |exit| self.patchTarget(exit, self.here());
@@ -2120,8 +2290,16 @@ const Lowerer = struct {
             .let => |l| {
                 if (l.constant) return;
                 if (self.facts.stream_bindings.get(s)) |stream| {
-                    const ref = self.facts.bindings.get(s).?;
-                    try self.emitStreamOpen(stream, ref.local, try self.span(l.value.span));
+                    const where = try self.span(l.value.span);
+                    if (self.facts.bindings.get(s)) |ref| {
+                        try self.emitStreamOpen(stream, ref.local, where);
+                    } else {
+                        try self.emit(.{ .op = .scope_enter, .span = where });
+                        self.cleanup_depth += 1;
+                        defer self.cleanup_depth -= 1;
+                        _ = try self.openStream(stream, where);
+                        try self.emit(.{ .op = .scope_leave, .span = where });
+                    }
                     return;
                 }
                 if (self.facts.bindings.get(s)) |ref| if (ref == .module or ref == .callable) return;
@@ -2739,6 +2917,11 @@ const Lowerer = struct {
             try self.emit(.{ .op = .result_ok, .a = result, .b = value });
             return result;
         }
+        if (self.facts.pure_values.get(e.id)) |handle| {
+            const slot = try self.temp(.pure_handle);
+            try self.emit(.{ .op = .const_pure_handle, .a = slot, .b = self.facts.function_instances[handle.target] + 1 });
+            return slot;
+        }
         if (self.facts.function_values.contains(e.id)) {
             const slot = try self.temp(self.typeOf(e));
             try self.emit(.{ .op = .const_function_ref, .a = slot });
@@ -2770,6 +2953,25 @@ const Lowerer = struct {
                 self.body.items[variant_branch].c = self.body.items[branch].c;
                 const otherwise = try self.expr(m.otherwise);
                 if (dst != ir.none) try self.copyInto(dst, otherwise);
+                self.patchTarget(skip, self.here());
+                return dst;
+            },
+            .result_match_values => |m| {
+                const bindings = self.facts.result_value_bindings.get(e).?;
+                const value = try self.expr(m.value);
+                const dst = if (self.typeOf(e) == .unit) ir.none else try self.temp(self.typeOf(e));
+                const failed = try self.temp(.bool);
+                try self.emit(.{ .op = .is_result_fail, .a = failed, .b = value });
+                const branch = self.here();
+                try self.emit(.{ .op = .branch, .a = failed });
+                const first = self.here();
+                try self.lowerResultValueArm(m.arms[0], bindings[0], value, dst);
+                const skip = self.here();
+                try self.emit(.{ .op = .jump });
+                const second = self.here();
+                try self.lowerResultValueArm(m.arms[1], bindings[1], value, dst);
+                self.body.items[branch].b = if (m.arms[0].pattern == .err) first else second;
+                self.body.items[branch].c = if (m.arms[0].pattern == .ok) first else second;
                 self.patchTarget(skip, self.here());
                 return dst;
             },
@@ -3316,6 +3518,19 @@ const Lowerer = struct {
                 if (self.facts.builtins[e.id] == .any_require) {
                     return self.requireSchema(receiver, self.typeOf(e), e.span, e.span);
                 }
+                if (self.facts.builtins[e.id] == .pure_call) {
+                    const operands = try self.arena.alloc(u32, m.args.len + 1);
+                    operands[0] = try self.temp(.pure_handle);
+                    try self.copyInto(operands[0], receiver);
+                    for (m.args, operands[1..]) |argument, *slot| {
+                        const value = try self.expr(argument);
+                        slot.* = try self.temp(self.typeOf(argument));
+                        try self.copyInto(slot.*, value);
+                    }
+                    const result = try self.temp(.any);
+                    try self.emit(.{ .op = .pure_call, .a = result, .b = try self.list(operands), .span = try self.span(e.span) });
+                    return result;
+                }
                 if (record_get) |get| {
                     const guard = if (get.optional_receiver != null)
                         try self.beginGuardedSelection(receiver, self.typeOf(e), checked_receiver.span)
@@ -3646,7 +3861,7 @@ const Lowerer = struct {
                         try self.emit(.{ .op = if (extended) .test_script_io else .test_script, .a = dst, .b = try self.list(if (extended) &operands else operands[0..7]), .c = kind, .span = spans });
                     },
                     .test_temp => try self.testTemp(inner, dst, spans),
-                    .none, .module_load, .module_check, .fs_cwd, .test_error_kind, .str_replace, .str_split, .str_find, .regex_matches, .str_byte_len, .str_count_lines, .str_lines, .str_byte_at, .str_byte_slice, .bytes_slice, .bytes_base64, .str_starts_with, .str_ends_with, .str_trim, .str_upper, .str_lower, .str_parse_int, .str_parse_uint, .any_require, .bytes_from_text, .bytes_concat, .set_from, .time_now, .io_write_stderr, .map_get, .map_len, .map_keys, .record_get, .json_get, .error_fail, .list_len, .list_join, .list_push, .list_is_empty, .path_display, .path_bytes, .path_strip_prefix, .path_parent, .path_normalize, .path_name, .path_write, .path_write_atomic, .path_mkdir, .path_construct, .module_call, .module_member, .construct, .result_ok, .result_error, .authored_proc_error, .typed_error, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => unreachable,
+                    .none, .pure_call, .module_load, .module_check, .fs_cwd, .test_error_kind, .str_replace, .str_split, .str_find, .regex_matches, .str_byte_len, .str_count_lines, .str_lines, .str_byte_at, .str_byte_slice, .bytes_slice, .bytes_base64, .str_starts_with, .str_ends_with, .str_trim, .str_upper, .str_lower, .str_parse_int, .str_parse_uint, .any_require, .bytes_from_text, .bytes_concat, .set_from, .time_now, .io_write_stderr, .map_get, .map_len, .map_keys, .record_get, .json_get, .error_fail, .list_len, .list_join, .list_push, .list_is_empty, .path_display, .path_bytes, .path_strip_prefix, .path_parent, .path_normalize, .path_name, .path_write, .path_write_atomic, .path_mkdir, .path_construct, .module_call, .module_member, .construct, .result_ok, .result_error, .authored_proc_error, .typed_error, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => unreachable,
                 }
                 return dst;
             },
@@ -3727,25 +3942,35 @@ const Lowerer = struct {
                 return result;
             },
             .aggregate_pipeline => |aggregate| {
-                const direct = self.facts.collected_streams.get(e.id);
-                const source_type = if (direct) |stream| stream.cursor else self.typeOf(aggregate.source);
-                const next_type = if (direct) |stream| stream.next else self.facts.aggregate_stream_next.get(source_type);
+                const direct = self.pipelineStream(e.id);
+                const bound = self.facts.bound_stream_collections.get(e.id);
+                const source_type = if (direct) |stream| stream.cursor else if (bound) |stream| stream.cursor else self.typeOf(aggregate.source);
+                const next_type = if (direct) |stream| stream.next else if (bound) |stream| stream.next else self.facts.aggregate_stream_next.get(source_type);
                 if (next_type) |next| {
                     const where = try self.span(aggregate.source.span);
                     try self.emit(.{ .op = .scope_enter, .span = where });
                     self.cleanup_depth += 1;
                     defer self.cleanup_depth -= 1;
-                    const cursor = if (direct) |stream| try self.openStream(stream, where) else try self.expr(aggregate.source);
+                    const cursor = if (direct) |stream| try self.openStream(stream, where) else if (bound) |stream| bound: {
+                        try self.emit(.{ .op = .stream_own, .a = stream.slot, .span = where });
+                        break :bound stream.slot;
+                    } else try self.expr(aggregate.source);
                     const result = try switch (aggregate.operator) {
                         .sum => self.sumCursor(cursor, next, where, e.span),
                         .min, .max => self.extremaCursor(cursor, next, self.typeOf(e), where, aggregate.operator == .max),
+                        .first => blk: {
+                            const ret = self.typeOf(e);
+                            const first = try self.nextStreamValue(cursor, try self.temp(next), self.facts.table.desc(ret).result, where);
+                            break :blk self.resultOrEmptyStream(ret, first.item, first.end_branch);
+                        },
                     };
                     try self.emit(.{ .op = .scope_leave, .span = where });
                     return result;
                 }
                 const source = try self.expr(aggregate.source);
+                if (aggregate.operator == .first) return self.firstList(source, self.typeOf(e), try self.span(e.span));
                 const result = try self.temp(self.typeOf(e));
-                const op: ir.Op = switch (aggregate.operator) { .sum => .list_sum, .min => .list_min, .max => .list_max };
+                const op: ir.Op = switch (aggregate.operator) { .sum => .list_sum, .min => .list_min, .max => .list_max, .first => unreachable };
                 try self.emit(.{ .op = op, .a = result, .b = source, .span = try self.span(e.span) });
                 return result;
             },
@@ -3978,9 +4203,10 @@ const Lowerer = struct {
             if (self.instance) |instance| instance.calls.get(id).? else self.facts.entry_instances.get(id).?
         else
             self.facts.function_instances[stream_value.function];
-        const argument_slots = if (stream_value.arguments.len == 0) ir.none else blk: {
-            const given = try self.arguments(stream_value.arguments, &.{}, null);
-            break :blk try self.list(try self.materializeCallArguments(given, self.facts.instances.items[target], where));
+        const callee = self.facts.instances.items[target];
+        const argument_slots = if (callee.params.len == 0) ir.none else blk: {
+            const given = try self.argumentsWithMode(stream_value.arguments, stream_value.named, stream_value.plan, .{ .stream = .{ .callee = callee, .span = where } });
+            break :blk try self.list(try self.materializeCallArguments(given, callee, where, null));
         };
         try self.emit(.{ .op = .stream_open, .a = cursor, .b = target + 1, .d = argument_slots, .span = where });
         if (stream_value.limit) |limit| {
@@ -4025,9 +4251,32 @@ const Lowerer = struct {
         return total;
     }
 
+    fn firstList(self: *Lowerer, input: u32, result_type: ir.Type, where: u32) Error!u32 {
+        const count = try self.temp(.int);
+        const zero = try self.constInt(0);
+        try self.emit(.{ .op = .list_len, .a = count, .b = input });
+        const empty = try self.temp(.bool);
+        try self.emit(.{ .op = .eq, .a = empty, .b = count, .c = zero });
+        const branch = self.here();
+        try self.emit(.{ .op = .branch, .a = empty, .c = branch + 1 });
+        const item = try self.temp(self.facts.table.desc(result_type).result);
+        try self.emit(.{ .op = .list_get, .a = item, .b = input, .c = zero, .span = where });
+        return self.resultOrEmptyStream(result_type, item, branch);
+    }
+
+    fn resultOrEmptyStream(self: *Lowerer, result_type: ir.Type, item: u32, empty_branch: u32) Error!u32 {
+        const result = try self.temp(result_type);
+        try self.emit(.{ .op = .result_ok, .a = result, .b = item });
+        const done = self.here();
+        try self.emit(.{ .op = .jump });
+        self.body.items[empty_branch].b = self.here();
+        try self.emit(.{ .op = .empty_stream, .a = result });
+        self.body.items[done].a = self.here();
+        return result;
+    }
+
     fn extremaCursor(self: *Lowerer, cursor: u32, next_type: ir.Type, result_type: ir.Type, where: u32, maximum: bool) Error!u32 {
         const item_type = self.facts.table.desc(result_type).result;
-        const result = try self.temp(result_type);
         const next = try self.temp(next_type);
         const first = try self.nextStreamValue(cursor, next, item_type, where);
 
@@ -4037,14 +4286,7 @@ const Lowerer = struct {
         try self.emit(.{ .op = .jump, .a = top });
 
         self.body.items[step.end_branch].b = self.here();
-        try self.emit(.{ .op = .result_ok, .a = result, .b = first.item });
-        const done = self.here();
-        try self.emit(.{ .op = .jump });
-        self.body.items[first.end_branch].b = self.here();
-        try self.emit(.{ .op = .extrema_empty, .a = result });
-        self.body.items[done].a = self.here();
-
-        return result;
+        return self.resultOrEmptyStream(result_type, first.item, first.end_branch);
     }
 
     fn blockValue(self: *Lowerer, b: *const ast.Block) Error!u32 {
@@ -4064,6 +4306,19 @@ const Lowerer = struct {
         }
         try self.emit(.{ .op = .scope_leave, .span = try self.span(b.span) });
         return value;
+    }
+
+    fn lowerResultValueArm(self: *Lowerer, arm: ast.ResultValueArm, binding: ?u32, subject: u32, dst: u32) Error!void {
+        if (binding) |slot| {
+            if (arm.pattern == .ok and self.slots.items[slot] == .unit) {
+                try self.emit(.{ .op = .const_unit, .a = slot });
+            } else {
+                const op: ir.Op = if (arm.pattern == .ok) .result_value else .result_error_value;
+                try self.emit(.{ .op = op, .a = slot, .b = subject, .span = try self.spanPair(arm.span, arm.span) });
+            }
+        }
+        const value = try self.expr(arm.value);
+        if (dst != ir.none) try self.copyInto(dst, value);
     }
 
     fn ifLet(self: *Lowerer, stmt_node: *const ast.Stmt, dst: ?u32) Error!void {

@@ -45,6 +45,8 @@ pub const Op = enum(u8) {
     resource_enter,
     resource_leave,
     stream_open,
+    /// a = parameter slot, b = target when supplied, c = target when omitted.
+    stream_default,
     stream_own,
     stream_next,
     stream_yield,
@@ -244,6 +246,8 @@ pub const Op = enum(u8) {
     str_find,
     /// a = slot whose type identifies the callable declaration.
     const_function_ref,
+    const_pure_handle,
+    pure_call,
     list_sort,
     table_print,
     str_ends_with,
@@ -252,7 +256,7 @@ pub const Op = enum(u8) {
     list_max,
     set_from_list,
     extrema_choose,
-    extrema_empty,
+    empty_stream,
     failure_message,
     stream_limit,
     stream_propagate,
@@ -291,6 +295,8 @@ pub const Op = enum(u8) {
 pub const ReduceOp = enum(u32) { sum, min, max };
 
 pub const call_observe_result: u32 = 0;
+/// The unsigned argument check reports at the enclosing call's use site.
+pub const constraint_caller_span: u32 = 0;
 pub const ErrorFacet = @import("types.zig").ErrorFacet;
 
 pub const Inst = struct {
@@ -326,9 +332,13 @@ pub const Function = struct {
     /// Into `Program.captures`: the globals the function may access, each
     /// of which must be initialized when it is called.
     captures: Range = .{ .start = 0, .len = 0 },
+    /// For streams with defaults, marks which parameter slots may be omitted.
+    stream_defaults: []const bool = &.{},
     /// Into extra: the item slot followed by captured local slots shared with
     /// the caller by index. Only the par-map instruction invokes this function.
     worker_slots: ?Range = null,
+    /// Into extra: call targets for the supported arities in ascending order.
+    pure_entrypoints: ?Range = null,
 };
 
 /// Public entry-module exports used when this verified program is loaded as a

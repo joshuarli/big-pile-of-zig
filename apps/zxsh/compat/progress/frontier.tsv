@@ -82,7 +82,7 @@ core/tests/test-bb-xargs.xsh	1	a generic schema argument
 core/tests/test-boot-clock.xsh	1	`export nominal`
 core/tests/test-btop-cli.xsh	1	this defer expression
 core/tests/test-btop-color.xsh	4	`export enum`	`match`	interpolation width specs	this regex pattern
-core/tests/test-btop-defaults.xsh	2	ERR check.unresolved-name	`json.decode`
+core/tests/test-btop-defaults.xsh	1	`json.decode`
 core/tests/test-btop-disks.xsh	15	`error` declarations	`export enum`	`match`	a generic schema argument	a guard failure binding	a target-typed variant with a payload	an else-if branch of a pattern guard	assignment whose target type could not be checked	comprehensions	interpolation width specs	statement modifiers	the `as` operator	the `|>` operator	this comprehension	this defer expression
 core/tests/test-btop-graph.xsh	3	`export enum`	the `|>` operator	this regex pattern
 core/tests/test-btop-graphs.xsh	16	`error` declarations	`export enum`	`match`	a generic schema argument	a guard failure binding	a target-typed variant with a payload	an else-if branch of a pattern guard	assignment whose target type could not be checked	comprehensions	interpolation width specs	statement modifiers	the `as` operator	the `|>` operator	this comprehension	this defer expression	this regex pattern
@@ -640,9 +640,9 @@ tests/xsh/constructor-application-boundaries.xsh	1	`run`
 tests/xsh/context-scopes.xsh	4	`cd`	`cd` scopes	`env`	`env` scopes
 tests/xsh/coverage-tool.xsh	1	`env`
 tests/xsh/declaration-hoisting.xsh	3	`process.command_argv` with named arguments	`process.run`	this method
-tests/xsh/decoder-command-coverage.xsh	3	ERR check.unresolved-name	`json.encode`	`json.read`
+tests/xsh/decoder-command-coverage.xsh	2	`json.encode`	`json.read`
 tests/xsh/decoder-pattern-coverage.xsh	4	test: `error` declarations	test: `match`	test: a target-typed variant with a payload	test: an enum variant with a payload
-tests/xsh/default-parameters.xsh	9	test: ERR check.infer-param	test: ERR check.unresolved-name	test: `match`	test: a function used as a value	test: an ambiguous inferred default with an inferred return	test: recursion with an inferred signature	test: the `|>` operator	test: this inferred stream parameter	test: this type
+tests/xsh/default-parameters.xsh	2	test: an ambiguous inferred default with an inferred return	test: recursion with an inferred signature
 tests/xsh/defer-blocks.xsh	6	test: `?` on this expression	test: `errdefer`	test: a proc call in a try block	test: control flow escaping a defer block	test: control flow in a defer block	test: this statement in a try block
 tests/xsh/desugar.xsh	2	`run`	interpolation width specs
 tests/xsh/diagnostic-cascades.xsh	8	test: ERR check.type-mismatch	test: `json.decode`	test: a field projection with an unbound receiver	test: a spread of an inferred record type	test: an empty list without a declared type	test: an inferred return variable absent from the parameters	test: field access on an inferred type	test: this type
@@ -651,7 +651,7 @@ tests/xsh/discovery.xsh	2	`cd`	`run`
 tests/xsh/display-strings.xsh	3	ERR lex.invalid-escape	ERR parse.expected-token	interpolation width specs
 tests/xsh/duration-arithmetic.xsh	1	`retry`
 tests/xsh/dynamic-boundaries.xsh	1	`run`
-tests/xsh/dynamic-error-boundary.xsh	4	test: `match`	test: a function used as a value	test: this match subject	test: this type
+tests/xsh/dynamic-error-boundary.xsh	2	test: `match`	test: this match subject
 tests/xsh/dynamic-module-imports.xsh	1	`run`
 tests/xsh/effects.xsh	2	`run`	`run` forms
 tests/xsh/empty-membership.xsh	1	an empty list without a declared type
@@ -674,7 +674,7 @@ tests/xsh/float-equality.xsh	2	`match`	the `|>` operator
 tests/xsh/for-index.xsh	2	`run`	this `for` form
 tests/xsh/formatter-layout.xsh	1	`run`
 tests/xsh/formatter.xsh	1	`run`
-tests/xsh/frame-apply-oracles.xsh	3	test: `match`	test: `range`	test: an enum variant with a payload
+tests/xsh/frame-apply-oracles.xsh	6	test: `env.get`	test: `json.encode`	test: `match`	test: `range`	test: `regex.compile`	test: an enum variant with a payload
 tests/xsh/frame-format-spans.xsh	0
 tests/xsh/fresh-result-context.xsh	2	test: `match`	test: this method
 tests/xsh/frontend-indexed.xsh	3	test: `match`	test: a guard failure binding	test: this method
@@ -683,14 +683,14 @@ tests/xsh/full-inference-argument-closure.xsh	8	test: ERR check.type-mismatch	te
 tests/xsh/full-inference-bodies.xsh	1	`?` after this block
 tests/xsh/full-inference-callable-lists.xsh	2	test: callable types	test: calling an indexed value
 tests/xsh/full-inference-callable-relays.xsh	4	test: `env.get_or`	test: `json.encode`	test: a function used as a value	test: calling a local value
-tests/xsh/full-inference-callables.xsh	18	test: ERR check.type-mismatch	test: ERR parse.expected-expression	test: `+` on an inferred type	test: `-` on an inferred type	test: `/` on an inferred type	test: `??` on an inferred type	test: `errdefer`	test: `match`	test: a Unit value used as data	test: a block with parameters	test: a function used as a value	test: a var store involving an inferred type	test: an empty list without a declared type	test: callable types	test: calling a local value	test: guarded access on an inferred value	test: this stream loop	test: this stream yield
+tests/xsh/full-inference-callables.xsh	17	test: ERR check.type-mismatch	test: ERR parse.expected-expression	test: `+` on an inferred type	test: `-` on an inferred type	test: `/` on an inferred type	test: `??` on an inferred type	test: `errdefer`	test: a Unit value used as data	test: a block with parameters	test: a function used as a value	test: a var store involving an inferred type	test: an empty list without a declared type	test: callable types	test: calling a local value	test: guarded access on an inferred value	test: this stream loop	test: this stream yield
 tests/xsh/full-inference-captured-callables.xsh	6	test: a Unit value used as data	test: a function used as a value	test: a generic function used as a value	test: assignment whose target type could not be checked	test: callable types	test: calling a local value
 tests/xsh/full-inference-closed-callbacks.xsh	2	test: `match`	test: callable types
-tests/xsh/full-inference-collect-expressions.xsh	2	test: `match`	test: calling a stream before stream execution is supported
+tests/xsh/full-inference-collect-expressions.xsh	1	test: calling a stream before stream execution is supported
 tests/xsh/full-inference-completion-index.xsh	3	test: indexing an inferred Map	test: propagating this typed error	test: this `is` pattern
 tests/xsh/full-inference-constructors.xsh	0
 tests/xsh/full-inference-conversions.xsh	0
-tests/xsh/full-inference-defaults.xsh	2	test: an inferred rest parameter	test: this inferred stream parameter
+tests/xsh/full-inference-defaults.xsh	3	test: `io.flush_stdout`	test: an inferred rest parameter	test: calling a stream before stream execution is supported
 tests/xsh/full-inference-deferred-effects.xsh	0
 tests/xsh/full-inference-deferred-fallback.xsh	0
 tests/xsh/full-inference-effect-union.xsh	2	test: `without`	test: this type
@@ -698,8 +698,8 @@ tests/xsh/full-inference-equality.xsh	8	test: ERR check.type-mismatch	test: `!=`
 tests/xsh/full-inference-error-projections.xsh	1	test: an empty list without a declared type
 tests/xsh/full-inference-fsroot-calls.xsh	3	test: `tempdir`	test: this defer expression	test: this method
 tests/xsh/full-inference-generated.xsh	0
-tests/xsh/full-inference-ground-captures.xsh	5	test: ERR check.unresolved-name	test: a function used as a value	test: assignment whose target type could not be checked	test: callable types	test: this type
-tests/xsh/full-inference-ground-producers.xsh	9	test: ERR check.type-mismatch	test: `in` on an inferred type	test: `json.decode`	test: `match`	test: a binding whose only value is `null`	test: an empty list without a declared type	test: method `push` on an inferred type	test: this `if let` pattern	test: this method
+tests/xsh/full-inference-ground-captures.xsh	4	test: a function used as a value	test: assignment whose target type could not be checked	test: callable types	test: calling a local value
+tests/xsh/full-inference-ground-producers.xsh	10	test: ERR check.type-mismatch	test: `in` on an inferred type	test: `json.decode`	test: `linux.connect`	test: `match`	test: a binding whose only value is `null`	test: an empty list without a declared type	test: method `push` on an inferred type	test: this `if let` pattern	test: this method
 tests/xsh/full-inference-hidden-resources.xsh	3	test: `fs.tempdir`	test: `match`	test: an enum variant with a payload
 tests/xsh/full-inference-host-results.xsh	5	test: `cd` scopes	test: `env` scopes	test: `run`	test: a `ctx` block	test: this `is` pattern
 tests/xsh/full-inference-index-conversion.xsh	0
@@ -711,9 +711,9 @@ tests/xsh/full-inference-operation-boundaries.xsh	0
 tests/xsh/full-inference-order.xsh	0
 tests/xsh/full-inference-owner-optional.xsh	2	test: `fs.set_owner` with named arguments	test: `fs.stat`
 tests/xsh/full-inference-pattern-guards.xsh	18	test: ERR check.callable-mismatch	test: ERR check.display-conversion	test: ERR check.type-mismatch	test: `/` on an inferred type	test: `in` on an inferred type	test: `match`	test: `process.command_argv`	test: `unix.exec_env`	test: `unix.exec`	test: a `Result` value that is not propagated with `?`	test: a binding whose only value is `null`	test: a presence pattern with no inferred payload type	test: a var store involving an inferred type	test: an else-if branch of a pattern guard	test: an empty list without a declared type	test: an open argument to a nullable parameter	test: arithmetic or ordering on an inferred payload under a null guard	test: this `if let` pattern
-tests/xsh/full-inference-pipeline-inputs.xsh	4	test: `match`	test: calling a stream before stream execution is supported	test: iteration over an inferred type	test: this type
+tests/xsh/full-inference-pipeline-inputs.xsh	5	test: `Err`	test: calling a stream before stream execution is supported	test: iterating this value	test: iteration over an inferred type	test: this type
 tests/xsh/full-inference-procedures.xsh	7	test: `process.command_argv` with named arguments	test: `process.run`	test: `spawn`	test: `wait`	test: method `set` on an inferred type	test: this method	test: this type
-tests/xsh/full-inference-producers.xsh	2	test: this `e"` string literal	test: this inferred stream parameter
+tests/xsh/full-inference-producers.xsh	3	test: this `e"` string literal	test: this delegated stream call	test: this stream yield
 tests/xsh/full-inference-projected-fallback.xsh	0
 tests/xsh/full-inference-record-constructors.xsh	6	test: `Err`	test: `nominal`	test: a non-scalar error field	test: an inferred nullable constructor argument constrained by a return type	test: an open argument to a nullable parameter	test: this match subject
 tests/xsh/full-inference-record-erasure.xsh	1	`test.unix_fake`
@@ -722,7 +722,7 @@ tests/xsh/full-inference-recursive-components.xsh	0
 tests/xsh/full-inference-relational-constraints.xsh	0
 tests/xsh/full-inference-result-storage.xsh	0
 tests/xsh/full-inference-row-flow.xsh	0
-tests/xsh/full-inference-safety.xsh	14	test: `env.get`	test: `fs.tempdir`	test: `match`	test: a function used as a value	test: a generic function used as a value	test: an empty list without a declared type	test: assignment whose target type could not be checked	test: callable types	test: calling a local value	test: calling a stream before stream execution is supported	test: iteration over an inferred type	test: method `exists` on an inferred type	test: this type	test: using a stream as a value
+tests/xsh/full-inference-safety.xsh	14	test: `env.get`	test: `fs.tempdir`	test: a function used as a value	test: a generic function used as a value	test: a proc call in a try block	test: an empty list without a declared type	test: assignment whose target type could not be checked	test: callable types	test: calling a local value	test: calling a stream before stream execution is supported	test: iteration over an inferred type	test: method `exists` on an inferred type	test: this type	test: using a stream as a value
 tests/xsh/full-inference-signal-iteration.xsh	3	test: ERR check.type-mismatch	test: a Unit value used as data	test: a pattern guard with a non-value branch
 tests/xsh/full-inference-stream-effects.xsh	8	test: a generic function used as a value	test: a named spread in this call	test: a proc call in a try block	test: a stream in a callable signature	test: calling a local value	test: calling a stream before stream execution is supported	test: comprehensions	test: using this stream value
 tests/xsh/full-inference-uint-arithmetic.xsh	0
@@ -757,7 +757,7 @@ tests/xsh/guarded-opaque-records.xsh	0
 tests/xsh/guarded-requirements.xsh	4	test: ERR check.effect-violation	test: `env.get_or`	test: `env`	test: callable types
 tests/xsh/guarded-row-null-input.xsh	1	test: `env`
 tests/xsh/guarded-statements.xsh	3	`run`	assignment whose target type could not be checked	statement modifiers
-tests/xsh/handled-error-tracebacks.xsh	6	test: ERR check.redundant-parens	test: ERR check.type-mismatch	test: Result propagation out of a multi-worker par-map callback	test: `?` on this expression	test: `match`	test: the `as` operator
+tests/xsh/handled-error-tracebacks.xsh	5	test: ERR check.redundant-parens	test: ERR check.type-mismatch	test: Result propagation out of a multi-worker par-map callback	test: `?` on this expression	test: the `as` operator
 tests/xsh/implicit-result-return.xsh	0
 tests/xsh/imported-enum-diagnostics.xsh	2	test: `export enum`	test: this `is` pattern
 tests/xsh/imported-exit.xsh	1	`run`
@@ -809,7 +809,7 @@ tests/xsh/list-assignment.xsh	4	an empty list without a declared type	assignment
 tests/xsh/list-inference-proof.xsh	2	test: `map.empty`	test: an empty list without a declared type
 tests/xsh/list-pattern.xsh	3	`match`	this `if let` pattern	this `is` pattern
 tests/xsh/list-splice-proof.xsh	1	test: an empty list without a declared type
-tests/xsh/llvm-lines-repeat-offenders.xsh	2	ERR check.unresolved-name	`json.decode`
+tests/xsh/llvm-lines-repeat-offenders.xsh	1	`json.decode`
 tests/xsh/local-inference.xsh	15	test: ERR check.redundant-parens	test: ERR check.result-fallback	test: ERR check.type-mismatch	test: `?` on this expression	test: `Err`	test: `export enum`	test: `map.empty`	test: `set.empty`	test: a binding whose only value is `null`	test: an empty list without a declared type	test: assignment whose target type could not be checked	test: this `if let` subject	test: this compound assignment	test: this method	test: this stream loop
 tests/xsh/lowered-scanners.xsh	0
 tests/xsh/lowering-coverage.xsh	12	test: `?` after a command	test: `env`	test: `linux.run_in_namespaces` with named arguments	test: `on`	test: `process.command_argv`	test: `run`	test: `tempdir`	test: a guard failure binding	test: interpolation width specs	test: propagating this typed error	test: this `if let` pattern	test: this method
@@ -883,9 +883,9 @@ tests/xsh/run-accept.xsh	7	`match`	`run`	`spawn`	`try`	`wait`	assignment whose t
 tests/xsh/run-argv.xsh	5	`run`	`run` forms	`spawn`	`wait`	splices
 tests/xsh/run-cpumax.xsh	1	the `|>` operator
 tests/xsh/run.xsh	10	`cd`	`env`	`match`	`run`	`run` forms	`try`	redirections and pipelines	the `|>` operator	this `fp"""` string literal	this defer expression
-tests/xsh/runtime-type-contracts.xsh	5	`env`	`try`	a generic schema argument	the `|>` operator	this `is` pattern
+tests/xsh/runtime-type-contracts.xsh	4	`env`	`try`	a generic schema argument	this `is` pattern
 tests/xsh/scalar-iteration.xsh	4	a target-typed variant with a payload	comprehensions	this `if let` pattern	this comprehension
-tests/xsh/schema-validation-boundaries.xsh	2	a generic schema argument	the `|>` operator
+tests/xsh/schema-validation-boundaries.xsh	1	a generic schema argument
 tests/xsh/set.xsh	6	`run`	`run` forms	a generic schema argument	set operators	the `|>` operator	this comprehension
 tests/xsh/signal-hooks.xsh	1	`spawn`
 tests/xsh/signature-cli-metadata.xsh	0
@@ -904,17 +904,17 @@ tests/xsh/stage-list-stream-parity.xsh	1	the `|>` operator
 tests/xsh/statement-frame-oracles.xsh	1	`test.run_xsht_trace`
 tests/xsh/statement-propagation.xsh	1	`run`
 tests/xsh/statement-route-oracles.xsh	3	test: `loop`	test: `match`	test: `retry`
-tests/xsh/statement-value-contracts.xsh	17	test: ERR check.ignored-result	test: ERR check.redundant-parens	test: ERR check.type-mismatch	test: Result propagation in a try block	test: `?` on this expression	test: `Err`	test: `retry`	test: `run`	test: a Unit value used as data	test: a proc call in a try block	test: a value branch paired with an early return	test: calling a stream before stream execution is supported	test: propagating this typed error	test: the `|>` operator	test: this delegated stream call	test: this statement in a try block	test: this stream yield
+tests/xsh/statement-value-contracts.xsh	16	test: ERR check.ignored-result	test: ERR check.redundant-parens	test: ERR check.type-mismatch	test: Result propagation in a try block	test: `?` on this expression	test: `Err`	test: `retry`	test: `run`	test: a Unit value used as data	test: a proc call in a try block	test: a value branch paired with an early return	test: propagating this typed error	test: the `|>` operator	test: this delegated stream call	test: this statement in a try block	test: this stream yield
 tests/xsh/stdlib/archive.xsh	6	`cd`	`match`	`run`	interpolation width specs	the `|>` operator	this `is` pattern
-tests/xsh/stdlib/args.xsh	13	ERR check.unresolved-name	`?` on this expression	`cli.applet`	`cli.commands`	`cli.commands` with named arguments	`cli.parse_full`	`cli.parse`	`cli.tokens`	`cli.usage`	`fs.tempdir`	an empty list without a declared type	this cli.parse descriptor	this match subject
+tests/xsh/stdlib/args.xsh	12	`?` on this expression	`cli.applet`	`cli.commands`	`cli.commands` with named arguments	`cli.parse_full`	`cli.parse`	`cli.tokens`	`cli.usage`	`fs.tempdir`	an empty list without a declared type	this cli.parse descriptor	this match subject
 tests/xsh/stdlib/argument_label.xsh	1	`run`
 tests/xsh/stdlib/auth.xsh	3	`match`	interpolation width specs	the `|>` operator
 tests/xsh/stdlib/bytes.xsh	21	ERR check.membership-type	`bytes.copy_file` with named arguments	`bytes.copy`	`bytes.from_ints`	`bytes.human`	`bytes.pack_be`	`bytes.pack_le`	`bytes.read_at`	`bytes.repeat_prefix_count`	`bytes.squeeze`	`bytes.unpack_be`	`bytes.unpack_float`	`bytes.unpack_le`	`bytes.write_at` with named arguments	`bytes.zero_at`	`bytes.zero`	`hash.md5`	`hash.sha1`	`hash.sha256`	`hash.sha512`	this method
 tests/xsh/stdlib/bytes_files.xsh	1	`cd`
 tests/xsh/stdlib/bytes_views.xsh	6	ERR check.type-mismatch	`process.command_argv`	`process.command_argv` with named arguments	`process.run`	this method	this type
 tests/xsh/stdlib/cli.xsh	1	a generic schema argument
-tests/xsh/stdlib/cli_commands_constants.xsh	7	test: ERR check.unresolved-name	test: `cli.applet`	test: `cli.commands`	test: `cli.parse_full`	test: an empty list without a declared type	test: named argument spreads	test: this constant form
-tests/xsh/stdlib/cli_constants.xsh	5	ERR check.unresolved-name	`cli.applet`	`cli.parse_full`	an empty list without a declared type	this cli.parse descriptor
+tests/xsh/stdlib/cli_commands_constants.xsh	6	test: `cli.applet`	test: `cli.commands`	test: `cli.parse_full`	test: an empty list without a declared type	test: named argument spreads	test: this constant form
+tests/xsh/stdlib/cli_constants.xsh	4	`cli.applet`	`cli.parse_full`	an empty list without a declared type	this cli.parse descriptor
 tests/xsh/stdlib/cli_gnu.xsh	1	`run`
 tests/xsh/stdlib/codec-file-context.xsh	2	this `if let` pattern	this defer expression
 tests/xsh/stdlib/codec-sequences.xsh	1	this `if let` pattern
@@ -940,7 +940,7 @@ tests/xsh/stdlib/fs_root_children.xsh	4	`fs.children` with named arguments	`fs.o
 tests/xsh/stdlib/fs_root_command.xsh	2	`spawn`	`wait`
 tests/xsh/stdlib/fs_root_lifetime.xsh	1	this defer expression
 tests/xsh/stdlib/fs_root_methods.xsh	4	the `|>` operator	this `for` form	this `is` pattern	this defer expression
-tests/xsh/stdlib/fs_root_readlink_result.xsh	3	ERR check.unresolved-name	`fs.tempdir`	this method
+tests/xsh/stdlib/fs_root_readlink_result.xsh	2	`fs.tempdir`	this method
 tests/xsh/stdlib/fs_root_symlink_labels.xsh	3	test: `fs.tempdir`	test: this defer expression	test: this method
 tests/xsh/stdlib/fs_root_write_atomic.xsh	9	`fs.children`	`fs.open_root`	`linux.run_in_namespaces` with named arguments	`process.command_argv` with named arguments	`system.uname`	a value-producing Result match	this match subject	this method	this type
 tests/xsh/stdlib/fs_virtual_bytes.xsh	3	`fs.open_root`	`system.uname`	this method
@@ -948,7 +948,7 @@ tests/xsh/stdlib/fs_write_mode.xsh	1	`run`
 tests/xsh/stdlib/fs_xattr.xsh	10	`bytes.zero`	`fs.xattr_get`	`fs.xattr_get` with named arguments	`fs.xattr_list`	`fs.xattr_list` with named arguments	`fs.xattr_remove`	`fs.xattr_remove` with named arguments	`fs.xattr_set`	`fs.xattr_set` with named arguments	this method
 tests/xsh/stdlib/group.xsh	1	`run`
 tests/xsh/stdlib/hash.xsh	13	`bytes.zero`	`hash.checksum`	`hash.crc32`	`hash.crc32c`	`hash.digest_file`	`hash.digest_file` with named arguments	`hash.md5`	`hash.parse_check_line`	`hash.sha1`	`hash.sha256`	`hash.sha512`	`hash.verify_file` with named arguments	a value-producing Result match
-tests/xsh/stdlib/ini.xsh	8	ERR check.unresolved-name	`ini.decode`	`ini.encode`	`ini.read`	`ini.write`	`ini.write` with named arguments	`json.encode`	this json.get call
+tests/xsh/stdlib/ini.xsh	7	`ini.decode`	`ini.encode`	`ini.read`	`ini.write`	`ini.write` with named arguments	`json.encode`	this json.get call
 tests/xsh/stdlib/io.xsh	1	`run`
 tests/xsh/stdlib/json.xsh	4	`match`	a generic schema argument	the `|>` operator	this `if let` pattern
 tests/xsh/stdlib/linux.xsh	3	`spawn`	`wait`	the `|>` operator
@@ -991,7 +991,7 @@ tests/xsh/stdlib/process_prims.xsh	3	`spawn`	`wait`	this comprehension
 tests/xsh/stdlib/process_sched.xsh	2	this comprehension	this defer expression
 tests/xsh/stdlib/process_script_path.xsh	1	`run`
 tests/xsh/stdlib/random.xsh	3	ERR check.redundant-parens	`random.bytes`	this method
-tests/xsh/stdlib/record.xsh	3	ERR check.unresolved-name	`json.decode`	this method
+tests/xsh/stdlib/record.xsh	2	`json.decode`	this method
 tests/xsh/stdlib/regex.xsh	1	this regex pattern
 tests/xsh/stdlib/rel_path.xsh	5	`match`	`run`	assignment whose target type could not be checked	the `|>` operator	this `if let` pattern
 tests/xsh/stdlib/remove_default.xsh	1	`run`
@@ -1005,7 +1005,7 @@ tests/xsh/stdlib/streams.xsh	6	`cd`	`match`	`run`	redirections and pipelines	spl
 tests/xsh/stdlib/system.xsh	5	`system.execution_units`	`system.hostname`	`system.memory`	`system.os_release`	`system.uname`
 tests/xsh/stdlib/template.xsh	4	`json.decode`	`template.render`	a value-producing Result match	this method
 tests/xsh/stdlib/test.xsh	3	`test.run_xsh` with `xsh_args:`	`test.run_xsht_trace`	an empty list without a declared type
-tests/xsh/stdlib/test_expect.xsh	1	`match`
+tests/xsh/stdlib/test_expect.xsh	2	Result propagation in a try block	a `Result` value that is not propagated with `?`
 tests/xsh/stdlib/text.xsh	3	ERR check.redundant-parens	an empty list without a declared type	this method
 tests/xsh/stdlib/time.xsh	13	`process.command_argv`	`process.command_argv` with named arguments	`time.clock_resolution`	`time.duration_compact`	`time.format` with named arguments	`time.from_calendar` with named arguments	`time.measure`	`time.measure` with named arguments	`time.millis`	`time.monotonic`	`time.seconds`	`time.sleep`	`time.to_calendar` with named arguments
 tests/xsh/stdlib/time_boottime.xsh	1	the `as` operator

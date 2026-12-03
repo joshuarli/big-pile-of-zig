@@ -432,6 +432,7 @@ const StreamCursor = struct {
         producer: struct {
             function: u32,
             slots: []Slot,
+            argument_slots: u32,
             pc: u32 = 0,
             cleanups: std.ArrayList(Cleanup) = .empty,
         },
@@ -466,6 +467,7 @@ const Slot = union(enum) {
     module_handle: *ChildModule,
     module_callable: struct { child: *ChildModule, ty: ir.Type, export_index: u32 },
     function_ref,
+    pure_handle: u32,
     list: *ListObj,
     set: *ListObj,
     map: *ListObj,
@@ -549,6 +551,7 @@ fn slotTypeName(slot: Slot) []const u8 {
         .result_ok, .result_fail => "Result",
         .typed_error => "Error",
         .function_ref, .module_callable => "callable",
+        .pure_handle => "Pure",
         .stream => "Stream",
     };
 }
@@ -564,6 +567,7 @@ const Frame = struct {
     /// Span index of the call that created this frame.
     call_span: u32,
     observes_result: bool = false,
+    boxes_unit: bool = false,
     resource_base: usize,
     cleanup_base: usize,
     stream: ?*StreamCursor = null,
@@ -630,7 +634,7 @@ const Failure = union(enum) {
     nested_refusal: []const u8,
     dynamic_unsupported: struct { message: []const u8, span: u32 },
     main_dispatch: struct { span: u32 },
-    main_cast: struct { span: u32, found: []const u8, expected: ?ir.Type },
+    call_argument_type: struct { span: u32, found: []const u8, expected: ?ir.Type },
     call_arity: struct { span: u32, required: u32, fixed: u32, rest: bool, found: usize },
     /// An `Err` propagated with `?` to the script. `span` is where it arose;
     /// `span + 1` is the `?`.
@@ -702,7 +706,7 @@ const WorkerFault = struct {
                 break :blk .{ .result_failure = kept };
             },
             .rendered => |rendered| .{ .rendered = try arena.dupe(u8, rendered) },
-            .command, .test_stop, .expectation, .nested_refusal, .main_cast, .exit_status, .stream_producer, .worker_fault => unreachable,
+            .command, .test_stop, .expectation, .nested_refusal, .call_argument_type, .exit_status, .stream_producer, .worker_fault => unreachable,
             else => failure,
         };
     }
@@ -1005,7 +1009,7 @@ const Machine = struct {
             .result_fail => |failure| if (failure.refs != 0) { failure.refs += 1; },
             .typed_error => |value| value.refs += 1,
             .stream => |value| value.refs += 1,
-            .none, .unit, .int, .tag, .float, .duration, .boolean, .function_ref => {},
+            .none, .unit, .int, .tag, .float, .duration, .boolean, .function_ref, .pure_handle => {},
         }
         return v;
     }
@@ -1102,7 +1106,7 @@ const Machine = struct {
                     self.heap.destroy(failure);
                 }
             },
-            .none, .unit, .int, .tag, .float, .duration, .boolean, .function_ref => {},
+            .none, .unit, .int, .tag, .float, .duration, .boolean, .function_ref, .pure_handle => {},
         }
     }
 
@@ -1231,7 +1235,7 @@ const Machine = struct {
 
     fn transferSlot(self: *Machine, value: Slot, span: u32) (Error || error{Failed})!Slot {
         return switch (value) {
-            .none, .unit, .int, .tag, .float, .duration, .boolean, .function_ref => value,
+            .none, .unit, .int, .tag, .float, .duration, .boolean, .function_ref, .pure_handle => value,
             .str, .bytes, .path, .regex => |text| blk: {
                 const owned = try self.ownStr(try self.heap.dupe(u8, text.bytes));
                 break :blk switch (value) {
@@ -1859,7 +1863,7 @@ const Machine = struct {
         return std.fmt.allocPrint(self.arena, "Error code {d}: {s}", .{ code, std.mem.span(sqlite.c.sqlite3_errstr(primary)) });
     }
 
-    fn emptyExtrema(self: *Machine) Error!Slot {
+    fn emptyStreamResult(self: *Machine) Error!Slot {
         const message: Str = .{ .bytes = "stream was empty", .obj = null };
         const failure = try self.heap.create(ResultFailure);
         failure.* = .{ .kind = .empty_stream, .detail = .{ .text = message }, .refs = 1 };
@@ -3160,7 +3164,7 @@ const Machine = struct {
                     s[inst.a] = if (self.p.slot_types[f.slots.start + inst.a] == .duration) .{ .duration = value } else .{ .int = @intCast(value) };
                 },
                 .require_uint => {
-                    if (s[inst.b].int < 0) return self.fail(.{ .uint_conversion = .{ .span = if (inst.c == ir.none) frame.call_span else inst.span, .mode = inst.c } });
+                    if (s[inst.b].int < 0) return self.fail(.{ .uint_conversion = .{ .span = if (inst.c == ir.none or (inst.d == ir.constraint_caller_span and frame.call_span != ir.none)) frame.call_span else inst.span, .mode = inst.c } });
                     s[inst.a] = s[inst.b];
                 },
                 .require_uint_schema => {
@@ -3174,7 +3178,7 @@ const Machine = struct {
                 .require_uint_record => {
                     const wanted = self.p.slot_types[f.slots.start + inst.a];
                     const input = self.p.slot_types[f.slots.start + inst.b];
-                    if (!self.uintRecordHolds(s[inst.b], input, wanted, 0)) return self.fail(.{ .uint_record = .{ .span = if (inst.c == ir.none) frame.call_span else inst.span, .message = inst.c } });
+                    if (!self.uintRecordHolds(s[inst.b], input, wanted, 0)) return self.fail(.{ .uint_record = .{ .span = if (inst.c == ir.none or (inst.d == ir.constraint_caller_span and frame.call_span != ir.none)) frame.call_span else inst.span, .message = inst.c } });
                     self.store(&s[inst.a], share(s[inst.b]));
                 },
                 .const_str => {
@@ -3190,6 +3194,7 @@ const Machine = struct {
                 .regex_matches => s[inst.a] = .{ .boolean = try @import("regex_literal.zig").matches(self.heap, s[inst.b].regex.bytes, s[inst.c].str.bytes) },
                 .const_unit => self.store(&s[inst.a], .unit),
                 .const_function_ref => self.store(&s[inst.a], .function_ref),
+                .const_pure_handle => self.store(&s[inst.a], .{ .pure_handle = inst.b }),
                 .bytes_from_text => {
                     const shared = share(s[inst.b]);
                     self.store(&s[inst.a], .{ .bytes = shared.str });
@@ -3724,7 +3729,7 @@ const Machine = struct {
                             const shared = share(.{ .path = value });
                             break :blk .{ .str = shared.path };
                         },
-                        .none, .unit, .result_ok, .result_fail, .typed_error, .bytes, .regex, .tag, .database, .module_handle, .module_callable, .function_ref, .stream, .list, .set, .map, .record => unreachable,
+                        .none, .unit, .result_ok, .result_fail, .typed_error, .bytes, .regex, .tag, .database, .module_handle, .module_callable, .function_ref, .pure_handle, .stream, .list, .set, .map, .record => unreachable,
                     };
                     self.store(&s[inst.a], shown);
                 },
@@ -3936,15 +3941,9 @@ const Machine = struct {
                 .is_type => s[inst.a] = .{ .boolean = self.holds(s[inst.b], @enumFromInt(inst.c)) },
                 .jump => frame.pc = inst.a,
                 .branch => frame.pc = if (s[inst.a].boolean) inst.b else inst.c,
+                .pure_call => try self.callPureHandle(frame.*, inst),
                 .call => {
-                    if (self.frames.items.len - 1 >= max_call_depth) {
-                        return self.fail(.{ .stack_overflow = .{ .span = inst.span, .callee = inst.b } });
-                    }
-                    const callee = self.p.functions[inst.b];
-                    for (self.p.captures[callee.captures.start..][0..callee.captures.len]) |g| {
-                        const owner = if (self.parallel_worker) |worker| worker.stage.parent else self;
-                        if (!owner.initialized[g]) return self.fail(.{ .uninitialized = .{ .global = g, .span = inst.span } });
-                    }
+                    try self.checkCallTarget(inst.b, inst.span);
                     const caller = frame.*;
                     try self.newFrame(inst.b, inst.a, inst.span);
                     self.frames.items[self.frames.items.len - 1].observes_result = inst.d == ir.call_observe_result;
@@ -4040,12 +4039,18 @@ const Machine = struct {
                     const slots = try self.heap.alloc(Slot, self.p.functions[inst.b].slots.len);
                     errdefer self.heap.free(slots);
                     @memset(slots, .none);
-                    cursor.* = .{ .refs = 2, .source = .{ .producer = .{ .function = inst.b, .slots = slots } }, .origin = inst.span };
+                    cursor.* = .{ .refs = 2, .source = .{ .producer = .{ .function = inst.b, .slots = slots, .argument_slots = inst.d } }, .origin = inst.span };
                     try self.cleanups.append(self.heap, .{ .stream = cursor });
                     if (inst.d != ir.none) {
-                        for (self.operands(inst.d), 0..) |argument, i| slots[i] = share(s[argument]);
+                        for (self.operands(inst.d), 0..) |argument, i| {
+                            if (argument != ir.none) slots[i] = share(s[argument]);
+                        }
                     }
                     self.store(&s[inst.a], .{ .stream = cursor });
+                },
+                .stream_default => {
+                    const args = self.operands(frame.stream.?.source.producer.argument_slots);
+                    frame.pc = if (args[inst.a] != ir.none) inst.b else inst.c;
                 },
                 .stream_own => {
                     const stream = share(s[inst.a]);
@@ -4098,7 +4103,7 @@ const Machine = struct {
                     }
                     if (inst.b != ir.none) self.store(&s[inst.b], share(s[inst.a].result_ok.?.value));
                 },
-                .ret => return .{ .returned = if (inst.a != ir.none) share(s[inst.a]) else .none },
+                .ret => return .{ .returned = if (inst.a != ir.none) share(s[inst.a]) else if (frame.boxes_unit) .unit else .none },
                 .print => {
                     const w = if (inst.a == 0) self.host.out else self.host.err;
                     for (self.operands(inst.b), 0..) |arg, i| {
@@ -4433,7 +4438,7 @@ const Machine = struct {
                 .main_list_str => {
                     const items = s[inst.b].list.items.items;
                     const start = @min(inst.c, items.len);
-                    for (items[start..]) |item| if (item != .str) return self.fail(.{ .main_cast = .{ .span = inst.span, .found = "List", .expected = null } });
+                    for (items[start..]) |item| if (item != .str) return self.fail(.{ .call_argument_type = .{ .span = inst.span, .found = "List", .expected = null } });
                     const l = try self.newList(&.{items[start..]}, 0);
                     self.store(&s[inst.a], .{ .list = l });
                 },
@@ -4494,7 +4499,7 @@ const Machine = struct {
                 .list_min, .list_max => {
                     const items = s[inst.b].list.items.items;
                     if (items.len == 0) {
-                        self.store(&s[inst.a], try self.emptyExtrema());
+                        self.store(&s[inst.a], try self.emptyStreamResult());
                     } else {
                         var selected = items[0];
                         for (items[1..]) |item| selected = selectExtrema(selected, item, inst.op == .list_max);
@@ -4502,7 +4507,7 @@ const Machine = struct {
                     }
                 },
                 .extrema_choose => self.store(&s[inst.a], share(selectExtrema(s[inst.b], s[inst.c], inst.d != 0))),
-                .extrema_empty => self.store(&s[inst.a], try self.emptyExtrema()),
+                .empty_stream => self.store(&s[inst.a], try self.emptyStreamResult()),
                 .set_from_list => {
                     const set = try self.newList(&.{s[inst.b].list.items.items}, 0);
                     const items = set.items.items;
@@ -4607,12 +4612,12 @@ const Machine = struct {
                 if (value == .str and std.mem.indexOfScalar(u8, bytes, 0) != null) return self.fail(.{ .nul_path = .{ .span = span } });
                 if (item == .rel_path and @import("types.zig").relativePathProblem(bytes) != null) {
                     if (implicit_decl != ir.none) return self.fail(.{ .main_dispatch = .{ .span = implicit_decl } });
-                    return self.fail(.{ .main_cast = .{ .span = span, .found = "Path", .expected = ty } });
+                    return self.fail(.{ .call_argument_type = .{ .span = span, .found = "Path", .expected = ty } });
                 }
                 return if (value == .path) share(value) else self.ownPath(try self.heap.dupe(u8, bytes));
             }
         }
-        return self.fail(.{ .main_cast = .{ .span = span, .found = slotTypeName(value), .expected = ty } });
+        return self.fail(.{ .call_argument_type = .{ .span = span, .found = slotTypeName(value), .expected = ty } });
     }
 
     fn uintRecordHolds(self: *Machine, value: Slot, input: ir.Type, wanted: ir.Type, depth: usize) bool {
@@ -4631,6 +4636,43 @@ const Machine = struct {
         return true;
     }
 
+    fn checkCallTarget(self: *Machine, target: u32, span: u32) error{Failed}!void {
+        if (self.frames.items.len - 1 >= max_call_depth) {
+            return self.fail(.{ .stack_overflow = .{ .span = span, .callee = target } });
+        }
+        const callee = self.p.functions[target];
+        const owner = if (self.parallel_worker) |worker| worker.stage.parent else self;
+        for (self.p.captures[callee.captures.start..][0..callee.captures.len]) |g| {
+            if (!owner.initialized[g]) return self.fail(.{ .uninitialized = .{ .global = g, .span = span } });
+        }
+    }
+
+    fn callPureHandle(self: *Machine, caller: Frame, inst: ir.Inst) (Error || error{Failed})!void {
+        const slots = self.operands(inst.b);
+        const source = self.slotsOf(caller);
+        const function = self.p.functions[source[slots[0]].pure_handle];
+        const targets = function.pure_entrypoints.?;
+        const required = function.params - (targets.len - 1);
+        const args = slots[1..];
+        if (args.len < required or args.len > function.params) {
+            return self.fail(.{ .call_arity = .{ .span = inst.span, .required = required, .fixed = function.params, .rest = false, .found = args.len } });
+        }
+        for (args, self.p.slot_types[function.slots.start..][0..args.len]) |arg, ty| {
+            var path: SchemaPath = .{};
+            if (try self.valueSchemaFailure(source[arg], ty, &path, 0) != null) {
+                return self.fail(.{ .call_argument_type = .{ .span = inst.span, .found = slotTypeName(source[arg]), .expected = ty } });
+            }
+        }
+        const target = self.p.extra[targets.start + args.len - required];
+        try self.checkCallTarget(target, inst.span);
+        try self.newFrame(target, inst.a, inst.span);
+        const from = self.slotsOf(caller);
+        const frame = &self.frames.items[self.frames.items.len - 1];
+        frame.boxes_unit = function.ret == .unit;
+        const to = self.slotsOf(frame.*);
+        for (args, to[0..args.len]) |arg, *slot| slot.* = share(from[arg]);
+    }
+
     fn holds(self: *Machine, v: Slot, t: ir.Type) bool {
         const view: ir.types.View = .{ .descs = self.p.types };
         return switch (t) {
@@ -4647,6 +4689,7 @@ const Machine = struct {
             .null => v == .none,
             .unit => v == .unit,
             .any => true,
+            .pure_handle => v == .pure_handle,
             .erased_record => v == .record,
             .poison => false,
             .sqlite_db => v == .database,
@@ -5122,7 +5165,7 @@ const Machine = struct {
                 }
                 span = at;
             },
-            .main_cast => |m| {
+            .call_argument_type => |m| {
                 const view: ir.types.View = .{ .descs = self.p.types };
                 const expected = if (m.expected) |ty| try view.name(self.arena, ty) else "List[Str]";
                 const message = try std.fmt.allocPrint(self.arena, "lowered call expected {s}, found {s}", .{ expected, m.found });
@@ -5294,11 +5337,15 @@ const Machine = struct {
                     try self.reportRuntimeError(w, worker, e.kindName(), message, span);
                     break :result;
                 }
+                const last_frame = self.frames.items.len - 1;
+                if (crossed and self.frames.items[last_frame].stream != null) {
+                    try w.print("err[runtime.error]: {s}\n", .{message});
+                    try diag.excerpt(w, source, self.p.spans[e.origin.?], "");
+                }
                 try w.print("err: {s}: {s}\nexecutable: {s}\nat ", .{ e.kindName(), message, self.host.executable });
                 try diag.writeRange(w, source, self.p.spans[e.origin.?]);
                 try w.writeByte('\n');
                 var listed: usize = 0;
-                const last_frame = self.frames.items.len - 1;
                 for (self.frames.items[1..], 1..) |call, index| {
                     const called = self.p.functions[call.func];
                     const stream = if (index == last_frame) call.stream else null;
@@ -5473,6 +5520,7 @@ fn writeDebug(w: *std.Io.Writer, v: Slot) std.Io.Writer.Error!void {
         .none => try w.writeAll("null"),
         .unit => try w.writeAll("()"),
         .function_ref, .module_callable => try w.writeAll("callable"),
+        .pure_handle => try w.writeAll("Pure"),
         .int => |n| try w.print("{d}", .{n}),
         .float => |n| if (specialFloat(n)) |text| try w.writeAll(text) else try w.print("{d}", .{n}),
         .duration => |n| {
@@ -5629,6 +5677,7 @@ fn valuesEqual(a: Slot, b: Slot) bool {
             break :blk true;
         },
         .none, .unit, .function_ref => true,
+        .pure_handle => |target| target == b.pure_handle,
         .result_ok => |v| if (v) |value| if (b.result_ok) |other| valuesEqual(value.value, other.value) else false else b.result_ok == null,
         .result_fail => |v| (v.kind != .cleanup and b.result_fail.kind != .cleanup or v.kind == b.result_fail.kind) and if (v.typed) |typed| if (b.result_fail.typed) |other| valuesEqual(.{ .typed_error = typed }, .{ .typed_error = other }) else false else b.result_fail.typed == null and std.meta.eql(v.recovered_variant, b.result_fail.recovered_variant) and v.detail.sameMessage(b.result_fail.detail),
         .int => |v| v == b.int,

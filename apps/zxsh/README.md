@@ -303,7 +303,12 @@ and 8,192 items) and nothing is live at the end.
   pure zero-argument calls evaluate defaults on interpreter frames.
   A final typed rest
   parameter collects trailing positional arguments. Fixed arguments can be
-  supplied by name or use defaults. The implicit `main` entry supports
+  supplied by name or use defaults. A parameter of type `Pure` can hold
+  a checked pure function with fixed positional parameters. Calling the
+  handle with `.call(...)` checks the selected function's arity and argument
+  types, evaluates its omitted defaults, and returns `Any`. Use
+  `.require(Int)?`, for example, to recover a checked result.
+  The implicit `main` entry supports
   `List[Str]` rest arguments and a sole `List[Bytes]` rest parameter for raw
   script arguments.
 - Unions: `Union[...]` of two or more supported scalar members, in
@@ -347,6 +352,9 @@ and 8,192 items) and nothing is live at the end.
   Unit. An error constructor accepts all fields by name and evaluates
   their arguments in written order. A two-arm
   statement match can read the success value or the named error fields.
+  A value-producing match accepts an `Ok` arm and an `Err` arm in either
+  order. Each arm can bind its payload by name or discard it with `_`.
+  The subject is evaluated once, and only the selected arm is evaluated.
   A nominal error passed as `Error` retains its message, optional errno
   and family identity through propagation and facet matching.
   A `Result[T, Str]` has a string failure payload. A contextual `Err` or
@@ -360,6 +368,8 @@ and 8,192 items) and nothing is live at the end.
   For both ordinary and typed Results, a statement match can discard the
   error with `Err(_)` in either arm order and discard a success with `Ok(_)`,
   including a Unit success. The subject runs once.
+  A two-arm Result match expression evaluates its subject once and returns
+  the value of its selected arm. Both arms can bind or discard the payload.
   A match expression can name a variant and bind its fields. Other variants
   take the `else` arm. `if let Ok(name) = result` binds the success
   value. `if let Err(name) = result` binds the failure in its branch.
@@ -683,6 +693,13 @@ fixed positional arguments are evaluated before the first pull. A producer
 can infer those parameters and its yielded item separately at each
 aggregate application. A positional producer can supply an inferred
 function that consumes the parameter once with `sum`, `min`, or `max`.
+Supplied producer arguments are evaluated when the cursor is created.
+Constant defaults prepared in the function header are validated at that
+call, so an invalid UInt default can fail even if the cursor is unused.
+Other omitted defaults evaluate in parameter order on the first pull,
+once per cursor. The `first()` stage pulls one item from a List or stream,
+closes the source, and returns a Result. An empty source produces an
+empty-stream failure.
 The caller owns the cursor and its cleanup scope. A `take(Int)` stage
 can limit a named producer before it reaches the aggregate. A zero or
 negative limit leaves the producer unstarted.
