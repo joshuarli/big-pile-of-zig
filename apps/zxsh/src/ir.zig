@@ -158,6 +158,7 @@ pub const Op = enum(u8) {
     /// a = result, b = handle, c = extra (contract, method, count, slots).
     module_call,
     module_value,
+    module_callable,
     /// a = target instruction, relative to the function's code
     jump,
     /// a = cond (Bool), b = target if true, c = target if false

@@ -115,6 +115,65 @@ test "verified module exports retain callable signatures" {
     try testing.expect((try verify.verify(arena, program)) == .failed);
 }
 
+test "verified module callable cannot invoke a different method" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const text =
+        \\type Plugin = module {
+        \\  export pure first() -> Str
+        \\  export pure second() -> Str
+        \\}
+        \\let plugin = module.load(p"plugin.xsh")?.require(Plugin)?
+        \\let chosen = plugin.get("first")?
+        \\print chosen()
+        \\
+    ;
+    var program = try prepared(arena, text);
+    const invocation = for (program.code) |instruction| {
+        if (instruction.op == .module_call) break instruction;
+    } else return error.TestUnexpectedResult;
+    const corrupt = try arena.dupe(u32, program.extra);
+    const method_operand = invocation.c + 2;
+    corrupt[method_operand] = if (corrupt[method_operand] == 0) 1 else 0;
+    program.extra = corrupt;
+    switch (try verify.verify(arena, program)) {
+        .ok => return error.TestUnexpectedResult,
+        .failed => |failure| try testing.expectEqualStrings("bad module callable target", failure.reason),
+    }
+}
+
+test "verified Any requirement cannot synthesize a nested module callable" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const callable: ir.Type = @enumFromInt(hand_types.len);
+    const record: ir.Type = @enumFromInt(hand_types.len + 1);
+    var program = entryProgram(&.{ .int, .any, record }, &.{
+        .{ .op = .const_int, .a = 0, .b = 0 },
+        .{ .op = .copy, .a = 1, .b = 0 },
+        .{ .op = .any_require, .a = 2, .b = 1, .span = 0 },
+        .{ .op = .halt, .a = ir.none },
+    }, &.{1});
+    const extra_types = [_]ir.types.Desc{
+        .{ .module_callable = .{ .contract = 0, .index = 0 } },
+        .{ .record = &.{.{ .name = "callback", .ty = callable }} },
+    };
+    program.types = &(hand_types ++ extra_types);
+    program.module_contracts = &.{.{
+        .exact = false,
+        .methods = &.{.{
+            .name = "render", .kind = .pure, .ret = .str, .effects = null,
+            .params = &.{}, .parameter_names = &.{}, .parameter_defaults = &.{}, .parameter_rest = &.{},
+        }},
+    }};
+    program.spans = &.{ .{ .start = 0, .end = 1 }, .{ .start = 0, .end = 1 } };
+    switch (try verify.verify(arena, program)) {
+        .ok => return error.TestUnexpectedResult,
+        .failed => |failure| try testing.expectEqualStrings("bad Any requirement", failure.reason),
+    }
+}
+
 test "dynamic module preparation rejects mutable top level" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

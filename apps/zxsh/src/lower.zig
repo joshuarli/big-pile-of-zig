@@ -40,6 +40,7 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
         .failure => .failure,
         .variable => unreachable,
         .module_handle => |contract| .{ .module_handle = contract },
+        .module_callable => |method| .{ .module_callable = method },
         .function_ref => |declaration| .{ .function_ref = declaration },
         .list => |t| .{ .list = t },
         .nonempty => |t| .{ .nonempty = t },
@@ -2455,6 +2456,26 @@ const Lowerer = struct {
     /// Lowers an expression and returns the slot holding its value, or
     /// `ir.none` for a Unit call.
     fn expr(self: *Lowerer, e: *const ast.Expr) Error!u32 {
+        if (self.facts.dynamic_calls.get(e.id)) |call| {
+            const positional, const named, const receiver_span = switch (e.kind) {
+                .call => |syntax| .{ syntax.args, syntax.named, syntax.callee_span },
+                .method => |syntax| .{ syntax.args, syntax.named, syntax.receiver.span },
+                else => unreachable,
+            };
+            const source = try self.read(call.receiver, receiver_span);
+            const receiver = if (call.receiver == .local and self.facts.table.desc(self.slots.items[source]) == .module_callable) snapshot: {
+                const saved = try self.temp(self.slots.items[source]);
+                try self.copyInto(saved, source);
+                break :snapshot saved;
+            } else source;
+            const args = try self.arguments(positional, named, self.facts.call_plans.get(e.id).?);
+            var operands_list: std.ArrayList(u32) = .empty;
+            try operands_list.appendSlice(self.arena, &.{ call.contract, call.method, @intCast(args.len) });
+            try operands_list.appendSlice(self.arena, args);
+            const result = try self.temp(self.typeOf(e));
+            try self.emit(.{ .op = .module_call, .a = result, .b = receiver, .c = try self.list(operands_list.items), .span = try self.span(e.span) });
+            return result;
+        }
         if (self.facts.dynamic_value_reads.get(e.id)) |value| {
             const receiver = try self.read(value.receiver, e.span);
             const dst = try self.temp(self.typeOf(e));
@@ -2911,16 +2932,6 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .json_get, .a = result, .b = input, .c = path });
                     return result;
                 }
-                if (self.facts.dynamic_calls.get(e.id)) |call| {
-                    const receiver = try self.read(call.receiver, m.receiver.span);
-                    const args = try self.arguments(m.args, m.named, self.facts.call_plans.get(e.id).?);
-                    var operands_list: std.ArrayList(u32) = .empty;
-                    try operands_list.appendSlice(self.arena, &.{ call.contract, call.method, @intCast(args.len) });
-                    try operands_list.appendSlice(self.arena, args);
-                    const result = try self.temp(self.typeOf(e));
-                    try self.emit(.{ .op = .module_call, .a = result, .b = receiver, .c = try self.list(operands_list.items), .span = try self.span(e.span) });
-                    return result;
-                }
                 if (self.facts.builtins[e.id] == .typed_error) {
                     const fields = try self.arguments(m.args, m.named, self.facts.call_plans.get(e.id));
                     const dst = try self.temp(self.typeOf(e));
@@ -3229,6 +3240,12 @@ const Lowerer = struct {
                 return dst;
             },
             .@"try" => |inner| {
+                if (self.facts.dynamic_projections.get(inner.id)) |module| {
+                    const receiver = try self.read(module, inner.span);
+                    const result = try self.temp(self.typeOf(e));
+                    try self.emit(.{ .op = .module_callable, .a = result, .b = receiver });
+                    return result;
+                }
                 if (self.typeOf(inner) == .unit and self.facts.main_spreads.contains(inner.id)) return self.expr(inner);
                 if (self.facts.cli_default_records.get(inner.id)) |record| return self.constantValue(record);
                 if (inner.kind == .method and self.facts.builtins[inner.id] == .map_get) {

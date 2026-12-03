@@ -722,6 +722,7 @@ pub const Facts = struct {
     dynamic_contracts: std.ArrayList(CheckedModuleContract) = .empty,
     dynamic_requires: std.AutoHashMapUnmanaged(*const ast.Stmt, DynamicRequire) = .empty,
     dynamic_calls: std.AutoHashMapUnmanaged(u32, DynamicCall) = .empty,
+    dynamic_projections: std.AutoHashMapUnmanaged(u32, Ref) = .empty,
     dynamic_value_reads: std.AutoHashMapUnmanaged(u32, DynamicValueRead) = .empty,
     constant_exports: std.AutoHashMapUnmanaged(*const ast.Stmt, ConstantExport) = .empty,
     record_indexes: std.AutoHashMapUnmanaged(u32, u32) = .empty,
@@ -7286,6 +7287,11 @@ const Checker = struct {
 
     fn runnableNamedStageCallback(self: *Checker, callback: ?*const ast.Expr) bool {
         const expression = callback orelse return true;
+        if (expression.kind == .name) {
+            if (self.bindingInScope(expression.kind.name)) |binding| {
+                if (self.facts.table.desc(binding.ty) == .module_callable) return true;
+            }
+        }
         const target = self.callableAliasTarget(expression) orelse return false;
         const decl = self.facts.funcs[target].decl;
         return (decl.kind == .pure or decl.kind == .proc) and !decl.cli;
@@ -7920,6 +7926,12 @@ const Checker = struct {
                 };
                 return self.moduleCall(e, m, propagated);
             };
+            const receiver = self.facts.table.desc(binding.ty);
+            if (receiver == .module_callable and std.mem.eql(u8, m.name, "call")) {
+                const target = receiver.module_callable;
+                const result = try self.dynamicCall(e, binding, target.contract, target.index, m.args, m.named);
+                return if (propagated) self.checkPropagationType(result, e.span) else result;
+            }
             if (self.dynamicContractOf(binding)) |contract| {
                 const methods = self.facts.dynamic_contracts.items[contract].methods;
                 const method_index = for (methods, 0..) |method, i| {
@@ -7927,6 +7939,15 @@ const Checker = struct {
                 } else {
                     if (std.mem.eql(u8, m.name, "get") and m.args.len == 1 and m.named.len == 0) {
                         const key = (try self.dynamicModuleKey(m.args[0])) orelse return .poison;
+                        if (propagated) {
+                            for (methods, 0..) |method, i| {
+                                if (!std.mem.eql(u8, method.syntax.name, key)) continue;
+                                const index: u32 = @intCast(i);
+                                try self.capture(binding.ref);
+                                try self.facts.dynamic_projections.put(self.arena, e.id, binding.ref);
+                                return self.facts.table.moduleCallable(self.arena, .{ .contract = contract, .index = index });
+                            }
+                        }
                         return self.dynamicValueRead(e, binding, contract, key, true);
                     }
                     for (m.args) |arg| _ = try self.checkExpr(arg);
@@ -7934,14 +7955,7 @@ const Checker = struct {
                     try self.err("check.unknown-method", message, e.span, try self.diags.fmt("`{s}` is not defined for Record", .{m.name}));
                     return .poison;
                 };
-                const method = methods[method_index];
-                for (m.args) |argument| {
-                    if (argument.kind == .spread or argument.kind == .named_spread) return self.unsupportedTypeExpr(argument, "argument spreads to a dynamic module");
-                }
-                _ = try self.bindNamedArguments(e, method.syntax.params, method.params, null, m.args, m.named);
-                try self.capture(binding.ref);
-                try self.facts.dynamic_calls.put(self.arena, e.id, .{ .contract = contract, .method = @intCast(method_index), .receiver = binding.ref });
-                return method.ret;
+                return self.dynamicCall(e, binding, contract, @intCast(method_index), m.args, m.named);
             }
             if (binding.ref == .module) {
                 if (binding.contract) |contract| {
@@ -8712,6 +8726,17 @@ const Checker = struct {
             return if (returns_result) self.facts.table.result(self.arena, field.ty) else field.ty;
         }
         return self.unsupportedTypeExpr(e, "a module projection outside the checked value exports");
+    }
+
+    fn dynamicCall(self: *Checker, e: *const ast.Expr, binding: Binding, contract: u32, index: u32, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
+        const method = self.facts.dynamic_contracts.items[contract].methods[index];
+        for (args) |argument| {
+            if (argument.kind == .spread or argument.kind == .named_spread) return self.unsupportedTypeExpr(argument, "argument spreads to a dynamic module");
+        }
+        _ = try self.bindNamedArguments(e, method.syntax.params, method.params, null, args, named);
+        try self.capture(binding.ref);
+        try self.facts.dynamic_calls.put(self.arena, e.id, .{ .contract = contract, .method = index, .receiver = binding.ref });
+        return method.ret;
     }
 
     fn requireClosedExport(self: *Checker, statement: *const ast.Stmt, value: *const ast.Expr, ty: Type) error{OutOfMemory}!void {
@@ -10034,6 +10059,7 @@ const Checker = struct {
             },
             .eq, .ne => {
                 if (view.resultPathEquality(lhs, rhs)) return .bool;
+                if (view.moduleCallableEquality(lhs, rhs)) return .bool;
                 if (view.isRecord(lhs) and view.isRecord(rhs) and lhs != rhs) {
                     if (view.recordNumericEquality(lhs, rhs)) return .bool;
                     try self.unsupported(e.span, "comparing records of different shapes");
@@ -10502,6 +10528,13 @@ const Checker = struct {
             try self.checkArgAs(call.args[0], .str);
             self.facts.builtins[e.id] = .path_construct;
             return .path;
+        }
+        if (self.bindingInScope(call.callee)) |binding| {
+            const descriptor = self.facts.table.desc(binding.ty);
+            if (descriptor == .module_callable) {
+                const target = descriptor.module_callable;
+                return self.dynamicCall(e, binding, target.contract, target.index, call.args, call.named);
+            }
         }
         const index = self.callableTarget(call.callee) orelse {
             if (self.module_types[self.module].get(call.callee)) |decl| return self.constructorType(e, decl, call.args, call.named);
