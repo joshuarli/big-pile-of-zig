@@ -4010,8 +4010,8 @@ test "native signal waits for child publication and claims the whole group" {
     defer zxsh.eval.native_interrupt_signal.store(0, .release);
     try testing.expect(clock.claimInterrupt() == .wait);
     var child = try process.Child.spawn(testing.allocator, testing.io, .{
-        .argv = &.{ "/bin/sh", "-c", "sleep 30 & wait" },
-        .stdin = .ignore,
+        .argv = &.{ "/bin/sh", "-c", "cat >/dev/null & wait" },
+        .stdin = .pipe,
         .stdout = .ignore,
         .stderr = .ignore,
         .process_group = .new,
@@ -4027,10 +4027,11 @@ test "native signal waits for child publication and claims the whole group" {
     try testing.expectEqual(group, claim.kill_group);
     try testing.expectEqual(@as(c_int, 0), std.c.kill(-group, .KILL));
     try testing.expect((try child.wait(testing.io, .{ .duration = .{ .raw = .fromSeconds(2), .clock = .awake } })) != null);
-    for (0..100) |_| {
+    const until = std.Io.Clock.Timestamp.now(testing.io, .awake).addDuration(.{ .raw = .fromSeconds(2), .clock = .awake });
+    while (std.Io.Clock.Timestamp.untilNow(until, testing.io).raw.nanoseconds < 0) {
         const rc = std.c.kill(-group, @enumFromInt(0));
         if (std.c.errno(rc) == .SRCH) return;
-        try testing.io.sleep(.fromMilliseconds(20), .awake);
+        try std.Thread.yield();
     }
     return error.TestChildGroupDidNotExit;
 }
