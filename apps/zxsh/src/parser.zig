@@ -2188,7 +2188,7 @@ const Parser = struct {
 
     const ValueBlockStage = struct { stage: ast.PipelineStage, tokens: u2 };
 
-    fn valueBlockStage(self: *Parser) ?ValueBlockStage {
+    fn valueStage(self: *Parser, opening: Tag) ?ValueBlockStage {
         var probe = self.lex;
         const stage: ast.PipelineStage = if (self.isIdent("map"))
             .map
@@ -2207,7 +2207,7 @@ const Parser = struct {
                 minus.span.end != map.span.start or !std.mem.eql(u8, self.text(map.span), "map")) return null;
             break :blk .flat_map;
         } else return null;
-        if (probe.next().tag != .lbrace) return null;
+        if (probe.next().tag != opening) return null;
         return .{ .stage = stage, .tokens = if (stage == .flat_map) 3 else 1 };
     }
 
@@ -2257,16 +2257,18 @@ const Parser = struct {
     }
 
     fn parseCallbackShorthand(self: *Parser, source: *ast.Expr, operator: Span) Error!?*ast.Expr {
-        const operation: ast.PipelineStage = if (self.isIdent("map")) .map
-            else if (self.isIdent("each")) .each
-            else if (self.isIdent("tee")) .tee
-            else return null;
         var probe = self.lex;
-        const next = probe.next().tag;
-        if (next != .lparen and (operation != .map or next != .dot)) return null;
-
+        const selected = if (self.isIdent("each") and probe.next().tag == .lparen)
+            ValueBlockStage{ .stage = .each, .tokens = 1 }
+        else if (self.isIdent("map") and probe.next().tag == .dot)
+            ValueBlockStage{ .stage = .map, .tokens = 1 }
+        else self.valueStage(.lparen) orelse return null;
+        if (selected.stage == .any or selected.stage == .all) return null;
+        const operation = selected.stage;
         const stage = self.tok.span;
-        self.advance();
+        for (0..selected.tokens) |_| self.advance();
+        const next = self.tok.tag;
+        if (next != .lparen and next != .dot) return self.unsupported(operator, "the `|>` operator");
         const binding = "\x00map-item";
         var named_callback: ?*ast.Expr = null;
         var end: Span = undefined;
@@ -2963,7 +2965,7 @@ const Parser = struct {
                 }
                 const stage_start = self.tok.span;
                 const selected: ValueBlockStage = if (self.isIdent("each")) .{ .stage = .each, .tokens = 1 } else
-                    (self.valueBlockStage() orelse return self.unsupported(operator, "the `|>` operator"));
+                    (self.valueStage(.lbrace) orelse return self.unsupported(operator, "the `|>` operator"));
                 const stage = selected.stage;
                 for (0..selected.tokens) |_| self.advance();
                 var binding_span: ?Span = null;

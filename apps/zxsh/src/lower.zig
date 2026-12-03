@@ -852,7 +852,7 @@ const Lowerer = struct {
         try self.block(pipeline.body);
     }
 
-    fn listPipeline(self: *Lowerer, expression: *const ast.Expr) Error!u32 {
+    fn listPipeline(self: *Lowerer, expression: *const ast.Expr, consumer: ?*const ast.Stmt) Error!u32 {
         const pipeline = expression.kind.pipeline;
         var stages: std.ArrayList(*const ast.Expr) = .empty;
         var first = expression;
@@ -860,7 +860,7 @@ const Lowerer = struct {
         while (first.kind.pipeline.iterable.kind == .pipeline) {
             const predecessor = first.kind.pipeline.iterable;
             const stage = predecessor.kind.pipeline;
-            if ((stage.stage != .map and stage.stage != .where and stage.stage != .flat_map) or stage.suffix != .none) break;
+            if (!stage.stage.transformsItems() or stage.suffix != .none) break;
             first = predecessor;
             try stages.append(self.arena, first);
         }
@@ -883,7 +883,7 @@ const Lowerer = struct {
             break :blk saved;
         };
         const result_type = self.typeOf(expression);
-        const result = if (pipeline.stage == .each) ir.none else try self.temp(result_type);
+        const result = if (pipeline.stage == .each or consumer != null) ir.none else try self.temp(result_type);
         const stop_on = pipeline.stage.stopOn();
         if (stop_on) |value| {
             try self.emit(.{ .op = .const_bool, .a = result, .b = @intFromBool(!value) });
@@ -936,7 +936,7 @@ const Lowerer = struct {
                 .map => value = mapped,
                 .flat_map => {
                     value = mapped;
-                    if (index != 0) {
+                    if (index != 0 or consumer != null) {
                         const inner_cursor = try self.constInt(0);
                         const inner_limit = try self.temp(.int);
                         try self.emit(.{ .op = .list_len, .a = inner_limit, .b = mapped });
@@ -968,6 +968,18 @@ const Lowerer = struct {
                 },
             }
         }
+        var consumer_loop: ?Loop = null;
+        if (consumer) |statement| {
+            const loop = statement.kind.@"for";
+            switch (loop.binding) {
+                .name => try self.copyInto(self.facts.bindings.get(statement).?.local, value),
+                .record => |fields| try self.bindRecord(fields, value),
+            }
+            try self.loops.append(self.arena, .{ .continue_target = ir.none, .cleanup_depth = self.cleanup_depth });
+            try self.block(loop.body);
+            consumer_loop = self.loops.pop();
+            for (consumer_loop.?.continues.items) |at| self.patchTarget(at, self.here());
+        }
         if (stop_on == null and result != ir.none) {
             if (pipeline.stage == .flat_map) {
                 try self.emit(.{ .op = .list_extend, .a = result, .b = value });
@@ -993,6 +1005,7 @@ const Lowerer = struct {
         if (stop_on) |truth| {
             if (truth) self.body.items[decision].b = self.here() else self.body.items[decision].c = self.here();
         }
+        if (consumer_loop) |loop| for (loop.breaks.items) |at| self.patchTarget(at, self.here());
         if (direct != null) {
             self.body.items[stream_end].b = self.here();
             try self.emit(.{ .op = .scope_leave, .span = where });
@@ -2521,6 +2534,16 @@ const Lowerer = struct {
             },
             .@"for" => |f| {
                 const iterable_span = try self.span(f.iterable.span);
+                var first_stage = f.iterable;
+                while (first_stage.kind == .pipeline) {
+                    const stage = first_stage.kind.pipeline;
+                    if (stage.suffix != .none or !stage.stage.transformsItems()) break;
+                    if (self.pipelineStream(first_stage.id) != null) {
+                        _ = try self.listPipeline(f.iterable, s);
+                        return;
+                    }
+                    first_stage = stage.iterable;
+                }
                 const direct_stream = self.facts.for_streams.get(s);
                 const bound_stream = self.facts.bound_stream_loops.get(s);
                 if (direct_stream != null or bound_stream != null) {
@@ -4129,7 +4152,7 @@ const Lowerer = struct {
             },
             .pipeline => |pipeline| {
                 const completion = self.facts.map_pipelines.get(e.id).?;
-                if (completion.mode == .produce) return self.listPipeline(e);
+                if (completion.mode == .produce) return self.listPipeline(e, null);
                 std.debug.assert(completion.mode == .count_empty);
                 const source = try self.expr(pipeline.iterable);
                 const length = try self.temp(.int);

@@ -7945,7 +7945,7 @@ const Checker = struct {
             },
             .collect_stream => |iterable| {
                 const source = unparen(iterable);
-                if (source.kind == .pipeline and source.kind.pipeline.stage == .map) {
+                if (source.kind == .pipeline and source.kind.pipeline.stage.transformsItems()) {
                     const mapped = try self.checkExpr(iterable);
                     if (mapped == .poison or self.isList(mapped)) return mapped;
                     return self.unsupportedTypeExpr(e, "collecting this pipeline value");
