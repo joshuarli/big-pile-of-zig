@@ -529,6 +529,20 @@ test "the verifier checks text and byte slice operands" {
     }
 }
 
+test "the verifier rejects an invalid text conversion" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "let text = try { b\"text\" as Str }\nlet number = 1\n");
+    var m = try Mutable.init(arena, p);
+    const conversion = m.find(0, .text_convert);
+    m.code[conversion].b = m.code[m.find(0, .const_int)].a;
+    try expectRejected(arena, m.program(), "bad text conversion");
+    var recovery = try Mutable.init(arena, p);
+    recovery.code[conversion].d = ir.none;
+    try expectRejected(arena, recovery.program(), "bad recovery control flow");
+}
+
 test "the verifier rejects a path interpolation with a non-string operand" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

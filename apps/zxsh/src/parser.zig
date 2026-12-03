@@ -2615,10 +2615,11 @@ const Parser = struct {
             if (self.isIdent("as") and min_level <= ast.BinaryOp.mul.level() + 1) {
                 const operator = self.tok.span;
                 self.advance();
-                if (!self.isIdent("Path")) return self.unsupported(operator, "the `as` operator");
+                const path = self.isIdent("Path");
+                if (!path and !self.isIdent("Str")) return self.unsupported(operator, "the `as` operator");
                 const end = self.tok.span;
                 self.advance();
-                lhs = try self.newExpr(lhs.span.join(end), .{ .path_conversion = lhs });
+                lhs = try self.newExpr(lhs.span.join(end), if (path) .{ .path_conversion = lhs } else .{ .text_conversion = lhs });
                 continue;
             }
             var membership: ?ast.BinaryOp = null;

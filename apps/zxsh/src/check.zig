@@ -243,7 +243,7 @@ pub const EffectSet = std.EnumSet(ast.Effect);
 /// Where a proc's body requires effects: an operation that needs one, or a
 /// call to a proc whose effects it inherits.
 pub const EffectSite = union(enum) {
-    direct: struct { effect: ast.Effect, span: Span, message: []const u8, reported: bool = false, needs_result: bool = false },
+    direct: struct { effect: ast.Effect, span: Span, message: []const u8, reported: bool = false, needs_result: bool = false, note: ?[]const u8 = null },
     call: struct { callee: u32, span: Span, expression: ?u32 = null, handles_error: bool = false },
 };
 
@@ -340,6 +340,7 @@ const ProjectionRequirement = struct {
         },
         list_index,
         slice,
+        text_slice,
         loop_item,
         extrema_source,
         shape_source,
@@ -1870,7 +1871,7 @@ const Checker = struct {
             const declared = info.declared orelse continue;
             for (info.sites.items) |site| switch (site) {
                 .direct => |d| if (!d.reported and !allows(declared, d.effect)) {
-                    try self.err("check.effect-violation", d.message, d.span, d.message);
+                    try self.diags.add(.{ .code = "check.effect-violation", .message = d.message, .span = d.span, .label = d.message, .note = d.note });
                     if (d.needs_result) try self.err("check.try-context", "`?` requires a Result-returning context", d.span, "`?` requires a Result-returning context");
                 },
                 .call => |call| {
@@ -1927,17 +1928,17 @@ const Checker = struct {
     }
 
     fn requirePropagation(self: *Checker, span: Span) error{OutOfMemory}!void {
-        return self.requireResultPropagation(span, "`?` requires the `error` effect");
+        return self.requireResultPropagation(span, "`?` requires the `error` effect", null);
     }
 
-    fn requireResultPropagation(self: *Checker, span: Span, message: []const u8) error{OutOfMemory}!void {
+    fn requireResultPropagation(self: *Checker, span: Span, message: []const u8, note: ?[]const u8) error{OutOfMemory}!void {
         try self.noteInferredFailure(.ordinary, span);
         const inferred_proc_result = self.ctx.kind == .proc and self.facts.funcs[self.ctx.func.?].decl.ret == null;
         const needs_result = self.facts.table.desc(self.ctx.ret) != .result and !inferred_proc_result;
         if (self.ctx.kind == .pure and needs_result) {
             try self.err("check.try-context", "`?` requires a Result-returning context", span, "`?` requires a Result-returning context");
         }
-        try self.recordEffect(.{ .effect = .@"error", .span = span, .message = message, .needs_result = needs_result });
+        try self.recordEffect(.{ .effect = .@"error", .span = span, .message = message, .needs_result = needs_result, .note = note });
     }
 
     fn requireAssertionEffect(self: *Checker, span: Span) error{OutOfMemory}!void {
@@ -2651,7 +2652,7 @@ const Checker = struct {
             .spread, .named_spread => |inner| self.callsProc(inner),
             .binary => |b| self.callsProc(b.lhs) or self.callsProc(b.rhs),
             .result_match => |m| self.callsProc(m.value) or self.callsProc(m.failure) or self.callsProc(m.otherwise),
-            .paren, .@"try", .path_conversion => |inner| self.callsProc(inner),
+            .paren, .@"try", .path_conversion, .text_conversion => |inner| self.callsProc(inner),
             .index => |x| self.callsProc(x.target) or self.callsProc(x.index),
             .slice => |x| self.callsProc(x.target) or (if (x.start) |start| self.callsProc(start) else false) or (if (x.end) |end| self.callsProc(end) else false),
             .pipeline, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter => true,
@@ -3761,7 +3762,7 @@ const Checker = struct {
                     const source = self.solver.resolve(index.types.receiver);
                     if (self.facts.table.desc(source) != .variable) continue;
                     const linked = source == receiver or for (info.callProjections()) |slice| {
-                        if (slice.selection == .slice and self.solver.resolve(slice.types.receiver) == source and self.solver.resolve(slice.types.field_type) == receiver) break true;
+                        if ((slice.selection == .slice or slice.selection == .text_slice) and self.solver.resolve(slice.types.receiver) == source and self.solver.resolve(slice.types.field_type) == receiver) break true;
                     } else false;
                     if (!linked) continue;
                     const item = try self.solver.substitute(index.types.field_type, &.{}, &.{});
@@ -5356,7 +5357,7 @@ const Checker = struct {
                 return if (try self.foldConstant(b.op, lhs, rhs)) |v| .{ .value = v } else invalid;
             },
             .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .block, .collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter, .pipeline, .recovery, .method, .@"try", .index, .slice, .spread, .named_spread => return outside,
-            .record_spread, .record_update, .map, .is_type, .is_result, .path_conversion, .bytes, .variant => return unsupported_form,
+            .record_spread, .record_update, .map, .is_type, .is_result, .path_conversion, .text_conversion, .bytes, .variant => return unsupported_form,
             .call => |call| {
                 // A call to a declared function is outside the constant
                 // subset. Other callees, such as constructors, may be inside
@@ -6066,6 +6067,31 @@ const Checker = struct {
                 }
                 return self.facts.table.map(self.arena, key, value);
             },
+            .text_conversion => |value| {
+                const source = try self.checkOperand(value);
+                if (!self.ctx.in_recovery) {
+                    const result = self.facts.table.desc(self.ctx.ret);
+                    if (result == .typed_result) {
+                        const label = try self.diags.fmt("cannot propagate Error from function returning {s}", .{try self.typeName(result.typed_result.failure)});
+                        try self.diags.add(.{ .code = "check.try-error", .message = "incompatible propagated error", .span = e.span, .label = label, .note = "`as` fails the enclosing function when the conversion fails, as `?` does" });
+                        return .poison;
+                    }
+                    try self.requireResultPropagation(e.span, "`?` requires the `error` effect", "`as` fails the enclosing function when the conversion fails, as `?` does");
+                }
+                if (self.facts.table.desc(self.solver.resolve(source)) == .variable) {
+                    if (self.ctx.func) |function| {
+                        const result = self.solver.resolve(source);
+                        for (self.facts.funcs[function].projection_requirements.items) |*requirement| {
+                            if (requirement.selection == .slice and self.solver.resolve(requirement.types.field_type) == result) requirement.selection = .text_slice;
+                        }
+                        try self.unifyTypes(.bytes, source, value.span);
+                    } else try self.unsupported(e.span, "an inferred Str conversion operand");
+                } else if (source != .poison and self.solver.resolve(source) != .bytes) {
+                    const message = try self.diags.fmt("no conversion from {s} to Str", .{try self.typeName(source)});
+                    try self.err("check.conversion", message, e.span, message);
+                }
+                return .str;
+            },
             .path_conversion => |value| {
                 const source = try self.checkOperand(value);
                 if (!self.ctx.in_recovery) {
@@ -6075,7 +6101,7 @@ const Checker = struct {
                         try self.diags.add(.{ .code = "check.try-error", .message = "incompatible propagated error", .span = e.span, .label = label, .note = "`as` fails the enclosing function when the conversion fails, as `?` does" });
                         return .poison;
                     }
-                    try self.requireResultPropagation(e.span, "`as` requires the `error` effect");
+                    try self.requireResultPropagation(e.span, "`as` requires the `error` effect", null);
                 }
                 if (self.facts.table.isOpen(source)) {
                     if (self.ctx.func) |function| {
@@ -6190,7 +6216,12 @@ const Checker = struct {
                             while (root.kind == .field) root = unparen(root.kind.field.target);
                             break :blk self.facts.types[root.id];
                         };
-                        if (try self.inferField(target, f.name, e.span, .{ .read = invalidated_root })) |ty| return ty;
+                        if (try self.inferField(target, f.name, e.span, .{ .read = invalidated_root })) |ty| {
+                            if (try self.inferredPresence(e)) {
+                                if (try self.inferProjection(ty, e.span, .present_payload)) |payload| return payload;
+                            }
+                            return ty;
+                        }
                     }
                     try self.unsupported(f.target.span, "field access on an inferred type");
                     return .poison;
@@ -8300,7 +8331,7 @@ const Checker = struct {
             }
             if (!propagated) {
                 if (self.implicit_path_condition != e.id) return self.resultValue(e);
-                try self.requireResultPropagation(e.span, "condition failure propagation requires the `error` effect");
+                try self.requireResultPropagation(e.span, "condition failure propagation requires the `error` effect", null);
             }
             self.facts.builtins[e.id] = if (std.mem.eql(u8, m.name, "exists")) .path_exists else .path_is_dir;
             return .bool;
@@ -11527,9 +11558,10 @@ const Checker = struct {
         const info = &self.facts.funcs[function];
         if (info.signature != .active) return null;
         for (info.projection_requirements.items) |requirement| {
-            if (requirement.types.receiver != receiver or std.meta.activeTag(requirement.selection) != std.meta.activeTag(selection)) continue;
+            const same_slice = selection == .slice and requirement.selection == .text_slice;
+            if (requirement.types.receiver != receiver or (std.meta.activeTag(requirement.selection) != std.meta.activeTag(selection) and !same_slice)) continue;
             switch (selection) {
-                .present_payload, .guarded_optional, .list_index, .slice, .loop_item, .extrema_source, .shape_source, .map_key_list => return requirement.types.field_type,
+                .present_payload, .guarded_optional, .list_index, .slice, .text_slice, .loop_item, .extrema_source, .shape_source, .map_key_list => return requirement.types.field_type,
                 .fallback_constructor => |item| if (requirement.selection.fallback_constructor == item) return requirement.types.field_type,
                 .result_part => |part| if (requirement.selection.result_part == part) return requirement.types.field_type,
                 .map_lookup => |key| if (requirement.selection.map_lookup == key) return requirement.types.field_type,
@@ -11566,7 +11598,7 @@ const Checker = struct {
         for (info.callProjections()) |iteration| {
             if (iteration.selection != .loop_item or self.solver.resolve(iteration.types.field_type) != self.solver.resolve(operand)) continue;
             for (info.callProjections()) |slice| {
-                if (slice.selection == .slice and self.solver.resolve(slice.types.field_type) == self.solver.resolve(iteration.types.receiver)) return true;
+                if ((slice.selection == .slice or slice.selection == .text_slice) and self.solver.resolve(slice.types.field_type) == self.solver.resolve(iteration.types.receiver)) return true;
             }
         }
         return false;
@@ -11700,7 +11732,7 @@ const Checker = struct {
                         .map_key_list => "map keys with an unbound receiver",
                         .copied_storage => "copied record storage with an unbound input",
                         .list_index => "an index with an unbound receiver",
-                        .slice => "a slice with an unbound receiver",
+                        .slice, .text_slice => "a slice with an unbound receiver",
                         .loop_item => "iteration over an inferred type",
                         .extrema_source => "an extrema stage with an unbound source",
                         .shape_source => "a shape stage with an unbound source",
@@ -11762,7 +11794,7 @@ const Checker = struct {
                     }
                     break :blk .{ .application = call.span };
                 },
-                .guarded_optional, .copied_storage, .list_index, .slice, .loop_item, .extrema_source, .shape_source, .integer_arithmetic, .result_part, .map_lookup, .map_key_list => .{ .application = call.span },
+                .guarded_optional, .copied_storage, .list_index, .slice, .text_slice, .loop_item, .extrema_source, .shape_source, .integer_arithmetic, .result_part, .map_lookup, .map_key_list => .{ .application = call.span },
                 .callback => unreachable,
             };
             if (requirement.selection == .field and requirement.selection.field.access == .read and
@@ -11773,7 +11805,7 @@ const Checker = struct {
                 try self.unifyTypes(field_type, .null, call.span);
                 continue;
             }
-            if (requirement.selection == .slice and receiver == .bytes and self.sliceHasPathOperand(info, requirement.types.field_type)) {
+            if ((requirement.selection == .slice or requirement.selection == .text_slice) and receiver == .bytes and self.sliceHasPathOperand(info, requirement.types.field_type)) {
                 try self.rejectSlicePathOperand(.int, call.span);
                 return .poison;
             }
@@ -12245,7 +12277,17 @@ const Checker = struct {
             try self.unsupported(at, reason);
             return false;
         }
-        if (requirement.selection == .slice) {
+        if (requirement.selection == .slice or requirement.selection == .text_slice) {
+            if (requirement.selection == .text_slice and receiver != .bytes) {
+                if (site == .declaration) {
+                    const message = try self.diags.fmt("no conversion from {s} to Str", .{try self.typeName(receiver)});
+                    try self.err("check.conversion", message, at, message);
+                } else {
+                    const message = try self.diags.fmt("callable application requirement failed: operation requires Bytes, found {s}", .{try self.typeName(receiver)});
+                    try self.err("check.operator-type", message, at, message);
+                }
+                return false;
+            }
             if (self.isList(receiver) or receiver == .str or receiver == .bytes) {
                 try self.unifyTypes(expected, receiver, at);
                 return true;
