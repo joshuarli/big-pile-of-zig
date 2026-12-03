@@ -205,6 +205,23 @@ test "direct module propagation in recovery and cleanup is refused" {
     }
 }
 
+test "recovery collections refuse effectful callbacks before execution" {
+    const source =
+        \\proc mark(value: Int) [io] -> Int { print ${value}; value }
+        \\let result: Result[List[Int]] = try { [mark(item) for item in [1, 2]] }
+        \\let _ = result
+    ;
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    switch (try zxsh.prepare(state.allocator(), "test.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| {
+            try testing.expectEqualStrings("zxsh.unsupported", result.diagnostics[0].code);
+            try testing.expect(std.mem.indexOf(u8, result.diagnostics[0].message, "a proc call in a try block") != null);
+        },
+    }
+}
+
 const Mutable = struct {
     functions: []ir.Function,
     code: []ir.Inst,
