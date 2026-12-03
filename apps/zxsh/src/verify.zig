@@ -190,7 +190,7 @@ fn deferRanges(code: []const ir.Inst) ?u32 {
                     if (inside != (inst.b >= registration.a and inst.b <= registration.b)) return @intCast(j);
                     if (inside != (inst.c >= registration.a and inst.c <= registration.b)) return @intCast(j);
                 },
-                .result_unwrap, .result_propagate => if (inside and inst.d == ir.retry_propagation) return @intCast(j),
+                .result_unwrap, .result_propagate, .assert_capture => if (inside and inst.d == ir.retry_propagation) return @intCast(j),
                 else => {},
             }
         }
@@ -236,7 +236,10 @@ fn recoveryRanges(code: []const ir.Inst) ?u32 {
                 if (inst.d != ir.retry_propagation or boundary.?.a != inst.c) return @intCast(i);
             } else if (inst.d != ir.none and (inst.d != 1 or boundary == null)) return @intCast(i);
         },
-        .assert_capture => if (boundary != null and boundary.?.c == ir.retry_recovery) return @intCast(i),
+        .assert_capture => {
+            if (boundary == null or inst.a != boundary.?.a) return @intCast(i);
+            if (inst.d != (if (boundary.?.c == ir.retry_recovery) ir.retry_propagation else ir.none)) return @intCast(i);
+        },
         .path_convert, .text_convert => {
             if (boundary != null and boundary.?.c == ir.retry_recovery) return @intCast(i);
             if (inst.d != (if (boundary == null) ir.none else 1)) return @intCast(i);
@@ -270,6 +273,7 @@ fn cleanupScopes(gpa: std.mem.Allocator, code: []const ir.Inst) error{OutOfMemor
             .branch, .stream_default => blk: { targets[0] = inst.b; targets[1] = inst.c; break :blk 2; },
             .defer_register => blk: { targets[0] = at + 1; targets[1] = inst.a; break :blk 2; },
             .recovery_begin => blk: { targets[0] = at + 1; targets[1] = inst.b; break :blk 2; },
+            .assert_capture => if (inst.d == ir.retry_propagation) 0 else blk: { targets[0] = at + 1; break :blk 1; },
             .ret, .exit, .halt, .assert, .test_stop, .defer_end => 0,
             else => blk: { targets[0] = at + 1; break :blk 1; },
         };
@@ -1912,6 +1916,7 @@ fn initialization(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function) error{O
                 successors[1] = inst.b;
                 count = 2;
             },
+            .assert_capture => if (inst.d != ir.retry_propagation) { successors[0] = at + 1; count = 1; },
             .ret, .exit, .halt, .assert, .test_stop, .defer_end => {},
             else => {
                 successors[0] = at + 1;
