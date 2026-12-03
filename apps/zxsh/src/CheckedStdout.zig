@@ -11,6 +11,7 @@ interface: std.Io.Writer = .{ .vtable = &.{ .drain = drain, .flush = flush }, .b
 
 pub fn deinit(self: *Output) void {
     self.pending.deinit(self.allocator);
+    self.* = undefined;
 }
 
 fn drain(writer: *std.Io.Writer, data: []const []const u8, splat: usize) std.Io.Writer.Error!usize {
