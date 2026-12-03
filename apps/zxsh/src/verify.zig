@@ -127,7 +127,7 @@ pub fn workerCode(gpa: std.mem.Allocator, p: ir.Program, root: u32) error{OutOfM
             .resource_enter, .resource_leave, .stream_open, .stream_default, .stream_own, .stream_next, .stream_yield,
             .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback,
             .fs_cwd, .path_read_text, .path_lines_open, .path_exists, .path_write, .path_mkdir, .path_is_dir,
-            .store_global, .list_extend_global, .test_stop, .test_script, .test_script_io, .test_temp,
+            .store_global, .list_extend_global, .test_stop, .test_timeout, .test_script, .test_script_io, .test_temp,
             .module_load, .module_check, .module_call, .module_callable, .module_get, .module_value, .print, .io_write_stderr, .run, .exit, .halt,
             .cli_value, .cli_present, .cli_selected, .cli_validate, .env_int, .time_now, .main_arity,
             .table_print, .par_map, .pure_call => return false,
@@ -563,7 +563,10 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
         if (inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "a propagating instruction lacks its pair of spans";
     }
     switch (inst.op) {
-        .scope_enter, .scope_leave, .defer_end => if (inst.span == ir.none or inst.span >= p.spans.len) return "bad cleanup span",
+        .scope_enter, .scope_leave, .defer_end => {
+            if (inst.span == ir.none or inst.span >= p.spans.len) return "bad cleanup span";
+            if (inst.op == .scope_enter and inst.d != ir.none and !s.is(inst.d, .str)) return "bad context label";
+        },
         .defer_register => if (pure or inst.a >= f.code.len or inst.b >= f.code.len or inst.a > inst.b or p.code[f.code.start + inst.b].op != .defer_end) return "bad defer range",
         .recovery_begin => {
             const result = s.typeOf(inst.a) orelse return "bad recovery result";
@@ -1225,6 +1228,9 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             if (f.kind == .entry or pure) return "test_stop outside a test or proc";
             if (inst.b > 1 or (inst.a != ir.none and !s.is(inst.a, .str))) return "bad test_stop";
         },
+        .test_timeout => {
+            if (pure or !s.table().isRecord(s.typeOf(inst.a) orelse return "bad test timeout context") or !s.is(inst.b, .duration)) return "bad test timeout";
+        },
         .is_type => {
             const from = s.typeOf(inst.b) orelse return "bad is_type";
             if (!s.is(inst.a, .bool) or (!s.table().isUnion(from) and from != .any)) return "bad is_type";
@@ -1469,6 +1475,7 @@ fn captured(p: ir.Program, f: ir.Function, g: u32) bool {
 fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
     return switch (inst.op) {
         .stream_open => if (inst.d == ir.none) &.{} else operands(p, inst.d).?,
+        .scope_enter => if (inst.d == ir.none) &.{} else blk: { buffer[0] = inst.d; break :blk buffer[0..1]; },
         .cli_parse => blk: { buffer[0] = inst.b; buffer[1] = inst.c; break :blk buffer[0..2]; },
         .slice => blk: {
             buffer[0] = inst.b;
@@ -1487,7 +1494,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
             break :blk buffer[0..1];
         },
         .pure_call => operands(p, inst.b).?,
-        .const_pure_handle, .recovery_begin, .recovery_end, .empty_stream, .const_int, .const_float, .const_unsigned, .const_unit, .const_function_ref, .const_str, .const_bool, .load_global, .jump, .stream_default, .const_null, .cli_value, .cli_present, .cli_selected, .scope_enter, .scope_leave, .defer_register, .defer_end, .fs_cwd, .resource_leave, .time_now => &.{},
+        .const_pure_handle, .recovery_begin, .recovery_end, .empty_stream, .const_int, .const_float, .const_unsigned, .const_unit, .const_function_ref, .const_str, .const_bool, .load_global, .jump, .stream_default, .const_null, .cli_value, .cli_present, .cli_selected, .scope_leave, .defer_register, .defer_end, .fs_cwd, .resource_leave, .time_now => &.{},
         .resource_enter => blk: {
             buffer[0] = inst.a;
             break :blk buffer[0..1];
@@ -1655,6 +1662,9 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
             if (inst.a == ir.none) break :blk &.{};
             buffer[0] = inst.a;
             break :blk buffer[0..1];
+        },
+        .test_timeout => blk: {
+            buffer[0] = inst.a; buffer[1] = inst.b; break :blk buffer[0..2];
         },
         .ret, .halt => blk: {
             if (inst.a == ir.none) break :blk &.{};

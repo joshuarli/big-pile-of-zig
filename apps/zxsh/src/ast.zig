@@ -273,6 +273,7 @@ pub const Expr = struct {
         result_match: struct { value: *Expr, module: ?[]const u8, family: []const u8, variant: []const u8, fields: []const BindingField, failure: *Expr, otherwise: *Expr },
         result_match_values: struct { value: *Expr, arms: []const ResultValueArm },
         block: *Block,
+        error_context: struct { label: *Expr, body: *Block },
         collect: *Block,
         collect_stream: *Expr,
         take_stream: struct { source: *Expr, limit: *Expr, stage: Span },

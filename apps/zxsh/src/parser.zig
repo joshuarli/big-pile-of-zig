@@ -3287,6 +3287,27 @@ const Parser = struct {
         } });
     }
 
+    fn startsErrorContext(self: *const Parser) bool {
+        var probe = self.lex;
+        var token = probe.next();
+        if (token.span.start == self.tok.span.end or token.tag == .dot or token.tag == .lbrace) return false;
+        var depth: usize = 0;
+        for (self.tok.span.end..self.source.text.len + 1) |_| {
+            switch (token.tag) {
+                .lparen, .lbracket => depth += 1,
+                .rparen, .rbracket => if (depth != 0) {
+                    depth -= 1;
+                } else return false,
+                .lbrace => if (depth == 0) return true,
+                .newline, .semicolon, .eq, .rbrace => if (depth == 0) return false,
+                .eof => return false,
+                else => {},
+            }
+            token = probe.next();
+        }
+        return false;
+    }
+
     fn parsePrimary(self: *Parser) Error!*ast.Expr {
         const t = self.tok;
         switch (t.tag) {
@@ -3431,16 +3452,20 @@ const Parser = struct {
                     return self.newExpr(t.span, .null);
                 }
                 if (std.mem.eql(u8, word, "not")) return self.expectedExpression();
-                // `ctx` opens a context block only at the start of a statement;
-                // elsewhere it is a name, usually a test's context.
                 if (isKeyword(word) or eqlAny(word, &.{ "null", "match", "try" })) {
                     const what = try self.diags.fmt("`{s}`", .{word});
                     return self.unsupported(t.span, what);
                 }
-                if (std.mem.eql(u8, word, "ctx")) {
-                    var probe = self.lex;
-                    const next = probe.next().tag;
-                    if (next == .string or next == .fstring or next == .string_other) return self.unsupported(t.span, "a `ctx` block");
+                if (std.mem.eql(u8, word, "ctx") and self.startsErrorContext()) {
+                    self.advance();
+                    const label = label: {
+                        const previous = self.field_before_block;
+                        self.field_before_block = true;
+                        defer self.field_before_block = previous;
+                        break :label try self.parseExpr();
+                    };
+                    const body = try self.parseBlock();
+                    return self.newExpr(t.span.join(body.span), .{ .error_context = .{ .label = label, .body = body } });
                 }
                 if (eqlAny(word, &.{ "env", "cd", "tempdir", "within" })) {
                     var probe = self.lex;
@@ -3795,7 +3820,7 @@ const unsupported_heads = [_][]const u8{
     "enum",  "match",   "loop",  "defer",  "errdefer", "try",
     "with",   "within", "cli",   "spawn",   "wait",  "yield",
     "retry",  "unless", "until",  "every", "backoff", "atomically", "cd", "env", "tempdir",
-    "without", "ctx", "on", "nominal",
+    "without", "on", "nominal",
 };
 
 const keywords = [_][]const u8{

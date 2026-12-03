@@ -205,6 +205,7 @@ pub const Builtin = enum {
     sqlite_rollback,
     test_skip,
     test_fail,
+    test_timeout,
     test_error_kind,
     test_temp,
     module_load,
@@ -708,6 +709,7 @@ pub const Facts = struct {
     /// type's sorted field order.
     constructs: std.AutoHashMapUnmanaged(u32, []const ArgSource) = .empty,
     test_scripts: std.AutoHashMapUnmanaged(u32, TestScript) = .empty,
+    test_timeouts: std.AutoHashMapUnmanaged(u32, [2]?*const ast.Expr) = .empty,
     test_temps: std.AutoHashMapUnmanaged(u32, TestTemp) = .empty,
     test_error_kinds: std.AutoHashMapUnmanaged(u32, [3]?*const ast.Expr) = .empty,
     for_ranges: std.AutoHashMapUnmanaged(*const ast.Stmt, ForRange) = .empty,
@@ -3017,7 +3019,7 @@ const Checker = struct {
                 .text, .dollar_name => {},
             } else false,
             // A conservative answer for blocks: they may call one.
-            .if_expr, .if_let_expr, .block, .collect, .recovery => true,
+            .if_expr, .if_let_expr, .block, .error_context, .collect, .recovery => true,
             .int, .float, .uint, .duration, .regex, .string, .path, .bytes, .boolean, .null, .name, .variant, .variant_payload => false,
         };
     }
@@ -4704,6 +4706,12 @@ const Checker = struct {
         switch (stmt.kind) {
             .result_match => try self.checkResultMatch(stmt),
             .expr => |e| {
+                if (e.kind == .error_context) {
+                    _ = try self.checkArgType(e.kind.error_context.label, .str, .branch_value);
+                    try self.checkBlock(e.kind.error_context.body);
+                    self.facts.types[e.id] = .unit;
+                    return;
+                }
                 if (e.kind == .block) {
                     try self.checkBlock(e.kind.block);
                     self.facts.types[e.id] = .unit;
@@ -5943,7 +5951,7 @@ const Checker = struct {
                 }
                 return if (try self.foldConstant(b.op, lhs, rhs)) |v| .{ .value = v } else invalid;
             },
-            .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .result_match_values, .block, .collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter, .pipeline, .recovery, .method, .@"try", .index, .slice, .spread, .named_spread => return outside,
+            .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .result_match_values, .error_context, .block, .collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter, .pipeline, .recovery, .method, .@"try", .index, .slice, .spread, .named_spread => return outside,
             .record_spread, .record_update, .map, .is_type, .is_result, .path_conversion, .text_conversion, .bytes, .variant, .variant_payload => return unsupported_form,
             .call => |call| {
                 // A call to a declared function is outside the constant
@@ -7090,6 +7098,11 @@ const Checker = struct {
                 }
                 try self.err("check.index-type", "indexing requires List or Record", e.span, "indexing requires List or Record");
                 return .poison;
+            },
+            .error_context => |scope| {
+                _ = try self.checkArgType(scope.label, .str, .branch_value);
+                const completion = if (self.return_expression) |tail| tail.id == e.id and self.facts.table.desc(tail.expected) == .result else false;
+                return self.blockValueExpected(scope.body, if (completion) .proc_completion else .expression, result_expected);
             },
             .block => |b| {
                 const completion = if (self.return_expression) |tail| tail.id == e.id and self.facts.table.desc(tail.expected) == .result else false;
@@ -9799,6 +9812,49 @@ const Checker = struct {
             return self.facts.table.result(self.arena, .sqlite_db);
         }
         if (std.mem.eql(u8, module, "test") and std.mem.eql(u8, m.name, "error_kind")) return self.testErrorKindType(e, m);
+        if (std.mem.eql(u8, module, "test") and std.mem.eql(u8, m.name, "timeout")) {
+            var args: [2]?*const ast.Expr = .{ null, null };
+            const names = [_][]const u8{ "ctx", "limit" };
+            const wants = [_]Type{ try self.testContext(), .duration };
+            var invalid = false;
+            for (m.args, 0..) |arg, i| {
+                if (i >= args.len) {
+                    _ = try self.checkExpr(arg);
+                    try self.err("check.arity", "too many positional arguments", arg.span, "too many positional arguments");
+                    invalid = true;
+                } else {
+                    args[i] = arg;
+                    try self.mismatch(arg.span, wants[i], try self.checkExpr(arg));
+                }
+            }
+            for (m.named) |arg| {
+                const i = for (names, 0..) |name, j| {
+                    if (std.mem.eql(u8, name, arg.name)) break j;
+                } else {
+                    _ = try self.checkExpr(arg.value);
+                    try self.err("check.named-arg", "unknown named parameter", arg.span, "unknown named parameter");
+                    invalid = true;
+                    continue;
+                };
+                if (args[i] != null) {
+                    _ = try self.checkExpr(arg.value);
+                    try self.err("check.named-arg", "parameter supplied more than once", arg.span, "parameter supplied more than once");
+                    invalid = true;
+                } else {
+                    args[i] = arg.value;
+                    try self.mismatch(arg.span, wants[i], try self.checkExpr(arg.value));
+                }
+            }
+            for (args, 0..) |arg, i| if (arg == null) {
+                const message = try self.diags.fmt("missing required parameter `{s}`", .{names[i]});
+                try self.err("check.arity", message, e.span, message);
+                invalid = true;
+            };
+            if (invalid) return .poison;
+            self.facts.builtins[e.id] = .test_timeout;
+            try self.facts.test_timeouts.put(self.arena, e.id, args);
+            return .unit;
+        }
         if (std.mem.eql(u8, module, "test") and (std.mem.eql(u8, m.name, "run_script") or std.mem.eql(u8, m.name, "run_xsh") or std.mem.eql(u8, m.name, "expect"))) {
             return self.testScriptType(e, m, propagated);
         }
@@ -14941,7 +14997,11 @@ fn alwaysReturns(stmt: *const ast.Stmt) bool {
     return switch (stmt.kind) {
         .@"return", .@"fail", .exit => true,
         .@"while" => |loop| loop.neverFallsThrough(),
-        .expr => |e| e.kind == .block and diverges(e.kind.block),
+        .expr => |e| switch (e.kind) {
+            .block => |b| diverges(b),
+            .error_context => |scope| diverges(scope.body),
+            else => false,
+        },
         .result_match => |m| alwaysReturns(m.success) and alwaysReturns(m.failure),
         .@"with" => |scope| diverges(scope.body),
         .guard => |guard| if (ast.literalBool(guard.cond)) |value| !value and diverges(guard.otherwise) else false,
