@@ -183,6 +183,7 @@ pub const Builtin = enum {
     list_len,
     list_join,
     list_push,
+    list_extend,
     list_is_empty,
     list_get,
     path_display,
@@ -192,6 +193,7 @@ pub const Builtin = enum {
     path_normalize,
     path_name,
     path_read_text,
+    path_read_bytes,
     path_exists,
     path_is_dir,
     path_write,
@@ -3784,7 +3786,7 @@ const Checker = struct {
     }
 
     fn testContext(self: *Checker) error{OutOfMemory}!Type {
-        return (try self.facts.table.record(self.arena, &.{ .{ .name = "file", .ty = .path }, .{ .name = "name", .ty = .str }, .{ .name = "temp_root", .ty = .path }, .{ .name = "xsh_bin", .ty = .path } })).?;
+        return (try self.facts.table.record(self.arena, &.{ .{ .name = "file", .ty = .path }, .{ .name = "name", .ty = .str }, .{ .name = "temp_root", .ty = .path }, .{ .name = "core_dir", .ty = .path }, .{ .name = "xsh_bin", .ty = .path } })).?;
     }
 
     fn resolveBaseType(self: *Checker, t: *const ast.TypeExpr) error{OutOfMemory}!Type {
@@ -9871,18 +9873,20 @@ const Checker = struct {
             return self.facts.table.stream(self.arena, .str);
         }
         if (receiver == .path and m.args.len == 0 and
-            (std.mem.eql(u8, m.name, "read_text") or std.mem.eql(u8, m.name, "exists") or std.mem.eql(u8, m.name, "is_dir")))
+            (std.mem.eql(u8, m.name, "read_text") or std.mem.eql(u8, m.name, "read_bytes") or std.mem.eql(u8, m.name, "exists") or std.mem.eql(u8, m.name, "is_dir")))
         {
             if (self.ctx.kind == .pure) {
                 try self.err("check.pure-effect", "effectful method is not allowed in pure functions", e.span, "effectful method is not allowed in pure functions");
             }
             try self.requireEffect(.fs, e.span, "path operation requires the `fs` effect");
             const read_text = std.mem.eql(u8, m.name, "read_text");
-            if (read_text) {
+            const read_bytes = std.mem.eql(u8, m.name, "read_bytes");
+            if (read_text or read_bytes) {
                 if (!propagated and self.ctx.result_match_subject != e.id) return self.resultValue(e);
-                self.facts.builtins[e.id] = .path_read_text;
-                if (!propagated) return self.facts.table.result(self.arena, .str);
-                return .str;
+                self.facts.builtins[e.id] = if (read_text) .path_read_text else .path_read_bytes;
+                const output: Type = if (read_text) .str else .bytes;
+                if (!propagated) return self.facts.table.result(self.arena, output);
+                return output;
             }
             if (!propagated) {
                 if (self.implicit_path_condition != e.id) return self.resultValue(e);
@@ -9920,6 +9924,11 @@ const Checker = struct {
             if (std.mem.eql(u8, m.name, "join") and !propagated) return self.listJoinType(e, m, receiver);
             if (std.mem.eql(u8, m.name, "push") and !propagated and m.args.len == 1) {
                 return self.listPushType(e, m.args[0], receiver);
+            }
+            if (std.mem.eql(u8, m.name, "extend") and !propagated and m.args.len == 1) {
+                try self.checkConvertedArgument(m.args[0], receiver, .expression);
+                self.facts.builtins[e.id] = .list_extend;
+                return receiver;
             }
             const is_empty = std.mem.eql(u8, m.name, "is_empty");
             if ((is_empty or std.mem.eql(u8, m.name, "len")) and m.args.len == 0 and !propagated) {

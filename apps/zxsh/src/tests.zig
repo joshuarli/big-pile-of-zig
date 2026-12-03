@@ -4249,6 +4249,7 @@ test "test temporary helpers name and create resources like xsh" {
     const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
     const outcomes = try runScriptTests(arena,
         \\test temp_helpers { |ctx|
+        \\  assert ctx.core_dir == fs.cwd()?
         \\  let a = test.temp_path(ctx)
         \\  let b = test.temp_path(ctx, name: "a/b:c")
         \\  let c = test.temp_dir(ctx, name: "dir")?
@@ -4258,6 +4259,11 @@ test "test temporary helpers name and create resources like xsh" {
         \\  assert c.name() == "dir-3"
         \\  assert d.name() == "file-4"
         \\  assert d.read_text()? == "hello"
+        \\  let raw = test.temp_file(ctx, contents: b"\xff\0")?
+        \\  assert raw.read_bytes()? == b"\xff\0"
+        \\  let original = ["a"]
+        \\  assert original.extend(["b", "c"]) == ["a", "b", "c"]
+        \\  assert original == ["a"]
         \\}
         \\test temp_defaults { |ctx|
         \\  let a = test.temp_dir(ctx)?
