@@ -3537,7 +3537,11 @@ const Checker = struct {
                     defer self.ctx.in_default = false;
                     const before = self.diags.items.items.len;
                     const bare = unparen(default);
-                    const empty = (bare.kind == .list and bare.kind.list.len == 0) or (bare.kind == .record and bare.kind.record.len == 0);
+                    const empty_map = bare.kind == .method and bare.kind.method.receiver.kind == .name and
+                        std.mem.eql(u8, bare.kind.method.receiver.kind.name, "map") and std.mem.eql(u8, bare.kind.method.name, "empty") and
+                        bare.kind.method.args.len == 0 and bare.kind.method.named.len == 0 and self.lookup("map") == null and
+                        !self.module_types[self.module].contains("map");
+                    const empty = (bare.kind == .list and bare.kind.list.len == 0) or (bare.kind == .record and bare.kind.record.len == 0) or empty_map;
                     const actual = if (empty) .poison else try self.checkExpr(default);
                     var effect_error = false;
                     var unresolved: std.ArrayList(diag.Diagnostic) = .empty;
@@ -7934,6 +7938,10 @@ const Checker = struct {
                 };
                 return self.moduleCall(e, m, propagated);
             };
+            if (binding.ref == .callable and std.mem.eql(u8, m.name, "call")) {
+                self.facts.builtins[e.id] = .module_call;
+                return self.checkCall(e, binding.ref.callable, m.args, m.named, null, expected);
+            }
             const receiver = self.facts.table.desc(binding.ty);
             if (receiver == .module_callable and std.mem.eql(u8, m.name, "call")) {
                 const target = receiver.module_callable;
@@ -11501,6 +11509,24 @@ const Checker = struct {
             }
         }
         if (info.signature == .pending or info.signature == .active) {
+            if (info.signature == .active and !self.ctx.in_default and contract == null and
+                self.ctx.func != null and self.ctx.func.? == index and info.decl.ret != null and !self.facts.table.isOpen(info.ret) and
+                args.len + named.len == info.params.len and named.len != 0)
+            {
+                const grounded = for (info.params, info.decl.params) |parameter, declaration| {
+                    if (self.facts.table.isOpen(parameter) or declaration.rest) break false;
+                } else true;
+                const simple = for (args) |arg| {
+                    if (arg.kind == .spread or arg.kind == .named_spread) break false;
+                } else true;
+                if (grounded and simple) {
+                    if (info.decl.kind == .proc) try self.noteProcCall(e, index, info.ret);
+                    _ = try self.checkNamedCall(e, info, info.decl.params, args, named);
+                    self.facts.calls[e.id] = index;
+                    try self.facts.funcs[index].self_calls.append(self.arena, e.id);
+                    return info.ret;
+                }
+            }
             if (info.signature == .active and !self.ctx.in_default and contract == null and named.len == 0 and
                 args.len == info.params.len and !self.facts.expanded_calls.contains(e.id))
             {
@@ -11659,6 +11685,12 @@ const Checker = struct {
             }
             return .poison;
         };
+        const has_named_spread = for (call.args) |arg| {
+            if (arg.kind == .named_spread) break true;
+        } else false;
+        if (has_named_spread and (contract != null or info.scheme != null)) {
+            for (call.args) |arg| if (arg.kind == .named_spread) return self.unsupportedTypeExpr(arg, "a named spread in this call");
+        }
         const has_defaults = for (signature) |param| {
             if (param.default != null) break true;
         } else false;
@@ -11667,7 +11699,7 @@ const Checker = struct {
             if (info.scheme != null and contract == null) try self.contextualizeForwardedError(info, args, named, expected);
         }
         try self.primeCopiedResultArguments(e, info, args, named);
-        if (named.len != 0 or (has_defaults and call.args.len < info.params.len)) {
+        if (has_named_spread or named.len != 0 or (has_defaults and call.args.len < info.params.len)) {
             const result = try self.checkNamedCall(e, info, signature, call.args, named);
             if (result == .poison) return result;
         } else {
@@ -13329,7 +13361,10 @@ const Checker = struct {
         args: []const *ast.Expr,
         named: []const ast.NamedArg,
     ) error{OutOfMemory}!enum { checked, missing_export_default } {
-        if (args.len > params.len) {
+        const has_spread = for (args) |arg| {
+            if (arg.kind == .named_spread) break true;
+        } else false;
+        if (args.len > params.len and !has_spread) {
             for (args) |arg| _ = try self.checkExpr(arg);
             for (named) |arg| _ = try self.checkExpr(arg.value);
             const noun = if (params.len == 1) "argument" else "arguments";
@@ -13345,6 +13380,59 @@ const Checker = struct {
         var ni: usize = 0;
         while (pi < args.len or ni < named.len) {
             if (ni == named.len or (pi < args.len and args[pi].span.start < named[ni].span.start)) {
+                if (args[pi].kind == .named_spread) {
+                    if (caller_defaults == null) {
+                        try self.unsupported(args[pi].span, "a named spread in this call");
+                        return .checked;
+                    }
+                    const actual = try self.checkExpr(args[pi].kind.named_spread);
+                    if (actual == .poison) return .checked;
+                    if (self.facts.table.isOpen(actual)) {
+                        try self.unsupported(args[pi].span, "a named spread of an inferred record");
+                        return .checked;
+                    }
+                    const view = self.facts.table.view();
+                    if (!view.isRecord(actual)) {
+                        try self.unsupported(args[pi].span, "a named spread of a non-record");
+                        return .checked;
+                    }
+                    if (view.desc(actual).record.len == 0) {
+                        const message = "open Record has no statically visible fields to spread";
+                        try self.err("check.named-spread", message, args[pi].span, message);
+                        return .checked;
+                    }
+                    fields: for (view.desc(actual).record, 0..) |field, source_index| {
+                        const index = for (params, 0..) |param, i| {
+                            if (std.mem.eql(u8, param.name, field.name)) break i;
+                        } else {
+                            const message = try self.diags.fmt("unknown named parameter `{s}`", .{field.name});
+                            try self.err("check.named-arg", message, args[pi].span, message);
+                            invalid_named = true;
+                            break :fields;
+                        };
+                        if (filled[index]) {
+                            const message = try self.diags.fmt("parameter `{s}` supplied more than once", .{field.name});
+                            try self.err("check.named-arg", message, args[pi].span, message);
+                            invalid_named = true;
+                            break :fields;
+                        }
+                        const wanted = types_wanted[index];
+                        if (!(view.present(wanted) == .uint and field.ty == .int) and !view.recordUintConvertible(field.ty, wanted)) {
+                            try self.mismatch(args[pi].span, wanted, field.ty);
+                        }
+                        plan[index] = .{ .spread_field = .{ .argument = @intCast(pi), .field = @intCast(source_index), .ty = field.ty } };
+                        filled[index] = true;
+                    }
+                    if (invalid_named) {
+                        for (args[pi + 1 ..]) |arg| {
+                            _ = try self.checkExpr(if (arg.kind == .named_spread) arg.kind.named_spread else arg);
+                        }
+                        for (named[ni..]) |arg| _ = try self.checkExpr(arg.value);
+                        return .checked;
+                    }
+                    pi += 1;
+                    continue;
+                }
                 const index = for (filled, 0..) |done, i| {
                     if (!done) break i;
                 } else {
