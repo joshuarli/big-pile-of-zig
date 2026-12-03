@@ -308,6 +308,10 @@ and 8,192 items) and nothing is live at the end.
   through `first()`. Supplying the stream argument skips that default.
   Inferred stream item types and compound expressions in ungrounded
   recursive defaults remain unsupported.
+  For a recursive default cycle with one literal body, the pin can reject
+  the declarations with the internal diagnostic `Build(RecoveryType)`.
+  Annotating the first parameter in the two-function example settles it.
+  [XSH issue 51](https://github.com/laputa-systems/xsh/issues/51) records the example.
   A final typed rest
   parameter collects trailing positional arguments. Fixed arguments can be
   supplied by name or use defaults. A parameter of type `Pure` can hold
