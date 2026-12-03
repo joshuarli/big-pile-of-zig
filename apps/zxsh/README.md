@@ -21,7 +21,8 @@ embedded writers retain their own error behavior.
 native tests the files declare, each in a fresh evaluator after its file's
 top level, and emits xsht's `case_finished` events. The default test
 deadline is 120 seconds. Use `--timeout` to set a whole number of
-milliseconds, seconds, minutes or hours, or `--timeout none` to disable it.
+milliseconds, seconds, minutes or hours. The limit must fit in an unsigned
+64-bit millisecond count. Use `--timeout none` or `--timeout 0` to disable it.
 With a deadline enabled, `test.timeout(ctx, duration)` replaces the limit
 measured from the start of that test. Calls and loop back-edges check the
 deadline. It also bounds waits for commands and nested scripts, which are
@@ -209,10 +210,13 @@ and 8,192 items) and nothing is live at the end.
   `f"..."` display strings; names; calls; `if` expressions; prefix `!` and
   `-`; `+ - * / %` with checked overflow and truncating division; ordering
   and equality; short-circuit `and`/`or`. An `if` statement whose branches
-  all end in a value is a value at the tail of a body.
+  all end in a value is a value at the tail of a body. A callable with a
+  declared Result return can end in an `if` whose branches supply either
+  the success value or a Result of the declared type.
   `Str.replace(from, with: replacement)` replaces non-overlapping matches; an
   empty pattern inserts the replacement at Unicode scalar boundaries.
-  `Str.upper()` applies full Unicode uppercase mappings, including expansions.
+  `Str.count_chars()` counts Unicode scalar values. `Str.upper()` applies
+  full Unicode uppercase mappings, including expansions.
   `Str.split(separator, maxsplit)` accepts one or two positional arguments;
   an empty separator splits at Unicode scalar boundaries.
   `collect { ... }` runs its block once and returns a list. `yield value`
