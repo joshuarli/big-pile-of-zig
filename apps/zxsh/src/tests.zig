@@ -4415,6 +4415,84 @@ test "process plans preserve argv, environment, streams, and exit status" {
     for (outcomes) |outcome| try testing.expect(outcome == .passed);
 }
 
+test "result causes and contexts preserve values and evaluation order" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const outcomes = try runScriptTests(arena,
+        \\error Problem = Rejected(message: Str)
+        \\var events: List[Str] = []
+        \\proc payload() -> Problem { events += ["payload"]; Problem.Rejected(message: "outer") }
+        \\proc origin() -> Error { events += ["cause"]; error.failure("inner") }
+        \\proc kind() -> Str { events += ["kind"]; "stage" }
+        \\proc detail() -> Str { events += ["detail"]; "detail" }
+        \\pure make(cause: Str, label: Str) -> Result[Int, Error] {
+        \\  Err(Problem.Rejected(message: "outer"), cause: error.failure(cause)).context(label, "detail")
+        \\}
+        \\proc forwarding() [error] -> Result[Int, Error] { Ok(make("inner", "stage")?) }
+        \\test cause_and_context {
+        \\  let original: Result[Int, Error] = Err(Problem.Rejected(message: "outer"), cause: error.failure("inner"))
+        \\  let alias = original
+        \\  let decorated = original.context("stage", "detail")
+        \\  assert alias == original
+        \\  assert decorated != original
+        \\  assert decorated == make("inner", "stage")
+        \\  assert decorated == forwarding()
+        \\  let recovered: Result[Int, Error] = try { make("inner", "stage")? }
+        \\  assert decorated == recovered
+        \\  assert decorated != make("different", "stage")
+        \\  assert decorated != make("inner", "different")
+        \\  if let Err(failure) = decorated { assert failure.message == "outer (stage: detail)" } else { assert false }
+        \\  if let Err(failure) = original { assert failure.message == "outer" } else { assert false }
+        \\  let success: Result[Int] = Ok(7).context("stage")
+        \\  assert success == Ok(7)
+        \\  let chained: Result[Int, Error] = Err(error.failure("outer")).context("first").context("second", "details")
+        \\  if let Err(failure) = chained { assert failure.message == "outer (first) (second: details)" } else { assert false }
+        \\  let ordered: Result[Int, Error] = Err(cause: origin(), payload()).context(message: detail(), kind: kind())
+        \\  assert events == ["cause", "payload", "detail", "kind"]
+        \\  assert ordered == decorated
+        \\}
+        \\
+    , root, .fromSeconds(60));
+    try testing.expectEqual(@as(usize, 1), outcomes.len);
+    try testing.expect(outcomes[0] == .passed);
+}
+
+test "contextual failure diagnostics show the cause and context" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\error Problem = Rejected(message: Str)
+        \\pure fail() -> Result[Int, Error] { Err(Problem.Rejected(message: "outer"), cause: error.failure("inner")).context("stage", "detail") }
+        \\proc main() [error] { let _ = fail()? }
+        \\
+    ;
+    const program = switch (try zxsh.prepare(arena, "t.xsh", source, .run)) {
+        .program => |value| value,
+        .rejected => return error.TestUnexpectedResult,
+    };
+    try testing.expectEqual(verify.Result.ok, try verify.verify(arena, program.ir));
+    var out: std.Io.Writer.Allocating = .init(arena);
+    var err: std.Io.Writer.Allocating = .init(arena);
+    const status = try zxsh.eval.run(arena, .{
+        .gpa = testing.allocator,
+        .io = testing.io,
+        .out = &out.writer,
+        .err = &err.writer,
+        .executable = "zxsh",
+        .args = &.{},
+        .env = &empty_env,
+        .source = program.source,
+    }, program.ir);
+    try testing.expectEqual(@as(u8, 3), status);
+    try testing.expect(std.mem.indexOf(u8, err.written(), "err: Problem.Rejected: \"outer (stage: detail)\" context \"stage\": \"detail\"") != null);
+    try testing.expect(std.mem.indexOf(u8, err.written(), "caused by: Error.validation: \"inner\"") != null);
+}
+
 test "bytes utf8 returns a checked result" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

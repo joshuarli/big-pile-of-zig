@@ -618,6 +618,9 @@ test "module failure allocation cleans up on error" {
     try std.testing.checkAllAllocationFailures(std.testing.allocator, check, .{});
 }
 
+const FailureContext = struct { kind: Str, message: ?Str };
+const FailureAnnotations = struct { refs: u32, cause: ?Slot, contexts: []FailureContext };
+
 const ResultFailure = struct {
     detail: FailureDetail,
     kind: ResultFailureKind = .validation,
@@ -626,6 +629,7 @@ const ResultFailure = struct {
     origin: ?u32 = null,
     calls: []const ResultCall = &.{},
     typed: ?*TypedError = null,
+    annotations: ?*FailureAnnotations = null,
     typed_string: bool = false,
     recovered_variant: ?ErrorVariantIdentity = null,
     facets: std.EnumSet(ir.ErrorFacet) = .empty,
@@ -671,6 +675,38 @@ const FileLines = struct {
 const ResultCall = struct { func: u32, span: u32 };
 
 const ProcessStatus = union(enum) { exited: u32, signal: u32, exec };
+
+test "error annotations release on allocation failure and transfer" {
+    const check = struct {
+        fn run(heap: std.mem.Allocator) !void {
+            var machine: Machine = .{ .arena = heap, .heap = heap, .host = undefined, .p = undefined };
+            const original = try machine.failureValue("outer", null, 0);
+            defer machine.release(original);
+            const cause = try machine.failureValue("inner", null, 0);
+            defer machine.release(cause);
+            const attached = Slot{ .result_fail = try machine.annotateFailure(original.result_fail, cause, null, null) };
+            defer machine.release(attached);
+            const decorated = Slot{ .result_fail = try machine.annotateFailure(attached.result_fail, null, .{ .bytes = "stage", .obj = null }, .{ .bytes = "detail", .obj = null }) };
+            defer machine.release(decorated);
+            const alias = Machine.share(decorated);
+            defer machine.release(alias);
+            const copied = try machine.transferSlot(decorated, 0);
+            defer machine.release(copied);
+            try std.testing.expect(valuesEqual(alias, copied));
+            var fault_arena: std.heap.ArenaAllocator = .init(heap);
+            defer fault_arena.deinit();
+            const fault = try WorkerFault.copyFailure(.{ .result_failure = decorated.result_fail }, fault_arena.allocator());
+            try std.testing.expect(fault == .result_failure);
+            const metadata = fault.result_failure.annotations.?;
+            try std.testing.expect(metadata != decorated.result_fail.annotations.?);
+            try std.testing.expect(metadata.cause.?.result_fail != decorated.result_fail.annotations.?.cause.?.result_fail);
+            try std.testing.expect(annotationsEqual(metadata, decorated.result_fail.annotations));
+            try std.testing.expectEqualStrings("outer", original.result_fail.detail.text.bytes);
+            try std.testing.expectEqualStrings("outer (stage: detail)", decorated.result_fail.detail.text.bytes);
+        }
+    }.run;
+    try std.testing.checkAllAllocationFailures(std.testing.allocator, check, .{});
+}
 
 test "command and status retain their runtime identities" {
     const testing = std.testing;
@@ -984,6 +1020,12 @@ const WorkerFault = struct {
             },
             .missing_field => |payload| .{ .missing_field = .{ .name = try arena.dupe(u8, payload.name), .span = payload.span } },
             .result_failure => |result| blk: {
+                var copier: Machine = .{ .arena = arena, .heap = arena, .host = undefined, .p = undefined };
+                const annotations = if (result.annotations) |metadata| copier.transferAnnotations(metadata, 0) catch |err| switch (err) {
+                    error.OutOfMemory => return error.OutOfMemory,
+                    error.WriteFailed => unreachable,
+                    error.Failed => break :blk .{ .dynamic_unsupported = .{ .message = "sharing a resource in an error from a parallel worker is not supported by zxsh yet", .span = if (result.origin) |origin| origin - 1 else 0 } },
+                } else null;
                 const kept = try arena.create(ResultFailure);
                 kept.* = result.*;
                 kept.detail = switch (result.detail) {
@@ -995,6 +1037,7 @@ const WorkerFault = struct {
                 kept.calls = try arena.dupe(ResultCall, result.calls);
                 kept.recovered_variant = result.errorVariant();
                 kept.typed = null;
+                kept.annotations = annotations;
                 kept.owned_module_path = null;
                 kept.owned_module_context = null;
                 kept.refs = 0;
@@ -1009,6 +1052,7 @@ const WorkerFault = struct {
 
 const RecoverableError = struct {
     detail: FailureDetail,
+    annotations: ?*FailureAnnotations = null,
     error_variant: ?ErrorVariantIdentity = null,
     typed: ?*TypedError = null,
     kind: ResultFailureKind = .validation,
@@ -1456,6 +1500,7 @@ const Machine = struct {
                 failure.refs -= 1;
                 if (failure.refs == 0) {
                     if (failure.typed) |value| self.release(.{ .typed_error = value });
+                    if (failure.annotations) |annotations| self.releaseAnnotations(annotations);
                     if (failure.detail == .text) self.release(.{ .str = failure.detail.text });
                     if (failure.owned_module_path) |path| self.release(.{ .str = path });
                     if (failure.owned_module_context) |context| self.release(.{ .str = context });
@@ -1467,10 +1512,50 @@ const Machine = struct {
         }
     }
 
+    fn releaseAnnotations(self: *Machine, annotations: *FailureAnnotations) void {
+        annotations.refs -= 1;
+        if (annotations.refs != 0) return;
+        if (annotations.cause) |cause| self.release(cause);
+        for (annotations.contexts) |context| {
+            self.release(.{ .str = context.kind });
+            if (context.message) |message| self.release(.{ .str = message });
+        }
+        self.heap.free(annotations.contexts);
+        self.heap.destroy(annotations);
+    }
+
+    fn annotateFailure(self: *Machine, prior: *const ResultFailure, cause: ?Slot, kind: ?Str, message: ?Str) Error!*ResultFailure {
+        const copy = try self.propagatedFailure(prior, 0, null);
+        errdefer self.release(.{ .result_fail = copy });
+        copy.origin = prior.origin;
+        if (kind) |value| {
+            const original = (try prior.detail.display(self.arena)).bytes;
+            const text = if (message) |detail| try std.fmt.allocPrint(self.heap, "{s} ({s}: {s})", .{ original, value.bytes, detail.bytes }) else try std.fmt.allocPrint(self.heap, "{s} ({s})", .{ original, value.bytes });
+            const updated = try self.ownStr(text);
+            if (copy.detail == .text) self.release(.{ .str = copy.detail.text });
+            copy.detail = .{ .text = updated.str };
+        }
+        const old = prior.annotations;
+        const count = if (old) |value| value.contexts.len else 0;
+        const annotations = try self.heap.create(FailureAnnotations);
+        errdefer self.heap.destroy(annotations);
+        const contexts = try self.heap.alloc(FailureContext, count + @intFromBool(kind != null));
+        for (contexts[0..count], 0..) |*dst, index| {
+            const entry = old.?.contexts[index];
+            dst.* = .{ .kind = share(.{ .str = entry.kind }).str, .message = if (entry.message) |value| share(.{ .str = value }).str else null };
+        }
+        if (kind) |value| contexts[count] = .{ .kind = share(.{ .str = value }).str, .message = if (message) |text| share(.{ .str = text }).str else null };
+        annotations.* = .{ .refs = 1, .cause = if (cause) |value| share(value) else if (old) |value| if (value.cause) |previous| share(previous) else null else null, .contexts = contexts };
+        if (copy.annotations) |value| self.releaseAnnotations(value);
+        copy.annotations = annotations;
+        return copy;
+    }
+
     fn releaseCapturedPayload(self: *Machine, failure: CleanupFailure) void {
-        if (failure.recoverable) |recoverable| if (recoverable.typed) |typed| {
-            self.release(.{ .typed_error = typed });
-        };
+        if (failure.recoverable) |recoverable| {
+            if (recoverable.typed) |typed| self.release(.{ .typed_error = typed });
+            if (recoverable.annotations) |annotations| self.releaseAnnotations(annotations);
+        }
     }
 
     /// Moves `v`, whose reference the caller owns, into `dst`.
@@ -1574,9 +1659,11 @@ const Machine = struct {
         if (call) |item| calls[0] = item;
         @memcpy(calls[@intFromBool(call != null)..], prior.calls);
         const typed = if (prior.typed) |value| share(.{ .typed_error = value }).typed_error else null;
+        const annotations = prior.annotations;
+        if (annotations) |value| value.refs += 1;
         const path = if (prior.owned_module_path) |value| share(.{ .str = value }).str else null;
         const context = if (prior.owned_module_context) |value| share(.{ .str = value }).str else null;
-        failure.* = .{ .owned_module_path = path, .owned_module_context = context, .detail = detail, .typed = typed, .typed_string = prior.typed_string, .recovered_variant = prior.recovered_variant, .facets = prior.facets, .cleanup_rendered = prior.cleanup_rendered, .kind = prior.kind, .kind_label = prior.kind_label, .errno = prior.errno, .origin = prior.origin orelse span + 1, .calls = calls, .refs = 1 };
+        failure.* = .{ .owned_module_path = path, .owned_module_context = context, .detail = detail, .typed = typed, .annotations = annotations, .typed_string = prior.typed_string, .recovered_variant = prior.recovered_variant, .facets = prior.facets, .cleanup_rendered = prior.cleanup_rendered, .kind = prior.kind, .kind_label = prior.kind_label, .errno = prior.errno, .origin = prior.origin orelse span + 1, .calls = calls, .refs = 1 };
         return failure;
     }
 
@@ -1659,6 +1746,29 @@ const Machine = struct {
             initialized_count += 1;
         }
         return values;
+    }
+
+    fn transferAnnotations(self: *Machine, annotations: *const FailureAnnotations, span: u32) (Error || error{Failed})!*FailureAnnotations {
+        const copy = try self.heap.create(FailureAnnotations);
+        errdefer self.heap.destroy(copy);
+        const cause = if (annotations.cause) |value| try self.transferSlot(value, span) else null;
+        errdefer if (cause) |value| self.release(value);
+        const contexts = try self.heap.alloc(FailureContext, annotations.contexts.len);
+        errdefer self.heap.free(contexts);
+        var initialized: usize = 0;
+        errdefer for (contexts[0..initialized]) |entry| {
+            self.release(.{ .str = entry.kind });
+            if (entry.message) |message| self.release(.{ .str = message });
+        };
+        for (annotations.contexts, contexts) |entry, *dst| {
+            const kind = (try self.transferSlot(.{ .str = entry.kind }, span)).str;
+            errdefer self.release(.{ .str = kind });
+            const message = if (entry.message) |text| (try self.transferSlot(.{ .str = text }, span)).str else null;
+            dst.* = .{ .kind = kind, .message = message };
+            initialized += 1;
+        }
+        copy.* = .{ .refs = 1, .cause = cause, .contexts = contexts };
+        return copy;
     }
 
     fn transferSlot(self: *Machine, value: Slot, span: u32) (Error || error{Failed})!Slot {
@@ -1746,6 +1856,8 @@ const Machine = struct {
                 const label = if (failure.kind_label) |label| try self.arena.dupe(u8, label) else null;
                 const cleanup = if (failure.cleanup_rendered) |rendered| try self.arena.dupe(u8, rendered) else null;
                 const typed = if (failure.typed) |typed| (try self.transferSlot(.{ .typed_error = typed }, span)).typed_error else null;
+                errdefer if (typed) |payload| self.release(.{ .typed_error = payload });
+                const annotations = if (failure.annotations) |metadata| try self.transferAnnotations(metadata, span) else null;
                 copy.* = failure.*;
                 copy.refs = 1;
                 copy.detail = detail;
@@ -1755,6 +1867,7 @@ const Machine = struct {
                 copy.kind_label = label;
                 copy.cleanup_rendered = cleanup;
                 copy.typed = typed;
+                copy.annotations = annotations;
                 break :blk .{ .result_fail = copy };
             },
             .stream, .database, .module_handle, .module_callable => self.fail(.{ .dynamic_unsupported = .{
@@ -3258,6 +3371,12 @@ const Machine = struct {
         if (self.failure.? == .result_failure) if (self.failure.?.result_failure.typed) |typed| {
             if (captured.recoverable) |*error_value| error_value.typed = share(.{ .typed_error = typed }).typed_error;
         };
+        if (self.failure.? == .result_failure) if (self.failure.?.result_failure.annotations) |annotations| {
+            if (captured.recoverable) |*error_value| {
+                annotations.refs += 1;
+                error_value.annotations = annotations;
+            }
+        };
         if (self.failure.? == .result_failure) self.release(.{ .result_fail = self.failure.?.result_failure });
         self.failure = null;
         self.failure_rendered = null;
@@ -3291,8 +3410,10 @@ const Machine = struct {
             }
             break :assertion null;
         } else null;
+        if (captured.annotations) |annotations| annotations.refs += 1;
         result.* = .{
             .detail = captured.detail,
+            .annotations = captured.annotations,
             .recovered_variant = captured.error_variant,
             .typed = typed,
             .facets = captured.facets,
@@ -4692,6 +4813,18 @@ const Machine = struct {
                         failure.* = .{ .detail = .{ .text = message }, .refs = 1 };
                     }
                     self.store(&s[inst.a], .{ .result_fail = failure });
+                },
+                .result_cause => {
+                    const source = s[inst.b].result_fail;
+                    const copy = try self.annotateFailure(source, s[inst.c], null, null);
+                    self.store(&s[inst.a], .{ .result_fail = copy });
+                },
+                .result_context => {
+                    const source = s[inst.b];
+                    if (source == .result_fail) {
+                        const copy = try self.annotateFailure(source.result_fail, null, s[inst.c].str, if (inst.d == ir.none) null else s[inst.d].str);
+                        self.store(&s[inst.a], .{ .result_fail = copy });
+                    } else self.store(&s[inst.a], share(source));
                 },
                 .typed_error_new => {
                     const sources = self.operands(inst.b);
@@ -6230,6 +6363,44 @@ const Machine = struct {
         try self.reportFailure(w, self.failure.?, null);
     }
 
+    fn writeErrorAnnotations(_: *Machine, w: *std.Io.Writer, annotations: *const FailureAnnotations) Error!void {
+        for (annotations.contexts) |context| {
+            try w.writeAll(" context ");
+            try writeDebugString(w, context.kind.bytes);
+            if (context.message) |message| {
+                try w.writeAll(": ");
+                try writeDebugString(w, message.bytes);
+            }
+        }
+    }
+
+    fn writeErrorCause(self: *Machine, w: *std.Io.Writer, initial: Slot) Error!void {
+        var cause = initial;
+        var depth: usize = 0;
+        while (depth < 256) : (depth += 1) {
+            try w.writeAll("caused by: ");
+            if (cause == .result_fail) {
+                const failure = cause.result_fail;
+                if (failure.typed == null and failure.kind_label == null and failure.kind == .validation) try w.writeAll("Error.");
+                try w.print("{s}: ", .{failure.kindName()});
+                try writeDebugString(w, (try failure.detail.display(self.arena)).bytes);
+                if (failure.annotations) |annotations| try self.writeErrorAnnotations(w, annotations);
+                try w.writeByte('\n');
+                cause = if (failure.annotations) |annotations| annotations.cause orelse return else return;
+            } else if (cause == .typed_error) {
+                const typed = cause.typed_error;
+                const family = self.p.types[@intFromEnum(typed.family)].error_family;
+                const variant = family.variants[typed.variant];
+                try w.print("{s}: ", .{try self.namedFailureLabel(typed)});
+                const message = if (typed.contextual_message) |text| text.bytes else if (@import("types.zig").streamErrorMessageField(variant)) |index| typed.fields[index].str.bytes else family.name;
+                try writeDebugString(w, message);
+                try w.writeByte('\n');
+                return;
+            } else unreachable;
+        }
+        try w.writeAll("caused by: error cause depth exceeded\n");
+    }
+
     fn reportFailure(self: *Machine, w: *std.Io.Writer, failure: Failure, worker: ?*const WorkerFault) Error!void {
         const source = if (worker) |fault| fault.source else self.host.source;
         const crossed = if (worker) |fault| fault.crossed_call else self.crossedFailureCall();
@@ -6468,6 +6639,14 @@ const Machine = struct {
                 if (worker) |fault| {
                     span = fault.call_span;
                     try self.reportRuntimeError(w, worker, e.kindName(), detail, span);
+                    if (e.annotations) |annotations| {
+                        if (annotations.contexts.len != 0) {
+                            try w.writeAll("error");
+                            try self.writeErrorAnnotations(w, annotations);
+                            try w.writeByte('\n');
+                        }
+                        if (annotations.cause) |cause| try self.writeErrorCause(w, cause);
+                    }
                     break :result;
                 }
                 const message = try self.contextMessage(detail, 0);
@@ -6476,7 +6655,16 @@ const Machine = struct {
                     try w.print("err[runtime.error]: {s}\n", .{message});
                     try diag.excerpt(w, source, self.p.spans[e.origin.?], "");
                 }
-                try w.print("err: {s}: {s}\nexecutable: {s}\nat ", .{ e.kindName(), message, self.host.executable });
+                if (e.annotations) |annotations| {
+                    try w.writeAll("err: ");
+                    if (e.typed == null and e.kind_label == null and e.kind == .validation) try w.writeAll("Error.");
+                    try w.print("{s}: ", .{e.kindName()});
+                    try writeDebugString(w, message);
+                    try self.writeErrorAnnotations(w, annotations);
+                    try w.print("\nexecutable: {s}\n", .{self.host.executable});
+                    if (annotations.cause) |cause| try self.writeErrorCause(w, cause);
+                    try w.writeAll("at ");
+                } else try w.print("err: {s}: {s}\nexecutable: {s}\nat ", .{ e.kindName(), message, self.host.executable });
                 try diag.writeRange(w, source, self.p.spans[e.origin.?]);
                 try w.writeByte('\n');
                 var listed: usize = 0;
@@ -6838,6 +7026,35 @@ fn normalizePath(allocator: std.mem.Allocator, path: []const u8) error{OutOfMemo
     return result.toOwnedSlice(allocator);
 }
 
+fn errorCauseEqual(left: Slot, right: Slot) bool {
+    if (left == .result_fail and right == .result_fail) {
+        const a = left.result_fail;
+        const b = right.result_fail;
+        if (!std.mem.eql(u8, a.kindName(), b.kindName()) or a.errno != b.errno or !std.meta.eql(a.facets, b.facets)) return false;
+    }
+    return valuesEqual(left, right);
+}
+
+fn annotationsEqual(left: ?*const FailureAnnotations, right: ?*const FailureAnnotations) bool {
+    const a = left orelse return right == null;
+    const b = right orelse return false;
+    if (a.cause) |cause| {
+        if (b.cause) |other| {
+            if (!errorCauseEqual(cause, other)) return false;
+        } else return false;
+    } else if (b.cause != null) return false;
+    if (a.contexts.len != b.contexts.len) return false;
+    for (a.contexts, b.contexts) |x, y| {
+        if (!std.mem.eql(u8, x.kind.bytes, y.kind.bytes)) return false;
+        if (x.message) |message| {
+            if (y.message) |other| {
+                if (!std.mem.eql(u8, message.bytes, other.bytes)) return false;
+            } else return false;
+        } else if (y.message != null) return false;
+    }
+    return true;
+}
+
 fn valuesEqual(a: Slot, b: Slot) bool {
     if (std.meta.activeTag(a) != std.meta.activeTag(b)) return false;
     return switch (a) {
@@ -6850,7 +7067,7 @@ fn valuesEqual(a: Slot, b: Slot) bool {
         .none, .unit, .function_ref => true,
         .pure_handle => |target| target == b.pure_handle,
         .result_ok => |v| if (v) |value| if (b.result_ok) |other| valuesEqual(value.value, other.value) else false else b.result_ok == null,
-        .result_fail => |v| (v.kind != .cleanup and b.result_fail.kind != .cleanup or v.kind == b.result_fail.kind) and if (v.typed) |typed| if (b.result_fail.typed) |other| valuesEqual(.{ .typed_error = typed }, .{ .typed_error = other }) and v.detail.sameMessage(b.result_fail.detail) else false else b.result_fail.typed == null and std.meta.eql(v.recovered_variant, b.result_fail.recovered_variant) and v.detail.sameMessage(b.result_fail.detail),
+        .result_fail => |v| annotationsEqual(v.annotations, b.result_fail.annotations) and (v.kind != .cleanup and b.result_fail.kind != .cleanup or v.kind == b.result_fail.kind) and if (v.typed) |typed| if (b.result_fail.typed) |other| valuesEqual(.{ .typed_error = typed }, .{ .typed_error = other }) and v.detail.sameMessage(b.result_fail.detail) else false else b.result_fail.typed == null and std.meta.eql(v.recovered_variant, b.result_fail.recovered_variant) and v.detail.sameMessage(b.result_fail.detail),
         .int => |v| v == b.int,
         .process_status => |v| std.meta.eql(v, b.process_status),
         .command => |v| v == b.command,
