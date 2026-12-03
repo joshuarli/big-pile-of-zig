@@ -3231,7 +3231,7 @@ test "a parse refusal preserves an unsupported fallback handler diagnostic" {
 test "unsupported match forms remain refusals" {
     for ([_][]const u8{
         "let value: Result[Int, Str] = Err(\"details\")\nmatch value { Ok(item) => { print $item } Err(\"details\") => { print \"failure\" } }\n",
-        "let result = match value { Err(_) => true, Ok(_) => false }\n",
+        "let value: Result[Int, Str] = Err(\"details\")\nlet result = match value { Err(\"details\") => true, Ok(_) => false }\n",
     }) |source| {
         var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
         defer arena_state.deinit();

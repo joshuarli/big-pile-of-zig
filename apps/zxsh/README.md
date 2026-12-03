@@ -342,6 +342,9 @@ and 8,192 items) and nothing is live at the end.
   Unit. An error constructor accepts all fields by name and evaluates
   their arguments in written order. A two-arm
   statement match can read the success value or the named error fields.
+  A value-producing match accepts an `Ok` arm and an `Err` arm in either
+  order. Each arm can bind its payload by name or discard it with `_`.
+  The subject is evaluated once, and only the selected arm is evaluated.
   A nominal error passed as `Error` retains its message, optional errno
   and family identity through propagation and facet matching.
   A `Result[T, Str]` has a string failure payload. A contextual `Err` or
