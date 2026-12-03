@@ -867,6 +867,10 @@ const Parser = struct {
         };
         _ = try self.expect(.lbrace, "`{`");
         self.skipTerminators();
+        if (self.startsScalarMatchArm()) {
+            const expression = try self.parseScalarMatchArms(start, value, .statement);
+            return self.newStmt(expression.span, .{ .expr = expression });
+        }
         const error_first = self.isIdent("Err");
         if (error_first) {
             var probe = self.lex;
@@ -977,6 +981,7 @@ const Parser = struct {
         };
         _ = try self.expect(.lbrace, "`{`");
         self.skipTerminators();
+        if (self.startsScalarMatchArm()) return self.parseScalarMatchArms(start, value, .expression);
         return self.parseResultValueArms(start, value, .expression);
     }
 
@@ -1014,6 +1019,43 @@ const Parser = struct {
     }
 
     const MatchArmContext = enum { statement, expression };
+
+    fn startsScalarMatchArm(self: *Parser) bool {
+        return switch (self.tok.tag) {
+            .int, .number_other, .string, .minus => true,
+            .ident => eqlAny(self.text(self.tok.span), &.{ "true", "false", "null", "else" }),
+            else => false,
+        };
+    }
+
+    fn parseScalarMatchArms(self: *Parser, start: Span, subject: *ast.Expr, context: MatchArmContext) Error!*ast.Expr {
+        var arms: std.ArrayList(ast.ScalarMatchArm) = .empty;
+        var saw_else = false;
+        while (self.tok.tag != .rbrace) {
+            if (!self.startsScalarMatchArm()) return self.unsupported(self.tok.span, "this match pattern");
+            if (saw_else) {
+                const message = "`else` must be the last match arm; this arm is unreachable";
+                try self.diags.add(.{ .code = "parse.match-else-arm", .message = message, .span = self.tok.span, .label = message });
+            }
+            const pattern = if (self.isIdent("else")) fallback: {
+                self.advance();
+                saw_else = true;
+                break :fallback null;
+            } else if (self.tok.tag == .minus) negative: {
+                const sign = self.tok.span;
+                self.advance();
+                if (self.tok.tag != .int and self.tok.tag != .number_other) return self.unsupported(sign, "this match pattern");
+                const literal = try self.parsePrimary();
+                break :negative try self.newExpr(sign.join(literal.span), .{ .unary = .{ .op = .neg, .operand = literal } });
+            } else try self.parsePrimary();
+            _ = try self.expect(.fat_arrow, "`=>`");
+            try arms.append(self.arena, .{ .pattern = pattern, .value = try self.parseMatchArm(context) });
+            if (self.tok.tag == .comma) self.advance() else if (self.tok.tag != .newline and self.tok.tag != .semicolon and self.tok.tag != .rbrace) return self.unsupported(self.tok.span, "this match arm separator");
+            self.skipTerminators();
+        }
+        const close = (try self.expect(.rbrace, "`}`")).span;
+        return self.newExpr(start.join(close), .{ .scalar_match = .{ .subject = subject, .arms = try arms.toOwnedSlice(self.arena) } });
+    }
 
     fn parseMatchArm(self: *Parser, context: MatchArmContext) Error!*ast.Expr {
         if (context == .expression) return self.parseExpr();

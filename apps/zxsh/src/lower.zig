@@ -2323,34 +2323,7 @@ const Lowerer = struct {
                 try self.stmt(m.success);
                 if (skip) |jump| self.patchTarget(jump, self.here());
             },
-            .expr => |e| {
-                if (e.kind == .block) return self.block(e.kind.block);
-                if (e.kind == .error_context) {
-                    const scope = e.kind.error_context;
-                    return self.blockWithLabel(scope.body, try self.expr(scope.label));
-                }
-                const value = try self.expr(e);
-                if (self.facts.table.desc(self.typeOf(e)) == .result or self.facts.table.desc(self.typeOf(e)) == .typed_result) {
-                    const origin = try self.span(e.span);
-                    _ = try self.spanThroughLine(e.span);
-                    const source = self.facts.table.desc(self.typeOf(e));
-                    const target = self.facts.table.desc(self.current_return);
-                    if (source == .typed_result and target == .result) {
-                        const failed = try self.temp(.bool);
-                        try self.emit(.{ .op = .is_result_fail, .a = failed, .b = value });
-                        const branch = self.here();
-                        try self.emit(.{ .op = .branch, .a = failed, .b = branch + 1 });
-                        const failure = try self.temp(source.typed_result.failure);
-                        try self.emit(.{ .op = .result_error_value, .a = failure, .b = value, .span = origin });
-                        const result = try self.temp(self.current_return);
-                        try self.emit(.{ .op = .result_fail, .a = result, .b = failure });
-                        try self.emit(.{ .op = .ret, .a = result });
-                        self.body.items[branch].c = self.here();
-                    } else {
-                        try self.emit(.{ .op = .result_propagate, .a = value, .span = origin });
-                    }
-                }
-            },
+            .expr => |e| try self.statementExpr(e),
             .let => |l| {
                 if (l.constant) return;
                 if (self.facts.stream_bindings.get(s)) |stream| {
@@ -3033,6 +3006,7 @@ const Lowerer = struct {
                 self.patchTarget(skip, self.here());
                 return dst;
             },
+            .scalar_match => return self.scalarMatch(e),
             .result_match_values => |m| {
                 const bindings = self.facts.result_value_bindings.get(e).?;
                 const value = try self.expr(m.value);
@@ -4604,6 +4578,81 @@ const Lowerer = struct {
         try self.lowerIfValueArm(dst, i.otherwise.?);
         if (skip) |at| self.patchTarget(at, self.here());
         return dst;
+    }
+
+    fn scalarMatch(self: *Lowerer, expression: *const ast.Expr) Error!u32 {
+        const match = expression.kind.scalar_match;
+        const result = self.typeOf(expression);
+        const dst = if (result == .unit) ir.none else try self.temp(result);
+        const subject = try self.expr(match.subject);
+        const skips = try self.arena.alloc(u32, match.arms.len);
+        var emitted_skips: usize = 0;
+        for (match.arms, 0..) |arm, index| {
+            // Verification of exhaustiveness guarantees the final value arm.
+            const needs_test = arm.pattern != null and (dst == ir.none or index + 1 < match.arms.len);
+            const branch: ?u32 = if (needs_test) test_pattern: {
+                const pattern = arm.pattern.?;
+                const matches = if (self.typeOf(pattern) == .null and self.typeOf(match.subject) == .null) constant: {
+                    const yes = try self.temp(.bool);
+                    try self.emit(.{ .op = .const_bool, .a = yes, .b = 1 });
+                    break :constant yes;
+                } else try self.compare(.eq, subject, try self.expr(pattern), match.subject.span);
+                const at = self.here();
+                try self.emit(.{ .op = .branch, .a = matches, .b = at + 1 });
+                break :test_pattern at;
+            } else null;
+            if (arm.value.kind == .block and (self.facts.types[arm.value.id] == .poison or blockReturns(arm.value.kind.block))) {
+                try self.block(arm.value.kind.block);
+            } else {
+                if (dst == ir.none) {
+                    try self.statementExpr(arm.value);
+                } else {
+                    var value = try self.expr(arm.value);
+                    if (value == ir.none and self.facts.table.assignable(.unit, result)) {
+                        value = try self.temp(.any);
+                        try self.emit(.{ .op = .const_unit, .a = value });
+                    }
+                    try self.copyIfValue(dst, value);
+                }
+                if (branch != null) {
+                    skips[emitted_skips] = self.here();
+                    emitted_skips += 1;
+                    try self.emit(.{ .op = .jump });
+                }
+            }
+            if (branch) |at| self.body.items[at].c = self.here();
+        }
+        for (skips[0..emitted_skips]) |skip| self.patchTarget(skip, self.here());
+        return dst;
+    }
+
+    fn statementExpr(self: *Lowerer, e: *const ast.Expr) Error!void {
+        if (e.kind == .block) return self.block(e.kind.block);
+        if (e.kind == .error_context) {
+            const scope = e.kind.error_context;
+            return self.blockWithLabel(scope.body, try self.expr(scope.label));
+        }
+        const value = try self.expr(e);
+        if (self.facts.table.desc(self.typeOf(e)) == .result or self.facts.table.desc(self.typeOf(e)) == .typed_result) {
+            const origin = try self.span(e.span);
+            _ = try self.spanThroughLine(e.span);
+            const source = self.facts.table.desc(self.typeOf(e));
+            const target = self.facts.table.desc(self.current_return);
+            if (source == .typed_result and target == .result) {
+                const failed = try self.temp(.bool);
+                try self.emit(.{ .op = .is_result_fail, .a = failed, .b = value });
+                const branch = self.here();
+                try self.emit(.{ .op = .branch, .a = failed, .b = branch + 1 });
+                const failure = try self.temp(source.typed_result.failure);
+                try self.emit(.{ .op = .result_error_value, .a = failure, .b = value, .span = origin });
+                const result = try self.temp(self.current_return);
+                try self.emit(.{ .op = .result_fail, .a = result, .b = failure });
+                try self.emit(.{ .op = .ret, .a = result });
+                self.body.items[branch].c = self.here();
+            } else {
+                try self.emit(.{ .op = .result_propagate, .a = value, .span = origin });
+            }
+        }
     }
 
     fn lowerIfValueArm(self: *Lowerer, dst: u32, arm: ast.Else) Error!void {
