@@ -19,7 +19,14 @@ tests/xsh/assert.xsh::test_assert_without_the_error_effect_names_assert
 tests/xsh/assert.xsh::test_bare_bool_statement_is_rejected_in_favor_of_assert
 tests/xsh/assertion-tail-context.xsh::test_bool_tails_of_unit_bodies_are_rejected
 tests/xsh/assertion-tail-context.xsh::test_explicit_assert_tails_and_bool_value_tails
+tests/xsh/binding-defects.xsh::test_null_test_narrows_every_later_branch
+tests/xsh/binding-defects.xsh::test_optional_result_is_bound_as_a_value
 tests/xsh/branch-mismatch.xsh::test_separate_mismatches_are_each_reported
+tests/xsh/call-depth.xsh::test_a_pure_function_that_never_returns_is_the_same_error
+tests/xsh/call-depth.xsh::test_deep_recursion_inside_a_context_block_returns_promptly
+tests/xsh/call-depth.xsh::test_deep_recursion_returns_promptly
+tests/xsh/call-depth.xsh::test_recursion_below_the_limit_returns
+tests/xsh/call-depth.xsh::test_recursion_that_never_ends_is_a_stack_overflow_error
 tests/xsh/callable-aliases.xsh::test_callable_alias_keeps_imported_targets_and_lexical_shadowing
 tests/xsh/callable-aliases.xsh::test_callable_alias_keeps_lexical_shadowing_and_captured_aliases
 tests/xsh/callable-aliases.xsh::test_callable_alias_preserves_capture_snapshot_and_initializer_timing
@@ -406,6 +413,10 @@ tests/xsh/main-callable-path.xsh::test_main_optional_path_binds_supplied_text_an
 tests/xsh/main-callable-path.xsh::test_main_optional_text_keeps_text_arguments
 tests/xsh/main-callable-path.xsh::test_main_path_and_text_rest_keep_positional_binding
 tests/xsh/main-callable-path.xsh::test_quantified_main_splice_preserves_its_checked_invocation
+tests/xsh/narrowing-loop-back-edges.xsh::test_a_loop_ends_a_generic_field_guard_that_its_body_overwrites
+tests/xsh/narrowing-loop-back-edges.xsh::test_a_loop_ends_a_narrowing_that_its_body_overwrites
+tests/xsh/narrowing-loop-back-edges.xsh::test_a_loop_keeps_a_field_narrowing_through_the_verifier_when_a_sibling_is_written
+tests/xsh/narrowing-loop-back-edges.xsh::test_a_loop_keeps_a_narrowing_that_its_body_cannot_overwrite
 tests/xsh/nested-accumulator-proof.xsh::test_nested_accumulator_list_store_minimal
 tests/xsh/nested-accumulator-proof.xsh::test_nested_accumulator_list_store_original
 tests/xsh/numeric-aggregate-regressions.xsh::aggregate_controls_and_numeric_routes
@@ -590,6 +601,7 @@ tests/xsh/stream-loop-bindings.xsh::test_top_level_stream_loops_keep_bindings_cu
 tests/xsh/sugar-conditionals.xsh::test_sugar_conditions_report_as_if_conditions
 tests/xsh/sugar-conditionals.xsh::test_valueless_tail_if_leaves_the_fall_through_rule_in_charge
 tests/xsh/test-declarations.xsh::context_parameter_has_test_context_type
+tests/xsh/test-declarations.xsh::context_parameter_is_immutable
 tests/xsh/test-declarations.xsh::declaration_names_reject_duplicates_and_callable_collisions
 tests/xsh/test-declarations.xsh::declarations_enforce_effects_and_result_unit
 tests/xsh/test-declarations.xsh::discard_context_is_allowed
