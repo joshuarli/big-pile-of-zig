@@ -268,6 +268,7 @@ const Lowerer = struct {
     collect_slot: ?u32 = null,
     recovery: ?*Recovery = null,
     deferred_try: ?u32 = null,
+    immediate_retry: ?u32 = null,
     pending_default_return: ?*DefaultReturn = null,
     active_default_return: ?*DefaultReturn = null,
     frame_captures: ?*std.ArrayList(u32) = null,
@@ -3861,6 +3862,9 @@ const Lowerer = struct {
                 if (inner.kind == .call or inner.kind == .name or inner.kind == .index or inner.kind == .aggregate_pipeline or inner.kind == .retry_delays or self.facts.builtins[inner.id] == .json_get or
                     self.facts.builtins[inner.id] == .module_call or self.facts.generic_module_calls.contains(inner.id))
                 {
+                    const saved_retry = self.immediate_retry;
+                    self.immediate_retry = if (inner.kind == .retry_delays) inner.id else null;
+                    defer self.immediate_retry = saved_retry;
                     const value = try self.expr(inner);
                     const at = if (self.deferred_try == e.id) inner.span else e.span;
                     const origin = try self.spanPair(inner.span, at);
@@ -4373,7 +4377,7 @@ const Lowerer = struct {
         const count = if (has_delays) try self.constInt(@intCast(delay_list.kind.list.len)) else ir.none;
         const result = try self.temp(self.typeOf(e));
         const attempt = self.here();
-        try self.emit(.{ .op = .recovery_begin, .a = result, .c = ir.retry_recovery });
+        try self.emit(.{ .op = .recovery_begin, .a = result, .c = ir.retry_recovery, .d = if (self.immediate_retry == e.id) 1 else ir.none });
         {
             var recovery: Recovery = .{ .result = result, .retry = true };
             const outer = self.recovery;

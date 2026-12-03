@@ -882,6 +882,20 @@ test "the verifier rejects an invalid text conversion" {
     try expectRejected(arena, recovery.program(), "bad recovery control flow");
 }
 
+test "the verifier restricts retry origin policy to retry recovery" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const retry = try prepared(arena, "let result = retry [] { 1 }\nlet _ = result\n");
+    var invalid_retry = try Mutable.init(arena, retry);
+    invalid_retry.code[invalid_retry.find(0, .recovery_begin)].d = 2;
+    try expectRejected(arena, invalid_retry.program(), "bad recovery policy");
+    const ordinary = try prepared(arena, "let result = try { 1 }\nlet _ = result\n");
+    var invalid_ordinary = try Mutable.init(arena, ordinary);
+    invalid_ordinary.code[invalid_ordinary.find(0, .recovery_begin)].d = 1;
+    try expectRejected(arena, invalid_ordinary.program(), "bad recovery policy");
+}
+
 test "the verifier confines character counts to strings" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -2329,6 +2343,22 @@ fn runUnderAllocator(gpa: std.mem.Allocator, p: zxsh.Prepared, expected_status: 
         .source = p.program.source,
     }, p.program.ir);
     try testing.expectEqual(expected_status, status);
+}
+
+test "allocation failures release contextualized retry errors" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\error Problem = Bad
+        \\pure attempt() -> Result[Int, Problem] { Err(Problem.Bad("broken")) }
+        \\let original = attempt()
+        \\let retried: Result[Int, Problem] = retry [] { ctx "phase" { original? } }
+        \\if let Err(value) = retried { assert value.message == "broken (ctx: phase)" }
+        \\if let Err(value) = original { assert value.message == "broken" }
+    ;
+    const prepared_result = try zxsh.prepare(state.allocator(), "retry.xsh", source, .run);
+    try testing.expect(prepared_result == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ prepared_result, 0 });
 }
 
 test "allocation failures release suspended stream frames" {
