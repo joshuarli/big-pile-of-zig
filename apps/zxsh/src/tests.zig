@@ -3434,6 +3434,35 @@ test "the verifier refuses a malformed type table" {
     }
 }
 
+test "backed enum display refuses until wire formatting is supported" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source = "enum State: Str { First = \"wire\" }\nprint $First\n";
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| try testing.expectEqualStrings("zxsh.unsupported", result.diagnostics[0].code),
+    }
+}
+
+test "the verifier rejects malformed enum wire mappings" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const program = try prepared(arena, "enum State: Str { First = \"one\", Second = \"two\" }\nlet item: State = First\n");
+    const descs = try arena.dupe(ir.types.Desc, program.types);
+    const index = for (descs, 0..) |descriptor, i| {
+        if (descriptor == .enumeration) break i;
+    } else return error.TestUnexpectedResult;
+    var malformed = program;
+    malformed.types = descs;
+    descs[index].enumeration.wire_values = &.{"one"};
+    try expectRejected(arena, malformed, "an enum with mismatched wire values");
+    descs[index].enumeration.wire_values = &.{ "same", "same" };
+    try expectRejected(arena, malformed, "an enum with repeated wire values");
+    descs[index].enumeration.wire_values = &.{ "\xff", "two" };
+    try expectRejected(arena, malformed, "an enum with invalid UTF-8 wire values");
+}
+
 test "the verifier rejects a malformed regex constant" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

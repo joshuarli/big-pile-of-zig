@@ -54,7 +54,7 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
         .map => |m| .{ .map = .{ .key = m.key, .value = m.value } },
         .record => |fields| .{ .record = fields },
         .@"union" => |members| .{ .@"union" = members },
-        .enumeration => |e| .{ .enumeration = .{ .module = e.module, .name = e.name, .variants = e.variants } },
+        .enumeration => |e| .{ .enumeration = .{ .module = e.module, .name = e.name, .variants = e.variants, .wire_values = e.wire_values } },
     };
     const globals = try arena.alloc(ir.Type, facts.globals.items.len);
     for (facts.globals.items, globals) |t, *g| g.* = irType(t);

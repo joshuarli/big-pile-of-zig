@@ -126,7 +126,7 @@ pub const Desc = union(enum) {
     result: Type,
     typed_result: TypedResult,
     error_family: ErrorFamily,
-    enumeration: struct { module: u32, name: []const u8, variants: []const []const u8 },
+    enumeration: struct { module: u32, name: []const u8, variants: []const []const u8, wire_values: ?[]const []const u8 = null },
     /// `T?`, whose `T` is neither optional nor `Null`.
     optional: Type,
     /// An anonymous record; fields sorted by name, names unique.
@@ -150,7 +150,7 @@ pub const RuntimeDesc = union(enum) {
     result: Type,
     typed_result: TypedResult,
     error_family: ErrorFamily,
-    enumeration: struct { module: u32, name: []const u8, variants: []const []const u8 },
+    enumeration: struct { module: u32, name: []const u8, variants: []const []const u8, wire_values: ?[]const []const u8 = null },
     optional: Type,
     record: []const Field,
     @"union": []const Type,
@@ -324,8 +324,8 @@ pub const Table = struct {
         return self.intern(arena, .{ .function_ref = declaration });
     }
 
-    pub fn enumeration(self: *Table, arena: std.mem.Allocator, module: u32, enum_name: []const u8, variants: []const []const u8) error{OutOfMemory}!Type {
-        return self.intern(arena, .{ .enumeration = .{ .module = module, .name = enum_name, .variants = variants } });
+    pub fn enumeration(self: *Table, arena: std.mem.Allocator, module: u32, enum_name: []const u8, variants: []const []const u8, wire_values: ?[]const []const u8) error{OutOfMemory}!Type {
+        return self.intern(arena, .{ .enumeration = .{ .module = module, .name = enum_name, .variants = variants, .wire_values = wire_values } });
     }
 
     pub fn result(self: *Table, arena: std.mem.Allocator, of: Type) error{OutOfMemory}!Type {
@@ -449,7 +449,7 @@ fn ViewFor(comptime Descriptor: type) type {
             .map => |m| .{ .map = .{ .key = m.key, .value = m.value } },
             .record => |fields| .{ .record = fields },
             .@"union" => |members| .{ .@"union" = members },
-            .enumeration => |e| .{ .enumeration = .{ .module = e.module, .name = e.name, .variants = e.variants } },
+            .enumeration => |e| .{ .enumeration = .{ .module = e.module, .name = e.name, .variants = e.variants, .wire_values = e.wire_values } },
         };
     }
 
@@ -477,6 +477,13 @@ fn ViewFor(comptime Descriptor: type) type {
                 .module_handle, .loaded_module, .module_callable, .function_ref => {},
                 .enumeration => |e| {
                     if (e.variants.len == 0) return "an enum without variants";
+                    if (e.wire_values) |values| {
+                        if (values.len != e.variants.len) return "an enum with mismatched wire values";
+                        for (values, 0..) |value, index| {
+                            if (!std.unicode.utf8ValidateSlice(value)) return "an enum with invalid UTF-8 wire values";
+                            for (values[0..index]) |prior| if (std.mem.eql(u8, value, prior)) return "an enum with repeated wire values";
+                        }
+                    }
                     for (e.variants, 0..) |variant, vi| {
                         if (variant.len == 0) return "an enum variant without a name";
                         for (e.variants[0..vi]) |prior| if (std.mem.eql(u8, variant, prior)) return "a repeated enum variant";

@@ -745,19 +745,39 @@ const Parser = struct {
         self.advance();
         const name = self.tok.span;
         self.advance();
-        if (self.tok.tag == .colon) return self.unsupported(self.tok.span, "an enum with a backing type");
+        const backed = self.tok.tag == .colon;
+        if (backed) {
+            self.advance();
+            if (!self.isIdent("Str")) return self.fail("parse.enum-backing", "wire enums support only Str backing", self.tok.span, "wire enums support only Str backing");
+            self.advance();
+        }
         _ = try self.expect(.lbrace, "`{`");
         self.bracket_depth += 1;
         self.skipNewlines();
         var variants: std.ArrayList([]const u8) = .empty;
         var variant_spans: std.ArrayList(Span) = .empty;
+        var wire_values: std.ArrayList([]const u8) = .empty;
         while (self.tok.tag != .rbrace) {
             if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this enum variant");
             for (variants.items) |earlier| if (std.mem.eql(u8, earlier, self.text(self.tok.span))) return self.fail("check.duplicate-name", "duplicate enum constructor name", self.tok.span, "duplicate enum constructor name");
             try variants.append(self.arena, self.text(self.tok.span));
             try variant_spans.append(self.arena, self.tok.span);
+            const variant_start = self.tok.span;
             self.advance();
             if (self.tok.tag == .lparen) return self.unsupported(self.tok.span, "an enum variant with a payload");
+            if (backed) {
+                if (self.tok.tag != .eq) return self.fail("parse.expected-token", "every Str-backed enum variant requires `= constant_string`", self.tok.span, "every Str-backed enum variant requires `= constant_string`");
+                self.advance();
+                const value = try self.parseExpr();
+                if (value.kind != .string) {
+                    switch (value.kind) {
+                        .int, .uint, .float, .boolean, .null, .bytes, .path, .duration => return self.fail("check.enum-wire-mapping", "every Str-backed enum variant requires a bounded constant Str mapping", variant_start.join(value.span), "every Str-backed enum variant requires a bounded constant Str mapping"),
+                        else => return self.unsupported(value.span, "a non-literal enum wire string"),
+                    }
+                }
+                for (wire_values.items) |prior| if (std.mem.eql(u8, prior, value.kind.string)) return self.fail("check.enum-wire-mapping", "Str-backed enum wire strings must be unique", variant_start.join(value.span), "Str-backed enum wire strings must be unique");
+                try wire_values.append(self.arena, value.kind.string);
+            }
             self.skipNewlines();
             if (self.tok.tag == .comma) {
                 self.advance();
@@ -768,7 +788,7 @@ const Parser = struct {
         self.bracket_depth -= 1;
         self.advance();
         const value = try self.arena.create(ast.TypeExpr);
-        value.* = .{ .name = self.text(name), .span = start.join(end), .args = &.{}, .variants = try variants.toOwnedSlice(self.arena), .variant_spans = try variant_spans.toOwnedSlice(self.arena) };
+        value.* = .{ .name = self.text(name), .span = start.join(end), .args = &.{}, .variants = try variants.toOwnedSlice(self.arena), .variant_spans = try variant_spans.toOwnedSlice(self.arena), .wire_values = if (backed) try wire_values.toOwnedSlice(self.arena) else null };
         return self.newStmt(start.join(end), .{ .type_decl = .{ .name = self.text(name), .name_span = name, .value = value } });
     }
 
