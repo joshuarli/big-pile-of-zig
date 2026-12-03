@@ -4603,7 +4603,7 @@ const Checker = struct {
                 continue;
             }
             if (last and ret != .unit and (isValueIf(stmt) or (stmt.kind == .if_let and mixedValueIf(stmt)))) {
-                const ty = try self.ifValueExpected(stmt, if (self.facts.table.desc(ret) == .result) .proc_completion else .expression, if (ret.isScalar() or self.isList(ret) or (stmt.kind == .@"if" and self.facts.table.view().isOptional(ret))) ret else null);
+                const ty = try self.ifValueExpected(stmt, if (self.facts.table.desc(ret) == .result) .proc_completion else .expression, if (ret.isScalar() or self.isList(ret) or self.facts.table.desc(ret) == .map or (stmt.kind == .@"if" and self.facts.table.view().isOptional(ret))) ret else null);
                 const desc = self.facts.table.desc(ret);
                 const expected = if (desc == .result and (self.facts.table.isOpen(ty) or self.facts.table.assignable(ty, desc.result))) desc.result else ret;
                 if (self.facts.table.isOpen(ty)) try self.unifyTypes(expected, ty, stmt.span) else try self.mismatch(stmt.span, expected, ty);
@@ -12183,7 +12183,7 @@ const Checker = struct {
         if (want == .erased_record) self.erased_record_literal_depth += 1;
         defer if (want == .erased_record) { self.erased_record_literal_depth -= 1; };
         const child = unparen(arg);
-        const context = resultConstructor(arg) or arg.kind == .if_expr or child.kind == .if_let_expr or
+        const context = resultConstructor(arg) or arg.kind == .if_expr or (child.kind == .error_context and view.desc(want) == .map) or child.kind == .if_let_expr or
             child.kind == .result_match_values or child.kind == .@"try" or child.kind == .retry_delays;
         const wanted = view.desc(want);
         const call_result = child.kind == .call and wanted == .result and wanted.result == .unit;
