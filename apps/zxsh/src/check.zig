@@ -1270,12 +1270,18 @@ const Checker = struct {
         if (tail.kind == .expr) return self.directGuardedExpression(tail.kind.expr, block, function, depth + 1);
         if (tail.kind == .@"return") return if (tail.kind.@"return") |value| self.directGuardedExpression(value, block, function, depth + 1) else false;
         if (tail.kind == .@"if") {
-            const branch = tail.kind.@"if";
-            if (self.directGuardedBlock(branch.then, function, depth + 1)) return true;
-            if (branch.otherwise) |otherwise| switch (otherwise) {
-                .block => |other| return self.directGuardedBlock(other, function, depth + 1),
-                .@"if" => {},
-            };
+            var current = tail;
+            for (0..self.facts.types.len) |_| {
+                const branch = current.kind.@"if";
+                if (self.directGuardedBlock(branch.then, function, depth + 1)) return true;
+                const otherwise = branch.otherwise orelse return false;
+                switch (otherwise) {
+                    .block => |other| return self.directGuardedBlock(other, function, depth + 1),
+                    .@"if" => |next| current = next,
+                }
+            }
+            // Every branch has a distinct condition expression.
+            std.debug.assert(false);
         }
         return false;
     }
