@@ -292,7 +292,7 @@ const Lowerer = struct {
         }
     };
 
-    const Recovery = struct { result: u32, exits: std.ArrayList(u32) = .empty };
+    const Recovery = struct { result: u32, retry: bool = false, exits: std.ArrayList(u32) = .empty };
     const DefaultReturn = struct { result: u32, ret: ir.Type, owner: u32, call_span: Span, cleanup_depth: u32, recovery: ?*Recovery = null, exits: std.ArrayList(u32) = .empty };
     const DefaultFrame = struct { parent: u32, instruction: u32, value: *const ast.Expr, ty: ir.Type, owner: ?u32 };
     const FrameCheckTask = union(enum) { expression: *const ast.Expr, complete: u32 };
@@ -3876,6 +3876,7 @@ const Lowerer = struct {
                 return dst;
             },
             .block => |b| return self.blockValue(b),
+            .retry_delays => |retry| return self.retryDelays(e, retry.delays, retry.body),
             .recovery => |b| {
                 if (self.facts.string_recoveries.get(e.id)) |call| {
                     const source = try self.expr(call);
@@ -4198,12 +4199,13 @@ const Lowerer = struct {
         }
         const in_stream = if (self.instance) |instance| self.facts.funcs[instance.func].decl.kind == .stream else false;
         const typed = self.facts.table.desc(self.slots.items[value]) == .typed_result;
+        const boundary: u32 = if (self.recovery) |recovery| (if (recovery.retry) ir.retry_propagation else 1) else ir.none;
         if (in_stream and typed) {
             try self.emit(.{ .op = .stream_propagate, .a = value, .b = dest, .span = try self.spanPair(at, at) });
         } else if (item == .unit) {
-            try self.emit(.{ .op = .result_propagate, .a = value, .d = if (self.recovery != null) 1 else ir.none, .span = origin });
+            try self.emit(.{ .op = .result_propagate, .a = value, .c = if (boundary == ir.retry_propagation) self.recovery.?.result else ir.none, .d = boundary, .span = origin });
         } else {
-            try self.emit(.{ .op = .result_unwrap, .a = dest, .b = value, .d = if (self.recovery != null) 1 else ir.none, .span = origin });
+            try self.emit(.{ .op = .result_unwrap, .a = dest, .b = value, .c = if (boundary == ir.retry_propagation) self.recovery.?.result else ir.none, .d = boundary, .span = origin });
         }
         return dest;
     }
@@ -4297,6 +4299,47 @@ const Lowerer = struct {
 
         self.body.items[step.end_branch].b = self.here();
         return self.resultOrEmptyStream(result_type, first.item, first.end_branch);
+    }
+
+    fn retryDelays(self: *Lowerer, e: *const ast.Expr, delay_list: *const ast.Expr, body: *const ast.Block) Error!u32 {
+        const has_delays = delay_list.kind.list.len != 0;
+        const delays = if (has_delays) try self.expr(delay_list) else ir.none;
+        const cursor = if (has_delays) try self.constInt(0) else ir.none;
+        const count = if (has_delays) try self.constInt(@intCast(delay_list.kind.list.len)) else ir.none;
+        const result = try self.temp(self.typeOf(e));
+        const attempt = self.here();
+        try self.emit(.{ .op = .recovery_begin, .a = result, .c = ir.retry_recovery });
+        {
+            var recovery: Recovery = .{ .result = result, .retry = true };
+            const outer = self.recovery;
+            self.recovery = &recovery;
+            defer self.recovery = outer;
+            const value = try self.blockValue(body);
+            if (value != ir.none and self.slots.items[value] == self.slots.items[result]) {
+                try self.copyInto(result, value);
+            } else try self.emit(.{ .op = .result_ok, .a = result, .b = value });
+        }
+        self.body.items[attempt].b = self.here();
+        try self.emit(.{ .op = .recovery_end });
+        if (has_delays) {
+            const failed = try self.temp(.bool);
+            try self.emit(.{ .op = .is_result_fail, .a = failed, .b = result });
+            const failure_branch = self.here();
+            try self.emit(.{ .op = .branch, .a = failed, .b = failure_branch + 1 });
+            const remains = try self.temp(.bool);
+            try self.emit(.{ .op = .lt, .a = remains, .b = cursor, .c = count });
+            const delay_branch = self.here();
+            try self.emit(.{ .op = .branch, .a = remains, .b = delay_branch + 1 });
+            const delay = try self.temp(.duration);
+            const where = try self.span(e.span);
+            try self.emit(.{ .op = .list_get, .a = delay, .b = delays, .c = cursor, .span = where });
+            try self.emit(.{ .op = .retry_sleep, .a = delay, .span = where });
+            try self.emit(.{ .op = .inc, .a = cursor, .b = cursor, .span = where });
+            try self.emit(.{ .op = .jump, .a = attempt });
+            self.body.items[failure_branch].c = self.here();
+            self.body.items[delay_branch].c = self.here();
+        }
+        return result;
     }
 
     fn blockValue(self: *Lowerer, b: *const ast.Block) Error!u32 {

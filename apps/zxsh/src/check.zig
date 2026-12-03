@@ -939,6 +939,8 @@ const CollectScope = struct {
 
 const InferredFailure = enum { ordinary, string };
 
+const RetryAttempt = struct { failure: ?Type = null };
+
 const Context = struct {
     kind: enum { entry, pure, proc },
     /// Inside a `test` body, where the `test` module's control helpers work.
@@ -969,6 +971,7 @@ const Context = struct {
     completion_pipeline: ?struct { expression: u32, binding: enum { discarded, inferred, annotated } } = null,
     in_defer: bool = false,
     in_recovery: bool = false,
+    retry_attempt: ?*RetryAttempt = null,
     direct_recovery: ?*const ast.Expr = null,
     return_reachable: bool = true,
     loops: u32 = 0,
@@ -2013,6 +2016,7 @@ const Checker = struct {
     /// `message` if its declared clause does not allow it. Top-level code
     /// is unrestricted; pure functions are checked by their own rules.
     fn requireEffect(self: *Checker, effect: ast.Effect, span: Span, message: []const u8) error{OutOfMemory}!void {
+        if (self.ctx.retry_attempt != null and effect == .@"error") return self.unsupported(span, "implicit errors in a retry attempt");
         try self.recordEffect(.{ .effect = effect, .span = span, .message = message });
     }
 
@@ -2028,6 +2032,7 @@ const Checker = struct {
     }
 
     fn requireResultPropagation(self: *Checker, span: Span, message: []const u8, note: ?[]const u8) error{OutOfMemory}!void {
+        if (self.ctx.retry_attempt != null) return self.unsupported(span, "implicit errors in a retry attempt");
         if (self.ctx.parallel_worker and !self.ctx.in_recovery and self.facts.table.desc(self.ctx.ret) != .result) return self.unsupported(span, "Result propagation from a worker without a Result-returning enclosing function");
         try self.noteInferredFailure(.ordinary, span);
         const inferred_proc_result = self.ctx.kind == .proc and self.facts.funcs[self.ctx.func.?].decl.ret == null;
@@ -2789,7 +2794,7 @@ const Checker = struct {
                 .text, .dollar_name => {},
             } else false,
             // A conservative answer for blocks: they may call one.
-            .if_expr, .if_let_expr, .block, .collect, .recovery => true,
+            .if_expr, .if_let_expr, .block, .collect, .recovery, .retry_delays => true,
             .int, .float, .uint, .duration, .regex, .string, .path, .bytes, .boolean, .null, .name, .variant => false,
         };
     }
@@ -4357,6 +4362,7 @@ const Checker = struct {
     }
 
     fn statementValue(self: *Checker, e: *const ast.Expr, ty: Type) error{OutOfMemory}!void {
+        if (self.ctx.retry_attempt != null and (self.facts.table.desc(ty) == .result or self.facts.table.desc(ty) == .typed_result)) return self.unsupported(e.span, "implicit Result propagation in a retry attempt");
         if (self.ctx.in_recovery and (self.facts.table.desc(ty) == .result or self.facts.table.desc(ty) == .typed_result)) return self.unsupported(e.span, "Result propagation in a try block");
         if ((self.facts.table.desc(ty) == .result and self.facts.table.desc(ty).result == .unit) or
             (self.facts.callback_calls.contains(unparen(e).id) and self.facts.table.desc(ty) == .typed_result and self.facts.table.desc(ty).typed_result.item == .unit)) {
@@ -4404,6 +4410,11 @@ const Checker = struct {
     fn checkStmt(self: *Checker, stmt: *const ast.Stmt) error{OutOfMemory}!void {
         if (self.ctx.parallel_worker) switch (stmt.kind) {
             .@"fail", .@"break", .@"continue", .exit => return self.unsupported(stmt.span, "control transfer in a multi-worker par-map callback"),
+            else => {},
+        };
+        if (self.ctx.retry_attempt != null) switch (stmt.kind) {
+            .yield => return self.err("check.yield", "cannot yield from a retry block", stmt.span, "cannot yield from a retry block"),
+            .assert, .@"fail", .@"return", .@"break", .@"continue", .exit => return self.unsupported(stmt.span, "this control transfer in a retry attempt"),
             else => {},
         };
         if (self.ctx.in_recovery) switch (stmt.kind) {
@@ -4509,7 +4520,7 @@ const Checker = struct {
                         self.callableAliasTarget(value) != null and try self.resolveType(annotation) == .pure_handle;
                 } else false;
                 const context_value = pure_context or context_call or l.value.kind == .if_expr or unparen(l.value).kind == .if_let_expr or
-                    unparen(l.value).kind == .result_match_values or unparen(l.value).kind == .@"try";
+                    unparen(l.value).kind == .result_match_values or unparen(l.value).kind == .@"try" or unparen(l.value).kind == .retry_delays;
                 var early: ?Type = if (l.ty != null and (constructor or setConstructor(l.value) or context_value or l.value.kind == .list or l.value.kind == .map or l.value.kind == .variant or l.value.kind == .record or unparen(l.value).kind == .collect or unparen(l.value).kind == .recovery)) try self.resolveType(l.ty.?) else null;
                 if (l.ty == null and !l.mutable and l.name != null and l.value.kind == .list and l.value.kind.list.len == 0) {
                     if (self.ctx.func) |function| {
@@ -5672,7 +5683,7 @@ const Checker = struct {
                 }
                 return if (try self.foldConstant(b.op, lhs, rhs)) |v| .{ .value = v } else invalid;
             },
-            .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .result_match_values, .block, .collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter, .pipeline, .recovery, .method, .@"try", .index, .slice, .spread, .named_spread => return outside,
+            .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .result_match_values, .block, .collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter, .pipeline, .recovery, .retry_delays, .method, .@"try", .index, .slice, .spread, .named_spread => return outside,
             .record_spread, .record_update, .map, .is_type, .is_result, .path_conversion, .text_conversion, .bytes, .variant => return unsupported_form,
             .call => |call| {
                 // A call to a declared function is outside the constant
@@ -6340,7 +6351,9 @@ const Checker = struct {
             .call => |call| return self.callType(e, call, result_expected),
             .list => |items| return self.listType(e, items),
             .collect => |body| return self.collectType(e, body),
+            .retry_delays => |retry| return self.checkRetryDelays(e, retry.delays, retry.body, result_expected),
             .recovery => |body| {
+                if (self.ctx.retry_attempt != null) return self.unsupportedTypeExpr(e, "try blocks inside retry attempts");
                 if (self.ctx.in_recovery) {
                     try self.unsupported(e.span, "nested try blocks");
                     return .poison;
@@ -9756,9 +9769,87 @@ const Checker = struct {
         return .poison;
     }
 
+    fn checkRetryDelays(self: *Checker, expr: *const ast.Expr, delays: *const ast.Expr, body: *const ast.Block, expected: ?Type) error{OutOfMemory}!Type {
+        if (self.ctx.in_recovery or self.ctx.retry_attempt != null or self.ctx.in_defer or self.ctx.in_default or
+            self.ctx.parallel_worker or (self.ctx.func != null and self.facts.funcs[self.ctx.func.?].decl.kind == .stream))
+        {
+            return self.unsupportedTypeExpr(expr, "retry in this context");
+        }
+        self.list_expected = null;
+        for (delays.kind.list) |delay| try self.checkArgAs(delay, .duration);
+        if (delays.kind.list.len != 0) {
+            self.facts.types[delays.id] = try self.facts.table.list(self.arena, .duration);
+            if (self.ctx.kind == .pure) {
+                const message = "retry delays are not allowed in pure functions";
+                try self.err("check.pure-effect", message, expr.span, message);
+            } else try self.requireEffect(.time, expr.span, "`retry` with delays requires the `time` effect");
+            try self.invalidateForLoop(body);
+        }
+        const proofs = if (delays.kind.list.len == 0) try self.saveProofState() else null;
+        const before = self.diags.items.items.len;
+        var attempt: RetryAttempt = .{};
+        self.ctx.retry_attempt = &attempt;
+        defer self.ctx.retry_attempt = null;
+        const want = if (expected) |ty| self.facts.table.desc(ty) else null;
+        const item_expected: ?Type = if (want) |desc| switch (desc) {
+            .result => desc.result,
+            .typed_result => desc.typed_result.item,
+            else => null,
+        } else null;
+        const item = try self.blockValue(body, .expression);
+        if (item == .poison or self.diags.items.items.len != before) return .poison;
+        if (proofs) |entry| {
+            // The pinned verifier cannot carry an outer narrowing through a
+            // single attempt that overwrites that place.
+            for (entry.narrowings, self.narrowings.items[0..entry.narrowings.len]) |old, current| {
+                if ((old == .typed or old == .inferred_present) and (current.state == .invalidated or current.state == .place_overwritten)) {
+                    return self.unsupportedTypeExpr(expr, "overwriting a narrowed value in a delay-free retry");
+                }
+            }
+            for (entry.aliases) |alias| {
+                if ((alias.value == .typed or alias.value == .inferred_present) and (alias.slot.* == .invalidated or alias.slot.* == .place_overwritten)) {
+                    return self.unsupportedTypeExpr(expr, "overwriting a narrowed value in a delay-free retry");
+                }
+            }
+        }
+        const result_kind = self.facts.table.desc(item);
+        // A Result tail already carries its own error type. Every explicit
+        // propagation in this attempt must use that same error representation.
+        if (result_kind == .result or result_kind == .typed_result) {
+            const failure: Type = if (result_kind == .result) .any else result_kind.typed_result.failure;
+            if (attempt.failure != null and attempt.failure.? != failure) return self.unsupportedTypeExpr(expr, "mixed retry failure types");
+            return item;
+        }
+        if (item_expected) |ty| try self.mismatch(body.span, ty, item);
+        const failure = attempt.failure orelse if (want != null and want.? == .typed_result) want.?.typed_result.failure else .any;
+        return if (failure == .any) self.facts.table.result(self.arena, item) else self.facts.table.typedResult(self.arena, item, failure);
+    }
+
     fn checkPropagationType(self: *Checker, ty: Type, at: Span) error{OutOfMemory}!Type {
         if (ty == .poison) return .poison;
         const descriptor = self.facts.table.desc(ty);
+        if (self.ctx.retry_attempt) |attempt| {
+            if (self.ctx.in_defer) {
+                try self.unsupported(at, "Result propagation during retry cleanup");
+                return .poison;
+            }
+            const item = switch (descriptor) {
+                .result => |value| value,
+                .typed_result => |value| value.item,
+                else => {
+                    const message = "`?` can be applied only to Result values";
+                    try self.err("check.try-result", message, at, message);
+                    return .poison;
+                },
+            };
+            const failure: Type = if (descriptor == .result) .any else descriptor.typed_result.failure;
+            if (attempt.failure != null and attempt.failure.? != failure) {
+                try self.unsupported(at, "mixed retry failure types");
+                return .poison;
+            }
+            attempt.failure = failure;
+            return item;
+        }
         const in_stream = if (self.ctx.func) |index| self.facts.funcs[index].decl.kind == .stream else false;
         switch (descriptor) {
             .typed_result => |result| {
@@ -9820,6 +9911,10 @@ const Checker = struct {
             }
             try self.unsupported(e.span, "Result propagation in a try block");
             return .poison;
+        }
+        if (operand.kind == .retry_delays) return self.checkPropagationType(try self.checkExpr(inner), e.span);
+        if (self.ctx.retry_attempt != null and operand.kind != .call and operand.kind != .name) {
+            return self.unsupportedTypeExpr(e, "this Result propagation in a retry attempt");
         }
         if (inner.kind == .aggregate_pipeline and inner.kind.aggregate_pipeline.operator != .sum) {
             return self.checkPropagationType(try self.checkExpr(inner), e.span);
@@ -11571,7 +11666,7 @@ const Checker = struct {
         defer if (want == .erased_record) { self.erased_record_literal_depth -= 1; };
         const child = unparen(arg);
         const context = resultConstructor(arg) or arg.kind == .if_expr or child.kind == .if_let_expr or
-            child.kind == .result_match_values or child.kind == .@"try";
+            child.kind == .result_match_values or child.kind == .@"try" or child.kind == .retry_delays;
         const wanted = view.desc(want);
         const call_result = child.kind == .call and wanted == .result and wanted.result == .unit;
         const checked_handle = site == .parameter and (wanted == .module_handle or wanted == .stream);
@@ -12406,8 +12501,20 @@ const Checker = struct {
     fn noteProcCall(self: *Checker, e: *const ast.Expr, index: u32, ret: Type) error{OutOfMemory}!void {
         self.invalidateMutableFacts(.globals);
         if (ret == .unit and self.ctx.in_pipeline and self.ctx.statement_expr == e.id) try self.requireEffect(.@"error", e.span, "statement failure propagation requires the `error` effect");
+        var handles_error = if (self.ctx.direct_recovery) |propagation| propagation.kind.@"try" == e else false;
+        if (self.ctx.retry_attempt != null) {
+            const desc = self.facts.table.desc(ret);
+            if (desc == .result or desc == .typed_result) {
+                handles_error = true;
+                try self.facts.eager_result_uses.put(self.arena, e.id, {});
+            } else {
+                const declared = self.facts.funcs[index].declared;
+                if (declared == null or allows(declared.?, .@"error")) {
+                    return self.unsupported(e.span, "a call with an implicit error in a retry attempt");
+                }
+            }
+        }
         if (self.ctx.kind == .proc) {
-            const handles_error = if (self.ctx.direct_recovery) |propagation| propagation.kind.@"try" == e else false;
             try self.facts.funcs[self.ctx.func.?].sites.append(self.arena, .{ .call = .{
                 .callee = index,
                 .span = e.span,

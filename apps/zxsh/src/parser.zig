@@ -3402,6 +3402,15 @@ const Parser = struct {
                         return self.newExpr(t.span.join(block.span), .{ .recovery = block });
                     }
                 }
+                if (std.mem.eql(u8, word, "retry")) {
+                    self.advance();
+                    if (self.tok.tag != .lbracket) return self.unsupported(t.span, "this retry schedule");
+                    const delays = try self.parseList();
+                    if (delays.kind != .list) return self.unsupported(delays.span, "this retry delay list");
+                    if (self.isIdent("on")) return self.unsupported(self.tok.span, "retry selection patterns");
+                    const body = try self.parseBlock();
+                    return self.newExpr(t.span.join(body.span), .{ .retry_delays = .{ .delays = delays, .body = body } });
+                }
                 if (std.mem.eql(u8, word, "collect")) {
                     var probe = self.lex;
                     if (probe.next().tag == .lbrace) {

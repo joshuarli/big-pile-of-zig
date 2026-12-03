@@ -17,6 +17,10 @@ pub const Type = types.Type;
 pub const none: u32 = std.math.maxInt(u32);
 pub const main_call_arity: u32 = 1 << 31;
 pub const main_rest_arity: u32 = 1 << 30;
+/// Recovery policy for a retry attempt. Ordinary try blocks use policy zero.
+pub const retry_recovery: u32 = 1;
+/// Result propagation to the current retry attempt's result slot.
+pub const retry_propagation: u32 = 2;
 
 pub const Op = enum(u8) {
     /// a = dst, b = int pool index
@@ -232,6 +236,7 @@ pub const Op = enum(u8) {
     /// with the same pair of spans.
     env_int,
     time_now,
+    retry_sleep,
     /// a = dst (Int), b = src (Int): dst = src + 1, used for loop counters;
     /// fails on overflow
     inc,

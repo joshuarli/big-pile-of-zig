@@ -368,6 +368,15 @@ and 8,192 items) and nothing is live at the end.
   For both ordinary and typed Results, a statement match can discard the
   error with `Err(_)` in either arm order and discard a success with `Ok(_)`,
   including a Unit success. The subject runs once.
+  `retry [delay, ...] { ... }` evaluates its Duration expressions once in
+  source order. A nonempty list requires the `time` effect. Each attempt
+  gets its own cleanup scope. Explicit Result propagation fails the attempt,
+  and exhaustion keeps the final error payload and type.
+  Selection patterns, backoff, nested retry or try, stream attempts,
+  implicit failures and control transfers inside attempts remain unsupported.
+  Empty schedules support one attempt and preserve outer narrowings for
+  read-only use. Mutating an outer narrowed place with an empty schedule is
+  unsupported because the pinned verifier can reject that combination.
   A two-arm Result match expression evaluates its subject once and returns
   the value of its selected arm. Both arms can bind or discard the payload.
   A match expression can name a variant and bind its fields. Other variants

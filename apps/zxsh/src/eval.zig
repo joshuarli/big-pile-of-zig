@@ -556,7 +556,7 @@ fn slotTypeName(slot: Slot) []const u8 {
     };
 }
 
-const Recovery = struct { slot: u32, end: u32, cleanup_base: usize };
+const Recovery = struct { slot: u32, end: u32, cleanup_base: usize, retry: bool = false };
 
 const Frame = struct {
     func: u32,
@@ -751,6 +751,7 @@ const Unwind = struct {
         convert: struct { failure: CleanupFailure, observed: ?RecoverableError = null },
         fatal: CleanupFailure,
         recovered: CleanupFailure,
+        retry_failed,
         action_failure: struct { target: usize, failure: CleanupFailure },
         halt: u8,
         exit: u8,
@@ -2604,7 +2605,7 @@ const Machine = struct {
         const worker = if (primary == .dynamic_unsupported or primary == .null_unwrapped) null else self.parallel_worker;
         const rendered = if (worker == null and primary != .worker_fault) try self.renderFailure() else null;
         const can_recover = for (self.frames.items) |frame| {
-            if (frame.recovery != null) break true;
+            if (frame.recovery) |recovery| if (!recovery.retry) break true;
         } else false;
         const recoverable: ?RecoverableError = if (can_recover) switch (self.failure.?) {
             .stream_producer => |failure| .{
@@ -2712,7 +2713,7 @@ const Machine = struct {
     fn routeFailure(self: *Machine, failure: CleanupFailure) Error!void {
         const frame = self.frames.items[self.frames.items.len - 1];
         if (frame.recovery) |recovery| {
-            if (failure.recoverable != null) return self.beginUnwind(.{ .recovered = failure }, recovery.cleanup_base);
+            if (!recovery.retry and failure.recoverable != null) return self.beginUnwind(.{ .recovered = failure }, recovery.cleanup_base);
         }
         if (frame.observes_result) {
             if (failure.observed_error) |observed| {
@@ -2985,6 +2986,11 @@ const Machine = struct {
                         const recovery = frame.recovery.?;
                         self.store(&self.slotsOf(frame.*)[recovery.slot], .{ .result_fail = result });
                         frame.pc = recovery.end;
+                    },
+                    .retry_failed => {
+                        if (job.failure) |secondary| try self.host.err.writeAll(secondary.secondary);
+                        const frame = &self.frames.items[job.owner];
+                        frame.pc = frame.recovery.?.end;
                     },
                     .action_failure => |context| {
                         if (job.failure) |secondary| try self.host.err.writeAll(secondary.secondary);
@@ -3907,7 +3913,7 @@ const Machine = struct {
                     self.store(&s[inst.a], share(error_value.fields[inst.c]));
                 },
                 .recovery_begin => self.frames.items[self.frames.items.len - 1].recovery = .{
-                    .slot = inst.a, .end = inst.b, .cleanup_base = self.cleanups.items.len,
+                    .slot = inst.a, .end = inst.b, .cleanup_base = self.cleanups.items.len, .retry = inst.c == ir.retry_recovery,
                 },
                 .recovery_end => self.frames.items[self.frames.items.len - 1].recovery = null,
                 .is_result_error_variant => {
@@ -3945,6 +3951,12 @@ const Machine = struct {
                             (self.p.types[@intFromEnum(f.ret)] == .result or self.p.types[@intFromEnum(f.ret)] == .typed_result));
                         const call: ?ResultCall = if (returns_result and !worker_transfer and (f.kind == .proc or f.kind == .pure)) .{ .func = frame.func, .span = frame.call_span } else null;
                         const failure = try self.propagatedFailure(prior, inst.span, call);
+                        if (inst.d == ir.retry_propagation and inst.op != .result_value) {
+                            const recovery = frame.recovery.?;
+                            self.store(&s[recovery.slot], .{ .result_fail = failure });
+                            try self.beginUnwind(.retry_failed, recovery.cleanup_base);
+                            return .next;
+                        }
                         if (worker_transfer) {
                             self.parallel_worker.?.transferred = true;
                             self.parallel_worker.?.propagated = true;
@@ -4624,6 +4636,15 @@ const Machine = struct {
                 },
                 .env_int => s[inst.a] = .{ .int = try self.envInt(s[inst.b].str.bytes, s[inst.c].int, inst.span) },
                 .time_now => s[inst.a] = .{ .int = epochMillis(std.Io.Timestamp.now(self.host.io, .real).toNanoseconds()) },
+                .retry_sleep => {
+                    var remaining = s[inst.a].duration;
+                    while (remaining != 0) {
+                        const delay: i64 = @intCast(@min(remaining, std.math.maxInt(i64)));
+                        std.Io.sleep(self.host.io, .fromMilliseconds(delay), .awake) catch
+                            return self.fail(.{ .runtime_error = .{ .kind = "canceled", .message = "retry delay was canceled", .span = inst.span } });
+                        remaining -= @intCast(delay);
+                    }
+                },
                 .main_arity => {
                     const count = s[inst.a].list.items.items.len;
                     if (inst.c & ir.main_call_arity != 0) {
