@@ -77,7 +77,7 @@ pub const ErrorFamily = struct {
     variants: []const ErrorVariant,
 };
 
-pub const ErrorVariant = struct { name: []const u8, fields: []const Field };
+pub const ErrorVariant = struct { name: []const u8, fields: []const Field, facets: []const []const u8 = &.{}, implicit_message: bool = false };
 
 pub fn streamErrorMessageField(variant: ErrorVariant) ?usize {
     for (variant.fields, 0..) |field, index| {
