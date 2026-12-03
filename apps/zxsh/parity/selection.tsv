@@ -1851,3 +1851,5 @@ local/value-pipeline-hole-duplicate	local:cases/value-pipeline-hole-duplicate.xs
 local/value-pipeline-hole-collect-invalid	local:cases/value-pipeline-hole-collect-invalid.xsh	[]
 local/value-pipeline-hole-input-error	local:cases/value-pipeline-hole-input-error.xsh	[]
 local/value-pipeline-hole-optional	local:cases/value-pipeline-hole-optional.xsh	[]
+local/value-pipeline-hole-typed-failure	local:cases/value-pipeline-hole-typed-failure.xsh	[]
+local/value-pipeline-hole-typed-success	local:cases/value-pipeline-hole-typed-success.xsh	[]
