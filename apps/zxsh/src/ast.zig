@@ -524,6 +524,7 @@ pub const Stmt = struct {
             then: *Block,
             otherwise: ?*Block,
             continuation: bool = false,
+            failure_binding: ?ErrorBinding = null,
         },
         @"while": While,
         @"for": struct { binding: ForBinding, iterable: *Expr, body: *Block, pipeline: bool = false },
