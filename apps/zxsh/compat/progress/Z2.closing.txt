@@ -100,7 +100,6 @@ tests/xsh/narrowing-loop-back-edges.xsh
 tests/xsh/nested-accumulator-proof.xsh
 tests/xsh/numeric-aggregate-regressions.xsh
 tests/xsh/operand-order-scalars.xsh
-tests/xsh/par-map-result.xsh
 tests/xsh/parametric-records.xsh
 tests/xsh/private-error-alias.xsh
 tests/xsh/private-pure-inference.xsh

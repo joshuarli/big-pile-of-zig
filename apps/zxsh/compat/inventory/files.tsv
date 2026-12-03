@@ -422,6 +422,7 @@ core/lib/nettools_fixture.xsh	core-lib	any
 core/lib/nl80211.xsh	core-lib	any
 core/lib/nvme_cli.xsh	core-lib	any
 core/lib/nvme_decode.xsh	core-lib	any
+core/lib/operand_io.xsh	core-lib	any
 core/lib/patch_apply.xsh	core-lib	any
 core/lib/patch_ed.xsh	core-lib	any
 core/lib/patch_options.xsh	core-lib	any
@@ -618,6 +619,7 @@ core/tests/support/dhcp_server.xsh	core-test	any
 core/tests/support/dhcp_server_link.xsh	core-test	any
 core/tests/support/dhcp_types.xsh	core-test	any
 core/tests/support/dhcp_world.xsh	core-test	any
+core/tests/support/http_tls.xsh	core-test	any
 core/tests/support/netlink_replay.xsh	core-test	any
 core/tests/support/requires.xsh	core-test	any
 core/tests/support/sleep_signals.xsh	core-test	any
@@ -1217,8 +1219,6 @@ crates/xsht/tests/fixtures/coverage/plugin.xsh	crate-fixture	any
 crates/xsht/tests/fixtures/coverage/scan-bytes.xsh	crate-fixture	any
 crates/xsht/tests/fixtures/coverage/scan-lines.xsh	crate-fixture	any
 crates/xsht/tests/fixtures/profile/balanced.xsh	crate-fixture	any
-crates/xsht/tests/fixtures/profile/compare-base.xsh	crate-fixture	any
-crates/xsht/tests/fixtures/profile/compare-new.xsh	crate-fixture	any
 crates/xsht/tests/fixtures/profile/compute.xsh	crate-fixture	any
 crates/xsht/tests/fixtures/profile/external.xsh	crate-fixture	any
 crates/xsht/tests/fixtures/profile/interrupted.xsh	crate-fixture	any
@@ -1300,7 +1300,9 @@ dev/performance/fixtures/core-cases/json.xsh	dev	any
 dev/performance/fixtures/core-cases/pipeline.xsh	dev	any
 dev/performance/fixtures/core-cases/spawn.xsh	dev	any
 dev/performance/fixtures/core-cases/traversal.xsh	dev	any
+dev/performance/m1_expected.xsh	dev	any
 dev/performance/oracle_mutants/parallel_assertions.xsh	dev	any
+dev/performance/par_map/artifact-hashes.xsh	dev	any
 dev/performance/par_map/capture-large.xsh	dev	any
 dev/performance/par_map/capture-small.xsh	dev	any
 dev/performance/par_map/flat-four.xsh	dev	any
@@ -1854,6 +1856,7 @@ tests/fixtures/runtime/formal-bridge-result-propagation.xsh	fixture	any
 tests/fixtures/runtime/formal-bridge-scalar-literals.xsh	fixture	any
 tests/fixtures/runtime/formal-raw-ir-collision.xsh	fixture	any
 tests/fixtures/runtime/formal-raw-ir-points.xsh	fixture	any
+tests/fixtures/runtime/formal-raw-ir-requirement-schema.xsh	fixture	any
 tests/fixtures/runtime/fresh-result-context.xsh	fixture	any
 tests/fixtures/runtime/generic-comprehension-list-builds.xsh	fixture	any
 tests/fixtures/runtime/generic-env-values.xsh	fixture	any
@@ -1897,6 +1900,8 @@ tests/fixtures/runtime/list-inference-opaque-rows.xsh	fixture	any
 tests/fixtures/runtime/list-splice-opaque-fields.xsh	fixture	any
 tests/fixtures/runtime/map-read-scaling.xsh	fixture	any
 tests/fixtures/runtime/module-command-confusion.xsh	fixture	any
+tests/fixtures/runtime/observed-module-main.xsh	fixture	any
+tests/fixtures/runtime/observed-module.xsh	fixture	any
 tests/fixtures/runtime/os/process-cancel-pipeline.xsh	fixture	any
 tests/fixtures/runtime/os/process-cancel-run.xsh	fixture	any
 tests/fixtures/runtime/os/process-cancel-spawn-scope.xsh	fixture	any
@@ -1982,6 +1987,8 @@ tests/xsh/builtin-templates.xsh	test	any
 tests/xsh/bytes-length-scalar.xsh	test	any
 tests/xsh/call-depth.xsh	test	any
 tests/xsh/callable-aliases.xsh	test	any
+tests/xsh/callable-map.xsh	test	any
+tests/xsh/callable-union.xsh	test	any
 tests/xsh/ceremonial-propagation.xsh	test	any
 tests/xsh/checked-producer-contracts.xsh	test	any
 tests/xsh/checker-boundaries.xsh	test	any
@@ -2291,6 +2298,8 @@ tests/xsh/stdlib/codec.xsh	test	any
 tests/xsh/stdlib/compression.xsh	test	any
 tests/xsh/stdlib/config-codecs.xsh	test	any
 tests/xsh/stdlib/cpu.xsh	test	any
+tests/xsh/stdlib/cross_program_callbacks.xsh	test	any
+tests/xsh/stdlib/cross_program_error_callbacks.xsh	test	any
 tests/xsh/stdlib/crypto.xsh	test	any
 tests/xsh/stdlib/diff.xsh	test	any
 tests/xsh/stdlib/dns.xsh	test	any
@@ -2337,6 +2346,7 @@ tests/xsh/stdlib/method_effects.xsh	test	any
 tests/xsh/stdlib/methods.xsh	test	any
 tests/xsh/stdlib/mime.xsh	test	any
 tests/xsh/stdlib/module.xsh	test	any
+tests/xsh/stdlib/module_schema_procedures.xsh	test	any
 tests/xsh/stdlib/net.xsh	test	any
 tests/xsh/stdlib/net_redirects.xsh	test	any
 tests/xsh/stdlib/net_trust.xsh	test	any

@@ -13,6 +13,7 @@ core/tests/test-arp.xsh::test_arp_rows_follow_the_reference_columns	passed
 core/tests/test-arp.xsh::test_arp_sets_and_deletes_entries	skipped: the kernel refuses a private user and network namespace: namespaces are only available on Linux
 core/tests/test-awk.xsh::test_awk_argv_file_selection_matrix	passed
 core/tests/test-awk.xsh::test_awk_array_function_arguments_and_field_increment	passed
+core/tests/test-awk.xsh::test_awk_array_subscripts_preserve_field_spelling_and_live_formats	passed
 core/tests/test-awk.xsh::test_awk_arrays_functions_and_loops	passed
 core/tests/test-awk.xsh::test_awk_assignment_binds_to_its_target_inside_comparison	passed
 core/tests/test-awk.xsh::test_awk_assignment_evaluates_array_index_once	passed
@@ -21,6 +22,7 @@ core/tests/test-awk.xsh::test_awk_bare_length_and_array_length	passed
 core/tests/test-awk.xsh::test_awk_bit_operations	passed
 core/tests/test-awk.xsh::test_awk_braces_are_literal_outside_intervals	passed
 core/tests/test-awk.xsh::test_awk_command_getline_reads_shared_stream	passed
+core/tests/test-awk.xsh::test_awk_field_values_after_separator_and_record_changes	passed
 core/tests/test-awk.xsh::test_awk_fields_begin_end_and_precedence	passed
 core/tests/test-awk.xsh::test_awk_func_keyword_and_surplus_arguments	passed
 core/tests/test-awk.xsh::test_awk_function_next_and_exit_propagate	passed
@@ -28,6 +30,9 @@ core/tests/test-awk.xsh::test_awk_gawk_regex_record_separators_and_rt	passed
 core/tests/test-awk.xsh::test_awk_getline_reads_stdin_in_begin	passed
 core/tests/test-awk.xsh::test_awk_hex_and_octal_program_literals	passed
 core/tests/test-awk.xsh::test_awk_hex_escapes_in_strings_and_separators	passed
+core/tests/test-awk.xsh::test_awk_input_numeric_classification	passed
+core/tests/test-awk.xsh::test_awk_literal_and_computed_field_addresses	passed
+core/tests/test-awk.xsh::test_awk_long_records_with_a_multibyte_separator	passed
 core/tests/test-awk.xsh::test_awk_math_builtins_include_atan2	passed
 core/tests/test-awk.xsh::test_awk_matrix_arithmetic_and_bit_functions_shard_000	passed
 core/tests/test-awk.xsh::test_awk_matrix_arithmetic_and_bit_functions_shard_001	passed
@@ -315,9 +320,13 @@ core/tests/test-awk.xsh::test_awk_print_redirects_only_to_standard_streams	passe
 core/tests/test-awk.xsh::test_awk_printf_alternate_general_format_counts_significant_digits	passed
 core/tests/test-awk.xsh::test_awk_range_next_and_file_counters	passed
 core/tests/test-awk.xsh::test_awk_record_and_field_mutation	passed
+core/tests/test-awk.xsh::test_awk_record_separators_skip_empty_and_keep_longest_match	passed
+core/tests/test-awk.xsh::test_awk_record_setup_follows_delayed_assignments	passed
 core/tests/test-awk.xsh::test_awk_redirection_writes_files_and_commands	passed
 core/tests/test-awk.xsh::test_awk_regex_substitution_and_printf	passed
 core/tests/test-awk.xsh::test_awk_space_before_paren_is_concatenation	passed
+core/tests/test-awk.xsh::test_awk_space_fields_split_only_at_space_tab_and_newline	passed
+core/tests/test-awk.xsh::test_awk_sparse_array_order_after_deletions	passed
 core/tests/test-awk.xsh::test_awk_systime_uses_kernel_epoch_seconds	passed
 core/tests/test-b2sum.xsh::test_b2sum_check_and_strict_status	passed
 core/tests/test-b2sum.xsh::test_b2sum_continues_after_unreadable_file	passed
@@ -1650,6 +1659,7 @@ core/tests/test-dhcp-dns.xsh::test_concurrent_processes_converge_on_one_consiste
 core/tests/test-dhcp-dns.xsh::test_contribution_files_round_trip_and_refuse_everything_else	passed
 core/tests/test-dhcp-dns.xsh::test_hostile_values_never_reach_a_contribution	passed
 core/tests/test-dhcp-dns.xsh::test_static_parsing_keeps_only_safe_directives	passed
+core/tests/test-dhcp-dns.xsh::test_unusable_lock_path_preserves_the_filesystem_error	passed
 core/tests/test-dhcp-dns.xsh::test_updates_are_serialized_by_one_lock	passed
 core/tests/test-dhcp-dns.xsh::test_updates_publish_with_the_marker_and_removal_recomposes	passed
 core/tests/test-dhcp-frame.xsh::test_a_built_frame_matches_the_independent_builder_and_carries_valid_checksums	passed
@@ -10193,11 +10203,14 @@ core/tests/test-uu-yes.xsh::test_uu_yes_version	passed
 core/tests/test-vdir.xsh::test_vdir_explicit_literal_style_hides_long_listing_newlines_unless_shown	passed
 core/tests/test-vdir.xsh::test_vdir_lists_long_by_default	passed
 core/tests/test-vdir.xsh::test_vdir_time_selection_keeps_name_order	passed
+core/tests/test-wc.xsh::test_wc_accepts_eof_from_a_named_pipe	passed
+core/tests/test-wc.xsh::test_wc_additive_named_counts_across_read_chunks	passed
 core/tests/test-wc.xsh::test_wc_byte_count_u64_arithmetic_and_format	passed
 core/tests/test-wc.xsh::test_wc_byte_only_stdin_counts_across_read_chunks	passed
 core/tests/test-wc.xsh::test_wc_c_locale_counts_bytes_and_byte_words	passed
 core/tests/test-wc.xsh::test_wc_characters_and_invalid_bytes	passed
 core/tests/test-wc.xsh::test_wc_count_selection_and_order	passed
+core/tests/test-wc.xsh::test_wc_counts_one_named_pipe_writer	passed
 core/tests/test-wc.xsh::test_wc_debug_reports_scalar_line_counting	passed
 core/tests/test-wc.xsh::test_wc_default_counts_and_stdin_width	passed
 core/tests/test-wc.xsh::test_wc_errors_are_reported_per_input_and_set_the_status	passed
@@ -10842,6 +10855,7 @@ tests/xsh/binding-defects.xsh::test_result_guard_let_block_must_leave	passed
 tests/xsh/block-parameters.xsh::test_block_header_migration_preserves_comments_and_converges	passed
 tests/xsh/block-parameters.xsh::test_block_header_migration_rechecks_imports_and_deduplicates_edits	passed
 tests/xsh/block-parameters.xsh::test_block_header_migration_refuses_header_comments_and_unrelated_errors	passed
+tests/xsh/block-parameters.xsh::test_empty_block_pipes_require_a_name	passed
 tests/xsh/block-parameters.xsh::test_error_handler_headers_bind_nominal_errors	passed
 tests/xsh/block-parameters.xsh::test_error_headers_reject_missing_inputs_and_invalid_bindings	passed
 tests/xsh/block-parameters.xsh::test_error_headers_suspend_in_streams_and_cleanup_on_cancellation	passed
@@ -10915,6 +10929,8 @@ tests/xsh/callable-aliases.xsh::test_long_callable_alias_chain_keeps_every_branc
 tests/xsh/callable-aliases.xsh::test_long_callable_alias_chain_verifies_its_producers	passed
 tests/xsh/callable-aliases.xsh::test_proc_alias_declared_inside_a_body_calls_the_proc	passed
 tests/xsh/callable-aliases.xsh::test_typed_callable_function_tail_preserves_checked_target	passed
+tests/xsh/callable-map.xsh::test_empty_map_stores_typed_callable	passed
+tests/xsh/callable-union.xsh::test_callable_union_accepts_scalar_producers	passed
 tests/xsh/ceremonial-propagation.xsh::test_a_captured_plain_run_statement_is_the_same_error	passed
 tests/xsh/ceremonial-propagation.xsh::test_a_deferred_result_fails_the_same_with_and_without_propagation	passed
 tests/xsh/ceremonial-propagation.xsh::test_a_plain_run_statement_fails_the_same_with_and_without_propagation	passed
@@ -11159,6 +11175,7 @@ tests/xsh/constructor-application-boundaries.xsh::test_constructor_application_p
 tests/xsh/context-scopes.xsh::test_cancelled_producer_defers_see_its_context_before_restoration	passed
 tests/xsh/context-scopes.xsh::test_cd_scope_accepts_a_bare_path_before_its_block	passed
 tests/xsh/context-scopes.xsh::test_cd_value_scope_consumes_tail_and_restores_context	passed
+tests/xsh/context-scopes.xsh::test_delegated_writes_survive_pulls_inside_the_parent_scope	passed
 tests/xsh/context-scopes.xsh::test_env_assignment_double_block_form_is_removed_before_execution	passed
 tests/xsh/context-scopes.xsh::test_env_value_scope_accepts_typed_overlays_and_restores	passed
 tests/xsh/context-scopes.xsh::test_nested_scopes_restore_to_the_immediate_parent	passed
@@ -11180,7 +11197,9 @@ tests/xsh/context-scopes.xsh::test_scope_rejects_producers_hidden_in_process_err
 tests/xsh/context-scopes.xsh::test_scope_run_capture_assignment_to_outer_binding	passed
 tests/xsh/context-scopes.xsh::test_scope_tail_inside_an_inferred_value_block_consumes_false_as_data	passed
 tests/xsh/context-scopes.xsh::test_suspended_cwd_scope_is_private_and_cleanup_uses_its_directory	passed
+tests/xsh/context-scopes.xsh::test_suspended_directory_scope_shares_environment_writes_through_cancellation	passed
 tests/xsh/context-scopes.xsh::test_suspended_producer_context_is_private_across_pulls_and_delegation	passed
+tests/xsh/context-scopes.xsh::test_suspended_producer_restores_the_current_outer_environment	passed
 tests/xsh/coverage-tool.xsh::test_combined_coverage_report_includes_standard_api_hits	passed
 tests/xsh/coverage-tool.xsh::test_coverage_report_wire_counts_keep_missing_defaults_and_reject_invalid_values	passed
 tests/xsh/declaration-hoisting.xsh::test_a_callable_does_not_see_top_level_bindings_declared_after_it	passed
@@ -11231,6 +11250,7 @@ tests/xsh/defer-blocks.xsh::test_defer_blocks_skip_unregistered_actions_and_cont
 tests/xsh/defer-blocks.xsh::test_defer_blocks_unwind_failed_module_procedure	passed
 tests/xsh/defer-blocks.xsh::test_defer_blocks_unwind_return_and_keep_return_value	passed
 tests/xsh/defer-blocks.xsh::test_defer_blocks_unwind_started_stream_on_early_consumer_exit	passed
+tests/xsh/defer-blocks.xsh::test_defer_capture_uses_nearest_shadowed_binding	passed
 tests/xsh/desugar.xsh::test_desugar_leaves_the_script_alone_and_refuses_one_that_does_not_parse	passed
 tests/xsh/desugar.xsh::test_desugar_prints_each_expansion_with_its_comments	passed
 tests/xsh/desugar.xsh::test_desugared_script_checks_formats_and_runs_like_the_script	passed
@@ -11946,8 +11966,11 @@ tests/xsh/full-inference-defaults.xsh::test_full_inference_nested_row_projection
 tests/xsh/full-inference-defaults.xsh::test_full_inference_rest_parameter_rejects_incompatible_items	passed
 tests/xsh/full-inference-defaults.xsh::test_full_inference_stream_default_effect_is_charged_at_creation	passed
 tests/xsh/full-inference-defaults.xsh::test_full_inference_stream_default_runs_at_first_pull_and_closes_on_stop	passed
+tests/xsh/full-inference-deferred-effects.xsh::test_declared_effect_chain_stops_at_the_promised_bound	passed
+tests/xsh/full-inference-deferred-effects.xsh::test_declared_effect_violation_traces_the_inferred_call_chain	passed
 tests/xsh/full-inference-deferred-effects.xsh::test_full_inference_defer_contributes_effect_and_runs_before_return	passed
 tests/xsh/full-inference-deferred-effects.xsh::test_full_inference_defer_effect_cannot_escape_a_bound_without_time	passed
+tests/xsh/full-inference-deferred-effects.xsh::test_recursive_effect_chain_reaches_the_source	passed
 tests/xsh/full-inference-deferred-fallback.xsh::test_dynamic_fallback_parameter_is_rejected	passed
 tests/xsh/full-inference-deferred-fallback.xsh::test_method_result_passes_to_inferred_fallback_parameter	passed
 tests/xsh/full-inference-deferred-fallback.xsh::test_method_result_rejects_incompatible_fallback_parameter	passed
@@ -12246,7 +12269,7 @@ tests/xsh/generic-pattern-conditions.xsh::generic_pattern_conditions_preserve_su
 tests/xsh/generic-pipeline-adapters.xsh::test_generic_pipeline_adapters_keep_buffer_types_and_items	passed
 tests/xsh/generic-pipeline-adapters.xsh::test_generic_pipeline_adapters_reject_invalid_sources_and_configuration	passed
 tests/xsh/generic-pipeline-aggregates.xsh::generic_aggregate_domains	passed
-tests/xsh/generic-pipeline-aggregates.xsh::generic_aggregate_null_item	passed
+tests/xsh/generic-pipeline-aggregates.xsh::generic_aggregate_rejects_null_item	passed
 tests/xsh/generic-pipeline-aggregates.xsh::generic_aggregates	passed
 tests/xsh/generic-pipeline-callbacks.xsh::generic_callbacks	passed
 tests/xsh/generic-pipeline-completion.xsh::completing_pipeline_and_effect_permissions_remain_checked	passed
@@ -12411,6 +12434,7 @@ tests/xsh/inferred-sort-keys.xsh::inferred_sort_keys_wait_for_the_body_result_co
 tests/xsh/inferred-stream-reassignment.xsh::inferred_stream_reassignment	passed
 tests/xsh/inferred-stream-reassignment.xsh::inferred_stream_reassignment_rejects_fallible_and_unknown_writers	passed
 tests/xsh/int-arithmetic-routes.xsh::test_int_constants_fold_truncating_division	passed
+tests/xsh/int-arithmetic-routes.xsh::test_int_return_evaluates_left_before_right	passed
 tests/xsh/int-arithmetic-routes.xsh::test_int_routes_report_each_failure_at_its_operator	passed
 tests/xsh/int-arithmetic-routes.xsh::test_int_routes_truncate_toward_zero	passed
 tests/xsh/int-arithmetic-routes.xsh::test_top_level_compound_assignment_truncates_toward_zero	passed
@@ -12932,8 +12956,15 @@ tests/xsh/non-empty.xsh::test_union_member_is_decided_by_the_validation	passed
 tests/xsh/non-empty.xsh::test_unvalidated_list_never_fits_non_empty	passed
 tests/xsh/non-empty.xsh::test_validation_runs_once_at_the_explicit_boundary	passed
 tests/xsh/numeric-aggregate-regressions.xsh::aggregate_controls_and_numeric_routes	passed
+tests/xsh/numeric-aggregate-regressions.xsh::dynamic_extrema_reject_mixed_scalar_kinds	passed
+tests/xsh/numeric-aggregate-regressions.xsh::dynamic_keyed_modes_validate_only_selected_extrema	passed
+tests/xsh/numeric-aggregate-regressions.xsh::extrema_reject_unordered_items	passed
 tests/xsh/numeric-aggregate-regressions.xsh::finite_extrema_compare_values	passed
+tests/xsh/numeric-aggregate-regressions.xsh::fused_keyed_extrema_order_whole_records	passed
 tests/xsh/numeric-aggregate-regressions.xsh::live_and_fused_overflow	passed
+tests/xsh/numeric-aggregate-regressions.xsh::nan_extrema_close_nested_producers_in_delegation_order	passed
+tests/xsh/numeric-aggregate-regressions.xsh::nan_extrema_fail_and_close_live_sources	passed
+tests/xsh/numeric-aggregate-regressions.xsh::ordered_extrema_keep_first_ties_and_compare_records	passed
 tests/xsh/numeric-aggregate-regressions.xsh::overflow_closes_a_live_source	passed
 tests/xsh/numeric-aggregate-regressions.xsh::sum_and_reduce_by_report_overflow	passed
 tests/xsh/opaque-any.xsh::test_opaque_any_keeps_erased_record_leaf_access	passed
@@ -13032,11 +13063,15 @@ tests/xsh/optional-postfix.xsh::test_optional_runtime_record_fields_preserve_res
 tests/xsh/optional-postfix.xsh::test_result_postfix_propagation_skips_index_on_failure	passed
 tests/xsh/par-map-claim.xsh::test_par_map_claim_failure	passed
 tests/xsh/par-map-claim.xsh::test_par_map_claim_order	passed
+tests/xsh/par-map-result.xsh::test_nested_par_map_cannot_write_the_outer_items_private_environment	passed
 tests/xsh/par-map-result.xsh::test_par_map_all_ok	passed
 tests/xsh/par-map-result.xsh::test_par_map_callback_return_err_fails_the_enclosing_function	passed
 tests/xsh/par-map-result.xsh::test_par_map_collect_all_retains_nominal_error_data_in_order	passed
 tests/xsh/par-map-result.xsh::test_par_map_explicit_propagation_stops_on_error	passed
+tests/xsh/par-map-result.xsh::test_par_map_only_rejects_writes_that_execute	passed
 tests/xsh/par-map-result.xsh::test_par_map_propagation_fails_the_enclosing_function_like_map	passed
+tests/xsh/par-map-result.xsh::test_par_map_rejects_hidden_writes_on_every_route	passed
+tests/xsh/par-map-result.xsh::test_par_map_tracing_rejects_an_erased_write	passed
 tests/xsh/par-map-result.xsh::test_par_map_uncaught_propagation_traces_the_callers	passed
 tests/xsh/par-map-result.xsh::test_par_map_worker_calls_observe_outer_capture_updates	passed
 tests/xsh/par-map-stop.xsh::test_par_map_early_return_waits_for_running_items	passed
@@ -13609,6 +13644,7 @@ tests/xsh/signature-cli-metadata.xsh::metadata_rejects_unknown_fields_forms_coll
 tests/xsh/signature-cli-metadata.xsh::metadata_required_repeated_options_require_a_supplied_occurrence	passed
 tests/xsh/signature-cli-subcommands.xsh::test_computed_default_failure_is_a_script_failure_before_the_body	passed
 tests/xsh/signature-cli-subcommands.xsh::test_computed_default_runs_after_parsing_only_for_an_omitted_option	passed
+tests/xsh/signature-cli-subcommands.xsh::test_help_rejects_invalid_imported_function_body	passed
 tests/xsh/signature-cli-subcommands.xsh::test_missing_or_unknown_subcommand_is_a_usage_error	passed
 tests/xsh/signature-cli-subcommands.xsh::test_subcommand_declarations_are_checked	passed
 tests/xsh/signature-cli-subcommands.xsh::test_subcommand_entries_format_and_lint_as_declared	passed
@@ -13701,6 +13737,7 @@ tests/xsh/stage-functions.xsh::test_stage_functions_side_effect_failure_and_late
 tests/xsh/stage-functions.xsh::test_stage_functions_supply_independent_aggregate_defaults	passed
 tests/xsh/stage-functions.xsh::test_stage_functions_tooling_fixes_only_transparent_wrappers	passed
 tests/xsh/stage-functions.xsh::test_stage_functions_use_one_item_calls_and_per_call_defaults	passed
+tests/xsh/stage-list-stream-parity.xsh::test_group_and_unique_keep_first_items_across_scalar_views	passed
 tests/xsh/stage-list-stream-parity.xsh::test_scalar_text_json_and_bytes_adapters_are_not_list_stream_sources	passed
 tests/xsh/stage-list-stream-parity.xsh::test_stage_batch_and_parallel_forms_match_list_and_live_stream_sources	passed
 tests/xsh/stage-list-stream-parity.xsh::test_stage_side_effects_and_table_output_match_list_and_live_stream_sources	passed
@@ -13761,6 +13798,7 @@ tests/xsh/statement-route-oracles.xsh::test_stmt_tag_match	passed
 tests/xsh/statement-route-oracles.xsh::test_stmt_value	passed
 tests/xsh/statement-route-oracles.xsh::test_stmt_while	passed
 tests/xsh/statement-route-oracles.xsh::test_stmt_while_bool	passed
+tests/xsh/statement-route-oracles.xsh::test_stmt_wide_enum_match	passed
 tests/xsh/statement-route-oracles.xsh::test_stmt_yield	passed
 tests/xsh/statement-route-oracles.xsh::test_stmt_yield_delegate	passed
 tests/xsh/statement-value-contracts.xsh::annotated_default_parameter_scope_rejected	passed
@@ -13931,6 +13969,19 @@ tests/xsh/stdlib/config-codecs.xsh::test_yaml_12_scalars_preserve_quoted_types_a
 tests/xsh/stdlib/config-codecs.xsh::test_yaml_aliases_merges_and_duplicate_keys	passed
 tests/xsh/stdlib/config-codecs.xsh::test_yaml_encoding_roundtrips_nested_values_and_files	passed
 tests/xsh/stdlib/cpu.xsh::test_cpu_count	passed
+tests/xsh/stdlib/cross_program_callbacks.xsh::test_module_callback_keeps_caller_owner	passed
+tests/xsh/stdlib/cross_program_callbacks.xsh::test_module_initializer_collects_own_callbacks	passed
+tests/xsh/stdlib/cross_program_callbacks.xsh::test_module_returned_callback_keeps_callee_owner	passed
+tests/xsh/stdlib/cross_program_callbacks.xsh::test_module_returned_callback_rejects_wrong_argument	passed
+tests/xsh/stdlib/cross_program_callbacks.xsh::test_same_program_stream_callbacks_keep_identity	passed
+tests/xsh/stdlib/cross_program_callbacks.xsh::test_stored_forwarded_callback_keeps_owner_after_reload	passed
+tests/xsh/stdlib/cross_program_callbacks.xsh::test_stream_callback_keeps_producer_owner_lazily	passed
+tests/xsh/stdlib/cross_program_error_callbacks.xsh::test_cancelled_producer_error_callback_keeps_producer_owner	passed
+tests/xsh/stdlib/cross_program_error_callbacks.xsh::test_producer_error_callback_keeps_producer_owner	passed
+tests/xsh/stdlib/cross_program_error_callbacks.xsh::test_propagated_callback_error_keeps_owner_after_reload	passed
+tests/xsh/stdlib/cross_program_error_callbacks.xsh::test_propagated_callback_error_rejects_wrong_argument	passed
+tests/xsh/stdlib/cross_program_error_callbacks.xsh::test_same_program_cancelled_error_callback_keeps_identity	passed
+tests/xsh/stdlib/cross_program_error_callbacks.xsh::test_stage_pulls_callback_with_consumer_owner	passed
 tests/xsh/stdlib/crypto.xsh::test_crypto_ed25519_rejects_malformed_keys_and_lengths	passed
 tests/xsh/stdlib/crypto.xsh::test_crypto_ed25519_verifies_rfc8032_and_rejects_tampering	passed
 tests/xsh/stdlib/diff.xsh::test_diff_unified	passed
@@ -14037,7 +14088,7 @@ tests/xsh/stdlib/fs_prims.xsh::test_copy_file_streams_device_sources_and_keeps_s
 tests/xsh/stdlib/fs_prims.xsh::test_copy_file_streams_every_byte_to_a_fifo_destination	passed
 tests/xsh/stdlib/fs_prims.xsh::test_copy_file_streams_fifo_bytes_and_refuses_same_fifo_without_a_writer	passed
 tests/xsh/stdlib/fs_prims.xsh::test_copy_file_streams_to_devices_without_truncating_or_claiming_holes	passed
-tests/xsh/stdlib/fs_prims.xsh::test_data_ranges_lists_allocated_runs_of_a_sparse_file	skipped: the filesystem reports no holes
+tests/xsh/stdlib/fs_prims.xsh::test_data_ranges_lists_allocated_runs_of_a_sparse_file	passed
 tests/xsh/stdlib/fs_prims.xsh::test_data_ranges_of_empty_and_dense_files	passed
 tests/xsh/stdlib/fs_prims.xsh::test_device_numbers_round_trip_extended_encodings	passed
 tests/xsh/stdlib/fs_prims.xsh::test_failed_host_operations_carry_errno	passed
@@ -14351,10 +14402,35 @@ tests/xsh/stdlib/module.xsh::test_exact_module_contract_rejects_unexpected_expor
 tests/xsh/stdlib/module.xsh::test_imported_error_constructor_named_fields_preserve_identity_and_order	passed
 tests/xsh/stdlib/module.xsh::test_imported_error_variant_retains_its_declared_facet	passed
 tests/xsh/stdlib/module.xsh::test_imported_local_args_shadows_predeclared_script_arguments	passed
+tests/xsh/stdlib/module.xsh::test_module_contract_accepts_generalized_callback_with_shared_retained_schema	passed
+tests/xsh/stdlib/module.xsh::test_module_contract_accepts_generalized_callback_with_shared_return_schema	passed
+tests/xsh/stdlib/module.xsh::test_module_contract_accepts_generalized_callback_with_structural_schema	passed
+tests/xsh/stdlib/module.xsh::test_module_contract_accepts_monomorphic_callback_with_shared_retained_schema	passed
+tests/xsh/stdlib/module.xsh::test_module_contract_accepts_scalar_annotations_on_generic_exports	passed
+tests/xsh/stdlib/module.xsh::test_module_contract_checks_inferred_procedure_effects_before_invocation	passed
+tests/xsh/stdlib/module.xsh::test_module_contract_does_not_reuse_schema_incompatible_callback_instance	passed
 tests/xsh/stdlib/module.xsh::test_module_contract_failure_names_mismatched_defaults	passed
 tests/xsh/stdlib/module.xsh::test_module_contract_failure_names_mismatched_exports	passed
 tests/xsh/stdlib/module.xsh::test_module_contract_failure_names_missing_exports	passed
 tests/xsh/stdlib/module.xsh::test_module_contract_failure_reports_both_categories	passed
+tests/xsh/stdlib/module.xsh::test_module_contract_mixes_schema_and_plain_callbacks	passed
+tests/xsh/stdlib/module.xsh::test_module_contract_prepares_forwarded_guard_calls	passed
+tests/xsh/stdlib/module.xsh::test_module_contract_preserves_static_structural_callback	passed
+tests/xsh/stdlib/module.xsh::test_module_contract_rejects_generalized_callback_with_defaulted_schema	passed
+tests/xsh/stdlib/module.xsh::test_module_contract_rejects_generalized_callback_with_different_retained_schema	passed
+tests/xsh/stdlib/module.xsh::test_module_contract_rejects_generalized_callback_with_different_return_schema	passed
+tests/xsh/stdlib/module.xsh::test_module_contract_rejects_incompatible_nested_callables	passed
+tests/xsh/stdlib/module.xsh::test_module_contract_rejects_same_named_local_phantom_schemas	passed
+tests/xsh/stdlib/module.xsh::test_module_contract_retained_schema_accepts_callback_extra_default	passed
+tests/xsh/stdlib/module.xsh::test_module_contract_retained_schema_accepts_static_callback_owner	passed
+tests/xsh/stdlib/module.xsh::test_module_contract_retained_schema_callback_crosses_programs	passed
+tests/xsh/stdlib/module.xsh::test_module_contract_retained_schema_callback_rejects_cross_program_mismatch	passed
+tests/xsh/stdlib/module.xsh::test_module_contract_retained_schema_keeps_callable_alias_transparent	passed
+tests/xsh/stdlib/module.xsh::test_module_contract_retained_schema_preserves_forwarded_guard_calls	passed
+tests/xsh/stdlib/module.xsh::test_module_contract_specializes_a_callback_in_the_error_arm	passed
+tests/xsh/stdlib/module.xsh::test_module_contract_specializes_guarded_optional_callable	passed
+tests/xsh/stdlib/module.xsh::test_module_contract_specializes_qualified_callables_across_generations	passed
+tests/xsh/stdlib/module.xsh::test_module_contract_specializes_raw_nested_callables_across_generations	passed
 tests/xsh/stdlib/module.xsh::test_module_export_call_chains_after_require	passed
 tests/xsh/stdlib/module.xsh::test_module_export_calls_preserve_explicit_and_default_order	passed
 tests/xsh/stdlib/module.xsh::test_module_function_export_binds_to_a_name_after_require	passed
@@ -14387,6 +14463,7 @@ tests/xsh/stdlib/module.xsh::test_module_path_resolves_nested_module_with_defaul
 tests/xsh/stdlib/module.xsh::test_module_proc_call_preserves_runtime_cwd	passed
 tests/xsh/stdlib/module.xsh::test_module_reload_keeps_inflight_old_capture_values	passed
 tests/xsh/stdlib/module.xsh::test_module_reload_retains_earlier_exports	passed
+tests/xsh/stdlib/module.xsh::test_module_reload_retains_local_callables_in_collections	passed
 tests/xsh/stdlib/module.xsh::test_module_reload_retains_nested_callable_exports	passed
 tests/xsh/stdlib/module.xsh::test_optional_module_calls_propagate_result_conditions	passed
 tests/xsh/stdlib/module.xsh::test_package_hook_module_calls_keep_dynamic_and_static_cwd	passed
@@ -14400,6 +14477,7 @@ tests/xsh/stdlib/module.xsh::test_static_module_exports_bind_one_namespace	passe
 tests/xsh/stdlib/module.xsh::test_static_module_namespace_satisfies_the_same_contract	passed
 tests/xsh/stdlib/module.xsh::test_stream_exports_are_namespace_members_not_module_contract_members	passed
 tests/xsh/stdlib/module.xsh::test_top_level_binding_takes_a_module_contract_annotation	passed
+tests/xsh/stdlib/module_schema_procedures.xsh::test_generic_procedure_schema_contracts_preserve_owner_effects_and_generations	passed
 tests/xsh/stdlib/net.xsh::test_net_job_cancel_keeps_h2_siblings_and_pool_healthy	skipped: requires HTTPS H2 cancellation fixture
 tests/xsh/stdlib/net.xsh::test_net_job_progresses_while_synchronous_request_waits	skipped: requires concurrent NetJob transport fixture
 tests/xsh/stdlib/net.xsh::test_net_job_trace_is_correlated_and_redacts_request_secrets	skipped: requires XSH_NET_TEST_URL fixture
@@ -14570,6 +14648,8 @@ tests/xsh/stdlib/process_sched.xsh::test_scheduler_policy_is_read_and_changed_fo
 tests/xsh/stdlib/process_sched.xsh::test_scheduler_priorities_report_each_policys_range	skipped: process scheduling primitives require Linux
 tests/xsh/stdlib/process_sched.xsh::test_scheduler_time_slice_can_be_set_for_the_fair_policies	skipped: process scheduling primitives require Linux
 tests/xsh/stdlib/process_sched.xsh::test_set_affinity_restricts_another_process_only	skipped: process scheduling primitives require Linux
+tests/xsh/stdlib/process_script_path.xsh::test_module_initializer_sees_the_invoking_script	passed
+tests/xsh/stdlib/process_script_path.xsh::test_observers_preserve_the_entry_script_alias	passed
 tests/xsh/stdlib/process_script_path.xsh::test_script_path_is_the_script_as_invoked	passed
 tests/xsh/stdlib/random.xsh::test_random_bytes	passed
 tests/xsh/stdlib/random.xsh::test_random_effect	passed
@@ -14579,6 +14659,7 @@ tests/xsh/stdlib/record.xsh::test_schema_runtime_names_the_wrong_kind_of_value_f
 tests/xsh/stdlib/record.xsh::test_standard_record_schemas_reject_bad_dynamic_records	passed
 tests/xsh/stdlib/regex.xsh::test_regex_bytes_capture_empty_matches_and_errors	passed
 tests/xsh/stdlib/regex.xsh::test_regex_bytes_capture_offsets_and_unmatched_groups	passed
+tests/xsh/stdlib/regex.xsh::test_regex_find_bytes_preserves_match_progress_and_anchors	passed
 tests/xsh/stdlib/regex.xsh::test_regex_host_byte_captures_use_host_dialect	skipped: GNU word-boundary syntax is Linux libc-specific
 tests/xsh/stdlib/regex.xsh::test_regex_module_and_methods	passed
 tests/xsh/stdlib/rel_path.xsh::test_constant_that_fails_the_validation_is_rejected	passed
@@ -14873,6 +14954,7 @@ tests/xsh/stdlib/unix_process.xsh::test_unix_exec_flushes_stdout_and_stderr_befo
 tests/xsh/stdlib/unix_process.xsh::test_unix_exec_inherits_unsearchable_working_directory	passed
 tests/xsh/stdlib/unix_process.xsh::test_unix_exec_preserves_command_redirections_and_cwd	passed
 tests/xsh/stdlib/unix_process.xsh::test_unix_exec_preserves_scoped_and_relative_explicit_cwd	passed
+tests/xsh/stdlib/unix_process.xsh::test_unix_exec_preserves_the_command_name_from_path	passed
 tests/xsh/stdlib/unix_process.xsh::test_unix_identity_does_not_require_a_group_database	skipped: chroot needs Linux root privileges
 tests/xsh/stdlib/unix_process.xsh::test_unix_poll_fd_fifo_timeout_and_writer_error	passed
 tests/xsh/stdlib/unix_process.xsh::test_unix_poll_fd_hangs_up_after_inherited_writer_closes	passed
@@ -15302,6 +15384,8 @@ tests/xsh/tooling-test.xsh::test_runner_cov_exact_prints_coverage_sections	passe
 tests/xsh/tooling-test.xsh::test_runner_cov_json_includes_nested_xsh_processes	passed
 tests/xsh/tooling-test.xsh::test_runner_cov_json_out_writes_structured_report	passed
 tests/xsh/tooling-test.xsh::test_runner_cov_list_does_not_execute_tests	passed
+tests/xsh/tooling-test.xsh::test_runner_covers_dynamic_module_initializer	passed
+tests/xsh/tooling-test.xsh::test_runner_covers_failed_dynamic_module_initializer	passed
 tests/xsh/tooling-test.xsh::test_runner_discovers_tests_from_current_directory	passed
 tests/xsh/tooling-test.xsh::test_runner_does_not_read_example_catalogs	passed
 tests/xsh/tooling-test.xsh::test_runner_lists_and_filters_native_tests	passed
@@ -15309,6 +15393,9 @@ tests/xsh/tooling-test.xsh::test_runner_reports_failures_and_can_keep_temp_roots
 tests/xsh/tooling-test.xsh::test_runner_reports_lazy_default_runtime_failure_without_panicking	passed
 tests/xsh/tooling-test.xsh::test_runner_succeeds_when_current_directory_has_no_tests_dir	passed
 tests/xsh/tooling-test.xsh::test_runner_uses_cwd_config_for_excludes_and_module_path	passed
+tests/xsh/tooling-trace.xsh::test_dynamic_module_initializer_obeys_trace_limit	passed
+tests/xsh/tooling-trace.xsh::test_dynamic_module_initializer_observation_keeps_parent_and_reuses_cache	passed
+tests/xsh/tooling-trace.xsh::test_dynamic_module_initializer_observation_survives_failure_and_reload	passed
 tests/xsh/tooling-trace.xsh::test_raw_trace_preserves_argv_boundaries	passed
 tests/xsh/tooling-trace.xsh::test_trace_file_keeps_runtime_stderr_separate	passed
 tests/xsh/tooling-trace.xsh::test_trace_flamegraph_includes_function_self_frames	passed

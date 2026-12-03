@@ -98,6 +98,7 @@ tests/xsh/defer-blocks.xsh::test_defer_blocks_run_assertions_and_implicit_result
 tests/xsh/defer-blocks.xsh::test_defer_blocks_skip_unregistered_actions_and_continue_expression_failures
 tests/xsh/defer-blocks.xsh::test_defer_blocks_unwind_return_and_keep_return_value
 tests/xsh/defer-blocks.xsh::test_defer_blocks_unwind_started_stream_on_early_consumer_exit
+tests/xsh/defer-blocks.xsh::test_defer_capture_uses_nearest_shadowed_binding
 tests/xsh/diagnostic-cascades.xsh::test_failed_callback_call_does_not_reject_later_valid_calls
 tests/xsh/diagnostic-cascades.xsh::test_failed_statement_callback_application_reports_one_diagnostic
 tests/xsh/diagnostic-cascades.xsh::test_unrelated_unresolved_call_is_still_reported_beside_another_error
@@ -178,8 +179,11 @@ tests/xsh/full-inference-defaults.xsh::test_empty_literal_uses_fixed_opaque_para
 tests/xsh/full-inference-defaults.xsh::test_full_inference_default_parameter_rejects_a_conflicting_argument
 tests/xsh/full-inference-defaults.xsh::test_full_inference_nested_row_projection_preserves_open_fields
 tests/xsh/full-inference-defaults.xsh::test_full_inference_nested_row_projection_rejects_a_missing_field
+tests/xsh/full-inference-deferred-effects.xsh::test_declared_effect_chain_stops_at_the_promised_bound
+tests/xsh/full-inference-deferred-effects.xsh::test_declared_effect_violation_traces_the_inferred_call_chain
 tests/xsh/full-inference-deferred-effects.xsh::test_full_inference_defer_contributes_effect_and_runs_before_return
 tests/xsh/full-inference-deferred-effects.xsh::test_full_inference_defer_effect_cannot_escape_a_bound_without_time
+tests/xsh/full-inference-deferred-effects.xsh::test_recursive_effect_chain_reaches_the_source
 tests/xsh/full-inference-deferred-fallback.xsh::test_dynamic_fallback_parameter_is_rejected
 tests/xsh/full-inference-deferred-fallback.xsh::test_method_result_passes_to_inferred_fallback_parameter
 tests/xsh/full-inference-deferred-fallback.xsh::test_method_result_rejects_incompatible_fallback_parameter
@@ -363,7 +367,7 @@ tests/xsh/generic-path-transforms.xsh::generic_path_transforms_preserve_canonica
 tests/xsh/generic-pipeline-adapters.xsh::test_generic_pipeline_adapters_keep_buffer_types_and_items
 tests/xsh/generic-pipeline-adapters.xsh::test_generic_pipeline_adapters_reject_invalid_sources_and_configuration
 tests/xsh/generic-pipeline-aggregates.xsh::generic_aggregate_domains
-tests/xsh/generic-pipeline-aggregates.xsh::generic_aggregate_null_item
+tests/xsh/generic-pipeline-aggregates.xsh::generic_aggregate_rejects_null_item
 tests/xsh/generic-pipeline-aggregates.xsh::generic_aggregates
 tests/xsh/generic-pipeline-callbacks.xsh::generic_callbacks
 tests/xsh/generic-pipeline-completion.xsh::completing_pipeline_and_effect_permissions_remain_checked
@@ -418,6 +422,7 @@ tests/xsh/inferred-sort-keys.xsh::inferred_sort_keys_wait_for_the_body_result_co
 tests/xsh/inferred-stream-reassignment.xsh::inferred_stream_reassignment
 tests/xsh/inferred-stream-reassignment.xsh::inferred_stream_reassignment_rejects_fallible_and_unknown_writers
 tests/xsh/int-arithmetic-routes.xsh::test_int_constants_fold_truncating_division
+tests/xsh/int-arithmetic-routes.xsh::test_int_return_evaluates_left_before_right
 tests/xsh/int-arithmetic-routes.xsh::test_int_routes_report_each_failure_at_its_operator
 tests/xsh/int-arithmetic-routes.xsh::test_int_routes_truncate_toward_zero
 tests/xsh/int-arithmetic-routes.xsh::test_top_level_compound_assignment_truncates_toward_zero
@@ -473,7 +478,10 @@ tests/xsh/nested-accumulator-proof.xsh::test_nested_accumulator_list_store_minim
 tests/xsh/nested-accumulator-proof.xsh::test_nested_accumulator_list_store_original
 tests/xsh/numeric-aggregate-regressions.xsh::aggregate_controls_and_numeric_routes
 tests/xsh/numeric-aggregate-regressions.xsh::finite_extrema_compare_values
+tests/xsh/numeric-aggregate-regressions.xsh::fused_keyed_extrema_order_whole_records
 tests/xsh/numeric-aggregate-regressions.xsh::live_and_fused_overflow
+tests/xsh/numeric-aggregate-regressions.xsh::nan_extrema_fail_and_close_live_sources
+tests/xsh/numeric-aggregate-regressions.xsh::ordered_extrema_keep_first_ties_and_compare_records
 tests/xsh/numeric-aggregate-regressions.xsh::overflow_closes_a_live_source
 tests/xsh/numeric-aggregate-regressions.xsh::sum_and_reduce_by_report_overflow
 tests/xsh/operand-order-collections.xsh::test_expr_binary_evaluates_left_then_right_once
@@ -511,13 +519,6 @@ tests/xsh/operand-order-simple-statements.xsh::test_simple_statement_expression_
 tests/xsh/optional-access-diagnostics.xsh::test_optional_access_preserves_present_narrowing_and_guarded_values
 tests/xsh/optional-access-diagnostics.xsh::test_optional_field_diagnostic_names_presence_and_guarded_access
 tests/xsh/optional-access-diagnostics.xsh::test_optional_index_diagnostic_keeps_its_recovery
-tests/xsh/par-map-result.xsh::test_par_map_all_ok
-tests/xsh/par-map-result.xsh::test_par_map_callback_return_err_fails_the_enclosing_function
-tests/xsh/par-map-result.xsh::test_par_map_collect_all_retains_nominal_error_data_in_order
-tests/xsh/par-map-result.xsh::test_par_map_explicit_propagation_stops_on_error
-tests/xsh/par-map-result.xsh::test_par_map_propagation_fails_the_enclosing_function_like_map
-tests/xsh/par-map-result.xsh::test_par_map_uncaught_propagation_traces_the_callers
-tests/xsh/par-map-result.xsh::test_par_map_worker_calls_observe_outer_capture_updates
 tests/xsh/parametric-records.xsh::test_parametric_record_aliases_keep_selected_field_types
 tests/xsh/parametric-records.xsh::test_parametric_record_instances_keep_exact_field_types
 tests/xsh/parametric-records.xsh::test_parametric_record_mismatch_names_the_type_applications

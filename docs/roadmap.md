@@ -3,9 +3,9 @@
 ## Status
 
 Paused 2026-12-03 at zxsh Z2, BPOZ-135. The vacation cleanup removed `.work/` on 2026-12-03 after release `26d3bf7a` was pushed to `main`. Resume with “resume the roadmap”.
-The release passed 246 app tests, 2,143 selected parity cases, 53 comparison controls, repository check and lint, and the fresh and relocated Z0 export gates. Against XSH `3b22d0a44`, 738 native tests match with zero losses or differences. Z2 matches 511/857 tests and 72/135 files, with 3,213 frontier gaps. The sweep of 1,557 files recorded zero divergences and six documented unmeasured files.
+The release passed 246 app tests, 2,143 selected parity cases, 53 comparison controls, repository check and lint, and the fresh and relocated Z0 export gates. That release measured XSH `3b22d0a44`: 738 native tests matched and a sweep of 1,557 files recorded zero divergences and six documented unmeasured files. The current target is `389b6ab57`: 739 native tests match with zero losses or differences, Z2 matches 511/861 tests and 70/134 files, and the frontier records 3,248 gaps.
 The release includes inferred stream reassignment, typed set operations, nominal assertion recovery across procedure calls and empty-list membership with effectful operands. An assertion in deferred cleanup inside a recovery block still requires support for secondary errors. The traced module-call witness belongs to Z5 as described in [Closing sets](#closing-sets).
-On native macOS, run `todo list --json`, then `git fetch origin`. A fresh host needs the pinned reference repository: `mkdir -p ~/repos/laputa-systems && git clone https://github.com/laputa-systems/xsh.git ~/repos/laputa-systems/xsh`. Verify the pin with `git -C ~/repos/laputa-systems/xsh cat-file -e '3b22d0a44423248a379129e6dd55a6f8dd705cf5^{commit}'`. From this repository, run `./zig version`, `(cd apps/zxsh && ../../zig build)`, then `PATH="$HOME/.local/bin:$PATH" ./zig build zxsh-parity`. The launcher restores Zig and the parity gate rebuilds the pinned oracle.
+On native macOS, run `todo list --json`, then `git fetch origin`. A fresh host needs the pinned reference repository: `mkdir -p ~/repos/laputa-systems && git clone https://github.com/laputa-systems/xsh.git ~/repos/laputa-systems/xsh`. Verify the pin with `git -C ~/repos/laputa-systems/xsh cat-file -e '389b6ab570f1ac8dd39645d4c909af0413895908^{commit}'`. From this repository, run `./zig version`, `(cd apps/zxsh && ../../zig build)`, then `PATH="$HOME/.local/bin:$PATH" ./zig build zxsh-parity`. The launcher restores Zig and the parity gate rebuilds the pinned oracle.
 The next ranked Z2 file is `tests/xsh/float-equality.xsh` (five tests, one constant-form gap). The parked `origin/campaign/pure-error-return-domains` at `be826b18` matches both original tests and three of four paired controls. Retry when the invalid success-domain case produces the pin’s subsequent constructor-pattern and unresolved-name diagnostics. The closed-callback witness still needs typed procedure signatures, optional callable storage and imported contracts.
 For historical checkout contents, run `git show origin/archive/zxsh-dec03-lanes:manifest.json`, then `git worktree add --detach .work/wt/restore SNAPSHOT` with the listed commit. The original branches and commands to restore all 17 stashes are in `git show origin/archive/zxsh-dec03-ref-history:VACATION-REF-HISTORY.md`. Restore the 1,194 source probes with `mkdir -p .work/tmp/restore && git archive origin/archive/zxsh-dec03-scratch .work/wt | tar -x -C .work/tmp/restore`.
 The external Mac backup is `~/Backups/bpoz-vacation-20261203`. Its `release-proof/` contains the final gate evidence, `lanes/` contains the original dirty indexes and patches, and `non-worktree-audit-20261203/INVENTORY.md` gives the verified private archive restore commands. To recover the XSH cycle-layout instrumentation, check out the SHA in `xsh-cycle-layout-trace.base` in the XSH repository and run `git apply ~/Backups/bpoz-vacation-20261203/xsh-cycle-layout-trace.patch`.
@@ -35,7 +35,7 @@ Two XSH pins, moved only by the owner:
 | Pin | Revision | Governs |
 | --- | --- | --- |
 | Foundation oracle | `88c37ad65c5261e6b0ca11ace62347496119a425` | Provenance of the existing `tests/xsh-contract` cases and the M0–M4 library contracts |
-| `zxsh` compatibility target | `3b22d0a44423248a379129e6dd55a6f8dd705cf5` | The Rust implementation, standard library, commands and tests being ported |
+| `zxsh` compatibility target | `389b6ab570f1ac8dd39645d4c909af0413895908` | The Rust implementation, standard library, commands and tests being ported |
 
 The target is XSH `95e01dd7`, 108 commits past the foundation oracle with a
 SQLite module, plus 11 commits that made its own suite pass on macOS (Z0, at
@@ -55,6 +55,15 @@ stored non-null field proofs across top-level statements. It also corrects
 the contract defaults behind the seven previous macOS failures. The current
 reference run records nine failures in `dev/tests/test-gates.xsh` outside
 the Z2 closing set.
+
+On 2026-12-03 the owner moved the target to `389b6ab57`, 434 commits past
+`3b22d0a44`. The range defines extrema ordering, nested callable and module
+schema ownership, producer-scope environment rules, par-map captured-write
+refusals, effect call-chain diagnostics, empty block-pipe rejection, and
+module initializer operand retention. `tests/xsh/par-map-result.xsh` leaves
+the Z2 closing set because its new tracing test invokes `run.capture`, a
+process form owned by Z3; the move leaves 134 files.
+
 `apps/zxsh/compat/` holds the pin, the inventory of the target and the macOS
 reference record.
 
