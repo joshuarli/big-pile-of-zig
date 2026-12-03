@@ -10,3 +10,4 @@ assert (rows |> map { if .size < 2 { "small" } else { .name } }) == ["a", "b/c",
 assert (rows |> map { |outer| [1, 2] |> map . + outer.size }) == [[3, 4], [5, 6], [2, 3]]
 pure twice(value: Int) -> Int { value * 2 }
 assert ([1, 2] |> map twice(.)) == [2, 4]
+assert (["alpha", "beta"] |> where .starts_with("a")) == ["alpha"]

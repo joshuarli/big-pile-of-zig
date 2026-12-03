@@ -1277,6 +1277,7 @@ const Parser = struct {
         if (self.tok.tag != .lbrace) return null;
         var probe = self.lex;
         const explicit = probe.next().tag == .pipe;
+        if (!explicit and self.braceForm() != .block) return null;
         const binder = if (explicit) probe.next() else null;
         var parameter: ?Span = null;
         self.block_param = &parameter;
@@ -3558,6 +3559,13 @@ const Parser = struct {
                     if (self.key_item) |binding| {
                         if (self.item_used) |used| used.* = true;
                         const item = try self.newExpr(t.span, .{ .name = binding });
+                        if (self.tok.tag == .lparen and self.tok.span.start == name.end) {
+                            const args = try self.parseArgs(name);
+                            return self.newExpr(t.span.join(args.close), .{ .method = .{
+                                .receiver = item, .name = self.text(name), .name_span = name,
+                                .args = args.positional, .named = args.named,
+                            } });
+                        }
                         return self.newExpr(t.span.join(name), .{ .field = .{ .target = item, .name = self.text(name), .name_span = name } });
                     }
                     return self.newExpr(t.span.join(name), .{ .variant = self.text(name) });
