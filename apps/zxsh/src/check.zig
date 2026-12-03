@@ -12436,7 +12436,7 @@ const Checker = struct {
                     const failure = try self.checkExpr(call.args[0]);
                     if (failure == .poison) return .poison;
                     const failure_desc = self.facts.table.desc(failure);
-                    if (self.ctx.inferred_pure and failure == .str) {
+                    if (branch == null and self.ctx.inferred_pure and failure == .str) {
                         const typed = try self.facts.table.typedResult(self.arena, wanted_desc.result, .str);
                         if (self.facts.table.isOpen(typed)) {
                             try self.facts.generic_constructors.put(self.arena, e.id, .result_error);
