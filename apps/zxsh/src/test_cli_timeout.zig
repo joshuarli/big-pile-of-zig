@@ -23,7 +23,7 @@ test "zxsht continues after a cooperative native timeout" {
         \\}
         \\
     ;
-    const output = try runFixture(arena, tmp.dir, source, .fromSeconds(3));
+    const output = try runFixture(arena, tmp.dir, source, .{ .watchdog = .fromSeconds(3) });
     try testing.expectEqualStrings("", output.stderr);
     try expectOutcomes(arena, tmp.dir, &.{
         .{ .case_id = "fixture.xsh::loop_expires", .outcome = "timed_out", .detail = "30ms" },
@@ -42,7 +42,12 @@ test "zxsht reports forced FIFO shutdown and stops before the next test" {
     try testing.expectEqual(@as(c_int, 0), mkfifo(fifo, 0o600));
 
     const source =
+        \\test earlier { |ctx|
+        \\  assert true
+        \\}
         \\test fifo_expires { |ctx|
+        \\  let earlier_events = p"events.jsonl".read_text()?
+        \\  assert "fixture.xsh::earlier" in earlier_events
         \\  p"started".write("ready")?
         \\  let _ = p"blocked".read_text()?
         \\}
@@ -52,11 +57,12 @@ test "zxsht reports forced FIFO shutdown and stops before the next test" {
         \\
     ;
     const started = std.Io.Clock.Timestamp.now(testing.io, .awake);
-    const output = try runFixture(arena, tmp.dir, source, .fromSeconds(12));
+    const output = try runFixture(arena, tmp.dir, source, .{ .watchdog = .fromSeconds(12) });
     const elapsed = std.Io.Clock.Timestamp.untilNow(started, testing.io).raw;
     try testing.expect(elapsed.nanoseconds >= std.Io.Duration.fromSeconds(6).nanoseconds);
     try testing.expect(std.mem.indexOf(u8, output.stderr, "after 6s of cancellation; process shutdown is required") != null);
     try expectOutcomes(arena, tmp.dir, &.{
+        .{ .case_id = "fixture.xsh::earlier", .outcome = "passed" },
         .{ .case_id = "fixture.xsh::fifo_expires", .outcome = "timed_out", .detail = "1s" },
     });
     const marker = try tmp.dir.readFileAlloc(testing.io, "started", arena, .limited(32));
@@ -64,7 +70,52 @@ test "zxsht reports forced FIFO shutdown and stops before the next test" {
     try testing.expectError(error.FileNotFound, tmp.dir.access(testing.io, "sequel", .{}));
 }
 
-fn runFixture(arena: std.mem.Allocator, dir: std.Io.Dir, source: []const u8, watchdog: std.Io.Duration) !process.Output {
+test "zxsht refuses existing event paths before starting a test" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const io = testing.io;
+    const dir = try tmp.dir.realPathFileAlloc(io, ".", arena);
+    const fifo = try std.fmt.allocPrintSentinel(arena, "{s}/events.fifo", .{dir}, 0);
+    try testing.expectEqual(@as(c_int, 0), mkfifo(fifo, 0o600));
+    try tmp.dir.writeFile(io, .{ .sub_path = "events.existing", .data = "keep these bytes" });
+    try tmp.dir.symLink(io, "events.existing", "events.symlink", .{});
+
+    const source =
+        \\test should_not_start { |ctx|
+        \\  p"started".write("unexpected")?
+        \\}
+        \\
+    ;
+    for ([_][]const u8{ "events.fifo", "events.existing", "events.symlink" }) |sink| {
+        const output = try runFixture(arena, tmp.dir, source, .{
+            .watchdog = .fromSeconds(3),
+            .sink = sink,
+            .status = 2,
+        });
+        try testing.expectEqualStrings("", output.stdout);
+        try testing.expect(std.mem.indexOf(u8, output.stderr, "cannot create test events") != null);
+        try testing.expect(std.mem.indexOf(u8, output.stderr, sink) != null);
+    }
+    try testing.expectError(error.FileNotFound, tmp.dir.access(io, "started", .{}));
+    const fifo_stat = try tmp.dir.statFile(io, "events.fifo", .{});
+    try testing.expectEqual(.named_pipe, fifo_stat.kind);
+    const kept = try tmp.dir.readFileAlloc(io, "events.existing", arena, .limited(32));
+    try testing.expectEqualStrings("keep these bytes", kept);
+    var target: [32]u8 = undefined;
+    const actual = try tmp.dir.readLink(io, "events.symlink", &target);
+    try testing.expectEqualStrings("events.existing", target[0..actual]);
+}
+
+const FixtureRun = struct {
+    watchdog: std.Io.Duration,
+    sink: []const u8 = "events.jsonl",
+    status: u8 = 1,
+};
+
+fn runFixture(arena: std.mem.Allocator, dir: std.Io.Dir, source: []const u8, options: FixtureRun) !process.Output {
     const io = testing.io;
     const cwd = try dir.realPathFileAlloc(io, ".", arena);
     const zxsht = try std.Io.Dir.cwd().realPathFileAlloc(io, test_paths.zxsht, arena);
@@ -73,7 +124,7 @@ fn runFixture(arena: std.mem.Allocator, dir: std.Io.Dir, source: []const u8, wat
     try env.put("TMPDIR", cwd);
 
     var child = try process.Child.spawn(arena, io, .{
-        .argv = &.{ zxsht, "test", "--timeout", "1s", "--events-jsonl", "events.jsonl", "fixture.xsh" },
+        .argv = &.{ zxsht, "test", "--timeout", "1s", "--events-jsonl", options.sink, "fixture.xsh" },
         .cwd = cwd,
         .environ_map = &env,
         .stdin = .ignore,
@@ -85,11 +136,11 @@ fn runFixture(arena: std.mem.Allocator, dir: std.Io.Dir, source: []const u8, wat
     }
     const output = try child.output(arena, io, .{
         .max_bytes = 64 * 1024,
-        .timeout = .{ .duration = .{ .raw = watchdog, .clock = .awake } },
+        .timeout = .{ .duration = .{ .raw = options.watchdog, .clock = .awake } },
     });
     errdefer std.debug.print("zxsht stdout:\n{s}\nstderr:\n{s}\n", .{ output.stdout, output.stderr });
     try testing.expect(!output.timed_out);
-    try testing.expectEqual(process.Term{ .exited = 1 }, output.term);
+    try testing.expectEqual(process.Term{ .exited = options.status }, output.term);
     return output;
 }
 

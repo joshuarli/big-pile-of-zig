@@ -117,7 +117,16 @@ pub fn main(init: std.process.Init) !u8 {
         return 2;
     }
 
-    var events: std.Io.Writer.Allocating = .init(arena);
+    var events_buffer: [4096]u8 = undefined;
+    var events: ?std.Io.File.Writer = if (events_path) |path| blk: {
+        // Hold the new file throughout the run, including forced shutdown.
+        const file = std.Io.Dir.cwd().createFile(io, path, .{ .exclusive = true }) catch |e| {
+            try err.interface.print("zxsht: cannot create test events {s}: {s}\n", .{ path, @errorName(e) });
+            return 2;
+        };
+        break :blk file.writerStreaming(io, &events_buffer);
+    } else null;
+    defer if (events) |writer| writer.file.close(io);
     const executable = std.process.executablePathAlloc(io, arena) catch "zxsht";
     // Nested scripts run with the zxsh installed beside this zxsht.
     const xsh_bin = try std.fs.path.join(arena, &.{ std.fs.path.dirname(executable) orelse ".", "zxsh" });
@@ -125,15 +134,13 @@ pub fn main(init: std.process.Init) !u8 {
     var totals: Totals = .{};
     const run_nanos = std.Io.Timestamp.now(io, .real).toNanoseconds();
     for (files.items) |path| {
-        try runFile(.{
+        runFile(.{
             .gpa = gpa,
             .arena = arena,
             .io = io,
             .out = &out.interface,
             .err = &err.interface,
-            .events = &events.writer,
-            .events_buffer = &events,
-            .events_path = events_path,
+            .events = if (events) |*writer| writer else null,
             .executable = executable,
             .env = init.environ_map,
             .xsh_bin = xsh_bin,
@@ -141,16 +148,17 @@ pub fn main(init: std.process.Init) !u8 {
             .test_limit = limit,
             .keep_temp = keep_temp,
             .run_nanos = run_nanos,
-        }, path, &totals);
+        }, path, &totals) catch |e| switch (e) {
+            error.EventWriteFailed => {
+                const cause = events.?.err orelse error.WriteFailed;
+                try err.interface.print("zxsht: cannot write test events {s}: {s}\n", .{ events_path.?, @errorName(cause) });
+                return 2;
+            },
+            else => return e,
+        };
     }
     const verdict = if (totals.failed == 0 and totals.rejected_files == 0) "ok" else "FAILED";
     try out.interface.print("test result: {s}. {d} passed; {d} failed; {d} skipped\n", .{ verdict, totals.passed, totals.failed, totals.skipped });
-    if (events_path) |path| {
-        std.Io.Dir.cwd().writeFile(io, .{ .sub_path = path, .data = events.written() }) catch |e| {
-            try err.interface.print("zxsht: cannot write {s}: {s}\n", .{ path, @errorName(e) });
-            return 2;
-        };
-    }
     if (totals.rejected_files != 0) return 2;
     return if (totals.failed == 0) 0 else 1;
 }
@@ -194,9 +202,7 @@ const Run = struct {
     io: std.Io,
     out: *std.Io.Writer,
     err: *std.Io.Writer,
-    events: *std.Io.Writer,
-    events_buffer: *std.Io.Writer.Allocating,
-    events_path: ?[]const u8,
+    events: ?*std.Io.File.Writer,
     executable: []const u8,
     env: *const std.process.Environ.Map,
     xsh_bin: []const u8,
@@ -275,19 +281,28 @@ fn forceTimedOut(run: Run, totals: Totals, id: []const u8, root: []const u8, clo
     const label = formatLimit(arena, clock.limit().?) catch "unknown";
     const group = clock.owned_group.load(.acquire);
     if (group > 0) _ = std.c.kill(-group, .KILL);
-    run.out.print("{s} ... TIMEOUT after {s}\n", .{ id, label }) catch {};
-    run.err.writeAll("zxsht: native test thread remains running after 6s of cancellation; process shutdown is required\n") catch {};
-    run.out.print("test result: FAILED. {d} passed; {d} failed; {d} skipped\n", .{ totals.passed, totals.failed + 1, totals.skipped }) catch {};
-    if (run.events_path) |path| {
-        var events: std.Io.Writer.Allocating = .init(arena);
-        events.writer.writeAll(run.events_buffer.written()) catch {};
-        event(&events.writer, .{ .event = "case_finished", .case_id = id, .outcome = "timed_out", .detail = label }) catch {};
-        std.Io.Dir.cwd().writeFile(run.io, .{ .sub_path = path, .data = events.written() }) catch {};
-    }
-    if (!run.keep_temp) std.Io.Dir.cwd().deleteTree(run.io, root) catch {};
-    run.out.flush() catch {};
-    run.err.flush() catch {};
+    // A failed report or cleanup must still end the process with timeout status.
+    reportForcedTimeout(run.out, totals, id, label) catch |e| {
+        std.log.err("cannot report forced timeout to stdout: {s}", .{@errorName(e)});
+    };
+    run.err.writeAll("zxsht: native test thread remains running after 6s of cancellation; process shutdown is required\n") catch |e| {
+        std.log.err("cannot write forced timeout warning: {s}", .{@errorName(e)});
+    };
+    run.err.flush() catch |e| std.log.err("cannot flush forced timeout warning: {s}", .{@errorName(e)});
+    event(run.events, .{ .event = "case_finished", .case_id = id, .outcome = "timed_out", .detail = label }) catch {
+        const cause = run.events.?.err orelse error.WriteFailed;
+        std.log.err("cannot write test timeout event: {s}", .{@errorName(cause)});
+    };
+    if (!run.keep_temp) std.Io.Dir.cwd().deleteTree(run.io, root) catch |e| {
+        std.log.err("cannot remove test temporary directory {s}: {s}", .{ root, @errorName(e) });
+    };
     std.c._exit(1);
+}
+
+fn reportForcedTimeout(out: *std.Io.Writer, totals: Totals, id: []const u8, label: []const u8) std.Io.Writer.Error!void {
+    try out.print("{s} ... TIMEOUT after {s}\n", .{ id, label });
+    try out.print("test result: FAILED. {d} passed; {d} failed; {d} skipped\n", .{ totals.passed, totals.failed + 1, totals.skipped });
+    try out.flush();
 }
 
 fn runFile(run: Run, path: []const u8, totals: *Totals) !void {
@@ -399,7 +414,10 @@ fn runFile(run: Run, path: []const u8, totals: *Totals) !void {
     }
 }
 
-fn event(w: *std.Io.Writer, value: anytype) !void {
-    try std.json.Stringify.value(value, .{}, w);
-    try w.writeByte('\n');
+fn event(sink: ?*std.Io.File.Writer, value: anytype) error{EventWriteFailed}!void {
+    const file = sink orelse return;
+    const w = &file.interface;
+    std.json.Stringify.value(value, .{}, w) catch return error.EventWriteFailed;
+    w.writeByte('\n') catch return error.EventWriteFailed;
+    w.flush() catch return error.EventWriteFailed;
 }
