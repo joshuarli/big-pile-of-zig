@@ -642,7 +642,7 @@ tests/xsh/coverage-tool.xsh	1	`env`
 tests/xsh/declaration-hoisting.xsh	3	`process.command_argv` with named arguments	`process.run`	this method
 tests/xsh/decoder-command-coverage.xsh	2	`json.encode`	`json.read`
 tests/xsh/decoder-pattern-coverage.xsh	4	test: `error` declarations	test: `match`	test: a target-typed variant with a payload	test: an enum variant with a payload
-tests/xsh/default-parameters.xsh	2	test: an ambiguous inferred default with an inferred return	test: recursion with an inferred signature
+tests/xsh/default-parameters.xsh	0
 tests/xsh/defer-blocks.xsh	6	test: `?` on this expression	test: `errdefer`	test: a proc call in a try block	test: control flow escaping a defer block	test: control flow in a defer block	test: this statement in a try block
 tests/xsh/desugar.xsh	2	`run`	interpolation width specs
 tests/xsh/diagnostic-cascades.xsh	8	test: ERR check.type-mismatch	test: `json.decode`	test: a field projection with an unbound receiver	test: a spread of an inferred record type	test: an empty list without a declared type	test: an inferred return variable absent from the parameters	test: field access on an inferred type	test: this type

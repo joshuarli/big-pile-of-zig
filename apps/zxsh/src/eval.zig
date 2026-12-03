@@ -29,6 +29,7 @@ const max_shape_items = std.math.maxInt(isize) / 56;
 
 /// Open calls allowed beyond the script itself, as in XSH.
 pub const max_call_depth = 100_000;
+const max_machine_depth = 32;
 
 extern "c" fn sysconf(c_int) c_long;
 
@@ -434,6 +435,7 @@ const StreamCursor = struct {
             slots: []Slot,
             argument_slots: u32,
             pc: u32 = 0,
+            delegated: bool = false,
             cleanups: std.ArrayList(Cleanup) = .empty,
         },
         file_lines: *FileLines,
@@ -571,6 +573,7 @@ const Frame = struct {
     resource_base: usize,
     cleanup_base: usize,
     stream: ?*StreamCursor = null,
+    machine_depth: u32 = 1,
     stream_close_action: ?usize = null,
     recovery: ?Recovery = null,
 };
@@ -1687,7 +1690,8 @@ const Machine = struct {
         const base: u32 = @intCast(self.stack.items.len);
         const slots = try self.stack.addManyAsSlice(self.heap, f.slots.len);
         @memset(slots, .none);
-        try self.frames.append(self.heap, .{ .func = func, .base = base, .pc = 0, .ret_slot = ret_slot, .call_span = call_span, .resource_base = self.resources.items.len, .cleanup_base = self.cleanups.items.len });
+        const machine_depth = if (self.frames.getLastOrNull()) |caller| caller.machine_depth else 1;
+        try self.frames.append(self.heap, .{ .func = func, .base = base, .pc = 0, .ret_slot = ret_slot, .call_span = call_span, .resource_base = self.resources.items.len, .cleanup_base = self.cleanups.items.len, .machine_depth = machine_depth });
     }
 
     fn popFrame(self: *Machine) void {
@@ -2842,12 +2846,21 @@ const Machine = struct {
         return self.ownStr(try line.toOwnedSlice());
     }
 
-    fn resumeStream(self: *Machine, stream: *StreamCursor, ret_slot: u32, span: u32, close_action: ?usize) Error!void {
+    fn machineDepthFailure(self: *Machine, span: u32) error{Failed} {
+        return self.fail(.{ .runtime_error = .{
+            .kind = "stack-overflow",
+            .message = std.fmt.comptimePrint("more than {d} frame machines are open", .{max_machine_depth}),
+            .span = span,
+        } });
+    }
+
+    fn resumeStream(self: *Machine, stream: *StreamCursor, ret_slot: u32, span: u32, close_action: ?usize, machine_depth: u32) Error!void {
         const state = &stream.source.producer;
         try self.cleanups.ensureUnusedCapacity(self.heap, state.cleanups.items.len);
         try self.newFrame(state.function, ret_slot, span);
         const producer = &self.frames.items[self.frames.items.len - 1];
         producer.stream = stream;
+        producer.machine_depth = machine_depth;
         producer.stream_close_action = close_action;
         producer.pc = state.pc;
         @memcpy(self.slotsOf(producer.*), state.slots);
@@ -2881,10 +2894,13 @@ const Machine = struct {
                                 self.release(.{ .stream = stream });
                                 owned = false;
                             } else {
+                                const machine_depth = self.frames.items[job.owner].machine_depth +
+                                    @intFromBool(!stream.source.producer.delegated);
+                                if (machine_depth > max_machine_depth) return self.machineDepthFailure(stream.origin);
                                 self.unwinds.items[index].active = true;
                                 self.unwinds.items[index].saved_pc = self.frames.items[job.owner].pc;
                                 self.unwinds.items[index].action_base = self.cleanups.items.len;
-                                try self.resumeStream(stream, ir.none, ir.none, index);
+                                try self.resumeStream(stream, ir.none, ir.none, index, machine_depth);
                                 owned = false;
                                 const producer = self.frames.items[self.frames.items.len - 1];
                                 try self.beginUnwind(.{ .returned = .none }, producer.cleanup_base);
@@ -4111,12 +4127,17 @@ const Machine = struct {
                         cursor.finished = true;
                         self.store(&s[inst.a], .none);
                     } else {
+                        // A splice suspends the delegating producer while its child runs.
+                        const delegated = inst.d == ir.stream_delegate_pull;
+                        const machine_depth = frame.machine_depth + @intFromBool(!delegated);
+                        if (machine_depth > max_machine_depth) return self.machineDepthFailure(inst.span);
                         if (self.frames.items.len - 1 >= max_call_depth) return self.fail(.{ .stack_overflow = .{ .span = inst.span, .callee = producer_state.function } });
                         const callee = self.p.functions[producer_state.function];
                         for (self.p.captures[callee.captures.start..][0..callee.captures.len]) |g| {
                             if (!self.initialized[g]) return self.fail(.{ .uninitialized = .{ .global = g, .span = inst.span } });
                         }
-                        try self.resumeStream(cursor, inst.a, inst.span, null);
+                        producer_state.delegated = delegated;
+                        try self.resumeStream(cursor, inst.a, inst.span, null, machine_depth);
                         if (exhausted) {
                             const producer = self.frames.items[self.frames.items.len - 1];
                             try self.beginUnwind(.{ .returned = .none }, producer.cleanup_base);
