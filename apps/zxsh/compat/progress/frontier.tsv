@@ -600,8 +600,8 @@ tests/xsh/absence-lookups.xsh	3	a `Result` value that is not propagated with `?`
 tests/xsh/api-tool.xsh	1	`run`
 tests/xsh/as-conversion.xsh	4	`atomically`	`match`	`run`	the `as` operator
 tests/xsh/assert.xsh	4	test: a proc call in a try block	test: implicit errors in a retry attempt	test: this control transfer in a retry attempt	test: this statement in a try block
-tests/xsh/assertion-merge.xsh	5	test: `keys` on a module value	test: `match`	test: retry selection patterns	test: this method	test: this type
-tests/xsh/assertion-tail-context.xsh	3	test: a `Result` value that is not propagated with `?`	test: a proc call in a try block	test: this match subject
+tests/xsh/assertion-merge.xsh	4	test: `keys` on a module value	test: `match`	test: retry selection patterns	test: this method
+tests/xsh/assertion-tail-context.xsh	2	test: a `Result` value that is not propagated with `?`	test: this match subject
 tests/xsh/assertions.xsh	1	this method
 tests/xsh/atomically.xsh	2	`atomically`	`run`
 tests/xsh/basic.xsh	1	interpolation width specs
@@ -614,7 +614,7 @@ tests/xsh/branch-mismatch.xsh	0
 tests/xsh/builtin-templates.xsh	1	`run`
 tests/xsh/bytes-length-scalar.xsh	0
 tests/xsh/call-depth.xsh	0
-tests/xsh/callable-aliases.xsh	6	test: `env`	test: a function used as a value	test: a proc call in a try block	test: a rejected dynamically loaded module	test: callable types	test: calling a local value
+tests/xsh/callable-aliases.xsh	5	test: `env`	test: a function used as a value	test: a rejected dynamically loaded module	test: callable types	test: calling a local value
 tests/xsh/ceremonial-propagation.xsh	2	`run`	this regex pattern
 tests/xsh/checked-producer-contracts.xsh	6	test: `Err`	test: `json.decode`	test: a non-scalar schema argument	test: an empty list without a declared type	test: an exported inferred parameter with a default	test: this statement in a try block
 tests/xsh/checker-boundaries.xsh	1	`cd`
@@ -643,7 +643,7 @@ tests/xsh/declaration-hoisting.xsh	3	`process.command_argv` with named arguments
 tests/xsh/decoder-command-coverage.xsh	2	`json.encode`	`json.read`
 tests/xsh/decoder-pattern-coverage.xsh	3	test: `error` declarations	test: `match`	test: an enum variant with a payload
 tests/xsh/default-parameters.xsh	0
-tests/xsh/defer-blocks.xsh	6	test: `?` on this expression	test: `errdefer`	test: a proc call in a try block	test: control flow escaping a defer block	test: control flow in a defer block	test: this statement in a try block
+tests/xsh/defer-blocks.xsh	5	test: Result propagation in a try block	test: `?` on this expression	test: `errdefer`	test: control flow escaping a defer block	test: control flow in a defer block
 tests/xsh/desugar.xsh	2	`run`	interpolation width specs
 tests/xsh/diagnostic-cascades.xsh	8	test: ERR check.type-mismatch	test: `json.decode`	test: a field projection with an unbound receiver	test: a spread of an inferred record type	test: an empty list without a declared type	test: an inferred return variable absent from the parameters	test: field access on an inferred type	test: this type
 tests/xsh/diagnostic-rendering.xsh	0
@@ -654,7 +654,7 @@ tests/xsh/dynamic-boundaries.xsh	1	`run`
 tests/xsh/dynamic-error-boundary.xsh	2	test: `match`	test: this match subject
 tests/xsh/dynamic-module-imports.xsh	1	`run`
 tests/xsh/effects.xsh	2	`run`	`run` forms
-tests/xsh/empty-membership.xsh	1	an empty list without a declared type
+tests/xsh/empty-membership.xsh	0
 tests/xsh/enum-declarations.xsh	5	test: `export enum`	test: `match`	test: `run`	test: an empty enum	test: an enum variant with a payload
 tests/xsh/ergonomics-extended.xsh	3	assignment whose target type could not be checked	this `if let` pattern	this comprehension binding
 tests/xsh/ergonomics.xsh	2	slicing	this comprehension binding
@@ -670,7 +670,7 @@ tests/xsh/expression-route-oracles.xsh	1	`match`
 tests/xsh/fail.xsh	2	`match`	`run`
 tests/xsh/fallback-blocks.xsh	1	`run`
 tests/xsh/field-labels.xsh	3	`run`	assignment whose target type could not be checked	this `if let` pattern
-tests/xsh/float-equality.xsh	3	`test.eq`	`test.ne`	this constant form
+tests/xsh/float-equality.xsh	1	this constant form
 tests/xsh/for-index.xsh	2	`run`	this `for` form
 tests/xsh/formatter-layout.xsh	1	`run`
 tests/xsh/formatter.xsh	1	`run`
@@ -726,7 +726,7 @@ tests/xsh/full-inference-safety.xsh	17	test: ERR check.local-inference	test: `en
 tests/xsh/full-inference-signal-iteration.xsh	3	test: ERR check.type-mismatch	test: a Unit value used as data	test: a pattern guard with a non-value branch
 tests/xsh/full-inference-stream-effects.xsh	7	test: a generic function used as a value	test: a named spread in this call	test: a stream in a callable signature	test: calling a local value	test: calling a stream before stream execution is supported	test: comprehensions	test: using this stream value
 tests/xsh/full-inference-uint-arithmetic.xsh	0
-tests/xsh/generic-comprehension-list-builds.xsh	3	test: ERR check.type-mismatch	test: a NonEmpty literal with a splice	test: a proc call in a try block
+tests/xsh/generic-comprehension-list-builds.xsh	2	test: ERR check.type-mismatch	test: a NonEmpty literal with a splice
 tests/xsh/generic-constructors.xsh	7	test: ERR check.constructor-inference	test: ERR check.map-key-type	test: ERR check.unknown-type	test: a generic constructor requiring enclosing type context	test: a named spread in an inferred generic record constructor	test: this constant form	test: this method
 tests/xsh/generic-env-values.xsh	2	test: `env`	test: `env` scopes
 tests/xsh/generic-nullary-variants.xsh	1	an enum with a backing type
@@ -904,7 +904,7 @@ tests/xsh/stage-list-stream-parity.xsh	1	the `|>` operator
 tests/xsh/statement-frame-oracles.xsh	1	`test.run_xsht_trace`
 tests/xsh/statement-propagation.xsh	1	`run`
 tests/xsh/statement-route-oracles.xsh	2	test: `loop`	test: `match`
-tests/xsh/statement-value-contracts.xsh	16	test: ERR check.ignored-result	test: ERR check.redundant-parens	test: ERR check.type-mismatch	test: Result propagation in a try block	test: `?` on this expression	test: `Err`	test: `run`	test: a Unit value used as data	test: a proc call in a try block	test: a value branch paired with an early return	test: propagating this typed error	test: the `|>` operator	test: this control transfer in a retry attempt	test: this delegated stream call	test: this statement in a try block	test: this stream yield
+tests/xsh/statement-value-contracts.xsh	14	test: ERR check.redundant-parens	test: ERR check.type-mismatch	test: Result propagation in a try block	test: `?` on this expression	test: `Err`	test: `run`	test: a Unit value used as data	test: a value branch paired with an early return	test: propagating this typed error	test: the `|>` operator	test: this control transfer in a retry attempt	test: this delegated stream call	test: this statement in a try block	test: this stream yield
 tests/xsh/stdlib/archive.xsh	5	`cd`	`match`	`run`	interpolation width specs	this `is` pattern
 tests/xsh/stdlib/args.xsh	12	`?` on this expression	`cli.applet`	`cli.commands`	`cli.commands` with named arguments	`cli.parse_full`	`cli.parse`	`cli.tokens`	`cli.usage`	`fs.tempdir`	an empty list without a declared type	this cli.parse descriptor	this match subject
 tests/xsh/stdlib/argument_label.xsh	1	`run`

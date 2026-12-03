@@ -10,6 +10,7 @@ tests/xsh/assert.xsh::test_assert_checks_unreached_message_effects_and_error_typ
 tests/xsh/assert.xsh::test_assert_keyword_labels_and_external_argv_remain_literal
 tests/xsh/assert.xsh::test_assert_message_is_optional
 tests/xsh/assert.xsh::test_assert_message_propagates_its_own_failure
+tests/xsh/assert.xsh::test_assert_message_propagation_is_captured_by_try
 tests/xsh/assert.xsh::test_assert_message_runs_only_on_failure
 tests/xsh/assert.xsh::test_assert_nested_operand_failure_does_not_evaluate_outer_message
 tests/xsh/assert.xsh::test_assert_reports_comparison_detail
@@ -17,6 +18,7 @@ tests/xsh/assert.xsh::test_assert_requires_bool_condition_and_str_message
 tests/xsh/assert.xsh::test_assert_short_circuit_and_operands_are_evaluated_once
 tests/xsh/assert.xsh::test_assert_without_the_error_effect_names_assert
 tests/xsh/assert.xsh::test_bare_bool_statement_is_rejected_in_favor_of_assert
+tests/xsh/assertion-merge.xsh::test_assertion_forms_share_nominal_capture_inference
 tests/xsh/assertion-tail-context.xsh::test_bool_tails_of_unit_bodies_are_rejected
 tests/xsh/assertion-tail-context.xsh::test_explicit_assert_tails_and_bool_value_tails
 tests/xsh/binding-defects.xsh::test_else_if_does_not_narrow_what_it_did_not_test
@@ -41,6 +43,7 @@ tests/xsh/callable-aliases.xsh::test_callable_alias_retains_inferred_proc_effect
 tests/xsh/callable-aliases.xsh::test_callable_alias_retains_labels_defaults_and_alias_chain
 tests/xsh/callable-aliases.xsh::test_callable_alias_retains_stream_stage_signature
 tests/xsh/callable-aliases.xsh::test_long_callable_alias_chain_verifies_its_producers
+tests/xsh/callable-aliases.xsh::test_proc_alias_declared_inside_a_body_calls_the_proc
 tests/xsh/checked-producer-contracts.xsh::test_conditional_value_blocks_narrowed_by_a_null_test_keep_their_record_contract
 tests/xsh/checked-producer-contracts.xsh::test_constructor_list_field_of_dynamic_records_accepts_an_empty_literal
 tests/xsh/checked-producer-contracts.xsh::test_empty_list_yielded_into_a_typed_collect_has_a_producer_contract
@@ -103,6 +106,7 @@ tests/xsh/diagnostic-rendering.xsh::test_diagnostic_bounds_a_long_source_line_an
 tests/xsh/diagnostic-rendering.xsh::test_diagnostic_bounds_a_multiline_label
 tests/xsh/diagnostic-rendering.xsh::test_diagnostic_clips_before_a_distant_unicode_label
 tests/xsh/diagnostic-rendering.xsh::test_diagnostic_keeps_an_end_of_line_marker_visible
+tests/xsh/empty-membership.xsh::test_membership_in_an_empty_list_literal_is_false
 tests/xsh/enum-declarations.xsh::test_enum_legacy_declaration_is_migration_error
 tests/xsh/error-context-blocks.xsh::test_ctx_callee_cleanup_failures_keep_callers_regions
 tests/xsh/error-context-blocks.xsh::test_ctx_does_not_convert_abort_into_an_error
@@ -633,6 +637,7 @@ tests/xsh/statement-value-contracts.xsh::default_order_and_outer_scope
 tests/xsh/statement-value-contracts.xsh::discard_bool_result
 tests/xsh/statement-value-contracts.xsh::discard_keeps_control_transfer
 tests/xsh/statement-value-contracts.xsh::empty_proc_success
+tests/xsh/statement-value-contracts.xsh::explicit_data_proc_outward_propagation
 tests/xsh/statement-value-contracts.xsh::explicit_nested_error
 tests/xsh/statement-value-contracts.xsh::explicit_propagation_failure
 tests/xsh/statement-value-contracts.xsh::final_top_level_int_is_the_exit_status
@@ -640,6 +645,8 @@ tests/xsh/statement-value-contracts.xsh::non_tail_concrete_bool
 tests/xsh/statement-value-contracts.xsh::non_unit_statement_results_are_rejected
 tests/xsh/statement-value-contracts.xsh::omitted_private_proc_payloads
 tests/xsh/statement-value-contracts.xsh::omitted_private_pure_payloads
+tests/xsh/statement-value-contracts.xsh::statement_result_unit_proc
+tests/xsh/statement-value-contracts.xsh::unit_consuming_assertions
 tests/xsh/statement-value-contracts.xsh::unit_consuming_bool_statements_are_rejected
 tests/xsh/stdlib/fold-callbacks.xsh::test_fold_and_reduce_allow_explicit_callback_propagation
 tests/xsh/stdlib/fold-callbacks.xsh::test_fold_and_reduce_preserve_result_accumulators_as_data
