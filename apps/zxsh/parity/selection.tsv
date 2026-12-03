@@ -1232,6 +1232,8 @@ local/inferred-recursive-statement	local:cases/inferred-recursive-statement.xsh	
 local/inferred-recursive-statement-invalid	local:cases/inferred-recursive-statement-invalid.xsh	[]
 local/inferred-recursive-null	local:cases/inferred-recursive-null.xsh	[]
 local/inferred-recursive-null-optional-method	local:cases/inferred-recursive-null-optional-method.xsh	[]
+local/else-if-untested-does-not-narrow	local:cases/else-if-untested-does-not-narrow.xsh	[]
+local/else-if-untested-positive	local:cases/else-if-untested-positive.xsh	[]
 local/inferred-recursive-index	local:cases/inferred-recursive-index.xsh	[]
 local/inferred-list-index-invalid	local:cases/inferred-list-index-invalid.xsh	[]
 local/inferred-index-map-key-invalid	local:cases/inferred-index-map-key-invalid.xsh	[]
