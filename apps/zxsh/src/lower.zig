@@ -2548,7 +2548,7 @@ const Lowerer = struct {
                 }
                 const cursor = try self.constInt(0);
                 const limit = try self.temp(.int);
-                const source: union(enum) { list: u32, range: u32 } = if (self.facts.for_ranges.get(s)) |range| bounds: {
+                const source: union(enum) { list: u32, bytes: u32, range: u32 } = if (self.facts.for_ranges.get(s)) |range| bounds: {
                     if (range.start) |start| try self.copyInto(cursor, try self.expr(start));
                     try self.copyInto(limit, try self.expr(range.end));
                     try self.emit(.{ .op = .range_bounds, .b = cursor, .c = limit, .span = iterable_span });
@@ -2563,12 +2563,16 @@ const Lowerer = struct {
                 } else iterable: {
                     const list_slot = try self.temp(self.typeOf(f.iterable));
                     try self.copyInto(list_slot, try self.expr(f.iterable));
+                    if (self.typeOf(f.iterable) == .bytes) {
+                        try self.emit(.{ .op = .str_byte_len, .a = limit, .b = list_slot });
+                        break :iterable .{ .bytes = list_slot };
+                    }
                     try self.emit(.{ .op = .list_len, .a = limit, .b = list_slot });
                     break :iterable .{ .list = list_slot };
                 };
                 const top = self.here();
                 const more = try self.temp(.bool);
-                try self.emit(.{ .op = if (source == .list) .lt else .ne, .a = more, .b = cursor, .c = limit });
+                try self.emit(.{ .op = if (source == .range) .ne else .lt, .a = more, .b = cursor, .c = limit });
                 const branch = self.here();
                 try self.emit(.{ .op = .branch, .a = more });
                 self.body.items[branch].b = self.here();
@@ -2578,6 +2582,7 @@ const Lowerer = struct {
                 };
                 switch (source) {
                     .list => |list_slot| try self.emit(.{ .op = .list_get, .a = item, .b = list_slot, .c = cursor, .span = iterable_span }),
+                    .bytes => |bytes| try self.emit(.{ .op = .bytes_get, .a = item, .b = bytes, .c = cursor, .span = iterable_span }),
                     .range => try self.copyInto(item, cursor),
                 }
                 if (f.binding == .record) try self.bindRecord(f.binding.record, item);
@@ -2585,7 +2590,7 @@ const Lowerer = struct {
                 try self.block(f.body);
                 const step = self.here();
                 switch (source) {
-                    .list => try self.emit(.{ .op = .inc, .a = cursor, .b = cursor, .span = iterable_span }),
+                    .list, .bytes => try self.emit(.{ .op = .inc, .a = cursor, .b = cursor, .span = iterable_span }),
                     .range => |stride| try self.emit(.{ .op = .add, .a = cursor, .b = cursor, .c = stride, .span = iterable_span }),
                 }
                 try self.emit(.{ .op = .jump, .a = top });

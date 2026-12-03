@@ -12341,6 +12341,7 @@ const Checker = struct {
         }
         const ty = try self.checkExpr(iterable);
         if (self.isList(ty)) return self.itemOf(ty);
+        if (stmt != null and !stmt.?.kind.@"for".pipeline and ty == .bytes) return .int;
         if (stmt) |loop| {
             if (!loop.kind.@"for".pipeline and self.facts.table.desc(ty) == .variable) {
                 if (try self.inferProjection(ty, iterable.span, .loop_item)) |item| return item;
@@ -14919,6 +14920,10 @@ const Checker = struct {
             };
             _ = try self.facts.table.list(self.arena, item);
             try self.unifyTypes(expected, item, at);
+            return true;
+        }
+        if (requirement.selection == .loop_item and receiver == .bytes) {
+            try self.unifyTypes(expected, .int, at);
             return true;
         }
         if (requirement.selection == .loop_item or requirement.selection == .extrema_source) {

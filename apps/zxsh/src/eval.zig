@@ -4163,6 +4163,12 @@ const Machine = struct {
                     }
                     self.store(&s[inst.a], .{ .list = list });
                 },
+                .bytes_get => {
+                    const bytes = s[inst.b].bytes.bytes;
+                    const index = s[inst.c].int;
+                    if (index < 0 or index >= bytes.len) return self.fail(.{ .index = .{ .index = index, .span = inst.span } });
+                    self.store(&s[inst.a], .{ .int = bytes[@intCast(index)] });
+                },
                 .str_byte_at => {
                     const bytes = textBytes(s[inst.b]);
                     const index = s[inst.c].int;

@@ -70,6 +70,7 @@ pub const Op = enum(u8) {
     str_lines,
     str_split,
     str_byte_at,
+    bytes_get,
     str_byte_slice,
     bytes_slice,
     bytes_base64,
