@@ -940,6 +940,21 @@ const Machine = struct {
         return null;
     }
 
+    fn typedErrorFailure(self: *Machine, value: *TypedError) Error!ResultFailure {
+        const family = self.p.types[@intFromEnum(value.family)].error_family;
+        const variant = family.variants[value.variant];
+        const label = try self.namedFailureLabel(value);
+        const message = if (@import("types.zig").streamErrorMessageField(variant)) |index|
+            share(value.fields[index]).str
+        else
+            Str{ .bytes = label, .obj = null };
+        var facets: std.EnumSet(ir.ErrorFacet) = .empty;
+        for (variant.facets) |name| if (ir.ErrorFacet.fromName(name)) |facet| {
+            facets.insert(facet);
+        };
+        return .{ .message = message.bytes, .kind_label = label, .errno = self.typedErrorErrno(value), .facets = facets, .refs = 1, .message_owner = message, .typed = share(.{ .typed_error = value }).typed_error };
+    }
+
     fn namedFailureLabel(self: *Machine, value: *const TypedError) Error![]const u8 {
         const identity: ErrorVariantIdentity = .{ .family = value.family, .variant = value.variant };
         if (self.named_failure_labels.get(identity)) |label| return label;
@@ -3494,19 +3509,7 @@ const Machine = struct {
                     const failure = try self.heap.create(ResultFailure);
                     errdefer self.heap.destroy(failure);
                     if (source == .typed_error) {
-                        const value = source.typed_error;
-                        const family = self.p.types[@intFromEnum(value.family)].error_family;
-                        const variant = family.variants[value.variant];
-                        const label = try self.namedFailureLabel(value);
-                        const message = if (@import("types.zig").streamErrorMessageField(variant)) |index|
-                            share(value.fields[index]).str
-                        else
-                            Str{ .bytes = label, .obj = null };
-                        var facets: std.EnumSet(ir.ErrorFacet) = .empty;
-                        for (variant.facets) |name| if (ir.ErrorFacet.fromName(name)) |facet| {
-                            facets.insert(facet);
-                        };
-                        failure.* = .{ .message = message.bytes, .kind_label = label, .errno = self.typedErrorErrno(value), .facets = facets, .refs = 1, .message_owner = message, .typed = share(source).typed_error };
+                        failure.* = try self.typedErrorFailure(source.typed_error);
                     } else {
                         const message = share(source).str;
                         failure.* = .{ .message = message.bytes, .refs = 1, .message_owner = message };
@@ -3524,10 +3527,11 @@ const Machine = struct {
                 },
                 .result_error => {
                     const failure = try self.heap.create(ResultFailure);
+                    errdefer self.heap.destroy(failure);
                     failure.* = if (s[inst.b] == .str) blk: {
                         const message = share(s[inst.b]).str;
                         break :blk .{ .message = message.bytes, .refs = 1, .message_owner = message };
-                    } else .{ .message = "", .refs = 1, .message_owner = Str.empty, .typed = share(s[inst.b]).typed_error };
+                    } else try self.typedErrorFailure(s[inst.b].typed_error);
                     self.store(&s[inst.a], .{ .result_fail = failure });
                 },
                 .result_error_value => {
