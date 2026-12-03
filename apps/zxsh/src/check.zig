@@ -286,6 +286,9 @@ pub const FuncInfo = struct {
     recursive_return: ?Type = null,
     recursive_peers: std.ArrayList(*const ast.Expr) = .empty,
     recursive_default_member: bool = false,
+    recovering_default_cycle: bool = false,
+    rejected_default_cycle: bool = false,
+    active_default: ?*const ast.Expr = null,
     pending_recursive_defaults: std.ArrayList(struct { parameter: usize, span: Span }) = .empty,
     scheme: ?infer.Scheme = null,
     /// The declared effect clause, an upper bound on `effects`.
@@ -798,6 +801,7 @@ pub const BindingField = struct {
 
 /// The predeclared script argument list is always global 0.
 pub const args_global: u32 = 0;
+const no_call = std.math.maxInt(u32);
 
 /// Checks the program's modules, visiting them in `order` (imports first,
 /// the entry last). `expr_count` is the size of their shared id space.
@@ -819,6 +823,8 @@ pub fn check(arena: std.mem.Allocator, source: Source, modules: []const Module, 
         },
     };
     @memset(c.facts.types, .poison);
+    @memset(c.facts.refs, .{ .local = std.math.maxInt(u32) });
+    @memset(c.facts.calls, no_call);
     @memset(c.facts.builtins, .none);
     @memset(c.facts.error_variants, std.math.maxInt(u32));
     c.solver = .{ .arena = arena, .table = &c.facts.table };
@@ -940,6 +946,8 @@ const Context = struct {
     inferred_conflict: bool = false,
     in_default: bool = false,
     recursive_default_dependency: bool = false,
+    origin_default: ?u32 = null,
+    origin_bare_tail: ?u32 = null,
     in_default_return: bool = false,
     in_pipeline: bool = false,
     parallel_scope: ?usize = null,
@@ -967,8 +975,22 @@ const LiteralInference = struct {
     empty: std.ArrayList(*const ast.Expr) = .empty,
 };
 
+const OriginCheck = struct {
+    expression: *const ast.Expr,
+    parameter_default: ?u32,
+};
+
+const OriginChecks = struct {
+    by_statement: []std.ArrayList(OriginCheck),
+    functions: []?u32,
+    inferred_defaults: std.AutoHashMapUnmanaged(u32, struct { parameter: Type, actual: Type }) = .empty,
+    unsettled_calls: std.AutoHashMapUnmanaged(u32, u32) = .empty,
+    rejected_components: std.ArrayList([]const u32) = .empty,
+};
+
 const Checker = struct {
     solver: infer.Solver = undefined,
+    origins: ?*OriginChecks = null,
     depth_refused: bool = false,
     arena: std.mem.Allocator,
     splice_checked: std.AutoHashMapUnmanaged(u32, Type) = .empty,
@@ -1420,6 +1442,28 @@ const Checker = struct {
         self.scope_module = index;
         const stmts = module.program.stmts;
         self.module_statements = stmts;
+        var origin_checks: OriginChecks = undefined;
+        self.origins = null;
+        defer self.origins = null;
+        for (stmts) |stmt| {
+            if (stmt.kind != .func or stmt.kind.func.kind != .pure or stmt.kind.func.ret != null) continue;
+            for (stmt.kind.func.params) |param| {
+                if (param.ty != null or param.default == null) continue;
+                origin_checks = .{
+                    .by_statement = try self.arena.alloc(std.ArrayList(OriginCheck), stmts.len),
+                    .functions = try self.arena.alloc(?u32, self.facts.funcs.len),
+                };
+                @memset(origin_checks.by_statement, .empty);
+                @memset(origin_checks.functions, null);
+                for (stmts, 0..) |decl, i| {
+                    if (decl.kind != .func) continue;
+                    if (self.facts.func_index.get(decl.kind.func)) |func| origin_checks.functions[func] = @intCast(i);
+                }
+                self.origins = &origin_checks;
+                break;
+            }
+            if (self.origins != null) break;
+        }
         self.scopes = .empty;
         self.narrowings = .empty;
         self.narrowing_marks = .empty;
@@ -1529,7 +1573,179 @@ const Checker = struct {
                 self.facts.main.?.func = main;
             } else try self.checkMain(main, stmts);
         }
+        if (self.origins) |origins| {
+            if (origins.rejected_components.items.len != 0) try self.reportUnsettledDefaultCycles(origins, stmts);
+        }
         self.module_top[index] = try self.arena.dupe(Binding, self.scopes.items[0].items);
+    }
+
+    fn reportUnsettledDefaultCycles(self: *Checker, origins: *const OriginChecks, statements: []const *const ast.Stmt) error{OutOfMemory}!void {
+        const origin_layout = @import("origin_layout.zig");
+        const dependencies = try self.arena.alloc(std.ArrayList(u32), statements.len);
+        @memset(dependencies, .empty);
+        var binding_owners: std.AutoHashMapUnmanaged(Ref, u32) = .empty;
+        for (statements, 0..) |stmt, i| {
+            if (stmt.kind == .let) {
+                if (self.facts.bindings.get(stmt)) |binding| try binding_owners.put(self.arena, binding, @intCast(i));
+            }
+        }
+        for (statements, origins.by_statement, dependencies) |statement, checks, *edges| {
+            switch (statement.kind) {
+                .func => |function| if (function.kind == .@"test") continue,
+                .let, .guard => {},
+                else => continue,
+            }
+            for (checks.items) |evaluation| {
+                const expression = evaluation.expression;
+                const call = self.facts.calls[expression.id];
+                if (call != no_call) {
+                    if (origins.functions[call]) |owner| try edges.append(self.arena, owner);
+                }
+                if (expression.kind == .name) {
+                    const ref = self.facts.refs[expression.id];
+                    if (binding_owners.get(ref)) |owner| try edges.append(self.arena, owner);
+                    if (ref == .callable) {
+                        if (origins.functions[ref.callable]) |owner| try edges.append(self.arena, owner);
+                    }
+                }
+            }
+            std.mem.sort(u32, edges.items, {}, std.sort.asc(u32));
+        }
+
+        const order = try origin_layout.declarationOrder(self.arena, dependencies);
+        try self.settleDefaultRecoveryTypes(origins, statements, order);
+        var reported: std.AutoHashMapUnmanaged(Span, void) = .empty;
+        for (origins.rejected_components.items) |component| {
+            var first = component[0];
+            for (component[1..]) |member| {
+                if (self.facts.funcs[member].decl.body.span.start < self.facts.funcs[first].decl.body.span.start) first = member;
+            }
+            const span = self.facts.funcs[first].decl.body.span;
+            if (try self.openDefaultRecoveryReturn(first)) {
+                try self.reportMaterialDefaultType(span, span, &reported, 4);
+            } else {
+                const message = "callable generalization failed: Build(RecoveryType)";
+                try self.diags.add(.{ .code = "check.local-inference", .message = message, .span = span, .label = message });
+            }
+        }
+
+        const Material = struct { at: Span, origin: Span };
+        var material: std.ArrayList(Material) = .empty;
+        for (origins.by_statement) |checks| {
+            for (checks.items) |evaluation| {
+                const expression = evaluation.expression;
+                if (origins.unsettled_calls.get(expression.id)) |callee| {
+                    if (try self.openDefaultRecoveryReturn(callee)) {
+                        try material.append(self.arena, .{ .at = expression.span, .origin = self.facts.funcs[callee].decl.body.span });
+                    }
+                }
+            }
+        }
+        std.mem.sort(Material, material.items, {}, struct {
+            fn less(_: void, lhs: Material, rhs: Material) bool {
+                return lhs.at.start < rhs.at.start or (lhs.at.start == rhs.at.start and lhs.at.end < rhs.at.end);
+            }
+        }.less);
+        for (material.items) |entry| try self.reportMaterialDefaultType(entry.at, entry.origin, &reported, 6);
+
+        var layout: origin_layout.Layout = .{};
+        for (order) |position| {
+            const statement = statements[position];
+            switch (statement.kind) {
+                .func => |function| if (function.kind == .@"test") continue,
+                .let, .guard => {},
+                else => continue,
+            }
+            try self.replayStreamOriginChecks(&layout, origins, position);
+        }
+        for (statements, 0..) |statement, position| {
+            if (statement.kind != .func and statement.kind != .type_decl) {
+                try self.replayStreamOriginChecks(&layout, origins, position);
+            }
+        }
+        for (layout.buckets) |entry| if (entry) |event| {
+            if (!event.pending) continue;
+            const message = "selected declaration has no settled Stream return provenance";
+            try self.diags.add(.{
+                .code = "check.local-inference",
+                .message = message,
+                .span = event.span,
+                .label = message,
+                .phase = 6,
+            });
+        };
+    }
+
+    fn openDefaultRecoveryReturn(self: *Checker, index: u32) error{OutOfMemory}!bool {
+        const result = self.facts.funcs[index].recursive_return orelse return false;
+        return self.facts.table.isOpen(try self.solver.substitute(result, &.{}, &.{}));
+    }
+
+    fn settleDefaultRecoveryTypes(self: *Checker, origins: *const OriginChecks, statements: []const *const ast.Stmt, order: []const u32) error{OutOfMemory}!void {
+        const checked = try self.arena.alloc(bool, self.facts.funcs.len);
+        @memset(checked, false);
+        for (order) |position| {
+            const stmt = statements[position];
+            if (stmt.kind != .func) continue;
+            const function = self.facts.func_index.get(stmt.kind.func) orelse continue;
+            for (stmt.kind.func.params) |parameter| {
+                const value = parameter.default orelse continue;
+                const inferred = origins.inferred_defaults.get(value.id) orelse continue;
+                const ready = for (origins.by_statement[position].items) |evaluation| {
+                    if (evaluation.parameter_default != value.id) continue;
+                    const callee = origins.unsettled_calls.get(evaluation.expression.id) orelse continue;
+                    if (!checked[callee]) break false;
+                } else true;
+                if (!ready) continue;
+                const actual = try self.solver.substitute(inferred.actual, &.{}, &.{});
+                var seen: std.AutoHashMapUnmanaged(Type, void) = .empty;
+                if (try self.concreteDefaultType(actual, &seen)) try self.unifyTypes(inferred.parameter, actual, value.span);
+            }
+            checked[function] = true;
+        }
+    }
+
+    fn reportMaterialDefaultType(self: *Checker, at: Span, origin: Span, reported: *std.AutoHashMapUnmanaged(Span, void), phase: u8) error{OutOfMemory}!void {
+        const previous = try reported.getOrPut(self.arena, origin);
+        if (previous.found_existing) return;
+        for (self.diags.items.items) |diagnostic| {
+            if (diagnostic.phase == phase_grouping and diagnostic.span.start <= at.start and at.end <= diagnostic.span.end) return;
+        }
+        try self.diags.add(.{
+            .code = "check.local-inference",
+            .message = "material type needs an annotation",
+            .span = at,
+            .label = "no unique concrete type is established for this value",
+            .secondary = try self.arena.dupe(diag.Secondary, &.{.{ .span = origin, .label = "type inference started here" }}),
+            .phase = phase,
+        });
+    }
+
+    fn replayStreamOriginChecks(self: *Checker, layout: *@import("origin_layout.zig").Layout, origins: *const OriginChecks, position: usize) error{OutOfMemory}!void {
+        const checks = origins.by_statement[position].items;
+        var head: usize = 0;
+        while (head < checks.len) {
+            const default = checks[head].parameter_default;
+            var tail = head + 1;
+            if (default != null) while (tail < checks.len and checks[tail].parameter_default == default) {
+                tail += 1;
+            };
+            const count: usize = if (default != null and origins.inferred_defaults.contains(default.?)) 2 else 1;
+            for (0..count) |_| {
+                for (checks[head..tail]) |evaluation| {
+                    const expression = evaluation.expression;
+                    try layout.put(self.arena, .{
+                        .span = expression.span,
+                        .source = self.module,
+                        .source_start = self.source.fileAt(expression.span.start).start,
+                        .pending = if (origins.unsettled_calls.get(expression.id)) |callee|
+                            try self.openDefaultRecoveryReturn(callee)
+                        else false,
+                    });
+                }
+            }
+            head = tail;
+        }
     }
 
     /// Resolves a declaration where it is written and checks its fields'
@@ -3511,6 +3727,12 @@ const Checker = struct {
             const ty = slot.*;
             if (param.rest and (!self.isList(ty) or param.default != null)) try self.unsupported(param.span, "this rest parameter");
             if (param.default) |default| {
+                info.active_default = default;
+                self.ctx.origin_default = default.id;
+                defer {
+                    info.active_default = null;
+                    self.ctx.origin_default = null;
+                }
                 if (param.ty == null and (func.kind == .pure or func.kind == .proc or func.kind == .stream or func.cli)) {
                     if (func.exported and func.kind != .stream) {
                         try self.unsupported(param.span, "an exported inferred parameter with a default");
@@ -3546,6 +3768,12 @@ const Checker = struct {
                     var seen: std.AutoHashMapUnmanaged(Type, void) = .empty;
                     const implicit_unit = resolved == .unit and bare.kind == .@"try" and
                         self.facts.implicit_unit_results.contains(unparen(bare.kind.@"try").id);
+                    if (!effect_error and self.ctx.recursive_default_dependency and self.recoveringDefaultCycle(info.*)) {
+                        // The declaration already lacks a checked default contract.
+                        // Later return evidence can settle diagnostics only.
+                        try self.origins.?.inferred_defaults.put(self.arena, default.id, .{ .parameter = ty, .actual = actual });
+                        continue;
+                    }
                     if (!effect_error and self.ctx.recursive_default_dependency and self.facts.table.isOpen(resolved)) {
                         slot.* = resolved;
                         try info.pending_recursive_defaults.append(self.arena, .{ .parameter = param_index, .span = param.span.join(default.span) });
@@ -3649,11 +3877,20 @@ const Checker = struct {
                             try self.facts.table.result(self.arena, inferred);
                     }
                 }
-                if (info.recursive_return) |ret| try self.unifyTypes(ret, info.ret, func.body.span);
-                info.recursive_return = info.ret;
+                if (self.recoveringDefaultCycle(info.*)) {
+                    if (info.recursive_return == null) info.recursive_return = try self.solver.fresh(func.body.span);
+                    if (info.ret != .poison) try self.unifyTypes(info.recursive_return.?, info.ret, func.body.span);
+                    info.ret = info.recursive_return.?;
+                } else {
+                    if (info.recursive_return) |ret| try self.unifyTypes(ret, info.ret, func.body.span);
+                    info.recursive_return = info.ret;
+                }
             }
             if (info.inference_root == inference_start) {
-                try self.finishInference(self.inference_stack.items[inference_start..]);
+                const component = self.inference_stack.items[inference_start..];
+                if (self.recoveringDefaultCycle(info.*)) {
+                    try self.rejectUnsettledDefaultCycle(component);
+                } else try self.finishInference(component);
                 self.inference_stack.shrinkRetainingCapacity(inference_start);
             }
         }
@@ -4124,6 +4361,9 @@ const Checker = struct {
             };
             defer self.ctx.completion_pipeline = saved_pipeline;
             const last = i + 1 == body.stmts.len;
+            const previous_bare_tail = self.ctx.origin_bare_tail;
+            if (last and stmt.kind == .expr and stmt.kind.expr.kind == .name) self.ctx.origin_bare_tail = stmt.kind.expr.id;
+            defer self.ctx.origin_bare_tail = previous_bare_tail;
             if (last and stmt.kind == .result_match and (self.ctx.inferred_ret or ret != .unit)) {
                 const m = stmt.kind.result_match;
                 if (resultArmHasValue(m.success) or resultArmHasValue(m.failure)) {
@@ -5986,6 +6226,14 @@ const Checker = struct {
         if (try self.refuseDepth(e.span)) return .poison;
         if (self.facts.table.isOpen(ty)) std.debug.assert(self.facts.builtins[e.id] == .none);
         self.facts.types[e.id] = ty;
+        if (self.origins) |origins| {
+            const owner = if (self.ctx.func) |func| origins.functions[func] else @as(?u32, @intCast(self.statement_index));
+            if (owner) |index| {
+                if (index < origins.by_statement.len and e.kind != .paren and self.ctx.origin_bare_tail != e.id) {
+                    try origins.by_statement[index].append(self.arena, .{ .expression = e, .parameter_default = self.ctx.origin_default });
+                }
+            }
+        }
         if (e.kind == .is_type or e.kind == .is_result or self.facts.builtins[e.id] == .result_ok) self.producer_contracts_required = true;
         if (ty != .poison and self.lacksCollectionContract(e, inference != null, list_annotated)) {
             try self.missing_collection_contracts.put(self.arena, e.id, {});
@@ -10836,6 +11084,13 @@ const Checker = struct {
             return .path;
         }
         if (self.bindingInScope(call.callee)) |binding| {
+            if (binding.ref == .callable and self.facts.funcs[binding.ref.callable].rejected_default_cycle) {
+                for (call.args) |argument| _ = try self.checkExpr(argument);
+                for (call.named) |argument| _ = try self.checkExpr(argument.value);
+                const message = try self.diags.fmt("unresolved pure function call `{s}`", .{call.callee});
+                try self.err("check.unresolved-call", message, e.span, "unresolved pure function call");
+                return .poison;
+            }
             const descriptor = self.facts.table.desc(binding.ty);
             if (descriptor == .module_callable) {
                 const target = descriptor.module_callable;
@@ -12165,6 +12420,39 @@ const Checker = struct {
         return true;
     }
 
+    fn recoveringDefaultCycle(self: *const Checker, info: FuncInfo) bool {
+        return info.signature == .active and info.inference_root < self.inference_stack.items.len and
+            self.facts.funcs[self.inference_stack.items[info.inference_root]].recovering_default_cycle;
+    }
+
+    fn canRecoverDefaultCycle(self: *const Checker, callee: u32, args: []const *ast.Expr, named: []const ast.NamedArg) bool {
+        const caller = self.ctx.func orelse return false;
+        if (self.origins == null or args.len != 0 or named.len != 0) return false;
+        const root = @min(self.facts.funcs[caller].inference_root, self.facts.funcs[callee].inference_root);
+        for (self.inference_stack.items[root..]) |member| {
+            const info = self.facts.funcs[member];
+            const decl = info.decl;
+            if (decl.kind != .pure or decl.ret != null or decl.cli) return false;
+            const default = unparen(info.active_default orelse return false);
+            if (default.kind != .call or default.kind.call.args.len != 0 or default.kind.call.named.len != 0) return false;
+            for (decl.params) |param| {
+                if (param.ty != null or param.default == null or param.rest) return false;
+            }
+        }
+        return true;
+    }
+
+    fn rejectUnsettledDefaultCycle(self: *Checker, component: []const u32) error{OutOfMemory}!void {
+        try self.origins.?.rejected_components.append(self.arena, try self.arena.dupe(u32, component));
+        for (component) |member| {
+            const info = &self.facts.funcs[member];
+            info.ret = .poison;
+            @memset(info.params, .poison);
+            info.rejected_default_cycle = true;
+            info.signature = .inferred;
+        }
+    }
+
     fn checkRecursiveDefaultCall(self: *Checker, e: *const ast.Expr, index: u32, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!?Type {
         const target = &self.facts.funcs[index];
         if (target.decl.kind != .pure and target.decl.kind != .proc) return null;
@@ -12174,15 +12462,24 @@ const Checker = struct {
             if (param.rest) return null;
             if (param.ty == null) annotated = false;
         }
-        if (!annotated and (!target.recursive_default_member or args.len != 0 or named.len != 0)) return null;
+        const recover = !annotated and !target.recursive_default_member and
+            self.canRecoverDefaultCycle(index, args, named);
+        if (!annotated and !recover and (!target.recursive_default_member or args.len != 0 or named.len != 0)) return null;
         if (!self.enterRecursiveDefault(index)) return null;
+        if (recover) {
+            const caller = self.facts.funcs[self.ctx.func.?];
+            self.facts.funcs[self.inference_stack.items[caller.inference_root]].recovering_default_cycle = true;
+        }
         if (target.decl.ret == null and target.recursive_return == null) {
-            const result = try self.solver.fresh(e.span);
+            const result = try self.solver.fresh(if (self.recoveringDefaultCycle(target.*)) target.decl.body.span else e.span);
             target.recursive_return = if (target.decl.kind == .proc) try self.facts.table.result(self.arena, result) else result;
         }
         const ret = if (target.decl.ret == null) target.recursive_return.? else target.ret;
         _ = try self.bindNamedArguments(e, target.decl.params, target.params, .{ .caller = target.decl.params }, args, named);
         self.facts.calls[e.id] = index;
+        if (self.recoveringDefaultCycle(target.*)) {
+            try self.origins.?.unsettled_calls.put(self.arena, e.id, index);
+        }
         if (target.decl.kind == .proc) try self.noteProcCall(e, index, ret);
         return ret;
     }
