@@ -187,7 +187,10 @@ and 8,192 items) and nothing is live at the end.
   A `for` loop can pull items from a stream call with fixed positional
   arguments, evaluated once before iteration. An immutable entry or proc
   local can also bind that cursor for iteration. Entry cursors cannot be
-  captured by a callable.
+  captured by a callable. A proc can also reassign a mutable local to a
+  compatible producer or stream parameter. Pulling a potentially fallible
+  cursor requires the error effect. Reassignment in loops and replacement
+  of a potentially fallible cursor with another producer are unsupported.
   An imported `export stream` can supply `collect()` with fixed positional
   arguments.
   Each pull resumes the producer, and `producer() |> collect()` pulls to
@@ -740,11 +743,12 @@ overflow. An overflow closes a stream before the next pull. Inferred
 callables check the input shape at each application. A
 `Result[List[Int], Str]` source supplies the list inside `Ok` or produces
 a stream-stage failure for `Err`.
-`set.from` constructs a `Set[Int]`, `Set[UInt]`, or `Set[Str]` from a list of that
-item type and removes duplicates. An explicit Set binding supplies the
-item type for an empty literal.
-Sets support membership and equality. `sum` visits their items in ascending
-order.
+`set.from` removes duplicates from a list of Int, UInt, Str, Bool, Bytes,
+Path or Duration values. An explicit Set binding supplies the item type for
+an empty literal or `set.empty()`. Sets with the same item type support
+union (`|`), intersection (`&`) and difference (`-`). Each operator evaluates
+its left operand first. Sets also support membership and equality.
+`sum` visits the items of a `Set[Int]` in ascending order.
 Parenthesize an aggregate result used as a binary operand before propagation.
 The `min` and `max` stages accept lists and direct streams. A producer's
 fixed positional arguments are evaluated before the first pull. A producer
