@@ -3182,6 +3182,57 @@ test "discarded typed errors release their payloads during a loop" {
     try testing.expect(peaks[1] < peaks[0] * 2);
 }
 
+fn failureLoopStorage(p: zxsh.Prepared, path: []const u8, count: []const u8) !struct { arena: usize, heap: zxsh.eval.Stats } {
+    var runtime: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer runtime.deinit();
+    const arena = runtime.allocator();
+    const env: std.process.Environ.Map = .init(arena);
+    var out: std.Io.Writer.Allocating = .init(arena);
+    var err: std.Io.Writer.Allocating = .init(arena);
+    var stats: zxsh.eval.Stats = .{};
+    const status = try zxsh.eval.run(arena, .{
+        .gpa = testing.allocator, .io = testing.io, .out = &out.writer, .err = &err.writer,
+        .executable = "zxsh", .args = &.{ path, count }, .env = &env,
+        .source = p.program.source, .compile_module = zxsh.prepareModule, .stats = &stats,
+    }, p.program.ir);
+    if (status != 0) std.debug.print("failure loop failed: {s}\n", .{err.written()});
+    try testing.expectEqual(@as(u8, 0), status);
+    try testing.expectEqual(@as(u64, 0), stats.live_bytes);
+    return .{ .arena = runtime.queryCapacity(), .heap = stats };
+}
+
+test "discarded sqlite and module failures stay bounded during execution" {
+    var preparation: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer preparation.deinit();
+    const arena = preparation.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "bad.xsh", .data = "##! A module.\nexport pure broken() -> Int { missing }\n" });
+    const bad = try tmp.dir.realPathFileAlloc(testing.io, "bad.xsh", arena);
+    const dir = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const missing = try std.fs.path.join(arena, &.{ dir, "missing.xsh" });
+    const prepared_program = try zxsh.prepare(arena, "test.xsh",
+        \\let file_path = Path(args[0])
+        \\let count = args[1].parse_int()?
+        \\with db = sqlite.memory()? {
+        \\  var index = 0
+        \\  while index < count {
+        \\    assert db.execute("invalid SQL") is Err(_)
+        \\    assert module.load(file_path) is Err(_)
+        \\    index += 1
+        \\  }
+        \\}
+        \\
+    , .run);
+    try testing.expect(prepared_program == .program);
+    for ([_][]const u8{ missing, bad }) |path| {
+        const small = try failureLoopStorage(prepared_program, path, "100");
+        const large = try failureLoopStorage(prepared_program, path, "10000");
+        try testing.expect(large.arena <= small.arena + 4096);
+        try testing.expect(large.heap.peak_live_bytes <= small.heap.peak_live_bytes * 2);
+    }
+}
+
 fn typedErrorArenaCapacity(p: zxsh.Prepared, payload: []const u8, count: []const u8) !usize {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
