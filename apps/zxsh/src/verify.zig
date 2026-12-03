@@ -323,11 +323,12 @@ fn structure(p: ir.Program) error{OutOfMemory}!?Failure {
         if (f.params > f.slots.len) return at(index, "more parameters than slots");
         if (f.worker_slots) |worker_slots| {
             if (f.kind != .proc or f.params != 0 or worker_slots.len == 0 or !fits(worker_slots, p.extra.len)) return at(index, "bad worker slots");
+            if (f.worker_return == null or !table.valid(f.worker_return.?)) return at(index, "bad worker return type");
             const item = p.extra[worker_slots.start];
             for (p.extra[worker_slots.start..worker_slots.end()], 0..) |slot, j| {
                 if (slot >= f.slots.len or (j != 0 and slot >= item)) return at(index, "bad worker capture");
             }
-        }
+        } else if (f.worker_return != null) return at(index, "worker return on non-worker");
         for (p.slot_types[f.slots.start..][0..f.params]) |t| {
             if (t == .unit) return at(index, "a Unit parameter");
             const descriptor = table.desc(t);
@@ -658,12 +659,14 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
         .result_unwrap, .result_value => {
             const t = s.typeOf(inst.b) orelse return "bad result operand";
             const item = switch (s.table().desc(t)) { .result => |v| v, .typed_result => |v| v.item, else => return "bad result operand" };
+            const enclosing_return = f.worker_return orelse f.ret;
             if (item == .unit or !s.is(inst.a, item) or inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad result unwrapping";
             if (inst.op == .result_unwrap and s.table().desc(t) == .typed_result) {
-                const ret = s.table().desc(f.ret);
+                const ret = s.table().desc(enclosing_return);
                 if (ret != .typed_result or ret.typed_result.failure != s.table().desc(t).typed_result.failure) return "typed error cannot propagate to the return type";
             }
-            if (inst.op == .result_unwrap and s.table().desc(t) == .result and s.table().desc(f.ret) == .typed_result) return "untyped error cannot propagate to a typed return";
+            if (inst.op == .result_unwrap and s.table().desc(t) == .result and s.table().desc(enclosing_return) == .typed_result) return "untyped error cannot propagate to a typed return";
+            if (inst.op == .result_unwrap and f.worker_slots != null and inst.d == ir.none and s.table().desc(enclosing_return) != .result) return "worker propagation requires an enclosing Result";
             if (inst.op == .result_unwrap and inst.d == ir.none and pure and s.table().desc(f.ret) != .result and s.table().desc(f.ret) != .typed_result) return "a pure function propagates without a Result";
         },
         .is_result_error_variant => {
@@ -693,14 +696,16 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
         .result_propagate => {
             const t = s.typeOf(inst.a) orelse return "bad result operand";
             const source = s.table().desc(t);
+            const enclosing_return = f.worker_return orelse f.ret;
             if (inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad result propagation";
             if (source == .typed_result) {
-                const target = s.table().desc(f.ret);
+                const target = s.table().desc(enclosing_return);
                 if (inst.d != ir.none or source.typed_result.item != .unit or target != .typed_result or target.typed_result.failure != source.typed_result.failure) return "bad typed result propagation";
                 return null;
             }
             if (source != .result or (source.result != .unit and f.kind != .entry)) return "bad result propagation";
-            if (s.table().desc(f.ret) == .typed_result) return "untyped error cannot propagate to a typed return";
+            if (s.table().desc(enclosing_return) == .typed_result) return "untyped error cannot propagate to a typed return";
+            if (f.worker_slots != null and inst.d == ir.none and s.table().desc(enclosing_return) != .result) return "worker propagation requires an enclosing Result";
             if (inst.d == ir.none and pure and s.table().desc(f.ret) != .result) return "a pure function propagates without a Result";
         },
         .const_int => {
@@ -1296,6 +1301,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             if (!s.list(inst.a) or !s.list(inst.b) or (inst.c != ir.none and !s.is(inst.c, .int)) or inst.span == ir.none or inst.d >= p.functions.len) return "bad par-map";
             const worker = p.functions[inst.d];
             const inputs = worker.worker_slots orelse return "bad par-map worker";
+            if (worker.worker_return != f.ret) return "bad par-map enclosing return";
             const slots = p.extra[inputs.start..inputs.end()];
             if (p.slot_types[worker.slots.start + slots[0]] != s.item(inst.b) or worker.ret != s.item(inst.a)) return "bad par-map item";
             for (slots[1..]) |slot| {

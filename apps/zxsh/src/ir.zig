@@ -329,6 +329,8 @@ pub const Function = struct {
     /// Into extra: the item slot followed by captured local slots shared with
     /// the caller by index. Only the par-map instruction invokes this function.
     worker_slots: ?Range = null,
+    /// Return type of the enclosing function, for worker propagation.
+    worker_return: ?Type = null,
 };
 
 /// Public entry-module exports used when this verified program is loaded as a
@@ -470,7 +472,6 @@ pub const Program = struct {
 
 pub fn escapesWorker(inst: Inst) bool {
     return switch (inst.op) {
-        .result_unwrap, .result_propagate => inst.d == none,
         .observer_propagate, .stream_propagate, .exit, .halt => true,
         else => false,
     };

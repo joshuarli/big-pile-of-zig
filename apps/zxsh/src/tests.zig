@@ -2297,7 +2297,23 @@ test "the verifier rejects escaping Result unwrapping in a worker" {
     var mutable = try Mutable.init(arena, p);
     const worker = mutable.code[mutable.find(0, .par_map)].d;
     mutable.code[mutable.find(worker, .result_value)].op = .result_unwrap;
-    try expectRejected(arena, mutable.program(), "a worker propagates control out of its callback");
+    try expectRejected(arena, mutable.program(), "typed error cannot propagate to the return type");
+}
+
+test "allocation failures release propagated worker results" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\error Oops = Bad : InvalidData
+        \\proc check(n: Int) [error] -> Result[Int] { if n == 0 { Err(Oops.Bad("zero")) } else { Ok(n) } }
+        \\proc apply() [error] -> Result[List[Int]] { [0] |> par-map(jobs: 2) { |n| check(n)? } }
+        \\let result = apply()
+        \\assert result is Err(_)
+        \\
+    ;
+    const p = try zxsh.prepare(state.allocator(), "worker-propagation.xsh", source, .run);
+    try testing.expect(p == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ p, 0 });
 }
 
 test "a worker refuses external effects reached through a proc" {
