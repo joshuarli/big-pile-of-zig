@@ -2048,3 +2048,5 @@ local/contextual-map-contract-errors	local:cases/contextual-map-contract-errors.
 local/inferred-local-list-append	local:cases/inferred-local-list-append.xsh	[]
 local/inferred-local-list-append-mismatch	local:cases/inferred-local-list-append-mismatch.xsh	[]
 local/inferred-local-list-unanchored	local:cases/inferred-local-list-unanchored.xsh	[]
+local/inferred-local-list-pure-capture	local:cases/inferred-local-list-pure-capture.xsh	[]
+local/inferred-local-list-pure-local	local:cases/inferred-local-list-pure-local.xsh	[]
