@@ -6333,7 +6333,7 @@ const Checker = struct {
                 for (items, values) |item, *slot| {
                     const result = try self.constExpr(item, depth + 1);
                     if (result == .failed) return result;
-                    if (!result.value.typeOf().isScalar() and result.value != .record) return unsupported_form;
+                    if (!result.value.typeOf().isScalar() and result.value != .record and result.value != .list) return unsupported_form;
                     slot.* = result.value;
                 }
                 const item_type = values[0].typeOf();
@@ -6370,21 +6370,15 @@ const Checker = struct {
                         const same = left == right;
                         return .{ .value = .{ .boolean = if (b.op == .eq) same else !same } };
                     }
+                    if (lhs == .list and lhs.list.ty != rhs.list.ty) {
+                        return .{ .failed = .{ .span = e.span, .message = "constant equality operands have incompatible types" } };
+                    }
                     const same = switch (lhs) {
-                        .int => |v| v == rhs.int,
-                        .float => |v| v == rhs.float,
-                        .uint => |v| v == rhs.uint,
-                        .duration => |v| v == rhs.duration,
                         .regex => return outside,
-                        .record => return unsupported_form,
-                        .list, .set => return unsupported_form,
+                        .record, .set => return unsupported_form,
+                        .list => |v| constantListEqual(v.values, rhs.list.values, 0) orelse return unsupported_form,
                         .uint_list => |v| std.mem.eql(u64, v.values, rhs.uint_list.values),
-                        .boolean => |v| v == rhs.boolean,
-                        .str => |v| std.mem.eql(u8, v, rhs.str),
-                        .bytes => |v| std.mem.eql(u8, v, rhs.bytes),
-                        .path => |v| std.mem.eql(u8, v, rhs.path),
-                        .enum_value => |v| v.ty == rhs.enum_value.ty and v.index == rhs.enum_value.index,
-                        .null => true,
+                        else => constantScalarEqual(lhs, rhs) orelse return unsupported_form,
                     };
                     return .{ .value = .{ .boolean = if (b.op == .eq) same else !same } };
                 }
@@ -6456,6 +6450,37 @@ const Checker = struct {
                 } };
             },
         }
+    }
+
+    fn constantScalarEqual(lhs: ConstValue, rhs: ConstValue) ?bool {
+        if (std.meta.activeTag(lhs) != std.meta.activeTag(rhs)) return null;
+        return switch (lhs) {
+            .int => |v| v == rhs.int,
+            .float => |v| v == rhs.float,
+            .uint => |v| v == rhs.uint,
+            .duration => |v| v == rhs.duration,
+            .boolean => |v| v == rhs.boolean,
+            .str => |v| std.mem.eql(u8, v, rhs.str),
+            .bytes => |v| std.mem.eql(u8, v, rhs.bytes),
+            .path => |v| std.mem.eql(u8, v, rhs.path),
+            .enum_value => |v| v.ty == rhs.enum_value.ty and v.index == rhs.enum_value.index,
+            .null => true,
+            else => null,
+        };
+    }
+
+    fn constantListEqual(lhs: []const ConstValue, rhs: []const ConstValue, depth: u32) ?bool {
+        if (depth >= max_const_depth) return null;
+        std.debug.assert(depth < max_const_depth);
+        if (lhs.len != rhs.len) return false;
+        for (lhs, rhs) |left, right| {
+            const same = if (left == .list and right == .list)
+                constantListEqual(left.list.values, right.list.values, depth + 1) orelse return null
+            else
+                constantScalarEqual(left, right) orelse return null;
+            if (!same) return false;
+        }
+        return true;
     }
 
     fn foldConstant(self: *Checker, op: ast.BinaryOp, lhs: ConstValue, rhs: ConstValue) error{OutOfMemory}!?ConstValue {

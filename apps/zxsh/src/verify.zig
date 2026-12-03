@@ -787,7 +787,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             }
             if (source == .typed_result) {
                 const target = s.table().desc(enclosing_return);
-                const outward_failure = (f.kind == .entry or (f.kind == .proc and f.worker_slots == null and target != .typed_result)) and s.table().desc(source.typed_result.failure) == .error_family;
+                const outward_failure = (f.kind == .entry or f.kind == .@"test" or (f.kind == .proc and f.worker_slots == null and target != .typed_result)) and s.table().desc(source.typed_result.failure) == .error_family;
                 const recovered_failure = inst.d == 1 and s.table().desc(source.typed_result.failure) == .error_family;
                 if ((inst.d != ir.none and !recovered_failure) or source.typed_result.item != .unit or (!outward_failure and !recovered_failure and (target != .typed_result or target.typed_result.failure != source.typed_result.failure))) return "bad typed result propagation";
                 return null;
