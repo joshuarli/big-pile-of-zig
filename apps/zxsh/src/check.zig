@@ -6781,6 +6781,7 @@ const Checker = struct {
                     if (mapped == .poison or self.isList(mapped)) return mapped;
                     return self.unsupportedTypeExpr(e, "collecting this pipeline value");
                 }
+                if (source.kind == .parallel_pipeline) return self.checkExpr(iterable);
                 if (source.kind == .name) {
                     if (self.lookup(source.kind.name)) |binding| {
                         if (try self.boundStream(binding)) |stream| {
