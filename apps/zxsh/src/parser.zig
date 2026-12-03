@@ -1424,6 +1424,7 @@ const Parser = struct {
         } else try self.parseBlock();
         var end = then.span;
         var otherwise: ?*ast.Block = null;
+        var failure_binding: ?ast.ErrorBinding = null;
         if (kind == .loop) {
             otherwise = try self.singleStatementBlock(try self.newStmt(start, .@"break"));
         } else if (self.isIdent("else")) {
@@ -1433,16 +1434,30 @@ const Parser = struct {
                 var probe = self.lex;
                 var next = probe.next();
                 while (next.tag == .newline) next = probe.next();
-                if (next.tag == .pipe) return self.unsupported(let_span, "a guard failure binding");
+                if (next.tag == .pipe) {
+                    var failure_binding_span: ?Span = null;
+                    const saved = self.block_param;
+                    self.block_param = &failure_binding_span;
+                    defer self.block_param = saved;
+                    const block = try self.parseBlock();
+                    std.debug.assert(failure_binding_span != null);
+                    const binding_span = failure_binding_span.?;
+                    const failure_name = self.text(binding_span);
+                    if (!std.mem.eql(u8, failure_name, "_")) failure_binding = .{ .name = failure_name, .span = binding_span };
+                    end = block.span;
+                    otherwise = block;
+                }
             }
-            const block = try self.parseBlock();
-            end = block.span;
-            otherwise = block;
+            if (otherwise == null) {
+                const block = try self.parseBlock();
+                end = block.span;
+                otherwise = block;
+            }
         }
         if (kind == .guard and otherwise == null) return self.unsupported(self.tok.span, "this `guard` form");
         return self.newStmt(start.join(end), .{ .if_let = .{
             .pattern = pattern, .name = name, .name_span = name_span, .value = value, .then = then,
-            .otherwise = otherwise, .continuation = kind == .guard,
+            .otherwise = otherwise, .continuation = kind == .guard, .failure_binding = failure_binding,
         } });
     }
 

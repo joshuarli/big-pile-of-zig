@@ -133,6 +133,62 @@ test "optional typed Results support null tests" {
     }
 }
 
+test "payload constructor proc calls invalidate loop narrowing" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const source =
+        \\var value: Str? = "ready"
+        \\let absent = value == null
+        \\proc mutate() [] -> Int { value = null; 1 }
+        \\error Failure = Bad(code: Int)
+        \\for item in [1] {
+        \\  let failure: Failure = .Bad(mutate())
+        \\}
+        \\if !absent { let checked: Str = value }
+    ;
+    switch (try zxsh.prepare(arena, "t.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| {
+            try testing.expect(result.diagnostics.len != 0);
+            try testing.expectEqualStrings("check.type-mismatch", result.diagnostics[0].code);
+        },
+    }
+}
+
+test "guard failure parameters expose Result errors only in the failure branch" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const source =
+        \\error ParseError = Empty
+        \\pure parse(text: Str) -> Result[Int, ParseError] { return Err(.Empty("bad input")) when text == ""; Ok(text.byte_len()) }
+        \\pure read(text: Str) -> Result[Int, ParseError] {
+        \\  guard let size = parse(text) else { |failure|
+        \\    return Err(failure)
+        \\  }
+        \\  Ok(size)
+        \\}
+    ;
+    _ = try prepared(arena, source);
+
+    const invalid =
+        \\pure read(value: Str?) -> Int {
+        \\  guard let text = value else { |failure|
+        \\    return 0
+        \\  }
+        \\  text.byte_len()
+        \\}
+    ;
+    switch (try zxsh.prepare(arena, "invalid.xsh", invalid, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| {
+            try testing.expect(result.diagnostics.len != 0);
+            try testing.expectEqualStrings("check.block-params", result.diagnostics[0].code);
+        },
+    }
+}
+
 test "verified module exports retain callable signatures" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

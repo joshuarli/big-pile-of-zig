@@ -4506,6 +4506,16 @@ const Lowerer = struct {
         const skip = self.here();
         try self.emit(.{ .op = .jump });
         const fallback = self.here();
+        if (pattern.failure_binding) |binding| if (self.facts.guard_failure_bindings.get(stmt_node)) |ref| {
+            const binding_type = switch (ref) {
+                .local => |slot| self.slots.items[slot],
+                .global => |index| self.facts.globals.items[index],
+                else => unreachable,
+            };
+            const item = try self.temp(binding_type);
+            try self.emit(.{ .op = .result_error_value, .a = item, .b = value, .span = try self.span(binding.span) });
+            try self.write(ref, item);
+        };
         if (pattern.otherwise) |other| {
             if (dst) |slot| try self.lowerIfValueArm(slot, .{ .block = other }) else try self.block(other);
         }

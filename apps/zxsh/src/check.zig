@@ -726,6 +726,7 @@ pub const Facts = struct {
     bound_stream_loops: std.AutoHashMapUnmanaged(*const ast.Stmt, BoundStream) = .empty,
     bound_stream_collections: std.AutoHashMapUnmanaged(u32, BoundStream) = .empty,
     bindings: std.AutoHashMapUnmanaged(*const ast.Stmt, Ref) = .empty,
+    guard_failure_bindings: std.AutoHashMapUnmanaged(*const ast.Stmt, Ref) = .empty,
     binding_fields: std.AutoHashMapUnmanaged(*const ast.BindingField, BindingField) = .empty,
     func_index: std.AutoHashMapUnmanaged(*const ast.Func, u32) = .empty,
     funcs: []FuncInfo,
@@ -3007,6 +3008,11 @@ const Checker = struct {
             .map => |entries| for (entries) |entry| {
                 if (self.callsProc(entry.key) or self.callsProc(entry.value)) break true;
             } else false,
+            .variant_payload => |payload| blk: {
+                for (payload.args) |arg| if (self.callsProc(arg)) break :blk true;
+                for (payload.named) |arg| if (self.callsProc(arg.value)) break :blk true;
+                break :blk false;
+            },
             .field => |f| self.callsProc(f.target),
             .is_type => |x| self.callsProc(x.value),
             .is_result => |x| self.callsProc(x.value),
@@ -3018,7 +3024,7 @@ const Checker = struct {
             .collect => |body| self.recoveryBlockCallsProc(body),
             // Other block forms retain the conservative answer.
             .if_let_expr, .block, .error_context, .recovery, .retry_delays => true,
-            .int, .float, .uint, .duration, .regex, .string, .path, .bytes, .boolean, .null, .name, .variant, .variant_payload => false,
+            .int, .float, .uint, .duration, .regex, .string, .path, .bytes, .boolean, .null, .name, .variant => false,
         };
     }
 
@@ -4826,7 +4832,7 @@ const Checker = struct {
                 } else false;
                 const context_value = pure_context or context_call or l.value.kind == .if_expr or unparen(l.value).kind == .if_let_expr or
                     unparen(l.value).kind == .result_match_values or unparen(l.value).kind == .@"try" or unparen(l.value).kind == .retry_delays;
-                var early: ?Type = if (l.ty != null and (constructor or setConstructor(l.value) or context_value or l.value.kind == .list or l.value.kind == .map or l.value.kind == .variant or l.value.kind == .record or unparen(l.value).kind == .collect or unparen(l.value).kind == .recovery)) try self.resolveType(l.ty.?) else null;
+                var early: ?Type = if (l.ty != null and (constructor or setConstructor(l.value) or context_value or l.value.kind == .list or l.value.kind == .map or l.value.kind == .variant or l.value.kind == .variant_payload or l.value.kind == .record or unparen(l.value).kind == .collect or unparen(l.value).kind == .recovery)) try self.resolveType(l.ty.?) else null;
                 if (l.ty == null and !l.mutable and l.name != null and l.value.kind == .list and l.value.kind.list.len == 0) {
                     if (self.ctx.func) |function| {
                         const info = &self.facts.funcs[function];
@@ -10539,7 +10545,23 @@ const Checker = struct {
         if (branch.continuation) {
             const failure = branch.otherwise.?;
             const before = try self.saveProofState();
-            try self.checkBlock(failure);
+            if (branch.failure_binding) |binding| {
+                const failure_type: ?Type = switch (self.facts.table.desc(subject)) {
+                    .result => try self.facts.table.errorValue(self.arena),
+                    .typed_result => |result| result.failure,
+                    else => null,
+                };
+                if (failure_type) |ty| {
+                    try self.pushScope();
+                    defer self.popScope();
+                    const ref = try self.declare(binding.name, ty, false, binding.span);
+                    try self.facts.guard_failure_bindings.put(self.arena, stmt, ref);
+                    try self.checkBlock(failure);
+                } else {
+                    try self.err("check.block-params", "a guard failure parameter requires a Result subject", binding.span, "this failure block has no error value");
+                    try self.checkBlock(failure);
+                }
+            } else try self.checkBlock(failure);
             self.restoreProofState(before);
             if (!diverges(failure)) {
                 const message = "guard failure branch must leave the enclosing continuation on every reachable path";
