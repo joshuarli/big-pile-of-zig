@@ -897,6 +897,7 @@ const ParallelStage = struct {
     span: u32,
     next: std.atomic.Value(usize) = .init(0),
     cutoff: std.atomic.Value(usize) = .init(std.math.maxInt(usize)),
+    abandoned: std.atomic.Value(bool) = .init(false),
 };
 
 const ParallelWorker = struct {
@@ -928,10 +929,13 @@ const ParallelWorker = struct {
             worker.runItem(slots) catch |err| {
                 if (worker.canceled) return;
                 worker.failure = err;
+                stage.abandoned.store(true, .release);
                 _ = stage.cutoff.fetchMin(worker.index, .acq_rel);
                 return;
             };
+            if (worker.canceled) return;
             if (worker.transferred) {
+                if (worker.propagated or worker.control.? == .result_fail) stage.abandoned.store(true, .release);
                 _ = stage.cutoff.fetchMin(worker.index, .acq_rel);
                 return;
             }
@@ -946,6 +950,11 @@ const ParallelWorker = struct {
         dst[slots[0]] = try machine.transferSlot(stage.input[worker.index], stage.span);
         for (slots[1..]) |slot| dst[slot] = try machine.transferSlot(stage.slots[slot], stage.span);
         _ = try machine.drive();
+        if (worker.canceled) {
+            if (machine.returned) |value| machine.release(value);
+            machine.returned = null;
+            return;
+        }
         if (worker.transferred) {
             worker.control = machine.returned.?;
         } else {
@@ -1375,6 +1384,7 @@ const Machine = struct {
             defer for (threads[0..started]) |thread| thread.join();
             for (threads, workers[1..]) |*thread, *worker| {
                 thread.* = std.Thread.spawn(.{}, ParallelWorker.run, .{worker}) catch |err| {
+                    stage.abandoned.store(true, .release);
                     stage.cutoff.store(0, .release);
                     break :blk err;
                 };
@@ -1802,7 +1812,9 @@ const Machine = struct {
             .uint_record => |failure| self.cleanupDiagnostic(worker, "type-error", if (failure.message == ir.none) "return violates UInt constraint in Record" else self.p.strings[failure.message], failure.span),
             .nul_path => |failure| self.cleanupDiagnostic(worker, "nul-path", "paths cannot contain NUL bytes", failure.span),
             .propagated => |failure| self.cleanupDiagnostic(worker, failure.kind, failure.message, if (worker != null) failure.span else failure.span + 1),
-            .runtime_error => |failure| if (worker != null) self.cleanupDiagnostic(worker, failure.kind, failure.message, failure.span) else try self.renderFailure(),
+            .runtime_error => |failure| if (std.mem.eql(u8, failure.kind, "canceled"))
+                self.cleanupDiagnostic(null, failure.kind, failure.message, failure.span)
+            else if (worker != null) self.cleanupDiagnostic(worker, failure.kind, failure.message, failure.span) else try self.renderFailure(),
             .stream_producer => |failure| self.cleanupDiagnostic(worker, failure.kind, failure.message orelse failure.kind, self.frames.items[self.frames.items.len - 1].stream.?.origin),
             .result_failure => |failure| if (worker) |fault|
                 failure.cleanup_rendered orelse try self.cleanupDiagnostic(worker, failure.kindName(), (try failure.detail.display(self.arena)).bytes, fault.call_span)
@@ -2888,7 +2900,7 @@ const Machine = struct {
                             const inside_action = if (self.activeAction()) |action| self.unwinds.items[action].owner == owner else false;
                             const frame = self.frames.items[owner];
                             const function = self.p.functions[frame.func];
-                            if (!inside_action and function.kind == .proc and self.p.types[@intFromEnum(function.ret)] == .result) {
+                            if (!inside_action and function.worker_slots == null and function.kind == .proc and self.p.types[@intFromEnum(function.ret)] == .result) {
                                 try self.beginUnwind(.{ .convert = .{ .failure = failure } }, frame.cleanup_base);
                             } else try self.beginFailure(failure);
                         }
@@ -2916,8 +2928,7 @@ const Machine = struct {
                             self.release(value);
                             owned = false;
                             const function = self.p.functions[frame.func];
-                            const escaping_worker = function.worker_slots != null and self.parallel_worker.?.transferred;
-                            if (!escaping_worker and function.kind == .proc and self.p.types[@intFromEnum(function.ret)] == .result) {
+                            if (function.worker_slots == null and function.kind == .proc and self.p.types[@intFromEnum(function.ret)] == .result) {
                                 try self.beginUnwind(.{ .convert = .{ .failure = failure } }, frame.cleanup_base);
                             } else try self.beginFailure(failure);
                         } else {
@@ -3074,9 +3085,10 @@ const Machine = struct {
     fn step(self: *Machine) (Error || error{Failed})!Step {
         while (true) {
             if (self.parallel_worker) |worker| {
-                if (!worker.canceled and worker.stage.cutoff.load(.acquire) != std.math.maxInt(usize)) {
+                if (!worker.canceled and worker.stage.abandoned.load(.acquire)) {
                     worker.canceled = true;
-                    return self.fail(.{ .runtime_error = .{ .kind = "canceled", .message = "worker canceled", .span = worker.stage.span } });
+                    const call_span = self.frames.items[self.frames.items.len - 1].call_span;
+                    return self.fail(.{ .runtime_error = .{ .kind = "canceled", .message = "the parallel stage that started this worker was stopped", .span = if (call_span != ir.none) call_span else worker.stage.span } });
                 }
             }
             const frame = &self.frames.items[self.frames.items.len - 1];

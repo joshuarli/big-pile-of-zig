@@ -1352,7 +1352,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             if (!s.list(inst.a) or !s.list(inst.b) or (inst.c != ir.none and !s.is(inst.c, .int)) or inst.span == ir.none or inst.d >= p.functions.len) return "bad par-map";
             const worker = p.functions[inst.d];
             const inputs = worker.worker_slots orelse return "bad par-map worker";
-            if (worker.worker_return != f.ret) return "bad par-map enclosing return";
+            if (worker.worker_return != (if (f.kind == .stream) ir.Type.unit else f.ret)) return "bad par-map enclosing return";
             const slots = p.extra[inputs.start..inputs.end()];
             if (p.slot_types[worker.slots.start + slots[0]] != s.item(inst.b) or worker.ret != s.item(inst.a)) return "bad par-map item";
             for (slots[1..]) |slot| {
