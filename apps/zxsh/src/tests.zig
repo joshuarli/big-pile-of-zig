@@ -5746,13 +5746,17 @@ test "guarded effect specialization keeps unconditional and nullable effects" {
         \\proc before(value: Bool?) [] -> Result[Unit, Error] { guarded(value) }
         \\proc after(value: Bool?) [] -> Result[Unit, Error] { if value == null { return guarded(value) }; Ok() }
         \\proc present(value: Bool?) [] -> Result[Unit, Error] { if value != null { return guarded(value) }; Ok() }
+        \\let invalid: Int = "text"
     ;
     const result = try zxsh.prepare(state.allocator(), "guarded.xsh", source, .run);
     try testing.expect(result == .rejected);
     var violations: usize = 0;
+    var mismatch = false;
     for (result.rejected.diagnostics) |diagnostic| {
         if (std.mem.eql(u8, diagnostic.code, "check.effect-violation")) violations += 1;
+        if (std.mem.eql(u8, diagnostic.code, "check.type-mismatch")) mismatch = true;
         try testing.expect(!std.mem.eql(u8, diagnostic.code, "zxsh.unsupported"));
     }
     try testing.expectEqual(@as(usize, 8), violations);
+    try testing.expect(mismatch);
 }
