@@ -194,6 +194,10 @@ pub const Builtin = enum {
     path_parent,
     path_normalize,
     path_name,
+    path_basename,
+    process_script_path,
+    env_get,
+    env_get_or,
     path_read_text,
     path_read_bytes,
     path_exists,
@@ -9891,8 +9895,8 @@ const Checker = struct {
             return .str;
         }
         if (receiver == .path and m.args.len == 0 and !propagated) {
-            if (std.mem.eql(u8, m.name, "name")) {
-                self.facts.builtins[e.id] = .path_name;
+            if (std.mem.eql(u8, m.name, "name") or std.mem.eql(u8, m.name, "basename")) {
+                self.facts.builtins[e.id] = if (std.mem.eql(u8, m.name, "name")) .path_name else .path_basename;
                 return .str;
             }
         }
@@ -10633,6 +10637,21 @@ const Checker = struct {
             try self.requireEffect(.@"error", e.span, "statement failure propagation requires the `error` effect");
             self.facts.builtins[e.id] = if (std.mem.eql(u8, m.name, "skip")) .test_skip else .test_fail;
             return .unit;
+        }
+        if (std.mem.eql(u8, module, "process") and std.mem.eql(u8, m.name, "script_path") and m.args.len == 0) {
+            if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful module API is not allowed in pure functions", e.span, "effectful module API is not allowed in pure functions");
+            try self.requireEffect(.process, e.span, "`process.script_path` requires the `process` effect");
+            self.facts.builtins[e.id] = .process_script_path;
+            return self.facts.table.result(self.arena, .path);
+        }
+        if (std.mem.eql(u8, module, "env") and (std.mem.eql(u8, m.name, "get") or std.mem.eql(u8, m.name, "get_or")) and
+            (m.args.len == 1 or (std.mem.eql(u8, m.name, "get_or") and m.args.len == 2)))
+        {
+            for (m.args) |arg| try self.checkArgAs(arg, .str);
+            if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful module API is not allowed in pure functions", e.span, "effectful module API is not allowed in pure functions");
+            try self.requireEffect(.env, e.span, "environment access requires the `env` effect");
+            self.facts.builtins[e.id] = if (std.mem.eql(u8, m.name, "get")) .env_get else .env_get_or;
+            return self.facts.table.result(self.arena, .str);
         }
         if (std.mem.eql(u8, module, "env") and std.mem.eql(u8, m.name, "int") and (m.args.len == 1 or m.args.len == 2)) {
             try self.mismatch(m.args[0].span, .str, try self.checkExpr(m.args[0]));

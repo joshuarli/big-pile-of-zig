@@ -5560,3 +5560,43 @@ test "opaque stream delegation requires the error effect" {
         },
     }
 }
+
+test "script path falls back when the host has no script operand" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source = "print ${(process.script_path() ?? p\"fallback\").basename()}\n";
+    const program = try prepared(arena, source);
+    var out: std.Io.Writer.Allocating = .init(arena);
+    var err: std.Io.Writer.Allocating = .init(arena);
+    const status = try zxsh.eval.run(arena, .{
+        .gpa = testing.allocator,
+        .io = testing.io,
+        .out = &out.writer,
+        .err = &err.writer,
+        .executable = "zxsh",
+        .args = &.{},
+        .env = &empty_env,
+        .source = try zxsh.Source.init(arena, "t.xsh", source),
+    }, program);
+    try testing.expectEqual(@as(u8, 0), status);
+    try testing.expectEqualStrings("fallback\n", out.written());
+    try testing.expectEqualStrings("", err.written());
+}
+
+test "the verifier rejects host calls without complete failure spans" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const program = try prepared(arena, "let value = env.get(\"HOME\") ?? \"\"\nlet path = process.script_path() ?? p\"fallback\"\n");
+    {
+        var changed = try Mutable.init(arena, program);
+        changed.code[changed.find(0, .env_get)].span = @intCast(program.spans.len - 1);
+        try expectRejected(arena, changed.program(), "bad env.get result");
+    }
+    {
+        var changed = try Mutable.init(arena, program);
+        changed.code[changed.find(0, .process_script_path)].span = @intCast(program.spans.len - 1);
+        try expectRejected(arena, changed.program(), "bad process.script_path result");
+    }
+}

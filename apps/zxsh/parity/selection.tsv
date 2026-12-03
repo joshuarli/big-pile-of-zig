@@ -2157,3 +2157,6 @@ local/constant-list-equality-incompatible	local:cases/constant-list-equality-inc
 local/bytes-from-ints	local:cases/bytes-from-ints.xsh	[]
 local/path-read-return	local:cases/path-read-return.xsh	[]
 local/stdin-bytes-eof	local:cases/stdin-bytes-eof.xsh	[]
+local/gnu-host-context	local:cases/gnu-host-context.xsh	[]
+local/gnu-host-invalid-type	local:cases/gnu-host-invalid-type.xsh	[]
+local/gnu-host-invalid-env	local:cases/gnu-host-invalid-env.xsh	[]

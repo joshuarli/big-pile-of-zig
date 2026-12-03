@@ -72,6 +72,7 @@ pub const Host = struct {
     err: *std.Io.Writer,
     /// The interpreter's own path, reported in every runtime failure.
     executable: []const u8,
+    script_path: ?[]const u8 = null,
     args: []const []const u8,
     env: *const std.process.Environ.Map,
     source: Source,
@@ -4315,6 +4316,10 @@ const Machine = struct {
                     const normalized = try normalizePath(self.heap, s[inst.b].path.bytes);
                     self.store(&s[inst.a], try self.ownPath(normalized));
                 },
+                .path_basename => {
+                    const name = pathBasename(s[inst.b].path.bytes);
+                    self.store(&s[inst.a], try self.ownStr(try lossyUtf8(self.heap, name)));
+                },
                 .path_name => {
                     const name = pathName(s[inst.b].path.bytes);
                     self.store(&s[inst.a], try self.ownStr(try self.heap.dupe(u8, name)));
@@ -4575,6 +4580,29 @@ const Machine = struct {
                 } },
                 .is_null => s[inst.a] = .{ .boolean = s[inst.b] == .none },
                 .is_result_fail => s[inst.a] = .{ .boolean = s[inst.b] == .result_fail },
+                .process_script_path => {
+                    const value = if (self.host.script_path) |path|
+                        try self.successValue(.{ .path = .{ .bytes = path, .obj = null } })
+                    else
+                        try self.failureValue("this process was not started from a script", "script-path", inst.span);
+                    if (value == .result_fail) value.result_fail.origin = null;
+                    self.store(&s[inst.a], value);
+                },
+                .env_get => {
+                    const name = s[inst.b].str.bytes;
+                    const fallback: ?[]const u8 = if (inst.c == ir.none) null else s[inst.c].str.bytes;
+                    const result = if (name.len == 0 or std.mem.indexOfScalar(u8, name, 0) != null or std.mem.indexOfScalar(u8, name, '=') != null)
+                        try self.failureValue("environment names cannot be empty or contain NUL or `=`", "env-name", inst.span)
+                    else if (self.host.env.get(name)) |value| blk: {
+                        if (!std.unicode.utf8ValidateSlice(value)) break :blk try self.failureValue("environment value is not valid UTF-8", "invalid-utf8", inst.span);
+                        break :blk try self.successValue(try self.ownStr(try self.heap.dupe(u8, value)));
+                    } else if (fallback) |value|
+                        try self.successValue(try self.ownStr(try self.heap.dupe(u8, value)))
+                    else
+                        try self.failureValue("environment value is unset", "env-missing", inst.span);
+                    if (result == .result_fail) result.result_fail.origin = null;
+                    self.store(&s[inst.a], result);
+                },
                 .fs_cwd => self.store(&s[inst.a], try self.successValue(.{ .path = .{ .bytes = self.cwd, .obj = null } })),
                 .sqlite_open => try self.openDatabase(s, inst),
                 .sqlite_close => try self.closeDatabase(s, inst),
@@ -6528,6 +6556,41 @@ fn writeDebugString(w: *std.Io.Writer, text: []const u8) std.Io.Writer.Error!voi
         else => try w.writeByte(c),
     };
     try w.writeByte('"');
+}
+
+fn pathBasename(path: []const u8) []const u8 {
+    if (path.len == 0) return path;
+    var end = path.len;
+    while (end > 1 and path[end - 1] == '/') end -= 1;
+    if (end == 1 and path[0] == '/') return path[0..1];
+    var start = end;
+    while (start > 0 and path[start - 1] != '/') start -= 1;
+    return path[start..end];
+}
+
+fn lossyUtf8(allocator: std.mem.Allocator, bytes: []const u8) error{OutOfMemory}![]u8 {
+    var output: std.ArrayList(u8) = .empty;
+    errdefer output.deinit(allocator);
+    var i: usize = 0;
+    while (i < bytes.len) {
+        const length = std.unicode.utf8ByteSequenceLength(bytes[i]) catch 1;
+        const available = @min(length, bytes.len - i);
+        if ((bytes[i] < 0x80 or (bytes[i] >= 0xc2 and bytes[i] <= 0xf4)) and
+            available == length and (std.unicode.utf8Decode(bytes[i..][0..length]) catch null) != null) {
+            try output.appendSlice(allocator, bytes[i..][0..length]);
+            i += length;
+            continue;
+        }
+        var consumed: usize = 1;
+        while (bytes[i] >= 0xc2 and bytes[i] <= 0xf4 and consumed < available) : (consumed += 1) {
+            const next = bytes[i + consumed];
+            if (next < 0x80 or next > 0xbf) break;
+            if (consumed == 1 and ((bytes[i] == 0xe0 and next < 0xa0) or (bytes[i] == 0xed and next >= 0xa0) or (bytes[i] == 0xf0 and next < 0x90) or (bytes[i] == 0xf4 and next >= 0x90))) break;
+        }
+        try output.appendSlice(allocator, "\xef\xbf\xbd");
+        i += consumed;
+    }
+    return output.toOwnedSlice(allocator);
 }
 
 fn pathName(path: []const u8) []const u8 {
