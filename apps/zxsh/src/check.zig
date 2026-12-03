@@ -5815,17 +5815,9 @@ const Checker = struct {
         var bool_patterns: [2]bool = @splat(false);
         var joined: Type = .poison;
         for (match.arms) |arm| {
-            if (arm.pattern) |pattern| {
-                const ty = try self.checkExpr(pattern);
-                if (self.facts.table.desc(subject) == .variable) {
-                    // A null test on an inferred subject accepts each payload type.
-                    if (ty != .null) {
-                        try self.unifyTypes(subject, ty, pattern.span);
-                        subject = self.solver.resolve(subject);
-                    }
-                } else try self.mismatch(pattern.span, subject, ty);
-                if (ast.literalBool(pattern)) |value| bool_patterns[@intFromBool(value)] = true;
-            } else has_else = true;
+            if (arm.pattern) |pattern| try self.checkScalarPattern(&subject, pattern, &bool_patterns);
+            for (arm.alternatives) |pattern| try self.checkScalarPattern(&subject, pattern, &bool_patterns);
+            if (arm.wildcard or arm.pattern == null) has_else = true;
 
             const actual = try self.checkScalarMatchArm(arm.value, expected, success, statement);
             if (expected != null or statement or actual == .poison) continue;
@@ -5847,6 +5839,17 @@ const Checker = struct {
         if (statement) return .unit;
         if (!has_else and !(subject == .bool and bool_patterns[0] and bool_patterns[1])) return self.nonExhaustiveValueMatch(expression.span);
         return expected orelse joined;
+    }
+
+    fn checkScalarPattern(self: *Checker, subject: *Type, pattern: *const ast.Expr, bool_patterns: *[2]bool) error{OutOfMemory}!void {
+        const ty = try self.checkExpr(pattern);
+        if (self.facts.table.desc(subject.*) == .variable) {
+            if (ty != .null) {
+                try self.unifyTypes(subject.*, ty, pattern.span);
+                subject.* = self.solver.resolve(subject.*);
+            }
+        } else try self.mismatch(pattern.span, subject.*, ty);
+        if (ast.literalBool(pattern)) |value| bool_patterns[@intFromBool(value)] = true;
     }
 
     fn checkScalarMatchArm(self: *Checker, expression: *const ast.Expr, expected: ?Type, success: ?Type, statement: bool) error{OutOfMemory}!Type {
