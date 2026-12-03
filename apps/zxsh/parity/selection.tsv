@@ -2041,3 +2041,6 @@ local/try-retain-nominal-error-fields	local:cases/try-retain-nominal-error-field
 local/fold-try-success-cleanup	local:cases/fold-try-success-cleanup.xsh	[]
 local/fold-try-failure-cleanup	local:cases/fold-try-failure-cleanup.xsh	[]
 local/fold-try-fault-cleanup	local:cases/fold-try-fault-cleanup.xsh	[]
+local/conditional-result-completion	local:cases/conditional-result-completion.xsh	[]
+local/conditional-result-completion-nested	local:cases/conditional-result-completion-nested.xsh	[]
+local/conditional-result-assignment	local:cases/conditional-result-assignment.xsh	[]
