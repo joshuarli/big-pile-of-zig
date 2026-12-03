@@ -2073,11 +2073,31 @@ const Parser = struct {
             if (minus.tag != .minus or suffix.tag != .ident or minus.span.start != self.tok.span.end or suffix.span.start != minus.span.end or !std.mem.eql(u8, self.text(suffix.span), "map")) return null;
             break :blk .flat_map;
         } else return null;
-        if (probe.next().tag != .dot) return null;
+        const next = probe.next();
+        if (next.tag != .dot and !(next.tag == .ident and probe.next().tag == .lparen)) return null;
         const start = self.tok.span;
         for (0..@as(usize, if (operation == .flat_map) 3 else 1)) |_| self.advance();
         var end = start;
-        const callback = try self.parseKeyCallback(null, start, pipe, &end);
+        const callback = if (next.tag == .dot) try self.parseKeyCallback(null, start, pipe, &end) else blk: {
+            const binding = "\x00stage-item";
+            const saved_item = self.key_item;
+            const saved_explicit = self.explicit_item;
+            const saved_depth = self.shorthand_pipeline_depth;
+            self.key_item = binding;
+            self.explicit_item = null;
+            self.shorthand_pipeline_depth = self.depth;
+            defer {
+                self.key_item = saved_item;
+                self.explicit_item = saved_explicit;
+                self.shorthand_pipeline_depth = saved_depth;
+            }
+            const value = try self.parseBinary(1);
+            end = value.span;
+            break :blk ast.KeyCallback{
+                .binding = binding, .binding_span = start,
+                .body = try self.singleStatementBlock(try self.newStmt(value.span, .{ .expr = value })),
+            };
+        };
         return self.newExpr(source.span.join(end), .{ .pipeline = .{
             .stage = operation, .stage_span = start.join(end), .iterable = source,
             .binding = callback.binding, .binding_span = callback.binding_span, .body = callback.body,
@@ -2245,14 +2265,11 @@ const Parser = struct {
             .{ .fixed = .{ .mode = modes[0], .jobs = jobs } }
         else
             .{ .invalid_literal = jobs };
-        var binding: ?Span = null;
-        self.block_param = &binding;
-        defer self.block_param = null;
-        const body = try self.parseBlock();
-        const parameter = binding orelse return self.unsupported(pipe, "the `|>` operator");
+        var end = stage;
+        const callback = try self.parseKeyCallback(null, stage, pipe, &end);
         if (self.tok.tag == .dot) return self.unsupported(pipe, "the `|>` operator");
-        return self.newExpr(source.span.join(body.span), .{ .reduce_by = .{
-            .source = source, .stage = stage.join(body.span), .options = options, .binding = self.text(parameter), .binding_span = parameter, .body = body,
+        return self.newExpr(source.span.join(end), .{ .reduce_by = .{
+            .source = source, .stage = stage.join(end), .options = options, .binding = callback.binding, .binding_span = callback.binding_span, .body = callback.body,
         } });
     }
 
