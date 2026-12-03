@@ -115,16 +115,28 @@ pub const ScriptHost = struct {
 /// Shared deadline for a native test and the children it starts.
 pub const TestClock = struct {
     started: std.Io.Clock.Timestamp,
-    limit: ?std.Io.Duration,
+    enabled: bool,
+    limit_ms: std.atomic.Value(u64),
     expired: std.atomic.Value(bool) = .init(false),
+    owned_group: std.atomic.Value(std.posix.pid_t) = .init(0),
+    supervised: bool = false,
 
-    pub fn deadline(self: *const TestClock) std.Io.Timeout {
-        const limit = self.limit orelse return .none;
-        const end = self.started.addDuration(.{ .raw = limit, .clock = .awake });
-        return .{ .deadline = if (self.expired.load(.acquire)) end.addDuration(.{ .raw = .fromSeconds(1), .clock = .awake }) else end };
+    pub fn init(io: std.Io, initial: ?std.Io.Duration) TestClock {
+        return .{ .started = .now(io, .awake), .enabled = initial != null, .limit_ms = .init(if (initial) |value| @intCast(@divTrunc(value.nanoseconds, std.time.ns_per_ms)) else 0) };
     }
 
-    fn elapsed(self: *const TestClock, io: std.Io) bool {
+    pub fn limit(self: *const TestClock) ?std.Io.Duration {
+        if (!self.enabled) return null;
+        return .fromNanoseconds(@as(i96, self.limit_ms.load(.acquire)) * std.time.ns_per_ms);
+    }
+
+    pub fn deadline(self: *const TestClock) std.Io.Timeout {
+        const duration = self.limit() orelse return .none;
+        const end = self.started.addDuration(.{ .raw = duration, .clock = .awake });
+        return .{ .deadline = if (self.expired.load(.acquire)) end.addDuration(.{ .raw = .fromSeconds(5), .clock = .awake }) else end };
+    }
+
+    pub fn elapsed(self: *const TestClock, io: std.Io) bool {
         const end = switch (self.deadline()) {
             .none => return false,
             .deadline => |value| value,
@@ -133,6 +145,9 @@ pub const TestClock = struct {
         return std.Io.Clock.Timestamp.untilNow(end, io).raw.nanoseconds >= 0;
     }
 };
+
+/// The active native test's owned process group, for terminal interruption.
+pub var native_test_group: std.atomic.Value(std.posix.pid_t) = .init(0);
 
 /// What one nested script may write to each stream.
 const script_output_limit = 16 * 1024 * 1024;
@@ -840,7 +855,7 @@ pub fn runTest(arena: std.mem.Allocator, host: Host, p: ir.Program, test_fn: u32
             if (host.scripts) |scripts| if (scripts.clock) |clock| if (clock.expired.load(.acquire)) {
                 try host.out.flush();
                 try host.err.flush();
-                return .{ .timed_out = clock.limit.? };
+                return .{ .timed_out = clock.limit().? };
             };
             const failure = m.failure.?;
             if (failure == .test_stop and failure.test_stop.skip) {
@@ -857,6 +872,9 @@ pub fn runTest(arena: std.mem.Allocator, host: Host, p: ir.Program, test_fn: u32
     };
     try host.out.flush();
     try host.err.flush();
+    if (host.scripts) |scripts| if (scripts.clock) |clock| if (clock.expired.load(.acquire)) {
+        return .{ .timed_out = clock.limit().? };
+    };
     return .passed;
 }
 
@@ -979,6 +997,11 @@ const ParallelWorker = struct {
         dst[slots[0]] = try machine.transferSlot(stage.input[worker.index], stage.span);
         for (slots[1..]) |slot| dst[slot] = try machine.transferSlot(stage.slots[slot], stage.span);
         _ = try machine.drive();
+        if (machine.host.scripts) |scripts| if (scripts.clock) |clock| if (clock.expired.load(.acquire)) {
+            if (machine.returned) |value| machine.release(value);
+            machine.returned = null;
+            return machine.failTestDeadline(clock);
+        };
         if (worker.canceled) {
             if (machine.returned) |value| machine.release(value);
             machine.returned = null;
@@ -1018,6 +1041,7 @@ const Machine = struct {
     temp_paths: u32 = 0,
     children: std.ArrayList(*ChildModule) = .empty,
     parallel_worker: ?*ParallelWorker = null,
+    test_cancel_delivered: bool = false,
     capture_return: bool = false,
     returned: ?Slot = null,
 
@@ -2930,7 +2954,8 @@ const Machine = struct {
                             const inside_action = if (self.activeAction()) |action| self.unwinds.items[action].owner == owner else false;
                             const frame = self.frames.items[owner];
                             const function = self.p.functions[frame.func];
-                            if (!inside_action and function.worker_slots == null and function.kind == .proc and self.p.types[@intFromEnum(function.ret)] == .result) {
+                            const expired = if (self.host.scripts) |scripts| if (scripts.clock) |clock| clock.expired.load(.acquire) else false else false;
+                            if (!expired and !inside_action and function.worker_slots == null and function.kind == .proc and self.p.types[@intFromEnum(function.ret)] == .result) {
                                 try self.beginUnwind(.{ .convert = .{ .failure = failure } }, frame.cleanup_base);
                             } else try self.beginFailure(failure);
                         }
@@ -2940,6 +2965,13 @@ const Machine = struct {
                         errdefer if (owned) self.release(value);
                         const frame = self.frames.items[self.frames.items.len - 1];
                         if (job.failure) |failure| {
+                            const expired = if (self.host.scripts) |scripts| if (scripts.clock) |clock| clock.expired.load(.acquire) else false else false;
+                            if (expired) {
+                                self.release(value);
+                                owned = false;
+                                try self.beginFailure(failure);
+                                continue;
+                            }
                             if (frame.stream_close_action) |action| {
                                 self.returnResult(frame, value);
                                 owned = false;
@@ -3115,7 +3147,10 @@ const Machine = struct {
     fn checkTestDeadline(self: *Machine) error{Failed}!void {
         const scripts = self.host.scripts orelse return;
         const clock = scripts.clock orelse return;
-        if (!clock.elapsed(self.host.io)) return;
+        if (clock.supervised and !clock.expired.load(.acquire)) return;
+        if (!clock.expired.load(.acquire) and !clock.elapsed(self.host.io)) return;
+        if (clock.expired.load(.acquire) and self.test_cancel_delivered and !clock.elapsed(self.host.io)) return;
+        self.test_cancel_delivered = true;
         return self.failTestDeadline(clock);
     }
 
@@ -4022,7 +4057,7 @@ const Machine = struct {
                 },
                 .is_type => s[inst.a] = .{ .boolean = self.holds(s[inst.b], @enumFromInt(inst.c)) },
                 .test_timeout => if (self.host.scripts) |scripts| if (scripts.clock) |clock| {
-                    if (clock.limit != null and !clock.expired.load(.acquire)) clock.limit = .fromNanoseconds(@as(i96, s[inst.b].duration) * std.time.ns_per_ms);
+                    if (clock.enabled and !clock.expired.load(.acquire)) clock.limit_ms.store(s[inst.b].duration, .release);
                 },
                 .jump => {
                     if (inst.a < frame.pc) try self.checkTestDeadline();
@@ -4987,6 +5022,14 @@ const Machine = struct {
             .process_group = .new,
         }) catch return self.propagate("test-run-xsh", "failed to start the script", inst.span);
         defer child.deinit(self.host.io);
+        if (host.clock) |clock| {
+            clock.owned_group.store(child.status.pid, .release);
+            native_test_group.store(child.status.pid, .release);
+        }
+        defer if (host.clock) |clock| {
+            native_test_group.store(0, .release);
+            clock.owned_group.store(0, .release);
+        };
         const input = if (inst.op == .test_script_io and ops[8] != ir.none) s[ops[8]].bytes.bytes else null;
         const deadline = if (host.clock) |clock| clock.deadline() else host.deadline;
         var output = (if (input) |bytes| child.exchange(self.host.gpa, self.host.io, bytes, .{ .max_bytes = script_output_limit, .timeout = deadline }) else child.output(self.host.gpa, self.host.io, .{ .max_bytes = script_output_limit, .timeout = deadline })) catch
@@ -5176,14 +5219,21 @@ const Machine = struct {
             .stdin = .inherit,
             .stdout = .inherit,
             .stderr = .inherit,
-            // The child stays in the script's process group, so a terminal
-            // interrupt reaches both instead of orphaning the child.
+            // Native tests own the child's group for deadlines and interruption.
             .process_group = if (self.host.scripts != null) .new else .inherited,
         }) catch |err| return self.commandFailed(if (err == error.FileNotFound) .not_found else .{ .spawn = err }, argv, inst.span);
         defer child.deinit(self.host.io);
-        const deadline = if (self.host.scripts) |scripts| if (scripts.clock) |clock| clock.deadline() else scripts.deadline else .none;
+        const clock = if (self.host.scripts) |scripts| scripts.clock else null;
+        if (clock) |active| {
+            active.owned_group.store(child.status.pid, .release);
+            native_test_group.store(child.status.pid, .release);
+        }
+        defer if (clock) |active| {
+            native_test_group.store(0, .release);
+            active.owned_group.store(0, .release);
+        };
+        const deadline = if (self.host.scripts) |scripts| if (clock) |active| active.deadline() else scripts.deadline else .none;
         const term = (child.wait(self.host.io, deadline) catch |err| return self.commandFailed(.{ .spawn = err }, argv, inst.span)) orelse {
-            const clock = if (self.host.scripts) |scripts| scripts.clock else null;
             if (clock) |active| active.expired.store(true, .release);
             _ = child.cancelGroup(self.host.io, .fromSeconds(1)) catch {
                 if (clock) |active| return self.failTestDeadline(active);

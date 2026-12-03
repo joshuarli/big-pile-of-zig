@@ -5,7 +5,9 @@ test loop_expires { |ctx|
 }
 test nested_expires { |ctx|
   test.timeout(ctx, 100ms)
-  let _ = test.run_script(ctx, "run sh -c 'sleep 30'")?
+  let _ = test.run_script(ctx, """
+run sh -c "sleep 30"
+""")?
 }
 test command_expires { |ctx|
   test.timeout(ctx, 100ms)
