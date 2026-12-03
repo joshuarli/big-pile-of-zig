@@ -2155,3 +2155,4 @@ local/constant-nested-list-equality	local:cases/constant-nested-list-equality.xs
 xsh/tests/xsh/float-equality	xsh:tests/xsh/float-equality.xsh	[]
 local/constant-list-equality-incompatible	local:cases/constant-list-equality-incompatible.xsh	[]
 local/bytes-from-ints	local:cases/bytes-from-ints.xsh	[]
+local/path-read-return	local:cases/path-read-return.xsh	[]

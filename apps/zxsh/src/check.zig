@@ -9908,7 +9908,6 @@ const Checker = struct {
             const read_text = std.mem.eql(u8, m.name, "read_text");
             const read_bytes = std.mem.eql(u8, m.name, "read_bytes");
             if (read_text or read_bytes) {
-                if (!propagated and self.ctx.result_match_subject != e.id) return self.resultValue(e);
                 self.facts.builtins[e.id] = if (read_text) .path_read_text else .path_read_bytes;
                 const output: Type = if (read_text) .str else .bytes;
                 if (!propagated) return self.facts.table.result(self.arena, output);
