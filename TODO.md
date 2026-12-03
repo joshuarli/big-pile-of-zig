@@ -264,12 +264,3 @@ Next: 156
 - **Fix with:** reference-parity
 - **Effort:** S
 
-### BPOZ-155 · P3 · parity selection hangs on an absolute local fixture path
-
-- **Area:** zxsh parity runner
-- **Where:** scripts/zxsh-parity.py, load_selection and TargetTree.project
-- **Problem:** A custom selection with local:/absolute/path/to/an-existing-case.xsh spins in project discovery before either executable starts. posixpath.dirname('/') returns '/', so the loop never reaches its empty-directory exit. This occurred while comparing an extracted upstream CLI example.
-- **Recommendation:** Reject absolute fixture paths at selection load with an actionable diagnostic naming the row. Verify that a relative authored case still runs and an absolute case exits with setup status 2.
-- **Fix with:** root-cause
-- **Effort:** S
-

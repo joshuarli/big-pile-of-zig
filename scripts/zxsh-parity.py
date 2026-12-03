@@ -213,6 +213,9 @@ def load_selection(path: Path) -> list[Case]:
             die(f'{path}:{number}: env may not override {", ".join(RESERVED_ENV)}')
         if not source.startswith(('xsh:', 'local:')):
             die(f'{path}:{number}: source must start with xsh: or local:')
+        kind, _, source_path = source.partition(':')
+        if kind == 'local' and posixpath.isabs(source_path):
+            die(f'{path}:{number}: local source must be relative to apps/zxsh/parity: {source_path}')
         cases.append(Case(case_id, source, parsed, env))
     if not cases:
         die(f'{path}: no cases selected')
