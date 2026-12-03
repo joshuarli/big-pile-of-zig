@@ -2001,3 +2001,8 @@ local/typed-result-tail-result-join	local:cases/typed-result-tail-result-join.xs
 local/target-typed-error-payload	local:cases/target-typed-error-payload.xsh	[]
 local/target-typed-error-payload-invalid	local:cases/target-typed-error-payload-invalid.xsh	[]
 local/typed-result-tail-mixed-join	local:cases/typed-result-tail-mixed-join.xsh	[]
+local/optional-record-field-local	local:cases/optional-record-field-local.xsh	[]
+local/try-collection-update	local:cases/try-collection-update.xsh	[]
+local/try-collection-unwind	local:cases/try-collection-unwind.xsh	[]
+local/try-collection-fault	local:cases/try-collection-fault.xsh	[]
+local/try-record-narrow-invalidated	local:cases/try-record-narrow-invalidated.xsh	[]
