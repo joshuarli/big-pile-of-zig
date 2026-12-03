@@ -743,7 +743,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
                 const recovered_failure = inst.d == 1 and s.table().desc(failure) == .error_family;
                 if (!entry_failure and !recovered_failure and (ret != .typed_result or ret.typed_result.failure != failure)) return "typed error cannot propagate to the return type";
             }
-            if (inst.op == .result_unwrap and s.table().desc(t) == .result and s.table().desc(enclosing_return) == .typed_result) return "untyped error cannot propagate to a typed return";
+            if (inst.op == .result_unwrap and inst.d == ir.none and s.table().desc(t) == .result and s.table().desc(enclosing_return) == .typed_result) return "untyped error cannot propagate to a typed return";
             if (inst.op == .result_unwrap and f.worker_slots != null and inst.d == ir.none and s.table().desc(enclosing_return) != .result) return "worker propagation requires an enclosing Result";
             if (inst.op == .result_unwrap and inst.d == ir.none and pure and s.table().desc(f.ret) != .result and s.table().desc(f.ret) != .typed_result) return "a pure function propagates without a Result";
         },
@@ -789,7 +789,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
                 return null;
             }
             if (source != .result or (source.result != .unit and f.kind != .entry)) return "bad result propagation";
-            if (s.table().desc(enclosing_return) == .typed_result) return "untyped error cannot propagate to a typed return";
+            if (inst.d == ir.none and s.table().desc(enclosing_return) == .typed_result) return "untyped error cannot propagate to a typed return";
             if (f.worker_slots != null and inst.d == ir.none and s.table().desc(enclosing_return) != .result) return "worker propagation requires an enclosing Result";
             if (inst.d == ir.none and pure and s.table().desc(f.ret) != .result) return "a pure function propagates without a Result";
         },

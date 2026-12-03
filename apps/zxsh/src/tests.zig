@@ -3275,6 +3275,42 @@ test "ignored Results report the reference diagnostic" {
     }
 }
 
+test "the verifier checks broad propagation against its recovery boundary" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const p = try prepared(arena,
+        \\error OuterError = Bad
+        \\pure number() -> Result[Int] { Ok(2) }
+        \\pure unit() -> Result[Unit] { Ok() }
+        \\proc recover() [error] -> Result[Int, OuterError] {
+        \\  let outcome = try { unit()?; number()? }
+        \\  Ok(outcome ?? 0)
+        \\}
+        \\unit()?
+        \\assert recover()? == 2
+    );
+    const recover: u32 = for (p.functions, 0..) |function, index| {
+        if (std.mem.eql(u8, function.name, "recover")) break @intCast(index);
+    } else return error.TestUnexpectedResult;
+
+    for ([_]ir.Op{ .result_unwrap, .result_propagate }) |op| {
+        var m = try Mutable.init(arena, p);
+        const inside = m.find(recover, op);
+        const outside = m.find(0, op);
+        try testing.expectEqual(@as(u32, 1), m.code[inside].d);
+        try testing.expectEqual(ir.none, m.code[outside].d);
+
+        m.code[inside].d = ir.none;
+        try expectRejected(arena, m.program(), "untyped error cannot propagate to a typed return");
+        m.code[inside].d = ir.retry_propagation;
+        try expectRejected(arena, m.program(), "bad recovery control flow");
+        m.code[inside].d = 1;
+        m.code[outside].d = 1;
+        try expectRejected(arena, m.program(), "bad recovery control flow");
+    }
+}
+
 test "the verifier confines Path conversion failures to their error domain" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

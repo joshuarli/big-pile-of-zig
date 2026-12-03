@@ -2048,3 +2048,4 @@ local/contextual-map-contract-errors	local:cases/contextual-map-contract-errors.
 local/conditional-result-completion	local:cases/conditional-result-completion.xsh	[]
 local/conditional-result-completion-nested	local:cases/conditional-result-completion-nested.xsh	[]
 local/conditional-result-assignment	local:cases/conditional-result-assignment.xsh	[]
+local/recovery-broad-in-typed-return	local:cases/recovery-broad-in-typed-return.xsh	[]
