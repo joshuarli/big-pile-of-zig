@@ -38,6 +38,8 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
         .variable => unreachable,
         .list => |t| .{ .list = t },
         .result => |t| .{ .result = t },
+        .typed_result => |r| .{ .typed_result = r },
+        .error_family => |e| .{ .error_family = e },
         .optional => |t| .{ .optional = t },
         .map => |m| .{ .map = .{ .key = m.key, .value = m.value } },
         .record => |fields| .{ .record = fields },
@@ -93,6 +95,7 @@ const Loop = struct {
     breaks: std.ArrayList(u32) = .empty,
     continue_target: u32,
     resource_depth: u32,
+    cleanup_depth: u32,
     /// `continue` in a `for` loop jumps to the counter increment, which is
     /// emitted after the body; its jumps are patched then.
     continues: std.ArrayList(u32) = .empty,
@@ -121,6 +124,7 @@ const Lowerer = struct {
     slots: std.ArrayList(ir.Type) = .empty,
     loops: std.ArrayList(Loop) = .empty,
     resource_depth: u32 = 0,
+    cleanup_depth: u32 = 0,
     collect_slot: ?u32 = null,
 
     fn begin(self: *Lowerer, locals: []const check.Type) Error!void {
@@ -128,6 +132,7 @@ const Lowerer = struct {
         self.slots = .empty;
         self.loops = .empty;
         self.resource_depth = 0;
+        self.cleanup_depth = 0;
         for (locals) |t| try self.slots.append(self.arena, if (t == .poison) .unit else irType(t));
     }
 
@@ -870,14 +875,46 @@ const Lowerer = struct {
     // Statements -------------------------------------------------------------
 
     fn block(self: *Lowerer, b: *const ast.Block) Error!void {
+        try self.emit(.{ .op = .scope_enter, .span = try self.span(b.span) });
+        self.cleanup_depth += 1;
+        defer self.cleanup_depth -= 1;
         for (b.stmts) |s| {
             try self.stmt(s);
-            if (statementReturns(s)) break;
+            if (statementReturns(s)) return;
         }
+        try self.emit(.{ .op = .scope_leave, .span = try self.span(b.span) });
     }
 
     fn stmt(self: *Lowerer, s: *const ast.Stmt) Error!void {
         switch (s.kind) {
+            .result_match => |m| {
+                const plan = self.facts.result_matches.get(s).?;
+                const value = try self.expr(m.value);
+                const failed = try self.temp(.bool);
+                try self.emit(.{ .op = .is_result_fail, .a = failed, .b = value });
+                const branch = self.here();
+                try self.emit(.{ .op = .branch, .a = failed });
+                self.body.items[branch].b = self.here();
+                const failure = try self.temp(plan.failure_type);
+                try self.emit(.{ .op = .result_error_value, .a = failure, .b = value, .span = try self.span(s.span) });
+                for (plan.fields) |field| if (field.ref) |ref| {
+                    const item = try self.temp(field.ty);
+                    try self.emit(.{ .op = .error_field, .a = item, .b = failure, .c = field.index });
+                    try self.write(ref, item);
+                };
+                try self.stmt(m.failure);
+                const skip = self.here();
+                try self.emit(.{ .op = .jump });
+                self.body.items[branch].c = self.here();
+                if (plan.success) |ref| {
+                    const item_type = self.facts.table.desc(self.typeOf(m.value)).typed_result.item;
+                    const item = try self.temp(item_type);
+                    try self.emit(.{ .op = .result_value, .a = item, .b = value, .span = try self.spanPair(m.value.span, m.value.span) });
+                    try self.write(ref, item);
+                }
+                try self.stmt(m.success);
+                self.patchTarget(skip, self.here());
+            },
             .expr => |e| {
                 if (e.kind == .block) return self.block(e.kind.block);
                 const value = try self.expr(e);
@@ -968,13 +1005,24 @@ const Lowerer = struct {
                 } else try self.write(ref, result);
             },
             .command => |cmd| try self.command(s, cmd),
+            .deferred => |body| {
+                const registration = self.here();
+                try self.emit(.{ .op = .defer_register });
+                const skip = self.here();
+                try self.emit(.{ .op = .jump });
+                self.body.items[registration].a = self.here();
+                try self.block(body);
+                self.body.items[registration].b = self.here();
+                try self.emit(.{ .op = .defer_end, .span = try self.span(s.span) });
+                self.patchTarget(skip, self.here());
+            },
             .@"if" => |i| try self.ifStmt(i.cond, i.then, i.otherwise),
             .@"while" => |w| {
                 const top = self.here();
                 const cond = try self.expr(w.cond);
                 const branch = self.here();
                 try self.emit(.{ .op = .branch, .a = cond });
-                try self.loops.append(self.arena, .{ .continue_target = top, .resource_depth = self.resource_depth });
+                try self.loops.append(self.arena, .{ .continue_target = top, .resource_depth = self.resource_depth, .cleanup_depth = self.cleanup_depth });
                 self.body.items[branch].b = self.here();
                 try self.block(w.body);
                 try self.emit(.{ .op = .jump, .a = top });
@@ -1034,7 +1082,7 @@ const Lowerer = struct {
                     .range => try self.copyInto(item, cursor),
                 }
                 if (f.binding == .record) try self.bindRecord(f.binding.record, item);
-                try self.loops.append(self.arena, .{ .continue_target = ir.none, .resource_depth = self.resource_depth });
+                try self.loops.append(self.arena, .{ .continue_target = ir.none, .resource_depth = self.resource_depth, .cleanup_depth = self.cleanup_depth });
                 try self.block(f.body);
                 const step = self.here();
                 switch (source) {
@@ -1050,7 +1098,7 @@ const Lowerer = struct {
             },
             .@"return" => |value| {
                 var slot = if (value) |v| try self.expr(v) else ir.none;
-                if (self.facts.table.desc(self.current_return) == .result and (value == null or self.typeOf(value.?) != self.current_return)) {
+                if ((self.facts.table.desc(self.current_return) == .result or self.facts.table.desc(self.current_return) == .typed_result) and (value == null or self.typeOf(value.?) != self.current_return)) {
                     const result = try self.temp(self.current_return);
                     try self.emit(.{ .op = .result_ok, .a = result, .b = slot });
                     slot = result;
@@ -1093,13 +1141,13 @@ const Lowerer = struct {
             .func, .use, .type_decl => {},
             .@"break" => {
                 const loop = &self.loops.items[self.loops.items.len - 1];
-                for (loop.resource_depth..self.resource_depth) |_| try self.emit(.{ .op = .resource_leave, .span = try self.span(s.span) });
+                for (loop.cleanup_depth..self.cleanup_depth) |_| try self.emit(.{ .op = .scope_leave, .span = try self.span(s.span) });
                 try loop.breaks.append(self.arena, self.here());
                 try self.emit(.{ .op = .jump });
             },
             .@"continue" => {
                 const loop = &self.loops.items[self.loops.items.len - 1];
-                for (loop.resource_depth..self.resource_depth) |_| try self.emit(.{ .op = .resource_leave, .span = try self.span(s.span) });
+                for (loop.cleanup_depth..self.cleanup_depth) |_| try self.emit(.{ .op = .scope_leave, .span = try self.span(s.span) });
                 try loop.continues.append(self.arena, self.here());
                 try self.emit(.{ .op = .jump });
             },
@@ -1375,6 +1423,12 @@ const Lowerer = struct {
             },
             .binary => |b| return self.binary(e, b),
             .call => |call| {
+                if (self.facts.builtins[e.id] == .result_error) {
+                    const failure = try self.expr(call.args[0]);
+                    const dst = try self.temp(self.typeOf(e));
+                    try self.emit(.{ .op = .result_error, .a = dst, .b = failure });
+                    return dst;
+                }
                 if (self.facts.builtins[e.id] == .result_ok or self.facts.generic_ok.contains(e.id)) {
                     const dst = try self.temp(self.typeOf(e));
                     const item = if (call.args.len == 0) ir.none else try self.expr(call.args[0]);
@@ -1545,6 +1599,13 @@ const Lowerer = struct {
             },
             .spread => unreachable,
             .method => |m| {
+                if (self.facts.builtins[e.id] == .typed_error) {
+                    const fields = try self.arena.alloc(u32, m.args.len);
+                    for (m.args, fields) |arg, *field| field.* = try self.expr(arg);
+                    const dst = try self.temp(self.typeOf(e));
+                    try self.emit(.{ .op = .typed_error_new, .a = dst, .b = try self.list(fields) });
+                    return dst;
+                }
                 if (self.facts.builtins[e.id] == .test_skip or self.facts.builtins[e.id] == .test_fail) return self.testStop(e, m);
                 if (self.facts.builtins[e.id] == .test_temp) {
                     const dst = try self.temp(.path);
@@ -1771,7 +1832,7 @@ const Lowerer = struct {
                         try self.emit(.{ .op = if (extended) .test_script_io else .test_script, .a = dst, .b = try self.list(if (extended) &operands else operands[0..7]), .c = kind, .span = spans });
                     },
                     .test_temp => try self.testTemp(inner, dst, spans),
-                    .none, .str_replace, .regex_matches, .str_byte_len, .str_count_lines, .str_lines, .str_byte_at, .str_starts_with, .str_trim, .str_parse_int, .any_require, .bytes_from_text, .map_get, .record_get, .list_len, .list_join, .list_is_empty, .path_display, .path_parent, .path_normalize, .path_name, .path_write, .path_write_atomic, .path_mkdir, .path_construct, .module_call, .module_member, .construct, .result_ok, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => unreachable,
+                    .none, .str_replace, .regex_matches, .str_byte_len, .str_count_lines, .str_lines, .str_byte_at, .str_starts_with, .str_trim, .str_parse_int, .any_require, .bytes_from_text, .map_get, .record_get, .list_len, .list_join, .list_is_empty, .path_display, .path_parent, .path_normalize, .path_name, .path_write, .path_write_atomic, .path_mkdir, .path_construct, .module_call, .module_member, .construct, .typed_error, .result_error, .result_ok, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => unreachable,
                 }
                 return dst;
             },
@@ -1821,15 +1882,22 @@ const Lowerer = struct {
     }
 
     fn blockValue(self: *Lowerer, b: *const ast.Block) Error!u32 {
-        if (b.stmts.len == 0) return ir.none;
-        for (b.stmts[0 .. b.stmts.len - 1]) |s| try self.stmt(s);
-        const tail = b.stmts[b.stmts.len - 1];
-        if (self.facts.value_ifs.contains(tail)) return self.ifValue(tail);
-        if (tail.kind != .expr) {
-            try self.stmt(tail);
-            return ir.none;
+        try self.emit(.{ .op = .scope_enter, .span = try self.span(b.span) });
+        self.cleanup_depth += 1;
+        defer self.cleanup_depth -= 1;
+        var value: u32 = ir.none;
+        if (b.stmts.len != 0) {
+            for (b.stmts[0 .. b.stmts.len - 1]) |s| try self.stmt(s);
+            const tail = b.stmts[b.stmts.len - 1];
+            if (self.facts.value_ifs.contains(tail)) value = try self.ifValue(tail) else if (tail.kind != .expr) try self.stmt(tail) else value = try self.expr(tail.kind.expr);
         }
-        return self.expr(tail.kind.expr);
+        if (value != ir.none) {
+            const snapshot = try self.temp(self.slots.items[value]);
+            try self.copyInto(snapshot, value);
+            value = snapshot;
+        }
+        try self.emit(.{ .op = .scope_leave, .span = try self.span(b.span) });
+        return value;
     }
 
     fn ifValue(self: *Lowerer, s: *const ast.Stmt) Error!u32 {

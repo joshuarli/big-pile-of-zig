@@ -38,15 +38,86 @@ pub fn verify(gpa: std.mem.Allocator, p: ir.Program) error{OutOfMemory}!Result {
     if (try structure(p)) |failure| return .{ .failed = failure };
     for (p.functions, 0..) |f, fi| {
         const index: u32 = @intCast(fi);
+        if (deferRanges(p.code[f.code.start..f.code.end()])) |at| return fail(index, at, "bad defer control flow");
         if (!ir.isTerminator(p.code[f.code.end() - 1].op)) {
             return fail(index, f.code.len - 1, "control falls off the end of the function");
         }
         for (p.code[f.code.start..f.code.end()], 0..) |inst, ii| {
             if (try checkInst(p, f, inst)) |reason| return fail(index, @intCast(ii), reason);
         }
+        if (try cleanupScopes(gpa, p.code[f.code.start..f.code.end()])) |at| return fail(index, at, "unbalanced cleanup scopes");
         if (try initialization(gpa, p, f)) |at| return fail(index, at, "a slot is read before it is written on some path");
     }
     return .ok;
+}
+
+fn deferRanges(code: []const ir.Inst) ?u32 {
+    for (code, 0..) |registration, i| {
+        if (registration.op != .defer_register) continue;
+        if (i + 2 >= code.len or registration.a != i + 2 or registration.b < registration.a or registration.b >= code.len - 1) return @intCast(i);
+        if (code[registration.b].op != .defer_end or code[i + 1].op != .jump or code[i + 1].a != registration.b + 1) return @intCast(i);
+        for (code, 0..) |inst, j| {
+            const inside = j >= registration.a and j <= registration.b;
+            if (inside and (inst.op == .ret or inst.op == .exit or inst.op == .halt)) return @intCast(j);
+            switch (inst.op) {
+                .jump => if (inside != (inst.a >= registration.a and inst.a <= registration.b)) return @intCast(j),
+                .branch => {
+                    if (inside != (inst.b >= registration.a and inst.b <= registration.b)) return @intCast(j);
+                    if (inside != (inst.c >= registration.a and inst.c <= registration.b)) return @intCast(j);
+                },
+                else => {},
+            }
+        }
+    }
+    for (code, 0..) |inst, i| {
+        if (inst.op != .defer_end) continue;
+        const found = for (code) |reg| {
+            if (reg.op == .defer_register and reg.b == i) break true;
+        } else false;
+        if (!found) return @intCast(i);
+    }
+    return null;
+}
+
+fn cleanupScopes(gpa: std.mem.Allocator, code: []const ir.Inst) error{OutOfMemory}!?u32 {
+    if (code.len == 0) return null;
+    const depths = try gpa.alloc(?usize, code.len);
+    defer gpa.free(depths);
+    @memset(depths, null);
+    depths[0] = 0;
+    var work: std.ArrayList(u32) = .empty;
+    defer work.deinit(gpa);
+    try work.append(gpa, 0);
+    while (work.pop()) |at| {
+        const inst = code[at];
+        var depth = depths[at].?;
+        if (inst.op == .scope_enter) depth += 1;
+        if (inst.op == .scope_leave) {
+            if (depth == 0) return at;
+            depth -= 1;
+        }
+        var targets: [2]u32 = undefined;
+        const count: usize = switch (inst.op) {
+            .jump => blk: { targets[0] = inst.a; break :blk 1; },
+            .branch => blk: { targets[0] = inst.b; targets[1] = inst.c; break :blk 2; },
+            .defer_register => blk: { targets[0] = at + 1; targets[1] = inst.a; break :blk 2; },
+            .ret, .exit, .halt, .assert, .test_stop, .defer_end => 0,
+            else => blk: { targets[0] = at + 1; break :blk 1; },
+        };
+        for (targets[0..count]) |target| {
+            if (target >= code.len) return at;
+            if (depths[target]) |old| {
+                if (old != depth) return at;
+            } else {
+                depths[target] = depth;
+                try work.append(gpa, target);
+            }
+        }
+    }
+    for (code, 0..) |inst, i| if (inst.op == .defer_register) {
+        if (depths[inst.a] != depths[inst.b]) return @intCast(i);
+    };
+    return null;
 }
 
 /// Whether `r` lies within a table of `len` entries, without overflow.
@@ -231,6 +302,8 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
         if (inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "a propagating instruction lacks its pair of spans";
     }
     switch (inst.op) {
+        .scope_enter, .scope_leave, .defer_end => if (inst.span == ir.none or inst.span >= p.spans.len) return "bad cleanup span",
+        .defer_register => if (pure or inst.a >= f.code.len or inst.b >= f.code.len or inst.a > inst.b or p.code[f.code.start + inst.b].op != .defer_end) return "bad defer range",
         .resource_enter => if (pure or !s.is(inst.a, .sqlite_db)) return "bad resource entry",
         .resource_leave => if (pure or inst.span == ir.none or inst.span >= p.spans.len) return "bad resource exit",
         .sqlite_open => {
@@ -280,8 +353,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
         },
         .result_ok => {
             const t = s.typeOf(inst.a) orelse return "bad result destination";
-            if (s.table().desc(t) != .result) return "bad result destination";
-            const item = s.table().desc(t).result;
+            const item = switch (s.table().desc(t)) { .result => |v| v, .typed_result => |v| v.item, else => return "bad result destination" };
             if (item == .unit) {
                 if (inst.b != ir.none) return "bad result success";
             } else if (!s.flows(inst.b, item)) return "bad result success";
@@ -290,18 +362,48 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
             const t = s.typeOf(inst.a) orelse return "bad result destination";
             if (s.table().desc(t) != .result or !s.is(inst.b, .str)) return "bad result failure";
         },
+        .typed_error_new => {
+            const t = s.typeOf(inst.a) orelse return "bad error destination";
+            const desc = s.table().desc(t);
+            if (desc != .error_family) return "bad error destination";
+            const values = operands(p, inst.b) orelse return "bad error operands";
+            if (values.len != desc.error_family.fields.len) return "bad error field count";
+            for (values, desc.error_family.fields) |value, field| if (!s.flows(value, field.ty)) return "bad error field type";
+        },
+        .result_error => {
+            const dst = s.typeOf(inst.a) orelse return "bad typed result destination";
+            const desc = s.table().desc(dst);
+            if (desc != .typed_result or !s.is(inst.b, desc.typed_result.failure)) return "bad typed result failure";
+        },
+        .result_error_value => {
+            const src = s.typeOf(inst.b) orelse return "bad typed result operand";
+            const desc = s.table().desc(src);
+            if (desc != .typed_result or !s.is(inst.a, desc.typed_result.failure) or inst.span == ir.none) return "bad typed error projection";
+        },
+        .error_field => {
+            const src = s.typeOf(inst.b) orelse return "bad error operand";
+            const desc = s.table().desc(src);
+            if (desc != .error_family or inst.c >= desc.error_family.fields.len or !s.is(inst.a, desc.error_family.fields[inst.c].ty)) return "bad error field projection";
+        },
         .is_result_fail => {
             const t = s.typeOf(inst.b) orelse return "bad result operand";
-            if (!s.is(inst.a, .bool) or s.table().desc(t) != .result) return "bad result test";
+            if (!s.is(inst.a, .bool) or (s.table().desc(t) != .result and s.table().desc(t) != .typed_result)) return "bad result test";
         },
         .result_unwrap, .result_value => {
             const t = s.typeOf(inst.b) orelse return "bad result operand";
-            if (s.table().desc(t) != .result or s.table().desc(t).result == .unit or !s.is(inst.a, s.table().desc(t).result) or inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad result unwrapping";
-            if (inst.op == .result_unwrap and pure and s.table().desc(f.ret) != .result) return "a pure function propagates without a Result";
+            const item = switch (s.table().desc(t)) { .result => |v| v, .typed_result => |v| v.item, else => return "bad result operand" };
+            if (item == .unit or !s.is(inst.a, item) or inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad result unwrapping";
+            if (inst.op == .result_unwrap and s.table().desc(t) == .typed_result) {
+                const ret = s.table().desc(f.ret);
+                if (ret != .typed_result or ret.typed_result.failure != s.table().desc(t).typed_result.failure) return "typed error cannot propagate to the return type";
+            }
+            if (inst.op == .result_unwrap and s.table().desc(t) == .result and s.table().desc(f.ret) == .typed_result) return "untyped error cannot propagate to a typed return";
+            if (inst.op == .result_unwrap and pure and s.table().desc(f.ret) != .result and s.table().desc(f.ret) != .typed_result) return "a pure function propagates without a Result";
         },
         .result_propagate => {
             const t = s.typeOf(inst.a) orelse return "bad result operand";
             if (s.table().desc(t) != .result or (s.table().desc(t).result != .unit and f.kind != .entry) or inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad result propagation";
+            if (s.table().desc(f.ret) == .typed_result) return "untyped error cannot propagate to a typed return";
             if (pure and s.table().desc(f.ret) != .result) return "a pure function propagates without a Result";
         },
         .const_int => {
@@ -425,11 +527,13 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
         },
         .run => {
             if (pure) return "a pure function runs a command";
+            if (s.table().desc(f.ret) == .typed_result) return "a command cannot propagate into a typed return";
             const args = operands(p, inst.a) orelse return "run operands out of bounds";
             if (args.len == 0) return "run has no argv";
             for (args) |arg| if (!s.is(arg, .str)) return "run argument is not Str";
         },
         .assert => {
+            if (s.table().desc(f.ret) == .typed_result) return "an assertion cannot propagate into a typed return";
             if (pure and s.table().desc(f.ret) != .result) return "a pure function asserts without a Result";
             if (inst.b >= p.assertions.len) return "bad assert";
             const a = p.assertions[inst.b];
@@ -661,7 +765,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
             buffer[0] = inst.b;
             break :blk buffer[0..1];
         },
-        .const_int, .const_float, .const_unsigned, .const_unit, .const_str, .const_bool, .load_global, .jump, .const_null, .cli_value, .cli_present, .cli_selected, .resource_leave => &.{},
+        .const_int, .const_float, .const_unsigned, .const_unit, .const_str, .const_bool, .load_global, .jump, .const_null, .cli_value, .cli_present, .cli_selected, .scope_enter, .scope_leave, .defer_register, .defer_end, .resource_leave => &.{},
         .resource_enter => blk: {
             buffer[0] = inst.a;
             break :blk buffer[0..1];
@@ -702,7 +806,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
             buffer[1] = inst.c;
             break :blk buffer[0..2];
         },
-        .sqlite_close, .is_result_fail, .result_unwrap, .result_value, .copy, .require_uint, .require_uint_schema, .require_uint_list, .any_require, .bytes_from_text, .str_parse_int, .neg, .not, .display, .str_byte_len, .str_count_lines, .str_lines, .str_trim, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .path_mkdir, .inc, .list_extend_global, .is_null, .unwrap, .field_get, .is_type, .list_tail, .main_cast_str, .main_list_str => blk: {
+        .sqlite_close, .is_result_fail, .result_unwrap, .result_value, .result_error, .result_error_value, .error_field, .copy, .require_uint, .require_uint_schema, .require_uint_list, .any_require, .bytes_from_text, .str_parse_int, .neg, .not, .display, .str_byte_len, .str_count_lines, .str_lines, .str_trim, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .path_mkdir, .inc, .list_extend_global, .is_null, .unwrap, .field_get, .is_type, .list_tail, .main_cast_str, .main_list_str => blk: {
             buffer[0] = inst.b;
             break :blk buffer[0..1];
         },
@@ -759,6 +863,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
             break :blk buffer[0..1];
         },
         .call => operands(p, inst.c).?,
+        .typed_error_new => operands(p, inst.b).?,
         .print => operands(p, inst.b).?,
         .run => operands(p, inst.a).?,
         .assert => blk: {
@@ -786,7 +891,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
 fn writes(inst: ir.Inst) ?u32 {
     return switch (inst.op) {
         .record_read => inst.a,
-        .test_temp, .test_script_io => inst.a,
+        .test_temp, .test_script_io, .typed_error_new, .result_error, .result_error_value, .error_field => inst.a,
         .require_uint_record, .list_set, .field_set, .list_place_get => inst.a,
         .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .result_ok, .result_fail, .result_unwrap, .result_value, .const_int, .const_float, .const_unsigned, .const_unit, .any_require, .bytes_from_text, .str_parse_int, .require_uint, .require_uint_schema, .require_uint_list, .const_str, .regex_matches, .str_replace, .str_byte_len, .str_count_lines, .str_lines, .str_byte_at, .str_starts_with, .str_trim, .const_bool, .copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .eq, .ne, .lt, .le, .gt, .ge, .display, .path_interpolate, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .list_len, .list_get, .inc, .list_get_try, .list_new, .map_new, .map_get, .list_tail, .main_cast_str, .main_list_str, .cli_value, .cli_present, .cli_selected, .list_join, .list_concat, .env_int, .list_index, .const_null, .is_null, .is_result_fail, .unwrap, .record_new, .record_get, .field_get, .is_type, .contains, .test_script => inst.a,
         .call => if (inst.a == ir.none) null else inst.a,
@@ -842,7 +947,12 @@ fn initialization(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function) error{O
                 successors[1] = inst.c;
                 count = 2;
             },
-            .ret, .exit, .halt, .assert, .test_stop => {},
+            .defer_register => {
+                successors[0] = at + 1;
+                successors[1] = inst.a;
+                count = 2;
+            },
+            .ret, .exit, .halt, .assert, .test_stop, .defer_end => {},
             else => {
                 successors[0] = at + 1;
                 count = 1;

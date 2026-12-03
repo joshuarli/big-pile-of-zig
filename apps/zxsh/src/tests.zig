@@ -290,6 +290,21 @@ test "the verifier rejects malformed cli routing" {
     try expectRejected(arena, malformed, "bad cli group parameters");
 }
 
+test "the verifier rejects malformed deferred control flow" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "proc work() { defer { print \"done\" } }\nwork()\n");
+    var m = try Mutable.init(arena, p);
+    const registration = m.find(1, .defer_register);
+    const target = m.code[registration].a;
+    m.code[registration].a += 1;
+    try expectRejected(arena, m.program(), "bad defer control flow");
+    m.code[registration].a = target;
+    m.code[registration + 1].a = target;
+    try expectRejected(arena, m.program(), "bad defer control flow");
+}
+
 test "a test file may only declare at its top level" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -1190,6 +1205,125 @@ fn runUnderAllocator(gpa: std.mem.Allocator, p: zxsh.Prepared) !void {
     try testing.expectEqual(@as(u8, 0), status);
 }
 
+fn runTypedErrorUnderAllocator(gpa: std.mem.Allocator, p: zxsh.Prepared) !void {
+    var arena_state: std.heap.ArenaAllocator = .init(gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var env: std.process.Environ.Map = .init(arena);
+    var out: std.Io.Writer.Allocating = .init(arena);
+    var err: std.Io.Writer.Allocating = .init(arena);
+    const status = try zxsh.eval.run(arena, .{
+        .gpa = gpa,
+        .io = testing.io,
+        .out = &out.writer,
+        .err = &err.writer,
+        .executable = "zxsh",
+        .args = &.{},
+        .env = &env,
+        .source = p.program.source,
+    }, p.program.ir);
+    try testing.expectEqual(@as(u8, 0), status);
+    try testing.expectEqualStrings("bad=7\n", out.written());
+}
+
+test "typed error payload ownership survives allocation failures" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source =
+        \\error Trouble = Bad(text: Str)
+        \\proc value() [error] -> Result[Int, Trouble] { return Err(Trouble.Bad(f"{7}")) }
+        \\proc forward() [error] -> Result[Int, Trouble] { return value()? }
+        \\match forward() {
+        \\  Ok(item) => print $item
+        \\  Err(Trouble.Bad {text}) => print f"bad={text}"
+        \\}
+        \\
+    ;
+    const p = try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run);
+    try testing.expect(p == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runTypedErrorUnderAllocator, .{p});
+}
+
+test "discarded typed errors release their payloads during a loop" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const source =
+        \\error Trouble = Bad(text: Str)
+        \\proc value(n: Int) [error] -> Result[Int, Trouble] {
+        \\  return Err(Trouble.Bad(f"payload with a sizeable prefix for each failure {n}"))
+        \\}
+        \\let count = env.int("TYPED_ERROR_COUNT", 20)?
+        \\var index = 0
+        \\while index < count {
+        \\  match value(index) {
+        \\    Ok(item) => let _ = item
+        \\    Err(Trouble.Bad {text}) => let _ = text
+        \\  }
+        \\  index += 1
+        \\}
+        \\
+    ;
+    var peaks: [2]u64 = undefined;
+    for ([_][]const u8{ "20", "2000" }, &peaks) |count, *peak| {
+        const ran = try runCounted(arena, source, &.{.{ "TYPED_ERROR_COUNT", count }});
+        try testing.expectEqual(@as(u8, 0), ran.status);
+        try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+        peak.* = ran.stats.peak_live_bytes;
+    }
+    try testing.expect(peaks[1] < peaks[0] * 2);
+}
+
+fn typedErrorArenaCapacity(p: zxsh.Prepared, payload: []const u8) !usize {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var env: std.process.Environ.Map = .init(arena);
+    var out: std.Io.Writer.Allocating = .init(arena);
+    var err: std.Io.Writer.Allocating = .init(arena);
+    const status = try zxsh.eval.run(arena, .{
+        .gpa = testing.allocator,
+        .io = testing.io,
+        .out = &out.writer,
+        .err = &err.writer,
+        .executable = "zxsh",
+        .args = &.{payload},
+        .env = &env,
+        .source = p.program.source,
+    }, p.program.ir);
+    try testing.expectEqual(@as(u8, 0), status);
+    return arena_state.queryCapacity();
+}
+
+test "caught typed error payload bytes do not accumulate in the arena" {
+    var prepare_arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer prepare_arena.deinit();
+    const arena = prepare_arena.allocator();
+    const source =
+        \\error Trouble = Bad(text: Str)
+        \\let payload = args[0]
+        \\proc value(n: Int) [error] -> Result[Int, Trouble] {
+        \\  return Err(Trouble.Bad(f"{payload}{n}"))
+        \\}
+        \\var index = 0
+        \\while index < 256 {
+        \\  match value(index) {
+        \\    Ok(item) => let _ = item
+        \\    Err(Trouble.Bad {text}) => let _ = text
+        \\  }
+        \\  index += 1
+        \\}
+        \\
+    ;
+    const p = try zxsh.prepare(arena, "t.xsh", source, .run);
+    try testing.expect(p == .program);
+    const large = try arena.alloc(u8, 8192);
+    @memset(large, 'x');
+    const small_capacity = try typedErrorArenaCapacity(p, "x");
+    const large_capacity = try typedErrorArenaCapacity(p, large);
+    try testing.expect(large_capacity <= small_capacity + 65536);
+}
+
 test "every allocation failure during a run leaves nothing allocated" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -1355,6 +1489,55 @@ test "the verifier rejects invalid Result construction and propagation" {
         m.code[at].span = @intCast(p.spans.len - 1);
         try expectRejected(arena, m.program(), "bad result unwrapping");
     }
+}
+
+test "the verifier rejects invalid typed error construction and projection" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena,
+        \\error Trouble = Bad(code: Int)
+        \\proc value() [error] -> Result[Int, Trouble] { return Err(Trouble.Bad(7)) }
+        \\match value() {
+        \\  Ok(item) => print $item
+        \\  Err(Trouble.Bad {code}) => print $code
+        \\}
+        \\
+    );
+    {
+        var m = try Mutable.init(arena, p);
+        const at = m.find(0, .error_field);
+        m.code[at].c = 1;
+        try expectRejected(arena, m.program(), "bad error field projection");
+    }
+    {
+        var m = try Mutable.init(arena, p);
+        const at = m.find(0, .result_error_value);
+        m.code[at].span = ir.none;
+        try expectRejected(arena, m.program(), "bad typed error projection");
+    }
+    {
+        var m = try Mutable.init(arena, p);
+        const at = m.find(1, .result_error);
+        m.code[at].b = m.code[m.find(1, .const_int)].a;
+        try expectRejected(arena, m.program(), "bad typed result failure");
+    }
+}
+
+test "the verifier rejects an untyped error propagating into a typed Result" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena,
+        \\error Trouble = Bad(code: Int)
+        \\proc typed() [error] -> Result[Int, Trouble] { return Ok(1) }
+        \\proc base() [error] -> Result[Int] { return Ok(2) }
+        \\proc bridge() [error] -> Result[Int] { return base()? }
+        \\
+    );
+    var m = try Mutable.init(arena, p);
+    m.functions[3].ret = m.functions[1].ret;
+    try expectRejected(arena, m.program(), "untyped error cannot propagate to a typed return");
 }
 
 test "the verifier refuses malformed null instructions" {
@@ -2234,21 +2417,17 @@ test "an inferred assertion operand is named as unsupported" {
     }
 }
 
-test "deferred actions containing assertions are unsupported" {
+test "deferred assertions are checked in their callable context" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    for ([_][]const u8{
-        "proc f() [error] { defer { assert true } }\nf()\n",
-        "proc f() [io] {\n  defer {\n    assert true, \"m\"\n  }\n}\nf()\n",
-        "pure f() -> Int {\n  defer { assert true }\n  1\n}\n",
-    }) |source| {
-        switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
-            .program => return error.TestUnexpectedResult,
-            .rejected => |r| {
-                try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
-                try testing.expectEqualStrings("`defer` is not supported by zxsh yet", r.diagnostics[0].message);
-            },
-        }
+    const arena = arena_state.allocator();
+    _ = try prepared(arena, "proc f() [error] { defer { assert true } }\nf()\n");
+    switch (try zxsh.prepare(arena, "t.xsh", "pure f() -> Int { defer { assert true }; 1 }\n", .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+            try testing.expectEqualStrings("defer in a pure function is not supported by zxsh yet", r.diagnostics[0].message);
+        },
     }
 }
 

@@ -64,7 +64,7 @@ pub fn parseFile(arena: std.mem.Allocator, source: Source, file: @import("source
 /// on the same line.
 fn endsWithBlock(stmt: *const ast.Stmt) bool {
     return switch (stmt.kind) {
-        .@"if", .@"while", .@"for", .@"with", .guard, .func => true,
+        .@"if", .@"while", .@"for", .@"with", .guard, .func, .result_match => true,
         else => false,
     };
 }
@@ -269,9 +269,16 @@ const Parser = struct {
             if (std.mem.eql(u8, word, "enum") and self.nextIsIdent()) return self.parseEnum();
             if (std.mem.eql(u8, word, "export") and self.nextIsIdent()) return self.parseExport();
             if (std.mem.eql(u8, word, "if")) return self.parseIf();
+            if (std.mem.eql(u8, word, "match")) return self.parseResultMatch();
             if (std.mem.eql(u8, word, "while")) return self.parseWhile();
             if (std.mem.eql(u8, word, "for")) return self.parseFor();
             if (std.mem.eql(u8, word, "with")) return self.parseWith();
+            if (std.mem.eql(u8, word, "defer")) {
+                self.advance();
+                if (self.tok.tag != .lbrace) return self.unsupported(start, "this defer expression");
+                const block = try self.parseBlock();
+                return self.newStmt(start.join(block.span), .{ .deferred = block });
+            }
             if (std.mem.eql(u8, word, "return")) return self.parseReturn();
             if (std.mem.eql(u8, word, "yield") and self.collect_depth > 0) {
                 self.advance();
@@ -304,7 +311,7 @@ const Parser = struct {
                 return self.newStmt(start.join(value.span), .{ .exit = value });
             }
             if (std.mem.eql(u8, word, "repeat")) return self.parseRepeat();
-            if (std.mem.eql(u8, word, "error") and self.nextIsIdent()) return self.unsupported(start, "`error` declarations");
+            if (std.mem.eql(u8, word, "error") and self.nextIsIdent()) return self.parseErrorDecl();
             if (eqlAny(word, &unsupported_heads)) {
                 const what = try self.diags.fmt("`{s}`", .{word});
                 return self.unsupported(start, what);
@@ -700,6 +707,82 @@ const Parser = struct {
         }
         if (self.tok.tag == .ident) return self.unsupported(self.tok.span, "validated types");
         return self.newStmt(start.join(value.span), .{ .type_decl = .{ .name = self.text(name_span), .name_span = name_span, .value = value } });
+    }
+
+    fn parseErrorDecl(self: *Parser) Error!*ast.Stmt {
+        const start = self.tok.span;
+        self.advance();
+        const name = self.tok.span;
+        self.advance();
+        _ = try self.expect(.eq, "`=`");
+        if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this error variant");
+        const variant = self.tok.span;
+        self.advance();
+        if (self.tok.tag != .lparen) return self.unsupported(self.tok.span, "an error variant without fields");
+        self.advance();
+        var fields: std.ArrayList(ast.SchemaField) = .empty;
+        self.skipNewlines();
+        while (self.tok.tag != .rparen) {
+            if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this error field");
+            const field = self.tok.span;
+            self.advance();
+            _ = try self.expect(.colon, "`:`");
+            const ty = try self.parseType();
+            try fields.append(self.arena, .{ .name = self.text(field), .span = field, .ty = ty, .default = null });
+            self.skipNewlines();
+            if (self.tok.tag != .comma) break;
+            self.advance();
+            self.skipNewlines();
+        }
+        const close = (try self.expect(.rparen, "`)`")).span;
+        if (fields.items.len == 0) return self.unsupported(close, "an error variant without fields");
+        if (self.tok.tag == .pipe or self.tok.tag == .colon) return self.unsupported(self.tok.span, "multiple or inherited error variants");
+        const value = try self.arena.create(ast.TypeExpr);
+        value.* = .{ .name = "", .span = start.join(close), .args = &.{}, .error_variant = .{ .name = self.text(variant), .fields = try fields.toOwnedSlice(self.arena) } };
+        return self.newStmt(start.join(close), .{ .type_decl = .{ .name = self.text(name), .name_span = name, .value = value } });
+    }
+
+    fn parseResultMatch(self: *Parser) Error!*ast.Stmt {
+        const start = self.tok.span;
+        self.advance();
+        const value = blk: {
+            const previous = self.field_before_block;
+            self.field_before_block = true;
+            defer self.field_before_block = previous;
+            break :blk try self.parseExpr();
+        };
+        _ = try self.expect(.lbrace, "`{`");
+        self.skipTerminators();
+        if (!self.isIdent("Ok")) return self.unsupported(self.tok.span, "this match pattern");
+        self.advance();
+        _ = try self.expect(.lparen, "`(`");
+        if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this match binding");
+        const success_name = self.tok.span;
+        self.advance();
+        _ = try self.expect(.rparen, "`)`");
+        _ = try self.expect(.fat_arrow, "`=>`");
+        const success = try self.parseStmt();
+        self.skipTerminators();
+        if (!self.isIdent("Err")) return self.unsupported(self.tok.span, "this match pattern");
+        self.advance();
+        _ = try self.expect(.lparen, "`(`");
+        if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this error match pattern");
+        const family = self.tok.span;
+        self.advance();
+        _ = try self.expect(.dot, "`.`");
+        if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this error match pattern");
+        const variant = self.tok.span;
+        self.advance();
+        if (self.tok.tag != .lbrace) return self.unsupported(self.tok.span, "this error match pattern");
+        const fields = (try self.parseBindingFields()).fields;
+        _ = try self.expect(.rparen, "`)`");
+        _ = try self.expect(.fat_arrow, "`=>`");
+        const failure = try self.parseStmt();
+        self.skipTerminators();
+        if (self.tok.tag != .rbrace) return self.unsupported(self.tok.span, "this match arm");
+        const close = self.tok.span;
+        self.advance();
+        return self.newStmt(start.join(close), .{ .result_match = .{ .value = value, .success_name = self.text(success_name), .success_span = success_name, .success = success, .family = self.text(family), .variant = self.text(variant), .fields = fields, .failure = failure } });
     }
 
     fn parseModuleContract(self: *Parser) Error!*ast.TypeExpr {

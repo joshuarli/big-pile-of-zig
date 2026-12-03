@@ -29,10 +29,18 @@ pub const Op = enum(u8) {
     require_uint_record,
     result_ok,
     result_fail,
+    typed_error_new,
+    result_error,
+    result_error_value,
+    error_field,
     is_result_fail,
     result_propagate,
     result_unwrap,
     result_value,
+    scope_enter,
+    scope_leave,
+    defer_register,
+    defer_end,
     resource_enter,
     resource_leave,
     sqlite_open,
@@ -306,7 +314,7 @@ pub const Program = struct {
 
 pub fn isTerminator(op: Op) bool {
     return switch (op) {
-        .jump, .ret, .exit, .halt, .assert, .test_stop => true,
+        .jump, .ret, .exit, .halt, .assert, .test_stop, .defer_end => true,
         else => false,
     };
 }
