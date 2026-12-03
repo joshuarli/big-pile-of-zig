@@ -178,6 +178,10 @@ pub const PipelineStage = enum {
     any,
     all,
 
+    pub fn transformsItems(self: PipelineStage) bool {
+        return self == .map or self == .where or self == .flat_map;
+    }
+
     pub fn stopOn(self: PipelineStage) ?bool {
         return switch (self) {
             .any => true,
