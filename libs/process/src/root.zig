@@ -35,7 +35,10 @@ pub const ProcessGroup = union(enum) {
     join: pid_t,
 };
 
+pub const Argv0 = enum { supplied, resolved_executable };
+
 pub const SpawnOptions = struct {
+    argv0: Argv0 = .supplied,
     argv: []const []const u8,
     environ_map: ?*const std.process.Environ.Map = null,
     cwd: ?[]const u8 = null,
@@ -126,6 +129,22 @@ pub const Child = struct {
         } else @ptrCast(c.environ);
 
         const candidates = try resolveCandidates(arena, options);
+        const resolved_names: ?[]const [*:0]const u8 = if (options.argv0 == .resolved_executable) blk: {
+            const current = std.process.currentPathAlloc(io, arena) catch |err| switch (err) {
+                error.OutOfMemory => return error.OutOfMemory,
+                else => return error.SystemResources,
+            };
+            const working = if (options.cwd) |directory|
+                if (std.fs.path.isAbsolute(directory)) directory else try std.fs.path.join(arena, &.{ current, directory })
+            else current;
+            const all = try arena.alloc([*:0]const u8, candidates.len);
+            for (candidates, all) |candidate, *entry| {
+                const name = std.mem.span(candidate);
+                const resolved = if (std.fs.path.isAbsolute(name)) name else try std.fs.path.join(arena, &.{ working, name });
+                entry.* = (try arena.dupeSentinel(u8, resolved, 0)).ptr;
+            }
+            break :blk all;
+        } else null;
         const cwd: ?[*:0]const u8 = if (options.cwd) |directory|
             (try arena.dupeSentinel(u8, directory, 0)).ptr
         else
@@ -196,6 +215,7 @@ pub const Child = struct {
             .argv = argv.ptr,
             .envp = envp,
             .candidates = candidates,
+            .resolved_argv = if (resolved_names) |names| .{ .argv = argv.ptr, .names = names } else null,
             .cwd = cwd,
             .report_fd = report_ends[1],
             .child_fds = child_fds,
@@ -561,8 +581,7 @@ fn resolveCandidates(arena: Allocator, options: SpawnOptions) ![]const [*:0]cons
     var candidates: std.ArrayList([*:0]const u8) = .empty;
     var it = std.mem.splitScalar(u8, path_value, ':');
     while (it.next()) |directory| {
-        const prefix = if (directory.len == 0) "." else directory;
-        const joined = try std.fmt.allocPrintSentinel(arena, "{s}/{s}", .{ prefix, name }, 0);
+        const joined = if (directory.len == 0) try arena.dupeSentinel(u8, name, 0) else try std.fmt.allocPrintSentinel(arena, "{s}/{s}", .{ directory, name }, 0);
         try candidates.append(arena, joined.ptr);
     }
     return candidates.toOwnedSlice(arena);

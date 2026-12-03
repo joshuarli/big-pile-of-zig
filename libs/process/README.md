@@ -13,7 +13,9 @@ Windows, fail at compile time rather than compiling a partial implementation.
 ## Contract
 
 `Child.spawn(gpa, io, options)` starts a POSIX process with a private status
-owner. `argv[0]` is searched on `PATH` unless it contains a `/`. Every stream
+owner. `argv[0]` is searched on `PATH` unless it contains a `/`. The default `.supplied`
+argv-zero policy passes the supplied name to the child; `.resolved_executable`
+passes the absolute path of the candidate that starts successfully. Every stream
 can be inherited, ignored, a pipe or a borrowed `Io.File`. A child leads its
 own process group by default; `.inherited`, `.join` and `.new_session` select
 other arrangements, and a terminal can be made controlling or foreground as

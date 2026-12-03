@@ -38,6 +38,7 @@ pub const Setup = struct {
     argv: [*:null]const ?[*:0]const u8,
     envp: [*:null]const ?[*:0]const u8,
     candidates: []const [*:0]const u8,
+    resolved_argv: ?struct { argv: [*:null]?[*:0]const u8, names: []const [*:0]const u8 } = null,
     cwd: ?[*:0]const u8,
     report_fd: fd_t,
     child_fds: [3]fd_t,
@@ -121,7 +122,8 @@ fn perform(setup: *const Setup, exec: bool) ?Failure {
     if (!exec) return null;
 
     var best: posix.E = .NOENT;
-    for (setup.candidates) |candidate| {
+    for (setup.candidates, 0..) |candidate, index| {
+        if (setup.resolved_argv) |resolved| resolved.argv[0] = resolved.names[index];
         _ = c.execve(candidate, setup.argv, setup.envp);
         const err = c.errno(@as(c_int, -1));
         if (err != .NOENT and err != .NOTDIR) best = err;
