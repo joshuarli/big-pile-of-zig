@@ -741,6 +741,7 @@ pub const Facts = struct {
     value_ifs: std.AutoHashMapUnmanaged(*const ast.Stmt, Type) = .empty,
     pattern_aliases: std.AutoHashMapUnmanaged(*const ast.Stmt, Ref) = .empty,
     result_matches: std.AutoHashMapUnmanaged(*const ast.Stmt, ResultMatch) = .empty,
+    result_match_value_forms: std.AutoHashMapUnmanaged(*const ast.Stmt, *const ast.Expr) = .empty,
     result_value_matches: std.AutoHashMapUnmanaged(*const ast.Expr, ResultValueMatch) = .empty,
     result_value_bindings: std.AutoHashMapUnmanaged(*const ast.Expr, [2]?u32) = .empty,
     dynamic_contracts: std.ArrayList(CheckedModuleContract) = .empty,
@@ -3017,7 +3018,7 @@ const Checker = struct {
             } else false,
             // A conservative answer for blocks: they may call one.
             .if_expr, .if_let_expr, .block, .collect, .recovery => true,
-            .int, .float, .uint, .duration, .regex, .string, .path, .bytes, .boolean, .null, .name, .variant => false,
+            .int, .float, .uint, .duration, .regex, .string, .path, .bytes, .boolean, .null, .name, .variant, .variant_payload => false,
         };
     }
 
@@ -4499,7 +4500,22 @@ const Checker = struct {
             if (last and stmt.kind == .result_match and (self.ctx.inferred_ret or ret != .unit)) {
                 const m = stmt.kind.result_match;
                 if (resultArmHasValue(m.success) or resultArmHasValue(m.failure)) {
-                    try self.unsupported(stmt.span, "a value-producing Result match");
+                    const expression = m.value_form orelse {
+                        try self.unsupported(stmt.span, "a value-producing Result match");
+                        continue;
+                    };
+                    const result = self.facts.table.desc(ret);
+                    const expected = if (self.ctx.inferred_ret or result == .result) null else ret;
+                    const ty = try self.checkExprExpected(expression, expected);
+                    try self.facts.result_match_value_forms.put(self.arena, stmt, expression);
+                    if (self.ctx.inferred_ret) {
+                        try self.joinReturn(ty);
+                    } else if (expected) |want| {
+                        if (self.facts.table.isOpen(ty)) try self.unifyTypes(want, ty, stmt.span) else try self.mismatch(stmt.span, want, ty);
+                    } else if (result == .result) {
+                        const want = if (ty == ret) ret else result.result;
+                        if (self.facts.table.isOpen(ty)) try self.unifyTypes(want, ty, stmt.span) else try self.mismatch(stmt.span, want, ty);
+                    }
                     continue;
                 }
             }
@@ -4524,7 +4540,7 @@ const Checker = struct {
                 self.expectCollectType(stmt.kind.expr, ret);
                 if (stmt.kind.expr.kind == .recovery and self.facts.table.desc(ret) == .result) self.list_expected = ret;
                 if (stmt.kind.expr.kind == .list and self.isList(ret)) self.list_expected = ret;
-                if (stmt.kind.expr.kind == .variant) self.variant_expected = if (self.facts.table.desc(ret) == .result) self.facts.table.desc(ret).result else ret;
+                if (stmt.kind.expr.kind == .variant or stmt.kind.expr.kind == .variant_payload) self.variant_expected = if (self.facts.table.desc(ret) == .result) self.facts.table.desc(ret).result else ret;
                 const ty = if (stmt.kind.expr.kind == .record and self.facts.table.view().isRecord(ret)) blk: {
                     try self.checkArgAs(stmt.kind.expr, ret);
                     break :blk self.facts.types[stmt.kind.expr.id];
@@ -4606,7 +4622,7 @@ const Checker = struct {
         }
         if ((self.ctx.inferred_pure or self.ctx.inferred_proc) and body.stmts.len != 0) {
             const tail = body.stmts[body.stmts.len - 1];
-            if (tail.kind != .expr and !isValueIf(tail) and !mixedValueIf(tail) and !alwaysReturns(tail) and self.ctx.inferred_type != null) {
+            if (tail.kind != .expr and !self.facts.result_match_value_forms.contains(tail) and !isValueIf(tail) and !mixedValueIf(tail) and !alwaysReturns(tail) and self.ctx.inferred_type != null) {
                 self.ctx.inferred_type = try self.joinCompletions(self.ctx.inferred_type.?, .unit, body.span);
             }
         }
@@ -4820,7 +4836,7 @@ const Checker = struct {
                     }
                 }
                 self.list_expected = if (context_value) null else early;
-                if (l.value.kind == .variant) self.variant_expected = early;
+                if (l.value.kind == .variant or l.value.kind == .variant_payload) self.variant_expected = early;
                 var ty = if (l.value.kind == .record and early != null and (self.facts.table.view().isRecord(early.?) or early.? == .erased_record or self.facts.table.desc(early.?) == .map)) blk: {
                     self.list_expected = null;
                     try self.checkArgAs(l.value, early.?);
@@ -5160,7 +5176,7 @@ const Checker = struct {
                     if (self.ctx.inferred_proc and resultConstructor(v)) self.ctx.callback_tail = unparen(v).id;
                     self.expectCollectType(v, self.ctx.ret);
                     if (v.kind == .recovery and self.facts.table.desc(self.ctx.ret) == .result) self.list_expected = self.ctx.ret;
-                    if (v.kind == .variant) self.variant_expected = if (self.facts.table.desc(self.ctx.ret) == .result) self.facts.table.desc(self.ctx.ret).result else self.ctx.ret;
+                    if (v.kind == .variant or v.kind == .variant_payload) self.variant_expected = if (self.facts.table.desc(self.ctx.ret) == .result) self.facts.table.desc(self.ctx.ret).result else self.ctx.ret;
                     const ty = if (v.kind == .record and self.facts.table.view().isRecord(self.ctx.ret)) blk: {
                         try self.checkArgAs(v, self.ctx.ret);
                         break :blk self.facts.types[v.id];
@@ -5930,7 +5946,7 @@ const Checker = struct {
                 return if (try self.foldConstant(b.op, lhs, rhs)) |v| .{ .value = v } else invalid;
             },
             .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .result_match_values, .block, .collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter, .pipeline, .recovery, .method, .@"try", .index, .slice, .spread, .named_spread => return outside,
-            .record_spread, .record_update, .map, .is_type, .is_result, .path_conversion, .text_conversion, .bytes, .variant => return unsupported_form,
+            .record_spread, .record_update, .map, .is_type, .is_result, .path_conversion, .text_conversion, .bytes, .variant, .variant_payload => return unsupported_form,
             .call => |call| {
                 // A call to a declared function is outside the constant
                 // subset. Other callees, such as constructors, may be inside
@@ -6097,7 +6113,7 @@ const Checker = struct {
             try self.facts.constant_exports.put(self.arena, stmt, .{ .index = index, .ty = self.constants.items[index].ty });
         }
         if (l.value.kind == .list) self.list_expected = declared;
-        if (l.value.kind == .variant) self.variant_expected = declared;
+        if (l.value.kind == .variant or l.value.kind == .variant_payload) self.variant_expected = declared;
         const ty = if (declared != null and l.value.kind == .record and self.facts.table.view().isRecord(declared.?)) blk: {
             try self.checkArgAs(l.value, declared.?);
             break :blk self.facts.types[l.value.id];
@@ -6465,6 +6481,51 @@ const Checker = struct {
                 const message = try self.diags.fmt("`.{s}` has no expected enum or error family type to select a variant from", .{name});
                 try self.diags.add(.{ .code = "check.inferred-variant", .message = message, .span = e.span, .label = "target-typed variant", .note = "give the target a type (an annotation, a parameter, or a declared return type), or qualify the variant where it is not the operand of `fail`; `.name` reads an item only inside a stream stage block" });
                 return .poison;
+            },
+            .variant_payload => |payload| {
+                const expected = self.variant_expected;
+                self.variant_expected = null;
+                const want = if (expected) |ty| self.facts.table.view().present(ty) else .poison;
+                if (self.facts.table.desc(want) != .error_family) {
+                    const message = try self.diags.fmt("`.{s}(...)` has no expected error family type to select a variant from", .{payload.name});
+                    try self.diags.add(.{ .code = "check.inferred-variant", .message = message, .span = e.span, .label = "target-typed variant", .note = "give the target a typed Result error payload" });
+                    return .poison;
+                }
+                const family = self.facts.table.desc(want).error_family;
+                const index = errorVariantIndex(family, payload.name) orelse {
+                    try self.unsupported(e.span, "this target-typed error variant");
+                    return .poison;
+                };
+                const variant = family.variants[index];
+                const implicit_message = variant.implicit_message and payload.named.len == 0 and payload.args.len <= 1;
+                if ((!implicit_message and (payload.args.len != 0 and payload.named.len != 0)) or
+                    (!implicit_message and payload.args.len + payload.named.len != variant.fields.len) or
+                    (variant.implicit_message and payload.named.len != 0))
+                {
+                    try self.unsupported(e.span, "this target-typed error variant");
+                    return .poison;
+                }
+                if (variant.implicit_message) {
+                    if (payload.args.len == 1) try self.checkArgAs(payload.args[0], .str);
+                } else if (payload.named.len == 0) {
+                    for (payload.args, variant.fields) |arg, field| try self.checkArgAs(arg, field.ty);
+                } else {
+                    const plan = try self.arena.alloc(ArgSource, variant.fields.len);
+                    for (variant.fields, plan) |field, *source| {
+                        const argument = for (payload.named, 0..) |arg, i| {
+                            if (std.mem.eql(u8, field.name, arg.name)) break i;
+                        } else {
+                            try self.unsupported(e.span, "this target-typed error variant");
+                            return .poison;
+                        };
+                        try self.checkArgAs(payload.named[argument].value, field.ty);
+                        source.* = .{ .named = @intCast(argument) };
+                    }
+                    try self.facts.call_plans.put(self.arena, e.id, plan);
+                }
+                self.facts.builtins[e.id] = .typed_error;
+                self.facts.error_variants[e.id] = @intCast(index);
+                return want;
             },
             .null => return .null,
             .string => return .str,
@@ -8195,7 +8256,7 @@ const Checker = struct {
                 }
                 const value = unparen(field.value);
                 if (value.kind == .list or value.kind == .map or value.kind == .collect) self.list_expected = selected;
-                if (value.kind == .variant) self.variant_expected = selected;
+                if (value.kind == .variant or value.kind == .variant_payload) self.variant_expected = selected;
                 if (field.value.kind == .record and self.facts.table.view().isRecord(selected)) {
                     try self.checkArgAs(field.value, selected);
                     continue;
@@ -8421,7 +8482,7 @@ const Checker = struct {
             if (want == .uint) try self.facts.uint_list_inputs.put(self.arena, e.id, (try self.listOf(.int)).?);
             for (items) |item| {
                 if (item.kind == .list and self.isList(want)) self.list_expected = want;
-                if (item.kind == .variant) self.variant_expected = want;
+                if (item.kind == .variant or item.kind == .variant_payload) self.variant_expected = want;
                 const actual = if (item.kind == .record and self.facts.table.view().isRecord(want)) blk: {
                     try self.checkArgAs(item, want);
                     break :blk self.facts.types[item.id];
@@ -10216,6 +10277,11 @@ const Checker = struct {
         for (block.stmts[0 .. block.stmts.len - 1]) |stmt| try self.checkStmt(stmt);
         const tail = block.stmts[block.stmts.len - 1];
         if (isValueIf(tail)) return self.ifValueExpected(tail, position, expected);
+        if (tail.kind == .result_match) if (tail.kind.result_match.value_form) |expression| {
+            const ty = try self.checkExprExpected(expression, expected);
+            try self.facts.result_match_value_forms.put(self.arena, tail, expression);
+            return ty;
+        };
         if (tail.kind != .expr) {
             try self.checkStmt(tail);
             if (expected) |want| try self.mismatch(tail.span, want, .unit);
@@ -10573,7 +10639,7 @@ const Checker = struct {
             break :blk .{ .effects = info.effects, .sites = info.sites.items.len };
         } else null;
         if (b.rhs.kind == .list and self.isList(lhs)) self.list_expected = if (self.facts.table.desc(lhs) == .nonempty) try self.facts.table.list(self.arena, self.itemOf(lhs)) else lhs;
-        if (b.rhs.kind == .variant and b.op.isEquality()) self.variant_expected = lhs;
+        if ((b.rhs.kind == .variant or b.rhs.kind == .variant_payload) and b.op.isEquality()) self.variant_expected = lhs;
         // The right operand of `and` runs only where the left held, and of
         // `or` only where it failed, so it sees those facts.
         var rhs = rhs: {
@@ -10769,9 +10835,13 @@ const Checker = struct {
         const fallback_payload = view.fallbackPayload(lhs);
         const typed_fallback = b.op == .fallback and (fallback_payload == rhs or (fallback_payload == .uint and rhs == .int));
         const typed_map_membership = b.op.isMembership() and view.desc(rhs) == .map and !view.containsTypedError(lhs);
+        const optional_typed_result_null_test = b.op.isEquality() and
+            ((lhs == .null and view.isOptional(rhs) and view.supportsTypedErrorEquality(view.present(rhs))) or
+                (rhs == .null and view.isOptional(lhs) and view.supportsTypedErrorEquality(view.present(lhs))));
         if ((view.containsTypedError(lhs) or view.containsTypedError(rhs)) and
             !typed_fallback and
             !typed_map_membership and
+            !optional_typed_result_null_test and
             !(b.op.isEquality() and view.supportsTypedErrorEquality(lhs) and view.supportsTypedErrorEquality(rhs)))
         {
             try self.unsupported(e.span, "an operator on a typed error or Result");
@@ -11844,7 +11914,7 @@ const Checker = struct {
                 self.list_expected = try self.facts.table.list(self.arena, try self.solver.fresh(arg.span));
             }
         }
-        if (arg.kind == .variant) self.variant_expected = want;
+        if (arg.kind == .variant or arg.kind == .variant_payload) self.variant_expected = want;
         if (want == .erased_record) self.erased_record_literal_depth += 1;
         defer if (want == .erased_record) { self.erased_record_literal_depth -= 1; };
         const child = unparen(arg);
@@ -14833,7 +14903,7 @@ fn resultArmHasValue(arm: *const ast.Stmt) bool {
 fn endsInValue(block: *const ast.Block) bool {
     if (block.stmts.len == 0) return false;
     const tail = block.stmts[block.stmts.len - 1];
-    return tail.kind == .expr or isValueIf(tail);
+    return tail.kind == .expr or (tail.kind == .result_match and tail.kind.result_match.value_form != null) or isValueIf(tail);
 }
 
 fn containsFail(block: *const ast.Block) bool {

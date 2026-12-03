@@ -734,6 +734,16 @@ const Lowerer = struct {
                 }
             }
             const last = i + 1 == stmts.len;
+            if (last and self.current_return != .unit) if (self.facts.result_match_value_forms.get(s)) |expression| {
+                var slot = try self.expr(expression);
+                if (return_item != null and self.typeOf(expression) != ret) {
+                    const result = try self.temp(ret);
+                    try self.emit(.{ .op = .result_ok, .a = result, .b = slot });
+                    slot = result;
+                }
+                try self.emit(.{ .op = .ret, .a = slot });
+                break;
+            };
             if (last and self.current_return != .unit and s.kind == .expr) {
                 var slot = try self.expr(s.kind.expr);
                 if (return_item != null and self.typeOf(s.kind.expr) != ret) {
@@ -2992,6 +3002,20 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .const_int, .a = slot, .b = @intCast(self.ints.items.len - 1) });
                 return slot;
             },
+            .variant_payload => |payload| {
+                const family_type = self.typeOf(e);
+                const family = self.facts.table.desc(family_type).error_family;
+                const variant = family.variants[self.facts.error_variants[e.id]];
+                const fields = if (variant.implicit_message and payload.args.len == 0) blk: {
+                    const message = try self.temp(.str);
+                    const name = try std.fmt.allocPrint(self.arena, "{s}.{s}", .{ family.name, variant.name });
+                    try self.emit(.{ .op = .const_str, .a = message, .b = try self.string(name) });
+                    break :blk try self.list(&.{message});
+                } else try self.list(try self.arguments(payload.args, payload.named, self.facts.call_plans.get(e.id)));
+                const dst = try self.temp(family_type);
+                try self.emit(.{ .op = .typed_error_new, .a = dst, .b = fields, .c = self.facts.error_variants[e.id] });
+                return dst;
+            },
             .int => |v| return self.constInt(v),
             .float => |v| {
                 const slot = try self.temp(.float);
@@ -4308,7 +4332,9 @@ const Lowerer = struct {
         if (b.stmts.len != 0) {
             for (b.stmts[0 .. b.stmts.len - 1]) |s| try self.stmt(s);
             const tail = b.stmts[b.stmts.len - 1];
-            if (self.facts.value_ifs.contains(tail)) value = try self.ifValue(tail) else if (tail.kind != .expr) try self.stmt(tail) else value = try self.expr(tail.kind.expr);
+            if (self.facts.value_ifs.contains(tail)) value = try self.ifValue(tail) else if (self.facts.result_match_value_forms.get(tail)) |expression| {
+                value = try self.expr(expression);
+            } else if (tail.kind != .expr) try self.stmt(tail) else value = try self.expr(tail.kind.expr);
         }
         if (value != ir.none) {
             const snapshot = try self.temp(self.slots.items[value]);
