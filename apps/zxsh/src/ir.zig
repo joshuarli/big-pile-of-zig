@@ -139,6 +139,7 @@ pub const Op = enum(u8) {
     /// Ends the running test: b = 0 skips it, 1 fails it; a = message (Str)
     /// or `none`.
     test_stop,
+    test_error_kind,
     /// `test.run_script(...)?` (c = 0) or `test.expect(...)?` (c = 1): runs a
     /// script through the native test host. a = dst (the output record),
     /// b = extra index of seven slots, each `none` when omitted: context,

@@ -100,6 +100,7 @@ and 8,192 items) and nothing is live at the end.
   pure functions, defaults, recovery or deferred cleanup are unsupported.
 - Native tests: `test NAME [effects] { |ctx| ... }`, run only by
   `zxsht test`; `ctx.name`, `test.skip(message)`, `test.fail(message)`,
+  `test.error_kind(value, kind, message:)`,
   `test.run_script(ctx, source, args:, env:, stdin:, name:)`,
   `test.run_xsh(ctx, source, script_args:, env:, stdin:, name:)` and
   `test.expect(ctx, source, status:, stderr:, stdout:, args:, env:, stdin:, name:)`.

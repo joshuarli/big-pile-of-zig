@@ -2535,7 +2535,7 @@ const Machine = struct {
                                 break :blk try std.fmt.allocPrint(self.arena, "schema check failed at {s}: expected {s}, found {s}", .{ failure_path, name, slotTypeName(failure.value) });
                             };
                             if (returns_result) {
-                                self.store(&s[inst.a], try self.failureValue(message, null, inst.span));
+                                self.store(&s[inst.a], try self.failureValue(message, "schema", inst.span));
                                 return .next;
                             }
                             return self.propagate("schema", message, inst.span);
@@ -2545,7 +2545,7 @@ const Machine = struct {
                         const name = try view.name(self.arena, schema_type);
                         const message = try std.fmt.allocPrint(self.arena, "schema check failed at $: expected {s}, found {s}", .{ name, slotTypeName(s[inst.b]) });
                         if (returns_result) {
-                            self.store(&s[inst.a], try self.failureValue(message, null, inst.span));
+                            self.store(&s[inst.a], try self.failureValue(message, "schema", inst.span));
                             return .next;
                         }
                         return self.propagate("schema", message, inst.span);
@@ -3172,6 +3172,25 @@ const Machine = struct {
                         return self.fail(.{ .result_failure = failure });
                     } else if (inst.op == .result_unwrap or inst.op == .result_value) {
                         self.store(&s[inst.a], share(result.result_ok.?.value));
+                    }
+                },
+                .test_error_kind => {
+                    var value = s[inst.b];
+                    while (value == .result_ok and value.result_ok != null) value = value.result_ok.?.value;
+                    const actual: ?[]const u8 = switch (value) {
+                        .result_fail => |failure| failure.kindName(),
+                        .typed_error => |failure| try self.namedFailureLabel(failure),
+                        else => null,
+                    };
+                    const expected = s[inst.c].str.bytes;
+                    if (actual != null and std.mem.eql(u8, actual.?, expected)) {
+                        self.store(&s[inst.a], .{ .result_ok = null });
+                    } else {
+                        const custom = if (inst.d == ir.none) "" else s[inst.d].str.bytes;
+                        const message = if (custom.len != 0) custom else try std.fmt.allocPrint(self.arena, "expected error kind `{s}`, found `{s}`", .{ expected, actual orelse "none" });
+                        const failure = try self.failureValue(message, "AssertionError.Failed", inst.span);
+                        failure.result_fail.origin = null;
+                        self.store(&s[inst.a], failure);
                     }
                 },
                 .test_stop => {

@@ -1033,6 +1033,11 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
                 } else if (!s.list(arg) or s.item(arg) != .str) return "test_script list operand is not List[Str]";
             }
         },
+        .test_error_kind => {
+            const dst = s.typeOf(inst.a) orelse return "bad test_error_kind";
+            const desc = s.table().desc(dst);
+            if (desc != .result or desc.result != .unit or !s.valid(inst.b) or !s.is(inst.c, .str) or (inst.d != ir.none and !s.is(inst.d, .str)) or inst.span >= p.spans.len) return "bad test_error_kind";
+        },
         .test_stop => {
             if (f.kind == .entry or pure) return "test_stop outside a test or proc";
             if (inst.b > 1 or (inst.a != ir.none and !s.is(inst.a, .str))) return "bad test_stop";
@@ -1425,6 +1430,11 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
             }
             break :blk buffer[0..n];
         },
+        .test_error_kind => blk: {
+            buffer[0] = inst.b; buffer[1] = inst.c;
+            if (inst.d != ir.none) { buffer[2] = inst.d; break :blk buffer[0..3]; }
+            break :blk buffer[0..2];
+        },
         .test_stop => blk: {
             if (inst.a == ir.none) break :blk &.{};
             buffer[0] = inst.a;
@@ -1458,7 +1468,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
 
 fn writes(inst: ir.Inst) ?u32 {
     return switch (inst.op) {
-        .slice, .list_take, .reduce_key, .reduce_options, .bytes_chunks, .text_lines, .json_lines, .json_get, .list_repeat, .list_range, .list_shuffle, .batch_limits, .pipeline_list, .is_result_error_variant => inst.a,
+        .test_error_kind, .slice, .list_take, .reduce_key, .reduce_options, .bytes_chunks, .text_lines, .json_lines, .json_get, .list_repeat, .list_range, .list_shuffle, .batch_limits, .pipeline_list, .is_result_error_variant => inst.a,
         .stream_open, .stream_next, .path_lines_open => inst.a,
         .stream_propagate => if (inst.b == ir.none) null else inst.b,
         .fs_cwd, .record_read, .assert_capture, .time_now, .str_find, .str_byte_slice, .const_function_ref => inst.a,

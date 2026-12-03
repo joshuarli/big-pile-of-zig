@@ -529,6 +529,25 @@ test "the verifier checks text and byte slice operands" {
     }
 }
 
+test "the verifier checks test error kind operands" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "test.error_kind(1, \"schema\")\n");
+    {
+        var m = try Mutable.init(arena, p);
+        const instruction = m.find(0, .test_error_kind);
+        m.code[instruction].c = m.code[instruction].b;
+        try expectRejected(arena, m.program(), "bad test_error_kind");
+    }
+    {
+        var m = try Mutable.init(arena, p);
+        const instruction = m.find(0, .test_error_kind);
+        m.code[instruction].d = m.code[instruction].b;
+        try expectRejected(arena, m.program(), "bad test_error_kind");
+    }
+}
+
 test "the verifier rejects a path interpolation with a non-string operand" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
