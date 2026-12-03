@@ -673,6 +673,7 @@ pub const Facts = struct {
     uint_record_inputs: std.AutoHashMapUnmanaged(u32, Type) = .empty,
     cli_constants: std.AutoHashMapUnmanaged(u32, ConstValue) = .empty,
     cli_default_records: std.AutoHashMapUnmanaged(u32, ConstValue) = .empty,
+    cli_parse_records: std.AutoHashMapUnmanaged(u32, ConstValue) = .empty,
     cli_constant_lists: std.AutoHashMapUnmanaged(u32, void) = .empty,
     cli_parameters: []const CliParameter = &.{},
     cli_name: ?[]const u8 = null,
@@ -8703,8 +8704,8 @@ const Checker = struct {
     }
 
     fn checkCliDefaults(self: *Checker, expression: *const ast.Expr, args: []const *ast.Expr) error{OutOfMemory}!Type {
-        self.list_expected = try self.listOf(.str);
-        _ = try self.checkExpr(args[0]);
+        const argv_type = try self.listOf(.str);
+        if (argv_type) |want| try self.checkArgAs(args[0], want);
         const descriptor = args[1];
         if (try self.checkExpr(descriptor) == .poison) return .poison;
         const saved_steps = self.const_steps;
@@ -8719,7 +8720,13 @@ const Checker = struct {
         const output_fields = try self.arena.alloc(types.Field, fields.len);
         const defaults = try self.arena.alloc(ConstValue, fields.len);
         for (fields, schema.values, output_fields, defaults) |field, option, *output, *default| {
-            if (option != .record or !simpleCliOptionName(field.name)) return self.unsupportedTypeExpr(descriptor, reason);
+            if (!simpleCliOptionName(field.name)) return self.unsupportedTypeExpr(descriptor, reason);
+            if (option == .str and std.mem.eql(u8, option.str, "Bool")) {
+                output.* = .{ .name = field.name, .ty = .bool };
+                default.* = .{ .boolean = false };
+                continue;
+            }
+            if (option != .record) return self.unsupportedTypeExpr(descriptor, reason);
             const members = option.record.values;
             if (members.len != 2) return self.unsupportedTypeExpr(descriptor, reason);
             const kind = view.field(option.record.ty, "kind") orelse return self.unsupportedTypeExpr(descriptor, reason);
@@ -8737,15 +8744,20 @@ const Checker = struct {
             default.* = members[value];
         }
         const result = (try self.facts.table.record(self.arena, output_fields)) orelse return .poison;
-        try self.facts.cli_default_records.put(self.arena, expression.id, .{ .record = .{ .ty = result, .values = defaults } });
+        const record: ConstValue = .{ .record = .{ .ty = result, .values = defaults } };
+        const argv = unparen(args[0]);
+        if (argv.kind == .list and argv.kind.list.len == 0) {
+            try self.facts.cli_default_records.put(self.arena, expression.id, record);
+        } else {
+            try self.facts.cli_parse_records.put(self.arena, expression.id, record);
+        }
         return self.facts.table.result(self.arena, result);
     }
 
     fn moduleCall(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool) error{OutOfMemory}!Type {
         const module = m.receiver.kind.name;
         if (std.mem.eql(u8, module, "cli") and std.mem.eql(u8, m.name, "parse") and m.args.len == 2 and m.named.len == 0) {
-            const argv = unparen(m.args[0]);
-            if (argv.kind == .list and argv.kind.list.len == 0) return self.checkCliDefaults(e, m.args);
+            return self.checkCliDefaults(e, m.args);
         }
         if (std.mem.eql(u8, module, "time") and std.mem.eql(u8, m.name, "now") and m.args.len == 0 and m.named.len == 0) {
             if (propagated) {

@@ -1125,6 +1125,12 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             const want = if (inst.op == .cli_present) ir.Type.bool else params[inst.b].ty;
             if (!s.is(inst.a, want)) return "bad cli destination";
         },
+        .cli_parse => {
+            const result = s.typeOf(inst.a) orelse return "bad cli parse";
+            const descriptor = s.table().desc(result);
+            if (descriptor != .result or !s.table().isRecord(descriptor.result) or !s.is(inst.c, descriptor.result) or !s.list(inst.b) or s.item(inst.b) != .str) return "bad cli parse";
+            for (s.table().desc(descriptor.result).record) |field| if (field.ty != .int and field.ty != .str and field.ty != .bool) return "bad cli parse";
+        },
         .cli_selected => if (f.kind != .entry or inst.b >= p.cli_entries.len or !s.is(inst.a, .bool)) return "bad cli selection",
         .cli_validate => {
             const params = p.cli orelse return "cli instruction without an entry";
@@ -1270,6 +1276,7 @@ fn captured(p: ir.Program, f: ir.Function, g: u32) bool {
 fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
     return switch (inst.op) {
         .stream_open => if (inst.d == ir.none) &.{} else operands(p, inst.d).?,
+        .cli_parse => blk: { buffer[0] = inst.b; buffer[1] = inst.c; break :blk buffer[0..2]; },
         .slice => blk: { buffer[0] = inst.b; buffer[1] = inst.c; break :blk buffer[0..2]; },
         .map_reduce => blk: { buffer[0] = inst.a; buffer[1] = inst.b; buffer[2] = inst.c; break :blk buffer[0..3]; },
         .stream_limit => blk: { buffer[0] = inst.a; buffer[1] = inst.b; break :blk buffer[0..2]; },
@@ -1466,7 +1473,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
 
 fn writes(inst: ir.Inst) ?u32 {
     return switch (inst.op) {
-        .slice, .list_take, .reduce_key, .reduce_options, .bytes_chunks, .text_lines, .json_lines, .json_get, .list_repeat, .list_range, .list_shuffle, .batch_limits, .pipeline_list, .is_result_error_variant => inst.a,
+        .cli_parse, .slice, .list_take, .reduce_key, .reduce_options, .bytes_chunks, .text_lines, .json_lines, .json_get, .list_repeat, .list_range, .list_shuffle, .batch_limits, .pipeline_list, .is_result_error_variant => inst.a,
         .stream_open, .stream_next, .path_lines_open => inst.a,
         .stream_propagate => if (inst.b == ir.none) null else inst.b,
         .fs_cwd, .record_read, .assert_capture, .time_now, .str_find, .str_byte_slice, .const_function_ref => inst.a,

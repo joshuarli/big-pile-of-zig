@@ -198,6 +198,7 @@ pub const Op = enum(u8) {
     list_new,
     slice,
     list_tail,
+    cli_parse,
     cli_value,
     cli_present,
     cli_selected,

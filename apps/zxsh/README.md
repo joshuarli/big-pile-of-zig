@@ -383,9 +383,9 @@ and 8,192 items) and nothing is live at the end.
   `List[Bytes]` rest parameter receives the original argument bytes.
   An explicit call can infer its `proc main` parameters when a top-level
   `exit` ends the script.
-- With an empty argument list and a constant descriptor of `Int`, `Str`
-  or `Bool` defaults, `cli.parse` returns a Result containing the typed
-  default record.
+- With a constant descriptor of `Int`, `Str` or `Bool` defaults, `cli.parse`
+  returns a Result containing the typed options record. A shorthand `"Bool"`
+  field defaults to false.
 - `cli main` accepts `Str`, `Path`, `Int`, `UInt` and `Bool` parameters and defaulted
   lists of those types as options, and a final rest list of strings or paths.
   A constant `with` record can set the entry's displayed name and help.

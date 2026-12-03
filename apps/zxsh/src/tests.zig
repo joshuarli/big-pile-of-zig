@@ -609,6 +609,25 @@ test "the verifier rejects a rest argument list of the wrong type" {
     try expectRejected(arena, m.program(), "bad list_tail");
 }
 
+test "the verifier checks cli parse operands" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "let options = cli.parse([\"--jobs\", \"6\"], {jobs: {kind: \"Int\", default: 4}})?\n");
+    {
+        var m = try Mutable.init(arena, p);
+        const instruction = m.find(0, .cli_parse);
+        m.code[instruction].b = m.code[instruction].c;
+        try expectRejected(arena, m.program(), "bad cli parse");
+    }
+    {
+        var m = try Mutable.init(arena, p);
+        const instruction = m.find(0, .cli_parse);
+        m.code[instruction].c = m.code[instruction].b;
+        try expectRejected(arena, m.program(), "bad cli parse");
+    }
+}
+
 test "the verifier rejects an out of range cli parameter" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

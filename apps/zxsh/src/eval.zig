@@ -2400,6 +2400,45 @@ const Machine = struct {
             frame.pc += 1;
             const s = self.slotsOf(frame.*);
             switch (inst.op) {
+                .cli_parse => {
+                    const defaults = s[inst.c].record;
+                    const arguments = s[inst.b].list.items.items;
+                    const params = try self.arena.alloc(ir.CliParam, defaults.names.len);
+                    for (defaults.names, params) |field, *param| param.* = .{ .name = field.name, .ty = field.ty, .default_text = "" };
+                    const argv = try self.arena.alloc([]const u8, arguments.len);
+                    for (arguments, argv) |argument, *word| word.* = argument.str.bytes;
+                    var output: std.Io.Writer.Allocating = .init(self.arena);
+                    var errors: std.Io.Writer.Allocating = .init(self.arena);
+                    const parsed = try cli.parseDescriptor(self.arena, params, self.host.source.path, argv, &output.writer, &errors.writer);
+                    switch (parsed) {
+                        .status => |status| {
+                            const usage = try cli.descriptorUsage(self.arena, params, self.host.source.path);
+                            if (status == 0) {
+                                try self.host.out.writeAll(usage);
+                            } else {
+                                const message = errors.written();
+                                const end = std.mem.indexOf(u8, message, "\n\n") orelse message.len;
+                                try self.host.err.print("{s}\n\n{s}", .{ message[0..end], usage });
+                            }
+                            return .{ .halt = status };
+                        },
+                        .values => |values| {
+                            const record = record: {
+                                const value = try self.newRecord(defaults.names, defaults.values);
+                                errdefer self.release(.{ .record = value });
+                                for (values, value.values) |parsed_value, *slot| switch (parsed_value) {
+                                    .missing => {},
+                                    .int => |number| self.store(slot, .{ .int = number }),
+                                    .boolean => |flag| self.store(slot, .{ .boolean = flag }),
+                                    .text => |text| self.store(slot, try self.ownStr(try self.heap.dupe(u8, text))),
+                                    else => unreachable,
+                                };
+                                break :record value;
+                            };
+                            self.store(&s[inst.a], try self.successValue(.{ .record = record }));
+                        },
+                    }
+                },
                 .cli_present => s[inst.a] = .{ .boolean = self.cli_values[inst.b] != .missing },
                 .cli_selected => s[inst.a] = .{ .boolean = self.cli_selected == inst.b },
                 .cli_validate => {
