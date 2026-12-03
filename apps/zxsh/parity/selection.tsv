@@ -1881,3 +1881,4 @@ local/default-runtime-frames-conditional	local:cases/default-runtime-frames-cond
 local/default-runtime-frames-shared	local:cases/default-runtime-frames-shared.xsh	[]
 local/export-alias-inferred-return	local:cases/export-alias-inferred-return.xsh	[]
 local/export-alias-inferred-effects	local:cases/export-alias-inferred-effects.xsh	[]
+local/default-runtime-frames-parallel	local:cases/default-runtime-frames-parallel.xsh	[]
