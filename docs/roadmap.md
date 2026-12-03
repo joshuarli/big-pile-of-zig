@@ -4,7 +4,7 @@
 
 BPOZ-135 resumed on 2026-12-03 at zxsh Z2 against XSH `3b22d0a44`.
 All six tests in `tests/xsh/full-inference-index-conversion.xsh` and all eight in `tests/xsh/slicing.xsh` match the pin.
-The native runner reports 662 matches, including 452 of the 863 tests and 57 of the 137 complete files in the Z2 closing set. The frontier contains 3,507 gaps.
+The native runner reports 662 matches, including 449 of the 859 tests and 57 of the 136 complete files in the Z2 closing set. The frontier contains 3,507 gaps.
 
 All nine tests in `tests/xsh/constant-key-projections.xsh` match, including hidden record fields and module contract failures. All seven tests in `tests/xsh/full-inference-conversions.xsh` and all eight in `tests/xsh/full-inference-metamorphic.xsh` match. All 24 tests in `tests/xsh/default-parameters.xsh` match, including cleanup during a lexical return, deep default-call frames and inference across declaration cycles. Direct integer range loops also match the pinned bounds, direction and argument evaluation order. All ten tests in `tests/xsh/implicit-result-return.xsh` now match, including the two-worker callback. All seven full-inference-error-projections tests and all six value-pipeline-holes tests match. All seven tests in `tests/xsh/par-map-result.xsh` match, including capture updates, propagated errors and caller traces. The next BPOZ-135 consumer is `tests/xsh/binding-defects.xsh`, with five tests and one target-typed variant payload gap. Follow [Working the campaign](#working-the-campaign).
 
@@ -582,7 +582,12 @@ remaining file's source for `run.<form>` then moved five more:
 `tests/xsh/generic-proc-statement-bodies.xsh` and
 `tests/xsh/guarded-control.xsh` (`run.text`), and a scan for every process
 form followed by an operand moved `tests/xsh/operand-order-collections.xsh`
-(`cd (root) {`). The set is now 137 files and 855 test ids.
+(`cd (root) {`). At that pin the set contained 137 files and 855 test ids.
+On 2026-12-03, `tests/xsh/optional-access-diagnostics.xsh` moved to Z3. Its
+command-reference test checks optional field and index expressions as the
+operands of `cd` scopes in nested scripts. The other three tests continue
+to match in the native inventory. At pin `3b22d0a44`, Z2 contains 136 files
+and 859 test ids.
 
 Work comes from the slice table, in order. Parent tickets are never picked
 directly: after each slice, close every parent whose acceptance now holds.
