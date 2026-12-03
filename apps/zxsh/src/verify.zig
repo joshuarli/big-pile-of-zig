@@ -145,13 +145,35 @@ fn streamHeight(p: ir.Program, index: u32, active: []bool, heights: []u8, depth:
     defer active[index] = false;
     var height: u8 = 1;
     const code = p.functions[index].code;
-    for (p.code[code.start..code.end()]) |inst| if (inst.op == .stream_open) {
+    const instructions = p.code[code.start..code.end()];
+    for (instructions[streamBodyStart(instructions)..]) |inst| if (inst.op == .stream_open) {
         const child = streamHeight(p, inst.b, active, heights, depth + 1) orelse return null;
         if (child == 64) return null;
         height = @max(height, child + 1);
     };
     heights[index] = height;
     return height;
+}
+
+fn streamBodyStart(code: []const ir.Inst) usize {
+    // Default-only stream pulls use the evaluator's producer depth limit.
+    var start: usize = @intFromBool(code[0].op == .scope_enter);
+    if (start == code.len or code[start].op != .stream_default) return 0;
+    while (code[start].op == .stream_default) {
+        const branch = code[start];
+        if (branch.c != start + 1 or branch.b <= branch.c) return 0;
+        start = branch.b;
+    }
+    for (code[0..start]) |inst| {
+        if (inst.op == .stream_next and inst.d == ir.stream_delegate_pull) return 0;
+    }
+    for (code[start..]) |inst| switch (inst.op) {
+        .jump, .defer_register => if (inst.a < start) return 0,
+        .recovery_begin => if (inst.b < start) return 0,
+        .branch, .stream_default => if (inst.b < start or inst.c < start) return 0,
+        else => {},
+    };
+    return start;
 }
 
 fn deferRanges(code: []const ir.Inst) ?u32 {
@@ -1016,6 +1038,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             if (pure or s.table().desc(cursor_type) != .stream or !s.is(inst.b, .int)) return "bad stream limit";
         },
         .stream_next => {
+            if (inst.d != ir.none and (inst.d != ir.stream_delegate_pull or f.kind != .stream)) return "bad delegated stream pull";
             const cursor_type = s.typeOf(inst.b) orelse return "bad stream cursor";
             const result_type = s.typeOf(inst.a) orelse return "bad stream result";
             if (inst.span == ir.none or s.table().desc(cursor_type) != .stream or s.table().desc(result_type) != .optional or s.table().desc(result_type).optional != s.table().desc(cursor_type).stream) return "bad stream result";

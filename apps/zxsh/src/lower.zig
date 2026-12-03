@@ -2596,6 +2596,7 @@ const Lowerer = struct {
                         const item_type = self.facts.table.desc(stream.cursor).stream;
                         const pull_span = if (child == .file_lines) try self.span(s.span) else where;
                         const pulled = try self.nextStreamValue(stream.slot, next, item_type, pull_span);
+                        self.body.items[top].d = ir.stream_delegate_pull;
                         try self.emit(.{ .op = .stream_yield, .a = pulled.item });
                         try self.emit(.{ .op = .jump, .a = top });
                         self.body.items[pulled.end_branch].b = self.here();
@@ -3960,7 +3961,7 @@ const Lowerer = struct {
                         .min, .max => self.extremaCursor(cursor, next, self.typeOf(e), where, aggregate.operator == .max),
                         .first => blk: {
                             const ret = self.typeOf(e);
-                            const first = try self.nextStreamValue(cursor, try self.temp(next), self.facts.table.desc(ret).result, where);
+                            const first = try self.nextStreamValue(cursor, try self.temp(next), self.facts.table.desc(ret).result, try self.span(e.span));
                             break :blk self.resultOrEmptyStream(ret, first.item, first.end_branch);
                         },
                     };

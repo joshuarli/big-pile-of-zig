@@ -10811,16 +10811,27 @@ const Checker = struct {
         if (!try self.runnableStream(index, &chain, 0, iterable.span)) return null;
         info = self.facts.funcs[index];
         const declared_item = info.stream_item orelse return null;
-        if (info.signature == .active) {
-            try self.unsupported(iterable.span, "recursive stream producers");
-            return null;
-        }
-        const signature = try self.instantiateCallable(iterable, index, info, declared_item);
-        _ = try self.bindNamedArguments(iterable, info.decl.params, signature.params, .stream, call.args, call.named);
+        const provisional = info.signature == .active;
+        const parameters, const result = if (provisional) blk: {
+            const grounded_arguments = call.args.len + call.named.len == 0 or for (info.params) |ty| {
+                if (self.facts.table.isOpen(ty)) break false;
+            } else true;
+            if (!self.ctx.in_default or info.decl.ret == null or self.facts.table.isOpen(declared_item) or
+                !grounded_arguments or !self.enterRecursiveDefault(index))
+            {
+                try self.unsupported(iterable.span, "recursive stream producers");
+                return null;
+            }
+            break :blk .{ info.params, declared_item };
+        } else blk: {
+            const signature = try self.instantiateCallable(iterable, index, info, declared_item);
+            break :blk .{ signature.params, signature.ret };
+        };
+        _ = try self.bindNamedArguments(iterable, info.decl.params, parameters, .stream, call.args, call.named);
         const plan = self.facts.call_plans.get(iterable.id) orelse return null;
         const limit = if (limited) source.kind.take_stream.limit else null;
         if (limit) |count| try self.checkArgAs(count, .int);
-        const checked_item = try self.checkCallRequirements(iterable, signature.ret, call.args, call.named);
+        const checked_item = try self.checkCallRequirements(iterable, result, call.args, call.named);
         const item = try self.solver.substitute(checked_item, &.{}, &.{});
         if (item == .poison) return null;
         const view = self.facts.table.view();
