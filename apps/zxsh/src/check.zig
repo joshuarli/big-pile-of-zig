@@ -3526,7 +3526,11 @@ const Checker = struct {
                     defer self.ctx.in_default = false;
                     const before = self.diags.items.items.len;
                     const bare = unparen(default);
-                    const empty = (bare.kind == .list and bare.kind.list.len == 0) or (bare.kind == .record and bare.kind.record.len == 0);
+                    const empty_map = bare.kind == .method and bare.kind.method.receiver.kind == .name and
+                        std.mem.eql(u8, bare.kind.method.receiver.kind.name, "map") and std.mem.eql(u8, bare.kind.method.name, "empty") and
+                        bare.kind.method.args.len == 0 and bare.kind.method.named.len == 0 and self.lookup("map") == null and
+                        !self.module_types[self.module].contains("map");
+                    const empty = (bare.kind == .list and bare.kind.list.len == 0) or (bare.kind == .record and bare.kind.record.len == 0) or empty_map;
                     const actual = if (empty) .poison else try self.checkExpr(default);
                     var effect_error = false;
                     var unresolved: std.ArrayList(diag.Diagnostic) = .empty;
