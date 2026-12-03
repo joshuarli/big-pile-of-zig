@@ -2500,6 +2500,21 @@ test "a rejected dynamic child is explicitly refused" {
     }
 }
 
+test "fieldless error constructors refuse unsupported argument shapes" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const sources = [_][]const u8{
+        "error E = A : InvalidData\nlet r: Result[Int] = Err(E.A(message: \"bad\"))\n",
+        "error E = A : InvalidData\nlet r: Result[Int] = Err(E.A(\"one\", \"two\"))\n",
+    };
+    for (sources) |source| {
+        switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
+            .program => return error.TestUnexpectedResult,
+            .rejected => |result| try testing.expectEqualStrings("zxsh.unsupported", result.diagnostics[0].code),
+        }
+    }
+}
+
 test "typed error payload ownership survives allocation failures" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

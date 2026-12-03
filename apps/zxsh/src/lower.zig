@@ -2972,9 +2972,17 @@ const Lowerer = struct {
                     return result;
                 }
                 if (self.facts.builtins[e.id] == .typed_error) {
-                    const fields = try self.arguments(m.args, m.named, self.facts.call_plans.get(e.id));
-                    const dst = try self.temp(self.typeOf(e));
-                    try self.emit(.{ .op = .typed_error_new, .a = dst, .b = try self.list(fields), .c = self.facts.error_variants[e.id] });
+                    const family_type = self.typeOf(e);
+                    const family = self.facts.table.desc(family_type).error_family;
+                    const variant = family.variants[self.facts.error_variants[e.id]];
+                    const fields = if (variant.implicit_message and m.args.len == 0) blk: {
+                        const message = try self.temp(.str);
+                        const name = try std.fmt.allocPrint(self.arena, "{s}.{s}", .{ family.name, variant.name });
+                        try self.emit(.{ .op = .const_str, .a = message, .b = try self.string(name) });
+                        break :blk try self.list(&.{message});
+                    } else try self.list(try self.arguments(m.args, m.named, self.facts.call_plans.get(e.id)));
+                    const dst = try self.temp(family_type);
+                    try self.emit(.{ .op = .typed_error_new, .a = dst, .b = fields, .c = self.facts.error_variants[e.id] });
                     return dst;
                 }
                 if (self.facts.builtins[e.id] == .path_read_text) {

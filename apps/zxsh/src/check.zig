@@ -2862,8 +2862,10 @@ const Checker = struct {
                     try self.err("check.duplicate-name", "duplicate error variant", value.span, "duplicate error variant");
                     valid = false;
                 };
-                const fields = try self.arena.alloc(types.Field, variant.fields.len);
-                for (variant.fields, fields, 0..) |field, *field_target, fi| {
+                const implicit_message = variant.fields.len == 0;
+                const fields = try self.arena.alloc(types.Field, if (implicit_message) 1 else variant.fields.len);
+                if (implicit_message) fields[0] = .{ .name = "message", .ty = .str };
+                for (variant.fields, fields[0..variant.fields.len], 0..) |field, *field_target, fi| {
                     const field_type = try self.resolveType(field.ty);
                     if (!field_type.isScalar() or field_type == .uint) {
                         try self.unsupported(field.ty.span, "a non-scalar error field");
@@ -2875,7 +2877,7 @@ const Checker = struct {
                     };
                     field_target.* = .{ .name = field.name, .ty = field_type };
                 }
-                target.* = .{ .name = variant.name, .fields = fields };
+                target.* = .{ .name = variant.name, .fields = fields, .facets = variant.facets, .implicit_message = implicit_message };
             }
             if (valid) ty = try self.facts.table.errorFamily(self.arena, .{ .module = self.module, .name = name, .variants = variants });
         } else if (value.module_contract) |contract| {
@@ -7867,6 +7869,16 @@ const Checker = struct {
                         return .poison;
                     };
                     const variant = family.variants[variant_index];
+                    if (variant.implicit_message) {
+                        if (propagated or m.named.len != 0 or m.args.len > 1) {
+                            try self.unsupported(e.span, "this fieldless error constructor");
+                            return .poison;
+                        }
+                        if (m.args.len == 1) try self.checkArgAs(m.args[0], .str);
+                        self.facts.builtins[e.id] = .typed_error;
+                        self.facts.error_variants[e.id] = @intCast(variant_index);
+                        return ty;
+                    }
                     if (propagated or (m.args.len != 0 and m.named.len != 0) or m.args.len + m.named.len != variant.fields.len) {
                         try self.unsupported(e.span, "this error constructor");
                         return .poison;
