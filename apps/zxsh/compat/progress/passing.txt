@@ -122,6 +122,11 @@ tests/xsh/error-context-blocks.xsh::test_ctx_secondary_cleanup_diagnostics_keep_
 tests/xsh/error-context-blocks.xsh::test_ctx_stream_suspension_retains_region_and_runs_cleanup_on_early_exit
 tests/xsh/error-context-blocks.xsh::test_ctx_suspended_call_cleanup_keeps_regions
 tests/xsh/error-context-blocks.xsh::test_ctx_value_and_named_ctx_bindings_remain_ordinary
+tests/xsh/float-equality.xsh::test_error_payloads_compare_floats_by_ieee_value
+tests/xsh/float-equality.xsh::test_float_constant_equality_uses_ieee_values
+tests/xsh/float-equality.xsh::test_float_runtime_equality_uses_ieee_values
+tests/xsh/float-equality.xsh::test_keyed_stages_compare_recursive_float_keys_semantically
+tests/xsh/float-equality.xsh::test_keyed_stages_use_ieee_float_equality
 tests/xsh/frame-apply-oracles.xsh::test_frame_apply_byte_at_default_fold_routes
 tests/xsh/frame-apply-oracles.xsh::test_frame_apply_bytes_concat_keeps_element_order
 tests/xsh/frame-apply-oracles.xsh::test_frame_apply_empty_map
@@ -477,6 +482,7 @@ tests/xsh/narrowing-loop-back-edges.xsh::test_a_retry_with_delays_ends_a_narrowi
 tests/xsh/nested-accumulator-proof.xsh::test_nested_accumulator_list_store_minimal
 tests/xsh/nested-accumulator-proof.xsh::test_nested_accumulator_list_store_original
 tests/xsh/numeric-aggregate-regressions.xsh::aggregate_controls_and_numeric_routes
+tests/xsh/numeric-aggregate-regressions.xsh::extrema_reject_unordered_items
 tests/xsh/numeric-aggregate-regressions.xsh::finite_extrema_compare_values
 tests/xsh/numeric-aggregate-regressions.xsh::fused_keyed_extrema_order_whole_records
 tests/xsh/numeric-aggregate-regressions.xsh::live_and_fused_overflow

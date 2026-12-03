@@ -672,7 +672,7 @@ tests/xsh/expression-route-oracles.xsh	1	`match`
 tests/xsh/fail.xsh	2	`match`	`run`
 tests/xsh/fallback-blocks.xsh	1	`run`
 tests/xsh/field-labels.xsh	3	`run`	assignment whose target type could not be checked	this `if let` pattern
-tests/xsh/float-equality.xsh	1	this constant form
+tests/xsh/float-equality.xsh	0
 tests/xsh/for-index.xsh	2	`run`	this `for` form
 tests/xsh/formatter-layout.xsh	1	`run`
 tests/xsh/formatter.xsh	1	`run`
@@ -828,7 +828,7 @@ tests/xsh/nested-accumulator-proof.xsh	0
 tests/xsh/nested-machine-bounds.xsh	2	the `as` operator	this defer expression
 tests/xsh/nominal-types.xsh	3	`match`	`nominal`	a generic schema argument
 tests/xsh/non-empty.xsh	8	`match`	`run`	`run` forms	a generic schema argument	an enum with a backing type	assignment whose target type could not be checked	this `for` form	this `if let` pattern
-tests/xsh/numeric-aggregate-regressions.xsh	6	test: ERR check.type-mismatch	test: `json.encode`	test: the `|>` operator	test: this delegated stream call	test: this reduce-by value type	test: this stream yield
+tests/xsh/numeric-aggregate-regressions.xsh	5	test: ERR check.type-mismatch	test: `json.encode`	test: the `|>` operator	test: this delegated stream call	test: this stream yield
 tests/xsh/opaque-any.xsh	2	a generic schema argument	this `if let` pattern
 tests/xsh/operand-order-collections.xsh	4	test: `cd`	test: `match`	test: `range`	test: an enum variant with a payload
 tests/xsh/operand-order-control-oracles.xsh	9	test: `env` scopes	test: `loop`	test: `match`	test: an enum variant with a payload	test: callable types	test: comprehensions	test: interpolation width specs	test: this `if let` pattern	test: this dynamic module signature
