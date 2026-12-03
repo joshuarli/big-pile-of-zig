@@ -1992,3 +1992,8 @@ local/par-map-in-band-result-cleanup	local:cases/par-map-in-band-result-cleanup.
 local/guarded-return-else-if	local:cases/guarded-return-else-if.xsh	[]
 local/guarded-return-else-if-projected	local:cases/guarded-return-else-if-projected.xsh	[]
 local/const-record-rows	local:cases/const-record-rows.xsh	[]
+local/narrowing-loop-overwrite	local:cases/narrowing-loop-overwrite.xsh	[]
+local/narrowing-loop-condition-effect	local:cases/narrowing-loop-condition-effect.xsh	[]
+local/narrowing-loop-sibling	local:cases/narrowing-loop-sibling.xsh	[]
+local/narrowing-loop-inferred-store	local:cases/narrowing-loop-inferred-store.xsh	[]
+local/narrowing-loop-inferred-store-valid	local:cases/narrowing-loop-inferred-store-valid.xsh	[]

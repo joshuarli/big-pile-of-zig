@@ -459,7 +459,7 @@ const StoreRequirement = struct {
     when_present: ?Type = null,
 };
 
-const ArgumentSite = enum { expression, parameter, result_constructor, branch_value };
+const ArgumentSite = enum { expression, parameter, result_constructor, branch_value, inferred_record_store };
 
 const NullGuardTest = struct { subject: *const ast.Expr, present_outcome: bool };
 const ScopedNullGuard = struct { function: u32, condition: u32, source: Type, comparison: NullGuardTest, subject_on_left: bool };
@@ -2668,48 +2668,40 @@ const Checker = struct {
         };
     }
 
-    /// A loop body runs again, so the facts it could end do not hold at its
-    /// head: facts about bindings it assigns, and about every `var` when it
-    /// calls a proc.
-    fn invalidateForLoop(self: *Checker, body: *const ast.Block) void {
+    /// A repeated body can invalidate facts about the places it writes.
+    /// A proc call can also invalidate facts about mutable module bindings.
+    fn invalidateForLoop(self: *Checker, body: *const ast.Block) error{OutOfMemory}!void {
         var calls_proc = false;
-        self.scanAssignments(body, &calls_proc);
-        if (calls_proc) {
-            for (self.narrowings.items) |*n| {
-                if (n.mutable) n.state = .invalidated;
-            }
-            for (self.scopes.items) |*scope| for (scope.items) |*binding| {
-                for (binding.proofs) |*fact| if (fact.mutable) {
-                    fact.state = .invalidated;
-                };
-                for (binding.false_proofs) |*fact| if (fact.mutable) { fact.state = .invalidated; };
-            };
-        }
+        try self.scanAssignments(body, &calls_proc);
+        if (calls_proc) self.invalidateMutableGlobals();
     }
 
-    fn scanAssignments(self: *Checker, block: *const ast.Block, calls_proc: *bool) void {
+    fn scanAssignments(self: *Checker, block: *const ast.Block, calls_proc: *bool) error{OutOfMemory}!void {
         for (block.stmts) |stmt| {
             switch (stmt.kind) {
-                .assign => |a| if (self.lookup(a.name)) |binding| self.invalidate(binding.ref),
+                .assign => |a| if (self.lookup(a.name)) |binding| {
+                    const place = if (a.target) |target| try self.projection(target) else null;
+                    if (place) |field| self.invalidateProjection(field) else self.invalidate(binding.ref);
+                },
                 .@"if" => |i| {
-                    self.scanAssignments(i.then, calls_proc);
+                    try self.scanAssignments(i.then, calls_proc);
                     if (i.otherwise) |o| switch (o) {
-                        .block => |b| self.scanAssignments(b, calls_proc),
-                        .@"if" => |nested| self.scanAssignments(&.{ .span = nested.span, .stmts = &.{nested} }, calls_proc),
+                        .block => |b| try self.scanAssignments(b, calls_proc),
+                        .@"if" => |nested| try self.scanAssignments(&.{ .span = nested.span, .stmts = &.{nested} }, calls_proc),
                     };
                 },
                 .if_let => |i| {
-                    self.scanAssignments(i.then, calls_proc);
-                    if (i.otherwise) |otherwise| self.scanAssignments(otherwise, calls_proc);
+                    try self.scanAssignments(i.then, calls_proc);
+                    if (i.otherwise) |otherwise| try self.scanAssignments(otherwise, calls_proc);
                 },
-                .@"while" => |w| self.scanAssignments(w.body, calls_proc),
-                .@"for" => |f| self.scanAssignments(f.body, calls_proc),
-                .@"with" => |w| self.scanAssignments(w.body, calls_proc),
-                .deferred => |body| self.scanAssignments(body, calls_proc),
-                .guard => |g| self.scanAssignments(g.otherwise, calls_proc),
+                .@"while" => |w| try self.scanAssignments(w.body, calls_proc),
+                .@"for" => |f| try self.scanAssignments(f.body, calls_proc),
+                .@"with" => |w| try self.scanAssignments(w.body, calls_proc),
+                .deferred => |body| try self.scanAssignments(body, calls_proc),
+                .guard => |g| try self.scanAssignments(g.otherwise, calls_proc),
                 .result_match => |m| {
-                    self.scanAssignments(&.{ .span = m.success.span, .stmts = &.{m.success} }, calls_proc);
-                    self.scanAssignments(&.{ .span = m.failure.span, .stmts = &.{m.failure} }, calls_proc);
+                    try self.scanAssignments(&.{ .span = m.success.span, .stmts = &.{m.success} }, calls_proc);
+                    try self.scanAssignments(&.{ .span = m.failure.span, .stmts = &.{m.failure} }, calls_proc);
                 },
                 else => {},
             }
@@ -4613,15 +4605,7 @@ const Checker = struct {
                             if (!try self.recordNullableStore(.{ .destination = declared, .value = ty, .span = l.value.span, .kind = .nullable_local })) {
                                 try self.unsupported(l.value.span, "an inferred value in nullable storage");
                             }
-                        } else if (unparen(l.value).kind == .field and try self.inferredPresence(l.value)) {
-                            try self.facts.funcs[self.ctx.func.?].operator_requirements.append(self.arena, .{ .guarded_field = .{
-                                .field_type = ty,
-                                .declared = declared,
-                                .span = l.value.span,
-                            } });
-                            self.facts.types[unparen(l.value).id] = declared;
-                            self.facts.types[l.value.id] = declared;
-                        } else if (declared != .uint or !try self.recordUnsignedStore(ty, l.value.span)) {
+                        } else if (!try self.refineGuardedField(l.value, ty, declared) and (declared != .uint or !try self.recordUnsignedStore(ty, l.value.span))) {
                             try self.unifyTypes(declared, ty, l.value.span);
                         }
                     } else if (!(declared == .uint and ty == .int) and !self.facts.table.view().recordUintConvertible(ty, declared) and !self.facts.table.view().recordWidthFits(ty, self.facts.table.view().present(declared))) try self.mismatch(l.value.span, declared, ty);
@@ -4686,7 +4670,18 @@ const Checker = struct {
                     if (a.op == .set and unparen(a.value).kind == .if_expr and self.isList(ty)) expected = ty;
                 }
                 var value_ty = if (a.op == .set and a.value.kind == .record and target_type != null and self.facts.table.view().isRecord(target_type.?)) blk: {
-                    try self.checkArgAs(a.value, target_type.?);
+                    const declared = target_type.?;
+                    const resolved = try self.solver.substitute(declared, &.{}, &.{});
+                    if (declared != resolved and !self.facts.table.isOpen(resolved)) {
+                        // Check fields against their established types, then report any
+                        // record-level conflict with its original inference sites.
+                        const found = try self.checkArgType(a.value, resolved, .inferred_record_store);
+                        if (!self.facts.table.view().recordUintConvertible(found, resolved)) {
+                            try self.unifyTypes(declared, found, a.value.span);
+                        }
+                        break :blk resolved;
+                    }
+                    try self.checkArgAs(a.value, declared);
                     break :blk self.facts.types[a.value.id];
                 } else try self.checkExprExpected(a.value, expected);
                 var binding = self.lookup(a.name) orelse {
@@ -4697,6 +4692,14 @@ const Checker = struct {
                 if (!binding.mutable) {
                     const message = try self.diags.fmt("cannot assign to `{s}`: it is not a `var`; declare with `var` to allow reassignment", .{a.name});
                     return self.err("check.assign-let", message, stmt.span, message);
+                }
+                if (a.op != .set and binding.ty == .int and self.facts.table.desc(value_ty) == .variable) {
+                    if (try self.refineGuardedField(a.value, value_ty, .int)) {
+                        value_ty = .int;
+                    } else {
+                        try self.unifyTypes(.int, value_ty, a.value.span);
+                        value_ty = try self.solver.substitute(value_ty, &.{}, &.{});
+                    }
                 }
                 if (self.facts.table.isOpen(binding.ty) or self.facts.table.isOpen(value_ty)) {
                     if (a.op == .set and try self.checkCopiedStore(stmt, binding, value_ty)) return;
@@ -4742,7 +4745,12 @@ const Checker = struct {
                     return self.unsupported(stmt.span, "this compound assignment");
                 }
                 const found = try self.pathLiteralAs(a.value, value_ty, binding.ty);
-                if (!self.facts.table.view().recordUintConvertible(found, binding.ty)) try self.mismatch(a.value.span, binding.ty, found);
+                const view = self.facts.table.view();
+                if (a.op != .set and binding.ty == .int and (view.isOptional(found) or found == .null)) {
+                    const message = "compound assignment requires Int operands";
+                    return self.err("check.operator-type", message, a.value.span, message);
+                }
+                if (!view.recordUintConvertible(found, binding.ty)) try self.mismatch(a.value.span, binding.ty, found);
                 self.invalidate(binding.ref);
                 try self.capture(binding.ref);
                 try self.facts.bindings.put(self.arena, stmt, binding.ref);
@@ -4799,7 +4807,8 @@ const Checker = struct {
             },
             .if_let => _ = try self.checkIfLet(stmt, .statement, null),
             .@"while" => |w| {
-                self.invalidateForLoop(w.body);
+                try self.invalidateForLoop(w.body);
+                if (self.callsProc(w.cond)) self.invalidateMutableGlobals();
                 try self.condition(w.cond, "check.while-condition");
                 self.ctx.loops += 1;
                 defer self.ctx.loops -= 1;
@@ -4847,7 +4856,7 @@ const Checker = struct {
                 }
                 self.ctx.loops += 1;
                 defer self.ctx.loops -= 1;
-                self.invalidateForLoop(f.body);
+                try self.invalidateForLoop(f.body);
                 const outer_pipeline = self.ctx.in_pipeline;
                 const outer_tail = self.ctx.pipeline_tail;
                 self.ctx.in_pipeline = outer_pipeline or f.pipeline;
@@ -7193,7 +7202,7 @@ const Checker = struct {
         const initial = try self.checkExpr(fold.initial);
         if (initial == .poison) return .poison;
         if (initial == .unit) return self.unsupportedTypeExpr(expression, "a Unit fold accumulator");
-        self.invalidateForLoop(fold.body);
+        try self.invalidateForLoop(fold.body);
         try self.pushScope();
         defer self.popScope();
         const accumulator = try self.declare(fold.accumulator, initial, false, fold.accumulator_span);
@@ -7301,7 +7310,7 @@ const Checker = struct {
                 try self.err("check.stream-reduce-mode", message, reduce.stage, message);
             },
         }
-        self.invalidateForLoop(reduce.body);
+        try self.invalidateForLoop(reduce.body);
         try self.pushScope();
         defer self.popScope();
         const binding = try self.declare(reduce.binding, item_type, false, reduce.binding_span);
@@ -7386,7 +7395,7 @@ const Checker = struct {
             return .poison;
         }
         const before = self.diags.items.items.len;
-        self.invalidateForLoop(pipeline.body);
+        try self.invalidateForLoop(pipeline.body);
         try self.pushScope();
         defer self.popScope();
         _ = try self.declare(pipeline.binding, self.itemOf(iterable), false, pipeline.binding_span);
@@ -7438,7 +7447,7 @@ const Checker = struct {
             break :blk self.itemOf(iterable);
         };
         if (pipeline.suffix == .take) try self.checkArgAs(pipeline.suffix.take, .int);
-        self.invalidateForLoop(pipeline.body);
+        try self.invalidateForLoop(pipeline.body);
         const mapped = blk: {
             try self.pushScope();
             defer self.popScope();
@@ -7674,7 +7683,7 @@ const Checker = struct {
     }
 
     fn checkKeyCallback(self: *Checker, callback: ast.KeyCallback, item: Type) error{OutOfMemory}!struct { local: u32, ty: Type } {
-        self.invalidateForLoop(callback.body);
+        try self.invalidateForLoop(callback.body);
         try self.pushScope();
         defer self.popScope();
         const previous = self.ctx.in_pipeline;
@@ -10507,6 +10516,11 @@ const Checker = struct {
         if (!b.op.isEquality() and b.op != .fallback and !b.op.isBoolean() and !b.op.isMembership()) {
             for ([_]struct { *const ast.Expr, Type }{ .{ b.lhs, lhs }, .{ b.rhs, rhs } }) |operand| {
                 if (!view.isOptional(operand[1]) and operand[1] != .null) continue;
+                if (b.op.isOrdering()) {
+                    const message = "comparison requires Int, Float, Str, or Duration";
+                    try self.err("check.operator-type", message, operand[0].span, message);
+                    return .poison;
+                }
                 const shown = try self.typeName(operand[1]);
                 try self.diags.add(.{
                     .code = "check.operator-type",
@@ -11536,7 +11550,7 @@ const Checker = struct {
                     try input_fields.append(self.arena, .{ .name = field.name, .ty = input });
                 }
                 const actual = (try self.facts.table.record(self.arena, actual_fields.items)).?;
-                try self.mismatch(arg.span, want, actual);
+                if (site != .inferred_record_store) try self.mismatch(arg.span, want, actual);
                 const input = (try self.facts.table.record(self.arena, input_fields.items)).?;
                 if (input != want and self.facts.table.view().recordUintConvertible(input, want)) try self.facts.uint_record_inputs.put(self.arena, arg.id, input);
                 self.facts.types[arg.id] = want;
@@ -11592,7 +11606,7 @@ const Checker = struct {
             return actual;
         }
         const found = try self.pathLiteralAs(arg, actual, want);
-        if (site != .result_constructor and !self.facts.table.view().recordUintConvertible(found, want)) try self.mismatch(arg.span, want, found);
+        if (site != .result_constructor and site != .inferred_record_store and !self.facts.table.view().recordUintConvertible(found, want)) try self.mismatch(arg.span, want, found);
         return found;
     }
 
@@ -13592,6 +13606,20 @@ const Checker = struct {
             },
         }
         return false;
+    }
+
+    fn refineGuardedField(self: *Checker, expression: *const ast.Expr, field_type: Type, expected: Type) error{OutOfMemory}!bool {
+        const field = unparen(expression);
+        if (field.kind != .field or !try self.inferredPresence(expression)) return false;
+        const function = self.ctx.func.?;
+        try self.facts.funcs[function].operator_requirements.append(self.arena, .{ .guarded_field = .{
+            .field_type = field_type,
+            .declared = expected,
+            .span = expression.span,
+        } });
+        self.facts.types[field.id] = expected;
+        self.facts.types[expression.id] = expected;
+        return true;
     }
 
     fn checkGuardedFieldRequirement(self: *Checker, field_type: Type, declared: Type, at: Span) error{OutOfMemory}!bool {
