@@ -3491,6 +3491,23 @@ test "a parse refusal remains visible beside a supported fallback handler" {
     }
 }
 
+test "fold item shorthand reports its diagnostic once" {
+    for ([_][]const u8{
+        "let value = [1] |> fold(0) { |acc| acc + . }\n",
+        "let value = [1] |> reduce(0) { . }\n",
+    }) |source| {
+        var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer arena.deinit();
+        switch (try zxsh.prepare(arena.allocator(), "t.xsh", source, .run)) {
+            .program => return error.TestUnexpectedResult,
+            .rejected => |result| {
+                try testing.expectEqual(@as(usize, 1), result.diagnostics.len);
+                try testing.expectEqualStrings("check.stream-item", result.diagnostics[0].code);
+            },
+        }
+    }
+}
+
 test "unsupported match forms remain refusals" {
     for ([_][]const u8{
         "let value: Result[Int, Str] = Err(\"details\")\nmatch value { Ok(item) => { print $item } Err(\"details\") => { print \"failure\" } }\n",
