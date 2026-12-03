@@ -3092,11 +3092,6 @@ const Parser = struct {
                         if (self.tok.tag == .lbrace and !self.field_before_block) return self.unsupported(self.tok.span, "a block after a field");
                         continue;
                     }
-                    if (std.mem.eql(u8, self.text(name_span), "require")) {
-                        var probe = self.lex;
-                        const first = probe.next();
-                        if (first.tag == .ident and probe.next().tag == .lbracket) return self.unsupported(first.span, "a generic schema argument");
-                    }
                     const args = try self.parseArgs(name_span);
                     e = try self.newExpr(e.span.join(args.close), .{ .method = .{
                         .receiver = e,

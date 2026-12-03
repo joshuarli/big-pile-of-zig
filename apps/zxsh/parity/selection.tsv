@@ -2178,3 +2178,7 @@ xsh/tests/xsh/generic-nullary-variants	xsh:tests/xsh/generic-nullary-variants.xs
 local/enum-backed-cross-type	local:cases/enum-backed-cross-type.xsh	[]
 local/enum-backed-coercion	local:cases/enum-backed-coercion.xsh	[]
 local/enum-backed-invalid-value	local:cases/enum-backed-invalid-value.xsh	[]
+local/record-list-schema	local:cases/record-list-schema.xsh	[]
+local/record-list-schema-invalid	local:cases/record-list-schema-invalid.xsh	[]
+local/record-list-schema-wrong-kind	local:cases/record-list-schema-wrong-kind.xsh	[]
+local/record-list-schema-invalid-type	local:cases/record-list-schema-invalid-type.xsh	[]

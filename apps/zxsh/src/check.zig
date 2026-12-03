@@ -2709,7 +2709,7 @@ const Checker = struct {
             }
         }
         const view = self.facts.table.view();
-        if ((expected == .any or (expected == .erased_record and view.isRecord(found))) and view.containsTypedError(found)) {
+        if (expected == .any and view.containsTypedError(found)) {
             return self.unsupported(span, "erasing a typed error or Result");
         }
         if (found == .any) {
@@ -3628,6 +3628,24 @@ const Checker = struct {
         if (syntax.parameters.len != 0 or contract.methods.len != 0) return self.resolveType(t);
         const runtime = try self.runtimeModuleContract(index, t.span) orelse return .poison;
         return self.facts.table.moduleHandle(self.arena, runtime);
+    }
+
+    fn schemaArgument(self: *Checker, expression: *const ast.Expr) error{OutOfMemory}!?Type {
+        switch (expression.kind) {
+            .name => |name| {
+                const syntax: ast.TypeExpr = .{ .name = name, .span = expression.span, .args = &.{} };
+                return try self.resolveType(&syntax);
+            },
+            .index => |index| {
+                if (index.access != .direct or index.target.kind != .name or !std.mem.eql(u8, index.target.kind.name, "List")) return null;
+                const item = (try self.schemaArgument(index.index)) orelse return null;
+                if (item == .poison) return .poison;
+                const list = try self.listOf(item);
+                if (try self.refuseDepth(expression.span)) return .poison;
+                return list;
+            },
+            else => return null,
+        }
     }
 
     fn resolveType(self: *Checker, t: *const ast.TypeExpr) error{OutOfMemory}!Type {
@@ -7823,10 +7841,17 @@ const Checker = struct {
                 else null;
                 if (expected) |ty| self.expectEmptyMapTail(i.then, ty);
                 const then_expected = want orelse try self.reverseResultExpectation(i.then, i.otherwise);
-                const then = try self.blockValueAssuming(i.then, i.cond, true, .expression, then_expected);
-                self.empty_map_expected = saved_empty_map;
-                self.expectEmptyMapTail(i.otherwise, expected orelse then);
-                const otherwise = try self.checkResultAlternative(i.otherwise, i.cond, .expression, want, then, e.span);
+                const then, const otherwise = if (then_expected == null and isEmptyListBlock(i.then) and !isEmptyListBlock(i.otherwise)) blk: {
+                    const alternative = try self.blockValueAssuming(i.otherwise, i.cond, false, .expression, null);
+                    const matched = try self.blockValueAssuming(i.then, i.cond, true, .expression, if (self.isList(alternative)) alternative else null);
+                    break :blk .{ matched, alternative };
+                } else blk: {
+                    const matched = try self.blockValueAssuming(i.then, i.cond, true, .expression, then_expected);
+                    self.empty_map_expected = saved_empty_map;
+                    self.expectEmptyMapTail(i.otherwise, expected orelse matched);
+                    const alternative = try self.checkResultAlternative(i.otherwise, i.cond, .expression, want, matched, e.span);
+                    break :blk .{ matched, alternative };
+                };
                 if (want) |ty| return ty;
                 if (try self.guardOptionalResult(i.cond, then, otherwise, e.span)) |ty| return ty;
                 if (then == .null and otherwise.isScalar()) return self.facts.table.optional(self.arena, otherwise);
@@ -9832,12 +9857,9 @@ const Checker = struct {
         }
         if (receiver == .poison and std.mem.eql(u8, m.name, "require") and m.named.len == 0) return .poison;
         if (receiver != .unit and receiver != .poison and self.facts.table.assignable(receiver, .any) and std.mem.eql(u8, m.name, "require") and m.named.len == 0) {
-            const wanted = if (m.args.len == 1 and m.args[0].kind == .name) blk: {
-                const type_expr: ast.TypeExpr = .{ .name = m.args[0].kind.name, .span = m.args[0].span, .args = &.{} };
-                break :blk try self.resolveType(&type_expr);
-            } else if (m.args.len == 0 and propagated and expected != null) expected.? else return self.unsupportedTypeExpr(e, "this method");
+            const wanted = if (m.args.len == 1) (try self.schemaArgument(m.args[0])) orelse return self.unsupportedTypeExpr(m.args[0], "this schema argument") else if (m.args.len == 0 and propagated and expected != null) expected.? else return self.unsupportedTypeExpr(e, "this method");
             if (wanted == .poison) return .poison;
-            if (wanted != .null and !self.facts.table.view().isRecord(wanted) and !wanted.isScalar()) {
+            if (wanted != .null and !self.facts.table.view().isRecord(wanted) and self.facts.table.desc(wanted) != .list and !wanted.isScalar()) {
                 try self.unsupported(if (m.args.len == 0) e.span else m.args[0].span, "a non-scalar schema argument");
                 return .poison;
             }
@@ -11227,6 +11249,12 @@ const Checker = struct {
         return self.blockValueExpected(block, position, expected);
     }
 
+    fn isEmptyListBlock(block: *const ast.Block) bool {
+        if (block.stmts.len != 1) return false;
+        const tail = block.stmts[0];
+        return tail.kind == .expr and tail.kind.expr.kind == .list and tail.kind.expr.kind.list.len == 0;
+    }
+
     fn expectEmptyMapTail(self: *Checker, block: *const ast.Block, expected: Type) void {
         if (self.facts.table.desc(expected) != .map or block.stmts.len == 0) return;
         const tail = block.stmts[block.stmts.len - 1];
@@ -11479,7 +11507,8 @@ const Checker = struct {
             try self.checkBlock(other);
             return .unit;
         }
-        const fallback = try self.blockValueExpected(other, if (position == .proc_completion) .proc_completion else .expression, value_type);
+        const fallback_type = if (value_type == null and self.isList(matched) and isEmptyListBlock(other)) matched else value_type;
+        const fallback = try self.blockValueExpected(other, if (position == .proc_completion) .proc_completion else .expression, fallback_type);
         if (position == .proc_completion and try self.joinProcResult(stmt, matched, fallback)) return self.ctx.ret;
         return self.joinIfValues(stmt, matched, fallback, if (other.stmts.len > 0) other.stmts[other.stmts.len - 1].span else other.span);
     }
@@ -11527,18 +11556,25 @@ const Checker = struct {
             .block => |block| if (position != .proc_completion) try self.reverseResultExpectation(i.then, block) else null,
             .@"if" => null,
         };
-        const then = try self.blockValueAssuming(i.then, i.cond, true, position, then_expected);
-        const otherwise = switch (i.otherwise.?) {
-            .block => |block| try self.checkResultAlternative(block, i.cond, position, expected, then, stmt.span),
-            .@"if" => |nested| alternative: {
-                try self.pushScope();
-                defer self.popScope();
-                try self.assume(i.cond, false);
-                const saved = self.scoped_null_guard;
-                defer self.scoped_null_guard = saved;
-                self.activateNullGuard(i.cond, false);
-                break :alternative try self.ifValueExpected(nested, position, expected);
-            },
+        const then, const otherwise = if (position != .proc_completion and then_expected == null and isEmptyListBlock(i.then) and i.otherwise.? == .block and !isEmptyListBlock(i.otherwise.?.block)) blk: {
+            const alternative = try self.blockValueAssuming(i.otherwise.?.block, i.cond, false, position, null);
+            const matched = try self.blockValueAssuming(i.then, i.cond, true, position, if (self.isList(alternative)) alternative else null);
+            break :blk .{ matched, alternative };
+        } else blk: {
+            const matched = try self.blockValueAssuming(i.then, i.cond, true, position, then_expected);
+            const alternative = switch (i.otherwise.?) {
+                .block => |block| try self.checkResultAlternative(block, i.cond, position, expected, matched, stmt.span),
+                .@"if" => |nested| alternative: {
+                    try self.pushScope();
+                    defer self.popScope();
+                    try self.assume(i.cond, false);
+                    const saved = self.scoped_null_guard;
+                    defer self.scoped_null_guard = saved;
+                    self.activateNullGuard(i.cond, false);
+                    break :alternative try self.ifValueExpected(nested, position, expected);
+                },
+            };
+            break :blk .{ matched, alternative };
         };
         if (position == .proc_completion and (then == .unit or otherwise == .unit) and then != otherwise) {
             const value = if (then == .unit) otherwise else then;
@@ -11579,6 +11615,10 @@ const Checker = struct {
         const saved = self.ctx.result_branch;
         defer self.ctx.result_branch = saved;
         var want = expected;
+        if (want == null and self.isList(prior) and block.stmts.len != 0) {
+            const tail = block.stmts[block.stmts.len - 1];
+            if (tail.kind == .expr and tail.kind.expr.kind == .list and tail.kind.expr.kind.list.len == 0) want = prior;
+        }
         if (want == null and position != .proc_completion and self.facts.table.desc(prior) == .result) {
             if (resultTail(block, "Err")) |failure| {
                 self.ctx.result_branch = .{ .expression = failure.id, .span = span };
@@ -13121,11 +13161,6 @@ const Checker = struct {
         const call_result = child.kind == .call and wanted == .result and wanted.result == .unit;
         const checked_handle = site == .parameter and (wanted == .module_handle or wanted == .stream);
         const actual = try self.checkExprExpected(arg, if (context or call_result or checked_handle or want == .pure_handle) want else null);
-        if (want == .erased_record and self.facts.table.view().isRecord(actual) and self.facts.table.view().containsTypedError(actual)) {
-            try self.unsupported(arg.span, "erasing a typed error or Result");
-            self.facts.types[arg.id] = .poison;
-            return .poison;
-        }
         if (site == .parameter and self.facts.table.isOpen(want)) {
             const current = self.facts.table.view();
             if (current.isOptional(want)) {
