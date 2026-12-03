@@ -394,7 +394,8 @@ and 8,192 items) and nothing is live at the end.
   gets its own cleanup scope. Explicit Result propagation fails the attempt,
   and exhaustion keeps the final error payload and type.
   Selection patterns, backoff, nested retry or try, stream attempts,
-  implicit failures and control transfers inside attempts remain unsupported.
+  implicit failures, evaluated omitted argument defaults, and control transfers
+  inside attempts remain unsupported.
   Empty schedules support one attempt and preserve outer narrowings for
   read-only use. Mutating an outer narrowed place with an empty schedule is
   unsupported because the pinned verifier can reject that combination.

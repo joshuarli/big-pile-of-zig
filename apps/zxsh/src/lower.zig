@@ -1774,6 +1774,10 @@ const Lowerer = struct {
     }
 
     fn lowerArgumentDefault(self: *Lowerer, default: *const ast.Expr) Error!u32 {
+        if (self.recovery) |recovery| if (recovery.retry) {
+            try self.diags.add(.{ .code = "zxsh.unsupported", .message = "evaluating an omitted parameter default in a retry attempt is not supported by zxsh yet", .span = default.span, .label = "unsupported" });
+            return error.Reported;
+        };
         const has_locals = self.facts.default_locals.contains(default.id);
         const owner = if (self.pending_default_return) |target| owner: {
             const info = self.facts.funcs[self.facts.instances.items[target.owner].func];

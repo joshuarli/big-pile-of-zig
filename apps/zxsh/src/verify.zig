@@ -231,10 +231,16 @@ fn recoveryRanges(code: []const ir.Inst) ?u32 {
             boundary = null;
         },
         .result_unwrap, .result_propagate => {
-            if (inst.d == ir.retry_propagation and (boundary == null or boundary.?.c != ir.retry_recovery or boundary.?.a != inst.c)) return @intCast(i);
-            if (inst.d != ir.retry_propagation and inst.d != ir.none and (inst.d != 1 or boundary == null or boundary.?.c == ir.retry_recovery)) return @intCast(i);
+            const retry = boundary != null and boundary.?.c == ir.retry_recovery;
+            if (retry) {
+                if (inst.d != ir.retry_propagation or boundary.?.a != inst.c) return @intCast(i);
+            } else if (inst.d != ir.none and (inst.d != 1 or boundary == null)) return @intCast(i);
         },
-        .path_convert, .text_convert => if (inst.d != (if (boundary == null) ir.none else 1)) return @intCast(i),
+        .assert_capture => if (boundary != null and boundary.?.c == ir.retry_recovery) return @intCast(i),
+        .path_convert, .text_convert => {
+            if (boundary != null and boundary.?.c == ir.retry_recovery) return @intCast(i);
+            if (inst.d != (if (boundary == null) ir.none else 1)) return @intCast(i);
+        },
         else => {},
     };
     return null;
