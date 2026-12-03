@@ -5312,11 +5312,8 @@ const Checker = struct {
                         return .poison;
                     }
                 }
-                if (self.facts.table.desc(value) == .result or self.facts.table.desc(value) == .typed_result) {
-                    try self.unsupported(e.span, "a Result value in a try block");
-                    return .poison;
-                }
-                if (value != .unit and !value.isScalar()) {
+                const descriptor = self.facts.table.desc(value);
+                if (value != .unit and !value.isScalar() and descriptor != .result and descriptor != .typed_result) {
                     try self.unsupported(e.span, "this try success type");
                     return .poison;
                 }

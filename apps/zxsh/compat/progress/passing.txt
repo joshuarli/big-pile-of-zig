@@ -2,6 +2,7 @@
 # `scripts/zxsh-parity.py --native ZXSHT --update-baseline`; never edit by hand.
 dev/tests/test-stage-runner.xsh::test_static_runner_satisfies_the_stage_contract
 tests/xsh/assert.xsh::test_assert_bounded_operands_do_not_hide_context
+tests/xsh/assert.xsh::test_assert_cannot_narrow_core_failure_to_a_nominal_error
 tests/xsh/assert.xsh::test_assert_checks_unreached_message_effects_and_error_types
 tests/xsh/assert.xsh::test_assert_keyword_labels_and_external_argv_remain_literal
 tests/xsh/assert.xsh::test_assert_message_is_optional
@@ -156,6 +157,7 @@ tests/xsh/full-inference-safety.xsh::test_full_inference_recursive_infinite_type
 tests/xsh/full-inference-uint-arithmetic.xsh::test_inferred_uint_arithmetic_preserves_failures_and_cleanup
 tests/xsh/generic-pipeline-aggregates.xsh::generic_aggregate_domains
 tests/xsh/generic-pipeline-aggregates.xsh::generic_aggregate_null_item
+tests/xsh/generic-pipeline-aggregates.xsh::generic_aggregates
 tests/xsh/generic-pipeline-completion.xsh::completing_pipeline_and_effect_permissions_remain_checked
 tests/xsh/generic-pipeline-completion.xsh::generic_pipeline_completion
 tests/xsh/generic-pipeline-completion.xsh::named_pipeline_inputs_require_actual_nonempty_initializers
