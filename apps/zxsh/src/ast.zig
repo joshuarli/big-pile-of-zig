@@ -270,7 +270,7 @@ pub const Expr = struct {
         call: struct { callee: []const u8, callee_span: Span, args: []const *Expr, named: []const NamedArg = &.{} },
         if_expr: struct { cond: *Expr, then: *Block, otherwise: *Block },
         if_let_expr: *Stmt,
-        result_match: struct { value: *Expr, module: ?[]const u8, family: []const u8, variant: []const u8, fields: []const BindingField, failure: *Expr, otherwise: *Expr },
+        result_match: struct { value: *Expr, module: ?[]const u8, family: []const u8, variant: []const u8, fields: []const BindingField, literals: []const ErrorFieldLiteral, failure: *Expr, otherwise: *Expr },
         result_match_values: struct { value: *Expr, arms: []const ResultValueArm },
         block: *Block,
         error_context: struct { label: *Expr, body: *Block },
@@ -393,6 +393,12 @@ pub const BindingField = struct {
 pub const ForBinding = union(enum) {
     name: []const u8,
     record: []const BindingField,
+};
+
+pub const ErrorFieldLiteral = struct {
+    name: []const u8,
+    span: Span,
+    value: *Expr,
 };
 
 pub const ErrorFieldPattern = struct {

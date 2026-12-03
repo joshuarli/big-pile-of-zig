@@ -443,7 +443,7 @@ const Parser = struct {
         self.advance();
         if (self.tok.tag == .lbracket or (self.tok.tag == .lbrace and std.mem.eql(u8, word, "const"))) return self.unsupported(self.tok.span, "destructuring");
         if (self.tok.tag == .lbrace) {
-            const fields = (try self.parseBindingFields()).fields;
+            const fields = (try self.parseBindingFields(null)).fields;
             _ = try self.expect(.eq, "`=` in binding");
             const value = try self.parseExpr();
             return self.newStmt(start.join(value.span), .{ .let = .{
@@ -482,7 +482,7 @@ const Parser = struct {
 
     const BindingFields = struct { fields: []const ast.BindingField, close: Span };
 
-    fn parseBindingFields(self: *Parser) Error!BindingFields {
+    fn parseBindingFields(self: *Parser, literals: ?*std.ArrayList(ast.ErrorFieldLiteral)) Error!BindingFields {
         try self.enter(self.tok.span);
         defer self.leave();
         const saved_depth = self.bracket_depth;
@@ -502,10 +502,15 @@ const Parser = struct {
             self.advance();
             var target: @FieldType(ast.BindingField, "target") = .{ .name = name };
             var end = span;
+            var literal_field = false;
             if (self.tok.tag == .colon) {
                 self.advance();
-                if (self.tok.tag == .lbrace) {
-                    const nested = try self.parseBindingFields();
+                if (literals != null and (self.tok.tag == .int or self.tok.tag == .string or self.isIdent("true") or self.isIdent("false"))) {
+                    const literal = try self.parsePrimary();
+                    try literals.?.append(self.arena, .{ .name = name, .span = span.join(literal.span), .value = literal });
+                    literal_field = true;
+                } else if (self.tok.tag == .lbrace) {
+                    const nested = try self.parseBindingFields(null);
                     target = .{ .record = nested.fields };
                     end = nested.close;
                 } else {
@@ -516,7 +521,7 @@ const Parser = struct {
                     self.advance();
                 }
             } else if (isKeyword(name)) return self.fail("parse.expected-ident", "expected binding name", span, "expected binding name");
-            try fields.append(self.arena, .{ .name = name, .span = span.join(end), .target = target });
+            if (!literal_field) try fields.append(self.arena, .{ .name = name, .span = span.join(end), .target = target });
             if (self.tok.tag != .comma) break;
             self.advance();
         }
@@ -877,7 +882,7 @@ const Parser = struct {
                 return self.newStmt(start.join(close.span), .{ .@"if" = .{ .cond = condition, .then = matched, .otherwise = .{ .block = otherwise } } });
             }
             if (open.tag != .lparen or binding.tag != .ident or probe.next().tag != .rparen) {
-                const expression = try self.parseResultValueArms(start, value);
+                const expression = try self.parseResultValueArms(start, value, .statement);
                 return self.newStmt(expression.span, .{ .expr = expression });
             }
         }
@@ -924,7 +929,7 @@ const Parser = struct {
             const variant = self.tok.span;
             self.advance();
             if (self.tok.tag != .lbrace) return self.unsupported(self.tok.span, "this error match pattern");
-            pattern = .{ .family = self.text(family), .variant = self.text(variant), .fields = (try self.parseBindingFields()).fields };
+            pattern = .{ .family = self.text(family), .variant = self.text(variant), .fields = (try self.parseBindingFields(null)).fields };
         }
         _ = try self.expect(.rparen, "`)`");
         _ = try self.expect(.fat_arrow, "`=>`");
@@ -956,7 +961,7 @@ const Parser = struct {
         };
         _ = try self.expect(.lbrace, "`{`");
         self.skipTerminators();
-        return self.parseResultValueArms(start, value);
+        return self.parseResultValueArms(start, value, .expression);
     }
 
     fn parseBoundedResultValue(self: *Parser) Error!*ast.Expr {
@@ -992,7 +997,16 @@ const Parser = struct {
         };
     }
 
-    fn parseResultValueArms(self: *Parser, start: Span, value: *ast.Expr) Error!*ast.Expr {
+    const MatchArmContext = enum { statement, expression };
+
+    fn parseMatchArm(self: *Parser, context: MatchArmContext) Error!*ast.Expr {
+        if (context == .expression) return self.parseExpr();
+        const statement = try self.parseResultArmStatement();
+        if (statement.kind == .expr) return statement.kind.expr;
+        return self.newExpr(statement.span, .{ .block = try self.singleStatementBlock(statement) });
+    }
+
+    fn parseResultValueArms(self: *Parser, start: Span, value: *ast.Expr, context: MatchArmContext) Error!*ast.Expr {
         if (self.isIdent("Ok")) return self.parseResultConstructorArms(start, value);
         if (!self.isIdent("Err")) return self.unsupported(self.tok.span, "this match pattern");
         var probe = self.lex;
@@ -1018,18 +1032,19 @@ const Parser = struct {
             variant = self.tok.span;
             self.advance();
         }
-        const fields = (try self.parseBindingFields()).fields;
+        var literals: std.ArrayList(ast.ErrorFieldLiteral) = .empty;
+        const fields = (try self.parseBindingFields(&literals)).fields;
         _ = try self.expect(.rparen, "`)`");
         _ = try self.expect(.fat_arrow, "`=>`");
-        const failure = try self.parseExpr();
+        const failure = try self.parseMatchArm(context);
         self.skipTerminators();
         if (!self.isIdent("else")) return self.unsupported(self.tok.span, "this match arm");
         self.advance();
         _ = try self.expect(.fat_arrow, "`=>`");
-        const otherwise = try self.parseExpr();
+        const otherwise = try self.parseMatchArm(context);
         self.skipTerminators();
         const close = (try self.expect(.rbrace, "`}`")).span;
-        return self.newExpr(start.join(close), .{ .result_match = .{ .value = value, .module = module, .family = self.text(family), .variant = self.text(variant), .fields = fields, .failure = failure, .otherwise = otherwise } });
+        return self.newExpr(start.join(close), .{ .result_match = .{ .value = value, .module = module, .family = self.text(family), .variant = self.text(variant), .fields = fields, .literals = try literals.toOwnedSlice(self.arena), .failure = failure, .otherwise = otherwise } });
     }
 
     fn parseResultConstructorArms(self: *Parser, start: Span, subject: *ast.Expr) Error!*ast.Expr {
@@ -1518,7 +1533,7 @@ const Parser = struct {
                 self.advance();
                 break :name .{ .name = self.text(span) };
             },
-            .lbrace => .{ .record = (try self.parseBindingFields()).fields },
+            .lbrace => .{ .record = (try self.parseBindingFields(null)).fields },
             else => return self.unsupported(self.tok.span, "this `for` binding"),
         };
         if (!self.isIdent("in")) return self.unsupported(self.tok.span, "this `for` form");

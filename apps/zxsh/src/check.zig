@@ -757,6 +757,7 @@ pub const Facts = struct {
 };
 
 const ResultValueMatch = struct {
+    literal_indexes: []const u32,
     variant: u32,
     fields: []const BindingField,
 };
@@ -5440,7 +5441,9 @@ const Checker = struct {
         const descriptor = self.facts.table.desc(subject);
         if (descriptor != .typed_result) return self.unsupportedTypeExpr(expression, "this match subject");
         const result = descriptor.typed_result;
-        const family = self.facts.table.desc(result.failure).error_family;
+        const failure_descriptor = self.facts.table.desc(result.failure);
+        if (failure_descriptor != .error_family) return self.unsupportedTypeExpr(expression, "this error match pattern");
+        const family = failure_descriptor.error_family;
         const module = if (match.module) |alias| blk: {
             const binding = self.lookup(alias) orelse return self.unsupportedTypeExpr(expression, "this error match namespace");
             if (binding.ref != .module) return self.unsupportedTypeExpr(expression, "this error match namespace");
@@ -5452,6 +5455,25 @@ const Checker = struct {
         if (match.module != null) {
             const index = self.module_types[module].get(match.family) orelse return self.unsupportedTypeExpr(expression, "this error match pattern");
             if (!self.type_decls.items[index].exported) return self.unsupportedTypeExpr(expression, "this error match pattern");
+        }
+        const literal_indexes = try self.arena.alloc(u32, match.literals.len);
+        for (match.literals, 0..) |literal, i| {
+            for (match.fields) |field| if (std.mem.eql(u8, field.name, literal.name)) {
+                const duplicate = if (field.span.start > literal.span.start) field.span else literal.span;
+                try self.err("check.pattern-field", "duplicate pattern field", duplicate, "duplicate pattern field");
+                return .poison;
+            };
+            for (match.literals[0..i]) |previous| if (std.mem.eql(u8, previous.name, literal.name)) {
+                try self.err("check.pattern-field", "duplicate pattern field", literal.span, "duplicate pattern field");
+                return .poison;
+            };
+            const position = for (variant.fields, 0..) |field, j| {
+                if (std.mem.eql(u8, field.name, literal.name)) break j;
+            } else return self.unsupportedTypeExpr(expression, "this error field pattern");
+            literal_indexes[i] = @intCast(position);
+            const expected = variant.fields[position].ty;
+            const actual = try self.checkExprExpected(literal.value, expected);
+            try self.mismatch(literal.value.span, expected, actual);
         }
         var fields: std.ArrayList(BindingField) = .empty;
         const failure_type = blk: {
@@ -5476,7 +5498,7 @@ const Checker = struct {
         };
         const otherwise = try self.checkExpr(match.otherwise);
         try self.mismatch(match.otherwise.span, failure_type, otherwise);
-        try self.facts.result_value_matches.put(self.arena, expression, .{ .variant = @intCast(variant_index), .fields = try fields.toOwnedSlice(self.arena) });
+        try self.facts.result_value_matches.put(self.arena, expression, .{ .literal_indexes = literal_indexes, .variant = @intCast(variant_index), .fields = try fields.toOwnedSlice(self.arena) });
         return failure_type;
     }
 

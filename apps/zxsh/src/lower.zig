@@ -2972,6 +2972,17 @@ const Lowerer = struct {
                 const variant_branch = self.here();
                 try self.emit(.{ .op = .branch, .a = matches_variant });
                 self.body.items[variant_branch].b = self.here();
+                const literal_branches = try self.arena.alloc(u32, m.literals.len);
+                for (m.literals, plan.literal_indexes, literal_branches) |literal, index, *test_branch| {
+                    const expected = try self.expr(literal.value);
+                    const item = try self.temp(self.typeOf(literal.value));
+                    try self.emit(.{ .op = .error_field, .a = item, .b = failure, .c = index, .d = plan.variant });
+                    const matches = try self.temp(.bool);
+                    try self.emit(.{ .op = .eq, .a = matches, .b = item, .c = expected });
+                    test_branch.* = self.here();
+                    try self.emit(.{ .op = .branch, .a = matches });
+                    self.body.items[test_branch.*].b = self.here();
+                }
                 try self.bindErrorFields(plan.fields, failure, plan.variant);
                 const matched = try self.expr(m.failure);
                 if (dst != ir.none) try self.copyInto(dst, matched);
@@ -2979,6 +2990,7 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .jump });
                 self.body.items[branch].c = self.here();
                 self.body.items[variant_branch].c = self.body.items[branch].c;
+                for (literal_branches) |test_branch| self.body.items[test_branch].c = self.here();
                 const otherwise = try self.expr(m.otherwise);
                 if (dst != ir.none) try self.copyInto(dst, otherwise);
                 self.patchTarget(skip, self.here());
