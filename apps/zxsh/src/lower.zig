@@ -270,6 +270,11 @@ const Lowerer = struct {
     /// out-of-range final status.
     fn lowerEntry(self: *Lowerer, stmts: []const *const ast.Stmt, first: ?*const ast.Stmt) Error!void {
         try self.begin(self.facts.entry_locals.items);
+        for (self.facts.entry_locals.items) |ty| if (self.facts.table.desc(ty) == .stream) {
+            try self.emit(.{ .op = .scope_enter, .span = try self.span(if (first) |statement| statement.span else .{ .start = 0, .end = 0 }) });
+            self.cleanup_depth += 1;
+            break;
+        };
         if (first) |s| {
             self.entry_status_span = s.span;
             if (s.kind != .func) {
@@ -2493,6 +2498,13 @@ const Lowerer = struct {
             return dst;
         }
         if (self.facts.pipeline_stream_arguments.get(e.id)) |stream| return self.openStream(stream, try self.span(e.span));
+        if (self.facts.cli_parse_records.get(e.id)) |record| {
+            const argv = try self.expr(e.kind.method.args[0]);
+            const defaults = try self.constantValue(record);
+            const result = try self.temp(self.typeOf(e));
+            try self.emit(.{ .op = .cli_parse, .a = result, .b = argv, .c = defaults });
+            return result;
+        }
         if (self.facts.cli_default_records.get(e.id)) |record| {
             const value = try self.constantValue(record);
             const result = try self.temp(self.typeOf(e));
@@ -3252,6 +3264,10 @@ const Lowerer = struct {
             .@"try" => |inner| {
                 if (self.facts.dynamic_projections.contains(inner.id)) return self.expr(inner);
                 if (self.typeOf(inner) == .unit and self.facts.main_spreads.contains(inner.id)) return self.expr(inner);
+                if (self.facts.cli_parse_records.contains(inner.id)) {
+                    const value = try self.expr(inner);
+                    return self.propagateResult(value, self.typeOf(e), try self.spanPair(inner.span, e.span), e.span);
+                }
                 if (self.facts.cli_default_records.get(inner.id)) |record| return self.constantValue(record);
                 if (inner.kind == .method and self.facts.builtins[inner.id] == .map_get) {
                     const receiver = try self.expr(inner.kind.method.receiver);
