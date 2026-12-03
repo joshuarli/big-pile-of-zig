@@ -3564,6 +3564,93 @@ fn runScriptTests(arena: std.mem.Allocator, text: []const u8, root: []const u8, 
     return runScriptTestsRecording(arena, text, root, limit, null);
 }
 
+test "native test deadlines interrupt evaluation and preserve cleanup" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const source =
+        \\test expires { |ctx|
+        \\  defer { print "cleanup" }
+        \\  test.timeout(ctx, 10ms)
+        \\  while true { let n = 1 }
+        \\}
+        \\test extends { |ctx|
+        \\  test.timeout(ctx, 0ms)
+        \\  test.timeout(limit: 1s, ctx: ctx)
+        \\  assert true
+        \\}
+        \\test disabled { |ctx|
+        \\  test.timeout(ctx, 0ms)
+        \\  var n = 0
+        \\  while n < 5 { n += 1 }
+        \\}
+        \\
+    ;
+    const p = try prepared(arena, source);
+    var count: usize = 0;
+    for (p.functions, 0..) |f, index| {
+        if (f.kind != .@"test") continue;
+        var out: std.Io.Writer.Allocating = .init(arena);
+        var err: std.Io.Writer.Allocating = .init(arena);
+        var clock: zxsh.eval.TestClock = .{ .started = .now(testing.io, .awake), .limit = if (count == 2) null else .fromSeconds(1) };
+        const outcome = try zxsh.eval.runTest(arena, .{
+            .gpa = testing.allocator, .io = testing.io, .out = &out.writer, .err = &err.writer,
+            .executable = "zxsht", .args = &.{}, .env = &empty_env,
+            .source = try zxsh.Source.init(arena, "t.xsh", source),
+            .scripts = .{ .xsh_bin = "/bin/sh", .temp_root = root, .deadline = clock.deadline(), .clock = &clock },
+        }, p, @intCast(index), f.name);
+        if (count == 0) {
+            try testing.expect(outcome == .timed_out);
+            try testing.expectEqualStrings("cleanup\n", out.written());
+        } else try testing.expect(outcome == .passed);
+        count += 1;
+    }
+    try testing.expectEqual(@as(usize, 3), count);
+}
+
+test "native test deadline kills and reaps a command process group" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const pid_path = try std.fs.path.join(arena, &.{ root, "child.pid" });
+    const source = try std.fmt.allocPrint(arena,
+        \\test child {{ |ctx|
+        \\  test.timeout(ctx, 500ms)
+        \\  run sh -c "sleep 30 & echo $! > '{s}'; wait"
+        \\}}
+        \\
+    , .{pid_path});
+    const p = try prepared(arena, source);
+    const index = for (p.functions, 0..) |function, i| {
+        if (function.kind == .@"test") break i;
+    } else return error.TestUnexpectedResult;
+    var out: std.Io.Writer.Allocating = .init(arena);
+    var err: std.Io.Writer.Allocating = .init(arena);
+    var clock: zxsh.eval.TestClock = .{ .started = .now(testing.io, .awake), .limit = .fromSeconds(2) };
+    const outcome = try zxsh.eval.runTest(arena, .{
+        .gpa = testing.allocator, .io = testing.io, .out = &out.writer, .err = &err.writer,
+        .executable = "zxsht", .args = &.{}, .env = &empty_env,
+        .source = try zxsh.Source.init(arena, "t.xsh", source),
+        .scripts = .{ .xsh_bin = "/bin/sh", .temp_root = root, .deadline = clock.deadline(), .clock = &clock },
+    }, p, @intCast(index), "child");
+    try testing.expect(outcome == .timed_out);
+    const contents = try tmp.dir.readFileAlloc(testing.io, "child.pid", arena, .limited(32));
+    const pid = try std.fmt.parseInt(std.posix.pid_t, std.mem.trim(u8, contents, " \n"), 10);
+    const signal: std.posix.SIG = @enumFromInt(0);
+    for (0..50) |_| {
+        const rc = std.c.kill(pid, signal);
+        if (std.c.errno(rc) == .SRCH) return;
+        try testing.io.sleep(.fromMilliseconds(20), .awake);
+    }
+    return error.TestChildDidNotExit;
+}
+
 fn runScriptTestsRecording(arena: std.mem.Allocator, text: []const u8, root: []const u8, limit: std.Io.Duration, records: ?*std.ArrayList(zxsh.eval.InvocationRecord)) ![]zxsh.eval.TestOutcome {
     const p = switch (try zxsh.prepare(arena, "t.xsh", text, .run)) {
         .program => |p| p,

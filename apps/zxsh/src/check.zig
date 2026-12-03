@@ -205,6 +205,7 @@ pub const Builtin = enum {
     sqlite_rollback,
     test_skip,
     test_fail,
+    test_timeout,
     test_error_kind,
     test_temp,
     module_load,
@@ -708,6 +709,7 @@ pub const Facts = struct {
     /// type's sorted field order.
     constructs: std.AutoHashMapUnmanaged(u32, []const ArgSource) = .empty,
     test_scripts: std.AutoHashMapUnmanaged(u32, TestScript) = .empty,
+    test_timeouts: std.AutoHashMapUnmanaged(u32, [2]?*const ast.Expr) = .empty,
     test_temps: std.AutoHashMapUnmanaged(u32, TestTemp) = .empty,
     test_error_kinds: std.AutoHashMapUnmanaged(u32, [3]?*const ast.Expr) = .empty,
     for_ranges: std.AutoHashMapUnmanaged(*const ast.Stmt, ForRange) = .empty,
@@ -9751,6 +9753,49 @@ const Checker = struct {
             return self.facts.table.result(self.arena, .sqlite_db);
         }
         if (std.mem.eql(u8, module, "test") and std.mem.eql(u8, m.name, "error_kind")) return self.testErrorKindType(e, m);
+        if (std.mem.eql(u8, module, "test") and std.mem.eql(u8, m.name, "timeout")) {
+            var args: [2]?*const ast.Expr = .{ null, null };
+            const names = [_][]const u8{ "ctx", "limit" };
+            const wants = [_]Type{ try self.testContext(), .duration };
+            var invalid = false;
+            for (m.args, 0..) |arg, i| {
+                if (i >= args.len) {
+                    _ = try self.checkExpr(arg);
+                    try self.err("check.arity", "too many positional arguments", arg.span, "too many positional arguments");
+                    invalid = true;
+                } else {
+                    args[i] = arg;
+                    try self.mismatch(arg.span, wants[i], try self.checkExpr(arg));
+                }
+            }
+            for (m.named) |arg| {
+                const i = for (names, 0..) |name, j| {
+                    if (std.mem.eql(u8, name, arg.name)) break j;
+                } else {
+                    _ = try self.checkExpr(arg.value);
+                    try self.err("check.named-arg", "unknown named parameter", arg.span, "unknown named parameter");
+                    invalid = true;
+                    continue;
+                };
+                if (args[i] != null) {
+                    _ = try self.checkExpr(arg.value);
+                    try self.err("check.named-arg", "parameter supplied more than once", arg.span, "parameter supplied more than once");
+                    invalid = true;
+                } else {
+                    args[i] = arg.value;
+                    try self.mismatch(arg.span, wants[i], try self.checkExpr(arg.value));
+                }
+            }
+            for (args, 0..) |arg, i| if (arg == null) {
+                const message = try self.diags.fmt("missing required parameter `{s}`", .{names[i]});
+                try self.err("check.arity", message, e.span, message);
+                invalid = true;
+            };
+            if (invalid) return .poison;
+            self.facts.builtins[e.id] = .test_timeout;
+            try self.facts.test_timeouts.put(self.arena, e.id, args);
+            return .unit;
+        }
         if (std.mem.eql(u8, module, "test") and (std.mem.eql(u8, m.name, "run_script") or std.mem.eql(u8, m.name, "run_xsh") or std.mem.eql(u8, m.name, "expect"))) {
             return self.testScriptType(e, m, propagated);
         }

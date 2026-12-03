@@ -3469,6 +3469,15 @@ const Lowerer = struct {
                     return dst;
                 }
                 if (self.facts.builtins[e.id] == .test_skip or self.facts.builtins[e.id] == .test_fail) return self.testStop(e, m);
+                if (self.facts.builtins[e.id] == .test_timeout) {
+                    const args = self.facts.test_timeouts.get(e.id).?;
+                    var slots: [2]u32 = undefined;
+                    const first: usize = if (args[0].?.span.start < args[1].?.span.start) 0 else 1;
+                    slots[first] = try self.expr(args[first].?);
+                    slots[1 - first] = try self.expr(args[1 - first].?);
+                    try self.emit(.{ .op = .test_timeout, .a = slots[0], .b = slots[1] });
+                    return ir.none;
+                }
                 if (self.facts.builtins[e.id] == .test_error_kind) {
                     var args = self.facts.test_error_kinds.get(e.id).?;
                     var slots: [3]u32 = @splat(ir.none);
@@ -3864,6 +3873,7 @@ const Lowerer = struct {
                         try self.emit(.{ .op = .env_int, .a = dst, .b = name, .c = fallback, .span = spans });
                     },
                     .test_skip, .test_fail => return self.testStop(inner, m),
+                    .test_timeout => unreachable,
                     .test_script => {
                         const plan = self.facts.test_scripts.get(inner.id).?;
                         var operands: [9]u32 = @splat(ir.none);

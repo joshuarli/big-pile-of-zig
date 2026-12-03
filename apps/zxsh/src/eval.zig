@@ -110,6 +110,29 @@ pub const ScriptHost = struct {
     /// When the running test's time limit ends. A script still running then
     /// is killed with its process group and the test fails.
     deadline: std.Io.Timeout,
+    clock: ?*TestClock = null,
+};
+
+/// Shared deadline for a native test and the children it starts.
+pub const TestClock = struct {
+    started: std.Io.Clock.Timestamp,
+    limit: ?std.Io.Duration,
+    expired: std.atomic.Value(bool) = .init(false),
+
+    pub fn deadline(self: *const TestClock) std.Io.Timeout {
+        const limit = self.limit orelse return .none;
+        const end = self.started.addDuration(.{ .raw = limit, .clock = .awake });
+        return .{ .deadline = if (self.expired.load(.acquire)) end.addDuration(.{ .raw = .fromSeconds(1), .clock = .awake }) else end };
+    }
+
+    fn elapsed(self: *const TestClock, io: std.Io) bool {
+        const end = switch (self.deadline()) {
+            .none => return false,
+            .deadline => |value| value,
+            .duration => unreachable,
+        };
+        return std.Io.Clock.Timestamp.untilNow(end, io).raw.nanoseconds >= 0;
+    }
 };
 
 /// What one nested script may write to each stream.
@@ -803,6 +826,7 @@ pub fn run(arena: std.mem.Allocator, host: Host, p: ir.Program) Error!u8 {
 
 pub const TestOutcome = union(enum) {
     passed,
+    timed_out: std.Io.Duration,
     /// The failure report went to the host's stderr.
     failed,
     skipped: []const u8,
@@ -816,6 +840,11 @@ pub fn runTest(arena: std.mem.Allocator, host: Host, p: ir.Program, test_fn: u32
     defer m.deinit();
     m.executeTest(test_fn, name) catch |err| switch (err) {
         error.Failed => {
+            if (host.scripts) |scripts| if (scripts.clock) |clock| if (clock.expired.load(.acquire)) {
+                try host.out.flush();
+                try host.err.flush();
+                return .{ .timed_out = clock.limit.? };
+            };
             const failure = m.failure.?;
             if (failure == .test_stop and failure.test_stop.skip) {
                 try host.out.flush();
@@ -3150,6 +3179,19 @@ const Machine = struct {
         }
     }
 
+    fn checkTestDeadline(self: *Machine) error{Failed}!void {
+        const scripts = self.host.scripts orelse return;
+        const clock = scripts.clock orelse return;
+        if (!clock.elapsed(self.host.io)) return;
+        return self.failTestDeadline(clock);
+    }
+
+    fn failTestDeadline(self: *Machine, clock: *TestClock) error{Failed} {
+        clock.expired.store(true, .release);
+        if (self.parallel_worker) |worker| return self.fail(.{ .dynamic_unsupported = .{ .message = "test timed out", .span = worker.stage.span } });
+        return self.fail(.{ .test_stop = .{ .skip = false, .message = "test timed out" } });
+    }
+
     fn step(self: *Machine) (Error || error{Failed})!Step {
         while (true) {
             if (self.parallel_worker) |worker| {
@@ -4050,10 +4092,24 @@ const Machine = struct {
                     return self.fail(.{ .test_stop = .{ .skip = inst.b == 0, .message = message } });
                 },
                 .is_type => s[inst.a] = .{ .boolean = self.holds(s[inst.b], @enumFromInt(inst.c)) },
-                .jump => frame.pc = inst.a,
-                .branch => frame.pc = if (s[inst.a].boolean) inst.b else inst.c,
-                .pure_call => try self.callPureHandle(frame.*, inst),
+                .test_timeout => if (self.host.scripts) |scripts| if (scripts.clock) |clock| {
+                    if (clock.limit != null and !clock.expired.load(.acquire)) clock.limit = .fromNanoseconds(@as(i96, s[inst.b].duration) * std.time.ns_per_ms);
+                },
+                .jump => {
+                    if (inst.a < frame.pc) try self.checkTestDeadline();
+                    frame.pc = inst.a;
+                },
+                .branch => {
+                    const target = if (s[inst.a].boolean) inst.b else inst.c;
+                    if (target < frame.pc) try self.checkTestDeadline();
+                    frame.pc = target;
+                },
+                .pure_call => {
+                    try self.checkTestDeadline();
+                    try self.callPureHandle(frame.*, inst);
+                },
                 .call => {
+                    try self.checkTestDeadline();
                     try self.checkCallTarget(inst.b, inst.span);
                     const caller = frame.*;
                     try self.newFrame(inst.b, inst.a, inst.span);
@@ -5008,12 +5064,14 @@ const Machine = struct {
         }) catch return self.propagate("test-run-xsh", "failed to start the script", inst.span);
         defer child.deinit(self.host.io);
         const input = if (inst.op == .test_script_io and ops[8] != ir.none) s[ops[8]].bytes.bytes else null;
-        var output = (if (input) |bytes| child.exchange(self.host.gpa, self.host.io, bytes, .{ .max_bytes = script_output_limit, .timeout = host.deadline }) else child.output(self.host.gpa, self.host.io, .{ .max_bytes = script_output_limit, .timeout = host.deadline })) catch
+        const deadline = if (host.clock) |clock| clock.deadline() else host.deadline;
+        var output = (if (input) |bytes| child.exchange(self.host.gpa, self.host.io, bytes, .{ .max_bytes = script_output_limit, .timeout = deadline }) else child.output(self.host.gpa, self.host.io, .{ .max_bytes = script_output_limit, .timeout = deadline })) catch
             return self.propagate("test-run-xsh", "failed to collect the script's output", inst.span);
         defer output.deinit(self.host.gpa);
         if (output.timed_out) {
+            if (host.clock) |clock| clock.expired.store(true, .release);
             if (child.cancelGroup(self.host.io, .fromSeconds(1)) catch
-                return self.propagate("test-run-xsh", "the script outlived the test's time limit and could not be stopped", inst.span)) |term| output.term = term;
+                if (host.clock) |clock| return self.failTestDeadline(clock) else return self.propagate("test-run-xsh", "the script outlived the test's time limit and could not be stopped", inst.span)) |term| output.term = term;
         }
         const status: i64 = switch (output.term) {
             .exited => |code| code,
@@ -5042,7 +5100,10 @@ const Machine = struct {
                 .expected_stderr = try expected.toOwnedSlice(self.arena),
             });
         }
-        if (output.timed_out) return self.propagate("test-run-xsh", "the script did not finish within the test's time limit", inst.span);
+        if (output.timed_out) {
+            if (host.clock) |clock| return self.failTestDeadline(clock);
+            return self.propagate("test-run-xsh", "the script did not finish within the test's time limit", inst.span);
+        }
         if (status == 2 and output.stdout.len == 0 and nestedRefusal(output.stderr)) {
             return self.fail(.{ .nested_refusal = try self.arena.dupe(u8, output.stderr) });
         }
@@ -5193,10 +5254,20 @@ const Machine = struct {
             .stderr = .inherit,
             // The child stays in the script's process group, so a terminal
             // interrupt reaches both instead of orphaning the child.
-            .process_group = .inherited,
+            .process_group = if (self.host.scripts != null) .new else .inherited,
         }) catch |err| return self.commandFailed(if (err == error.FileNotFound) .not_found else .{ .spawn = err }, argv, inst.span);
         defer child.deinit(self.host.io);
-        const term = (child.wait(self.host.io, .none) catch |err| return self.commandFailed(.{ .spawn = err }, argv, inst.span)) orelse unreachable;
+        const deadline = if (self.host.scripts) |scripts| if (scripts.clock) |clock| clock.deadline() else scripts.deadline else .none;
+        const term = (child.wait(self.host.io, deadline) catch |err| return self.commandFailed(.{ .spawn = err }, argv, inst.span)) orelse {
+            const clock = if (self.host.scripts) |scripts| scripts.clock else null;
+            if (clock) |active| active.expired.store(true, .release);
+            _ = child.cancelGroup(self.host.io, .fromSeconds(1)) catch {
+                if (clock) |active| return self.failTestDeadline(active);
+                return self.commandFailed(.{ .spawn = error.Canceled }, argv, inst.span);
+            };
+            if (clock) |active| return self.failTestDeadline(active);
+            return self.commandFailed(.{ .spawn = error.Canceled }, argv, inst.span);
+        };
         switch (term) {
             .exited => |code| if (code != 0) return self.commandFailed(.{ .exited = code }, argv, inst.span),
             .signal, .stopped => |signal| return self.commandFailed(.{ .signal = signal }, argv, inst.span),
