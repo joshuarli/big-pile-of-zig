@@ -4348,6 +4348,7 @@ test "bytes utf8 returns a checked result" {
         \\  assert decode(b"ok")? == "ok"
         \\  assert (decode(b"\xff") ?? "bad") == "bad"
         \\  if let Ok(text) = b"ok".utf8() { assert text == "ok" } else { assert false }
+        \\}
         \\
     , root, .fromSeconds(60));
     try testing.expectEqual(@as(usize, 1), outcomes.len);
