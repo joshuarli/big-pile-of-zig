@@ -128,6 +128,7 @@ const phase_docs = 0;
 const phase_constants = 1;
 const phase_grouping = 2;
 const phase_purity = 3;
+const phase_deferred_call = 6;
 
 /// Where a parameter's or field's value comes from at a call.
 pub const ArgSource = union(enum) {
@@ -633,10 +634,18 @@ pub const GenericCall = struct {
     owner: ?u32,
     arguments: []const Type,
     span: Span,
-    empty_literals: []const *const ast.Expr = &.{},
+    empty_literals: []const EmptyLiteral = &.{},
 };
 
-const GenericCallEntry = struct { id: u32, call: GenericCall };
+const GenericCallEntry = struct {
+    id: u32,
+    call: GenericCall,
+
+    fn lessThan(_: void, left: GenericCallEntry, right: GenericCallEntry) bool {
+        if (left.call.span.start != right.call.span.start) return left.call.span.start < right.call.span.start;
+        return left.id < right.id;
+    }
+};
 
 pub const Facts = struct {
     types: []Type,
@@ -955,11 +964,20 @@ const Context = struct {
     collect: ?*CollectScope = null,
 };
 
+const EmptyLiteral = struct {
+    expression: *const ast.Expr,
+    argument: ?*const ast.Expr,
+};
+
 const LiteralInference = struct {
-    context: enum { list, call } = .list,
+    argument: ?*const ast.Expr = null,
     next: ?*const ast.Expr = null,
     open: std.ArrayList(*const ast.Expr) = .empty,
-    empty: std.ArrayList(*const ast.Expr) = .empty,
+    empty: std.ArrayList(EmptyLiteral) = .empty,
+
+    fn noteEmpty(self: *LiteralInference, arena: std.mem.Allocator, expression: *const ast.Expr) error{OutOfMemory}!void {
+        try self.empty.append(arena, .{ .expression = expression, .argument = self.argument });
+    }
 };
 
 const Checker = struct {
@@ -1178,6 +1196,7 @@ const Checker = struct {
         try self.facts.global_names.append(self.arena, "args");
         for (order) |mi| try self.checkModule(modules[mi], mi, list_str);
         try self.checkEffects();
+        try self.validateEmptyCallArguments();
         if (!self.diags.has()) try self.closeInstances();
     }
 
@@ -1266,8 +1285,8 @@ const Checker = struct {
         // The checked call can diagnose an unresolved map domain, but
         // materializing map.empty() in a generic argument remains unsupported.
         for (call.empty_literals) |empty| {
-            if (empty.kind == .method) {
-                try self.unsupported(empty.span, "`map.empty`");
+            if (empty.expression.kind == .method) {
+                try self.unsupported(empty.expression.span, "`map.empty`");
                 return null;
             }
         }
@@ -1418,12 +1437,7 @@ const Checker = struct {
             if (entry.value_ptr.owner != owner) continue;
             try calls.append(self.arena, .{ .id = entry.key_ptr.*, .call = entry.value_ptr.* });
         }
-        std.mem.sort(GenericCallEntry, calls.items, {}, struct {
-            fn lessThan(_: void, left: GenericCallEntry, right: GenericCallEntry) bool {
-                if (left.call.span.start != right.call.span.start) return left.call.span.start < right.call.span.start;
-                return left.id < right.id;
-            }
-        }.lessThan);
+        std.mem.sort(GenericCallEntry, calls.items, {}, GenericCallEntry.lessThan);
         return calls.items;
     }
 
@@ -5857,7 +5871,7 @@ const Checker = struct {
             try self.missing_collection_contracts.put(self.arena, e.id, {});
         }
         if (inference) |scope| {
-            if (scope.context == .list and self.facts.table.isOpen(ty)) try scope.open.append(self.arena, e);
+            if (scope.argument == null and self.facts.table.isOpen(ty)) try scope.open.append(self.arena, e);
         }
         if (self.ctx.func) |index| try self.facts.funcs[index].expressions.append(self.arena, e.id);
         return ty;
@@ -7767,7 +7781,7 @@ const Checker = struct {
             if (expected) |t| if (self.isList(t)) return t;
             if (self.erased_record_literal_depth != 0) return (try self.listOf(.any)).?;
             if (surrounding) |scope| {
-                try scope.empty.append(self.arena, e);
+                try scope.noteEmpty(self.arena, e);
                 return self.facts.table.list(self.arena, try self.solver.fresh(e.span));
             }
             try self.unsupported(e.span, "an empty list without a declared type");
@@ -7816,8 +7830,8 @@ const Checker = struct {
                 self.facts.types[part.id] = try self.solver.substitute(self.facts.types[part.id], &.{}, &.{});
             }
             for (inference.empty.items) |empty| {
-                if (self.facts.table.isOpen(self.facts.types[empty.id])) {
-                    try self.unsupported(empty.span, "an empty list without a declared type");
+                if (self.facts.table.isOpen(self.facts.types[empty.expression.id])) {
+                    try self.unsupported(empty.expression.span, "an empty list without a declared type");
                 }
             }
         }
@@ -7893,10 +7907,10 @@ const Checker = struct {
             self.lookup("map") == null and !self.module_types[self.module].contains("map"))
         {
             if (self.literalContext(e)) |scope| {
-                if (scope.context == .call) {
+                if (scope.argument != null) {
                     const key = try self.solver.fresh(e.span);
                     const value = try self.solver.fresh(e.span);
-                    try scope.empty.append(self.arena, e);
+                    try scope.noteEmpty(self.arena, e);
                     return self.facts.table.map(self.arena, key, value);
                 }
             }
@@ -11053,8 +11067,13 @@ const Checker = struct {
         self.literal_inference = scope;
         defer self.literal_inference = saved;
         const next = scope.next;
+        const argument = scope.argument;
         scope.next = arg;
-        defer scope.next = next;
+        scope.argument = arg;
+        defer {
+            scope.next = next;
+            scope.argument = argument;
+        }
         return self.checkParameterArgAs(arg, want);
     }
 
@@ -11800,8 +11819,9 @@ const Checker = struct {
             if (info.scheme != null and contract == null) try self.contextualizeForwardedError(info, args, named, expected);
         }
         try self.primeCopiedResultArguments(e, info, args, named);
-        var inferred_literals: LiteralInference = .{ .context = .call };
+        var inferred_literals: LiteralInference = .{};
         const literals = if (info.scheme != null) &inferred_literals else null;
+        const call_diagnostics_start = self.diags.items.items.len;
         if (has_named_spread or named.len != 0 or (has_defaults and call.args.len < info.params.len)) {
             const result = try self.checkNamedCall(e, info, signature, call.args, named);
             if (result == .poison) return result;
@@ -11868,6 +11888,9 @@ const Checker = struct {
         if (literals != null) self.facts.generic_calls.getPtr(e.id).?.empty_literals = inferred_literals.empty.items;
         self.recordErrorProjectionAnchor(e.span, args, named);
         const result = try self.checkCallRequirements(e, info.ret, args, named);
+        if (literals != null and (poisoned or result == .poison or self.diags.items.items.len != call_diagnostics_start)) {
+            self.facts.generic_calls.getPtr(e.id).?.empty_literals = &.{};
+        }
         if (poisoned and (info.scheme == null or self.depth_refused)) return .poison;
         return result;
     }
@@ -12129,19 +12152,79 @@ const Checker = struct {
         try self.err("check.operator-type", message, at, message);
     }
 
-    fn unresolvedCallType(self: *Checker, at: Span, context: enum { argument, projection }) error{OutOfMemory}!void {
+    fn validateEmptyCallArguments(self: *Checker) error{OutOfMemory}!void {
+        var calls: std.ArrayList(GenericCallEntry) = .empty;
+        defer calls.deinit(self.arena);
+        var iterator = self.facts.generic_calls.iterator();
+        while (iterator.next()) |entry| {
+            if (entry.value_ptr.empty_literals.len != 0) {
+                try calls.append(self.arena, .{ .id = entry.key_ptr.*, .call = entry.value_ptr.* });
+            }
+        }
+        std.mem.sort(GenericCallEntry, calls.items, {}, GenericCallEntry.lessThan);
+        var variables: std.ArrayList(Type) = .empty;
+        defer variables.deinit(self.arena);
+        for (calls.items) |entry| {
+            const call = entry.call;
+            for (call.empty_literals) |empty| {
+                variables.clearRetainingCapacity();
+                try self.solver.collect(self.facts.types[empty.expression.id], &variables);
+                if (variables.items.len == 0) continue;
+                const owner = call.owner orelse {
+                    try self.unresolvedCallType(call.span, .deferred_argument);
+                    break;
+                };
+                const info = self.facts.funcs[owner];
+                const unbound = for (variables.items) |variable| {
+                    const inputs = if (info.scheme) |scheme| scheme.variables else &.{};
+                    const anchored = for (inputs) |input| {
+                        if (self.solver.resolve(input) == variable) break true;
+                    } else false;
+                    if (!anchored) break variable;
+                } else continue;
+                const argument = unparen(empty.argument.?);
+                if (empty.expression.kind == .method) {
+                    const message = "callable generalization failed: Build(UnresolvedType)";
+                    try self.err("check.local-inference", message, info.decl.body.span, message);
+                } else if (argument != empty.expression) {
+                    if (argument.kind == .record) {
+                        try self.err("check.local-inference", "local type needs an annotation", argument.span, "no unique concrete type or input relationship is established for this initializer");
+                    } else {
+                        const message = "callable generalization failed: Build(RecoveryType)";
+                        try self.err("check.local-inference", message, info.decl.body.span, message);
+                    }
+                } else if (self.solver.occurs(unbound, self.facts.types[entry.id])) {
+                    const message = "function body retains a type variable outside its callable signature";
+                    try self.err("check.local-inference", message, info.decl.body.span, message);
+                } else {
+                    try self.diags.add(.{
+                        .code = "check.local-inference",
+                        .message = "argument type needs an annotation",
+                        .span = empty.expression.span,
+                        .label = "the item type of this empty list is not determined by anything in this function",
+                        .note = "annotate the value, for example `let words: List[Str] = []`, or the parameter it is passed to",
+                    });
+                }
+                break;
+            }
+        }
+    }
+
+    fn unresolvedCallType(self: *Checker, at: Span, context: enum { argument, deferred_argument, projection }) error{OutOfMemory}!void {
         const message = switch (context) {
-            .argument => "generic call instantiation failed: type argument remains unresolved",
+            .argument, .deferred_argument => "generic call instantiation failed: type argument remains unresolved",
             .projection => "generic call instantiation failed: sealed arithmetic operation remains unresolved",
         };
-        try self.err("check.local-inference", message, at, message);
+        var diagnostic: diag.Diagnostic = .{ .code = "check.local-inference", .message = message, .span = at, .label = message };
+        if (context == .deferred_argument) diagnostic.phase = phase_deferred_call;
+        try self.diags.add(diagnostic);
     }
 
     fn openCollectionDomain(self: *Checker, call: GenericCall, ty: Type, variables: []const Type, arguments: []const Type) error{OutOfMemory}!bool {
         var domains: std.ArrayList(Type) = .empty;
         defer domains.deinit(self.arena);
         for (call.empty_literals) |empty| {
-            const shape = try self.solver.substitute(self.facts.types[empty.id], variables, arguments);
+            const shape = try self.solver.substitute(self.facts.types[empty.expression.id], variables, arguments);
             try self.solver.collect(shape, &domains);
         }
         for (domains.items) |domain| {

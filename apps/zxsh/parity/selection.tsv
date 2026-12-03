@@ -1847,3 +1847,6 @@ local/error-projection-unbound-map	local:cases/error-projection-unbound-map.xsh	
 local/error-projection-unbound-error	local:cases/error-projection-unbound-error.xsh	[]
 local/error-projection-closed-field	local:cases/error-projection-closed-field.xsh	[]
 local/error-projection-grounded-lists	local:cases/error-projection-grounded-lists.xsh	[]
+local/error-projection-function-argument	local:cases/error-projection-function-argument.xsh	[]
+local/error-projection-function-record	local:cases/error-projection-function-record.xsh	[]
+local/error-projection-independent	local:cases/error-projection-independent.xsh	[]
