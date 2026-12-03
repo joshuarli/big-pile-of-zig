@@ -5537,12 +5537,12 @@ const Checker = struct {
 
     fn scalarMatchType(self: *Checker, expression: *const ast.Expr, expected: ?Type) error{OutOfMemory}!Type {
         const match = expression.kind.scalar_match;
-        var subject = try self.checkExpr(match.subject);
+        var subject = self.solver.resolve(try self.checkExpr(match.subject));
         const statement = self.ctx.statement_expr == expression.id;
         const completion = if (self.return_expression) |tail| tail.id == expression.id else false;
         const success: ?Type = if (completion and expected != null) switch (self.facts.table.desc(expected.?)) {
-            .result => |item| if (item == .unit) null else item,
-            .typed_result => |result| if (result.item == .unit) null else result.item,
+            .result => |item| item,
+            .typed_result => |result| result.item,
             else => null,
         } else null;
         var has_else = false;
@@ -5552,8 +5552,11 @@ const Checker = struct {
             if (arm.pattern) |pattern| {
                 const ty = try self.checkExpr(pattern);
                 if (self.facts.table.desc(subject) == .variable) {
-                    try self.unifyTypes(subject, ty, pattern.span);
-                    subject = self.solver.resolve(subject);
+                    // A null test on an inferred subject accepts each payload type.
+                    if (ty != .null) {
+                        try self.unifyTypes(subject, ty, pattern.span);
+                        subject = self.solver.resolve(subject);
+                    }
                 } else try self.mismatch(pattern.span, subject, ty);
                 if (ast.literalBool(pattern)) |value| bool_patterns[@intFromBool(value)] = true;
             } else has_else = true;
@@ -5600,6 +5603,11 @@ const Checker = struct {
                 try self.checkBlock(block);
                 self.facts.types[expression.id] = .poison;
                 return .poison;
+            }
+            if (success == .unit and !endsInValue(block)) {
+                try self.checkBlock(block);
+                self.facts.types[expression.id] = .unit;
+                return .unit;
             }
             const ty = try self.blockValueExpected(block, if (success == null) .expression else .proc_completion, expected);
             self.facts.types[expression.id] = ty;
@@ -10721,7 +10729,9 @@ const Checker = struct {
         if (self.facts.table.assignable(actual, result)) return result;
 
         const view = self.facts.table.view();
-        if (view.desc(actual) != .result and view.desc(actual) != .typed_result) {
+        const actual_desc = view.desc(actual);
+        const actual_result = actual_desc == .result or actual_desc == .typed_result;
+        if (!actual_result) {
             const converted = try self.pathLiteralAs(expression, actual, item);
             if (self.facts.table.isOpen(converted)) {
                 try self.unifyTypes(item, converted, expression.span);
@@ -10729,7 +10739,7 @@ const Checker = struct {
             }
             if (view.assignable(converted, item)) return result;
         }
-        try self.mismatch(expression.span, result, actual);
+        try self.mismatch(expression.span, if (item == .unit and !actual_result) item else result, actual);
         return result;
     }
 

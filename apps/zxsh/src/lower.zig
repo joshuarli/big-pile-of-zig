@@ -4592,11 +4592,7 @@ const Lowerer = struct {
             const needs_test = arm.pattern != null and (dst == ir.none or index + 1 < match.arms.len);
             const branch: ?u32 = if (needs_test) test_pattern: {
                 const pattern = arm.pattern.?;
-                const matches = if (self.typeOf(pattern) == .null and self.typeOf(match.subject) == .null) constant: {
-                    const yes = try self.temp(.bool);
-                    try self.emit(.{ .op = .const_bool, .a = yes, .b = 1 });
-                    break :constant yes;
-                } else try self.compare(.eq, subject, try self.expr(pattern), match.subject.span);
+                const matches = try self.compare(.eq, subject, try self.expr(pattern), match.subject.span);
                 const at = self.here();
                 try self.emit(.{ .op = .branch, .a = matches, .b = at + 1 });
                 break :test_pattern at;
