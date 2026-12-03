@@ -454,6 +454,8 @@ The evaluator receives only closed types.
 The checker unifies open types at non-null typed parameters, typed bindings,
 declared returns, `if` value joins, list literals, boolean conditions and
 operands, schema fields, and the `Path.name()` and `Path.display()` receivers.
+An empty list passed to a generic function can acquire its item type from a
+later use of the result, including a read of a nested record field.
 At a concrete call, the checker resolves inferred field reads and simple
 field assignments against the argument's record layout. Field types carry
 through nested projections and calls to other inferred functions. A field
@@ -703,6 +705,13 @@ empty-stream failure.
 The caller owns the cursor and its cleanup scope. A `take(Int)` stage
 can limit a named producer before it reaches the aggregate. A zero or
 negative limit leaves the producer unstarted.
+A value pipeline can place its input in one positional or named argument
+with `_`. For example, `"middle" |> join("[", _, "]")` passes the string
+as the second argument. The input is evaluated before the call's receiver.
+An absent receiver in `input() |> receiver()?.replace(_, with: other())`
+skips `other()`.
+Consecutive `map` stages run their callbacks in sequence for each item
+before pulling the next one.
 A List can use `map(name)` or `map(block: name)` with a checked pure
 function, proc or immutable callable alias. Each item supplies the first
 argument and the call handles defaults and rest parameters. Result items

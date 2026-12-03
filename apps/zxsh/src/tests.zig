@@ -3188,6 +3188,21 @@ test "typed error projection failure is controlled when the runtime variant is w
     try testing.expect(std.mem.indexOf(u8, stderr, "typed error field projection used the wrong variant") != null);
 }
 
+test "the verifier confines typed failure propagation outside entry" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena,
+        \\error Trouble = Bad(message: Str)
+        \\proc value() [error] -> Result[Int, Trouble] { Ok(1) }
+        \\proc relay() [error] -> Result[Int, Trouble] { return Ok(value()?) }
+        \\
+    );
+    var m = try Mutable.init(arena, p);
+    m.functions[2].ret = .unit;
+    try expectRejected(arena, m.program(), "typed error cannot propagate to the return type");
+}
+
 test "the verifier rejects an untyped error propagating into a typed Result" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

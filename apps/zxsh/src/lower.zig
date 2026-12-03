@@ -828,14 +828,12 @@ const Lowerer = struct {
         var stages: std.ArrayList(*const ast.Expr) = .empty;
         var first = expression;
         try stages.append(self.arena, first);
-        if (pipeline.stage != .map) {
-            while (first.kind.pipeline.iterable.kind == .pipeline) {
-                const predecessor = first.kind.pipeline.iterable;
-                const stage = predecessor.kind.pipeline;
-                if ((stage.stage != .map and stage.stage != .where) or stage.suffix != .none) break;
-                first = predecessor;
-                try stages.append(self.arena, first);
-            }
+        while (first.kind.pipeline.iterable.kind == .pipeline) {
+            const predecessor = first.kind.pipeline.iterable;
+            const stage = predecessor.kind.pipeline;
+            if ((stage.stage != .map and stage.stage != .where) or stage.suffix != .none) break;
+            first = predecessor;
+            try stages.append(self.arena, first);
         }
         const input = first.kind.pipeline.iterable;
         const item = self.facts.map_pipelines.get(first.id).?.item;
@@ -3340,7 +3338,14 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .record_read, .a = dst, .b = target, .c = key, .span = try self.span(e.span) });
                     return dst;
                 }
-                const index = self.facts.table.view().field(self.slots.items[target], f.name).?;
+                const index = self.facts.table.view().field(self.slots.items[target], f.name) orelse {
+                    const record = try self.temp(.erased_record);
+                    try self.copyInto(record, target);
+                    const key = try self.constStr(f.name);
+                    const dst = try self.temp(.any);
+                    try self.emit(.{ .op = .record_read, .a = dst, .b = record, .c = key, .span = try self.span(e.span) });
+                    return dst;
+                };
                 const field_type = self.facts.table.view().desc(self.slots.items[target]).record[index].ty;
                 const dst = try self.temp(field_type);
                 try self.emit(.{ .op = .field_get, .a = dst, .b = target, .c = index });
@@ -3507,7 +3512,8 @@ const Lowerer = struct {
                     return dst;
                 }
                 const record_get = self.facts.record_gets.get(e.id);
-                const checked_receiver = if (record_get) |get| get.optional_receiver orelse m.receiver else m.receiver;
+                const optional_replace = self.facts.optional_str_replaces.get(e.id);
+                const checked_receiver = if (optional_replace) |value| value else if (record_get) |get| get.optional_receiver orelse m.receiver else m.receiver;
                 const receiver = try self.expr(checked_receiver);
                 if (self.facts.builtins[e.id] == .any_require) {
                     return self.requireSchema(receiver, self.typeOf(e), e.span, e.span);
@@ -3561,6 +3567,8 @@ const Lowerer = struct {
                     return dst;
                 }
                 if (self.facts.builtins[e.id] == .str_replace) {
+                    const guard = if (optional_replace != null) try self.beginGuardedSelection(receiver, self.typeOf(e), checked_receiver.span) else null;
+                    const present = if (guard) |selection| selection.present else receiver;
                     var from: ?*const ast.Expr = if (m.args.len == 1) m.args[0] else null;
                     var with: ?*const ast.Expr = null;
                     for (m.named) |arg| {
@@ -3572,8 +3580,8 @@ const Lowerer = struct {
                     const second_slot = try self.expr(second);
                     const dst = try self.temp(.str);
                     const args = if (first == from.?) [2]u32{ first_slot, second_slot } else [2]u32{ second_slot, first_slot };
-                    try self.emit(.{ .op = .str_replace, .a = dst, .b = receiver, .c = try self.list(&args) });
-                    return dst;
+                    try self.emit(.{ .op = .str_replace, .a = dst, .b = present, .c = try self.list(&args) });
+                    return if (guard) |selection| self.finishGuardedSelection(selection, dst) else dst;
                 }
                 if (self.facts.builtins[e.id] == .str_split) {
                     const input = try self.temp(.str);
@@ -3997,6 +4005,7 @@ const Lowerer = struct {
                 return result;
             },
             .collect_stream => |iterable| {
+                if (!self.facts.collected_streams.contains(e.id) and !self.facts.bound_stream_collections.contains(e.id)) return self.expr(iterable);
                 const where = try self.span(iterable.span);
                 try self.emit(.{ .op = .scope_enter, .span = where });
                 self.cleanup_depth += 1;
