@@ -275,8 +275,8 @@ pub const EffectSet = std.EnumSet(ast.Effect);
 /// Where a proc's body requires effects: an operation that needs one, or a
 /// call to a proc whose effects it inherits.
 pub const EffectSite = union(enum) {
-    direct: struct { effect: ast.Effect, span: Span, message: []const u8, reported: bool = false, needs_result: bool = false, note: ?[]const u8 = null },
-    call: struct { callee: u32, span: Span, expression: ?u32 = null, handles_error: bool = false },
+    direct: struct { effect: ast.Effect, span: Span, message: []const u8, reported: bool = false, needs_result: bool = false, note: ?[]const u8 = null, guards: []const u32 = &.{} },
+    call: struct { callee: u32, span: Span, expression: ?u32 = null, source: ?*const ast.Expr = null, handles_error: bool = false, guards: []const u32 = &.{} },
 };
 
 const ComponentRequirements = struct {
@@ -698,6 +698,7 @@ pub const Facts = struct {
     guarded_displays: std.AutoHashMapUnmanaged(u32, void) = .empty,
     inferred_methods: std.AutoHashMapUnmanaged(u32, Builtin) = .empty,
     null_guard_tests: std.AutoHashMapUnmanaged(u32, NullGuardTest) = .empty,
+    null_effect_arguments: std.AutoHashMapUnmanaged(u32, void) = .empty,
     generic_module_calls: std.AutoHashMapUnmanaged(u32, void) = .empty,
     generic_calls: std.AutoHashMapUnmanaged(u32, GenericCall) = .empty,
     function_values: std.AutoHashMapUnmanaged(u32, void) = .empty,
@@ -2313,14 +2314,67 @@ const Checker = struct {
         return note;
     }
 
-    fn callEffects(self: *const Checker, call: @FieldType(EffectSite, "call")) EffectSet {
+    fn callArgumentIsNull(self: *const Checker, call: @FieldType(EffectSite, "call"), parameter: u32) bool {
+        const source = call.source orelse return false;
+        const args, const named = switch (source.kind) {
+            .call => |value| .{ value.args, value.named },
+            .method => |value| .{ value.args, value.named },
+            else => return false,
+        };
+        const selected = if (call.expression) |expression| if (self.facts.call_plans.get(expression)) |plan|
+            if (parameter < plan.len) plan[parameter] else return false
+        else if (parameter < args.len) ArgSource{ .positional = parameter } else return false else return false;
+        const argument = switch (selected) {
+            .positional => |index| if (index < args.len) args[index] else return false,
+            .named => |index| if (index < named.len) named[index].value else return false,
+            .default => |value| value,
+            .callee_default => self.facts.funcs[call.callee].decl.params[parameter].default orelse return false,
+            else => return false,
+        };
+        const value = unparen(argument);
+        return value.kind == .null or self.facts.null_effect_arguments.contains(value.id);
+    }
+
+    fn rawCallEffects(self: *const Checker, call: @FieldType(EffectSite, "call")) EffectSet {
         const callee = self.facts.funcs[call.callee];
         var required = callee.declared orelse callee.effects;
         if (callee.declared == null) if (call.expression) |expression| {
-            if (self.callback_effects.get(expression)) |application| {
-                required.setUnion(self.callbackEffects(application.targets));
-            }
+            if (self.callback_effects.get(expression)) |application| required.setUnion(self.callbackEffects(application.targets));
         };
+        if (call.handles_error) required.remove(.@"error");
+        return required;
+    }
+
+    fn callEffects(self: *const Checker, call: @FieldType(EffectSite, "call")) EffectSet {
+        var stack: [32]u32 = undefined;
+        return self.callEffectsIn(call, &stack, 0);
+    }
+
+    fn callEffectsIn(self: *const Checker, call: @FieldType(EffectSite, "call"), stack: *[32]u32, depth: usize) EffectSet {
+        if (depth == stack.len or std.mem.indexOfScalar(u32, stack[0..depth], call.callee) != null) return self.rawCallEffects(call);
+        stack[depth] = call.callee;
+        const callee = self.facts.funcs[call.callee];
+        if (callee.declared != null or call.source == null) return self.rawCallEffects(call);
+        var inactive = false;
+        for (callee.sites.items) |site| {
+            const guards = switch (site) { .direct => |direct| direct.guards, .call => |nested| nested.guards };
+            for (guards) |parameter| if (self.callArgumentIsNull(call, parameter)) { inactive = true; break; };
+            if (inactive) break;
+        }
+        if (!inactive) return self.rawCallEffects(call);
+        var required: EffectSet = .empty;
+        for (callee.sites.items) |site| {
+            const guards = switch (site) { .direct => |direct| direct.guards, .call => |nested| nested.guards };
+            const disabled = for (guards) |parameter| {
+                if (self.callArgumentIsNull(call, parameter)) break true;
+            } else false;
+            if (disabled) continue;
+            switch (site) {
+                .direct => |direct| required.insert(direct.effect),
+                .call => |nested| required.setUnion(self.callEffectsIn(nested, stack, depth + 1)),
+            }
+        }
+        if (call.expression) |expression| if (self.callback_effects.get(expression)) |application| required.setUnion(self.callbackEffects(application.targets));
         if (call.handles_error) required.remove(.@"error");
         return required;
     }
@@ -5389,10 +5443,15 @@ const Checker = struct {
             .@"if" => |i| {
                 try self.condition(i.cond, if (i.comprehension_filter) "check.listcomp-condition" else "check.if-condition");
                 const before = try self.saveProofState();
+                const guard = self.inferredNullComparison(i.cond);
+                const function = self.ctx.func;
+                const site_count = if (function) |index| self.facts.funcs[index].sites.items.len else 0;
                 try self.checkBlockAssuming(i.then, i.cond, true, .if_branch);
+                try self.guardEffects(guard, function, site_count, true);
                 const then_leaves = diverges(i.then);
                 if (then_leaves) self.restoreProofState(before);
                 const after_then = try self.saveProofState();
+                const else_site_count = if (function) |index| self.facts.funcs[index].sites.items.len else 0;
                 if (i.otherwise) |otherwise| {
                     try self.pushScope();
                     defer self.popScope();
@@ -5405,6 +5464,7 @@ const Checker = struct {
                         .@"if" => |nested| try self.checkStmt(nested),
                     }
                 }
+                try self.guardEffects(guard, function, else_site_count, false);
                 const else_leaves = if (i.otherwise) |o| switch (o) {
                     .block => |b| diverges(b),
                     .@"if" => |nested| alwaysReturns(nested),
@@ -7193,6 +7253,7 @@ const Checker = struct {
                     try self.err("check.unresolved-name", message, e.span, "unresolved name");
                     return .poison;
                 };
+                if (self.narrowed(binding) == .null) try self.facts.null_effect_arguments.put(self.arena, e.id, {}) else _ = self.facts.null_effect_arguments.remove(e.id);
                 if (binding.entry_stream and self.ctx.func != null) return self.unsupportedTypeExpr(e, "capturing an entry stream");
                 if (binding.ref == .module or (self.dynamicContractOf(binding) != null and result_expected != binding.ty)) {
                     try self.unsupported(e.span, "a module used as a value");
@@ -11207,20 +11268,27 @@ const Checker = struct {
     }
 
     fn blockValueAssuming(self: *Checker, block: *const ast.Block, cond: *const ast.Expr, outcome: bool, position: ValuePosition, expected: ?Type) error{OutOfMemory}!Type {
-        try self.pushScope();
-        defer self.popScope();
-        try self.assume(cond, outcome);
-        const saved = self.scoped_null_guard;
-        defer self.scoped_null_guard = saved;
-        self.activateNullGuard(cond, outcome);
-        const saved_store = self.scoped_copied_store;
-        defer self.scoped_copied_store = saved_store;
-        if (self.scoped_null_guard) |guard| {
-            if (guard.condition == cond.id and guard.comparison.present_outcome == outcome and guard.subject_on_left) {
-                self.scoped_copied_store = .{ .function = guard.function, .block = block, .subject = guard.source, .comparison = guard };
+        const guard = self.inferredNullComparison(cond);
+        const function = self.ctx.func;
+        const start = if (function) |index| self.facts.funcs[index].sites.items.len else 0;
+        const result = scope: {
+            try self.pushScope();
+            defer self.popScope();
+            try self.assume(cond, outcome);
+            const saved = self.scoped_null_guard;
+            defer self.scoped_null_guard = saved;
+            self.activateNullGuard(cond, outcome);
+            const saved_store = self.scoped_copied_store;
+            defer self.scoped_copied_store = saved_store;
+            if (self.scoped_null_guard) |current| {
+                if (current.condition == cond.id and current.comparison.present_outcome == outcome and current.subject_on_left) {
+                    self.scoped_copied_store = .{ .function = current.function, .block = block, .subject = current.source, .comparison = current };
+                }
             }
-        }
-        return self.blockValueExpected(block, position, expected);
+            break :scope try self.blockValueExpected(block, position, expected);
+        };
+        try self.guardEffects(guard, function, start, outcome);
+        return result;
     }
 
     fn expectEmptyMapTail(self: *Checker, block: *const ast.Block, expected: Type) void {
@@ -11478,6 +11546,19 @@ const Checker = struct {
 
     fn ifValue(self: *Checker, stmt: *const ast.Stmt, position: ValuePosition) error{OutOfMemory}!Type {
         return self.ifValueExpected(stmt, position, null);
+    }
+
+    fn guardEffects(self: *Checker, guard: ?NullGuardTest, function: ?u32, start: usize, outcome: bool) error{OutOfMemory}!void {
+        const index = function orelse return;
+        const comparison = guard orelse return;
+        if (comparison.present_outcome != outcome) return;
+        const info = &self.facts.funcs[index];
+        const binding = self.lookup(comparison.subject.kind.name) orelse return;
+        if (info.declared != null or binding.ref != .local or binding.ref.local >= info.params.len or info.decl.params[binding.ref.local].ty != null) return;
+        for (info.sites.items[start..]) |*site| switch (site.*) {
+            .direct => |*direct| direct.guards = try std.mem.concat(self.arena, u32, &.{ direct.guards, &.{binding.ref.local} }),
+            .call => |*call| call.guards = try std.mem.concat(self.arena, u32, &.{ call.guards, &.{binding.ref.local} }),
+        };
     }
 
     fn inferredNullComparison(self: *const Checker, condition_expr: *const ast.Expr) ?NullGuardTest {
@@ -14020,6 +14101,7 @@ const Checker = struct {
                 .callee = index,
                 .span = e.span,
                 .expression = e.id,
+                .source = e,
                 .handles_error = handles_error,
             } });
         }
