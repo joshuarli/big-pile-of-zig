@@ -509,6 +509,8 @@ const PipelineRequirementSite = union(enum) {
     application: struct { call: Span, argument: ?Span = null },
 };
 
+const CollectYield = enum { item, delegation };
+
 const OperatorRequirement = union(enum) {
     binary: BinaryRequirement,
     negation: struct {
@@ -526,6 +528,7 @@ const OperatorRequirement = union(enum) {
     pipeline_key: struct { item: Type, span: Span, domain: PipelineKeyDomain },
     table_rows: TableRowsRequirement,
     sum: SumRequirement,
+    collect_item: struct { item: Type, span: Span, kind: CollectYield = .item },
     extrema_item: struct { item: Type, stage: Span, inferred_literal_operands: bool },
     reduce_value: struct { item: Type, stage: Span, mode: ast.ReduceMode },
 
@@ -582,6 +585,7 @@ const OperatorRequirement = union(enum) {
                 .poisoned
             else
                 .concrete,
+            .collect_item => |value| if (table.isOpen(value.item)) .open else if (value.item == .poison) .poisoned else .concrete,
             .extrema_item => |value| if (table.isOpen(value.item))
                 .open
             else if (value.item == .poison)
@@ -946,7 +950,7 @@ const Narrowing = struct {
 
 const CollectScope = struct {
     expected: ?Type,
-    defer_empty_splices: bool = false,
+    kind: enum { stream, collect },
     empty_splices: std.ArrayList(*const ast.Expr) = .empty,
     item: ?Type = null,
 };
@@ -3871,7 +3875,7 @@ const Checker = struct {
             info.inference_root = inference_start;
             try self.inference_stack.append(self.arena, index);
         }
-        var stream_scope: CollectScope = .{ .expected = info.stream_item };
+        var stream_scope: CollectScope = .{ .expected = info.stream_item, .kind = .stream };
         self.ctx = .{ .kind = if (func.kind == .pure) .pure else .proc, .func = index, .ret = info.ret, .in_test = func.kind == .@"test", .inferred_ret = func.ret == null and func.kind != .@"test" and info.ret == .unit, .inferred_pure = func.ret == null and func.kind == .pure, .collect = if (func.kind == .stream) &stream_scope else null };
         if (func.kind == .proc and func.ret == null and info.signature == .active) {
             self.ctx.inferred_proc = true;
@@ -4326,6 +4330,7 @@ const Checker = struct {
                 .pipeline_key => |key| try self.checkPipelineKey(key.domain, key.item, key.span, .stage),
                 .table_rows => |rows| try self.checkTableRows(rows, .stage),
                 .sum => |sum| try self.checkSum(sum, .stage),
+                .collect_item => |value| value.kind == .delegation or try self.checkCollectItem(value.item, value.span, .stage),
                 .extrema_item => |value| try self.checkExtremaItem(value.item, value.stage, .stage, value.inferred_literal_operands),
                 .reduce_value => |value| try self.checkReduceValue(value.item, value.mode, value.stage),
             };
@@ -8572,7 +8577,7 @@ const Checker = struct {
     fn collectType(self: *Checker, e: *const ast.Expr, body: *const ast.Block) error{OutOfMemory}!Type {
         const expected_list = self.facts.table.view().present(self.list_expected orelse .poison);
         self.list_expected = null;
-        var scope: CollectScope = .{ .expected = if (self.isList(expected_list)) self.itemOf(expected_list) else null, .defer_empty_splices = true };
+        var scope: CollectScope = .{ .expected = if (self.isList(expected_list)) self.itemOf(expected_list) else null, .kind = .collect };
         const outer = self.ctx.collect;
         self.ctx.collect = &scope;
         defer self.ctx.collect = outer;
@@ -8595,6 +8600,16 @@ const Checker = struct {
         };
         for (scope.empty_splices.items) |empty| self.facts.types[empty.id] = list;
         return list;
+    }
+
+    fn checkCollectItem(self: *Checker, item: Type, at: Span, site: enum { stage, application }) error{OutOfMemory}!bool {
+        if (self.facts.table.desc(item) != .stream) return true;
+        const message = switch (site) {
+            .stage => "`yield` does not accept a stream; in a `collect` block use `yield @stream.collect()`",
+            .application => try self.diags.fmt("callable application requirement failed: CollectItem does not support {s}", .{try self.typeName(item)}),
+        };
+        try self.err("check.yield-stream", message, at, message);
+        return false;
     }
 
     fn checkYield(self: *Checker, span: Span, value: *const ast.Expr, splice: bool) error{OutOfMemory}!void {
@@ -8620,7 +8635,7 @@ const Checker = struct {
             if (scope.expected) |want| return self.checkArgAs(value, want);
         }
         const context_item = scope.expected orelse scope.item;
-        if (scope.defer_empty_splices and context_item == null and splice and value.kind == .list and value.kind.list.len == 0) {
+        if (scope.kind == .collect and context_item == null and splice and value.kind == .list and value.kind.list.len == 0) {
             try scope.empty_splices.append(self.arena, value);
             if (self.ctx.func) |owner| try self.facts.funcs[owner].expressions.append(self.arena, value.id);
             return;
@@ -8678,12 +8693,34 @@ const Checker = struct {
                 item = .str;
             }
         }
+        if (!splice and scope.kind == .collect) {
+            const resolved = self.solver.resolve(item);
+            if (!try self.checkCollectItem(resolved, value.span, .stage)) {
+                if (scope.item == null) scope.item = .poison;
+                return;
+            }
+            if (self.facts.table.desc(resolved) == .variable) {
+                if (self.ctx.func) |function| {
+                    const info = &self.facts.funcs[function];
+                    if (info.signature == .active) try info.operator_requirements.append(self.arena, .{ .collect_item = .{ .item = resolved, .span = value.span } });
+                }
+            }
+        }
         if (splice and delegated == null and item != .poison) {
             if (self.isList(item)) {
                 item = self.itemOf(item);
             } else if (self.facts.table.desc(item) == .variable) {
                 const inferred_item = scope.expected orelse try self.solver.fresh(value.span);
-                try self.unifyTypes(try self.facts.table.list(self.arena, inferred_item), item, value.span);
+                const list = try self.facts.table.list(self.arena, inferred_item);
+                try self.unifyTypes(list, item, value.span);
+                if (scope.kind == .collect) {
+                    if (self.ctx.func) |function| {
+                        const info = &self.facts.funcs[function];
+                        if (info.signature == .active) try info.operator_requirements.append(self.arena, .{ .collect_item = .{
+                            .item = list, .span = value.span, .kind = .delegation,
+                        } });
+                    }
+                }
                 item = inferred_item;
             } else {
                 const message = "yield delegation requires a List or Stream; handle Results explicitly";
@@ -13088,6 +13125,12 @@ const Checker = struct {
                 }
                 if (self.deferCopiedEmptyArgument(info, call.args, position)) continue;
                 if (try self.checkCallbackArgument(arg, want, info, position)) continue;
+                const collect_argument = try self.checkCollectArgument(arg, want, info, position, e.span);
+                switch (collect_argument) {
+                    .checked => continue,
+                    .invalid => return .poison,
+                    .regular, .delegated => {},
+                }
                 if (try self.checkPipelineStreamArgument(arg, want, info, position)) continue;
                 const contextual_list = if (want == info.ret and self.facts.table.desc(self.solver.resolve(want)) == .variable)
                     optional_list_result
@@ -13100,6 +13143,7 @@ const Checker = struct {
                 else
                     argument_type;
                 try self.checkCallParameter(arg, effective, literals);
+                if (collect_argument == .delegated and self.diags.items.items.len != diagnostics_start) return .poison;
                 if (argument_type != want) try self.unifyTypes(want, argument_type, arg.span);
                 if (contextual_list) |expected| {
                     const inferred = self.solver.resolve(want);
@@ -13158,6 +13202,56 @@ const Checker = struct {
         const list = (try self.listOf(item)) orelse return false;
         try self.facts.table_stream_types.put(self.arena, stream.cursor, .{ .list = list, .next = stream.next });
         return true;
+    }
+
+    fn collectParameter(self: *Checker, info: FuncInfo, position: usize) ?CollectYield {
+        const scheme = info.scheme orelse return null;
+        const parameter = self.solver.resolve(scheme.params[position]);
+        var kind: ?CollectYield = null;
+        for (info.callOperators()) |requirement| {
+            if (requirement != .collect_item or self.solver.resolve(requirement.collect_item.item) != parameter) continue;
+            if (requirement.collect_item.kind == .delegation) return .delegation;
+            kind = .item;
+        }
+        return kind;
+    }
+
+    const CollectArgument = enum { regular, delegated, checked, invalid };
+
+    fn checkCollectArgument(self: *Checker, argument: *const ast.Expr, want: Type, info: FuncInfo, position: usize, application: Span) error{OutOfMemory}!CollectArgument {
+        const kind = self.collectParameter(info, position) orelse return .regular;
+        const fallback: CollectArgument = if (kind == .delegation) .delegated else .regular;
+        const source = unparen(argument);
+        const actual = if (source.kind == .name) value: {
+            const binding = self.lookup(source.kind.name) orelse return fallback;
+            if (binding.ref == .module or binding.ref == .callable) return fallback;
+            break :value try self.solver.substitute(self.narrowed(binding), &.{}, &.{});
+        } else if (self.namedStreamProducer(argument)) |producer| value: {
+            const stream = (try self.checkNamedStream(producer, argument, .value_pipeline)) orelse return .invalid;
+            break :value stream.cursor;
+        } else return fallback;
+        if (kind == .item) {
+            if (self.facts.table.desc(actual) != .stream) return fallback;
+            // Record the cursor type for specialization, which rejects it before lowering.
+            self.facts.types[argument.id] = actual;
+            try self.unifyTypes(want, actual, argument.span);
+            return .checked;
+        }
+        if (self.isList(actual) or self.facts.table.isOpen(actual) or actual == .poison) return fallback;
+        if (actual == .any) {
+            const message = "unchecked Any used as a generic function argument must be validated; validate with `.require(Type)` or use a checked type pattern";
+            try self.err("check.dynamic-boundary", message, argument.span, message);
+        } else {
+            const label = try self.diags.fmt("expected {s}, found {s}", .{ try self.typeName(want), try self.typeName(actual) });
+            try self.diags.add(.{
+                .code = "check.type-mismatch",
+                .message = "inferred types disagree",
+                .span = argument.span,
+                .label = label,
+                .secondary = try self.arena.dupe(diag.Secondary, &.{.{ .span = application, .label = "type inference started here" }}),
+            });
+        }
+        return .invalid;
     }
 
     fn checkPipelineStreamArgument(self: *Checker, argument: *const ast.Expr, want: Type, info: FuncInfo, position: usize) error{OutOfMemory}!bool {
@@ -13328,7 +13422,7 @@ const Checker = struct {
             target.recursive_return = if (target.decl.kind == .proc) try self.facts.table.result(self.arena, result) else result;
         }
         const ret = if (target.decl.ret == null) target.recursive_return.? else target.ret;
-        _ = try self.bindNamedArguments(e, target.decl.params, target.params, .{ .caller = target.decl.params }, args, named);
+        _ = try self.bindNamedArguments(e, target.decl.params, target.params, .{ .caller = .{ .params = target.decl.params } }, args, named);
         self.facts.calls[e.id] = index;
         if (self.recoveringDefaultCycle(target.*)) {
             try self.origins.?.unsettled_calls.put(self.arena, e.id, index);
@@ -14407,6 +14501,11 @@ const Checker = struct {
                 .stage = value.stage,
                 .mode = value.mode,
             } },
+            .collect_item => |value| .{ .collect_item = .{
+                .item = try self.solver.substitute(value.item, variables, replacements),
+                .span = value.span,
+                .kind = value.kind,
+            } },
             .sum => |sum| .{ .sum = .{
                 .value = try self.solver.substitute(sum.value, variables, replacements),
                 .shape = sum.shape,
@@ -14445,6 +14544,7 @@ const Checker = struct {
             .pipeline_key => |key| self.checkPipelineKey(key.domain, key.item, at, .application),
             .table_rows => |rows| self.checkTableRows(rows, .{ .application = .{ .call = at } }),
             .sum => |sum| self.checkSum(sum, .{ .application = .{ .call = at } }),
+            .collect_item => |value| if (value.kind == .delegation) true else self.checkCollectItem(value.item, at, .application),
             .extrema_item => |value| self.checkExtremaItem(value.item, at, .application, value.inferred_literal_operands),
             .reduce_value => |value| self.checkReduceValue(value.item, value.mode, at),
         };
@@ -14890,8 +14990,8 @@ const Checker = struct {
     /// arguments fill parameters in order, named ones by name, defaults the
     /// rest.
     fn checkNamedCall(self: *Checker, e: *const ast.Expr, info: FuncInfo, signature: []const ast.Param, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
-        const binding = try self.bindNamedArguments(e, signature, info.params, .{ .caller = info.decl.params }, args, named);
-        if (binding == .missing_export_default) return .poison;
+        const binding = try self.bindNamedArguments(e, signature, info.params, .{ .caller = .{ .params = info.decl.params, .inference = info } }, args, named);
+        if (binding == .invalid) return .poison;
         if (info.scheme != null and self.depth_refused) {
             for (args) |arg| if (self.facts.types[arg.id] == .poison) return .poison;
             for (named) |arg| if (self.facts.types[arg.value.id] == .poison) return .poison;
@@ -14914,10 +15014,10 @@ const Checker = struct {
         e: *const ast.Expr,
         params: []const ast.Param,
         types_wanted: []const Type,
-        defaults: union(enum) { caller: []const ast.Param, runtime, stream },
+        defaults: union(enum) { caller: struct { params: []const ast.Param, inference: ?FuncInfo = null }, runtime, stream },
         args: []const *ast.Expr,
         named: []const ast.NamedArg,
-    ) error{OutOfMemory}!enum { checked, missing_export_default } {
+    ) error{OutOfMemory}!enum { checked, invalid } {
         const has_spread = for (args) |arg| {
             if (arg.kind == .named_spread) break true;
         } else false;
@@ -14932,6 +15032,7 @@ const Checker = struct {
         const plan = try self.arena.alloc(ArgSource, params.len);
         const filled = try self.arena.alloc(bool, params.len);
         @memset(filled, false);
+        const inference = if (defaults == .caller) defaults.caller.inference else null;
         var invalid_named = false;
         var pi: usize = 0;
         var ni: usize = 0;
@@ -15001,7 +15102,11 @@ const Checker = struct {
                 };
                 plan[index] = .{ .positional = @intCast(pi) };
                 filled[index] = true;
-                if (defaults != .runtime) try self.checkParameterArgAs(args[pi], types_wanted[index]) else try self.checkUintArgAs(args[pi], types_wanted[index]);
+                if (defaults == .runtime) {
+                    try self.checkUintArgAs(args[pi], types_wanted[index]);
+                } else if (!try self.checkBoundParameter(args[pi], types_wanted[index], inference, index, e.span)) {
+                    return .invalid;
+                }
                 pi += 1;
                 continue;
             }
@@ -15030,8 +15135,8 @@ const Checker = struct {
             if (defaults == .runtime) {
                 try self.checkUintArgAs(arg.value, types_wanted[index]);
             } else {
-                try self.checkParameterArgAs(arg.value, types_wanted[index]);
-                const declaration = if (defaults == .caller) defaults.caller[index] else params[index];
+                if (!try self.checkBoundParameter(arg.value, types_wanted[index], inference, index, e.span)) return .invalid;
+                const declaration = if (defaults == .caller) defaults.caller.params[index] else params[index];
                 if (declaration.ty == null and declaration.default != null) self.spanNamedArgumentMismatch(diagnostics_start, arg);
             }
             ni += 1;
@@ -15044,9 +15149,9 @@ const Checker = struct {
                     source.* = .callee_default;
                     continue;
                 }
-                const default = defaults.caller[position].default orelse {
+                const default = defaults.caller.params[position].default orelse {
                     try self.unsupported(e.span, "a module contract default without an export default");
-                    return .missing_export_default;
+                    return .invalid;
                 };
                 source.* = .{ .default = default };
                 continue;
@@ -15060,6 +15165,18 @@ const Checker = struct {
         }
         if (!invalid_named) try self.facts.call_plans.put(self.arena, e.id, plan);
         return .checked;
+    }
+
+    fn checkBoundParameter(self: *Checker, argument: *const ast.Expr, want: Type, info: ?FuncInfo, position: usize, application: Span) error{OutOfMemory}!bool {
+        const kind = if (info) |inferred| try self.checkCollectArgument(argument, want, inferred, position, application) else .regular;
+        switch (kind) {
+            .invalid => return false,
+            .checked => return true,
+            .regular, .delegated => {},
+        }
+        const diagnostics_start = self.diags.items.items.len;
+        try self.checkParameterArgAs(argument, want);
+        return kind != .delegated or self.diags.items.items.len == diagnostics_start;
     }
 
     const Position = union(enum) {
