@@ -6571,10 +6571,20 @@ const Checker = struct {
                 };
                 const variant = family.variants[index];
                 const implicit_message = variant.implicit_message and payload.named.len == 0 and payload.args.len <= 1;
-                if ((!implicit_message and (payload.args.len != 0 and payload.named.len != 0)) or
-                    (!implicit_message and payload.args.len + payload.named.len != variant.fields.len) or
-                    (variant.implicit_message and payload.named.len != 0))
-                {
+                if (variant.implicit_message and payload.named.len != 0) {
+                    try self.unsupported(e.span, "this target-typed error variant");
+                    return .poison;
+                }
+                if (!implicit_message and payload.args.len != 0 and payload.named.len != 0) {
+                    try self.unsupported(e.span, "this target-typed error variant");
+                    return .poison;
+                }
+                const provided = payload.args.len + payload.named.len;
+                if (!implicit_message and provided < variant.fields.len) {
+                    try self.err("check.error-constructor", "missing error payload field", e.span, "missing error payload field");
+                    return .poison;
+                }
+                if (!implicit_message and provided > variant.fields.len) {
                     try self.unsupported(e.span, "this target-typed error variant");
                     return .poison;
                 }
@@ -6591,7 +6601,7 @@ const Checker = struct {
                             try self.unsupported(e.span, "this target-typed error variant");
                             return .poison;
                         };
-                        try self.checkArgAs(payload.named[argument].value, field.ty);
+                        try self.checkArgAsAt(payload.named[argument].value, field.ty, payload.named[argument].span);
                         source.* = .{ .named = @intCast(argument) };
                     }
                     try self.facts.call_plans.put(self.arena, e.id, plan);
@@ -12033,6 +12043,10 @@ const Checker = struct {
         _ = try self.checkArgType(arg, want, .expression);
     }
 
+    fn checkArgAsAt(self: *Checker, arg: *const ast.Expr, want: Type, diagnostic_span: Span) error{OutOfMemory}!void {
+        _ = try self.checkArgTypeAt(arg, want, .expression, diagnostic_span);
+    }
+
     fn checkParameterArgAs(self: *Checker, arg: *const ast.Expr, want: Type) error{OutOfMemory}!void {
         if (self.facts.table.desc(want) == .stream and unparen(arg).kind != .take_stream) {
             if (self.namedStreamProducer(arg)) |index| {
@@ -12074,6 +12088,10 @@ const Checker = struct {
     }
 
     fn checkArgType(self: *Checker, arg: *const ast.Expr, want: Type, site: ArgumentSite) error{OutOfMemory}!Type {
+        return self.checkArgTypeAt(arg, want, site, arg.span);
+    }
+
+    fn checkArgTypeAt(self: *Checker, arg: *const ast.Expr, want: Type, site: ArgumentSite, diagnostic_span: Span) error{OutOfMemory}!Type {
         if (self.splice_checked.get(arg.id)) |actual| {
             if (try self.recordNullableArgument(arg, want, actual, site)) return actual;
             const found = try self.pathLiteralAs(arg, actual, want);
@@ -12185,7 +12203,7 @@ const Checker = struct {
             return actual;
         }
         const found = try self.pathLiteralAs(arg, actual, want);
-        if (site != .result_constructor and site != .inferred_record_store and !self.facts.table.view().recordUintConvertible(found, want)) try self.mismatch(arg.span, want, found);
+        if (site != .result_constructor and site != .inferred_record_store and !self.facts.table.view().recordUintConvertible(found, want)) try self.mismatch(diagnostic_span, want, found);
         return found;
     }
 

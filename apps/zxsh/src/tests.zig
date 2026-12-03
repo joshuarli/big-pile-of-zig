@@ -97,7 +97,7 @@ test "target typed error payload variants bind positional and named fields" {
     _ = try prepared(arena, source);
 
     const invalid_sources = .{
-        .{ .text = "error Failure = Bad(code: Int)\npure bad() -> Failure { .Bad() }\n", .code = "zxsh.unsupported" },
+        .{ .text = "error Failure = Bad(code: Int)\npure bad() -> Failure { .Bad() }\n", .code = "check.error-constructor" },
         .{ .text = "error Failure = Bad(code: Int)\npure bad() -> Failure { .Bad(code: \"x\") }\n", .code = "check.type-mismatch" },
         .{ .text = "error Failure = Bad(code: Int)\npure bad() { .Bad(1) }\n", .code = "check.inferred-variant" },
     };
