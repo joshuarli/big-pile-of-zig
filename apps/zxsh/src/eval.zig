@@ -524,6 +524,43 @@ test "contextual module read failures retain path and cause through worker trans
     }
 }
 
+test "discarded sqlite failures retain bounded runtime storage" {
+    const testing = std.testing;
+    var runtime: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer runtime.deinit();
+    var counted: Counting = .{ .child = testing.allocator };
+    var machine: Machine = .{ .arena = runtime.allocator(), .heap = counted.allocator(), .p = undefined, .host = undefined };
+    var capacity: usize = 0;
+    var live_bytes: u64 = 0;
+    for (0..10000) |i| {
+        const detail = try machine.sqliteErrorDetail(sqlite.c.ERROR);
+        const result = try machine.databaseFailure("query", .sqlite_engine, detail);
+        machine.heap.free(detail);
+        const alias = Machine.share(result);
+        machine.release(result);
+        try testing.expectEqualStrings("sqlite.query: Error code 1: SQL logic error", alias.result_fail.detail.text.bytes);
+        machine.release(alias);
+        if (i == 99) {
+            capacity = runtime.queryCapacity();
+            live_bytes = counted.stats.live_bytes;
+        }
+    }
+    try testing.expectEqual(capacity, runtime.queryCapacity());
+    try testing.expectEqual(live_bytes, counted.stats.live_bytes);
+    try testing.expectEqual(@as(u64, 0), live_bytes);
+}
+
+test "sqlite failure allocation cleans up on error" {
+    const check = struct {
+        fn run(heap: std.mem.Allocator) !void {
+            var machine: Machine = .{ .arena = undefined, .heap = heap, .p = undefined, .host = undefined };
+            const result = try machine.databaseFailure("query", .sqlite_engine, "bad statement");
+            machine.release(result);
+        }
+    }.run;
+    try std.testing.checkAllAllocationFailures(std.testing.allocator, check, .{});
+}
+
 const ResultFailure = struct {
     detail: FailureDetail,
     kind: ResultFailureKind = .validation,
@@ -2209,8 +2246,10 @@ const Machine = struct {
     }
 
     fn databaseFailure(self: *Machine, operation: []const u8, kind: ResultFailureKind, detail: []const u8) Error!Slot {
-        const failure = try self.arena.create(ResultFailure);
-        failure.* = .{ .kind = kind, .detail = .fromText(try std.fmt.allocPrint(self.arena, "sqlite.{s}: {s}", .{ operation, detail })) };
+        const message = try self.ownStr(try std.fmt.allocPrint(self.heap, "sqlite.{s}: {s}", .{ operation, detail }));
+        errdefer self.release(message);
+        const failure = try self.heap.create(ResultFailure);
+        failure.* = .{ .kind = kind, .detail = .{ .text = message.str }, .refs = 1 };
         return .{ .result_fail = failure };
     }
 
@@ -2219,13 +2258,17 @@ const Machine = struct {
         var diagnostic: sqlite.Diagnostic = .{};
         const options: sqlite.OpenOptions = .{ .busy_timeout_ms = 5000, .diagnostic = &diagnostic };
         var connection = (if (inst.b == ir.none) sqlite.Connection.openMemory(options) else sqlite.Connection.open(slots[inst.b].path.bytes, options)) catch |err| {
-            const detail = if (diagnostic.code != sqlite.c.OK) try self.sqliteErrorDetail(diagnostic.code) else @errorName(err);
+            const owned_detail = if (diagnostic.code != sqlite.c.OK) try self.sqliteErrorDetail(diagnostic.code) else null;
+            defer if (owned_detail) |detail| self.heap.free(detail);
+            const detail = owned_detail orelse @errorName(err);
             self.store(&slots[inst.a], try self.databaseFailure(operation, .sqlite_open, detail));
             return;
         };
         errdefer connection.close() catch unreachable;
         connection.exec("PRAGMA foreign_keys = ON") catch |err| {
-            const detail = if (connection.diagnostic.code != sqlite.c.OK) try self.sqliteErrorDetail(connection.diagnostic.code) else @errorName(err);
+            const owned_detail = if (connection.diagnostic.code != sqlite.c.OK) try self.sqliteErrorDetail(connection.diagnostic.code) else null;
+            defer if (owned_detail) |detail| self.heap.free(detail);
+            const detail = owned_detail orelse @errorName(err);
             const failure = try self.databaseFailure(operation, .sqlite_open, detail);
             connection.close() catch unreachable;
             self.store(&slots[inst.a], failure);
@@ -2268,14 +2311,18 @@ const Machine = struct {
             error.StatementTooLong, error.ValueTooLong => "SQLite wrapper error",
             error.BindingCountMismatch => "parameter count does not match statement",
             error.ParameterIndex => "SQLite wrapper error",
-            else => if (connection.diagnostic.code != sqlite.c.OK) try self.sqliteErrorDetail(connection.diagnostic.code) else @errorName(err),
+            else => {
+                const owned_detail = if (connection.diagnostic.code != sqlite.c.OK) try self.sqliteErrorDetail(connection.diagnostic.code) else null;
+                defer if (owned_detail) |message| self.heap.free(message);
+                return self.databaseFailure(operation, kind, owned_detail orelse @errorName(err));
+            },
         };
         return self.databaseFailure(operation, kind, detail);
     }
 
-    fn sqliteErrorDetail(self: *Machine, code: c_int) Error![]const u8 {
+    fn sqliteErrorDetail(self: *Machine, code: c_int) Error![]u8 {
         const primary = code & 255;
-        return std.fmt.allocPrint(self.arena, "Error code {d}: {s}", .{ code, std.mem.span(sqlite.c.sqlite3_errstr(primary)) });
+        return std.fmt.allocPrint(self.heap, "Error code {d}: {s}", .{ code, std.mem.span(sqlite.c.sqlite3_errstr(primary)) });
     }
 
     fn emptyStreamResult(self: *Machine) Error!Slot {
