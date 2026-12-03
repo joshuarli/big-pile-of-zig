@@ -3753,6 +3753,37 @@ test "native test deadlines interrupt evaluation and preserve cleanup" {
     try testing.expectEqual(@as(usize, 3), count);
 }
 
+test "a retry delay respects a shortened test deadline" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const source =
+        \\error Again = Failed(message: Str)
+        \\pure attempt() -> Result[Int, Again] { Err(Again.Failed(message: "again")) }
+        \\test expires_in_delay { |ctx|
+        \\  test.timeout(ctx, 30ms)
+        \\  let _ = retry [3s] { attempt()? }
+        \\}
+        \\test sequel { |ctx|
+        \\  var tries = 0
+        \\  let result = retry [1ms] { tries += 1; attempt()? }
+        \\  assert result is Err(_)
+        \\  assert tries == 2
+        \\}
+        \\
+    ;
+    const started = std.Io.Clock.Timestamp.now(testing.io, .awake);
+    const outcomes = try runScriptTests(arena, source, root, .fromSeconds(2));
+    const elapsed = std.Io.Clock.Timestamp.untilNow(started, testing.io).raw;
+    try testing.expect(elapsed.nanoseconds < std.Io.Duration.fromSeconds(2).nanoseconds);
+    try testing.expectEqual(@as(usize, 2), outcomes.len);
+    try testing.expectEqual(std.Io.Duration.fromMilliseconds(30), outcomes[0].timed_out);
+    try testing.expectEqual(.passed, outcomes[1]);
+}
+
 test "native test deadline kills and reaps a command process group" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
