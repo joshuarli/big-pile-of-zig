@@ -1035,7 +1035,7 @@ const Lowerer = struct {
         if (layout == .workers) {
             const input = try self.temp(self.typeOf(stage.source));
             try self.copyInto(input, try self.expr(stage.source));
-            const jobs = try self.expr(stage.jobs);
+            const jobs = if (stage.jobs) |value| try self.expr(value) else ir.none;
             const result_type = self.typeOf(expression);
             const result = try self.temp(result_type);
             try self.parallel_callbacks.append(self.arena, .{
@@ -1056,16 +1056,14 @@ const Lowerer = struct {
             self.cleanup_depth += 1;
             defer self.cleanup_depth -= 1;
             const cursor = try self.openStream(stream, where);
-            const workers = try self.expr(stage.jobs);
-            try self.emit(.{ .op = .worker_count, .a = workers, .span = stage_span });
+            if (stage.jobs) |value| try self.emit(.{ .op = .worker_count, .a = try self.expr(value), .span = stage_span });
             const rows = try self.collectStream(cursor, stream.next, stream.collected_list.?, where);
             try self.emit(.{ .op = .scope_leave, .span = where });
             break :blk rows;
         } else blk: {
             const rows = try self.temp(self.typeOf(stage.source));
             try self.copyInto(rows, try self.expr(stage.source));
-            const workers = try self.expr(stage.jobs);
-            try self.emit(.{ .op = .worker_count, .a = workers, .span = stage_span });
+            if (stage.jobs) |value| try self.emit(.{ .op = .worker_count, .a = try self.expr(value), .span = stage_span });
             break :blk rows;
         };
         if (layout == .identity) return input;

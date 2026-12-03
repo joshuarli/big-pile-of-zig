@@ -1306,7 +1306,7 @@ const Machine = struct {
     }
 
     fn mapInWorkers(self: *Machine, slots: []const Slot, inst: ir.Inst) (Error || error{Failed})!*ListObj {
-        const jobs = slots[inst.c].int;
+        const jobs: i64 = if (inst.c == ir.none) @intCast(@min(@max(std.Thread.getCpuCount() catch 1, 1), 6)) else slots[inst.c].int;
         if (jobs <= 0) return self.fail(.{ .stream_jobs = inst.span });
         const input = slots[inst.b].list.items.items;
         const count: usize = @intCast(@min(@as(u64, @intCast(jobs)), input.len));

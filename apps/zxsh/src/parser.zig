@@ -2496,16 +2496,19 @@ const Parser = struct {
         self.advance();
         self.advance();
         self.advance();
-        if (self.tok.tag != .lparen) return self.unsupported(pipe, "the `|>` operator");
-        const args = try self.parseArgs(start);
-        if (args.positional.len != 0 or args.named.len != 1 or
-            !std.mem.eql(u8, args.named[0].name, "jobs")) return self.unsupported(pipe, "the `|>` operator");
+        var jobs: ?*ast.Expr = null;
+        if (self.tok.tag == .lparen) {
+            const args = try self.parseArgs(start);
+            if (args.positional.len != 0 or args.named.len != 1 or
+                !std.mem.eql(u8, args.named[0].name, "jobs")) return self.unsupported(pipe, "the `|>` operator");
+            jobs = args.named[0].value;
+        }
         if (self.tok.tag != .lbrace) return self.unsupported(pipe, "the `|>` operator");
-        var end = args.close;
+        var end = start;
         const callback = try self.parseKeyCallback(null, start, pipe, &end);
         if (self.tok.tag == .dot) return self.unsupported(pipe, "the `|>` operator");
         return self.newExpr(source.span.join(end), .{ .parallel_pipeline = .{
-            .source = source, .stage = start.join(end), .jobs = args.named[0].value, .callback = callback,
+            .source = source, .stage = start.join(end), .jobs = jobs, .callback = callback,
         } });
     }
 

@@ -7243,8 +7243,8 @@ const Checker = struct {
         const statements = callback.body.stmts;
         const tail = statements[statements.len - 1].kind.expr;
         const identity = statements.len == 1 and tail.kind == .name and std.mem.eql(u8, tail.kind.name, callback.binding);
-        const jobs = unparen(stage.jobs);
-        const workers = !identity and (jobs.kind != .int or jobs.kind.int != 1);
+        const jobs = if (stage.jobs) |value| unparen(value) else null;
+        const workers = !identity and (jobs == null or jobs.?.kind != .int or jobs.?.kind.int != 1);
         const list = if (self.namedStreamProducer(stage.source)) |index| blk: {
             if (workers) return self.unsupportedTypeExpr(expression, "a multi-worker par-map over a stream");
             if (unparen(stage.source).kind == .take_stream) return self.unsupportedTypeExpr(expression, "the `|>` operator");
@@ -7257,7 +7257,7 @@ const Checker = struct {
         } else try self.checkExpr(stage.source);
         if (list == .poison) return .poison;
         if (!self.isList(list)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
-        try self.checkArgAs(stage.jobs, .int);
+        if (stage.jobs) |value| try self.checkArgAs(value, .int);
         if (identity) {
             try self.facts.parallel_stages.put(self.arena, expression.id, .identity);
             return list;
