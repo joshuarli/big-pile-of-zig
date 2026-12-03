@@ -146,7 +146,7 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
     var frame: usize = 0;
     while (frame < l.default_frames.items.len) : (frame += 1) {
         const pending = l.default_frames.items[frame];
-        const function = try l.lowerDefaultFrame(pending.value, pending.ty, &captures);
+        const function = try l.lowerDefaultFrame(pending.value, pending.ty, pending.owner, &captures);
         const owner = l.functions.items[pending.parent];
         l.code.items[owner.code.start + pending.instruction].b = function;
     }
@@ -290,8 +290,9 @@ const Lowerer = struct {
     };
 
     const Recovery = struct { result: u32, exits: std.ArrayList(u32) = .empty };
-    const DefaultReturn = struct { result: u32, ret: ir.Type, call_span: Span, cleanup_depth: u32, recovery: ?*Recovery = null, exits: std.ArrayList(u32) = .empty };
-    const DefaultFrame = struct { parent: u32, instruction: u32, value: *const ast.Expr, ty: ir.Type };
+    const DefaultReturn = struct { result: u32, ret: ir.Type, owner: u32, call_span: Span, cleanup_depth: u32, recovery: ?*Recovery = null, exits: std.ArrayList(u32) = .empty };
+    const DefaultFrame = struct { parent: u32, instruction: u32, value: *const ast.Expr, ty: ir.Type, owner: ?u32 };
+    const FrameCheckTask = union(enum) { expression: *const ast.Expr, complete: u32 };
 
     fn begin(self: *Lowerer, locals: []const check.Type) Error!void {
         self.body = .empty;
@@ -630,9 +631,10 @@ const Lowerer = struct {
         return index;
     }
 
-    fn lowerDefaultFrame(self: *Lowerer, value: *const ast.Expr, ty: ir.Type, captures: *std.ArrayList(u32)) Error!u32 {
-        self.instance = null;
-        try self.begin(&.{});
+    fn lowerDefaultFrame(self: *Lowerer, value: *const ast.Expr, ty: ir.Type, owner: ?u32, captures: *std.ArrayList(u32)) Error!u32 {
+        self.instance = if (owner) |index| &self.facts.instances.items[index] else null;
+        defer self.instance = null;
+        try self.begin(if (self.instance) |instance| instance.locals else &.{});
         self.current_return = ty;
         var frame_globals: std.ArrayList(u32) = .empty;
         self.frame_captures = &frame_globals;
@@ -1530,8 +1532,7 @@ const Lowerer = struct {
 
     fn canFrameDefault(self: *Lowerer, value: *const ast.Expr) Error!bool {
         const Visit = enum { active, complete };
-        const Task = union(enum) { expression: *const ast.Expr, complete: u32 };
-        var pending: std.ArrayList(Task) = .empty;
+        var pending: std.ArrayList(FrameCheckTask) = .empty;
         var seen: std.AutoHashMapUnmanaged(u32, Visit) = .empty;
         try pending.append(self.arena, .{ .expression = value });
         while (pending.pop()) |task| {
@@ -1542,15 +1543,17 @@ const Lowerer = struct {
                 },
                 .expression => |expression| expression,
             };
-            const ty = self.typeOf(current);
-            if (ty != self.facts.types[current.id] or self.facts.table.isOpen(ty) or ty == .unit) return false;
+            const declared_type = self.facts.types[current.id];
+            if (declared_type == .poison or self.facts.table.isOpen(declared_type)) return false;
+            const ty = if (self.instance) |instance| instance.types.get(current.id) orelse declared_type else declared_type;
+            if (ty != declared_type or self.facts.table.isOpen(ty) or ty == .unit) return false;
             switch (self.facts.table.desc(ty)) {
                 .result, .typed_result, .stream, .module_handle, .loaded_module, .module_callable, .function_ref => return false,
                 else => {},
             }
             switch (current.kind) {
                 .int, .uint, .float, .duration, .string, .path, .bytes, .boolean, .null => {},
-                .name => switch (self.facts.refs[current.id]) { .global, .constant => {}, else => return false },
+                .name => switch (self.facts.refs[current.id]) { .global, .constant, .local => {}, else => return false },
                 .paren => |inner| try pending.append(self.arena, .{ .expression = inner }),
                 .unary => |unary| try pending.append(self.arena, .{ .expression = unary.operand }),
                 .binary => |operation| {
@@ -1558,12 +1561,10 @@ const Lowerer = struct {
                     try pending.append(self.arena, .{ .expression = operation.rhs });
                 },
                 .if_expr => |conditional| {
-                    if (conditional.then.stmts.len != 1 or conditional.otherwise.stmts.len != 1 or
-                        conditional.then.stmts[0].kind != .expr or conditional.otherwise.stmts[0].kind != .expr) return false;
+                    if (!try self.appendFrameBlock(&pending, conditional.then) or !try self.appendFrameBlock(&pending, conditional.otherwise)) return false;
                     try pending.append(self.arena, .{ .expression = conditional.cond });
-                    try pending.append(self.arena, .{ .expression = conditional.then.stmts[0].kind.expr });
-                    try pending.append(self.arena, .{ .expression = conditional.otherwise.stmts[0].kind.expr });
                 },
+                .block => |body| if (!try self.appendFrameBlock(&pending, body)) return false,
                 .call => |call| {
                     if (call.args.len != 0 or call.named.len != 0 or self.facts.builtins[current.id] != .none or self.facts.generic_calls.contains(current.id) or
                         self.facts.generic_constructors.contains(current.id) or self.facts.constructs.contains(current.id) or self.facts.callback_calls.contains(current.id) or
@@ -1585,6 +1586,21 @@ const Lowerer = struct {
             }
         }
         return true;
+    }
+
+    fn appendFrameBlock(self: *Lowerer, pending: *std.ArrayList(FrameCheckTask), body: *const ast.Block) Error!bool {
+        if (body.stmts.len == 0) return false;
+        for (body.stmts) |statement| switch (statement.kind) {
+            .let => |binding| {
+                if (binding.mutable or binding.constant or binding.fields != null or binding.name == null) return false;
+                const ref = self.facts.bindings.get(statement) orelse return false;
+                if (ref != .local) return false;
+                try pending.append(self.arena, .{ .expression = binding.value });
+            },
+            .expr => |expression| try pending.append(self.arena, .{ .expression = expression }),
+            else => return false,
+        };
+        return body.stmts[body.stmts.len - 1].kind == .expr;
     }
 
     /// Evaluates the written arguments in source order, then lays them out
@@ -1643,12 +1659,23 @@ const Lowerer = struct {
             .named => |k| by_name[k],
             .callee_default => ir.none,
             .default => |default| blk: {
-                if (self.default_depth >= 32 and try self.canFrameDefault(default)) {
+                const has_locals = self.facts.default_locals.contains(default.id);
+                const owner = if (self.pending_default_return) |target| owner: {
+                    const info = self.facts.funcs[self.facts.instances.items[target.owner].func];
+                    for (info.decl.params) |parameter| if (parameter.default == default) break :owner target.owner;
+                    break :owner null;
+                } else null;
+                const can_frame = if (has_locals or self.default_depth >= 32) try self.canFrameDefault(default) else false;
+                if (has_locals and (owner == null or !can_frame)) {
+                    try self.diags.add(.{ .code = "zxsh.unsupported", .message = "local bindings in this parameter default are not supported by zxsh yet", .span = default.span, .label = "unsupported" });
+                    return error.Reported;
+                }
+                if (can_frame) {
                     const ty = self.typeOf(default);
                     const result = try self.temp(ty);
                     const instruction = self.here();
                     try self.emit(.{ .op = .call, .a = result, .b = ir.none, .c = try self.list(&.{}), .span = try self.span(default.span) });
-                    try self.default_frames.append(self.arena, .{ .parent = @intCast(self.functions.items.len), .instruction = instruction, .value = default, .ty = ty });
+                    try self.default_frames.append(self.arena, .{ .parent = @intCast(self.functions.items.len), .instruction = instruction, .value = default, .ty = ty, .owner = owner });
                     break :blk result;
                 }
                 if (self.default_depth == 64) {
@@ -1725,10 +1752,13 @@ const Lowerer = struct {
         return dst;
     }
 
-    fn materializeCallArguments(self: *Lowerer, given: []const u32, callee: check.Instance, where: u32) Error![]const u32 {
+    fn materializeCallArguments(self: *Lowerer, given: []const u32, callee: check.Instance, where: u32, plan: ?[]const check.ArgSource) Error![]const u32 {
         const args = try self.arena.dupe(u32, given);
         for (args, 0..) |*arg, i| {
-            if (arg.* != ir.none) arg.* = try self.materializeCallArgument(arg.*, callee, i, where, .supplied);
+            if (arg.* == ir.none) continue;
+            const default = if (plan) |sources| switch (sources[i]) { .default => |value| value, else => null } else null;
+            const at = if (default) |value| try self.span(value.span) else where;
+            arg.* = try self.materializeCallArgument(arg.*, callee, i, at, if (default != null) .parameter_default else .supplied);
         }
         return args;
     }
@@ -1738,7 +1768,8 @@ const Lowerer = struct {
         const arg_type = self.slots.items[arg];
         if (arg_type != param and self.facts.table.view().recordUintConvertible(arg_type, param)) {
             const name = if (self.facts.funcs[callee.func].decl.params[index].ty) |ty| ty.name else "Record";
-            const message = try self.string(try std.fmt.allocPrint(self.arena, "lowered call expected {s}, found Record", .{name}));
+            const subject = if (origin == .parameter_default) "parameter default" else "lowered call";
+            const message = try self.string(try std.fmt.allocPrint(self.arena, "{s} expected {s}, found Record", .{ subject, name }));
             const converted = try self.temp(param);
             try self.emit(.{ .op = .require_uint_record, .a = converted, .b = arg, .c = message, .span = where });
             return converted;
@@ -1774,7 +1805,7 @@ const Lowerer = struct {
         defer if (stream_scope) { self.cleanup_depth -= 1; };
         const ret = irType(callee.ret);
         const dst = if (ret == .unit) ir.none else try self.temp(ret);
-        var default_return: DefaultReturn = .{ .result = dst, .ret = ret, .call_span = e.span, .cleanup_depth = self.cleanup_depth };
+        var default_return: DefaultReturn = .{ .result = dst, .ret = ret, .owner = target, .call_span = e.span, .cleanup_depth = self.cleanup_depth };
         const saved_default_return = self.pending_default_return;
         self.pending_default_return = &default_return;
         defer self.pending_default_return = saved_default_return;
@@ -1782,7 +1813,7 @@ const Lowerer = struct {
             const source = try self.expr(positional[0].kind.spread);
             break :blk try self.mainArguments(self.facts.funcs[index], source, if (script_args) self.entry_status_span else e.span, !script_args);
         } else try self.arguments(positional, named, self.facts.call_plans.get(e.id));
-        const args = try self.materializeCallArguments(initial_args, callee, try self.span(e.span));
+        const args = try self.materializeCallArguments(initial_args, callee, try self.span(e.span), self.facts.call_plans.get(e.id));
         const observes_result = self.facts.table.desc(ret) == .result and !self.facts.eager_result_uses.contains(e.id);
         try self.emit(.{ .op = .call, .a = dst, .b = target + 1, .c = try self.list(args), .d = if (observes_result) ir.call_observe_result else ir.none, .span = try self.span(e.span) });
         for (default_return.exits.items) |exit| self.patchTarget(exit, self.here());
@@ -4062,7 +4093,7 @@ const Lowerer = struct {
         const callee = self.facts.instances.items[target];
         const argument_slots = if (callee.params.len == 0) ir.none else blk: {
             const given = try self.argumentsWithMode(stream_value.arguments, stream_value.named, stream_value.plan, .snapshot);
-            break :blk try self.list(try self.materializeCallArguments(given, callee, where));
+            break :blk try self.list(try self.materializeCallArguments(given, callee, where, null));
         };
         try self.emit(.{ .op = .stream_open, .a = cursor, .b = target + 1, .d = argument_slots, .span = where });
         if (stream_value.limit) |limit| {
