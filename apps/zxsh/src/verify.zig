@@ -478,7 +478,7 @@ const Slots = struct {
         if (ta == .null and tb == .null) return false;
         if (self.table().desc(ta) == .function_ref or self.table().desc(tb) == .function_ref) return false;
         const view = self.table();
-        return view.assignable(ta, tb) or view.assignable(tb, ta) or view.recordNumericEquality(ta, tb) or view.resultPathEquality(ta, tb) or view.moduleCallableEquality(ta, tb);
+        return (((ta == .any and view.containsTypedError(tb)) or (tb == .any and view.containsTypedError(ta))) and view.supportsTypedErrorEquality(ta) and view.supportsTypedErrorEquality(tb)) or view.assignable(ta, tb) or view.assignable(tb, ta) or view.recordNumericEquality(ta, tb) or view.resultPathEquality(ta, tb) or view.moduleCallableEquality(ta, tb);
     }
 };
 
