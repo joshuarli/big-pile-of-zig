@@ -15,6 +15,7 @@ tests/xsh/assertion-tail-context.xsh::test_explicit_assert_tails_and_bool_value_
 tests/xsh/checked-producer-contracts.xsh::test_constructor_list_field_of_dynamic_records_accepts_an_empty_literal
 tests/xsh/checked-producer-contracts.xsh::test_empty_list_yielded_into_a_typed_collect_has_a_producer_contract
 tests/xsh/cli-scoped-preparation.xsh::script_without_signature_cli_keeps_preparation
+tests/xsh/cli-scoped-preparation.xsh::signature_cli_selection_and_stops
 tests/xsh/command-operation-boundaries.xsh::test_display_commands_preserve_scalar_domains_and_inherited_output
 tests/xsh/enum-declarations.xsh::test_enum_legacy_declaration_is_migration_error
 tests/xsh/frame-apply-oracles.xsh::test_frame_apply_byte_at_default_fold_routes
@@ -61,6 +62,7 @@ tests/xsh/lowered-scanners.xsh::test_scan_nested_depth
 tests/xsh/lowered-scanners.xsh::test_scan_statement_cohort_runs_on_forced_frames
 tests/xsh/lowered-scanners.xsh::test_scan_step_three
 tests/xsh/lowered-scanners.xsh::test_scan_str_lines
+tests/xsh/nested-accumulator-proof.xsh::test_nested_accumulator_list_store_minimal
 tests/xsh/operand-order-collections.xsh::test_expr_binary_evaluates_left_then_right_once
 tests/xsh/operand-order-collections.xsh::test_expr_checked_value_evaluates_constrained_value_once
 tests/xsh/operand-order-collections.xsh::test_expr_field_evaluates_receiver_once
@@ -105,12 +107,20 @@ tests/xsh/record-update.xsh::test_record_update_preserves_nested_schema_and_cont
 tests/xsh/record-update.xsh::test_record_update_rejects_bases_targets_and_replacements
 tests/xsh/record-update.xsh::test_record_update_rejects_nested_contract_violations
 tests/xsh/signature-cli-metadata.xsh::metadata_explicit_aliases_do_not_infer_additional_long_flags
+tests/xsh/signature-cli-metadata.xsh::metadata_group_fallbacks_keep_generated_help_for_known_prefixes
+tests/xsh/signature-cli-metadata.xsh::metadata_groups_route_raw_unknown_words_and_preserve_help_boundaries
 tests/xsh/signature-cli-metadata.xsh::metadata_invalid_path_defaults_are_check_errors
+tests/xsh/signature-cli-metadata.xsh::metadata_minimum_constrains_computed_defaults_before_the_body
+tests/xsh/signature-cli-metadata.xsh::metadata_preserves_required_options_aliases_repetition_and_lazy_defaults
+tests/xsh/signature-cli-metadata.xsh::metadata_rejects_unknown_fields_forms_collisions_and_conflicting_defaults
+tests/xsh/signature-cli-metadata.xsh::metadata_required_repeated_options_require_a_supplied_occurrence
 tests/xsh/statement-route-oracles.xsh::test_stmt_assert
+tests/xsh/statement-route-oracles.xsh::test_stmt_assign
 tests/xsh/statement-route-oracles.xsh::test_stmt_assign_bool
 tests/xsh/statement-route-oracles.xsh::test_stmt_assign_field
 tests/xsh/statement-route-oracles.xsh::test_stmt_assign_field_int
 tests/xsh/statement-route-oracles.xsh::test_stmt_assign_int
+tests/xsh/statement-route-oracles.xsh::test_stmt_assign_path
 tests/xsh/statement-route-oracles.xsh::test_stmt_break
 tests/xsh/statement-route-oracles.xsh::test_stmt_continue
 tests/xsh/statement-route-oracles.xsh::test_stmt_default_parameter
@@ -120,6 +130,7 @@ tests/xsh/statement-route-oracles.xsh::test_stmt_for_record
 tests/xsh/statement-route-oracles.xsh::test_stmt_for_str_lines
 tests/xsh/statement-route-oracles.xsh::test_stmt_if
 tests/xsh/statement-route-oracles.xsh::test_stmt_if_bool
+tests/xsh/statement-route-oracles.xsh::test_stmt_let
 tests/xsh/statement-route-oracles.xsh::test_stmt_let_bool
 tests/xsh/statement-route-oracles.xsh::test_stmt_let_int
 tests/xsh/statement-route-oracles.xsh::test_stmt_let_record

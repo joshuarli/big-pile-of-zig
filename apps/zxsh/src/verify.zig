@@ -59,7 +59,30 @@ fn fits(r: ir.Range, len: usize) bool {
 fn structure(p: ir.Program) error{OutOfMemory}!?Failure {
     const table: ir.types.View = .{ .descs = p.types };
     if (table.malformed()) |reason| return .{ .function = 0, .inst = ir.none, .reason = reason };
-    if (p.cli) |params| for (params, 0..) |param, i| {
+    if (p.cli == null and p.cli_entries.len != 0) return .{ .function = 0, .inst = ir.none, .reason = "cli entries without parameters" };
+    if (p.cli != null and p.cli_entries.len == 0) return .{ .function = 0, .inst = ir.none, .reason = "cli parameters without entries" };
+    var next_cli_param: usize = 0;
+    if (p.cli) |all_params| for (p.cli_entries, 0..) |entry, entry_index| {
+        if (!fits(entry.params, all_params.len)) return .{ .function = 0, .inst = ir.none, .reason = "bad cli parameter range" };
+        if (entry.params.start != next_cli_param) return .{ .function = 0, .inst = ir.none, .reason = "bad cli parameter range" };
+        next_cli_param = entry.params.end();
+        for (entry.path) |word| if (word.len == 0 or std.mem.eql(u8, word, "help")) return .{ .function = 0, .inst = ir.none, .reason = "bad cli path" };
+        for (p.cli_entries[0..entry_index]) |previous| {
+            if (previous.path.len != entry.path.len) continue;
+            const equal = for (previous.path, entry.path) |a, b| {
+                if (!std.mem.eql(u8, a, b)) break false;
+            } else true;
+            if (equal) return .{ .function = 0, .inst = ir.none, .reason = "duplicate cli path" };
+        }
+        const params = all_params[entry.params.start..entry.params.end()];
+        for (p.cli_entries) |other| {
+            if (other.path.len <= entry.path.len) continue;
+            const prefix = for (entry.path, other.path[0..entry.path.len]) |a, b| {
+                if (!std.mem.eql(u8, a, b)) break false;
+            } else true;
+            if (prefix and params.len != 0 and !(params.len == 1 and params[0].rest and params[0].item == .str)) return .{ .function = 0, .inst = ir.none, .reason = "bad cli group parameters" };
+        }
+        for (params, 0..) |param, i| {
         if (param.form == .option and !std.mem.startsWith(u8, param.form.option, "-")) return .{ .function = 0, .inst = ir.none, .reason = "bad cli form" };
         if (param.form == .positional and std.mem.startsWith(u8, param.form.positional, "-")) return .{ .function = 0, .inst = ir.none, .reason = "bad cli form" };
         if (param.form.text()) |form| if ((!cli_form.valid(form) or cli_form.duplicateAliases(form) or (param.rest and std.mem.startsWith(u8, form, "-")) or (std.mem.startsWith(u8, form, "...") and param.item == null) or (std.mem.startsWith(u8, form, "-") and param.ty != .bool and !cli_form.hasMetavar(form)))) return .{ .function = 0, .inst = ir.none, .reason = "bad cli form" };
@@ -69,10 +92,13 @@ fn structure(p: ir.Program) error{OutOfMemory}!?Failure {
         if (param.rest and (param.item == null or i + 1 != params.len or param.default_text != null)) return .{ .function = 0, .inst = ir.none, .reason = "bad cli rest parameter" };
         if (param.item) |item| {
             if (!param.rest and param.default_text == null and (param.form.text() == null or !std.mem.startsWith(u8, param.form.text().?, "-"))) return .{ .function = 0, .inst = ir.none, .reason = "bad cli parameter type" };
-            if ((item != .str and item != .path and item != .int and item != .bool) or !table.isList(param.ty) or table.item(param.ty) != item) return .{ .function = 0, .inst = ir.none, .reason = "bad cli parameter type" };
+            if ((item != .str and item != .path and item != .int and item != .uint and item != .bool) or !table.isList(param.ty) or table.item(param.ty) != item) return .{ .function = 0, .inst = ir.none, .reason = "bad cli parameter type" };
             if (param.rest and item != .str and item != .path) return .{ .function = 0, .inst = ir.none, .reason = "bad cli rest parameter" };
-        } else if (param.ty != .str and param.ty != .path and param.ty != .int and param.ty != .bool) return .{ .function = 0, .inst = ir.none, .reason = "bad cli parameter type" };
+        } else if (param.ty != .str and param.ty != .path and param.ty != .int and param.ty != .uint and param.ty != .bool) return .{ .function = 0, .inst = ir.none, .reason = "bad cli parameter type" };
+        if (param.minimum != null and (param.item orelse param.ty) != .int and (param.item orelse param.ty) != .uint) return .{ .function = 0, .inst = ir.none, .reason = "bad cli minimum" };
+        }
     };
+    if (p.cli) |params| if (next_cli_param != params.len) return .{ .function = 0, .inst = ir.none, .reason = "bad cli parameter range" };
     for (p.slot_types) |t| if (!table.valid(t)) return .{ .function = 0, .inst = ir.none, .reason = "a slot type outside the type table" };
     for (p.global_types) |t| if (!table.valid(t)) return .{ .function = 0, .inst = ir.none, .reason = "a global type outside the type table" };
     for (p.functions) |f| if (!table.valid(f.ret)) return .{ .function = 0, .inst = ir.none, .reason = "a return type outside the type table" };
@@ -426,6 +452,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
             if (f.kind != .entry) return "halt outside the entry function";
             if (inst.a != ir.none and (!s.is(inst.a, .int) or inst.span == ir.none)) return "bad halt status";
         },
+        .list_join => if (!s.is(inst.a, .str) or !s.list(inst.b) or s.item(inst.b) != .str or !s.is(inst.c, .str)) return "bad list_join",
         .list_len => if (!s.is(inst.a, .int) or !s.list(inst.b)) return "bad list_len",
         .const_null => {
             const t = s.typeOf(inst.a) orelse return "bad const_null";
@@ -562,6 +589,11 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst) error{OutOfMemory}!?[
             const want = if (inst.op == .cli_present) ir.Type.bool else params[inst.b].ty;
             if (!s.is(inst.a, want)) return "bad cli destination";
         },
+        .cli_selected => if (f.kind != .entry or inst.b >= p.cli_entries.len or !s.is(inst.a, .bool)) return "bad cli selection",
+        .cli_validate => {
+            const params = p.cli orelse return "cli instruction without an entry";
+            if (f.kind != .entry or inst.b >= params.len or params[inst.b].minimum == null or !s.is(inst.a, params[inst.b].ty)) return "bad cli validation";
+        },
         .record_new => {
             const t = s.typeOf(inst.a) orelse return "bad record_new";
             if (!s.table().isRecord(t)) return "record_new into a non-record slot";
@@ -629,7 +661,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
             buffer[0] = inst.b;
             break :blk buffer[0..1];
         },
-        .const_int, .const_float, .const_unsigned, .const_unit, .const_str, .const_bool, .load_global, .jump, .const_null, .cli_value, .cli_present, .resource_leave => &.{},
+        .const_int, .const_float, .const_unsigned, .const_unit, .const_str, .const_bool, .load_global, .jump, .const_null, .cli_value, .cli_present, .cli_selected, .resource_leave => &.{},
         .resource_enter => blk: {
             buffer[0] = inst.a;
             break :blk buffer[0..1];
@@ -665,7 +697,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
             buffer[0] = inst.b;
             break :blk buffer[0..1];
         },
-        .path_write => blk: {
+        .list_join, .path_write => blk: {
             buffer[0] = inst.b;
             buffer[1] = inst.c;
             break :blk buffer[0..2];
@@ -691,7 +723,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
             buffer[1] = inst.c;
             break :blk buffer[0..2];
         },
-        .branch, .exit, .list_len, .main_arity => blk: {
+        .branch, .exit, .list_len, .main_arity, .cli_validate => blk: {
             buffer[0] = if (inst.op == .list_len) inst.b else inst.a;
             break :blk buffer[0..1];
         },
@@ -756,7 +788,7 @@ fn writes(inst: ir.Inst) ?u32 {
         .record_read => inst.a,
         .test_temp, .test_script_io => inst.a,
         .require_uint_record, .list_set, .field_set, .list_place_get => inst.a,
-        .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .result_ok, .result_fail, .result_unwrap, .result_value, .const_int, .const_float, .const_unsigned, .const_unit, .any_require, .bytes_from_text, .str_parse_int, .require_uint, .require_uint_schema, .require_uint_list, .const_str, .regex_matches, .str_replace, .str_byte_len, .str_count_lines, .str_lines, .str_byte_at, .str_starts_with, .str_trim, .const_bool, .copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .eq, .ne, .lt, .le, .gt, .ge, .display, .path_interpolate, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .list_len, .list_get, .inc, .list_get_try, .list_new, .map_new, .map_get, .list_tail, .main_cast_str, .main_list_str, .cli_value, .cli_present, .list_concat, .env_int, .list_index, .const_null, .is_null, .is_result_fail, .unwrap, .record_new, .field_get, .record_get, .is_type, .contains, .test_script => inst.a,
+        .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .result_ok, .result_fail, .result_unwrap, .result_value, .const_int, .const_float, .const_unsigned, .const_unit, .any_require, .bytes_from_text, .str_parse_int, .require_uint, .require_uint_schema, .require_uint_list, .const_str, .regex_matches, .str_replace, .str_byte_len, .str_count_lines, .str_lines, .str_byte_at, .str_starts_with, .str_trim, .const_bool, .copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .eq, .ne, .lt, .le, .gt, .ge, .display, .path_interpolate, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .list_len, .list_get, .inc, .list_get_try, .list_new, .map_new, .map_get, .list_tail, .main_cast_str, .main_list_str, .cli_value, .cli_present, .cli_selected, .list_join, .list_concat, .env_int, .list_index, .const_null, .is_null, .is_result_fail, .unwrap, .record_new, .record_get, .field_get, .is_type, .contains, .test_script => inst.a,
         .call => if (inst.a == ir.none) null else inst.a,
         else => null,
     };

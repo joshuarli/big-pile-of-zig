@@ -15,6 +15,132 @@ pub const Result = union(enum) {
     status: u8,
 };
 
+pub const Routing = union(enum) {
+    selected: struct { index: u32, values: []Value },
+    status: u8,
+};
+
+fn pathWordEqual(declared: []const u8, actual: []const u8) bool {
+    if (declared.len != actual.len) return false;
+    for (declared, actual) |left, right| if ((if (left == '_') @as(u8, '-') else left) != right) return false;
+    return true;
+}
+
+fn pathPrefix(path: []const []const u8, words: []const []const u8) bool {
+    if (path.len < words.len) return false;
+    for (path[0..words.len], words) |declared, actual| if (!pathWordEqual(declared, actual)) return false;
+    return true;
+}
+
+fn commandName(arena: std.mem.Allocator, path: []const u8, words: []const []const u8) ![]const u8 {
+    const base = std.fs.path.basename(path);
+    const stem = if (std.mem.endsWith(u8, base, ".xsh")) base[0 .. base.len - 4] else base;
+    var name: std.Io.Writer.Allocating = .init(arena);
+    try name.writer.writeAll(stem);
+    for (words) |word| try name.writer.print(" {s}", .{word});
+    return name.written();
+}
+
+fn groupUsage(arena: std.mem.Allocator, entries: []const ir.CliEntry, path: []const u8, words: []const []const u8, name: ?[]const u8, description: []const u8) ![]const u8 {
+    var output: std.Io.Writer.Allocating = .init(arena);
+    const w = &output.writer;
+    const label = name orelse try commandName(arena, path, words);
+    if (words.len == 0 and description.len != 0) try w.print("{s}\n\n", .{description});
+    try w.print("usage: {s} COMMAND [ARGS]...\n\ncommands:\n", .{label});
+    var width: usize = 0;
+    for (entries) |entry| {
+        if (entry.path.len <= words.len or !pathPrefix(entry.path, words)) continue;
+        var length: usize = entry.path.len - words.len - 1;
+        for (entry.path[words.len..]) |word| length += word.len;
+        width = @max(width, length);
+    }
+    for (entries) |entry| {
+        if (entry.path.len <= words.len or !pathPrefix(entry.path, words)) continue;
+        try w.writeAll("  ");
+        var length: usize = 0;
+        for (entry.path[words.len..], 0..) |word, i| {
+            if (i != 0) { try w.writeByte(' '); length += 1; }
+            for (word) |c| try w.writeByte(if (c == '_') '-' else c);
+            length += word.len;
+        }
+        const summary = entry.description[0..(std.mem.indexOfScalar(u8, entry.description, '\n') orelse entry.description.len)];
+        if (summary.len != 0) {
+            for (0..width - length + 2) |_| try w.writeByte(' ');
+            try w.writeAll(summary);
+        }
+        try w.writeByte('\n');
+    }
+    try w.print("\nRun `{s} COMMAND --help` for the arguments of a command.\n", .{label});
+    return output.written();
+}
+
+pub fn route(arena: std.mem.Allocator, params: []const ir.CliParam, entries: []const ir.CliEntry, description: []const u8, path: []const u8, args: []const []const u8, out: *std.Io.Writer, err: *std.Io.Writer) !Routing {
+    var words: std.ArrayList([]const u8) = .empty;
+    var at: usize = if (args.len != 0 and std.mem.eql(u8, args[0], "--")) 1 else 0;
+    while (true) {
+        var exact: ?u32 = null;
+        var children = false;
+        for (entries, 0..) |entry, i| {
+            if (!pathPrefix(entry.path, words.items)) continue;
+            if (entry.path.len == words.items.len) exact = @intCast(i) else children = true;
+        }
+        if (!children and exact != null) {
+            const entry = entries[exact.?];
+            const label = entry.name orelse try commandName(arena, path, words.items);
+            const result = try parse(arena, params[entry.params.start..entry.params.end()], entry.description, label, entry.help, path, args[at..], out, err);
+            return switch (result) {
+                .status => |status| .{ .status = status },
+                .values => |values| .{ .selected = .{ .index = exact.?, .values = values } },
+            };
+        }
+        const help = at < args.len and (std.mem.eql(u8, args[at], "--help") or std.mem.eql(u8, args[at], "-h"));
+        const help_word = at < args.len and std.mem.eql(u8, args[at], "help");
+        if ((help or help_word) and exact != null and entries[exact.?].help != null) {
+            try out.print("{s}\n", .{entries[exact.?].help.?});
+            try out.flush();
+            return .{ .status = 0 };
+        }
+        if (help and (exact == null or entries[exact.?].help == null)) {
+            const text = try groupUsage(arena, entries, path, words.items, if (exact) |i| entries[i].name else null, description);
+            try out.writeAll(text);
+            try out.flush();
+            return .{ .status = 0 };
+        }
+        if (at < args.len and !help) {
+            const found = for (entries) |entry| {
+                if (entry.path.len > words.items.len and pathPrefix(entry.path, words.items) and pathWordEqual(entry.path[words.items.len], args[at])) break true;
+            } else false;
+            if (found) {
+                try words.append(arena, args[at]);
+                at += 1;
+                continue;
+            }
+        }
+        if (exact) |i| {
+            const entry = entries[i];
+            if (entry.params.len == 0 and at < args.len) {
+                const text = try groupUsage(arena, entries, path, words.items, entry.name, description);
+                try err.print("unknown subcommand `{s}`\n\n{s}", .{ args[at], text });
+                try err.flush();
+                return .{ .status = 2 };
+            }
+            const values = try arena.alloc(Value, entry.params.len);
+            if (values.len != 0) {
+                const raw = args[at..];
+                const items = try arena.alloc(Value, raw.len);
+                for (raw, items) |word, *value| value.* = .{ .text = word };
+                values[0] = .{ .list = items };
+            }
+            return .{ .selected = .{ .index = i, .values = values } };
+        }
+        const message = if (at == args.len) "missing subcommand" else try std.fmt.allocPrint(arena, "unknown subcommand `{s}`", .{args[at]});
+        const text = try groupUsage(arena, entries, path, words.items, null, description);
+        try err.print("{s}\n\n{s}", .{message, text});
+        try err.flush();
+        return .{ .status = 2 };
+    }
+}
+
 fn upper(w: *std.Io.Writer, name: []const u8) !void {
     for (name) |c| try w.writeByte(std.ascii.toUpper(if (c == '_') '-' else c));
 }
@@ -39,11 +165,12 @@ fn metavar(w: *std.Io.Writer, param: ir.CliParam) !void {
 }
 
 fn typeName(param: ir.CliParam) []const u8 {
-    if (param.item) |item| return switch (item) { .str => "List[Str]", .path => "List[Path]", .int => "List[Int]", .bool => "List[Bool]", else => unreachable };
+    if (param.item) |item| return switch (item) { .str => "List[Str]", .path => "List[Path]", .int => "List[Int]", .uint => "List[UInt]", .bool => "List[Bool]", else => unreachable };
     return switch (param.ty) {
         .str => "Str",
         .path => "Path",
         .int => "Int",
+        .uint => "UInt",
         .bool => "Bool",
         else => unreachable,
     };
@@ -52,6 +179,28 @@ fn typeName(param: ir.CliParam) []const u8 {
 fn parseInteger(value: []const u8) error{ InvalidCharacter, Overflow }!i64 {
     if (std.mem.indexOfScalar(u8, value, '_') != null) return error.InvalidCharacter;
     return std.fmt.parseInt(i64, value, 10);
+}
+
+fn parseNumber(value: []const u8, ty: ir.Type) error{ InvalidCharacter, Overflow }!i64 {
+    const number = try parseInteger(value);
+    if (ty == .uint and number < 0) return error.InvalidCharacter;
+    return number;
+}
+
+fn minimumMessage(arena: std.mem.Allocator, param: ir.CliParam) ![]const u8 {
+    const label = try cli_form.label(arena, param.form.text(), param.name, param.default_text != null);
+    return std.fmt.allocPrint(arena, "option {s} expects value >= {d}", .{ label, param.minimum.? });
+}
+
+pub fn reportMinimum(arena: std.mem.Allocator, param: ir.CliParam, entry: ir.CliEntry, params: []const ir.CliParam, path: []const u8, err: *std.Io.Writer) !void {
+    const words = try arena.alloc([]const u8, entry.path.len);
+    for (entry.path, words) |word, *out| {
+        const normalized = try arena.dupe(u8, word);
+        for (normalized) |*c| if (c.* == '_') { c.* = '-'; };
+        out.* = normalized;
+    }
+    const name = entry.name orelse try commandName(arena, path, words);
+    _ = try errorResult(err, try minimumMessage(arena, param), try usage(arena, params, entry.description, name, path));
 }
 
 fn parseBoolean(value: []const u8) ?bool {
@@ -191,14 +340,15 @@ pub fn parse(arena: std.mem.Allocator, params: []const ir.CliParam, description:
                 break :blk args[i];
             };
             var label: std.Io.Writer.Allocating = .init(arena);
-            try option(&label.writer, param.name);
+            try label.writer.print("--{s}", .{param.name});
             if (param.item != null) {
                 const item: Value = switch (param.item.?) {
                     .str, .path => .{ .text = value },
-                    .int => .{ .int = parseInteger(value) catch return errorResult(err, try std.fmt.allocPrint(arena, "option {s} expects Int at argv[{d}], got `{s}`", .{ label.written(), i, value }), help) },
+                    .int, .uint => |ty| .{ .int = parseNumber(value, ty) catch return errorResult(err, try std.fmt.allocPrint(arena, "option {s} expects {s} at argv[{d}], got `{s}`", .{ label.written(), if (ty == .uint) "UInt" else "Int", i, value }), help) },
                     .bool => .{ .boolean = parseBoolean(value) orelse return errorResult(err, try std.fmt.allocPrint(arena, "option {s} expects Bool at argv[{d}], got `{s}`", .{ label.written(), i, value }), help) },
                     else => unreachable,
                 };
+                if (param.minimum) |min| if (item == .int and item.int < min) return errorResult(err, try minimumMessage(arena, param), help);
                 try lists[index].append(arena, item);
                 values[index] = .{ .list = lists[index].items };
                 if (short and boolean and short_at + 1 < arg.len) {
@@ -211,10 +361,11 @@ pub fn parse(arena: std.mem.Allocator, params: []const ir.CliParam, description:
             }
             values[index] = switch (param.ty) {
                 .str, .path => .{ .text = value },
-                .int => .{ .int = parseInteger(value) catch return errorResult(err, try std.fmt.allocPrint(arena, "option {s} expects Int at argv[{d}], got `{s}`", .{ label.written(), i, value }), help) },
+                .int, .uint => |ty| .{ .int = parseNumber(value, ty) catch return errorResult(err, try std.fmt.allocPrint(arena, "option {s} expects {s} at argv[{d}], got `{s}`", .{ label.written(), if (ty == .uint) "UInt" else "Int", i, value }), help) },
                 .bool => .{ .boolean = parseBoolean(value) orelse return errorResult(err, try std.fmt.allocPrint(arena, "option {s} expects Bool at argv[{d}], got `{s}`", .{ label.written(), i, value }), help) },
                 else => unreachable,
             };
+            if (param.minimum) |min| if (values[index] == .int and values[index].int < min) return errorResult(err, try minimumMessage(arena, param), help);
             if (short and boolean and short_at + 1 < arg.len) {
                 short_at += 1;
                 continue;
@@ -231,13 +382,14 @@ pub fn parse(arena: std.mem.Allocator, params: []const ir.CliParam, description:
                 continue;
             }
             var label: std.Io.Writer.Allocating = .init(arena);
-            try option(&label.writer, param.name);
+            try label.writer.print("--{s}", .{param.name});
             values[position] = switch (param.ty) {
                 .str, .path => .{ .text = arg },
-                .int => .{ .int = parseInteger(arg) catch return errorResult(err, try std.fmt.allocPrint(arena, "option {s} expects Int at argv[{d}], got `{s}`", .{ label.written(), i, arg }), help) },
+                .int, .uint => |ty| .{ .int = parseNumber(arg, ty) catch return errorResult(err, try std.fmt.allocPrint(arena, "option {s} expects {s} at argv[{d}], got `{s}`", .{ label.written(), if (ty == .uint) "UInt" else "Int", i, arg }), help) },
                 .bool => .{ .boolean = parseBoolean(arg) orelse return errorResult(err, try std.fmt.allocPrint(arena, "option {s} expects Bool at argv[{d}], got `{s}`", .{ label.written(), i, arg }), help) },
                 else => unreachable,
             };
+            if (param.minimum) |min| if (values[position] == .int and values[position].int < min) return errorResult(err, try minimumMessage(arena, param), help);
             position += 1;
         }
         i += 1;

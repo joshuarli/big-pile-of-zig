@@ -149,6 +149,7 @@ pub const Op = enum(u8) {
     halt,
     /// a = dst (Int), b = list
     list_len,
+    list_join,
     /// a = dst (item), b = list, c = index (Int). Fails on an index outside
     /// the list, which lowering never produces.
     list_get,
@@ -166,6 +167,8 @@ pub const Op = enum(u8) {
     list_tail,
     cli_value,
     cli_present,
+    cli_selected,
+    cli_validate,
     /// a = dst (record), b = extra index (count, one slot per field in the
     /// record type's sorted field order)
     record_new,
@@ -268,10 +271,20 @@ pub const CliParam = struct {
     item: ?Type = null,
     rest: bool = false,
     form: CliForm = .implicit,
+    minimum: ?i64 = null,
+};
+
+pub const CliEntry = struct {
+    path: []const []const u8,
+    params: Range,
+    description: []const u8,
+    name: ?[]const u8,
+    help: ?[]const u8,
 };
 
 pub const Program = struct {
     cli: ?[]const CliParam = null,
+    cli_entries: []const CliEntry = &.{},
     cli_description: []const u8 = "",
     cli_name: ?[]const u8 = null,
     cli_help: ?[]const u8 = null,
