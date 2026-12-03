@@ -773,7 +773,12 @@ test "record schema requirement Results can be stored and matched" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const source = "type Child = {value: Int}\ntype Schema = {item: Child, items: List[Child], maybe: Child?}\nlet raw: Record = {item: {value: 5}, items: [{value: 7}], maybe: null}\nlet accepted = raw.require(Schema)\nlet checked = accepted?\nprint ${checked.item.value + checked.items[0].value}\nlet wrong: Record = {item: {value: \"wrong\"}, items: [], maybe: null}\nlet rejected = wrong.require(Schema)\nmatch rejected {\n  Err(_) => print \"rejected\"\n  Ok(_) => print \"unexpected\"\n}\n";
-    const p = try prepared(arena, source);
+    const prepared_result = try zxsh.prepare(arena, "t.xsh", source, .run);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ prepared_result, 0 });
+    const p = switch (prepared_result) {
+        .program => |program| program.ir,
+        .rejected => return error.TestUnexpectedResult,
+    };
     var out: std.Io.Writer.Allocating = .init(arena);
     var err: std.Io.Writer.Allocating = .init(arena);
     const status = try zxsh.eval.run(arena, .{
