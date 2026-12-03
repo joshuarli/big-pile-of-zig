@@ -949,6 +949,7 @@ const Context = struct {
     inferred_poison: bool = false,
     inferred_conflict: bool = false,
     in_default: bool = false,
+    in_default_return: bool = false,
     in_pipeline: bool = false,
     parallel_scope: ?usize = null,
     statement_expr: ?u32 = null,
@@ -4586,7 +4587,14 @@ const Checker = struct {
             .command => |cmd| try self.checkCommand(stmt, cmd),
             .deferred => |block| {
                 if (self.ctx.kind == .pure) return self.unsupported(stmt.span, "defer in a pure function");
-                if (block.deferred_call == .implicit) try self.requireEffect(.@"error", stmt.span, "statement failure propagation requires the `error` effect");
+                if (block.deferred_call == .implicit) {
+                    const call = block.stmts[0].kind.expr.kind.call;
+                    const unit_default_call = if (self.ctx.in_default) if (self.callableTarget(call.callee)) |target| blk: {
+                        const info = self.facts.funcs[target];
+                        break :blk info.decl.ret != null and info.ret == .unit;
+                    } else false else false;
+                    if (!unit_default_call) try self.requireEffect(.@"error", stmt.span, "statement failure propagation requires the `error` effect");
+                }
                 const saved_proofs = try self.saveProofState();
                 self.invalidateMutableProofs();
                 defer self.restoreProofState(saved_proofs);
@@ -4703,7 +4711,10 @@ const Checker = struct {
             },
             .@"return" => |value| {
                 if (self.ctx.in_defer) return self.unsupported(stmt.span, "control flow escaping a defer block");
-                if (self.ctx.in_default) return self.unsupported(stmt.span, "a return in a parameter default");
+                if (self.ctx.in_default) {
+                    const function = if (self.ctx.func) |index| self.facts.funcs[index].decl else return self.unsupported(stmt.span, "a return in this parameter default");
+                    if (function.ret == null or self.facts.table.isOpen(self.ctx.ret) or function.exported or function.cli or (function.kind != .pure and function.kind != .proc)) return self.unsupported(stmt.span, "a return in this parameter default");
+                }
                 if (self.ctx.kind == .entry) {
                     return self.err(
                         "check.return-outside-callable",
@@ -4713,6 +4724,9 @@ const Checker = struct {
                     );
                 }
                 if (value) |v| {
+                    const saved_default_return = self.ctx.in_default_return;
+                    self.ctx.in_default_return = self.ctx.in_default;
+                    defer self.ctx.in_default_return = saved_default_return;
                     const saved_tail = self.ctx.callback_tail;
                     defer self.ctx.callback_tail = saved_tail;
                     if (self.ctx.inferred_proc and resultConstructor(v)) self.ctx.callback_tail = unparen(v).id;
@@ -4754,6 +4768,7 @@ const Checker = struct {
             } else try self.checkYield(stmt.span, item.value, item.splice),
             .@"fail" => |value| {
                 if (self.ctx.in_defer) return self.unsupported(stmt.span, "failure in a defer block");
+                if (self.ctx.in_default) return self.unsupported(stmt.span, "a fail statement in a parameter default");
                 if (self.ctx.kind == .entry) return self.err("check.return-outside-callable", "`return` is valid only inside a callable body", stmt.span, "`return` is valid only inside a callable body");
                 if (self.facts.table.desc(self.ctx.ret) == .typed_result) return self.unsupported(stmt.span, "`fail` in a typed Result callable");
                 try self.noteInferredFailure(.ordinary, stmt.span);
@@ -9143,6 +9158,7 @@ const Checker = struct {
                 return result.item;
             },
             .result => |item| {
+                if (self.ctx.in_default) _ = try self.facts.table.errorValue(self.arena);
                 if (self.facts.table.desc(self.ctx.ret) == .typed_result) {
                     try self.unsupported(at, "propagating an untyped error into a typed Result");
                     return .poison;
@@ -9161,6 +9177,7 @@ const Checker = struct {
 
     fn tryType(self: *Checker, e: *const ast.Expr, inner: *const ast.Expr, expected: ?Type) error{OutOfMemory}!Type {
         const operand = unparen(inner);
+        if (self.ctx.in_default_return and operand.kind != .call and operand.kind != .name) return self.unsupportedTypeExpr(e, "this propagation in a parameter-default return");
         if (operand.kind == .call or operand.kind == .method) try self.facts.eager_result_uses.put(self.arena, operand.id, {});
         if (self.ctx.in_recovery) {
             if (inner.kind == .call or inner.kind == .name) {
@@ -9284,7 +9301,7 @@ const Checker = struct {
     }
 
     fn blockValueExpected(self: *Checker, block: *const ast.Block, position: ValuePosition, expected: ?Type) error{OutOfMemory}!Type {
-        if ((expected != null or self.ctx.inferred_pure or self.ctx.inferred_proc) and diverges(block)) {
+        if ((expected != null or self.ctx.in_default or self.ctx.inferred_pure or self.ctx.inferred_proc) and diverges(block)) {
             try self.checkBlock(block);
             return .poison;
         }

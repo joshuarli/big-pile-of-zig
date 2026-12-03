@@ -996,6 +996,9 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const cases = [_][]const u8{
+        "proc choose(value = if true { return \"12\".parse_int()? } else { 4 }) -> Result[Int] { Ok(value) }\nprint ${choose()?}\n",
+        "export pure choose(value: Int = if true { return 7 } else { 4 }) -> Int { value }\n",
+        "proc choose(value = if true { fail \"failed\" } else { 4 }) -> Result[Int] { Ok(value) }\nprint ${choose()?}\n",
         "pure f(a: Int) -> Int { a }\nlet values = 1\nprint ${f(...values)}\n",
         "let fields = {a: 1}.keys()\n",
         "let items = [x for x in [1, 2] if x > 1]\n",
