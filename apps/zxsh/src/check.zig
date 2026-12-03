@@ -633,6 +633,7 @@ pub const GenericCall = struct {
     owner: ?u32,
     arguments: []const Type,
     span: Span,
+    empty_literals: []const *const ast.Expr = &.{},
 };
 
 const GenericCallEntry = struct { id: u32, call: GenericCall };
@@ -955,6 +956,7 @@ const Context = struct {
 };
 
 const LiteralInference = struct {
+    context: enum { list, call } = .list,
     next: ?*const ast.Expr = null,
     open: std.ArrayList(*const ast.Expr) = .empty,
     empty: std.ArrayList(*const ast.Expr) = .empty,
@@ -1252,13 +1254,22 @@ const Checker = struct {
                     break :found false;
                 } else false;
                 if (copied_result) {
-                    const message = "generic call instantiation failed: sealed arithmetic operation remains unresolved";
-                    try self.err("check.local-inference", message, call.span, message);
+                    try self.unresolvedCallType(call.span, .projection);
+                } else if (try self.openCollectionDomain(call, unresolved, variables, arguments)) {
+                    try self.unresolvedCallType(call.span, .argument);
                 } else {
                     try self.unsupported(call.span, "an inferred type left unbound by a concrete call");
                 }
                 return null;
             };
+        }
+        // The checked call can diagnose an unresolved map domain, but
+        // materializing map.empty() in a generic argument remains unsupported.
+        for (call.empty_literals) |empty| {
+            if (empty.kind == .method) {
+                try self.unsupported(empty.span, "`map.empty`");
+                return null;
+            }
         }
         if (try self.refuseDepth(call.span)) return null;
         const forwarded = if (call.owner) |owner| self.facts.funcs[owner].scheme != null else false;
@@ -1347,10 +1358,18 @@ const Checker = struct {
             }
         }
         const entry_calls = try self.genericCallsOwnedBy(null);
+        var closes_entry_literals = false;
         for (entry_calls) |entry| {
             if (try self.callInstance(entry.call, &.{}, &.{})) |target| {
                 try self.facts.entry_instances.put(self.arena, entry.id, target);
+                closes_entry_literals = closes_entry_literals or entry.call.empty_literals.len != 0;
                 if (self.facts.table.isOpen(self.facts.types[entry.id])) self.facts.types[entry.id] = self.facts.instances.items[target].ret;
+            }
+        }
+        if (closes_entry_literals and !self.diags.has()) {
+            // A later use can ground a literal stored by an earlier call.
+            for ([_][]Type{ self.facts.types, self.facts.globals.items, self.facts.entry_locals.items }) |slots| {
+                for (slots) |*slot| slot.* = try self.solver.substitute(slot.*, &.{}, &.{});
             }
         }
         var constructors = self.facts.generic_constructors.keyIterator();
@@ -5838,7 +5857,7 @@ const Checker = struct {
             try self.missing_collection_contracts.put(self.arena, e.id, {});
         }
         if (inference) |scope| {
-            if (self.facts.table.isOpen(ty)) try scope.open.append(self.arena, e);
+            if (scope.context == .list and self.facts.table.isOpen(ty)) try scope.open.append(self.arena, e);
         }
         if (self.ctx.func) |index| try self.facts.funcs[index].expressions.append(self.arena, e.id);
         return ty;
@@ -7868,6 +7887,19 @@ const Checker = struct {
             }
             self.facts.builtins[e.id] = .json_get;
             return self.facts.table.result(self.arena, .any);
+        }
+        if (!propagated and m.receiver.kind == .name and std.mem.eql(u8, m.receiver.kind.name, "map") and
+            std.mem.eql(u8, m.name, "empty") and m.args.len == 0 and m.named.len == 0 and
+            self.lookup("map") == null and !self.module_types[self.module].contains("map"))
+        {
+            if (self.literalContext(e)) |scope| {
+                if (scope.context == .call) {
+                    const key = try self.solver.fresh(e.span);
+                    const value = try self.solver.fresh(e.span);
+                    try scope.empty.append(self.arena, e);
+                    return self.facts.table.map(self.arena, key, value);
+                }
+            }
         }
         if (m.receiver.kind == .name) {
             if (self.module_types[self.module].get(m.receiver.kind.name)) |declaration| {
@@ -11014,6 +11046,18 @@ const Checker = struct {
         return self.checkConvertedArgument(arg, want, .parameter);
     }
 
+    fn checkCallParameter(self: *Checker, arg: *const ast.Expr, want: Type, literals: ?*LiteralInference) error{OutOfMemory}!void {
+        const scope = literals orelse return self.checkParameterArgAs(arg, want);
+        if (!self.facts.table.isOpen(want)) return self.checkParameterArgAs(arg, want);
+        const saved = self.literal_inference;
+        self.literal_inference = scope;
+        defer self.literal_inference = saved;
+        const next = scope.next;
+        scope.next = arg;
+        defer scope.next = next;
+        return self.checkParameterArgAs(arg, want);
+    }
+
     fn recordNullableArgument(self: *Checker, arg: *const ast.Expr, want: Type, actual: Type, site: ArgumentSite) error{OutOfMemory}!bool {
         if (!self.facts.table.view().isOptional(want)) return false;
         if (site == .branch_value) {
@@ -11756,6 +11800,8 @@ const Checker = struct {
             if (info.scheme != null and contract == null) try self.contextualizeForwardedError(info, args, named, expected);
         }
         try self.primeCopiedResultArguments(e, info, args, named);
+        var inferred_literals: LiteralInference = .{ .context = .call };
+        const literals = if (info.scheme != null) &inferred_literals else null;
         if (has_named_spread or named.len != 0 or (has_defaults and call.args.len < info.params.len)) {
             const result = try self.checkNamedCall(e, info, signature, call.args, named);
             if (result == .poison) return result;
@@ -11792,7 +11838,7 @@ const Checker = struct {
                     try self.solver.substitute(resolved, &.{}, &.{})
                 else
                     argument_type;
-                try self.checkParameterArgAs(arg, effective);
+                try self.checkCallParameter(arg, effective, literals);
                 if (argument_type != want) try self.unifyTypes(want, argument_type, arg.span);
                 if (contextual_list) |expected| {
                     const inferred = self.solver.resolve(want);
@@ -11819,6 +11865,7 @@ const Checker = struct {
                 if (poisoned or !try self.bindCopiedStorageCycles(info, cycle, call.args, e.span)) return .poison;
             }
         }
+        if (literals != null) self.facts.generic_calls.getPtr(e.id).?.empty_literals = inferred_literals.empty.items;
         self.recordErrorProjectionAnchor(e.span, args, named);
         const result = try self.checkCallRequirements(e, info.ret, args, named);
         if (poisoned and (info.scheme == null or self.depth_refused)) return .poison;
@@ -12082,6 +12129,27 @@ const Checker = struct {
         try self.err("check.operator-type", message, at, message);
     }
 
+    fn unresolvedCallType(self: *Checker, at: Span, context: enum { argument, projection }) error{OutOfMemory}!void {
+        const message = switch (context) {
+            .argument => "generic call instantiation failed: type argument remains unresolved",
+            .projection => "generic call instantiation failed: sealed arithmetic operation remains unresolved",
+        };
+        try self.err("check.local-inference", message, at, message);
+    }
+
+    fn openCollectionDomain(self: *Checker, call: GenericCall, ty: Type, variables: []const Type, arguments: []const Type) error{OutOfMemory}!bool {
+        var domains: std.ArrayList(Type) = .empty;
+        defer domains.deinit(self.arena);
+        for (call.empty_literals) |empty| {
+            const shape = try self.solver.substitute(self.facts.types[empty.id], variables, arguments);
+            try self.solver.collect(shape, &domains);
+        }
+        for (domains.items) |domain| {
+            if (self.solver.occurs(domain, ty)) return true;
+        }
+        return false;
+    }
+
     fn applyCallProjections(self: *Checker, call: GenericCall, expression: u32, result: Type, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
         const info = self.facts.funcs[call.callee];
         const projections = info.callProjections();
@@ -12106,6 +12174,12 @@ const Checker = struct {
             const field_argument = try self.solver.substitute(requirement.types.field_type, scheme.variables, call.arguments);
             const receiver = try self.solver.substitute(receiver_argument, &.{}, &.{});
             const field_type = try self.solver.substitute(field_argument, &.{}, &.{});
+            if (call.owner == null and requirement.selection == .field and
+                self.facts.table.view().isRecord(receiver) and try self.openCollectionDomain(call, receiver, &.{}, &.{}))
+            {
+                try self.unresolvedCallType(call.span, .projection);
+                return .poison;
+            }
             if (requirement.selection == .map_lookup) {
                 requirement.selection.map_lookup = try self.solver.substitute(requirement.selection.map_lookup, scheme.variables, call.arguments);
             }
