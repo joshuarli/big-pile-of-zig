@@ -518,7 +518,7 @@ const OperatorRequirement = union(enum) {
     table_rows: TableRowsRequirement,
     sum: SumRequirement,
     extrema_item: struct { item: Type, stage: Span, inferred_literal_operands: bool },
-    reduce_value: struct { item: Type, stage: Span, mode: ast.AggregateStage },
+    reduce_value: struct { item: Type, stage: Span, mode: ast.ReduceMode },
 
     fn status(requirement: OperatorRequirement, table: types.Table) enum { open, poisoned, concrete } {
         return switch (requirement) {
@@ -6589,10 +6589,11 @@ const Checker = struct {
                 return (try self.listOf(item)) orelse .poison;
             },
             .pipeline => |p| return self.pipelineType(e, p),
-            .aggregate_pipeline => |aggregate| return if (aggregate.operator == .sum)
-                self.sumPipelineType(e, aggregate)
-            else
-                self.extremaPipelineType(e, aggregate),
+            .aggregate_pipeline => |aggregate| return switch (aggregate.operator) {
+                .sum => self.sumPipelineType(e, aggregate),
+                .min, .max => self.extremaPipelineType(e, aggregate),
+                .first => self.firstPipelineType(e, aggregate.source),
+            },
             .fold_pipeline => |fold| return self.foldPipelineType(e, fold),
             .sort_pipeline => |sort| return self.sortPipelineType(e, sort),
             .count_pipeline => |count| return self.countPipelineType(e, count),
@@ -6723,6 +6724,35 @@ const Checker = struct {
         for (base.kind.list) |item| if (item.kind == .spread) return;
         const message = try self.diags.fmt("index -{d} is out of range for a list of {d} item(s)", .{ distance, base.kind.list.len });
         try self.err("check.index-out-of-range", message, index.span, message);
+    }
+
+    fn firstPipelineType(self: *Checker, expression: *const ast.Expr, source: *const ast.Expr) error{OutOfMemory}!Type {
+        if (self.namedStreamProducer(source)) |index| {
+            const stream = (try self.checkNamedStream(index, source, .value_pipeline)) orelse return .poison;
+            try self.facts.collected_streams.put(self.arena, expression.id, stream);
+            return self.facts.table.result(self.arena, self.facts.table.desc(stream.cursor).stream);
+        }
+        const input = unparen(source);
+        if (input.kind == .name) {
+            if (self.lookup(input.kind.name)) |binding| {
+                if (try self.boundStream(binding)) |stream| {
+                    try self.redundantParens(source, .none);
+                    try self.facts.bound_stream_collections.put(self.arena, expression.id, stream);
+                    return self.facts.table.result(self.arena, self.facts.table.desc(stream.cursor).stream);
+                }
+            }
+        }
+        const upstream = if (input.kind == .take_stream) unparen(input.kind.take_stream.source) else input;
+        switch (upstream.kind) {
+            // Callback stages need to stop as soon as first has an item.
+            .pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .buffer_adapter =>
+                return self.unsupportedTypeExpr(expression, "this stage before pipeline first"),
+            else => {},
+        }
+        const ty = try self.checkExpr(source);
+        if (ty == .poison) return .poison;
+        if (!self.isList(ty)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
+        return self.facts.table.result(self.arena, self.itemOf(ty));
     }
 
     fn extremaPipelineType(self: *Checker, expression: *const ast.Expr, aggregate: anytype) error{OutOfMemory}!Type {
@@ -7097,7 +7127,7 @@ const Checker = struct {
         return null;
     }
 
-    fn requireReduceValue(self: *Checker, ty: Type, mode: ast.AggregateStage, stage: Span) error{OutOfMemory}!bool {
+    fn requireReduceValue(self: *Checker, ty: Type, mode: ast.ReduceMode, stage: Span) error{OutOfMemory}!bool {
         const item = self.solver.resolve(ty);
         if (self.facts.table.isOpen(item)) {
             if (self.ctx.func) |function| {
@@ -7113,7 +7143,7 @@ const Checker = struct {
         return self.checkReduceValue(item, mode, stage);
     }
 
-    fn checkReduceValue(self: *Checker, item: Type, mode: ast.AggregateStage, at: Span) error{OutOfMemory}!bool {
+    fn checkReduceValue(self: *Checker, item: Type, mode: ast.ReduceMode, at: Span) error{OutOfMemory}!bool {
         const view = self.facts.table.view();
         const supported = switch (mode) {
             .sum => view.isReduceSumItem(item),
