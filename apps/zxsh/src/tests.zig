@@ -5588,7 +5588,7 @@ test "the verifier rejects host calls without complete failure spans" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     const arena = state.allocator();
-    const program = try prepared(arena, "let value = env.get(\"HOME\") ?? \"\"\nlet path = process.script_path() ?? p\"fallback\"\n");
+    const program = try prepared(arena, "let value = env.get(\"HOME\") ?? \"\"\nlet operand = process.script_path() ?? p\"fallback\"\n");
     {
         var changed = try Mutable.init(arena, program);
         changed.code[changed.find(0, .env_get)].span = @intCast(program.spans.len - 1);
