@@ -673,7 +673,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             const view = s.table();
             const result = view.desc(s.typeOf(inst.b) orelse return "bad error variant subject");
             const family: ir.Type = @enumFromInt(inst.c);
-            if (!s.is(inst.a, .bool) or (result != .result and result != .typed_result) or !view.valid(family)) return "bad error variant test";
+            if (!s.is(inst.a, .bool) or (result != .result and result != .typed_result and result != .failure) or !view.valid(family)) return "bad error variant test";
             const def = view.desc(family);
             if (def != .error_family or inst.d >= def.error_family.variants.len) return "bad error variant test";
         },
