@@ -143,6 +143,13 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
     while (worker < l.parallel_callbacks.items.len) : (worker += 1) {
         try l.lowerParallelCallback(l.parallel_callbacks.items[worker], &captures);
     }
+    var frame: usize = 0;
+    while (frame < l.default_frames.items.len) : (frame += 1) {
+        const pending = l.default_frames.items[frame];
+        const function = try l.lowerDefaultFrame(pending.value, pending.ty);
+        const owner = l.functions.items[pending.parent];
+        l.code.items[owner.code.start + pending.instruction].b = function;
+    }
     const program: ir.Program = .{
         .exports = exports.items,
         .module_contracts = contracts,
@@ -232,6 +239,7 @@ const Lowerer = struct {
     facts: *const check.Facts,
     diags: *diag.List,
     default_depth: u32 = 0,
+    default_frames: std.ArrayList(DefaultFrame) = .empty,
     functions: std.ArrayList(ir.Function) = .empty,
     code: std.ArrayList(ir.Inst) = .empty,
     slot_types: std.ArrayList(ir.Type) = .empty,
@@ -282,6 +290,7 @@ const Lowerer = struct {
 
     const Recovery = struct { result: u32, exits: std.ArrayList(u32) = .empty };
     const DefaultReturn = struct { result: u32, ret: ir.Type, call_span: Span, cleanup_depth: u32, recovery: ?*Recovery = null, exits: std.ArrayList(u32) = .empty };
+    const DefaultFrame = struct { parent: u32, instruction: u32, value: *const ast.Expr, ty: ir.Type };
 
     fn begin(self: *Lowerer, locals: []const check.Type) Error!void {
         self.body = .empty;
@@ -617,6 +626,17 @@ const Lowerer = struct {
         try self.emit(.{ .op = .ret, .a = result });
         const index: u32 = @intCast(self.functions.items.len);
         try self.finish(info.name, if (info.decl.kind == .pure) .pure else .proc, 0, irType(ty));
+        return index;
+    }
+
+    fn lowerDefaultFrame(self: *Lowerer, value: *const ast.Expr, ty: ir.Type) Error!u32 {
+        self.instance = null;
+        try self.begin(&.{});
+        self.current_return = ty;
+        const result = try self.expr(value);
+        try self.emit(.{ .op = .ret, .a = result });
+        const index: u32 = @intCast(self.functions.items.len);
+        try self.finish("<default>", .pure, 0, ty);
         return index;
     }
 
@@ -1476,6 +1496,32 @@ const Lowerer = struct {
         return index;
     }
 
+    fn canFrameDefault(self: *Lowerer, value: *const ast.Expr) Error!bool {
+        var pending: std.ArrayList(*const ast.Expr) = .empty;
+        var seen: std.AutoHashMapUnmanaged(u32, void) = .empty;
+        try pending.append(self.arena, value);
+        while (pending.pop()) |current| {
+            if (current.kind != .call or current.kind.call.args.len != 0 or current.kind.call.named.len != 0) return false;
+            if (self.facts.builtins[current.id] != .none or self.facts.generic_calls.contains(current.id) or
+                self.facts.generic_constructors.contains(current.id) or self.facts.constructs.contains(current.id) or self.facts.callback_calls.contains(current.id) or
+                self.facts.dynamic_calls.contains(current.id)) return false;
+            const ty = self.typeOf(current);
+            if (ty != self.facts.types[current.id] or self.facts.table.isOpen(ty) or ty == .unit) return false;
+            switch (self.facts.table.desc(ty)) {
+                .result, .typed_result, .stream, .module_handle, .loaded_module, .module_callable, .function_ref => return false,
+                else => {},
+            }
+            const target = self.facts.calls[current.id];
+            if (target >= self.facts.funcs.len) return false;
+            const entry = try seen.getOrPut(self.arena, target);
+            if (entry.found_existing) continue;
+            const info = self.facts.funcs[target];
+            if (info.decl.kind != .pure or info.scheme != null or info.captures.items.len != 0) return false;
+            for (info.decl.params) |param| try pending.append(self.arena, param.default orelse return false);
+        }
+        return true;
+    }
+
     /// Evaluates the written arguments in source order, then lays them out
     /// as `plan` says, evaluating defaults where it names them.
     fn arguments(self: *Lowerer, positional: []const *ast.Expr, named: []const ast.NamedArg, plan: ?[]const check.ArgSource) Error![]const u32 {
@@ -1515,6 +1561,14 @@ const Lowerer = struct {
             .named => |k| by_name[k],
             .callee_default => ir.none,
             .default => |default| blk: {
+                if (self.default_depth >= 32 and try self.canFrameDefault(default)) {
+                    const ty = self.typeOf(default);
+                    const result = try self.temp(ty);
+                    const instruction = self.here();
+                    try self.emit(.{ .op = .call, .a = result, .b = ir.none, .c = try self.list(&.{}), .span = try self.span(default.span) });
+                    try self.default_frames.append(self.arena, .{ .parent = @intCast(self.functions.items.len), .instruction = instruction, .value = default, .ty = ty });
+                    break :blk result;
+                }
                 if (self.default_depth == 64) {
                     try self.diags.add(.{ .code = "zxsh.unsupported", .message = "deeply nested parameter defaults are not supported by zxsh yet", .span = default.span, .label = "unsupported" });
                     return error.Reported;

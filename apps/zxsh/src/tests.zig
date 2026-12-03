@@ -4163,13 +4163,13 @@ test "a concrete default fixes an inferred parameter type" {
     }
 }
 
-test "deeply nested omitted defaults refuse instead of exhausting the stack" {
+test "deeply nested compound defaults refuse instead of exhausting the stack" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     var source: std.Io.Writer.Allocating = .init(arena);
     try source.writer.writeAll("pure step_0() -> Int { 1 }\n");
-    for (1..100) |i| try source.writer.print("pure step_{d}(value = step_{d}()) -> Int {{ value }}\n", .{ i, i - 1 });
+    for (1..100) |i| try source.writer.print("pure step_{d}(value = step_{d}() + 0) -> Int {{ value }}\n", .{ i, i - 1 });
     try source.writer.writeAll("let _ = step_99()\n");
     switch (try zxsh.prepare(arena, "t.xsh", source.written(), .run)) {
         .program => return error.TestUnexpectedResult,
@@ -4178,6 +4178,39 @@ test "deeply nested omitted defaults refuse instead of exhausting the stack" {
             try testing.expect(std.mem.indexOf(u8, result.diagnostics[0].message, "deeply nested parameter defaults") != null);
         },
     }
+}
+
+test "deep default frames refuse captured globals" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var source: std.Io.Writer.Allocating = .init(arena);
+    try source.writer.writeAll("let seed = 5\npure step_0() -> Int { seed }\n");
+    for (1..80) |i| try source.writer.print("pure step_{d}(value = step_{d}()) -> Int {{ value }}\n", .{ i, i - 1 });
+    try source.writer.writeAll("let _ = step_79()\n");
+    switch (try zxsh.prepare(arena, "t.xsh", source.written(), .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| {
+            try testing.expectEqualStrings("zxsh.unsupported", result.diagnostics[0].code);
+            try testing.expect(std.mem.indexOf(u8, result.diagnostics[0].message, "deeply nested parameter defaults") != null);
+        },
+    }
+}
+
+test "the verifier checks deep default frame result types" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var source: std.Io.Writer.Allocating = .init(arena);
+    try source.writer.writeAll("pure step_0() -> Int { 7 }\n");
+    for (1..80) |i| try source.writer.print("pure step_{d}(value = step_{d}()) -> Int {{ value }}\n", .{ i, i - 1 });
+    try source.writer.writeAll("print ${step_79()}\n");
+    var m = try Mutable.init(arena, try prepared(arena, source.written()));
+    const frame = for (m.functions, 0..) |function, index| {
+        if (std.mem.eql(u8, function.name, "<default>")) break index;
+    } else return error.TestUnexpectedResult;
+    m.functions[frame].ret = .str;
+    try expectRejected(arena, m.program(), "call result slot does not match the return type");
 }
 
 test "a forward default cannot use a global that has not been checked" {
