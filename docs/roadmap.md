@@ -2,7 +2,7 @@
 
 ## Status
 
-BPOZ-135 resumed on 2026-12-03 at zxsh Z2 against XSH `3b22d0a44`.
+Winding down for vacation on 2026-12-03. BPOZ-135 last resumed on 2026-12-03 at zxsh Z2 against XSH `3b22d0a44`.
 All six tests in `tests/xsh/full-inference-index-conversion.xsh` and all eight in `tests/xsh/slicing.xsh` match the pin.
 The native runner reports 726 matches, including 503 of the 859 tests and 69 of the 136 complete files in the Z2 closing set. The frontier contains 3,235 gaps.
 
