@@ -705,7 +705,7 @@ const WorkerFault = struct {
                 break :blk .{ .result_failure = kept };
             },
             .rendered => |rendered| .{ .rendered = try arena.dupe(u8, rendered) },
-            .command, .test_stop, .expectation, .nested_refusal, .main_cast, .exit_status, .stream_producer, .worker_fault => unreachable,
+            .command, .test_stop, .expectation, .nested_refusal, .call_argument_type, .exit_status, .stream_producer, .worker_fault => unreachable,
             else => failure,
         };
     }

@@ -20,3 +20,9 @@ type Callback = Pure
 pure make_identity() -> Callback { return identity }
 let typed: Callback = identity
 assert make_identity() == typed
+
+pure choose_scale(callback = scale) -> Pure { callback }
+pure scale(value: Int, factor: Int = if true { let n = 7; n } else { 0 }) -> Int { value * factor }
+let scaler = choose_scale()
+print ${scaler.call(5).require(Int)?}
+print ${scaler.call(5, 2).require(Int)?}
