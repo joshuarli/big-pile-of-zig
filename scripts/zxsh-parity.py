@@ -56,8 +56,10 @@ example: python3 -I scripts/zxsh-parity.py --candidate apps/zxsh/zig-out/bin/zxs
 """
 
 import argparse
+import contextlib
 import datetime
 import hashlib
+import io
 import json
 import os
 import platform
@@ -1231,6 +1233,26 @@ def fake(directory: Path, name: str, body: str) -> Path:
     return path
 
 
+def selection_controls(directory: Path) -> tuple[int, int]:
+    directory.mkdir(parents=True)
+    fixture = directory / 'absolute-case.xsh'
+    fixture.write_text('print "absolute fixture"\n', encoding='utf-8')
+    selection = directory / 'selection.tsv'
+    selection.write_text(f'absolute\tlocal:{fixture}\t[]\n', encoding='utf-8')
+    stderr = io.StringIO()
+    try:
+        with contextlib.redirect_stderr(stderr):
+            load_selection(selection)
+    except SystemExit as error:
+        ok = error.code == 2 and f'{selection}:1: local source must be relative to apps/zxsh/parity' in stderr.getvalue()
+    else:
+        ok = False
+    print(f'{"ok  " if ok else "FAIL"} control absolute-local-selection: {"rejected" if ok else "accepted"}')
+    failures = 0
+    failures += not ok
+    return 1, failures
+
+
 def capture_controls(directory: Path) -> tuple[int, int]:
     directory.mkdir(parents=True)
     cases = [('matching', 6, False, True, 2), ('wrong-line', 12, True, True, 2),
@@ -1335,11 +1357,13 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt) -> 
     failures += ratchet_failures
     captures, capture_failures = capture_controls(run_dir / 'capture-controls')
     failures += capture_failures
-    receipt.write({'controls': len(table) + ratchets + captures, 'failed': failures})
+    selections, selection_failures = selection_controls(run_dir / 'selection-controls')
+    failures += selection_failures
+    receipt.write({'controls': len(table) + ratchets + captures + selections, 'failed': failures})
     if failures:
         print(f'zxsh-parity: {failures} control(s) did not produce their expected verdict', file=sys.stderr)
         return 1
-    print(f'zxsh-parity: all {len(table) + ratchets + captures} controls produced their expected verdicts')
+    print(f'zxsh-parity: all {len(table) + ratchets + captures + selections} controls produced their expected verdicts')
     return 0
 
 
