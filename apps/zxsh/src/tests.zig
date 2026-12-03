@@ -3753,7 +3753,7 @@ test "native test deadlines interrupt evaluation and preserve cleanup" {
     try testing.expectEqual(@as(usize, 3), count);
 }
 
-test "a retry delay respects a shortened test deadline" {
+test "a retry delay detects a shortened native deadline before the supervisor polls" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     const arena = state.allocator();
@@ -3762,26 +3762,52 @@ test "a retry delay respects a shortened test deadline" {
     const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
     const source =
         \\error Again = Failed(message: Str)
-        \\pure attempt() -> Result[Int, Again] { Err(Again.Failed(message: "again")) }
+        \\pure attempt(n: Int) -> Result[Int, Again] {
+        \\  if n == 1 { return Err(Again.Failed(message: "again")) }
+        \\  Ok(n)
+        \\}
         \\test expires_in_delay { |ctx|
+        \\  defer { print "cleanup" }
         \\  test.timeout(ctx, 30ms)
-        \\  let _ = retry [3s] { attempt()? }
+        \\  var tries = 0
+        \\  let result = retry [3s] { tries += 1; attempt(tries)? }
+        \\  print "retried"
+        \\  assert tries == 2
         \\}
         \\test sequel { |ctx|
         \\  var tries = 0
-        \\  let result = retry [1ms] { tries += 1; attempt()? }
-        \\  assert result is Err(_)
-        \\  assert tries == 2
+        \\  let result = retry [1ms] { tries += 1; attempt(tries)? }
+        \\  let value = result ?? 0
+        \\  assert value == 2
         \\}
         \\
     ;
+    const p = try prepared(arena, source);
     const started = std.Io.Clock.Timestamp.now(testing.io, .awake);
-    const outcomes = try runScriptTests(arena, source, root, .fromSeconds(2));
+    var count: usize = 0;
+    for (p.functions, 0..) |f, index| {
+        if (f.kind != .@"test") continue;
+        var out: std.Io.Writer.Allocating = .init(arena);
+        var err: std.Io.Writer.Allocating = .init(arena);
+        var clock = zxsh.eval.TestClock.init(testing.io, .fromSeconds(2));
+        // Leave the supervisor between polls for the duration of this test.
+        clock.supervised = true;
+        const outcome = try zxsh.eval.runTest(arena, .{
+            .gpa = testing.allocator, .io = testing.io, .out = &out.writer, .err = &err.writer,
+            .executable = "zxsht", .args = &.{}, .env = &empty_env,
+            .source = try zxsh.Source.init(arena, "t.xsh", source),
+            .scripts = .{ .xsh_bin = "/bin/sh", .temp_root = root, .deadline = clock.deadline(), .clock = &clock },
+        }, p, @intCast(index), f.name);
+        if (count == 0) {
+            try testing.expect(outcome == .timed_out);
+            try testing.expectEqual(std.Io.Duration.fromMilliseconds(30), outcome.timed_out);
+            try testing.expectEqualStrings("cleanup\n", out.written());
+        } else try testing.expect(outcome == .passed);
+        count += 1;
+    }
     const elapsed = std.Io.Clock.Timestamp.untilNow(started, testing.io).raw;
     try testing.expect(elapsed.nanoseconds < std.Io.Duration.fromSeconds(2).nanoseconds);
-    try testing.expectEqual(@as(usize, 2), outcomes.len);
-    try testing.expectEqual(std.Io.Duration.fromMilliseconds(30), outcomes[0].timed_out);
-    try testing.expectEqual(.passed, outcomes[1]);
+    try testing.expectEqual(@as(usize, 2), count);
 }
 
 test "native test deadline kills and reaps a command process group" {

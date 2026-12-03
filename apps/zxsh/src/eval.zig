@@ -3278,15 +3278,22 @@ const Machine = struct {
             .clock = .awake,
         };
         var wake = std.Io.Clock.Timestamp.now(io, .awake).addDuration(delay);
-        if (self.host.scripts) |scripts| if (scripts.clock) |clock| {
+        const test_clock = if (self.host.scripts) |scripts| scripts.clock else null;
+        if (test_clock) |clock| {
             switch (clock.deadline()) {
                 .deadline => |deadline| if (deadline.compare(.lt, wake)) { wake = deadline; },
                 .none => {},
                 .duration => unreachable,
             }
-        };
+        }
         wake.wait(io) catch
             return self.fail(.{ .runtime_error = .{ .kind = "canceled", .message = "retry delay was canceled", .span = span } });
+        // The exact wake time can precede the supervisor's next poll.
+        if (test_clock) |clock| {
+            if (clock.supervised and !clock.expired.load(.acquire) and clock.elapsed(io)) {
+                clock.expired.store(true, .release);
+            }
+        }
         try self.checkTestDeadline();
     }
 
