@@ -3843,7 +3843,7 @@ const Parser = struct {
 const unsupported_heads = [_][]const u8{
     "enum",  "match",   "loop",  "defer",  "errdefer", "try",
     "with",   "within", "cli",   "spawn",   "wait",  "yield",
-    "retry",  "unless", "until",  "every", "backoff", "atomically", "cd", "env", "tempdir",
+    "unless", "until", "every", "backoff", "atomically", "cd", "env", "tempdir",
     "without", "on", "nominal",
 };
 
