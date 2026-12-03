@@ -5648,7 +5648,21 @@ const Checker = struct {
             .typed_result => |result| result.item,
             .variable => (try self.inferProjection(result_type, match.value.span, .{ .result_part = .success })) orelse
                 return self.unsupported(match.value.span, "this match subject"),
-            else => return self.unsupported(match.value.span, "this match subject"),
+            else => {
+                if (result_type == .any or result_type == .poison or self.facts.table.isOpen(result_type)) return self.unsupported(match.value.span, "this match subject");
+                const Arm = struct { span: Span, body: *ast.Stmt };
+                const ok: Arm = .{ .span = match.success_pattern_span, .body = match.success };
+                const err_arm: Arm = .{ .span = match.failure_pattern_span, .body = match.failure };
+                const arms: [2]Arm = if (ok.span.start < err_arm.span.start) .{ ok, err_arm } else .{ err_arm, ok };
+                for (arms) |arm| {
+                    const message = "constructor patterns require a Result value";
+                    try self.err("check.pattern-type", message, arm.span, message);
+                    try self.pushScope();
+                    defer self.popScope();
+                    try self.checkStmt(arm.body);
+                }
+                return;
+            },
         };
         var success: ?u32 = null;
         {

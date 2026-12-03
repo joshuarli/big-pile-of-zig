@@ -897,12 +897,13 @@ const Parser = struct {
         const first_failure = if (error_first) try self.parseFailureArm() else null;
         if (error_first) self.skipTerminators();
         if (!self.isIdent("Ok")) return self.unsupported(self.tok.span, "this match pattern");
+        const pattern_start = self.tok.span;
         self.advance();
         _ = try self.expect(.lparen, "`(`");
         if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this match binding");
         const success_name = self.tok.span;
         self.advance();
-        _ = try self.expect(.rparen, "`)`");
+        const pattern_close = try self.expect(.rparen, "`)`");
         _ = try self.expect(.fat_arrow, "`=>`");
         const success = try self.parseResultArmStatement();
         self.skipTerminators();
@@ -919,7 +920,7 @@ const Parser = struct {
             arms[1] = .{ .pattern = .err, .span = failure.body.span, .binding = failure.binding, .value = err_value };
             break :blk try self.newExpr(start.join(close), .{ .result_match_values = .{ .value = value, .arms = arms } });
         } else null;
-        return self.newStmt(start.join(close), .{ .result_match = .{ .value = value, .success_name = self.text(success_name), .success_span = success_name, .success = success, .error_pattern = failure.pattern, .error_binding = failure.binding, .failure = failure.body, .value_form = value_form } });
+        return self.newStmt(start.join(close), .{ .result_match = .{ .value = value, .success_name = self.text(success_name), .success_span = success_name, .success_pattern_span = pattern_start.join(pattern_close.span), .failure_pattern_span = failure.span, .success = success, .error_pattern = failure.pattern, .error_binding = failure.binding, .failure = failure.body, .value_form = value_form } });
     }
 
     fn matchArmValue(self: *Parser, stmt: *ast.Stmt) Error!?*ast.Expr {
@@ -932,8 +933,9 @@ const Parser = struct {
         return expression;
     }
 
-    fn parseFailureArm(self: *Parser) Error!struct { pattern: ?ast.ErrorFieldPattern, binding: ?ast.ErrorBinding, body: *ast.Stmt } {
+    fn parseFailureArm(self: *Parser) Error!struct { span: Span, pattern: ?ast.ErrorFieldPattern, binding: ?ast.ErrorBinding, body: *ast.Stmt } {
         if (!self.isIdent("Err")) return self.unsupported(self.tok.span, "this match pattern");
+        const pattern_start = self.tok.span;
         self.advance();
         _ = try self.expect(.lparen, "`(`");
         if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this error match pattern");
@@ -951,9 +953,9 @@ const Parser = struct {
             if (self.tok.tag != .lbrace) return self.unsupported(self.tok.span, "this error match pattern");
             pattern = .{ .family = self.text(family), .variant = self.text(variant), .fields = (try self.parseBindingFields(null)).fields };
         }
-        _ = try self.expect(.rparen, "`)`");
+        const pattern_close = try self.expect(.rparen, "`)`");
         _ = try self.expect(.fat_arrow, "`=>`");
-        return .{ .pattern = pattern, .binding = binding, .body = try self.parseResultArmStatement() };
+        return .{ .span = pattern_start.join(pattern_close.span), .pattern = pattern, .binding = binding, .body = try self.parseResultArmStatement() };
     }
 
     fn parseResultArmStatement(self: *Parser) Error!*ast.Stmt {
