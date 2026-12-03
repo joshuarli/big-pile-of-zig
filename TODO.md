@@ -66,66 +66,66 @@ Next: 157
 - **Fix with:** reference-parity
 - **Effort:** L
 
-### BPOZ-107 · P2 · Z2: zxsh has no collection values
+### BPOZ-107 · P2 · Z2 collection values and alias-preserving updates
 
 - **Area:** XSH campaign Z2
 - **Where:** apps/zxsh/src; XSH docs/SPEC.md 4.5, 6.4, 6.6, 7
-- **Problem:** List, Map, Record and Set literals, indexing, slicing, destructuring and element assignment are unsupported; collection and path expressions are the first unsupported construct in 137 of the 493 unchanged XSH files the Z1 sweep refused. Computed string indexing on a statically shaped record can fail in the pinned Rust verifier (laputa-systems/xsh#33). An erased Record parameter supports string keys. Set[Int] has a distinct checked representation and supports set.from for List[Int], type-annotated empty construction, membership and equality. The sum stage consumes distinct values in ascending Int order. Other Set operations and item types remain open. Map brackets return a value directly or fail with map-missing, and Map.get keeps returning a Result. A reduce-by projection can group by Str and combine Int, Float or same-shape numeric records with sum, or Int and Float with min or max. An explicit ? can unwrap the projection record. In numeric-aggregate-regressions.xsh, live_and_fused_overflow now reports a multi-worker par-map callback in par-map |> flat-map |> reduce-by. It needs the bounded worker partition and ordered partial-map merge, including overflow in a worker or in the merge.
-- **Recommendation:** Add collection values with XSH value semantics (an update copies; earlier aliases keep their contents) through check, indexed IR, verification and execution. Accept when no file in apps/zxsh/compat/progress/Z2.closing.txt has a frontier label this ticket owns in the docs/roadmap.md gap owners table, and the value-semantics witness in docs/roadmap.md passes through ./zig build zxsh-parity.
+- **Problem:** Implemented: lists, maps, records, typed sets, indexing, slices and value-preserving updates. Map brackets fail with map-missing for an absent key, while get returns a Result. Remaining: frontier-owned collection forms, computed record indexing subject to the pinned verifier (laputa-systems/xsh#33), and multi-worker par-map partial aggregation in numeric-aggregate-regressions.xsh.
+- **Recommendation:** Acceptance: no file in apps/zxsh/compat/progress/Z2.closing.txt has a frontier label this ticket owns in the docs/roadmap.md gap owners table, and the value-semantics witness in docs/roadmap.md passes through ./zig build zxsh-parity.
 - **Fix with:** reference-parity
 - **Effort:** L
 
-### BPOZ-108 · P2 · Z2: zxsh has no methods, field access or postfix operators
+### BPOZ-108 · P2 · Z2 receiver methods and postfix composition
 
 - **Area:** XSH campaign Z2
 - **Where:** apps/zxsh/src/parser.zig parsePostfix; XSH xsht api summary (204 methods on 22 receivers)
-- **Problem:** In the initial sweep, a method call, field access, index or postfix ? was the first unsupported construct in 53 unchanged XSH files. Str and Bytes now support ends_with with a suffix of the receiver type. Other unsupported suffixes remain in the frontier. An inferred len() specializes to Bytes byte length. Standalone sort exposes fs.children and fs.children with named arguments in stdlib/fs_children.xsh. A scalar type expectation can supply the schema for a propagated zero-argument Any.require, including a typed if-let value. The unchanged annotated and inferred names test in full-inference-record-get.xsh passes. A constant key preserves a record field type through indexing and get. A named field argument, a literal one-field spread, and imported const keys work. A nullable record binding or call result can skip get and its key expression, and a Result receiver propagates before calling get. All four unchanged full-inference-record-get.xsh cases pass, including the typed module parameter case covered by BPOZ-147. Guarded yield in sugar-conditionals.xsh exposes a nullable Str.trim call after a yielding null branch.
-- **Recommendation:** Implement receiver methods and module functions from the registry inventory (apps/zxsh/compat/inventory/api.tsv) in slices, starting with Str, Int and List, each with its checked signature. Accept when no file in apps/zxsh/compat/progress/Z2.closing.txt has a frontier label this ticket owns in the docs/roadmap.md gap owners table.
+- **Problem:** Implemented: field and constant-key lookup, optional and Result receivers for supported get calls, and receiver-specific methods including inferred len on Bytes. Remaining: broader registry methods, optional receiver narrowing after guarded yield, and postfix combinations reported in the frontier.
+- **Recommendation:** Acceptance: no file in apps/zxsh/compat/progress/Z2.closing.txt has a frontier label this ticket owns in the docs/roadmap.md gap owners table.
 - **Fix with:** reference-parity
 - **Effort:** L
 
-### BPOZ-109 · P2 · Z2: zxsh cannot declare types, records or enums
+### BPOZ-109 · P2 · Z2 declared types, record schemas and enums
 
 - **Area:** XSH campaign Z2
 - **Where:** apps/zxsh/src/check.zig; XSH docs/SPEC.md 4.7, 4.8, 4.12, 4.13
-- **Problem:** type, record schema, enum, optional and union types are unsupported; a type declaration is the first unsupported construct in 65 refused files and enums in 15 more.
-- **Recommendation:** Add declared types, constructors and optional types with XSH's assignability and narrowing rules. Accept when no file in apps/zxsh/compat/progress/Z2.closing.txt has a frontier label this ticket owns in the docs/roadmap.md gap owners table, with the unchanged positive and rejected snippets that exercise them passing through the paired runner.
+- **Problem:** Implemented: hoisted aliases, exported and module-qualified types, record constructors and defaults, generic record templates and payload-free enums. Remaining: enum backing types and payload variants, validated types and the unsupported type forms needed by closing-set files.
+- **Recommendation:** Acceptance: no file in apps/zxsh/compat/progress/Z2.closing.txt has a frontier label this ticket owns in the docs/roadmap.md gap owners table, with the unchanged positive and rejected snippets that exercise them passing through the paired runner.
 - **Fix with:** reference-parity
 - **Effort:** L
 
-### BPOZ-110 · P2 · Z2: zxsh has no Result values, error declarations or matching
+### BPOZ-110 · P2 · Z2 Result composition, failure identity and pattern matching
 
 - **Area:** XSH campaign Z2
 - **Where:** apps/zxsh/src; XSH docs/SPEC.md 4.10, 6.8, 6.10, 8.3-8.5, 8.8
-- **Problem:** Broad Results and one-variant typed error families support propagation, lazy fallback for broad Results and a two-arm typed match. Deferred cleanup preserves an existing typed error. A Result with a Str error type supports contextual construction, same-type propagation, and equality, including through an inferred callable. Multi-variant families, general match patterns and retry still block Z2 consumers. Result match statements can bind Err(name) in either arm order. The binding exposes Error.message for an ordinary Result and preserves Str for Result[T, Str]. A named AssertionError type remains unsupported. Newly exposed matching, assertion-type and expression-arm gaps are recorded with their owners in the Err-binding commit. A typed Result can use Unit as its success type. A typed error constructor can supply every field by name, in written evaluation order. The unchanged assertion test for nominal narrowing now passes. An expression-valued try can capture a propagated Result or an aggregate producer failure after cleanup. A scalar, Unit, or Result success value is preserved. Nested recovery and remaining try statement forms are open. Lists of Str-backed Results compare element by element, including callback outputs that preserve the Result as data. An inferred proc that propagates Str specializes the success type in Result[T, Str]. A direct positional Str Result call propagated inside a single-expression try handles its error effect and retains the string after cleanup. Mixed failure types and broader proc calls in try remain open. Fold exposes an additional match refusal in stdlib/streams.xsh. The two remaining stdlib/fold-callbacks.xsh cases also require matching typed errors. The one-worker par-map slice exposes match and is-pattern gaps in par-map-stop.xsh and ssh-session.xsh, and a proc call in try in stdlib/stage-result-contracts.xsh. Bare Err(name) and Err(_) conditionals and loops recognize ordinary and typed Result failures. The unchanged generic-optional-returns test passes and preserves the error payload inside an Optional. Nested failure patterns with variant fields remain open. The is Ok(_) and is Err(_) tests accept ordinary and typed Results and evaluate their subject once. Binding a name in a constructor test reports check.pattern-test-binding. Calls whose ordinary Result is stored or tested retain assertion and schema failures. An immediate question mark keeps the original failure location and call path, while propagating a stored error reports the later use. An inferred Unit proc can supply Result[Unit] to an annotation or a constructor test. The unchanged empty_proc_success and non_tail_concrete_bool cases now pass. An empty retry schedule that reads and then overwrites a narrowed optional can fail compact.indexed-build at the pin and upstream master 585d6320. Removing the overwrite succeeds (https://github.com/laputa-systems/xsh/issues/52). A retry with a duration list evaluates its delays once, unwinds each attempt and preserves the final typed error. A stored failure keeps its context and reports the later propagation site. A fold callback that propagates an error closes the callback and source before recovery. A typed match can then inspect its original fields.
-- **Recommendation:** Implement errors with XSH's propagation boundaries, error identity and precedence. Accept when no file in apps/zxsh/compat/progress/Z2.closing.txt has a frontier label this ticket owns in the docs/roadmap.md gap owners table, and the cleanup-order and error-precedence witnesses pass.
+- **Problem:** Implemented: ordinary and typed Results, propagation, lazy fallbacks, typed payload matching, stored failure context, retry schedules and cleanup before recovery. Remaining: nested failure patterns, additional try and match forms, secondary failures during deferred cleanup, and the pinned retry narrowing limitation (laputa-systems/xsh#52).
+- **Recommendation:** Acceptance: no file in apps/zxsh/compat/progress/Z2.closing.txt has a frontier label this ticket owns in the docs/roadmap.md gap owners table, and the cleanup-order and error-precedence witnesses pass.
 - **Fix with:** reference-parity
 - **Effort:** L
 
-### BPOZ-111 · P2 · Z2: zxsh lacks effect lists, inference and full parameter forms
+### BPOZ-111 · P2 · Z2 effect checking, inference and parameter binding
 
 - **Area:** XSH campaign Z2
 - **Where:** apps/zxsh/src/check.zig; XSH docs/SPEC.md 5, 9.2, 9.6
-- **Problem:** Effect lists are unsupported (first in 46 refused files), as are untyped parameters with inferred types, defaults, named arguments and rest parameters. A trailing when or unless guards a fail statement. A proc with an inferred signature can infer its success type alongside ordinary failure returns. The unchanged generated named-argument order and cleanup test passes.
-- **Recommendation:** Add effect lists and effect checking, local and parameter inference, and the parameter forms. Accept when no file in apps/zxsh/compat/progress/Z2.closing.txt has a frontier label this ticket owns in the docs/roadmap.md gap owners table, with the unchanged effect and inference snippets passing through the paired runner.
+- **Problem:** Implemented: effect lists, call-chain diagnostics, named argument order, parameter defaults and inference for supported calls and returns. Remaining: inferred signatures across additional higher-order, stream and import contexts and the parameter forms still reported in the Z2 frontier.
+- **Recommendation:** Acceptance: no file in apps/zxsh/compat/progress/Z2.closing.txt has a frontier label this ticket owns in the docs/roadmap.md gap owners table, with the unchanged effect and inference snippets passing through the paired runner.
 - **Fix with:** reference-parity
 - **Effort:** L
 
-### BPOZ-112 · P2 · Z2: zxsh cannot load modules
+### BPOZ-112 · P2 · Z2 static imports and dynamic module contracts
 
 - **Area:** XSH campaign Z2
 - **Where:** apps/zxsh/src; XSH docs/SPEC.md 3.3, 4.9; src/loader.rs, src/project.rs
-- **Problem:** Implemented: use/export, resolution beside the importer, through XSH_MODULE_PATH and the entry's project roots, doc-comment and top-level rules, cycle rejection, one program checked before effects, module initialization order, multi-file diagnostics and call paths. Remaining: `export use`, module-qualified types and error families (`alias.Type`, alias identity of types and errors), `module.load`, and the native tests' support modules, which need features beyond modules. In callable-aliases.xsh, test_callable_alias_retains_checked_module_projection_signature now reaches plugin.get on a loaded module and reports check.unknown-method on Record (the diagnostic mismatch is tracked by BPOZ-140). The aliased loaded export is still unsupported.
-- **Recommendation:** Implement module resolution beside the importing file, XSH_MODULE_PATH and project roots, checked as one program before effects. Accept with the module fixtures and the alias-identity witness.
+- **Problem:** Implemented: static import resolution, cycle rejection, module initialization and whole-program checking before effects. Dynamically loaded handles support checked contracts, named calls, defaults, value exports, callable aliases and reloads. Remaining: additional loaded signatures, argument spreads, propagation from deferred cleanup, and the module fixtures that require those forms.
+- **Recommendation:** Acceptance: run the module fixtures and alias-identity witness through paired verification.
 - **Fix with:** reference-parity
 - **Effort:** L
 
-### BPOZ-113 · P2 · Z2: zxsh has no managed resources or cleanup
+### BPOZ-113 · P2 · Z2 managed resource identity and cleanup order
 
 - **Area:** XSH campaign Z2
 - **Where:** apps/zxsh/src; XSH docs/SPEC.md 4.11, 8.7, 10.4, 11.8; crates/xsh-registry/src/managed_resource.rs
-- **Problem:** Lexical defer blocks and SQLite with scopes run cleanup on scope exit, returns, loop control and language failures. Shared SQLite handles track close state. Conditional errdefer, deferred expressions and additional managed resource types remain open. The one-worker par-map slice exposes a deferred expression in par-map-stop.xsh.
-- **Recommendation:** Model managed resources so aliases share identity and close or cursor state, and cleanup runs in XSH's order on every exit. Accept with the ownership tests and the cleanup-order witness through the paired runner.
+- **Problem:** Implemented: SQLite handles share close state. Lexical defer and SQLite with scopes unwind on scope exit, returns, loop control and language failures. Remaining: additional managed resources, conditional errdefer and deferred expressions in consumers including par-map-stop.xsh.
+- **Recommendation:** Acceptance: run the ownership tests and cleanup-order witness through paired verification.
 - **Fix with:** reference-parity
 - **Effort:** L
 
@@ -138,12 +138,12 @@ Next: 157
 - **Fix with:** reference-parity
 - **Effort:** M
 
-### BPOZ-125 · P2 · zxsh has no streams
+### BPOZ-125 · P2 · Z2 stream composition, laziness and cleanup
 
 - **Area:** XSH campaign Z2
 - **Where:** apps/zxsh/src/{check,lower,eval,verify}.zig; XSH docs/SPEC.md streams; tests/xsh/yield-delegation.xsh
-- **Problem:** Explicit streams support lazy iteration, list splices, direct child delegation, and child-first deferred cleanup. Procs can bind a zero-argument producer to a local cursor. Zero-argument producers can yield record literals and feed table.print directly, with configuration before the first pull and cleanup before rendering. A positional zero-argument record producer with an explicit empty effect clause can pass its cursor to an inferred proc parameter consumed once by table.print. A direct zero-argument Int producer supplies sum. Overflow closes the producer before a later pull, and the unchanged live overflow case passes. Direct aggregate producers accept fixed positional parameters and evaluate them before the first pull. The fused overflow case in numeric-aggregate-regressions.xsh no longer reports `this stream producer call`. Direct aggregate calls infer yielded types and specialize fixed positional producer parameters per call. The full-inference-producers.xsh frontier now exposes `this e" string literal` (BPOZ-108) and `this inferred stream parameter` (rest or default, BPOZ-125). The full-inference-stream-effects.xsh frontier now exposes `a generic function used as a value` and `calling a local value` (BPOZ-135) and `a stream in a callable signature` (BPOZ-125). General pipeline stages and producer combinations remain open. Direct zero-argument producers also support min and max, closing before returning the selected value or empty-stream failure. A fixed positional producer may supply an inferred callable parameter consumed once by sum, min or max. The caller owns the cursor, evaluates arguments before pulls, and runs cleanup before returning from the call or reporting overflow. A named producer followed by take(Int) can supply an aggregate. A nonpositive count skips startup, and a positive limit closes the producer as soon as the aggregate reaches it. An aggregate producer can propagate a Result[Unit, Family] whose variants have a Str message. Failure runs cleanup before reporting the error with the producer call site. An enclosing try can recover the producer error after unwinding the producer and call scopes, preserving its kind and message. A named direct producer can feed reduce-by and runs its cleanup before reporting overflow, without another pull. A named direct producer can feed map and specialize its yield type within an inferred proc. A map followed by take stops at its callback limit, then closes the producer. General stream parameters, cursor values, and additional pipeline consumers remain open. The unchanged yield-delegation.xsh file passes 5 of 11 cases. An exported stream can be called through a static module import. Direct collect accepts its fixed positional arguments and specializes both the producer and its yielded item type. The unchanged exported scheme and import order tests pass.
-- **Recommendation:** Add stream definitions, `yield`, `yield @stream` delegation and the stream consumption the closing-set files use, with XSH's laziness, ordering and diagnostics; probe each against Rust XSH first. Accept when no file in apps/zxsh/compat/progress/Z2.closing.txt has a frontier label this ticket owns in the docs/roadmap.md gap owners table, with authored paired cases for definition, yield, delegation and early exit matching through the paired runner.
+- **Problem:** Implemented: lazy named producers, delegation with child-first cleanup, collection, inferred positional producer arguments, and early close for supported aggregate and pipeline consumers. Remaining: rest and default producer arguments, streams in callable signatures, general cursor bindings, and additional pipeline compositions in the closing set.
+- **Recommendation:** Acceptance: no file in apps/zxsh/compat/progress/Z2.closing.txt has a frontier label this ticket owns in the docs/roadmap.md gap owners table, with authored paired cases for definition, yield, delegation and early exit matching through the paired runner.
 - **Fix with:** reference-parity
 - **Effort:** L
 

@@ -2,8 +2,19 @@
 
 ## Status
 
-Paused 2026-12-03 at zxsh Z2, BPOZ-135. The vacation cleanup removed `.work/` on 2026-12-03 after release `26d3bf7a` was pushed to `main`. Resume with “resume the roadmap”.
+Active at zxsh Z2 with one concurrent Z3 consumer, unchanged `core/echo.xsh`. The vacation cleanup removed `.work/` on 2026-12-03 after release `26d3bf7a` was pushed to `main`.
 The release passed 246 app tests, 2,143 selected parity cases, 53 comparison controls, repository check and lint, and the fresh and relocated Z0 export gates. That release measured XSH `3b22d0a44`: 738 native tests matched and a sweep of 1,557 files recorded zero divergences and six documented unmeasured files. The current target is `389b6ab57`: 739 native tests match with zero losses or differences, Z2 matches 511/861 tests and 70/134 files, and the frontier records 3,248 gaps.
+At the current target the committed macOS inventory and native passing IDs give these counts:
+
+| Original test bodies | Reference passes | Matching passes |
+| --- | ---: | ---: |
+| Language/runtime outside stdlib | 3,942 | 728 |
+| Standard library | 980 | 7 |
+| Core command suites | 9,214 | 3 |
+| Development tooling | 254 | 1 |
+| Showcases | 85 | 0 |
+
+The three core matches exercise helpers in `test-btop-loop.xsh`. The development tooling match exercises the stage runner. `zxsht` implements portions of `test` and `check`; feature-enabled interactive `xshi` remains open. The selected suite has 2,065 local paired witnesses and 78 invocations of unchanged target files.
 The release includes inferred stream reassignment, typed set operations, nominal assertion recovery across procedure calls and empty-list membership with effectful operands. An assertion in deferred cleanup inside a recovery block still requires support for secondary errors. The traced module-call witness belongs to Z5 as described in [Closing sets](#closing-sets).
 On native macOS, run `todo list --json`, then `git fetch origin`. A fresh host needs the pinned reference repository: `mkdir -p ~/repos/laputa-systems && git clone https://github.com/laputa-systems/xsh.git ~/repos/laputa-systems/xsh`. Verify the pin with `git -C ~/repos/laputa-systems/xsh cat-file -e '389b6ab570f1ac8dd39645d4c909af0413895908^{commit}'`. From this repository, run `./zig version`, `(cd apps/zxsh && ../../zig build)`, then `PATH="$HOME/.local/bin:$PATH" ./zig build zxsh-parity`. The launcher restores Zig and the parity gate rebuilds the pinned oracle.
 The next ranked Z2 file is `tests/xsh/float-equality.xsh` (five tests, one constant-form gap). The parked `origin/campaign/pure-error-return-domains` at `be826b18` matches both original tests and three of four paired controls. Retry when the invalid success-domain case produces the pin’s subsequent constructor-pattern and unresolved-name diagnostics. The closed-callback witness still needs typed procedure signatures, optional callable storage and imported contracts.
@@ -697,6 +708,8 @@ distinct constructs each native file still lacks.
 `core/true` is not an easy first command: it imports `core/lib/gnu.xsh`, and
 the whole module closure must check unchanged. A command is chosen from its
 real dependency closure.
+
+The owner opened one concurrent Z3 consumer on 2026-12-03. Acceptance requires unchanged `core/echo.xsh`, its complete unchanged `core/lib/gnu.xsh` import, all ten original `core/tests/test-echo.xsh` test bodies, and a paired checked write/flush failure. Preserve raw argv, invoked name, environment, module resolution and process status. GNU output policy lives in the XSH helper. Z2 keeps its fixed closing set and independent review. Propose the remaining Z3 scope at that gate.
 
 **Z3–Z7.** Each is proposed at the previous milestone's
 [gate](#milestone-gates), from the target inventory and what the earlier
