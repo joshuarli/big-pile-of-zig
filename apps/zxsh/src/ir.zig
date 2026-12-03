@@ -339,6 +339,8 @@ pub const Function = struct {
     worker_slots: ?Range = null,
     /// Into extra: call targets for the supported arities in ascending order.
     pure_entrypoints: ?Range = null,
+    /// Return type of the enclosing function, for worker propagation.
+    worker_return: ?Type = null,
 };
 
 /// Public entry-module exports used when this verified program is loaded as a
@@ -480,7 +482,6 @@ pub const Program = struct {
 
 pub fn escapesWorker(inst: Inst) bool {
     return switch (inst.op) {
-        .result_unwrap, .result_propagate => inst.d == none,
         .observer_propagate, .stream_propagate, .exit, .halt => true,
         else => false,
     };

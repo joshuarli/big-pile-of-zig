@@ -2022,7 +2022,7 @@ const Checker = struct {
     }
 
     fn requireResultPropagation(self: *Checker, span: Span, message: []const u8, note: ?[]const u8) error{OutOfMemory}!void {
-        if (self.ctx.parallel_worker and !self.ctx.in_recovery) return self.unsupported(span, "Result propagation out of a multi-worker par-map callback");
+        if (self.ctx.parallel_worker and !self.ctx.in_recovery and self.facts.table.desc(self.ctx.ret) != .result) return self.unsupported(span, "Result propagation from a worker without a Result-returning enclosing function");
         try self.noteInferredFailure(.ordinary, span);
         const inferred_proc_result = self.ctx.kind == .proc and self.facts.funcs[self.ctx.func.?].decl.ret == null;
         const needs_result = self.facts.table.desc(self.ctx.ret) != .result and !inferred_proc_result;

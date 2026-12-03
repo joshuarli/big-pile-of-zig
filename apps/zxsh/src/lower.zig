@@ -278,6 +278,7 @@ const Lowerer = struct {
         locals: []const check.Type,
         item: u32,
         result: ir.Type,
+        enclosing_return: ir.Type,
         span: Span,
     };
 
@@ -1127,6 +1128,7 @@ const Lowerer = struct {
         self.code.items[parent.code.start + callback.instruction].d = function;
         try self.finish("par-map", .proc, 0, callback.result);
         self.functions.items[function].worker_slots = .{ .start = @intCast(self.extra.items.len), .len = @intCast(captures.locals.items.len) };
+        self.functions.items[function].worker_return = callback.enclosing_return;
         try self.extra.appendSlice(self.arena, captures.locals.items);
         self.functions.items[function].captures = .{ .start = @intCast(globals.items.len), .len = @intCast(captures.globals.items.len) };
         try globals.appendSlice(self.arena, captures.globals.items);
@@ -1151,6 +1153,7 @@ const Lowerer = struct {
                 .locals = if (self.instance) |instance| instance.locals else self.facts.entry_locals.items,
                 .item = layout.workers,
                 .result = self.facts.table.desc(result_type).list,
+                .enclosing_return = self.current_return,
                 .span = expression.span,
             });
             try self.emit(.{ .op = .par_map, .a = result, .b = input, .c = jobs, .span = stage_span });
