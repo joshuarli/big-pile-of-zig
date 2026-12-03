@@ -9335,7 +9335,10 @@ const Checker = struct {
             }
         }
         for (m.args) |arg| _ = try self.checkExpr(arg);
-        if (receiver != .poison) try self.unsupported(e.span, "this method");
+        if (receiver != .poison) {
+            if (self.facts.table.view().isOptional(receiver)) return self.rejectOptionalMethod(e, m.name, receiver);
+            try self.unsupported(e.span, "this method");
+        }
         return .poison;
     }
 
