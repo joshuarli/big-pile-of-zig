@@ -5104,6 +5104,12 @@ test "type formatting preserves nested compound shapes" {
 }
 
 test "test runner recognizes options and rejects unknown options" {
+    const duration = @import("cli.zig").parseDuration;
+    try testing.expectEqual(@as(?u64, std.math.maxInt(u64)), duration("18446744073709551615ms"));
+    try testing.expectEqual(@as(?u64, 10_000), duration("+10s"));
+    for ([_][]const u8{ "18446744073709551616ms", "18446744073709551615h", "-0ms", "1_000ms" }) |invalid| {
+        try testing.expectEqual(@as(?u64, null), duration(invalid));
+    }
     const xsht = @import("main_xsht.zig");
     try testing.expectEqual(xsht.TestOption.keep_temp, xsht.testOption("--keep-temp"));
     try testing.expectEqual(xsht.TestOption.timeout, xsht.testOption("--timeout"));

@@ -183,7 +183,7 @@ fn parseInteger(value: []const u8) error{ InvalidCharacter, Overflow }!i64 {
     return std.fmt.parseInt(i64, value, 10);
 }
 
-fn parseDuration(value: []const u8) ?u64 {
+pub fn parseDuration(value: []const u8) ?u64 {
     const number, const multiplier: u64 = if (std.mem.endsWith(u8, value, "ms")) .{ value[0 .. value.len - 2], 1 } else if (std.mem.endsWith(u8, value, "s")) .{ value[0 .. value.len - 1], 1000 } else if (std.mem.endsWith(u8, value, "m")) .{ value[0 .. value.len - 1], 60000 } else if (std.mem.endsWith(u8, value, "h")) .{ value[0 .. value.len - 1], 3600000 } else return null;
     if (std.mem.indexOfScalar(u8, number, '_') != null or number.len == 0 or number[0] == '-') return null;
     const amount = std.fmt.parseInt(u64, number, 10) catch return null;

@@ -8,6 +8,7 @@
 
 const std = @import("std");
 const zio = @import("zio");
+const cli = @import("cli.zig");
 const zxsh = @import("zxsh.zig");
 
 pub const std_options: std.Options = .{ .log_level = .err };
@@ -101,11 +102,11 @@ pub fn main(init: std.process.Init) !u8 {
             if (std.mem.eql(u8, argv[i], "none") or std.mem.eql(u8, argv[i], "0")) {
                 limit = null;
             } else {
-                limit = parseDuration(argv[i]) orelse {
-                    try err.interface.writeAll(usage);
+                const millis = cli.parseDuration(argv[i]) orelse {
+                    try err.interface.print("zxsht: `--timeout` expects a duration such as 30s or 5m, or 0 or none; got '{s}'\n", .{argv[i]});
                     return 2;
                 };
-                if (limit.?.nanoseconds == 0) limit = null;
+                limit = if (millis == 0) null else .fromNanoseconds(@as(i96, millis) * std.time.ns_per_ms);
             }
             continue;
         }
@@ -208,24 +209,6 @@ const Run = struct {
 
 /// XSH's default time limit for one native test.
 const default_test_limit: ?std.Io.Duration = .fromSeconds(120);
-
-/// A `--timeout` value as whole milliseconds, seconds, minutes, or hours.
-fn parseDuration(text: []const u8) ?std.Io.Duration {
-    const unit: i64, const digits = if (std.mem.endsWith(u8, text, "ms"))
-        .{ std.time.ns_per_ms, text[0 .. text.len - 2] }
-    else if (std.mem.endsWith(u8, text, "s"))
-        .{ std.time.ns_per_s, text[0 .. text.len - 1] }
-    else if (std.mem.endsWith(u8, text, "m"))
-        .{ std.time.ns_per_min, text[0 .. text.len - 1] }
-    else if (std.mem.endsWith(u8, text, "h"))
-        .{ std.time.ns_per_hour, text[0 .. text.len - 1] }
-    else
-        return null;
-    const n = std.fmt.parseInt(i64, digits, 10) catch return null;
-    if (n < 0) return null;
-    const ns = std.math.mul(i64, n, unit) catch return null;
-    return .fromNanoseconds(ns);
-}
 
 fn formatLimit(arena: std.mem.Allocator, limit: std.Io.Duration) ![]const u8 {
     const millis = @divTrunc(limit.nanoseconds, std.time.ns_per_ms);
