@@ -2037,3 +2037,4 @@ local/retry-delay-observed-assertion	local:cases/retry-delay-observed-assertion.
 local/result-match-literal-field	local:cases/result-match-literal-field.xsh	[]
 local/result-match-literal-field-mismatch	local:cases/result-match-literal-field-mismatch.xsh	[]
 local/fold-result-accumulator	local:cases/fold-result-accumulator.xsh	[]
+local/try-retain-nominal-error-fields	local:cases/try-retain-nominal-error-fields.xsh	[]
