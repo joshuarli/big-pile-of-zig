@@ -9149,6 +9149,13 @@ const Checker = struct {
         }
         try self.redundantParens(m.receiver, .unary);
         var receiver = try self.checkOperand(m.receiver);
+        if (m.pipeline_count and !self.isList(receiver)) {
+            if (receiver == .poison) return .poison;
+            if (self.facts.table.isOpen(receiver) or self.facts.table.desc(receiver) == .stream) return self.unsupportedTypeExpr(e, "pipeline count on this input");
+            const message = "structured pipelines require Stream or List input";
+            try self.err("check.stream-input", message, m.receiver.span, message);
+            return .poison;
+        }
         if (self.facts.table.desc(receiver) == .loaded_module and std.mem.eql(u8, m.name, "require")) return self.dynamicModuleCheck(e, m);
         if (find and self.findMethodReceiver(receiver)) return self.checkFindMethod(e, m, receiver);
         if (!propagated and m.args.len == 0 and std.mem.eql(u8, m.name, "byte_len") and self.facts.table.view().isOptional(receiver)) {
