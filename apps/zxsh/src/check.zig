@@ -11624,6 +11624,15 @@ const Checker = struct {
                 return false;
             },
             .expr => |expression| {
+                if (expression.kind == .error_context) {
+                    if (!try self.runnableStreamBlock(expression.kind.error_context.body, chain, stream_depth, block_depth + 1)) return false;
+                    continue;
+                }
+                if (expression.kind == .@"try") {
+                    const operand = expression.kind.@"try";
+                    const descriptor = self.facts.table.desc(self.facts.types[operand.id]);
+                    if (descriptor == .result and descriptor.result == .unit and (operand.kind == .call or self.facts.builtins[operand.id] == .error_fail)) continue;
+                }
                 if (expression.kind == .@"try" and expression.kind.@"try".kind == .call) {
                     const descriptor = self.facts.table.desc(self.facts.types[expression.kind.@"try".id]);
                     if (descriptor == .typed_result and descriptor.typed_result.item == .unit and
