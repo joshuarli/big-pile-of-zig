@@ -100,6 +100,7 @@ and 8,192 items) and nothing is live at the end.
   pure functions, defaults, recovery or deferred cleanup are unsupported.
 - Native tests: `test NAME [effects] { |ctx| ... }`, run only by
   `zxsht test`; `ctx.name`, `test.skip(message)`, `test.fail(message)`,
+  `test.error_kind(value, kind, message:)`,
   `test.run_script(ctx, source, args:, env:, stdin:, name:)`,
   `test.run_xsh(ctx, source, script_args:, env:, stdin:, name:)` and
   `test.expect(ctx, source, status:, stderr:, stdout:, args:, env:, stdin:, name:)`.
@@ -215,10 +216,10 @@ and 8,192 items) and nothing is live at the end.
   list, `.push(item)` returns a new list with the item appended. A string
   list's `.join()` concatenates its items. Supply a positional separator
   or use `separator:` to put text between items. Lists are values: changing
-  one never changes an alias of it. Open-ended `value[start..]` slices
-  accept List, Str and Bytes. Negative starts count from the end, and starts
-  outside the sequence clamp to its beginning or end. Str offsets count
-  Unicode scalars and Bytes offsets count bytes.
+  one never changes an alias of it. Slices `value[start..end]` accept List,
+  Str and Bytes. Either bound may be omitted. Negative bounds count from
+  the end and both bounds clamp. Str offsets count Unicode scalars and
+  Bytes offsets count bytes.
   A nonempty list literal can initialize a `NonEmpty[T]` binding. Such a
   binding can supply a `List[T]` parameter. Slicing it produces an ordinary
   list because the selected range can be empty. NonEmpty literal splices,
@@ -616,6 +617,8 @@ integers toward the exclusive end without pulling the source.
 `shuffle(seed: Int)` returns a deterministic permutation.
 The `text.lines()` adapter splits a Str into lines without their line
 endings. `bytes.concat(chunks)` joins a list of byte strings in order.
+`Bytes.slice(offset, length:)` takes a byte range and reports invalid offsets
+and negative lengths; `Bytes.base64()` encodes with standard padding.
 `bytes.chunks(size)` splits Bytes into pieces of up to the
 given positive size. `json.lines()` and `json.stream()` decode
 newline-delimited JSON into `List[Any]`. These adapters begin a

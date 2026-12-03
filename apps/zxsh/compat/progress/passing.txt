@@ -66,6 +66,7 @@ tests/xsh/frame-apply-oracles.xsh::test_frame_apply_empty_map
 tests/xsh/frame-apply-oracles.xsh::test_frame_apply_function_reference_value
 tests/xsh/frame-apply-oracles.xsh::test_frame_apply_path_from_preserves_type_errors
 tests/xsh/frame-apply-oracles.xsh::test_frame_apply_path_from_value
+tests/xsh/frame-apply-oracles.xsh::test_frame_apply_slice_evaluates_receiver_and_bounds_in_order
 tests/xsh/frame-apply-oracles.xsh::test_frame_apply_string_byte_at_keeps_optional_values
 tests/xsh/frame-apply-oracles.xsh::test_frame_apply_string_byte_length
 tests/xsh/frame-apply-oracles.xsh::test_frame_apply_string_predicate
@@ -134,6 +135,7 @@ tests/xsh/full-inference-index-conversion.xsh::test_index_and_slice_iteration_co
 tests/xsh/full-inference-index-conversion.xsh::test_index_conversion_does_not_train_from_callers
 tests/xsh/full-inference-index-conversion.xsh::test_index_conversion_rejects_maps_and_dynamic_inputs
 tests/xsh/full-inference-index-conversion.xsh::test_slice_iteration_conversion_follows_each_element_type
+tests/xsh/full-inference-lines-chain.xsh::test_checked_slice_rejects_another_receiver
 tests/xsh/full-inference-metamorphic.xsh::test_full_inference_alpha_renaming_and_independent_declaration_order_preserve_bytes
 tests/xsh/full-inference-metamorphic.xsh::test_full_inference_exported_proc_and_stream_schemes_are_client_independent
 tests/xsh/full-inference-metamorphic.xsh::test_full_inference_helper_extraction_preserves_immutable_capture_and_cleanup_order
@@ -366,6 +368,7 @@ tests/xsh/operand-order-collections.xsh::test_expr_path_fmt_string_evaluates_par
 tests/xsh/operand-order-collections.xsh::test_expr_record_evaluates_fields_in_source_order_once
 tests/xsh/operand-order-collections.xsh::test_expr_record_update_evaluates_base_then_updates_in_source_order
 tests/xsh/operand-order-collections.xsh::test_expr_require_evaluates_value_once
+tests/xsh/operand-order-collections.xsh::test_expr_slice_evaluates_receiver_then_present_bounds_once
 tests/xsh/operand-order-collections.xsh::test_expr_str_byte_at_evaluates_receiver_then_index_once
 tests/xsh/operand-order-collections.xsh::test_expr_str_byte_len_evaluates_receiver_once
 tests/xsh/operand-order-collections.xsh::test_expr_str_predicate_evaluates_receiver_then_needle_once
@@ -452,6 +455,14 @@ tests/xsh/signature-cli-metadata.xsh::metadata_minimum_constrains_computed_defau
 tests/xsh/signature-cli-metadata.xsh::metadata_preserves_required_options_aliases_repetition_and_lazy_defaults
 tests/xsh/signature-cli-metadata.xsh::metadata_rejects_unknown_fields_forms_collisions_and_conflicting_defaults
 tests/xsh/signature-cli-metadata.xsh::metadata_required_repeated_options_require_a_supplied_occurrence
+tests/xsh/slicing.xsh::test_slice_brackets_preserve_distinct_offset_count_errors
+tests/xsh/slicing.xsh::test_slice_bytes_normalization_and_nested_views
+tests/xsh/slicing.xsh::test_slice_checker_accepts_half_open_types_and_rejects_bad_bounds
+tests/xsh/slicing.xsh::test_slice_dynamic_bounds_and_receivers_require_validation
+tests/xsh/slicing.xsh::test_slice_evaluates_receiver_and_bounds_once_in_order
+tests/xsh/slicing.xsh::test_slice_existing_list_and_unicode_scalar_normalization
+tests/xsh/slicing.xsh::test_slice_list_aliases_keep_value_semantics
+tests/xsh/slicing.xsh::test_slice_rejects_colon_inclusive_stride_and_range_values
 tests/xsh/statement-route-oracles.xsh::test_stmt_assert
 tests/xsh/statement-route-oracles.xsh::test_stmt_assign
 tests/xsh/statement-route-oracles.xsh::test_stmt_assign_bool

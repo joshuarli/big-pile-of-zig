@@ -1587,23 +1587,22 @@ const Machine = struct {
         return self.fail(.{ .propagated = .{ .kind = kind, .message = message, .span = span } });
     }
 
-    fn failByteSlice(self: *Machine, message: []const u8, span: u32) error{Failed} {
-        return self.fail(.{ .runtime_error = .{ .kind = "text-byte-slice", .message = message, .span = span } });
-    }
-
     fn byteSlice(self: *Machine, value: Slot, start: i64, length: ?i64, span: u32) error{Failed}!Slot {
-        const text = value.str.bytes;
-        if (start < 0) return self.failByteSlice("offset cannot be negative", span);
+        const is_text = value == .str;
+        const bytes = if (is_text) value.str.bytes else value.bytes.bytes;
+        const kind = if (is_text) "text-byte-slice" else "bytes-slice";
+        if (start < 0) return self.fail(.{ .runtime_error = .{ .kind = kind, .message = "offset cannot be negative", .span = span } });
         const offset: usize = @intCast(start);
-        if (offset > text.len) return self.failByteSlice("offset is past end of text", span);
+        if (offset > bytes.len) return self.fail(.{ .runtime_error = .{ .kind = kind, .message = if (is_text) "offset is past end of text" else "offset is past end of byte data", .span = span } });
         const end = if (length) |count| blk: {
-            if (count < 0) return self.failByteSlice("length cannot be negative", span);
-            break :blk @min(offset +| @as(usize, @intCast(count)), text.len);
-        } else text.len;
-        if (!textBoundary(text, offset) or !textBoundary(text, end)) {
-            return self.failByteSlice("slice must align to UTF-8 boundaries", span);
+            if (count < 0) return self.fail(.{ .runtime_error = .{ .kind = kind, .message = "length cannot be negative", .span = span } });
+            break :blk @min(offset +| @as(usize, @intCast(count)), bytes.len);
+        } else bytes.len;
+        if (is_text and (!textBoundary(bytes, offset) or !textBoundary(bytes, end))) {
+            return self.fail(.{ .runtime_error = .{ .kind = kind, .message = "slice must align to UTF-8 boundaries", .span = span } });
         }
-        return .{ .str = .{ .bytes = text[offset..end], .obj = share(value).str.obj } };
+        const result: Str = .{ .bytes = bytes[offset..end], .obj = if (is_text) share(value).str.obj else share(value).bytes.obj };
+        return if (is_text) .{ .str = result } else .{ .bytes = result };
     }
 
     fn loadChild(self: *Machine, path: []const u8, span: u32) (Error || error{Failed})!*ChildModule {
@@ -2535,7 +2534,7 @@ const Machine = struct {
                                 break :blk try std.fmt.allocPrint(self.arena, "schema check failed at {s}: expected {s}, found {s}", .{ failure_path, name, slotTypeName(failure.value) });
                             };
                             if (returns_result) {
-                                self.store(&s[inst.a], try self.failureValue(message, null, inst.span));
+                                self.store(&s[inst.a], try self.failureValue(message, "schema", inst.span));
                                 return .next;
                             }
                             return self.propagate("schema", message, inst.span);
@@ -2545,7 +2544,7 @@ const Machine = struct {
                         const name = try view.name(self.arena, schema_type);
                         const message = try std.fmt.allocPrint(self.arena, "schema check failed at $: expected {s}, found {s}", .{ name, slotTypeName(s[inst.b]) });
                         if (returns_result) {
-                            self.store(&s[inst.a], try self.failureValue(message, null, inst.span));
+                            self.store(&s[inst.a], try self.failureValue(message, "schema", inst.span));
                             return .next;
                         }
                         return self.propagate("schema", message, inst.span);
@@ -2556,6 +2555,12 @@ const Machine = struct {
                         success.* = .{ .refs = 1, .value = share(s[inst.b]) };
                         self.store(&s[inst.a], .{ .result_ok = success });
                     } else self.store(&s[inst.a], share(s[inst.b]));
+                },
+                .bytes_base64 => {
+                    const bytes = s[inst.b].bytes.bytes;
+                    const buffer = try self.heap.alloc(u8, std.base64.standard.Encoder.calcSize(bytes.len));
+                    _ = std.base64.standard.Encoder.encode(buffer, bytes);
+                    self.store(&s[inst.a], try self.ownStr(buffer));
                 },
                 .str_byte_len => s[inst.a] = .{ .int = @intCast(textBytes(s[inst.b]).len) },
                 .str_count_lines => {
@@ -2638,7 +2643,7 @@ const Machine = struct {
                     const index = s[inst.c].int;
                     s[inst.a] = if (index >= 0 and @as(u64, @intCast(index)) < bytes.len) .{ .int = bytes[@intCast(index)] } else .none;
                 },
-                .str_byte_slice => {
+                .str_byte_slice, .bytes_slice => {
                     const length = if (inst.d == ir.none) null else s[inst.d].int;
                     self.store(&s[inst.a], try self.byteSlice(s[inst.b], s[inst.c].int, length, inst.span));
                 },
@@ -3174,6 +3179,25 @@ const Machine = struct {
                         self.store(&s[inst.a], share(result.result_ok.?.value));
                     }
                 },
+                .test_error_kind => {
+                    var value = s[inst.b];
+                    while (value == .result_ok and value.result_ok != null) value = value.result_ok.?.value;
+                    const actual: ?[]const u8 = switch (value) {
+                        .result_fail => |failure| failure.kindName(),
+                        .typed_error => |failure| try self.namedFailureLabel(failure),
+                        else => null,
+                    };
+                    const expected = s[inst.c].str.bytes;
+                    if (actual != null and std.mem.eql(u8, actual.?, expected)) {
+                        self.store(&s[inst.a], .{ .result_ok = null });
+                    } else {
+                        const custom = if (inst.d == ir.none) "" else s[inst.d].str.bytes;
+                        const message = if (custom.len != 0) custom else try std.fmt.allocPrint(self.arena, "expected error kind `{s}`, found `{s}`", .{ expected, actual orelse "none" });
+                        const failure = try self.failureValue(message, "AssertionError.Failed", inst.span);
+                        failure.result_fail.origin = null;
+                        self.store(&s[inst.a], failure);
+                    }
+                },
                 .test_stop => {
                     const message = if (inst.a != ir.none) try self.arena.dupe(u8, s[inst.a].str.bytes) else "";
                     return self.fail(.{ .test_stop = .{ .skip = inst.b == 0, .message = message } });
@@ -3658,11 +3682,14 @@ const Machine = struct {
                 },
                 .slice => {
                     const value = s[inst.b];
-                    const offset = s[inst.c].int;
+                    const start_offset: ?i64 = if (inst.c == ir.none) null else s[inst.c].int;
+                    const end_offset: ?i64 = if (inst.d == ir.none) null else s[inst.d].int;
                     switch (value) {
                         .list => |list| {
                             const items = list.items.items;
-                            const result = try self.newList(&.{items[sliceOffset(items.len, offset)..]}, 0);
+                            const start = if (start_offset) |offset| sliceOffset(items.len, offset) else 0;
+                            const end = @max(start, if (end_offset) |offset| sliceOffset(items.len, offset) else items.len);
+                            const result = try self.newList(&.{items[start..end]}, 0);
                             self.store(&s[inst.a], .{ .list = result });
                         },
                         .str, .bytes => |text| {
@@ -3671,16 +3698,22 @@ const Machine = struct {
                             if (is_text) {
                                 for (text.bytes) |byte| if (byte & 0xc0 != 0x80) { count += 1; };
                             } else count = text.bytes.len;
-                            const start = sliceOffset(count, offset);
+                            const start = if (start_offset) |offset| sliceOffset(count, offset) else 0;
+                            const end = @max(start, if (end_offset) |offset| sliceOffset(count, offset) else count);
                             var byte_start = start;
+                            var byte_end = end;
                             if (is_text) {
                                 byte_start = 0;
                                 var position: usize = 0;
                                 while (position < start) : (position += 1) {
                                     byte_start += std.unicode.utf8ByteSequenceLength(text.bytes[byte_start]) catch unreachable;
                                 }
+                                byte_end = byte_start;
+                                while (position < end) : (position += 1) {
+                                    byte_end += std.unicode.utf8ByteSequenceLength(text.bytes[byte_end]) catch unreachable;
+                                }
                             }
-                            const result: Str = .{ .bytes = text.bytes[byte_start..], .obj = if (is_text) share(value).str.obj else share(value).bytes.obj };
+                            const result: Str = .{ .bytes = text.bytes[byte_start..byte_end], .obj = if (is_text) share(value).str.obj else share(value).bytes.obj };
                             self.store(&s[inst.a], if (is_text) .{ .str = result } else .{ .bytes = result });
                         },
                         else => unreachable,

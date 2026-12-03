@@ -3,10 +3,10 @@
 ## Status
 
 BPOZ-135 resumed on 2026-12-03 at zxsh Z2 against XSH `3b22d0a44`.
-All six tests in `tests/xsh/full-inference-index-conversion.xsh` match the pin.
-The native runner reports 578 matches, including 372 of the 863 tests and 47 of the 137 complete files in the Z2 closing set. The frontier contains 3,713 gaps.
+All six tests in `tests/xsh/full-inference-index-conversion.xsh` and all eight in `tests/xsh/slicing.xsh` match the pin.
+The native runner reports 589 matches, including 381 of the 863 tests and 48 of the 137 complete files in the Z2 closing set. The frontier contains 3,580 gaps.
 
-Continue BPOZ-135 with `tests/xsh/full-inference-conversions.xsh`, whose remaining tests need bounded slices and conversion from Bytes to Str. Follow [Working the campaign](#working-the-campaign).
+Continue BPOZ-135 with `tests/xsh/full-inference-conversions.xsh`, whose remaining tests need conversion from Bytes to Str. Follow [Working the campaign](#working-the-campaign).
 
 The December 2 reboot audit recorded 78 inherited worktrees, 13 with uncommitted changes. Preserve those changes before removing `.work/`.
 Compare these inherited `campaign/` branches with accepted work before reusing them:

@@ -151,6 +151,8 @@ pub const Builtin = enum {
     str_find,
     str_byte_at,
     str_byte_slice,
+    bytes_slice,
+    bytes_base64,
     str_starts_with,
     str_ends_with,
     str_replace,
@@ -201,6 +203,7 @@ pub const Builtin = enum {
     sqlite_rollback,
     test_skip,
     test_fail,
+    test_error_kind,
     test_temp,
     /// `alias.f(...)`: a call to an imported module's exported callable.
     module_call,
@@ -682,6 +685,7 @@ pub const Facts = struct {
     constructs: std.AutoHashMapUnmanaged(u32, []const ArgSource) = .empty,
     test_scripts: std.AutoHashMapUnmanaged(u32, TestScript) = .empty,
     test_temps: std.AutoHashMapUnmanaged(u32, TestTemp) = .empty,
+    test_error_kinds: std.AutoHashMapUnmanaged(u32, [3]?*const ast.Expr) = .empty,
     for_ranges: std.AutoHashMapUnmanaged(*const ast.Stmt, ForRange) = .empty,
     for_streams: std.AutoHashMapUnmanaged(*const ast.Stmt, ForStream) = .empty,
     collected_streams: std.AutoHashMapUnmanaged(u32, ForStream) = .empty,
@@ -2659,7 +2663,7 @@ const Checker = struct {
             .result_match => |m| self.callsProc(m.value) or self.callsProc(m.failure) or self.callsProc(m.otherwise),
             .paren, .@"try", .path_conversion => |inner| self.callsProc(inner),
             .index => |x| self.callsProc(x.target) or self.callsProc(x.index),
-            .slice => |x| self.callsProc(x.target) or self.callsProc(x.start),
+            .slice => |x| self.callsProc(x.target) or (if (x.start) |start| self.callsProc(start) else false) or (if (x.end) |end| self.callsProc(end) else false),
             .pipeline, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter => true,
             .method => |m| blk: {
                 if (m.receiver.kind == .name) {
@@ -6305,8 +6309,14 @@ const Checker = struct {
             },
             .slice => |slice| {
                 const target = try self.checkOperand(slice.target);
-                try self.checkArgAs(slice.start, .int);
+                if (slice.start) |start| try self.checkArgAs(if (unparen(start).kind == .@"try") unparen(start) else start, .int);
+                if (slice.end) |end| try self.checkArgAs(if (unparen(end).kind == .@"try") unparen(end) else end, .int);
                 if (try self.sliceResult(target)) |result| return result;
+                if (target == .any) {
+                    const message = "unchecked Any used as a slice receiver must be validated; validate with `.require(Type)` or use a checked type pattern";
+                    try self.err("check.dynamic-boundary", message, slice.target.span, message);
+                    return .poison;
+                }
                 if (self.facts.table.desc(target) == .variable) {
                     if (try self.inferProjection(target, e.span, .slice)) |result| return result;
                 }
@@ -8064,7 +8074,19 @@ const Checker = struct {
             {
                 return self.listPushType(e, m.named[0].value, receiver);
             }
-            if (receiver == .str and !propagated and std.mem.eql(u8, m.name, "byte_slice")) return self.byteSliceType(e, m);
+            if (receiver == .str and !propagated and std.mem.eql(u8, m.name, "byte_slice")) return self.byteSliceType(e, m, .str);
+            if (receiver == .bytes and !propagated and std.mem.eql(u8, m.name, "slice")) return self.byteSliceType(e, m, .bytes);
+            if (receiver == .bytes and !propagated and std.mem.eql(u8, m.name, "base64")) {
+                for (m.args) |arg| _ = try self.checkExpr(arg);
+                for (m.named) |arg| _ = try self.checkExpr(arg.value);
+                if (m.args.len != 0) {
+                    try self.err("check.arity", "too many positional arguments", m.args[0].span, "too many positional arguments");
+                } else {
+                    const message = try self.diags.fmt("unknown named parameter `{s}`", .{m.named[0].name});
+                    try self.err("check.arity", message, m.named[0].span, message);
+                }
+                return .poison;
+            }
             if (try self.recordGetType(e, m, receiver)) |result| return result;
             if (find and self.findMethodReceiver(receiver)) return self.checkFindMethod(e, m, receiver);
             if (receiver == .str and std.mem.eql(u8, m.name, "lower") and !propagated) {
@@ -8262,7 +8284,17 @@ const Checker = struct {
                 return if (propagated) .int else self.facts.table.result(self.arena, .int);
             }
         }
-        if (receiver == .str and !propagated and std.mem.eql(u8, m.name, "byte_slice")) return self.byteSliceType(e, m);
+        if (receiver == .str and !propagated and std.mem.eql(u8, m.name, "byte_slice")) return self.byteSliceType(e, m, .str);
+        if (receiver == .bytes and !propagated and std.mem.eql(u8, m.name, "slice")) return self.byteSliceType(e, m, .bytes);
+        if (receiver == .bytes and !propagated and std.mem.eql(u8, m.name, "base64")) {
+            for (m.args) |arg| _ = try self.checkExpr(arg);
+            if (m.args.len != 0) {
+                try self.err("check.arity", "too many positional arguments", m.args[0].span, "too many positional arguments");
+                return .poison;
+            }
+            self.facts.builtins[e.id] = .bytes_base64;
+            return .str;
+        }
         if (receiver == .str and std.mem.eql(u8, m.name, "lower") and !propagated and m.named.len == 0) {
             if (m.args.len != 0) {
                 for (m.args) |arg| _ = try self.checkExpr(arg);
@@ -8448,7 +8480,7 @@ const Checker = struct {
         return receiver == .str or receiver == .bytes or desc == .variable or desc == .optional;
     }
 
-    fn byteSliceType(self: *Checker, e: *const ast.Expr, method: anytype) error{OutOfMemory}!Type {
+    fn byteSliceType(self: *Checker, e: *const ast.Expr, method: anytype, receiver: Type) error{OutOfMemory}!Type {
         if (method.named.len == 0 and method.args.len == 0) {
             const message = "missing required parameter `offset`";
             try self.err("check.arity", message, e.span, message);
@@ -8468,8 +8500,8 @@ const Checker = struct {
         const before = self.diags.items.items.len;
         _ = try self.bindNamedArguments(e, &params, &.{ .int, .int }, null, method.args, method.named);
         if (self.diags.items.items.len != before) return .poison;
-        self.facts.builtins[e.id] = .str_byte_slice;
-        return .str;
+        self.facts.builtins[e.id] = if (receiver == .str) .str_byte_slice else .bytes_slice;
+        return receiver;
     }
 
     fn rejectOptionalMethod(self: *Checker, e: *const ast.Expr, name: []const u8, receiver: Type) error{OutOfMemory}!Type {
@@ -8881,6 +8913,7 @@ const Checker = struct {
             self.facts.builtins[e.id] = if (m.args.len == 0) .sqlite_memory else .sqlite_open;
             return self.facts.table.result(self.arena, .sqlite_db);
         }
+        if (std.mem.eql(u8, module, "test") and std.mem.eql(u8, m.name, "error_kind")) return self.testErrorKindType(e, m);
         if (std.mem.eql(u8, module, "test") and (std.mem.eql(u8, m.name, "run_script") or std.mem.eql(u8, m.name, "run_xsh") or std.mem.eql(u8, m.name, "expect"))) {
             return self.testScriptType(e, m, propagated);
         }
@@ -8935,6 +8968,53 @@ const Checker = struct {
         const what = try self.diags.fmt("`{s}.{s}`", .{ module, m.name });
         try self.unsupported(e.span, what);
         return .poison;
+    }
+
+    fn testErrorKindType(self: *Checker, e: *const ast.Expr, m: anytype) error{OutOfMemory}!Type {
+        const names = [_][]const u8{ "value", "kind", "message" };
+        var values: [3]?*const ast.Expr = @splat(null);
+        var pi: usize = 0;
+        var ni: usize = 0;
+        var invalid = false;
+        while (pi < m.args.len or ni < m.named.len) {
+            const positional = ni == m.named.len or (pi < m.args.len and m.args[pi].span.start < m.named[ni].span.start);
+            const arg = if (positional) m.args[pi] else m.named[ni].value;
+            const span = if (positional) arg.span else m.named[ni].span;
+            const index = if (positional) for (values, 0..) |slot, i| {
+                if (slot == null) break i;
+            } else names.len else for (names, 0..) |name, i| {
+                if (std.mem.eql(u8, name, m.named[ni].name)) break i;
+            } else names.len;
+            if (index == names.len) {
+                _ = try self.checkExpr(arg);
+                if (positional) {
+                    if (!invalid) try self.err("check.arity", "too many positional arguments", span, "too many positional arguments");
+                } else {
+                    const message = try self.diags.fmt("unknown named parameter `{s}`", .{m.named[ni].name});
+                    try self.err("check.named-arg", message, span, message);
+                }
+                invalid = true;
+            } else if (values[index] != null) {
+                _ = try self.checkExpr(arg);
+                const message = try self.diags.fmt("parameter `{s}` supplied more than once", .{names[index]});
+                try self.err("check.named-arg", message, span, message);
+                invalid = true;
+            } else {
+                values[index] = arg;
+                if (index == 0) _ = try self.checkExpr(arg) else try self.checkArgAs(arg, .str);
+            }
+            if (positional) pi += 1 else ni += 1;
+        }
+        if (invalid) return .poison;
+        for (names[0..2], 0..) |name, i| if (values[i] == null) {
+            const message = try self.diags.fmt("missing required parameter `{s}`", .{name});
+            const at = if (m.args.len != 0) m.args[0].span.join(if (m.named.len != 0) m.named[m.named.len - 1].span else m.args[m.args.len - 1].span) else if (m.named.len != 0) m.named[0].span.join(m.named[m.named.len - 1].span) else e.span;
+            try self.err("check.arity", message, at, message);
+            return .poison;
+        };
+        self.facts.builtins[e.id] = .test_error_kind;
+        try self.facts.test_error_kinds.put(self.arena, e.id, values);
+        return self.facts.table.result(self.arena, .unit);
     }
 
     fn testTempType(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool) error{OutOfMemory}!Type {
