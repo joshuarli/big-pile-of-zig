@@ -1624,3 +1624,5 @@ local/inferred-statement-callback-typed-error-success	local:cases/inferred-state
 local/inferred-statement-callback-typed-error-invalid	local:cases/inferred-statement-callback-typed-error-invalid.xsh	[]
 local/inferred-statement-callback-ordinary-assert	local:cases/inferred-statement-callback-ordinary-assert.xsh	[]
 local/inferred-statement-callback-specializations	local:cases/inferred-statement-callback-specializations.xsh	[]
+local/inferred-statement-callback-ok-tail	local:cases/inferred-statement-callback-ok-tail.xsh	[]
+local/inferred-statement-callback-widen	local:cases/inferred-statement-callback-widen.xsh	[]

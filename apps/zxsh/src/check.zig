@@ -3588,7 +3588,12 @@ const Checker = struct {
                             else => info.ret = try self.facts.table.typedResult(self.arena, inferred, .str),
                         }
                     } else if (result != .result and result != .typed_result) {
-                        info.ret = if (self.ctx.callback_failure) |failure| try self.facts.table.typedResult(self.arena, inferred, failure) else try self.facts.table.result(self.arena, inferred);
+                        info.ret = if (self.ctx.inferred_failure == .ordinary)
+                            try self.facts.table.result(self.arena, inferred)
+                        else if (self.ctx.callback_failure) |failure|
+                            try self.facts.table.typedResult(self.arena, inferred, failure)
+                        else
+                            try self.facts.table.result(self.arena, inferred);
                     }
                 }
                 if (info.recursive_return) |ret| try self.unifyTypes(ret, info.ret, func.body.span);
@@ -11848,12 +11853,27 @@ const Checker = struct {
         const use = requirement.selection.callback.use;
         const result_desc = self.facts.table.desc(resolved_result);
         if (use == .proc_statement) {
-            if (self.facts.funcs[call.callee].inferred_failure) |failure| {
-                if ((failure == .ordinary and result_desc == .typed_result) or
-                    (failure == .string and result_desc == .result)) {
-                    try self.unsupported(call.span, "inferred mixed Result failure types");
-                    return false;
-                }
+            const wrapper = self.facts.table.desc(self.facts.funcs[call.callee].ret);
+            if (result_desc == .typed_result and wrapper == .result and
+                (self.facts.funcs[call.callee].decl.ret != null or
+                    (result_desc.typed_result.failure != .str and self.facts.table.desc(result_desc.typed_result.failure) != .error_family)))
+            {
+                try self.unsupported(call.span, "inferred mixed Result failure types");
+                return false;
+            }
+            if (wrapper == .typed_result and self.facts.funcs[call.callee].inferred_failure == .ordinary) {
+                try self.unsupported(call.span, "inferred mixed Result failure types");
+                return false;
+            }
+            if (wrapper == .typed_result and !self.facts.table.isOpen(self.facts.funcs[call.callee].ret) and
+                (result_desc == .result or (result_desc == .typed_result and result_desc.typed_result.failure != wrapper.typed_result.failure)))
+            {
+                try self.unsupported(call.span, "inferred mixed Result failure types");
+                return false;
+            }
+            if (self.facts.funcs[call.callee].inferred_failure == .string and result_desc == .result) {
+                try self.unsupported(call.span, "inferred mixed Result failure types");
+                return false;
             }
         }
         if ((use == .value and (result_desc == .result or result_desc == .typed_result)) or
