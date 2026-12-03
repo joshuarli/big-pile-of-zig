@@ -103,7 +103,7 @@ pub fn workerCode(gpa: std.mem.Allocator, p: ir.Program, root: u32) error{OutOfM
                     seen.set(inst.b);
                 }
             },
-            .resource_enter, .resource_leave, .stream_open, .stream_own, .stream_next, .stream_yield,
+            .resource_enter, .resource_leave, .stream_open, .stream_default, .stream_own, .stream_next, .stream_yield,
             .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback,
             .fs_cwd, .path_read_text, .path_lines_open, .path_exists, .path_write, .path_mkdir, .path_is_dir,
             .store_global, .list_extend_global, .test_stop, .test_script, .test_script_io, .test_temp,
@@ -143,7 +143,7 @@ fn deferRanges(code: []const ir.Inst) ?u32 {
             if (inside and (inst.op == .ret or inst.op == .halt or inst.op == .stream_yield)) return @intCast(j);
             switch (inst.op) {
                 .jump => if (inside != (inst.a >= registration.a and inst.a <= registration.b)) return @intCast(j),
-                .branch => {
+                .branch, .stream_default => {
                     if (inside != (inst.b >= registration.a and inst.b <= registration.b)) return @intCast(j);
                     if (inside != (inst.c >= registration.a and inst.c <= registration.b)) return @intCast(j);
                 },
@@ -171,7 +171,7 @@ fn recoveryRanges(code: []const ir.Inst) ?u32 {
                 const inside = j > i and j <= inst.b;
                 switch (member.op) {
                     .jump => if (inside != (member.a > i and member.a <= inst.b)) return @intCast(j),
-                    .branch => if (inside != (member.b > i and member.b <= inst.b) or inside != (member.c > i and member.c <= inst.b)) return @intCast(j),
+                    .branch, .stream_default => if (inside != (member.b > i and member.b <= inst.b) or inside != (member.c > i and member.c <= inst.b)) return @intCast(j),
                     .defer_register => if (inside or (member.a > i and member.a <= inst.b)) return @intCast(j),
                     .ret, .halt, .exit, .stream_yield => if (inside) return @intCast(j),
                     else => {},
@@ -210,7 +210,7 @@ fn cleanupScopes(gpa: std.mem.Allocator, code: []const ir.Inst) error{OutOfMemor
         var targets: [2]u32 = undefined;
         const count: usize = switch (inst.op) {
             .jump => blk: { targets[0] = inst.a; break :blk 1; },
-            .branch => blk: { targets[0] = inst.b; targets[1] = inst.c; break :blk 2; },
+            .branch, .stream_default => blk: { targets[0] = inst.b; targets[1] = inst.c; break :blk 2; },
             .defer_register => blk: { targets[0] = at + 1; targets[1] = inst.a; break :blk 2; },
             .recovery_begin => blk: { targets[0] = at + 1; targets[1] = inst.b; break :blk 2; },
             .ret, .exit, .halt, .assert, .test_stop, .defer_end => 0,
@@ -321,6 +321,7 @@ fn structure(p: ir.Program) error{OutOfMemory}!?Failure {
         code_cursor = f.code.end();
         if (f.code.len == 0) return at(index, "function has no code");
         if (f.params > f.slots.len) return at(index, "more parameters than slots");
+        if (f.stream_defaults.len != 0 and (f.kind != .stream or f.stream_defaults.len != f.params)) return at(index, "bad stream defaults");
         if (f.worker_slots) |worker_slots| {
             if (f.kind != .proc or f.params != 0 or worker_slots.len == 0 or !fits(worker_slots, p.extra.len)) return at(index, "bad worker slots");
             const item = p.extra[worker_slots.start];
@@ -953,8 +954,16 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             const args = if (inst.d == ir.none) &.{} else operands(p, inst.d) orelse return "stream operands out of bounds";
             if (args.len != producer.params) return "stream arity does not match the producer";
             for (args, 0..) |arg, i| {
+                if (arg == ir.none) {
+                    if (producer.stream_defaults.len == 0 or !producer.stream_defaults[i]) return "missing required stream argument";
+                    continue;
+                }
                 if (!s.argument(arg, p.slot_types[producer.slots.start + i])) return "stream argument type does not match the parameter";
             }
+        },
+        .stream_default => {
+            if (f.kind != .stream or inst.a >= f.stream_defaults.len or !f.stream_defaults[inst.a]) return "bad stream default parameter";
+            if (inst.b >= f.code.len or inst.c >= f.code.len) return "branch target out of bounds";
         },
         .path_lines_open => {
             const target = s.typeOf(inst.a) orelse return "bad file line stream cursor";
@@ -1406,7 +1415,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
             buffer[0] = inst.b;
             break :blk buffer[0..1];
         },
-        .recovery_begin, .recovery_end, .extrema_empty, .const_int, .const_float, .const_unsigned, .const_unit, .const_function_ref, .const_str, .const_bool, .load_global, .jump, .const_null, .cli_value, .cli_present, .cli_selected, .scope_enter, .scope_leave, .defer_register, .defer_end, .fs_cwd, .resource_leave, .time_now => &.{},
+        .recovery_begin, .recovery_end, .extrema_empty, .const_int, .const_float, .const_unsigned, .const_unit, .const_function_ref, .const_str, .const_bool, .load_global, .jump, .stream_default, .const_null, .cli_value, .cli_present, .cli_selected, .scope_enter, .scope_leave, .defer_register, .defer_end, .fs_cwd, .resource_leave, .time_now => &.{},
         .resource_enter => blk: {
             buffer[0] = inst.a;
             break :blk buffer[0..1];
@@ -1633,7 +1642,9 @@ fn initialization(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function) error{O
     @memset(reached, false);
     var entry = &states[0];
     entry.unsetAll();
-    for (0..f.params) |i| entry.set(i);
+    for (0..f.params) |i| {
+        if (f.stream_defaults.len == 0 or !f.stream_defaults[i]) entry.set(i);
+    }
     if (f.worker_slots) |range| for (p.extra[range.start..range.end()]) |slot| entry.set(slot);
     reached[0] = true;
     var worklist: std.ArrayList(u32) = .empty;
@@ -1647,6 +1658,7 @@ fn initialization(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function) error{O
         current.setUnion(states[at]);
         var buffer: [9]u32 = undefined;
         for (reads(p, inst, &buffer)) |slot| {
+            if (inst.op == .stream_open and slot == ir.none) continue;
             if (!current.isSet(slot)) return at;
         }
         if (inst.op == .par_map) {
@@ -1668,6 +1680,12 @@ fn initialization(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function) error{O
                 successors[1] = inst.c;
                 count = 2;
             },
+            .stream_default => {
+                // The supplied edge establishes that the cursor initialized the parameter.
+                successors[0] = inst.c;
+                successors[1] = inst.b;
+                count = 2;
+            },
             .defer_register => {
                 successors[0] = at + 1;
                 successors[1] = inst.a;
@@ -1685,7 +1703,7 @@ fn initialization(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function) error{O
             },
         }
         for (successors[0..count], 0..) |next, edge| {
-            if (inst.op == .recovery_begin and edge == 1) current.set(inst.a);
+            if (edge == 1 and (inst.op == .recovery_begin or inst.op == .stream_default)) current.set(inst.a);
             if (!reached[next]) {
                 reached[next] = true;
                 states[next].unsetAll();
