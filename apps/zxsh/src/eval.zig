@@ -932,6 +932,14 @@ const Machine = struct {
         return .{ .result_fail = failure };
     }
 
+    fn typedErrorErrno(self: *const Machine, value: *const TypedError) ?i64 {
+        const family = self.p.types[@intFromEnum(value.family)].error_family;
+        for (family.variants[value.variant].fields, 0..) |field, index| {
+            if (std.mem.eql(u8, field.name, "errno") and field.ty == .int) return value.fields[index].int;
+        }
+        return null;
+    }
+
     fn namedFailureLabel(self: *Machine, value: *const TypedError) Error![]const u8 {
         const identity: ErrorVariantIdentity = .{ .family = value.family, .variant = value.variant };
         if (self.named_failure_labels.get(identity)) |label| return label;
@@ -3494,7 +3502,11 @@ const Machine = struct {
                             share(value.fields[index]).str
                         else
                             Str{ .bytes = label, .obj = null };
-                        failure.* = .{ .message = message.bytes, .kind_label = label, .refs = 1, .message_owner = message, .typed = share(source).typed_error };
+                        var facets: std.EnumSet(ir.ErrorFacet) = .empty;
+                        for (variant.facets) |name| if (ir.ErrorFacet.fromName(name)) |facet| {
+                            facets.insert(facet);
+                        };
+                        failure.* = .{ .message = message.bytes, .kind_label = label, .errno = self.typedErrorErrno(value), .facets = facets, .refs = 1, .message_owner = message, .typed = share(source).typed_error };
                     } else {
                         const message = share(source).str;
                         failure.* = .{ .message = message.bytes, .refs = 1, .message_owner = message };
@@ -3532,13 +3544,31 @@ const Machine = struct {
                     self.store(&s[inst.a], share(value));
                 },
                 .failure_errno => {
-                    const errno = s[inst.b].result_fail.errno;
-                    self.store(&s[inst.a], if (errno) |number| .{ .int = number } else .none);
+                    const source = s[inst.b];
+                    if (source == .typed_error) {
+                        const errno = self.typedErrorErrno(source.typed_error);
+                        self.store(&s[inst.a], if (errno) |number| .{ .int = number } else .none);
+                    } else {
+                        const errno = source.result_fail.errno;
+                        self.store(&s[inst.a], if (errno) |number| .{ .int = number } else .none);
+                    }
                 },
                 .failure_message => {
-                    const failure = s[inst.b].result_fail;
-                    const message = failure.message_owner orelse Str{ .bytes = failure.message, .obj = null };
-                    self.store(&s[inst.a], share(.{ .str = message }));
+                    const source = s[inst.b];
+                    if (source == .typed_error) {
+                        const value = source.typed_error;
+                        const family = self.p.types[@intFromEnum(value.family)].error_family;
+                        const variant = family.variants[value.variant];
+                        const message = if (@import("types.zig").streamErrorMessageField(variant)) |index|
+                            share(value.fields[index])
+                        else
+                            Slot{ .str = .{ .bytes = try self.namedFailureLabel(value), .obj = null } };
+                        self.store(&s[inst.a], message);
+                    } else {
+                        const failure = source.result_fail;
+                        const message = failure.message_owner orelse Str{ .bytes = failure.message, .obj = null };
+                        self.store(&s[inst.a], share(.{ .str = message }));
+                    }
                 },
                 .is_error_variant => self.store(&s[inst.a], .{ .boolean = s[inst.b].typed_error.variant == inst.c }),
                 .error_field => {
@@ -4340,7 +4370,7 @@ const Machine = struct {
                 } else false,
                 .enumeration => v == .tag and v.tag.declaration == t,
                 .result => v == .result_ok or v == .result_fail,
-                .failure => v == .result_fail,
+                .failure => v == .result_fail or v == .typed_error,
                 .typed_result => v == .result_ok or v == .result_fail,
                 .error_family => v == .typed_error and v.typed_error.family == t,
                 .list => v == .list,

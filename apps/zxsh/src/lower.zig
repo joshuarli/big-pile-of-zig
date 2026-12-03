@@ -2977,7 +2977,15 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .field_get, .a = selected, .b = guard.present, .c = index });
                     return self.finishGuardedSelection(guard, selected);
                 }
-                if (self.facts.table.desc(self.slots.items[target]) == .failure) {
+                const target_desc = self.facts.table.desc(self.slots.items[target]);
+                if (target_desc == .error_family and target_desc.error_family.variants.len == 1 and target_desc.error_family.variants[0].implicit_message) {
+                    const dst = try self.temp(self.typeOf(e));
+                    if (std.mem.eql(u8, f.name, "message")) {
+                        try self.emit(.{ .op = .error_field, .a = dst, .b = target, .c = 0, .d = 0 });
+                    } else try self.emit(.{ .op = .const_null, .a = dst });
+                    return dst;
+                }
+                if (target_desc == .failure) {
                     const ty = self.typeOf(e);
                     const dst = try self.temp(ty);
                     try self.emit(.{ .op = if (ty == .str) .failure_message else .failure_errno, .a = dst, .b = target });
