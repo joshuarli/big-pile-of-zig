@@ -129,7 +129,7 @@ pub fn workerCode(gpa: std.mem.Allocator, p: ir.Program, root: u32) error{OutOfM
             .fs_cwd, .path_read_text, .path_lines_open, .path_exists, .path_write, .path_mkdir, .path_is_dir,
             .store_global, .list_extend_global, .test_stop, .test_timeout, .test_script, .test_script_io, .test_temp,
             .module_load, .module_check, .module_call, .module_callable, .module_get, .module_value, .print, .io_write_stderr, .run, .exit, .halt,
-            .cli_value, .cli_present, .cli_selected, .cli_validate, .env_int, .time_now, .main_arity,
+            .cli_value, .cli_present, .cli_selected, .cli_validate, .env_int, .time_now, .retry_sleep, .main_arity,
             .table_print, .par_map, .pure_call => return false,
             else => {},
         };
@@ -190,6 +190,7 @@ fn deferRanges(code: []const ir.Inst) ?u32 {
                     if (inside != (inst.b >= registration.a and inst.b <= registration.b)) return @intCast(j);
                     if (inside != (inst.c >= registration.a and inst.c <= registration.b)) return @intCast(j);
                 },
+                .result_unwrap, .result_propagate => if (inside and inst.d == ir.retry_propagation) return @intCast(j),
                 else => {},
             }
         }
@@ -205,28 +206,35 @@ fn deferRanges(code: []const ir.Inst) ?u32 {
 }
 
 fn recoveryRanges(code: []const ir.Inst) ?u32 {
-    var end: ?usize = null;
+    var boundary: ?ir.Inst = null;
     for (code, 0..) |inst, i| switch (inst.op) {
         .recovery_begin => {
-            if (end != null or inst.b <= i or inst.b >= code.len or code[inst.b].op != .recovery_end) return @intCast(i);
-            end = inst.b;
+            if (boundary != null or inst.b <= i or inst.b >= code.len or code[inst.b].op != .recovery_end) return @intCast(i);
+            boundary = inst;
             for (code, 0..) |member, j| {
                 const inside = j > i and j <= inst.b;
                 switch (member.op) {
                     .jump => if (inside != (member.a > i and member.a <= inst.b)) return @intCast(j),
                     .branch, .stream_default => if (inside != (member.b > i and member.b <= inst.b) or inside != (member.c > i and member.c <= inst.b)) return @intCast(j),
-                    .defer_register => if (inside or (member.a > i and member.a <= inst.b)) return @intCast(j),
+                    .defer_register => {
+                        const action_starts_inside = member.a > i and member.a < inst.b;
+                        const action_ends_inside = member.b > i and member.b < inst.b;
+                        if ((inst.c != ir.retry_recovery and inside) or inside != action_starts_inside or inside != action_ends_inside) return @intCast(j);
+                    },
                     .ret, .halt, .exit, .stream_yield => if (inside) return @intCast(j),
                     else => {},
                 }
             }
         },
         .recovery_end => {
-            if (end != i) return @intCast(i);
-            end = null;
+            if (boundary == null or boundary.?.b != i) return @intCast(i);
+            boundary = null;
         },
-        .result_unwrap, .result_propagate => if (inst.d != ir.none and (inst.d != 1 or end == null)) return @intCast(i),
-        .path_convert, .text_convert => if (inst.d != (if (end == null) ir.none else 1)) return @intCast(i),
+        .result_unwrap, .result_propagate => {
+            if (inst.d == ir.retry_propagation and (boundary == null or boundary.?.c != ir.retry_recovery or boundary.?.a != inst.c)) return @intCast(i);
+            if (inst.d != ir.retry_propagation and inst.d != ir.none and (inst.d != 1 or boundary == null or boundary.?.c == ir.retry_recovery)) return @intCast(i);
+        },
+        .path_convert, .text_convert => if (inst.d != (if (boundary == null) ir.none else 1)) return @intCast(i),
         else => {},
     };
     return null;
@@ -535,6 +543,17 @@ fn operands(p: ir.Program, index: u32) ?[]const u32 {
     return p.extra[index + 1 ..][0..count];
 }
 
+fn checkRetryFailure(slots: Slots, source: ir.Type, destination: u32) ?[]const u8 {
+    const target_type = slots.typeOf(destination) orelse return "bad retry result";
+    const source_desc = slots.table().desc(source);
+    const target_desc = slots.table().desc(target_type);
+    return switch (source_desc) {
+        .result => if (target_desc == .result) null else "bad retry failure type",
+        .typed_result => |typed| if (target_desc == .typed_result and target_desc.typed_result.failure == typed.failure) null else "bad retry failure type",
+        else => "bad retry failure type",
+    };
+}
+
 fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const bool, module_references: []const bool) error{OutOfMemory}!?[]const u8 {
     const s: Slots = .{ .p = p, .f = f, .typed_errors = typed_errors };
     const pure = f.kind == .pure;
@@ -570,7 +589,9 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
         .defer_register => if (pure or inst.a >= f.code.len or inst.b >= f.code.len or inst.a > inst.b or p.code[f.code.start + inst.b].op != .defer_end) return "bad defer range",
         .recovery_begin => {
             const result = s.typeOf(inst.a) orelse return "bad recovery result";
-            if (f.kind == .stream or s.table().desc(result) != .result) return "bad recovery result";
+            const desc = s.table().desc(result);
+            if (f.kind == .stream or (desc != .result and !(inst.c == ir.retry_recovery and desc == .typed_result))) return "bad recovery result";
+            if (inst.c != ir.retry_recovery and inst.c != 0) return "bad recovery policy";
         },
         .recovery_end => {},
         .resource_enter => if (pure or !s.is(inst.a, .sqlite_db)) return "bad resource entry",
@@ -708,6 +729,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             const item = switch (s.table().desc(t)) { .result => |v| v, .typed_result => |v| v.item, else => return "bad result operand" };
             const enclosing_return = f.worker_return orelse f.ret;
             if (item == .unit or !s.is(inst.a, item) or inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad result unwrapping";
+            if (inst.op == .result_unwrap and inst.d == ir.retry_propagation) return checkRetryFailure(s, t, inst.c);
             if (inst.op == .result_unwrap and s.table().desc(t) == .typed_result) {
                 const ret = s.table().desc(enclosing_return);
                 const failure = s.table().desc(t).typed_result.failure;
@@ -747,6 +769,11 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             const source = s.table().desc(t);
             const enclosing_return = f.worker_return orelse f.ret;
             if (inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad result propagation";
+            if (inst.d == ir.retry_propagation) {
+                const item = switch (source) { .result => |value| value, .typed_result => |value| value.item, else => return "bad retry operand" };
+                if (item != .unit) return "bad retry operand";
+                return checkRetryFailure(s, t, inst.c);
+            }
             if (source == .typed_result) {
                 const target = s.table().desc(enclosing_return);
                 const entry_failure = f.kind == .entry and s.table().desc(source.typed_result.failure) == .error_family;
@@ -1448,6 +1475,9 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             if (pure) return "a pure function reads the environment";
             if (!s.is(inst.a, .int) or !s.is(inst.b, .str) or !s.is(inst.c, .int)) return "bad env_int";
         },
+        .retry_sleep => {
+            if (pure or !s.is(inst.a, .duration) or inst.span >= p.spans.len) return "bad retry sleep";
+        },
         .time_now => {
             if (pure) return "a pure function reads the clock";
             if (!s.is(inst.a, .int)) return "bad time_now";
@@ -1488,7 +1518,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
         .stream_limit => blk: { buffer[0] = inst.a; buffer[1] = inst.b; break :blk buffer[0..2]; },
         .stream_own => blk: { buffer[0] = inst.a; break :blk buffer[0..1]; },
         .stream_next, .path_lines_open => blk: { buffer[0] = inst.b; break :blk buffer[0..1]; },
-        .stream_yield, .stream_propagate => blk: { buffer[0] = inst.a; break :blk buffer[0..1]; },
+        .stream_yield, .stream_propagate, .retry_sleep => blk: { buffer[0] = inst.a; break :blk buffer[0..1]; },
         .require_uint_record, .list_sum, .list_min, .list_max => blk: {
             buffer[0] = inst.b;
             break :blk buffer[0..1];

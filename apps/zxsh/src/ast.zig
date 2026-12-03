@@ -309,6 +309,7 @@ pub const Expr = struct {
             invalid_arity: bool = false,
         },
         recovery: *Block,
+        retry_delays: struct { delays: *Expr, body: *Block },
         pipeline: struct {
             stage: PipelineStage,
             stage_span: Span,
