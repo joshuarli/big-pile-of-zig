@@ -1057,6 +1057,8 @@ const Machine = struct {
     parallel_worker: ?*ParallelWorker = null,
     capture_return: bool = false,
     returned: ?Slot = null,
+    /// Reuse one released success box for the next result.
+    spare_success: ?*ResultSuccess = null,
 
     /// Releases every value still held, by any frame or global.
     fn deinit(self: *Machine) void {
@@ -1075,6 +1077,7 @@ const Machine = struct {
         if (self.returned) |value| self.release(value);
         for (self.children.items) |child| self.release(.{ .module_handle = child });
         self.children.deinit(self.heap);
+        if (self.spare_success) |box| self.heap.destroy(box);
         self.* = undefined;
     }
 
@@ -1162,7 +1165,9 @@ const Machine = struct {
                 value.refs -= 1;
                 if (value.refs == 0) {
                     self.release(value.value);
-                    self.heap.destroy(value);
+                    if (self.spare_success == null) {
+                        self.spare_success = value;
+                    } else self.heap.destroy(value);
                 }
             },
             .typed_error => |value| {
@@ -2013,7 +2018,8 @@ const Machine = struct {
 
     fn successValue(self: *Machine, value: Slot) Error!Slot {
         errdefer self.release(value);
-        const result = try self.heap.create(ResultSuccess);
+        const result = self.spare_success orelse try self.heap.create(ResultSuccess);
+        self.spare_success = null;
         result.* = .{ .refs = 1, .value = value };
         return .{ .result_ok = result };
     }
@@ -3977,12 +3983,8 @@ const Machine = struct {
                 .test_script_io => try self.testScript(s, inst),
                 .test_temp => try self.testTemp(s, inst),
                 .result_ok => {
-                    const result: ?*ResultSuccess = if (inst.b == ir.none) null else blk: {
-                        const value = try self.heap.create(ResultSuccess);
-                        value.* = .{ .refs = 1, .value = share(s[inst.b]) };
-                        break :blk value;
-                    };
-                    self.store(&s[inst.a], .{ .result_ok = result });
+                    const result = if (inst.b == ir.none) Slot{ .result_ok = null } else try self.successValue(share(s[inst.b]));
+                    self.store(&s[inst.a], result);
                 },
                 .result_fail => {
                     const source = s[inst.b];
