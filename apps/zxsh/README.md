@@ -296,7 +296,12 @@ and 8,192 items) and nothing is live at the end.
   named arguments from the visible fields of a typed record. An immutable
   function alias also accepts `.call(...options)`. A private proc
   parameter can infer its concrete type from its default. The proc's effect
-  clause also applies to the default expression. A final typed rest
+  clause also applies to the default expression. An inferred Unit default
+  occupies its parameter slot. In a private callable with an explicit,
+  concrete result type, a return inside a supported default expression
+  runs its local cleanup and completes the call. Deep chains of closed
+  pure zero-argument calls evaluate defaults on interpreter frames.
+  A final typed rest
   parameter collects trailing positional arguments. Fixed arguments can be
   supplied by name or use defaults. The implicit `main` entry supports
   `List[Str]` rest arguments and a sole `List[Bytes]` rest parameter for raw
