@@ -413,6 +413,7 @@ pub const Block = struct {
     stmts: []const *Stmt,
     deferred_call: enum { none, implicit, propagated } = .none,
     fallback_handler: bool = false,
+    fallback_binding: ?struct { name: []const u8, span: Span, used: bool } = null,
 };
 
 pub const WordPart = union(enum) {

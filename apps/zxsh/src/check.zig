@@ -728,6 +728,7 @@ pub const Facts = struct {
     bound_stream_collections: std.AutoHashMapUnmanaged(u32, BoundStream) = .empty,
     bindings: std.AutoHashMapUnmanaged(*const ast.Stmt, Ref) = .empty,
     guard_failure_bindings: std.AutoHashMapUnmanaged(*const ast.Stmt, Ref) = .empty,
+    fallback_bindings: std.AutoHashMapUnmanaged(u32, Ref) = .empty,
     binding_fields: std.AutoHashMapUnmanaged(*const ast.BindingField, BindingField) = .empty,
     func_index: std.AutoHashMapUnmanaged(*const ast.Func, u32) = .empty,
     funcs: []FuncInfo,
@@ -10960,6 +10961,23 @@ const Checker = struct {
         var rhs = rhs: {
             try self.pushScope();
             defer self.popScope();
+            if (b.op == .fallback and b.rhs.kind == .block) if (b.rhs.kind.block.fallback_binding) |binding| {
+                const descriptor = self.facts.table.desc(lhs);
+                const failure: ?Type = switch (descriptor) {
+                    .result => try self.facts.table.errorValue(self.arena),
+                    .typed_result => |result| result.failure,
+                    else => null,
+                };
+                if (failure == null) try self.err("check.fallback-block-result", "error fallback block requires a Result value", b.lhs.span, "error fallback block requires a Result value");
+                if (!binding.used) try self.err("check.fallback-block-params", "error fallback block requires one parameter: name it with `{ |error| ... }` or use `.`", b.rhs.span, "error fallback block requires one parameter: name it with `{ |error| ... }` or use `.`");
+                if (failure) |ty| {
+                    const ref = try self.declare(binding.name, ty, false, binding.span);
+                    try self.facts.fallback_bindings.put(self.arena, b.rhs.id, ref);
+                }
+                const value = try self.blockValue(b.rhs.kind.block, .expression);
+                self.facts.types[b.rhs.id] = value;
+                break :rhs value;
+            };
             if (b.op == .@"and") try self.assume(b.lhs, true);
             if (b.op == .@"or") try self.assume(b.lhs, false);
             if (b.op == .fallback and (b.rhs.kind == .list or b.rhs.kind == .record)) {
