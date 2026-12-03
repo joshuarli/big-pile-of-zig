@@ -4525,11 +4525,27 @@ const Lowerer = struct {
 
     fn copyIfValue(self: *Lowerer, dst: u32, source: u32) Error!void {
         const dest_type = self.slots.items[dst];
-        const source_type = self.slots.items[source];
-        const desc = self.facts.table.desc(dest_type);
-        if (desc == .result and source_type != dest_type and self.facts.table.assignable(source_type, desc.result)) {
-            try self.emit(.{ .op = .result_ok, .a = dst, .b = source });
-        } else try self.copyInto(dst, source);
+        const view = self.facts.table.view();
+        const item: ?ir.Type = switch (view.desc(dest_type)) {
+            .result => |payload| payload,
+            .typed_result => |result| result.item,
+            else => null,
+        };
+        if (item) |payload| {
+            const source_type = if (source == ir.none) .unit else self.slots.items[source];
+            if (source_type != dest_type and view.assignable(source_type, payload)) {
+                var value = source;
+                if (payload == .unit) {
+                    value = ir.none;
+                } else if (source_type == .unit) {
+                    value = try self.temp(.any);
+                    try self.emit(.{ .op = .const_unit, .a = value });
+                }
+                try self.emit(.{ .op = .result_ok, .a = dst, .b = value });
+                return;
+            }
+        }
+        try self.copyInto(dst, source);
     }
 
     fn compare(self: *Lowerer, op: ast.BinaryOp, lhs: u32, rhs: u32, lhs_span: Span) Error!u32 {
