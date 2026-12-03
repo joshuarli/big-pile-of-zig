@@ -657,6 +657,15 @@ fn sortKeyOrder(left: Slot, right: Slot) std.math.Order {
     return std.mem.order(u8, slotTypeName(left), slotTypeName(right));
 }
 
+fn setKeyOrder(left: Slot, right: Slot) std.math.Order {
+    if (left == .bytes) return std.mem.order(u8, left.bytes.bytes, right.bytes.bytes);
+    return orderValues(left, right);
+}
+
+fn setKeyLess(_: void, left: Slot, right: Slot) bool {
+    return setKeyOrder(left, right) == .lt;
+}
+
 fn recordSortOrder(left: *const RecordObj, right: *const RecordObj) std.math.Order {
     const common = @min(left.names.len, right.names.len);
     for (0..common) |index| {
@@ -1419,6 +1428,38 @@ const Machine = struct {
             for (part) |v| l.items.appendAssumeCapacity(share(v));
         }
         return l;
+    }
+
+    fn combineSets(self: *Machine, op: ir.Op, left: []const Slot, right: []const Slot) Error!*ListObj {
+        const capacity = switch (op) {
+            .set_union => left.len + right.len,
+            .set_intersect => @min(left.len, right.len),
+            .set_difference => left.len,
+            else => unreachable,
+        };
+        const result = try self.newList(&.{}, capacity);
+        var i: usize = 0;
+        var j: usize = 0;
+        while (i < left.len and j < right.len) {
+            switch (setKeyOrder(left[i], right[j])) {
+                .lt => {
+                    if (op != .set_intersect) result.items.appendAssumeCapacity(share(left[i]));
+                    i += 1;
+                },
+                .eq => {
+                    if (op != .set_difference) result.items.appendAssumeCapacity(share(left[i]));
+                    i += 1;
+                    j += 1;
+                },
+                .gt => {
+                    if (op == .set_union) result.items.appendAssumeCapacity(share(right[j]));
+                    j += 1;
+                },
+            }
+        }
+        if (op != .set_intersect) for (left[i..]) |item| result.items.appendAssumeCapacity(share(item));
+        if (op == .set_union) for (right[j..]) |item| result.items.appendAssumeCapacity(share(item));
+        return result;
     }
 
     fn newRecord(self: *Machine, names: []const ir.types.Field, values: []const Slot) Error!*RecordObj {
@@ -4988,13 +5029,18 @@ const Machine = struct {
                 },
                 .extrema_choose => self.store(&s[inst.a], share(selectExtrema(s[inst.b], s[inst.c], inst.d != 0))),
                 .empty_stream => self.store(&s[inst.a], try self.emptyStreamResult()),
+                .set_empty => self.store(&s[inst.a], .{ .set = try self.newList(&.{}, 0) }),
+                .set_union, .set_intersect, .set_difference => {
+                    const result = try self.combineSets(inst.op, s[inst.b].set.items.items, s[inst.c].set.items.items);
+                    self.store(&s[inst.a], .{ .set = result });
+                },
                 .set_from_list => {
                     const set = try self.newList(&.{s[inst.b].list.items.items}, 0);
                     const items = set.items.items;
-                    std.mem.sort(Slot, items, false, sortKeyLess);
+                    std.mem.sort(Slot, items, {}, setKeyLess);
                     var unique: usize = 0;
                     for (items) |item| {
-                        if (unique != 0 and sortKeyOrder(items[unique - 1], item) == .eq) {
+                        if (unique != 0 and setKeyOrder(items[unique - 1], item) == .eq) {
                             self.release(item);
                             continue;
                         }

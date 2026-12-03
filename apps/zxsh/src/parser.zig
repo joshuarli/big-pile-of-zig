@@ -2078,6 +2078,8 @@ const Parser = struct {
         return switch (self.tok.tag) {
             .plus => .add,
             .minus => .sub,
+            .pipe => .set_union,
+            .amp => .set_intersect,
             .star => .mul,
             .slash => .div,
             .percent => .rem,
@@ -2932,7 +2934,6 @@ const Parser = struct {
                 } });
                 continue;
             }
-            if (self.tok.tag == .pipe or self.tok.tag == .amp) return self.unsupported(self.tok.span, "set operators");
             if (self.isIdent("is") and min_level <= ast.BinaryOp.eq.level()) {
                 self.advance();
                 if (try self.parseResultPatternTest(lhs)) |test_expr| {

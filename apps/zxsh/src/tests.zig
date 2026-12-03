@@ -731,6 +731,22 @@ test "the verifier rejects an empty NonEmpty list" {
     try expectRejected(arena, concat.program(), "bad list_concat");
 }
 
+test "the verifier rejects a set operation with different input or output domains" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "let incompatible: Set[Int] = set.empty()\nlet same = set.from([\"x\"])\nlet unioned = same | same\n");
+    var m = try Mutable.init(arena, p);
+    const other = m.code[m.find(0, .set_empty)].a;
+    const union_at = m.find(0, .set_union);
+    m.code[union_at].c = other;
+    try expectRejected(arena, m.program(), "bad set operator domains");
+
+    var result = try Mutable.init(arena, p);
+    result.code[union_at].a = other;
+    try expectRejected(arena, result.program(), "bad set operator domains");
+}
+
 test "the verifier rejects a non-Unit argument for a Unit parameter" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
