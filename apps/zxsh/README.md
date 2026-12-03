@@ -119,10 +119,14 @@ and 8,192 items) and nothing is live at the end.
   spreads to a dynamic module call remain unsupported.
 - Native tests: `test NAME [effects] { |ctx| ... }`, run only by
   `zxsht test`; `ctx.name`, `test.skip(message)`, `test.fail(message)`,
+  `test.eq(left, right, message:)`, `test.ne(left, right, message:)`,
   `test.error_kind(value, kind, message:)`,
   `test.run_script(ctx, source, args:, env:, stdin:, name:)`,
   `test.run_xsh(ctx, source, script_args:, env:, stdin:, name:)` and
   `test.expect(ctx, source, status:, stderr:, stdout:, args:, env:, stdin:, name:)`.
+  Equality and inequality assertions evaluate their operands in source order.
+  A failed comparison produces `AssertionError.Failed`. Membership in an
+  empty list evaluates the left operand once, including any error it raises.
   The `args:` lists for `test.run_script` and `test.expect` can contain Str and Path
   values. Both pass each argument as a single word, preserving Path bytes.
   They write the source to the test's temporary root and run it with the
@@ -362,7 +366,8 @@ and 8,192 items) and nothing is live at the end.
   A `try` block can capture an assertion failure, an explicitly propagated
   Result failure, or an aggregate producer failure as a Result. It accepts
   local bindings, assertions and expressions, with a scalar, Unit or Result
-  success value. A producer runs its cleanup before recovery. Fatal runtime
+  success value. A called procedure runs its deferred cleanup before an
+  enclosing `try` captures its propagated error. Fatal runtime
   errors still escape the block.
   A single-expression `try { proc_call(args)? }` also handles a
   `Result[T, Str]`, with direct positional literal or binding arguments.
