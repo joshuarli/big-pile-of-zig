@@ -467,6 +467,7 @@ fn operands(p: ir.Program, index: u32) ?[]const u32 {
 fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const bool) error{OutOfMemory}!?[]const u8 {
     const s: Slots = .{ .p = p, .f = f, .typed_errors = typed_errors };
     const pure = f.kind == .pure;
+    if (f.worker_slots != null and ir.escapesWorker(inst)) return "a worker propagates control out of its callback";
     if (writes(inst)) |destination| {
         if (s.typeOf(destination)) |ty| if (s.table().desc(ty) == .nonempty) switch (inst.op) {
             .list_new, .list_set, .copy, .load_global, .call, .field_get, .list_get, .list_index, .list_place_get, .result_value, .result_unwrap, .unwrap, .list_concat, .list_shuffle, .list_sort, .any_require => {},

@@ -2010,10 +2010,26 @@ test "par-map joins workers and frees transferred results" {
         \\assert values == [Ok(["value 3"]), Ok(["value 2"]), Ok(["value 1"])]
         \\
     ;
-    const ran = try runCounted(arena_state.allocator(), source, &.{});
-    try testing.expectEqual(@as(u8, 0), ran.status);
-    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
-    try testing.expectEqual(ran.stats.allocations, ran.stats.frees);
+    const arena = arena_state.allocator();
+    const p = try zxsh.prepare(arena, "workers.xsh", source, .run);
+    try testing.expect(p == .program);
+    var out: std.Io.Writer.Allocating = .init(arena);
+    var err: std.Io.Writer.Allocating = .init(arena);
+    var stats: zxsh.eval.Stats = .{};
+    const status = try zxsh.eval.run(arena, .{
+        .gpa = testing.allocator,
+        .io = .failing,
+        .out = &out.writer,
+        .err = &err.writer,
+        .executable = "zxsh",
+        .args = &.{},
+        .env = &empty_env,
+        .source = p.program.source,
+        .stats = &stats,
+    }, p.program.ir);
+    try testing.expectEqual(@as(u8, 0), status);
+    try testing.expectEqual(@as(u64, 0), stats.live_bytes);
+    try testing.expectEqual(stats.allocations, stats.frees);
 }
 
 test "allocation failures release worker frames and partial worker results" {
@@ -2029,6 +2045,52 @@ test "allocation failures release worker frames and partial worker results" {
     const p = try zxsh.prepare(arena, "workers.xsh", source, .run);
     try testing.expect(p == .program);
     try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ p, 0 });
+}
+
+test "a worker refuses typed Result propagation to its enclosing function" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source =
+        \\proc parse(x: Int) [error] -> Result[Int, Str] {
+        \\  if x == 0 { return Err("bad") }
+        \\  Ok(x)
+        \\}
+        \\proc apply() [error] -> Result[List[Int], Str] {
+        \\  Ok([1, 0] |> par-map(jobs: 2) { |x| parse(x)? })
+        \\}
+        \\assert apply() == Err("bad")
+        \\
+    ;
+    switch (try zxsh.prepare(arena_state.allocator(), "workers.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
+            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+            try testing.expectEqualStrings("Result propagation out of a multi-worker par-map callback is not supported by zxsh yet", r.diagnostics[0].message);
+        },
+    }
+}
+
+test "the verifier rejects escaping Result unwrapping in a worker" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const source =
+        \\proc parse(x: Int) [error] -> Result[Int, Str] {
+        \\  if x == 0 { return Err("bad") }
+        \\  Ok(x)
+        \\}
+        \\let results = [1, 0] |> par-map(jobs: 2) { |x|
+        \\  { if let Ok(value) = parse(x) { value } else { 0 } }
+        \\}
+        \\assert results == [1, 0]
+        \\
+    ;
+    const p = try prepared(arena, source);
+    var mutable = try Mutable.init(arena, p);
+    const worker = mutable.code[mutable.find(0, .par_map)].d;
+    mutable.code[mutable.find(worker, .result_value)].op = .result_unwrap;
+    try expectRejected(arena, mutable.program(), "a worker propagates control out of its callback");
 }
 
 test "a worker refuses external effects reached through a proc" {
