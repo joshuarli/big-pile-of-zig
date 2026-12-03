@@ -13,14 +13,88 @@ fn character(pattern: []const u8, start: usize) ?Character {
     return .{ .end = start + length, .value = value };
 }
 
+const ClassRange = struct { first: u21, last: u21 };
+const ClassError = error{ Unsupported, Unclosed };
+const Class = struct {
+    pattern: []const u8,
+    pos: usize,
+    negated: bool,
+    count: usize = 0,
+
+    fn init(pattern: []const u8, start: usize) Class {
+        var pos = start + 1;
+        const negated = pos < pattern.len and pattern[pos] == '^';
+        if (negated) pos += 1;
+        return .{ .pattern = pattern, .pos = pos, .negated = negated };
+    }
+
+    fn scalar(self: *Class) ClassError!u21 {
+        if (self.pos >= self.pattern.len) return error.Unclosed;
+        const c = self.pattern[self.pos];
+        if (c == '[' or c == ']') return error.Unsupported;
+        if (c != '\\') {
+            const ch = character(self.pattern, self.pos) orelse return error.Unsupported;
+            self.pos = ch.end;
+            return ch.value;
+        }
+        self.pos += 1;
+        if (self.pos >= self.pattern.len) return error.Unclosed;
+        const escaped = self.pattern[self.pos];
+        self.pos += 1;
+        return switch (escaped) {
+            'n' => '\n',
+            'r' => '\r',
+            't' => '\t',
+            'x' => blk: {
+                if (self.pattern.len - self.pos < 2) return error.Unsupported;
+                if (!std.ascii.isHex(self.pattern[self.pos]) or !std.ascii.isHex(self.pattern[self.pos + 1])) return error.Unsupported;
+                const value = std.fmt.parseInt(u8, self.pattern[self.pos .. self.pos + 2], 16) catch return error.Unsupported;
+                self.pos += 2;
+                break :blk value;
+            },
+            else => if (std.mem.indexOfScalar(u8, "\\.[](){}*+?|^$-&~", escaped) != null) escaped else error.Unsupported,
+        };
+    }
+
+    fn next(self: *Class) ClassError!?ClassRange {
+        if (self.pos >= self.pattern.len) return error.Unclosed;
+        if (self.pattern[self.pos] == ']') {
+            if (self.count == 0) return error.Unsupported;
+            self.pos += 1;
+            return null;
+        }
+        if (self.pos + 1 < self.pattern.len and
+            (self.pattern[self.pos] == '&' or self.pattern[self.pos] == '~' or self.pattern[self.pos] == '-') and
+            self.pattern[self.pos + 1] == self.pattern[self.pos]) return error.Unsupported;
+        const first = try self.scalar();
+        var last = first;
+        if (self.pos < self.pattern.len and self.pattern[self.pos] == '-' and
+            self.pos + 1 < self.pattern.len and self.pattern[self.pos + 1] != ']') {
+            if (self.pattern[self.pos + 1] == '-') return error.Unsupported;
+            self.pos += 1;
+            if (self.pos + 1 < self.pattern.len and
+                (self.pattern[self.pos] == '&' or self.pattern[self.pos] == '~' or self.pattern[self.pos] == '-') and
+                self.pattern[self.pos + 1] == self.pattern[self.pos]) return error.Unsupported;
+            last = try self.scalar();
+            if (last < first) return error.Unsupported;
+        }
+        self.count += 1;
+        return .{ .first = first, .last = last };
+    }
+};
+
+fn classEnd(pattern: []const u8, start: usize) ClassError!usize {
+    var class = Class.init(pattern, start);
+    while (try class.next()) |_| {}
+    return class.pos;
+}
+
 fn atom(pattern: []const u8, start: usize) ?Atom {
     if (start >= pattern.len) return null;
     var end = start + 1;
     const c = pattern[start];
     if (c == '[') {
-        while (end < pattern.len and pattern[end] != ']') : (end += 1) {}
-        if (end == pattern.len or end == start + 1) return null;
-        end += 1;
+        end = classEnd(pattern, start) catch return null;
     } else if (c == '\\') {
         if (end >= pattern.len or std.mem.indexOfScalar(u8, "\\.[](){}*+?|^$-nrt", pattern[end]) == null) return null;
         end += 1;
@@ -135,22 +209,10 @@ fn validateAlternative(pattern: []const u8) Validity {
     var i = start;
     while (i < body.len) {
         if (body[i] == '[') {
-            const close = std.mem.indexOfScalarPos(u8, body, i + 1, ']') orelse return .unclosed_class;
-            var j = i + 1;
-            if (j < close and body[j] == '^') j += 1;
-            if (j == close) return .unsupported;
-            while (j < close) {
-                if (std.mem.indexOfScalar(u8, "\\[]^-&~", body[j]) != null) return .unsupported;
-                const first = character(body[0..close], j) orelse return .unsupported;
-                j = first.end;
-                if (j < close and body[j] == '-') {
-                    j += 1;
-                    if (j == close or std.mem.indexOfScalar(u8, "\\[]^-&~", body[j]) != null) return .unsupported;
-                    const last = character(body[0..close], j) orelse return .unsupported;
-                    if (last.value < first.value) return .unsupported;
-                    j = last.end;
-                }
-            }
+            _ = classEnd(body, i) catch |err| return switch (err) {
+                error.Unclosed => .unclosed_class,
+                error.Unsupported => .unsupported,
+            };
         }
         const a = atom(body, i) orelse return .unsupported;
         i = a.end;
@@ -169,22 +231,12 @@ fn accepts(pattern: []const u8, start: usize, value: u21) bool {
         return (std.unicode.utf8Decode(pattern[start .. start + length]) catch unreachable) == value;
     }
     if (pattern[start] != '[') return pattern[start] == value;
-    var i = start + 1;
-    const negated = pattern[i] == '^';
-    if (negated) i += 1;
+    var class = Class.init(pattern, start);
     var found = false;
-    while (pattern[i] != ']') {
-        const first = character(pattern, i).?;
-        i = first.end;
-        if (pattern[i] == '-') {
-            const last = character(pattern, i + 1).?;
-            if (first.value <= value and value <= last.value) found = true;
-            i = last.end;
-        } else {
-            if (first.value == value) found = true;
-        }
+    while (class.next() catch unreachable) |range| {
+        if (range.first <= value and value <= range.last) found = true;
     }
-    return if (negated) !found else found;
+    return if (class.negated) !found else found;
 }
 
 pub fn matches(allocator: std.mem.Allocator, pattern: []const u8, input: []const u8) error{OutOfMemory}!bool {
@@ -272,4 +324,12 @@ fn matchAlternative(allocator: std.mem.Allocator, pattern: []const u8, input: []
         next = old;
     }
     return false;
+}
+
+test "character class ranges refuse unsupported operations and malformed patterns" {
+    for ([_][]const u8{ "[a&&b]", "[a~~b]", "[a--b]", "[!--b]", "[!-&&]", "[!-~~]", "[[ab]]", "[z-a]", "[\\xzz]", "[\\x+a]", "[\\d]" }) |pattern| {
+        try std.testing.expectEqual(Validity.unsupported, validate(pattern));
+    }
+    try std.testing.expectEqual(Validity.unclosed_class, validate("[a\\]"));
+    try std.testing.expectEqual(Validity.valid, validate("[\\]~#-]"));
 }
