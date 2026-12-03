@@ -1069,11 +1069,6 @@ const Machine = struct {
     returned: ?Slot = null,
     /// Reuse one released success box for the next result.
     spare_success: ?*ResultSuccess = null,
-    /// Captured typed payloads stay alive until the machine is torn down. A
-    /// cleanup failure may be routed through several unwind jobs before it is
-    /// either recovered or discarded, so tying this reference to one job
-    /// would make ownership depend on every unwind branch.
-    retained_recovery_payloads: std.ArrayList(*TypedError) = .empty,
 
     /// Releases every value still held, by any frame or global.
     fn deinit(self: *Machine) void {
@@ -1087,13 +1082,20 @@ const Machine = struct {
         self.stack.deinit(self.heap);
         self.resources.deinit(self.heap);
         self.cleanups.deinit(self.heap);
-        for (self.unwinds.items) |job| if (job.mode == .returned) self.release(job.mode.returned);
+        for (self.unwinds.items) |job| {
+            if (job.mode == .returned) self.release(job.mode.returned);
+            if (job.failure) |failure| self.releaseCapturedPayload(failure);
+            switch (job.mode) {
+                .recovered, .fatal => |failure| self.releaseCapturedPayload(failure),
+                .convert => |conversion| self.releaseCapturedPayload(conversion.failure),
+                .action_failure => |context| self.releaseCapturedPayload(context.failure),
+                else => {},
+            }
+        }
         self.unwinds.deinit(self.heap);
         if (self.returned) |value| self.release(value);
         for (self.children.items) |child| self.release(.{ .module_handle = child });
         self.children.deinit(self.heap);
-        for (self.retained_recovery_payloads.items) |typed| self.release(.{ .typed_error = typed });
-        self.retained_recovery_payloads.deinit(self.heap);
         if (self.spare_success) |box| self.heap.destroy(box);
         self.* = undefined;
     }
@@ -1224,6 +1226,12 @@ const Machine = struct {
             },
             .none, .unit, .int, .tag, .float, .duration, .boolean, .function_ref, .pure_handle => {},
         }
+    }
+
+    fn releaseCapturedPayload(self: *Machine, failure: CleanupFailure) void {
+        if (failure.recoverable) |recoverable| if (recoverable.typed) |typed| {
+            self.release(.{ .typed_error = typed });
+        };
     }
 
     /// Moves `v`, whose reference the caller owns, into `dst`.
@@ -2760,7 +2768,7 @@ const Machine = struct {
                     },
                 },
                 .error_variant = failure.errorVariant(),
-                .typed = failure.typed,
+                .typed = if (failure.typed) |typed| share(.{ .typed_error = typed }).typed_error else null,
                 .facets = failure.facets,
                 .kind = failure.kind,
                 .label = failure.kind_label,
@@ -2797,11 +2805,6 @@ const Machine = struct {
             .identity = identity,
             .recoverable = recoverable,
             .observed_error = observed_error,
-        };
-        if (recoverable) |error_value| if (error_value.typed) |typed| {
-            const retained = share(.{ .typed_error = typed }).typed_error;
-            errdefer self.release(.{ .typed_error = retained });
-            try self.retained_recovery_payloads.append(self.heap, retained);
         };
         if (self.failure.? == .result_failure) self.release(.{ .result_fail = self.failure.?.result_failure });
         self.failure = null;
@@ -2883,8 +2886,12 @@ const Machine = struct {
         const job = &self.unwinds.items[index];
         if (job.failure) |first| {
             const producer = self.frames.items[job.owner].stream != null;
-            if (producer and (first.from_stream_close or failure.from_stream_close)) return;
+            if (producer and (first.from_stream_close or failure.from_stream_close)) {
+                self.releaseCapturedPayload(failure);
+                return;
+            }
             try self.host.err.writeAll(failure.secondary);
+            self.releaseCapturedPayload(failure);
         } else job.failure = failure;
     }
 
@@ -3101,6 +3108,7 @@ const Machine = struct {
                             }
                             if (value == .result_fail) {
                                 try self.host.err.writeAll(failure.secondary);
+                                self.releaseCapturedPayload(failure);
                                 self.returnResult(frame, value);
                                 owned = false;
                                 if (self.frames.items.len == 0) return 0;
@@ -3119,7 +3127,11 @@ const Machine = struct {
                         }
                     },
                     .convert => |conversion| {
-                        if (job.failure) |secondary| try self.host.err.writeAll(secondary.secondary);
+                        errdefer self.releaseCapturedPayload(conversion.failure);
+                        if (job.failure) |secondary| {
+                            try self.host.err.writeAll(secondary.secondary);
+                            self.releaseCapturedPayload(secondary);
+                        }
                         const failure = conversion.failure;
                         const result = try self.arena.create(ResultFailure);
                         result.* = .{
@@ -3132,14 +3144,19 @@ const Machine = struct {
                             else
                                 null,
                         };
+                        self.releaseCapturedPayload(conversion.failure);
                         const frame = self.frames.items[self.frames.items.len - 1];
                         self.returnResult(frame, .{ .result_fail = result });
                     },
                     .fatal => |failure| {
-                        if (job.failure) |secondary| try self.host.err.writeAll(secondary.secondary);
+                        if (job.failure) |secondary| {
+                            try self.host.err.writeAll(secondary.secondary);
+                            self.releaseCapturedPayload(secondary);
+                        }
                         if (self.frames.items[job.owner].stream) |stream| stream.finished = true;
                         self.popFrame();
                         if (self.frames.items.len == 0) {
+                            self.releaseCapturedPayload(failure);
                             self.failure = failure.failure;
                             self.failure_rendered = failure.rendered;
                             self.failure_secondary = failure.secondary;
@@ -3149,9 +3166,13 @@ const Machine = struct {
                         try self.routeFailure(failure);
                     },
                     .recovered => |failure| {
-                        if (job.failure) |secondary| try self.host.err.writeAll(secondary.secondary);
+                        errdefer self.releaseCapturedPayload(failure);
+                        if (job.failure) |secondary| {
+                            try self.host.err.writeAll(secondary.secondary);
+                            self.releaseCapturedPayload(secondary);
+                        }
                         const error_value = failure.recoverable.?;
-                        const result = try self.arena.create(ResultFailure);
+                        const result = try self.heap.create(ResultFailure);
                         result.* = .{
                             .detail = error_value.detail,
                             .recovered_variant = error_value.error_variant,
@@ -3161,19 +3182,27 @@ const Machine = struct {
                             .kind_label = error_value.label,
                             .origin = error_value.origin,
                             .cleanup_rendered = error_value.cleanup_rendered,
+                            .refs = 1,
                         };
+                        self.releaseCapturedPayload(failure);
                         const frame = &self.frames.items[job.owner];
                         const recovery = frame.recovery.?;
                         self.store(&self.slotsOf(frame.*)[recovery.slot], .{ .result_fail = result });
                         frame.pc = recovery.end;
                     },
                     .retry_failed => {
-                        if (job.failure) |secondary| try self.host.err.writeAll(secondary.secondary);
+                        if (job.failure) |secondary| {
+                            try self.host.err.writeAll(secondary.secondary);
+                            self.releaseCapturedPayload(secondary);
+                        }
                         const frame = &self.frames.items[job.owner];
                         frame.pc = frame.recovery.?.end;
                     },
                     .action_failure => |context| {
-                        if (job.failure) |secondary| try self.host.err.writeAll(secondary.secondary);
+                        if (job.failure) |secondary| {
+                            try self.host.err.writeAll(secondary.secondary);
+                            self.releaseCapturedPayload(secondary);
+                        }
                         const action = self.unwinds.items[context.target];
                         if (job.owner > action.owner) {
                             self.popFrame();
@@ -3187,7 +3216,10 @@ const Machine = struct {
                         }
                     },
                     .halt, .exit => |status| {
-                        if (job.failure) |secondary| try self.host.err.writeAll(secondary.secondary);
+                        if (job.failure) |secondary| {
+                            try self.host.err.writeAll(secondary.secondary);
+                            self.releaseCapturedPayload(secondary);
+                        }
                         self.popFrame();
                         if (self.frames.items.len == 0) return status;
                         const frame = self.frames.items[self.frames.items.len - 1];
