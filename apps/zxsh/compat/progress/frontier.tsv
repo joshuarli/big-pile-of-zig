@@ -820,7 +820,7 @@ tests/xsh/mistakes.xsh	2	`run`	this comprehension
 tests/xsh/module-command-contracts.xsh	2	test: a module function called in command style	test: this defer expression
 tests/xsh/named-argument-spreading.xsh	2	assignment whose target type could not be checked	this `if let` pattern
 tests/xsh/named-arguments.xsh	1	`run`
-tests/xsh/narrowing-loop-back-edges.xsh	1	this constant form
+tests/xsh/narrowing-loop-back-edges.xsh	1	test: `retry`
 tests/xsh/negative-index.xsh	5	`match`	`run`	the `|>` operator	this `is` pattern	this comprehension
 tests/xsh/nested-accumulator-proof.xsh	0
 tests/xsh/nested-machine-bounds.xsh	2	the `as` operator	this defer expression

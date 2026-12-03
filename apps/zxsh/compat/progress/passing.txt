@@ -406,6 +406,10 @@ tests/xsh/main-callable-path.xsh::test_main_optional_path_binds_supplied_text_an
 tests/xsh/main-callable-path.xsh::test_main_optional_text_keeps_text_arguments
 tests/xsh/main-callable-path.xsh::test_main_path_and_text_rest_keep_positional_binding
 tests/xsh/main-callable-path.xsh::test_quantified_main_splice_preserves_its_checked_invocation
+tests/xsh/narrowing-loop-back-edges.xsh::test_a_loop_ends_a_generic_field_guard_that_its_body_overwrites
+tests/xsh/narrowing-loop-back-edges.xsh::test_a_loop_ends_a_narrowing_that_its_body_overwrites
+tests/xsh/narrowing-loop-back-edges.xsh::test_a_loop_keeps_a_field_narrowing_through_the_verifier_when_a_sibling_is_written
+tests/xsh/narrowing-loop-back-edges.xsh::test_a_loop_keeps_a_narrowing_that_its_body_cannot_overwrite
 tests/xsh/nested-accumulator-proof.xsh::test_nested_accumulator_list_store_minimal
 tests/xsh/nested-accumulator-proof.xsh::test_nested_accumulator_list_store_original
 tests/xsh/numeric-aggregate-regressions.xsh::aggregate_controls_and_numeric_routes
