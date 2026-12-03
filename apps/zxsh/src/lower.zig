@@ -3642,6 +3642,9 @@ const Lowerer = struct {
                 return result;
             },
             .collect_stream => |iterable| {
+                var source = iterable;
+                while (source.kind == .paren) source = source.kind.paren;
+                if (source.kind == .parallel_pipeline) return self.expr(iterable);
                 const where = try self.span(iterable.span);
                 try self.emit(.{ .op = .scope_enter, .span = where });
                 self.cleanup_depth += 1;

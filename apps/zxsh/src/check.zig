@@ -6451,6 +6451,7 @@ const Checker = struct {
             },
             .collect_stream => |iterable| {
                 const source = unparen(iterable);
+                if (source.kind == .parallel_pipeline) return self.checkExpr(iterable);
                 if (source.kind == .name) {
                     if (self.lookup(source.kind.name)) |binding| {
                         if (try self.boundStream(binding)) |stream| {
