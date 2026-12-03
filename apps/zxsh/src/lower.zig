@@ -139,6 +139,8 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
         }
         try exports.append(arena, .{ .name = info.name, .kind = .callable, .function = facts.function_instances[index] + 1, .parameter_names = names, .parameter_defaults = defaults, .parameter_thunks = thunks, .parameter_rest = rests, .effects = effects });
     };
+    var pure_values = facts.pure_values.valueIterator();
+    while (pure_values.next()) |value| try l.lowerPureEntrypoints(value.target, &captures);
     var worker: usize = 0;
     while (worker < l.parallel_callbacks.items.len) : (worker += 1) {
         try l.lowerParallelCallback(l.parallel_callbacks.items[worker], &captures);
@@ -646,6 +648,47 @@ const Lowerer = struct {
         self.functions.items[index].captures = .{ .start = @intCast(captures.items.len), .len = @intCast(frame_globals.items.len) };
         try captures.appendSlice(self.arena, frame_globals.items);
         return index;
+    }
+
+    fn lowerPureEntrypoints(self: *Lowerer, declaration: u32, captures: *std.ArrayList(u32)) Error!void {
+        const index = self.facts.function_instances[declaration];
+        const function = index + 1;
+        if (self.functions.items[function].pure_entrypoints != null) return;
+        const info = self.facts.funcs[declaration];
+        const instance = &self.facts.instances.items[index];
+        const first_default = for (info.decl.params, 0..) |parameter, i| {
+            if (parameter.default != null) break i;
+        } else info.decl.params.len;
+        const entrypoints = try self.arena.alloc(u32, info.decl.params.len - first_default + 1);
+        for (entrypoints[0 .. entrypoints.len - 1], first_default..) |*entrypoint, arity| {
+            self.instance = instance;
+            defer self.instance = null;
+            self.current_return = irType(instance.ret);
+            try self.begin(instance.params[0..arity]);
+            const destination = if (instance.ret == .unit) ir.none else try self.temp(irType(instance.ret));
+            const call_site = info.decl.name_span;
+            var default_return: DefaultReturn = .{ .result = destination, .ret = instance.ret, .owner = index, .call_span = call_site, .cleanup_depth = self.cleanup_depth };
+            self.pending_default_return = &default_return;
+            defer self.pending_default_return = null;
+            const plan = try self.arena.alloc(check.ArgSource, instance.params.len - arity);
+            for (info.decl.params[arity..], plan) |parameter, *slot| slot.* = .{ .default = parameter.default.? };
+            const defaults = try self.arguments(&.{}, &.{}, plan);
+            const args = try self.arena.alloc(u32, instance.params.len);
+            for (args[0..arity], 0..) |*arg, i| arg.* = @intCast(i);
+            @memcpy(args[arity..], defaults);
+            const where = try self.span(call_site);
+            const checked = try self.materializeCallArguments(args, instance.*, where);
+            try self.emit(.{ .op = .call, .a = destination, .b = function, .c = try self.list(checked), .span = where });
+            for (default_return.exits.items) |exit| self.patchTarget(exit, self.here());
+            try self.emit(.{ .op = .ret, .a = destination });
+            entrypoint.* = @intCast(self.functions.items.len);
+            try self.finish(info.name, .pure, @intCast(arity), irType(instance.ret));
+            self.functions.items[entrypoint.*].captures = .{ .start = @intCast(captures.items.len), .len = @intCast(info.captures.items.len) };
+            try captures.appendSlice(self.arena, info.captures.items);
+        }
+        entrypoints[entrypoints.len - 1] = function;
+        const start = try self.list(entrypoints);
+        self.functions.items[function].pure_entrypoints = .{ .start = start + 1, .len = @intCast(entrypoints.len) };
     }
 
     fn lowerFunc(self: *Lowerer, info: check.FuncInfo, instance: *const check.Instance) Error!void {
@@ -2833,6 +2876,11 @@ const Lowerer = struct {
             try self.emit(.{ .op = .result_ok, .a = result, .b = value });
             return result;
         }
+        if (self.facts.pure_values.get(e.id)) |handle| {
+            const slot = try self.temp(.pure_handle);
+            try self.emit(.{ .op = .const_pure_handle, .a = slot, .b = self.facts.function_instances[handle.target] + 1 });
+            return slot;
+        }
         if (self.facts.function_values.contains(e.id)) {
             const slot = try self.temp(self.typeOf(e));
             try self.emit(.{ .op = .const_function_ref, .a = slot });
@@ -3421,6 +3469,19 @@ const Lowerer = struct {
                 if (self.facts.builtins[e.id] == .any_require) {
                     return self.requireSchema(receiver, self.typeOf(e), e.span, e.span);
                 }
+                if (self.facts.builtins[e.id] == .pure_call) {
+                    const operands = try self.arena.alloc(u32, m.args.len + 1);
+                    operands[0] = try self.temp(.pure_handle);
+                    try self.copyInto(operands[0], receiver);
+                    for (m.args, operands[1..]) |argument, *slot| {
+                        const value = try self.expr(argument);
+                        slot.* = try self.temp(self.typeOf(argument));
+                        try self.copyInto(slot.*, value);
+                    }
+                    const result = try self.temp(.any);
+                    try self.emit(.{ .op = .pure_call, .a = result, .b = try self.list(operands), .span = try self.span(e.span) });
+                    return result;
+                }
                 if (record_get) |get| {
                     const guard = if (get.optional_receiver != null)
                         try self.beginGuardedSelection(receiver, self.typeOf(e), checked_receiver.span)
@@ -3749,7 +3810,7 @@ const Lowerer = struct {
                         try self.emit(.{ .op = if (extended) .test_script_io else .test_script, .a = dst, .b = try self.list(if (extended) &operands else operands[0..7]), .c = kind, .span = spans });
                     },
                     .test_temp => try self.testTemp(inner, dst, spans),
-                    .none, .module_load, .module_check, .fs_cwd, .test_error_kind, .str_replace, .str_split, .str_find, .regex_matches, .str_byte_len, .str_count_lines, .str_lines, .str_byte_at, .str_byte_slice, .bytes_slice, .bytes_base64, .str_starts_with, .str_ends_with, .str_trim, .str_upper, .str_lower, .str_parse_int, .str_parse_uint, .any_require, .bytes_from_text, .bytes_concat, .set_from, .time_now, .io_write_stderr, .map_get, .map_len, .map_keys, .record_get, .json_get, .error_fail, .list_len, .list_join, .list_push, .list_is_empty, .path_display, .path_bytes, .path_strip_prefix, .path_parent, .path_normalize, .path_name, .path_write, .path_write_atomic, .path_mkdir, .path_construct, .module_call, .module_member, .construct, .result_ok, .result_error, .authored_proc_error, .typed_error, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => unreachable,
+                    .none, .pure_call, .module_load, .module_check, .fs_cwd, .test_error_kind, .str_replace, .str_split, .str_find, .regex_matches, .str_byte_len, .str_count_lines, .str_lines, .str_byte_at, .str_byte_slice, .bytes_slice, .bytes_base64, .str_starts_with, .str_ends_with, .str_trim, .str_upper, .str_lower, .str_parse_int, .str_parse_uint, .any_require, .bytes_from_text, .bytes_concat, .set_from, .time_now, .io_write_stderr, .map_get, .map_len, .map_keys, .record_get, .json_get, .error_fail, .list_len, .list_join, .list_push, .list_is_empty, .path_display, .path_bytes, .path_strip_prefix, .path_parent, .path_normalize, .path_name, .path_write, .path_write_atomic, .path_mkdir, .path_construct, .module_call, .module_member, .construct, .result_ok, .result_error, .authored_proc_error, .typed_error, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => unreachable,
                 }
                 return dst;
             },

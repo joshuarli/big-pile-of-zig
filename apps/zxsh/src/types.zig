@@ -24,6 +24,7 @@ pub const Type = enum(u32) {
     any,
     erased_record,
     rel_path,
+    pure_handle,
     _,
 
     pub const builtin_count = @typeInfo(Type).@"enum".field_names.len;
@@ -599,6 +600,26 @@ fn ViewFor(comptime Descriptor: type) type {
         return self.desc(t) == .record;
     }
 
+    pub fn supportsPureHandleArgument(self: Self, ty: Type) bool {
+        return self.pureHandleArgumentFits(ty, 0);
+    }
+
+    fn pureHandleArgumentFits(self: Self, ty: Type, depth: usize) bool {
+        if (depth > max_type_depth) return false;
+        if (ty.isScalar() or ty == .null or ty == .pure_handle or ty == .any or ty == .erased_record) return true;
+        return switch (self.desc(ty)) {
+            .list, .nonempty, .optional => |child| self.pureHandleArgumentFits(child, depth + 1),
+            .record => |fields| for (fields) |member| {
+                if (!self.pureHandleArgumentFits(member.ty, depth + 1)) break false;
+            } else true,
+            .@"union" => |members| for (members) |member| {
+                if (!member.isScalar() and member != .null) break false;
+            } else true,
+            .enumeration => true,
+            else => false,
+        };
+    }
+
     pub fn supportsModuleValue(self: Self, t: Type) bool {
         return switch (self.present(t)) {
             .int, .str, .bool, .path => true,
@@ -824,7 +845,7 @@ fn ViewFor(comptime Descriptor: type) type {
                         .null => "Null", .poison => "<error>", .bytes => "Bytes",
                         .path => "Path", .rel_path => "RelPath", .sqlite_db => "SqliteDb", .float => "Float",
                         .regex => "Regex", .uint => "UInt", .duration => "Duration",
-                        .any => "Any", .erased_record => "Record", _ => null,
+                        .any => "Any", .erased_record => "Record", .pure_handle => "Pure", _ => null,
                     };
                     if (scalar) |name_text| {
                         try w.writeAll(name_text);
