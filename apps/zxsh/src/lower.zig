@@ -254,6 +254,8 @@ const Lowerer = struct {
     collect_slot: ?u32 = null,
     recovery: ?*Recovery = null,
     deferred_try: ?u32 = null,
+    pending_default_return: ?*DefaultReturn = null,
+    active_default_return: ?*DefaultReturn = null,
     parallel_callbacks: std.ArrayList(ParallelCallback) = .empty,
     parallel_captures: ?*ParallelCaptures = null,
 
@@ -279,6 +281,7 @@ const Lowerer = struct {
     };
 
     const Recovery = struct { result: u32, exits: std.ArrayList(u32) = .empty };
+    const DefaultReturn = struct { result: u32, ret: ir.Type, call_span: Span, cleanup_depth: u32, recovery: ?*Recovery = null, exits: std.ArrayList(u32) = .empty };
 
     fn begin(self: *Lowerer, locals: []const check.Type) Error!void {
         self.body = .empty;
@@ -1418,14 +1421,20 @@ const Lowerer = struct {
     }
 
     fn returnUint(self: *Lowerer, slot: u32, at: Span) Error!u32 {
-        if (slot != ir.none and self.slots.items[slot] != self.current_return and self.facts.table.view().recordUintConvertible(self.slots.items[slot], self.current_return)) {
-            const converted = try self.temp(self.current_return);
-            try self.emit(.{ .op = .require_uint_record, .a = converted, .b = slot, .c = ir.none, .span = try self.span(at) });
+        return self.returnUintAs(slot, self.current_return, at, null);
+    }
+
+    fn returnUintAs(self: *Lowerer, slot: u32, ret: ir.Type, at: Span, call_span: ?Span) Error!u32 {
+        if (slot != ir.none and self.slots.items[slot] != ret and self.facts.table.view().recordUintConvertible(self.slots.items[slot], ret)) {
+            const converted = try self.temp(ret);
+            const message = if (call_span != null) try self.string("return violates UInt constraint in Record") else ir.none;
+            try self.emit(.{ .op = .require_uint_record, .a = converted, .b = slot, .c = message, .span = try self.span(call_span orelse at) });
             return converted;
         }
-        if (self.current_return != .uint or slot == ir.none or self.slots.items[slot] != .int) return slot;
+        if (ret != .uint or slot == ir.none or self.slots.items[slot] != .int) return slot;
         const converted = try self.temp(.uint);
-        try self.emit(.{ .op = .require_uint, .a = converted, .b = slot, .c = ir.none, .span = try self.span(at) });
+        const message = if (call_span != null) try self.string("return violates UInt constraint in UInt") + 2 else ir.none;
+        try self.emit(.{ .op = .require_uint, .a = converted, .b = slot, .c = message, .span = try self.span(call_span orelse at) });
         return converted;
     }
 
@@ -1512,6 +1521,10 @@ const Lowerer = struct {
                 }
                 self.default_depth += 1;
                 defer self.default_depth -= 1;
+                const saved_return = self.active_default_return;
+                self.active_default_return = self.pending_default_return;
+                defer self.active_default_return = saved_return;
+                if (self.active_default_return) |target| target.recovery = self.recovery;
                 const value = try self.expr(default);
                 if (value != ir.none or self.typeOf(default) != .unit) break :blk value;
                 const unit = try self.temp(.unit);
@@ -1613,15 +1626,20 @@ const Lowerer = struct {
             self.cleanup_depth += 1;
         }
         defer if (stream_scope) { self.cleanup_depth -= 1; };
+        const ret = irType(callee.ret);
+        const dst = if (ret == .unit) ir.none else try self.temp(ret);
+        var default_return: DefaultReturn = .{ .result = dst, .ret = ret, .call_span = e.span, .cleanup_depth = self.cleanup_depth };
+        const saved_default_return = self.pending_default_return;
+        self.pending_default_return = &default_return;
+        defer self.pending_default_return = saved_default_return;
         const initial_args = if (self.facts.main_spreads.get(e.id)) |script_args| blk: {
             const source = try self.expr(positional[0].kind.spread);
             break :blk try self.mainArguments(self.facts.funcs[index], source, if (script_args) self.entry_status_span else e.span, !script_args);
         } else try self.arguments(positional, named, self.facts.call_plans.get(e.id));
         const args = try self.materializeCallArguments(initial_args, callee, try self.span(e.span));
-        const ret = irType(callee.ret);
-        const dst = if (ret == .unit) ir.none else try self.temp(ret);
         const observes_result = self.facts.table.desc(ret) == .result and !self.facts.eager_result_uses.contains(e.id);
         try self.emit(.{ .op = .call, .a = dst, .b = target + 1, .c = try self.list(args), .d = if (observes_result) ir.call_observe_result else ir.none, .span = try self.span(e.span) });
+        for (default_return.exits.items) |exit| self.patchTarget(exit, self.here());
         if (stream_scope) try self.emit(.{ .op = .scope_leave, .span = stream_span });
         if (self.facts.callback_calls.contains(e.id) or self.facts.implicit_unit_results.contains(e.id)) {
             const expected = self.typeOf(e);
@@ -2251,6 +2269,20 @@ const Lowerer = struct {
             },
             .@"return" => |value| {
                 var slot = if (value) |v| try self.expr(v) else ir.none;
+                if (self.active_default_return) |target| {
+                    const descriptor = self.facts.table.desc(target.ret);
+                    if ((descriptor == .result or descriptor == .typed_result) and (value == null or self.typeOf(value.?) != target.ret)) {
+                        const result = try self.temp(target.ret);
+                        try self.emit(.{ .op = .result_ok, .a = result, .b = slot });
+                        slot = result;
+                    }
+                    if (value) |v| slot = try self.returnUintAs(slot, target.ret, v.span, target.call_span);
+                    if (target.ret != .unit) try self.copyInto(target.result, slot);
+                    for (target.cleanup_depth..self.cleanup_depth) |_| try self.emit(.{ .op = .scope_leave, .span = try self.span(s.span) });
+                    try target.exits.append(self.arena, self.here());
+                    try self.emit(.{ .op = .jump });
+                    return;
+                }
                 if (value != null and self.instance != null and self.facts.funcs[self.instance.?.func].decl.kind == .@"test" and self.facts.table.desc(self.typeOf(value.?)) == .result and self.facts.table.desc(self.typeOf(value.?)).result == .unit) {
                     try self.emit(.{ .op = .result_propagate, .a = slot, .span = try self.spanPair(value.?.span, value.?.span) });
                     try self.emit(.{ .op = .ret, .a = ir.none });
@@ -3676,19 +3708,26 @@ const Lowerer = struct {
             .if_expr => |i| {
                 const dst = try self.temp(self.typeOf(e));
                 if (self.foldedNullGuard(i.cond)) |value| {
-                    try self.copyInto(dst, try self.blockValue(if (value) i.then else i.otherwise));
+                    const selected = if (value) i.then else i.otherwise;
+                    if (blockReturns(selected)) try self.block(selected) else try self.copyInto(dst, try self.blockValue(selected));
                     return dst;
                 }
                 const cond = try self.expr(i.cond);
                 const branch = self.here();
                 try self.emit(.{ .op = .branch, .a = cond });
                 self.body.items[branch].b = self.here();
-                try self.copyInto(dst, try self.blockValue(i.then));
-                const skip = self.here();
-                try self.emit(.{ .op = .jump });
+                const skip = if (blockReturns(i.then)) blk: {
+                    try self.block(i.then);
+                    break :blk null;
+                } else blk: {
+                    try self.copyInto(dst, try self.blockValue(i.then));
+                    const at = self.here();
+                    try self.emit(.{ .op = .jump });
+                    break :blk at;
+                };
                 self.body.items[branch].c = self.here();
-                try self.copyInto(dst, try self.blockValue(i.otherwise));
-                self.patchTarget(skip, self.here());
+                if (blockReturns(i.otherwise)) try self.block(i.otherwise) else try self.copyInto(dst, try self.blockValue(i.otherwise));
+                if (skip) |at| self.patchTarget(at, self.here());
                 return dst;
             },
         }
@@ -3793,6 +3832,32 @@ const Lowerer = struct {
 
     fn propagateResult(self: *Lowerer, value: u32, item: ir.Type, origin: u32, at: Span) Error!u32 {
         const dest = if (item == .unit) ir.none else try self.temp(item);
+        if (self.active_default_return) |target| {
+            const source = self.facts.table.desc(self.slots.items[value]);
+            const result = self.facts.table.desc(target.ret);
+            if (self.recovery == target.recovery and (source == .result or source == .typed_result) and (result == .result or result == .typed_result)) {
+                const failed = try self.temp(.bool);
+                try self.emit(.{ .op = .is_result_fail, .a = failed, .b = value });
+                const branch = self.here();
+                try self.emit(.{ .op = .branch, .a = failed, .b = branch + 1 });
+                const failure_type: ir.Type = if (source == .result) find: {
+                    for (self.facts.table.view().descs, 0..) |desc, i| {
+                        if (desc == .failure) break :find @enumFromInt(i);
+                    }
+                    try self.diags.add(.{ .code = "zxsh.unsupported", .message = "this failure in a parameter default is not supported by zxsh yet", .span = at, .label = "unsupported" });
+                    return error.Reported;
+                } else source.typed_result.failure;
+                const failure = try self.temp(failure_type);
+                try self.emit(.{ .op = .result_error_value, .a = failure, .b = value, .span = origin });
+                try self.emit(.{ .op = if (result == .result) .result_fail else .result_error, .a = target.result, .b = failure });
+                for (target.cleanup_depth..self.cleanup_depth) |_| try self.emit(.{ .op = .scope_leave, .span = try self.span(at) });
+                try target.exits.append(self.arena, self.here());
+                try self.emit(.{ .op = .jump });
+                self.body.items[branch].c = self.here();
+                if (item != .unit) try self.emit(.{ .op = .result_value, .a = dest, .b = value, .span = origin });
+                return dest;
+            }
+        }
         const in_stream = if (self.instance) |instance| self.facts.funcs[instance.func].decl.kind == .stream else false;
         const typed = self.facts.table.desc(self.slots.items[value]) == .typed_result;
         if (in_stream and typed) {
