@@ -5873,7 +5873,7 @@ const Checker = struct {
                 for (items, values) |item, *slot| {
                     const result = try self.constExpr(item, depth + 1);
                     if (result == .failed) return result;
-                    if (!result.value.typeOf().isScalar()) return unsupported_form;
+                    if (!result.value.typeOf().isScalar() and result.value != .record) return unsupported_form;
                     slot.* = result.value;
                 }
                 const item_type = values[0].typeOf();
