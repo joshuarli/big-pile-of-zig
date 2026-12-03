@@ -2263,37 +2263,35 @@ const Checker = struct {
     }
 
     fn effectChain(self: *Checker, caller: u32, call: @FieldType(EffectSite, "call"), effect: ast.Effect) error{OutOfMemory}![]const u8 {
-        const supplies = struct {
-            fn at(facts: *const Facts, index: u32, needed: ast.Effect) bool {
-                const info = facts.funcs[index];
-                if (info.declared) |declared| return declared.contains(needed);
-                for (info.sites.items) |site| switch (site) {
-                    .direct => |direct| if (direct.effect == needed) return true,
-                    .call => {},
-                };
-                return false;
-            }
-        }.at;
         var parents = std.AutoHashMap(u32, ?u32).init(self.arena);
         var pending: std.ArrayList(u32) = .empty;
         try parents.put(call.callee, null);
+        var incoming = std.AutoHashMap(u32, @FieldType(EffectSite, "call")).init(self.arena);
+        try incoming.put(call.callee, call);
         try pending.append(self.arena, call.callee);
         var found: ?u32 = null;
         var at: usize = 0;
         while (at < pending.items.len) : (at += 1) {
             const index = pending.items[at];
-            if (supplies(&self.facts, index, effect)) {
+            const info = self.facts.funcs[index];
+            const entry = incoming.get(index).?;
+            const supplies = if (info.declared) |declared| declared.contains(effect) else for (info.sites.items) |site| switch (site) {
+                .direct => |direct| if (direct.effect == effect and self.activeEffectGuards(direct.guards, entry)) { break true; },
+                .call => {},
+            } else false;
+            if (supplies) {
                 found = index;
                 break;
             }
-            const info = self.facts.funcs[index];
             if (info.declared != null) continue;
             for (info.sites.items) |site| switch (site) {
                 .direct => {},
                 .call => |edge| {
                     if (effect == .@"error" and edge.handles_error) continue;
+                    if (!self.activeEffectGuards(edge.guards, entry)) continue;
                     if (parents.contains(edge.callee)) continue;
                     try parents.put(edge.callee, index);
+                    try incoming.put(edge.callee, edge);
                     try pending.append(self.arena, edge.callee);
                 },
             };
@@ -2339,6 +2337,11 @@ const Checker = struct {
         return value.kind == .null or self.facts.null_effect_arguments.contains(value.id);
     }
 
+    fn activeEffectGuards(self: *const Checker, guards: []const u32, call: @FieldType(EffectSite, "call")) bool {
+        for (guards) |parameter| if (self.callArgumentIsNull(call, parameter)) return false;
+        return true;
+    }
+
     fn rawCallEffects(self: *const Checker, call: @FieldType(EffectSite, "call")) EffectSet {
         const callee = self.facts.funcs[call.callee];
         var required = callee.declared orelse callee.effects;
@@ -2369,10 +2372,7 @@ const Checker = struct {
         var required: EffectSet = .empty;
         for (callee.sites.items) |site| {
             const guards = switch (site) { .direct => |direct| direct.guards, .call => |nested| nested.guards };
-            const disabled = for (guards) |parameter| {
-                if (self.callArgumentIsNull(call, parameter)) break true;
-            } else false;
-            if (disabled) continue;
+            if (!self.activeEffectGuards(guards, call)) continue;
             switch (site) {
                 .direct => |direct| required.insert(direct.effect),
                 .call => |nested| required.setUnion(self.callEffectsIn(nested, stack, depth + 1)),

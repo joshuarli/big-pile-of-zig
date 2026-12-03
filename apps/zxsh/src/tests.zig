@@ -5872,3 +5872,24 @@ test "guarded effect specialization keeps unconditional and nullable effects" {
     try testing.expectEqual(@as(usize, 8), violations);
     try testing.expect(mismatch);
 }
+
+test "effect chains skip disabled guarded sites" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\proc first() [env, error] -> Result[Unit, Error] { let _ = env.get_or("FIRST", "")?; Ok() }
+        \\proc second() [env, error] -> Result[Unit, Error] { let _ = env.get_or("SECOND", "")?; Ok() }
+        \\proc combined(marker) -> Result[Unit, Error] { if marker != null { let _ = first()? }; let _ = second()?; Ok() }
+        \\proc caller() [] -> Result[Unit, Error] { combined(null) }
+    ;
+    const result = try zxsh.prepare(state.allocator(), "guarded.xsh", source, .run);
+    try testing.expect(result == .rejected);
+    var found = false;
+    for (result.rejected.diagnostics) |diagnostic| {
+        if (std.mem.eql(u8, diagnostic.code, "check.effect-violation") and std.mem.indexOf(u8, diagnostic.message, "`env`") != null) {
+            try testing.expectEqualStrings("call chain: caller -> combined -> second", diagnostic.note.?);
+            found = true;
+        }
+    }
+    try testing.expect(found);
+}
