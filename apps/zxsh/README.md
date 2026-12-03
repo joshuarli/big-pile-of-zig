@@ -19,7 +19,8 @@ embedded writers retain their own error behavior.
 
 `zxsht test [--keep-temp] [--events-jsonl PATH] [--timeout DURATION] FILE...` runs the
 native tests the files declare, each in a fresh evaluator after its file's
-top level, and emits xsht's `case_finished` events. The default test
+top level. `--events-jsonl` creates a new file and writes each event as it
+occurs. An existing path is refused before the tests start. The default test
 deadline is 120 seconds. Use `--timeout` to set a whole number of
 milliseconds, seconds, minutes or hours. The limit must fit in an unsigned
 64-bit millisecond count. Use `--timeout none` or `--timeout 0` to disable it.
