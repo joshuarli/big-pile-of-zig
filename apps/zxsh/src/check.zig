@@ -9897,7 +9897,7 @@ const Checker = struct {
     fn tryType(self: *Checker, e: *const ast.Expr, inner: *const ast.Expr, expected: ?Type) error{OutOfMemory}!Type {
         const operand = unparen(inner);
         if (self.ctx.in_default_return and operand.kind != .call and operand.kind != .name) return self.unsupportedTypeExpr(e, "this propagation in a parameter-default return");
-        if (operand.kind == .call or operand.kind == .method) try self.facts.eager_result_uses.put(self.arena, operand.id, {});
+        if (self.ctx.retry_attempt == null and (operand.kind == .call or operand.kind == .method)) try self.facts.eager_result_uses.put(self.arena, operand.id, {});
         if (self.ctx.in_recovery) {
             if (inner.kind == .call or inner.kind == .name) {
                 const ty = try self.checkExpr(inner);
@@ -12506,7 +12506,6 @@ const Checker = struct {
             const desc = self.facts.table.desc(ret);
             if (desc == .result or desc == .typed_result) {
                 handles_error = true;
-                try self.facts.eager_result_uses.put(self.arena, e.id, {});
             } else {
                 const declared = self.facts.funcs[index].declared;
                 if (declared == null or allows(declared.?, .@"error")) {
