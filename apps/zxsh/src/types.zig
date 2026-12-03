@@ -80,6 +80,13 @@ pub const ErrorFamily = struct {
 
 pub const ErrorVariant = struct { name: []const u8, fields: []const Field, facets: []const []const u8 = &.{}, implicit_message: bool = false };
 
+pub fn isAssertionErrorFamily(family: ErrorFamily) bool {
+    if (family.module != null or !std.mem.eql(u8, family.name, "AssertionError") or family.variants.len != 1) return false;
+    const variant = family.variants[0];
+    return std.mem.eql(u8, variant.name, "Failed") and variant.fields.len == 1 and
+        variant.fields[0].ty == .str and std.mem.eql(u8, variant.fields[0].name, "message");
+}
+
 pub fn streamErrorMessageField(variant: ErrorVariant) ?usize {
     for (variant.fields, 0..) |field, index| {
         if (field.ty == .str and std.mem.eql(u8, field.name, "message")) return index;

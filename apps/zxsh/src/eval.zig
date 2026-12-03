@@ -1356,18 +1356,22 @@ const Machine = struct {
         };
     }
 
-    fn comparisonFailure(self: *Machine, family: ir.Type, message: []const u8) Error!Slot {
+    fn assertionPayload(self: *Machine, family: ir.Type, message: []const u8) Error!*TypedError {
         const text = try self.ownStr(try self.heap.dupe(u8, message));
         errdefer self.release(text);
         const fields = try self.heap.dupe(Slot, &.{text});
         errdefer self.heap.free(fields);
         const typed = try self.heap.create(TypedError);
-        errdefer self.heap.destroy(typed);
         typed.* = .{ .refs = 1, .family = family, .variant = 0, .fields = fields };
+        return typed;
+    }
+
+    fn comparisonFailure(self: *Machine, family: ir.Type, message: []const u8) Error!Slot {
+        const typed = try self.assertionPayload(family, message);
+        defer self.release(.{ .typed_error = typed });
         const failure = try self.heap.create(ResultFailure);
         errdefer self.heap.destroy(failure);
         failure.* = try self.typedErrorFailure(typed);
-        self.release(.{ .typed_error = typed });
         return .{ .result_fail = failure };
     }
 
@@ -3009,6 +3013,35 @@ const Machine = struct {
         return self.captureOrdinary(.assertion_failed, std.mem.trimEnd(u8, body, "\n"), base);
     }
 
+    fn capturedResult(self: *Machine, captured: RecoverableError) Error!*ResultFailure {
+        const result = try self.heap.create(ResultFailure);
+        errdefer self.heap.destroy(result);
+        const typed = if (captured.typed) |payload|
+            share(.{ .typed_error = payload }).typed_error
+        else if (captured.kind == .assertion_failed) assertion: {
+            // A broad Result can be inspected against the built-in family
+            // even when the callee's assertion had no lexical try block.
+            for (self.p.types, 0..) |desc, index| {
+                if (desc == .error_family and @import("types.zig").isAssertionErrorFamily(desc.error_family)) {
+                    break :assertion try self.assertionPayload(@enumFromInt(index), captured.detail.text.bytes);
+                }
+            }
+            break :assertion null;
+        } else null;
+        result.* = .{
+            .detail = captured.detail,
+            .recovered_variant = captured.error_variant,
+            .typed = typed,
+            .facets = captured.facets,
+            .kind = captured.kind,
+            .kind_label = captured.label,
+            .origin = captured.origin,
+            .cleanup_rendered = captured.cleanup_rendered,
+            .refs = 1,
+        };
+        return result;
+    }
+
     fn cleanupResultFailure(self: *Machine, result: *ResultFailure, call_span: u32) Error!CleanupFailure {
         const message = (try result.detail.display(self.arena)).bytes;
         const rendered = result.cleanup_rendered orelse try self.cleanupDiagnostic(
@@ -3336,16 +3369,16 @@ const Machine = struct {
                             self.releaseCapturedPayload(secondary);
                         }
                         const failure = conversion.failure;
-                        const result = try self.arena.create(ResultFailure);
-                        result.* = .{
-                            .detail = if (conversion.observed) |observed| observed.detail else .fromText(failure.identity),
-                            .kind = if (conversion.observed) |observed| observed.kind else .cleanup,
-                            .kind_label = if (conversion.observed) |observed| observed.label else null,
-                            .facets = if (conversion.observed) |observed| observed.facets else .empty,
-                            .cleanup_rendered = if (conversion.observed == null)
-                                failure.rendered orelse try self.renderCapturedWorkerFault(failure.failure.worker_fault)
-                            else
-                                null,
+                        const result = if (conversion.observed) |observed|
+                            try self.capturedResult(observed)
+                        else cleanup: {
+                            const result = try self.arena.create(ResultFailure);
+                            result.* = .{
+                                .detail = .fromText(failure.identity),
+                                .kind = .cleanup,
+                                .cleanup_rendered = failure.rendered orelse try self.renderCapturedWorkerFault(failure.failure.worker_fault),
+                            };
+                            break :cleanup result;
                         };
                         self.releaseCapturedPayload(conversion.failure);
                         const frame = self.frames.items[self.frames.items.len - 1];
@@ -3374,19 +3407,7 @@ const Machine = struct {
                             try self.host.err.writeAll(secondary.secondary);
                             self.releaseCapturedPayload(secondary);
                         }
-                        const error_value = failure.recoverable.?;
-                        const result = try self.heap.create(ResultFailure);
-                        result.* = .{
-                            .detail = error_value.detail,
-                            .recovered_variant = error_value.error_variant,
-                            .typed = if (error_value.typed) |typed| share(.{ .typed_error = typed }).typed_error else null,
-                            .facets = error_value.facets,
-                            .kind = error_value.kind,
-                            .kind_label = error_value.label,
-                            .origin = error_value.origin,
-                            .cleanup_rendered = error_value.cleanup_rendered,
-                            .refs = 1,
-                        };
+                        const result = try self.capturedResult(failure.recoverable.?);
                         self.releaseCapturedPayload(failure);
                         const frame = &self.frames.items[job.owner];
                         const recovery = frame.recovery.?;
