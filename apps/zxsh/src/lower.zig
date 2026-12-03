@@ -386,7 +386,7 @@ const Lowerer = struct {
                     .uint, .duration => |n| try std.fmt.allocPrint(self.arena, "{d}", .{n}),
                     .boolean => |b| if (b) "true" else "false",
                     .str, .path => |s| s,
-                    .record, .list, .enum_value, .regex, .uint_list => unreachable,
+                    .record, .list, .set, .bytes, .enum_value, .regex, .uint_list => unreachable,
                     .null => "null",
                 };
             }
@@ -419,7 +419,7 @@ const Lowerer = struct {
                 };
                 break :blk try std.fmt.allocPrint(self.arena, "[{s}]", .{try std.mem.join(self.arena, ", ", items)});
             },
-            .record, .enum_value, .regex => unreachable,
+            .record, .set, .bytes, .enum_value, .regex => unreachable,
             .null => "null",
         };
         return self.source.slice(expression.span);
@@ -2055,7 +2055,7 @@ const Lowerer = struct {
         return slot;
     }
 
-    fn constPath(self: *Lowerer, bytes: []const u8, ty: ir.Type) Error!u32 {
+    fn constData(self: *Lowerer, bytes: []const u8, ty: ir.Type) Error!u32 {
         const slot = try self.temp(ty);
         try self.emit(.{ .op = .const_str, .a = slot, .b = try self.string(bytes) });
         return slot;
@@ -2123,6 +2123,16 @@ const Lowerer = struct {
                 try slots.put(self.arena, key, dst);
                 break :blk dst;
             },
+            .set => |set| blk: {
+                const dst = try self.temp(set.ty);
+                if (set.values.len == 0) {
+                    try self.emit(.{ .op = .set_empty, .a = dst });
+                    break :blk dst;
+                }
+                const source = try self.materializeConstant(.{ .list = .{ .ty = set.list, .values = set.values } }, slots, depth);
+                try self.emit(.{ .op = .set_from_list, .a = dst, .b = source });
+                break :blk dst;
+            },
             .enum_value => |v| blk: {
                 const slot = try self.temp(v.ty);
                 try self.ints.append(self.arena, v.index);
@@ -2159,7 +2169,8 @@ const Lowerer = struct {
                 break :blk slot;
             },
             .str => |v| self.constStr(v),
-            .path => |v| self.constPath(v, .path),
+            .bytes => |v| self.constData(v, .bytes),
+            .path => |v| self.constData(v, .path),
             .regex => |v| self.constRegex(v),
             .uint_list => |v| blk: {
                 var items: std.ArrayList(u32) = .empty;
@@ -3076,17 +3087,13 @@ const Lowerer = struct {
             .string => |bytes| {
                 const ty = self.typeOf(e);
                 return switch (ty) {
-                    .path, .rel_path => self.constPath(bytes, ty),
+                    .path, .rel_path => self.constData(bytes, ty),
                     else => self.constStr(bytes),
                 };
             },
             .regex => |bytes| return self.constRegex(bytes),
-            .path => |bytes| return self.constPath(bytes, self.typeOf(e)),
-            .bytes => |bytes| {
-                const slot = try self.temp(.bytes);
-                try self.emit(.{ .op = .const_str, .a = slot, .b = try self.string(bytes) });
-                return slot;
-            },
+            .path => |bytes| return self.constData(bytes, self.typeOf(e)),
+            .bytes => |bytes| return self.constData(bytes, .bytes),
             .boolean => |v| {
                 const slot = try self.temp(.bool);
                 try self.emit(.{ .op = .const_bool, .a = slot, .b = @intFromBool(v) });
@@ -3566,6 +3573,11 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .fs_cwd, .a = dst });
                     return dst;
                 }
+                if (self.facts.builtins[e.id] == .set_empty) {
+                    const dst = try self.temp(self.typeOf(e));
+                    try self.emit(.{ .op = .set_empty, .a = dst });
+                    return dst;
+                }
                 if (self.facts.builtins[e.id] == .set_from) {
                     const source = try self.expr(m.args[0]);
                     const dst = try self.temp(self.typeOf(e));
@@ -3960,7 +3972,7 @@ const Lowerer = struct {
                         try self.emit(.{ .op = if (extended) .test_script_io else .test_script, .a = dst, .b = try self.list(if (extended) &operands else operands[0..7]), .c = kind, .span = spans });
                     },
                     .test_temp => try self.testTemp(inner, dst, spans),
-                    .none, .pure_call, .module_load, .module_check, .fs_cwd, .test_error_kind, .test_eq, .test_ne, .str_replace, .str_split, .str_find, .regex_matches, .str_byte_len, .str_is_empty, .str_count_chars, .str_count_lines, .str_lines, .str_byte_at, .str_byte_slice, .bytes_slice, .bytes_base64, .str_starts_with, .str_ends_with, .str_trim, .str_upper, .str_lower, .str_parse_int, .str_parse_uint, .any_require, .bytes_from_text, .bytes_concat, .set_from, .time_now, .io_write_stderr, .map_get, .map_len, .map_keys, .record_get, .json_get, .error_fail, .list_len, .list_join, .list_push, .list_is_empty, .path_display, .path_bytes, .path_strip_prefix, .path_parent, .path_normalize, .path_name, .path_write, .path_write_atomic, .path_mkdir, .path_construct, .module_call, .module_member, .construct, .result_ok, .result_error, .authored_proc_error, .typed_error, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => unreachable,
+                    .none, .pure_call, .module_load, .module_check, .fs_cwd, .test_error_kind, .test_eq, .test_ne, .str_replace, .str_split, .str_find, .regex_matches, .str_byte_len, .str_is_empty, .str_count_chars, .str_count_lines, .str_lines, .str_byte_at, .str_byte_slice, .bytes_slice, .bytes_base64, .str_starts_with, .str_ends_with, .str_trim, .str_upper, .str_lower, .str_parse_int, .str_parse_uint, .any_require, .bytes_from_text, .bytes_concat, .set_from, .set_empty, .time_now, .io_write_stderr, .map_get, .map_len, .map_keys, .record_get, .json_get, .error_fail, .list_len, .list_join, .list_push, .list_is_empty, .path_display, .path_bytes, .path_strip_prefix, .path_parent, .path_normalize, .path_name, .path_write, .path_write_atomic, .path_mkdir, .path_construct, .module_call, .module_member, .construct, .result_ok, .result_error, .authored_proc_error, .typed_error, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => unreachable,
                 }
                 return dst;
             },
@@ -4829,15 +4841,26 @@ const Lowerer = struct {
         if (b.op == .fallback) return self.lowerFallback(e, b.lhs, b.rhs);
         const left = try self.expr(b.lhs);
         if (e.isEmptyListMembership()) return self.emptyMembership(b.op);
-        const lhs = if (b.op.isMembership()) blk: {
+        const t = self.typeOf(e);
+        const set_result = self.facts.table.view().desc(t) == .set;
+        const lhs = if (b.op.isMembership() or set_result) blk: {
             const snapshot = try self.temp(self.slots.items[left]);
             try self.copyInto(snapshot, left);
             break :blk snapshot;
         } else left;
         const rhs = try self.expr(b.rhs);
         if (b.op.isEquality() or b.op.isOrdering() or b.op.isMembership()) return self.compare(b.op, lhs, rhs, b.lhs.span);
-        const t = self.typeOf(e);
         const slot = try self.temp(t);
+        if (set_result) {
+            const op: ir.Op = switch (b.op) {
+                .set_union => .set_union,
+                .set_intersect => .set_intersect,
+                .sub => .set_difference,
+                else => unreachable,
+            };
+            try self.emit(.{ .op = op, .a = slot, .b = lhs, .c = rhs });
+            return slot;
+        }
         if (t == .str) {
             try self.emit(.{ .op = .concat, .a = slot, .b = lhs, .c = rhs });
             return slot;
