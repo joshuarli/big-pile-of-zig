@@ -275,14 +275,18 @@ and 8,192 items) and nothing is live at the end.
   its own type parameter. Field types resolve in the declaring module.
   A field default must work for every specialization. For example,
   `List[T] = []` qualifies and `List[T] = [1]` fails at the declaration.
-  Constructors currently require a concrete type or alias. Nested template
-  applications are limited to 64 levels.
+  A constructor can infer type arguments from its supplied fields or a
+  declared destination type. Unanchored parameters require an explicit
+  specialization. Nested template applications are limited to 64 levels.
   Validated and callable types are not implemented.
 - Calls: a private pure function with an inferred signature can be called
   before its declaration when its body uses values already in scope.
   Named arguments, puns and parameter defaults use supported
   expressions for user callables. Supplied arguments evaluate once in source
-  order, then omitted defaults evaluate in parameter order. A private proc
+  order, then omitted defaults evaluate in parameter order. In a call to
+  a nongeneric function with fixed parameters, `build(...options)` takes
+  named arguments from the visible fields of a typed record. An immutable
+  function alias also accepts `.call(...options)`. A private proc
   parameter can infer its concrete type from its default. The proc's effect
   clause also applies to the default expression. A final typed rest
   parameter collects trailing positional arguments. Fixed arguments can be
