@@ -23,6 +23,7 @@ pub const TypeExpr = struct {
 pub const ErrorVariant = struct {
     name: []const u8,
     fields: []const SchemaField,
+    facets: []const []const u8 = &.{},
 };
 
 pub const ModuleContract = struct {
