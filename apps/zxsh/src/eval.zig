@@ -3656,6 +3656,18 @@ const Machine = struct {
                     const l = try self.newList(&.{items[start..]}, 0);
                     self.store(&s[inst.a], .{ .list = l });
                 },
+                .list_slice => {
+                    const items = s[inst.b].list.items.items;
+                    const offset = s[inst.c].int;
+                    const start: usize = if (offset >= 0)
+                        @intCast(@min(@as(u64, @intCast(offset)), items.len))
+                    else blk: {
+                        const magnitude: u64 = @intCast(-(@as(i128, offset)));
+                        break :blk if (magnitude >= items.len) 0 else items.len - @as(usize, @intCast(magnitude));
+                    };
+                    const l = try self.newList(&.{items[start..]}, 0);
+                    self.store(&s[inst.a], .{ .list = l });
+                },
                 .list_tail => {
                     const items = s[inst.b].list.items.items;
                     const start = @min(inst.c, items.len);
