@@ -749,7 +749,8 @@ callables check the input shape at each application. A
 a stream-stage failure for `Err`.
 `set.from` removes duplicates from a list of Int, UInt, Str, Bool, Bytes,
 Path or Duration values. An explicit Set binding supplies the item type for
-an empty literal or `set.empty()`. Sets with the same item type support
+an empty literal or `set.empty()`. Inferring a mutable empty set’s item type
+from a later `add` or `remove` call is unsupported. Sets with the same item type support
 union (`|`), intersection (`&`) and difference (`-`). Each operator evaluates
 its left operand first. Sets also support membership and equality.
 `sum` visits the items of a `Set[Int]` in ascending order.
