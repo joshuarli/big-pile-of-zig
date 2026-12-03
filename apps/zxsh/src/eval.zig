@@ -2713,6 +2713,21 @@ const Machine = struct {
                     };
                     self.store(&s[inst.a], try self.ownStr(bytes));
                 },
+                .text_convert => {
+                    const bytes = s[inst.b].bytes.bytes;
+                    if (!std.unicode.utf8ValidateSlice(bytes)) {
+                        const message = try std.fmt.allocPrint(self.arena, "byte data is not valid UTF-8 at byte {d}", .{invalidUtf8Offset(bytes)});
+                        const result = try self.failureValue(message, "invalid-utf8", inst.span);
+                        defer self.release(result);
+                        const returns_result = inst.d == ir.none and
+                            (self.p.types[@intFromEnum(f.ret)] == .result or self.p.types[@intFromEnum(f.ret)] == .typed_result);
+                        const call: ?ResultCall = if (returns_result and (f.kind == .proc or f.kind == .pure)) .{ .func = frame.func, .span = frame.call_span } else null;
+                        const failure = try self.propagatedFailure(result.result_fail, inst.span, call);
+                        if (returns_result) return .{ .returned = .{ .result_fail = failure } };
+                        return self.fail(.{ .result_failure = failure });
+                    }
+                    self.store(&s[inst.a], .{ .str = share(s[inst.b]).bytes });
+                },
                 .path_convert => {
                     const bytes = switch (s[inst.b]) {
                         .str => |value| value.bytes,

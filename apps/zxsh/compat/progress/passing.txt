@@ -98,6 +98,12 @@ tests/xsh/full-inference-constructors.xsh::test_full_inference_generic_branch_lo
 tests/xsh/full-inference-constructors.xsh::test_full_inference_named_constructor_rejects_a_conflicting_field_context
 tests/xsh/full-inference-constructors.xsh::test_full_inference_result_constructor_rejects_a_conflicting_payload
 tests/xsh/full-inference-conversions.xsh::test_conversion_ambiguous_target_uses_later_anchor
+tests/xsh/full-inference-conversions.xsh::test_conversion_before_operand_anchor
+tests/xsh/full-inference-conversions.xsh::test_conversion_keeps_guarded_operand_scope
+tests/xsh/full-inference-conversions.xsh::test_conversion_keeps_its_declared_effect_boundary
+tests/xsh/full-inference-conversions.xsh::test_conversion_keeps_its_error_boundary
+tests/xsh/full-inference-conversions.xsh::test_conversion_rejects_unresolved_invalid_and_dynamic_sources
+tests/xsh/full-inference-conversions.xsh::test_conversion_unique_source_and_later_field_anchor
 tests/xsh/full-inference-defaults.xsh::test_constructor_field_projection_retains_input_domain
 tests/xsh/full-inference-defaults.xsh::test_empty_literal_uses_fixed_opaque_parameter_contract
 tests/xsh/full-inference-defaults.xsh::test_full_inference_default_parameter_rejects_a_conflicting_argument

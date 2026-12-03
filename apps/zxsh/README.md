@@ -220,6 +220,8 @@ and 8,192 items) and nothing is live at the end.
   Str and Bytes. Either bound may be omitted. Negative bounds count from
   the end and both bounds clamp. Str offsets count Unicode scalars and
   Bytes offsets count bytes.
+  `bytes_value as Str` validates UTF-8 and reports the first invalid byte
+  offset on failure. A `try` block can recover that error.
   A nonempty list literal can initialize a `NonEmpty[T]` binding. Such a
   binding can supply a `List[T]` parameter. Slicing it produces an ordinary
   list because the selected range can be empty. NonEmpty literal splices,

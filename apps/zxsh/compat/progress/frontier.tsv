@@ -34,8 +34,8 @@ core/tests/test-bb-grep.xsh	1	a generic schema argument
 core/tests/test-bb-gunzip.xsh	1	a generic schema argument
 core/tests/test-bb-gzip.xsh	1	a generic schema argument
 core/tests/test-bb-head.xsh	1	a generic schema argument
-core/tests/test-bb-hostid.xsh	2	a generic schema argument	the `as` operator
-core/tests/test-bb-hostname.xsh	2	a generic schema argument	the `as` operator
+core/tests/test-bb-hostid.xsh	1	a generic schema argument
+core/tests/test-bb-hostname.xsh	1	a generic schema argument
 core/tests/test-bb-id.xsh	1	a generic schema argument
 core/tests/test-bb-ln.xsh	1	a generic schema argument
 core/tests/test-bb-ls.xsh	5	`error` declarations	`match`	a generic schema argument	interpolation width specs	this regex pattern
@@ -100,26 +100,26 @@ core/tests/test-btop-surface.xsh	4	`export enum`	`match`	interpolation width spe
 core/tests/test-btop-terminal.xsh	2	`export enum`	this regex pattern
 core/tests/test-btop-ui.xsh	16	`error` declarations	`export enum`	`match`	a generic schema argument	a guard failure binding	a target-typed variant with a payload	an else-if branch of a pattern guard	assignment whose target type could not be checked	comprehensions	interpolation width specs	statement modifiers	the `as` operator	the `|>` operator	this `if let` pattern	this comprehension	this defer expression
 core/tests/test-bunzip2.xsh	4	`process.command_argv`	`process.run`	this TestContext field	this method
-core/tests/test-cat.xsh	2	`cd`	the `as` operator
+core/tests/test-cat.xsh	1	`cd`
 core/tests/test-chattr.xsh	8	`linux.file_attrs`	`linux.set_file_attrs`	`process.command_argv`	`process.run`	`system.uname`	`test.linux_fake`	this TestContext field	this method
 core/tests/test-chgrp.xsh	2	`run`	this comprehension
 core/tests/test-chmod.xsh	2	`cd`	`run` forms
 core/tests/test-chown.xsh	1	`run`
 core/tests/test-chroot.xsh	1	`ctx`
 core/tests/test-chrt.xsh	1	this defer expression
-core/tests/test-cksum.xsh	1	the `as` operator
+core/tests/test-cksum.xsh	8	`process.command_argv`	`process.run`	`system.uname`	`unix.cpu_features`	an empty list without a declared type	this TestContext field	this `if let` subject	this method
 core/tests/test-clear.xsh	4	`process.command_argv`	`process.run`	this TestContext field	this method
-core/tests/test-cmp.xsh	2	the `as` operator	this comprehension
+core/tests/test-cmp.xsh	1	this comprehension
 core/tests/test-comm.xsh	4	`process.command_argv`	`process.run`	this TestContext field	this method
-core/tests/test-compress.xsh	6	`match`	`run`	`run` forms	`try`	interpolation width specs	the `as` operator
+core/tests/test-compress.xsh	5	`match`	`run`	`run` forms	`try`	interpolation width specs
 core/tests/test-coreutils.xsh	4	`process.command_argv`	`process.run`	this TestContext field	this method
 core/tests/test-cp.xsh	4	`cd`	`run`	`run` forms	a generic schema argument
-core/tests/test-cpio.xsh	4	`match`	assignment whose target type could not be checked	the `as` operator	the `|>` operator
+core/tests/test-cpio.xsh	3	`match`	assignment whose target type could not be checked	the `|>` operator
 core/tests/test-csplit.xsh	1	the `|>` operator
 core/tests/test-curl.xsh	10	`error` declarations	`match`	`run`	`spawn`	`try`	a generic schema argument	interpolation width specs	this comprehension	this defer expression	this regex pattern
 core/tests/test-cut.xsh	1	`run`
 core/tests/test-date.xsh	4	`match`	`run`	the `|>` operator	this regex pattern
-core/tests/test-dd.xsh	4	`spawn`	`wait`	the `as` operator	this defer expression
+core/tests/test-dd.xsh	3	`spawn`	`wait`	this defer expression
 core/tests/test-depmod.xsh	2	`test.linux_fake`	this TestContext field
 core/tests/test-df.xsh	3	`run`	the `as` operator	this defer expression
 core/tests/test-dhcp-arp.xsh	7	ERR check.unresolved-name	`bytes.from_ints`	`bytes.pack_be`	`bytes.pack_le`	`bytes.unpack_be`	`bytes.zero`	this constant form
@@ -134,7 +134,7 @@ core/tests/test-dhcp-route-identity.xsh	3	`process.command_argv` with named argu
 core/tests/test-dhcp-store.xsh	8	`error` declarations	`export enum`	`match`	a block with parameters	a target-typed variant with a payload	assignment whose target type could not be checked	this `if let` pattern	this comprehension
 core/tests/test-dhcp-wire.xsh	6	`error` declarations	`match`	a target-typed variant with a payload	assignment whose target type could not be checked	the `|>` operator	this comprehension
 core/tests/test-dhcp-world.xsh	7	`error` declarations	`export enum`	`match`	a target-typed variant with a payload	assignment whose target type could not be checked	this comprehension	this defer expression
-core/tests/test-diff.xsh	2	the `as` operator	this comprehension
+core/tests/test-diff.xsh	1	this comprehension
 core/tests/test-dig.xsh	7	`error` declarations	`match`	`run`	a guard failure binding	interpolation width specs	the `as` operator	this regex pattern
 core/tests/test-dir.xsh	5	`process.command_argv`	`process.run`	a `Result` value that is not propagated with `?`	this TestContext field	this method
 core/tests/test-dircolors.xsh	1	`run`
@@ -156,8 +156,8 @@ core/tests/test-fdu-delete.xsh	4	`export enum`	`match`	assignment whose target t
 core/tests/test-fdu-scan.xsh	5	`export enum`	`match`	assignment whose target type could not be checked	interpolation width specs	this comprehension
 core/tests/test-fgrep.xsh	1	`run`
 core/tests/test-file.xsh	4	`process.command_argv`	`process.run`	this TestContext field	this method
-core/tests/test-find-fixture.xsh	3	assignment whose target type could not be checked	the `as` operator	the `|>` operator
-core/tests/test-find.xsh	6	`run`	`run` forms	assignment whose target type could not be checked	the `as` operator	the `|>` operator	this defer expression
+core/tests/test-find-fixture.xsh	2	assignment whose target type could not be checked	the `|>` operator
+core/tests/test-find.xsh	5	`run`	`run` forms	assignment whose target type could not be checked	the `|>` operator	this defer expression
 core/tests/test-flock.xsh	1	this defer expression
 core/tests/test-fmt.xsh	1	`run`
 core/tests/test-fold.xsh	1	`run`
@@ -168,14 +168,14 @@ core/tests/test-getfacl.xsh	8	`error` declarations	`export enum`	`match`	an else
 core/tests/test-getfattr.xsh	6	`fs.xattr_get`	`fs.xattr_set`	`process.command_argv`	`process.run`	this TestContext field	this method
 core/tests/test-getty.xsh	3	ERR parse.expected-expression	`run`	this defer expression
 core/tests/test-gnu-basenc.xsh	1	a generic schema argument
-core/tests/test-gnu-cat.xsh	2	a generic schema argument	the `as` operator
-core/tests/test-gnu-chmod.xsh	2	a generic schema argument	the `as` operator
-core/tests/test-gnu-chown.xsh	4	a generic schema argument	the `as` operator	this `rx"""` string literal	this comprehension
+core/tests/test-gnu-cat.xsh	1	a generic schema argument
+core/tests/test-gnu-chmod.xsh	1	a generic schema argument
+core/tests/test-gnu-chown.xsh	3	a generic schema argument	this `rx"""` string literal	this comprehension
 core/tests/test-gnu-chroot.xsh	1	a generic schema argument
-core/tests/test-gnu-cksum.xsh	2	a generic schema argument	the `as` operator
-core/tests/test-gnu-cp.xsh	8	`match`	`spawn`	a generic schema argument	statement modifiers	the `as` operator	the `|>` operator	this comprehension	this defer expression
+core/tests/test-gnu-cksum.xsh	1	a generic schema argument
+core/tests/test-gnu-cp.xsh	7	`match`	`spawn`	a generic schema argument	statement modifiers	the `|>` operator	this comprehension	this defer expression
 core/tests/test-gnu-csplit.xsh	2	a generic schema argument	the `|>` operator
-core/tests/test-gnu-cut.xsh	2	a generic schema argument	the `as` operator
+core/tests/test-gnu-cut.xsh	1	a generic schema argument
 core/tests/test-gnu-date.xsh	3	`match`	a generic schema argument	the `as` operator
 core/tests/test-gnu-dd.xsh	4	`run`	`spawn`	`wait`	a generic schema argument
 core/tests/test-gnu-df.xsh	3	a generic schema argument	the `as` operator	this regex pattern
@@ -185,55 +185,55 @@ core/tests/test-gnu-expand.xsh	1	a generic schema argument
 core/tests/test-gnu-expr.xsh	1	a generic schema argument
 core/tests/test-gnu-factor.xsh	2	`run`	a generic schema argument
 core/tests/test-gnu-fmt.xsh	1	a generic schema argument
-core/tests/test-gnu-fold.xsh	12	`export enum`	`match`	`spawn`	a generic schema argument	a guard failure binding	an else-if branch of a pattern guard	interpolation width specs	statement modifiers	the `as` operator	the `|>` operator	this defer expression	this regex pattern
+core/tests/test-gnu-fold.xsh	11	`export enum`	`match`	`spawn`	a generic schema argument	a guard failure binding	an else-if branch of a pattern guard	interpolation width specs	statement modifiers	the `|>` operator	this defer expression	this regex pattern
 core/tests/test-gnu-groups.xsh	1	a generic schema argument
 core/tests/test-gnu-head.xsh	2	a generic schema argument	statement modifiers
 core/tests/test-gnu-help.xsh	1	a generic schema argument
-core/tests/test-gnu-id.xsh	2	a generic schema argument	the `as` operator
+core/tests/test-gnu-id.xsh	1	a generic schema argument
 core/tests/test-gnu-install.xsh	1	a generic schema argument
 core/tests/test-gnu-join.xsh	1	a generic schema argument
 core/tests/test-gnu-ln.xsh	2	a generic schema argument	the `as` operator
 core/tests/test-gnu-ls.xsh	3	a generic schema argument	the `as` operator	this comprehension
 core/tests/test-gnu-misc.xsh	4	`run`	a generic schema argument	the `as` operator	this `is` pattern
 core/tests/test-gnu-mkdir.xsh	1	a generic schema argument
-core/tests/test-gnu-mktemp.xsh	3	a generic schema argument	the `as` operator	the `|>` operator
-core/tests/test-gnu-mv.xsh	4	a generic schema argument	the `as` operator	the `|>` operator	this defer expression
+core/tests/test-gnu-mktemp.xsh	2	a generic schema argument	the `|>` operator
+core/tests/test-gnu-mv.xsh	3	a generic schema argument	the `|>` operator	this defer expression
 core/tests/test-gnu-nice.xsh	1	a generic schema argument
 core/tests/test-gnu-nl.xsh	1	a generic schema argument
 core/tests/test-gnu-nproc.xsh	2	a generic schema argument	the `as` operator
 core/tests/test-gnu-od.xsh	3	a generic schema argument	the `as` operator	this comprehension
 core/tests/test-gnu-paste.xsh	1	a generic schema argument
-core/tests/test-gnu-pr.xsh	2	a generic schema argument	the `as` operator
-core/tests/test-gnu-printf.xsh	2	a generic schema argument	the `as` operator
+core/tests/test-gnu-pr.xsh	1	a generic schema argument
+core/tests/test-gnu-printf.xsh	1	a generic schema argument
 core/tests/test-gnu-ptx.xsh	2	a generic schema argument	this comprehension
 core/tests/test-gnu-pwd.xsh	1	a generic schema argument
 core/tests/test-gnu-readlink.xsh	1	a generic schema argument
-core/tests/test-gnu-rm.xsh	4	a generic schema argument	the `as` operator	this `rx"""` string literal	this comprehension
+core/tests/test-gnu-rm.xsh	3	a generic schema argument	this `rx"""` string literal	this comprehension
 core/tests/test-gnu-rmdir.xsh	2	a generic schema argument	this defer expression
 core/tests/test-gnu-seq.xsh	2	a generic schema argument	the `|>` operator
 core/tests/test-gnu-shred.xsh	1	a generic schema argument
 core/tests/test-gnu-shuf.xsh	3	a generic schema argument	the `as` operator	the `|>` operator
-core/tests/test-gnu-sort.xsh	4	a generic schema argument	the `as` operator	this `rx"""` string literal	this regex pattern
+core/tests/test-gnu-sort.xsh	3	a generic schema argument	this `rx"""` string literal	this regex pattern
 core/tests/test-gnu-split.xsh	5	a generic schema argument	statement modifiers	the `as` operator	this comprehension	this regex pattern
 core/tests/test-gnu-stat.xsh	3	a generic schema argument	the `as` operator	this comprehension
 core/tests/test-gnu-tac.xsh	2	a generic schema argument	the `|>` operator
-core/tests/test-gnu-tail.xsh	5	`spawn`	`wait`	a generic schema argument	the `as` operator	this comprehension
+core/tests/test-gnu-tail.xsh	4	`spawn`	`wait`	a generic schema argument	this comprehension
 core/tests/test-gnu-tee.xsh	1	a generic schema argument
 core/tests/test-gnu-test.xsh	2	a generic schema argument	this `is` pattern
 core/tests/test-gnu-timeout.xsh	1	a generic schema argument
-core/tests/test-gnu-touch.xsh	2	a generic schema argument	the `as` operator
+core/tests/test-gnu-touch.xsh	1	a generic schema argument
 core/tests/test-gnu-tr.xsh	1	a generic schema argument
 core/tests/test-gnu-truncate.xsh	3	`run`	a generic schema argument	the `as` operator
 core/tests/test-gnu-tty.xsh	2	a generic schema argument	this defer expression
 core/tests/test-gnu-unexpand.xsh	1	a generic schema argument
 core/tests/test-gnu-uniq.xsh	1	a generic schema argument
-core/tests/test-gnu-wc.xsh	3	a generic schema argument	the `as` operator	this regex pattern
+core/tests/test-gnu-wc.xsh	2	a generic schema argument	this regex pattern
 core/tests/test-gnu.xsh	1	this regex pattern
 core/tests/test-grep.xsh	4	`run`	a generic schema argument	interpolation width specs	this record or map literal
 core/tests/test-groups.xsh	9	`group.by_gid`	`process.command_argv`	`process.run`	`unix.id`	`user.lookup`	an empty list without a declared type	this TestContext field	this compound assignment	this method
 core/tests/test-gunzip.xsh	4	`process.command_argv`	`process.run`	this TestContext field	this method
 core/tests/test-halt.xsh	2	`test.linux_fake`	this TestContext field
-core/tests/test-head.xsh	2	`run`	the `as` operator
+core/tests/test-head.xsh	1	`run`
 core/tests/test-host.xsh	1	`run`
 core/tests/test-hostid.xsh	4	`process.command_argv`	`process.run`	this TestContext field	this method
 core/tests/test-hostname.xsh	6	`dns.resolve_host`	`process.command_argv`	`process.run`	`system.hostname`	this TestContext field	this method
@@ -247,7 +247,7 @@ core/tests/test-install.xsh	6	`run`	`run` forms	`spawn`	`wait`	the `|>` operator
 core/tests/test-ionice.xsh	1	this defer expression
 core/tests/test-ip.xsh	10	`error` declarations	`export enum`	`match`	a target-typed variant with a payload	interpolation width specs	statement modifiers	the `|>` operator	this `for` form	this comprehension	this defer expression
 core/tests/test-iw.xsh	7	`match`	a guard failure binding	a target-typed variant with a payload	interpolation width specs	the `as` operator	the `|>` operator	this regex pattern
-core/tests/test-join.xsh	1	the `as` operator
+core/tests/test-join.xsh	6	ERR check.unresolved-name	`process.command_argv`	`process.run`	this TestContext field	this `if let` subject	this method
 core/tests/test-kill.xsh	2	`spawn`	`wait`
 core/tests/test-ldd.xsh	7	`bytes.pack_le`	`bytes.write_at`	`bytes.zero`	`process.command_argv`	`process.run`	this TestContext field	this method
 core/tests/test-link.xsh	2	`env` scopes	`run`
@@ -264,7 +264,7 @@ core/tests/test-lsmod.xsh	2	`test.linux_fake`	this TestContext field
 core/tests/test-lsns.xsh	1	the `as` operator
 core/tests/test-lspci.xsh	14	`error` declarations	`export enum`	`match`	a generic schema argument	a guard failure binding	a target-typed variant with a payload	assignment whose target type could not be checked	interpolation width specs	statement modifiers	the `as` operator	the `|>` operator	this comprehension	this defer expression	this regex pattern
 core/tests/test-lsusb.xsh	14	`error` declarations	`export enum`	`match`	a generic schema argument	a guard failure binding	a target-typed variant with a payload	assignment whose target type could not be checked	interpolation width specs	statement modifiers	the `as` operator	the `|>` operator	this comprehension	this defer expression	this regex pattern
-core/tests/test-md5sum.xsh	1	the `as` operator
+core/tests/test-md5sum.xsh	6	ERR check.type-mismatch	`process.command_argv`	`process.run`	this TestContext field	this `if let` subject	this method
 core/tests/test-mdev.xsh	3	`env`	`run`	`spawn`
 core/tests/test-mkdir.xsh	3	`run`	`run` forms	this regex pattern
 core/tests/test-mkfifo.xsh	6	`fs.stat`	`fs.umask`	`process.command_argv`	`process.run`	this TestContext field	this method
@@ -289,7 +289,7 @@ core/tests/test-nsenter.xsh	2	`spawn`	this defer expression
 core/tests/test-nslookup.xsh	7	`error` declarations	`match`	`run`	a guard failure binding	interpolation width specs	the `as` operator	this regex pattern
 core/tests/test-numfmt.xsh	4	`process.command_argv`	`process.run`	this TestContext field	this method
 core/tests/test-nvme.xsh	2	a generic schema argument	the `|>` operator
-core/tests/test-od.xsh	1	the `as` operator
+core/tests/test-od.xsh	7	`bytes.zero`	`process.command_argv`	`process.command_argv` with named arguments	`process.run`	a `Result` value that is not propagated with `?`	this TestContext field	this method
 core/tests/test-passwd.xsh	2	`run`	this `@` expression
 core/tests/test-paste.xsh	1	`run`
 core/tests/test-patch.xsh	2	statement modifiers	the `as` operator
@@ -311,7 +311,7 @@ core/tests/test-readlink.xsh	1	`run`
 core/tests/test-realpath.xsh	1	`run`
 core/tests/test-reboot.xsh	2	`test.linux_fake`	this TestContext field
 core/tests/test-reset.xsh	5	`process.command_argv`	`process.run`	`test.unix_fake`	this TestContext field	this method
-core/tests/test-rev.xsh	1	the `as` operator
+core/tests/test-rev.xsh	4	`process.command_argv`	`process.run`	this TestContext field	this method
 core/tests/test-rfkill.xsh	14	`error` declarations	`export enum`	`match`	a generic schema argument	a guard failure binding	a target-typed variant with a payload	assignment whose target type could not be checked	interpolation width specs	statement modifiers	the `as` operator	the `|>` operator	this comprehension	this defer expression	this regex pattern
 core/tests/test-rg.xsh	1	`run`
 core/tests/test-rm.xsh	2	`run`	`run` forms
@@ -361,11 +361,11 @@ core/tests/test-syslog-limit.xsh	4	`export enum`	`match`	assignment whose target
 core/tests/test-syslog-parse.xsh	2	`export enum`	this regex pattern
 core/tests/test-syslog-render.xsh	3	`export enum`	`match`	this regex pattern
 core/tests/test-syslog-service.xsh	7	`spawn`	`wait`	assignment whose target type could not be checked	the `as` operator	this comprehension	this defer expression	this regex pattern
-core/tests/test-tac.xsh	1	the `as` operator
-core/tests/test-tail.xsh	5	`run`	`spawn`	`wait`	the `as` operator	this defer expression
+core/tests/test-tac.xsh	6	ERR check.standard-module-shadow	`process.command_argv`	`process.run`	this TestContext field	this `if let` subject	this method
+core/tests/test-tail.xsh	4	`run`	`spawn`	`wait`	this defer expression
 core/tests/test-tar.xsh	2	`run`	`run` forms
 core/tests/test-taskset.xsh	3	interpolation width specs	statement modifiers	this defer expression
-core/tests/test-tee.xsh	3	`cd`	`run`	the `as` operator
+core/tests/test-tee.xsh	2	`cd`	`run`
 core/tests/test-test.xsh	1	the `as` operator
 core/tests/test-timeout.xsh	2	`spawn`	this defer expression
 core/tests/test-touch.xsh	3	`cd`	`run`	`run` forms
@@ -403,15 +403,15 @@ core/tests/test-uu-b2sum.xsh	1	a generic schema argument
 core/tests/test-uu-base32.xsh	2	a generic schema argument	the `|>` operator
 core/tests/test-uu-base64.xsh	1	a generic schema argument
 core/tests/test-uu-basename.xsh	1	a generic schema argument
-core/tests/test-uu-basenc.xsh	3	a generic schema argument	the `as` operator	this regex pattern
-core/tests/test-uu-cat.xsh	7	`ctx`	`run`	`spawn`	`wait`	a generic schema argument	the `as` operator	this defer expression
+core/tests/test-uu-basenc.xsh	2	a generic schema argument	this regex pattern
+core/tests/test-uu-cat.xsh	6	`ctx`	`run`	`spawn`	`wait`	a generic schema argument	this defer expression
 core/tests/test-uu-chgrp.xsh	1	a generic schema argument
-core/tests/test-uu-chmod.xsh	3	a generic schema argument	the `as` operator	this comprehension
-core/tests/test-uu-chown.xsh	2	a generic schema argument	the `as` operator
+core/tests/test-uu-chmod.xsh	2	a generic schema argument	this comprehension
+core/tests/test-uu-chown.xsh	1	a generic schema argument
 core/tests/test-uu-chroot.xsh	1	a generic schema argument
-core/tests/test-uu-cksum-1.xsh	2	a generic schema argument	the `as` operator
+core/tests/test-uu-cksum-1.xsh	1	a generic schema argument
 core/tests/test-uu-cksum-2.xsh	1	a generic schema argument
-core/tests/test-uu-cksum-3.xsh	2	a generic schema argument	the `as` operator
+core/tests/test-uu-cksum-3.xsh	1	a generic schema argument
 core/tests/test-uu-cksum-4.xsh	1	a generic schema argument
 core/tests/test-uu-cksum-5.xsh	1	a generic schema argument
 core/tests/test-uu-comm.xsh	1	a generic schema argument
@@ -422,37 +422,37 @@ core/tests/test-uu-cp-4.xsh	1	a generic schema argument
 core/tests/test-uu-cp-5.xsh	3	`spawn`	a generic schema argument	this defer expression
 core/tests/test-uu-csplit-1.xsh	4	`spawn`	`wait`	a generic schema argument	this defer expression
 core/tests/test-uu-csplit-2.xsh	2	a generic schema argument	the `|>` operator
-core/tests/test-uu-cut.xsh	2	a generic schema argument	the `as` operator
+core/tests/test-uu-cut.xsh	1	a generic schema argument
 core/tests/test-uu-date-1.xsh	4	`run`	a generic schema argument	the `as` operator	this comprehension
-core/tests/test-uu-date-2.xsh	3	a generic schema argument	the `as` operator	this regex pattern
+core/tests/test-uu-date-2.xsh	2	a generic schema argument	this regex pattern
 core/tests/test-uu-date-3.xsh	1	a generic schema argument
-core/tests/test-uu-dd-1.xsh	5	`match`	a generic schema argument	the `as` operator	this comprehension	this regex pattern
+core/tests/test-uu-dd-1.xsh	4	`match`	a generic schema argument	this comprehension	this regex pattern
 core/tests/test-uu-dd-2.xsh	4	`spawn`	`wait`	a generic schema argument	this regex pattern
 core/tests/test-uu-df.xsh	6	`match`	a generic schema argument	assignment whose target type could not be checked	the `as` operator	this comprehension	this regex pattern
-core/tests/test-uu-dir.xsh	5	`spawn`	`wait`	a generic schema argument	the `as` operator	this defer expression
+core/tests/test-uu-dir.xsh	4	`spawn`	`wait`	a generic schema argument	this defer expression
 core/tests/test-uu-dircolors.xsh	1	a generic schema argument
 core/tests/test-uu-dirname.xsh	1	a generic schema argument
 core/tests/test-uu-du-1.xsh	5	a generic schema argument	assignment whose target type could not be checked	the `as` operator	this defer expression	this regex pattern
-core/tests/test-uu-du-2.xsh	2	a generic schema argument	the `as` operator
+core/tests/test-uu-du-2.xsh	1	a generic schema argument
 core/tests/test-uu-echo.xsh	1	a generic schema argument
-core/tests/test-uu-env-1.xsh	5	`spawn`	a generic schema argument	the `as` operator	this comprehension	this defer expression
-core/tests/test-uu-expand.xsh	2	a generic schema argument	the `as` operator
+core/tests/test-uu-env-1.xsh	4	`spawn`	a generic schema argument	this comprehension	this defer expression
+core/tests/test-uu-expand.xsh	1	a generic schema argument
 core/tests/test-uu-expr-1.xsh	1	a generic schema argument
 core/tests/test-uu-expr-2.xsh	1	a generic schema argument
 core/tests/test-uu-expr-3.xsh	1	a generic schema argument
 core/tests/test-uu-factor.xsh	3	`spawn`	`wait`	a generic schema argument
-core/tests/test-uu-false.xsh	2	a generic schema argument	the `as` operator
+core/tests/test-uu-false.xsh	1	a generic schema argument
 core/tests/test-uu-fmt.xsh	1	a generic schema argument
 core/tests/test-uu-fold-1.xsh	3	`spawn`	a generic schema argument	this defer expression
 core/tests/test-uu-fold-2.xsh	1	a generic schema argument
 core/tests/test-uu-groups.xsh	5	`env`	`run`	a generic schema argument	the `as` operator	the `|>` operator
-core/tests/test-uu-head.xsh	2	a generic schema argument	the `as` operator
-core/tests/test-uu-hostid.xsh	2	a generic schema argument	the `as` operator
+core/tests/test-uu-head.xsh	1	a generic schema argument
+core/tests/test-uu-hostid.xsh	1	a generic schema argument
 core/tests/test-uu-hostname.xsh	2	`run`	a generic schema argument
-core/tests/test-uu-id.xsh	3	a generic schema argument	the `as` operator	this comprehension
-core/tests/test-uu-install-1.xsh	5	`spawn`	`wait`	a generic schema argument	the `as` operator	this defer expression
+core/tests/test-uu-id.xsh	2	a generic schema argument	this comprehension
+core/tests/test-uu-install-1.xsh	4	`spawn`	`wait`	a generic schema argument	this defer expression
 core/tests/test-uu-install-2.xsh	2	a generic schema argument	the `as` operator
-core/tests/test-uu-join.xsh	2	a generic schema argument	the `as` operator
+core/tests/test-uu-join.xsh	1	a generic schema argument
 core/tests/test-uu-kill.xsh	6	`run`	`spawn`	`wait`	a generic schema argument	the `as` operator	this regex pattern
 core/tests/test-uu-link.xsh	1	a generic schema argument
 core/tests/test-uu-ln.xsh	5	`match`	`spawn`	`wait`	a generic schema argument	this defer expression
@@ -460,25 +460,25 @@ core/tests/test-uu-logname.xsh	1	a generic schema argument
 core/tests/test-uu-ls-1.xsh	8	`match`	`spawn`	`wait`	a generic schema argument	the `as` operator	this comprehension	this defer expression	this regex pattern
 core/tests/test-uu-ls-2.xsh	6	a generic schema argument	the `as` operator	the `|>` operator	this comprehension	this defer expression	this regex pattern
 core/tests/test-uu-ls-3.xsh	3	a generic schema argument	the `as` operator	this comprehension
-core/tests/test-uu-md5sum.xsh	2	a generic schema argument	the `as` operator
-core/tests/test-uu-mkdir.xsh	4	`spawn`	`wait`	a generic schema argument	the `as` operator
+core/tests/test-uu-md5sum.xsh	1	a generic schema argument
+core/tests/test-uu-mkdir.xsh	3	`spawn`	`wait`	a generic schema argument
 core/tests/test-uu-mkfifo.xsh	1	a generic schema argument
-core/tests/test-uu-mknod.xsh	2	a generic schema argument	the `as` operator
-core/tests/test-uu-mktemp.xsh	2	a generic schema argument	the `as` operator
-core/tests/test-uu-mv-1.xsh	4	`match`	a generic schema argument	the `as` operator	this comprehension
-core/tests/test-uu-mv-2.xsh	4	`match`	a generic schema argument	the `as` operator	this defer expression
+core/tests/test-uu-mknod.xsh	1	a generic schema argument
+core/tests/test-uu-mktemp.xsh	1	a generic schema argument
+core/tests/test-uu-mv-1.xsh	3	`match`	a generic schema argument	this comprehension
+core/tests/test-uu-mv-2.xsh	3	`match`	a generic schema argument	this defer expression
 core/tests/test-uu-nice.xsh	1	a generic schema argument
 core/tests/test-uu-nl.xsh	1	a generic schema argument
-core/tests/test-uu-nohup.xsh	3	a generic schema argument	the `as` operator	this defer expression
+core/tests/test-uu-nohup.xsh	2	a generic schema argument	this defer expression
 core/tests/test-uu-nproc.xsh	2	a generic schema argument	the `as` operator
-core/tests/test-uu-numfmt-1.xsh	6	`match`	`spawn`	`wait`	a generic schema argument	the `as` operator	this defer expression
+core/tests/test-uu-numfmt-1.xsh	5	`match`	`spawn`	`wait`	a generic schema argument	this defer expression
 core/tests/test-uu-numfmt-2.xsh	1	a generic schema argument
 core/tests/test-uu-numfmt-3.xsh	1	a generic schema argument
 core/tests/test-uu-od.xsh	1	a generic schema argument
 core/tests/test-uu-paste.xsh	1	a generic schema argument
 core/tests/test-uu-pathchk.xsh	1	a generic schema argument
 core/tests/test-uu-pinky.xsh	6	`match`	a block with parameters	a generic schema argument	interpolation width specs	the `|>` operator	this comprehension
-core/tests/test-uu-pr.xsh	3	a generic schema argument	the `as` operator	this regex pattern
+core/tests/test-uu-pr.xsh	2	a generic schema argument	this regex pattern
 core/tests/test-uu-printenv.xsh	1	a generic schema argument
 core/tests/test-uu-printf-1.xsh	1	a generic schema argument
 core/tests/test-uu-printf-2.xsh	1	a generic schema argument
@@ -486,34 +486,34 @@ core/tests/test-uu-ptx.xsh	1	a generic schema argument
 core/tests/test-uu-pwd.xsh	1	a generic schema argument
 core/tests/test-uu-readlink.xsh	1	a generic schema argument
 core/tests/test-uu-realpath.xsh	1	a generic schema argument
-core/tests/test-uu-rm.xsh	7	`match`	`spawn`	a generic schema argument	slicing	the `as` operator	this comprehension	this defer expression
+core/tests/test-uu-rm.xsh	6	`match`	`spawn`	a generic schema argument	slicing	this comprehension	this defer expression
 core/tests/test-uu-rmdir.xsh	3	`match`	a generic schema argument	this defer expression
-core/tests/test-uu-seq-1.xsh	5	`spawn`	`wait`	a generic schema argument	the `as` operator	this defer expression
+core/tests/test-uu-seq-1.xsh	4	`spawn`	`wait`	a generic schema argument	this defer expression
 core/tests/test-uu-seq-2.xsh	1	a generic schema argument
 core/tests/test-uu-sha1sum.xsh	1	a generic schema argument
 core/tests/test-uu-sha224sum.xsh	1	a generic schema argument
 core/tests/test-uu-sha256sum.xsh	1	a generic schema argument
 core/tests/test-uu-sha384sum.xsh	1	a generic schema argument
 core/tests/test-uu-sha512sum.xsh	1	a generic schema argument
-core/tests/test-uu-shred.xsh	4	`match`	a generic schema argument	the `as` operator	this defer expression
+core/tests/test-uu-shred.xsh	3	`match`	a generic schema argument	this defer expression
 core/tests/test-uu-shuf.xsh	4	a generic schema argument	the `as` operator	the `|>` operator	this regex pattern
 core/tests/test-uu-sleep.xsh	3	`spawn`	a generic schema argument	this defer expression
-core/tests/test-uu-sort-1.xsh	4	`spawn`	a generic schema argument	the `as` operator	this defer expression
-core/tests/test-uu-sort-2.xsh	3	a generic schema argument	the `as` operator	this comprehension
+core/tests/test-uu-sort-1.xsh	3	`spawn`	a generic schema argument	this defer expression
+core/tests/test-uu-sort-2.xsh	2	a generic schema argument	this comprehension
 core/tests/test-uu-sort-3.xsh	4	`spawn`	`wait`	a generic schema argument	this defer expression
-core/tests/test-uu-split-1.xsh	6	`match`	a generic schema argument	interpolation width specs	the `as` operator	this defer expression	this regex pattern
+core/tests/test-uu-split-1.xsh	5	`match`	a generic schema argument	interpolation width specs	this defer expression	this regex pattern
 core/tests/test-uu-split-2.xsh	5	`spawn`	`wait`	a generic schema argument	this comprehension	this defer expression
 core/tests/test-uu-stat.xsh	8	`match`	`spawn`	`wait`	a generic schema argument	interpolation width specs	the `as` operator	this defer expression	this regex pattern
 core/tests/test-uu-stdbuf.xsh	2	a generic schema argument	the `|>` operator
-core/tests/test-uu-stty.xsh	4	a generic schema argument	the `as` operator	this comprehension	this defer expression
+core/tests/test-uu-stty.xsh	3	a generic schema argument	this comprehension	this defer expression
 core/tests/test-uu-sum.xsh	1	a generic schema argument
-core/tests/test-uu-support.xsh	7	`spawn`	`wait`	a generic schema argument	the `as` operator	this `is` pattern	this comprehension	this defer expression
+core/tests/test-uu-support.xsh	6	`spawn`	`wait`	a generic schema argument	this `is` pattern	this comprehension	this defer expression
 core/tests/test-uu-sync.xsh	2	a generic schema argument	this defer expression
 core/tests/test-uu-tac.xsh	3	`spawn`	`wait`	a generic schema argument
 core/tests/test-uu-tail-1-native-only.xsh	3	`spawn`	a generic schema argument	this defer expression
 core/tests/test-uu-tail-1.xsh	4	`spawn`	a generic schema argument	the `as` operator	this defer expression
 core/tests/test-uu-tail-2.xsh	5	`spawn`	`wait`	a generic schema argument	the `as` operator	this defer expression
-core/tests/test-uu-tee.xsh	5	`match`	`spawn`	a generic schema argument	the `as` operator	this defer expression
+core/tests/test-uu-tee.xsh	4	`match`	`spawn`	a generic schema argument	this defer expression
 core/tests/test-uu-test-1.xsh	1	a generic schema argument
 core/tests/test-uu-test-2.xsh	1	a generic schema argument
 core/tests/test-uu-timeout.xsh	3	`spawn`	`wait`	a generic schema argument
@@ -521,18 +521,18 @@ core/tests/test-uu-touch.xsh	1	a generic schema argument
 core/tests/test-uu-tr-1.xsh	1	a generic schema argument
 core/tests/test-uu-tr-2.xsh	1	a generic schema argument
 core/tests/test-uu-tr-3.xsh	1	a generic schema argument
-core/tests/test-uu-true.xsh	2	a generic schema argument	the `as` operator
+core/tests/test-uu-true.xsh	1	a generic schema argument
 core/tests/test-uu-truncate.xsh	4	`spawn`	`wait`	a generic schema argument	this defer expression
 core/tests/test-uu-tsort.xsh	1	a generic schema argument
 core/tests/test-uu-tty.xsh	3	`spawn`	`wait`	a generic schema argument
-core/tests/test-uu-uname.xsh	3	a generic schema argument	the `as` operator	this regex pattern
+core/tests/test-uu-uname.xsh	2	a generic schema argument	this regex pattern
 core/tests/test-uu-unexpand.xsh	1	a generic schema argument
 core/tests/test-uu-uniq.xsh	1	a generic schema argument
 core/tests/test-uu-unlink.xsh	1	a generic schema argument
-core/tests/test-uu-uptime.xsh	4	`spawn`	a generic schema argument	the `as` operator	this defer expression
+core/tests/test-uu-uptime.xsh	3	`spawn`	a generic schema argument	this defer expression
 core/tests/test-uu-users.xsh	1	a generic schema argument
-core/tests/test-uu-vdir.xsh	6	`spawn`	`wait`	a generic schema argument	the `as` operator	this defer expression	this regex pattern
-core/tests/test-uu-wc.xsh	5	`match`	`spawn`	a generic schema argument	the `as` operator	this defer expression
+core/tests/test-uu-vdir.xsh	5	`spawn`	`wait`	a generic schema argument	this defer expression	this regex pattern
+core/tests/test-uu-wc.xsh	4	`match`	`spawn`	a generic schema argument	this defer expression
 core/tests/test-uu-who.xsh	3	a generic schema argument	the `as` operator	this comprehension
 core/tests/test-uu-whoami.xsh	2	`env`	a generic schema argument
 core/tests/test-uu-yes.xsh	3	`spawn`	a generic schema argument	this defer expression
@@ -542,7 +542,7 @@ core/tests/test-wget.xsh	6	`run`	`spawn`	`try`	interpolation width specs	this co
 core/tests/test-which.xsh	1	`run`
 core/tests/test-who.xsh	2	interpolation width specs	this defer expression
 core/tests/test-whoami.xsh	6	`process.command_argv`	`process.run`	`unix.id`	`user.by_uid`	this TestContext field	this method
-core/tests/test-xargs.xsh	5	`run`	assignment whose target type could not be checked	the `as` operator	the `|>` operator	this defer expression
+core/tests/test-xargs.xsh	4	`run`	assignment whose target type could not be checked	the `|>` operator	this defer expression
 core/tests/test-yes.xsh	1	`run`
 dev/tests/test-archive-discovery.xsh	3	`process.command_argv` with named arguments	`process.run`	this TestContext field
 dev/tests/test-bench.xsh	1	`run`
@@ -557,7 +557,7 @@ dev/tests/test-ratchets.xsh	6	`match`	a target-typed variant with a payload	assi
 dev/tests/test-repository-contracts.xsh	3	`process.command_argv`	`process.run`	`test.timeout`
 dev/tests/test-source-metrics.xsh	6	`match`	a target-typed variant with a payload	assignment whose target type could not be checked	comprehensions	statement modifiers	the `|>` operator
 dev/tests/test-stage-runner.xsh	5	test: `Err`	test: `process.command_argv` with named arguments	test: `process.run`	test: `process.which`	test: a `Result` value that is not propagated with `?`
-dev/tests/test-targets.xsh	17	ERR parse.expected-terminator	`cd`	`ctx`	`env`	`export enum`	`match`	`run`	an else-if branch of a pattern guard	assignment whose target type could not be checked	interpolation width specs	statement modifiers	the `as` operator	the `|>` operator	this `$` expression	this `if let` pattern	this comprehension	this regex pattern
+dev/tests/test-targets.xsh	18	ERR parse.expected-terminator	`cd`	`ctx`	`env`	`export enum`	`match`	`run`	an else-if branch of a pattern guard	assignment whose target type could not be checked	comprehensions	interpolation width specs	statement modifiers	the `as` operator	the `|>` operator	this `$` expression	this `if let` pattern	this comprehension	this regex pattern
 dev/tests/test-tour-html.xsh	7	`match`	`run`	an enum variant with a payload	this `if let` pattern	this `is` pattern	this `rx"""` string literal	this regex pattern
 dev/tests/test-verification.xsh	10	`cd`	`ctx`	`env`	`export enum`	`match`	`run`	statement modifiers	the `|>` operator	this `if let` pattern	this comprehension
 showcase/tests/test-archive-unpack.xsh	4	`run`	`run` forms	`spawn`	`wait`
@@ -591,7 +591,7 @@ showcase/tests/test-rgrep.xsh	1	`run`
 showcase/tests/test-run-retry.xsh	3	`run`	`spawn`	`wait`
 showcase/tests/test-secret-scan.xsh	1	`run`
 showcase/tests/test-todo-scan.xsh	1	`run`
-showcase/tests/test-tokei.xsh	6	`ctx`	`run`	a generic schema argument	the `as` operator	the `|>` operator	this defer expression
+showcase/tests/test-tokei.xsh	5	`ctx`	`run`	a generic schema argument	the `|>` operator	this defer expression
 showcase/tests/test-wait-for.xsh	2	ERR parse.expected-expression	`run`
 showcase/tests/test-watch-run.xsh	3	`run`	`spawn`	`wait`
 showcase/tests/test-webp-dir.xsh	1	`run`
@@ -689,7 +689,7 @@ tests/xsh/full-inference-closed-callbacks.xsh	2	test: `match`	test: callable typ
 tests/xsh/full-inference-collect-expressions.xsh	2	test: `match`	test: calling a stream before stream execution is supported
 tests/xsh/full-inference-completion-index.xsh	6	test: ERR check.field-access	test: ERR check.standard-module-shadow	test: indexing an inferred Map	test: propagating this typed error	test: this `is` pattern	test: this error constructor
 tests/xsh/full-inference-constructors.xsh	0
-tests/xsh/full-inference-conversions.xsh	1	test: the `as` operator
+tests/xsh/full-inference-conversions.xsh	0
 tests/xsh/full-inference-defaults.xsh	2	test: an inferred rest parameter	test: this inferred stream parameter
 tests/xsh/full-inference-deferred-effects.xsh	0
 tests/xsh/full-inference-deferred-fallback.xsh	0
@@ -878,7 +878,7 @@ tests/xsh/retry-no-completion.xsh	2	test: `match`	test: `retry`
 tests/xsh/retry.xsh	2	`retry`	`run`
 tests/xsh/root-binding-publication.xsh	1	test: the `|>` operator
 tests/xsh/run-accept-cross-feature.xsh	1	`test.run_xsht_trace`
-tests/xsh/run-accept-stream-capture.xsh	4	`match`	`run`	the `as` operator	this `$` expression
+tests/xsh/run-accept-stream-capture.xsh	3	`match`	`run`	this `$` expression
 tests/xsh/run-accept.xsh	7	`match`	`run`	`spawn`	`try`	`wait`	assignment whose target type could not be checked	this command argument
 tests/xsh/run-argv.xsh	5	`run`	`run` forms	`spawn`	`wait`	splices
 tests/xsh/run-cpumax.xsh	1	the `|>` operator
@@ -894,9 +894,9 @@ tests/xsh/signature-cli.xsh	2	`cd` scopes	`run`
 tests/xsh/size-literals.xsh	2	`match`	`run`
 tests/xsh/slicing.xsh	0
 tests/xsh/socket-effects.xsh	3	test: `linux.connect`	test: `linux.socket`	test: `without`
-tests/xsh/ssh-argv.xsh	4	`match`	a block with parameters	the `as` operator	the `|>` operator
+tests/xsh/ssh-argv.xsh	3	`match`	a block with parameters	the `|>` operator
 tests/xsh/ssh-connect.xsh	3	`match`	a block with parameters	this `is` pattern
-tests/xsh/ssh-exec.xsh	7	`match`	`spawn`	`wait`	a block with parameters	the `as` operator	the `|>` operator	this `is` pattern
+tests/xsh/ssh-exec.xsh	6	`match`	`spawn`	`wait`	a block with parameters	the `|>` operator	this `is` pattern
 tests/xsh/ssh-session.xsh	3	`match`	a block with parameters	the `|>` operator
 tests/xsh/stage-engine-oracles.xsh	1	test: the `|>` operator
 tests/xsh/stage-functions.xsh	1	`run`
@@ -909,7 +909,7 @@ tests/xsh/stdlib/archive.xsh	6	`cd`	`match`	`run`	interpolation width specs	the 
 tests/xsh/stdlib/args.xsh	13	ERR check.unresolved-name	`?` on this expression	`cli.applet`	`cli.commands`	`cli.commands` with named arguments	`cli.parse_full`	`cli.parse`	`cli.tokens`	`cli.usage`	`fs.tempdir`	an empty list without a declared type	this cli.parse descriptor	this match subject
 tests/xsh/stdlib/argument_label.xsh	1	`run`
 tests/xsh/stdlib/auth.xsh	4	`error` declarations	`match`	interpolation width specs	the `|>` operator
-tests/xsh/stdlib/bytes.xsh	2	the `as` operator	this `is` pattern
+tests/xsh/stdlib/bytes.xsh	1	this `is` pattern
 tests/xsh/stdlib/bytes_files.xsh	1	`cd`
 tests/xsh/stdlib/bytes_views.xsh	6	ERR check.type-mismatch	`process.command_argv`	`process.command_argv` with named arguments	`process.run`	this method	this type
 tests/xsh/stdlib/cli.xsh	1	a generic schema argument
@@ -970,8 +970,8 @@ tests/xsh/stdlib/method_effects.xsh	2	test: `env.PATH`	test: this method
 tests/xsh/stdlib/methods.xsh	4	`match`	`run`	assignment whose target type could not be checked	the `as` operator
 tests/xsh/stdlib/mime.xsh	4	`mime.lookup_ext`	`mime.lookup_path`	`mime.parse`	this type
 tests/xsh/stdlib/module.xsh	3	`cd`	`env`	`run`
-tests/xsh/stdlib/net.xsh	3	`within`	redirections and pipelines	the `as` operator
-tests/xsh/stdlib/net_redirects.xsh	5	`match`	`spawn`	`try`	the `as` operator	this defer expression
+tests/xsh/stdlib/net.xsh	2	`within`	redirections and pipelines
+tests/xsh/stdlib/net_redirects.xsh	4	`match`	`spawn`	`try`	this defer expression
 tests/xsh/stdlib/net_trust.xsh	1	`match`
 tests/xsh/stdlib/numeric.xsh	6	ERR check.redundant-parens	`system.format_long_double`	`system.format_long_double` with named arguments	`system.locale_numeric_info`	`system.long_double_precision`	`system.parse_long_double`
 tests/xsh/stdlib/patch.xsh	1	`patch.apply`
@@ -984,7 +984,7 @@ tests/xsh/stdlib/path_method_spelling.xsh	1	`run`
 tests/xsh/stdlib/path_queries.xsh	1	`run`
 tests/xsh/stdlib/path_sinks.xsh	1	`run`
 tests/xsh/stdlib/path_sinks_argv.xsh	1	`env`
-tests/xsh/stdlib/process.xsh	7	`env`	`match`	`run`	`spawn`	`wait`	the `as` operator	the `|>` operator
+tests/xsh/stdlib/process.xsh	6	`env`	`match`	`run`	`spawn`	`wait`	the `|>` operator
 tests/xsh/stdlib/process_command_env.xsh	1	this method
 tests/xsh/stdlib/process_frames.xsh	1	`test.run_xsht_trace`
 tests/xsh/stdlib/process_prims.xsh	3	`spawn`	`wait`	this comprehension
