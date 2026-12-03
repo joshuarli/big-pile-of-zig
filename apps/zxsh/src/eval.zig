@@ -288,6 +288,8 @@ const ErrorVariantIdentity = struct { family: ir.Type, variant: u32 };
 const ModuleReadFailure = struct {
     path: []const u8,
     cause: std.Io.Dir.ReadFileAllocError,
+    /// Presentation after propagation crosses a context. Owned by the machine arena.
+    contextual_message: ?[]const u8 = null,
 
     const prefix = "failed to read module: ";
 
@@ -296,6 +298,20 @@ const ModuleReadFailure = struct {
             error.FileNotFound => "No such file or directory (os error 2)",
             else => @errorName(self.cause),
         };
+    }
+
+    fn copy(self: ModuleReadFailure, arena: std.mem.Allocator) error{OutOfMemory}!ModuleReadFailure {
+        return .{
+            .path = try arena.dupe(u8, self.path),
+            .cause = self.cause,
+            .contextual_message = if (self.contextual_message) |message| try arena.dupe(u8, message) else null,
+        };
+    }
+
+    fn matchesMessage(self: ModuleReadFailure, message: []const u8) bool {
+        if (self.contextual_message) |contextual| return std.mem.eql(u8, contextual, message);
+        return std.mem.startsWith(u8, message, prefix) and
+            std.mem.eql(u8, message[prefix.len..], self.description());
     }
 };
 
@@ -311,7 +327,7 @@ const FailureDetail = union(enum) {
         return switch (self) {
             .text => |text| text,
             .module_read => |failure| .{
-                .bytes = try std.mem.concat(arena, u8, &.{ ModuleReadFailure.prefix, failure.description() }),
+                .bytes = failure.contextual_message orelse try std.mem.concat(arena, u8, &.{ ModuleReadFailure.prefix, failure.description() }),
                 .obj = null,
             },
         };
@@ -324,15 +340,17 @@ const FailureDetail = union(enum) {
                 .module_read => other.sameMessage(self),
             },
             .module_read => |failure| switch (other) {
-                .text => |text| std.mem.startsWith(u8, text.bytes, ModuleReadFailure.prefix) and
-                    std.mem.eql(u8, text.bytes[ModuleReadFailure.prefix.len..], failure.description()),
-                .module_read => |other_failure| std.mem.eql(u8, failure.description(), other_failure.description()),
+                .text => |text| failure.matchesMessage(text.bytes),
+                .module_read => |other_failure| if (failure.contextual_message) |message|
+                    other_failure.matchesMessage(message)
+                else
+                    other_failure.contextual_message == null and std.mem.eql(u8, failure.description(), other_failure.description()),
             },
         };
     }
 };
 
-test "module read failures retain path and cause through worker transfer and recovery" {
+test "contextual module read failures retain path and cause through worker transfer and recovery" {
     const testing = std.testing;
     const heap = testing.allocator;
     var arena_state: std.heap.ArenaAllocator = .init(heap);
@@ -369,6 +387,7 @@ test "module read failures retain path and cause through worker transfer and rec
         },
     };
     defer machine.frames.deinit(heap);
+    defer machine.cleanups.deinit(heap);
     defer if (machine.failure) |active| machine.release(.{ .result_fail = active.result_failure });
     try machine.frames.append(heap, .{
         .func = 0,
@@ -394,6 +413,17 @@ test "module read failures retain path and cause through worker transfer and rec
         const original = try machine.boxFailure(loaded.failure);
         const first = try machine.propagatedFailure(original.result_fail, 0, null);
         defer machine.release(.{ .result_fail = first });
+        try machine.cleanups.append(heap, .{ .scope = .{ .bytes = "read plugin", .obj = null } });
+        _ = try machine.returnPropagatedResult(first, 0);
+        _ = machine.cleanups.pop();
+        const propagated_message = try std.mem.concat(arena, u8, &.{ input.message, " (ctx: read plugin)" });
+        try testing.expect(first.detail == .module_read);
+        try testing.expectEqual(input.cause, first.detail.module_read.cause);
+        try testing.expectEqualStrings(requested, first.detail.module_read.path);
+        try testing.expectEqualStrings(propagated_message, (try first.detail.display(arena)).bytes);
+        try testing.expectEqualStrings(input.message, (try original.result_fail.detail.display(arena)).bytes);
+        try testing.expect(!first.detail.sameMessage(original.result_fail.detail));
+        try testing.expect(first.detail.sameMessage(.fromText(propagated_message)));
         const returned = round_trip: {
             var worker_arena: std.heap.ArenaAllocator = .init(heap);
             defer worker_arena.deinit();
@@ -401,24 +431,31 @@ test "module read failures retain path and cause through worker transfer and rec
             const local = try worker.transferSlot(.{ .result_fail = first }, 0);
             defer worker.release(local);
             try testing.expect(local.result_fail.detail.module_read.path.ptr != first.detail.module_read.path.ptr);
+            try testing.expect(local.result_fail.detail.module_read.contextual_message.?.ptr != first.detail.module_read.contextual_message.?.ptr);
             const diagnostic = try WorkerFault.copyFailure(.{ .result_failure = local.result_fail }, arena);
             const read = diagnostic.result_failure.detail.module_read;
             try testing.expect(read.path.ptr != local.result_fail.detail.module_read.path.ptr);
+            try testing.expect(read.contextual_message.?.ptr != local.result_fail.detail.module_read.contextual_message.?.ptr);
             try testing.expectEqualStrings(requested, read.path);
             try testing.expectEqual(input.cause, read.cause);
+            try testing.expectEqualStrings(propagated_message, read.contextual_message.?);
             break :round_trip try machine.transferSlot(local, 0);
         };
         defer machine.release(returned);
         try testing.expect(returned.result_fail.detail.module_read.path.ptr != first.detail.module_read.path.ptr);
+        try testing.expectEqualStrings(propagated_message, (try returned.result_fail.detail.display(arena)).bytes);
         const copy = try machine.propagatedFailure(returned.result_fail, 0, null);
         machine.failure = .{ .result_failure = copy };
+        try machine.cleanups.append(heap, .{ .scope = .{ .bytes = "recover", .obj = null } });
         const captured = try machine.captureFailure();
+        _ = machine.cleanups.pop();
         const detail = captured.recoverable.?.detail;
         try testing.expect(detail == .module_read);
         try testing.expectEqual(input.cause, detail.module_read.cause);
         try testing.expectEqualStrings(requested, detail.module_read.path);
-        try testing.expectEqualStrings(input.message, (try detail.display(arena)).bytes);
-        try testing.expect(std.mem.indexOf(u8, captured.rendered.?, input.message) != null);
+        const recovered_message = try std.mem.concat(arena, u8, &.{ propagated_message, " (ctx: recover)" });
+        try testing.expectEqualStrings(recovered_message, (try detail.display(arena)).bytes);
+        try testing.expect(std.mem.indexOf(u8, captured.rendered.?, recovered_message) != null);
     }
 }
 
@@ -718,10 +755,7 @@ const WorkerFault = struct {
                 kept.* = result.*;
                 kept.detail = switch (result.detail) {
                     .text => |value| .fromText(try arena.dupe(u8, value.bytes)),
-                    .module_read => |read| .{ .module_read = .{
-                        .path = try arena.dupe(u8, read.path),
-                        .cause = read.cause,
-                    } },
+                    .module_read => |read| .{ .module_read = try read.copy(arena) },
                 };
                 if (result.kind_label) |label| kept.kind_label = try arena.dupe(u8, label);
                 if (result.cleanup_rendered) |rendered| kept.cleanup_rendered = try arena.dupe(u8, rendered);
@@ -1359,10 +1393,7 @@ const Machine = struct {
                 errdefer self.heap.destroy(copy);
                 const detail: FailureDetail = switch (failure.detail) {
                     .text => |text| .{ .text = (try self.ownStr(try self.heap.dupe(u8, text.bytes))).str },
-                    .module_read => |read| .{ .module_read = .{
-                        .path = try self.arena.dupe(u8, read.path),
-                        .cause = read.cause,
-                    } },
+                    .module_read => |read| .{ .module_read = try read.copy(self.arena) },
                 };
                 errdefer if (detail == .text) self.release(.{ .str = detail.text });
                 const calls = try self.heap.dupe(ResultCall, failure.calls);
@@ -1767,12 +1798,20 @@ const Machine = struct {
     }
 
     fn contextualizeResult(self: *Machine, failure: *ResultFailure, base: usize) Error!void {
+        for (self.cleanups.items[base..]) |cleanup| {
+            if (cleanup == .scope and cleanup.scope != null) break;
+        } else return;
         const detail = (try failure.detail.display(self.arena)).bytes;
         const contextual = try self.contextMessage(detail, base);
         if (contextual.ptr == detail.ptr) return;
-        const owned = try self.ownStr(try self.heap.dupe(u8, contextual));
-        if (failure.detail == .text) self.release(.{ .str = failure.detail.text });
-        failure.detail = .{ .text = owned.str };
+        switch (failure.detail) {
+            .text => |text| {
+                const owned = try self.ownStr(try self.heap.dupe(u8, contextual));
+                self.release(.{ .str = text });
+                failure.detail = .{ .text = owned.str };
+            },
+            .module_read => |*read| read.contextual_message = contextual,
+        }
     }
 
     fn renderFailure(self: *Machine) error{OutOfMemory}![]const u8 {
@@ -2687,7 +2726,13 @@ const Machine = struct {
             .result_failure => |failure| .{
                 .detail = switch (failure.detail) {
                     .text => |source| .fromText(try self.arena.dupe(u8, try self.contextMessage(source.bytes, recovery.?))),
-                    .module_read => failure.detail,
+                    .module_read => |read| preserve: {
+                        const message = (try failure.detail.display(self.arena)).bytes;
+                        const contextual = try self.contextMessage(message, recovery.?);
+                        var preserved = read;
+                        if (contextual.ptr != message.ptr) preserved.contextual_message = contextual;
+                        break :preserve .{ .module_read = preserved };
+                    },
                 },
                 .error_variant = failure.errorVariant(),
                 .facets = failure.facets,
