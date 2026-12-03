@@ -40,11 +40,11 @@ pub fn verify(gpa: std.mem.Allocator, p: ir.Program) error{OutOfMemory}!Result {
     defer gpa.free(typed_errors);
     @memset(typed_errors, false);
     const type_view: ir.types.View = .{ .descs = p.types, .typed_errors = typed_errors };
-    const module_callables = try gpa.alloc(bool, p.types.len);
-    defer gpa.free(module_callables);
+    const module_references = try gpa.alloc(bool, p.types.len);
+    defer gpa.free(module_references);
     for (p.types, 0..) |descriptor, i| {
         typed_errors[i] = type_view.descriptorContainsTypedError(descriptor);
-        module_callables[i] = descriptorContainsModuleCallable(descriptor, module_callables[0..i]);
+        module_references[i] = descriptorContainsModuleReference(descriptor, module_references[0..i]);
     }
     for (p.functions, 0..) |f, fi| {
         const index: u32 = @intCast(fi);
@@ -54,7 +54,7 @@ pub fn verify(gpa: std.mem.Allocator, p: ir.Program) error{OutOfMemory}!Result {
             return fail(index, f.code.len - 1, "control falls off the end of the function");
         }
         for (p.code[f.code.start..f.code.end()], 0..) |inst, ii| {
-            if (try checkInst(p, f, inst, typed_errors, module_callables)) |reason| return fail(index, @intCast(ii), reason);
+            if (try checkInst(p, f, inst, typed_errors, module_references)) |reason| return fail(index, @intCast(ii), reason);
         }
         if (try cleanupScopes(gpa, p.code[f.code.start..f.code.end()])) |at| return fail(index, at, "unbalanced cleanup scopes");
         if (try initialization(gpa, p, f)) |at| return fail(index, at, "a slot is read before it is written on some path");
@@ -71,9 +71,9 @@ pub fn verify(gpa: std.mem.Allocator, p: ir.Program) error{OutOfMemory}!Result {
     return .ok;
 }
 
-fn descriptorContainsModuleCallable(descriptor: ir.types.Desc, earlier: []const bool) bool {
+fn descriptorContainsModuleReference(descriptor: ir.types.Desc, earlier: []const bool) bool {
     return switch (descriptor) {
-        .module_callable => true,
+        .module_handle, .loaded_module, .module_callable => true,
         .list, .nonempty, .stream, .result, .optional => |child| earlier[@intFromEnum(child)],
         .typed_result => |result| earlier[@intFromEnum(result.item)],
         .map => |map| earlier[@intFromEnum(map.key)] or earlier[@intFromEnum(map.value)],
@@ -451,7 +451,7 @@ fn operands(p: ir.Program, index: u32) ?[]const u32 {
     return p.extra[index + 1 ..][0..count];
 }
 
-fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const bool, module_callables: []const bool) error{OutOfMemory}!?[]const u8 {
+fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const bool, module_references: []const bool) error{OutOfMemory}!?[]const u8 {
     const s: Slots = .{ .p = p, .f = f, .typed_errors = typed_errors };
     const pure = f.kind == .pure;
     if (writes(inst)) |destination| {
@@ -634,6 +634,11 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             const def = view.desc(family);
             if (def != .error_family or inst.d >= def.error_family.variants.len) return "bad error variant test";
         },
+        .is_result_error_facet => {
+            const view = s.table();
+            const result = view.desc(s.typeOf(inst.b) orelse return "bad error facet subject");
+            if (!s.is(inst.a, .bool) or result != .result or inst.c >= @typeInfo(ir.ErrorFacet).@"enum".field_names.len) return "bad error facet test";
+        },
         .observer_propagate => {
             const t = s.typeOf(inst.a) orelse return "bad observer result";
             const view = s.table();
@@ -733,7 +738,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
         .any_require => blk: {
             const dst = s.typeOf(inst.a) orelse return "bad Any requirement";
             const desc = s.table().desc(dst);
-            if ((!s.is(inst.b, .any) and !s.is(inst.b, .erased_record)) or dst == .unit or desc == .module_handle or desc == .function_ref or module_callables[@intFromEnum(dst)] or (desc == .result and desc.result == .unit) or inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad Any requirement";
+            if ((!s.is(inst.b, .any) and !s.is(inst.b, .erased_record)) or dst == .unit or desc == .function_ref or module_references[@intFromEnum(dst)] or (desc == .result and desc.result == .unit) or inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad Any requirement";
             break :blk;
         },
         .text_convert => {
@@ -831,11 +836,16 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
                 if (inst.a != ir.none) return "a Unit call writes a slot";
             } else if (s.typeOf(inst.a) == null or !s.table().assignable(callee.ret, s.typeOf(inst.a).?)) return "call result slot does not match the return type";
         },
-        .module_require => {
-            const ty = s.typeOf(inst.a) orelse return "bad module handle destination";
-            const desc = s.table().desc(ty);
-            if (pure or !s.is(inst.b, .path) or desc != .module_handle or desc.module_handle != inst.c or inst.c >= p.module_contracts.len) return "bad module requirement";
-            if (inst.span == ir.none or p.spans.len < 4 or inst.span > p.spans.len - 4) return "module requirement lacks spans";
+        .module_load => {
+            const result = s.table().desc(s.typeOf(inst.a) orelse return "bad module load result");
+            if (pure or !s.is(inst.b, .path) or result != .result or s.table().desc(result.result) != .loaded_module or inst.span >= p.spans.len) return "bad module load";
+        },
+        .module_check => {
+            const receiver = s.table().desc(s.typeOf(inst.b) orelse return "bad module check receiver");
+            const result = s.table().desc(s.typeOf(inst.a) orelse return "bad module check result");
+            if ((receiver != .loaded_module and receiver != .module_handle) or result != .result or inst.span >= p.spans.len) return "bad module check";
+            const handle = s.table().desc(result.result);
+            if (handle != .module_handle or handle.module_handle != inst.c) return "bad module check contract";
         },
         .module_value => {
             if (inst.span == ir.none) return "module value lacks a span";
@@ -1099,8 +1109,8 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             const from = s.typeOf(inst.b) orelse return "bad is_type";
             if (!s.is(inst.a, .bool) or (!s.table().isUnion(from) and from != .any)) return "bad is_type";
             const member: ir.Type = @enumFromInt(inst.c);
-            if (!s.table().valid(member) or s.table().desc(member) == .module_handle or s.table().desc(member) == .nonempty) return "bad is_type member";
-            if (s.table().desc(member) == .function_ref or module_callables[@intFromEnum(member)]) return "bad is_type member";
+            if (!s.table().valid(member) or s.table().desc(member) == .nonempty) return "bad is_type member";
+            if (s.table().desc(member) == .function_ref or module_references[@intFromEnum(member)]) return "bad is_type member";
             if (from != .any and std.mem.indexOfScalar(ir.Type, s.table().desc(from).@"union", member) == null) return "is_type tests for a type that is not a member";
         },
         .list_get, .list_get_try, .list_index => {
@@ -1406,7 +1416,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
             buffer[1] = inst.c;
             break :blk buffer[0..2];
         },
-        .map_keys, .path_bytes, .path_convert, .text_convert, .sqlite_close, .is_result_fail, .result_unwrap, .result_value, .result_error, .result_error_value, .failure_message, .failure_errno, .error_field, .is_error_variant, .copy, .record_view, .require_uint, .require_uint_schema, .require_uint_list, .any_require, .bytes_from_text, .set_from_list, .str_parse_int, .str_parse_uint, .neg, .not, .display, .str_byte_len, .str_count_lines, .str_lines, .bytes_base64, .str_trim, .str_upper, .str_lower, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .path_is_dir, .path_mkdir, .module_require, .module_value, .module_get, .module_callable, .inc, .list_extend_global, .is_null, .unwrap, .field_get, .is_type, .list_tail, .main_cast_arg, .main_list_str => blk: {
+        .map_keys, .path_bytes, .path_convert, .text_convert, .sqlite_close, .is_result_fail, .result_unwrap, .result_value, .result_error, .result_error_value, .failure_message, .failure_errno, .error_field, .is_error_variant, .copy, .record_view, .require_uint, .require_uint_schema, .require_uint_list, .any_require, .bytes_from_text, .set_from_list, .str_parse_int, .str_parse_uint, .neg, .not, .display, .str_byte_len, .str_count_lines, .str_lines, .bytes_base64, .str_trim, .str_upper, .str_lower, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .path_is_dir, .path_mkdir, .module_load, .module_check, .module_value, .module_get, .module_callable, .inc, .list_extend_global, .is_null, .unwrap, .field_get, .is_type, .list_tail, .main_cast_arg, .main_list_str => blk: {
             buffer[0] = inst.b;
             break :blk buffer[0..1];
         },
@@ -1474,7 +1484,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
             buffer[0] = inst.a;
             break :blk buffer[0..1];
         },
-        .reduce_key, .text_lines, .json_lines, .pipeline_list, .is_result_error_variant => blk: {
+        .reduce_key, .text_lines, .json_lines, .pipeline_list, .is_result_error_variant, .is_result_error_facet => blk: {
             buffer[0] = inst.b;
             break :blk buffer[0..1];
         },
@@ -1536,7 +1546,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
 
 fn writes(inst: ir.Inst) ?u32 {
     return switch (inst.op) {
-        .test_error_kind, .cli_parse, .slice, .list_take, .reduce_key, .reduce_options, .bytes_chunks, .text_lines, .json_lines, .json_get, .list_repeat, .list_range, .list_shuffle, .batch_limits, .pipeline_list, .is_result_error_variant => inst.a,
+        .test_error_kind, .cli_parse, .slice, .list_take, .reduce_key, .reduce_options, .bytes_chunks, .text_lines, .json_lines, .json_get, .list_repeat, .list_range, .list_shuffle, .batch_limits, .pipeline_list, .is_result_error_variant, .is_result_error_facet => inst.a,
         .stream_open, .stream_next, .path_lines_open => inst.a,
         .stream_propagate => if (inst.b == ir.none) null else inst.b,
         .fs_cwd, .record_read, .assert_capture, .time_now, .str_find, .str_byte_slice, .bytes_slice, .const_function_ref => inst.a,
@@ -1544,7 +1554,7 @@ fn writes(inst: ir.Inst) ?u32 {
         .require_uint_record, .list_set, .field_set, .list_place_get, .list_sort, .list_sum, .list_min, .list_max, .extrema_choose, .extrema_empty => inst.a,
         .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .result_ok, .result_fail, .result_unwrap, .result_value, .const_int, .const_float, .const_unsigned, .const_unit, .any_require, .bytes_from_text, .set_from_list, .str_parse_int, .str_parse_uint, .require_uint, .require_uint_schema, .require_uint_list, .const_str, .regex_matches, .str_replace, .str_split, .str_byte_len, .str_count_lines, .str_lines, .str_byte_at, .bytes_base64, .str_starts_with, .str_ends_with, .str_trim, .str_upper, .str_lower, .const_bool, .copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .record_view, .eq, .ne, .lt, .le, .gt, .ge, .display, .path_convert, .text_convert, .path_interpolate, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .path_is_dir, .list_len, .map_len, .list_get, .inc, .list_get_try, .list_new, .map_new, .map_get, .map_index, .list_tail, .main_cast_arg, .main_list_str, .cli_value, .cli_present, .cli_selected, .list_join, .list_concat, .env_int, .list_index, .const_null, .is_null, .is_result_fail, .unwrap, .record_new, .record_get, .field_get, .is_type, .contains, .test_script => inst.a,
         .call => if (inst.a == ir.none) null else inst.a,
-        .module_require, .module_call, .module_value, .module_get, .module_callable => inst.a,
+        .module_load, .module_check, .module_call, .module_value, .module_get, .module_callable => inst.a,
         else => null,
     };
 }

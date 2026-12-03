@@ -215,6 +215,9 @@ const ResultFailureKind = enum {
     empty_stream,
     missing_field,
     validation,
+    module_load,
+    module_check,
+    schema,
     map_missing,
     cleanup,
     assertion_failed,
@@ -235,6 +238,9 @@ const ResultFailureKind = enum {
             .empty_stream => "empty-stream",
             .missing_field => "missing-field",
             .validation => "validation",
+            .module_load => "module-load",
+            .module_check => "module-check",
+            .schema => "schema",
             .map_missing => "map-missing",
             .cleanup => "cleanup",
             .assertion_failed => "AssertionError.Failed",
@@ -264,6 +270,7 @@ const ResultFailure = struct {
     calls: []const ResultCall = &.{},
     typed: ?*TypedError = null,
     recovered_variant: ?ErrorVariantIdentity = null,
+    facets: std.EnumSet(ir.ErrorFacet) = .empty,
     refs: u32 = 0,
     message_owner: ?Str = null,
     cleanup_rendered: ?[]const u8 = null,
@@ -510,6 +517,7 @@ const RecoverableError = struct {
     label: ?[]const u8 = null,
     origin: ?u32 = null,
     cleanup_rendered: ?[]const u8 = null,
+    facets: std.EnumSet(ir.ErrorFacet) = .empty,
 };
 
 const CleanupFailure = struct {
@@ -847,7 +855,7 @@ const Machine = struct {
         if (call) |item| calls[0] = item;
         @memcpy(calls[@intFromBool(call != null)..], prior.calls);
         const typed = if (prior.typed) |value| share(.{ .typed_error = value }).typed_error else null;
-        failure.* = .{ .message = message.str.bytes, .typed = typed, .recovered_variant = prior.recovered_variant, .cleanup_rendered = prior.cleanup_rendered, .kind = prior.kind, .kind_label = prior.kind_label, .errno = prior.errno, .origin = prior.origin orelse span + 1, .calls = calls, .refs = 1, .message_owner = message.str };
+        failure.* = .{ .message = message.str.bytes, .typed = typed, .recovered_variant = prior.recovered_variant, .facets = prior.facets, .cleanup_rendered = prior.cleanup_rendered, .kind = prior.kind, .kind_label = prior.kind_label, .errno = prior.errno, .origin = prior.origin orelse span + 1, .calls = calls, .refs = 1, .message_owner = message.str };
         return failure;
     }
 
@@ -1615,15 +1623,23 @@ const Machine = struct {
         return if (is_text) .{ .str = result } else .{ .bytes = result };
     }
 
-    fn loadChild(self: *Machine, path: []const u8, span: u32) (Error || error{Failed})!*ChildModule {
-        const compiler = self.host.compile_module orelse return self.propagate("module-load", "module compilation is unavailable", span);
+    const ModuleLoad = union(enum) { child: *ChildModule, failure: ResultFailure };
+
+    fn boxFailure(self: *Machine, failure: ResultFailure) Error!Slot {
+        const result = try self.arena.create(ResultFailure);
+        result.* = failure;
+        return .{ .result_fail = result };
+    }
+
+    fn loadChild(self: *Machine, path: []const u8, span: u32) (Error || error{Failed})!ModuleLoad {
+        const compiler = self.host.compile_module orelse return .{ .failure = .{ .kind = .module_load, .message = "module compilation is unavailable" } };
         var temporary: std.heap.ArenaAllocator = .init(self.heap);
         defer temporary.deinit();
         const scratch = temporary.allocator();
         const text = std.Io.Dir.cwd().readFileAlloc(self.host.io, path, scratch, .limited(64 * 1024 * 1024)) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
-            error.FileNotFound => return self.propagate("module-load", "failed to read module: No such file or directory (os error 2)", span),
-            else => return self.propagate("module-load", try std.fmt.allocPrint(self.arena, "failed to read module: {s}", .{@errorName(err)}), span),
+            error.FileNotFound => return .{ .failure = .{ .kind = .module_load, .message = "failed to read module: No such file or directory (os error 2)" } },
+            else => return .{ .failure = .{ .kind = .module_load, .message = try std.fmt.allocPrint(self.arena, "failed to read module: {s}", .{@errorName(err)}) } },
         };
         const cwd = std.process.currentPathAlloc(self.host.io, scratch) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
@@ -1633,10 +1649,11 @@ const Machine = struct {
         const child = try self.heap.create(ChildModule);
         child.refs = 1;
         child.arena_state = .init(self.heap);
-        errdefer {
+        var retained = false;
+        defer if (!retained) {
             child.arena_state.deinit();
             self.heap.destroy(child);
-        }
+        };
         const arena = child.arena_state.allocator();
         child.path = try arena.dupe(u8, absolute);
         const source_text = try arena.dupe(u8, text);
@@ -1647,9 +1664,7 @@ const Machine = struct {
         const fingerprint = loader.fingerprint(loaded);
         for (self.children.items) |existing| {
             if (std.mem.eql(u8, existing.path, absolute) and std.mem.eql(u8, &existing.fingerprint, &fingerprint)) {
-                child.arena_state.deinit();
-                self.heap.destroy(child);
-                return existing;
+                return .{ .child = existing };
             }
         }
         const prepared = compiler(arena, loaded) catch |err| switch (err) {
@@ -1659,8 +1674,13 @@ const Machine = struct {
         };
         const program = switch (prepared) {
             .program => |program| program,
-            .rejected => {
-                return self.fail(.{ .dynamic_unsupported = .{ .message = "a rejected dynamically loaded module is not supported by zxsh yet", .span = span } });
+            .rejected => |rejected| {
+                for (rejected.diagnostics) |entry| {
+                    if (std.mem.eql(u8, entry.code, "zxsh.unsupported")) {
+                        return self.fail(.{ .dynamic_unsupported = .{ .message = "a rejected dynamically loaded module is not supported by zxsh yet", .span = span } });
+                    }
+                }
+                return .{ .failure = try self.modulePreparationFailure(child.path, rejected.source, rejected.diagnostics) };
             },
         };
         child.fingerprint = fingerprint;
@@ -1676,6 +1696,7 @@ const Machine = struct {
             else => |other| return other,
         };
         try self.children.append(self.heap, child);
+        retained = true;
         var i: usize = 0;
         while (i + 1 < self.children.items.len) {
             if (std.mem.eql(u8, self.children.items[i].path, child.path)) {
@@ -1687,7 +1708,32 @@ const Machine = struct {
             const evicted = self.children.orderedRemove(0);
             self.release(.{ .module_handle = evicted });
         }
-        return child;
+        return .{ .child = child };
+    }
+
+    fn modulePreparationFailure(self: *Machine, path: []const u8, source: Source, diagnostics: []const diag.Diagnostic) Error!ResultFailure {
+        const first = diagnostics[0];
+        if (std.mem.eql(u8, first.code, "check.module-top-level")) {
+            const message = try std.fmt.allocPrint(self.arena, "{s}: {s}: {s}", .{ path, first.code, first.message });
+            return .{ .kind = .module_check, .message = message };
+        }
+        if (std.mem.eql(u8, first.code, "check.missing-module-doc") or std.mem.eql(u8, first.code, "check.missing-public-doc")) {
+            const message = try std.fmt.allocPrint(self.arena, "loaded module has undocumented exports: {s}", .{first.message});
+            return .{ .kind = .module_load, .message = message };
+        }
+        var output: std.Io.Writer.Allocating = .init(self.arena);
+        const writer = &output.writer;
+        const stage = if (std.mem.startsWith(u8, first.code, "lex.") or std.mem.startsWith(u8, first.code, "parse.")) "failed to parse" else "failed to check";
+        try writer.print("module `{s}` {s}: ", .{ path, stage });
+        const shown = @min(3, diagnostics.len);
+        for (diagnostics[0..shown], 0..) |entry, index| {
+            if (index != 0) try writer.writeAll("; ");
+            const pos = source.position(entry.span.start);
+            try writer.print("{s}:{d}:{d}: {s}: {s}", .{ source.pathAt(entry.span.start), pos.line, pos.column, entry.code, entry.message });
+            if (entry.label.len != 0) try writer.print(" ({s})", .{entry.label});
+        }
+        if (diagnostics.len > shown) try writer.print("; and {d} more", .{diagnostics.len - shown});
+        return .{ .kind = .module_load, .message = output.written() };
     }
 
     fn methodSignature(self: *Machine, arena: std.mem.Allocator, method: ir.ModuleMethod) Error![]const u8 {
@@ -1735,13 +1781,23 @@ const Machine = struct {
         return output.written();
     }
 
-    fn checkChildContract(self: *Machine, child: *ChildModule, index: u32, span: u32) (Error || error{Failed})!void {
+    const ContractViolations = struct {
+        messages: std.ArrayList([]const u8) = .empty,
+        facets: std.EnumSet(ir.ErrorFacet) = .empty,
+
+        fn add(self: *ContractViolations, arena: std.mem.Allocator, facet: ir.ErrorFacet, comptime format: []const u8, args: anytype) Error!void {
+            try self.messages.append(arena, try std.fmt.allocPrint(arena, format, args));
+            self.facets.insert(facet);
+        }
+    };
+
+    fn checkChildContract(self: *Machine, child: *ChildModule, index: u32, span: u32) (Error || error{Failed})!?ResultFailure {
         const contract = self.p.module_contracts[index];
         const program = child.machine.p;
         var temporary: std.heap.ArenaAllocator = .init(self.heap);
         defer temporary.deinit();
         const arena = temporary.allocator();
-        var reasons: std.ArrayList([]const u8) = .empty;
+        var reasons: ContractViolations = .{};
         const methods = try arena.dupe(ir.ModuleMethod, contract.methods);
         std.mem.sort(ir.ModuleMethod, methods, {}, struct {
             fn less(_: void, left: ir.ModuleMethod, right: ir.ModuleMethod) bool {
@@ -1769,16 +1825,16 @@ const Machine = struct {
             const found = for (program.exports) |exported| {
                 if (std.mem.eql(u8, exported.name, method.name)) break exported;
             } else {
-                try reasons.append(arena, try std.fmt.allocPrint(arena, "missing export `{s}`: expected `{s}`", .{ method.name, expected }));
+                try reasons.add(arena, .missing_export, "missing export `{s}`: expected `{s}`", .{ method.name, expected });
                 continue;
             };
             if (found.kind != .callable) {
                 if (found.kind == .unsupported) return self.fail(.{ .dynamic_unsupported = .{ .message = "an inferred dynamic module export is not supported by zxsh yet", .span = span } });
                 if (found.kind == .value) {
                     const value_type = try (ir.types.View{ .descs = program.types }).name(arena, found.value_type.?);
-                    try reasons.append(arena, try std.fmt.allocPrint(arena, "mismatched export `{s}`: expected `{s}`, found `export let {s}: {s}` (the contract declares a callable, the module exports a value)", .{ method.name, expected, found.name, value_type }));
+                    try reasons.add(arena, .mismatched_export, "mismatched export `{s}`: expected `{s}`, found `export let {s}: {s}` (the contract declares a callable, the module exports a value)", .{ method.name, expected, found.name, value_type });
                 } else {
-                    try reasons.append(arena, try std.fmt.allocPrint(arena, "mismatched export `{s}`: expected `{s}`", .{ method.name, expected }));
+                    try reasons.add(arena, .mismatched_export, "mismatched export `{s}`: expected `{s}`", .{ method.name, expected });
                 }
                 continue;
             }
@@ -1815,7 +1871,7 @@ const Machine = struct {
                     difference = try std.fmt.allocPrint(arena, "the return type is {s}, the contract declares {s}", .{ got_name, want_name });
                 }
             }
-            if (difference) |detail| try reasons.append(arena, try std.fmt.allocPrint(arena, "mismatched export `{s}`: expected `{s}`, found `{s}` ({s})", .{ method.name, expected, signature, detail }));
+            if (difference) |detail| try reasons.add(arena, .mismatched_export, "mismatched export `{s}`: expected `{s}`, found `{s}` ({s})", .{ method.name, expected, signature, detail });
         }
         for (values[value_index..]) |value| try self.checkChildContractValue(program, value, arena, &reasons, span);
         if (contract.exact) for (exports) |exported| {
@@ -1826,21 +1882,20 @@ const Machine = struct {
             } else false;
             if (!found and exported.kind == .callable) {
                 const signature = self.exportSignature(arena, program, exported) catch return error.OutOfMemory;
-                try reasons.append(arena, try std.fmt.allocPrint(arena, "unexpected export `{s}`: `{s}` is not in the exact contract", .{ exported.name, signature }));
+                try reasons.add(arena, .unexpected_export, "unexpected export `{s}`: `{s}` is not in the exact contract", .{ exported.name, signature });
             } else if (!found and exported.kind == .value) {
                 const value_type = try (ir.types.View{ .descs = program.types }).name(arena, exported.value_type.?);
-                try reasons.append(arena, try std.fmt.allocPrint(arena, "unexpected export `{s}`: `export let {s}: {s}` is not in the exact contract", .{ exported.name, exported.name, value_type }));
+                try reasons.add(arena, .unexpected_export, "unexpected export `{s}`: `export let {s}: {s}` is not in the exact contract", .{ exported.name, exported.name, value_type });
             } else if (!found) {
                 return self.fail(.{ .dynamic_unsupported = .{ .message = "an inferred dynamic module export is not supported by zxsh yet", .span = span } });
             }
         };
-        if (reasons.items.len != 0) {
-            const message = try std.fmt.allocPrint(self.arena, "schema check failed at $: module does not satisfy its contract: {s}", .{try std.mem.join(arena, "; ", reasons.items)});
-            return self.propagate("schema", message, span);
-        }
+        if (reasons.messages.items.len == 0) return null;
+        const message = try std.fmt.allocPrint(self.arena, "schema check failed at $: module does not satisfy its contract: {s}", .{try std.mem.join(arena, "; ", reasons.messages.items)});
+        return .{ .kind = .schema, .message = message, .facets = reasons.facets };
     }
 
-    fn checkChildContractValue(self: *Machine, program: ir.Program, value: ir.ModuleValue, arena: std.mem.Allocator, reasons: *std.ArrayList([]const u8), span: u32) (Error || error{Failed})!void {
+    fn checkChildContractValue(self: *Machine, program: ir.Program, value: ir.ModuleValue, arena: std.mem.Allocator, reasons: *ContractViolations, span: u32) (Error || error{Failed})!void {
         const expected: ir.types.View = .{ .descs = self.p.types };
         const actual: ir.types.View = .{ .descs = program.types };
         const wanted = try expected.name(arena, value.ty);
@@ -1848,19 +1903,19 @@ const Machine = struct {
         const found = for (program.exports) |exported| {
             if (std.mem.eql(u8, exported.name, value.name)) break exported;
         } else {
-            if (!value.optional) try reasons.append(arena, try std.fmt.allocPrint(arena, "missing export `{s}`: expected `{s}`", .{ value.name, declaration }));
+            if (!value.optional) try reasons.add(arena, .missing_export, "missing export `{s}`: expected `{s}`", .{ value.name, declaration });
             return;
         };
         if (found.kind == .value) {
             const ty = found.value_type.?;
             if ((expected.isOptional(value.ty) or !actual.isOptional(ty)) and expected.present(value.ty) == actual.present(ty)) return;
             const type_name = try actual.name(arena, ty);
-            try reasons.append(arena, try std.fmt.allocPrint(arena, "mismatched export `{s}`: expected `{s}`, found `export let {s}: {s}` (the value type differs)", .{ value.name, declaration, found.name, type_name }));
+            try reasons.add(arena, .mismatched_export, "mismatched export `{s}`: expected `{s}`, found `export let {s}: {s}` (the value type differs)", .{ value.name, declaration, found.name, type_name });
             return;
         }
         if (found.kind == .unsupported) return self.fail(.{ .dynamic_unsupported = .{ .message = "an inferred dynamic module export is not supported by zxsh yet", .span = span } });
         const signature = try self.exportSignature(arena, program, found);
-        try reasons.append(arena, try std.fmt.allocPrint(arena, "mismatched export `{s}`: expected `{s}`, found `{s}` (the contract declares a value, the module exports a callable)", .{ value.name, declaration, signature }));
+        try reasons.add(arena, .mismatched_export, "mismatched export `{s}`: expected `{s}`, found `{s}` (the contract declares a value, the module exports a callable)", .{ value.name, declaration, signature });
     }
 
     fn readModuleValue(
@@ -1975,6 +2030,7 @@ const Machine = struct {
             .result_failure => |failure| .{
                 .message = try self.arena.dupe(u8, failure.message),
                 .error_variant = failure.errorVariant(),
+                .facets = failure.facets,
                 .kind = failure.kind,
                 .label = failure.kind_label,
                 .origin = failure.origin,
@@ -2284,6 +2340,7 @@ const Machine = struct {
                             .message = if (conversion.observed) |observed| observed.message else failure.identity,
                             .kind = if (conversion.observed) |observed| observed.kind else .cleanup,
                             .kind_label = if (conversion.observed) |observed| observed.label else null,
+                            .facets = if (conversion.observed) |observed| observed.facets else .empty,
                             .cleanup_rendered = if (conversion.observed == null) failure.rendered else null,
                         };
                         const frame = self.frames.items[self.frames.items.len - 1];
@@ -2309,6 +2366,7 @@ const Machine = struct {
                         result.* = .{
                             .message = error_value.message,
                             .recovered_variant = error_value.error_variant,
+                            .facets = error_value.facets,
                             .kind = error_value.kind,
                             .kind_label = error_value.label,
                             .origin = error_value.origin,
@@ -3227,6 +3285,11 @@ const Machine = struct {
                     const variant = if (value == .result_fail) value.result_fail.errorVariant() else null;
                     s[inst.a] = .{ .boolean = if (variant) |tag| @intFromEnum(tag.family) == inst.c and tag.variant == inst.d else false };
                 },
+                .is_result_error_facet => {
+                    const value = s[inst.b];
+                    const facet: ir.ErrorFacet = @enumFromInt(inst.c);
+                    s[inst.a] = .{ .boolean = value == .result_fail and value.result_fail.facets.contains(facet) };
+                },
                 .observer_propagate => {
                     if (s[inst.a] != .result_fail) continue;
                     var observed = s[inst.a].result_fail.*;
@@ -3301,10 +3364,20 @@ const Machine = struct {
                         to[i] = share(from[arg]);
                     }
                 },
-                .module_require => {
-                    const child = try self.loadChild(s[inst.b].path.bytes, inst.span);
-                    try self.checkChildContract(child, inst.c, inst.span + 2);
-                    self.store(&s[inst.a], share(.{ .module_handle = child }));
+                .module_load => {
+                    const value = switch (try self.loadChild(s[inst.b].path.bytes, inst.span)) {
+                        .child => |child| try self.successValue(share(.{ .module_handle = child })),
+                        .failure => |failure| try self.boxFailure(failure),
+                    };
+                    self.store(&s[inst.a], value);
+                },
+                .module_check => {
+                    const child = s[inst.b].module_handle;
+                    const value = if (try self.checkChildContract(child, inst.c, inst.span)) |failure|
+                        try self.boxFailure(failure)
+                    else
+                        try self.successValue(share(.{ .module_handle = child }));
+                    self.store(&s[inst.a], value);
                 },
                 .module_value => {
                     const function = self.p.functions[frame.func];
@@ -3987,7 +4060,7 @@ const Machine = struct {
             .poison => false,
             .sqlite_db => v == .database,
             _ => switch (view.desc(t)) {
-                .module_handle => v == .module_handle,
+                .module_handle, .loaded_module => v == .module_handle,
                 .module_callable => v == .module_callable and v.module_callable.ty == t,
                 .function_ref => v == .function_ref,
                 .@"union" => |members| for (members) |m| {

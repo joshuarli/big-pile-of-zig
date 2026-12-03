@@ -219,7 +219,7 @@ core/tests/test-gnu-stat.xsh	3	a generic schema argument	the `as` operator	this 
 core/tests/test-gnu-tac.xsh	2	a generic schema argument	the `|>` operator
 core/tests/test-gnu-tail.xsh	4	`spawn`	`wait`	a generic schema argument	this comprehension
 core/tests/test-gnu-tee.xsh	1	a generic schema argument
-core/tests/test-gnu-test.xsh	2	a generic schema argument	this `is` pattern
+core/tests/test-gnu-test.xsh	1	a generic schema argument
 core/tests/test-gnu-timeout.xsh	1	a generic schema argument
 core/tests/test-gnu-touch.xsh	1	a generic schema argument
 core/tests/test-gnu-tr.xsh	1	a generic schema argument
@@ -507,7 +507,7 @@ core/tests/test-uu-stat.xsh	8	`match`	`spawn`	`wait`	a generic schema argument	i
 core/tests/test-uu-stdbuf.xsh	2	a generic schema argument	the `|>` operator
 core/tests/test-uu-stty.xsh	3	a generic schema argument	this comprehension	this defer expression
 core/tests/test-uu-sum.xsh	1	a generic schema argument
-core/tests/test-uu-support.xsh	6	`spawn`	`wait`	a generic schema argument	this `is` pattern	this comprehension	this defer expression
+core/tests/test-uu-support.xsh	5	`spawn`	`wait`	a generic schema argument	this comprehension	this defer expression
 core/tests/test-uu-sync.xsh	2	a generic schema argument	this defer expression
 core/tests/test-uu-tac.xsh	3	`spawn`	`wait`	a generic schema argument
 core/tests/test-uu-tail-1-native-only.xsh	3	`spawn`	a generic schema argument	this defer expression
@@ -627,13 +627,13 @@ tests/xsh/checker-signal-hooks.xsh	1	`run`
 tests/xsh/checker-streams.xsh	1	`run`
 tests/xsh/cli-scoped-preparation.xsh	0
 tests/xsh/collect.xsh	6	`match`	`retry`	`run`	`within`	statement modifiers	this `is` pattern
-tests/xsh/collections.xsh	10	`error` declarations	`match`	a target-typed variant with a payload	assignment whose target type could not be checked	comprehensions	the `|>` operator	this `e"` string literal	this `is` pattern	this comprehension	this comprehension binding
+tests/xsh/collections.xsh	9	`error` declarations	`match`	a target-typed variant with a payload	assignment whose target type could not be checked	comprehensions	the `|>` operator	this `e"` string literal	this comprehension	this comprehension binding
 tests/xsh/command-continuation.xsh	1	`run`
 tests/xsh/command-operation-boundaries.xsh	1	test: this command argument type
 tests/xsh/compact-declarations.xsh	1	test: a non-scalar schema argument
 tests/xsh/compatibility-vocabulary.xsh	1	`run`
 tests/xsh/condition-propagation.xsh	1	`run`
-tests/xsh/constant-key-projections.xsh	1	a record of a different shape here
+tests/xsh/constant-key-projections.xsh	0
 tests/xsh/constant-resolution.xsh	5	test: `match`	test: an enum variant with a payload	test: multiple `with` bindings	test: splices	test: this constant form
 tests/xsh/constants.xsh	2	an enum variant with a payload	assignment whose target type could not be checked
 tests/xsh/constructor-application-boundaries.xsh	1	`run`
@@ -829,7 +829,7 @@ tests/xsh/non-empty.xsh	9	`match`	`run`	`run` forms	a generic schema argument	an
 tests/xsh/numeric-aggregate-regressions.xsh	1	test: a multi-worker par-map callback
 tests/xsh/opaque-any.xsh	3	a generic schema argument	the `|>` operator	this `if let` pattern
 tests/xsh/operand-order-collections.xsh	4	test: `cd`	test: `match`	test: `range`	test: an enum variant with a payload
-tests/xsh/operand-order-control-oracles.xsh	15	test: ERR check.unresolved-name	test: `ctx`	test: `env` scopes	test: `loop`	test: `match`	test: `retry`	test: a block with parameters	test: a guard failure binding	test: an enum variant with a payload	test: callable types	test: comprehensions	test: interpolation width specs	test: this `if let` pattern	test: this comprehension	test: this dynamic module signature
+tests/xsh/operand-order-control-oracles.xsh	14	test: `ctx`	test: `env` scopes	test: `loop`	test: `match`	test: `retry`	test: a block with parameters	test: a guard failure binding	test: an enum variant with a payload	test: callable types	test: comprehensions	test: interpolation width specs	test: this `if let` pattern	test: this comprehension	test: this dynamic module signature
 tests/xsh/operand-order-host.xsh	1	this method
 tests/xsh/operand-order-resume-oracles.xsh	3	test: `fs.tempdir`	test: the `|>` operator	test: this method
 tests/xsh/operand-order-scalars.xsh	0
@@ -909,7 +909,7 @@ tests/xsh/stdlib/archive.xsh	6	`cd`	`match`	`run`	interpolation width specs	the 
 tests/xsh/stdlib/args.xsh	13	ERR check.unresolved-name	`?` on this expression	`cli.applet`	`cli.commands`	`cli.commands` with named arguments	`cli.parse_full`	`cli.parse`	`cli.tokens`	`cli.usage`	`fs.tempdir`	an empty list without a declared type	this cli.parse descriptor	this match subject
 tests/xsh/stdlib/argument_label.xsh	1	`run`
 tests/xsh/stdlib/auth.xsh	4	`error` declarations	`match`	interpolation width specs	the `|>` operator
-tests/xsh/stdlib/bytes.xsh	1	this `is` pattern
+tests/xsh/stdlib/bytes.xsh	21	ERR check.membership-type	`bytes.copy_file` with named arguments	`bytes.copy`	`bytes.from_ints`	`bytes.human`	`bytes.pack_be`	`bytes.pack_le`	`bytes.read_at`	`bytes.repeat_prefix_count`	`bytes.squeeze`	`bytes.unpack_be`	`bytes.unpack_float`	`bytes.unpack_le`	`bytes.write_at` with named arguments	`bytes.zero_at`	`bytes.zero`	`hash.md5`	`hash.sha1`	`hash.sha256`	`hash.sha512`	this method
 tests/xsh/stdlib/bytes_files.xsh	1	`cd`
 tests/xsh/stdlib/bytes_views.xsh	6	ERR check.type-mismatch	`process.command_argv`	`process.command_argv` with named arguments	`process.run`	this method	this type
 tests/xsh/stdlib/cli.xsh	1	a generic schema argument
@@ -932,10 +932,10 @@ tests/xsh/stdlib/embedded_sealing.xsh	1	`cd`
 tests/xsh/stdlib/env.xsh	3	`env`	`run`	this `e"` string literal
 tests/xsh/stdlib/env_path_list.xsh	3	`env`	`env` scopes	`run`
 tests/xsh/stdlib/fold-callbacks.xsh	1	test: `match`
-tests/xsh/stdlib/fs.xsh	4	the `|>` operator	this `is` pattern	this comprehension	this defer expression
+tests/xsh/stdlib/fs.xsh	3	the `|>` operator	this comprehension	this defer expression
 tests/xsh/stdlib/fs_children.xsh	2	`fs.children`	`fs.children` with named arguments
-tests/xsh/stdlib/fs_control.xsh	1	this `is` pattern
-tests/xsh/stdlib/fs_prims.xsh	5	`cd`	`spawn`	`wait`	an else-if branch of a pattern guard	this `is` pattern
+tests/xsh/stdlib/fs_control.xsh	11	`applet.current_euid`	`fs.access`	`fs.access` with named arguments	`fs.mkfifo`	`fs.path_limits`	`fs.rename_exchange`	`fs.stat`	`fs.sync_path`	`fs.sync_path` with named arguments	`system.uname`	this method
+tests/xsh/stdlib/fs_prims.xsh	4	`cd`	`spawn`	`wait`	an else-if branch of a pattern guard
 tests/xsh/stdlib/fs_root_children.xsh	4	`fs.children` with named arguments	`fs.open_root`	an empty list without a declared type	this method
 tests/xsh/stdlib/fs_root_command.xsh	2	`spawn`	`wait`
 tests/xsh/stdlib/fs_root_lifetime.xsh	1	this defer expression
@@ -945,14 +945,14 @@ tests/xsh/stdlib/fs_root_symlink_labels.xsh	3	test: `fs.tempdir`	test: this defe
 tests/xsh/stdlib/fs_root_write_atomic.xsh	9	`fs.children`	`fs.open_root`	`linux.run_in_namespaces` with named arguments	`process.command_argv` with named arguments	`system.uname`	a value-producing Result match	this match subject	this method	this type
 tests/xsh/stdlib/fs_virtual_bytes.xsh	3	`fs.open_root`	`system.uname`	this method
 tests/xsh/stdlib/fs_write_mode.xsh	1	`run`
-tests/xsh/stdlib/fs_xattr.xsh	1	this `is` pattern
+tests/xsh/stdlib/fs_xattr.xsh	10	`bytes.zero`	`fs.xattr_get`	`fs.xattr_get` with named arguments	`fs.xattr_list`	`fs.xattr_list` with named arguments	`fs.xattr_remove`	`fs.xattr_remove` with named arguments	`fs.xattr_set`	`fs.xattr_set` with named arguments	this method
 tests/xsh/stdlib/group.xsh	1	`run`
 tests/xsh/stdlib/hash.xsh	13	`bytes.zero`	`hash.checksum`	`hash.crc32`	`hash.crc32c`	`hash.digest_file`	`hash.digest_file` with named arguments	`hash.md5`	`hash.parse_check_line`	`hash.sha1`	`hash.sha256`	`hash.sha512`	`hash.verify_file` with named arguments	a value-producing Result match
 tests/xsh/stdlib/ini.xsh	8	ERR check.unresolved-name	`ini.decode`	`ini.encode`	`ini.read`	`ini.write`	`ini.write` with named arguments	`json.encode`	this json.get call
 tests/xsh/stdlib/io.xsh	1	`run`
 tests/xsh/stdlib/json.xsh	4	`match`	a generic schema argument	the `|>` operator	this `if let` pattern
 tests/xsh/stdlib/linux.xsh	3	`spawn`	`wait`	the `|>` operator
-tests/xsh/stdlib/linux_block_control.xsh	1	this `is` pattern
+tests/xsh/stdlib/linux_block_control.xsh	21	`bytes.pack_le`	`bytes.zero`	`linux.block_signatures`	`linux.blockdev_flush`	`linux.blockdev_info`	`linux.blockdev_reread_partition_table`	`linux.blockdev_set_read_only`	`linux.fsfreeze`	`linux.fstrim`	`linux.fstrim` with named arguments	`linux.mount` with named arguments	`linux.umount`	`linux.umount` with named arguments	`linux.wipe_block_signatures`	`linux.write_partition_table`	`system.uname`	`unix.id`	a value-producing Result match	an empty list without a declared type	this match subject	this method
 tests/xsh/stdlib/linux_capabilities.xsh	1	comprehensions
 tests/xsh/stdlib/linux_confined.xsh	2	`match`	this defer expression
 tests/xsh/stdlib/linux_fileattrs.xsh	8	`linux.file_attrs`	`linux.file_project`	`linux.file_version`	`linux.set_file_attrs`	`linux.set_file_project`	`linux.set_file_version`	`system.uname`	this method
@@ -978,7 +978,7 @@ tests/xsh/stdlib/patch.xsh	1	`patch.apply`
 tests/xsh/stdlib/path.xsh	3	`run`	interpolation width specs	this `fp"""` string literal
 tests/xsh/stdlib/path_glob.xsh	1	`cd`
 tests/xsh/stdlib/path_kind.xsh	1	`run`
-tests/xsh/stdlib/path_lines.xsh	2	`run`	this `is` pattern
+tests/xsh/stdlib/path_lines.xsh	1	`run`
 tests/xsh/stdlib/path_literals.xsh	5	`cd`	`match`	`run`	assignment whose target type could not be checked	this `is` pattern
 tests/xsh/stdlib/path_method_spelling.xsh	1	`run`
 tests/xsh/stdlib/path_queries.xsh	1	`run`
@@ -1009,13 +1009,13 @@ tests/xsh/stdlib/test_expect.xsh	1	`match`
 tests/xsh/stdlib/text.xsh	3	ERR check.redundant-parens	an empty list without a declared type	this method
 tests/xsh/stdlib/time.xsh	13	`process.command_argv`	`process.command_argv` with named arguments	`time.clock_resolution`	`time.duration_compact`	`time.format` with named arguments	`time.from_calendar` with named arguments	`time.measure`	`time.measure` with named arguments	`time.millis`	`time.monotonic`	`time.seconds`	`time.sleep`	`time.to_calendar` with named arguments
 tests/xsh/stdlib/time_boottime.xsh	1	the `as` operator
-tests/xsh/stdlib/tty_prims.xsh	4	assignment whose target type could not be checked	this `is` pattern	this comprehension	this defer expression
+tests/xsh/stdlib/tty_prims.xsh	3	assignment whose target type could not be checked	this comprehension	this defer expression
 tests/xsh/stdlib/tui.xsh	1	`run`
 tests/xsh/stdlib/unix.xsh	2	`match`	`spawn`
 tests/xsh/stdlib/unix_daemon.xsh	17	test: `applet.current_exe`	test: `on`	test: `process.command_argv`	test: `process.command_argv` with named arguments	test: `process.current_pid`	test: `process.kill` with named arguments	test: `process.session_id`	test: `process.set_signal_action`	test: `process.signal_action`	test: `system.uname`	test: `time.sleep`	test: `unix.daemon_start`	test: `unix.signal_setup`	test: `unix.take_signals`	test: an `and` or `or` assertion	test: an empty list without a declared type	test: this method
 tests/xsh/stdlib/unix_poll.xsh	6	`unix.close_fd`	`unix.open_fd`	`unix.poll_fds`	an empty list without a declared type	this compound assignment	this type
-tests/xsh/stdlib/unix_process.xsh	2	this `is` pattern	this defer expression
-tests/xsh/stdlib/unix_sessions.xsh	1	this `is` pattern
+tests/xsh/stdlib/unix_process.xsh	1	this defer expression
+tests/xsh/stdlib/unix_sessions.xsh	7	`bytes.from_ints`	`bytes.pack_le`	`bytes.zero`	`system.uname`	`unix.read_utmp`	an empty list without a declared type	this match subject
 tests/xsh/stdlib/user.xsh	4	`run`	the `as` operator	the `|>` operator	this `$` expression
 tests/xsh/stdlib/utils.xsh	3	`test.run_xsht_trace`	`utils.cache`	a function used as a value
 tests/xsh/stream-loop-bindings.xsh	0
@@ -1057,7 +1057,7 @@ tests/xsh/unix-spawn-ownership.xsh	1	`system.uname`
 tests/xsh/value-blocks.xsh	4	`match`	`retry`	an enum variant with a payload	the `|>` operator
 tests/xsh/value-pipeline-holes.xsh	1	the `|>` operator
 tests/xsh/verifier-corpus-witnesses.xsh	12	`env`	`match`	`retry`	`run`	`run` forms	a block with parameters	assignment whose target type could not be checked	callable types	calling an indexed value	this `if let` pattern	this `is` pattern	validated types
-tests/xsh/wait-until.xsh	4	`retry`	`run`	`wait`	this `is` pattern
+tests/xsh/wait-until.xsh	3	`retry`	`run`	`wait`
 tests/xsh/wire-enums.xsh	4	test: `export enum`	test: `match`	test: a generic schema argument	test: an enum with a backing type
 tests/xsh/with-resource.xsh	6	ERR parse.expected-expression	ERR parse.expected-terminator	`run`	`with`	this `is` pattern	this `with` binding
 tests/xsh/within.xsh	4	`run`	`spawn`	`within`	this defer expression

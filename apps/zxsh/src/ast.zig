@@ -334,7 +334,11 @@ pub const Expr = struct {
         path_conversion: *Expr,
         text_conversion: *Expr,
         is_type: struct { value: *Expr, ty: *TypeExpr, error_variant: ?[]const u8 = null },
-        is_result: struct { value: *Expr, variant: enum { ok, err }, pattern: Span, binding: ?Span },
+        is_result: struct {
+            value: *Expr,
+            payload: union(enum) { ok: ?Span, err: ?Span, err_facet: Span },
+            pattern: Span,
+        },
     };
 };
 

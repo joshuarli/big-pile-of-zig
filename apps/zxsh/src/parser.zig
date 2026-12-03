@@ -853,6 +853,19 @@ const Parser = struct {
             var probe = self.lex;
             const open = probe.next();
             const binding = probe.next();
+            if (open.tag == .lparen and binding.tag == .ident and std.mem.eql(u8, self.text(binding.span), "is")) {
+                const condition = try self.parseFacetResultPattern(value);
+                _ = try self.expect(.fat_arrow, "`=>`");
+                const matched = try self.singleStatementBlock(try self.parseResultArmStatement());
+                self.skipTerminators();
+                if (!self.isIdent("else")) return self.unsupported(self.tok.span, "this match pattern");
+                self.advance();
+                _ = try self.expect(.fat_arrow, "`=>`");
+                const otherwise = try self.singleStatementBlock(try self.parseResultArmStatement());
+                self.skipTerminators();
+                const close = try self.expect(.rbrace, "`}`");
+                return self.newStmt(start.join(close.span), .{ .@"if" = .{ .cond = condition, .then = matched, .otherwise = .{ .block = otherwise } } });
+            }
             if (open.tag != .lparen or binding.tag != .ident or probe.next().tag != .rparen) {
                 const expression = try self.parseResultValueArms(start, value);
                 return self.newStmt(expression.span, .{ .expr = expression });
@@ -3116,17 +3129,21 @@ const Parser = struct {
         if (probe.next().tag != .lparen) return null;
         const payload = probe.next();
         if (payload.tag != .ident) return null;
+        if (!ok and std.mem.eql(u8, self.text(payload.span), "is")) {
+            const pattern = try self.parseFacetResultPattern(value);
+            return pattern;
+        }
         const after_payload = probe.next();
         if (after_payload.tag == .rparen) {
             const name = self.text(payload.span);
             if (std.ascii.isUpper(name[0]) or eqlAny(name, &.{ "true", "false", "null" })) return null;
             self.lex = probe;
             self.advance();
+            const binding = if (std.mem.eql(u8, name, "_")) null else payload.span;
             return self.newExpr(value.span.join(after_payload.span), .{ .is_result = .{
                 .value = value,
-                .variant = if (ok) .ok else .err,
+                .payload = if (ok) .{ .ok = binding } else .{ .err = binding },
                 .pattern = start.join(after_payload.span),
-                .binding = if (std.mem.eql(u8, name, "_")) null else payload.span,
             } });
         }
         if (ok or after_payload.tag != .dot) return null;
@@ -3140,6 +3157,20 @@ const Parser = struct {
         ty.* = .{ .name = self.text(payload.span), .span = payload.span, .args = &.{} };
         return self.newExpr(value.span.join(close.span), .{ .is_type = .{
             .value = value, .ty = ty, .error_variant = self.text(variant.span),
+        } });
+    }
+
+    fn parseFacetResultPattern(self: *Parser, value: *ast.Expr) Error!*ast.Expr {
+        const start = self.tok.span;
+        self.advance();
+        _ = try self.expect(.lparen, "`(`");
+        self.advance();
+        const facet = try self.expect(.ident, "an error facet");
+        const close = try self.expect(.rparen, "`)`");
+        return self.newExpr(value.span.join(close.span), .{ .is_result = .{
+            .value = value,
+            .payload = .{ .err_facet = facet.span },
+            .pattern = start.join(close.span),
         } });
     }
 
