@@ -611,7 +611,7 @@ const Parser = struct {
             }
             if (ty == null and std.mem.eql(u8, self.text(name_span), "main") and !std.mem.eql(u8, word, "proc") and (!std.mem.eql(u8, word, "cli") or default == null)) return self.unsupported(pspan, "an untyped entry parameter");
             if (ty == null and rest and (std.mem.eql(u8, word, "pure") or std.mem.eql(u8, word, "proc"))) return self.unsupported(pspan, "an inferred rest parameter");
-            if (ty == null and std.mem.eql(u8, word, "stream") and (rest or default != null)) return self.unsupported(pspan, "this inferred stream parameter");
+            if (ty == null and std.mem.eql(u8, word, "stream") and rest) return self.unsupported(pspan, "this inferred stream parameter");
             if (ty == null and std.mem.eql(u8, word, "cli")) {
                 const value = default orelse return self.unsupported(pspan, "a parameter without a type");
                 const name: ?[]const u8 = switch (value.kind) {
@@ -987,7 +987,12 @@ const Parser = struct {
     }
 
     fn parseResultValueArms(self: *Parser, start: Span, value: *ast.Expr) Error!*ast.Expr {
+        if (self.isIdent("Ok")) return self.parseResultConstructorArms(start, value);
         if (!self.isIdent("Err")) return self.unsupported(self.tok.span, "this match pattern");
+        var probe = self.lex;
+        const open = probe.next();
+        const binding = probe.next();
+        if (open.tag == .lparen and binding.tag == .ident and probe.next().tag == .rparen) return self.parseResultConstructorArms(start, value);
         self.advance();
         _ = try self.expect(.lparen, "`(`");
         if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this error match pattern");
@@ -1019,6 +1024,32 @@ const Parser = struct {
         self.skipTerminators();
         const close = (try self.expect(.rbrace, "`}`")).span;
         return self.newExpr(start.join(close), .{ .result_match = .{ .value = value, .module = module, .family = self.text(family), .variant = self.text(variant), .fields = fields, .failure = failure, .otherwise = otherwise } });
+    }
+
+    fn parseResultConstructorArms(self: *Parser, start: Span, subject: *ast.Expr) Error!*ast.Expr {
+        var arms: [2]ast.ResultValueArm = undefined;
+        var count: usize = 0;
+        while (count < arms.len and self.tok.tag != .rbrace) : (count += 1) {
+            const pattern_start = self.tok.span;
+            const pattern: @FieldType(ast.ResultValueArm, "pattern") = if (self.isIdent("Ok")) .ok else if (self.isIdent("Err")) .err else return self.unsupported(pattern_start, "this match pattern");
+            self.advance();
+            _ = try self.expect(.lparen, "`(`");
+            const name = (try self.expect(.ident, "a pattern binder")).span;
+            const close = (try self.expect(.rparen, "`)`")).span;
+            _ = try self.expect(.fat_arrow, "`=>`");
+            arms[count] = .{
+                .pattern = pattern,
+                .span = pattern_start.join(close),
+                .binding = if (std.mem.eql(u8, self.text(name), "_")) null else .{ .name = self.text(name), .span = name },
+                .value = try self.parseExpr(),
+            };
+            if (self.tok.tag == .comma) self.advance() else if (self.tok.tag != .newline and self.tok.tag != .semicolon and self.tok.tag != .rbrace) return self.unsupported(self.tok.span, "this match arm separator");
+            self.skipTerminators();
+        }
+        if (self.tok.tag != .rbrace) return self.unsupported(self.tok.span, "this match arm");
+        const close = self.tok.span;
+        self.advance();
+        return self.newExpr(start.join(close), .{ .result_match_values = .{ .value = subject, .arms = try self.arena.dupe(ast.ResultValueArm, arms[0..count]) } });
     }
 
     fn parseModuleContract(self: *Parser) Error!*ast.TypeExpr {
@@ -2133,7 +2164,7 @@ const Parser = struct {
         if (args.positional.len != 0 or args.named.len > 4) return self.unsupported(pipe, "the `|>` operator");
         var seen: std.EnumSet(ast.ReduceOption) = .empty;
         var configured: [4]ast.ReduceArgument = undefined;
-        var modes: [3]ast.AggregateStage = undefined;
+        var modes: [3]ast.ReduceMode = undefined;
         var mode_count: usize = 0;
         var dynamic_mode = false;
         var jobs: ?*ast.Expr = null;
@@ -2156,7 +2187,7 @@ const Parser = struct {
         const options: ast.ReduceOptions = if (dynamic_mode)
             .{ .configured = .{
                 .arguments = try self.arena.dupe(ast.ReduceArgument, configured[0..args.named.len]),
-                .possible_modes = try self.arena.dupe(ast.AggregateStage, modes[0..mode_count]),
+                .possible_modes = try self.arena.dupe(ast.ReduceMode, modes[0..mode_count]),
             } }
         else if (mode_count == 1)
             .{ .fixed = .{ .mode = modes[0], .jobs = jobs } }
@@ -2520,7 +2551,16 @@ const Parser = struct {
                 if (min_level != 1) return lhs;
                 const operator = self.tok.span;
                 self.advance();
-                const aggregate: ?ast.AggregateStage = if (self.isIdent("sum")) .sum else if (self.isIdent("min")) .min else if (self.isIdent("max")) .max else null;
+                const aggregate: ?ast.AggregateStage = if (self.isIdent("sum"))
+                    .sum
+                else if (self.isIdent("min"))
+                    .min
+                else if (self.isIdent("max"))
+                    .max
+                else if (self.isIdent("first"))
+                    .first
+                else
+                    null;
                 if (self.isIdent("collect") or aggregate != null) {
                     const name = self.tok.span;
                     self.advance();
@@ -2531,6 +2571,7 @@ const Parser = struct {
                                 .sum => "arguments to pipeline sum",
                                 .min => "arguments to pipeline min",
                                 .max => "arguments to pipeline max",
+                                .first => "arguments to pipeline first",
                             } else "arguments to pipeline collect";
                             return self.unsupported(name.join(args.close), description);
                         }

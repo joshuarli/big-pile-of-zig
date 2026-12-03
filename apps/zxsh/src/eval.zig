@@ -431,6 +431,7 @@ const StreamCursor = struct {
         producer: struct {
             function: u32,
             slots: []Slot,
+            argument_slots: u32,
             pc: u32 = 0,
             cleanups: std.ArrayList(Cleanup) = .empty,
         },
@@ -1843,7 +1844,7 @@ const Machine = struct {
         return std.fmt.allocPrint(self.arena, "Error code {d}: {s}", .{ code, std.mem.span(sqlite.c.sqlite3_errstr(primary)) });
     }
 
-    fn emptyExtrema(self: *Machine) Error!Slot {
+    fn emptyStreamResult(self: *Machine) Error!Slot {
         const message: Str = .{ .bytes = "stream was empty", .obj = null };
         const failure = try self.heap.create(ResultFailure);
         failure.* = .{ .kind = .empty_stream, .detail = .{ .text = message }, .refs = 1 };
@@ -4035,12 +4036,18 @@ const Machine = struct {
                     const slots = try self.heap.alloc(Slot, self.p.functions[inst.b].slots.len);
                     errdefer self.heap.free(slots);
                     @memset(slots, .none);
-                    cursor.* = .{ .refs = 2, .source = .{ .producer = .{ .function = inst.b, .slots = slots } }, .origin = inst.span };
+                    cursor.* = .{ .refs = 2, .source = .{ .producer = .{ .function = inst.b, .slots = slots, .argument_slots = inst.d } }, .origin = inst.span };
                     try self.cleanups.append(self.heap, .{ .stream = cursor });
                     if (inst.d != ir.none) {
-                        for (self.operands(inst.d), 0..) |argument, i| slots[i] = share(s[argument]);
+                        for (self.operands(inst.d), 0..) |argument, i| {
+                            if (argument != ir.none) slots[i] = share(s[argument]);
+                        }
                     }
                     self.store(&s[inst.a], .{ .stream = cursor });
+                },
+                .stream_default => {
+                    const args = self.operands(frame.stream.?.source.producer.argument_slots);
+                    frame.pc = if (args[inst.a] != ir.none) inst.b else inst.c;
                 },
                 .stream_own => {
                     const stream = share(s[inst.a]);
@@ -4489,7 +4496,7 @@ const Machine = struct {
                 .list_min, .list_max => {
                     const items = s[inst.b].list.items.items;
                     if (items.len == 0) {
-                        self.store(&s[inst.a], try self.emptyExtrema());
+                        self.store(&s[inst.a], try self.emptyStreamResult());
                     } else {
                         var selected = items[0];
                         for (items[1..]) |item| selected = selectExtrema(selected, item, inst.op == .list_max);
@@ -4497,7 +4504,7 @@ const Machine = struct {
                     }
                 },
                 .extrema_choose => self.store(&s[inst.a], share(selectExtrema(s[inst.b], s[inst.c], inst.d != 0))),
-                .extrema_empty => self.store(&s[inst.a], try self.emptyExtrema()),
+                .empty_stream => self.store(&s[inst.a], try self.emptyStreamResult()),
                 .set_from_list => {
                     const set = try self.newList(&.{s[inst.b].list.items.items}, 0);
                     const items = set.items.items;
@@ -5281,11 +5288,15 @@ const Machine = struct {
                     try self.reportRuntimeError(w, worker, e.kindName(), message, span);
                     break :result;
                 }
+                const last_frame = self.frames.items.len - 1;
+                if (crossed and self.frames.items[last_frame].stream != null) {
+                    try w.print("err[runtime.error]: {s}\n", .{message});
+                    try diag.excerpt(w, source, self.p.spans[e.origin.?], "");
+                }
                 try w.print("err: {s}: {s}\nexecutable: {s}\nat ", .{ e.kindName(), message, self.host.executable });
                 try diag.writeRange(w, source, self.p.spans[e.origin.?]);
                 try w.writeByte('\n');
                 var listed: usize = 0;
-                const last_frame = self.frames.items.len - 1;
                 for (self.frames.items[1..], 1..) |call, index| {
                     const called = self.p.functions[call.func];
                     const stream = if (index == last_frame) call.stream else null;
