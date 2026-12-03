@@ -1722,3 +1722,6 @@ local/default-named-spread-many-type	local:cases/default-named-spread-many-type.
 local/default-named-spread-empty	local:cases/default-named-spread-empty.xsh	[]
 local/default-named-spread-any	local:cases/default-named-spread-any.xsh	[]
 local/default-named-spread-unknown-later-error	local:cases/default-named-spread-unknown-later-error.xsh	[]
+local/default-static-alias-call	local:cases/default-static-alias-call.xsh	[]
+local/default-static-alias-call-invalid	local:cases/default-static-alias-call-invalid.xsh	[]
+local/default-static-alias-call-failure	local:cases/default-static-alias-call-failure.xsh	[]

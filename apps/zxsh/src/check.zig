@@ -7879,6 +7879,10 @@ const Checker = struct {
                 };
                 return self.moduleCall(e, m, propagated);
             };
+            if (binding.ref == .callable and std.mem.eql(u8, m.name, "call")) {
+                self.facts.builtins[e.id] = .module_call;
+                return self.checkCall(e, binding.ref.callable, m.args, m.named, null, expected);
+            }
             if (self.dynamicContractOf(binding)) |contract| {
                 const methods = self.facts.dynamic_contracts.items[contract].methods;
                 const method_index = for (methods, 0..) |method, i| {
