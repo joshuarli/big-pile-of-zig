@@ -2233,7 +2233,7 @@ const Checker = struct {
         }
     }
 
-    fn effectChain(self: *Checker, caller: u32, call: @FieldType(EffectSite, "call"), effect: ast.Effect) error{OutOfMemory}!?[]const u8 {
+    fn effectChain(self: *Checker, caller: u32, call: @FieldType(EffectSite, "call"), effect: ast.Effect) error{OutOfMemory}![]const u8 {
         const supplies = struct {
             fn at(facts: *const Facts, index: u32, needed: ast.Effect) bool {
                 const info = facts.funcs[index];
@@ -2679,7 +2679,7 @@ const Checker = struct {
         if (expected == .unit) {
             const descriptor = self.facts.table.desc(found);
             if (descriptor == .result and descriptor.result == .unit) {
-                try self.unsupported(span, "recursive inferred proc completion joining");
+                try self.unsupported(span, "this Unit and Result[Unit] type join");
                 return;
             }
         }
