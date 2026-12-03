@@ -3138,7 +3138,14 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .record_read, .a = dst, .b = target, .c = key, .span = try self.span(e.span) });
                     return dst;
                 }
-                const index = self.facts.table.view().field(self.slots.items[target], f.name).?;
+                const index = self.facts.table.view().field(self.slots.items[target], f.name) orelse {
+                    const record = try self.temp(.erased_record);
+                    try self.copyInto(record, target);
+                    const key = try self.constStr(f.name);
+                    const dst = try self.temp(.any);
+                    try self.emit(.{ .op = .record_read, .a = dst, .b = record, .c = key, .span = try self.span(e.span) });
+                    return dst;
+                };
                 const field_type = self.facts.table.view().desc(self.slots.items[target]).record[index].ty;
                 const dst = try self.temp(field_type);
                 try self.emit(.{ .op = .field_get, .a = dst, .b = target, .c = index });

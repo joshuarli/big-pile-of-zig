@@ -406,6 +406,7 @@ const ResultFailure = struct {
     origin: ?u32 = null,
     calls: []const ResultCall = &.{},
     typed: ?*TypedError = null,
+    typed_string: bool = false,
     recovered_variant: ?ErrorVariantIdentity = null,
     facets: std.EnumSet(ir.ErrorFacet) = .empty,
     refs: u32 = 0,
@@ -1175,7 +1176,7 @@ const Machine = struct {
         if (call) |item| calls[0] = item;
         @memcpy(calls[@intFromBool(call != null)..], prior.calls);
         const typed = if (prior.typed) |value| share(.{ .typed_error = value }).typed_error else null;
-        failure.* = .{ .detail = detail, .typed = typed, .recovered_variant = prior.recovered_variant, .facets = prior.facets, .cleanup_rendered = prior.cleanup_rendered, .kind = prior.kind, .kind_label = prior.kind_label, .errno = prior.errno, .origin = prior.origin orelse span + 1, .calls = calls, .refs = 1 };
+        failure.* = .{ .detail = detail, .typed = typed, .typed_string = prior.typed_string, .recovered_variant = prior.recovered_variant, .facets = prior.facets, .cleanup_rendered = prior.cleanup_rendered, .kind = prior.kind, .kind_label = prior.kind_label, .errno = prior.errno, .origin = prior.origin orelse span + 1, .calls = calls, .refs = 1 };
         return failure;
     }
 
@@ -3815,7 +3816,7 @@ const Machine = struct {
                     errdefer self.heap.destroy(failure);
                     failure.* = if (s[inst.b] == .str) blk: {
                         const message = share(s[inst.b]).str;
-                        break :blk .{ .detail = .{ .text = message }, .refs = 1 };
+                        break :blk .{ .detail = .{ .text = message }, .typed_string = true, .refs = 1 };
                     } else try self.typedErrorFailure(s[inst.b].typed_error);
                     self.store(&s[inst.a], .{ .result_fail = failure });
                 },
@@ -4657,9 +4658,17 @@ const Machine = struct {
                     if (self.holds(v, m)) break true;
                 } else false,
                 .enumeration => v == .tag and v.tag.declaration == t,
-                .result => v == .result_ok or v == .result_fail,
+                .result => |item| switch (v) {
+                    .result_ok => |success| if (success) |value| self.holds(value.value, item) else self.holds(.unit, item),
+                    .result_fail => true,
+                    else => false,
+                },
                 .failure => v == .result_fail or v == .typed_error,
-                .typed_result => v == .result_ok or v == .result_fail,
+                .typed_result => |result| switch (v) {
+                    .result_ok => |success| if (success) |value| self.holds(value.value, result.item) else self.holds(.unit, result.item),
+                    .result_fail => |failure| if (result.failure == .str) failure.typed_string else if (failure.errorVariant()) |variant| variant.family == result.failure else false,
+                    else => false,
+                },
                 .error_family => v == .typed_error and v.typed_error.family == t,
                 .list => v == .list,
                 .nonempty => v == .list and v.list.items.items.len != 0,

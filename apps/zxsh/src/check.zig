@@ -816,6 +816,7 @@ pub fn check(arena: std.mem.Allocator, source: Source, modules: []const Module, 
         },
     };
     @memset(c.facts.types, .poison);
+    @memset(c.facts.calls, std.math.maxInt(u32));
     @memset(c.facts.builtins, .none);
     @memset(c.facts.error_variants, std.math.maxInt(u32));
     c.solver = .{ .arena = arena, .table = &c.facts.table };
@@ -1024,6 +1025,7 @@ const Checker = struct {
     /// narrower type than it was declared with. A scope removes the facts
     /// added inside it when it ends.
     narrowings: std.ArrayList(Narrowing) = .empty,
+    guarded_record_uses: std.ArrayList(struct { id: u32, function: ?u32 }) = .empty,
     scoped_null_guard: ?ScopedNullGuard = null,
     scoped_copied_store: ?ScopedCopiedStore = null,
     implicit_path_condition: ?u32 = null,
@@ -1179,8 +1181,72 @@ const Checker = struct {
         try self.facts.globals.append(self.arena, list_str);
         try self.facts.global_names.append(self.arena, "args");
         for (order) |mi| try self.checkModule(modules[mi], mi, list_str);
+        const affected = try self.arena.alloc(bool, self.facts.funcs.len);
+        @memset(affected, false);
+        for (self.facts.funcs, 0..) |info, index| {
+            if (info.ret == .any and self.directGuardedBlock(info.decl.body, @intCast(index), 0)) affected[index] = true;
+        }
+        for (0..self.facts.funcs.len) |_| {
+            var changed = false;
+            for (self.facts.funcs, 0..) |info, index| {
+                if (affected[index] or info.ret != .any or info.decl.body.stmts.len == 0) continue;
+                const tail = info.decl.body.stmts[info.decl.body.stmts.len - 1];
+                if (tail.kind != .expr) continue;
+                const expression = unparen(tail.kind.expr);
+                if (expression.kind != .call) continue;
+                const callee = self.facts.calls[expression.id];
+                if (callee >= affected.len) continue;
+                if (affected[callee]) {
+                    affected[index] = true;
+                    changed = true;
+                }
+            }
+            if (!changed) break;
+        }
+        for (self.facts.funcs, affected) |info, needs_diagnostic| {
+            if (!needs_diagnostic) continue;
+            const message = "stream return provenance exceeds its checked projection boundary";
+            try self.err("check.local-inference", message, info.decl.body.span, message);
+        }
         try self.checkEffects();
         if (!self.diags.has()) try self.closeInstances();
+    }
+
+    fn directGuardedExpression(self: *const Checker, expression: *const ast.Expr, block: *const ast.Block, function: u32, depth: usize) bool {
+        std.debug.assert(depth <= 64);
+        if (depth == 64) return false;
+        const value = unparen(expression);
+        if (value.kind == .field) {
+            for (self.guarded_record_uses.items) |use| if (use.function == function and use.id == value.id) return true;
+        }
+        if (value.kind == .name) {
+            var statements = std.mem.reverseIterator(block.stmts);
+            while (statements.next()) |statement| {
+                if (statement.kind != .let) continue;
+                const binding = statement.kind.let;
+                if (binding.name != null and std.mem.eql(u8, binding.name.?, value.kind.name)) return self.directGuardedExpression(binding.value, block, function, depth + 1);
+            }
+        }
+        if (value.kind == .block) return self.directGuardedBlock(value.kind.block, function, depth + 1);
+        if (value.kind == .if_expr) return self.directGuardedBlock(value.kind.if_expr.then, function, depth + 1) or self.directGuardedBlock(value.kind.if_expr.otherwise, function, depth + 1);
+        return false;
+    }
+
+    fn directGuardedBlock(self: *const Checker, block: *const ast.Block, function: u32, depth: usize) bool {
+        std.debug.assert(depth <= 64);
+        if (depth == 64 or block.stmts.len == 0) return false;
+        const tail = block.stmts[block.stmts.len - 1];
+        if (tail.kind == .expr) return self.directGuardedExpression(tail.kind.expr, block, function, depth + 1);
+        if (tail.kind == .@"return") return if (tail.kind.@"return") |value| self.directGuardedExpression(value, block, function, depth + 1) else false;
+        if (tail.kind == .@"if") {
+            const branch = tail.kind.@"if";
+            if (self.directGuardedBlock(branch.then, function, depth + 1)) return true;
+            if (branch.otherwise) |otherwise| switch (otherwise) {
+                .block => |other| return self.directGuardedBlock(other, function, depth + 1),
+                .@"if" => {},
+            };
+        }
+        return false;
     }
 
     fn addInstance(self: *Checker, function: u32, arguments: []const Type) error{OutOfMemory}!u32 {
@@ -2408,6 +2474,20 @@ const Checker = struct {
                 .@"or" => if (!outcome) {
                     try self.factsOf(b.lhs, false, out);
                     try self.factsOf(b.rhs, false, out);
+                },
+                .in, .not_in => {
+                    if ((b.op == .in) != outcome) return;
+                    const key = unparen(b.lhs);
+                    if (key.kind != .string) return;
+                    const receiver = unparen(b.rhs);
+                    const receiver_type = self.facts.types[receiver.id];
+                    const view = self.facts.table.view();
+                    if (!view.isRecord(receiver_type) or view.field(receiver_type, key.kind.string) != null) return;
+                    const place = (try self.projection(receiver)) orelse return;
+                    const path = try self.arena.alloc([]const u8, place.path.len + 1);
+                    @memcpy(path[0..place.path.len], place.path);
+                    path[place.path.len] = key.kind.string;
+                    try self.addNarrowing(out, .{ .ref = place.ref, .path = path, .state = .{ .typed = .any }, .declared = .poison, .mutable = place.mutable });
                 },
                 .eq, .ne => {
                     const proves_present = (b.op == .ne) == outcome;
@@ -6383,6 +6463,13 @@ const Checker = struct {
                 if (target == .erased_record) return .any;
                 if (view.isRecord(target)) {
                     if (view.field(target, f.name)) |index| return self.narrowedProjection(e, view.desc(target).record[index].ty);
+                    if (try self.projectionProof(e)) |fact| {
+                        if (fact.declared == .poison and fact.state == .typed and fact.state.typed == .any) {
+                            if (view.containsTypedError(target)) return self.unsupportedTypeExpr(e, "reading a guarded field of a record containing a typed error");
+                            try self.guarded_record_uses.append(self.arena, .{ .id = e.id, .function = self.ctx.func });
+                            return .any;
+                        }
+                    }
                     if (target == try self.testContext()) {
                         try self.unsupported(e.span, "this TestContext field");
                         return .poison;
@@ -10262,6 +10349,7 @@ const Checker = struct {
             .eq, .ne => {
                 if (view.resultPathEquality(lhs, rhs)) return .bool;
                 if (view.moduleCallableEquality(lhs, rhs)) return .bool;
+                if (((lhs == .any and view.containsTypedError(rhs)) or (rhs == .any and view.containsTypedError(lhs))) and view.supportsTypedErrorEquality(lhs) and view.supportsTypedErrorEquality(rhs)) return .bool;
                 if (view.isRecord(lhs) and view.isRecord(rhs) and lhs != rhs) {
                     if (view.recordNumericEquality(lhs, rhs)) return .bool;
                     try self.unsupported(e.span, "comparing records of different shapes");
