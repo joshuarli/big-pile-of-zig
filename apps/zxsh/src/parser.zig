@@ -1743,12 +1743,24 @@ const Parser = struct {
             }
             self.skipNewlines();
             // `??` is right-associative.
-            const rhs = try self.parseBinary(if (op == .fallback) level else level + 1);
+            var handler_param: ?Span = null;
+            const handler = if (op == .fallback and self.tok.tag == .lbrace) blk: {
+                var probe = self.lex;
+                break :blk probe.next().tag == .pipe;
+            } else false;
+            const rhs = if (handler) blk: {
+                const saved = self.block_param;
+                self.block_param = &handler_param;
+                defer self.block_param = saved;
+                const body = try self.parseBlock();
+                if (self.tok.tag == .question_question) return self.unsupported(self.tok.span, "a chained error fallback block");
+                break :blk try self.newExpr(body.span, .{ .block = body });
+            } else try self.parseBinary(if (op == .fallback) level else level + 1);
             const span = lhs.span.join(rhs.span);
             if (op.isOrdering()) {
                 if (orderingOperand(lhs)) |inner| return self.chain(inner, op, rhs, span);
             }
-            lhs = try self.newExpr(span, .{ .binary = .{ .op = op, .op_span = op_span, .lhs = lhs, .rhs = rhs } });
+            lhs = try self.newExpr(span, .{ .binary = .{ .op = op, .op_span = op_span, .lhs = lhs, .rhs = rhs, .handler_param = handler_param } });
             if (op.isEquality() or op.isOrdering()) {
                 if (mixedComparison(lhs)) {
                     return self.fail(

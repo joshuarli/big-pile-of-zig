@@ -1090,3 +1090,8 @@ local/module-dynamic-returned-after-reload	local:cases/module-dynamic/returned-a
 local/module-dynamic-ordered-missing	local:cases/module-dynamic/ordered-missing.xsh	[]
 local/module-dynamic-numeric-child	local:cases/module-dynamic/numeric-child.xsh	[]
 local/module-dynamic-stream-handle	local:cases/module-dynamic/stream-handle.xsh	[]
+local/result-handler-success-failure	local:cases/result-handler/success-failure.xsh	[]
+local/result-handler-lazy-once	local:cases/result-handler/lazy-once.xsh	[]
+local/result-handler-optional-rejected	local:cases/result-handler/optional-rejected.xsh	[]
+local/result-handler-shadow	local:cases/result-handler/shadow.xsh	[]
+local/result-handler-message-owned	local:cases/result-handler/message-owned.xsh	[]

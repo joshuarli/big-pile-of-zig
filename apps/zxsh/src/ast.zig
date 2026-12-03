@@ -173,7 +173,7 @@ pub const Expr = struct {
         name: []const u8,
         variant: []const u8,
         unary: struct { op: UnaryOp, operand: *Expr },
-        binary: struct { op: BinaryOp, op_span: Span, lhs: *Expr, rhs: *Expr },
+        binary: struct { op: BinaryOp, op_span: Span, lhs: *Expr, rhs: *Expr, handler_param: ?Span = null },
         call: struct { callee: []const u8, callee_span: Span, args: []const *Expr, named: []const NamedArg = &.{} },
         if_expr: struct { cond: *Expr, then: *Block, otherwise: *Block },
         result_match: struct { value: *Expr, module: ?[]const u8, family: []const u8, variant: []const u8, fields: []const BindingField, failure: *Expr, otherwise: *Expr },
