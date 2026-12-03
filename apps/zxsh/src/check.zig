@@ -2798,7 +2798,7 @@ const Checker = struct {
                 .text, .dollar_name => {},
             } else false,
             // A conservative answer for blocks: they may call one.
-            .if_expr, .if_let_expr, .block, .collect, .recovery => true,
+            .if_expr, .if_let_expr, .block, .error_context, .collect, .recovery => true,
             .int, .float, .uint, .duration, .regex, .string, .path, .bytes, .boolean, .null, .name, .variant => false,
         };
     }
@@ -4427,6 +4427,12 @@ const Checker = struct {
         switch (stmt.kind) {
             .result_match => try self.checkResultMatch(stmt),
             .expr => |e| {
+                if (e.kind == .error_context) {
+                    _ = try self.checkArgType(e.kind.error_context.label, .str, .branch_value);
+                    try self.checkBlock(e.kind.error_context.body);
+                    self.facts.types[e.id] = .unit;
+                    return;
+                }
                 if (e.kind == .block) {
                     try self.checkBlock(e.kind.block);
                     self.facts.types[e.id] = .unit;
@@ -5664,7 +5670,7 @@ const Checker = struct {
                 }
                 return if (try self.foldConstant(b.op, lhs, rhs)) |v| .{ .value = v } else invalid;
             },
-            .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .result_match_values, .block, .collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter, .pipeline, .recovery, .method, .@"try", .index, .slice, .spread, .named_spread => return outside,
+            .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .result_match_values, .error_context, .block, .collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter, .pipeline, .recovery, .method, .@"try", .index, .slice, .spread, .named_spread => return outside,
             .record_spread, .record_update, .map, .is_type, .is_result, .path_conversion, .text_conversion, .bytes, .variant => return unsupported_form,
             .call => |call| {
                 // A call to a declared function is outside the constant
@@ -6758,6 +6764,11 @@ const Checker = struct {
                 }
                 try self.err("check.index-type", "indexing requires List or Record", e.span, "indexing requires List or Record");
                 return .poison;
+            },
+            .error_context => |scope| {
+                _ = try self.checkArgType(scope.label, .str, .branch_value);
+                const completion = if (self.return_expression) |tail| tail.id == e.id and self.facts.table.desc(tail.expected) == .result else false;
+                return self.blockValueExpected(scope.body, if (completion) .proc_completion else .expression, result_expected);
             },
             .block => |b| {
                 const completion = if (self.return_expression) |tail| tail.id == e.id and self.facts.table.desc(tail.expected) == .result else false;
@@ -14504,7 +14515,11 @@ fn alwaysReturns(stmt: *const ast.Stmt) bool {
     return switch (stmt.kind) {
         .@"return", .@"fail", .exit => true,
         .@"while" => |loop| loop.neverFallsThrough(),
-        .expr => |e| e.kind == .block and diverges(e.kind.block),
+        .expr => |e| switch (e.kind) {
+            .block => |b| diverges(b),
+            .error_context => |scope| diverges(scope.body),
+            else => false,
+        },
         .result_match => |m| alwaysReturns(m.success) and alwaysReturns(m.failure),
         .@"with" => |scope| diverges(scope.body),
         .guard => |guard| if (ast.literalBool(guard.cond)) |value| !value and diverges(guard.otherwise) else false,

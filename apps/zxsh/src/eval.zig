@@ -576,7 +576,7 @@ const Frame = struct {
 };
 
 const Cleanup = union(enum) {
-    scope,
+    scope: ?Str,
     resource,
     action: u32,
     stream: *StreamCursor,
@@ -995,7 +995,7 @@ const Machine = struct {
     /// Releases every value still held, by any frame or global.
     fn deinit(self: *Machine) void {
         while (self.frames.items.len != 0) self.popFrame();
-        for (self.cleanups.items) |cleanup| if (cleanup == .stream) self.release(.{ .stream = cleanup.stream });
+        for (self.cleanups.items) |cleanup| self.releaseCleanup(cleanup);
         for (self.globals) |g| self.release(g);
         if (self.failure) |failure| if (failure == .result_failure) self.release(.{ .result_fail = failure.result_failure });
         self.heap.free(self.globals);
@@ -1032,6 +1032,14 @@ const Machine = struct {
             .none, .unit, .int, .tag, .float, .duration, .boolean, .function_ref, .pure_handle => {},
         }
         return v;
+    }
+
+    fn releaseCleanup(self: *Machine, cleanup: Cleanup) void {
+        switch (cleanup) {
+            .scope => |label| if (label) |value| self.release(.{ .str = value }),
+            .stream => |stream| self.release(.{ .stream = stream }),
+            .action, .resource => {},
+        }
     }
 
     fn release(self: *Machine, v: Slot) void {
@@ -1104,7 +1112,7 @@ const Machine = struct {
                 if (value.refs == 0) {
                     switch (value.source) {
                         .producer => |*producer| {
-                            for (producer.cleanups.items) |cleanup| if (cleanup == .stream) self.release(.{ .stream = cleanup.stream });
+                            for (producer.cleanups.items) |cleanup| self.releaseCleanup(cleanup);
                             producer.cleanups.deinit(self.heap);
                             for (producer.slots) |slot| self.release(slot);
                             self.heap.free(producer.slots);
@@ -1708,6 +1716,32 @@ const Machine = struct {
         self.release(.{ .database = db });
     }
 
+    fn contextMessage(self: *Machine, message: []const u8, base: usize) error{OutOfMemory}![]const u8 {
+        var output: std.Io.Writer.Allocating = .init(self.arena);
+        var remaining = std.mem.reverseIterator(self.cleanups.items[base..]);
+        while (remaining.next()) |cleanup| {
+            const label = if (cleanup == .scope) cleanup.scope orelse continue else continue;
+            if (output.written().len == 0) {
+                if (message.len == 0) {
+                    output.writer.print("ctx: {s}", .{label.bytes}) catch return error.OutOfMemory;
+                    continue;
+                }
+                output.writer.writeAll(message) catch return error.OutOfMemory;
+            }
+            output.writer.print(" (ctx: {s})", .{label.bytes}) catch return error.OutOfMemory;
+        }
+        return if (output.written().len == 0) message else output.written();
+    }
+
+    fn contextualizeResult(self: *Machine, failure: *ResultFailure, base: usize) Error!void {
+        const detail = (try failure.detail.display(self.arena)).bytes;
+        const contextual = try self.contextMessage(detail, base);
+        if (contextual.ptr == detail.ptr) return;
+        const owned = try self.ownStr(try self.heap.dupe(u8, contextual));
+        if (failure.detail == .text) self.release(.{ .str = failure.detail.text });
+        failure.detail = .{ .text = owned.str };
+    }
+
     fn renderFailure(self: *Machine) error{OutOfMemory}![]const u8 {
         if (self.failure_rendered) |rendered| return rendered;
         var buffer: std.Io.Writer.Allocating = .init(self.arena);
@@ -1736,7 +1770,8 @@ const Machine = struct {
         const at = self.p.spans[span].start;
         const source = if (worker) |fault| fault.source else self.host.source;
         const position = source.position(at);
-        return std.fmt.allocPrint(self.arena, "cleanup error [{s}] at {s}:{d}:{d}: {s}\n", .{ kind, source.fileAt(at).path, position.line, position.column, try self.workerMessage(worker, message) });
+        const detail = if (std.mem.eql(u8, kind, "abort")) message else try self.contextMessage(message, 0);
+        return std.fmt.allocPrint(self.arena, "cleanup error [{s}] at {s}:{d}:{d}: {s}\n", .{ kind, source.fileAt(at).path, position.line, position.column, try self.workerMessage(worker, detail) });
     }
 
     fn commandDirectory(self: *Machine) error{OutOfMemory}![]const u8 {
@@ -2603,17 +2638,22 @@ const Machine = struct {
         const primary = self.failure.?;
         const worker = if (primary == .dynamic_unsupported or primary == .null_unwrapped) null else self.parallel_worker;
         const rendered = if (worker == null and primary != .worker_fault) try self.renderFailure() else null;
-        const can_recover = for (self.frames.items) |frame| {
-            if (frame.recovery != null) break true;
-        } else false;
+        var frames = std.mem.reverseIterator(self.frames.items);
+        const recovery: ?usize = recovery: {
+            while (frames.next()) |frame| {
+                if (frame.recovery) |scope| break :recovery scope.cleanup_base;
+            }
+            break :recovery null;
+        };
+        const can_recover = recovery != null;
         const recoverable: ?RecoverableError = if (can_recover) switch (self.failure.?) {
             .stream_producer => |failure| .{
-                .detail = .fromText(failure.message orelse failure.kind), .label = failure.kind, .origin = failure.span + 1,
+                .detail = .fromText(try self.contextMessage(failure.message orelse failure.kind, recovery.?)), .label = failure.kind, .origin = failure.span + 1,
                 .error_variant = failure.variant,
             },
             .result_failure => |failure| .{
                 .detail = switch (failure.detail) {
-                    .text => |source| .fromText(try self.arena.dupe(u8, source.bytes)),
+                    .text => |source| .fromText(try self.arena.dupe(u8, try self.contextMessage(source.bytes, recovery.?))),
                     .module_read => failure.detail,
                 },
                 .error_variant = failure.errorVariant(),
@@ -2696,6 +2736,14 @@ const Machine = struct {
             if (self.unwinds.items[i].active) return i;
         }
         return null;
+    }
+
+    fn returnPropagatedResult(self: *Machine, failure: *ResultFailure, cleanup_base: usize) Error!Step {
+        errdefer self.release(.{ .result_fail = failure });
+        // The cleanup dispatcher reports action errors with all live labels.
+        const action = if (self.activeAction()) |index| self.unwinds.items[index].owner + 1 == self.frames.items.len else false;
+        if (!action) try self.contextualizeResult(failure, cleanup_base);
+        return .{ .returned = .{ .result_fail = failure } };
     }
 
     fn beginFailure(self: *Machine, failure: CleanupFailure) Error!void {
@@ -2866,7 +2914,10 @@ const Machine = struct {
                     const item = self.cleanups.pop().?;
                     switch (item) {
                         .resource => self.closeResource(),
-                        .scope => if (job.mode == .scope) { done = true; },
+                        .scope => {
+                            self.releaseCleanup(item);
+                            if (job.mode == .scope) done = true;
+                        },
                         .action => |target| {
                             self.unwinds.items[index].active = true;
                             self.unwinds.items[index].saved_pc = self.frames.items[job.owner].pc;
@@ -3462,7 +3513,7 @@ const Machine = struct {
                             (self.p.types[@intFromEnum(f.ret)] == .result or self.p.types[@intFromEnum(f.ret)] == .typed_result);
                         const call: ?ResultCall = if (returns_result and (f.kind == .proc or f.kind == .pure)) .{ .func = frame.func, .span = frame.call_span } else null;
                         const failure = try self.propagatedFailure(result.result_fail, inst.span, call);
-                        if (returns_result) return .{ .returned = .{ .result_fail = failure } };
+                        if (returns_result) return self.returnPropagatedResult(failure, frame.cleanup_base);
                         return self.fail(.{ .result_failure = failure });
                     }
                     self.store(&s[inst.a], .{ .str = share(s[inst.b]).bytes });
@@ -3480,7 +3531,7 @@ const Machine = struct {
                             (self.p.types[@intFromEnum(f.ret)] == .result or self.p.types[@intFromEnum(f.ret)] == .typed_result);
                         const call: ?ResultCall = if (returns_result and (f.kind == .proc or f.kind == .pure)) .{ .func = frame.func, .span = frame.call_span } else null;
                         const failure = try self.propagatedFailure(result.result_fail, inst.span, call);
-                        if (returns_result) return .{ .returned = .{ .result_fail = failure } };
+                        if (returns_result) return self.returnPropagatedResult(failure, frame.cleanup_base);
                         return self.fail(.{ .result_failure = failure });
                     }
                     self.store(&s[inst.a], try self.ownPath(try self.heap.dupe(u8, bytes)));
@@ -3793,7 +3844,11 @@ const Machine = struct {
                 .sqlite_close => try self.closeDatabase(s, inst),
                 .sqlite_execute, .sqlite_query => try self.sqliteStatement(s, inst),
                 .sqlite_begin, .sqlite_commit, .sqlite_rollback => try self.sqliteTransaction(s, inst),
-                .scope_enter => try self.cleanups.append(self.heap, .scope),
+                .scope_enter => {
+                    try self.cleanups.ensureUnusedCapacity(self.heap, 1);
+                    const label = if (inst.d != ir.none) share(s[inst.d]).str else null;
+                    self.cleanups.appendAssumeCapacity(.{ .scope = label });
+                },
                 .scope_leave => return .{ .scope = inst.span },
                 .defer_register => try self.cleanups.append(self.heap, .{ .action = inst.a }),
                 .defer_end => return .{ .action_end = inst.span },
@@ -3933,7 +3988,7 @@ const Machine = struct {
                     }
                     const call: ?ResultCall = if (f.kind == .proc or f.kind == .pure) .{ .func = frame.func, .span = frame.call_span } else null;
                     const failure = try self.propagatedFailure(&observed, inst.span, call);
-                    if (self.p.types[@intFromEnum(f.ret)] == .result) return .{ .returned = .{ .result_fail = failure } };
+                    if (self.p.types[@intFromEnum(f.ret)] == .result) return self.returnPropagatedResult(failure, frame.cleanup_base);
                     return self.fail(.{ .result_failure = failure });
                 },
                 .result_propagate, .result_unwrap, .result_value => {
@@ -3949,7 +4004,7 @@ const Machine = struct {
                             self.parallel_worker.?.transferred = true;
                             self.parallel_worker.?.propagated = true;
                         }
-                        if (returns_result) return .{ .returned = .{ .result_fail = failure } };
+                        if (returns_result) return self.returnPropagatedResult(failure, frame.cleanup_base);
                         return self.fail(.{ .result_failure = failure });
                     } else if (inst.op == .result_unwrap or inst.op == .result_value) {
                         self.store(&s[inst.a], share(result.result_ok.?.value));
@@ -5136,7 +5191,7 @@ const Machine = struct {
     }
 
     fn reportRuntimeError(self: *Machine, w: *std.Io.Writer, worker: ?*const WorkerFault, kind: []const u8, message: []const u8, at: u32) Error!void {
-        const detail = try self.workerMessage(worker, message);
+        const detail = try self.workerMessage(worker, try self.contextMessage(message, 0));
         const source = if (worker) |fault| fault.source else self.host.source;
         try diag.render(w, source, .{ .code = "runtime.error", .message = detail, .span = self.p.spans[at], .label = "" });
         try w.print("err: {s}: {s}\n", .{ kind, detail });
@@ -5338,11 +5393,14 @@ const Machine = struct {
                 if (crossed and worker != null) {
                     try self.reportRuntimeError(w, worker, "AssertionError.Failed", std.mem.trimEnd(u8, body, "\n"), a.span);
                 } else {
+                    const trimmed = std.mem.trimEnd(u8, body, "\n");
+                    const message = try self.contextMessage(trimmed, 0);
+                    const ending = body[trimmed.len..];
                     if (crossed) {
-                        try w.print("err[runtime.error]: {s}", .{body});
+                        try w.print("err[runtime.error]: {s}{s}", .{ message, ending });
                         try diag.excerpt(w, source, self.p.spans[a.span], "");
                     }
-                    try w.print("err: AssertionError.Failed: {s}", .{body});
+                    try w.print("err: AssertionError.Failed: {s}{s}", .{ message, ending });
                     call_path = true;
                 }
                 span = a.span;
@@ -5383,12 +5441,13 @@ const Machine = struct {
                     try w.flush();
                     return;
                 }
-                const message = (try e.detail.display(self.arena)).bytes;
+                const detail = (try e.detail.display(self.arena)).bytes;
                 if (worker) |fault| {
                     span = fault.call_span;
-                    try self.reportRuntimeError(w, worker, e.kindName(), message, span);
+                    try self.reportRuntimeError(w, worker, e.kindName(), detail, span);
                     break :result;
                 }
+                const message = try self.contextMessage(detail, 0);
                 const last_frame = self.frames.items.len - 1;
                 if (crossed and self.frames.items[last_frame].stream != null) {
                     try w.print("err[runtime.error]: {s}\n", .{message});
@@ -5424,22 +5483,24 @@ const Machine = struct {
                     span = e.span;
                     try self.reportRuntimeError(w, worker, e.kind, e.message, span);
                 } else {
+                    const message = try self.contextMessage(e.message, 0);
                     if (crossed) {
-                        try w.print("err[runtime.error]: {s}\n", .{e.message});
+                        try w.print("err[runtime.error]: {s}\n", .{message});
                         try diag.excerpt(w, source, self.p.spans[e.span], "");
                     }
-                    try w.print("err: {s}: {s}\n", .{ e.kind, e.message });
+                    try w.print("err: {s}: {s}\n", .{ e.kind, message });
                     span = e.span + 1;
                     call_path = true;
                 }
             },
             .stream_producer => |e| {
+                const message = try self.contextMessage(e.message orelse "", 0);
                 if (crossed) {
-                    try w.print("err[runtime.error]: {s}\n", .{e.message orelse e.kind});
+                    try w.print("err[runtime.error]: {s}\n", .{if (message.len == 0) e.kind else message});
                     try diag.excerpt(w, source, self.p.spans[e.span], "");
                 }
                 try w.print("err: {s}", .{e.kind});
-                if (e.message) |message| if (message.len != 0) try w.print(": {s}", .{message});
+                if (message.len != 0) try w.print(": {s}", .{message});
                 try w.writeByte('\n');
                 span = e.span + 1;
                 call_path = true;
