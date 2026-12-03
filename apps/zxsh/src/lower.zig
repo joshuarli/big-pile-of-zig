@@ -1445,9 +1445,13 @@ const Lowerer = struct {
     }
 
     fn construct(self: *Lowerer, e: *const ast.Expr, positional: []const *ast.Expr, named: []const ast.NamedArg) Error!u32 {
-        const values = try self.arena.dupe(u32, try self.arguments(positional, named, self.facts.constructs.get(e.id).?));
-        const dst = try self.temp(self.typeOf(e));
         const fields = self.facts.table.desc(self.typeOf(e)).record;
+        const plan = try self.arena.dupe(check.ArgSource, self.facts.constructs.get(e.id).?);
+        for (plan, fields) |*source, field| {
+            if (source.* == .empty_collection and self.facts.table.isOpen(source.empty_collection)) source.* = .{ .empty_collection = field.ty };
+        }
+        const values = try self.arena.dupe(u32, try self.arguments(positional, named, plan));
+        const dst = try self.temp(self.typeOf(e));
         for (values, fields) |*value, field| {
             if (field.ty != .uint or self.slots.items[value.*] != .int) continue;
             const name = switch (e.kind) {
@@ -2631,7 +2635,7 @@ const Lowerer = struct {
             },
             .binary => |b| return self.binary(e, b),
             .call => |call| {
-                const result_constructor = self.facts.generic_result_constructors.get(e.id) orelse self.facts.builtins[e.id];
+                const result_constructor = self.facts.generic_constructors.get(e.id) orelse self.facts.builtins[e.id];
                 if (result_constructor == .authored_proc_error) {
                     const message = try self.displayed(call.args[0]);
                     const dst = try self.temp(self.typeOf(e));
@@ -2657,7 +2661,7 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .result_ok, .a = dst, .b = item });
                     return dst;
                 }
-                if (self.facts.builtins[e.id] == .construct) return self.construct(e, call.args, call.named);
+                if (result_constructor == .construct) return self.construct(e, call.args, call.named);
                 if (self.facts.builtins[e.id] == .path_construct) {
                     const input = try self.expr(call.args[0]);
                     const dst = try self.temp(.path);

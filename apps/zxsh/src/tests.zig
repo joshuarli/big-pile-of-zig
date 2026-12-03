@@ -1011,6 +1011,24 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
     }
 }
 
+test "generic constructors refuse unsupported contextual relationships" {
+    const cases = [_][]const u8{
+        "type Inner[T] = {value: T?}\ntype Outer[T] = {inner: Inner[T], anchor: T}\nlet x = Outer(inner: Inner(value: null), anchor: 7)\n",
+        "type Marker[T] = {name: Str}\npure marker() -> Marker[Int] { Marker(name: \"return\") }\n",
+        "type Box[T] = {item: T?}\npure inferred(value) -> Box[Str] { Box(item: value) }\nlet _ = inferred(null)\n",
+        "type Box[T] = {value: T, items: List[T]? = []}\npure boxed(value) { Box(value:) }\nlet _ = boxed(1)\n",
+        "type Box[T] = {item: T?, anchor: T}\npure make(item, anchor) { Box(item: item, anchor: anchor) }\nlet _ = make(null, \"ok\")\n",
+    };
+    for (cases) |source| {
+        var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+        defer arena_state.deinit();
+        switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
+            .program => return error.TestUnexpectedResult,
+            .rejected => |result| try testing.expectEqualStrings("zxsh.unsupported", result.diagnostics[0].code),
+        }
+    }
+}
+
 test "a fallible inferred procedure preserves its success and failure values" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

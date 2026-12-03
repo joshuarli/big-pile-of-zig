@@ -169,7 +169,7 @@ Next: 156
 
 - **Area:** XSH campaign Z2
 - **Where:** apps/zxsh/src/check.zig and lower.zig, for loops; XSH src/sema/check/call.rs and src/runtime/value.rs
-- **Problem:** Direct integer range loops run. Seven of the 24 unchanged tests/xsh/default-parameters.xsh cases match, including inferred prepared CLI options and computing defaults only when an option is omitted. Remaining cases exercise callable aliases, delayed effects, streams and other parameter forms.
+- **Problem:** Direct integer range loops run. Ten of the 24 unchanged tests/xsh/default-parameters.xsh cases match, including inferred prepared CLI options and generic constructor grounding in parameter defaults. The runtime computes defaults only when an option is omitted. Remaining cases exercise callable aliases, delayed effects, streams and other parameter forms.
 - **Recommendation:** Support direct for iteration of the builtin range with the pinned Rust bounds, direction, and evaluation order, then run default-parameters.xsh unchanged. Record any unmasked labels under their existing owners. Standalone streams are tracked by BPOZ-125.
 - **Fix with:** reference-parity
 - **Effort:** S

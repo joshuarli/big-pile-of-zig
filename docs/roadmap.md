@@ -4,7 +4,7 @@
 
 BPOZ-135 resumed on 2026-12-03 at zxsh Z2 against XSH `3b22d0a44`.
 All six tests in `tests/xsh/full-inference-index-conversion.xsh` match the pin.
-The native runner reports 567 matches, including 361 of the 863 tests and 47 of the 137 complete files in the Z2 closing set. The frontier contains 3,714 gaps.
+The native runner reports 578 matches, including 372 of the 863 tests and 47 of the 137 complete files in the Z2 closing set. The frontier contains 3,713 gaps.
 
 Continue BPOZ-135 with `tests/xsh/full-inference-conversions.xsh`, whose remaining tests need bounded slices and conversion from Bytes to Str. Follow [Working the campaign](#working-the-campaign).
 
