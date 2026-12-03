@@ -24,7 +24,9 @@ tests/xsh/binding-defects.xsh::test_null_test_narrows_an_optional_record_local_f
 tests/xsh/binding-defects.xsh::test_null_test_narrows_every_later_branch
 tests/xsh/binding-defects.xsh::test_optional_result_is_bound_as_a_value
 tests/xsh/binding-defects.xsh::test_result_guard_let_block_must_leave
+tests/xsh/branch-mismatch.xsh::test_a_branch_of_the_wrong_type_is_reported_once_at_the_branch
 tests/xsh/branch-mismatch.xsh::test_separate_mismatches_are_each_reported
+tests/xsh/bytes-length-scalar.xsh::test_bytes_length_in_scalar_expressions
 tests/xsh/call-depth.xsh::test_a_pure_function_that_never_returns_is_the_same_error
 tests/xsh/call-depth.xsh::test_deep_recursion_inside_a_context_block_returns_promptly
 tests/xsh/call-depth.xsh::test_deep_recursion_returns_promptly
@@ -115,13 +117,17 @@ tests/xsh/frame-apply-oracles.xsh::test_frame_apply_string_predicate
 tests/xsh/frame-format-spans.xsh::test_formatted_runtime_error_uses_interpolation_span
 tests/xsh/frontend-indexed.xsh::test_nested_bindings_shadow_and_restore_outer_scope
 tests/xsh/full-inference-argument-closure.xsh::test_full_inference_annotated_record_with_empty_list_field_closes_generic_argument
+tests/xsh/full-inference-argument-closure.xsh::test_full_inference_comprehension_condition_constrains_an_unresolved_field_to_bool
+tests/xsh/full-inference-argument-closure.xsh::test_full_inference_comprehension_condition_rejects_a_non_bool_field
 tests/xsh/full-inference-argument-closure.xsh::test_full_inference_empty_list_argument_without_an_anchor_names_the_value
 tests/xsh/full-inference-argument-closure.xsh::test_full_inference_forwarded_map_read_with_text_key_needs_no_uint_validation
 tests/xsh/full-inference-argument-closure.xsh::test_full_inference_generic_arguments_close_byte_at_and_optional_fallback
+tests/xsh/full-inference-argument-closure.xsh::test_full_inference_generic_body_generalizes_past_a_returning_match_arm
 tests/xsh/full-inference-argument-closure.xsh::test_full_inference_guard_scope_keeps_repeated_reads_of_an_unrelated_parameter
 tests/xsh/full-inference-argument-closure.xsh::test_full_inference_inline_record_argument_rejects_an_unanchored_empty_list
 tests/xsh/full-inference-argument-closure.xsh::test_full_inference_record_arguments_close_mutated_locals_beside_empty_lists
 tests/xsh/full-inference-callable-relays.xsh::test_full_inference_imported_generic_proc_alias_retains_its_scheme
+tests/xsh/full-inference-callables.xsh::test_full_inference_generic_bodies_compose_rows_results_optionals_and_loops
 tests/xsh/full-inference-callables.xsh::test_full_inference_generic_body_reads_a_named_constant_at_independent_types
 tests/xsh/full-inference-callables.xsh::test_full_inference_imported_generic_alias_instantiates_int_str_bool
 tests/xsh/full-inference-callables.xsh::test_full_inference_imported_generic_alias_survives_constant_field_get_and_index
@@ -181,6 +187,7 @@ tests/xsh/full-inference-ground-producers.xsh::test_guarded_record_spread_preser
 tests/xsh/full-inference-ground-producers.xsh::test_inferred_field_unsigned_key_keeps_checked_conversion
 tests/xsh/full-inference-ground-producers.xsh::test_inferred_record_parameter_keeps_an_unguarded_optional_argument_rejected
 tests/xsh/full-inference-ground-producers.xsh::test_inferred_record_parameter_preserves_a_pattern_bound_argument
+tests/xsh/full-inference-ground-producers.xsh::test_match_arm_preserves_an_optional_assignment_requirement
 tests/xsh/full-inference-ground-producers.xsh::test_pipeline_callback_projections_authenticate_generic_arguments
 tests/xsh/full-inference-hidden-resources.xsh::test_full_inference_scalar_extra_fields_survive_record_require
 tests/xsh/full-inference-host-results.xsh::test_full_inference_late_byte_receivers_preserve_optional_comparisons
@@ -231,6 +238,7 @@ tests/xsh/full-inference-pattern-guards.xsh::test_full_inference_fallback_on_a_n
 tests/xsh/full-inference-pattern-guards.xsh::test_full_inference_guard_with_equal_closed_branches_is_displayable_in_a_later_interpolation
 tests/xsh/full-inference-pattern-guards.xsh::test_full_inference_null_test_over_a_plain_field_is_the_optional_injection_twin
 tests/xsh/full-inference-pattern-guards.xsh::test_inferred_nested_optional_bindings_on_independent_sources_match_annotations
+tests/xsh/full-inference-pattern-guards.xsh::test_inferred_null_matches_accept_each_payload_type
 tests/xsh/full-inference-pipeline-inputs.xsh::test_full_inference_pipeline_source_views_reject_nested_result_layers
 tests/xsh/full-inference-procedures.xsh::test_full_inference_authored_ok_and_err_join_in_a_generic_proc
 tests/xsh/full-inference-procedures.xsh::test_full_inference_empty_completion_branches_match_their_annotated_twins
@@ -360,6 +368,7 @@ tests/xsh/generic-record-field-guards.xsh::generic_record_field_null_test_narrow
 tests/xsh/generic-record-field-guards.xsh::generic_record_guard_continuations
 tests/xsh/generic-record-field-guards.xsh::match_bound_record_field_narrowing_survives_a_later_list_read
 tests/xsh/ground-producer-contracts.xsh::test_empty_map_literal_reaches_a_map_of_any_in_every_argument_position
+tests/xsh/ground-producer-contracts.xsh::test_match_arm_block_without_a_tail_finishes_a_unit_result_function
 tests/xsh/ground-producer-contracts.xsh::test_populated_map_argument_reaches_a_dynamic_map_parameter_by_name
 tests/xsh/ground-producer-contracts.xsh::test_returned_context_tail_checks_its_map_literal_against_the_function_contract
 tests/xsh/ground-producer-contracts.xsh::test_type_tested_dynamic_receiver_resolves_its_method
@@ -392,10 +401,21 @@ tests/xsh/int-arithmetic-routes.xsh::test_int_constants_fold_truncating_division
 tests/xsh/int-arithmetic-routes.xsh::test_int_routes_report_each_failure_at_its_operator
 tests/xsh/int-arithmetic-routes.xsh::test_int_routes_truncate_toward_zero
 tests/xsh/int-arithmetic-routes.xsh::test_top_level_compound_assignment_truncates_toward_zero
+tests/xsh/item-shorthand.xsh::test_error_handler_takes_the_error_as_its_item
+tests/xsh/item-shorthand.xsh::test_implicit_item_reads_like_a_named_parameter
+tests/xsh/item-shorthand.xsh::test_item_is_rejected_where_the_parameter_is_written_out
+tests/xsh/item-shorthand.xsh::test_nested_callbacks_have_their_own_item
+tests/xsh/list-splice-proof.xsh::test_mutable_list_splices_preserve_opaque_item_fields
 tests/xsh/local-inference.xsh::authored_immutable_collection_contract_is_shared_by_aliases
+tests/xsh/local-inference.xsh::empty_list_collects_loop_contributions_before_earlier_reads
 tests/xsh/local-inference.xsh::if_expression_uses_existing_optional_branch_in_either_order
+tests/xsh/local-inference.xsh::imported_callable_keeps_its_concrete_local_contract
+tests/xsh/local-inference.xsh::private_result_inference_consumes_solved_local_collection
+tests/xsh/local-inference.xsh::solved_locals_keep_exact_types_without_widening_or_dropping_null
+tests/xsh/local-inference.xsh::stream_local_constraints_are_solved_before_yield_preparation
 tests/xsh/local-inference.xsh::top_level_blocks_retain_annotated_local_types
 tests/xsh/local-inference.xsh::unannotated_empty_record_does_not_become_map_from_later_use
+tests/xsh/local-inference.xsh::unconstrained_material_local_requires_annotation
 tests/xsh/lowered-scanners.xsh::test_scan_bytes_preserves_ordinary_and_nested_comment_semantics
 tests/xsh/lowered-scanners.xsh::test_scan_depth_update
 tests/xsh/lowered-scanners.xsh::test_scan_else_effect
@@ -489,6 +509,7 @@ tests/xsh/parametric-records.xsh::test_parametric_records_reject_invalid_paramet
 tests/xsh/parametric-records.xsh::test_parametric_records_reject_wrong_specializations_and_nonuniversal_defaults
 tests/xsh/parametric-records.xsh::test_parametric_records_use_declaring_private_dependencies
 tests/xsh/private-pure-inference.xsh::test_exported_pure_inference_publishes_rank_one_scheme
+tests/xsh/private-pure-inference.xsh::test_private_pure_inference_condition_and_fallback_capture_shadowing
 tests/xsh/private-pure-inference.xsh::test_private_pure_inference_declaration_order
 tests/xsh/private-pure-inference.xsh::test_private_pure_inference_destructured_capture
 tests/xsh/private-pure-inference.xsh::test_private_pure_inference_imported_module_tag_variants
@@ -535,6 +556,7 @@ tests/xsh/record-update.xsh::test_record_update_preserves_nested_schema_and_cont
 tests/xsh/record-update.xsh::test_record_update_rejects_bases_targets_and_replacements
 tests/xsh/record-update.xsh::test_record_update_rejects_nested_contract_violations
 tests/xsh/root-binding-publication.xsh::test_typed_top_level_assignment_reaches_defer_on_failure
+tests/xsh/root-binding-publication.xsh::test_typed_top_level_assignments_reach_every_reader
 tests/xsh/signature-cli-metadata.xsh::metadata_explicit_aliases_do_not_infer_additional_long_flags
 tests/xsh/signature-cli-metadata.xsh::metadata_group_fallbacks_keep_generated_help_for_known_prefixes
 tests/xsh/signature-cli-metadata.xsh::metadata_groups_route_raw_unknown_words_and_preserve_help_boundaries
@@ -584,6 +606,7 @@ tests/xsh/statement-route-oracles.xsh::test_stmt_run
 tests/xsh/statement-route-oracles.xsh::test_stmt_scan_bytes
 tests/xsh/statement-route-oracles.xsh::test_stmt_scan_lines
 tests/xsh/statement-route-oracles.xsh::test_stmt_str_compound_assignment_on_top_loop_and_proc_routes
+tests/xsh/statement-route-oracles.xsh::test_stmt_str_match
 tests/xsh/statement-route-oracles.xsh::test_stmt_value
 tests/xsh/statement-route-oracles.xsh::test_stmt_while
 tests/xsh/statement-route-oracles.xsh::test_stmt_while_bool

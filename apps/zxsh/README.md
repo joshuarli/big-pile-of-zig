@@ -406,6 +406,9 @@ and 8,192 items) and nothing is live at the end.
   Empty schedules support one attempt and preserve outer narrowings for
   read-only use. Mutating an outer narrowed place with an empty schedule is
   unsupported because the pinned verifier can reject that combination. [XSH issue 52](https://github.com/laputa-systems/xsh/issues/52)
+  A literal-pattern match evaluates its subject once and uses the first
+  matching arm. An integer match used as a value requires an `else` arm.
+  An incomplete statement match can finish without taking an arm.
   A two-arm Result match expression evaluates its subject once and returns
   the value of its selected arm. Both arms can bind or discard the payload.
   A match expression can name a variant, bind its fields and test named
@@ -755,12 +758,19 @@ before pulling the next one.
 A List can use `map(name)` or `map(block: name)` with a checked pure
 function, proc or immutable callable alias. Each item supplies the first
 argument and the call handles defaults and rest parameters. Result items
-stay in the List as values. A `map .field` stage projects a record field.
+stay in the List as values. A callback with an implicit item can use `.` for the item or
+`.field` for a projection. A nested stage or Result fallback block has
+its own item. For example, `rows |> where .size > 0 |> map .name`
+returns the names of rows with a positive size. Inside a pure callable,
+a callback can append to its own local list. Assigning to an enclosing
+variable from that callback is rejected.
 A named producer can feed `map` directly, with a cursor specialized
 to the application's yielded type. A trailing `take(Int)` limits callback
 invocations and closes the producer after its last callback. A
 nonpositive limit skips startup. A List can use `take(Int)` before or
-after the callback stage.
+after the callback stage. A List pipeline can end in `count()`.
+A filtered comprehension such as `[row.name for row in rows if row.active]`
+evaluates the filter before the projection for each item.
 `where` keeps items whose callback returns true. A terminal `flat-map`
 appends each callback's List in order. Adjacent `map`, `where` and
 terminal `flat-map` callbacks run for each input before pulling the next.
