@@ -567,6 +567,9 @@ Guarded `?.` record fields and
 `?[...]` list indexes evaluate the receiver once. An absent optional
 receiver skips the field or index, including evaluation of the index
 expression. A failed `Result` propagates at its receiver.
+A list of relative paths can be passed to a parameter of type `List[Path]`.
+The same widening applies inside nested lists. A list of paths still needs
+element validation before use as a list of relative paths.
 Inferred `Path` and `RelPath` receivers support `.parent()` and `.normalize()`.
 Both methods preserve the receiver type through specialization. A literal in
 a `RelPath` context must be nonempty, relative, and stay within its starting

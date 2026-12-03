@@ -666,8 +666,7 @@ fn ViewFor(comptime Descriptor: type) type {
 
     /// Whether `t` is `u` or one of its members.
     pub fn within(self: Self, t: Type, u: Type) bool {
-        if (t == u or (t == .rel_path and u == .path)) return true;
-        if (self.nonemptyFitsList(t, u)) return true;
+        if (self.fitsValidatedBase(t, u)) return true;
         if (u == .any or (u == .erased_record and self.isRecord(t))) return true;
         if (self.isUnion(t)) {
             for (self.desc(t).@"union") |m| {
@@ -680,10 +679,44 @@ fn ViewFor(comptime Descriptor: type) type {
         return std.mem.indexOfScalar(Type, self.desc(u).@"union", t) != null;
     }
 
-    fn nonemptyFitsList(self: Self, from: Type, to: Type) bool {
+    fn fitsValidatedBase(self: Self, from: Type, to: Type) bool {
+        if (from == to or (from == .rel_path and to == .path)) return true;
         const source = self.desc(from);
         const target = self.desc(to);
-        return source == .nonempty and target == .list and source.nonempty == target.list;
+        return switch (source) {
+            .list => |element| target == .list and self.fitsValidatedBase(element, target.list),
+            .nonempty => |element| switch (target) {
+                .list, .nonempty => |base| self.fitsValidatedBase(element, base),
+                else => false,
+            },
+            .optional => |element| target == .optional and self.fitsValidatedBase(element, target.optional),
+            .result => |element| target == .result and self.fitsValidatedBase(element, target.result),
+            .typed_result => |result| target == .typed_result and self.fitsValidatedBase(result.item, target.typed_result.item) and self.fitsValidatedBase(result.failure, target.typed_result.failure),
+            .stream => |element| target == .stream and self.fitsValidatedBase(element, target.stream),
+            .map => |map| target == .map and map.key == target.map.key and self.fitsValidatedBase(map.value, target.map.value),
+            .record => |fields| blk: {
+                if (target != .record or target.record.len != fields.len) break :blk false;
+                for (fields, target.record) |entry, base| {
+                    if (!std.mem.eql(u8, entry.name, base.name) or !self.fitsValidatedBase(entry.ty, base.ty)) break :blk false;
+                }
+                break :blk true;
+            },
+            .@"union" => |members| blk: {
+                if (target != .@"union" or target.@"union".len != members.len) break :blk false;
+                for (members) |member| {
+                    for (target.@"union") |base| {
+                        if (self.fitsValidatedBase(member, base)) break;
+                    } else break :blk false;
+                }
+                for (target.@"union") |base| {
+                    for (members) |member| {
+                        if (self.fitsValidatedBase(member, base)) break;
+                    } else break :blk false;
+                }
+                break :blk true;
+            },
+            else => false,
+        };
     }
 
     /// Whether a value of type `from` may be used where `to` is expected:
@@ -694,9 +727,8 @@ fn ViewFor(comptime Descriptor: type) type {
         if (self.desc(from) == .error_family and self.desc(to) == .failure) return true;
         if (self.isOpaqueReference(from) or self.isOpaqueReference(to)) return false;
         if (self.desc(from) == .module_callable or self.desc(to) == .module_callable) return false;
-        if (self.nonemptyFitsList(from, to)) return true;
+        if ((from == .uint and to == .int) or self.fitsValidatedBase(from, to)) return true;
         if (to == .any or (to == .erased_record and self.isRecord(from))) return !self.containsTypedError(from);
-        if ((from == .uint and to == .int) or (from == .rel_path and to == .path)) return true;
         if (self.isUnion(to)) return self.within(from, to);
         const wanted = switch (self.desc(to)) {
             .optional => |inner| inner,
