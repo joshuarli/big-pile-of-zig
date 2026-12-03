@@ -3431,7 +3431,7 @@ const Checker = struct {
         } else if (value.variants) |variants| {
             if (variants.len == 0) {
                 try self.unsupported(value.span, "an empty enum");
-            } else ty = try self.facts.table.enumeration(self.arena, self.module, name, variants);
+            } else ty = try self.facts.table.enumeration(self.arena, self.module, name, variants, value.wire_values);
         } else if (value.record) |fields| {
             var typed: std.ArrayList(types.Field) = .empty;
             var info: std.ArrayList(SchemaField) = .empty;
@@ -6012,6 +6012,8 @@ const Checker = struct {
 
     /// Checks `block` with the facts `cond` proves when it is `outcome`.
     fn displayConversion(self: *Checker, span: Span, ty: Type, place: []const u8) error{OutOfMemory}!void {
+        const descriptor = self.facts.table.desc(ty);
+        if (descriptor == .enumeration and descriptor.enumeration.wire_values != null) return self.unsupported(span, "displaying a Str-backed enum");
         const shown = try self.typeName(ty);
         if (self.facts.table.view().isUnion(ty)) {
             const first = try self.typeName(self.facts.table.view().desc(ty).@"union"[0]);
@@ -9516,7 +9518,7 @@ const Checker = struct {
                         try self.unsupported(e.span, "these named arguments to this method");
                         return .poison;
                     }
-                    const mode = try self.facts.table.enumeration(self.arena, std.math.maxInt(u32), "sqlite.TransactionMode", &.{ "Deferred", "Immediate", "Exclusive" });
+                    const mode = try self.facts.table.enumeration(self.arena, std.math.maxInt(u32), "sqlite.TransactionMode", &.{ "Deferred", "Immediate", "Exclusive" }, null);
                     self.variant_expected = mode;
                     try self.mismatch(arg.value.span, mode, try self.checkExpr(arg.value));
                 }
