@@ -847,7 +847,7 @@ const Lowerer = struct {
         while (first.kind.pipeline.iterable.kind == .pipeline) {
             const predecessor = first.kind.pipeline.iterable;
             const stage = predecessor.kind.pipeline;
-            if ((stage.stage != .map and stage.stage != .where) or stage.suffix != .none) break;
+            if ((stage.stage != .map and stage.stage != .where and stage.stage != .flat_map) or stage.suffix != .none) break;
             first = predecessor;
             try stages.append(self.arena, first);
         }
@@ -906,7 +906,10 @@ const Lowerer = struct {
             try self.emit(.{ .op = .list_get, .a = item, .b = source, .c = cursor, .span = where });
             break :blk ir.none;
         };
-        var skipped: std.ArrayList(u32) = .empty;
+        const Skip = struct { branch: u32, depth: usize };
+        const FlatLoop = struct { cursor: u32, top: u32, branch: u32 };
+        var skipped: std.ArrayList(Skip) = .empty;
+        var flat_loops: std.ArrayList(FlatLoop) = .empty;
         var decision: u32 = ir.none;
         var value = item;
         var index = stages.items.len;
@@ -917,7 +920,23 @@ const Lowerer = struct {
             if (binding != value) try self.copyInto(binding, value);
             const mapped = try self.blockValue(node.kind.pipeline.body);
             switch (node.kind.pipeline.stage) {
-                .map, .flat_map => value = mapped,
+                .map => value = mapped,
+                .flat_map => {
+                    value = mapped;
+                    if (index != 0) {
+                        const inner_cursor = try self.constInt(0);
+                        const inner_limit = try self.temp(.int);
+                        try self.emit(.{ .op = .list_len, .a = inner_limit, .b = mapped });
+                        const inner_top = self.here();
+                        const more = try self.temp(.bool);
+                        try self.emit(.{ .op = .lt, .a = more, .b = inner_cursor, .c = inner_limit });
+                        const inner_branch = self.here();
+                        try self.emit(.{ .op = .branch, .a = more, .b = inner_branch + 1 });
+                        value = try self.temp(self.facts.table.item(self.slots.items[mapped]));
+                        try self.emit(.{ .op = .list_get, .a = value, .b = mapped, .c = inner_cursor, .span = where });
+                        try flat_loops.append(self.arena, .{ .cursor = inner_cursor, .top = inner_top, .branch = inner_branch });
+                    }
+                },
                 .each, .tee => if (mapped != ir.none) {
                     const stage = node.kind.pipeline;
                     try self.emit(.{ .op = .observer_propagate, .a = mapped, .span = try self.spanPair(stage.stage_span, stage.stage_span) });
@@ -925,7 +944,7 @@ const Lowerer = struct {
                 .where => {
                     const branch = self.here();
                     try self.emit(.{ .op = .branch, .a = mapped, .b = branch + 1 });
-                    try skipped.append(self.arena, branch);
+                    try skipped.append(self.arena, .{ .branch = branch, .depth = flat_loops.items.len });
                 },
                 .any, .all => {
                     try self.copyInto(result, mapped);
@@ -941,7 +960,20 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .list_extend, .a = result, .b = value });
             } else try self.appendPipelineItem(result, value);
         }
-        for (skipped.items) |branch| self.body.items[branch].c = self.here();
+        var depth = flat_loops.items.len;
+        while (depth != 0) {
+            for (skipped.items) |skip| if (skip.depth == depth) {
+                self.body.items[skip.branch].c = self.here();
+            };
+            const inner = flat_loops.items[depth - 1];
+            try self.emit(.{ .op = .inc, .a = inner.cursor, .b = inner.cursor, .span = try self.span(expression.span) });
+            try self.emit(.{ .op = .jump, .a = inner.top });
+            self.body.items[inner.branch].c = self.here();
+            depth -= 1;
+        }
+        for (skipped.items) |skip| if (skip.depth == 0) {
+            self.body.items[skip.branch].c = self.here();
+        };
         if (bounded) try self.emit(.{ .op = .inc, .a = cursor, .b = cursor, .span = try self.span(expression.span) });
         try self.emit(.{ .op = .jump, .a = top });
         if (bounded) self.body.items[bound_branch].c = self.here();
