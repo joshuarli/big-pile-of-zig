@@ -137,7 +137,11 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
         }
         try exports.append(arena, .{ .name = info.name, .kind = .callable, .function = facts.function_instances[index] + 1, .parameter_names = names, .parameter_defaults = defaults, .parameter_thunks = thunks, .parameter_rest = rests, .effects = effects });
     };
-    return .{
+    var worker: usize = 0;
+    while (worker < l.parallel_callbacks.items.len) : (worker += 1) {
+        try l.lowerParallelCallback(l.parallel_callbacks.items[worker], &captures);
+    }
+    const program: ir.Program = .{
         .exports = exports.items,
         .module_contracts = contracts,
         .types = runtime_types,
@@ -158,6 +162,15 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
         .cli_name = facts.cli_name,
         .cli_help = facts.cli_help,
     };
+    for (l.parallel_callbacks.items) |callback| {
+        const parent = program.functions[callback.parent];
+        const instruction = program.code[parent.code.start + callback.instruction];
+        if (!try @import("verify.zig").workerCode(arena, program, instruction.d)) {
+            try diags.add(.{ .code = "zxsh.unsupported", .message = "external effects or nested workers in a multi-worker par-map callback are not supported by zxsh yet", .span = callback.span, .label = "unsupported" });
+            return error.Reported;
+        }
+    }
+    return program;
 }
 
 fn pathQueryOp(builtin: check.Builtin) ?ir.Op {
@@ -239,6 +252,29 @@ const Lowerer = struct {
     collect_slot: ?u32 = null,
     recovery: ?*Recovery = null,
     deferred_try: ?u32 = null,
+    parallel_callbacks: std.ArrayList(ParallelCallback) = .empty,
+    parallel_captures: ?*ParallelCaptures = null,
+
+    const ParallelCallback = struct {
+        parent: usize,
+        instruction: u32,
+        body: *const ast.Block,
+        instance: ?*const check.Instance,
+        locals: []const check.Type,
+        item: u32,
+        result: ir.Type,
+        span: Span,
+    };
+
+    const ParallelCaptures = struct {
+        item: u32,
+        locals: std.ArrayList(u32) = .empty,
+        globals: std.ArrayList(u32) = .empty,
+
+        fn append(captured: *std.ArrayList(u32), arena: std.mem.Allocator, slot: u32) Error!void {
+            if (std.mem.indexOfScalar(u32, captured.items, slot) == null) try captured.append(arena, slot);
+        }
+    };
 
     const Recovery = struct { result: u32, exits: std.ArrayList(u32) = .empty };
 
@@ -950,10 +986,58 @@ const Lowerer = struct {
         return result;
     }
 
+    fn lowerParallelCallback(self: *Lowerer, callback: ParallelCallback, globals: *std.ArrayList(u32)) Error!void {
+        self.instance = callback.instance;
+        defer self.instance = null;
+        self.current_return = .unit;
+        try self.begin(callback.locals);
+        var captures: ParallelCaptures = .{ .item = callback.item };
+        try captures.locals.append(self.arena, callback.item);
+        self.parallel_captures = &captures;
+        defer self.parallel_captures = null;
+        const value = try self.blockValue(callback.body);
+        for (self.body.items) |inst| switch (inst.op) {
+            .ret, .exit, .halt, .result_propagate, .observer_propagate, .stream_propagate => {
+                try self.diags.add(.{ .code = "zxsh.unsupported", .message = "control flow out of a multi-worker par-map callback is not supported by zxsh yet", .span = callback.span, .label = "unsupported" });
+                return error.Reported;
+            },
+            else => {},
+        };
+        try self.emit(.{ .op = .ret, .a = value });
+        const function: u32 = @intCast(self.functions.items.len);
+        const parent = self.functions.items[callback.parent];
+        self.code.items[parent.code.start + callback.instruction].d = function;
+        try self.finish("par-map", .proc, 0, callback.result);
+        self.functions.items[function].worker_slots = .{ .start = @intCast(self.extra.items.len), .len = @intCast(captures.locals.items.len) };
+        try self.extra.appendSlice(self.arena, captures.locals.items);
+        self.functions.items[function].captures = .{ .start = @intCast(globals.items.len), .len = @intCast(captures.globals.items.len) };
+        try globals.appendSlice(self.arena, captures.globals.items);
+    }
+
     fn parMap(self: *Lowerer, expression: *const ast.Expr) Error!u32 {
         const stage = expression.kind.parallel_pipeline;
         const where = try self.span(stage.source.span);
         const stage_span = try self.span(expression.span);
+        const layout = self.facts.parallel_stages.get(expression.id).?;
+        if (layout == .workers) {
+            const input = try self.temp(self.typeOf(stage.source));
+            try self.copyInto(input, try self.expr(stage.source));
+            const jobs = try self.expr(stage.jobs);
+            const result_type = self.typeOf(expression);
+            const result = try self.temp(result_type);
+            try self.parallel_callbacks.append(self.arena, .{
+                .parent = self.functions.items.len,
+                .instruction = self.here(),
+                .body = stage.callback.body,
+                .instance = self.instance,
+                .locals = if (self.instance) |instance| instance.locals else self.facts.entry_locals.items,
+                .item = layout.workers,
+                .result = self.facts.table.desc(result_type).list,
+                .span = expression.span,
+            });
+            try self.emit(.{ .op = .par_map, .a = result, .b = input, .c = jobs, .span = stage_span });
+            return result;
+        }
         const input = if (self.pipelineStream(expression.id)) |stream| blk: {
             try self.emit(.{ .op = .scope_enter, .span = where });
             self.cleanup_depth += 1;
@@ -971,13 +1055,10 @@ const Lowerer = struct {
             try self.emit(.{ .op = .worker_count, .a = workers, .span = stage_span });
             break :blk rows;
         };
-        const item = switch (self.facts.parallel_stages.get(expression.id).?) {
-            .identity => return input,
-            .single_worker => |slot| slot,
-        };
+        if (layout == .identity) return input;
         const result = try self.temp(self.typeOf(expression));
         try self.emit(.{ .op = .list_new, .a = result, .b = try self.list(&.{}) });
-        const iteration = try self.beginKeyIteration(input, null, item, where);
+        const iteration = try self.beginKeyIteration(input, null, layout.single_worker, where);
         try self.appendPipelineItem(result, try self.blockValue(stage.callback.body));
         try self.endKeyIteration(iteration);
         return result;
@@ -1634,8 +1715,14 @@ const Lowerer = struct {
     fn read(self: *Lowerer, ref: check.Ref, at: Span) Error!u32 {
         switch (ref) {
             .module, .callable => unreachable,
-            .local => |slot| return slot,
+            .local => |slot| {
+                if (self.parallel_captures) |captures| if (slot < captures.item) {
+                    try ParallelCaptures.append(&captures.locals, self.arena, slot);
+                };
+                return slot;
+            },
             .global => |g| {
+                if (self.parallel_captures) |captures| try ParallelCaptures.append(&captures.globals, self.arena, g);
                 const slot = try self.temp(irType(self.facts.globals.items[g]));
                 try self.emit(.{ .op = .load_global, .a = slot, .b = g, .span = try self.span(at) });
                 return slot;

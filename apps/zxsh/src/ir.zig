@@ -257,6 +257,8 @@ pub const Op = enum(u8) {
     list_sort_by,
     group_append,
     worker_count,
+    /// a = output List, b = input List, c = worker count, d = callback function.
+    par_map,
     list_take,
     reduce_key,
     reduce_options,
@@ -316,6 +318,9 @@ pub const Function = struct {
     /// Into `Program.captures`: the globals the function may access, each
     /// of which must be initialized when it is called.
     captures: Range = .{ .start = 0, .len = 0 },
+    /// Into extra: the item slot followed by captured local slots shared with
+    /// the caller by index. Only the par-map instruction invokes this function.
+    worker_slots: ?Range = null,
 };
 
 /// Public entry-module exports used when this verified program is loaded as a

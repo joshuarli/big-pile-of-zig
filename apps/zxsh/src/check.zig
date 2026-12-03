@@ -366,7 +366,7 @@ const CallbackForwarding = enum { direct, forwarded, effect_outside_scheme, refu
 const ValuePosition = enum { expression, proc_completion };
 pub const MapPipeline = struct { item: u32, mode: enum { complete, count_empty, produce } };
 pub const KeyStageLayout = struct { item: u32, keys: ?Type = null };
-pub const ParallelLayout = union(enum) { identity, single_worker: u32 };
+pub const ParallelLayout = union(enum) { identity, single_worker: u32, workers: u32 };
 const PipelineKeyDomain = enum { sort, count };
 const CallbackInstantiations = std.AutoHashMapUnmanaged(Type, []const Type);
 
@@ -951,6 +951,7 @@ const Context = struct {
     in_default: bool = false,
     in_pipeline: bool = false,
     parallel_scope: ?usize = null,
+    parallel_worker: bool = false,
     statement_expr: ?u32 = null,
     callback_try: ?u32 = null,
     callback_tail: ?u32 = null,
@@ -1937,6 +1938,7 @@ const Checker = struct {
     }
 
     fn requireResultPropagation(self: *Checker, span: Span, message: []const u8) error{OutOfMemory}!void {
+        if (self.ctx.parallel_worker and !self.ctx.in_recovery) return self.unsupported(span, "Result propagation out of a multi-worker par-map callback");
         try self.noteInferredFailure(.ordinary, span);
         const inferred_proc_result = self.ctx.kind == .proc and self.facts.funcs[self.ctx.func.?].decl.ret == null;
         const needs_result = self.facts.table.desc(self.ctx.ret) != .result and !inferred_proc_result;
@@ -4266,6 +4268,10 @@ const Checker = struct {
     }
 
     fn checkStmt(self: *Checker, stmt: *const ast.Stmt) error{OutOfMemory}!void {
+        if (self.ctx.parallel_worker) switch (stmt.kind) {
+            .@"return", .@"fail", .@"break", .@"continue", .exit => return self.unsupported(stmt.span, "control transfer in a multi-worker par-map callback"),
+            else => {},
+        };
         if (self.ctx.in_recovery) switch (stmt.kind) {
             .let, .assert, .expr => {},
             else => return self.unsupported(stmt.span, "this statement in a try block"),
@@ -7208,10 +7214,9 @@ const Checker = struct {
         const tail = statements[statements.len - 1].kind.expr;
         const identity = statements.len == 1 and tail.kind == .name and std.mem.eql(u8, tail.kind.name, callback.binding);
         const jobs = unparen(stage.jobs);
-        if (!identity and (jobs.kind != .int or jobs.kind.int != 1)) {
-            return self.unsupportedTypeExpr(expression, "a multi-worker par-map callback");
-        }
+        const workers = !identity and (jobs.kind != .int or jobs.kind.int != 1);
         const list = if (self.namedStreamProducer(stage.source)) |index| blk: {
+            if (workers) return self.unsupportedTypeExpr(expression, "a multi-worker par-map over a stream");
             if (unparen(stage.source).kind == .take_stream) return self.unsupportedTypeExpr(expression, "the `|>` operator");
             var stream = (try self.checkNamedStream(index, stage.source, .value_pipeline)) orelse return .poison;
             const item = self.facts.table.desc(stream.cursor).stream;
@@ -7230,6 +7235,9 @@ const Checker = struct {
         const previous_scope = self.ctx.parallel_scope;
         self.ctx.parallel_scope = self.scopes.items.len;
         defer self.ctx.parallel_scope = previous_scope;
+        const previous_worker = self.ctx.parallel_worker;
+        self.ctx.parallel_worker = previous_worker or workers;
+        defer self.ctx.parallel_worker = previous_worker;
         const mapped = try self.checkKeyCallback(callback, self.itemOf(list));
         if (mapped.ty == .poison) return .poison;
         if (mapped.ty == .unit) {
@@ -7237,7 +7245,7 @@ const Checker = struct {
             try self.err("check.map-tail", message, stage.stage, message);
             return .poison;
         }
-        try self.facts.parallel_stages.put(self.arena, expression.id, .{ .single_worker = mapped.local });
+        try self.facts.parallel_stages.put(self.arena, expression.id, if (workers) .{ .workers = mapped.local } else .{ .single_worker = mapped.local });
         return (try self.listOf(mapped.ty)) orelse return self.unsupportedTypeExpr(expression, "the `|>` operator");
     }
 

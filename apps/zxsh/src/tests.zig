@@ -2001,6 +2001,54 @@ test "stream aliases are refused before execution" {
     }
 }
 
+test "par-map joins workers and frees transferred results" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source =
+        \\proc build(n: Int) [error] -> Result[List[Str]] { [f"value {n}"] }
+        \\let values = [3, 2, 1] |> par-map(jobs: 2) { |item| build(item) }
+        \\assert values == [Ok(["value 3"]), Ok(["value 2"]), Ok(["value 1"])]
+        \\
+    ;
+    const ran = try runCounted(arena_state.allocator(), source, &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqual(@as(u64, 0), ran.stats.live_bytes);
+    try testing.expectEqual(ran.stats.allocations, ran.stats.frees);
+}
+
+test "allocation failures release worker frames and partial worker results" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const source =
+        \\proc build(n: Int) [error] -> Result[List[Str]] { [f"value {n}"] }
+        \\let values = [1] |> par-map(jobs: 2) { |item| build(item) }
+        \\assert values == [Ok(["value 1"])]
+        \\
+    ;
+    const p = try zxsh.prepare(arena, "workers.xsh", source, .run);
+    try testing.expect(p == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ p, 0 });
+}
+
+test "a worker refuses external effects reached through a proc" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source =
+        \\proc emit(n: Int) [io] -> Int { print $n; n }
+        \\let values = [1, 2] |> par-map(jobs: 2) { |item| emit(item) }
+        \\
+    ;
+    switch (try zxsh.prepare(arena_state.allocator(), "workers.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |r| {
+            try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
+            try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+            try testing.expectEqualStrings("external effects or nested workers in a multi-worker par-map callback are not supported by zxsh yet", r.diagnostics[0].message);
+        },
+    }
+}
+
 test "allocation failures release delegated list and collected stream values" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

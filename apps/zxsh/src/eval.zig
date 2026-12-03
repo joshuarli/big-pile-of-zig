@@ -630,6 +630,100 @@ const ChildModule = struct {
 
 const module_cache_limit = 16;
 
+const ParallelAllocator = struct {
+    child: std.mem.Allocator,
+    io: std.Io,
+    mutex: std.Io.Mutex = .init,
+
+    fn allocator(self: *ParallelAllocator) std.mem.Allocator {
+        return .{ .ptr = self, .vtable = &.{ .alloc = alloc, .resize = resize, .remap = remap, .free = free } };
+    }
+
+    fn alloc(ctx: *anyopaque, len: usize, alignment: std.mem.Alignment, address: usize) ?[*]u8 {
+        const self: *ParallelAllocator = @ptrCast(@alignCast(ctx));
+        self.mutex.lockUncancelable(self.io);
+        defer self.mutex.unlock(self.io);
+        return self.child.rawAlloc(len, alignment, address);
+    }
+
+    fn resize(ctx: *anyopaque, memory: []u8, alignment: std.mem.Alignment, len: usize, address: usize) bool {
+        const self: *ParallelAllocator = @ptrCast(@alignCast(ctx));
+        self.mutex.lockUncancelable(self.io);
+        defer self.mutex.unlock(self.io);
+        return self.child.rawResize(memory, alignment, len, address);
+    }
+
+    fn remap(ctx: *anyopaque, memory: []u8, alignment: std.mem.Alignment, len: usize, address: usize) ?[*]u8 {
+        const self: *ParallelAllocator = @ptrCast(@alignCast(ctx));
+        self.mutex.lockUncancelable(self.io);
+        defer self.mutex.unlock(self.io);
+        return self.child.rawRemap(memory, alignment, len, address);
+    }
+
+    fn free(ctx: *anyopaque, memory: []u8, alignment: std.mem.Alignment, address: usize) void {
+        const self: *ParallelAllocator = @ptrCast(@alignCast(ctx));
+        self.mutex.lockUncancelable(self.io);
+        defer self.mutex.unlock(self.io);
+        self.child.rawFree(memory, alignment, address);
+    }
+};
+
+const ParallelStage = struct {
+    parent: *const Machine,
+    slots: []const Slot,
+    input: []const Slot,
+    output: []Slot,
+    function: u32,
+    span: u32,
+    next: std.atomic.Value(usize) = .init(0),
+    cutoff: std.atomic.Value(usize) = .init(std.math.maxInt(usize)),
+};
+
+const ParallelWorker = struct {
+    stage: *ParallelStage,
+    arena: std.heap.ArenaAllocator,
+    machine: Machine,
+    diagnostics: std.Io.Writer.Allocating = undefined,
+    index: usize = 0,
+    failure: ?(Error || error{Failed}) = null,
+    canceled: bool = false,
+
+    fn run(worker: *ParallelWorker) void {
+        const stage = worker.stage;
+        const machine = &worker.machine;
+        machine.arena = worker.arena.allocator();
+        machine.parallel_worker = worker;
+        worker.diagnostics = .init(machine.arena);
+        machine.host.out = &worker.diagnostics.writer;
+        machine.host.err = &worker.diagnostics.writer;
+        const f = machine.p.functions[stage.function];
+        const captures = f.worker_slots.?;
+        const slots = machine.p.extra[captures.start..captures.end()];
+        while (true) {
+            worker.index = stage.next.fetchAdd(1, .monotonic);
+            if (worker.index >= stage.input.len or stage.cutoff.load(.acquire) != std.math.maxInt(usize)) return;
+            worker.runItem(slots) catch |err| {
+                if (worker.canceled) return;
+                worker.failure = err;
+                _ = stage.cutoff.fetchMin(worker.index, .acq_rel);
+                return;
+            };
+        }
+    }
+
+    fn runItem(worker: *ParallelWorker, slots: []const u32) (Error || error{Failed})!void {
+        const stage = worker.stage;
+        const machine = &worker.machine;
+        try machine.newFrame(stage.function, ir.none, stage.span);
+        const dst = machine.slotsOf(machine.frames.items[0]);
+        dst[slots[0]] = try machine.transferSlot(stage.input[worker.index], stage.span);
+        for (slots[1..]) |slot| dst[slot] = try machine.transferSlot(stage.slots[slot], stage.span);
+        _ = try machine.drive();
+        stage.output[worker.index] = machine.returned.?;
+        machine.returned = null;
+    }
+};
+
 const Machine = struct {
     cwd: []const u8 = ".",
     arena: std.mem.Allocator,
@@ -654,6 +748,7 @@ const Machine = struct {
     /// How many temporary paths the running test has named.
     temp_paths: u32 = 0,
     children: std.ArrayList(*ChildModule) = .empty,
+    parallel_worker: ?*ParallelWorker = null,
     capture_return: bool = false,
     returned: ?Slot = null,
 
@@ -876,6 +971,173 @@ const Machine = struct {
             copy.owned_names = names;
         }
         return copy;
+    }
+
+    fn transferSlots(self: *Machine, source: []const Slot, span: u32) (Error || error{Failed})![]Slot {
+        const values = try self.heap.alloc(Slot, source.len);
+        errdefer self.heap.free(values);
+        var initialized_count: usize = 0;
+        errdefer for (values[0..initialized_count]) |value| self.release(value);
+        for (source, values) |value, *dst| {
+            dst.* = try self.transferSlot(value, span);
+            initialized_count += 1;
+        }
+        return values;
+    }
+
+    fn transferSlot(self: *Machine, value: Slot, span: u32) (Error || error{Failed})!Slot {
+        return switch (value) {
+            .none, .unit, .int, .tag, .float, .duration, .boolean, .function_ref => value,
+            .str, .bytes, .path, .regex => |text| blk: {
+                const owned = try self.ownStr(try self.heap.dupe(u8, text.bytes));
+                break :blk switch (value) {
+                    .str => owned,
+                    .bytes => .{ .bytes = owned.str },
+                    .path => .{ .path = owned.str },
+                    .regex => .{ .regex = owned.str },
+                    else => unreachable,
+                };
+            },
+            .list, .set, .map => |list| blk: {
+                const copy = try self.heap.create(ListObj);
+                errdefer self.heap.destroy(copy);
+                const values = try self.transferSlots(list.items.items, span);
+                copy.* = .{ .refs = 1, .items = .fromOwnedSlice(values) };
+                break :blk switch (value) {
+                    .list => .{ .list = copy },
+                    .set => .{ .set = copy },
+                    .map => .{ .map = copy },
+                    else => unreachable,
+                };
+            },
+            .record => |record| blk: {
+                const copy = try self.heap.create(RecordObj);
+                errdefer self.heap.destroy(copy);
+                const values = try self.transferSlots(record.values, span);
+                errdefer {
+                    for (values) |field| self.release(field);
+                    self.heap.free(values);
+                }
+                copy.* = .{ .refs = 1, .names = record.names, .values = values };
+                if (record.owned_names != null) {
+                    const names = try self.heap.create(RecordNames);
+                    errdefer self.heap.destroy(names);
+                    const fields = try self.heap.alloc(ir.types.Field, record.names.len);
+                    errdefer self.heap.free(fields);
+                    var field_count: usize = 0;
+                    errdefer for (fields[0..field_count]) |field| self.heap.free(field.name);
+                    for (record.names, fields) |field, *dst| {
+                        dst.* = .{ .name = try self.heap.dupe(u8, field.name), .ty = field.ty };
+                        field_count += 1;
+                    }
+                    names.* = .{ .fields = fields };
+                    copy.names = fields;
+                    copy.owned_names = names;
+                }
+                break :blk .{ .record = copy };
+            },
+            .result_ok => |result| if (result) |payload|
+                try self.successValue(try self.transferSlot(payload.value, span))
+            else
+                .{ .result_ok = null },
+            .typed_error => |typed| blk: {
+                const copy = try self.heap.create(TypedError);
+                errdefer self.heap.destroy(copy);
+                copy.* = .{ .refs = 1, .family = typed.family, .variant = typed.variant, .fields = try self.transferSlots(typed.fields, span) };
+                break :blk .{ .typed_error = copy };
+            },
+            .result_fail => |failure| blk: {
+                const copy = try self.heap.create(ResultFailure);
+                errdefer self.heap.destroy(copy);
+                const message = try self.ownStr(try self.heap.dupe(u8, failure.message));
+                errdefer self.release(message);
+                const calls = try self.heap.dupe(ResultCall, failure.calls);
+                errdefer self.heap.free(calls);
+                const label = if (failure.kind_label) |label| try self.arena.dupe(u8, label) else null;
+                const cleanup = if (failure.cleanup_rendered) |rendered| try self.arena.dupe(u8, rendered) else null;
+                const typed = if (failure.typed) |typed| (try self.transferSlot(.{ .typed_error = typed }, span)).typed_error else null;
+                copy.* = failure.*;
+                copy.refs = 1;
+                copy.message = message.str.bytes;
+                copy.message_owner = message.str;
+                copy.calls = calls;
+                copy.kind_label = label;
+                copy.cleanup_rendered = cleanup;
+                copy.typed = typed;
+                break :blk .{ .result_fail = copy };
+            },
+            .stream, .database, .module_handle => self.fail(.{ .dynamic_unsupported = .{
+                .message = "sharing a resource with a multi-worker par-map callback is not supported by zxsh yet", .span = span,
+            } }),
+        };
+    }
+
+    fn mapInWorkers(self: *Machine, slots: []const Slot, inst: ir.Inst) (Error || error{Failed})!*ListObj {
+        const jobs = slots[inst.c].int;
+        if (jobs <= 0) return self.fail(.{ .stream_jobs = inst.span });
+        const input = slots[inst.b].list.items.items;
+        const count: usize = @intCast(@min(@as(u64, @intCast(jobs)), input.len));
+        const result = try self.newList(&.{}, input.len);
+        errdefer self.release(.{ .list = result });
+        if (count == 0) return result;
+
+        var synchronized: ParallelAllocator = .{ .child = self.heap, .io = self.host.io };
+        const heap = synchronized.allocator();
+        const output = try self.heap.alloc(Slot, input.len);
+        defer self.heap.free(output);
+        @memset(output, .none);
+        var stage: ParallelStage = .{ .parent = self, .slots = slots, .input = input, .output = output, .function = inst.d, .span = inst.span };
+        const workers = try self.heap.alloc(ParallelWorker, count);
+        defer self.heap.free(workers);
+        for (workers) |*worker| worker.* = .{
+            .stage = &stage,
+            .arena = .init(heap),
+            .machine = .{ .arena = undefined, .heap = heap, .host = self.host, .p = self.p, .capture_return = true, .cwd = self.cwd },
+        };
+        defer {
+            for (output) |value| workers[0].machine.release(value);
+            for (workers) |*worker| {
+                worker.machine.deinit();
+                worker.arena.deinit();
+            }
+        }
+        const threads = try self.heap.alloc(std.Thread, count - 1);
+        defer self.heap.free(threads);
+        var started: usize = 0;
+        const spawn_failure: ?std.Thread.SpawnError = blk: {
+            defer for (threads[0..started]) |thread| thread.join();
+            for (threads, workers[1..]) |*thread, *worker| {
+                thread.* = std.Thread.spawn(.{}, ParallelWorker.run, .{worker}) catch |err| {
+                    stage.cutoff.store(0, .release);
+                    break :blk err;
+                };
+                started += 1;
+            }
+            workers[0].run();
+            break :blk null;
+        };
+        if (spawn_failure) |err| {
+            const message = try std.fmt.allocPrint(self.arena, "could not start a par-map worker: {s}", .{@errorName(err)});
+            return self.fail(.{ .runtime_error = .{ .kind = "stream-jobs", .message = message, .span = inst.span } });
+        }
+        const cutoff = stage.cutoff.load(.acquire);
+        for (workers) |*worker| {
+            if (worker.canceled) continue;
+            if (worker.failure == null or worker.index == cutoff) try self.host.err.writeAll(worker.diagnostics.written());
+        }
+        for (workers) |*worker| {
+            if (worker.index != cutoff) continue;
+            switch (worker.failure orelse continue) {
+                error.Failed => {
+                    if (worker.machine.failure.? == .dynamic_unsupported) return self.fail(worker.machine.failure.?);
+                    self.failure_rendered = try self.arena.dupe(u8, try worker.machine.renderFailure());
+                    return self.fail(.{ .rendered = self.failure_rendered.? });
+                },
+                else => |err| return err,
+            }
+        }
+        for (output) |value| result.items.appendAssumeCapacity(try self.transferSlot(value, inst.span));
+        return result;
     }
 
     fn parseJsonLines(self: *Machine, input: []const u8, span: u32) (Error || error{Failed})!Slot {
@@ -2394,6 +2656,12 @@ const Machine = struct {
 
     fn step(self: *Machine) (Error || error{Failed})!Step {
         while (true) {
+            if (self.parallel_worker) |worker| {
+                if (self.unwinds.items.len == 0 and worker.stage.cutoff.load(.acquire) != std.math.maxInt(usize)) {
+                    worker.canceled = true;
+                    return self.fail(.{ .runtime_error = .{ .kind = "canceled", .message = "worker canceled", .span = worker.stage.span } });
+                }
+            }
             const frame = &self.frames.items[self.frames.items.len - 1];
             const f = self.p.functions[frame.func];
             const inst = self.p.code[f.code.start + frame.pc];
@@ -2877,8 +3145,10 @@ const Machine = struct {
                 .load_global => {
                     // Calls check their captures, so this holds unless the
                     // entry reads a global out of order.
-                    if (!self.initialized[inst.b]) return self.fail(.{ .uninitialized = .{ .global = inst.b, .span = inst.span } });
-                    self.store(&s[inst.a], share(self.globals[inst.b]));
+                    const owner = if (self.parallel_worker) |worker| worker.stage.parent else self;
+                    if (!owner.initialized[inst.b]) return self.fail(.{ .uninitialized = .{ .global = inst.b, .span = inst.span } });
+                    const value = owner.globals[inst.b];
+                    self.store(&s[inst.a], if (self.parallel_worker != null) try self.transferSlot(value, inst.span) else share(value));
                 },
                 .store_global => {
                     self.store(&self.globals[inst.a], share(s[inst.b]));
@@ -3187,7 +3457,8 @@ const Machine = struct {
                     }
                     const callee = self.p.functions[inst.b];
                     for (self.p.captures[callee.captures.start..][0..callee.captures.len]) |g| {
-                        if (!self.initialized[g]) return self.fail(.{ .uninitialized = .{ .global = g, .span = inst.span } });
+                        const owner = if (self.parallel_worker) |worker| worker.stage.parent else self;
+                        if (!owner.initialized[g]) return self.fail(.{ .uninitialized = .{ .global = g, .span = inst.span } });
                     }
                     const caller = frame.*;
                     try self.newFrame(inst.b, inst.a, inst.span);
@@ -3355,6 +3626,7 @@ const Machine = struct {
                 .halt => return .{ .halt = if (inst.a == ir.none) 0 else try self.exitStatus(s[inst.a].int, "runtime.exit-status", inst.span) },
                 .list_len => s[inst.a] = .{ .int = @intCast(s[inst.b].list.items.items.len) },
                 .worker_count => if (s[inst.a].int <= 0) return self.fail(.{ .stream_jobs = inst.span }),
+                .par_map => self.store(&s[inst.a], .{ .list = try self.mapInWorkers(s, inst) }),
                 .reduce_options => {
                     const options = self.operands(inst.b);
                     var selected: ?i64 = null;
@@ -4242,8 +4514,12 @@ const Machine = struct {
     }
 
     fn reportRuntimeError(self: *Machine, w: *std.Io.Writer, kind: []const u8, message: []const u8, at: u32) Error!void {
-        try diag.render(w, self.host.source, .{ .code = "runtime.error", .message = message, .span = self.p.spans[at], .label = "" });
-        try w.print("err: {s}: {s}\n", .{ kind, message });
+        const detail = if (self.parallel_worker) |worker|
+            try std.fmt.allocPrint(self.arena, "stream stage `par-map` item {d} failed: {s}", .{ worker.index, message })
+        else
+            message;
+        try diag.render(w, self.host.source, .{ .code = "runtime.error", .message = detail, .span = self.p.spans[at], .label = "" });
+        try w.print("err: {s}: {s}\n", .{ kind, detail });
     }
 
     fn report(self: *Machine, w: *std.Io.Writer) Error!void {
@@ -4404,8 +4680,7 @@ const Machine = struct {
                 return;
             },
             .list_index => |x| {
-                try diag.render(w, source, .{ .code = "runtime.error", .message = "list index", .span = self.p.spans[x.span], .label = "" });
-                try w.writeAll("err: index-out-of-range: list index\n");
+                try self.reportRuntimeError(w, "index-out-of-range", "list index", x.span);
                 span = x.span;
             },
             .main_dispatch => |m| {
