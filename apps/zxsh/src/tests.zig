@@ -1615,7 +1615,7 @@ test "compound assignment through an inferred field receiver is refused" {
 test "an assignment retains its refusal when its root type was refused" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
-    const source = "let empty: Map[Set[Bool]] = {}\nvar values = empty\nvalues[\"x\"] = 2\n";
+    const source = "let empty: Map[Unit] = {}\nvar values = empty\nvalues[\"x\"] = 2\n";
     const result = try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run);
     switch (result) {
         .program => return error.TestUnexpectedResult,
@@ -1933,11 +1933,11 @@ test "a binding, parameter, loop variable or function named like a standard modu
     }
 }
 
-test "an unsupported literal, sigil or operator is named by its form" {
+test "a rejected literal, sigil or operator is named by its form" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const cases = [_]struct { source: []const u8, message: []const u8 }{
+    const cases = [_]struct { source: []const u8, message: []const u8, code: []const u8 = "zxsh.unsupported" }{
         .{ .source = "let g = g\"*.txt\"\n", .message = "this `g\"` string literal is not supported by zxsh yet" },
         .{ .source = "let e = e\"x\"\n", .message = "this `e\"` string literal is not supported by zxsh yet" },
         .{ .source = "let s = rx\"\"\"a\"\"\"\n", .message = "this `rx\"\"\"` string literal is not supported by zxsh yet" },
@@ -1951,8 +1951,8 @@ test "an unsupported literal, sigil or operator is named by its form" {
         .{ .source = "proc f() [env, error] { let a = env.PATH.pop() }\n", .message = "`env.PATH` is not supported by zxsh yet" },
         .{ .source = "let a = 1\nlet b = a as Int\n", .message = "the `as` operator is not supported by zxsh yet" },
         .{ .source = "let a = 1\nlet b = a |> f\n", .message = "the `|>` operator is not supported by zxsh yet" },
-        .{ .source = "let a = [1] | [2]\n", .message = "set operators is not supported by zxsh yet" },
-        .{ .source = "let a = [1] & [2]\n", .message = "set operators is not supported by zxsh yet" },
+        .{ .source = "let a = [1] | [2]\n", .message = "`|` requires two sets, not List[Int]", .code = "check.set-operator" },
+        .{ .source = "let a = [1] & [2]\n", .message = "`&` requires two sets, not List[Int]", .code = "check.set-operator" },
         .{ .source = "let a = [1]\nlet b = a[0](42)\n", .message = "calling an indexed value is not supported by zxsh yet" },
         .{ .source = "pure f() -> Int { 1 }\nlet a = [f]\n", .message = "a function used as a value is not supported by zxsh yet" },
         .{ .source = "let a = [1]\nlet b = a?[0..1]\n", .message = "slicing is not supported by zxsh yet" },
@@ -1963,7 +1963,7 @@ test "an unsupported literal, sigil or operator is named by its form" {
         switch (try zxsh.prepare(arena, "t.xsh", case.source, .run)) {
             .program => return error.TestUnexpectedResult,
             .rejected => |r| {
-                try testing.expectEqualStrings("zxsh.unsupported", r.diagnostics[0].code);
+                try testing.expectEqualStrings(case.code, r.diagnostics[0].code);
                 try testing.expectEqualStrings(case.message, r.diagnostics[0].message);
             },
         }
