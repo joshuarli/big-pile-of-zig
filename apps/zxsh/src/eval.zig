@@ -682,7 +682,7 @@ fn slotTypeName(slot: Slot) []const u8 {
     };
 }
 
-const Recovery = struct { slot: u32, end: u32, cleanup_base: usize, retry: bool = false };
+const Recovery = struct { slot: u32, end: u32, cleanup_base: usize, retry: bool = false, preserve_origin: bool = false };
 
 const Frame = struct {
     func: u32,
@@ -1891,6 +1891,25 @@ const Machine = struct {
             },
             .module_read => |*read| read.contextual_message = contextual,
         }
+    }
+
+    fn contextualizeRetryNominal(self: *Machine, failure: *ResultFailure) Error!void {
+        const value = failure.typed orelse return;
+        if (failure.detail != .text) return;
+        const family = self.p.types[@intFromEnum(value.family)].error_family;
+        const index = @import("types.zig").streamErrorMessageField(family.variants[value.variant]) orelse return;
+        const message = failure.detail.text;
+        if (std.mem.eql(u8, value.fields[index].str.bytes, message.bytes)) return;
+        const fields = try self.heap.alloc(Slot, value.fields.len);
+        errdefer self.heap.free(fields);
+        for (value.fields, fields) |field, *copy| copy.* = share(field);
+        errdefer for (fields) |field| self.release(field);
+        self.release(fields[index]);
+        fields[index] = share(.{ .str = message });
+        const replacement = try self.heap.create(TypedError);
+        replacement.* = .{ .refs = 1, .family = value.family, .variant = value.variant, .fields = fields };
+        self.release(.{ .typed_error = value });
+        failure.typed = replacement;
     }
 
     fn renderFailure(self: *Machine) error{OutOfMemory}![]const u8 {
@@ -4187,7 +4206,7 @@ const Machine = struct {
                     self.store(&s[inst.a], share(error_value.fields[inst.c]));
                 },
                 .recovery_begin => self.frames.items[self.frames.items.len - 1].recovery = .{
-                    .slot = inst.a, .end = inst.b, .cleanup_base = self.cleanups.items.len, .retry = inst.c == ir.retry_recovery,
+                    .slot = inst.a, .end = inst.b, .cleanup_base = self.cleanups.items.len, .retry = inst.c == ir.retry_recovery, .preserve_origin = inst.d == 1,
                 },
                 .recovery_end => self.frames.items[self.frames.items.len - 1].recovery = null,
                 .is_result_error_variant => {
@@ -4227,6 +4246,12 @@ const Machine = struct {
                         const failure = try self.propagatedFailure(prior, inst.span, call);
                         if (inst.d == ir.retry_propagation and inst.op != .result_value) {
                             const recovery = frame.recovery.?;
+                            {
+                                errdefer self.release(.{ .result_fail = failure });
+                                try self.contextualizeResult(failure, recovery.cleanup_base);
+                                try self.contextualizeRetryNominal(failure);
+                            }
+                            if (!recovery.preserve_origin) failure.origin = null;
                             self.store(&s[recovery.slot], .{ .result_fail = failure });
                             try self.beginUnwind(.retry_failed, recovery.cleanup_base);
                             return .next;
@@ -6074,7 +6099,7 @@ fn valuesEqual(a: Slot, b: Slot) bool {
         .none, .unit, .function_ref => true,
         .pure_handle => |target| target == b.pure_handle,
         .result_ok => |v| if (v) |value| if (b.result_ok) |other| valuesEqual(value.value, other.value) else false else b.result_ok == null,
-        .result_fail => |v| (v.kind != .cleanup and b.result_fail.kind != .cleanup or v.kind == b.result_fail.kind) and if (v.typed) |typed| if (b.result_fail.typed) |other| valuesEqual(.{ .typed_error = typed }, .{ .typed_error = other }) else false else b.result_fail.typed == null and std.meta.eql(v.recovered_variant, b.result_fail.recovered_variant) and v.detail.sameMessage(b.result_fail.detail),
+        .result_fail => |v| (v.kind != .cleanup and b.result_fail.kind != .cleanup or v.kind == b.result_fail.kind) and if (v.typed) |typed| if (b.result_fail.typed) |other| valuesEqual(.{ .typed_error = typed }, .{ .typed_error = other }) and v.detail.sameMessage(b.result_fail.detail) else false else b.result_fail.typed == null and std.meta.eql(v.recovered_variant, b.result_fail.recovered_variant) and v.detail.sameMessage(b.result_fail.detail),
         .int => |v| v == b.int,
         .tag => |v| v.declaration == b.tag.declaration and v.ordinal == b.tag.ordinal,
         .float => |v| v == b.float,

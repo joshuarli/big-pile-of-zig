@@ -598,6 +598,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             const desc = s.table().desc(result);
             if (f.kind == .stream or (desc != .result and !(inst.c == ir.retry_recovery and desc == .typed_result))) return "bad recovery result";
             if (inst.c != ir.retry_recovery and inst.c != 0) return "bad recovery policy";
+            if (inst.d != ir.none and (inst.c != ir.retry_recovery or inst.d != 1)) return "bad recovery policy";
         },
         .recovery_end => {},
         .resource_enter => if (pure or !s.is(inst.a, .sqlite_db)) return "bad resource entry",

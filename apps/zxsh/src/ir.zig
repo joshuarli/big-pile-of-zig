@@ -269,6 +269,8 @@ pub const Op = enum(u8) {
     failure_message,
     stream_limit,
     stream_propagate,
+    /// For retry recovery, d = 1 preserves the attempt origin for an
+    /// immediately propagated retry; otherwise d = none.
     recovery_begin,
     recovery_end,
     map_reduce,
