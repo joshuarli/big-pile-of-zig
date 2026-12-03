@@ -4240,12 +4240,15 @@ const Checker = struct {
                         continue;
                     };
                     const result = self.facts.table.desc(ret);
-                    const expected = if (self.ctx.inferred_ret) null else if (result == .result) result.result else ret;
+                    const expected = if (self.ctx.inferred_ret or result == .result) null else ret;
                     const ty = try self.checkExprExpected(expression, expected);
                     try self.facts.result_match_value_forms.put(self.arena, stmt, expression);
                     if (self.ctx.inferred_ret) {
                         try self.joinReturn(ty);
                     } else if (expected) |want| {
+                        if (self.facts.table.isOpen(ty)) try self.unifyTypes(want, ty, stmt.span) else try self.mismatch(stmt.span, want, ty);
+                    } else if (result == .result) {
+                        const want = if (ty == ret) ret else result.result;
                         if (self.facts.table.isOpen(ty)) try self.unifyTypes(want, ty, stmt.span) else try self.mismatch(stmt.span, want, ty);
                     }
                     continue;
