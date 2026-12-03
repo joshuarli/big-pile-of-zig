@@ -2074,3 +2074,6 @@ local/retry-nominal-context-immediate	local:cases/retry-nominal-context-immediat
 local/retry-context-calls-stored	local:cases/retry-context-calls-stored.xsh	[]
 local/retry-context-calls-immediate	local:cases/retry-context-calls-immediate.xsh	[]
 local/try-retain-nominal-error-fields	local:cases/try-retain-nominal-error-fields.xsh	[]
+local/inferred-local-list-append	local:cases/inferred-local-list-append.xsh	[]
+local/inferred-local-list-append-mismatch	local:cases/inferred-local-list-append-mismatch.xsh	[]
+local/inferred-local-list-unanchored	local:cases/inferred-local-list-unanchored.xsh	[]
