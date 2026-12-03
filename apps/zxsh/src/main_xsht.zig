@@ -15,11 +15,28 @@ pub const std_options: std.Options = .{ .log_level = .err };
 const usage = "usage: zxsht test [--keep-temp] [--events-jsonl PATH] [--timeout DURATION] FILE...\n       zxsht check FILE...\n";
 
 fn interruptNative(signal: std.posix.SIG) callconv(.c) void {
-    const group = zxsh.eval.native_test_group.load(.monotonic);
-    if (group > 0) _ = std.c.kill(-group, .KILL);
+    _ = zxsh.eval.native_interrupt_signal.cmpxchgStrong(0, @intCast(@intFromEnum(signal)), .release, .monotonic);
+}
+
+fn forwardNativeInterrupt(io: std.Io, clock: ?*zxsh.eval.TestClock) noreturn {
+    const signal: std.posix.SIG = @enumFromInt(zxsh.eval.native_interrupt_signal.load(.acquire));
+    if (clock) |active| while (true) switch (active.claimInterrupt()) {
+        .wait => {
+            io.sleep(.fromMilliseconds(10), .awake) catch {
+                // A canceled pause does not transfer ownership of the launch.
+                continue;
+            };
+        },
+        .forward => break,
+        .kill_group => |group| {
+            if (group > 0) _ = std.c.kill(-group, .KILL);
+            break;
+        }
+    };
     const action: std.posix.Sigaction = .{ .handler = .{ .handler = std.posix.SIG.DFL }, .mask = std.posix.sigemptyset(), .flags = 0 };
     std.posix.sigaction(signal, &action, null);
     _ = std.c.kill(std.c.getpid(), signal);
+    unreachable;
 }
 
 pub const TestOption = enum { keep_temp, events_jsonl, timeout, unknown, file };
@@ -66,8 +83,11 @@ pub fn main(init: std.process.Init) !u8 {
     var previous_term: std.posix.Sigaction = undefined;
     std.posix.sigaction(.INT, &action, &previous_int);
     std.posix.sigaction(.TERM, &action, &previous_term);
-    defer std.posix.sigaction(.INT, &previous_int, null);
-    defer std.posix.sigaction(.TERM, &previous_term, null);
+    defer {
+        std.posix.sigaction(.INT, &previous_int, null);
+        std.posix.sigaction(.TERM, &previous_term, null);
+        if (zxsh.eval.native_interrupt_signal.load(.acquire) != 0) forwardNativeInterrupt(io, null);
+    }
     var events_path: ?[]const u8 = null;
     var keep_temp = false;
     var limit = default_test_limit;
@@ -115,6 +135,7 @@ pub fn main(init: std.process.Init) !u8 {
         try err.interface.writeAll(usage);
         return 2;
     }
+    if (zxsh.eval.native_interrupt_signal.load(.acquire) != 0) forwardNativeInterrupt(io, null);
 
     var events: std.Io.Writer.Allocating = .init(arena);
     const executable = std.process.executablePathAlloc(io, arena) catch "zxsht";
@@ -141,6 +162,7 @@ pub fn main(init: std.process.Init) !u8 {
             .keep_temp = keep_temp,
             .run_nanos = run_nanos,
         }, path, &totals);
+        if (zxsh.eval.native_interrupt_signal.load(.acquire) != 0) forwardNativeInterrupt(io, null);
     }
     const verdict = if (totals.failed == 0 and totals.rejected_files == 0) "ok" else "FAILED";
     try out.interface.print("test result: {s}. {d} passed; {d} failed; {d} skipped\n", .{ verdict, totals.passed, totals.failed, totals.skipped });
@@ -372,7 +394,9 @@ fn runFile(run: Run, path: []const u8, totals: *Totals) !void {
             } };
             const thread = try std.Thread.spawn(.{}, TestThread.run, .{&task});
             var canceled_at: ?std.Io.Clock.Timestamp = null;
-            while (!task.done.load(.acquire)) {
+            while (true) {
+                if (zxsh.eval.native_interrupt_signal.load(.acquire) != 0) forwardNativeInterrupt(run.io, &clock);
+                if (task.done.load(.acquire)) break;
                 if (canceled_at == null and (clock.expired.load(.acquire) or clock.elapsed(run.io))) {
                     clock.expired.store(true, .release);
                     canceled_at = .now(run.io, .awake);
@@ -383,9 +407,13 @@ fn runFile(run: Run, path: []const u8, totals: *Totals) !void {
                     }
                 }
                 // A canceled sleep is retried so the live evaluator is never abandoned.
-                run.io.sleep(.fromMilliseconds(20), .awake) catch {};
+                run.io.sleep(.fromMilliseconds(20), .awake) catch {
+                    // The evaluator still owns its arena and must be joined.
+                    continue;
+                };
             }
             thread.join();
+            if (zxsh.eval.native_interrupt_signal.load(.acquire) != 0) forwardNativeInterrupt(run.io, &clock);
             const evaluated = try task.result.?;
             const outcome: zxsh.eval.TestOutcome = if (clock.expired.load(.acquire)) .{ .timed_out = clock.limit().? } else evaluated;
             if (run.keep_temp) try zxsh.eval.writeInvocationRecords(run.arena, run.io, temp_root, records.items);
