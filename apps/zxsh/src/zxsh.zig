@@ -178,6 +178,7 @@ pub fn runScript(options: Options) !u8 {
                 .out = options.out,
                 .err = options.err,
                 .executable = executable,
+                .script_path = options.path,
                 .args = options.args,
                 .env = options.env,
                 .stdout_file = options.stdout_file,
