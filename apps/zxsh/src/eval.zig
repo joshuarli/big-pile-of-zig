@@ -857,6 +857,9 @@ pub fn runTest(arena: std.mem.Allocator, host: Host, p: ir.Program, test_fn: u32
     };
     try host.out.flush();
     try host.err.flush();
+    if (host.scripts) |scripts| if (scripts.clock) |clock| if (clock.expired.load(.acquire)) {
+        return .{ .timed_out = clock.limit.? };
+    };
     return .passed;
 }
 
@@ -979,6 +982,11 @@ const ParallelWorker = struct {
         dst[slots[0]] = try machine.transferSlot(stage.input[worker.index], stage.span);
         for (slots[1..]) |slot| dst[slot] = try machine.transferSlot(stage.slots[slot], stage.span);
         _ = try machine.drive();
+        if (machine.host.scripts) |scripts| if (scripts.clock) |clock| if (clock.expired.load(.acquire)) {
+            if (machine.returned) |value| machine.release(value);
+            machine.returned = null;
+            return machine.failTestDeadline(clock);
+        };
         if (worker.canceled) {
             if (machine.returned) |value| machine.release(value);
             machine.returned = null;
@@ -2930,7 +2938,8 @@ const Machine = struct {
                             const inside_action = if (self.activeAction()) |action| self.unwinds.items[action].owner == owner else false;
                             const frame = self.frames.items[owner];
                             const function = self.p.functions[frame.func];
-                            if (!inside_action and function.worker_slots == null and function.kind == .proc and self.p.types[@intFromEnum(function.ret)] == .result) {
+                            const expired = if (self.host.scripts) |scripts| if (scripts.clock) |clock| clock.expired.load(.acquire) else false else false;
+                            if (!expired and !inside_action and function.worker_slots == null and function.kind == .proc and self.p.types[@intFromEnum(function.ret)] == .result) {
                                 try self.beginUnwind(.{ .convert = .{ .failure = failure } }, frame.cleanup_base);
                             } else try self.beginFailure(failure);
                         }
@@ -2940,6 +2949,13 @@ const Machine = struct {
                         errdefer if (owned) self.release(value);
                         const frame = self.frames.items[self.frames.items.len - 1];
                         if (job.failure) |failure| {
+                            const expired = if (self.host.scripts) |scripts| if (scripts.clock) |clock| clock.expired.load(.acquire) else false else false;
+                            if (expired) {
+                                self.release(value);
+                                owned = false;
+                                try self.beginFailure(failure);
+                                continue;
+                            }
                             if (frame.stream_close_action) |action| {
                                 self.returnResult(frame, value);
                                 owned = false;

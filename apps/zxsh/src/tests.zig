@@ -3651,6 +3651,42 @@ test "native test deadline kills and reaps a command process group" {
     return error.TestChildDidNotExit;
 }
 
+test "deadline during Result cleanup cannot be caught as data" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const source =
+        \\proc scoped() -> Result[Unit] {
+        \\  defer { while true { let local = 1 } }
+        \\  return Ok()
+        \\}
+        \\test deadline { |ctx|
+        \\  test.timeout(ctx, 30ms)
+        \\  let result = scoped()
+        \\  if let Err(failure) = result { print "caught timeout" }
+        \\}
+        \\
+    ;
+    const p = try prepared(arena, source);
+    const index = for (p.functions, 0..) |function, i| {
+        if (function.kind == .@"test") break i;
+    } else return error.TestUnexpectedResult;
+    var out: std.Io.Writer.Allocating = .init(arena);
+    var err: std.Io.Writer.Allocating = .init(arena);
+    var clock: zxsh.eval.TestClock = .{ .started = .now(testing.io, .awake), .limit = .fromSeconds(1) };
+    const outcome = try zxsh.eval.runTest(arena, .{
+        .gpa = testing.allocator, .io = testing.io, .out = &out.writer, .err = &err.writer,
+        .executable = "zxsht", .args = &.{}, .env = &empty_env,
+        .source = try zxsh.Source.init(arena, "t.xsh", source),
+        .scripts = .{ .xsh_bin = "/bin/sh", .temp_root = root, .deadline = clock.deadline(), .clock = &clock },
+    }, p, @intCast(index), "deadline");
+    try testing.expect(outcome == .timed_out);
+    try testing.expectEqualStrings("", out.written());
+}
+
 fn runScriptTestsRecording(arena: std.mem.Allocator, text: []const u8, root: []const u8, limit: std.Io.Duration, records: ?*std.ArrayList(zxsh.eval.InvocationRecord)) ![]zxsh.eval.TestOutcome {
     const p = switch (try zxsh.prepare(arena, "t.xsh", text, .run)) {
         .program => |p| p,
