@@ -2932,6 +2932,31 @@ test "replaced module versions are released when their handles are dropped" {
     try testing.expect(large.peak_live_bytes <= small.peak_live_bytes * 3);
 }
 
+test "caught typed error payloads are released between try iterations" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\error LoopFailure = Failed(item: Int)
+        \\pure fail(item: Int) -> Result[Int, LoopFailure] { Err(LoopFailure.Failed(item)) }
+        \\var index = 0
+        \\while index < 4 {
+        \\  let result: Result[Int, LoopFailure] = try { fail(index)? }
+        \\  index += 1
+        \\}
+        \\
+    ;
+    const small = try runCounted(arena, source, &.{});
+    const large_source = try std.mem.replaceOwned(u8, testing.allocator, source, "index < 4", "index < 40");
+    defer testing.allocator.free(large_source);
+    const large = try runCounted(arena, large_source, &.{});
+    try testing.expectEqual(@as(u8, 0), small.status);
+    try testing.expectEqual(@as(u8, 0), large.status);
+    try testing.expectEqual(@as(u64, 0), small.stats.live_bytes);
+    try testing.expectEqual(@as(u64, 0), large.stats.live_bytes);
+    try testing.expect(large.stats.peak_live_bytes <= small.stats.peak_live_bytes * 3);
+}
+
 test "a maltyped child returns a load error and unsupported initialization is refused" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();

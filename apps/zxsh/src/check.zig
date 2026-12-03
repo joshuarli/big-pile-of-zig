@@ -989,6 +989,7 @@ const Context = struct {
     in_recovery: bool = false,
     retry_attempt: ?*RetryAttempt = null,
     direct_recovery: ?*const ast.Expr = null,
+    recovery_failure: ?Type = null,
     return_reachable: bool = true,
     loops: u32 = 0,
     collect: ?*CollectScope = null,
@@ -6791,9 +6792,12 @@ const Checker = struct {
                 }
                 self.ctx.in_recovery = true;
                 self.ctx.direct_recovery = directRecoveryPropagation(body);
+                const prior_recovery_failure = self.ctx.recovery_failure;
+                self.ctx.recovery_failure = null;
                 defer {
                     self.ctx.in_recovery = false;
                     self.ctx.direct_recovery = null;
+                    self.ctx.recovery_failure = prior_recovery_failure;
                 }
                 const value = try self.blockValue(body, .expression);
                 if (value == .poison) return .poison;
@@ -6805,7 +6809,10 @@ const Checker = struct {
                         try self.facts.string_recoveries.put(self.arena, e.id, call);
                         return result;
                     }
+                    if (layout == .typed_result and self.facts.table.desc(layout.typed_result.failure) == .error_family) return result;
                 }
+                const expected_result = if (expected) |context| self.facts.table.desc(context) == .result else false;
+                if (!expected_result) if (self.ctx.recovery_failure) |failure| return try self.facts.table.typedResult(self.arena, value, failure);
                 if (value == .bool and expected != null and self.facts.table.desc(expected.?) == .result and self.facts.table.desc(expected.?).result == .unit) {
                     const tail = body.stmts[body.stmts.len - 1];
                     if (tail.kind == .expr) {
@@ -10384,9 +10391,19 @@ const Checker = struct {
             if (inner.kind == .call or inner.kind == .name) {
                 const ty = try self.checkExpr(inner);
                 const descriptor = self.facts.table.desc(ty);
-                if (self.ctx.in_pipeline and descriptor == .typed_result and self.facts.table.desc(descriptor.typed_result.failure) == .error_family) return descriptor.typed_result.item;
+                if (self.ctx.in_pipeline and descriptor == .typed_result and self.facts.table.desc(descriptor.typed_result.failure) == .error_family) {
+                    const failure = descriptor.typed_result.failure;
+                    if (self.ctx.recovery_failure) |prior| {
+                        if (prior != failure) {
+                            try self.unsupported(e.span, "mixed typed error families in a try block");
+                            return .poison;
+                        }
+                    } else self.ctx.recovery_failure = failure;
+                    return descriptor.typed_result.item;
+                }
                 if (self.ctx.direct_recovery == e) {
                     if (descriptor == .typed_result and descriptor.typed_result.failure == .str) return descriptor.typed_result.item;
+                    if (descriptor == .typed_result and self.facts.table.desc(descriptor.typed_result.failure) == .error_family) return descriptor.typed_result.item;
                     if (descriptor != .result and self.callsProc(inner)) return self.unsupportedTypeExpr(e, "a proc call in a try block");
                 }
                 if (descriptor == .result) return descriptor.result;
