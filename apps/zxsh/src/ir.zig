@@ -293,6 +293,7 @@ pub const Op = enum(u8) {
 pub const ReduceOp = enum(u32) { sum, min, max };
 
 pub const call_observe_result: u32 = 0;
+pub const stream_delegate_pull: u32 = 0;
 pub const ErrorFacet = @import("types.zig").ErrorFacet;
 
 pub const Inst = struct {
