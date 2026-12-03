@@ -7938,6 +7938,10 @@ const Checker = struct {
                 };
                 return self.moduleCall(e, m, propagated);
             };
+            if (binding.ref == .callable and std.mem.eql(u8, m.name, "call")) {
+                self.facts.builtins[e.id] = .module_call;
+                return self.checkCall(e, binding.ref.callable, m.args, m.named, null, expected);
+            }
             const receiver = self.facts.table.desc(binding.ty);
             if (receiver == .module_callable and std.mem.eql(u8, m.name, "call")) {
                 const target = receiver.module_callable;
