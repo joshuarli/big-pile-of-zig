@@ -672,6 +672,8 @@ pub const Facts = struct {
     /// parameters, by call expression id.
     call_plans: std.AutoHashMapUnmanaged(u32, []const ArgSource) = .empty,
     default_locals: std.AutoHashMapUnmanaged(u32, void) = .empty,
+    /// Constant defaults whose physical value needs validation at argument binding.
+    prepared_uint_defaults: std.AutoHashMapUnmanaged(u32, ConstValue) = .empty,
     expanded_calls: std.AutoHashMapUnmanaged(u32, []const *ast.Expr) = .empty,
     main_spreads: std.AutoHashMapUnmanaged(u32, bool) = .empty,
     eager_result_uses: std.AutoHashMapUnmanaged(u32, void) = .empty,
@@ -3565,6 +3567,7 @@ const Checker = struct {
                 defer self.ctx.in_default = false;
                 const locals_before = info.locals.items.len;
                 try self.checkUintArgAs(default, ty);
+                if (!func.cli) try self.prepareUnsignedDefault(default, ty);
                 if (info.locals.items.len != locals_before and func.kind != .stream) {
                     if (func.exported or func.cli) try self.unsupported(default.span, "local bindings in this parameter default") else try self.facts.default_locals.put(self.arena, default.id, {});
                 }
@@ -3664,6 +3667,17 @@ const Checker = struct {
             } else if (self.typeContainsStream(ty, 0)) return false;
         }
         return true;
+    }
+
+    fn prepareUnsignedDefault(self: *Checker, default: *const ast.Expr, want: Type) error{OutOfMemory}!void {
+        const view = self.facts.table.view();
+        const actual = self.facts.types[default.id];
+        if (!(actual == .int and view.present(want) == .uint) and !view.recordUintConvertible(actual, want)) return;
+        const steps = self.const_steps;
+        defer self.const_steps = steps;
+        self.const_steps = 0;
+        const result = try self.constExpr(default, 0);
+        if (result == .value) try self.facts.prepared_uint_defaults.put(self.arena, default.id, result.value);
     }
 
     fn noteCliDefault(self: *Checker, default: *const ast.Expr) error{OutOfMemory}!void {
