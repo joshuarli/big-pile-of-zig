@@ -170,6 +170,9 @@ pub const Builtin = enum {
     pure_call,
     bytes_from_text,
     bytes_utf8,
+    process_command,
+    process_run,
+    process_exit_code,
     bytes_concat,
     set_from,
     set_empty,
@@ -3847,7 +3850,7 @@ const Checker = struct {
         if (std.mem.eql(u8, t.name, "AssertionError") and t.args.len == 0) return self.facts.table.assertionError(self.arena);
         if (std.mem.eql(u8, t.name, "Error") and t.args.len == 0) return self.facts.table.errorValue(self.arena);
         if (std.mem.eql(u8, t.name, "Union") and t.args.len != 0) return self.resolveUnion(t);
-        const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "UInt", .uint }, .{ "Duration", .duration }, .{ "Regex", .regex }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit }, .{ "Null", .null }, .{ "Any", .any }, .{ "Pure", .pure_handle }, .{ "Record", .erased_record }, .{ "Bytes", .bytes }, .{ "Path", .path }, .{ "RelPath", .rel_path }, .{ "SqliteDb", .sqlite_db }, .{ "Float", .float } };
+        const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "UInt", .uint }, .{ "Duration", .duration }, .{ "Regex", .regex }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit }, .{ "Null", .null }, .{ "Any", .any }, .{ "Pure", .pure_handle }, .{ "Record", .erased_record }, .{ "Bytes", .bytes }, .{ "Path", .path }, .{ "RelPath", .rel_path }, .{ "SqliteDb", .sqlite_db }, .{ "Command", .command }, .{ "Status", .process_status }, .{ "Float", .float } };
         if (t.args.len == 0) {
             for (simple) |entry| if (std.mem.eql(u8, t.name, entry[0])) return entry[1];
         }
@@ -9653,6 +9656,10 @@ const Checker = struct {
                 return if (propagated) .int else self.facts.table.result(self.arena, .int);
             }
         }
+        if (receiver == .process_status and m.args.len == 0 and m.named.len == 0 and std.mem.eql(u8, m.name, "exit_code")) {
+            self.facts.builtins[e.id] = .process_exit_code;
+            return self.facts.table.result(self.arena, .int);
+        }
         if (receiver == .bytes and m.args.len == 0 and m.named.len == 0 and std.mem.eql(u8, m.name, "utf8")) {
             self.facts.builtins[e.id] = .bytes_utf8;
             return if (propagated) .str else self.facts.table.result(self.arena, .str);
@@ -10242,6 +10249,34 @@ const Checker = struct {
 
     fn moduleCall(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool, result_expected: ?Type) error{OutOfMemory}!Type {
         const module = m.receiver.kind.name;
+        if (std.mem.eql(u8, module, "process") and std.mem.eql(u8, m.name, "command_argv") and m.args.len == 7 and m.named.len == 0) {
+            const target = try self.checkExpr(m.args[0]);
+            if (target != .path and target != .str and target != .poison) try self.mismatch(m.args[0].span, .path, target);
+            const argv = try self.checkExpr(m.args[1]);
+            if (!self.isList(argv) or (self.itemOf(argv) != .str and self.itemOf(argv) != .path)) return self.unsupportedTypeExpr(e, "these command argv items");
+            try self.checkArgAs(m.args[2], .path);
+            const environment = try self.checkExpr(m.args[3]);
+            if (environment != .erased_record) {
+                if (!self.facts.table.view().isRecord(environment)) return self.unsupportedTypeExpr(e, "this command environment");
+                for (self.facts.table.desc(environment).record) |field| {
+                    if (field.ty == .str or field.ty == .path) continue;
+                    if (self.isList(field.ty) and self.itemOf(field.ty) == .path) continue;
+                    return self.unsupportedTypeExpr(e, "this command environment value");
+                }
+            }
+            try self.checkArgAs(m.args[4], .bytes);
+            try self.checkArgAs(m.args[5], .path);
+            try self.checkArgAs(m.args[6], .path);
+            self.facts.builtins[e.id] = .process_command;
+            return .command;
+        }
+        if (std.mem.eql(u8, module, "process") and std.mem.eql(u8, m.name, "run") and m.args.len == 1 and m.named.len == 0) {
+            try self.checkArgAs(m.args[0], .command);
+            if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful module API is not allowed in pure functions", e.span, "effectful module API is not allowed in pure functions");
+            try self.requireEffect(.process, e.span, "`process.run` requires the `process` effect");
+            self.facts.builtins[e.id] = .process_run;
+            return self.facts.table.result(self.arena, .process_status);
+        }
         if (std.mem.eql(u8, module, "module") and std.mem.eql(u8, m.name, "load")) {
             if (self.ctx.in_default) return self.unsupportedTypeExpr(e, "loading a module in a default expression");
             const path = if (m.args.len == 1 and m.named.len == 0) m.args[0]

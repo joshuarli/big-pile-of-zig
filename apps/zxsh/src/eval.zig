@@ -5000,6 +5000,29 @@ const Machine = struct {
                     self.store(&copy.values[index], share(s[args[1]]));
                     self.store(&s[inst.a], .{ .record = copy });
                 },
+                .process_command => {
+                    const args = self.operands(inst.b);
+                    const target = switch (s[args[0]]) { .str => |v| v.bytes, .path => |v| v.bytes, else => unreachable };
+                    if (std.mem.indexOfScalar(u8, target, 0) != null) return self.propagate("nul-argv", "command target cannot contain NUL bytes", inst.span);
+                    const argv = s[args[1]].list.items.items;
+                    if (argv.len == 0) return self.propagate("argv-empty", "argv must include argv[0]", inst.span);
+                    for (argv) |word| {
+                        const bytes = switch (word) { .str => |v| v.bytes, .path => |v| v.bytes, else => unreachable };
+                        if (std.mem.indexOfScalar(u8, bytes, 0) != null) return self.propagate("nul-argv", "argv items cannot contain NUL bytes", inst.span);
+                    }
+                    const plan = try self.newList(&.{}, args.len);
+                    for (args) |operand| plan.items.appendAssumeCapacity(share(s[operand]));
+                    self.store(&s[inst.a], .{ .list = plan });
+                },
+                .process_run => try self.runCommandPlan(s, inst),
+                .process_exit_code => {
+                    const status = s[inst.b].int;
+                    if (status < 0) {
+                        self.store(&s[inst.a], try self.failureValue("process did not exit normally", "process-status", inst.span));
+                    } else {
+                        self.store(&s[inst.a], try self.successValue(.{ .int = status }));
+                    }
+                },
                 .list_new => {
                     const items = self.operands(inst.b);
                     const l = try self.newList(&.{}, items.len);
@@ -5371,6 +5394,8 @@ const Machine = struct {
             .erased_record => v == .record,
             .poison => false,
             .sqlite_db => v == .database,
+            .command => v == .list,
+            .process_status => v == .int,
             _ => switch (view.desc(t)) {
                 .module_handle, .loaded_module => v == .module_handle,
                 .module_callable => v == .module_callable and v.module_callable.ty == t,
@@ -5503,6 +5528,96 @@ const Machine = struct {
             std.Io.Dir.cwd().writeFile(self.host.io, .{ .sub_path = path, .data = contents }) catch |err| return self.propagate("test-temp", @errorName(err), inst.span);
         }
         self.store(&s[inst.a], try self.ownPath(try self.heap.dupe(u8, path)));
+    }
+
+    fn runCommandPlan(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{Failed})!void {
+        const values = s[inst.b].list.items.items;
+        const target = switch (values[0]) { .path => |p| p.bytes, .str => |v| v.bytes, else => unreachable };
+        const words = values[1].list.items.items;
+        if (words.len == 0) {
+            self.store(&s[inst.a], try self.failureValue("argv must include argv[0]", "argv-empty", inst.span));
+            return;
+        }
+        var argv: std.ArrayList([]const u8) = .empty;
+        defer argv.deinit(self.heap);
+        try argv.append(self.heap, target);
+        for (words[1..]) |word| try argv.append(self.heap, switch (word) { .path => |v| v.bytes, .str => |v| v.bytes, else => unreachable });
+        var environment = try self.host.env.clone(self.heap);
+        defer environment.deinit();
+        const overlay = values[3].record;
+        for (overlay.names, overlay.values) |field, value| {
+            const text = switch (value) {
+                .str => |v| v.bytes,
+                .path => |v| v.bytes,
+                .list => |paths| blk: {
+                    var entries: std.ArrayList([]const u8) = .empty;
+                    defer entries.deinit(self.heap);
+                    for (paths.items.items) |entry| {
+                        if (entry != .path or std.mem.indexOfScalar(u8, entry.path.bytes, ':') != null) {
+                            self.store(&s[inst.a], try self.failureValue("environment path list contains an invalid entry", "env-value", inst.span));
+                            return;
+                        }
+                        try entries.append(self.heap, entry.path.bytes);
+                    }
+                    break :blk try std.mem.join(self.arena, ":", entries.items);
+                },
+                else => {
+                    self.store(&s[inst.a], try self.failureValue("environment value must be text or a path", "env-value", inst.span));
+                    return;
+                },
+            };
+            try environment.put(field.name, text);
+        }
+        const output = std.Io.Dir.cwd().createFile(self.host.io, values[5].path.bytes, .{}) catch |err| {
+            self.store(&s[inst.a], try self.failureValue(@errorName(err), "process-output", inst.span));
+            return;
+        };
+        defer output.close(self.host.io);
+        const errors = std.Io.Dir.cwd().createFile(self.host.io, values[6].path.bytes, .{}) catch |err| {
+            self.store(&s[inst.a], try self.failureValue(@errorName(err), "process-output", inst.span));
+            return;
+        };
+        defer errors.close(self.host.io);
+        const clock = if (self.host.scripts) |host| host.clock else null;
+        if (clock) |active| if (!active.beginChildLaunch()) return self.fail(.{ .test_stop = .{ .skip = false, .message = "test interrupted" } });
+        var child = process.Child.spawn(self.host.gpa, self.host.io, .{
+            .argv = argv.items,
+            .cwd = values[2].path.bytes,
+            .environ_map = &environment,
+            .stdin = .pipe,
+            .stdout = .{ .file = output },
+            .stderr = .{ .file = errors },
+        }) catch |err| {
+            if (clock) |active| active.cancelChildLaunch();
+            if (err == error.OutOfMemory) return error.OutOfMemory;
+            self.store(&s[inst.a], try self.failureValue(@errorName(err), "process-spawn", inst.span));
+            return;
+        };
+        if (clock) |active| active.publishChild(child.status.pid);
+        defer {
+            child.deinit(self.host.io);
+            if (clock) |active| active.finishChild();
+        }
+        const timeout = if (clock) |active| active.deadline() else if (self.host.scripts) |host| host.deadline else .none;
+        var result = child.exchange(self.host.gpa, self.host.io, values[4].bytes.bytes, .{ .timeout = timeout }) catch |err| {
+            if (err == error.OutOfMemory) return error.OutOfMemory;
+            self.store(&s[inst.a], try self.failureValue(@errorName(err), "process-wait", inst.span));
+            return;
+        };
+        defer result.deinit(self.host.gpa);
+        if (result.timed_out) {
+            if (clock) |active| active.expired.store(true, .release);
+            _ = child.cancelGroup(self.host.io, .fromSeconds(1)) catch {
+                if (clock) |active| return self.failTestDeadline(active);
+                self.store(&s[inst.a], try self.failureValue("timed out process could not be stopped", "process-timeout", inst.span));
+                return;
+            };
+            if (clock) |active| return self.failTestDeadline(active);
+            self.store(&s[inst.a], try self.failureValue("process timed out", "process-timeout", inst.span));
+            return;
+        }
+        const status: i64 = switch (result.term) { .exited => |code| code, .signal, .stopped => |signal| -@as(i64, signal) };
+        self.store(&s[inst.a], try self.successValue(.{ .int = status }));
     }
 
     fn testScript(self: *Machine, s: []Slot, inst: ir.Inst) (Error || error{Failed})!void {
