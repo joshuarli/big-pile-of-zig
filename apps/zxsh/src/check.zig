@@ -1629,25 +1629,33 @@ const Checker = struct {
         const checked = decl.contract orelse return;
         const original = if (source.contract) |id| self.type_decls.items[id].contract else null;
         const Export = union(enum) { value: ContractValue, inferred, callable: ContractExport };
+        const describeCallable = struct {
+            fn describe(function: FuncInfo) Export {
+                if (function.scheme != null or function.signature != .declared) return .inferred;
+                const f = function.decl;
+                return .{ .callable = .{
+                    .syntax = .{ .name = f.name, .span = f.span, .kind = f.kind, .params = f.params, .ret = f.ret, .effects = f.effects },
+                    .params = function.params,
+                    .ret = function.ret,
+                } };
+            }
+        }.describe;
         var exports: std.StringHashMapUnmanaged(Export) = .empty;
         if (original) |view| {
             for (view.methods) |entry| try exports.put(self.arena, entry.syntax.name, .{ .callable = entry });
             for (view.values) |entry| try exports.put(self.arena, entry.name, .{ .value = entry });
         } else {
             for (self.module_top[module]) |member| {
-                if (member.exported) try exports.put(self.arena, member.name, .{
+                if (!member.exported) continue;
+                const export_description: Export = if (member.ref == .callable) describeCallable(self.facts.funcs[member.ref.callable]) else .{
                     .value = .{ .name = member.name, .ty = self.exportedBindingType(member), .optional = false },
-                });
+                };
+                try exports.put(self.arena, member.name, export_description);
             }
             for (self.facts.funcs) |function| {
                 const f = function.decl;
                 if (function.module != module or !f.exported) continue;
-                const member: Export = if (function.scheme != null or function.signature != .declared) .inferred else .{ .callable = .{
-                    .syntax = .{ .name = f.name, .span = f.span, .kind = f.kind, .params = f.params, .ret = f.ret, .effects = f.effects },
-                    .params = function.params,
-                    .ret = function.ret,
-                } };
-                try exports.put(self.arena, f.name, member);
+                try exports.put(self.arena, f.name, describeCallable(function));
             }
         }
         const required = try self.arena.dupe(ContractExport, checked.methods);
@@ -2732,7 +2740,7 @@ const Checker = struct {
 
     fn bindCallableAlias(self: *Checker, stmt: *const ast.Stmt) error{OutOfMemory}!bool {
         const binding = stmt.kind.let;
-        if (binding.mutable or binding.exported or binding.ty != null or binding.fields != null) return false;
+        if (binding.mutable or binding.ty != null or binding.fields != null) return false;
         const name = binding.name orelse return false;
         const value = unparen(binding.value);
         const target = self.callableAliasTarget(value) orelse return false;
@@ -2741,7 +2749,7 @@ const Checker = struct {
         if (value.kind == .@"try") try self.requirePropagation(value.span);
         try self.checkBindingName(name, stmt.span);
         const ref: Ref = .{ .callable = target };
-        try self.scopes.items[self.scopes.items.len - 1].append(self.arena, .{ .name = name, .ref = ref, .ty = .poison, .mutable = false });
+        try self.scopes.items[self.scopes.items.len - 1].append(self.arena, .{ .name = name, .ref = ref, .ty = .poison, .mutable = false, .exported = binding.exported });
         try self.facts.bindings.put(self.arena, stmt, ref);
         return true;
     }
@@ -6265,6 +6273,7 @@ const Checker = struct {
                                 if (!std.mem.eql(u8, value.name, f.name)) continue;
                                 for (self.module_top[binding.ref.module]) |member| {
                                     if (member.exported and std.mem.eql(u8, member.name, f.name)) {
+                                        if (member.ref == .callable) return .poison;
                                         const actual = try self.moduleMember(e, binding.ref.module, f.name);
                                         return if (actual == .poison) .poison else value.ty;
                                     }
@@ -8838,6 +8847,7 @@ const Checker = struct {
     fn moduleMember(self: *Checker, e: *const ast.Expr, module: u32, name: []const u8) error{OutOfMemory}!Type {
         for (self.module_top[module]) |member| {
             if (!member.exported or !std.mem.eql(u8, member.name, name)) continue;
+            if (member.ref == .callable) return self.unsupportedTypeExpr(e, "a function used as a value");
             const ty = self.exportedBindingType(member);
             if (ty == .poison) return .poison;
             self.facts.refs[e.id] = member.ref;
@@ -8855,9 +8865,13 @@ const Checker = struct {
     }
 
     fn exportedFunc(self: *Checker, module: u32, name: []const u8) ?u32 {
-        const index = self.module_funcs[module].get(name) orelse return null;
-        if (!self.facts.funcs[index].decl.exported) return null;
-        return index;
+        if (self.module_funcs[module].get(name)) |index| {
+            if (self.facts.funcs[index].decl.exported) return index;
+        }
+        for (self.module_top[module]) |member| {
+            if (member.exported and member.ref == .callable and std.mem.eql(u8, member.name, name)) return member.ref.callable;
+        }
+        return null;
     }
 
     fn checkCliDefaults(self: *Checker, expression: *const ast.Expr, args: []const *ast.Expr) error{OutOfMemory}!Type {
