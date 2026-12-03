@@ -59,6 +59,9 @@ pub fn verify(gpa: std.mem.Allocator, p: ir.Program) error{OutOfMemory}!Result {
         if (try cleanupScopes(gpa, p.code[f.code.start..f.code.end()])) |at| return fail(index, at, "unbalanced cleanup scopes");
         if (try initialization(gpa, p, f)) |at| return fail(index, at, "a slot is read before it is written on some path");
     }
+    for (p.functions, 0..) |f, i| {
+        if (f.worker_slots != null and !try workerCode(gpa, p, @intCast(i))) return fail(@intCast(i), ir.none, "worker has effects outside its evaluator");
+    }
     const active = try gpa.alloc(bool, p.functions.len);
     defer gpa.free(active);
     @memset(active, false);
@@ -82,6 +85,35 @@ fn descriptorContainsModuleReference(descriptor: ir.types.Desc, earlier: []const
         } else false,
         else => false,
     };
+}
+
+pub fn workerCode(gpa: std.mem.Allocator, p: ir.Program, root: u32) error{OutOfMemory}!bool {
+    var seen = try std.DynamicBitSetUnmanaged.initEmpty(gpa, p.functions.len);
+    defer seen.deinit(gpa);
+    var pending: std.ArrayList(u32) = .empty;
+    defer pending.deinit(gpa);
+    try pending.append(gpa, root);
+    seen.set(root);
+    while (pending.pop()) |index| {
+        const code = p.functions[index].code;
+        for (p.code[code.start..code.end()]) |inst| switch (inst.op) {
+            .call => {
+                if (!seen.isSet(inst.b)) {
+                    try pending.append(gpa, inst.b);
+                    seen.set(inst.b);
+                }
+            },
+            .resource_enter, .resource_leave, .stream_open, .stream_own, .stream_next, .stream_yield,
+            .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback,
+            .fs_cwd, .path_read_text, .path_lines_open, .path_exists, .path_write, .path_mkdir, .path_is_dir,
+            .store_global, .list_extend_global, .test_stop, .test_script, .test_script_io, .test_temp,
+            .module_load, .module_check, .module_call, .module_callable, .module_get, .module_value, .print, .io_write_stderr, .run, .exit, .halt,
+            .cli_value, .cli_present, .cli_selected, .cli_validate, .env_int, .time_now, .main_arity,
+            .table_print, .par_map => return false,
+            else => {},
+        };
+    }
+    return true;
 }
 
 fn streamHeight(p: ir.Program, index: u32, active: []bool, heights: []u8, depth: usize) ?u8 {
@@ -289,6 +321,13 @@ fn structure(p: ir.Program) error{OutOfMemory}!?Failure {
         code_cursor = f.code.end();
         if (f.code.len == 0) return at(index, "function has no code");
         if (f.params > f.slots.len) return at(index, "more parameters than slots");
+        if (f.worker_slots) |worker_slots| {
+            if (f.kind != .proc or f.params != 0 or worker_slots.len == 0 or !fits(worker_slots, p.extra.len)) return at(index, "bad worker slots");
+            const item = p.extra[worker_slots.start];
+            for (p.extra[worker_slots.start..worker_slots.end()], 0..) |slot, j| {
+                if (slot >= f.slots.len or (j != 0 and slot >= item)) return at(index, "bad worker capture");
+            }
+        }
         for (p.slot_types[f.slots.start..][0..f.params]) |t| {
             if (t == .unit) return at(index, "a Unit parameter");
             const descriptor = table.desc(t);
@@ -341,7 +380,7 @@ fn structure(p: ir.Program) error{OutOfMemory}!?Failure {
             const index = exported.function orelse return at("callable export has no function");
             if (index == 0 or index >= p.functions.len) return at("module export function out of bounds");
             const function = p.functions[index];
-            if (function.kind != .pure and function.kind != .proc) return at("module export is not callable");
+            if (function.worker_slots != null or (function.kind != .pure and function.kind != .proc)) return at("module export is not callable");
             if (exported.parameter_names.len != function.params or exported.parameter_defaults.len != function.params or exported.parameter_thunks.len != function.params or exported.parameter_rest.len != function.params) return at("module export parameter count mismatch");
             if (exported.effects) |effects| if (effects & 0x80 != 0) return at("module export has unknown effects");
             for (exported.parameter_names, 0..) |name, param| {
@@ -354,7 +393,7 @@ fn structure(p: ir.Program) error{OutOfMemory}!?Failure {
                 if (thunk != ir.none) {
                     if (thunk == 0 or thunk >= p.functions.len) return at("module export default out of bounds");
                     const default = p.functions[thunk];
-                    if (default.params != 0 or default.ret != p.slot_types[function.slots.start + param] or default.kind != function.kind) return at("module export default signature mismatch");
+                    if (default.worker_slots != null or default.params != 0 or default.ret != p.slot_types[function.slots.start + param] or default.kind != function.kind) return at("module export default signature mismatch");
                 }
             }
         } else {
@@ -823,6 +862,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             if (inst.b == 0 or inst.b >= p.functions.len) return "call target is not a callable function";
             const callee = p.functions[inst.b];
             if (callee.kind == .stream) return "a direct call to a stream";
+            if (callee.worker_slots != null) return "a direct call to a worker";
             if (callee.kind == .@"test") return "a call to a test";
             if (inst.d != ir.none and (inst.d != ir.call_observe_result or s.table().desc(callee.ret) != .result)) return "invalid call result observation";
             if (pure and callee.kind == .proc) return "a pure function calls a proc";
@@ -1251,6 +1291,16 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
         .list_sort => if (!s.list(inst.a) or !s.table().isSortKey(s.item(inst.a)) or !s.is(inst.b, .bool)) return "bad list_sort",
         .list_sort_by => if (!s.list(inst.a) or !s.list(inst.b) or !s.table().isSortKey(s.item(inst.b)) or !s.is(inst.c, .bool)) return "bad list_sort_by",
         .worker_count => if (!s.is(inst.a, .int) or inst.span == ir.none) return "bad worker count",
+        .par_map => {
+            if (!s.list(inst.a) or !s.list(inst.b) or !s.is(inst.c, .int) or inst.span == ir.none or inst.d >= p.functions.len) return "bad par-map";
+            const worker = p.functions[inst.d];
+            const inputs = worker.worker_slots orelse return "bad par-map worker";
+            const slots = p.extra[inputs.start..inputs.end()];
+            if (p.slot_types[worker.slots.start + slots[0]] != s.item(inst.b) or worker.ret != s.item(inst.a)) return "bad par-map item";
+            for (slots[1..]) |slot| {
+                if (!s.is(slot, p.slot_types[worker.slots.start + slot])) return "bad par-map capture";
+            }
+        },
         .reduce_key => if (!s.is(inst.a, .str) or s.typeOf(inst.b) == null or s.is(inst.b, .unit) or inst.span == ir.none) return "bad reduce-by key",
         .reduce_options => {
             const options = operands(p, inst.b) orelse return "bad reduce-by options";
@@ -1480,6 +1530,9 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
             buffer[2] = inst.c;
             break :blk buffer[0..3];
         },
+        .par_map => blk: {
+            buffer[0] = inst.b; buffer[1] = inst.c; break :blk buffer[0..2];
+        },
         .worker_count => blk: {
             buffer[0] = inst.a;
             break :blk buffer[0..1];
@@ -1546,7 +1599,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
 
 fn writes(inst: ir.Inst) ?u32 {
     return switch (inst.op) {
-        .test_error_kind, .cli_parse, .slice, .list_take, .reduce_key, .reduce_options, .bytes_chunks, .text_lines, .json_lines, .json_get, .list_repeat, .list_range, .list_shuffle, .batch_limits, .pipeline_list, .is_result_error_variant, .is_result_error_facet => inst.a,
+        .test_error_kind, .cli_parse, .par_map, .slice, .list_take, .reduce_key, .reduce_options, .bytes_chunks, .text_lines, .json_lines, .json_get, .list_repeat, .list_range, .list_shuffle, .batch_limits, .pipeline_list, .is_result_error_variant, .is_result_error_facet => inst.a,
         .stream_open, .stream_next, .path_lines_open => inst.a,
         .stream_propagate => if (inst.b == ir.none) null else inst.b,
         .fs_cwd, .record_read, .assert_capture, .time_now, .str_find, .str_byte_slice, .bytes_slice, .const_function_ref => inst.a,
@@ -1580,6 +1633,7 @@ fn initialization(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function) error{O
     var entry = &states[0];
     entry.unsetAll();
     for (0..f.params) |i| entry.set(i);
+    if (f.worker_slots) |range| for (p.extra[range.start..range.end()]) |slot| entry.set(slot);
     reached[0] = true;
     var worklist: std.ArrayList(u32) = .empty;
     defer worklist.deinit(gpa);
@@ -1593,6 +1647,12 @@ fn initialization(gpa: std.mem.Allocator, p: ir.Program, f: ir.Function) error{O
         var buffer: [9]u32 = undefined;
         for (reads(p, inst, &buffer)) |slot| {
             if (!current.isSet(slot)) return at;
+        }
+        if (inst.op == .par_map) {
+            const captures = p.functions[inst.d].worker_slots.?;
+            for (p.extra[captures.start + 1..captures.end()]) |slot| {
+                if (!current.isSet(slot)) return at;
+            }
         }
         if (writes(inst)) |slot| current.set(slot);
         var successors: [2]u32 = undefined;
