@@ -537,7 +537,8 @@ const Parser = struct {
     fn parseType(self: *Parser) Error!*ast.TypeExpr {
         if (self.tok.tag != .ident) return self.fail("parse.expected-ident", "expected type name", self.tok.span, "expected type name");
         const span = self.tok.span;
-        if (eqlAny(self.text(span), &.{ "proc", "pure", "stream" })) return self.unsupported(span, "callable types");
+        if (eqlAny(self.text(span), &.{ "proc", "pure" })) return self.parseCallableType();
+        if (self.isIdent("stream")) return self.unsupported(span, "stream callable types");
         self.advance();
         var module: ?[]const u8 = null;
         var name_span = span;
@@ -572,6 +573,43 @@ const Parser = struct {
         const t = try self.arena.create(ast.TypeExpr);
         t.* = .{ .name = self.text(name_span), .span = span.join(end), .args = try args.toOwnedSlice(self.arena), .optional = optional, .module = module };
         return t;
+    }
+
+    fn parseCallableType(self: *Parser) Error!*ast.TypeExpr {
+        const start = self.tok.span;
+        const kind: ast.FuncKind = if (self.isIdent("pure")) .pure else .proc;
+        self.advance();
+        _ = try self.expect(.lparen, "`(`");
+        var params: std.ArrayList(ast.Param) = .empty;
+        self.skipNewlines();
+        while (self.tok.tag != .rparen) {
+            const rest = self.tok.tag == .dotdot;
+            if (rest) {
+                self.advance();
+                _ = try self.expect(.dot, "`.`");
+            }
+            const name = (try self.expect(.ident, "parameter name")).span;
+            const ty = if (self.tok.tag == .colon) blk: {
+                self.advance();
+                break :blk try self.parseType();
+            } else null;
+            const default = if (self.tok.tag == .eq) blk: {
+                self.advance();
+                break :blk try self.parseExpr();
+            } else null;
+            try params.append(self.arena, .{ .name = self.text(name), .span = name, .ty = ty, .default = default, .rest = rest });
+            self.skipNewlines();
+            if (self.tok.tag != .comma) break;
+            self.advance();
+            self.skipNewlines();
+        }
+        _ = try self.expect(.rparen, "`)`");
+        const effects = if (kind == .proc and self.tok.tag == .lbracket) try self.parseEffects() else null;
+        _ = try self.expect(.arrow, "`->`");
+        const ret = try self.parseType();
+        const result = try self.arena.create(ast.TypeExpr);
+        result.* = .{ .name = self.text(start), .span = start.join(ret.span), .args = &.{}, .callable_type = .{ .kind = kind, .params = try params.toOwnedSlice(self.arena), .ret = ret, .effects = effects } };
+        return result;
     }
 
     fn parseFunc(self: *Parser, word: []const u8) Error!*ast.Stmt {

@@ -699,6 +699,8 @@ pub const Facts = struct {
     generic_calls: std.AutoHashMapUnmanaged(u32, GenericCall) = .empty,
     function_values: std.AutoHashMapUnmanaged(u32, void) = .empty,
     pure_values: std.AutoHashMapUnmanaged(u32, struct { target: u32, span: Span }) = .empty,
+    closed_values: std.AutoHashMapUnmanaged(u32, u32) = .empty,
+    closed_calls: std.AutoHashMapUnmanaged(u32, Ref) = .empty,
     callback_calls: std.AutoHashMapUnmanaged(u32, void) = .empty,
     callback_parameter_arguments: std.AutoHashMapUnmanaged(u32, void) = .empty,
     map_pipelines: std.AutoHashMapUnmanaged(u32, MapPipeline) = .empty,
@@ -787,6 +789,7 @@ pub const Facts = struct {
 
 const ResultValueMatch = struct {
     literal_indexes: []const u32,
+    family: Type,
     variant: u32,
     fields: []const BindingField,
 };
@@ -3800,6 +3803,34 @@ const Checker = struct {
     }
 
     fn resolveBaseType(self: *Checker, t: *const ast.TypeExpr) error{OutOfMemory}!Type {
+        if (t.callable_type) |signature| {
+            const params = try self.arena.alloc(types.Field, signature.params.len);
+            for (signature.params, params, 0..) |param, *field, index| {
+                const invalid = if (param.rest)
+                    try self.diags.fmt("a callable type cannot have a rest parameter (`...{s}`)", .{param.name})
+                else if (param.ty == null)
+                    try self.diags.fmt("parameter `{s}` of a callable type needs a type", .{param.name})
+                else if (param.default != null)
+                    try self.diags.fmt("parameter `{s}` of a callable type cannot have a default", .{param.name})
+                else for (signature.params[0..index]) |previous| {
+                    if (std.mem.eql(u8, previous.name, param.name)) break try self.diags.fmt("a callable type names parameter `{s}` twice", .{param.name});
+                } else null;
+                if (invalid) |message| {
+                    try self.err("check.callable-type", message, t.span, message);
+                    return .poison;
+                }
+                const param_type = try self.resolveType(param.ty.?);
+                if (self.facts.table.isOpen(param_type)) return self.unsupportedType(t, "an open callable parameter");
+                field.* = .{ .name = param.name, .ty = param_type };
+            }
+            const ret = try self.resolveType(signature.ret);
+            if (self.facts.table.isOpen(ret)) return self.unsupportedType(t, "an open callable result");
+            var effects: ?u8 = if (signature.kind == .pure) 0 else if (signature.effects != null) 0 else null;
+            if (signature.effects) |items| for (items) |item| {
+                effects.? |= @as(u8, 1) << @intFromEnum(item);
+            };
+            return self.facts.table.closedCallable(self.arena, .{ .params = params, .ret = ret, .effects = effects, .pure = signature.kind == .pure });
+        }
         if (t.module == null) for (self.type_parameters, self.type_arguments) |parameter, argument| {
             if (std.mem.eql(u8, parameter, t.name)) {
                 if (t.args.len != 0) {
@@ -3871,6 +3902,7 @@ const Checker = struct {
         if (isBroadResult(t)) {
             const item = try self.resolveType(t.args[0]);
             if (item == .poison) return .poison;
+            if (self.facts.table.desc(self.facts.table.view().present(item)) == .callable) return self.unsupportedType(t, "a Result containing a callable");
             return self.facts.table.result(self.arena, item);
         }
         if (std.mem.eql(u8, t.name, "NonEmpty") and t.args.len == 1) {
@@ -3890,6 +3922,7 @@ const Checker = struct {
             const item = try self.resolveType(t.args[0]);
             const failure = try self.resolveType(t.args[1]);
             if (item == .poison or failure == .poison) return .poison;
+            if (self.facts.table.desc(self.facts.table.view().present(item)) == .callable) return self.unsupportedType(t, "a Result containing a callable");
             if (failure != .str and self.facts.table.desc(failure) != .error_family) return self.unsupportedType(t.args[1], "this Result error type");
             return self.facts.table.typedResult(self.arena, item, failure);
         }
@@ -5076,8 +5109,9 @@ const Checker = struct {
                     std.mem.eql(u8, l.ty.?.name, "List") and l.ty.?.args.len == 1 and l.ty.?.args[0].optional;
                 const pure_context = if (l.ty) |annotation| blk: {
                     const value = unparen(l.value);
+                    const wanted = try self.resolveType(annotation);
                     break :blk (value.kind == .name or value.kind == .field) and
-                        self.callableAliasTarget(value) != null and try self.resolveType(annotation) == .pure_handle;
+                        self.callableAliasTarget(value) != null and (wanted == .pure_handle or self.facts.table.desc(self.facts.table.view().present(wanted)) == .callable);
                 } else false;
                 const context_value = pure_context or context_call or l.value.kind == .if_expr or unparen(l.value).kind == .if_let_expr or
                     unparen(l.value).kind == .result_match_values or unparen(l.value).kind == .scalar_match or unparen(l.value).kind == .@"try" or unparen(l.value).kind == .retry_delays or setExpression(l.value);
@@ -5270,7 +5304,7 @@ const Checker = struct {
                         self.list_expected = if (a.op == .add and self.isList(ty)) try self.solver.substitute(ty, &.{}, &.{}) else ty;
                     }
                     const kind = unparen(a.value).kind;
-                    if (a.op == .set and (kind == .scalar_match or (kind == .if_expr and self.isList(ty)))) expected = ty;
+                    if (a.op == .set and (kind == .scalar_match or (kind == .if_expr and self.isList(ty)) or self.facts.table.desc(self.facts.table.view().present(ty)) == .callable)) expected = ty;
                 }
                 var value_ty = if (a.op == .set and a.value.kind == .record and target_type != null and self.facts.table.view().isRecord(target_type.?)) blk: {
                     const declared = target_type.?;
@@ -5907,16 +5941,19 @@ const Checker = struct {
         const match = expression.kind.result_match;
         const subject = try self.checkExpr(match.value);
         const descriptor = self.facts.table.desc(subject);
-        if (descriptor != .typed_result) return self.unsupportedTypeExpr(expression, "this match subject");
-        const result = descriptor.typed_result;
-        const failure_descriptor = self.facts.table.desc(result.failure);
-        if (failure_descriptor != .error_family) return self.unsupportedTypeExpr(expression, "this error match pattern");
-        const family = failure_descriptor.error_family;
+        if (descriptor != .typed_result and descriptor != .result) return self.unsupportedTypeExpr(expression, "this match subject");
         const module = if (match.module) |alias| blk: {
             const binding = self.lookup(alias) orelse return self.unsupportedTypeExpr(expression, "this error match namespace");
             if (binding.ref != .module) return self.unsupportedTypeExpr(expression, "this error match namespace");
             break :blk binding.ref.module;
         } else self.module;
+        const family_type = if (descriptor == .typed_result) descriptor.typed_result.failure else blk: {
+            const index = self.module_types[module].get(match.family) orelse return self.unsupportedTypeExpr(expression, "this error match pattern");
+            break :blk try self.resolveDecl(index, expression.span);
+        };
+        const failure_descriptor = self.facts.table.desc(family_type);
+        if (failure_descriptor != .error_family) return self.unsupportedTypeExpr(expression, "this error match pattern");
+        const family = failure_descriptor.error_family;
         const variant_index = errorVariantIndex(family, match.variant) orelse return self.unsupportedTypeExpr(expression, "this error match pattern");
         if (((family.module != null or match.module != null) and family.module != module) or !std.mem.eql(u8, family.name, match.family)) return self.unsupportedTypeExpr(expression, "this error match pattern");
         const variant = family.variants[variant_index];
@@ -5952,7 +5989,7 @@ const Checker = struct {
         };
         const otherwise = try self.checkExpr(match.otherwise);
         try self.mismatch(match.otherwise.span, failure_type, otherwise);
-        try self.facts.result_value_matches.put(self.arena, expression, .{ .literal_indexes = literal_indexes, .variant = @intCast(variant_index), .fields = try fields.toOwnedSlice(self.arena) });
+        try self.facts.result_value_matches.put(self.arena, expression, .{ .literal_indexes = literal_indexes, .family = family_type, .variant = @intCast(variant_index), .fields = try fields.toOwnedSlice(self.arena) });
         return failure_type;
     }
 
@@ -7018,7 +7055,88 @@ const Checker = struct {
         }
     }
 
+    fn closedSignatureName(self: *Checker, signature: types.Callable) error{OutOfMemory}![]const u8 {
+        var output: std.Io.Writer.Allocating = .init(self.arena);
+        const writer = &output.writer;
+        writer.writeAll(if (signature.pure) "pure(" else "proc(") catch return error.OutOfMemory;
+        for (signature.params, 0..) |param, index| {
+            if (index != 0) writer.writeAll(", ") catch return error.OutOfMemory;
+            writer.print("{s}: {s}", .{ param.name, try self.typeName(param.ty) }) catch return error.OutOfMemory;
+        }
+        writer.writeAll(")") catch return error.OutOfMemory;
+        if (!signature.pure) if (signature.effects) |effects| {
+            writer.writeAll(" [") catch return error.OutOfMemory;
+            var first = true;
+            for (std.meta.tags(ast.Effect)) |effect| {
+                if ((effects & (@as(u8, 1) << @intFromEnum(effect))) == 0) continue;
+                if (!first) writer.writeAll(", ") catch return error.OutOfMemory;
+                first = false;
+                writer.writeAll(@tagName(effect)) catch return error.OutOfMemory;
+            }
+            writer.writeAll("]") catch return error.OutOfMemory;
+        };
+        writer.print(" -> {s}", .{try self.typeName(signature.ret)}) catch return error.OutOfMemory;
+        return output.written();
+    }
+
+    fn liftClosedCallable(self: *Checker, expression: *const ast.Expr, target: u32, ty: Type) error{OutOfMemory}!Type {
+        const signature = self.facts.table.desc(ty).callable;
+        const info = self.facts.funcs[target];
+        var reason: ?[]const u8 = null;
+        if (info.scheme != null or info.decl.cli or (info.decl.kind != .pure and info.decl.kind != .proc)) return self.unsupportedTypeExpr(expression, "this callable value");
+        if (signature.pure != (info.decl.kind == .pure)) {
+            reason = if (signature.pure) "expected a pure function, found a proc" else "expected a proc, found a pure function";
+        } else if (info.params.len != signature.params.len) {
+            reason = try self.diags.fmt("expected {d} parameters, found {d}", .{ signature.params.len, info.params.len });
+        } else {
+            for (info.params, info.decl.params, signature.params, 0..) |actual, parameter, expected, index| {
+                if (!std.mem.eql(u8, parameter.name, expected.name)) {
+                    reason = try self.diags.fmt("parameter {d} is named `{s}`, expected `{s}`", .{ index + 1, parameter.name, expected.name });
+                    break;
+                }
+                if (actual != expected.ty) {
+                    reason = try self.diags.fmt("parameter `{s}` has type {s}, expected {s}", .{ expected.name, try self.typeName(actual), try self.typeName(expected.ty) });
+                    break;
+                }
+                if (parameter.rest) return self.unsupportedTypeExpr(expression, "a callable value with rest parameters");
+            }
+            if (reason == null and info.ret != signature.ret) reason = try self.diags.fmt("it returns {s}, expected {s}", .{ try self.typeName(info.ret), try self.typeName(signature.ret) });
+            if (reason == null) if (signature.effects) |expected| {
+                var actual: u8 = 0;
+                if (info.decl.effects) |effects| {
+                    for (effects) |effect| actual |= @as(u8, 1) << @intFromEnum(effect);
+                } else if (info.decl.kind == .proc) return self.unsupportedTypeExpr(expression, "a callable value without an effect clause");
+                if (actual & ~expected != 0) {
+                    const expected_name = try self.closedSignatureName(signature);
+                    const effect = for (std.meta.tags(ast.Effect)) |item| {
+                        const bit = @as(u8, 1) << @intFromEnum(item);
+                        if (actual & bit != 0 and expected & bit == 0) break item;
+                    } else null;
+                    if (effect) |item| {
+                        const brackets_start = std.mem.indexOfScalar(u8, expected_name, '[').?;
+                        const brackets_end = std.mem.indexOfScalarPos(u8, expected_name, brackets_start, ']').?;
+                        reason = try self.diags.fmt("it requires the `{s}` effect, which `{s}` does not allow", .{ @tagName(item), expected_name[brackets_start .. brackets_end + 1] });
+                    } else reason = "its effects differ from the declared contract";
+                }
+            };
+        }
+        if (reason) |why| {
+            const name = switch (unparen(expression).kind) { .name => |value| value, .field => |value| value.name, else => "callable" };
+            const message = try self.diags.fmt("`{s}` does not fit `{s}`: {s}", .{ name, try self.closedSignatureName(signature), why });
+            try self.err("check.callable-mismatch", message, expression.span, message);
+            return .poison;
+        }
+        try self.facts.closed_values.put(self.arena, expression.id, target);
+        return ty;
+    }
+
     fn exprType(self: *Checker, e: *const ast.Expr, result_expected: ?Type) error{OutOfMemory}!Type {
+        if (result_expected) |expected| {
+            const present = self.facts.table.view().present(expected);
+            if (self.facts.table.desc(present) == .callable) {
+                if (self.callableAliasTarget(e)) |target| return self.liftClosedCallable(e, target, present);
+            }
+        }
         if ((result_expected == .pure_handle or self.ctx.in_default) and (e.kind == .name or e.kind == .field)) {
             if (self.callableAliasTarget(e)) |target| {
                 if (result_expected == .pure_handle or self.facts.funcs[target].decl.kind == .pure) return self.liftPureHandle(e, target);
@@ -12555,7 +12673,35 @@ const Checker = struct {
                 try self.err("check.unresolved-call", message, e.span, "unresolved pure function call");
                 return .poison;
             }
-            const descriptor = self.facts.table.desc(binding.ty);
+            const binding_type = self.narrowed(binding);
+            const descriptor = self.facts.table.desc(binding_type);
+            if (descriptor == .callable) {
+                const signature = descriptor.callable;
+                const params = try self.arena.alloc(ast.Param, signature.params.len);
+                const types_wanted = try self.arena.alloc(Type, signature.params.len);
+                for (signature.params, params, types_wanted) |param, *syntax, *expected_type| {
+                    syntax.* = .{ .name = param.name, .span = e.span, .ty = null };
+                    expected_type.* = param.ty;
+                }
+                _ = try self.bindNamedArguments(e, params, types_wanted, .runtime, call.args, call.named);
+                if (!signature.pure) {
+                    if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful proc is not allowed in pure functions", e.span, "effectful proc is not allowed in pure functions");
+                    if (signature.effects == null and self.ctx.kind == .proc and self.facts.funcs[self.ctx.func.?].declared != null) {
+                        const message = try self.diags.fmt("callable `{s}` has an unknown or unrestricted effect contract; use a named callable with checked effects or establish an explicit checked contract at its declaration", .{call.callee});
+                        try self.err("check.effect-violation", message, e.span, message);
+                    } else for (std.meta.tags(ast.Effect)) |effect| {
+                        if (signature.effects == null or (signature.effects.? & (@as(u8, 1) << @intFromEnum(effect))) != 0) {
+                            const message = try self.diags.fmt("effect `{s}` required by `{s}` is not in caller's declared effects", .{ @tagName(effect), call.callee });
+                            const note = if (self.ctx.func) |owner| try self.diags.fmt("call chain: {s} -> {s}", .{ self.facts.funcs[owner].decl.name, call.callee }) else null;
+                            try self.recordEffect(.{ .effect = effect, .span = e.span, .message = message, .note = note });
+                        }
+                    }
+                    self.invalidateMutableFacts(.globals);
+                }
+                try self.capture(binding.ref);
+                try self.facts.closed_calls.put(self.arena, e.id, binding.ref);
+                return signature.ret;
+            }
             if (descriptor == .module_callable) {
                 const target = descriptor.module_callable;
                 return self.dynamicCall(e, binding, target.contract, target.index, call.args, call.named);
@@ -13060,7 +13206,8 @@ const Checker = struct {
         const wanted = view.desc(want);
         const call_result = child.kind == .call and wanted == .result and wanted.result == .unit;
         const checked_handle = site == .parameter and (wanted == .module_handle or wanted == .stream);
-        const actual = try self.checkExprExpected(arg, if (context or call_result or checked_handle or want == .pure_handle) want else null);
+        const closed_callable = view.desc(view.present(want)) == .callable;
+        const actual = try self.checkExprExpected(arg, if (context or call_result or checked_handle or closed_callable or want == .pure_handle) want else null);
         if (want == .erased_record and self.facts.table.view().isRecord(actual) and self.facts.table.view().containsTypedError(actual)) {
             try self.unsupported(arg.span, "erasing a typed error or Result");
             self.facts.types[arg.id] = .poison;

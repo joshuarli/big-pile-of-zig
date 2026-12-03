@@ -18,6 +18,14 @@ pub const TypeExpr = struct {
     variant_spans: []const Span = &.{},
     error_variants: []const ErrorVariant = &.{},
     module_contract: ?ModuleContract = null,
+    callable_type: ?CallableType = null,
+};
+
+pub const CallableType = struct {
+    kind: FuncKind,
+    params: []const Param,
+    ret: *TypeExpr,
+    effects: ?[]const Effect,
 };
 
 pub const ErrorVariant = struct {

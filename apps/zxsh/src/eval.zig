@@ -3980,7 +3980,7 @@ const Machine = struct {
                 .regex_matches => s[inst.a] = .{ .boolean = try @import("regex_literal.zig").matches(self.heap, s[inst.b].regex.bytes, s[inst.c].str.bytes) },
                 .const_unit => self.store(&s[inst.a], .unit),
                 .const_function_ref => self.store(&s[inst.a], .function_ref),
-                .const_pure_handle => self.store(&s[inst.a], .{ .pure_handle = inst.b }),
+                .const_pure_handle, .const_closed_callable => self.store(&s[inst.a], .{ .pure_handle = inst.b }),
                 .bytes_from_text => {
                     const shared = share(s[inst.b]);
                     self.store(&s[inst.a], .{ .bytes = shared.str });
@@ -4684,8 +4684,11 @@ const Machine = struct {
                         .{ .str = failure.detail.text }
                     else if (view.desc(ty) == .failure)
                         .{ .result_fail = failure }
-                    else
-                        .{ .typed_error = failure.typed orelse return self.fail(.{ .null_unwrapped = .{ .span = inst.span } }) };
+                    else blk: {
+                        const typed = failure.typed orelse return self.fail(.{ .null_unwrapped = .{ .span = inst.span } });
+                        if (typed.family != ty) return self.fail(.{ .null_unwrapped = .{ .span = inst.span } });
+                        break :blk .{ .typed_error = typed };
+                    };
                     self.store(&s[inst.a], share(value));
                 },
                 .failure_errno => {
@@ -4840,6 +4843,18 @@ const Machine = struct {
                 .pure_call => {
                     try self.checkTestDeadline();
                     try self.callPureHandle(frame.*, inst);
+                },
+                .closed_call => {
+                    try self.checkTestDeadline();
+                    const args = self.operands(inst.b);
+                    const target = s[args[0]].pure_handle;
+                    try self.checkCallTarget(target, inst.span);
+                    const caller = frame.*;
+                    try self.newFrame(target, inst.a, inst.span);
+                    self.frames.items[self.frames.items.len - 1].observes_result = inst.d == ir.call_observe_result;
+                    const from = self.slotsOf(caller);
+                    const to = self.slotsOf(self.frames.items[self.frames.items.len - 1]);
+                    for (args[1..], 0..) |arg, i| to[i] = share(from[arg]);
                 },
                 .call => {
                     try self.checkTestDeadline();
@@ -5633,6 +5648,7 @@ const Machine = struct {
                 .module_handle, .loaded_module => v == .module_handle,
                 .module_callable => v == .module_callable and v.module_callable.ty == t,
                 .function_ref => v == .function_ref,
+                .callable => v == .pure_handle,
                 .@"union" => |members| for (members) |m| {
                     if (self.holds(v, m)) break true;
                 } else false,

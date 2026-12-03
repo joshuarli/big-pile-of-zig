@@ -2154,6 +2154,118 @@ test "the verifier refuses a function that accesses a global it does not capture
     try expectRejected(arena, mutated, "does not capture");
 }
 
+test "closed proc values preserve their signatures at invocation" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\type Callback = proc(value: Int) [] -> Int
+        \\proc add(value: Int) [] -> Int { value + 1 }
+        \\proc invoke(cb: Callback, value: Int) [] -> Int { cb(value) }
+        \\print ${invoke(add, 2)}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("3\n", ran.stdout);
+}
+
+test "optional closed proc values preserve aliases and named calls" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\type Callback = proc(value: Int) [] -> Int
+        \\proc add(value: Int) [] -> Int { value + 1 }
+        \\proc apply(action: Callback?, value: Int) [] -> Int? { if action != null { action(value: value) } else { null } }
+        \\let alias: Callback = add
+        \\let maybe: Callback? = alias
+        \\assert apply(null, 4) == null
+        \\assert apply(maybe, 2) == 3
+        \\assert apply(add, 4) == 5
+        \\print "ok"
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("ok\n", ran.stdout);
+}
+
+test "closed proc contracts reject incompatible labels types and effects" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const sources = [_][]const u8{
+        "type Callback = proc(value: Int) [] -> Int\nproc add(other: Int) [] -> Int { other }\nlet x: Callback = add\n",
+        "type Callback = proc(value: Int) [] -> Int\nproc add(value: Str) [] -> Int { 1 }\nlet x: Callback = add\n",
+        "type Callback = proc(value: Int) [] -> Int\nproc add(value: Int) [io] -> Int { print $value; value }\nlet x: Callback = add\n",
+        "type Callback = proc(value: Int) [] -> Int\nproc add(value: Int) [] -> Str { \"x\" }\nlet x: Callback = add\n",
+    };
+    for (sources) |source| {
+        const result = try zxsh.prepare(state.allocator(), "t.xsh", source, .run);
+        try testing.expect(result == .rejected);
+        try testing.expectEqualStrings("check.callable-mismatch", result.rejected.diagnostics[0].code);
+    }
+}
+
+test "the verifier rejects a closed callable targeting an incompatible function" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const program = try prepared(arena,
+        \\type Callback = proc(value: Int) [] -> Int
+        \\proc add(value: Int) [] -> Int { value + 1 }
+        \\proc bad(value: Str) [] -> Int { 0 }
+        \\let _ = bad("x")
+        \\let cb: Callback = add
+        \\print ${cb(1)}
+        \\
+    );
+    const code = try arena.dupe(ir.Inst, program.code);
+    const bad = for (program.functions, 0..) |function, index| {
+        if (std.mem.eql(u8, function.name, "bad")) break @as(u32, @intCast(index));
+    } else return error.TestUnexpectedResult;
+    for (code) |*inst| {
+        if (inst.op == .const_closed_callable) {
+            inst.b = bad;
+            break;
+        }
+    } else return error.TestUnexpectedResult;
+    var invalid = program;
+    invalid.code = code;
+    try expectRejected(arena, invalid, "bad callable parameter");
+}
+
+test "broad Error matches retain their error family and fields" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\error Trouble = Bad(message: Str)
+        \\error Other = Bad(message: Str)
+        \\proc get(wrong: Bool) [] -> Result[Int, Error] {
+        \\  if wrong { return Err(Other.Bad("other")) }
+        \\  return Err(Trouble.Bad("boom"))
+        \\}
+        \\match get(false) { Err(Trouble.Bad {message}) => print $message; else => print "wrong" }
+        \\match get(true) { Err(Trouble.Bad {message}) => print $message; else => print "other" }
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("boom\nother\n", ran.stdout);
+}
+
+test "closed callable target is read before its argument effects" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const ran = try runCounted(state.allocator(),
+        \\type Callback = proc(value: Int) [] -> Int
+        \\proc first(value: Int) [] -> Int { value + 10 }
+        \\proc second(value: Int) [] -> Int { value + 20 }
+        \\var current: Callback = first
+        \\proc change() [] -> Int { current = second; 1 }
+        \\print ${current(change())}
+        \\print ${current(1)}
+        \\
+    , &.{});
+    try testing.expectEqual(@as(u8, 0), ran.status);
+    try testing.expectEqualStrings("11\n21\n", ran.stdout);
+}
+
 const Ran = struct {
     status: u8,
     stdout: []const u8,
