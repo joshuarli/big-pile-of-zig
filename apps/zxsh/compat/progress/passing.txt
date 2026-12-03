@@ -10,6 +10,7 @@ tests/xsh/assert.xsh::test_assert_checks_unreached_message_effects_and_error_typ
 tests/xsh/assert.xsh::test_assert_keyword_labels_and_external_argv_remain_literal
 tests/xsh/assert.xsh::test_assert_message_is_optional
 tests/xsh/assert.xsh::test_assert_message_propagates_its_own_failure
+tests/xsh/assert.xsh::test_assert_message_propagation_is_captured_by_try
 tests/xsh/assert.xsh::test_assert_message_runs_only_on_failure
 tests/xsh/assert.xsh::test_assert_nested_operand_failure_does_not_evaluate_outer_message
 tests/xsh/assert.xsh::test_assert_reports_comparison_detail
@@ -17,6 +18,7 @@ tests/xsh/assert.xsh::test_assert_requires_bool_condition_and_str_message
 tests/xsh/assert.xsh::test_assert_short_circuit_and_operands_are_evaluated_once
 tests/xsh/assert.xsh::test_assert_without_the_error_effect_names_assert
 tests/xsh/assert.xsh::test_bare_bool_statement_is_rejected_in_favor_of_assert
+tests/xsh/assertion-merge.xsh::test_assertion_forms_share_nominal_capture_inference
 tests/xsh/assertion-tail-context.xsh::test_bool_tails_of_unit_bodies_are_rejected
 tests/xsh/assertion-tail-context.xsh::test_explicit_assert_tails_and_bool_value_tails
 tests/xsh/binding-defects.xsh::test_else_if_does_not_narrow_what_it_did_not_test
@@ -41,6 +43,7 @@ tests/xsh/callable-aliases.xsh::test_callable_alias_retains_inferred_proc_effect
 tests/xsh/callable-aliases.xsh::test_callable_alias_retains_labels_defaults_and_alias_chain
 tests/xsh/callable-aliases.xsh::test_callable_alias_retains_stream_stage_signature
 tests/xsh/callable-aliases.xsh::test_long_callable_alias_chain_verifies_its_producers
+tests/xsh/callable-aliases.xsh::test_proc_alias_declared_inside_a_body_calls_the_proc
 tests/xsh/checked-producer-contracts.xsh::test_conditional_value_blocks_narrowed_by_a_null_test_keep_their_record_contract
 tests/xsh/checked-producer-contracts.xsh::test_constructor_list_field_of_dynamic_records_accepts_an_empty_literal
 tests/xsh/checked-producer-contracts.xsh::test_empty_list_yielded_into_a_typed_collect_has_a_producer_contract
@@ -103,6 +106,7 @@ tests/xsh/diagnostic-rendering.xsh::test_diagnostic_bounds_a_long_source_line_an
 tests/xsh/diagnostic-rendering.xsh::test_diagnostic_bounds_a_multiline_label
 tests/xsh/diagnostic-rendering.xsh::test_diagnostic_clips_before_a_distant_unicode_label
 tests/xsh/diagnostic-rendering.xsh::test_diagnostic_keeps_an_end_of_line_marker_visible
+tests/xsh/empty-membership.xsh::test_membership_in_an_empty_list_literal_is_false
 tests/xsh/enum-declarations.xsh::test_enum_legacy_declaration_is_migration_error
 tests/xsh/error-context-blocks.xsh::test_ctx_callee_cleanup_failures_keep_callers_regions
 tests/xsh/error-context-blocks.xsh::test_ctx_does_not_convert_abort_into_an_error
@@ -411,6 +415,8 @@ tests/xsh/implicit-result-return.xsh::test_value_returning_error_helper
 tests/xsh/inferred-compound-list-append.xsh::inferred_compound_append_preserves_item_and_row_relationships
 tests/xsh/inferred-sort-keys.xsh::inferred_sort_keys_preserve_nullable_siblings_of_any_fields
 tests/xsh/inferred-sort-keys.xsh::inferred_sort_keys_wait_for_the_body_result_context
+tests/xsh/inferred-stream-reassignment.xsh::inferred_stream_reassignment
+tests/xsh/inferred-stream-reassignment.xsh::inferred_stream_reassignment_rejects_fallible_and_unknown_writers
 tests/xsh/int-arithmetic-routes.xsh::test_int_constants_fold_truncating_division
 tests/xsh/int-arithmetic-routes.xsh::test_int_routes_report_each_failure_at_its_operator
 tests/xsh/int-arithmetic-routes.xsh::test_int_routes_truncate_toward_zero
@@ -422,6 +428,7 @@ tests/xsh/item-shorthand.xsh::test_nested_callbacks_have_their_own_item
 tests/xsh/list-splice-proof.xsh::test_mutable_list_splices_preserve_opaque_item_fields
 tests/xsh/local-inference.xsh::authored_immutable_collection_contract_is_shared_by_aliases
 tests/xsh/local-inference.xsh::empty_list_collects_loop_contributions_before_earlier_reads
+tests/xsh/local-inference.xsh::empty_set_without_mutable_local_seed_still_needs_context
 tests/xsh/local-inference.xsh::if_expression_uses_existing_optional_branch_in_either_order
 tests/xsh/local-inference.xsh::imported_callable_keeps_its_concrete_local_contract
 tests/xsh/local-inference.xsh::private_result_inference_consumes_solved_local_collection
@@ -633,6 +640,7 @@ tests/xsh/statement-value-contracts.xsh::default_order_and_outer_scope
 tests/xsh/statement-value-contracts.xsh::discard_bool_result
 tests/xsh/statement-value-contracts.xsh::discard_keeps_control_transfer
 tests/xsh/statement-value-contracts.xsh::empty_proc_success
+tests/xsh/statement-value-contracts.xsh::explicit_data_proc_outward_propagation
 tests/xsh/statement-value-contracts.xsh::explicit_nested_error
 tests/xsh/statement-value-contracts.xsh::explicit_propagation_failure
 tests/xsh/statement-value-contracts.xsh::final_top_level_int_is_the_exit_status
@@ -640,6 +648,8 @@ tests/xsh/statement-value-contracts.xsh::non_tail_concrete_bool
 tests/xsh/statement-value-contracts.xsh::non_unit_statement_results_are_rejected
 tests/xsh/statement-value-contracts.xsh::omitted_private_proc_payloads
 tests/xsh/statement-value-contracts.xsh::omitted_private_pure_payloads
+tests/xsh/statement-value-contracts.xsh::statement_result_unit_proc
+tests/xsh/statement-value-contracts.xsh::unit_consuming_assertions
 tests/xsh/statement-value-contracts.xsh::unit_consuming_bool_statements_are_rejected
 tests/xsh/stdlib/fold-callbacks.xsh::test_fold_and_reduce_allow_explicit_callback_propagation
 tests/xsh/stdlib/fold-callbacks.xsh::test_fold_and_reduce_preserve_result_accumulators_as_data
@@ -699,6 +709,8 @@ tests/xsh/typed-scalar-route-oracles.xsh::test_int_str_byte_at_slot
 tests/xsh/typed-scalar-route-oracles.xsh::test_int_str_byte_len_slot
 tests/xsh/typed-scalar-route-oracles.xsh::test_int_str_count_lines_slot
 tests/xsh/typed-scalar-route-oracles.xsh::test_prepared_constant_value_remains_42
+tests/xsh/typed-set-producers.xsh::typed_set_producers
+tests/xsh/typed-set-producers.xsh::typed_set_producers_reject_incompatible_domains
 tests/xsh/typing-generic-body.xsh::test_typing_generic_body_captures_ground_mutable_state_independently
 tests/xsh/typing-generic-body.xsh::test_typing_generic_body_retains_cross_type_host_requirements
 tests/xsh/typing-generic-body.xsh::test_typing_generic_body_sequences_immutable_values_and_captures
