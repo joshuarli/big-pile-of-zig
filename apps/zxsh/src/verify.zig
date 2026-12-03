@@ -329,7 +329,6 @@ fn structure(p: ir.Program) error{OutOfMemory}!?Failure {
             }
         }
         for (p.slot_types[f.slots.start..][0..f.params]) |t| {
-            if (t == .unit) return at(index, "a Unit parameter");
             const descriptor = table.desc(t);
             if (descriptor == .stream and ((f.kind != .proc and f.kind != .pure and f.kind != .stream) or !table.isStreamItem(descriptor.stream))) return at(index, "a stream parameter");
         }
@@ -464,6 +463,7 @@ const Slots = struct {
     }
 
     fn argument(self: Slots, slot: u32, want: ir.Type) bool {
+        if (want == .unit) return self.is(slot, .unit);
         if (self.table().desc(want) == .stream) return self.is(slot, want);
         return self.flows(slot, want);
     }
