@@ -185,6 +185,7 @@ pub const Op = enum(u8) {
     ret,
     /// a = 0 for stdout, 1 for stderr; b = extra index (count, Str slots)
     print,
+    io_stdin_bytes,
     io_write_stderr,
     /// a = extra index (count, Str slots): argv
     run,

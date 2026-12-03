@@ -204,6 +204,7 @@ pub const Builtin = enum {
     path_construct,
     env_int,
     time_now,
+    io_stdin_bytes,
     io_write_stderr,
     fs_cwd,
     sqlite_memory,
@@ -10365,6 +10366,12 @@ const Checker = struct {
             try self.requireEffect(.time, e.span, "`time.now` requires the `time` effect");
             self.facts.builtins[e.id] = .time_now;
             return .int;
+        }
+        if (std.mem.eql(u8, module, "io") and std.mem.eql(u8, m.name, "stdin_bytes") and m.args.len == 0 and m.named.len == 0) {
+            if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful module API is not allowed in pure functions", e.span, "effectful module API is not allowed in pure functions");
+            try self.requireEffect(.io, e.span, "`io.stdin_bytes` requires the `io` effect");
+            self.facts.builtins[e.id] = .io_stdin_bytes;
+            return self.facts.table.result(self.arena, .bytes);
         }
         if (std.mem.eql(u8, module, "io") and std.mem.eql(u8, m.name, "write_stderr")) {
             const argument = if (m.args.len == 1 and m.named.len == 0) m.args[0]

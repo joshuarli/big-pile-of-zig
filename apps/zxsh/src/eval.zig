@@ -75,6 +75,7 @@ pub const Host = struct {
     args: []const []const u8,
     env: *const std.process.Environ.Map,
     source: Source,
+    stdin_closed: bool = false,
     stdout_file: ?std.Io.File = null,
     compile_module: ?ModuleCompiler = null,
     /// Receives the run's allocation accounting when set.
@@ -3278,6 +3279,8 @@ const Machine = struct {
 
     fn fileErrorDetail(allocator: std.mem.Allocator, err: anyerror) Error!struct { message: []const u8, errno: ?i64 } {
         const detail: struct { message: []const u8, errno: std.posix.E } = switch (err) {
+            error.NotOpenForReading => .{ .message = "Bad file descriptor", .errno = .BADF },
+            error.InputOutput => .{ .message = "Input/output error", .errno = .IO },
             error.FileNotFound => .{ .message = "No such file or directory", .errno = .NOENT },
             error.AccessDenied => .{ .message = "Permission denied", .errno = .ACCES },
             error.NotDir => .{ .message = "Not a directory", .errno = .NOTDIR },
@@ -3288,6 +3291,37 @@ const Machine = struct {
         const errno = @intFromEnum(detail.errno);
         const message = try std.fmt.allocPrint(allocator, "{s} (os error {d})", .{ detail.message, errno });
         return .{ .message = message, .errno = errno };
+    }
+
+    fn stdinFailure(self: *Machine, err: anyerror, span: u32) Error!Slot {
+        var scratch = std.heap.ArenaAllocator.init(self.heap);
+        defer scratch.deinit();
+        const detail = try fileErrorDetail(scratch.allocator(), err);
+        const failure = try self.failureValue(detail.message, "io.stdin_bytes", span);
+        failure.result_fail.errno = detail.errno;
+        return failure;
+    }
+
+    fn stdinBytes(self: *Machine, span: u32) (Error || error{Failed})!Slot {
+        if (self.host.stdin_closed) return self.stdinFailure(error.NotOpenForReading, span);
+        const fs = @import("zio").os.fs;
+        var input: std.ArrayList(u8) = .empty;
+        defer input.deinit(self.heap);
+        var buffer: [8192]u8 = undefined;
+        var fds = [_]std.posix.pollfd{.{ .fd = fs.stdin(), .events = std.posix.POLL.IN, .revents = 0 }};
+        while (true) {
+            try self.checkTestDeadline();
+            const ready = std.posix.poll(&fds, 10) catch |err| return self.stdinFailure(err, span);
+            if (ready == 0) continue;
+            const count = fs.read(fds[0].fd, &buffer) catch |err| switch (err) {
+                error.WouldBlock => continue,
+                else => return self.stdinFailure(err, span),
+            };
+            if (count == 0) break;
+            try input.appendSlice(self.heap, buffer[0..count]);
+        }
+        const value = try self.ownStr(try input.toOwnedSlice(self.heap));
+        return self.successValue(.{ .bytes = value.str });
     }
 
     fn invalidUtf8Offset(data: []const u8) usize {
@@ -4170,6 +4204,7 @@ const Machine = struct {
                     const name = pathName(s[inst.b].path.bytes);
                     self.store(&s[inst.a], try self.ownStr(try self.heap.dupe(u8, name)));
                 },
+                .io_stdin_bytes => self.store(&s[inst.a], try self.stdinBytes(inst.span)),
                 .path_read_text, .path_read_bytes => {
                     const path = s[inst.b].path.bytes;
                     const wraps = self.p.types[@intFromEnum(self.p.slot_types[f.slots.start + inst.a])] == .result;
