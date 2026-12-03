@@ -212,7 +212,7 @@ const ResultFailure = struct {
     cleanup_rendered: ?[]const u8 = null,
 };
 
-const TypedError = struct { refs: u32, family: ir.Type, fields: []Slot };
+const TypedError = struct { refs: u32, family: ir.Type, variant: u32, fields: []Slot };
 
 const ResultCall = struct { func: u32, span: u32 };
 
@@ -427,6 +427,7 @@ pub fn runTest(arena: std.mem.Allocator, host: Host, p: ir.Program, test_fn: u32
 }
 
 const Machine = struct {
+    cwd: []const u8 = ".",
     arena: std.mem.Allocator,
     heap: std.mem.Allocator,
     host: Host,
@@ -968,6 +969,13 @@ const Machine = struct {
         return self.fail(.{ .propagated = .{ .kind = kind, .message = message, .span = span } });
     }
 
+    fn propagatePath(self: *Machine, kind: []const u8, message: []const u8, path: []const u8, span: u32) (Error || error{Failed})!noreturn {
+        const shown = if (std.fs.path.isAbsolute(path)) path else try std.fs.path.resolve(self.arena, &.{ self.cwd, path });
+        const contextual = try std.fmt.allocPrint(self.arena, "{s}: {s}", .{ shown, message });
+        self.failure = .{ .propagated = .{ .kind = kind, .message = contextual, .span = span } };
+        return error.Failed;
+    }
+
     // Execution ---------------------------------------------------------
 
     fn execute(self: *Machine) (Error || error{Failed})!u8 {
@@ -977,6 +985,10 @@ const Machine = struct {
     }
 
     fn setUp(self: *Machine) Error!void {
+        self.cwd = std.process.currentPathAlloc(self.host.io, self.arena) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => ".",
+        };
         self.globals = try self.heap.alloc(Slot, self.p.global_types.len);
         @memset(self.globals, .none);
         self.initialized = try self.heap.alloc(bool, self.p.global_types.len);
@@ -1003,6 +1015,8 @@ const Machine = struct {
             for (context, r.values) |field, *value| {
                 value.* = if (std.mem.eql(u8, field.name, "file"))
                     .{ .path = .{ .bytes = self.host.source.path, .obj = null } }
+                else if (std.mem.eql(u8, field.name, "xsh_bin"))
+                    .{ .path = .{ .bytes = if (self.host.scripts) |scripts| scripts.xsh_bin else self.host.executable, .obj = null } }
                 else if (std.mem.eql(u8, field.name, "temp_root"))
                     .{ .path = .{ .bytes = if (self.host.scripts) |scripts| scripts.temp_root else "", .obj = null } }
                 else
@@ -1502,13 +1516,44 @@ const Machine = struct {
                 .path_write => {
                     const path = s[inst.b].path.bytes;
                     const data = switch (s[inst.c]) { .str => |v| v.bytes, .bytes => |v| v.bytes, else => unreachable };
-                    if (inst.a == 0) {
-                        std.Io.Dir.cwd().writeFile(self.host.io, .{ .sub_path = path, .data = data }) catch |err| return self.propagate("fs-write", @errorName(err), inst.span);
+                    if (inst.d != ir.none) {
+                        const raw_mode = s[inst.d].int;
+                        if (raw_mode < 0 or raw_mode > 0o7777) try self.propagatePath("fs-chmod", "mode is out of range", path, inst.span);
+                        const mode: std.posix.mode_t = @intCast(raw_mode);
+                        var file = std.Io.Dir.cwd().createFile(self.host.io, path, .{
+                            .truncate = false,
+                            .permissions = .fromMode(mode),
+                        }) catch |err| {
+                            try self.propagatePath("fs-write", @errorName(err), path, inst.span);
+                        };
+                        defer file.close(self.host.io);
+                        file.setPermissions(self.host.io, .fromMode(mode)) catch |err| {
+                            try self.propagatePath("fs-chmod", @errorName(err), path, inst.span);
+                        };
+                        file.setLength(self.host.io, 0) catch |err| {
+                            try self.propagatePath("fs-write", @errorName(err), path, inst.span);
+                        };
+                        file.writeStreamingAll(self.host.io, data) catch |err| {
+                            try self.propagatePath("fs-write", @errorName(err), path, inst.span);
+                        };
+                        if (mode & 0o6000 != 0) file.setPermissions(self.host.io, .fromMode(mode)) catch |err| {
+                            try self.propagatePath("fs-chmod", @errorName(err), path, inst.span);
+                        };
+                    } else if (inst.a == 0) {
+                        std.Io.Dir.cwd().writeFile(self.host.io, .{ .sub_path = path, .data = data }) catch |err| {
+                            try self.propagatePath("fs-write", @errorName(err), path, inst.span);
+                        };
                     } else {
-                        var file = std.Io.Dir.cwd().createFileAtomic(self.host.io, path, .{ .replace = true }) catch |err| return self.propagate("fs-write", @errorName(err), inst.span);
+                        var file = std.Io.Dir.cwd().createFileAtomic(self.host.io, path, .{ .replace = true }) catch |err| {
+                            try self.propagatePath("fs-write", @errorName(err), path, inst.span);
+                        };
                         defer file.deinit(self.host.io);
-                        file.file.writeStreamingAll(self.host.io, data) catch |err| return self.propagate("fs-write", @errorName(err), inst.span);
-                        file.replace(self.host.io) catch |err| return self.propagate("fs-write", @errorName(err), inst.span);
+                        file.file.writeStreamingAll(self.host.io, data) catch |err| {
+                            try self.propagatePath("fs-write", @errorName(err), path, inst.span);
+                        };
+                        file.replace(self.host.io) catch |err| {
+                            try self.propagatePath("fs-write", @errorName(err), path, inst.span);
+                        };
                     }
                 },
                 .path_mkdir => {
@@ -1667,6 +1712,7 @@ const Machine = struct {
                 } },
                 .is_null => s[inst.a] = .{ .boolean = s[inst.b] == .none },
                 .is_result_fail => s[inst.a] = .{ .boolean = s[inst.b] == .result_fail },
+                .fs_cwd => self.store(&s[inst.a], try self.successValue(.{ .path = .{ .bytes = self.cwd, .obj = null } })),
                 .sqlite_open => try self.openDatabase(s, inst),
                 .sqlite_close => try self.closeDatabase(s, inst),
                 .sqlite_execute, .sqlite_query => try self.sqliteStatement(s, inst),
@@ -1716,7 +1762,7 @@ const Machine = struct {
                     errdefer self.heap.destroy(value);
                     const fields = try self.heap.alloc(Slot, sources.len);
                     for (sources, fields) |source, *field| field.* = share(s[source]);
-                    value.* = .{ .refs = 1, .family = self.p.slot_types[f.slots.start + inst.a], .fields = fields };
+                    value.* = .{ .refs = 1, .family = self.p.slot_types[f.slots.start + inst.a], .variant = inst.c, .fields = fields };
                     self.store(&s[inst.a], .{ .typed_error = value });
                 },
                 .result_error => {
@@ -1728,7 +1774,12 @@ const Machine = struct {
                     if (s[inst.b] != .result_fail or s[inst.b].result_fail.typed == null) return self.fail(.{ .null_unwrapped = .{ .span = inst.span } });
                     self.store(&s[inst.a], share(.{ .typed_error = s[inst.b].result_fail.typed.? }));
                 },
-                .error_field => self.store(&s[inst.a], share(s[inst.b].typed_error.fields[inst.c])),
+                .is_error_variant => self.store(&s[inst.a], .{ .boolean = s[inst.b].typed_error.variant == inst.c }),
+                .error_field => {
+                    const error_value = s[inst.b].typed_error;
+                    if (error_value.variant != inst.d) return self.fail(.{ .rendered = "zxsh internal error: typed error field projection used the wrong variant\n" });
+                    self.store(&s[inst.a], share(error_value.fields[inst.c]));
+                },
                 .result_propagate, .result_unwrap, .result_value => {
                     const result = if (inst.op == .result_propagate) s[inst.a] else s[inst.b];
                     if (result == .result_fail) {
@@ -2794,7 +2845,7 @@ fn valuesEqual(a: Slot, b: Slot) bool {
     return switch (a) {
         .typed_error => |value| blk: {
             const other = b.typed_error;
-            if (value.family != other.family or value.fields.len != other.fields.len) break :blk false;
+            if (value.family != other.family or value.variant != other.variant or value.fields.len != other.fields.len) break :blk false;
             for (value.fields, other.fields) |left, right| if (!valuesEqual(left, right)) break :blk false;
             break :blk true;
         },

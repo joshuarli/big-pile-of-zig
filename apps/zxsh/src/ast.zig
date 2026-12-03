@@ -16,7 +16,7 @@ pub const TypeExpr = struct {
     record: ?[]const SchemaField = null,
     variants: ?[]const []const u8 = null,
     variant_spans: []const Span = &.{},
-    error_variant: ?ErrorVariant = null,
+    error_variants: []const ErrorVariant = &.{},
     module_contract: ?ModuleContract = null,
 };
 
@@ -340,6 +340,7 @@ pub const Stmt = struct {
         command: Command,
         deferred: *Block,
         @"if": struct { cond: *Expr, then: *Block, otherwise: ?Else },
+        if_let: struct { name: ?[]const u8, name_span: Span, value: *Expr, then: *Block, otherwise: ?*Block },
         @"while": struct { cond: *Expr, body: *Block },
         @"for": struct { binding: ForBinding, iterable: *Expr, body: *Block, pipeline: bool = false },
         @"with": struct { name: []const u8, name_span: Span, value: *Expr, body: *Block },

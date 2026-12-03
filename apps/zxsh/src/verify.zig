@@ -313,6 +313,10 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
         .defer_register => if (pure or inst.a >= f.code.len or inst.b >= f.code.len or inst.a > inst.b or p.code[f.code.start + inst.b].op != .defer_end) return "bad defer range",
         .resource_enter => if (pure or !s.is(inst.a, .sqlite_db)) return "bad resource entry",
         .resource_leave => if (pure or inst.span == ir.none or inst.span >= p.spans.len) return "bad resource exit",
+        .fs_cwd => {
+            const result = s.typeOf(inst.a) orelse return "bad fs.cwd result";
+            if (pure or s.table().desc(result) != .result or s.table().desc(result).result != .path) return "bad fs.cwd result";
+        },
         .sqlite_open => {
             const t = s.typeOf(inst.a) orelse return "bad sqlite result";
             if (pure or s.table().desc(t) != .result or s.table().desc(t).result != .sqlite_db or (inst.b != ir.none and !s.is(inst.b, .path))) return "bad sqlite open";
@@ -372,10 +376,11 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
         .typed_error_new => {
             const t = s.typeOf(inst.a) orelse return "bad error destination";
             const desc = s.table().desc(t);
-            if (desc != .error_family) return "bad error destination";
+            if (desc != .error_family or inst.c >= desc.error_family.variants.len) return "bad error destination";
             const values = operands(p, inst.b) orelse return "bad error operands";
-            if (values.len != desc.error_family.fields.len) return "bad error field count";
-            for (values, desc.error_family.fields) |value, field| if (!s.flows(value, field.ty)) return "bad error field type";
+            const fields = desc.error_family.variants[inst.c].fields;
+            if (values.len != fields.len) return "bad error field count";
+            for (values, fields) |value, field| if (!s.flows(value, field.ty)) return "bad error field type";
         },
         .result_error => {
             const dst = s.typeOf(inst.a) orelse return "bad typed result destination";
@@ -390,7 +395,14 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
         .error_field => {
             const src = s.typeOf(inst.b) orelse return "bad error operand";
             const desc = s.table().desc(src);
-            if (desc != .error_family or inst.c >= desc.error_family.fields.len or !s.is(inst.a, desc.error_family.fields[inst.c].ty)) return "bad error field projection";
+            if (desc != .error_family or inst.d >= desc.error_family.variants.len) return "bad error field projection";
+            const fields = desc.error_family.variants[inst.d].fields;
+            if (inst.c >= fields.len or !s.is(inst.a, fields[inst.c].ty)) return "bad error field projection";
+        },
+        .is_error_variant => {
+            const src = s.typeOf(inst.b) orelse return "bad error operand";
+            const desc = s.table().desc(src);
+            if (desc != .error_family or inst.c >= desc.error_family.variants.len or !s.is(inst.a, .bool)) return "bad error variant test";
         },
         .is_result_fail => {
             const t = s.typeOf(inst.b) orelse return "bad result operand";
@@ -470,7 +482,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
         .path_name => if (!s.is(inst.a, .str) or !s.is(inst.b, .path)) return "bad path name",
         .path_read_text => if (pure or !s.is(inst.a, .str) or !s.is(inst.b, .path)) return "bad path read",
         .path_exists => if (pure or !s.is(inst.a, .bool) or !s.is(inst.b, .path)) return "bad path existence check",
-        .path_write => if (pure or inst.a > 1 or !s.is(inst.b, .path) or !(s.is(inst.c, .str) or s.is(inst.c, .bytes))) return "bad path write",
+        .path_write => if (pure or inst.a > 1 or (inst.a == 1 and inst.d != ir.none) or !s.is(inst.b, .path) or !(s.is(inst.c, .str) or s.is(inst.c, .bytes)) or (inst.d != ir.none and !s.is(inst.d, .int))) return "bad path write",
         .path_mkdir => if (pure or !s.is(inst.b, .path)) return "bad path mkdir",
         .const_bool => if (!s.is(inst.a, .bool) or inst.b > 1) return "bad const_bool",
         .copy => {
@@ -790,7 +802,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
             buffer[0] = inst.b;
             break :blk buffer[0..1];
         },
-        .const_int, .const_float, .const_unsigned, .const_unit, .const_str, .const_bool, .load_global, .jump, .const_null, .cli_value, .cli_present, .cli_selected, .scope_enter, .scope_leave, .defer_register, .defer_end, .resource_leave => &.{},
+        .const_int, .const_float, .const_unsigned, .const_unit, .const_str, .const_bool, .load_global, .jump, .const_null, .cli_value, .cli_present, .cli_selected, .scope_enter, .scope_leave, .defer_register, .defer_end, .fs_cwd, .resource_leave => &.{},
         .resource_enter => blk: {
             buffer[0] = inst.a;
             break :blk buffer[0..1];
@@ -826,12 +838,18 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
             buffer[0] = inst.b;
             break :blk buffer[0..1];
         },
-        .list_join, .path_write => blk: {
+        .list_join => blk: {
             buffer[0] = inst.b;
             buffer[1] = inst.c;
             break :blk buffer[0..2];
         },
-        .sqlite_close, .is_result_fail, .result_unwrap, .result_value, .result_error, .result_error_value, .error_field, .copy, .require_uint, .require_uint_schema, .require_uint_list, .any_require, .bytes_from_text, .str_parse_int, .neg, .not, .display, .str_byte_len, .str_count_lines, .str_lines, .str_trim, .str_upper, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .path_mkdir, .inc, .list_extend_global, .is_null, .unwrap, .field_get, .is_type, .list_tail, .main_cast_str, .main_list_str => blk: {
+        .path_write => blk: {
+            buffer[0] = inst.b;
+            buffer[1] = inst.c;
+            buffer[2] = inst.d;
+            break :blk if (inst.d == ir.none) buffer[0..2] else buffer[0..3];
+        },
+        .sqlite_close, .is_result_fail, .result_unwrap, .result_value, .result_error, .result_error_value, .error_field, .is_error_variant, .copy, .require_uint, .require_uint_schema, .require_uint_list, .any_require, .bytes_from_text, .str_parse_int, .neg, .not, .display, .str_byte_len, .str_count_lines, .str_lines, .str_trim, .str_upper, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .path_mkdir, .inc, .list_extend_global, .is_null, .unwrap, .field_get, .is_type, .list_tail, .main_cast_str, .main_list_str => blk: {
             buffer[0] = inst.b;
             break :blk buffer[0..1];
         },
@@ -915,8 +933,8 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
 
 fn writes(inst: ir.Inst) ?u32 {
     return switch (inst.op) {
-        .record_read, .assert_capture => inst.a,
-        .test_temp, .test_script_io, .typed_error_new, .result_error, .result_error_value, .error_field => inst.a,
+        .fs_cwd, .record_read, .assert_capture => inst.a,
+        .test_temp, .test_script_io, .typed_error_new, .result_error, .result_error_value, .error_field, .is_error_variant => inst.a,
         .require_uint_record, .list_set, .field_set, .list_place_get => inst.a,
         .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .result_ok, .result_fail, .result_unwrap, .result_value, .const_int, .const_float, .const_unsigned, .const_unit, .any_require, .bytes_from_text, .str_parse_int, .require_uint, .require_uint_schema, .require_uint_list, .const_str, .regex_matches, .str_replace, .str_byte_len, .str_count_lines, .str_lines, .str_byte_at, .str_starts_with, .str_trim, .str_upper, .const_bool, .copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .eq, .ne, .lt, .le, .gt, .ge, .display, .path_interpolate, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .list_len, .map_len, .list_get, .inc, .list_get_try, .list_new, .map_new, .map_get, .list_tail, .main_cast_str, .main_list_str, .cli_value, .cli_present, .cli_selected, .list_join, .list_concat, .env_int, .list_index, .const_null, .is_null, .is_result_fail, .unwrap, .record_new, .record_get, .field_get, .is_type, .contains, .test_script => inst.a,
         .call => if (inst.a == ir.none) null else inst.a,

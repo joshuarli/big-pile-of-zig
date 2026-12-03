@@ -1144,6 +1144,54 @@ test "a verified list_get with an index outside the list fails when it runs" {
     }
 }
 
+test "path writes set exact mode and reject invalid mode before truncating" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "file", .data = "before" });
+    const root = try tmp.dir.realPathFileAlloc(testing.io, "file", arena);
+    const source = try std.fmt.allocPrint(arena,
+        "proc write_mode(file: Path, mode: Int) [fs, error] {{ file.write(data: \"after\", mode: mode)? }}\nwrite_mode(Path(\"{s}\"), 0o640)\n",
+        .{root},
+    );
+    const program = try prepared(arena, source);
+    const status, const stderr = try execute(arena, program);
+    try testing.expectEqual(@as(u8, 0), status);
+    try testing.expectEqualStrings("", stderr);
+    const written = try tmp.dir.readFileAlloc(testing.io, "file", arena, .unlimited);
+    try testing.expectEqualStrings("after", written);
+    const written_stat = try tmp.dir.statFile(testing.io, "file", .{});
+    try testing.expectEqual(@as(std.posix.mode_t, 0o640), written_stat.permissions.toMode() & 0o7777);
+
+    const invalid_source = try std.fmt.allocPrint(arena,
+        "proc write_mode(file: Path, mode: Int) [fs, error] {{ file.write(\"truncated\", mode: mode)? }}\nwrite_mode(Path(\"{s}\"), 0o10000)\n",
+        .{root},
+    );
+    const invalid_program = try prepared(arena, invalid_source);
+    var out: std.Io.Writer.Allocating = .init(arena);
+    var err: std.Io.Writer.Allocating = .init(arena);
+    const invalid_status = try zxsh.eval.run(arena, .{
+        .gpa = testing.allocator,
+        .io = testing.io,
+        .out = &out.writer,
+        .err = &err.writer,
+        .executable = "zxsh",
+        .args = &.{},
+        .env = &empty_env,
+        .source = try zxsh.Source.init(arena, "t.xsh", invalid_source),
+    }, invalid_program);
+    const invalid_stderr = err.written();
+    try testing.expectEqual(@as(u8, 3), invalid_status);
+    try testing.expect(std.mem.indexOf(u8, invalid_stderr, "fs-chmod: ") != null);
+    try testing.expect(std.mem.indexOf(u8, invalid_stderr, "mode is out of range") != null);
+    const preserved = try tmp.dir.readFileAlloc(testing.io, "file", arena, .unlimited);
+    try testing.expectEqualStrings("after", preserved);
+    const preserved_stat = try tmp.dir.statFile(testing.io, "file", .{});
+    try testing.expectEqual(@as(std.posix.mode_t, 0o640), preserved_stat.permissions.toMode() & 0o7777);
+}
+
 test "a verified inc of the largest Int fails with overflow when it runs" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -1908,6 +1956,26 @@ test "the verifier rejects invalid typed error construction and projection" {
     }
 }
 
+test "typed error projection failure is controlled when the runtime variant is wrong" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena,
+        \\error Trouble = Missing(tool: Str) | Failed(code: Int, stage: Str)
+        \\pure missing() -> Result[Str, Trouble] { Err(Trouble.Missing("tool")) }
+        \\let message = match missing() { Err(Trouble.Failed{code, stage}) => f"{code}:{stage}" else => "other variant" }
+        \\print $message
+        \\
+    );
+    var m = try Mutable.init(arena, p);
+    const variant_test = m.find(0, .is_error_variant);
+    m.code[variant_test].c = 0;
+    try testing.expectEqual(verify.Result.ok, try verify.verify(arena, m.program()));
+    const status, const stderr = try execute(arena, m.program());
+    try testing.expectEqual(@as(u8, 3), status);
+    try testing.expect(std.mem.indexOf(u8, stderr, "typed error field projection used the wrong variant") != null);
+}
+
 test "the verifier rejects an untyped error propagating into a typed Result" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -1929,7 +1997,7 @@ test "typed error detection stays linear on shared type graphs" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     var table = try types.Table.init(arena);
-    const family = try table.errorFamily(arena, .{ .module = 0, .name = "Trouble", .variant = "Bad", .fields = &.{.{ .name = "code", .ty = .int }} });
+    const family = try table.errorFamily(arena, .{ .module = 0, .name = "Trouble", .variants = &.{.{ .name = "Bad", .fields = &.{.{ .name = "code", .ty = .int }} }} });
     var ordinary: types.Type = .int;
     var typed: types.Type = family;
     for (0..35) |_| {
@@ -1998,11 +2066,10 @@ test "dynamic boundaries refuse records containing typed failures before executi
     }
 }
 
-test "unsupported match and error declaration forms remain refusals" {
+test "unsupported match forms remain refusals" {
     for ([_][]const u8{
         "match value { Ok(item) => { print $item } Err(failure) => { print $failure } }\n",
         "let result = match value { Err(_) => true, Ok(_) => false }\n",
-        "error Trouble = First(code: Int) | Second(code: Int)\n",
     }) |source| {
         var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
         defer arena_state.deinit();
@@ -2527,6 +2594,22 @@ test "a nested script still running at the test's time limit is killed and the t
     try testing.expect(outcomes[0] == .failed);
     const elapsed = started.untilNow(testing.io).raw.toNanoseconds();
     try testing.expect(elapsed < 10 * std.time.ns_per_s);
+}
+
+test "the test context names the interpreter used for nested scripts" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const outcomes = try runScriptTests(arena,
+        \\test interpreter { |ctx|
+        \\  assert ctx.xsh_bin == p"/bin/sh"
+        \\}
+        \\
+    , root, .fromSeconds(60));
+    try testing.expectEqual(zxsh.eval.TestOutcome.passed, outcomes[0]);
 }
 
 test "nested script byte output retains its bytes type" {

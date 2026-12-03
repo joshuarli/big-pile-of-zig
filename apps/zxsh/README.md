@@ -96,8 +96,11 @@ and 8,192 items) and nothing is live at the end.
 - Strings: `"""..."""`, `r"..."` and `r"""..."""`, with block layout.
 - Paths: `p"..."`, interpolated `fp"..."`, `Path(text)`, bytewise equality
   and display, `.name()`, `.parent()`, `.normalize()`, `.exists()?`,
-  `.read_text()?`, `.write()`, `.write_atomic()` and `.mkdir()`. Native test
-  contexts expose `file` and `temp_root` as paths.
+  `.read_text()?`, `.write()`, `.write(data, mode:)`, `.write_atomic()` and
+  `.mkdir()`. `Path.write` accepts permission bits from `0` through `0o7777`;
+  it applies the exact mode before truncating an existing file. A mode outside
+  that range fails without changing the file. Native test contexts expose
+  `file` and `temp_root` as paths.
 - SQLite: `sqlite.open(path)` and `sqlite.memory()` return shared database
   handles. `with name = handle { ... }` closes the handle on scope exit,
   including early return and failure; aliases observe the same close state.
@@ -110,7 +113,7 @@ and 8,192 items) and nothing is live at the end.
   string literals and treats blobs differently under `LIKE`.
 - Statements: `let`, `var`, `const`, the discard `let _ =`, assignment and
   `+= -= *= /= %=`, `if`/`else if`/`else`, `while`, `for NAME in args`,
-  `break`, `continue`, `guard ... else`, `return`, `return [value] when condition`, `assert` (with an
+  `break`, `continue`, `guard ... else`, `return`, `assert` (with an
   optional message), `exit`, and top-level `pure` and `proc` declarations
   with an optional return type. `proc` parameters need types. `pure`
   parameters can omit them where the inference rules below apply.
@@ -225,16 +228,19 @@ and 8,192 items) and nothing is live at the end.
   or Unit success value. This subset accepts local bindings, assertions and
   expressions; proc calls, nested recovery and Result propagation inside the
   block are not supported. Fatal runtime errors still escape the block.
-  A single-variant error family can carry named scalar fields. A function
+  An error family can carry variants with named scalar fields. A function
   returning `Result[T, Family]` can construct either case, propagate a
   failure of that family with `?`, and return the success value. A two-arm
   statement match can read the success value or the named error fields.
   For both ordinary and typed Results, a statement match can discard the
   error with `Err(_)` in either arm order and discard a success with `Ok(_)`,
   including a Unit success. The subject runs once.
+  A match expression can name a variant and bind its fields. Other variants
+  take the `else` arm. `if let Ok(name) = result` binds the success
+  value in its branch.
   `env.int` and `list.get` still require postfix `?`. Pure functions can
   infer Result return types. Private procs with inferred parameters can infer
-  Result returns; inferred failure declarations, Result conditions and multi-variant error families remain
+  Result returns; inferred failure declarations and Result conditions remain
   unsupported. A failed command or assertion
   that leaves a call whose result is used is reported with XSH's
   `runtime.error` header.
@@ -306,9 +312,7 @@ refuses recursion and forward calls when a signature needs inference, generic
 functions used as values, and calls that leave an inferred type unbound. It
 also refuses an instantiation that would produce a nested optional or `Null?`,
 and a `Unit` value used as data, including in a list, optional or parameter.
-Private `proc` parameters without defaults can also be inferred and
-instantiated, with finite effects checked at calls. Inferred proc parameters
-with defaults and exported inferred proc parameters are unsupported.
+`proc` parameter inference is unsupported.
 
 ## Differences from XSH
 
