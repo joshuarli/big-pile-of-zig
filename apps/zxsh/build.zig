@@ -40,5 +40,8 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
         .imports = imports,
     }) });
-    b.step("test", "Run zxsh unit tests").dependOn(&b.addRunArtifact(tests).step);
+    const test_paths = b.addOptions();
+    test_paths.addOptionPath("zxsht", tool.getEmittedBin());
+    tests.root_module.addOptions("test_paths", test_paths);
+    b.step("test", "Run zxsh tests").dependOn(&b.addRunArtifact(tests).step);
 }

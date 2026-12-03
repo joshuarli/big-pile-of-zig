@@ -6,6 +6,10 @@ const verify = zxsh.verify;
 
 const testing = std.testing;
 
+test {
+    _ = @import("test_cli_timeout.zig");
+}
+
 test "CLI stdout discards broken pipes but preserves other write failures" {
     var buffer: [8]u8 = undefined;
     var file = std.Io.File.Writer.initStreaming(.stdout(), .failing, &buffer);
