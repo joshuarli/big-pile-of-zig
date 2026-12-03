@@ -2109,3 +2109,4 @@ local/context-preserves-error-fields	local:cases/context-preserves-error-fields.
 local/validated-list-widening	local:cases/validated-list-widening.xsh	[]
 local/validated-list-numeric-invariance	local:cases/validated-list-numeric-invariance.xsh	[]
 xsh/docs/snippets/spec/69-validated-widening	xsh:docs/snippets/spec/69-validated-widening.xsh	[]
+local/inferred-stream-reassignment	local:cases/inferred-stream-reassignment.xsh	[]

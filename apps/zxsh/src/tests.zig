@@ -1416,6 +1416,8 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const cases = [_][]const u8{
+        "stream ready() -> Stream[Int] { yield 1 }\nproc read() [] { var rows = ready(); for n in rows { rows = ready() } }\n",
+        "stream ready() -> Stream[Int] { yield 1 }\nproc read(incoming: Stream[Int]) [] { var rows = ready(); rows = incoming; for n in rows {} }\n",
         "export pure choose(value: Int = { let x = 1; x }) -> Int { value }\n",
         "proc choose(value = if true { return \"12\".parse_int()? } else { 4 }) -> Result[Int] { Ok(value) }\nprint ${choose()?}\n",
         "export pure choose(value: Int = if true { return 7 } else { 4 }) -> Int { value }\n",

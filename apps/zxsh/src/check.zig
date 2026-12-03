@@ -4826,7 +4826,7 @@ const Checker = struct {
                 if (l.constant) return self.checkConstant(stmt);
                 if (try self.bindCallableAlias(stmt)) return;
                 const in_proc = if (self.ctx.func) |index| self.facts.funcs[index].decl.kind == .proc else false;
-                const can_bind_stream = (in_proc or self.ctx.kind == .entry) and !l.mutable and !l.exported and l.fields == null and l.ty == null;
+                const can_bind_stream = (in_proc or (self.ctx.kind == .entry and !l.mutable)) and !l.exported and l.fields == null and l.ty == null;
                 if (can_bind_stream and (l.value.kind == .call or l.value.kind == .method)) {
                     if (self.namedStreamProducer(l.value)) |_| {
                         const item = try self.forItemType(null, l.value.id, l.value);
@@ -4835,13 +4835,18 @@ const Checker = struct {
                             return;
                         }
                         const stream = self.facts.collected_streams.fetchRemove(l.value.id).?.value;
+                        if (l.mutable) {
+                            const producer = self.facts.funcs[stream.function];
+                            if (producer.effects.contains(.@"error")) return self.unsupported(l.value.span, "a fallible mutable stream writer");
+                            for (producer.sites.items) |site| if (site == .call) return self.unsupported(l.value.span, "a mutable stream writer with inferred effects");
+                        }
                         if (l.name) |name| {
                             const ref = if (self.ctx.kind == .entry) blk: {
                                 try self.checkBindingName(name, stmt.span);
                                 const local: Ref = .{ .local = try self.newLocal(stream.cursor) };
                                 try self.scopes.items[self.scopes.items.len - 1].append(self.arena, .{ .name = name, .ref = local, .ty = stream.cursor, .mutable = false, .entry_stream = true });
                                 break :blk local;
-                            } else try self.declare(name, stream.cursor, false, stmt.span);
+                            } else try self.declare(name, stream.cursor, l.mutable, stmt.span);
                             try self.facts.bindings.put(self.arena, stmt, ref);
                         }
                         try self.facts.stream_bindings.put(self.arena, stmt, stream);
@@ -5035,6 +5040,18 @@ const Checker = struct {
                     try self.checkPlaceAssignment(stmt, a.name, a.name_span, target, a.op, a.value);
                     return;
                 }
+                if (self.lookup(a.name)) |binding| if (binding.mutable and binding.ref == .local and self.facts.table.desc(binding.ty) == .stream) {
+                    if (a.op != .set or self.ctx.loops != 0) return self.unsupported(stmt.span, "this mutable stream assignment");
+                    const function = self.namedStreamProducer(a.value) orelse return self.unsupported(a.value.span, "this mutable stream writer");
+                    const stream = (try self.checkNamedStream(function, a.value, .value_pipeline)) orelse return;
+                    const producer = self.facts.funcs[function];
+                    if (producer.effects.contains(.@"error")) return self.unsupported(a.value.span, "a fallible mutable stream writer");
+                    for (producer.sites.items) |site| if (site == .call) return self.unsupported(a.value.span, "a mutable stream writer with inferred effects");
+                    try self.mismatch(a.value.span, binding.ty, stream.cursor);
+                    try self.facts.bindings.put(self.arena, stmt, binding.ref);
+                    try self.facts.stream_bindings.put(self.arena, stmt, stream);
+                    return;
+                };
                 const target_type = if (self.lookup(a.name)) |target| target.ty else null;
                 var expected: ?Type = null;
                 if (target_type) |ty| {
