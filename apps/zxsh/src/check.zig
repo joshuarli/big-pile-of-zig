@@ -169,6 +169,7 @@ pub const Builtin = enum {
     any_require,
     pure_call,
     bytes_from_text,
+    bytes_utf8,
     bytes_concat,
     set_from,
     set_empty,
@@ -9751,6 +9752,10 @@ const Checker = struct {
                 self.facts.builtins[e.id] = builtin;
                 return if (propagated) .int else self.facts.table.result(self.arena, .int);
             }
+        }
+        if (receiver == .bytes and m.args.len == 0 and m.named.len == 0 and std.mem.eql(u8, m.name, "utf8")) {
+            self.facts.builtins[e.id] = .bytes_utf8;
+            return if (propagated) .str else self.facts.table.result(self.arena, .str);
         }
         if (receiver == .str and !propagated and std.mem.eql(u8, m.name, "byte_slice")) return self.byteSliceType(e, m, .str);
         if (receiver == .bytes and !propagated and std.mem.eql(u8, m.name, "slice")) return self.byteSliceType(e, m, .bytes);

@@ -3835,6 +3835,25 @@ const Machine = struct {
                     const shared = share(s[inst.b]);
                     self.store(&s[inst.a], .{ .bytes = shared.str });
                 },
+                .bytes_utf8 => {
+                    const bytes = s[inst.b].bytes.bytes;
+                    if (!std.unicode.utf8ValidateSlice(bytes)) {
+                        const message = try std.fmt.allocPrint(self.arena, "byte data is not valid UTF-8 at byte {d}", .{invalidUtf8Offset(bytes)});
+                        if (inst.d != ir.none) {
+                            const result = try self.failureValue(message, "invalid-utf8", inst.span);
+                            defer self.release(result);
+                            const returns_result = inst.d == 2 and (self.p.types[@intFromEnum(f.ret)] == .result or self.p.types[@intFromEnum(f.ret)] == .typed_result);
+                            const call: ?ResultCall = if (returns_result and (f.kind == .proc or f.kind == .pure)) .{ .func = frame.func, .span = frame.call_span } else null;
+                            const failure = try self.propagatedFailure(result.result_fail, inst.span, call);
+                            if (returns_result) return self.returnPropagatedResult(failure, frame.cleanup_base);
+                            return self.fail(.{ .result_failure = failure });
+                        }
+                        self.store(&s[inst.a], try self.failureValue(message, "invalid-utf8", inst.span));
+                    } else {
+                        const text: Slot = .{ .str = share(s[inst.b]).bytes };
+                        self.store(&s[inst.a], if (inst.d != ir.none) text else try self.successValue(text));
+                    }
+                },
                 .str_parse_int, .str_parse_uint => {
                     const text = s[inst.b].str.bytes;
                     const trimmed = trimWhitespace(text);

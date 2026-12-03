@@ -4288,6 +4288,29 @@ test "test temporary helpers name and create resources like xsh" {
     try testing.expect(outcomes[1] == .passed);
 }
 
+test "bytes utf8 returns a checked result" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const outcomes = try runScriptTests(arena,
+        \\pure decode(raw: Bytes) -> Result[Str] { Ok(raw.utf8()?) }
+        \\test decoding {
+        \\  let good = b"hello".utf8() ?? "bad"
+        \\  let bad = b"\xff".utf8() ?? "bad"
+        \\  assert good == "hello"
+        \\  assert bad == "bad"
+        \\  assert decode(b"ok")? == "ok"
+        \\  assert (decode(b"\xff") ?? "bad") == "bad"
+        \\  if let Ok(text) = b"ok".utf8() { assert text == "ok" } else { assert false }
+        \\
+    , root, .fromSeconds(60));
+    try testing.expectEqual(@as(usize, 1), outcomes.len);
+    try testing.expect(outcomes[0] == .passed);
+}
+
 test "test temporary helper named arguments report xsh diagnostics" {
     const cases = [_]struct { text: []const u8, code: []const u8, message: []const u8 }{
         .{ .text = "test bad { |ctx| let p = test.temp_path(ctx, wrong: \"x\") }\n", .code = "check.named-arg", .message = "unknown named parameter `wrong`" },
