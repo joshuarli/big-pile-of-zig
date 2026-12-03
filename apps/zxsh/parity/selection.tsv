@@ -1919,6 +1919,8 @@ local/pipeline-list-callback-order	local:cases/pipeline-list-callback-order.xsh	
 local/default-runtime-frames-parallel	local:cases/default-runtime-frames-parallel.xsh	[]
 local/default-result-match	local:cases/default-result-match.xsh	[]
 local/default-cycle-grounded	local:cases/default-cycle-grounded.xsh	[]
+local/default-cycle-unsettled	local:cases/default-cycle-unsettled.xsh	[]
+local/default-cycle-body-recovery	local:cases/default-cycle-body-recovery.xsh	[]
 local/default-cycle-stream-grounded	local:cases/default-cycle-stream-grounded.xsh	[]
 local/default-cycle-stream-overflow	local:cases/default-cycle-stream-overflow.xsh	[]
 local/result-match-expr-order	local:cases/result-match-expr-order.xsh	[]
