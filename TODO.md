@@ -174,15 +174,6 @@ Next: 156
 - **Fix with:** reference-parity
 - **Effort:** S
 
-### BPOZ-152 · P2 · Z2: collect yielded values into a list
-
-- **Area:** XSH campaign Z2
-- **Where:** apps/zxsh/src/ast.zig, parser.zig, check.zig, lower.zig; XSH docs/SPEC.md 6.9 and src/sema/check/collect.rs
-- **Problem:** Collect expressions accept list context from assignments, annotated returns, and value-producing branches. A later yield can determine the item type of an earlier empty splice. Six of the eight unchanged full-inference-metamorphic.xsh tests now match. The remaining two report cli.parse and calling a stream before stream execution is supported.
-- **Recommendation:** Run the full eight-test consumer unchanged as its owners land the remaining features. Direct collect blocks are supported. Remaining collect inference work includes contextual list types through value branches and leading empty list splices.
-- **Fix with:** reference-parity
-- **Effort:** M
-
 ### BPOZ-15 · P3 · Archive-based consumer route with URL and hash is unverified
 
 - **Area:** Consumer exports
