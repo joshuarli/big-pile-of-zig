@@ -210,15 +210,6 @@ Next: 156
 - **Fix with:** none
 - **Effort:** M
 
-### BPOZ-23 · P3 · Standalone encoding benchmark still uses the old Zig optimize enum
-
-- **Area:** Auxiliary verification
-- **Where:** libs/encoding/bench/build.zig:11-15; scripts/aux-check.sh
-- **Problem:** ./scripts/aux-check.sh --allow-fetch encoding-bench acquires its pinned dependencies but fails to compile build.zig with Zig 0.17.1. There is no field named ReleaseFast in lang.Optimize. The separate encoding-comptime check passed 120 tests.
-- **Recommendation:** Port the standalone benchmark to the repository compiler pin while preserving its optimize option and prove that the auxiliary lane installs the benchmark driver.
-- **Fix with:** none
-- **Effort:** S
-
 ### BPOZ-106 · P3 · libs/sys lacks XSH's partition writers, block-device discovery and supervisor loop
 
 - **Area:** XSH campaign Z6

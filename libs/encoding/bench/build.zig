@@ -9,10 +9,10 @@ const std = @import("std");
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.option(
-        std.builtin.OptimizeMode,
+        std.builtin.Optimize,
         "arm-optimize",
         "The package's arm's optimize mode (default ReleaseFast)",
-    ) orelse .ReleaseFast;
+    ) orelse .fast;
     const dispatch = b.option(bool, "dispatch", "Forwarded to the package's -Ddispatch (default: utf's)");
     const encoding_dep = b.dependency("encoding", .{ .target = target, .optimize = optimize, .dispatch = dispatch });
     const encoding = encoding_dep.module("encoding");
