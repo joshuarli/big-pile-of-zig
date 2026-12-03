@@ -11332,6 +11332,8 @@ const Checker = struct {
             .ok => switch (self.facts.table.desc(subject)) {
                 .result => |value| value,
                 .typed_result => |value| value.item,
+                .variable => (try self.inferProjection(subject, branch.value.span, .{ .result_part = .success })) orelse
+                    return self.unsupportedTypeExpr(branch.value, "this `if let` subject"),
                 else => return self.unsupportedTypeExpr(branch.value, "this `if let` subject"),
             },
             .error_variant => switch (self.facts.table.desc(subject)) {
@@ -11341,6 +11343,8 @@ const Checker = struct {
             .err => switch (self.facts.table.desc(subject)) {
                 .result => try self.facts.table.errorValue(self.arena),
                 .typed_result => |value| value.failure,
+                .variable => (try self.inferProjection(subject, branch.value.span, .{ .result_part = .failure })) orelse
+                    return self.unsupportedTypeExpr(branch.value, "this `if let` subject"),
                 else => return self.unsupportedTypeExpr(branch.value, "this `if let` subject"),
             },
             .present => |let_span| blk: {
