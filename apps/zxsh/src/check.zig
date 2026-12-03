@@ -4603,8 +4603,15 @@ const Checker = struct {
                 continue;
             }
             if (last and ret != .unit and (isValueIf(stmt) or (stmt.kind == .if_let and mixedValueIf(stmt)))) {
-                const ty = try self.ifValueExpected(stmt, if (self.facts.table.desc(ret) == .result) .proc_completion else .expression, if (ret.isScalar() or self.isList(ret) or self.facts.table.desc(ret) == .map or (stmt.kind == .@"if" and self.facts.table.view().isOptional(ret))) ret else null);
                 const desc = self.facts.table.desc(ret);
+                const contextual_completion = stmt.kind == .@"if" and self.facts.funcs[self.ctx.func.?].decl.ret != null and switch (desc) {
+                    .result => |item| item != .unit,
+                    .typed_result => |result| result.item != .unit,
+                    else => false,
+                };
+                const position: ValuePosition = if (desc == .result or contextual_completion) .proc_completion else .expression;
+                const contextual = contextual_completion or ret.isScalar() or self.isList(ret) or desc == .map or (stmt.kind == .@"if" and self.facts.table.view().isOptional(ret));
+                const ty = try self.ifValueExpected(stmt, position, if (contextual) ret else null);
                 const expected = if (desc == .result and (self.facts.table.isOpen(ty) or self.facts.table.assignable(ty, desc.result))) desc.result else ret;
                 if (self.facts.table.isOpen(ty)) try self.unifyTypes(expected, ty, stmt.span) else try self.mismatch(stmt.span, expected, ty);
                 continue;
@@ -10525,11 +10532,41 @@ const Checker = struct {
         }
         const expression = tail.kind.expr;
         if (expected) |want| {
+            if (position == .proc_completion) {
+                const item: ?Type = switch (self.facts.table.desc(want)) {
+                    .result => |result| result,
+                    .typed_result => |result| result.item,
+                    else => null,
+                };
+                if (item) |success| return self.checkResultCompletionArm(expression, want, success);
+            }
             _ = try self.checkArgType(expression, want, .branch_value);
             return want;
         }
         if (block.stmts.len == 1 and expression.kind == .paren and expression.kind.paren.kind == .name) return self.checkOperand(expression);
         return self.checkValueExpression(expression, position);
+    }
+
+    fn checkResultCompletionArm(self: *Checker, expression: *const ast.Expr, result: Type, item: Type) error{OutOfMemory}!Type {
+        const actual = if (resultConstructor(expression))
+            try self.checkExprExpected(expression, result)
+        else switch (expression.kind) {
+            .list, .record, .map, .variant, .variant_payload => try self.checkArgType(expression, item, .result_constructor),
+            else => try self.checkValueExpression(expression, .proc_completion),
+        };
+        if (self.facts.table.assignable(actual, result)) return result;
+
+        const view = self.facts.table.view();
+        if (view.desc(actual) != .result and view.desc(actual) != .typed_result) {
+            const converted = try self.pathLiteralAs(expression, actual, item);
+            if (self.facts.table.isOpen(converted)) {
+                try self.unifyTypes(item, converted, expression.span);
+                return result;
+            }
+            if (view.assignable(converted, item)) return result;
+        }
+        try self.mismatch(expression.span, result, actual);
+        return result;
     }
 
     fn narrowPresentPattern(self: *Checker, expression: *const ast.Expr, subject: Type, item: Type) error{OutOfMemory}!void {
