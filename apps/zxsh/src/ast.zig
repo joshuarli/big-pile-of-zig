@@ -541,6 +541,7 @@ pub const Stmt = struct {
             error_pattern: ?ErrorFieldPattern,
             error_binding: ?ErrorBinding,
             failure: *Stmt,
+            value_form: ?*Expr = null,
         },
         func: *Func,
         /// `use a.b` or `use a.b as alias`.

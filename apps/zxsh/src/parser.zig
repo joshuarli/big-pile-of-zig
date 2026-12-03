@@ -898,7 +898,13 @@ const Parser = struct {
         if (self.tok.tag != .rbrace) return self.unsupported(self.tok.span, "this match arm");
         const close = self.tok.span;
         self.advance();
-        return self.newStmt(start.join(close), .{ .result_match = .{ .value = value, .success_name = self.text(success_name), .success_span = success_name, .success = success, .error_pattern = failure.pattern, .error_binding = failure.binding, .failure = failure.body } });
+        const value_form = if (failure.pattern == null and success.kind == .expr and failure.body.kind == .expr) blk: {
+            const arms = try self.arena.alloc(ast.ResultValueArm, 2);
+            arms[0] = .{ .pattern = .ok, .span = success.span, .binding = if (std.mem.eql(u8, self.text(success_name), "_")) null else .{ .name = self.text(success_name), .span = success_name }, .value = success.kind.expr };
+            arms[1] = .{ .pattern = .err, .span = failure.body.span, .binding = failure.binding, .value = failure.body.kind.expr };
+            break :blk try self.newExpr(start.join(close), .{ .result_match_values = .{ .value = value, .arms = arms } });
+        } else null;
+        return self.newStmt(start.join(close), .{ .result_match = .{ .value = value, .success_name = self.text(success_name), .success_span = success_name, .success = success, .error_pattern = failure.pattern, .error_binding = failure.binding, .failure = failure.body, .value_form = value_form } });
     }
 
     fn parseFailureArm(self: *Parser) Error!struct { pattern: ?ast.ErrorFieldPattern, binding: ?ast.ErrorBinding, body: *ast.Stmt } {

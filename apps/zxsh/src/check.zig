@@ -736,6 +736,7 @@ pub const Facts = struct {
     value_ifs: std.AutoHashMapUnmanaged(*const ast.Stmt, Type) = .empty,
     pattern_aliases: std.AutoHashMapUnmanaged(*const ast.Stmt, Ref) = .empty,
     result_matches: std.AutoHashMapUnmanaged(*const ast.Stmt, ResultMatch) = .empty,
+    result_match_value_forms: std.AutoHashMapUnmanaged(*const ast.Stmt, *const ast.Expr) = .empty,
     result_value_matches: std.AutoHashMapUnmanaged(*const ast.Expr, ResultValueMatch) = .empty,
     result_value_bindings: std.AutoHashMapUnmanaged(*const ast.Expr, [2]?u32) = .empty,
     dynamic_contracts: std.ArrayList(CheckedModuleContract) = .empty,
@@ -4234,7 +4235,19 @@ const Checker = struct {
             if (last and stmt.kind == .result_match and (self.ctx.inferred_ret or ret != .unit)) {
                 const m = stmt.kind.result_match;
                 if (resultArmHasValue(m.success) or resultArmHasValue(m.failure)) {
-                    try self.unsupported(stmt.span, "a value-producing Result match");
+                    const expression = m.value_form orelse {
+                        try self.unsupported(stmt.span, "a value-producing Result match");
+                        continue;
+                    };
+                    const result = self.facts.table.desc(ret);
+                    const expected = if (self.ctx.inferred_ret) null else if (result == .result) result.result else ret;
+                    const ty = try self.checkExprExpected(expression, expected);
+                    try self.facts.result_match_value_forms.put(self.arena, stmt, expression);
+                    if (self.ctx.inferred_ret) {
+                        try self.joinReturn(ty);
+                    } else if (expected) |want| {
+                        if (self.facts.table.isOpen(ty)) try self.unifyTypes(want, ty, stmt.span) else try self.mismatch(stmt.span, want, ty);
+                    }
                     continue;
                 }
             }
@@ -4341,7 +4354,7 @@ const Checker = struct {
         }
         if ((self.ctx.inferred_pure or self.ctx.inferred_proc) and body.stmts.len != 0) {
             const tail = body.stmts[body.stmts.len - 1];
-            if (tail.kind != .expr and !isValueIf(tail) and !mixedValueIf(tail) and !alwaysReturns(tail) and self.ctx.inferred_type != null) {
+            if (tail.kind != .expr and !self.facts.result_match_value_forms.contains(tail) and !isValueIf(tail) and !mixedValueIf(tail) and !alwaysReturns(tail) and self.ctx.inferred_type != null) {
                 self.ctx.inferred_type = try self.joinCompletions(self.ctx.inferred_type.?, .unit, body.span);
             }
         }
@@ -9943,6 +9956,11 @@ const Checker = struct {
         for (block.stmts[0 .. block.stmts.len - 1]) |stmt| try self.checkStmt(stmt);
         const tail = block.stmts[block.stmts.len - 1];
         if (isValueIf(tail)) return self.ifValueExpected(tail, position, expected);
+        if (tail.kind == .result_match) if (tail.kind.result_match.value_form) |expression| {
+            const ty = try self.checkExprExpected(expression, expected);
+            try self.facts.result_match_value_forms.put(self.arena, tail, expression);
+            return ty;
+        };
         if (tail.kind != .expr) {
             try self.checkStmt(tail);
             if (expected) |want| try self.mismatch(tail.span, want, .unit);
@@ -14464,7 +14482,7 @@ fn resultArmHasValue(arm: *const ast.Stmt) bool {
 fn endsInValue(block: *const ast.Block) bool {
     if (block.stmts.len == 0) return false;
     const tail = block.stmts[block.stmts.len - 1];
-    return tail.kind == .expr or isValueIf(tail);
+    return tail.kind == .expr or (tail.kind == .result_match and tail.kind.result_match.value_form != null) or isValueIf(tail);
 }
 
 fn containsFail(block: *const ast.Block) bool {

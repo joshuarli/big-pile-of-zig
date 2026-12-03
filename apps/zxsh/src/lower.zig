@@ -734,6 +734,16 @@ const Lowerer = struct {
                 }
             }
             const last = i + 1 == stmts.len;
+            if (last and self.current_return != .unit) if (self.facts.result_match_value_forms.get(s)) |expression| {
+                var slot = try self.expr(expression);
+                if (return_item != null and self.typeOf(expression) != ret) {
+                    const result = try self.temp(ret);
+                    try self.emit(.{ .op = .result_ok, .a = result, .b = slot });
+                    slot = result;
+                }
+                try self.emit(.{ .op = .ret, .a = slot });
+                break;
+            };
             if (last and self.current_return != .unit and s.kind == .expr) {
                 var slot = try self.expr(s.kind.expr);
                 if (return_item != null and self.typeOf(s.kind.expr) != ret) {
@@ -4307,7 +4317,9 @@ const Lowerer = struct {
         if (b.stmts.len != 0) {
             for (b.stmts[0 .. b.stmts.len - 1]) |s| try self.stmt(s);
             const tail = b.stmts[b.stmts.len - 1];
-            if (self.facts.value_ifs.contains(tail)) value = try self.ifValue(tail) else if (tail.kind != .expr) try self.stmt(tail) else value = try self.expr(tail.kind.expr);
+            if (self.facts.value_ifs.contains(tail)) value = try self.ifValue(tail) else if (self.facts.result_match_value_forms.get(tail)) |expression| {
+                value = try self.expr(expression);
+            } else if (tail.kind != .expr) try self.stmt(tail) else value = try self.expr(tail.kind.expr);
         }
         if (value != ir.none) {
             const snapshot = try self.temp(self.slots.items[value]);
