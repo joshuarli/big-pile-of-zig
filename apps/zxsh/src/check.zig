@@ -4859,7 +4859,9 @@ const Checker = struct {
                 const context_value = pure_context or context_call or l.value.kind == .if_expr or unparen(l.value).kind == .if_let_expr or
                     unparen(l.value).kind == .result_match_values or unparen(l.value).kind == .@"try" or unparen(l.value).kind == .retry_delays;
                 var early: ?Type = if (l.ty != null and (constructor or setConstructor(l.value) or context_value or l.value.kind == .list or l.value.kind == .map or l.value.kind == .variant or l.value.kind == .variant_payload or l.value.kind == .record or unparen(l.value).kind == .collect or unparen(l.value).kind == .recovery)) try self.resolveType(l.ty.?) else null;
-                if (l.ty == null and l.name != null and l.value.kind == .list and l.value.kind.list.len == 0) {
+                if (self.ctx.sorted_initializer != null and self.ctx.sorted_initializer.?.binding == stmt) {
+                    early = self.ctx.sorted_initializer.?.list;
+                } else if (l.ty == null and l.name != null and l.value.kind == .list and l.value.kind.list.len == 0) {
                     if (self.ctx.func) |function| {
                         const info = &self.facts.funcs[function];
                         if (info.signature == .active or l.mutable) {
@@ -4868,9 +4870,6 @@ const Checker = struct {
                             early = try self.listOf(item);
                         }
                     }
-                }
-                if (self.ctx.sorted_initializer) |initializer| {
-                    if (stmt == initializer.binding) early = initializer.list;
                 }
                 const saved_constructor_annotation = self.constructor_annotation;
                 defer self.constructor_annotation = saved_constructor_annotation;
