@@ -3845,7 +3845,7 @@ const Lowerer = struct {
                     try self.emit(.{ .op = if (self.facts.builtins[inner.id] == .str_parse_int) .str_parse_int else .str_parse_uint, .a = dst, .b = source, .span = try self.spanPair(inner.span, e.span) });
                     return dst;
                 }
-                if (inner.kind == .call or inner.kind == .name or inner.kind == .index or inner.kind == .aggregate_pipeline or self.facts.builtins[inner.id] == .json_get or
+                if (inner.kind == .call or inner.kind == .name or inner.kind == .index or inner.kind == .aggregate_pipeline or inner.kind == .retry_delays or self.facts.builtins[inner.id] == .json_get or
                     self.facts.builtins[inner.id] == .module_call or self.facts.generic_module_calls.contains(inner.id))
                 {
                     const value = try self.expr(inner);
