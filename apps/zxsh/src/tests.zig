@@ -4308,7 +4308,8 @@ test "process plans preserve argv, environment, streams, and exit status" {
         \\test missing { |ctx|
         \\  let dir = test.temp_dir(ctx)?
         \\  let plan = process.command_argv(p"/does-not-exist", ["x"], dir, {}, b"", fp"{dir}/out", fp"{dir}/err")
-        \\  if let Ok(_) = process.run(plan) { assert false }
+        \\  let status = process.run(plan)?
+        \\  if let Ok(_) = status.exit_code() { assert false }
         \\}
         \\test raw_argv { |ctx|
         \\  let dir = test.temp_dir(ctx)?
@@ -4319,6 +4320,34 @@ test "process plans preserve argv, environment, streams, and exit status" {
         \\  assert process.run(plan)?.exit_code()? == 0
         \\  assert out.read_bytes()? == b"x\xff"
         \\}
+        \\test redirection_failure { |ctx|
+        \\  let dir = test.temp_dir(ctx)?
+        \\  let plan = process.command_argv(p"/bin/true", ["x"], dir, {}, b"", p"/does-not-exist/out", fp"{dir}/err")
+        \\  let status = process.run(plan)?
+        \\  if let Err(failure) = status.exit_code() { assert failure.message == "status was not an exit" } else { assert false }
+        \\}
+        \\test shared_output { |ctx|
+        \\  let dir = test.temp_dir(ctx)?
+        \\  let out = fp"{dir}/out"
+        \\  let plan = process.command_argv(p"/bin/sh", ["x", "-c", "printf a; printf b >&2; printf c"], dir, {}, b"", out, out)
+        \\  let status = process.run(plan)?
+        \\  assert status.exit_code()? == 0
+        \\  assert out.read_bytes()? == b"abc"
+        \\}
+        \\test path_environment { |ctx|
+        \\  let dir = test.temp_dir(ctx)?
+        \\  let out = fp"{dir}/out"
+        \\  let plan = process.command_argv(p"/bin/sh", ["x", "-c", "printf %s \"$FLAG\""], dir, {FLAG: [p"/a", p"/b"]}, b"", out, fp"{dir}/err")
+        \\  let status = process.run(plan)?
+        \\  assert status.exit_code()? == 0
+        \\  assert out.read_bytes()? == b"/a:/b"
+        \\}
+        \\test missing_cwd { |ctx|
+        \\  let dir = test.temp_dir(ctx)?
+        \\  let plan = process.command_argv(p"/bin/true", ["x"], p"/does-not-exist", {}, b"", fp"{dir}/out", fp"{dir}/err")
+        \\  let status = process.run(plan)?
+        \\  if let Err(failure) = status.exit_code() { assert failure.message == "status was not an exit" } else { assert false }
+        \\}
         \\test signaled { |ctx|
         \\  let dir = test.temp_dir(ctx)?
         \\  let plan = process.command_argv(p"/bin/sh", ["x", "-c", "kill -TERM $$"], dir, {}, b"", fp"{dir}/out", fp"{dir}/err")
@@ -4327,7 +4356,7 @@ test "process plans preserve argv, environment, streams, and exit status" {
         \\}
         \\
     , root, .fromSeconds(60));
-    try testing.expectEqual(@as(usize, 4), outcomes.len);
+    try testing.expectEqual(@as(usize, 8), outcomes.len);
     for (outcomes) |outcome| try testing.expect(outcome == .passed);
 }
 
