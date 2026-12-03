@@ -124,9 +124,10 @@ pub const Source = struct {
     pub fn position(self: Source, offset: u32) Position {
         const index = self.lineIndex(offset);
         const start = self.line_starts[index];
+        const column_end = if (offset > start and offset < self.text.len and self.text[offset] == '\n' and self.text[offset - 1] == '\r') offset - 1 else offset;
         return .{
             .line = @intCast(index - self.fileAt(offset).first_line + 1),
-            .column = @intCast(scalarCount(self.text[start..offset]) + 1),
+            .column = @intCast(scalarCount(self.text[start..column_end]) + 1),
         };
     }
 

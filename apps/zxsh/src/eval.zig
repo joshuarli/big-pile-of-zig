@@ -3505,6 +3505,7 @@ const Machine = struct {
                     self.store(&s[inst.a], try self.ownStr(buffer));
                 },
                 .str_byte_len => s[inst.a] = .{ .int = @intCast(textBytes(s[inst.b]).len) },
+                .str_count_chars => s[inst.a] = .{ .int = @intCast(@import("source.zig").scalarCount(s[inst.b].str.bytes)) },
                 .str_count_lines => {
                     const bytes = textBytes(s[inst.b]);
                     var count: i64 = 0;

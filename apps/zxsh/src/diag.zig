@@ -93,16 +93,49 @@ fn marker(w: *std.Io.Writer, source: Source, span: Span, label: []const u8, symb
     const pos = source.position(span.start);
     const line_index = source.lineIndex(span.start);
     const line = source.lineText(line_index);
-    try w.print("  {s}\n", .{line});
     const line_start = source.line_starts[line_index];
     const line_end = line_start + line.len;
     const marked_end = @max(@min(span.end, @as(u32, @intCast(line_end))), span.start);
     const width = @max(scalarCount(source.text[span.start..marked_end]), 1);
+    const line_width = scalarCount(line);
+    const label_start = pos.column - 1;
+    const virtual_width = @max(line_width, label_start + width);
+    const window = 158;
+    const content = window - 2;
+    const first: usize, const last: usize = if (virtual_width <= window)
+        .{ 0, line_width }
+    else blk: {
+        const before = (content - @min(width, content)) / 2;
+        const begin = @min(label_start -| before, virtual_width -| content);
+        break :blk .{ begin, @min(begin + content, line_width) };
+    };
+    const leading = first != 0;
+    const trailing = last < line_width;
+    const indent = @intFromBool(leading) + (label_start -| first);
+    const visible = if (trailing) @max(last -| label_start, 1) else window - indent;
+    const clipped = width > visible;
+    const marker_width = @min(width, visible - @intFromBool(clipped and !trailing));
     try w.writeAll("  ");
-    try w.splatByteAll(' ', pos.column - 1);
-    try w.splatByteAll(symbol, width);
+    if (leading) try w.writeAll("…");
+    try w.writeAll(line[scalarByteIndex(line, first)..scalarByteIndex(line, last)]);
+    if (trailing) try w.writeAll("…");
+    try w.writeByte('\n');
+    try w.writeAll("  ");
+    try w.splatByteAll(' ', indent);
+    try w.splatByteAll(symbol, marker_width);
+    if (clipped) try w.writeAll("…");
     if (label.len != 0) try w.print(" {s}", .{label});
     try w.writeByte('\n');
+}
+
+fn scalarByteIndex(line: []const u8, index: usize) usize {
+    var count: usize = 0;
+    for (line, 0..) |byte, offset| {
+        if (byte & 0xc0 == 0x80) continue;
+        if (count == index) return offset;
+        count += 1;
+    }
+    return line.len;
 }
 
 pub fn renderAll(w: *std.Io.Writer, source: Source, list: []const Diagnostic) std.Io.Writer.Error!void {
