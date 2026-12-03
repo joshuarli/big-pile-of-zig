@@ -2853,7 +2853,7 @@ const Machine = struct {
                     },
                 },
                 .error_variant = failure.errorVariant(),
-                .typed = if (failure.typed) |typed| share(.{ .typed_error = typed }).typed_error else null,
+                .typed = null,
                 .facets = failure.facets,
                 .kind = failure.kind,
                 .label = failure.kind_label,
@@ -2878,7 +2878,7 @@ const Machine = struct {
         } else null;
         const secondary = self.renderCleanupFailure() catch return error.OutOfMemory;
         const identity = self.failureIdentity() catch return error.OutOfMemory;
-        const captured: CleanupFailure = .{
+        var captured: CleanupFailure = .{
             .failure = if (worker) |active_worker|
                 try self.captureWorkerFault(active_worker, primary, identity)
             else if (primary == .result_failure)
@@ -2890,6 +2890,9 @@ const Machine = struct {
             .identity = identity,
             .recoverable = recoverable,
             .observed_error = observed_error,
+        };
+        if (self.failure.? == .result_failure) if (self.failure.?.result_failure.typed) |typed| {
+            if (captured.recoverable) |*error_value| error_value.typed = share(.{ .typed_error = typed }).typed_error;
         };
         if (self.failure.? == .result_failure) self.release(.{ .result_fail = self.failure.?.result_failure });
         self.failure = null;
