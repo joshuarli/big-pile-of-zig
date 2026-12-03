@@ -1388,7 +1388,6 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
         "let x = 1\nlet s = {x + 1, 2}\n",
         "let x = 1\nlet s = {x, 2}\n",
         "let x = 1\nlet s = {x, true}\n",
-        "let x = source ?? { |failure| failure }\n",
         "let xs = [b\"\"\"abc\"\"\"]\n",
         "let xs = [1, 2]\nlet r = xs.get(0)\n",
         "match 1 {\n}\n",
@@ -3479,18 +3478,15 @@ test "dynamic boundaries refuse records containing typed failures before executi
     }
 }
 
-test "a parse refusal preserves an unsupported fallback handler diagnostic" {
+test "a parse refusal remains visible beside a supported fallback handler" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const source = "match 1 {}\nlet value = Ok(1) ?? { |_| 2 }\n";
     switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
         .program => return error.TestUnexpectedResult,
         .rejected => |result| {
-            for (result.diagnostics) |d| {
-                if (std.mem.eql(u8, d.code, "zxsh.unsupported") and
-                    std.mem.eql(u8, d.message, "a block with parameters is not supported by zxsh yet")) return;
-            }
-            return error.TestUnexpectedResult;
+            try testing.expectEqual(@as(usize, 1), result.diagnostics.len);
+            try testing.expectEqualStrings("zxsh.unsupported", result.diagnostics[0].code);
         },
     }
 }
