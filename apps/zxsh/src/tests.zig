@@ -979,7 +979,7 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const cases = [_][]const u8{
-        "pure f(a: Int) -> Int { a }\nlet values = {a: 1}\nprint ${f(...values)}\n",
+        "pure f(a: Int) -> Int { a }\nlet values = 1\nprint ${f(...values)}\n",
         "let fields = {a: 1}.keys()\n",
         "let items = [x for x in [1, 2] if x > 1]\n",
         "let mapping = {x: x for x in [\"a\"]}\n",
