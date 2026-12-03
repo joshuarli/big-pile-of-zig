@@ -1104,6 +1104,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             if (inst.d != ir.none and (item != .rel_path or inst.d >= p.spans.len)) return "bad main_cast_arg declaration span";
         },
         .main_list_str => if (f.kind != .entry or !s.list(inst.a) or s.item(inst.a) != .str or !s.list(inst.b)) return "bad main_list_str",
+        .list_slice => if (!s.list(inst.a) or !s.is(inst.b, s.typeOf(inst.a).?) or !s.flows(inst.c, .int)) return "bad list_slice",
         .list_tail => if (!s.list(inst.a) or !s.is(inst.b, s.typeOf(inst.a).?)) return "bad list_tail",
         .cli_value, .cli_present => {
             const params = p.cli orelse return "cli instruction without an entry";
@@ -1255,6 +1256,7 @@ fn captured(p: ir.Program, f: ir.Function, g: u32) bool {
 fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
     return switch (inst.op) {
         .stream_open => if (inst.d == ir.none) &.{} else operands(p, inst.d).?,
+        .list_slice => blk: { buffer[0] = inst.b; buffer[1] = inst.c; break :blk buffer[0..2]; },
         .map_reduce => blk: { buffer[0] = inst.a; buffer[1] = inst.b; buffer[2] = inst.c; break :blk buffer[0..3]; },
         .stream_limit => blk: { buffer[0] = inst.a; buffer[1] = inst.b; break :blk buffer[0..2]; },
         .stream_own => blk: { buffer[0] = inst.a; break :blk buffer[0..1]; },
@@ -1450,7 +1452,7 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
 
 fn writes(inst: ir.Inst) ?u32 {
     return switch (inst.op) {
-        .list_take, .reduce_key, .reduce_options, .bytes_chunks, .text_lines, .json_lines, .json_get, .list_repeat, .list_range, .list_shuffle, .batch_limits, .pipeline_list, .is_result_error_variant => inst.a,
+        .list_slice, .list_take, .reduce_key, .reduce_options, .bytes_chunks, .text_lines, .json_lines, .json_get, .list_repeat, .list_range, .list_shuffle, .batch_limits, .pipeline_list, .is_result_error_variant => inst.a,
         .stream_open, .stream_next, .path_lines_open => inst.a,
         .stream_propagate => if (inst.b == ir.none) null else inst.b,
         .fs_cwd, .record_read, .assert_capture, .time_now, .str_find, .str_byte_slice, .const_function_ref => inst.a,

@@ -339,6 +339,7 @@ const ProjectionRequirement = struct {
             when_present: ?Type = null,
         },
         list_index,
+        list_slice,
         loop_item,
         extrema_source,
         shape_source,
@@ -2652,6 +2653,7 @@ const Checker = struct {
             .result_match => |m| self.callsProc(m.value) or self.callsProc(m.failure) or self.callsProc(m.otherwise),
             .paren, .@"try", .path_conversion => |inner| self.callsProc(inner),
             .index => |x| self.callsProc(x.target) or self.callsProc(x.index),
+            .list_slice => |x| self.callsProc(x.target) or self.callsProc(x.start),
             .pipeline, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter => true,
             .method => |m| blk: {
                 if (m.receiver.kind == .name) {
@@ -3753,16 +3755,22 @@ const Checker = struct {
                 if (iteration.selection != .loop_item or self.solver.resolve(iteration.types.field_type) != operand) continue;
                 const receiver = self.solver.resolve(iteration.types.receiver);
                 if (self.facts.table.desc(receiver) != .variable) continue;
-                var indexes: std.ArrayList(struct { item: Type, span: Span }) = .empty;
+                var indexes: std.ArrayList(struct { receiver: Type, item: Type, span: Span }) = .empty;
                 for (info.callProjections()) |index| {
-                    if (index.selection != .list_index or self.solver.resolve(index.types.receiver) != receiver) continue;
+                    if (index.selection != .list_index) continue;
+                    const source = self.solver.resolve(index.types.receiver);
+                    if (self.facts.table.desc(source) != .variable) continue;
+                    const linked = source == receiver or for (info.callProjections()) |slice| {
+                        if (slice.selection == .list_slice and self.solver.resolve(slice.types.receiver) == source and self.solver.resolve(slice.types.field_type) == receiver) break true;
+                    } else false;
+                    if (!linked) continue;
                     const item = try self.solver.substitute(index.types.field_type, &.{}, &.{});
                     if (item != .str and item != .bytes) continue;
-                    try indexes.append(self.arena, .{ .item = item, .span = index.span });
+                    try indexes.append(self.arena, .{ .receiver = source, .item = item, .span = index.span });
                 }
                 for (indexes.items) |index| {
                     const list = try self.facts.table.list(self.arena, index.item);
-                    try self.unifyTypes(receiver, list, index.span);
+                    try self.unifyTypes(index.receiver, list, index.span);
                 }
             }
         }
@@ -5347,7 +5355,7 @@ const Checker = struct {
                 }
                 return if (try self.foldConstant(b.op, lhs, rhs)) |v| .{ .value = v } else invalid;
             },
-            .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .block, .collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter, .pipeline, .recovery, .method, .@"try", .index, .spread, .named_spread => return outside,
+            .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .block, .collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter, .pipeline, .recovery, .method, .@"try", .index, .list_slice, .spread, .named_spread => return outside,
             .record_spread, .record_update, .map, .is_type, .is_result, .path_conversion, .bytes, .variant => return unsupported_form,
             .call => |call| {
                 // A call to a declared function is outside the constant
@@ -6224,6 +6232,16 @@ const Checker = struct {
                 }
                 const message = "field access requires a record-like value";
                 try self.err("check.field-access", message, e.span, message);
+                return .poison;
+            },
+            .list_slice => |slice| {
+                const target = try self.checkOperand(slice.target);
+                try self.checkArgAs(slice.start, .int);
+                if (self.isList(target)) return target;
+                if (self.facts.table.desc(target) == .variable) {
+                    if (try self.inferProjection(target, e.span, .list_slice)) |result| return result;
+                }
+                if (target != .poison) try self.unsupported(e.span, "slicing this value");
                 return .poison;
             },
             .index => |x| {
@@ -11507,7 +11525,7 @@ const Checker = struct {
         for (info.projection_requirements.items) |requirement| {
             if (requirement.types.receiver != receiver or std.meta.activeTag(requirement.selection) != std.meta.activeTag(selection)) continue;
             switch (selection) {
-                .present_payload, .guarded_optional, .list_index, .loop_item, .extrema_source, .shape_source, .map_key_list => return requirement.types.field_type,
+                .present_payload, .guarded_optional, .list_index, .list_slice, .loop_item, .extrema_source, .shape_source, .map_key_list => return requirement.types.field_type,
                 .fallback_constructor => |item| if (requirement.selection.fallback_constructor == item) return requirement.types.field_type,
                 .result_part => |part| if (requirement.selection.result_part == part) return requirement.types.field_type,
                 .map_lookup => |key| if (requirement.selection.map_lookup == key) return requirement.types.field_type,
@@ -11538,6 +11556,31 @@ const Checker = struct {
             .selection = selection,
         });
         return field_type;
+    }
+
+    fn pathOperandFromSlice(self: *Checker, info: FuncInfo, operand: Type) bool {
+        for (info.callProjections()) |iteration| {
+            if (iteration.selection != .loop_item or self.solver.resolve(iteration.types.field_type) != self.solver.resolve(operand)) continue;
+            for (info.callProjections()) |slice| {
+                if (slice.selection == .list_slice and self.solver.resolve(slice.types.field_type) == self.solver.resolve(iteration.types.receiver)) return true;
+            }
+        }
+        return false;
+    }
+
+    fn sliceHasPathOperand(self: *Checker, info: FuncInfo, slice_result: Type) bool {
+        for (info.callProjections()) |iteration| {
+            if (iteration.selection != .loop_item or self.solver.resolve(iteration.types.receiver) != self.solver.resolve(slice_result)) continue;
+            for (info.callOperators()) |operator| {
+                if (operator == .path_operand and self.solver.resolve(operator.path_operand.value) == self.solver.resolve(iteration.types.field_type)) return true;
+            }
+        }
+        return false;
+    }
+
+    fn rejectSlicePathOperand(self: *Checker, item: Type, at: Span) error{OutOfMemory}!void {
+        const message = try self.diags.fmt("callable application requirement failed: operation requires <type needs an annotation>, found {s}", .{try self.typeName(item)});
+        try self.err("check.operator-type", message, at, message);
     }
 
     fn applyCallProjections(self: *Checker, call: GenericCall, expression: u32, result: Type, args: []const *ast.Expr, named: []const ast.NamedArg) error{OutOfMemory}!Type {
@@ -11653,6 +11696,7 @@ const Checker = struct {
                         .map_key_list => "map keys with an unbound receiver",
                         .copied_storage => "copied record storage with an unbound input",
                         .list_index => "an index with an unbound receiver",
+                        .list_slice => "a slice with an unbound receiver",
                         .loop_item => "iteration over an inferred type",
                         .extrema_source => "an extrema stage with an unbound source",
                         .shape_source => "a shape stage with an unbound source",
@@ -11714,7 +11758,7 @@ const Checker = struct {
                     }
                     break :blk .{ .application = call.span };
                 },
-                .guarded_optional, .copied_storage, .list_index, .loop_item, .extrema_source, .shape_source, .integer_arithmetic, .result_part, .map_lookup, .map_key_list => .{ .application = call.span },
+                .guarded_optional, .copied_storage, .list_index, .list_slice, .loop_item, .extrema_source, .shape_source, .integer_arithmetic, .result_part, .map_lookup, .map_key_list => .{ .application = call.span },
                 .callback => unreachable,
             };
             if (requirement.selection == .field and requirement.selection.field.access == .read and
@@ -11724,6 +11768,10 @@ const Checker = struct {
             {
                 try self.unifyTypes(field_type, .null, call.span);
                 continue;
+            }
+            if (requirement.selection == .list_slice and receiver == .bytes and self.sliceHasPathOperand(info, requirement.types.field_type)) {
+                try self.rejectSlicePathOperand(.int, call.span);
+                return .poison;
             }
             if (!try self.resolveProjection(requirement, receiver, field_type, site)) return .poison;
         }
@@ -12191,6 +12239,14 @@ const Checker = struct {
             }
             const reason = if (requirement.selection == .loop_item) "iteration over an inferred type" else "the `|>` operator";
             try self.unsupported(at, reason);
+            return false;
+        }
+        if (requirement.selection == .list_slice) {
+            if (self.isList(receiver)) {
+                try self.unifyTypes(expected, receiver, at);
+                return true;
+            }
+            try self.unsupported(at, "slicing this inferred value");
             return false;
         }
         if (requirement.selection == .list_index) {
@@ -12763,6 +12819,13 @@ const Checker = struct {
                 },
                 .poisoned => continue,
                 .concrete => {
+                    if (requirement == .path_operand and self.pathOperandFromSlice(info, template.path_operand.value)) {
+                        const value = requirement.path_operand.value;
+                        if (value != .str and value != .bytes and value != .poison) {
+                            try self.rejectSlicePathOperand(value, call.span);
+                            return;
+                        }
+                    }
                     const argument = switch (template) {
                         .display => |display| self.requirementArgumentSpan(display.value, scheme.params, expression, args, named) orelse projected: {
                             for (info.callProjections()) |part| {

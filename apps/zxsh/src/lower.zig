@@ -2665,6 +2665,13 @@ const Lowerer = struct {
                 }
                 return self.callFunc(e, call.args, call.named);
             },
+            .list_slice => |slice| {
+                const source = try self.expr(slice.target);
+                const start = try self.expr(slice.start);
+                const dst = try self.temp(self.typeOf(e));
+                try self.emit(.{ .op = .list_slice, .a = dst, .b = source, .c = start });
+                return dst;
+            },
             .index => |x| {
                 const target = try self.expr(x.target);
                 if (x.access == .guarded) {
