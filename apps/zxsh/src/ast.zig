@@ -530,7 +530,7 @@ pub const Stmt = struct {
         expr: *Expr,
         command: Command,
         deferred: *Block,
-        @"if": struct { cond: *Expr, then: *Block, otherwise: ?Else },
+        @"if": struct { cond: *Expr, then: *Block, otherwise: ?Else, comprehension_filter: bool = false },
         if_let: struct {
             pattern: IfPattern,
             name: ?[]const u8,

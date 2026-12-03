@@ -5144,7 +5144,7 @@ const Checker = struct {
                 try self.checkBlock(block);
             },
             .@"if" => |i| {
-                try self.condition(i.cond, "check.if-condition");
+                try self.condition(i.cond, if (i.comprehension_filter) "check.listcomp-condition" else "check.if-condition");
                 const before = try self.saveProofState();
                 try self.checkBlockAssuming(i.then, i.cond, true, .if_branch);
                 const then_leaves = diverges(i.then);
@@ -5795,8 +5795,12 @@ const Checker = struct {
         }
         if (ty == .bool or ty == .poison) return;
         if (self.facts.table.desc(ty) == .result) return self.unsupported(cond.span, "a `Result` condition");
-        const label = try self.diags.fmt("found {s}", .{try self.typeName(ty)});
-        try self.err(code, "condition must be Bool or Status", cond.span, label);
+        if (std.mem.eql(u8, code, "check.listcomp-condition")) {
+            try self.err(code, "comprehension condition must be Bool or Status", cond.span, "comprehension condition must be Bool or Status");
+        } else {
+            const label = try self.diags.fmt("found {s}", .{try self.typeName(ty)});
+            try self.err(code, "condition must be Bool or Status", cond.span, label);
+        }
     }
 
     fn checkCommand(self: *Checker, stmt: *const ast.Stmt, cmd: ast.Command) error{OutOfMemory}!void {
