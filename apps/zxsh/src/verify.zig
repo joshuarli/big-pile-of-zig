@@ -661,7 +661,9 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             if (item == .unit or !s.is(inst.a, item) or inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad result unwrapping";
             if (inst.op == .result_unwrap and s.table().desc(t) == .typed_result) {
                 const ret = s.table().desc(f.ret);
-                if (ret != .typed_result or ret.typed_result.failure != s.table().desc(t).typed_result.failure) return "typed error cannot propagate to the return type";
+                const failure = s.table().desc(t).typed_result.failure;
+                const entry_failure = f.kind == .entry and inst.d == ir.none and s.table().desc(failure) == .error_family;
+                if (!entry_failure and (ret != .typed_result or ret.typed_result.failure != failure)) return "typed error cannot propagate to the return type";
             }
             if (inst.op == .result_unwrap and s.table().desc(t) == .result and s.table().desc(f.ret) == .typed_result) return "untyped error cannot propagate to a typed return";
             if (inst.op == .result_unwrap and inst.d == ir.none and pure and s.table().desc(f.ret) != .result and s.table().desc(f.ret) != .typed_result) return "a pure function propagates without a Result";
@@ -696,7 +698,8 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             if (inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad result propagation";
             if (source == .typed_result) {
                 const target = s.table().desc(f.ret);
-                if (inst.d != ir.none or source.typed_result.item != .unit or target != .typed_result or target.typed_result.failure != source.typed_result.failure) return "bad typed result propagation";
+                const entry_failure = f.kind == .entry and s.table().desc(source.typed_result.failure) == .error_family;
+                if (inst.d != ir.none or source.typed_result.item != .unit or (!entry_failure and (target != .typed_result or target.typed_result.failure != source.typed_result.failure))) return "bad typed result propagation";
                 return null;
             }
             if (source != .result or (source.result != .unit and f.kind != .entry)) return "bad result propagation";

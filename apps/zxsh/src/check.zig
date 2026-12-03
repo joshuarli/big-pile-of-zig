@@ -9436,9 +9436,10 @@ const Checker = struct {
                 }
                 const context = self.facts.table.desc(self.ctx.ret);
                 const stream_failure = in_stream and self.facts.table.desc(result.failure) == .error_family;
+                const entry_failure = self.ctx.kind == .entry and !self.ctx.in_defer and !self.ctx.in_default and self.facts.table.desc(result.failure) == .error_family;
                 if (self.ctx.inferred_proc and !self.ctx.in_default and result.failure == .str) {
                     try self.noteInferredFailure(.string, at);
-                } else if (!stream_failure and (context != .typed_result or context.typed_result.failure != result.failure)) {
+                } else if (!stream_failure and !entry_failure and (context != .typed_result or context.typed_result.failure != result.failure)) {
                     try self.unsupported(at, "propagating this typed error");
                     return .poison;
                 }
