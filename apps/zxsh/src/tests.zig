@@ -185,7 +185,7 @@ test "dynamic module preparation rejects mutable top level" {
     }
 }
 
-test "dynamic module loading does not bypass recovery or deferred cleanup" {
+test "direct module propagation in recovery and cleanup is refused" {
     const cases = [_][]const u8{
         "type A = module { export pure f(value: Str) -> Str }\nlet r: Result[Int] = try { let m = module.load(p\"x.xsh\")?.require(A)?; 1 }\n",
         "type A = module { export pure f(value: Str) -> Str }\nproc p() [fs, error] { defer { let m = module.load(p\"x.xsh\")?.require(A)? } }\np()\n",
@@ -279,11 +279,17 @@ test "module handles retain their verified contract" {
     mutated.extra[operands + 1] = 1;
     try expectRejected(arena, mutated.program(), "module call contract");
 
+    const require_index = mutated.find(0, .module_check);
+    mutated.extra[operands + 1] = p.extra[operands + 1];
+    mutated.code[require_index].c = 1;
+    try expectRejected(arena, mutated.program(), "bad module check contract");
+
     var container = p;
     const descs = try arena.alloc(ir.types.Desc, p.types.len + 1);
     @memcpy(descs[0..p.types.len], p.types);
-    const require = p.code[mutated.find(0, .module_require)];
-    const handle = p.slot_types[p.functions[0].slots.start + require.a];
+    const require = p.code[require_index];
+    const result = p.slot_types[p.functions[0].slots.start + require.a];
+    const handle = p.types[@intFromEnum(result)].result;
     descs[p.types.len] = .{ .list = handle };
     container.types = descs;
     try expectRejected(arena, container, "list of an invalid item type");
@@ -761,6 +767,17 @@ test "entry stream captures are refused" {
             try testing.expect(std.mem.indexOf(u8, result.diagnostics[0].message, "capturing an entry stream") != null);
         },
     }
+}
+
+test "the verifier checks narrowed record views" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "type Visible = {z: Bool}\nlet wide = {a: 1, z: true}\nlet visible: Visible = wide\n");
+    var m = try Mutable.init(arena, p);
+    const view = m.find(0, .record_view);
+    m.code[view].b = m.code[m.find(0, .const_int)].a;
+    try expectRejected(arena, m.program(), "incompatible record view");
 }
 
 test "the verifier rejects an out of range cli parameter" {
@@ -2443,7 +2460,7 @@ test "replaced module versions are released when their handles are dropped" {
     try testing.expect(large.peak_live_bytes <= small.peak_live_bytes * 3);
 }
 
-test "a rejected dynamic child is explicitly refused" {
+test "a maltyped child returns a load error and unsupported initialization is refused" {
     var state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer state.deinit();
     const arena = state.allocator();
@@ -2459,11 +2476,20 @@ test "a rejected dynamic child is explicitly refused" {
     , .run);
     try testing.expect(p == .program);
     var env: std.process.Environ.Map = .init(arena);
-    for ([_][]const u8{
-        "##! A module.\n## Label.\nexport pure label(value: Str) -> Str { missing(value) }\n",
-        "##! A module.\nproc init() [io] -> Str { print \"side\"; \"x\" }\nlet value = init()\n## Label.\nexport pure label(value: Str) -> Str { value }\n",
-    }) |text| {
-        try tmp.dir.writeFile(testing.io, .{ .sub_path = "child.xsh", .data = text });
+    const cases = [_]struct { source: []const u8, status: u8, error_prefix: []const u8 }{
+        .{
+            .source = "##! A module.\n## Label.\nexport pure label(value: Str) -> Str { missing(value) }\n",
+            .status = 3,
+            .error_prefix = "err: module-load: ",
+        },
+        .{
+            .source = "##! A module.\nproc init() [io] -> Str { print \"side\"; \"x\" }\nlet value = init()\n## Label.\nexport pure label(value: Str) -> Str { value }\n",
+            .status = 2,
+            .error_prefix = "err[zxsh.unsupported]",
+        },
+    };
+    for (cases) |input| {
+        try tmp.dir.writeFile(testing.io, .{ .sub_path = "child.xsh", .data = input.source });
         var out: std.Io.Writer.Allocating = .init(arena);
         var err: std.Io.Writer.Allocating = .init(arena);
         const status = try zxsh.eval.run(arena, .{
@@ -2477,9 +2503,9 @@ test "a rejected dynamic child is explicitly refused" {
             .source = p.program.source,
             .compile_module = zxsh.prepareModule,
         }, p.program.ir);
-        try testing.expectEqual(@as(u8, 2), status);
+        try testing.expectEqual(input.status, status);
         try testing.expectEqualStrings("", out.written());
-        try testing.expect(std.mem.indexOf(u8, err.written(), "err[zxsh.unsupported]") != null);
+        try testing.expect(std.mem.indexOf(u8, err.written(), input.error_prefix) != null);
     }
 }
 

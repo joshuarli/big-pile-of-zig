@@ -83,7 +83,11 @@ and 8,192 items) and nothing is live at the end.
   An `exact module` contract checks extra callable and value exports and ignores
   exported types. Rebinding an exact contract requires an exact source contract.
   `let api = module.load(path)?.require(Api)?` loads and verifies the file
-  and its imports as a separate program. A handle keeps that version alive.
+  and its imports as a separate program. The load and contract check each
+  return a Result that can be stored and inspected separately. A failed
+  contract check reports a schema error; a pattern such as
+  `Err(is MismatchedExport)` selects the corresponding failure facet.
+  A handle keeps that version alive.
   Reloading after an imported file changes picks up the new version.
   The contract can declare pure functions with up to eight
   `Str`, `Int`, or `Bool` parameters and a result of one of those types.
@@ -102,8 +106,10 @@ and 8,192 items) and nothing is live at the end.
   Private names produce a missing-field error. An alias can call
   `f(value)`, use `f.call(value: value)`, or pass `f` to `map`. Its
   defaults still come from that module after a reload.
-  Argument spreads and dynamic loads in
-  pure functions, defaults, recovery or deferred cleanup are unsupported.
+  Stored load and contract Results can propagate inside a recovery block.
+  Deferred cleanup can inspect a failed load. Propagating that load from
+  cleanup, loading in a pure function or default, and passing argument
+  spreads to a dynamic module call remain unsupported.
 - Native tests: `test NAME [effects] { |ctx| ... }`, run only by
   `zxsht test`; `ctx.name`, `test.skip(message)`, `test.fail(message)`,
   `test.error_kind(value, kind, message:)`,
@@ -235,7 +241,9 @@ and 8,192 items) and nothing is live at the end.
   UInt literal elements, type patterns and compound assignment remain open.
 - Records: anonymous `{name: value, ...}` literals, field access (also
   `$name.field` in command words) and `==` between records of one shape.
-  Declared record types supply field types to literals. Fields are evaluated
+  A typed binding can narrow an existing wider record while retaining hidden fields for
+  checked dynamic lookup. Declared record types supply field types to literals.
+  Fields are evaluated
   in source order and stored sorted by name. An `Int` may fill a `UInt` or
   `UInt?` field, including in nested records; a negative value fails at the
   typed boundary. A `List[Int]` variable is not a `List[UInt]` field.

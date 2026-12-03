@@ -40,6 +40,7 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
         .failure => .failure,
         .variable => unreachable,
         .module_handle => |contract| .{ .module_handle = contract },
+        .loaded_module => .loaded_module,
         .module_callable => |method| .{ .module_callable = method },
         .function_ref => |declaration| .{ .function_ref = declaration },
         .list => |t| .{ .list = t },
@@ -1901,15 +1902,6 @@ const Lowerer = struct {
             },
             .let => |l| {
                 if (l.constant) return;
-                if (self.facts.dynamic_requires.get(s)) |require| {
-                    const path = try self.expr(require.path);
-                    const result = try self.temp(self.typeOf(l.value));
-                    const location = try self.spanPair(require.load_span, require.load_span);
-                    _ = try self.spanPair(require.require_span, require.require_span);
-                    try self.emit(.{ .op = .module_require, .a = result, .b = path, .c = require.contract, .span = location });
-                    try self.write(self.facts.bindings.get(s).?, result);
-                    return;
-                }
                 if (self.facts.stream_bindings.get(s)) |stream| {
                     const ref = self.facts.bindings.get(s).?;
                     try self.emitStreamOpen(stream, ref.local, try self.span(l.value.span));
@@ -1937,6 +1929,11 @@ const Lowerer = struct {
                             const message = try self.string("value violates UInt constraint in UInt");
                             try self.emit(.{ .op = .require_uint, .a = converted, .b = value, .c = message + 2, .span = try self.spanThroughLine(s.span) });
                         } else try self.emit(.{ .op = .require_uint, .a = converted, .b = value, .span = try self.span(l.value.span) });
+                        value = converted;
+                    }
+                    if (self.facts.table.view().recordWidthFits(self.slots.items[value], self.facts.table.view().present(wanted))) {
+                        const converted = try self.temp(wanted);
+                        try self.emit(.{ .op = .record_view, .a = converted, .b = value });
                         value = converted;
                     }
                     if (self.slots.items[value] != wanted and self.facts.table.view().recordUintConvertible(self.slots.items[value], wanted)) {
@@ -2837,8 +2834,13 @@ const Lowerer = struct {
             .is_result => |x| {
                 const value = try self.expr(x.value);
                 const failed = try self.temp(.bool);
+                if (x.payload == .err_facet) {
+                    const facet = ir.ErrorFacet.fromName(self.source.slice(x.payload.err_facet)).?;
+                    try self.emit(.{ .op = .is_result_error_facet, .a = failed, .b = value, .c = @intFromEnum(facet) });
+                    return failed;
+                }
                 try self.emit(.{ .op = .is_result_fail, .a = failed, .b = value });
-                if (x.variant == .err) return failed;
+                if (x.payload == .err) return failed;
                 const ok = try self.temp(.bool);
                 try self.emit(.{ .op = .not, .a = ok, .b = failed });
                 return ok;
@@ -2946,6 +2948,21 @@ const Lowerer = struct {
             },
             .spread, .named_spread => unreachable,
             .method => |m| {
+                if (self.facts.builtins[e.id] == .module_load) {
+                    const path = if (m.args.len == 1) m.args[0] else m.named[0].value;
+                    const source = try self.expr(path);
+                    const result = try self.temp(self.typeOf(e));
+                    try self.emit(.{ .op = .module_load, .a = result, .b = source, .span = try self.span(e.span) });
+                    return result;
+                }
+                if (self.facts.builtins[e.id] == .module_check) {
+                    const source = try self.expr(m.receiver);
+                    const result = try self.temp(self.typeOf(e));
+                    const handle = self.facts.table.desc(self.typeOf(e)).result;
+                    const contract = self.facts.table.desc(handle).module_handle;
+                    try self.emit(.{ .op = .module_check, .a = result, .b = source, .c = contract, .span = try self.span(e.span) });
+                    return result;
+                }
                 if (self.facts.builtins[e.id] == .json_get) {
                     const input = try self.temp(self.typeOf(m.args[0]));
                     try self.copyInto(input, try self.expr(m.args[0]));
@@ -3281,7 +3298,7 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .result_unwrap, .a = dst, .b = result, .span = try self.spanPair(inner.span, e.span) });
                     return dst;
                 }
-                if (inner.kind == .method and (self.facts.dynamic_value_reads.contains(inner.id) or switch (self.facts.builtins[inner.id]) { .fs_cwd, .error_fail, .test_error_kind, .record_get, .path_strip_prefix, .io_write_stderr, .sqlite_open, .sqlite_memory, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => true, else => false })) {
+                if (inner.kind == .method and (self.facts.dynamic_value_reads.contains(inner.id) or switch (self.facts.builtins[inner.id]) { .module_load, .module_check, .fs_cwd, .error_fail, .test_error_kind, .record_get, .path_strip_prefix, .io_write_stderr, .sqlite_open, .sqlite_memory, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => true, else => false })) {
                     const value = try self.expr(inner);
                     const origin = try self.spanPair(inner.span, e.span);
                     return self.propagateResult(value, self.typeOf(e), origin, e.span);
@@ -3372,7 +3389,7 @@ const Lowerer = struct {
                         try self.emit(.{ .op = if (extended) .test_script_io else .test_script, .a = dst, .b = try self.list(if (extended) &operands else operands[0..7]), .c = kind, .span = spans });
                     },
                     .test_temp => try self.testTemp(inner, dst, spans),
-                    .none, .fs_cwd, .test_error_kind, .str_replace, .str_split, .str_find, .regex_matches, .str_byte_len, .str_count_lines, .str_lines, .str_byte_at, .str_byte_slice, .bytes_slice, .bytes_base64, .str_starts_with, .str_ends_with, .str_trim, .str_upper, .str_lower, .str_parse_int, .str_parse_uint, .any_require, .bytes_from_text, .bytes_concat, .set_from, .time_now, .io_write_stderr, .map_get, .map_len, .map_keys, .record_get, .json_get, .error_fail, .list_len, .list_join, .list_push, .list_is_empty, .path_display, .path_bytes, .path_strip_prefix, .path_parent, .path_normalize, .path_name, .path_write, .path_write_atomic, .path_mkdir, .path_construct, .module_call, .module_member, .construct, .result_ok, .result_error, .authored_proc_error, .typed_error, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => unreachable,
+                    .none, .module_load, .module_check, .fs_cwd, .test_error_kind, .str_replace, .str_split, .str_find, .regex_matches, .str_byte_len, .str_count_lines, .str_lines, .str_byte_at, .str_byte_slice, .bytes_slice, .bytes_base64, .str_starts_with, .str_ends_with, .str_trim, .str_upper, .str_lower, .str_parse_int, .str_parse_uint, .any_require, .bytes_from_text, .bytes_concat, .set_from, .time_now, .io_write_stderr, .map_get, .map_len, .map_keys, .record_get, .json_get, .error_fail, .list_len, .list_join, .list_push, .list_is_empty, .path_display, .path_bytes, .path_strip_prefix, .path_parent, .path_normalize, .path_name, .path_write, .path_write_atomic, .path_mkdir, .path_construct, .module_call, .module_member, .construct, .result_ok, .result_error, .authored_proc_error, .typed_error, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => unreachable,
                 }
                 return dst;
             },
