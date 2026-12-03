@@ -4,9 +4,9 @@
 
 BPOZ-135 resumed on 2026-12-03 at zxsh Z2 against XSH `3b22d0a44`.
 All six tests in `tests/xsh/full-inference-index-conversion.xsh` and all eight in `tests/xsh/slicing.xsh` match the pin.
-The native runner reports 726 matches, including 503 of the 859 tests and 69 of the 136 complete files in the Z2 closing set. The frontier contains 3,235 gaps.
+The native runner reports 726 matches, including 503 of the 857 tests and 69 of the 135 complete files in the Z2 closing set. The frontier contains 3,235 gaps.
 
-All nine tests in `tests/xsh/constant-key-projections.xsh` match, including hidden record fields and module contract failures. All seven tests in `tests/xsh/full-inference-conversions.xsh` and all eight in `tests/xsh/full-inference-metamorphic.xsh` match. All 24 tests in `tests/xsh/default-parameters.xsh` match, including cleanup during a lexical return, deep default-call frames and inference across declaration cycles. Direct integer range loops also match the pinned bounds, direction and argument evaluation order. All ten tests in `tests/xsh/implicit-result-return.xsh` now match, including the two-worker callback. All seven full-inference-error-projections tests and all six value-pipeline-holes tests match. All seven tests in `tests/xsh/par-map-result.xsh` match, including capture updates, propagated errors and caller traces. All tests in `binding-defects.xsh`, `call-depth.xsh`, `narrowing-loop-back-edges.xsh`, `compact-declarations.xsh`, `diagnostic-rendering.xsh` and `stdlib/fold-callbacks.xsh` match. All four implicit-item shorthand tests and both branch-mismatch tests match. Both tests in `full-inference-collect-expressions.xsh` match. All 13 tests in `error-context-blocks.xsh` match, including nominal payloads and cleanup after stream suspension. The next ranked file is `expression-continuations.xsh`, which checks evaluation order and traced module calls. Follow [Working the campaign](#working-the-campaign).
+All nine tests in `tests/xsh/constant-key-projections.xsh` match, including hidden record fields and module contract failures. All seven tests in `tests/xsh/full-inference-conversions.xsh` and all eight in `tests/xsh/full-inference-metamorphic.xsh` match. All 24 tests in `tests/xsh/default-parameters.xsh` match, including cleanup during a lexical return, deep default-call frames and inference across declaration cycles. Direct integer range loops also match the pinned bounds, direction and argument evaluation order. All ten tests in `tests/xsh/implicit-result-return.xsh` now match, including the two-worker callback. All seven full-inference-error-projections tests and all six value-pipeline-holes tests match. All seven tests in `tests/xsh/par-map-result.xsh` match, including capture updates, propagated errors and caller traces. All tests in `binding-defects.xsh`, `call-depth.xsh`, `narrowing-loop-back-edges.xsh`, `compact-declarations.xsh`, `diagnostic-rendering.xsh` and `stdlib/fold-callbacks.xsh` match. All four implicit-item shorthand tests and both branch-mismatch tests match. Both tests in `full-inference-collect-expressions.xsh` match. All 13 tests in `error-context-blocks.xsh` match, including nominal payloads and cleanup after stream suspension. The next ranked Z2 file is `inferred-stream-reassignment.xsh`. Follow [Working the campaign](#working-the-campaign).
 
 The December 2 reboot audit recorded 78 inherited worktrees, 13 with uncommitted changes. Preserve those changes before removing `.work/`.
 Compare these inherited `campaign/` branches with accepted work before reusing them:
@@ -586,8 +586,14 @@ form followed by an operand moved `tests/xsh/operand-order-collections.xsh`
 On 2026-12-03, `tests/xsh/optional-access-diagnostics.xsh` moved to Z3. Its
 command-reference test checks optional field and index expressions as the
 operands of `cd` scopes in nested scripts. The other three tests continue
-to match in the native inventory. At pin `3b22d0a44`, Z2 contains 136 files
-and 859 test ids.
+to match in the native inventory. The move left 136 files and 859 test ids.
+
+At pin `3b22d0a44`, Z2 now contains 135 files and 857 test ids.
+`tests/xsh/expression-continuations.xsh` moved to Z5 because its projection
+test calls `test.run_xsht_trace` at line 34. The pinned harness starts
+`xsht trace --raw`; the test checks two module calls and two result events.
+Both original test IDs remain in the global inventory. Selected parity
+exercises the projection script and the leading-operator script in Z2.
 
 Work comes from the slice table, in order. Parent tickets are never picked
 directly: after each slice, close every parent whose acceptance now holds.
@@ -815,6 +821,8 @@ close its runtime gates.
 | Z5 — portable corpus and tooling | All applicable language, stdlib and `core` coverage; progressive `xsht` replacement | Explicit inventory closure, current tool and API behavior, no silent exclusions |
 | Z6 — Linux application behavior | Linux adapters and the target's service and appliance scenarios | Real Linux execution with named capability, architecture and device requirements |
 | Z7 — product qualification | Offline distributable, bounded resources, comparative performance, platform receipts | Replacement claims tied to the products and platforms actually tested; BPOZ-11 signed off |
+
+Z5 tooling coverage includes the unchanged `tests/xsh/expression-continuations.xsh` file. Run both tests through the native runner when `xsht trace` is available.
 
 ### Early semantic witnesses
 

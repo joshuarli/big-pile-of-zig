@@ -19,7 +19,6 @@ tests/xsh/empty-membership.xsh
 tests/xsh/ergonomics-extended.xsh
 tests/xsh/ergonomics.xsh
 tests/xsh/error-context-blocks.xsh
-tests/xsh/expression-continuations.xsh
 tests/xsh/float-equality.xsh
 tests/xsh/frame-format-spans.xsh
 tests/xsh/fresh-result-context.xsh
