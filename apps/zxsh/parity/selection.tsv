@@ -2037,3 +2037,6 @@ local/retry-delay-observed-assertion	local:cases/retry-delay-observed-assertion.
 local/result-match-literal-field	local:cases/result-match-literal-field.xsh	[]
 local/result-match-literal-field-mismatch	local:cases/result-match-literal-field-mismatch.xsh	[]
 local/fold-result-accumulator	local:cases/fold-result-accumulator.xsh	[]
+local/fold-try-success-cleanup	local:cases/fold-try-success-cleanup.xsh	[]
+local/fold-try-failure-cleanup	local:cases/fold-try-failure-cleanup.xsh	[]
+local/fold-try-fault-cleanup	local:cases/fold-try-fault-cleanup.xsh	[]

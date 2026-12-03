@@ -1054,6 +1054,26 @@ test "the verifier rejects malformed deferred control flow" {
     try expectRejected(arena, m.program(), "unbalanced cleanup scopes");
 }
 
+test "nominal fold propagation remains confined to recovery" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const source =
+        \\error E = Bad
+        \\pure step(value: Int) -> Result[Int, E] { Ok(value) }
+        \\proc execute() -> Result[Int] { try { [1] |> fold(0) { |acc, item| step(acc + item)? } } }
+        \\let _ = execute()
+    ;
+    const program = try prepared(arena, source);
+    var mutated = try Mutable.init(arena, program);
+    const function: u32 = for (program.functions, 0..) |item, index| {
+        if (std.mem.eql(u8, item.name, "execute")) break @intCast(index);
+    } else return error.TestUnexpectedResult;
+    const unwrap = mutated.find(function, .result_unwrap);
+    mutated.code[unwrap].d = ir.none;
+    try expectRejected(arena, mutated.program(), "typed error cannot propagate to the return type");
+}
+
 test "the verifier confines stream suspension to producer frames" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
