@@ -5083,6 +5083,15 @@ const Machine = struct {
                     defer temporary.deinit();
                     const body = std.mem.trimEnd(u8, self.assertionBody(temporary.allocator(), inst.b) catch return error.OutOfMemory, "\n");
                     self.store(&s[inst.a], try self.comparisonFailure(@enumFromInt(inst.c), body));
+                    if (inst.d == ir.retry_propagation) {
+                        const scope = frame.recovery.?;
+                        const failure = s[inst.a].result_fail;
+                        if (scope.preserve_origin) failure.origin = inst.span;
+                        try self.contextualizeResult(failure, scope.cleanup_base);
+                        try self.contextualizeRetryNominal(failure);
+                        try self.beginUnwind(.retry_failed, scope.cleanup_base);
+                        return .next;
+                    }
                 },
                 .list_join => {
                     const items = s[inst.b].list.items.items;

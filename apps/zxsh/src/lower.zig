@@ -2770,6 +2770,9 @@ const Lowerer = struct {
     }
 
     fn assertStmt(self: *Lowerer, cond_expr: *const ast.Expr, message: ?*const ast.Expr) Error!void {
+        if (self.recovery) |scope| if (scope.retry and ast.literalBool(cond_expr) == false) {
+            return self.failAssertion(cond_expr, message, .condition);
+        };
         if (cond_expr.kind == .binary) switch (cond_expr.kind.binary.op) {
             .@"and" => return self.assertConjunction(cond_expr, cond_expr, message, 0),
             .@"or" => return self.orAssertion(cond_expr, message),
@@ -2811,7 +2814,8 @@ const Lowerer = struct {
 
     fn emitAssertion(self: *Lowerer, info: u32, at: Span) Error!void {
         if (self.recovery) |recovery| {
-            try self.emit(.{ .op = .assert_capture, .a = recovery.result, .b = info, .c = @intFromEnum(self.facts.assertion_error.?), .span = try self.span(at) });
+            try self.emit(.{ .op = .assert_capture, .a = recovery.result, .b = info, .d = if (recovery.retry) ir.retry_propagation else ir.none, .c = @intFromEnum(self.facts.assertion_error.?), .span = try self.span(at) });
+            if (recovery.retry) return;
             try self.emit(.{ .op = .scope_leave, .span = try self.span(at) });
             try recovery.exits.append(self.arena, self.here());
             try self.emit(.{ .op = .jump });
@@ -4493,7 +4497,7 @@ const Lowerer = struct {
             const value = try self.blockValue(body);
             if (value != ir.none and self.slots.items[value] == self.slots.items[result]) {
                 try self.copyInto(result, value);
-            } else try self.emit(.{ .op = .result_ok, .a = result, .b = value });
+            } else if (!self.facts.noncompleting_retries.contains(e.id)) try self.emit(.{ .op = .result_ok, .a = result, .b = value });
         }
         self.body.items[attempt].b = self.here();
         try self.emit(.{ .op = .recovery_end });

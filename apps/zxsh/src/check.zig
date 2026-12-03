@@ -744,6 +744,7 @@ pub const Facts = struct {
     for_ranges: std.AutoHashMapUnmanaged(*const ast.Stmt, ForRange) = .empty,
     for_streams: std.AutoHashMapUnmanaged(*const ast.Stmt, ForStream) = .empty,
     collected_streams: std.AutoHashMapUnmanaged(u32, ForStream) = .empty,
+    noncompleting_retries: std.AutoHashMapUnmanaged(u32, void) = .empty,
     string_recoveries: std.AutoHashMapUnmanaged(u32, *const ast.Expr) = .empty,
     table_sources: std.AutoHashMapUnmanaged(u32, void) = .empty,
     table_stream_types: std.AutoHashMapUnmanaged(Type, struct { list: Type, next: Type }) = .empty,
@@ -991,7 +992,7 @@ const InferredReturnCandidate = struct {
     explicit_return: bool,
 };
 
-const RetryAttempt = struct { failure: ?Type = null };
+const RetryAttempt = struct { failure: ?Type = null, assertion_span: ?Span = null };
 
 const Context = struct {
     kind: enum { entry, pure, proc },
@@ -4982,7 +4983,8 @@ const Checker = struct {
         };
         if (self.ctx.retry_attempt != null) switch (stmt.kind) {
             .yield => return self.err("check.yield", "cannot yield from a retry block", stmt.span, "cannot yield from a retry block"),
-            .assert, .@"fail", .@"return", .@"break", .@"continue", .exit => return self.unsupported(stmt.span, "this control transfer in a retry attempt"),
+            .assert => if (self.ctx.in_defer) return self.unsupported(stmt.span, "an assertion during retry cleanup"),
+            .@"fail", .@"return", .@"break", .@"continue", .exit => return self.unsupported(stmt.span, "this control transfer in a retry attempt"),
             else => {},
         };
         if (self.ctx.in_recovery) switch (stmt.kind) {
@@ -5610,12 +5612,17 @@ const Checker = struct {
                         self.ctx.recovery_invalid_failure = true;
                     };
                 }
-                if (!self.ctx.in_recovery and self.facts.table.desc(self.ctx.ret) == .typed_result) return self.unsupported(stmt.span, "an assertion in a typed Result callable");
+                if (!self.ctx.in_recovery and self.ctx.retry_attempt == null and self.facts.table.desc(self.ctx.ret) == .typed_result) return self.unsupported(stmt.span, "an assertion in a typed Result callable");
                 self.producer_contracts_required = true;
-                if (!self.ctx.in_recovery and self.ctx.kind == .pure and self.facts.table.desc(self.ctx.ret) != .result) {
+                if (!self.ctx.in_recovery and self.ctx.retry_attempt == null and self.ctx.kind == .pure and self.facts.table.desc(self.ctx.ret) != .result) {
                     return self.err("check.try-context", "`?` requires a Result-returning context", stmt.span, "`?` requires a Result-returning context");
                 }
-                if (!self.ctx.in_recovery) try self.requireAssertionEffect(stmt.span);
+                if (self.ctx.retry_attempt) |attempt| {
+                    if (attempt.failure != null and attempt.failure.? != assertion_family) return self.unsupported(stmt.span, "mixed retry failure types");
+                    if (self.ctx.kind == .pure) return self.unsupported(stmt.span, "an assertion in a pure retry attempt");
+                    attempt.failure = assertion_family;
+                    attempt.assertion_span = stmt.span;
+                } else if (!self.ctx.in_recovery) try self.requireAssertionEffect(stmt.span);
                 if (a.cond.kind == .binary and a.cond.kind.binary.op.isLogical()) {
                     const b = a.cond.kind.binary;
                     if (!b.op.isBoolean()) return self.unsupported(a.cond.span, "an `and` or `or` assertion");
@@ -5681,13 +5688,13 @@ const Checker = struct {
                 return self.unsupported(match.value.span, "this match subject"),
             else => {
                 if (result_type == .any or result_type == .poison or self.facts.table.isOpen(result_type)) return self.unsupported(match.value.span, "this match subject");
-                const Arm = struct { span: Span, body: *ast.Stmt };
+                const Arm = struct { span: ?Span, body: *ast.Stmt };
                 const ok: Arm = .{ .span = match.success_pattern_span, .body = match.success };
                 const err_arm: Arm = .{ .span = match.failure_pattern_span, .body = match.failure };
-                const arms: [2]Arm = if (ok.span.start < err_arm.span.start) .{ ok, err_arm } else .{ err_arm, ok };
+                const arms: [2]Arm = if (match.success_span.start < match.failure_pattern_span.start) .{ ok, err_arm } else .{ err_arm, ok };
                 for (arms) |arm| {
                     const message = "constructor patterns require a Result value";
-                    try self.err("check.pattern-type", message, arm.span, message);
+                    if (arm.span) |span| try self.err("check.pattern-type", message, span, message);
                     try self.pushScope();
                     defer self.popScope();
                     try self.checkStmt(arm.body);
@@ -11024,9 +11031,20 @@ const Checker = struct {
             if (attempt.failure != null and attempt.failure.? != failure) return self.unsupportedTypeExpr(expr, "mixed retry failure types");
             return item;
         }
-        if (item_expected) |ty| try self.mismatch(body.span, ty, item);
+        const noncompleting = for (body.stmts) |stmt| {
+            if (stmt.kind == .assert and ast.literalBool(stmt.kind.assert.cond) == false) break true;
+        } else false;
+        if (noncompleting) try self.facts.noncompleting_retries.put(self.arena, expr.id, {});
+        if (!noncompleting) if (item_expected) |ty| try self.mismatch(body.span, ty, item);
+        const success = if (noncompleting) item_expected orelse item else item;
+        if (expected) |context| if (attempt.assertion_span) |assertion_span| {
+            const failure = attempt.failure.?;
+            const desc = self.facts.table.desc(context);
+            if (desc == .typed_result and desc.typed_result.failure != failure) try self.mismatch(assertion_span, desc.typed_result.failure, failure);
+            if (desc == .result or desc == .typed_result) return context;
+        };
         const failure = attempt.failure orelse if (want != null and want.? == .typed_result) want.?.typed_result.failure else .any;
-        return if (failure == .any) self.facts.table.result(self.arena, item) else self.facts.table.typedResult(self.arena, item, failure);
+        return if (failure == .any) self.facts.table.result(self.arena, success) else self.facts.table.typedResult(self.arena, success, failure);
     }
 
     fn checkPropagationType(self: *Checker, ty: Type, at: Span) error{OutOfMemory}!Type {

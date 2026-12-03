@@ -569,7 +569,7 @@ pub const Stmt = struct {
         result_match: struct {
             value: *Expr,
             success_name: []const u8,
-            success_pattern_span: Span,
+            success_pattern_span: ?Span,
             failure_pattern_span: Span,
             success_span: Span,
             success: *Stmt,
