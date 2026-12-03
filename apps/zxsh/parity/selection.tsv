@@ -1725,3 +1725,7 @@ local/default-named-spread-unknown-later-error	local:cases/default-named-spread-
 local/default-static-alias-call	local:cases/default-static-alias-call.xsh	[]
 local/default-static-alias-call-invalid	local:cases/default-static-alias-call-invalid.xsh	[]
 local/default-static-alias-call-failure	local:cases/default-static-alias-call-failure.xsh	[]
+local/default-recursive-named	local:cases/default-recursive-named.xsh	[]
+local/default-recursive-named-invalid	local:cases/default-recursive-named-invalid.xsh	[]
+local/default-recursive-named-reordered	local:cases/default-recursive-named-reordered.xsh	[]
+local/default-recursive-named-duplicate	local:cases/default-recursive-named-duplicate.xsh	[]

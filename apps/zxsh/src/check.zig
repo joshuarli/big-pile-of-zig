@@ -11330,6 +11330,24 @@ const Checker = struct {
             }
         }
         if (info.signature == .pending or info.signature == .active) {
+            if (info.signature == .active and !self.ctx.in_default and contract == null and
+                self.ctx.func != null and self.ctx.func.? == index and info.decl.ret != null and !self.facts.table.isOpen(info.ret) and
+                args.len + named.len == info.params.len and named.len != 0)
+            {
+                const grounded = for (info.params, info.decl.params) |parameter, declaration| {
+                    if (self.facts.table.isOpen(parameter) or declaration.rest) break false;
+                } else true;
+                const simple = for (args) |arg| {
+                    if (arg.kind == .spread or arg.kind == .named_spread) break false;
+                } else true;
+                if (grounded and simple) {
+                    if (info.decl.kind == .proc) try self.noteProcCall(e, index, info.ret);
+                    _ = try self.checkNamedCall(e, info, info.decl.params, args, named);
+                    self.facts.calls[e.id] = index;
+                    try self.facts.funcs[index].self_calls.append(self.arena, e.id);
+                    return info.ret;
+                }
+            }
             if (info.signature == .active and !self.ctx.in_default and contract == null and named.len == 0 and
                 args.len == info.params.len and !self.facts.expanded_calls.contains(e.id))
             {
