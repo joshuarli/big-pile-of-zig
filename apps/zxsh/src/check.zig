@@ -504,6 +504,7 @@ const OperatorRequirement = union(enum) {
     store: StoreRequirement,
     guarded_field: struct { field_type: Type, declared: Type, span: Span },
     fallback: FallbackRequirement,
+    path_operand: struct { value: Type, span: Span },
     receiver_method: struct { receiver: Type, method: ReceiverMethod, span: Span },
     byte_at: struct { receiver: Type, index: Type, span: Span },
     pipeline_key: struct { item: Type, span: Span, domain: PipelineKeyDomain },
@@ -558,6 +559,7 @@ const OperatorRequirement = union(enum) {
                 .poisoned
             else
                 .concrete,
+            .path_operand => |value| if (table.isOpen(value.value)) .open else if (value.value == .poison) .poisoned else .concrete,
             .receiver_method => |method| if (table.isOpen(method.receiver))
                 .open
             else if (method.receiver == .poison)
@@ -2648,7 +2650,7 @@ const Checker = struct {
             .spread, .named_spread => |inner| self.callsProc(inner),
             .binary => |b| self.callsProc(b.lhs) or self.callsProc(b.rhs),
             .result_match => |m| self.callsProc(m.value) or self.callsProc(m.failure) or self.callsProc(m.otherwise),
-            .paren, .@"try" => |inner| self.callsProc(inner),
+            .paren, .@"try", .path_conversion => |inner| self.callsProc(inner),
             .index => |x| self.callsProc(x.target) or self.callsProc(x.index),
             .pipeline, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter => true,
             .method => |m| blk: {
@@ -3798,6 +3800,7 @@ const Checker = struct {
                 .store => |store| try self.checkStoreRequirement(store, store.span),
                 .guarded_field => |field| try self.checkGuardedFieldRequirement(field.field_type, field.declared, field.span),
                 .fallback => |fallback| try self.checkFallbackRequirement(fallback, .{ .declaration = fallback.span }),
+                .path_operand => |value| try self.checkPathOperand(value.value, value.span),
                 .receiver_method => |method| try self.checkReceiverMethod(method.receiver, method.method, method.span),
                 .byte_at => |byte| try self.checkByteAtRequirement(byte.receiver, byte.index, byte.span),
                 .pipeline_key => |key| try self.checkPipelineKey(key.domain, key.item, key.span, .stage),
@@ -5315,7 +5318,7 @@ const Checker = struct {
                 return if (try self.foldConstant(b.op, lhs, rhs)) |v| .{ .value = v } else invalid;
             },
             .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .block, .collect, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter, .pipeline, .recovery, .method, .@"try", .index, .spread, .named_spread => return outside,
-            .record_spread, .record_update, .map, .is_type, .is_result, .bytes, .variant => return unsupported_form,
+            .record_spread, .record_update, .map, .is_type, .is_result, .path_conversion, .bytes, .variant => return unsupported_form,
             .call => |call| {
                 // A call to a declared function is outside the constant
                 // subset. Other callees, such as constructors, may be inside
@@ -6024,6 +6027,27 @@ const Checker = struct {
                     return .poison;
                 }
                 return self.facts.table.map(self.arena, key, value);
+            },
+            .path_conversion => |value| {
+                const source = try self.checkOperand(value);
+                if (!self.ctx.in_recovery) {
+                    const result = self.facts.table.desc(self.ctx.ret);
+                    if (result == .typed_result) {
+                        const label = try self.diags.fmt("cannot propagate Error from function returning {s}", .{try self.typeName(result.typed_result.failure)});
+                        try self.diags.add(.{ .code = "check.try-error", .message = "incompatible propagated error", .span = e.span, .label = label, .note = "`as` fails the enclosing function when the conversion fails, as `?` does" });
+                        return .poison;
+                    }
+                    try self.requireResultPropagation(e.span, "`as` requires the `error` effect");
+                }
+                if (self.facts.table.isOpen(source)) {
+                    if (self.ctx.func) |function| {
+                        try self.facts.funcs[function].operator_requirements.append(self.arena, .{ .path_operand = .{ .value = source, .span = e.span } });
+                    } else try self.unsupported(e.span, "an inferred Path conversion operand");
+                } else if (source != .poison and source != .str and source != .bytes) {
+                    const message = try self.diags.fmt("no conversion from {s} to Path", .{try self.typeName(source)});
+                    try self.err("check.conversion", message, e.span, message);
+                }
+                return .path;
             },
             .is_result => |x| {
                 const observed = try self.checkExpr(x.value);
@@ -12242,6 +12266,10 @@ const Checker = struct {
                 .declared_result = fallback.declared_result,
                 .unsigned_return = fallback.unsigned_return,
             } },
+            .path_operand => |value| .{ .path_operand = .{
+                .value = try self.solver.substitute(value.value, variables, replacements),
+                .span = value.span,
+            } },
             .receiver_method => |method| .{ .receiver_method = .{
                 .receiver = try self.solver.substitute(method.receiver, variables, replacements),
                 .method = method.method,
@@ -12289,6 +12317,7 @@ const Checker = struct {
             .store => |store| self.checkStoreRequirement(store, at),
             .guarded_field => |field| self.checkGuardedFieldRequirement(field.field_type, field.declared, at),
             .fallback => |fallback| self.checkFallbackRequirement(fallback, .{ .application = at }),
+            .path_operand => |value| self.checkPathOperand(value.value, at),
             .receiver_method => |method| self.checkReceiverMethod(method.receiver, method.method, at),
             .byte_at => |byte| self.checkByteAtRequirement(byte.receiver, byte.index, at),
             .pipeline_key => |key| self.checkPipelineKey(key.domain, key.item, at, .application),
@@ -12297,6 +12326,13 @@ const Checker = struct {
             .extrema_item => |value| self.checkExtremaItem(value.item, at, .application, value.inferred_literal_operands),
             .reduce_value => |value| self.checkReduceValue(value.item, value.mode, at),
         };
+    }
+
+    fn checkPathOperand(self: *Checker, value: Type, at: Span) error{OutOfMemory}!bool {
+        if (value == .str or value == .bytes or value == .poison) return true;
+        const message = try self.diags.fmt("{s} cannot be used here: the generic parameter it is bound to is used as a Path operand, which must be Str or Bytes", .{try self.typeName(value)});
+        try self.err("check.type-mismatch", message, at, message);
+        return false;
     }
 
     fn recordNullableStore(self: *Checker, store: StoreRequirement) error{OutOfMemory}!bool {
@@ -12665,6 +12701,13 @@ const Checker = struct {
                             }
                             break :projected null;
                         },
+                        .path_operand => |value| self.requirementArgumentSpan(value.value, scheme.params, expression, args, named) orelse projected: {
+                            for (info.callProjections()) |part| {
+                                if (part.selection != .loop_item or self.solver.resolve(part.types.field_type) != self.solver.resolve(value.value)) continue;
+                                break :projected self.requirementArgumentSpan(part.types.receiver, scheme.params, expression, args, named);
+                            }
+                            break :projected null;
+                        },
                         .fallback => |fallback| self.requirementArgumentSpan(fallback.value, scheme.params, expression, args, named),
                         .table_rows => |rows| self.requirementArgumentSpan(rows.value, scheme.params, expression, args, named),
                         .sum => |sum| self.requirementArgumentSpan(sum.value, scheme.params, expression, args, named),
@@ -12672,6 +12715,7 @@ const Checker = struct {
                     };
                     const accepted = if (argument) |at| switch (requirement) {
                         .display => |display| try self.checkDisplayRequirement(display, .{ .argument = at }),
+                        .path_operand => |value| try self.checkPathOperand(value.value, at),
                         .fallback => |fallback| try self.checkFallbackRequirement(fallback, .{ .argument = at }),
                         .table_rows => |rows| try self.checkTableRows(rows, .{ .application = .{ .call = call.span, .argument = at } }),
                         .sum => |sum| try self.checkSum(sum, .{ .application = .{ .call = call.span, .argument = at } }),

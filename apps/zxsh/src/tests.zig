@@ -2535,6 +2535,27 @@ test "ignored Results report the reference diagnostic" {
     }
 }
 
+test "the verifier confines Path conversion failures to their error domain" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena,
+        \\proc typed() [error] -> Result[Path, Str] { return Ok(p"valid") }
+        \\proc convert(value: Str) [error] -> Result[Path] { return Ok(value as Path) }
+        \\
+    );
+    {
+        var m = try Mutable.init(arena, p);
+        m.functions[2].ret = m.functions[1].ret;
+        try expectRejected(arena, m.program(), "path conversion cannot propagate into a typed result");
+    }
+    {
+        var m = try Mutable.init(arena, p);
+        m.code[m.find(2, .path_convert)].d = 1;
+        try expectRejected(arena, m.program(), "bad recovery control flow");
+    }
+}
+
 test "the verifier rejects invalid Result construction and propagation" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

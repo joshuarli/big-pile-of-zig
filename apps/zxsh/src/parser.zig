@@ -2592,6 +2592,15 @@ const Parser = struct {
                 lhs = try self.newExpr(lhs.span.join(ty.span), .{ .is_type = .{ .value = lhs, .ty = ty } });
                 continue;
             }
+            if (self.isIdent("as") and min_level <= ast.BinaryOp.mul.level() + 1) {
+                const operator = self.tok.span;
+                self.advance();
+                if (!self.isIdent("Path")) return self.unsupported(operator, "the `as` operator");
+                const end = self.tok.span;
+                self.advance();
+                lhs = try self.newExpr(lhs.span.join(end), .{ .path_conversion = lhs });
+                continue;
+            }
             var membership: ?ast.BinaryOp = null;
             if (self.isIdent("in")) membership = .in;
             if (self.isIdent("not")) {

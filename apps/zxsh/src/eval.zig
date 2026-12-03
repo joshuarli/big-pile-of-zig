@@ -2708,6 +2708,24 @@ const Machine = struct {
                     };
                     self.store(&s[inst.a], try self.ownStr(bytes));
                 },
+                .path_convert => {
+                    const bytes = switch (s[inst.b]) {
+                        .str => |value| value.bytes,
+                        .bytes => |value| value.bytes,
+                        else => unreachable,
+                    };
+                    if (std.mem.indexOfScalar(u8, bytes, 0) != null) {
+                        const result = try self.failureValue("paths cannot contain NUL bytes", "nul-path", inst.span);
+                        defer self.release(result);
+                        const returns_result = inst.d == ir.none and
+                            (self.p.types[@intFromEnum(f.ret)] == .result or self.p.types[@intFromEnum(f.ret)] == .typed_result);
+                        const call: ?ResultCall = if (returns_result and (f.kind == .proc or f.kind == .pure)) .{ .func = frame.func, .span = frame.call_span } else null;
+                        const failure = try self.propagatedFailure(result.result_fail, inst.span, call);
+                        if (returns_result) return .{ .returned = .{ .result_fail = failure } };
+                        return self.fail(.{ .result_failure = failure });
+                    }
+                    self.store(&s[inst.a], try self.ownPath(try self.heap.dupe(u8, bytes)));
+                },
                 .path_interpolate => {
                     var bytes: std.ArrayList(u8) = .empty;
                     defer bytes.deinit(self.heap);
