@@ -309,8 +309,16 @@ class TargetTree:
             parent = '{ctx.file.parent()}/'
             if literal.startswith(parent):
                 literal = posixpath.normpath(posixpath.join(posixpath.dirname(entry), literal[len(parent):]))
+            core = '{ctx.core_dir}/'
+            from_core = literal.startswith(core)
+            if from_core:
+                root = posixpath.dirname(posixpath.dirname(entry))
+                literal = posixpath.normpath(posixpath.join(root, literal[len(core):]))
             prefix = literal.split('{', 1)[0]
-            if literal != prefix or prefix.endswith('/'):
+            if from_core and literal != prefix:
+                pattern = '[^/]*'.join(re.escape(part) for part in re.split(r'\{[^{}]*\}', literal))
+                named = [path for path in self.paths if re.fullmatch(pattern, path)]
+            elif literal != prefix or prefix.endswith('/'):
                 directory = prefix.rsplit('/', 1)[0] + '/'
                 named = [path for path in self.paths if path.startswith(directory)]
             else:
