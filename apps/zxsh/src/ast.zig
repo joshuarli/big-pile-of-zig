@@ -264,6 +264,7 @@ pub const Expr = struct {
         fpath: []const FPart,
         name: []const u8,
         variant: []const u8,
+        variant_payload: struct { name: []const u8, args: []const *Expr, named: []const NamedArg },
         unary: struct { op: UnaryOp, operand: *Expr },
         binary: struct { op: BinaryOp, op_span: Span, lhs: *Expr, rhs: *Expr },
         call: struct { callee: []const u8, callee_span: Span, args: []const *Expr, named: []const NamedArg = &.{} },

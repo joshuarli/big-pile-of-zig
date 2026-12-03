@@ -2991,6 +2991,20 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .const_int, .a = slot, .b = @intCast(self.ints.items.len - 1) });
                 return slot;
             },
+            .variant_payload => |payload| {
+                const family_type = self.typeOf(e);
+                const family = self.facts.table.desc(family_type).error_family;
+                const variant = family.variants[self.facts.error_variants[e.id]];
+                const fields = if (variant.implicit_message and payload.args.len == 0) blk: {
+                    const message = try self.temp(.str);
+                    const name = try std.fmt.allocPrint(self.arena, "{s}.{s}", .{ family.name, variant.name });
+                    try self.emit(.{ .op = .const_str, .a = message, .b = try self.string(name) });
+                    break :blk try self.list(&.{message});
+                } else try self.list(try self.arguments(payload.args, payload.named, self.facts.call_plans.get(e.id)));
+                const dst = try self.temp(family_type);
+                try self.emit(.{ .op = .typed_error_new, .a = dst, .b = fields, .c = self.facts.error_variants[e.id] });
+                return dst;
+            },
             .int => |v| return self.constInt(v),
             .float => |v| {
                 const slot = try self.temp(.float);

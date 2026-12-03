@@ -84,6 +84,55 @@ fn prepared(arena: std.mem.Allocator, text: []const u8) !ir.Program {
     };
 }
 
+test "target typed error payload variants bind positional and named fields" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const source =
+        \\error Failure = Bad(code: Int)
+        \\pure positional() -> Failure { .Bad(7) }
+        \\pure named() -> Failure { .Bad(code: 8) }
+        \\pure through_err() -> Result[Int, Failure] { Err(.Bad(code: 9)) }
+    ;
+    _ = try prepared(arena, source);
+
+    const invalid_sources = .{
+        .{ .text = "error Failure = Bad(code: Int)\npure bad() -> Failure { .Bad() }\n", .code = "zxsh.unsupported" },
+        .{ .text = "error Failure = Bad(code: Int)\npure bad() -> Failure { .Bad(code: \"x\") }\n", .code = "check.type-mismatch" },
+        .{ .text = "error Failure = Bad(code: Int)\npure bad() { .Bad(1) }\n", .code = "check.inferred-variant" },
+    };
+    inline for (invalid_sources) |case| {
+        switch (try zxsh.prepare(arena, "invalid.xsh", case.text, .run)) {
+            .program => return error.TestUnexpectedResult,
+            .rejected => |result| {
+                try testing.expect(result.diagnostics.len != 0);
+                try testing.expectEqualStrings(case.code, result.diagnostics[0].code);
+            },
+        }
+    }
+}
+
+test "optional typed Results support null tests" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const source =
+        \\error Failure = Bad(code: Int)
+        \\pure optional() -> Result[Int, Failure]? { null }
+        \\pure is_null() -> Bool { optional() == null }
+    ;
+    _ = try prepared(arena, source);
+
+    const invalid = "error Failure = Bad(code: Int)\npure optional() -> Result[Int, Failure]? { null }\npure bad() -> Bool { optional() == 1 }\n";
+    switch (try zxsh.prepare(arena, "invalid.xsh", invalid, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| {
+            try testing.expect(result.diagnostics.len != 0);
+            try testing.expectEqualStrings("zxsh.unsupported", result.diagnostics[0].code);
+        },
+    }
+}
+
 test "verified module exports retain callable signatures" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

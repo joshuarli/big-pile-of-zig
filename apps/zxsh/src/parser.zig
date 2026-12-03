@@ -2828,7 +2828,15 @@ const Parser = struct {
             }
             switch (self.tok.tag) {
                 .lparen => {
-                    if (e.kind == .variant) return self.unsupported(self.tok.span, "a target-typed variant with a payload");
+                    if (e.kind == .variant) {
+                        const args = try self.parseArgs(e.span);
+                        e = try self.newExpr(e.span.join(args.close), .{ .variant_payload = .{
+                            .name = e.kind.variant,
+                            .args = args.positional,
+                            .named = args.named,
+                        } });
+                        continue;
+                    }
                     if (e.kind == .index) return self.unsupported(self.tok.span, "calling an indexed value");
                     return e;
                 },
