@@ -14,6 +14,14 @@ pub const std_options: std.Options = .{ .log_level = .err };
 
 const usage = "usage: zxsht test [--keep-temp] [--events-jsonl PATH] [--timeout DURATION] FILE...\n       zxsht check FILE...\n";
 
+fn interruptNative(signal: std.posix.SIG) callconv(.c) void {
+    const group = zxsh.eval.native_test_group.load(.monotonic);
+    if (group > 0) _ = std.c.kill(-group, .KILL);
+    const action: std.posix.Sigaction = .{ .handler = .{ .handler = std.posix.SIG.DFL }, .mask = std.posix.sigemptyset(), .flags = 0 };
+    std.posix.sigaction(signal, &action, null);
+    _ = std.c.kill(std.c.getpid(), signal);
+}
+
 pub const TestOption = enum { keep_temp, events_jsonl, timeout, unknown, file };
 
 pub fn testOption(arg: []const u8) TestOption {
@@ -53,6 +61,13 @@ pub fn main(init: std.process.Init) !u8 {
         try err.interface.writeAll(usage);
         return 2;
     }
+    const action: std.posix.Sigaction = .{ .handler = .{ .handler = interruptNative }, .mask = std.posix.sigemptyset(), .flags = 0 };
+    var previous_int: std.posix.Sigaction = undefined;
+    var previous_term: std.posix.Sigaction = undefined;
+    std.posix.sigaction(.INT, &action, &previous_int);
+    std.posix.sigaction(.TERM, &action, &previous_term);
+    defer std.posix.sigaction(.INT, &previous_int, null);
+    defer std.posix.sigaction(.TERM, &previous_term, null);
     var events_path: ?[]const u8 = null;
     var keep_temp = false;
     var limit = default_test_limit;
@@ -116,6 +131,8 @@ pub fn main(init: std.process.Init) !u8 {
             .out = &out.interface,
             .err = &err.interface,
             .events = &events.writer,
+            .events_buffer = &events,
+            .events_path = events_path,
             .executable = executable,
             .env = init.environ_map,
             .xsh_bin = xsh_bin,
@@ -177,6 +194,8 @@ const Run = struct {
     out: *std.Io.Writer,
     err: *std.Io.Writer,
     events: *std.Io.Writer,
+    events_buffer: *std.Io.Writer.Allocating,
+    events_path: ?[]const u8,
     executable: []const u8,
     env: *const std.process.Environ.Map,
     xsh_bin: []const u8,
@@ -242,6 +261,52 @@ fn makeTempRoot(run: Run, test_name: []const u8) ![]const u8 {
     }
 }
 
+const TestThread = struct {
+    arena: std.mem.Allocator,
+    host: zxsh.eval.Host,
+    program: zxsh.ir.Program,
+    function: u32,
+    name: []const u8,
+    result: ?(anyerror!zxsh.eval.TestOutcome) = null,
+    done: std.atomic.Value(bool) = .init(false),
+
+    fn run(task: *TestThread) void {
+        const runtime = zio.Runtime.init(task.host.gpa, .{}) catch |err| {
+            task.result = err;
+            task.done.store(true, .release);
+            return;
+        };
+        task.host.io = runtime.io();
+        task.result = zxsh.eval.runTest(task.arena, task.host, task.program, task.function, task.name);
+        runtime.deinit();
+        task.done.store(true, .release);
+    }
+};
+
+/// An evaluator blocked inside an OS operation cannot be joined safely. Once
+/// both cancellation grace periods have elapsed, report the timeout and end
+/// the process without freeing memory still owned by that evaluator.
+fn forceTimedOut(run: Run, totals: Totals, id: []const u8, root: []const u8, clock: *const zxsh.eval.TestClock) noreturn {
+    var scratch: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+    const arena = scratch.allocator();
+    const label = formatLimit(arena, clock.limit().?) catch "unknown";
+    const group = clock.owned_group.load(.acquire);
+    if (group > 0) _ = std.c.kill(-group, .KILL);
+    run.out.print("{s} ... TIMEOUT after {s}\n", .{ id, label }) catch {};
+    run.err.writeAll("zxsht: native test thread remains running after 6s of cancellation; process shutdown is required\n") catch {};
+    run.out.print("test result: FAILED. {d} passed; {d} failed; {d} skipped\n", .{ totals.passed, totals.failed + 1, totals.skipped }) catch {};
+    if (run.events_path) |path| {
+        var events: std.Io.Writer.Allocating = .init(arena);
+        events.writer.writeAll(run.events_buffer.written()) catch {};
+        event(&events.writer, .{ .event = "case_finished", .case_id = id, .outcome = "timed_out", .detail = label }) catch {};
+        std.Io.Dir.cwd().writeFile(run.io, .{ .sub_path = path, .data = events.written() }) catch {};
+    }
+    if (!run.keep_temp) std.Io.Dir.cwd().deleteTree(run.io, root) catch {};
+    run.out.flush() catch {};
+    run.err.flush() catch {};
+    std.c._exit(1);
+}
+
 fn runFile(run: Run, path: []const u8, totals: *Totals) !void {
     const text = std.Io.Dir.cwd().readFileAlloc(run.io, path, run.arena, .limited(zxsh.max_source_bytes)) catch |e| {
         try run.err.print("zxsht: cannot read {s}: {s}\n", .{ path, @errorName(e) });
@@ -285,8 +350,9 @@ fn runFile(run: Run, path: []const u8, totals: *Totals) !void {
             // and its outcome is already decided.
             defer if (!run.keep_temp) { std.Io.Dir.cwd().deleteTree(run.io, temp_root) catch {}; };
             var records: std.ArrayList(zxsh.eval.InvocationRecord) = .empty;
-            var clock: zxsh.eval.TestClock = .{ .started = .now(run.io, .awake), .limit = run.test_limit };
-            const outcome = try zxsh.eval.runTest(run.arena, .{
+            var clock = zxsh.eval.TestClock.init(run.io, run.test_limit);
+            clock.supervised = true;
+            var task: TestThread = .{ .arena = run.arena, .program = p.ir, .function = @intCast(index), .name = f.name, .host = .{
                 .gpa = run.gpa,
                 .io = run.io,
                 .out = &captured_out.writer,
@@ -303,7 +369,25 @@ fn runFile(run: Run, path: []const u8, totals: *Totals) !void {
                     .deadline = clock.deadline(),
                     .clock = &clock,
                 },
-            }, p.ir, @intCast(index), f.name);
+            } };
+            const thread = try std.Thread.spawn(.{}, TestThread.run, .{&task});
+            var canceled_at: ?std.Io.Clock.Timestamp = null;
+            while (!task.done.load(.acquire)) {
+                if (canceled_at == null and (clock.expired.load(.acquire) or clock.elapsed(run.io))) {
+                    clock.expired.store(true, .release);
+                    canceled_at = .now(run.io, .awake);
+                }
+                if (canceled_at) |started| {
+                    if (std.Io.Clock.Timestamp.untilNow(started, run.io).raw.nanoseconds >= 6 * std.time.ns_per_s) {
+                        forceTimedOut(run, totals.*, id, temp_root, &clock);
+                    }
+                }
+                // A canceled sleep is retried so the live evaluator is never abandoned.
+                run.io.sleep(.fromMilliseconds(20), .awake) catch {};
+            }
+            thread.join();
+            const evaluated = try task.result.?;
+            const outcome: zxsh.eval.TestOutcome = if (clock.expired.load(.acquire)) .{ .timed_out = clock.limit().? } else evaluated;
             if (run.keep_temp) try zxsh.eval.writeInvocationRecords(run.arena, run.io, temp_root, records.items);
             switch (outcome) {
                 .timed_out => |limit| {

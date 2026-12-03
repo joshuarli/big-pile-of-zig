@@ -3717,7 +3717,7 @@ test "native test deadlines interrupt evaluation and preserve cleanup" {
         if (f.kind != .@"test") continue;
         var out: std.Io.Writer.Allocating = .init(arena);
         var err: std.Io.Writer.Allocating = .init(arena);
-        var clock: zxsh.eval.TestClock = .{ .started = .now(testing.io, .awake), .limit = if (count == 2) null else .fromSeconds(1) };
+        var clock = zxsh.eval.TestClock.init(testing.io, if (count == 2) null else .fromSeconds(1));
         const outcome = try zxsh.eval.runTest(arena, .{
             .gpa = testing.allocator, .io = testing.io, .out = &out.writer, .err = &err.writer,
             .executable = "zxsht", .args = &.{}, .env = &empty_env,
@@ -3754,7 +3754,7 @@ test "native test deadline kills and reaps a command process group" {
     } else return error.TestUnexpectedResult;
     var out: std.Io.Writer.Allocating = .init(arena);
     var err: std.Io.Writer.Allocating = .init(arena);
-    var clock: zxsh.eval.TestClock = .{ .started = .now(testing.io, .awake), .limit = .fromSeconds(2) };
+    var clock = zxsh.eval.TestClock.init(testing.io, .fromSeconds(2));
     const outcome = try zxsh.eval.runTest(arena, .{
         .gpa = testing.allocator, .io = testing.io, .out = &out.writer, .err = &err.writer,
         .executable = "zxsht", .args = &.{}, .env = &empty_env,
@@ -3798,7 +3798,7 @@ test "deadline during Result cleanup cannot be caught as data" {
     } else return error.TestUnexpectedResult;
     var out: std.Io.Writer.Allocating = .init(arena);
     var err: std.Io.Writer.Allocating = .init(arena);
-    var clock: zxsh.eval.TestClock = .{ .started = .now(testing.io, .awake), .limit = .fromSeconds(1) };
+    var clock = zxsh.eval.TestClock.init(testing.io, .fromSeconds(1));
     const outcome = try zxsh.eval.runTest(arena, .{
         .gpa = testing.allocator, .io = testing.io, .out = &out.writer, .err = &err.writer,
         .executable = "zxsht", .args = &.{}, .env = &empty_env,
