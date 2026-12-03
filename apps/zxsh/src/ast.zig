@@ -493,6 +493,7 @@ pub const Stmt = struct {
             mutable: bool,
             constant: bool,
             exported: bool = false,
+            pipeline_input: bool = false,
             /// `null` for the discard pattern `_`.
             name: ?[]const u8,
             name_span: Span,

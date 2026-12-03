@@ -2509,6 +2509,43 @@ const Parser = struct {
         } });
     }
 
+    fn parseValueCallPipeline(self: *Parser, input: *ast.Expr, operator: Span) Error!*ast.Expr {
+        const stage = try self.parsePostfix();
+        const target = if (stage.kind == .@"try") stage.kind.@"try" else stage;
+        const positional, const named = switch (target.kind) {
+            .call => |call| .{ call.args, call.named },
+            .method => |method| .{ method.args, method.named },
+            else => return self.unsupported(operator, "this value pipeline stage"),
+        };
+        const synthetic = "\x00pipeline-input";
+        var count: usize = 0;
+        var first_hole: ?Span = null;
+        for (positional) |arg| {
+            if (arg.kind == .name and std.mem.eql(u8, arg.kind.name, "_")) {
+                arg.kind.name = synthetic;
+                if (first_hole == null or arg.span.start < first_hole.?.start) first_hole = arg.span;
+                count += 1;
+            }
+        }
+        for (named) |arg| {
+            if (arg.value.kind == .name and std.mem.eql(u8, arg.value.kind.name, "_")) {
+                arg.value.kind.name = synthetic;
+                if (first_hole == null or arg.value.span.start < first_hole.?.start) first_hole = arg.value.span;
+                count += 1;
+            }
+        }
+        if (count == 0 and target.kind == .call) {
+            const call = target.kind.call;
+            const receiver = try self.newExpr(operator, .{ .name = synthetic });
+            target.kind = .{ .method = .{ .receiver = receiver, .name = call.callee, .name_span = call.callee_span, .args = call.args, .named = call.named } };
+        } else if (count > 1) return self.fail("parse.pipeline-hole", "a value pipeline call requires exactly one whole argument placeholder", first_hole.?, "place `_` as one positional argument or named argument value of the immediate call") else if (count != 1) return self.unsupported(operator, "this value pipeline placeholder");
+        const binding = try self.newStmt(input.span, .{ .let = .{ .mutable = false, .constant = false, .pipeline_input = true, .name = synthetic, .name_span = operator, .ty = null, .value = input } });
+        const tail = try self.newStmt(stage.span, .{ .expr = stage });
+        const block = try self.arena.create(ast.Block);
+        block.* = .{ .span = input.span.join(stage.span), .stmts = try self.arena.dupe(*ast.Stmt, &.{ binding, tail }) };
+        return self.newExpr(block.span, .{ .block = block });
+    }
+
     fn parseBinary(self: *Parser, min_level: u8) Error!*ast.Expr {
         var lhs = try self.parseUnary();
         while (true) {
@@ -2527,6 +2564,7 @@ const Parser = struct {
                     const end = if (self.tok.tag == .lparen) blk: {
                         const args = try self.parseArgs(name);
                         if (args.positional.len != 0 or args.named.len != 0) {
+                            if (aggregate == null) return self.fail("check.arity", "collect() accepts no arguments or block", name.join(args.close), "collect() accepts no arguments or block");
                             const description = if (aggregate) |stage| switch (stage) {
                                 .sum => "arguments to pipeline sum",
                                 .min => "arguments to pipeline min",
@@ -2597,6 +2635,13 @@ const Parser = struct {
                     if (args.positional.len != 1 or args.named.len != 0 or self.tok.tag == .dot) return self.unsupported(operator, "the `|>` operator");
                     lhs = try self.newExpr(lhs.span.join(args.close), .{ .take_stream = .{ .source = lhs, .limit = args.positional[0], .stage = name.join(args.close) } });
                     continue;
+                }
+                if (self.tok.tag == .ident) {
+                    var probe = self.lex;
+                    if (probe.next().tag == .lparen) {
+                        lhs = try self.parseValueCallPipeline(lhs, operator);
+                        continue;
+                    }
                 }
                 const stage_start = self.tok.span;
                 const selected: ValueBlockStage = if (self.isIdent("each")) .{ .stage = .each, .tokens = 1 } else
