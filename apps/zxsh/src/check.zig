@@ -146,6 +146,7 @@ pub const Builtin = enum {
     none,
     regex_matches,
     str_byte_len,
+    str_count_chars,
     str_count_lines,
     str_lines,
     str_split,
@@ -9266,6 +9267,10 @@ const Checker = struct {
                 return self.facts.table.list(self.arena, .str);
             }
             if (m.args.len == 0) {
+                if (receiver == .str and std.mem.eql(u8, m.name, "count_chars")) {
+                    self.facts.builtins[e.id] = .str_count_chars;
+                    return .int;
+                }
                 if (receiver == .str and std.mem.eql(u8, m.name, "upper")) {
                     self.facts.builtins[e.id] = .str_upper;
                     return .str;

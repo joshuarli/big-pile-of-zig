@@ -65,6 +65,7 @@ pub const Op = enum(u8) {
     const_str,
     regex_matches,
     str_byte_len,
+    str_count_chars,
     str_count_lines,
     str_lines,
     str_split,

@@ -882,6 +882,29 @@ test "the verifier rejects an invalid text conversion" {
     try expectRejected(arena, recovery.program(), "bad recovery control flow");
 }
 
+test "the verifier confines character counts to strings" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const program = try prepared(arena, "let text = \"é\"\nlet raw = b\"abc\"\nlet count = text.count_chars()\n");
+    var mutated = try Mutable.init(arena, program);
+    const count = mutated.find(0, .str_count_chars);
+    const function = program.functions[0];
+    const byte_slot = for (program.code[function.code.start..function.code.end()]) |inst| {
+        if (inst.op == .const_str and program.slot_types[function.slots.start + inst.a] == .bytes) break inst.a;
+    } else return error.TestUnexpectedResult;
+    mutated.code[count].b = byte_slot;
+    try expectRejected(arena, mutated.program(), "bad string count");
+}
+
+test "CRLF end positions exclude the carriage return" {
+    var source = try zxsh.Source.init(testing.allocator, "test.xsh", "α\r\nnext\n");
+    defer source.deinit(testing.allocator);
+    const position = source.position(3);
+    try testing.expectEqual(@as(u32, 1), position.line);
+    try testing.expectEqual(@as(u32, 2), position.column);
+}
+
 test "the verifier rejects a path interpolation with a non-string operand" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
