@@ -95,6 +95,7 @@ pub const Op = enum(u8) {
     path_name,
     fs_cwd,
     path_read_text,
+    path_read_bytes,
     path_lines_open,
     path_exists,
     path_write,

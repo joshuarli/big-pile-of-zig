@@ -2944,6 +2944,8 @@ const Machine = struct {
                     .{ .path = .{ .bytes = self.host.source.path, .obj = null } }
                 else if (std.mem.eql(u8, field.name, "xsh_bin"))
                     .{ .path = .{ .bytes = if (self.host.scripts) |scripts| scripts.xsh_bin else self.host.executable, .obj = null } }
+                else if (std.mem.eql(u8, field.name, "core_dir"))
+                    .{ .path = .{ .bytes = try std.fs.path.resolve(self.arena, &.{ self.cwd, std.fs.path.dirname(std.fs.path.dirname(self.host.source.path) orelse ".") orelse "." }), .obj = null } }
                 else if (std.mem.eql(u8, field.name, "temp_root"))
                     .{ .path = .{ .bytes = if (self.host.scripts) |scripts| scripts.temp_root else "", .obj = null } }
                 else
@@ -4087,7 +4089,7 @@ const Machine = struct {
                     const name = pathName(s[inst.b].path.bytes);
                     self.store(&s[inst.a], try self.ownStr(try self.heap.dupe(u8, name)));
                 },
-                .path_read_text => {
+                .path_read_text, .path_read_bytes => {
                     const path = s[inst.b].path.bytes;
                     const wraps = self.p.types[@intFromEnum(self.p.slot_types[f.slots.start + inst.a])] == .result;
                     const data = std.Io.Dir.cwd().readFileAlloc(self.host.io, path, self.heap, .unlimited) catch |err| {
@@ -4104,7 +4106,7 @@ const Machine = struct {
                         self.store(&s[inst.a], failure);
                         continue;
                     };
-                    if (!std.unicode.utf8ValidateSlice(data)) {
+                    if (inst.op == .path_read_text and !std.unicode.utf8ValidateSlice(data)) {
                         defer self.heap.free(data);
                         if (!wraps) return self.propagate("fs-read", "file is not valid UTF-8", inst.span);
                         var message_buffer: [96]u8 = undefined;
@@ -4114,7 +4116,8 @@ const Machine = struct {
                         continue;
                     }
                     const text = try self.ownStr(data);
-                    self.store(&s[inst.a], if (wraps) try self.successValue(text) else text);
+                    const value: Slot = if (inst.op == .path_read_text) text else .{ .bytes = text.str };
+                    self.store(&s[inst.a], if (wraps) try self.successValue(value) else value);
                 },
                 .path_exists => {
                     const exists = if (std.Io.Dir.cwd().statFile(self.host.io, s[inst.b].path.bytes, .{})) |_| true else |err| switch (err) {

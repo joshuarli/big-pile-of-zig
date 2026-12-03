@@ -187,6 +187,7 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
 fn pathQueryOp(builtin: check.Builtin) ?ir.Op {
     return switch (builtin) {
         .path_read_text => .path_read_text,
+        .path_read_bytes => .path_read_bytes,
         .path_exists => .path_exists,
         .path_is_dir => .path_is_dir,
         else => null,
@@ -3519,10 +3520,10 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .typed_error_new, .a = dst, .b = fields, .c = self.facts.error_variants[e.id] });
                     return dst;
                 }
-                if (self.facts.builtins[e.id] == .path_read_text) {
+                if (self.facts.builtins[e.id] == .path_read_text or self.facts.builtins[e.id] == .path_read_bytes) {
                     const receiver = try self.expr(m.receiver);
                     const dst = try self.temp(self.typeOf(e));
-                    try self.emit(.{ .op = .path_read_text, .a = dst, .b = receiver, .span = try self.spanPair(e.span, e.span) });
+                    try self.emit(.{ .op = pathQueryOp(self.facts.builtins[e.id]).?, .a = dst, .b = receiver, .span = try self.spanPair(e.span, e.span) });
                     return dst;
                 }
                 if (self.facts.builtins[e.id] == .error_fail) {
@@ -3710,6 +3711,12 @@ const Lowerer = struct {
                     const args = try self.arguments(m.args, m.named, self.facts.call_plans.get(e.id).?);
                     const dst = try self.temp(self.typeOf(e));
                     try self.emit(.{ .op = if (method_builtin == .str_byte_slice) .str_byte_slice else .bytes_slice, .a = dst, .b = receiver, .c = args[0], .d = args[1], .span = try self.span(e.span) });
+                    return dst;
+                }
+                if (method_builtin == .list_extend) {
+                    const other = try self.expr(m.args[0]);
+                    const dst = try self.temp(self.typeOf(e));
+                    try self.emit(.{ .op = .list_concat, .a = dst, .b = receiver, .c = other });
                     return dst;
                 }
                 if (method_builtin == .list_push) {
@@ -3936,7 +3943,7 @@ const Lowerer = struct {
                         const index = try self.expr(if (m.args.len != 0) m.args[0] else m.named[0].value);
                         try self.emit(.{ .op = .list_get_try, .a = dst, .b = receiver, .c = index, .span = spans });
                     },
-                    .path_read_text, .path_exists, .path_is_dir => |builtin| {
+                    .path_read_text, .path_read_bytes, .path_exists, .path_is_dir => |builtin| {
                         const receiver = try self.expr(m.receiver);
                         try self.emit(.{ .op = pathQueryOp(builtin).?, .a = dst, .b = receiver, .span = spans });
                     },
@@ -3972,7 +3979,7 @@ const Lowerer = struct {
                         try self.emit(.{ .op = if (extended) .test_script_io else .test_script, .a = dst, .b = try self.list(if (extended) &operands else operands[0..7]), .c = kind, .span = spans });
                     },
                     .test_temp => try self.testTemp(inner, dst, spans),
-                    .none, .pure_call, .module_load, .module_check, .fs_cwd, .test_error_kind, .test_eq, .test_ne, .str_replace, .str_split, .str_find, .regex_matches, .str_byte_len, .str_is_empty, .str_count_chars, .str_count_lines, .str_lines, .str_byte_at, .str_byte_slice, .bytes_slice, .bytes_base64, .str_starts_with, .str_ends_with, .str_trim, .str_upper, .str_lower, .str_parse_int, .str_parse_uint, .any_require, .bytes_from_text, .bytes_concat, .set_from, .set_empty, .time_now, .io_write_stderr, .map_get, .map_len, .map_keys, .record_get, .json_get, .error_fail, .list_len, .list_join, .list_push, .list_is_empty, .path_display, .path_bytes, .path_strip_prefix, .path_parent, .path_normalize, .path_name, .path_write, .path_write_atomic, .path_mkdir, .path_construct, .module_call, .module_member, .construct, .result_ok, .result_error, .authored_proc_error, .typed_error, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => unreachable,
+                    .none, .pure_call, .module_load, .module_check, .fs_cwd, .test_error_kind, .test_eq, .test_ne, .str_replace, .str_split, .str_find, .regex_matches, .str_byte_len, .str_is_empty, .str_count_chars, .str_count_lines, .str_lines, .str_byte_at, .str_byte_slice, .bytes_slice, .bytes_base64, .str_starts_with, .str_ends_with, .str_trim, .str_upper, .str_lower, .str_parse_int, .str_parse_uint, .any_require, .bytes_from_text, .bytes_concat, .set_from, .set_empty, .time_now, .io_write_stderr, .map_get, .map_len, .map_keys, .record_get, .json_get, .error_fail, .list_len, .list_join, .list_push, .list_extend, .list_is_empty, .path_display, .path_bytes, .path_strip_prefix, .path_parent, .path_normalize, .path_name, .path_write, .path_write_atomic, .path_mkdir, .path_construct, .module_call, .module_member, .construct, .result_ok, .result_error, .authored_proc_error, .typed_error, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => unreachable,
                 }
                 return dst;
             },
