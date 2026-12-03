@@ -3,6 +3,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const Span = @import("source.zig").Span;
+const probe_group_width = if (builtin.cpu.arch == .x86_64) 16 else 8;
 
 pub const Event = struct {
     span: Span,
@@ -11,12 +12,11 @@ pub const Event = struct {
     pending: bool,
 
     fn hash(key: Event) usize {
-        const wide = @bitSizeOf(usize) == 64;
-        const multiplier: usize = if (wide) 0xf1357aea2e62a9c5 else 0x93d765dd;
+        const multiplier: usize = 0xf1357aea2e62a9c5;
         var hash_value = @as(usize, key.source) *% multiplier;
         hash_value = (hash_value +% (key.span.start - key.source_start)) *% multiplier;
         hash_value = (hash_value +% key.span.len()) *% multiplier;
-        return std.math.rotl(usize, hash_value, if (wide) 26 else 15);
+        return std.math.rotl(usize, hash_value, 26);
     }
 };
 
@@ -30,24 +30,21 @@ pub const Layout = struct {
             const larger = try arena.alloc(?Event, @max(4, self.buckets.len * 2));
             @memset(larger, null);
             for (self.buckets) |old| if (old) |entry| {
-                larger[slot(larger, entry)] = entry;
+                larger[slot(probe_group_width, larger, entry)] = entry;
             };
             arena.free(self.buckets);
             self.buckets = larger;
         }
-        const index = slot(self.buckets, event);
+        const index = slot(probe_group_width, self.buckets, event);
         if (self.buckets[index] == null) self.count += 1;
         self.buckets[index] = event;
     }
 
-    fn slot(buckets: []const ?Event, event: Event) usize {
-        const uses_sse2 = (builtin.cpu.arch == .x86 or builtin.cpu.arch == .x86_64) and
-            std.Target.x86.featureSetHas(builtin.cpu.features, .sse2);
-        const group_width = if (uses_sse2) 16 else @sizeOf(usize);
+    fn slot(comptime group_width: usize, buckets: []const ?Event, event: Event) usize {
         const mask = buckets.len - 1;
         var group = event.hash() & mask;
         var stride: usize = 0;
-        while (true) {
+        for (0..@max(1, buckets.len / group_width)) |_| {
             for (0..group_width) |offset| {
                 const index = (group +% offset) & mask;
                 const entry = buckets[index] orelse return index;
@@ -56,8 +53,30 @@ pub const Layout = struct {
             stride += group_width;
             group = (group +% stride) & mask;
         }
+        // The load factor guarantees a free bucket for every insertion.
+        unreachable;
     }
 };
+
+test "arm64 and x86_64 origin probes cross occupied groups" {
+    const incoming: Event = .{ .span = .{ .start = 0, .end = 0 }, .source = 0, .source_start = 0, .pending = true };
+    const allocator = std.testing.allocator;
+    var layout: Layout = .{};
+    defer allocator.free(layout.buckets);
+    for (1..4096) |start| {
+        const entry: Event = .{ .span = .{ .start = @intCast(start), .end = @intCast(start + 1) }, .source = 0, .source_start = 0, .pending = false };
+        if (entry.hash() & 31 != 0) continue;
+        try layout.put(allocator, entry);
+        if (layout.count == 16) break;
+    }
+    try std.testing.expectEqual(@as(usize, 16), layout.count);
+    try std.testing.expectEqual(@as(usize, 24), Layout.slot(8, layout.buckets, incoming));
+    try std.testing.expectEqual(@as(usize, 16), Layout.slot(16, layout.buckets, incoming));
+
+    try layout.put(allocator, incoming);
+    const expected_bucket = if (builtin.cpu.arch == .x86_64) 16 else 24;
+    try std.testing.expectEqual(@as(?Event, incoming), layout.buckets[expected_bucket]);
+}
 
 /// Expression checks in the declaration pass run in reverse dependency
 /// order. Cyclic components are visited along their incoming edges.
