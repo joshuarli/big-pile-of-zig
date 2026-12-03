@@ -5720,3 +5720,39 @@ test "the verifier rejects host calls without complete failure spans" {
         try expectRejected(arena, changed.program(), "bad process.script_path result");
     }
 }
+
+
+test "null arguments discharge only guarded inferred effects" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\proc observe() [env, error] -> Result[Unit, Error] { let _ = env.get_or("TEST_GUARD", "")?; Ok() }
+        \\proc guarded(marker, value: Int = 0) -> Result[Unit, Error] { if marker != null { let _ = observe()? }; Ok() }
+        \\proc absent() [] -> Result[Unit, Error] { guarded(null, 0) }
+        \\proc named() [] -> Result[Unit, Error] { guarded(value: 0, marker: null) }
+        \\proc variable() [] -> Result[Unit, Error] { let marker = null; guarded(marker) }
+    ;
+    _ = try prepared(state.allocator(), source);
+}
+
+test "guarded effect specialization keeps unconditional and nullable effects" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\proc observe() [env, error] -> Result[Unit, Error] { let _ = env.get_or("TEST_GUARD", "")?; Ok() }
+        \\proc mixed(marker) -> Result[Unit, Error] { let _ = observe()?; if marker != null { let _ = observe()? }; Ok() }
+        \\proc guarded(marker) -> Result[Unit, Error] { if marker != null { let _ = observe()? }; Ok() }
+        \\proc unconditional() [] -> Result[Unit, Error] { mixed(null) }
+        \\proc before(value: Bool?) [] -> Result[Unit, Error] { guarded(value) }
+        \\proc after(value: Bool?) [] -> Result[Unit, Error] { if value == null { return guarded(value) }; Ok() }
+        \\proc present(value: Bool?) [] -> Result[Unit, Error] { if value != null { return guarded(value) }; Ok() }
+    ;
+    const result = try zxsh.prepare(state.allocator(), "guarded.xsh", source, .run);
+    try testing.expect(result == .rejected);
+    var violations: usize = 0;
+    for (result.rejected.diagnostics) |diagnostic| {
+        if (std.mem.eql(u8, diagnostic.code, "check.effect-violation")) violations += 1;
+        try testing.expect(!std.mem.eql(u8, diagnostic.code, "zxsh.unsupported"));
+    }
+    try testing.expectEqual(@as(usize, 8), violations);
+}
