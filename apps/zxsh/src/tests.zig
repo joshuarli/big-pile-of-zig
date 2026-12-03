@@ -2500,6 +2500,25 @@ test "a rejected dynamic child is explicitly refused" {
     }
 }
 
+test "result tail completion keeps ordinary branch and empty body limits" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const cases = [_]struct { source: []const u8, code: []const u8 }{
+        .{ .source = "proc f() -> Any {}\n", .code = "check.missing-return" },
+        .{ .source = "proc f() -> Result[Any] {}\n", .code = "check.missing-return" },
+        .{ .source = "proc f() [error] -> Result[Int] { 1 }\nlet x = if true { f() } else { 0 }\n", .code = "check.type-mismatch" },
+        .{ .source = "let path = 1\n", .code = "check.standard-module-shadow" },
+        .{ .source = "proc f() -> Int { let xs = [1]; xs[0]? }\n", .code = "zxsh.unsupported" },
+        .{ .source = "pure f(xs: List[Result[Int]]) -> Int { xs[0]? }\n", .code = "check.try-context" },
+    };
+    for (cases) |case| {
+        switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", case.source, .run)) {
+            .program => return error.TestUnexpectedResult,
+            .rejected => |result| try testing.expectEqualStrings(case.code, result.diagnostics[0].code),
+        }
+    }
+}
+
 test "fieldless error constructors refuse unsupported argument shapes" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

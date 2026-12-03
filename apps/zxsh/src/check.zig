@@ -2698,10 +2698,8 @@ const Checker = struct {
         return false;
     }
 
-    /// XSH rejects any binding, parameter or function named like a
-    /// standard module.
     fn checkModuleShadow(self: *Checker, name: []const u8, span: Span) error{OutOfMemory}!void {
-        if (!isStandardModule(name)) return;
+        if (std.mem.eql(u8, name, "error") or !isStandardModule(name)) return;
         const message = try self.diags.fmt("name `{s}` shadows the standard module `{s}`", .{ name, name });
         try self.err("check.standard-module-shadow", message, span, message);
     }
@@ -4117,7 +4115,7 @@ const Checker = struct {
                 continue;
             }
             if (last and ret != .unit and (isValueIf(stmt) or (stmt.kind == .if_let and mixedValueIf(stmt)))) {
-                const ty = try self.ifValueExpected(stmt, .expression, if (ret.isScalar() or self.isList(ret) or (stmt.kind == .@"if" and self.facts.table.view().isOptional(ret))) ret else null);
+                const ty = try self.ifValueExpected(stmt, if (self.facts.table.desc(ret) == .result) .proc_completion else .expression, if (ret.isScalar() or self.isList(ret) or (stmt.kind == .@"if" and self.facts.table.view().isOptional(ret))) ret else null);
                 const desc = self.facts.table.desc(ret);
                 const expected = if (desc == .result and (self.facts.table.isOpen(ty) or self.facts.table.assignable(ty, desc.result))) desc.result else ret;
                 if (self.facts.table.isOpen(ty)) try self.unifyTypes(expected, ty, stmt.span) else try self.mismatch(stmt.span, expected, ty);
@@ -4159,7 +4157,9 @@ const Checker = struct {
                     }
                 }
             }
-            if (last and ret != .unit and !alwaysReturns(stmt) and !(self.facts.table.desc(ret) == .result and self.facts.table.desc(ret).result == .unit)) {
+            const command_unit = stmt.kind == .command and (ret == .any or
+                (self.facts.table.desc(ret) == .result and self.facts.table.desc(ret).result == .any));
+            if (last and ret != .unit and !alwaysReturns(stmt) and !command_unit and !(self.facts.table.desc(ret) == .result and self.facts.table.desc(ret).result == .unit)) {
                 const message = "function can fall through without returning its declared type";
                 try self.err("check.missing-return", message, body.span, message);
             }
@@ -6406,7 +6406,10 @@ const Checker = struct {
                 try self.err("check.index-type", "indexing requires List or Record", e.span, "indexing requires List or Record");
                 return .poison;
             },
-            .block => |b| return self.blockValue(b, .expression),
+            .block => |b| {
+                const completion = if (self.return_expression) |tail| tail.id == e.id and self.facts.table.desc(tail.expected) == .result else false;
+                return self.blockValue(b, if (completion) .proc_completion else .expression);
+            },
             .take_stream => |take| {
                 const input = unparen(take.source);
                 const lazy = switch (input.kind) {
@@ -9355,7 +9358,7 @@ const Checker = struct {
         const static_module = if (inner.kind == .method and inner.kind.method.receiver.kind == .name)
             self.lookup(inner.kind.method.receiver.kind.name)
         else null;
-        if (inner.kind == .call or inner.kind == .name or (static_module != null and static_module.?.ref == .module)) {
+        if (inner.kind == .call or inner.kind == .name or inner.kind == .index or (static_module != null and static_module.?.ref == .module)) {
             const saved_callback_try = self.ctx.callback_try;
             self.ctx.callback_try = if (inner.kind == .call) inner.id else null;
             defer self.ctx.callback_try = saved_callback_try;
@@ -9449,6 +9452,11 @@ const Checker = struct {
         const saved_tail = self.ctx.callback_tail;
         self.ctx.callback_tail = unparen(expression).id;
         defer self.ctx.callback_tail = saved_tail;
+        const saved_return = self.return_expression;
+        defer self.return_expression = saved_return;
+        if (saved_return) |tail| if (expression.kind == .block) {
+            self.return_expression = .{ .id = expression.id, .expected = tail.expected };
+        };
         return self.checkExpr(expression);
     }
 
@@ -9497,7 +9505,7 @@ const Checker = struct {
         });
     }
 
-    fn checkIfLet(self: *Checker, stmt: *const ast.Stmt, position: enum { statement, value }, expected: ?Type) error{OutOfMemory}!Type {
+    fn checkIfLet(self: *Checker, stmt: *const ast.Stmt, position: enum { statement, value, proc_completion }, expected: ?Type) error{OutOfMemory}!Type {
         const branch = stmt.kind.if_let;
         const subject = try self.checkExpr(branch.value);
         if (subject == .poison) return .poison;
@@ -9573,7 +9581,7 @@ const Checker = struct {
             if (branch.pattern == .present) {
                 try self.narrowPresentPattern(branch.value, subject, item);
                 if (self.ctx.func) |function| {
-                    if (view.desc(subject) == .variable and position == .value) {
+                    if (view.desc(subject) == .variable and position != .statement) {
                         self.scoped_copied_store = .{ .function = function, .block = branch.then, .subject = subject };
                     }
                 }
@@ -9590,7 +9598,7 @@ const Checker = struct {
                 }
                 try self.facts.pattern_aliases.put(self.arena, stmt, try self.declare(name, .str, false, span));
             };
-            if (position == .value) {
+            if (position != .statement) {
                 if (value_type) |ty| {
                     if (view.isOptional(ty)) {
                         const value = try self.blockValue(branch.then, .expression);
@@ -9605,7 +9613,7 @@ const Checker = struct {
                         break :blk ty;
                     }
                 }
-                break :blk try self.blockValueExpected(branch.then, .expression, value_type);
+                break :blk try self.blockValueExpected(branch.then, if (position == .proc_completion) .proc_completion else .expression, value_type);
             }
             try self.checkBlock(branch.then);
             break :blk Type.unit;
@@ -9615,7 +9623,8 @@ const Checker = struct {
             try self.checkBlock(other);
             return .unit;
         }
-        const fallback = try self.blockValueExpected(other, .expression, value_type);
+        const fallback = try self.blockValueExpected(other, if (position == .proc_completion) .proc_completion else .expression, value_type);
+        if (position == .proc_completion and try self.joinProcResult(stmt, matched, fallback)) return self.ctx.ret;
         return self.joinIfValues(stmt, matched, fallback, if (other.stmts.len > 0) other.stmts[other.stmts.len - 1].span else other.span);
     }
 
@@ -9653,7 +9662,7 @@ const Checker = struct {
     fn ifValueExpected(self: *Checker, stmt: *const ast.Stmt, position: ValuePosition, contextual: ?Type) error{OutOfMemory}!Type {
         if (stmt.kind == .if_let) {
             const scalar = if (contextual) |ty| if (ty.isScalar()) ty else null else null;
-            return self.checkIfLet(stmt, .value, scalar);
+            return self.checkIfLet(stmt, if (position == .proc_completion) .proc_completion else .value, scalar);
         }
         const i = stmt.kind.@"if";
         try self.condition(i.cond, "check.if-condition");
@@ -9681,11 +9690,21 @@ const Checker = struct {
                 return self.rejectProcCompletion(value, .unit, i.otherwise.?.block.span);
             }
         }
+        if (position == .proc_completion and try self.joinProcResult(stmt, then, otherwise)) return self.ctx.ret;
         const else_span = switch (i.otherwise.?) {
             .block => |b| if (b.stmts.len != 0) b.stmts[b.stmts.len - 1].span else b.span,
             .@"if" => |nested| nested.span,
         };
         return self.joinIfValues(stmt, then, otherwise, else_span);
+    }
+
+    fn joinProcResult(self: *Checker, stmt: *const ast.Stmt, then: Type, otherwise: Type) error{OutOfMemory}!bool {
+        const ret_desc = self.facts.table.desc(self.ctx.ret);
+        if (ret_desc != .result or then == .unit or otherwise == .unit) return false;
+        if (!((self.facts.table.assignable(then, self.ctx.ret) and self.facts.table.assignable(otherwise, ret_desc.result)) or
+            (self.facts.table.assignable(otherwise, self.ctx.ret) and self.facts.table.assignable(then, ret_desc.result)))) return false;
+        try self.facts.value_ifs.put(self.arena, stmt, self.ctx.ret);
+        return true;
     }
 
     fn reverseResultExpectation(self: *Checker, first: *const ast.Block, second: *const ast.Block) error{OutOfMemory}!?Type {
