@@ -6292,6 +6292,13 @@ const Checker = struct {
                     return .poison;
                 }
                 const view = self.facts.table.view();
+                if (view.desc(target) == .error_family) {
+                    const family = view.desc(target).error_family;
+                    if (family.variants.len == 1 and family.variants[0].implicit_message) {
+                        if (try self.ordinaryErrorField(f.name)) |field_type| return field_type;
+                    }
+                    return self.unsupportedTypeExpr(e, "this nominal Error field");
+                }
                 if (view.desc(target) == .failure) {
                     if (try self.ordinaryErrorField(f.name)) |field_type| return field_type;
                     if (std.mem.eql(u8, f.name, "kind")) {
@@ -12761,7 +12768,9 @@ const Checker = struct {
         const view = self.facts.table.view();
         const record = view.isRecord(receiver);
         const index = if (record) view.field(receiver, member.name) else null;
-        const error_field = if (view.desc(receiver) == .failure and member.access == .read) try self.ordinaryErrorField(member.name) else null;
+        const receiver_desc = view.desc(receiver);
+        const fieldless_error = receiver_desc == .error_family and receiver_desc.error_family.variants.len == 1 and receiver_desc.error_family.variants[0].implicit_message;
+        const error_field = if ((receiver_desc == .failure or fieldless_error) and member.access == .read) try self.ordinaryErrorField(member.name) else null;
         const actual: Type = if (error_field) |field| field else if (receiver == .erased_record and member.access == .read) .any else if (index) |field|
             view.desc(receiver).record[field].ty
         else {
