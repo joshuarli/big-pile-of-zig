@@ -112,7 +112,7 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
     };
     if (dynamic_module) for (facts.funcs, 0..) |info, index| {
         if (info.module != 0 or !info.decl.exported) continue;
-        if (info.scheme != null) {
+        if (info.scheme != null or info.decl.kind == .stream) {
             try exports.append(arena, .{ .name = info.name, .kind = .unsupported, .function = null });
             continue;
         }
@@ -633,6 +633,7 @@ const Lowerer = struct {
         }
         const ret = irType(instance.ret);
         self.current_return = if (info.decl.kind == .stream) .unit else ret;
+        const stream_defaults = if (info.decl.kind == .stream) try self.lowerStreamDefaults(info, instance) else &.{};
         const return_item: ?ir.Type = switch (self.facts.table.desc(self.current_return)) {
             .result => |item| item,
             .typed_result => |result| result.item,
@@ -710,6 +711,31 @@ const Lowerer = struct {
             .@"test" => .@"test",
         };
         try self.finish(info.name, kind, @intCast(instance.params.len), ret);
+        self.functions.items[self.functions.items.len - 1].stream_defaults = stream_defaults;
+    }
+
+    fn lowerStreamDefaults(self: *Lowerer, info: check.FuncInfo, instance: *const check.Instance) Error![]const bool {
+        var defaults: []bool = &.{};
+        for (info.decl.params, 0..) |param, i| {
+            const value = param.default orelse continue;
+            if (defaults.len == 0) {
+                defaults = try self.arena.alloc(bool, info.decl.params.len);
+                @memset(defaults, false);
+            }
+            defaults[i] = true;
+            const branch = self.here();
+            const slot: u32 = @intCast(i);
+            try self.emit(.{ .op = .stream_default, .a = slot, .c = branch + 1 });
+            const result = try self.expr(value);
+            if (instance.params[i] == .unit) {
+                try self.emit(.{ .op = .const_unit, .a = slot });
+            } else {
+                const converted = try self.materializeCallArgument(result, instance.*, i, try self.span(value.span), .parameter_default);
+                try self.copyInto(slot, converted);
+            }
+            self.body.items[branch].b = self.here();
+        }
+        return defaults;
     }
 
     fn completeMap(self: *Lowerer, expression: *const ast.Expr, source: u32, item: u32) Error!void {
@@ -1479,6 +1505,31 @@ const Lowerer = struct {
     /// Evaluates the written arguments in source order, then lays them out
     /// as `plan` says, evaluating defaults where it names them.
     fn arguments(self: *Lowerer, positional: []const *ast.Expr, named: []const ast.NamedArg, plan: ?[]const check.ArgSource) Error![]const u32 {
+        return self.argumentsWithMode(positional, named, plan, .normal);
+    }
+
+    const ArgumentMode = enum { normal, snapshot };
+
+    fn lowerGivenArgument(self: *Lowerer, expression: *const ast.Expr, mode: ArgumentMode) Error!u32 {
+        const existing_slots = self.slots.items.len;
+        const value = try self.expr(expression);
+        if (value == ir.none and self.typeOf(expression) == .unit) {
+            const unit = try self.temp(.unit);
+            try self.emit(.{ .op = .const_unit, .a = unit });
+            return unit;
+        }
+        if (mode == .snapshot and value < existing_slots) {
+            const ty = self.slots.items[value];
+            // Stream bindings are immutable and retain their cursor identity.
+            if (ty == .unit or self.facts.table.desc(ty) == .stream) return value;
+            const snapshot = try self.temp(ty);
+            try self.copyInto(snapshot, value);
+            return snapshot;
+        }
+        return value;
+    }
+
+    fn argumentsWithMode(self: *Lowerer, positional: []const *ast.Expr, named: []const ast.NamedArg, plan: ?[]const check.ArgSource, mode: ArgumentMode) Error![]const u32 {
         const given = try self.arena.alloc(u32, positional.len);
         const by_name = try self.arena.alloc(u32, named.len);
         var pi: usize = 0;
@@ -1492,19 +1543,11 @@ const Lowerer = struct {
                     try self.copyInto(snapshot, source);
                     given[pi] = snapshot;
                 } else {
-                    given[pi] = try self.expr(arg);
-                    if (given[pi] == ir.none and self.typeOf(arg) == .unit) {
-                        given[pi] = try self.temp(.unit);
-                        try self.emit(.{ .op = .const_unit, .a = given[pi] });
-                    }
+                    given[pi] = try self.lowerGivenArgument(arg, mode);
                 }
                 pi += 1;
             } else {
-                by_name[ni] = try self.expr(named[ni].value);
-                if (by_name[ni] == ir.none and self.typeOf(named[ni].value) == .unit) {
-                    by_name[ni] = try self.temp(.unit);
-                    try self.emit(.{ .op = .const_unit, .a = by_name[ni] });
-                }
+                by_name[ni] = try self.lowerGivenArgument(named[ni].value, mode);
                 ni += 1;
             }
         }
@@ -1591,21 +1634,31 @@ const Lowerer = struct {
 
     fn materializeCallArguments(self: *Lowerer, given: []const u32, callee: check.Instance, where: u32) Error![]const u32 {
         const args = try self.arena.dupe(u32, given);
-        for (args, callee.params, 0..) |*arg, param, i| {
-            if (self.slots.items[arg.*] != param and self.facts.table.view().recordUintConvertible(self.slots.items[arg.*], param)) {
-                const name = if (self.facts.funcs[callee.func].decl.params[i].ty) |ty| ty.name else "Record";
-                const message = try self.string(try std.fmt.allocPrint(self.arena, "lowered call expected {s}, found Record", .{name}));
-                const converted = try self.temp(param);
-                try self.emit(.{ .op = .require_uint_record, .a = converted, .b = arg.*, .c = message, .span = where });
-                arg.* = converted;
-            }
-            if (self.facts.table.view().present(param) != .uint or self.slots.items[arg.*] != .int) continue;
-            const message = try self.string(if (param == .uint) "lowered call expected UInt, found Int" else "lowered call expected UInt?, found Int");
-            const converted = try self.temp(.uint);
-            try self.emit(.{ .op = .require_uint, .a = converted, .b = arg.*, .c = message + 2, .span = where });
-            arg.* = converted;
+        for (args, 0..) |*arg, i| {
+            if (arg.* != ir.none) arg.* = try self.materializeCallArgument(arg.*, callee, i, where, .supplied);
         }
         return args;
+    }
+
+    fn materializeCallArgument(self: *Lowerer, arg: u32, callee: check.Instance, index: usize, where: u32, origin: enum { supplied, parameter_default }) Error!u32 {
+        const param = callee.params[index];
+        const arg_type = self.slots.items[arg];
+        if (arg_type != param and self.facts.table.view().recordUintConvertible(arg_type, param)) {
+            const name = if (self.facts.funcs[callee.func].decl.params[index].ty) |ty| ty.name else "Record";
+            const message = try self.string(try std.fmt.allocPrint(self.arena, "lowered call expected {s}, found Record", .{name}));
+            const converted = try self.temp(param);
+            try self.emit(.{ .op = .require_uint_record, .a = converted, .b = arg, .c = message, .span = where });
+            return converted;
+        }
+        if (self.facts.table.view().present(param) == .uint and arg_type == .int) {
+            const subject = if (origin == .parameter_default) "parameter default" else "lowered call";
+            const expected = if (param == .uint) "UInt" else "UInt?";
+            const message = try self.string(try std.fmt.allocPrint(self.arena, "{s} expected {s}, found Int", .{ subject, expected }));
+            const converted = try self.temp(.uint);
+            try self.emit(.{ .op = .require_uint, .a = converted, .b = arg, .c = message + 2, .span = where });
+            return converted;
+        }
+        return arg;
     }
 
     fn callFunc(self: *Lowerer, e: *const ast.Expr, call_args: []const *ast.Expr, named: []const ast.NamedArg) Error!u32 {
@@ -2028,8 +2081,16 @@ const Lowerer = struct {
             .let => |l| {
                 if (l.constant) return;
                 if (self.facts.stream_bindings.get(s)) |stream| {
-                    const ref = self.facts.bindings.get(s).?;
-                    try self.emitStreamOpen(stream, ref.local, try self.span(l.value.span));
+                    const where = try self.span(l.value.span);
+                    if (self.facts.bindings.get(s)) |ref| {
+                        try self.emitStreamOpen(stream, ref.local, where);
+                    } else {
+                        try self.emit(.{ .op = .scope_enter, .span = where });
+                        self.cleanup_depth += 1;
+                        defer self.cleanup_depth -= 1;
+                        _ = try self.openStream(stream, where);
+                        try self.emit(.{ .op = .scope_leave, .span = where });
+                    }
                     return;
                 }
                 if (self.facts.bindings.get(s)) |ref| if (ref == .module or ref == .callable) return;
@@ -3875,9 +3936,10 @@ const Lowerer = struct {
             if (self.instance) |instance| instance.calls.get(id).? else self.facts.entry_instances.get(id).?
         else
             self.facts.function_instances[stream_value.function];
-        const argument_slots = if (stream_value.arguments.len == 0) ir.none else blk: {
-            const given = try self.arguments(stream_value.arguments, &.{}, null);
-            break :blk try self.list(try self.materializeCallArguments(given, self.facts.instances.items[target], where));
+        const callee = self.facts.instances.items[target];
+        const argument_slots = if (callee.params.len == 0) ir.none else blk: {
+            const given = try self.argumentsWithMode(stream_value.arguments, stream_value.named, stream_value.plan, .snapshot);
+            break :blk try self.list(try self.materializeCallArguments(given, callee, where));
         };
         try self.emit(.{ .op = .stream_open, .a = cursor, .b = target + 1, .d = argument_slots, .span = where });
         if (stream_value.limit) |limit| {
