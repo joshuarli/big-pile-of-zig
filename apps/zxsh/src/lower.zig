@@ -2667,9 +2667,10 @@ const Lowerer = struct {
             },
             .slice => |slice| {
                 const source = try self.expr(slice.target);
-                const start = try self.expr(slice.start);
+                const start = if (slice.start) |bound| try self.expr(bound) else ir.none;
+                const end = if (slice.end) |bound| try self.expr(bound) else ir.none;
                 const dst = try self.temp(self.typeOf(e));
-                try self.emit(.{ .op = .slice, .a = dst, .b = source, .c = start });
+                try self.emit(.{ .op = .slice, .a = dst, .b = source, .c = start, .d = end });
                 return dst;
             },
             .index => |x| {

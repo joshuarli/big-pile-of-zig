@@ -3658,11 +3658,14 @@ const Machine = struct {
                 },
                 .slice => {
                     const value = s[inst.b];
-                    const offset = s[inst.c].int;
+                    const start_offset: ?i64 = if (inst.c == ir.none) null else s[inst.c].int;
+                    const end_offset: ?i64 = if (inst.d == ir.none) null else s[inst.d].int;
                     switch (value) {
                         .list => |list| {
                             const items = list.items.items;
-                            const result = try self.newList(&.{items[sliceOffset(items.len, offset)..]}, 0);
+                            const start = if (start_offset) |offset| sliceOffset(items.len, offset) else 0;
+                            const end = @max(start, if (end_offset) |offset| sliceOffset(items.len, offset) else items.len);
+                            const result = try self.newList(&.{items[start..end]}, 0);
                             self.store(&s[inst.a], .{ .list = result });
                         },
                         .str, .bytes => |text| {
@@ -3671,16 +3674,22 @@ const Machine = struct {
                             if (is_text) {
                                 for (text.bytes) |byte| if (byte & 0xc0 != 0x80) { count += 1; };
                             } else count = text.bytes.len;
-                            const start = sliceOffset(count, offset);
+                            const start = if (start_offset) |offset| sliceOffset(count, offset) else 0;
+                            const end = @max(start, if (end_offset) |offset| sliceOffset(count, offset) else count);
                             var byte_start = start;
+                            var byte_end = end;
                             if (is_text) {
                                 byte_start = 0;
                                 var position: usize = 0;
                                 while (position < start) : (position += 1) {
                                     byte_start += std.unicode.utf8ByteSequenceLength(text.bytes[byte_start]) catch unreachable;
                                 }
+                                byte_end = byte_start;
+                                while (position < end) : (position += 1) {
+                                    byte_end += std.unicode.utf8ByteSequenceLength(text.bytes[byte_end]) catch unreachable;
+                                }
                             }
-                            const result: Str = .{ .bytes = text.bytes[byte_start..], .obj = if (is_text) share(value).str.obj else share(value).bytes.obj };
+                            const result: Str = .{ .bytes = text.bytes[byte_start..byte_end], .obj = if (is_text) share(value).str.obj else share(value).bytes.obj };
                             self.store(&s[inst.a], if (is_text) .{ .str = result } else .{ .bytes = result });
                         },
                         else => unreachable,

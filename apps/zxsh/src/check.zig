@@ -2653,7 +2653,7 @@ const Checker = struct {
             .result_match => |m| self.callsProc(m.value) or self.callsProc(m.failure) or self.callsProc(m.otherwise),
             .paren, .@"try", .path_conversion => |inner| self.callsProc(inner),
             .index => |x| self.callsProc(x.target) or self.callsProc(x.index),
-            .slice => |x| self.callsProc(x.target) or self.callsProc(x.start),
+            .slice => |x| self.callsProc(x.target) or (if (x.start) |start| self.callsProc(start) else false) or (if (x.end) |end| self.callsProc(end) else false),
             .pipeline, .collect_stream, .take_stream, .aggregate_pipeline, .sort_pipeline, .count_pipeline, .key_pipeline, .shape_pipeline, .parallel_pipeline, .fold_pipeline, .reduce_by, .table_print, .buffer_adapter => true,
             .method => |m| blk: {
                 if (m.receiver.kind == .name) {
@@ -6236,7 +6236,8 @@ const Checker = struct {
             },
             .slice => |slice| {
                 const target = try self.checkOperand(slice.target);
-                try self.checkArgAs(slice.start, .int);
+                if (slice.start) |start| try self.checkArgAs(if (unparen(start).kind == .@"try") unparen(start) else start, .int);
+                if (slice.end) |end| try self.checkArgAs(if (unparen(end).kind == .@"try") unparen(end) else end, .int);
                 if (self.isList(target) or target == .str or target == .bytes) return target;
                 if (self.facts.table.desc(target) == .variable) {
                     if (try self.inferProjection(target, e.span, .slice)) |result| return result;

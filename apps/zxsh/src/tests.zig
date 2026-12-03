@@ -486,7 +486,7 @@ test "the verifier checks list slice operands and initialization" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const p = try prepared(arena, "let values = [1, 2]\nlet result = values[1..]\n");
+    const p = try prepared(arena, "let values = [1, 2]\nlet result = values[1..2]\n");
     {
         var m = try Mutable.init(arena, p);
         const slice = m.find(0, .slice);
@@ -498,6 +498,18 @@ test "the verifier checks list slice operands and initialization" {
         const slice = m.find(0, .slice);
         m.code[slice].b = m.code[slice].a;
         try expectRejected(arena, m.program(), "read before it is written");
+    }
+    {
+        var m = try Mutable.init(arena, p);
+        const slice = m.find(0, .slice);
+        m.code[slice].d = m.code[slice].b;
+        try expectRejected(arena, m.program(), "bad slice");
+    }
+    {
+        var m = try Mutable.init(arena, p);
+        const slice = m.find(0, .slice);
+        m.code[slice].d = m.code[slice].a;
+        try expectRejected(arena, m.program(), "bad slice");
     }
 }
 
@@ -1381,9 +1393,7 @@ test "an unsupported literal, sigil or operator is named by its form" {
         .{ .source = "let a = [1] & [2]\n", .message = "set operators is not supported by zxsh yet" },
         .{ .source = "let a = [1]\nlet b = a[0](42)\n", .message = "calling an indexed value is not supported by zxsh yet" },
         .{ .source = "pure f() -> Int { 1 }\nlet a = [f]\n", .message = "a function used as a value is not supported by zxsh yet" },
-        .{ .source = "let a = [1]\nlet b = a[..1]\n", .message = "slicing is not supported by zxsh yet" },
-        .{ .source = "let a = [1]\nlet b = a[0..1]\n", .message = "slicing is not supported by zxsh yet" },
-        .{ .source = "let b = b\"abc\"[..2]\n", .message = "slicing is not supported by zxsh yet" },
+        .{ .source = "let a = [1]\nlet b = a?[0..1]\n", .message = "slicing is not supported by zxsh yet" },
         .{ .source = "let a = {key: value for value in [1]}\n", .message = "comprehensions is not supported by zxsh yet" },
         .{ .source = "let a = [1]\n  |> collect()\n", .message = "the `|>` operator is not supported by zxsh yet" },
     };

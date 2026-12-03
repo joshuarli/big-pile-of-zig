@@ -1104,7 +1104,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             if (inst.d != ir.none and (item != .rel_path or inst.d >= p.spans.len)) return "bad main_cast_arg declaration span";
         },
         .main_list_str => if (f.kind != .entry or !s.list(inst.a) or s.item(inst.a) != .str or !s.list(inst.b)) return "bad main_list_str",
-        .slice => if (!(s.list(inst.a) or s.is(inst.a, .str) or s.is(inst.a, .bytes)) or !s.is(inst.b, s.typeOf(inst.a).?) or !s.flows(inst.c, .int)) return "bad slice",
+        .slice => if (!(s.list(inst.a) or s.is(inst.a, .str) or s.is(inst.a, .bytes)) or !s.is(inst.b, s.typeOf(inst.a).?) or (inst.c != ir.none and !s.flows(inst.c, .int)) or (inst.d != ir.none and !s.flows(inst.d, .int))) return "bad slice",
         .list_tail => if (!s.list(inst.a) or !s.is(inst.b, s.typeOf(inst.a).?)) return "bad list_tail",
         .cli_value, .cli_present => {
             const params = p.cli orelse return "cli instruction without an entry";
@@ -1256,7 +1256,13 @@ fn captured(p: ir.Program, f: ir.Function, g: u32) bool {
 fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
     return switch (inst.op) {
         .stream_open => if (inst.d == ir.none) &.{} else operands(p, inst.d).?,
-        .slice => blk: { buffer[0] = inst.b; buffer[1] = inst.c; break :blk buffer[0..2]; },
+        .slice => blk: {
+            buffer[0] = inst.b;
+            var len: usize = 1;
+            if (inst.c != ir.none) { buffer[len] = inst.c; len += 1; }
+            if (inst.d != ir.none) { buffer[len] = inst.d; len += 1; }
+            break :blk buffer[0..len];
+        },
         .map_reduce => blk: { buffer[0] = inst.a; buffer[1] = inst.b; buffer[2] = inst.c; break :blk buffer[0..3]; },
         .stream_limit => blk: { buffer[0] = inst.a; buffer[1] = inst.b; break :blk buffer[0..2]; },
         .stream_own => blk: { buffer[0] = inst.a; break :blk buffer[0..1]; },

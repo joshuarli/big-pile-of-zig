@@ -2782,24 +2782,24 @@ const Parser = struct {
         try self.enter(self.tok.span);
         defer self.leave();
         self.advance();
-        const index = index: {
+        const bounds: struct { index: ?*ast.Expr, end: ?*ast.Expr, slice: bool } = bounds: {
             self.bracket_depth += 1;
             defer self.bracket_depth -= 1;
-            if (self.tok.tag == .dotdot) return self.unsupported(self.tok.span, "slicing");
-            break :index try self.parseExpr();
+            const index: ?*ast.Expr = if (self.tok.tag == .dotdot) null else try self.parseExpr();
+            if (self.tok.tag == .dotdot) {
+                const operator = self.tok.span;
+                self.advance();
+                if (access != .direct) return self.unsupported(operator, "slicing");
+                const end: ?*ast.Expr = if (self.tok.tag == .rbracket) null else try self.parseExpr();
+                break :bounds .{ .index = index, .end = end, .slice = true };
+            }
+            break :bounds .{ .index = index, .end = @as(?*ast.Expr, null), .slice = false };
         };
-        if (self.tok.tag == .dotdot) {
-            const operator = self.tok.span;
-            self.advance();
-            if (access != .direct or self.tok.tag != .rbracket) return self.unsupported(operator, "slicing");
-            const close = self.tok.span;
-            self.advance();
-            return self.newExpr(target.span.join(close), .{ .slice = .{ .target = target, .start = index } });
-        }
         if (self.tok.tag != .rbracket) return self.fail("parse.expected-token", "expected `]`", self.tok.span, "expected `]`");
         const close = self.tok.span;
         self.advance();
-        return self.newExpr(target.span.join(close), .{ .index = .{ .target = target, .index = index, .access = access } });
+        if (bounds.slice) return self.newExpr(target.span.join(close), .{ .slice = .{ .target = target, .start = bounds.index, .end = bounds.end } });
+        return self.newExpr(target.span.join(close), .{ .index = .{ .target = target, .index = bounds.index.?, .access = access } });
     }
 
     const BraceForm = enum { record, set, block };
