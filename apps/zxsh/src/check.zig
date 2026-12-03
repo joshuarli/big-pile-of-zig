@@ -146,6 +146,7 @@ pub const Builtin = enum {
     none,
     regex_matches,
     str_byte_len,
+    str_is_empty,
     str_count_chars,
     str_count_lines,
     str_lines,
@@ -751,6 +752,7 @@ pub const Facts = struct {
     pattern_aliases: std.AutoHashMapUnmanaged(*const ast.Stmt, Ref) = .empty,
     result_matches: std.AutoHashMapUnmanaged(*const ast.Stmt, ResultMatch) = .empty,
     result_match_value_forms: std.AutoHashMapUnmanaged(*const ast.Stmt, *const ast.Expr) = .empty,
+    if_error_variants: std.AutoHashMapUnmanaged(*const ast.Stmt, struct { variant: u32, fields: []const BindingField }) = .empty,
     result_value_matches: std.AutoHashMapUnmanaged(*const ast.Expr, ResultValueMatch) = .empty,
     result_value_bindings: std.AutoHashMapUnmanaged(*const ast.Expr, [2]?u32) = .empty,
     dynamic_contracts: std.ArrayList(CheckedModuleContract) = .empty,
@@ -5623,6 +5625,31 @@ const Checker = struct {
         return self.checkExpr(expression);
     }
 
+    fn bindVariantFields(self: *Checker, expression: *const ast.Expr, variant: types.ErrorVariant, patterns: []const ast.BindingField, fields: *std.ArrayList(BindingField)) error{OutOfMemory}!bool {
+        for (patterns, 0..) |field, field_index| {
+            for (patterns[0..field_index]) |previous| if (std.mem.eql(u8, previous.name, field.name)) {
+                try self.err("check.pattern-field", "duplicate pattern field", field.span, "duplicate pattern field");
+                return false;
+            };
+            const position = for (variant.fields, 0..) |entry, i| {
+                if (std.mem.eql(u8, entry.name, field.name)) break i;
+            } else {
+                try self.unsupported(expression.span, "this error field pattern");
+                return false;
+            };
+            const name = switch (field.target) {
+                .name => |name| name,
+                .record => {
+                    try self.unsupported(expression.span, "a nested error field pattern");
+                    return false;
+                },
+            };
+            const ref = if (name) |binding| try self.declare(binding, variant.fields[position].ty, false, field.span) else null;
+            try fields.append(self.arena, .{ .index = @intCast(position), .ty = variant.fields[position].ty, .ref = ref });
+        }
+        return true;
+    }
+
     fn resultMatchValue(self: *Checker, expression: *const ast.Expr) error{OutOfMemory}!Type {
         const match = expression.kind.result_match;
         const subject = try self.checkExpr(match.value);
@@ -5667,21 +5694,7 @@ const Checker = struct {
         const failure_type = blk: {
             try self.pushScope();
             defer self.popScope();
-            for (match.fields, 0..) |field, field_index| {
-                for (match.fields[0..field_index]) |previous| if (std.mem.eql(u8, previous.name, field.name)) {
-                    try self.err("check.pattern-field", "duplicate pattern field", field.span, "duplicate pattern field");
-                    return .poison;
-                };
-                const position = for (variant.fields, 0..) |entry, i| {
-                    if (std.mem.eql(u8, entry.name, field.name)) break i;
-                } else return self.unsupportedTypeExpr(expression, "this error field pattern");
-                const name = switch (field.target) {
-                    .name => |name| name,
-                    .record => return self.unsupportedTypeExpr(expression, "a nested error field pattern"),
-                };
-                const ref = if (name) |binding| try self.declare(binding, variant.fields[position].ty, false, field.span) else null;
-                try fields.append(self.arena, .{ .index = @intCast(position), .ty = variant.fields[position].ty, .ref = ref });
-            }
+            if (!try self.bindVariantFields(expression, variant, match.fields, &fields)) return .poison;
             break :blk try self.checkExpr(match.failure);
         };
         const otherwise = try self.checkExpr(match.otherwise);
@@ -9461,6 +9474,10 @@ const Checker = struct {
                 return self.facts.table.list(self.arena, .str);
             }
             if (m.args.len == 0) {
+                if (std.mem.eql(u8, m.name, "is_empty")) {
+                    self.facts.builtins[e.id] = .str_is_empty;
+                    return .bool;
+                }
                 if (receiver == .str and std.mem.eql(u8, m.name, "count_chars")) {
                     self.facts.builtins[e.id] = .str_count_chars;
                     return .int;
@@ -10806,6 +10823,10 @@ const Checker = struct {
                 .typed_result => |value| value.item,
                 else => return self.unsupportedTypeExpr(branch.value, "this `if let` subject"),
             },
+            .error_variant => switch (self.facts.table.desc(subject)) {
+                .typed_result => |value| value.failure,
+                else => return self.unsupportedTypeExpr(branch.value, "this error variant subject"),
+            },
             .err => switch (self.facts.table.desc(subject)) {
                 .result => try self.facts.table.errorValue(self.arena),
                 .typed_result => |value| value.failure,
@@ -10892,6 +10913,15 @@ const Checker = struct {
                         self.scoped_copied_store = .{ .function = function, .block = branch.then, .subject = subject };
                     }
                 }
+            }
+            if (branch.pattern == .error_variant) {
+                const descriptor = view.desc(item);
+                if (descriptor != .error_family) return self.unsupportedTypeExpr(branch.value, "this error variant subject");
+                const pattern = branch.pattern.error_variant;
+                const index = errorVariantIndex(descriptor.error_family, pattern.name) orelse return self.unsupportedTypeExpr(branch.value, "this error match pattern");
+                var fields: std.ArrayList(BindingField) = .empty;
+                if (!try self.bindVariantFields(branch.value, descriptor.error_family.variants[index], pattern.fields, &fields)) return .poison;
+                try self.facts.if_error_variants.put(self.arena, stmt, .{ .variant = @intCast(index), .fields = try fields.toOwnedSlice(self.arena) });
             }
             if (branch.name) |name| {
                 const ref = try self.declare(name, item, false, branch.name_span);

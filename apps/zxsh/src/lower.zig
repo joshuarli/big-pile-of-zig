@@ -3391,7 +3391,7 @@ const Lowerer = struct {
                 if (target_desc == .error_family and target_desc.error_family.variants.len == 1 and target_desc.error_family.variants[0].implicit_message) {
                     const dst = try self.temp(self.typeOf(e));
                     if (std.mem.eql(u8, f.name, "message")) {
-                        try self.emit(.{ .op = .error_field, .a = dst, .b = target, .c = 0, .d = 0 });
+                        try self.emit(.{ .op = .failure_message, .a = dst, .b = target });
                     } else try self.emit(.{ .op = .const_null, .a = dst });
                     return dst;
                 }
@@ -3817,12 +3817,12 @@ const Lowerer = struct {
                     (method_builtin == .list_len and self.facts.table.desc(receiver_type) == .map);
                 const length: ir.Op = if (map_length)
                     .map_len
-                else if (method_builtin == .list_len and receiver_type == .bytes)
+                else if (method_builtin == .str_is_empty or (method_builtin == .list_len and receiver_type == .bytes))
                     .str_byte_len
                 else
                     .list_len;
                 try self.emit(.{ .op = length, .a = dst, .b = receiver });
-                if (self.facts.builtins[e.id] == .list_is_empty) {
+                if (method_builtin == .list_is_empty or method_builtin == .str_is_empty) {
                     const result = try self.temp(.bool);
                     const zero = try self.constInt(0);
                     try self.emit(.{ .op = .eq, .a = result, .b = dst, .c = zero });
@@ -3945,7 +3945,7 @@ const Lowerer = struct {
                         try self.emit(.{ .op = if (extended) .test_script_io else .test_script, .a = dst, .b = try self.list(if (extended) &operands else operands[0..7]), .c = kind, .span = spans });
                     },
                     .test_temp => try self.testTemp(inner, dst, spans),
-                    .none, .pure_call, .module_load, .module_check, .fs_cwd, .test_error_kind, .str_replace, .str_split, .str_find, .regex_matches, .str_byte_len, .str_count_chars, .str_count_lines, .str_lines, .str_byte_at, .str_byte_slice, .bytes_slice, .bytes_base64, .str_starts_with, .str_ends_with, .str_trim, .str_upper, .str_lower, .str_parse_int, .str_parse_uint, .any_require, .bytes_from_text, .bytes_concat, .set_from, .time_now, .io_write_stderr, .map_get, .map_len, .map_keys, .record_get, .json_get, .error_fail, .list_len, .list_join, .list_push, .list_is_empty, .path_display, .path_bytes, .path_strip_prefix, .path_parent, .path_normalize, .path_name, .path_write, .path_write_atomic, .path_mkdir, .path_construct, .module_call, .module_member, .construct, .result_ok, .result_error, .authored_proc_error, .typed_error, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => unreachable,
+                    .none, .pure_call, .module_load, .module_check, .fs_cwd, .test_error_kind, .str_replace, .str_split, .str_find, .regex_matches, .str_byte_len, .str_is_empty, .str_count_chars, .str_count_lines, .str_lines, .str_byte_at, .str_byte_slice, .bytes_slice, .bytes_base64, .str_starts_with, .str_ends_with, .str_trim, .str_upper, .str_lower, .str_parse_int, .str_parse_uint, .any_require, .bytes_from_text, .bytes_concat, .set_from, .time_now, .io_write_stderr, .map_get, .map_len, .map_keys, .record_get, .json_get, .error_fail, .list_len, .list_join, .list_push, .list_is_empty, .path_display, .path_bytes, .path_strip_prefix, .path_parent, .path_normalize, .path_name, .path_write, .path_write_atomic, .path_mkdir, .path_construct, .module_call, .module_member, .construct, .result_ok, .result_error, .authored_proc_error, .typed_error, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => unreachable,
                 }
                 return dst;
             },
@@ -4476,6 +4476,7 @@ const Lowerer = struct {
         }
         const condition = try self.temp(.bool);
         switch (kind) {
+            .error_variant => try self.emit(.{ .op = .is_result_error_variant, .a = condition, .b = value, .c = @intFromEnum(subject.typed_result.failure), .d = self.facts.if_error_variants.get(stmt_node).?.variant }),
             .ok, .err => try self.emit(.{ .op = .is_result_fail, .a = condition, .b = value }),
             .present => try self.emit(.{ .op = .is_null, .a = condition, .b = value }),
             .text => if (self.typeOf(pattern.value) == .str) {
@@ -4487,10 +4488,17 @@ const Lowerer = struct {
         const branch = self.here();
         try self.emit(.{ .op = .branch, .a = condition });
         const matched = self.here();
+        if (kind == .error_variant) {
+            const plan = self.facts.if_error_variants.get(stmt_node).?;
+            const failure = try self.temp(subject.typed_result.failure);
+            try self.emit(.{ .op = .result_error_value, .a = failure, .b = value, .span = try self.span(pattern.value.span) });
+            try self.bindErrorFields(plan.fields, failure, plan.variant);
+        }
         const capture = self.facts.bindings.get(stmt_node);
         const alias = self.facts.pattern_aliases.get(stmt_node);
         if (capture != null or alias != null) {
             const item = switch (kind) {
+                .error_variant => unreachable,
                 .ok => blk: {
                     const result = self.facts.table.desc(self.typeOf(pattern.value));
                     const ty = if (result == .result) result.result else result.typed_result.item;
@@ -4542,7 +4550,7 @@ const Lowerer = struct {
         if (pattern.otherwise) |other| {
             if (dst) |slot| try self.lowerIfValueArm(slot, .{ .block = other }) else try self.block(other);
         }
-        const matches_true = kind == .text or kind == .err;
+        const matches_true = kind == .text or kind == .err or kind == .error_variant;
         self.body.items[branch].b = if (matches_true) matched else fallback;
         self.body.items[branch].c = if (matches_true) fallback else matched;
         self.patchTarget(skip, self.here());

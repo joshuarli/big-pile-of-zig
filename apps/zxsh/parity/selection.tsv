@@ -2103,3 +2103,6 @@ local/inferred-collect-non-list-delegation	local:cases/inferred-collect-non-list
 local/inferred-collect-named-stream-item	local:cases/inferred-collect-named-stream-item.xsh	[]
 local/inferred-collect-bound-stream-item	local:cases/inferred-collect-bound-stream-item.xsh	[]
 local/inferred-collect-list-delegation	local:cases/inferred-collect-list-delegation.xsh	[]
+local/if-let-error-variant-fields	local:cases/if-let-error-variant-fields.xsh	[]
+local/text-bytes-is-empty	local:cases/text-bytes-is-empty.xsh	[]
+local/context-preserves-error-fields	local:cases/context-preserves-error-fields.xsh	[]

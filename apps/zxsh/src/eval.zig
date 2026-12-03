@@ -548,7 +548,7 @@ const ResultFailure = struct {
     }
 };
 
-const TypedError = struct { refs: u32, family: ir.Type, variant: u32, fields: []Slot };
+const TypedError = struct { refs: u32, family: ir.Type, variant: u32, fields: []Slot, contextual_message: ?Str = null };
 const StreamCursor = struct {
     refs: u32,
     origin: u32,
@@ -1258,6 +1258,7 @@ const Machine = struct {
             .typed_error => |value| {
                 value.refs -= 1;
                 if (value.refs == 0) {
+                    if (value.contextual_message) |message| self.release(.{ .str = message });
                     for (value.fields) |field| self.release(field);
                     self.heap.free(value.fields);
                     self.heap.destroy(value);
@@ -1336,7 +1337,7 @@ const Machine = struct {
         const family = self.p.types[@intFromEnum(value.family)].error_family;
         const variant = family.variants[value.variant];
         const label = try self.namedFailureLabel(value);
-        const message = if (@import("types.zig").streamErrorMessageField(variant)) |index|
+        const message = if (value.contextual_message) |text| share(.{ .str = text }).str else if (@import("types.zig").streamErrorMessageField(variant)) |index|
             share(value.fields[index]).str
         else
             Str{ .bytes = label, .obj = null };
@@ -1481,7 +1482,9 @@ const Machine = struct {
             .typed_error => |typed| blk: {
                 const copy = try self.heap.create(TypedError);
                 errdefer self.heap.destroy(copy);
-                copy.* = .{ .refs = 1, .family = typed.family, .variant = typed.variant, .fields = try self.transferSlots(typed.fields, span) };
+                const message: ?Str = if (typed.contextual_message) |text| (try self.transferSlot(.{ .str = text }, span)).str else null;
+                errdefer if (message) |text| self.release(.{ .str = text });
+                copy.* = .{ .refs = 1, .family = typed.family, .variant = typed.variant, .fields = try self.transferSlots(typed.fields, span), .contextual_message = message };
                 break :blk .{ .typed_error = copy };
             },
             .result_fail => |failure| blk: {
@@ -1921,10 +1924,8 @@ const Machine = struct {
         errdefer self.heap.free(fields);
         for (value.fields, fields) |field, *copy| copy.* = share(field);
         errdefer for (fields) |field| self.release(field);
-        self.release(fields[index]);
-        fields[index] = share(.{ .str = message });
         const replacement = try self.heap.create(TypedError);
-        replacement.* = .{ .refs = 1, .family = value.family, .variant = value.variant, .fields = fields };
+        replacement.* = .{ .refs = 1, .family = value.family, .variant = value.variant, .fields = fields, .contextual_message = share(.{ .str = message }).str };
         self.release(.{ .typed_error = value });
         failure.typed = replacement;
     }
@@ -4239,7 +4240,7 @@ const Machine = struct {
                         const value = source.typed_error;
                         const family = self.p.types[@intFromEnum(value.family)].error_family;
                         const variant = family.variants[value.variant];
-                        const message = if (@import("types.zig").streamErrorMessageField(variant)) |index|
+                        const message = if (value.contextual_message) |text| share(.{ .str = text }) else if (@import("types.zig").streamErrorMessageField(variant)) |index|
                             share(value.fields[index])
                         else
                             Slot{ .str = .{ .bytes = try self.namedFailureLabel(value), .obj = null } };

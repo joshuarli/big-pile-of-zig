@@ -715,7 +715,8 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
         },
         .failure_message => {
             const src = s.typeOf(inst.b) orelse return "bad Error operand";
-            if (s.table().desc(src) != .failure or !s.is(inst.a, .str)) return "bad Error message projection";
+            const descriptor = s.table().desc(src);
+            if ((descriptor != .failure and descriptor != .error_family) or !s.is(inst.a, .str)) return "bad Error message projection";
         },
         .error_field => {
             const src = s.typeOf(inst.b) orelse return "bad error operand";

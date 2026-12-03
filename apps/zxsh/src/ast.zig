@@ -493,6 +493,7 @@ pub const Else = union(enum) {
 };
 
 pub const IfPattern = union(enum) {
+    error_variant: struct { name: []const u8, fields: []const BindingField },
     ok,
     err,
     present: Span,

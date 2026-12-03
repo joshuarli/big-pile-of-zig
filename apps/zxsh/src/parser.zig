@@ -1452,7 +1452,21 @@ const Parser = struct {
             const matches_failure = self.isIdent("Err");
             if (matches_failure) {
                 var probe = self.lex;
-                if (probe.next().tag != .lparen or probe.next().tag != .ident or probe.next().tag != .rparen) {
+                const open = probe.next();
+                const first = probe.next();
+                if (kind == .conditional and open.tag == .lparen and first.tag == .dot and probe.next().tag == .ident and probe.next().tag == .lbrace) {
+                    self.advance();
+                    self.advance();
+                    self.advance();
+                    name_span = self.tok.span;
+                    self.advance();
+                    var literals: std.ArrayList(ast.ErrorFieldLiteral) = .empty;
+                    const fields = try self.parseBindingFields(&literals);
+                    if (literals.items.len != 0) return self.unsupported(name_span, "a literal error field in an `if let` pattern");
+                    _ = try self.expect(.rparen, "`)`");
+                    break :blk .{ .error_variant = .{ .name = self.text(name_span), .fields = fields.fields } };
+                }
+                if (open.tag != .lparen or first.tag != .ident or probe.next().tag != .rparen) {
                     return self.unsupported(self.tok.span, "this `if let` pattern");
                 }
             }
@@ -1500,7 +1514,7 @@ const Parser = struct {
             if (self.tok.tag != .eq) return self.unsupported(name_span, "this `if let` pattern");
             break :blk .{ .present = let_span };
         } else return self.unsupported(self.tok.span, "this `if let` pattern");
-        const name = if (std.mem.eql(u8, self.text(name_span), "_")) null else self.text(name_span);
+        const name = if (pattern == .error_variant or std.mem.eql(u8, self.text(name_span), "_")) null else self.text(name_span);
         _ = try self.expect(.eq, "`=`");
         const value = value: {
             const previous = self.field_before_block;
