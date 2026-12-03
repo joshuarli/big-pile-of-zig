@@ -3632,6 +3632,7 @@ const Lowerer = struct {
                 return result;
             },
             .collect_stream => |iterable| {
+                if (!self.facts.collected_streams.contains(e.id) and !self.facts.bound_stream_collections.contains(e.id)) return self.expr(iterable);
                 const where = try self.span(iterable.span);
                 try self.emit(.{ .op = .scope_enter, .span = where });
                 self.cleanup_depth += 1;
