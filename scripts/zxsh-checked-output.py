@@ -19,7 +19,7 @@ CASES = (
 )
 
 
-def run(binary, script, output):
+def run(binary: str, script: str, output: str) -> tuple[int, bytes, bytes]:
     if output == 'closed':
         result = subprocess.run([binary, script], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, preexec_fn=lambda: os.close(1), timeout=30)
         return result.returncode, b'', result.stderr
@@ -35,10 +35,11 @@ def run(binary, script, output):
     return result.returncode, result.stdout, result.stderr
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument('--reference', required=True, type=lambda value: str(Path(value).resolve()))
     parser.add_argument('--candidate', required=True, type=lambda value: str(Path(value).resolve()))
+    parser.add_argument('--echo-script', required=True, type=Path, help='unchanged core/echo.xsh in the pinned XSH checkout')
     args = parser.parse_args()
     scratch = ROOT / '.work' / 'tmp'
     scratch.mkdir(parents=True, exist_ok=True)
@@ -54,6 +55,15 @@ def main():
                 failed = True
             else:
                 print(f'{name}: matched')
+    for output, expected in [('closed', (1, b'', b'echo: write error: Bad file descriptor\n')), ('pipe', (141, b'', b''))]:
+        script = str(args.echo_script.resolve())
+        reference = run(args.reference, script, output)
+        candidate = run(args.candidate, script, output)
+        if reference != expected or candidate != reference:
+            print(f'echo-{output}: expected {expected!r}, reference {reference!r}, candidate {candidate!r}')
+            failed = True
+        else:
+            print(f'echo-{output}: matched')
     return int(failed)
 
 
