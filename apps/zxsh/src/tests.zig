@@ -4339,6 +4339,20 @@ test "test temporary helpers name and create resources like xsh" {
     try testing.expect(outcomes[1] == .passed);
 }
 
+test "file-backed command input is a valid unsupported overload" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const source = "let plan = process.command_argv(p\"/bin/cat\", [\"cat\"], p\".\", {}, p\"input\", p\"out\", p\"err\")\n";
+    const outcome = try zxsh.prepare(arena.allocator(), "plan.xsh", source, .run);
+    switch (outcome) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| {
+            try testing.expectEqual(@as(usize, 1), result.diagnostics.len);
+            try testing.expectEqualStrings("zxsh.unsupported", result.diagnostics[0].code);
+        },
+    }
+}
+
 test "process plans preserve argv, environment, streams, and exit status" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

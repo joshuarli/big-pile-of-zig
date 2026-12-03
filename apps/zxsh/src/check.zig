@@ -10382,7 +10382,9 @@ const Checker = struct {
                     return self.unsupportedTypeExpr(e, "this command environment value");
                 }
             }
-            try self.checkArgAs(m.args[4], .bytes);
+            const input = try self.checkExpr(m.args[4]);
+            if (input == .path) return self.unsupportedTypeExpr(e, "file-backed standard input in a command plan");
+            try self.mismatch(m.args[4].span, .bytes, input);
             try self.checkArgAs(m.args[5], .path);
             try self.checkArgAs(m.args[6], .path);
             self.facts.builtins[e.id] = .process_command;
