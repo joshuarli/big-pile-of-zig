@@ -2362,6 +2362,20 @@ test "allocation failures release contextualized retry errors" {
     try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ prepared_result, 0 });
 }
 
+test "allocation failures release stored retry call paths" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\proc inner() [error] -> Result[Int] { fail "broken" }
+        \\proc outer() [error] -> Result[Int] { inner()? }
+        \\let result = retry [] { ctx "phase" { outer()? } }
+        \\result?
+    ;
+    const prepared_result = try zxsh.prepare(state.allocator(), "retry.xsh", source, .run);
+    try testing.expect(prepared_result == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ prepared_result, 3 });
+}
+
 test "allocation failures release suspended stream frames" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
