@@ -384,27 +384,34 @@ def tripwires(directory: Path, log: Path) -> None:
         tool.chmod(0o755)
 
 
-def describe_file(path: str) -> str:
+def describe_file(path: str, rel: str, problems: list[str]) -> str:
     """A regular file's digest, read through a descriptor that is checked to
     be a regular file, so a path swapped for a FIFO is never read."""
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except OSError as error:
-        return f'unreadable {error.errno}'
+        problems.append(f'could not observe {rel}: errno {error.errno}')
+        return 'unreadable'
     try:
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode):
-            return 'changed while observed'
+            problems.append(f'{rel} changed kind during observation')
+            return 'incomplete'
+        if info.st_size > SNAPSHOT_FILE_BYTES:
+            problems.append(f'{rel} exceeds the {SNAPSHOT_FILE_BYTES}-byte observation limit')
+            return 'incomplete'
         digest = hashlib.sha256()
-        remaining = SNAPSHOT_FILE_BYTES
+        remaining = SNAPSHOT_FILE_BYTES + 1
         while remaining > 0:
             chunk = os.read(fd, min(remaining, 1 << 20))
             if not chunk:
                 break
             digest.update(chunk)
             remaining -= len(chunk)
-        suffix = '' if info.st_size <= SNAPSHOT_FILE_BYTES else f' (first {SNAPSHOT_FILE_BYTES} of {info.st_size} bytes)'
-        return f'file {digest.hexdigest()}{suffix}'
+        if remaining == 0:
+            problems.append(f'{rel} exceeds the {SNAPSHOT_FILE_BYTES}-byte observation limit')
+            return 'incomplete'
+        return f'file {stat.S_IMODE(info.st_mode):04o} {digest.hexdigest()}'
     finally:
         os.close(fd)
 
@@ -432,10 +439,10 @@ def snapshot(directory: Path, problems: list[str]) -> dict[str, str]:
             if stat.S_ISLNK(mode):
                 effects[rel] = 'symlink ' + os.readlink(entry.path)
             elif stat.S_ISDIR(mode):
-                effects[rel] = 'dir'
+                effects[rel] = f'dir {stat.S_IMODE(mode):04o}'
                 pending.append(Path(entry.path))
             elif stat.S_ISREG(mode):
-                effects[rel] = describe_file(entry.path)
+                effects[rel] = describe_file(entry.path, rel, problems)
             elif stat.S_ISFIFO(mode):
                 effects[rel] = 'fifo'
             elif stat.S_ISSOCK(mode):
@@ -1306,9 +1313,19 @@ def self_test(reference: Path, target: str, run_dir: Path, receipt: Receipt) -> 
     exited_143 = fake(controls, 'exit143', 'exit 143\n')
     crash = fake(controls, 'crash', 'kill -SEGV $$\n')
     hang = fake(controls, 'hang', 'exec sleep 600\n')
+    def file_mode(mode: str) -> Path:
+        return fake(controls, f'mode-{mode}', f'touch observed && chmod {mode} observed\n')
+
+    def large_file(last_byte: str) -> Path:
+        return fake(controls, f'large-{last_byte}',
+                    f'dd if=/dev/zero of=observed bs=1 count=0 seek={SNAPSHOT_FILE_BYTES} 2>/dev/null && '
+                    f'printf {last_byte} >> observed\n')
+
     # label: (reference, candidate, case, sweep rules, expected verdict, text the differences must contain)
     table = {
         'identical': (reference, reference, probe, False, 'match', None),
+        'file-mode': (file_mode('0600'), file_mode('0755'), probe, False, 'differ', 'effects differ'),
+        'file-beyond-bound': (large_file('a'), large_file('b'), probe, False, 'invalid', 'observation limit'),
         'wrong-result': (reference, fake(controls, 'wrong', 'echo wrong\n'), probe, False, 'differ', 'stdout differs'),
         'wrong-status': (reference, fake(controls, 'status', f'"{reference}" "$@"; exit 9\n'), probe, False, 'differ', 'termination'),
         'hang': (reference, hang, probe, False, 'differ', 'timed out'),

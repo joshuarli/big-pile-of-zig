@@ -910,7 +910,9 @@ A proc exported from the entry module requires parameter annotations.
   line:column, runtime error kinds, `at` ranges and call-path frames
   (`--diagnostics exact` compares every byte). Effects are observed by kind
   without opening anything but regular files, so a FIFO or socket left
-  behind is reported, not read.
+  behind is reported, not read. Regular files and directories include their
+  permission bits. A regular file over 16 MiB makes the observation incomplete.
+  Within that limit the runner hashes the entire file.
   - A reference run that timed out, crashed, overflowed its output, left
     processes or could not load a module the case imports is `invalid`:
     it cannot serve as an oracle. A reference's ordinary nonzero exit,
