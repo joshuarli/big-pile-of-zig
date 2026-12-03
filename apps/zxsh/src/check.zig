@@ -3014,10 +3014,29 @@ const Checker = struct {
                 .expr => |inner| if (self.callsProc(inner)) break true,
                 .text, .dollar_name => {},
             } else false,
-            // A conservative answer for blocks: they may call one.
-            .if_expr, .if_let_expr, .block, .error_context, .collect, .recovery, .retry_delays => true,
+            .if_expr => |branch| self.callsProc(branch.cond) or self.recoveryBlockCallsProc(branch.then) or self.recoveryBlockCallsProc(branch.otherwise),
+            .collect => |body| self.recoveryBlockCallsProc(body),
+            // Other block forms retain the conservative answer.
+            .if_let_expr, .block, .error_context, .recovery, .retry_delays => true,
             .int, .float, .uint, .duration, .regex, .string, .path, .bytes, .boolean, .null, .name, .variant, .variant_payload => false,
         };
+    }
+
+    fn recoveryBlockCallsProc(self: *Checker, block: *const ast.Block) bool {
+        return self.recoveryBlockCallsProcDepth(block, 0);
+    }
+
+    fn recoveryBlockCallsProcDepth(self: *Checker, block: *const ast.Block, depth: usize) bool {
+        std.debug.assert(depth <= 64);
+        if (depth == 64) return true;
+        for (block.stmts) |stmt| switch (stmt.kind) {
+            .expr => |value| if (self.callsProc(value)) return true,
+            .let => |binding| if (self.callsProc(binding.value)) return true,
+            .yield => |item| if (self.callsProc(item.value)) return true,
+            .@"for" => |loop| if (self.callsProc(loop.iterable) or self.recoveryBlockCallsProcDepth(loop.body, depth + 1)) return true,
+            else => return true,
+        };
+        return false;
     }
 
     fn bindingInScope(self: *const Checker, name: []const u8) ?Binding {
@@ -4697,7 +4716,8 @@ const Checker = struct {
             else => {},
         };
         if (self.ctx.in_recovery) switch (stmt.kind) {
-            .let, .assert, .expr => {},
+            .let, .assign, .assert, .expr => {},
+            .@"for", .yield => if (self.ctx.collect == null) return self.unsupported(stmt.span, "this statement in a try block"),
             else => return self.unsupported(stmt.span, "this statement in a try block"),
         };
         try self.checkStmtInner(stmt);
