@@ -1348,6 +1348,7 @@ const Machine = struct {
     const ParallelOutcome = union(enum) { list: *ListObj, returned: struct { value: Slot, propagated: bool } };
 
     fn mapInWorkers(self: *Machine, slots: []const Slot, inst: ir.Inst) (Error || error{Failed})!ParallelOutcome {
+        // XSH runs par-map with one worker when the host cannot report its CPU count.
         const jobs: i64 = if (inst.c == ir.none) @intCast(@min(@max(std.Thread.getCpuCount() catch 1, 1), 6)) else slots[inst.c].int;
         if (jobs <= 0) return self.fail(.{ .stream_jobs = inst.span });
         const input = slots[inst.b].list.items.items;

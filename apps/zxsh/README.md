@@ -753,12 +753,15 @@ within a group retain their input order. `unique-by` keeps the first item
 per key. Both stages compare whole keys by equality, including Result
 values, and close a live producer when a key callback fails.
 `par-map(jobs: 1)` accepts a block, named callback or field projection.
-A List can also use an explicit worker count with a value-producing block
-that reads captured values and calls checked functions or static module
+A List can omit the worker count or supply a positive count at runtime.
+The default uses the available CPU count up to six. A value-producing block
+can read captured values and call checked functions or static module
 members. Workers accept ordinary values and Results and return the completed
 items in input order. A runtime fault stops the remaining workers and
 discards buffered worker diagnostics. Returning an `Err` as an item
-preserves the value and forwards buffered diagnostics. Workers
+preserves the value and forwards buffered diagnostics. An explicit callback
+`return` returns from its enclosing function. A callback that applies `?` to
+a failed Result propagates that error to the enclosing function. Workers
 currently support callbacks whose effects stay inside the evaluator.
 A callback that returns its input directly accepts any positive worker count.
 The stage buffers its source before calling the callback, and later stages
