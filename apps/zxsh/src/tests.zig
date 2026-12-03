@@ -4863,6 +4863,28 @@ test "empty list pipelines check callbacks with an inferred item type" {
     };
 }
 
+test "unresolved mutable lists in native tests identify the material type and its origin" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const sources = [_][]const u8{
+        "test empty { var seen = []; assert seen.len() == 0 }",
+        "test empty { var seen = []; assert true }",
+    };
+    for (sources) |source| switch (try zxsh.prepare(state.allocator(), "t.xsh", source, .tests)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| {
+            try testing.expectEqual(@as(usize, 1), result.diagnostics.len);
+            const diagnostic = result.diagnostics[0];
+            try testing.expectEqualStrings("check.local-inference", diagnostic.code);
+            try testing.expectEqualStrings("material type needs an annotation", diagnostic.message);
+            try testing.expectEqualStrings("[]", result.source.slice(diagnostic.span));
+            try testing.expectEqual(@as(usize, 1), diagnostic.secondary.len);
+            try testing.expectEqualDeep(diagnostic.span, diagnostic.secondary[0].span);
+            try testing.expectEqualStrings("type inference started here", diagnostic.secondary[0].label);
+        },
+    };
+}
+
 test "a proc call inside a list pipeline requires the error effect" {
     const source =
         \\proc show(item: Int) [io] { print $item }

@@ -4008,6 +4008,7 @@ const Checker = struct {
             try self.err("check.local-inference", message, func.body.span, message);
         }
         info.inferred_failure = self.ctx.inferred_failure;
+        if (info.signature != .active) try self.checkEmptyListInitializers(info, &.{});
         if (info.signature == .active) {
             if (func.ret == null and func.kind != .stream) {
                 const inferred: Type = self.ctx.inferred_type orelse if (self.ctx.inferred_poison) .poison else .unit;
@@ -4349,7 +4350,16 @@ const Checker = struct {
             for (remaining.items) |variable| {
                 if (std.mem.indexOfScalar(Type, anchored.items, variable) != null or
                     std.mem.indexOfScalar(Type, deferred.items, variable) != null) continue;
-                try self.diags.add(.{
+                if (info.decl.kind == .@"test") {
+                    const origin = self.solver.variables.items[self.facts.table.desc(variable).variable].origin;
+                    try self.diags.add(.{
+                        .code = "check.local-inference",
+                        .message = "material type needs an annotation",
+                        .span = initializer.span,
+                        .label = "no unique concrete type is established for this value",
+                        .secondary = try self.arena.dupe(diag.Secondary, &.{.{ .span = origin, .label = "type inference started here" }}),
+                    });
+                } else try self.diags.add(.{
                     .code = "check.local-inference",
                     .message = "local type needs an annotation",
                     .span = initializer.span,
@@ -4849,10 +4859,10 @@ const Checker = struct {
                 const context_value = pure_context or context_call or l.value.kind == .if_expr or unparen(l.value).kind == .if_let_expr or
                     unparen(l.value).kind == .result_match_values or unparen(l.value).kind == .@"try" or unparen(l.value).kind == .retry_delays;
                 var early: ?Type = if (l.ty != null and (constructor or setConstructor(l.value) or context_value or l.value.kind == .list or l.value.kind == .map or l.value.kind == .variant or l.value.kind == .variant_payload or l.value.kind == .record or unparen(l.value).kind == .collect or unparen(l.value).kind == .recovery)) try self.resolveType(l.ty.?) else null;
-                if (l.ty == null and !l.mutable and l.name != null and l.value.kind == .list and l.value.kind.list.len == 0) {
+                if (l.ty == null and l.name != null and l.value.kind == .list and l.value.kind.list.len == 0) {
                     if (self.ctx.func) |function| {
                         const info = &self.facts.funcs[function];
-                        if (info.signature == .active) {
+                        if (info.signature == .active or l.mutable) {
                             const item = try self.solver.fresh(l.value.span);
                             try info.empty_list_initializers.append(self.arena, .{ .item = item, .span = l.value.span });
                             early = try self.listOf(item);
@@ -5003,7 +5013,9 @@ const Checker = struct {
                 var expected: ?Type = null;
                 if (target_type) |ty| {
                     if (a.op != .set and self.facts.table.desc(ty) == .nonempty) return self.unsupported(stmt.span, "a compound assignment to NonEmpty");
-                    if (a.value.kind == .list or unparen(a.value).kind == .collect) self.list_expected = ty;
+                    if (a.value.kind == .list or unparen(a.value).kind == .collect) {
+                        self.list_expected = if (a.op == .add and self.isList(ty)) try self.solver.substitute(ty, &.{}, &.{}) else ty;
+                    }
                     if (a.op == .set and unparen(a.value).kind == .if_expr and self.isList(ty)) expected = ty;
                 }
                 var value_ty = if (a.op == .set and a.value.kind == .record and target_type != null and self.facts.table.view().isRecord(target_type.?)) blk: {
