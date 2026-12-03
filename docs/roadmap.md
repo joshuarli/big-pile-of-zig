@@ -2,16 +2,13 @@
 
 ## Status
 
-Paused 2026-12-02 at zxsh Z2, BPOZ-135, against XSH `3b22d0a44`.
-To “resume the roadmap”, start with `git status --short --branch`, then follow [Working the campaign](#working-the-campaign).
-Local `main` is green at `ef941003`, including the map lookup and byte concatenation candidate `1e36837b`. 557 native tests and 354 of 863 Z2 tests match, with 46 of 137 whole Z2 files and 3,993 frontier gaps.
-All 1,610 selected cases match. The sweep found zero divergences and six unmeasured fixtures. The final integration and pause are local.
+BPOZ-135 resumed on 2026-12-03 at zxsh Z2 against XSH `3b22d0a44`.
+At `31a68c8b`, map key iteration, stderr writes, Result fallbacks ending in loop transfers, and inferred statement callback failures pass the [zxsh checks](#checks-for-a-zxsh-change).
+All 1,625 selected cases match. The corpus sweep has zero divergences and six unmeasured fixtures. The native runner reports 560 matches, including 354 of the 863 tests and 46 of the 137 complete files in the Z2 closing set. The frontier contains 3,988 gaps.
 
-- `campaign/resume-z2-map-method-family` at `f5f98ab1` adds map key iteration and exact stderr writes. Focused and exploratory native/frontier checks passed. Apply standards and run the [zxsh checks](#checks-for-a-zxsh-change) before integration.
-- `campaign/resume-z2-loop-fallback` at `8eae4c73` handles Result fallbacks ending in `break` or `continue`. Focused checks passed. Rebase after the map lane, regenerate the native/frontier ratchets and run the zxsh checks.
-- Then use `test_full_inference_statement_callback_failure_joins_the_proc_error` in `tests/xsh/full-inference-procedures.xsh` to resume BPOZ-135's callback error inference.
+Continue BPOZ-135 with `tests/xsh/full-inference-index-conversion.xsh`. Its six tests exercise Path conversion from inferred list elements, indexing and slicing. Follow [Working the campaign](#working-the-campaign).
 
-The four current worktrees were retired. The reboot audit still has 78 inherited worktrees, 13 with uncommitted changes. Preserve those changes before removing `.work/`.
+The December 2 reboot audit recorded 78 inherited worktrees, 13 with uncommitted changes. Preserve those changes before removing `.work/`.
 Compare these inherited `campaign/` branches with accepted work before reusing them:
 - Streams, aggregates and operators: `bpoz-110-integrated`, `bpoz-110-optional-record`, `bpoz-150-helper`, `bpoz-operator-routing`, `resume-z2-aggregate-integration-preview`.
 - CLI, inference and modules: `bpoz-124-combined`, `bpoz-135-if-let-text`, `bpoz-135-uint-div`, `bpoz-147-stage`, `bpoz-147-stage-combined`, `resume-z2-inferred-order`, `resume-z2-named`.
