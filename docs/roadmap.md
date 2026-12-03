@@ -4,9 +4,9 @@
 
 BPOZ-135 resumed on 2026-12-03 at zxsh Z2 against XSH `3b22d0a44`.
 All six tests in `tests/xsh/full-inference-index-conversion.xsh` and all eight in `tests/xsh/slicing.xsh` match the pin.
-The native runner reports 632 matches, including 424 of the 863 tests and 53 of the 137 complete files in the Z2 closing set. The frontier contains 3,530 gaps.
+The native runner reports 635 matches, including 427 of the 863 tests and 53 of the 137 complete files in the Z2 closing set. The frontier contains 3,529 gaps.
 
-All nine tests in `tests/xsh/constant-key-projections.xsh` match, including hidden record fields and module contract failures. All seven tests in `tests/xsh/full-inference-conversions.xsh` and all eight in `tests/xsh/full-inference-metamorphic.xsh` match. Eighteen of the 24 tests in `tests/xsh/default-parameters.xsh` match, including cleanup during a lexical return and deep default-call frames. All ten tests in `tests/xsh/implicit-result-return.xsh` now match, including the two-worker callback. The next BPOZ-135 consumer is `tests/xsh/value-pipeline-holes.xsh`. Its first refusal is the value pipeline operator. Follow [Working the campaign](#working-the-campaign).
+All nine tests in `tests/xsh/constant-key-projections.xsh` match, including hidden record fields and module contract failures. All seven tests in `tests/xsh/full-inference-conversions.xsh` and all eight in `tests/xsh/full-inference-metamorphic.xsh` match. Nineteen of the 24 tests in `tests/xsh/default-parameters.xsh` match, including cleanup during a lexical return and deep default-call frames. All ten tests in `tests/xsh/implicit-result-return.xsh` now match, including the two-worker callback. The next BPOZ-135 consumer is `tests/xsh/full-inference-error-projections.xsh`. Six of its seven tests pass. The remaining refusal is an empty list without a declared type. The value pipeline operator is being qualified separately in `tests/xsh/value-pipeline-holes.xsh`. Follow [Working the campaign](#working-the-campaign).
 
 The December 2 reboot audit recorded 78 inherited worktrees, 13 with uncommitted changes. Preserve those changes before removing `.work/`.
 Compare these inherited `campaign/` branches with accepted work before reusing them:
