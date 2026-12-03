@@ -3819,7 +3819,7 @@ test "native signal waits for child publication and claims the whole group" {
     try testing.expectEqual(@as(c_int, 0), std.c.kill(-group, .KILL));
     try testing.expect((try child.wait(testing.io, .{ .duration = .{ .raw = .fromSeconds(2), .clock = .awake } })) != null);
     const until = std.Io.Clock.Timestamp.now(testing.io, .awake).addDuration(.{ .raw = .fromSeconds(2), .clock = .awake });
-    while (std.Io.Clock.Timestamp.untilNow(until, testing.io).raw.nanoseconds > 0) {
+    while (std.Io.Clock.Timestamp.untilNow(until, testing.io).raw.nanoseconds < 0) {
         const rc = std.c.kill(-group, @enumFromInt(0));
         if (std.c.errno(rc) == .SRCH) return;
         try std.Thread.yield();

@@ -15,6 +15,15 @@ pub const std_options: std.Options = .{ .log_level = .err };
 const usage = "usage: zxsht test [--keep-temp] [--events-jsonl PATH] [--timeout DURATION] FILE...\n       zxsht check FILE...\n";
 
 fn interruptNative(signal: std.posix.SIG) callconv(.c) void {
+    const errno = std.c._errno();
+    const saved_errno = errno.*;
+    defer errno.* = saved_errno;
+    if (!zxsh.eval.native_supervisor_active.load(.monotonic)) {
+        const action: std.posix.Sigaction = .{ .handler = .{ .handler = std.posix.SIG.DFL }, .mask = std.posix.sigemptyset(), .flags = 0 };
+        std.posix.sigaction(signal, &action, null);
+        if (std.c.kill(std.c.getpid(), signal) != 0) std.c._exit(@intCast(128 + @intFromEnum(signal)));
+        return;
+    }
     _ = zxsh.eval.native_interrupt_signal.cmpxchgStrong(0, @intCast(@intFromEnum(signal)), .release, .monotonic);
 }
 
@@ -35,8 +44,11 @@ fn forwardNativeInterrupt(io: std.Io, clock: ?*zxsh.eval.TestClock) noreturn {
     };
     const action: std.posix.Sigaction = .{ .handler = .{ .handler = std.posix.SIG.DFL }, .mask = std.posix.sigemptyset(), .flags = 0 };
     std.posix.sigaction(signal, &action, null);
+    var unblocked = std.posix.sigemptyset();
+    std.posix.sigaddset(&unblocked, signal);
+    std.posix.sigprocmask(std.posix.SIG.UNBLOCK, &unblocked, null);
     _ = std.c.kill(std.c.getpid(), signal);
-    unreachable;
+    std.process.exit(@intCast(128 + @intFromEnum(signal)));
 }
 
 pub const TestOption = enum { keep_temp, events_jsonl, timeout, unknown, file };
@@ -392,7 +404,11 @@ fn runFile(run: Run, path: []const u8, totals: *Totals) !void {
                     .clock = &clock,
                 },
             } };
-            const thread = try std.Thread.spawn(.{}, TestThread.run, .{&task});
+            zxsh.eval.native_supervisor_active.store(true, .release);
+            const thread = std.Thread.spawn(.{}, TestThread.run, .{&task}) catch |err| {
+                zxsh.eval.native_supervisor_active.store(false, .release);
+                return err;
+            };
             var canceled_at: ?std.Io.Clock.Timestamp = null;
             while (true) {
                 if (zxsh.eval.native_interrupt_signal.load(.acquire) != 0) forwardNativeInterrupt(run.io, &clock);
@@ -413,6 +429,7 @@ fn runFile(run: Run, path: []const u8, totals: *Totals) !void {
                 };
             }
             thread.join();
+            zxsh.eval.native_supervisor_active.store(false, .release);
             if (zxsh.eval.native_interrupt_signal.load(.acquire) != 0) forwardNativeInterrupt(run.io, &clock);
             const evaluated = try task.result.?;
             const outcome: zxsh.eval.TestOutcome = if (clock.expired.load(.acquire)) .{ .timed_out = clock.limit().? } else evaluated;

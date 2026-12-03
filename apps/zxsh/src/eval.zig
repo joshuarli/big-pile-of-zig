@@ -198,6 +198,7 @@ pub const NativeChildClaim = union(enum) { wait, forward, kill_group: std.posix.
 /// Signal handler records the request; the supervisor thread performs process
 /// operations after it has coordinated with an in-progress spawn.
 pub var native_interrupt_signal: std.atomic.Value(i32) = .init(0);
+pub var native_supervisor_active: std.atomic.Value(bool) = .init(false);
 
 /// What one nested script may write to each stream.
 const script_output_limit = 16 * 1024 * 1024;
