@@ -151,6 +151,8 @@ pub const Builtin = enum {
     str_find,
     str_byte_at,
     str_byte_slice,
+    bytes_slice,
+    bytes_base64,
     str_starts_with,
     str_ends_with,
     str_replace,
@@ -7982,7 +7984,19 @@ const Checker = struct {
             {
                 return self.listPushType(e, m.named[0].value, receiver);
             }
-            if (receiver == .str and !propagated and std.mem.eql(u8, m.name, "byte_slice")) return self.byteSliceType(e, m);
+            if (receiver == .str and !propagated and std.mem.eql(u8, m.name, "byte_slice")) return self.byteSliceType(e, m, .str);
+            if (receiver == .bytes and !propagated and std.mem.eql(u8, m.name, "slice")) return self.byteSliceType(e, m, .bytes);
+            if (receiver == .bytes and !propagated and std.mem.eql(u8, m.name, "base64")) {
+                for (m.args) |arg| _ = try self.checkExpr(arg);
+                for (m.named) |arg| _ = try self.checkExpr(arg.value);
+                if (m.args.len != 0) {
+                    try self.err("check.arity", "too many positional arguments", m.args[0].span, "too many positional arguments");
+                } else {
+                    const message = try self.diags.fmt("unknown named parameter `{s}`", .{m.named[0].name});
+                    try self.err("check.arity", message, m.named[0].span, message);
+                }
+                return .poison;
+            }
             if (try self.recordGetType(e, m, receiver)) |result| return result;
             if (find and self.findMethodReceiver(receiver)) return self.checkFindMethod(e, m, receiver);
             if (receiver == .str and std.mem.eql(u8, m.name, "lower") and !propagated) {
@@ -8180,7 +8194,17 @@ const Checker = struct {
                 return if (propagated) .int else self.facts.table.result(self.arena, .int);
             }
         }
-        if (receiver == .str and !propagated and std.mem.eql(u8, m.name, "byte_slice")) return self.byteSliceType(e, m);
+        if (receiver == .str and !propagated and std.mem.eql(u8, m.name, "byte_slice")) return self.byteSliceType(e, m, .str);
+        if (receiver == .bytes and !propagated and std.mem.eql(u8, m.name, "slice")) return self.byteSliceType(e, m, .bytes);
+        if (receiver == .bytes and !propagated and std.mem.eql(u8, m.name, "base64")) {
+            for (m.args) |arg| _ = try self.checkExpr(arg);
+            if (m.args.len != 0) {
+                try self.err("check.arity", "too many positional arguments", m.args[0].span, "too many positional arguments");
+                return .poison;
+            }
+            self.facts.builtins[e.id] = .bytes_base64;
+            return .str;
+        }
         if (receiver == .str and std.mem.eql(u8, m.name, "lower") and !propagated and m.named.len == 0) {
             if (m.args.len != 0) {
                 for (m.args) |arg| _ = try self.checkExpr(arg);
@@ -8366,7 +8390,7 @@ const Checker = struct {
         return receiver == .str or receiver == .bytes or desc == .variable or desc == .optional;
     }
 
-    fn byteSliceType(self: *Checker, e: *const ast.Expr, method: anytype) error{OutOfMemory}!Type {
+    fn byteSliceType(self: *Checker, e: *const ast.Expr, method: anytype, receiver: Type) error{OutOfMemory}!Type {
         if (method.named.len == 0 and method.args.len == 0) {
             const message = "missing required parameter `offset`";
             try self.err("check.arity", message, e.span, message);
@@ -8386,8 +8410,8 @@ const Checker = struct {
         const before = self.diags.items.items.len;
         _ = try self.bindNamedArguments(e, &params, &.{ .int, .int }, null, method.args, method.named);
         if (self.diags.items.items.len != before) return .poison;
-        self.facts.builtins[e.id] = .str_byte_slice;
-        return .str;
+        self.facts.builtins[e.id] = if (receiver == .str) .str_byte_slice else .bytes_slice;
+        return receiver;
     }
 
     fn rejectOptionalMethod(self: *Checker, e: *const ast.Expr, name: []const u8, receiver: Type) error{OutOfMemory}!Type {

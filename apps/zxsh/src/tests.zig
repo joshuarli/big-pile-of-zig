@@ -529,6 +529,25 @@ test "the verifier checks text and byte slice operands" {
     }
 }
 
+test "the verifier checks byte slice and base64 operands" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "let data = b\"abc\"\nlet part = data.slice(0, 1)\nlet text = data.base64()\n");
+    {
+        var m = try Mutable.init(arena, p);
+        const slice = m.find(0, .bytes_slice);
+        m.code[slice].c = m.code[slice].b;
+        try expectRejected(arena, m.program(), "bad byte slice");
+    }
+    {
+        var m = try Mutable.init(arena, p);
+        const encoded = m.find(0, .bytes_base64);
+        m.code[encoded].b = m.code[encoded].a;
+        try expectRejected(arena, m.program(), "bad bytes base64");
+    }
+}
+
 test "the verifier checks test error kind operands" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

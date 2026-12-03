@@ -64,6 +64,8 @@ pub const Op = enum(u8) {
     str_split,
     str_byte_at,
     str_byte_slice,
+    bytes_slice,
+    bytes_base64,
     str_starts_with,
     str_replace,
     str_trim,

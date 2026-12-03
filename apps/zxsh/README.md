@@ -610,6 +610,8 @@ integers toward the exclusive end without pulling the source.
 `shuffle(seed: Int)` returns a deterministic permutation.
 The `text.lines()` adapter splits a Str into lines without their line
 endings. `bytes.concat(chunks)` joins a list of byte strings in order.
+`Bytes.slice(offset, length:)` takes a byte range and reports invalid offsets
+and negative lengths; `Bytes.base64()` encodes with standard padding.
 `bytes.chunks(size)` splits Bytes into pieces of up to the
 given positive size. `json.lines()` and `json.stream()` decode
 newline-delimited JSON into `List[Any]`. These adapters begin a
