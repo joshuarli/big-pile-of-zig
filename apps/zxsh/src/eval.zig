@@ -735,6 +735,19 @@ fn arithmeticDescription(kind: ArithmeticFailure) struct { []const u8, []const u
 
 const PropagatedError = struct { kind: []const u8, message: []const u8, span: u32 };
 
+const Propagation = struct {
+    kind: union(enum) { ordinary: ResultFailureKind, runtime: []const u8 },
+    message: []const u8,
+    span: u32,
+
+    fn kindName(self: Propagation) []const u8 {
+        return switch (self.kind) {
+            .ordinary => |kind| kind.name(),
+            .runtime => |kind| kind,
+        };
+    }
+};
+
 const Failure = union(enum) {
     arithmetic: struct { kind: ArithmeticFailure, span: u32 },
     stream_stage: u32,
@@ -775,7 +788,7 @@ const Failure = union(enum) {
     call_arity: struct { span: u32, required: u32, fixed: u32, rest: bool, found: usize },
     /// An `Err` propagated with `?` to the script. `span` is where it arose;
     /// `span + 1` is the `?`.
-    propagated: PropagatedError,
+    propagated: Propagation,
     stream_producer: struct { kind: []const u8, message: ?[]const u8, span: u32, variant: ErrorVariantIdentity },
     result_failure: *ResultFailure,
     worker_fault: *const WorkerFault,
@@ -817,11 +830,17 @@ const WorkerFault = struct {
                 copy_payload.message = try arena.dupe(u8, payload.message);
                 break :blk @unionInit(Failure, @tagName(tag), copy_payload);
             },
-            inline .adapter_error, .runtime_error, .propagated => |payload, tag| blk: {
+            inline .adapter_error, .runtime_error => |payload, tag| blk: {
                 var copy_payload = payload;
                 copy_payload.kind = try arena.dupe(u8, payload.kind);
                 copy_payload.message = try arena.dupe(u8, payload.message);
                 break :blk @unionInit(Failure, @tagName(tag), copy_payload);
+            },
+            .propagated => |payload| blk: {
+                var copy_payload = payload;
+                if (payload.kind == .runtime) copy_payload.kind = .{ .runtime = try arena.dupe(u8, payload.kind.runtime) };
+                copy_payload.message = try arena.dupe(u8, payload.message);
+                break :blk .{ .propagated = copy_payload };
             },
             .missing_field => |payload| .{ .missing_field = .{ .name = try arena.dupe(u8, payload.name), .span = payload.span } },
             .result_failure => |result| blk: {
@@ -2011,7 +2030,7 @@ const Machine = struct {
             .worker_fault => |fault| fault.identity,
             .assertion => |assertion| std.fmt.allocPrint(self.arena, "assertion:{d}:{s}", .{ assertion.span, try self.assertionBody(self.arena, assertion.info) }),
             .result_failure => |failure| std.fmt.allocPrint(self.arena, "{s}:{s}", .{ failure.kindName(), (try failure.detail.display(self.arena)).bytes }),
-            .propagated => |failure| std.fmt.allocPrint(self.arena, "{s}:{s}", .{ failure.kind, failure.message }),
+            .propagated => |failure| std.fmt.allocPrint(self.arena, "{s}:{s}", .{ failure.kindName(), failure.message }),
             .stream_producer => |failure| if (failure.message) |message| std.fmt.allocPrint(self.arena, "{s}:{s}", .{ failure.kind, message }) else failure.kind,
             else => |failure| std.fmt.allocPrint(self.arena, "{s}:{any}", .{ @tagName(self.failure.?), failure }),
         };
@@ -2103,7 +2122,7 @@ const Machine = struct {
             .uint_list => |failure| self.cleanupDiagnostic(worker, "type-error", "value violates UInt constraint in List[UInt]", failure.span),
             .uint_record => |failure| self.cleanupDiagnostic(worker, "type-error", if (failure.message == ir.none) "return violates UInt constraint in Record" else self.p.strings[failure.message], failure.span),
             .nul_path => |failure| self.cleanupDiagnostic(worker, "nul-path", "paths cannot contain NUL bytes", failure.span),
-            .propagated => |failure| self.cleanupDiagnostic(worker, failure.kind, failure.message, if (worker != null) failure.span else failure.span + 1),
+            .propagated => |failure| self.cleanupDiagnostic(worker, failure.kindName(), failure.message, if (worker != null) failure.span else failure.span + 1),
             .runtime_error => |failure| if (std.mem.eql(u8, failure.kind, "canceled"))
                 self.cleanupDiagnostic(null, failure.kind, failure.message, failure.span)
             else if (worker != null) self.cleanupDiagnostic(worker, failure.kind, failure.message, failure.span) else try self.renderFailure(),
@@ -2443,7 +2462,11 @@ const Machine = struct {
     }
 
     fn propagate(self: *Machine, kind: []const u8, message: []const u8, span: u32) error{Failed} {
-        return self.fail(.{ .propagated = .{ .kind = kind, .message = message, .span = span } });
+        return self.fail(.{ .propagated = .{ .kind = .{ .runtime = kind }, .message = message, .span = span } });
+    }
+
+    fn propagateOrdinary(self: *Machine, kind: ResultFailureKind, message: []const u8, span: u32) error{Failed} {
+        return self.fail(.{ .propagated = .{ .kind = .{ .ordinary = kind }, .message = message, .span = span } });
     }
 
     fn byteSlice(self: *Machine, value: Slot, start: i64, length: ?i64, span: u32) error{Failed}!Slot {
@@ -2805,7 +2828,7 @@ const Machine = struct {
     fn propagatePath(self: *Machine, kind: []const u8, message: []const u8, path: []const u8, span: u32) (Error || error{Failed})!noreturn {
         const shown = if (std.fs.path.isAbsolute(path)) path else try std.fs.path.resolve(self.arena, &.{ self.cwd, path });
         const contextual = try std.fmt.allocPrint(self.arena, "{s}: {s}", .{ shown, message });
-        self.failure = .{ .propagated = .{ .kind = kind, .message = contextual, .span = span } };
+        self.failure = .{ .propagated = .{ .kind = .{ .runtime = kind }, .message = contextual, .span = span } };
         return error.Failed;
     }
 
@@ -2904,18 +2927,22 @@ const Machine = struct {
             }
             break :recovery null;
         };
-        const can_recover = recovery != null;
-        const recoverable: ?RecoverableError = if (can_recover) switch (self.failure.?) {
+        const recoverable: ?RecoverableError = if (recovery) |base| switch (primary) {
+            .propagated => |failure| if (failure.kind == .ordinary)
+                try self.captureOrdinary(failure.kind.ordinary, failure.message, base)
+            else
+                null,
+            .assertion => |failure| try self.captureAssertion(failure.info, base),
             .stream_producer => |failure| .{
-                .detail = .fromText(try self.contextMessage(failure.message orelse failure.kind, recovery.?)), .label = failure.kind, .origin = failure.span + 1,
+                .detail = .fromText(try self.contextMessage(failure.message orelse failure.kind, base)), .label = failure.kind, .origin = failure.span + 1,
                 .error_variant = failure.variant,
             },
             .result_failure => |failure| .{
                 .detail = switch (failure.detail) {
-                    .text => |source| .fromText(try self.arena.dupe(u8, try self.contextMessage(source.bytes, recovery.?))),
+                    .text => |source| .fromText(try self.arena.dupe(u8, try self.contextMessage(source.bytes, base))),
                     .module_read => |read| preserve: {
                         const message = (try failure.detail.display(self.arena)).bytes;
-                        const contextual = try self.contextMessage(message, recovery.?);
+                        const contextual = try self.contextMessage(message, base);
                         var preserved = read;
                         if (contextual.ptr != message.ptr) preserved.contextual_message = contextual;
                         break :preserve .{ .module_read = preserved };
@@ -2931,18 +2958,19 @@ const Machine = struct {
             },
             else => null,
         } else null;
-        const observes_result = for (self.frames.items) |frame| {
-            if (frame.observes_result) break true;
-        } else false;
-        const observed_error: ?RecoverableError = if (observes_result) switch (self.failure.?) {
-            .assertion => |assertion| .{
-                .detail = .fromText(std.mem.trimEnd(u8, self.assertionBody(self.arena, assertion.info) catch return error.OutOfMemory, "\n")),
-                .kind = .assertion_failed,
-            },
-            .propagated => |failure| if (std.mem.eql(u8, failure.kind, "schema")) .{
-                .detail = .fromText(failure.message),
-                .label = failure.kind,
-            } else null,
+        var candidates = std.mem.reverseIterator(self.frames.items);
+        const observer: ?usize = observer: {
+            while (candidates.next()) |frame| {
+                if (frame.observes_result) break :observer frame.cleanup_base;
+            }
+            break :observer null;
+        };
+        const observed_error: ?RecoverableError = if (observer) |base| switch (primary) {
+            .assertion => |failure| try self.captureAssertion(failure.info, base),
+            .propagated => |failure| if (failure.kind == .ordinary)
+                try self.captureOrdinary(failure.kind.ordinary, failure.message, base)
+            else
+                null,
             else => null,
         } else null;
         const secondary = self.renderCleanupFailure() catch return error.OutOfMemory;
@@ -2969,6 +2997,16 @@ const Machine = struct {
         self.failure_secondary = null;
         self.failure_identity = null;
         return captured;
+    }
+
+    fn captureOrdinary(self: *Machine, kind: ResultFailureKind, message: []const u8, base: usize) error{OutOfMemory}!RecoverableError {
+        // The caught error is data. A later `?` supplies a new propagation span.
+        return .{ .detail = .fromText(try self.contextMessage(message, base)), .kind = kind };
+    }
+
+    fn captureAssertion(self: *Machine, index: u32, base: usize) error{OutOfMemory}!RecoverableError {
+        const body = self.assertionBody(self.arena, index) catch return error.OutOfMemory;
+        return self.captureOrdinary(.assertion_failed, std.mem.trimEnd(u8, body, "\n"), base);
     }
 
     fn cleanupResultFailure(self: *Machine, result: *ResultFailure, call_span: u32) Error!CleanupFailure {
@@ -3019,6 +3057,14 @@ const Machine = struct {
         const owner = self.frames.items.len - 1;
         if (self.activeAction()) |target| {
             const action = self.unwinds.items[target];
+            // A try entered during cleanup can handle this failure before it
+            // escapes the action. A try already being unwound cannot.
+            for (self.frames.items[action.owner..], action.owner..) |frame, index| {
+                if (failure.recoverable != null) if (frame.recovery) |recovery| {
+                    if (!recovery.retry and (index > action.owner or recovery.cleanup_base > action.action_base)) return self.routeFailure(failure);
+                };
+                if (failure.observed_error != null and index > action.owner and frame.observes_result) return self.routeFailure(failure);
+            }
             const base = if (owner == action.owner) action.action_base else self.frames.items[owner].cleanup_base;
             try self.unwinds.append(self.heap, .{ .owner = owner, .base = base, .mode = .{ .action_failure = .{ .target = target, .failure = failure } } });
         } else {
@@ -3662,7 +3708,7 @@ const Machine = struct {
                         const specific: ?[]const u8 = if (err == error.ExpectedDigits) "expected integer" else if (kind == .parse_uint and signed) "expected unsigned integer" else null;
                         if (inst.span != ir.none) {
                             const message = specific orelse try allocNumberError(self.arena, kind, text);
-                            return self.propagate(kind.name(), message, inst.span);
+                            return self.propagateOrdinary(kind, message, inst.span);
                         }
                         const message = if (specific) |bytes| Slot{ .str = .{ .bytes = bytes, .obj = null } } else try self.ownStr(try allocNumberError(self.heap, kind, text));
                         errdefer self.release(message);
@@ -3694,7 +3740,7 @@ const Machine = struct {
                                 self.store(&s[inst.a], try self.failureValue(message, "schema", inst.span));
                                 return .next;
                             }
-                            return self.propagate("schema", message, inst.span);
+                            return self.propagateOrdinary(.schema, message, inst.span);
                         }
                     }
                     if (!self.holds(s[inst.b], schema_type)) {
@@ -3704,7 +3750,7 @@ const Machine = struct {
                             self.store(&s[inst.a], try self.failureValue(message, "schema", inst.span));
                             return .next;
                         }
-                        return self.propagate("schema", message, inst.span);
+                        return self.propagateOrdinary(.schema, message, inst.span);
                     }
                     if (returns_result) {
                         const success = try self.heap.create(ResultSuccess);
@@ -5932,14 +5978,14 @@ const Machine = struct {
             .propagated => |e| {
                 if (worker != null) {
                     span = e.span;
-                    try self.reportRuntimeError(w, worker, e.kind, e.message, span);
+                    try self.reportRuntimeError(w, worker, e.kindName(), e.message, span);
                 } else {
                     const message = try self.contextMessage(e.message, 0);
                     if (crossed) {
                         try w.print("err[runtime.error]: {s}\n", .{message});
                         try diag.excerpt(w, source, self.p.spans[e.span], "");
                     }
-                    try w.print("err: {s}: {s}\n", .{ e.kind, message });
+                    try w.print("err: {s}: {s}\n", .{ e.kindName(), message });
                     span = e.span + 1;
                     call_path = true;
                 }
