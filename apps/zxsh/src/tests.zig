@@ -1136,6 +1136,21 @@ test "the verifier confines stream suspension to producer frames" {
     try expectRejected(arena, m.program(), "bad stream producer");
 }
 
+test "the verifier requires matching stream slots for stream copies" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "stream rows() -> Stream[Int] { yield 1 }\nproc use(incoming: Stream[Int]) [error] { var values = rows(); values = incoming; let number = 3; for item in values { let _ = item } }\n");
+    var m = try Mutable.init(arena, p);
+    const function: u32 = for (m.functions, 0..) |f, i| {
+        if (std.mem.eql(u8, f.name, "use")) break @intCast(i);
+    } else return error.TestUnexpectedResult;
+    const copy = m.find(function, .stream_copy);
+    const number = m.find(function, .const_int);
+    m.code[copy].b = m.code[number].a;
+    try expectRejected(arena, m.program(), "bad stream copy source");
+}
+
 test "the verifier checks omitted stream arguments and default initialization" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
@@ -1417,7 +1432,7 @@ test "unsupported syntax is refused as unsupported, never reinterpreted" {
     const arena = arena_state.allocator();
     const cases = [_][]const u8{
         "stream ready() -> Stream[Int] { yield 1 }\nproc read() [] { var rows = ready(); for n in rows { rows = ready() } }\n",
-        "stream ready() -> Stream[Int] { yield 1 }\nproc read(incoming: Stream[Int]) [] { var rows = ready(); rows = incoming; for n in rows {} }\n",
+        "stream ready() -> Stream[Int] { yield 1 }\nproc read(incoming: Stream[Int]) [] { var rows = ready(); rows = incoming; rows = ready() }\n",
         "export pure choose(value: Int = { let x = 1; x }) -> Int { value }\n",
         "proc choose(value = if true { return \"12\".parse_int()? } else { 4 }) -> Result[Int] { Ok(value) }\nprint ${choose()?}\n",
         "export pure choose(value: Int = if true { return 7 } else { 4 }) -> Int { value }\n",

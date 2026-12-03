@@ -881,6 +881,7 @@ const Binding = struct {
     failed_constructor_default: bool = false,
     inferred_method_result: bool = false,
     entry_stream: bool = false,
+    unknown_stream_writer: bool = false,
     copied_storage_projection: ?usize = null,
 };
 
@@ -3075,6 +3076,20 @@ const Checker = struct {
         return self.bindingInScopeFrom(name, 0);
     }
 
+    fn mutableBindingInScope(self: *Checker, name: []const u8) ?*Binding {
+        var i = self.scopes.items.len;
+        while (i > 0) {
+            i -= 1;
+            const scope = self.scopes.items[i].items;
+            var j = scope.len;
+            while (j > 0) {
+                j -= 1;
+                if (std.mem.eql(u8, scope[j].name, name)) return &scope[j];
+            }
+        }
+        return null;
+    }
+
     fn bindingInScopeFrom(self: *const Checker, name: []const u8, start: usize) ?Binding {
         var i = self.scopes.items.len;
         while (i > start) {
@@ -5042,6 +5057,17 @@ const Checker = struct {
                 }
                 if (self.lookup(a.name)) |binding| if (binding.mutable and binding.ref == .local and self.facts.table.desc(binding.ty) == .stream) {
                     if (a.op != .set or self.ctx.loops != 0) return self.unsupported(stmt.span, "this mutable stream assignment");
+                    if (unparen(a.value).kind == .name) {
+                        const source = self.lookup(unparen(a.value).kind.name) orelse return self.unsupported(a.value.span, "this mutable stream writer");
+                        const function = self.ctx.func orelse return self.unsupported(a.value.span, "this mutable stream writer");
+                        if (source.ref != .local or source.ref.local >= self.facts.funcs[function].params.len or self.facts.table.desc(source.ty) != .stream) return self.unsupported(a.value.span, "this mutable stream writer");
+                        _ = try self.checkExprExpected(a.value, binding.ty);
+                        try self.mismatch(a.value.span, binding.ty, source.ty);
+                        self.mutableBindingInScope(a.name).?.unknown_stream_writer = true;
+                        try self.facts.bindings.put(self.arena, stmt, binding.ref);
+                        return;
+                    }
+                    if (binding.unknown_stream_writer) return self.unsupported(a.value.span, "replacing a mutable stream with an unknown writer");
                     const function = self.namedStreamProducer(a.value) orelse return self.unsupported(a.value.span, "this mutable stream writer");
                     const stream = (try self.checkNamedStream(function, a.value, .value_pipeline)) orelse return;
                     const producer = self.facts.funcs[function];
@@ -11786,7 +11812,7 @@ const Checker = struct {
                 }
                 try self.redundantParens(iterable, .none);
                 if (self.ctx.func) |function| {
-                    if (binding.ref.local < self.facts.funcs[function].params.len) {
+                    if (binding.unknown_stream_writer or binding.ref.local < self.facts.funcs[function].params.len) {
                         try self.requireEffect(.@"error", iterable.span, "`?` requires the `error` effect");
                     }
                 }
