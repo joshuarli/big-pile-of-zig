@@ -1767,6 +1767,26 @@ test "the verifier rejects invalid typed error construction and projection" {
     }
 }
 
+test "typed error projection failure is controlled when the runtime variant is wrong" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena,
+        \\error Trouble = Missing(tool: Str) | Failed(code: Int, stage: Str)
+        \\pure missing() -> Result[Str, Trouble] { Err(Trouble.Missing("tool")) }
+        \\let message = match missing() { Err(Trouble.Failed{code, stage}) => f"{code}:{stage}" else => "other variant" }
+        \\print $message
+        \\
+    );
+    var m = try Mutable.init(arena, p);
+    const variant_test = m.find(0, .is_error_variant);
+    m.code[variant_test].c = 0;
+    try testing.expectEqual(verify.Result.ok, try verify.verify(arena, m.program()));
+    const status, const stderr = try execute(arena, m.program());
+    try testing.expectEqual(@as(u8, 3), status);
+    try testing.expect(std.mem.indexOf(u8, stderr, "typed error field projection used the wrong variant") != null);
+}
+
 test "the verifier rejects an untyped error propagating into a typed Result" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

@@ -282,6 +282,8 @@ pub const Facts = struct {
     builtins: []Builtin,
     /// Selected variant index for each typed error constructor expression.
     error_variants: []u32,
+    /// Constructor arguments arranged in declared field order.
+    error_constructs: std.AutoHashMapUnmanaged(u32, []const ArgSource) = .empty,
     generic_ok: std.AutoHashMapUnmanaged(u32, void) = .empty,
     generic_module_calls: std.AutoHashMapUnmanaged(u32, void) = .empty,
     generic_calls: std.AutoHashMapUnmanaged(u32, GenericCall) = .empty,
@@ -4531,13 +4533,56 @@ const Checker = struct {
                         return .poison;
                     };
                     const variant = family.variants[variant_index];
-                    if (m.named.len != 0 or m.args.len != variant.fields.len or propagated) {
+                    if (propagated) {
                         try self.unsupported(e.span, "this error constructor");
                         return .poison;
                     }
-                    for (m.args, variant.fields) |arg, field| try self.checkArgAs(arg, field.ty);
+                    const filled = try self.arena.alloc(?ArgSource, variant.fields.len);
+                    @memset(filled, null);
+                    if (m.args.len > variant.fields.len) {
+                        for (m.args) |arg| _ = try self.checkExpr(arg);
+                        for (m.named) |arg| _ = try self.checkExpr(arg.value);
+                        const message = try self.diags.fmt("incorrect error constructor arity: expected at most {d} positional arguments, found {d}", .{ variant.fields.len, m.args.len });
+                        try self.err("check.error-constructor", message, e.span, message);
+                        return .poison;
+                    }
+                    for (m.args, variant.fields[0..m.args.len], 0..) |arg, field, field_index| {
+                        filled[field_index] = .{ .positional = @intCast(field_index) };
+                        try self.checkUintArgAs(arg, field.ty);
+                    }
+                    for (m.named, 0..) |arg, argument_index| {
+                        const field_index = for (variant.fields, 0..) |field, i| {
+                            if (std.mem.eql(u8, field.name, arg.name)) break i;
+                        } else {
+                            _ = try self.checkExpr(arg.value);
+                            try self.err("check.error-constructor", "unknown error constructor field", arg.span, "unknown error constructor field");
+                            continue;
+                        };
+                        if (filled[field_index] != null) {
+                            _ = try self.checkExpr(arg.value);
+                            try self.err("check.error-constructor", "duplicate error constructor field", arg.span, "duplicate error constructor field");
+                            continue;
+                        }
+                        filled[field_index] = .{ .named = @intCast(argument_index) };
+                        const diagnostics_start = self.diags.items.items.len;
+                        try self.checkUintArgAs(arg.value, variant.fields[field_index].ty);
+                        for (self.diags.items.items[diagnostics_start..]) |*diagnostic| {
+                            if (std.mem.eql(u8, diagnostic.code, "check.type-mismatch") and diagnostic.span.start == arg.value.span.start and diagnostic.span.end == arg.value.span.end) diagnostic.span = arg.span;
+                        }
+                    }
+                    var plan: std.ArrayList(ArgSource) = .empty;
+                    for (variant.fields, filled) |field, source| {
+                        if (source) |found| {
+                            try plan.append(self.arena, found);
+                        } else {
+                            const message = try self.diags.fmt("missing required error field `{s}`", .{field.name});
+                            try self.err("check.error-constructor", message, e.span, message);
+                            try plan.append(self.arena, .{ .positional = 0 });
+                        }
+                    }
                     self.facts.builtins[e.id] = .typed_error;
                     self.facts.error_variants[e.id] = @intCast(variant_index);
+                    try self.facts.error_constructs.put(self.arena, e.id, try plan.toOwnedSlice(self.arena));
                     return ty;
                 }
             }

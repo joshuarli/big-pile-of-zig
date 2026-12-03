@@ -1714,7 +1714,7 @@ const Machine = struct {
                 .is_error_variant => self.store(&s[inst.a], .{ .boolean = s[inst.b].typed_error.variant == inst.c }),
                 .error_field => {
                     const error_value = s[inst.b].typed_error;
-                    std.debug.assert(error_value.variant == inst.d);
+                    if (error_value.variant != inst.d) return self.fail(.{ .rendered = "zxsh internal error: typed error field projection used the wrong variant\n" });
                     self.store(&s[inst.a], share(error_value.fields[inst.c]));
                 },
                 .result_propagate, .result_unwrap, .result_value => {
