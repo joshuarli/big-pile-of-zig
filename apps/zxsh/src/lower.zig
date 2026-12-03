@@ -1867,7 +1867,7 @@ const Lowerer = struct {
             .expr => |e| {
                 if (e.kind == .block) return self.block(e.kind.block);
                 const value = try self.expr(e);
-                if (self.facts.table.desc(self.typeOf(e)) == .result) {
+                if (self.facts.table.desc(self.typeOf(e)) == .result or self.facts.table.desc(self.typeOf(e)) == .typed_result) {
                     const origin = try self.span(e.span);
                     _ = try self.spanThroughLine(e.span);
                     try self.emit(.{ .op = .result_propagate, .a = value, .span = origin });

@@ -88,11 +88,19 @@ pub const Solver = struct {
         const bd = self.table.desc(b);
         if (ad == .variable) return self.bind(a, b, span);
         if (bd == .variable) return self.bind(b, a, span);
+        if (ad == .result and bd == .typed_result) {
+            const failure = try self.unifyAt(try self.table.errorValue(self.arena), bd.typed_result.failure, span, depth + 1);
+            if (failure != .ok) return failure;
+            return self.unifyAt(ad.result, bd.typed_result.item, span, depth + 1);
+        }
+        if (ad == .typed_result and bd == .result) return self.unifyAt(b, a, span, depth + 1);
         if (std.meta.activeTag(ad) == std.meta.activeTag(bd)) {
             switch (ad) {
                 .list => |inner| return self.unifyAt(inner, bd.list, span, depth + 1),
                 .result => |inner| return self.unifyAt(inner, bd.result, span, depth + 1),
-                .typed_result => |result| if (result.failure == bd.typed_result.failure) {
+                .typed_result => |result| {
+                    const failure = try self.unifyAt(result.failure, bd.typed_result.failure, span, depth + 1);
+                    if (failure != .ok) return failure;
                     return self.unifyAt(result.item, bd.typed_result.item, span, depth + 1);
                 },
                 .optional => |inner| return self.unifyAt(inner, bd.optional, span, depth + 1),
