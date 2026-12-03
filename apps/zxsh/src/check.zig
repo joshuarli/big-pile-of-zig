@@ -2285,7 +2285,8 @@ const Checker = struct {
             }
         } else try names.append(self.arena, self.facts.funcs[call.callee].decl.name);
         const joined = try std.mem.join(self.arena, " -> ", names.items);
-        return try self.diags.fmt("call chain: {s}", .{joined});
+        const note = try self.diags.fmt("call chain: {s}", .{joined});
+        return note;
     }
 
     fn callEffects(self: *const Checker, call: @FieldType(EffectSite, "call")) EffectSet {
