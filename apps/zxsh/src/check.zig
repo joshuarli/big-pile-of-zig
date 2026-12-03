@@ -857,6 +857,7 @@ const Binding = struct {
     generic_origin: ?GenericOrigin = null,
     failed_constructor_default: bool = false,
     inferred_method_result: bool = false,
+    entry_stream: bool = false,
     copied_storage_projection: ?usize = null,
 };
 
@@ -4310,7 +4311,7 @@ const Checker = struct {
                     }
                 }
                 const in_proc = if (self.ctx.func) |index| self.facts.funcs[index].decl.kind == .proc else false;
-                const can_bind_stream = in_proc and !l.mutable and !l.exported and l.fields == null and l.ty == null and l.name != null;
+                const can_bind_stream = (in_proc or self.ctx.kind == .entry) and !l.mutable and !l.exported and l.fields == null and l.ty == null and l.name != null;
                 if (can_bind_stream and l.value.kind == .call) {
                     const call = l.value.kind.call;
                     if (self.moduleFuncs().get(call.callee)) |index| if (self.lookup(call.callee) == null and self.facts.funcs[index].decl.kind == .stream) {
@@ -4320,7 +4321,12 @@ const Checker = struct {
                             return;
                         }
                         const stream = self.facts.collected_streams.fetchRemove(l.value.id).?.value;
-                        const ref = try self.declare(l.name.?, stream.cursor, false, stmt.span);
+                        const ref = if (self.ctx.kind == .entry) blk: {
+                            try self.checkBindingName(l.name.?, stmt.span);
+                            const local: Ref = .{ .local = try self.newLocal(stream.cursor) };
+                            try self.scopes.items[self.scopes.items.len - 1].append(self.arena, .{ .name = l.name.?, .ref = local, .ty = stream.cursor, .mutable = false, .entry_stream = true });
+                            break :blk local;
+                        } else try self.declare(l.name.?, stream.cursor, false, stmt.span);
                         try self.facts.bindings.put(self.arena, stmt, ref);
                         try self.facts.stream_bindings.put(self.arena, stmt, stream);
                         return;
@@ -5965,6 +5971,7 @@ const Checker = struct {
                     try self.err("check.unresolved-name", message, e.span, "unresolved name");
                     return .poison;
                 };
+                if (binding.entry_stream and self.ctx.func != null) return self.unsupportedTypeExpr(e, "capturing an entry stream");
                 if (binding.ref == .module or (self.dynamicContractOf(binding) != null and result_expected != binding.ty)) {
                     try self.unsupported(e.span, "a module used as a value");
                     return .poison;
@@ -10172,7 +10179,7 @@ const Checker = struct {
 
     fn boundStream(self: *Checker, binding: Binding) error{OutOfMemory}!?BoundStream {
         const descriptor = self.facts.table.desc(binding.ty);
-        if (binding.ref != .local or descriptor != .stream) return null;
+        if (binding.ref != .local or descriptor != .stream or (binding.entry_stream and self.ctx.func != null)) return null;
         return .{ .slot = binding.ref.local, .cursor = binding.ty, .next = try self.facts.table.optional(self.arena, descriptor.stream) };
     }
 
@@ -10180,6 +10187,10 @@ const Checker = struct {
         const expression = unparen(iterable);
         if (expression.kind == .name) if (self.lookup(expression.kind.name)) |binding| {
             if (self.facts.table.desc(binding.ty) == .stream) {
+                if (binding.entry_stream and self.ctx.func != null) {
+                    try self.unsupported(iterable.span, "capturing an entry stream");
+                    return .poison;
+                }
                 if (stmt == null or binding.ref != .local) {
                     try self.unsupported(iterable.span, "using this stream value");
                     return .poison;

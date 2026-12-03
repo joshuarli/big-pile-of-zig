@@ -161,8 +161,9 @@ and 8,192 items) and nothing is live at the end.
   The loop captures the bounds once and steps toward the exclusive end.
   It enforces XSH's size limit before the first iteration.
   A `for` loop can pull items from a stream call with fixed positional
-  arguments, evaluated once before iteration. Inside a proc, an immutable
-  local can also bind that cursor for iteration.
+  arguments, evaluated once before iteration. An immutable entry or proc
+  local can also bind that cursor for iteration. Entry cursors cannot be
+  captured by a callable.
   An imported `export stream` can supply `collect()` with fixed positional
   arguments.
   Each pull resumes the producer, and `producer() |> collect()` pulls to

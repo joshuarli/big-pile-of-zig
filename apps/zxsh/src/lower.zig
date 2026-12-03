@@ -269,6 +269,11 @@ const Lowerer = struct {
     /// out-of-range final status.
     fn lowerEntry(self: *Lowerer, stmts: []const *const ast.Stmt, first: ?*const ast.Stmt) Error!void {
         try self.begin(self.facts.entry_locals.items);
+        for (self.facts.entry_locals.items) |ty| if (self.facts.table.desc(ty) == .stream) {
+            try self.emit(.{ .op = .scope_enter, .span = try self.span(if (first) |statement| statement.span else .{ .start = 0, .end = 0 }) });
+            self.cleanup_depth += 1;
+            break;
+        };
         if (first) |s| {
             self.entry_status_span = s.span;
             if (s.kind != .func) {

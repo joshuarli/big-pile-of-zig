@@ -272,10 +272,9 @@ test "unused stream declarations do not occupy executable function slots" {
     const program = try prepared(arena, "stream unused() [] -> Stream[Int] { yield 1 }\npure value() -> Int { 42 }\nassert value() == 42\n");
     try testing.expectEqual(@as(usize, 2), program.functions.len);
     try testing.expectEqual(verify.Result.ok, try verify.verify(arena, program));
-    switch (try zxsh.prepare(arena, "t.xsh", "stream rows() [] -> Stream[Int] { yield 1 }\nprint \"before\"\nlet source = rows()\n", .run)) {
-        .program => return error.TestUnexpectedResult,
-        .rejected => |rejected| try testing.expectEqualStrings("zxsh.unsupported", rejected.diagnostics[0].code),
-    }
+    const bound = try prepared(arena, "stream rows() [] -> Stream[Int] { yield 1 }\nprint \"before\"\nlet source = rows()\n");
+    try testing.expectEqual(@as(usize, 2), bound.functions.len);
+    try testing.expectEqual(verify.Result.ok, try verify.verify(arena, bound));
     switch (try zxsh.prepare(arena, "t.xsh", "stream bad() [] -> Stream[Int] { yield @1 }\n", .run)) {
         .program => return error.TestUnexpectedResult,
         .rejected => |rejected| try testing.expectEqualStrings("check.yield-delegation", rejected.diagnostics[0].code),
@@ -625,6 +624,19 @@ test "the verifier checks cli parse operands" {
         const instruction = m.find(0, .cli_parse);
         m.code[instruction].c = m.code[instruction].b;
         try expectRejected(arena, m.program(), "bad cli parse");
+    }
+}
+
+test "entry stream captures are refused" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source = "stream rows() [] -> Stream[Int] { yield 1 }\nlet source = rows()\nproc use() [io] { for item in source { print $item } }\n";
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| {
+            try testing.expectEqualStrings("zxsh.unsupported", result.diagnostics[0].code);
+            try testing.expect(std.mem.indexOf(u8, result.diagnostics[0].message, "capturing an entry stream") != null);
+        },
     }
 }
 
