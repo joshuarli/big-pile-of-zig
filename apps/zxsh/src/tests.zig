@@ -3,6 +3,7 @@ const zxsh = @import("zxsh.zig");
 const types = @import("types.zig");
 const ir = zxsh.ir;
 const verify = zxsh.verify;
+const process = @import("process");
 
 const testing = std.testing;
 
@@ -3911,6 +3912,58 @@ test "native test deadline kills and reaps a command process group" {
         try testing.io.sleep(.fromMilliseconds(20), .awake);
     }
     return error.TestChildDidNotExit;
+}
+
+test "native signal waits for child publication and claims the whole group" {
+    var clock = zxsh.eval.TestClock.init(testing.io, null);
+    try testing.expect(clock.beginChildLaunch());
+    var normal = try process.Child.spawn(testing.allocator, testing.io, .{
+        .argv = &.{ "/bin/sh", "-c", "true" },
+        .stdin = .ignore,
+        .stdout = .ignore,
+        .stderr = .ignore,
+        .process_group = .new,
+    });
+    defer normal.deinit(testing.io);
+    clock.publishChild(normal.status.pid);
+    try testing.expect((try normal.wait(testing.io, .{ .duration = .{ .raw = .fromSeconds(2), .clock = .awake } })) != null);
+    clock.finishChild();
+    try testing.expectEqual(zxsh.eval.NativeChildState.idle, clock.child_state.load(.acquire));
+
+    var prevented = zxsh.eval.TestClock.init(testing.io, null);
+    zxsh.eval.native_interrupt_signal.store(@intCast(@intFromEnum(std.posix.SIG.TERM)), .release);
+    try testing.expect(prevented.claimInterrupt() == .forward);
+    try testing.expect(!prevented.beginChildLaunch());
+    zxsh.eval.native_interrupt_signal.store(0, .release);
+
+    try testing.expect(clock.beginChildLaunch());
+    zxsh.eval.native_interrupt_signal.store(@intCast(@intFromEnum(std.posix.SIG.TERM)), .release);
+    defer zxsh.eval.native_interrupt_signal.store(0, .release);
+    try testing.expect(clock.claimInterrupt() == .wait);
+    var child = try process.Child.spawn(testing.allocator, testing.io, .{
+        .argv = &.{ "/bin/sh", "-c", "sleep 30 & wait" },
+        .stdin = .ignore,
+        .stdout = .ignore,
+        .stderr = .ignore,
+        .process_group = .new,
+    });
+    const group = child.status.pid;
+    defer {
+        _ = std.c.kill(-group, .KILL);
+        child.deinit(testing.io);
+    }
+    clock.publishChild(group);
+    const claim = clock.claimInterrupt();
+    try testing.expect(claim == .kill_group);
+    try testing.expectEqual(group, claim.kill_group);
+    try testing.expectEqual(@as(c_int, 0), std.c.kill(-group, .KILL));
+    try testing.expect((try child.wait(testing.io, .{ .duration = .{ .raw = .fromSeconds(2), .clock = .awake } })) != null);
+    for (0..100) |_| {
+        const rc = std.c.kill(-group, @enumFromInt(0));
+        if (std.c.errno(rc) == .SRCH) return;
+        try testing.io.sleep(.fromMilliseconds(20), .awake);
+    }
+    return error.TestChildGroupDidNotExit;
 }
 
 test "deadline during Result cleanup cannot be caught as data" {

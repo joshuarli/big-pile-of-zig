@@ -120,6 +120,7 @@ pub const TestClock = struct {
     limit_ms: std.atomic.Value(u64),
     expired: std.atomic.Value(bool) = .init(false),
     owned_group: std.atomic.Value(std.posix.pid_t) = .init(0),
+    child_state: std.atomic.Value(NativeChildState) = .init(.idle),
     supervised: bool = false,
 
     pub fn init(io: std.Io, initial: ?std.Io.Duration) TestClock {
@@ -145,10 +146,58 @@ pub const TestClock = struct {
         };
         return std.Io.Clock.Timestamp.untilNow(end, io).raw.nanoseconds >= 0;
     }
+
+    /// Claims the launch slot before spawning. A pending interrupt prevents a
+    /// later child from escaping the supervisor's process-group kill.
+    pub fn beginChildLaunch(self: *TestClock) bool {
+        if (native_interrupt_signal.load(.acquire) != 0) return false;
+        if (self.child_state.cmpxchgStrong(.idle, .launching, .acq_rel, .acquire) != null) return false;
+        if (native_interrupt_signal.load(.acquire) == 0) return true;
+        _ = self.child_state.cmpxchgStrong(.launching, .idle, .acq_rel, .acquire);
+        return false;
+    }
+
+    pub fn publishChild(self: *TestClock, pid: std.posix.pid_t) void {
+        self.owned_group.store(pid, .release);
+        self.child_state.store(.active, .release);
+    }
+
+    pub fn cancelChildLaunch(self: *TestClock) void {
+        _ = self.child_state.cmpxchgStrong(.launching, .idle, .acq_rel, .acquire);
+    }
+
+    /// Leaves the group visible until the main thread can no longer mistake a
+    /// just-cleared PID for a live, published child.
+    pub fn finishChild(self: *TestClock) void {
+        if (self.child_state.cmpxchgStrong(.active, .finishing, .acq_rel, .acquire) == null) {
+            self.owned_group.store(0, .release);
+            self.child_state.store(.idle, .release);
+        }
+    }
+
+    /// Claims the current child or the idle launch slot for signal shutdown.
+    pub fn claimInterrupt(self: *TestClock) NativeChildClaim {
+        while (true) switch (self.child_state.load(.acquire)) {
+            .launching, .finishing => return .wait,
+            .idle => {
+                if (self.child_state.cmpxchgStrong(.idle, .stopping, .acq_rel, .acquire) != null) continue;
+                return .forward;
+            },
+            .active => {
+                if (self.child_state.cmpxchgStrong(.active, .stopping, .acq_rel, .acquire) != null) continue;
+                return .{ .kill_group = self.owned_group.load(.acquire) };
+            },
+            .stopping => return .forward,
+        };
+    }
 };
 
-/// The active native test's owned process group, for terminal interruption.
-pub var native_test_group: std.atomic.Value(std.posix.pid_t) = .init(0);
+pub const NativeChildState = enum(u8) { idle, launching, active, finishing, stopping };
+pub const NativeChildClaim = union(enum) { wait, forward, kill_group: std.posix.pid_t };
+
+/// Signal handler records the request; the supervisor thread performs process
+/// operations after it has coordinated with an in-progress spawn.
+pub var native_interrupt_signal: std.atomic.Value(i32) = .init(0);
 
 /// What one nested script may write to each stream.
 const script_output_limit = 16 * 1024 * 1024;
@@ -5179,6 +5228,8 @@ const Machine = struct {
         };
         try self.host.out.flush();
         try self.host.err.flush();
+        const clock = host.clock;
+        if (clock) |active| if (!active.beginChildLaunch()) return self.fail(.{ .test_stop = .{ .skip = false, .message = "test interrupted" } });
         var child = process.Child.spawn(self.host.gpa, self.host.io, .{
             .argv = argv.items,
             .environ_map = if (environment) |*env| env else null,
@@ -5186,25 +5237,24 @@ const Machine = struct {
             .stdout = .pipe,
             .stderr = .pipe,
             .process_group = .new,
-        }) catch return self.propagate("test-run-xsh", "failed to start the script", inst.span);
-        defer child.deinit(self.host.io);
-        if (host.clock) |clock| {
-            clock.owned_group.store(child.status.pid, .release);
-            native_test_group.store(child.status.pid, .release);
-        }
-        defer if (host.clock) |clock| {
-            native_test_group.store(0, .release);
-            clock.owned_group.store(0, .release);
+        }) catch {
+            if (clock) |active| active.cancelChildLaunch();
+            return self.propagate("test-run-xsh", "failed to start the script", inst.span);
         };
+        if (clock) |active| active.publishChild(child.status.pid);
+        defer {
+            child.deinit(self.host.io);
+            if (clock) |active| active.finishChild();
+        }
         const input = if (inst.op == .test_script_io and ops[8] != ir.none) s[ops[8]].bytes.bytes else null;
-        const deadline = if (host.clock) |clock| clock.deadline() else host.deadline;
+        const deadline = if (clock) |active| active.deadline() else host.deadline;
         var output = (if (input) |bytes| child.exchange(self.host.gpa, self.host.io, bytes, .{ .max_bytes = script_output_limit, .timeout = deadline }) else child.output(self.host.gpa, self.host.io, .{ .max_bytes = script_output_limit, .timeout = deadline })) catch
             return self.propagate("test-run-xsh", "failed to collect the script's output", inst.span);
         defer output.deinit(self.host.gpa);
         if (output.timed_out) {
-            if (host.clock) |clock| clock.expired.store(true, .release);
+            if (clock) |active| active.expired.store(true, .release);
             if (child.cancelGroup(self.host.io, .fromSeconds(1)) catch
-                if (host.clock) |clock| return self.failTestDeadline(clock) else return self.propagate("test-run-xsh", "the script outlived the test's time limit and could not be stopped", inst.span)) |term| output.term = term;
+                if (clock) |active| return self.failTestDeadline(active) else return self.propagate("test-run-xsh", "the script outlived the test's time limit and could not be stopped", inst.span)) |term| output.term = term;
         }
         const status: i64 = switch (output.term) {
             .exited => |code| code,
@@ -5234,7 +5284,7 @@ const Machine = struct {
             });
         }
         if (output.timed_out) {
-            if (host.clock) |clock| return self.failTestDeadline(clock);
+            if (clock) |active| return self.failTestDeadline(active);
             return self.propagate("test-run-xsh", "the script did not finish within the test's time limit", inst.span);
         }
         if (status == 2 and output.stdout.len == 0 and nestedRefusal(output.stderr)) {
@@ -5380,6 +5430,8 @@ const Machine = struct {
         for (args, argv) |slot, *arg| arg.* = s[slot].str.bytes;
         try self.host.out.flush();
         try self.host.err.flush();
+        const clock = if (self.host.scripts) |scripts| scripts.clock else null;
+        if (clock) |active| if (!active.beginChildLaunch()) return self.fail(.{ .test_stop = .{ .skip = false, .message = "test interrupted" } });
         var child = process.Child.spawn(self.host.gpa, self.host.io, .{
             .argv = argv,
             .stdin = .inherit,
@@ -5387,17 +5439,15 @@ const Machine = struct {
             .stderr = .inherit,
             // Native tests own the child's group for deadlines and interruption.
             .process_group = if (self.host.scripts != null) .new else .inherited,
-        }) catch |err| return self.commandFailed(if (err == error.FileNotFound) .not_found else .{ .spawn = err }, argv, inst.span);
-        defer child.deinit(self.host.io);
-        const clock = if (self.host.scripts) |scripts| scripts.clock else null;
-        if (clock) |active| {
-            active.owned_group.store(child.status.pid, .release);
-            native_test_group.store(child.status.pid, .release);
-        }
-        defer if (clock) |active| {
-            native_test_group.store(0, .release);
-            active.owned_group.store(0, .release);
+        }) catch |err| {
+            if (clock) |active| active.cancelChildLaunch();
+            return self.commandFailed(if (err == error.FileNotFound) .not_found else .{ .spawn = err }, argv, inst.span);
         };
+        if (clock) |active| active.publishChild(child.status.pid);
+        defer {
+            child.deinit(self.host.io);
+            if (clock) |active| active.finishChild();
+        }
         const deadline = if (self.host.scripts) |scripts| if (clock) |active| active.deadline() else scripts.deadline else .none;
         const term = (child.wait(self.host.io, deadline) catch |err| return self.commandFailed(.{ .spawn = err }, argv, inst.span)) orelse {
             if (clock) |active| active.expired.store(true, .release);
