@@ -2676,6 +2676,13 @@ const Checker = struct {
 
     fn mismatch(self: *Checker, span: Span, expected: Type, found: Type) error{OutOfMemory}!void {
         if (self.facts.table.assignable(found, expected)) return;
+        if (expected == .unit) {
+            const descriptor = self.facts.table.desc(found);
+            if (descriptor == .result and descriptor.result == .unit) {
+                try self.unsupported(span, "recursive inferred proc completion joining");
+                return;
+            }
+        }
         const view = self.facts.table.view();
         if ((expected == .any or (expected == .erased_record and view.isRecord(found))) and view.containsTypedError(found)) {
             return self.unsupported(span, "erasing a typed error or Result");
