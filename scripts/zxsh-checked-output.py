@@ -9,6 +9,8 @@ ROOT = Path(__file__).resolve().parent.parent
 
 CASES = (
     ("bytes", 'io.write_stdout("A")?\nio.write_stdout_bytes(b"\\x00\\xff")?\nio.flush_stdout()?\n', "capture", (0, b'A\x00\xff', b'')),
+    ("ordering", 'print "first"\nio.write_stdout("middle")?\nprint "last"\nio.flush_stdout()?\n', "capture", (0, b'first\nmiddlelast\n', b'')),
+    ("large", 'io.write_stdout("' + 'a' * 100000 + '")?\nio.flush_stdout()?\n', "capture", (0, b'a' * 100000, b'')),
     ("empty", 'match io.flush_stdout() {\n Err(_) => { exit 40 }\n Ok(_) => { exit 0 }\n}\n', "closed", (0, b'', b'')),
     ("write", 'match io.write_stdout("' + 'a' * 100000 + '") {\n Err(_) => { exit 40 }\n Ok(_) => { exit 0 }\n}\n', "closed", (0, b'', b'')),
     ("flush", 'io.write_stdout("payload")?\nmatch io.flush_stdout() {\n Err(failure) => { if failure.errno == 9 { exit 41 }; exit 40 }\n Ok(_) => { exit 0 }\n}\n', "closed", (41, b'', b'')),

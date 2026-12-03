@@ -201,6 +201,9 @@ pub const Builtin = enum {
     env_int,
     time_now,
     io_write_stderr,
+    io_write_stdout,
+    io_write_stdout_bytes,
+    io_flush_stdout,
     fs_cwd,
     sqlite_memory,
     sqlite_open,
@@ -10261,6 +10264,23 @@ const Checker = struct {
             if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful module API is not allowed in pure functions", e.span, "effectful module API is not allowed in pure functions");
             try self.requireEffect(.io, e.span, "`io.write_stderr` requires the `io` effect");
             self.facts.builtins[e.id] = .io_write_stderr;
+            return self.facts.table.result(self.arena, .unit);
+        }
+        if (std.mem.eql(u8, module, "io") and (std.mem.eql(u8, m.name, "write_stdout") or std.mem.eql(u8, m.name, "write_stdout_bytes") or std.mem.eql(u8, m.name, "flush_stdout"))) {
+            const flush = std.mem.eql(u8, m.name, "flush_stdout");
+            const bytes = std.mem.eql(u8, m.name, "write_stdout_bytes");
+            if (flush) {
+                if (m.args.len != 0 or m.named.len != 0) return self.unsupportedTypeExpr(e, "these arguments to `io.flush_stdout`");
+            } else {
+                const name = if (bytes) "data" else "text";
+                const argument = if (m.args.len == 1 and m.named.len == 0) m.args[0]
+                else if (m.args.len == 0 and m.named.len == 1 and std.mem.eql(u8, m.named[0].name, name)) m.named[0].value
+                else return self.unsupportedTypeExpr(e, "these arguments to stdout write");
+                try self.checkArgAs(argument, if (bytes) .bytes else .str);
+            }
+            if (self.ctx.kind == .pure) try self.err("check.pure-effect", "effectful module API is not allowed in pure functions", e.span, "effectful module API is not allowed in pure functions");
+            try self.requireEffect(.io, e.span, "stdout operation requires the `io` effect");
+            self.facts.builtins[e.id] = if (flush) .io_flush_stdout else if (bytes) .io_write_stdout_bytes else .io_write_stdout;
             return self.facts.table.result(self.arena, .unit);
         }
         const failure_value = std.mem.eql(u8, m.name, "failure");

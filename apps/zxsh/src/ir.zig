@@ -183,6 +183,9 @@ pub const Op = enum(u8) {
     /// a = 0 for stdout, 1 for stderr; b = extra index (count, Str slots)
     print,
     io_write_stderr,
+    io_write_stdout,
+    io_write_stdout_bytes,
+    io_flush_stdout,
     /// a = extra index (count, Str slots): argv
     run,
     /// b = assertion pool index. Always fails with `AssertionError.Failed`;
