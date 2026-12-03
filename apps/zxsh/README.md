@@ -221,6 +221,12 @@ and 8,192 items) and nothing is live at the end.
   variants take the `else` arm. `if let Ok(name) = result` binds the success
   value only inside its branch. This subset requires a non-Unit success type
   and preserves the error family through each call.
+  A single-hole text pattern such as `if let f"{part}" as whole = value`
+  binds both names to the matched string, including an empty string. An
+  `Any` subject takes the else branch when it holds a different type.
+  A pattern guard can produce an expression value when both branches end in
+  a value. A `while let` loop evaluates its subject on each iteration and
+  exits on the first failed match. Its bindings are local to the loop body.
   `env.int` and `list.get` still require postfix `?`. Pure functions can
   infer Result return types. Private procs with inferred parameters can infer
   Result returns; inferred failure declarations and Result conditions remain

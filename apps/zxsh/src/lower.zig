@@ -1063,33 +1063,7 @@ const Lowerer = struct {
                 self.patchTarget(skip, self.here());
             },
             .@"if" => |i| try self.ifStmt(i.cond, i.then, i.otherwise),
-            .if_let => |i| {
-                const value = try self.expr(i.value);
-                const failed = try self.temp(.bool);
-                try self.emit(.{ .op = .is_result_fail, .a = failed, .b = value });
-                const branch = self.here();
-                try self.emit(.{ .op = .branch, .a = failed });
-                const success_start = self.here();
-                if (i.name != null) {
-                    const ref = self.facts.bindings.get(s) orelse unreachable;
-                    const item_type = switch (self.facts.table.desc(self.typeOf(i.value))) {
-                        .result => |item| item,
-                        .typed_result => |result| result.item,
-                        else => unreachable,
-                    };
-                    const item = try self.temp(item_type);
-                    try self.emit(.{ .op = .result_value, .a = item, .b = value, .span = try self.span(i.value.span) });
-                    try self.write(ref, item);
-                }
-                try self.block(i.then);
-                const skip = self.here();
-                try self.emit(.{ .op = .jump });
-                const failure_start = self.here();
-                if (i.otherwise) |otherwise| try self.block(otherwise);
-                self.body.items[branch].b = failure_start;
-                self.body.items[branch].c = success_start;
-                self.patchTarget(skip, self.here());
-            },
+            .if_let => try self.ifLet(s, null),
             .@"while" => |w| {
                 const top = self.here();
                 const cond = try self.expr(w.cond);
@@ -1994,6 +1968,7 @@ const Lowerer = struct {
                 return dst;
             },
             .block => |b| return self.blockValue(b),
+            .if_let_expr => |branch| return self.ifValue(branch),
             .collect => |body| {
                 const slot = try self.temp(self.typeOf(e));
                 try self.emit(.{ .op = .list_new, .a = slot, .b = try self.list(&.{}) });
@@ -2057,11 +2032,62 @@ const Lowerer = struct {
         return value;
     }
 
+    fn ifLet(self: *Lowerer, stmt_node: *const ast.Stmt, dst: ?u32) Error!void {
+        const pattern = stmt_node.kind.if_let;
+        const value = try self.expr(pattern.value);
+        const condition = try self.temp(.bool);
+        switch (pattern.pattern) {
+            .ok => try self.emit(.{ .op = .is_result_fail, .a = condition, .b = value }),
+            .text => if (self.typeOf(pattern.value) == .str) {
+                try self.emit(.{ .op = .const_bool, .a = condition, .b = 1 });
+            } else {
+                try self.emit(.{ .op = .is_type, .a = condition, .b = value, .c = @intFromEnum(ir.Type.str) });
+            },
+        }
+        const branch = self.here();
+        try self.emit(.{ .op = .branch, .a = condition });
+        const matched = self.here();
+        const capture = self.facts.bindings.get(stmt_node);
+        const alias = self.facts.pattern_aliases.get(stmt_node);
+        if (capture != null or alias != null) {
+            const item = switch (pattern.pattern) {
+                .ok => blk: {
+                    const result = self.facts.table.desc(self.typeOf(pattern.value));
+                    const ty = if (result == .result) result.result else result.typed_result.item;
+                    const extracted = try self.temp(ty);
+                    if (ty == .unit) try self.emit(.{ .op = .const_unit, .a = extracted }) else try self.emit(.{ .op = .result_value, .a = extracted, .b = value, .span = try self.span(pattern.value.span) });
+                    break :blk extracted;
+                },
+                .text => if (self.typeOf(pattern.value) == .str) value else blk: {
+                    const text = try self.temp(.str);
+                    try self.emit(.{ .op = .any_require, .a = text, .b = value, .span = try self.spanPair(pattern.value.span, pattern.value.span) });
+                    break :blk text;
+                },
+            };
+            if (capture) |ref| try self.write(ref, item);
+            if (alias) |ref| try self.write(ref, item);
+        }
+        if (dst) |slot| try self.copyInto(slot, try self.blockValue(pattern.then)) else try self.block(pattern.then);
+        const skip = self.here();
+        try self.emit(.{ .op = .jump });
+        const fallback = self.here();
+        if (pattern.otherwise) |other| {
+            if (dst) |slot| try self.copyInto(slot, try self.blockValue(other)) else try self.block(other);
+        }
+        self.body.items[branch].b = if (pattern.pattern == .ok) fallback else matched;
+        self.body.items[branch].c = if (pattern.pattern == .ok) matched else fallback;
+        self.patchTarget(skip, self.here());
+    }
+
     fn ifValue(self: *Lowerer, s: *const ast.Stmt) Error!u32 {
-        const i = s.kind.@"if";
         const ty = if (self.instance) |instance| instance.value_ifs.get(s) orelse self.facts.value_ifs.get(s).? else self.facts.value_ifs.get(s).?;
         std.debug.assert(!self.facts.table.isOpen(ty));
         const dst = try self.temp(irType(ty));
+        if (s.kind == .if_let) {
+            try self.ifLet(s, dst);
+            return dst;
+        }
+        const i = s.kind.@"if";
         const cond = try self.expr(i.cond);
         const branch = self.here();
         try self.emit(.{ .op = .branch, .a = cond });

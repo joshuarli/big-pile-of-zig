@@ -176,6 +176,7 @@ pub const Expr = struct {
         binary: struct { op: BinaryOp, op_span: Span, lhs: *Expr, rhs: *Expr },
         call: struct { callee: []const u8, callee_span: Span, args: []const *Expr, named: []const NamedArg = &.{} },
         if_expr: struct { cond: *Expr, then: *Block, otherwise: *Block },
+        if_let_expr: *Stmt,
         result_match: struct { value: *Expr, module: ?[]const u8, family: []const u8, variant: []const u8, fields: []const BindingField, failure: *Expr, otherwise: *Expr },
         block: *Block,
         collect: *Block,
@@ -310,6 +311,11 @@ pub const Else = union(enum) {
     @"if": *Stmt,
 };
 
+pub const IfPattern = union(enum) {
+    ok,
+    text: struct { span: Span, alias: ?Span },
+};
+
 pub const Stmt = struct {
     span: Span,
     kind: Kind,
@@ -331,7 +337,7 @@ pub const Stmt = struct {
         command: Command,
         deferred: *Block,
         @"if": struct { cond: *Expr, then: *Block, otherwise: ?Else },
-        if_let: struct { name: ?[]const u8, name_span: Span, value: *Expr, then: *Block, otherwise: ?*Block },
+        if_let: struct { pattern: IfPattern, name: ?[]const u8, name_span: Span, value: *Expr, then: *Block, otherwise: ?*Block },
         @"while": struct { cond: *Expr, body: *Block },
         @"for": struct { binding: ForBinding, iterable: *Expr, body: *Block },
         @"with": struct { name: []const u8, name_span: Span, value: *Expr, body: *Block },

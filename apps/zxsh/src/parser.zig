@@ -237,6 +237,14 @@ const Parser = struct {
         return s;
     }
 
+    fn singleStatementBlock(self: *Parser, stmt: *ast.Stmt) Error!*ast.Block {
+        const block = try self.arena.create(ast.Block);
+        const stmts = try self.arena.alloc(*ast.Stmt, 1);
+        stmts[0] = stmt;
+        block.* = .{ .span = stmt.span, .stmts = stmts };
+        return block;
+    }
+
     fn enter(self: *Parser, span: Span) Error!void {
         self.depth += 1;
         // XSH measures nesting differently and reports it with its own
@@ -1142,7 +1150,7 @@ const Parser = struct {
     fn parseIf(self: *Parser) Error!*ast.Stmt {
         const start = self.tok.span;
         self.advance();
-        if (self.isIdent("let")) return self.parseIfLet(start);
+        if (self.isIdent("let")) return self.parsePatternBranch(start, .conditional);
         const cond = try self.parseCondition();
         const then = try self.parseBlock();
         var end = then.span;
@@ -1164,28 +1172,65 @@ const Parser = struct {
         return self.newStmt(start.join(end), .{ .@"if" = .{ .cond = cond, .then = then, .otherwise = otherwise } });
     }
 
-    fn parseIfLet(self: *Parser, start: Span) Error!*ast.Stmt {
+    fn parsePatternBranch(self: *Parser, start: Span, kind: enum { conditional, loop }) Error!*ast.Stmt {
         self.advance();
-        if (!self.isIdent("Ok")) return self.unsupported(self.tok.span, "this `if let` pattern");
-        self.advance();
-        _ = try self.expect(.lparen, "`(`");
-        if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this `if let` binding");
-        const name_span = self.tok.span;
+        var name_span: Span = undefined;
+        const pattern: ast.IfPattern = if (self.isIdent("Ok")) blk: {
+            self.advance();
+            _ = try self.expect(.lparen, "`(`");
+            if (self.tok.tag != .ident) return self.unsupported(self.tok.span, "this `if let` binding");
+            name_span = self.tok.span;
+            self.advance();
+            _ = try self.expect(.rparen, "`)`");
+            break :blk .ok;
+        } else if (self.tok.tag == .fstring) blk: {
+            const span = self.tok.span;
+            const raw = self.text(span);
+            if (!std.mem.startsWith(u8, raw, "f\"{") or !std.mem.endsWith(u8, raw, "}\"")) return self.unsupported(span, "this text pattern");
+            const hole_span = Span{ .start = span.start + 3, .end = span.end - 2 };
+            var hole = lexer.Lexer.init(self.source.text, hole_span.start, hole_span.end);
+            const capture = hole.next();
+            if (capture.tag != .ident or hole.next().tag != .eof) return self.unsupported(span, "this text pattern");
+            if (!std.mem.eql(u8, std.mem.trim(u8, self.text(hole_span), " \t\r\n"), self.text(capture.span))) return self.unsupported(span, "this text pattern");
+            if (isKeyword(self.text(capture.span))) {
+                try self.diags.add(.{ .code = "parse.text-pattern-hole", .message = "a text pattern hole is a name, optionally with a spec", .span = hole_span, .label = "write `{name}`, `{_}`, or `{name:SPEC}`", .note = "a hole binds the text it matches; it does not evaluate an expression" });
+                return error.Reported;
+            }
+            name_span = capture.span;
+            self.advance();
+            const alias: ?Span = if (self.isIdent("as")) alias: {
+                self.advance();
+                const at = self.tok.span;
+                const name = self.text(at);
+                const want = "expected a name after pattern alias `as`";
+                if (self.tok.tag != .ident) return self.fail("parse.expected-ident", want, at, want);
+                if (std.mem.eql(u8, name, "_")) return self.fail("parse.pattern-alias-name", "pattern alias requires a non-discard name", at, "choose a binding name");
+                if (isKeyword(name)) {
+                    const message = try self.diags.fmt(want ++ ", found reserved word `{s}`", .{name});
+                    const label = try self.diags.fmt("`{s}` is reserved and cannot be used as a name; rename it, for example `{s}_value`", .{ name, name });
+                    return self.fail("parse.expected-ident", message, at, label);
+                }
+                self.advance();
+                break :alias at;
+            } else null;
+            break :blk .{ .text = .{ .span = span, .alias = alias } };
+        } else return self.unsupported(self.tok.span, "this `if let` pattern");
         const name = if (std.mem.eql(u8, self.text(name_span), "_")) null else self.text(name_span);
-        self.advance();
-        _ = try self.expect(.rparen, "`)`");
         _ = try self.expect(.eq, "`=`");
         const value = try self.parseExpr();
         const then = try self.parseBlock();
         var end = then.span;
         var otherwise: ?*ast.Block = null;
-        if (self.isIdent("else")) {
+        if (kind == .loop) {
+            otherwise = try self.singleStatementBlock(try self.newStmt(start, .@"break"));
+        } else if (self.isIdent("else")) {
             self.advance();
+            if (self.isIdent("if")) return self.unsupported(self.tok.span, "an else-if branch of a pattern guard");
             const block = try self.parseBlock();
             end = block.span;
             otherwise = block;
         }
-        return self.newStmt(start.join(end), .{ .if_let = .{ .name = name, .name_span = name_span, .value = value, .then = then, .otherwise = otherwise } });
+        return self.newStmt(start.join(end), .{ .if_let = .{ .pattern = pattern, .name = name, .name_span = name_span, .value = value, .then = then, .otherwise = otherwise } });
     }
 
     fn parseCondition(self: *Parser) Error!*ast.Expr {
@@ -1196,6 +1241,13 @@ const Parser = struct {
     fn parseWhile(self: *Parser) Error!*ast.Stmt {
         const start = self.tok.span;
         self.advance();
+        if (self.isIdent("let")) {
+            const branch = try self.parsePatternBranch(start, .loop);
+            return self.newStmt(branch.span, .{ .@"while" = .{
+                .cond = try self.newExpr(start, .{ .boolean = true }),
+                .body = try self.singleStatementBlock(branch),
+            } });
+        }
         const cond = try self.parseCondition();
         const body = try self.parseBlock();
         return self.newStmt(start.join(body.span), .{ .@"while" = .{ .cond = cond, .body = body } });
@@ -2383,18 +2435,18 @@ const Parser = struct {
         const saved = self.bracket_depth;
         self.bracket_depth = 0;
         defer self.bracket_depth = saved;
+        if (self.isIdent("let")) {
+            const branch = try self.parsePatternBranch(start, .conditional);
+            if (branch.kind.if_let.otherwise == null) return self.unsupported(start, "an `if` expression without `else`");
+            return self.newExpr(branch.span, .{ .if_let_expr = branch });
+        }
         const cond = try self.parseCondition();
         const then = try self.parseBlock();
         if (!self.isIdent("else")) return self.unsupported(start, "an `if` expression without `else`");
         self.advance();
         const otherwise = if (self.isIdent("if")) blk: {
             const nested = try self.parseIfExpr();
-            const stmt = try self.newStmt(nested.span, .{ .expr = nested });
-            const block = try self.arena.create(ast.Block);
-            const stmts = try self.arena.alloc(*ast.Stmt, 1);
-            stmts[0] = stmt;
-            block.* = .{ .span = nested.span, .stmts = stmts };
-            break :blk block;
+            break :blk try self.singleStatementBlock(try self.newStmt(nested.span, .{ .expr = nested }));
         } else try self.parseBlock();
         return self.newExpr(start.join(otherwise.span), .{ .if_expr = .{ .cond = cond, .then = then, .otherwise = otherwise } });
     }

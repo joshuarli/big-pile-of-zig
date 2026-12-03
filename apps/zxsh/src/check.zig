@@ -324,6 +324,7 @@ pub const Facts = struct {
     /// `if` statements in value position: a body's tail, which XSH reads as
     /// an `if` expression.
     value_ifs: std.AutoHashMapUnmanaged(*const ast.Stmt, Type) = .empty,
+    pattern_aliases: std.AutoHashMapUnmanaged(*const ast.Stmt, Ref) = .empty,
     result_matches: std.AutoHashMapUnmanaged(*const ast.Stmt, ResultMatch) = .empty,
     result_value_matches: std.AutoHashMapUnmanaged(*const ast.Expr, ResultMatch) = .empty,
 };
@@ -1815,7 +1816,7 @@ const Checker = struct {
                 .text, .dollar_name => {},
             } else false,
             // A conservative answer for blocks: they may call one.
-            .if_expr, .block, .collect => true,
+            .if_expr, .if_let_expr, .block, .collect => true,
             .int, .float, .uint, .duration, .regex, .string, .path, .bytes, .boolean, .null, .name, .variant => false,
         };
     }
@@ -2845,24 +2846,7 @@ const Checker = struct {
                     .@"if" => {},
                 };
             },
-            .if_let => |i| {
-                const result = self.facts.table.desc(try self.checkExpr(i.value));
-                const item = switch (result) {
-                    .result => |value| value,
-                    .typed_result => |value| value.item,
-                    else => return self.unsupported(i.value.span, "this `if let` subject"),
-                };
-                {
-                    try self.pushScope();
-                    defer self.popScope();
-                    if (i.name) |name| {
-                        const ref = try self.declare(name, item, false, i.name_span);
-                        try self.facts.bindings.put(self.arena, stmt, ref);
-                    }
-                    try self.checkBlock(i.then);
-                }
-                if (i.otherwise) |otherwise| try self.checkBlock(otherwise);
-            },
+            .if_let => _ = try self.checkIfLet(stmt, .statement),
             .@"while" => |w| {
                 self.invalidateForLoop(w.body);
                 try self.condition(w.cond, "check.while-condition");
@@ -3499,7 +3483,7 @@ const Checker = struct {
                 }
                 return if (try self.foldConstant(b.op, lhs, rhs)) |v| .{ .value = v } else invalid;
             },
-            .fstring, .fpath, .if_expr, .result_match, .block, .collect, .method, .@"try", .index, .spread => return outside,
+            .fstring, .fpath, .if_expr, .if_let_expr, .result_match, .block, .collect, .method, .@"try", .index, .spread => return outside,
             .list, .record_spread, .record_update, .map, .is_type, .bytes, .variant => return unsupported_form,
             .call => |call| {
                 // A call to a declared function is outside the constant
@@ -4061,6 +4045,10 @@ const Checker = struct {
                 return .poison;
             },
             .block => |b| return self.blockValue(b),
+            .if_let_expr => |branch| {
+                if (!isValueIf(branch)) return self.unsupportedTypeExpr(e, "a pattern guard with a non-value branch");
+                return self.checkIfLet(branch, .value);
+            },
             .if_expr => |i| {
                 try self.condition(i.cond, "check.if-condition");
                 const then = try self.blockValueAssuming(i.then, i.cond, true);
@@ -5401,7 +5389,56 @@ const Checker = struct {
         return self.checkExpr(expression);
     }
 
+    fn checkIfLet(self: *Checker, stmt: *const ast.Stmt, position: enum { statement, value }) error{OutOfMemory}!Type {
+        const branch = stmt.kind.if_let;
+        const subject = try self.checkExpr(branch.value);
+        if (subject == .poison) return .poison;
+        const item: Type = switch (branch.pattern) {
+            .ok => switch (self.facts.table.desc(subject)) {
+                .result => |value| value,
+                .typed_result => |value| value.item,
+                else => return self.unsupportedTypeExpr(branch.value, "this `if let` subject"),
+            },
+            .text => |text| blk: {
+                if (subject != .any and subject != .str) {
+                    if (self.facts.table.isOpen(subject) or self.facts.table.view().isUnion(subject) or self.facts.table.view().isOptional(subject)) return self.unsupportedTypeExpr(branch.value, "this text pattern subject");
+                    const message = try self.diags.fmt("a text pattern matches a Str, but the value is {s}", .{try self.typeName(subject)});
+                    try self.err("check.text-pattern", message, text.span, "this pattern matches text");
+                    return .poison;
+                }
+                break :blk .str;
+            },
+        };
+        const matched = blk: {
+            try self.pushScope();
+            defer self.popScope();
+            if (branch.name) |name| {
+                const ref = try self.declare(name, item, false, branch.name_span);
+                try self.facts.bindings.put(self.arena, stmt, ref);
+            }
+            if (branch.pattern == .text) if (branch.pattern.text.alias) |span| {
+                const name = self.source.slice(span);
+                if (branch.name != null and std.mem.eql(u8, branch.name.?, name)) {
+                    try self.err("check.pattern-binding", "duplicate name in pattern", span, "duplicate name in pattern");
+                    return .poison;
+                }
+                try self.facts.pattern_aliases.put(self.arena, stmt, try self.declare(name, .str, false, span));
+            };
+            if (position == .value) break :blk try self.blockValue(branch.then);
+            try self.checkBlock(branch.then);
+            break :blk Type.unit;
+        };
+        const other = branch.otherwise orelse return .unit;
+        if (position == .statement) {
+            try self.checkBlock(other);
+            return .unit;
+        }
+        const fallback = try self.blockValue(other);
+        return self.joinIfValues(stmt, matched, fallback, if (other.stmts.len > 0) other.stmts[other.stmts.len - 1].span else other.span);
+    }
+
     fn ifValue(self: *Checker, stmt: *const ast.Stmt) error{OutOfMemory}!Type {
+        if (stmt.kind == .if_let) return self.checkIfLet(stmt, .value);
         const i = stmt.kind.@"if";
         try self.condition(i.cond, "check.if-condition");
         const then = try self.blockValueAssuming(i.then, i.cond, true);
@@ -5418,6 +5455,10 @@ const Checker = struct {
             .block => |b| if (b.stmts.len != 0) b.stmts[b.stmts.len - 1].span else b.span,
             .@"if" => |nested| nested.span,
         };
+        return self.joinIfValues(stmt, then, otherwise, else_span);
+    }
+
+    fn joinIfValues(self: *Checker, stmt: *const ast.Stmt, then: Type, otherwise: Type, else_span: Span) error{OutOfMemory}!Type {
         const joined = if (self.ctx.inferred_pure or self.ctx.inferred_proc) try self.joinReturnTypes(then, otherwise, stmt.span) else blk: {
             try self.mismatch(else_span, then, otherwise);
             break :blk then;
@@ -6371,7 +6412,7 @@ fn unparen(e: *const ast.Expr) *const ast.Expr {
 }
 
 fn parensRequired(inner: *const ast.Expr, position: Checker.Position) bool {
-    if (inner.kind == .if_expr) return position != .none;
+    if (inner.kind == .if_expr or inner.kind == .if_let_expr) return position != .none;
     if (inner.kind == .paren) return false;
     // `is` binds like equality.
     if (inner.kind == .is_type) return switch (position) {
@@ -6403,6 +6444,10 @@ fn parensRequired(inner: *const ast.Expr, position: Checker.Position) bool {
 /// An `if` with an `else` on every branch and a value at the end of each,
 /// which therefore produces a value.
 fn isValueIf(stmt: *const ast.Stmt) bool {
+    if (stmt.kind == .if_let) {
+        const branch = stmt.kind.if_let;
+        return endsInValue(branch.then) and endsInValue(branch.otherwise orelse return false);
+    }
     const i = switch (stmt.kind) {
         .@"if" => |i| i,
         else => return false,
