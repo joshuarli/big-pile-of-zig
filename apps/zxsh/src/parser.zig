@@ -920,7 +920,8 @@ const Parser = struct {
         const branch = stmt.kind.@"if";
         const fallback = branch.otherwise orelse return null;
         if (fallback != .block) return null;
-        return try self.newExpr(stmt.span, .{ .if_expr = .{ .cond = branch.cond, .then = branch.then, .otherwise = fallback.block } });
+        const expression = try self.newExpr(stmt.span, .{ .if_expr = .{ .cond = branch.cond, .then = branch.then, .otherwise = fallback.block } });
+        return expression;
     }
 
     fn parseFailureArm(self: *Parser) Error!struct { pattern: ?ast.ErrorFieldPattern, binding: ?ast.ErrorBinding, body: *ast.Stmt } {
