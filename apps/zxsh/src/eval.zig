@@ -261,8 +261,129 @@ const ResultFailureKind = enum {
 
 const ErrorVariantIdentity = struct { family: ir.Type, variant: u32 };
 
+const ModuleReadFailure = struct {
+    path: []const u8,
+    cause: std.Io.Dir.ReadFileAllocError,
+
+    const prefix = "failed to read module: ";
+
+    fn description(self: ModuleReadFailure) []const u8 {
+        return switch (self.cause) {
+            error.FileNotFound => "No such file or directory (os error 2)",
+            else => @errorName(self.cause),
+        };
+    }
+};
+
+const FailureDetail = union(enum) {
+    text: Str,
+    module_read: ModuleReadFailure,
+
+    fn fromText(bytes: []const u8) FailureDetail {
+        return .{ .text = .{ .bytes = bytes, .obj = null } };
+    }
+
+    fn display(self: FailureDetail, arena: std.mem.Allocator) error{OutOfMemory}!Str {
+        return switch (self) {
+            .text => |text| text,
+            .module_read => |failure| .{
+                .bytes = try std.mem.concat(arena, u8, &.{ ModuleReadFailure.prefix, failure.description() }),
+                .obj = null,
+            },
+        };
+    }
+
+    fn sameMessage(self: FailureDetail, other: FailureDetail) bool {
+        return switch (self) {
+            .text => |text| switch (other) {
+                .text => |other_text| std.mem.eql(u8, text.bytes, other_text.bytes),
+                .module_read => other.sameMessage(self),
+            },
+            .module_read => |failure| switch (other) {
+                .text => |text| std.mem.startsWith(u8, text.bytes, ModuleReadFailure.prefix) and
+                    std.mem.eql(u8, text.bytes[ModuleReadFailure.prefix.len..], failure.description()),
+                .module_read => |other_failure| std.mem.eql(u8, failure.description(), other_failure.description()),
+            },
+        };
+    }
+};
+
+test "module read failures retain the requested path and cause through propagation and recovery" {
+    const testing = std.testing;
+    const heap = testing.allocator;
+    var arena_state: std.heap.ArenaAllocator = .init(heap);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "file", .data = "" });
+    const dir = try tmp.dir.realPathFileAlloc(testing.io, ".", arena);
+    const source = try Source.init(arena, "test.xsh", "load?\n");
+    var output: std.Io.Writer.Allocating = .init(arena);
+    const env: std.process.Environ.Map = .init(arena);
+    const compiler = struct {
+        fn compile(_: std.mem.Allocator, _: loader.Loaded) error{VerificationFailed}!ModulePreparation {
+            return error.VerificationFailed;
+        }
+    }.compile;
+    var program: ir.Program = undefined;
+    program.spans = &.{ .{ .start = 0, .end = 4 }, .{ .start = 0, .end = 5 } };
+    var machine: Machine = .{
+        .arena = arena,
+        .heap = heap,
+        .p = program,
+        .host = .{
+            .gpa = heap,
+            .io = testing.io,
+            .out = &output.writer,
+            .err = &output.writer,
+            .executable = "zxsh",
+            .args = &.{},
+            .env = &env,
+            .source = source,
+            .compile_module = compiler,
+        },
+    };
+    defer machine.frames.deinit(heap);
+    defer if (machine.failure) |active| machine.release(.{ .result_fail = active.result_failure });
+    try machine.frames.append(heap, .{
+        .func = 0,
+        .pc = 0,
+        .base = 0,
+        .ret_slot = ir.none,
+        .call_span = ir.none,
+        .resource_base = 0,
+        .cleanup_base = 0,
+        .recovery = .{ .slot = 0, .end = 0, .cleanup_base = 0 },
+    });
+    const cases = [_]struct { name: []const u8, cause: std.Io.Dir.ReadFileAllocError, message: []const u8 }{
+        .{ .name = "missing-λ.xsh", .cause = error.FileNotFound, .message = "failed to read module: No such file or directory (os error 2)" },
+        .{ .name = "file/child.xsh", .cause = error.NotDir, .message = "failed to read module: NotDir" },
+    };
+    for (cases) |input| {
+        const requested = try std.fs.path.join(arena, &.{ dir, input.name });
+        var argument = try machine.ownPath(try heap.dupe(u8, requested));
+        errdefer machine.release(argument);
+        const loaded = try machine.loadChild(argument.path.bytes, 0);
+        machine.store(&argument, .none);
+        try testing.expect(loaded == .failure);
+        const original = try machine.boxFailure(loaded.failure);
+        const first = try machine.propagatedFailure(original.result_fail, 0, null);
+        defer machine.release(.{ .result_fail = first });
+        const copy = try machine.propagatedFailure(first, 0, null);
+        machine.failure = .{ .result_failure = copy };
+        const captured = try machine.captureFailure();
+        const detail = captured.recoverable.?.detail;
+        try testing.expect(detail == .module_read);
+        try testing.expectEqual(input.cause, detail.module_read.cause);
+        try testing.expectEqualStrings(requested, detail.module_read.path);
+        try testing.expectEqualStrings(input.message, (try detail.display(arena)).bytes);
+        try testing.expect(std.mem.indexOf(u8, captured.rendered, input.message) != null);
+    }
+}
+
 const ResultFailure = struct {
-    message: []const u8,
+    detail: FailureDetail,
     kind: ResultFailureKind = .validation,
     kind_label: ?[]const u8 = null,
     errno: ?i64 = null,
@@ -272,7 +393,6 @@ const ResultFailure = struct {
     recovered_variant: ?ErrorVariantIdentity = null,
     facets: std.EnumSet(ir.ErrorFacet) = .empty,
     refs: u32 = 0,
-    message_owner: ?Str = null,
     cleanup_rendered: ?[]const u8 = null,
 
     fn errorVariant(self: *const ResultFailure) ?ErrorVariantIdentity {
@@ -511,7 +631,7 @@ const Failure = union(enum) {
 };
 
 const RecoverableError = struct {
-    message: []const u8,
+    detail: FailureDetail,
     error_variant: ?ErrorVariantIdentity = null,
     kind: ResultFailureKind = .validation,
     label: ?[]const u8 = null,
@@ -802,7 +922,7 @@ const Machine = struct {
                 failure.refs -= 1;
                 if (failure.refs == 0) {
                     if (failure.typed) |value| self.release(.{ .typed_error = value });
-                    if (failure.message_owner) |message| self.release(.{ .str = message });
+                    if (failure.detail == .text) self.release(.{ .str = failure.detail.text });
                     if (failure.calls.len != 0) self.heap.free(failure.calls);
                     self.heap.destroy(failure);
                 }
@@ -831,7 +951,7 @@ const Machine = struct {
         errdefer self.release(owned_message);
         const failure = try self.heap.create(ResultFailure);
         errdefer self.heap.destroy(failure);
-        failure.* = .{ .message = owned_message.str.bytes, .kind_label = kind, .origin = span + 1, .refs = 1, .message_owner = owned_message.str };
+        failure.* = .{ .detail = .{ .text = owned_message.str }, .kind_label = kind, .origin = span + 1, .refs = 1 };
         return .{ .result_fail = failure };
     }
 
@@ -848,14 +968,17 @@ const Machine = struct {
     fn propagatedFailure(self: *Machine, prior: *const ResultFailure, span: u32, call: ?ResultCall) Error!*ResultFailure {
         const failure = try self.heap.create(ResultFailure);
         errdefer self.heap.destroy(failure);
-        const message = if (prior.refs != 0) share(.{ .str = prior.message_owner.? }) else try self.ownStr(try self.heap.dupe(u8, prior.message));
-        errdefer self.release(message);
+        const detail: FailureDetail = switch (prior.detail) {
+            .text => |text| .{ .text = (if (prior.refs != 0) share(.{ .str = text }) else try self.ownStr(try self.heap.dupe(u8, text.bytes))).str },
+            .module_read => prior.detail,
+        };
+        errdefer if (detail == .text) self.release(.{ .str = detail.text });
         const count = prior.calls.len + @intFromBool(call != null);
         const calls: []ResultCall = if (count == 0) &.{} else try self.heap.alloc(ResultCall, count);
         if (call) |item| calls[0] = item;
         @memcpy(calls[@intFromBool(call != null)..], prior.calls);
         const typed = if (prior.typed) |value| share(.{ .typed_error = value }).typed_error else null;
-        failure.* = .{ .message = message.str.bytes, .typed = typed, .recovered_variant = prior.recovered_variant, .facets = prior.facets, .cleanup_rendered = prior.cleanup_rendered, .kind = prior.kind, .kind_label = prior.kind_label, .errno = prior.errno, .origin = prior.origin orelse span + 1, .calls = calls, .refs = 1, .message_owner = message.str };
+        failure.* = .{ .detail = detail, .typed = typed, .recovered_variant = prior.recovered_variant, .facets = prior.facets, .cleanup_rendered = prior.cleanup_rendered, .kind = prior.kind, .kind_label = prior.kind_label, .errno = prior.errno, .origin = prior.origin orelse span + 1, .calls = calls, .refs = 1 };
         return failure;
     }
 
@@ -995,8 +1118,7 @@ const Machine = struct {
         errdefer self.release(message);
         const failure = try self.heap.create(ResultFailure);
         failure.* = .{
-            .message = message.str.bytes,
-            .message_owner = message.str,
+            .detail = .{ .text = message.str },
             .kind_label = "json-path",
             .refs = 1,
         };
@@ -1194,7 +1316,7 @@ const Machine = struct {
         if (self.failure_identity) |identity| return identity;
         return switch (self.failure.?) {
             .assertion => |assertion| std.fmt.allocPrint(self.arena, "assertion:{d}:{s}", .{ assertion.span, try self.assertionBody(self.arena, assertion.info) }),
-            .result_failure => |failure| std.fmt.allocPrint(self.arena, "{s}:{s}", .{ failure.kindName(), failure.message }),
+            .result_failure => |failure| std.fmt.allocPrint(self.arena, "{s}:{s}", .{ failure.kindName(), (try failure.detail.display(self.arena)).bytes }),
             .propagated => |failure| std.fmt.allocPrint(self.arena, "{s}:{s}", .{ failure.kind, failure.message }),
             .stream_producer => |failure| if (failure.message) |message| std.fmt.allocPrint(self.arena, "{s}:{s}", .{ failure.kind, message }) else failure.kind,
             else => |failure| std.fmt.allocPrint(self.arena, "{s}:{any}", .{ @tagName(self.failure.?), failure }),
@@ -1273,14 +1395,14 @@ const Machine = struct {
             .nul_path => |failure| self.cleanupDiagnostic("nul-path", "paths cannot contain NUL bytes", failure.span),
             .propagated => |failure| self.cleanupDiagnostic(failure.kind, failure.message, failure.span + 1),
             .stream_producer => |failure| self.cleanupDiagnostic(failure.kind, failure.message orelse failure.kind, self.frames.items[self.frames.items.len - 1].stream.?.origin),
-            .result_failure => |failure| if (failure.origin) |span| self.cleanupDiagnostic(failure.kindName(), failure.message, span) else try self.renderFailure(),
+            .result_failure => |failure| if (failure.origin) |span| self.cleanupDiagnostic(failure.kindName(), (try failure.detail.display(self.arena)).bytes, span) else try self.renderFailure(),
             else => try self.renderFailure(),
         };
     }
 
     fn databaseFailure(self: *Machine, operation: []const u8, kind: ResultFailureKind, detail: []const u8) Error!Slot {
         const failure = try self.arena.create(ResultFailure);
-        failure.* = .{ .kind = kind, .message = try std.fmt.allocPrint(self.arena, "sqlite.{s}: {s}", .{ operation, detail }) };
+        failure.* = .{ .kind = kind, .detail = .fromText(try std.fmt.allocPrint(self.arena, "sqlite.{s}: {s}", .{ operation, detail })) };
         return .{ .result_fail = failure };
     }
 
@@ -1351,7 +1473,7 @@ const Machine = struct {
     fn emptyExtrema(self: *Machine) Error!Slot {
         const message: Str = .{ .bytes = "stream was empty", .obj = null };
         const failure = try self.heap.create(ResultFailure);
-        failure.* = .{ .kind = .empty_stream, .message = message.bytes, .refs = 1, .message_owner = message };
+        failure.* = .{ .kind = .empty_stream, .detail = .{ .text = message }, .refs = 1 };
         return .{ .result_fail = failure };
     }
 
@@ -1632,14 +1754,16 @@ const Machine = struct {
     }
 
     fn loadChild(self: *Machine, path: []const u8, span: u32) (Error || error{Failed})!ModuleLoad {
-        const compiler = self.host.compile_module orelse return .{ .failure = .{ .kind = .module_load, .message = "module compilation is unavailable" } };
+        const compiler = self.host.compile_module orelse return .{ .failure = .{ .kind = .module_load, .detail = .fromText("module compilation is unavailable") } };
         var temporary: std.heap.ArenaAllocator = .init(self.heap);
         defer temporary.deinit();
         const scratch = temporary.allocator();
         const text = std.Io.Dir.cwd().readFileAlloc(self.host.io, path, scratch, .limited(64 * 1024 * 1024)) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
-            error.FileNotFound => return .{ .failure = .{ .kind = .module_load, .message = "failed to read module: No such file or directory (os error 2)" } },
-            else => return .{ .failure = .{ .kind = .module_load, .message = try std.fmt.allocPrint(self.arena, "failed to read module: {s}", .{@errorName(err)}) } },
+            else => return .{ .failure = .{
+                .kind = .module_load,
+                .detail = .{ .module_read = .{ .path = try self.arena.dupe(u8, path), .cause = err } },
+            } },
         };
         const cwd = std.process.currentPathAlloc(self.host.io, scratch) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
@@ -1715,11 +1839,11 @@ const Machine = struct {
         const first = diagnostics[0];
         if (std.mem.eql(u8, first.code, "check.module-top-level")) {
             const message = try std.fmt.allocPrint(self.arena, "{s}: {s}: {s}", .{ path, first.code, first.message });
-            return .{ .kind = .module_check, .message = message };
+            return .{ .kind = .module_check, .detail = .fromText(message) };
         }
         if (std.mem.eql(u8, first.code, "check.missing-module-doc") or std.mem.eql(u8, first.code, "check.missing-public-doc")) {
             const message = try std.fmt.allocPrint(self.arena, "loaded module has undocumented exports: {s}", .{first.message});
-            return .{ .kind = .module_load, .message = message };
+            return .{ .kind = .module_load, .detail = .fromText(message) };
         }
         var output: std.Io.Writer.Allocating = .init(self.arena);
         const writer = &output.writer;
@@ -1733,7 +1857,7 @@ const Machine = struct {
             if (entry.label.len != 0) try writer.print(" ({s})", .{entry.label});
         }
         if (diagnostics.len > shown) try writer.print("; and {d} more", .{diagnostics.len - shown});
-        return .{ .kind = .module_load, .message = output.written() };
+        return .{ .kind = .module_load, .detail = .fromText(output.written()) };
     }
 
     fn methodSignature(self: *Machine, arena: std.mem.Allocator, method: ir.ModuleMethod) Error![]const u8 {
@@ -1892,7 +2016,7 @@ const Machine = struct {
         };
         if (reasons.messages.items.len == 0) return null;
         const message = try std.fmt.allocPrint(self.arena, "schema check failed at $: module does not satisfy its contract: {s}", .{try std.mem.join(arena, "; ", reasons.messages.items)});
-        return .{ .kind = .schema, .message = message, .facets = reasons.facets };
+        return .{ .kind = .schema, .detail = .fromText(message), .facets = reasons.facets };
     }
 
     fn checkChildContractValue(self: *Machine, program: ir.Program, value: ir.ModuleValue, arena: std.mem.Allocator, reasons: *ContractViolations, span: u32) (Error || error{Failed})!void {
@@ -1928,7 +2052,7 @@ const Machine = struct {
         const index = child.exportIndex(name) orelse {
             if (mode == .direct) return self.fail(.{ .missing_field = .{ .name = name, .span = span } });
             const failure = try self.arena.create(ResultFailure);
-            failure.* = .{ .message = try std.fmt.allocPrint(self.arena, "missing field `{s}`", .{name}), .kind = .missing_field };
+            failure.* = .{ .detail = .fromText(try std.fmt.allocPrint(self.arena, "missing field `{s}`", .{name})), .kind = .missing_field };
             return .{ .result_fail = failure };
         };
         const exported = child.machine.p.exports[index];
@@ -2024,11 +2148,14 @@ const Machine = struct {
         } else false;
         const recoverable: ?RecoverableError = if (can_recover) switch (self.failure.?) {
             .stream_producer => |failure| .{
-                .message = failure.message orelse failure.kind, .label = failure.kind, .origin = failure.span + 1,
+                .detail = .fromText(failure.message orelse failure.kind), .label = failure.kind, .origin = failure.span + 1,
                 .error_variant = failure.variant,
             },
             .result_failure => |failure| .{
-                .message = try self.arena.dupe(u8, failure.message),
+                .detail = switch (failure.detail) {
+                    .text => |source| .fromText(try self.arena.dupe(u8, source.bytes)),
+                    .module_read => failure.detail,
+                },
                 .error_variant = failure.errorVariant(),
                 .facets = failure.facets,
                 .kind = failure.kind,
@@ -2043,11 +2170,11 @@ const Machine = struct {
         } else false;
         const observed_error: ?RecoverableError = if (observes_result) switch (self.failure.?) {
             .assertion => |assertion| .{
-                .message = std.mem.trimEnd(u8, self.assertionBody(self.arena, assertion.info) catch return error.OutOfMemory, "\n"),
+                .detail = .fromText(std.mem.trimEnd(u8, self.assertionBody(self.arena, assertion.info) catch return error.OutOfMemory, "\n")),
                 .kind = .assertion_failed,
             },
             .propagated => |failure| if (std.mem.eql(u8, failure.kind, "schema")) .{
-                .message = failure.message,
+                .detail = .fromText(failure.message),
                 .label = failure.kind,
             } else null,
             else => null,
@@ -2069,12 +2196,13 @@ const Machine = struct {
     }
 
     fn cleanupResultFailure(self: *Machine, result: *ResultFailure, call_span: u32) Error!CleanupFailure {
+        const message = (try result.detail.display(self.arena)).bytes;
         const rendered = result.cleanup_rendered orelse try self.cleanupDiagnostic(
             result.kindName(),
-            result.message,
+            message,
             if (call_span != ir.none) call_span else result.origin orelse 0,
         );
-        const identity = try std.fmt.allocPrint(self.arena, "{s}:{s}", .{ result.kindName(), result.message });
+        const identity = try std.fmt.allocPrint(self.arena, "{s}:{s}", .{ result.kindName(), message });
         return .{
             .failure = .{ .rendered = rendered },
             .rendered = rendered,
@@ -2337,7 +2465,7 @@ const Machine = struct {
                         const failure = conversion.failure;
                         const result = try self.arena.create(ResultFailure);
                         result.* = .{
-                            .message = if (conversion.observed) |observed| observed.message else failure.identity,
+                            .detail = if (conversion.observed) |observed| observed.detail else .fromText(failure.identity),
                             .kind = if (conversion.observed) |observed| observed.kind else .cleanup,
                             .kind_label = if (conversion.observed) |observed| observed.label else null,
                             .facets = if (conversion.observed) |observed| observed.facets else .empty,
@@ -2364,7 +2492,7 @@ const Machine = struct {
                         const error_value = failure.recoverable.?;
                         const result = try self.arena.create(ResultFailure);
                         result.* = .{
-                            .message = error_value.message,
+                            .detail = error_value.detail,
                             .recovered_variant = error_value.error_variant,
                             .facets = error_value.facets,
                             .kind = error_value.kind,
@@ -2632,7 +2760,7 @@ const Machine = struct {
                         const message = if (specific) |bytes| Slot{ .str = .{ .bytes = bytes, .obj = null } } else try self.ownStr(try allocNumberError(self.heap, kind, text));
                         errdefer self.release(message);
                         const failure = try self.heap.create(ResultFailure);
-                        failure.* = .{ .kind = kind, .message = message.str.bytes, .refs = 1, .message_owner = message.str };
+                        failure.* = .{ .kind = kind, .detail = .{ .text = message.str }, .refs = 1 };
                         self.store(&s[inst.a], .{ .result_fail = failure });
                         continue;
                     };
@@ -3224,10 +3352,10 @@ const Machine = struct {
                             share(value.fields[index]).str
                         else
                             Str{ .bytes = label, .obj = null };
-                        failure.* = .{ .message = message.bytes, .kind_label = label, .refs = 1, .message_owner = message, .typed = share(source).typed_error };
+                        failure.* = .{ .detail = .{ .text = message }, .kind_label = label, .refs = 1, .typed = share(source).typed_error };
                     } else {
                         const message = share(source).str;
-                        failure.* = .{ .message = message.bytes, .refs = 1, .message_owner = message };
+                        failure.* = .{ .detail = .{ .text = message }, .refs = 1 };
                     }
                     self.store(&s[inst.a], .{ .result_fail = failure });
                 },
@@ -3244,8 +3372,8 @@ const Machine = struct {
                     const failure = try self.heap.create(ResultFailure);
                     failure.* = if (s[inst.b] == .str) blk: {
                         const message = share(s[inst.b]).str;
-                        break :blk .{ .message = message.bytes, .refs = 1, .message_owner = message };
-                    } else .{ .message = "", .refs = 1, .message_owner = Str.empty, .typed = share(s[inst.b]).typed_error };
+                        break :blk .{ .detail = .{ .text = message }, .refs = 1 };
+                    } else .{ .detail = .{ .text = Str.empty }, .refs = 1, .typed = share(s[inst.b]).typed_error };
                     self.store(&s[inst.a], .{ .result_fail = failure });
                 },
                 .result_error_value => {
@@ -3254,7 +3382,7 @@ const Machine = struct {
                     const ty = self.p.slot_types[f.slots.start + inst.a];
                     const view: ir.types.View = .{ .descs = self.p.types };
                     const value: Slot = if (ty == .str)
-                        .{ .str = failure.message_owner.? }
+                        .{ .str = failure.detail.text }
                     else if (view.desc(ty) == .failure)
                         .{ .result_fail = failure }
                     else
@@ -3267,7 +3395,7 @@ const Machine = struct {
                 },
                 .failure_message => {
                     const failure = s[inst.b].result_fail;
-                    const message = failure.message_owner orelse Str{ .bytes = failure.message, .obj = null };
+                    const message = try failure.detail.display(self.arena);
                     self.store(&s[inst.a], share(.{ .str = message }));
                 },
                 .is_error_variant => self.store(&s[inst.a], .{ .boolean = s[inst.b].typed_error.variant == inst.c }),
@@ -3298,8 +3426,7 @@ const Machine = struct {
                         const variant = family.variants[error_value.variant];
                         const message_index = @import("types.zig").streamErrorMessageField(variant).?;
                         const message = error_value.fields[message_index].str;
-                        observed.message = message.bytes;
-                        observed.message_owner = message;
+                        observed.detail = .{ .text = message };
                         observed.kind_label = try self.namedFailureLabel(error_value);
                     }
                     const call: ?ResultCall = if (f.kind == .proc or f.kind == .pure) .{ .func = frame.func, .span = frame.call_span } else null;
@@ -3528,7 +3655,7 @@ const Machine = struct {
                     const message = try self.ownStr(try self.heap.dupe(u8, body));
                     errdefer self.release(message);
                     const failure = try self.heap.create(ResultFailure);
-                    failure.* = .{ .message = message.str.bytes, .kind = .assertion_failed, .refs = 1, .message_owner = message.str };
+                    failure.* = .{ .detail = .{ .text = message.str }, .kind = .assertion_failed, .refs = 1 };
                     self.store(&s[inst.a], .{ .result_fail = failure });
                 },
                 .list_join => {
@@ -3695,7 +3822,7 @@ const Machine = struct {
                         if (std.mem.eql(u8, key, field.name)) break try self.successValue(share(value));
                     } else blk: {
                         const failure = try self.arena.create(ResultFailure);
-                        failure.* = .{ .kind = .missing_field, .message = try std.fmt.allocPrint(self.arena, "missing field `{s}`", .{key}) };
+                        failure.* = .{ .kind = .missing_field, .detail = .fromText(try std.fmt.allocPrint(self.arena, "missing field `{s}`", .{key})) };
                         break :blk Slot{ .result_fail = failure };
                     };
                     self.store(&s[inst.a], result);
@@ -3827,7 +3954,7 @@ const Machine = struct {
                         const message = try self.ownStr(try self.heap.dupe(u8, output.written()));
                         errdefer self.release(message);
                         const failure = try self.heap.create(ResultFailure);
-                        failure.* = .{ .message = message.str.bytes, .kind = .map_missing, .origin = inst.span + 1, .refs = 1, .message_owner = message.str };
+                        failure.* = .{ .detail = .{ .text = message.str }, .kind = .map_missing, .origin = inst.span + 1, .refs = 1 };
                         self.store(&s[inst.a], .{ .result_fail = failure });
                     } else {
                         const value = share(items[pos + 1]);
@@ -4671,7 +4798,7 @@ const Machine = struct {
                     try w.flush();
                     return;
                 }
-                try w.print("err: {s}: {s}\nexecutable: {s}\nat ", .{ e.kindName(), e.message, self.host.executable });
+                try w.print("err: {s}: {s}\nexecutable: {s}\nat ", .{ e.kindName(), (try e.detail.display(self.arena)).bytes, self.host.executable });
                 try diag.writeRange(w, source, self.p.spans[e.origin.?]);
                 try w.writeByte('\n');
                 var listed: usize = 0;
@@ -5002,7 +5129,7 @@ fn valuesEqual(a: Slot, b: Slot) bool {
         },
         .none, .unit, .function_ref => true,
         .result_ok => |v| if (v) |value| if (b.result_ok) |other| valuesEqual(value.value, other.value) else false else b.result_ok == null,
-        .result_fail => |v| (v.kind != .cleanup and b.result_fail.kind != .cleanup or v.kind == b.result_fail.kind) and if (v.typed) |typed| if (b.result_fail.typed) |other| valuesEqual(.{ .typed_error = typed }, .{ .typed_error = other }) else false else b.result_fail.typed == null and std.meta.eql(v.recovered_variant, b.result_fail.recovered_variant) and std.mem.eql(u8, v.message, b.result_fail.message),
+        .result_fail => |v| (v.kind != .cleanup and b.result_fail.kind != .cleanup or v.kind == b.result_fail.kind) and if (v.typed) |typed| if (b.result_fail.typed) |other| valuesEqual(.{ .typed_error = typed }, .{ .typed_error = other }) else false else b.result_fail.typed == null and std.meta.eql(v.recovered_variant, b.result_fail.recovered_variant) and v.detail.sameMessage(b.result_fail.detail),
         .int => |v| v == b.int,
         .tag => |v| v.declaration == b.tag.declaration and v.ordinal == b.tag.ordinal,
         .float => |v| v == b.float,
