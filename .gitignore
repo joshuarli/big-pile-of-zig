@@ -17,3 +17,4 @@ zig-out/
 **/docs/static/
 **/docs/**/static/
 **/router/static/
+target/
