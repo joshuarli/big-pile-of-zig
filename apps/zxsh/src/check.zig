@@ -3938,7 +3938,7 @@ const Checker = struct {
     fn checkFunc(self: *Checker, func: *const ast.Func) error{OutOfMemory}!void {
         const diagnostic_start = self.diags.items.items.len;
         if (func.kind == .proc) {
-            for (func.params) |param| if (param.ty == null and func.exported and self.module == 0) {
+            for (func.params) |param| if (param.ty == null and param.default == null and func.exported and self.module == 0) {
                 return self.unsupported(param.span, "an exported inferred proc parameter");
             };
         }
@@ -4012,11 +4012,6 @@ const Checker = struct {
                     self.ctx.origin_default = null;
                 }
                 if (param.ty == null and (func.kind == .pure or func.kind == .proc or func.kind == .stream or func.cli)) {
-                    if (func.exported and func.kind != .stream) {
-                        try self.unsupported(param.span, "an exported inferred parameter with a default");
-                        slot.* = .poison;
-                        continue;
-                    }
                     self.ctx.in_default = true;
                     self.ctx.recursive_default_dependency = false;
                     defer {
