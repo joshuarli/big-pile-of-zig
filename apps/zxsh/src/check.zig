@@ -969,6 +969,12 @@ const CollectScope = struct {
 
 const InferredFailure = enum { ordinary, string };
 
+const InferredReturnCandidate = struct {
+    ty: Type,
+    span: Span,
+    explicit_return: bool,
+};
+
 const RetryAttempt = struct { failure: ?Type = null };
 
 const Context = struct {
@@ -982,6 +988,7 @@ const Context = struct {
     inferred_proc: bool = false,
     inferred_type: ?Type = null,
     inferred_failure: ?InferredFailure = null,
+    inferred_returns: std.ArrayList(InferredReturnCandidate) = .empty,
     callback_failure: ?Type = null,
     inferred_poison: bool = false,
     inferred_conflict: bool = false,
@@ -4090,6 +4097,7 @@ const Checker = struct {
             if (failed_constructor) self.scopes.items[self.scopes.items.len - 1].items[self.scopes.items[self.scopes.items.len - 1].items.len - 1].failed_constructor_default = true;
         }
         try self.checkBody(func.body, info.ret);
+        if (self.ctx.inferred_pure) try self.validateInferredPureReturns(func);
         if (self.ctx.authored_error) |authored| {
             const success = self.solver.resolve(authored.success);
             if (self.facts.table.desc(success) == .variable) {
@@ -4542,8 +4550,9 @@ const Checker = struct {
         return .poison;
     }
 
-    fn joinReturn(self: *Checker, ty: Type) error{OutOfMemory}!void {
+    fn joinReturn(self: *Checker, ty: Type, span: Span, explicit_return: bool) error{OutOfMemory}!void {
         if (!self.ctx.return_reachable) return;
+        if (self.ctx.inferred_pure) try self.ctx.inferred_returns.append(self.arena, .{ .ty = ty, .span = span, .explicit_return = explicit_return });
         if (ty == .poison) {
             self.ctx.inferred_poison = true;
             return;
@@ -4555,6 +4564,52 @@ const Checker = struct {
         };
         const body = self.facts.funcs[self.ctx.func.?].decl.body.span;
         self.ctx.inferred_type = try self.joinCompletions(prior, ty, .{ .start = body.start, .end = body.start + 1 });
+    }
+
+    fn validateInferredPureReturns(self: *Checker, func: *const ast.Func) error{OutOfMemory}!void {
+        if (self.ctx.inferred_returns.items.len < 2) return;
+        const first = self.solver.resolve(self.ctx.inferred_returns.items[0].ty);
+        const first_desc = self.facts.table.desc(first);
+        if (first_desc != .result and first_desc != .typed_result) return;
+        const first_failure = if (first_desc == .result) try self.facts.table.errorValue(self.arena) else self.solver.resolve(first_desc.typed_result.failure);
+        for (self.ctx.inferred_returns.items[1..]) |candidate| {
+            const actual = self.solver.resolve(candidate.ty);
+            const actual_desc = self.facts.table.desc(actual);
+            if (actual_desc != .result and actual_desc != .typed_result) continue;
+            const actual_failure = if (actual_desc == .result) try self.facts.table.errorValue(self.arena) else self.solver.resolve(actual_desc.typed_result.failure);
+            if (first_failure == actual_failure) continue;
+            const item = if (first_desc == .result) first_desc.result else self.solver.resolve(first_desc.typed_result.item);
+            const first_is_error = self.facts.table.desc(first_failure) == .failure;
+            const actual_is_error = self.facts.table.desc(actual_failure) == .failure;
+            if (!candidate.explicit_return and self.facts.table.desc(item) == .variable and
+                ((first_failure == .str and actual_is_error) or (actual_failure == .str and first_is_error)))
+            {
+                const expected = if (first_failure == .str) "Str" else "Error";
+                const found = if (actual_failure == .str) "Str" else "Error";
+                const secondary = try self.arena.dupe(diag.Secondary, &.{.{
+                    .span = self.solver.variables.items[self.facts.table.desc(item).variable].origin,
+                    .label = "type inference started here",
+                }});
+                try self.diags.add(.{
+                    .code = "check.type-mismatch", .message = "inferred types disagree",
+                    .span = func.body.span, .label = try self.diags.fmt("expected {s}, found {s}", .{ expected, found }),
+                    .secondary = secondary,
+                });
+            } else {
+                const expected_name = if (first_failure == .str) "Result[<unknown>, Str]" else try self.typeName(first);
+                const actual_name = if (actual_failure == .str) "Result[<unknown>, Str]" else try self.typeName(actual);
+                const label = try self.diags.fmt("expected {s}, found {s}", .{ expected_name, actual_name });
+                try self.err("check.type-mismatch", "type mismatch", if (candidate.explicit_return) candidate.span else func.body.span, label);
+            }
+            if (candidate.explicit_return) {
+                self.ctx.inferred_type = .poison;
+            } else if (actual_desc == .result) {
+                self.ctx.inferred_type = actual_desc.result;
+            } else {
+                self.ctx.inferred_type = actual_desc.typed_result.item;
+            }
+            return;
+        }
     }
 
     fn hasInferredProcCompletion(self: *const Checker, info: FuncInfo) bool {
@@ -4606,6 +4661,16 @@ const Checker = struct {
     fn joinCompletions(self: *Checker, first: Type, second: Type, span: Span) error{OutOfMemory}!Type {
         const a = self.facts.table.desc(first);
         const b = self.facts.table.desc(second);
+        if (self.ctx.inferred_pure and (a == .result or a == .typed_result) and (b == .result or b == .typed_result)) {
+            const first_item = if (a == .result) a.result else a.typed_result.item;
+            const second_item = if (b == .result) b.result else b.typed_result.item;
+            const item = try self.joinReturnTypes(first_item, second_item, span);
+            const failure = if (a == .result) try self.facts.table.errorValue(self.arena) else a.typed_result.failure;
+            return if (self.facts.table.desc(failure) == .failure)
+                self.facts.table.result(self.arena, item)
+            else
+                self.facts.table.typedResult(self.arena, item, failure);
+        }
         if (!self.ctx.inferred_proc or (a != .result and b != .result)) return self.joinReturnTypes(first, second, span);
         const payload = try self.joinReturnTypes(if (a == .result) a.result else first, if (b == .result) b.result else second, span);
         if (payload == .poison) return .poison;
@@ -4666,7 +4731,7 @@ const Checker = struct {
                     const ty = try self.checkExprExpected(expression, expected);
                     try self.facts.result_match_value_forms.put(self.arena, stmt, expression);
                     if (self.ctx.inferred_ret) {
-                        try self.joinReturn(ty);
+                        try self.joinReturn(ty, stmt.span, false);
                     } else if (expected) |want| {
                         if (self.facts.table.isOpen(ty)) try self.unifyTypes(want, ty, stmt.span) else try self.mismatch(stmt.span, want, ty);
                     }
@@ -4683,7 +4748,7 @@ const Checker = struct {
                     continue;
                 }
                 if (self.ctx.inferred_pure or self.ctx.inferred_proc) {
-                    try self.joinReturn(ty);
+                    try self.joinReturn(ty, stmt.span, false);
                 } else if (ty != .unit and ty != .poison) try self.unsupported(stmt.span, "an inferred return type");
                 continue;
             }
@@ -5437,7 +5502,7 @@ const Checker = struct {
                     defer self.ctx.in_default_return = saved_default_return;
                     const saved_tail = self.ctx.callback_tail;
                     defer self.ctx.callback_tail = saved_tail;
-                    if (self.ctx.inferred_proc and resultConstructor(v)) self.ctx.callback_tail = unparen(v).id;
+                    if ((self.ctx.inferred_proc or self.ctx.inferred_pure) and resultConstructor(v)) self.ctx.callback_tail = unparen(v).id;
                     self.expectCollectType(v, self.ctx.ret);
                     if (v.kind == .recovery and (self.facts.table.desc(self.ctx.ret) == .result or self.facts.table.desc(self.ctx.ret) == .typed_result)) self.list_expected = self.ctx.ret;
                     if (v.kind == .variant or v.kind == .variant_payload) self.variant_expected = if (self.facts.table.desc(self.ctx.ret) == .result) self.facts.table.desc(self.ctx.ret).result else self.ctx.ret;
@@ -5467,7 +5532,7 @@ const Checker = struct {
                         return;
                     }
                     if (self.ctx.in_test and self.facts.table.desc(ty) == .result and self.facts.table.desc(ty).result == .unit) return;
-                    if (self.ctx.inferred_pure or self.ctx.inferred_proc) return self.joinReturn(ty);
+                    if (self.ctx.inferred_pure or self.ctx.inferred_proc) return self.joinReturn(ty, stmt.span, true);
                     if (self.ctx.inferred_ret and ty != .unit and ty != .poison) return self.unsupported(stmt.span, "an inferred return type");
                     if (self.facts.table.desc(self.ctx.ret) == .result and self.facts.funcs[self.ctx.func.?].decl.ret == null and ty != .unit and ty != self.ctx.ret and ty != .poison) return self.unsupported(v.span, "an inferred non-Unit Result return type");
                     const candidate = if (self.facts.table.desc(self.ctx.ret) == .result and ty != self.ctx.ret) self.facts.table.desc(self.ctx.ret).result else self.ctx.ret;
@@ -5482,7 +5547,7 @@ const Checker = struct {
                     if (self.ctx.func) |function| {
                         if (self.facts.funcs[function].decl.kind == .stream) return;
                     }
-                    if (self.ctx.inferred_pure or self.ctx.inferred_proc) return self.joinReturn(.unit);
+                    if (self.ctx.inferred_pure or self.ctx.inferred_proc) return self.joinReturn(.unit, stmt.span, true);
                     const expected = if (self.facts.table.desc(self.ctx.ret) == .result) self.facts.table.desc(self.ctx.ret).result else self.ctx.ret;
                     try self.mismatch(stmt.span, expected, .unit);
                 }
@@ -12275,14 +12340,27 @@ const Checker = struct {
             return wanted;
         }
         if (std.mem.eql(u8, call.callee, "Err") and call.named.len == 0 and call.args.len == 1) {
-            if (self.ctx.inferred_proc and self.ctx.callback_tail == e.id) {
+            if ((self.ctx.inferred_proc or self.ctx.inferred_pure) and self.ctx.callback_tail == e.id) {
                 const payload = try self.checkExpr(call.args[0]);
                 if (payload == .poison) return .poison;
                 const existing_failure = self.facts.table.desc(payload) == .failure;
+                if (self.ctx.inferred_pure and !existing_failure and payload != .str) {
+                    try self.mismatch(call.args[0].span, try self.facts.table.errorValue(self.arena), payload);
+                    return .poison;
+                }
                 if (!existing_failure and !payload.isDisplayable()) return self.unsupportedTypeExpr(e, "this authored proc error payload");
                 const success = try self.solver.fresh(e.span);
-                if (self.ctx.authored_error == null) self.ctx.authored_error = .{ .success = success, .payload = payload, .span = e.span };
-                try self.noteInferredFailure(.ordinary, e.span);
+                if (!self.ctx.inferred_pure and self.ctx.authored_error == null) {
+                    self.ctx.authored_error = .{ .success = success, .payload = payload, .span = e.span };
+                }
+                if (!self.ctx.inferred_pure) try self.noteInferredFailure(.ordinary, e.span);
+                if (self.ctx.inferred_pure) {
+                    try self.facts.generic_constructors.put(self.arena, e.id, .result_error);
+                    return if (payload == .str)
+                        self.facts.table.typedResult(self.arena, success, .str)
+                    else
+                        self.facts.table.result(self.arena, success);
+                }
                 try self.facts.generic_constructors.put(self.arena, e.id, if (existing_failure) .result_error else .authored_proc_error);
                 return self.facts.table.result(self.arena, success);
             }
@@ -12295,6 +12373,15 @@ const Checker = struct {
                     const failure = try self.checkExpr(call.args[0]);
                     if (failure == .poison) return .poison;
                     const failure_desc = self.facts.table.desc(failure);
+                    if (self.ctx.inferred_pure and failure == .str) {
+                        const typed = try self.facts.table.typedResult(self.arena, wanted_desc.result, .str);
+                        if (self.facts.table.isOpen(typed)) {
+                            try self.facts.generic_constructors.put(self.arena, e.id, .result_error);
+                        } else {
+                            self.facts.builtins[e.id] = .result_error;
+                        }
+                        return typed;
+                    }
                     if (failure_desc == .error_family or failure_desc == .failure) {
                         if (self.facts.table.isOpen(wanted)) {
                             try self.facts.generic_constructors.put(self.arena, e.id, .result_error);
