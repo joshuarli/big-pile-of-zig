@@ -671,6 +671,7 @@ pub const Facts = struct {
     /// How each call with named or defaulted arguments fills its
     /// parameters, by call expression id.
     call_plans: std.AutoHashMapUnmanaged(u32, []const ArgSource) = .empty,
+    default_locals: std.AutoHashMapUnmanaged(u32, void) = .empty,
     expanded_calls: std.AutoHashMapUnmanaged(u32, []const *ast.Expr) = .empty,
     main_spreads: std.AutoHashMapUnmanaged(u32, bool) = .empty,
     eager_result_uses: std.AutoHashMapUnmanaged(u32, void) = .empty,
@@ -3479,6 +3480,7 @@ const Checker = struct {
         }
         try self.pushScope();
         var unresolved_default = false;
+        for (info.params) |ty| _ = try self.newLocal(ty);
         const failed_constructor_defaults = try self.arena.alloc(bool, func.params.len);
         @memset(failed_constructor_defaults, false);
         for (func.params, info.params, 0..) |param, *slot, param_index| {
@@ -3500,7 +3502,11 @@ const Checker = struct {
                         bare.kind.method.args.len == 0 and bare.kind.method.named.len == 0 and self.lookup("map") == null and
                         !self.module_types[self.module].contains("map");
                     const empty = (bare.kind == .list and bare.kind.list.len == 0) or (bare.kind == .record and bare.kind.record.len == 0) or empty_map;
+                    const locals_before = info.locals.items.len;
                     const actual = if (empty) .poison else try self.checkExpr(default);
+                    if (info.locals.items.len != locals_before) {
+                        if (func.exported or func.cli or func.kind == .stream) try self.unsupported(default.span, "local bindings in this parameter default") else try self.facts.default_locals.put(self.arena, default.id, {});
+                    }
                     var effect_error = false;
                     var unresolved: std.ArrayList(diag.Diagnostic) = .empty;
                     for (self.diags.items.items[before..]) |diagnostic| {
@@ -3539,12 +3545,18 @@ const Checker = struct {
                 }
                 self.ctx.in_default = true;
                 defer self.ctx.in_default = false;
+                const locals_before = info.locals.items.len;
                 try self.checkUintArgAs(default, ty);
+                if (info.locals.items.len != locals_before) {
+                    if (func.exported or func.cli or func.kind == .stream) try self.unsupported(default.span, "local bindings in this parameter default") else try self.facts.default_locals.put(self.arena, default.id, {});
+                }
                 if (func.cli) try self.noteCliDefault(default);
             }
         }
-        for (func.params, info.params, failed_constructor_defaults) |param, ty, failed_constructor| {
-            _ = try self.declare(param.name, ty, false, param.span);
+        for (func.params, info.params, failed_constructor_defaults, 0..) |param, ty, failed_constructor, position| {
+            info.locals.items[position] = ty;
+            try self.checkBindingName(param.name, param.span);
+            try self.scopes.items[self.scopes.items.len - 1].append(self.arena, .{ .name = param.name, .ref = .{ .local = @intCast(position) }, .ty = ty, .mutable = false });
             if (failed_constructor) self.scopes.items[self.scopes.items.len - 1].items[self.scopes.items[self.scopes.items.len - 1].items.len - 1].failed_constructor_default = true;
         }
         try self.checkBody(func.body, info.ret);
