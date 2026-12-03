@@ -4340,7 +4340,11 @@ const Lowerer = struct {
             }
         }
         const value = try self.expr(arm.value);
-        if (dst != ir.none) try self.copyInto(dst, value);
+        if (dst != ir.none) {
+            if (self.facts.table.desc(self.slots.items[dst]) == .result and (value == ir.none or self.slots.items[value] != self.slots.items[dst])) {
+                try self.emit(.{ .op = .result_ok, .a = dst, .b = value });
+            } else try self.copyInto(dst, value);
+        }
     }
 
     fn ifLet(self: *Lowerer, stmt_node: *const ast.Stmt, dst: ?u32) Error!void {
