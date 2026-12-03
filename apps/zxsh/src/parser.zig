@@ -90,6 +90,7 @@ const Parser = struct {
     block_param: ?*?Span = null,
     key_item: ?[]const u8 = null,
     explicit_item: ?[]const u8 = null,
+    item_used: ?*bool = null,
     shorthand_pipeline_depth: ?u32 = null,
 
     fn advance(self: *Parser) void {
@@ -1274,19 +1275,33 @@ const Parser = struct {
     fn parseTransferFallback(self: *Parser) Error!?*ast.Expr {
         if (self.tok.tag != .lbrace) return null;
         var probe = self.lex;
-        if (probe.next().tag != .pipe) return null;
-        const binder = probe.next();
-        if (binder.tag != .ident or !std.mem.eql(u8, self.text(binder.span), "_") or probe.next().tag != .pipe) return null;
+        const explicit = probe.next().tag == .pipe;
+        const binder = if (explicit) probe.next() else null;
         var parameter: ?Span = null;
         self.block_param = &parameter;
-        defer self.block_param = null;
-        const block = try self.parseBlock();
-        if (block.stmts.len == 0) return self.unsupported(block.span, "a block with parameters");
-        switch (block.stmts[block.stmts.len - 1].kind) {
-            .@"break", .@"continue" => {},
-            else => return self.unsupported(block.span, "a block with parameters"),
+        const saved_item = self.key_item;
+        const saved_explicit = self.explicit_item;
+        const saved_used = self.item_used;
+        var used = false;
+        self.key_item = if (explicit) null else "\x00fallback-item";
+        self.explicit_item = if (binder) |name| self.text(name.span) else null;
+        self.item_used = &used;
+        defer {
+            self.block_param = null;
+            self.key_item = saved_item;
+            self.explicit_item = saved_explicit;
+            self.item_used = saved_used;
         }
-        block.fallback_handler = true;
+        const block = try self.parseBlock();
+        if (block.stmts.len != 0 and parameter != null and std.mem.eql(u8, self.text(parameter.?), "_")) switch (block.stmts[block.stmts.len - 1].kind) {
+            .@"break", .@"continue" => block.fallback_handler = true,
+            else => {},
+        };
+        if (!block.fallback_handler) block.fallback_binding = .{
+            .name = if (parameter) |name| self.text(name) else "\x00fallback-item",
+            .span = parameter orelse block.span,
+            .used = parameter != null or used,
+        };
         const handler = try self.newExpr(block.span, .{ .block = block });
         return handler;
     }
@@ -2082,13 +2097,16 @@ const Parser = struct {
             const binding = "\x00stage-item";
             const saved_item = self.key_item;
             const saved_explicit = self.explicit_item;
+            const saved_used = self.item_used;
             const saved_depth = self.shorthand_pipeline_depth;
             self.key_item = binding;
             self.explicit_item = null;
+            self.item_used = null;
             self.shorthand_pipeline_depth = self.depth;
             defer {
                 self.key_item = saved_item;
                 self.explicit_item = saved_explicit;
+                self.item_used = saved_used;
                 self.shorthand_pipeline_depth = saved_depth;
             }
             const value = try self.parseBinary(1);
@@ -2526,13 +2544,16 @@ const Parser = struct {
         if (self.tok.tag == .dot) {
             const saved_item = self.key_item;
             const saved_explicit = self.explicit_item;
+            const saved_used = self.item_used;
             const saved_depth = self.shorthand_pipeline_depth;
             self.key_item = binding;
             self.explicit_item = null;
+            self.item_used = null;
             self.shorthand_pipeline_depth = self.depth;
             defer {
                 self.key_item = saved_item;
                 self.explicit_item = saved_explicit;
+                self.item_used = saved_used;
                 self.shorthand_pipeline_depth = saved_depth;
             }
             const value = try self.parseBinary(1);
@@ -2551,13 +2572,16 @@ const Parser = struct {
         self.block_param = &parameter;
         const outer_item = self.key_item;
         const outer_explicit = self.explicit_item;
+        const outer_used = self.item_used;
         self.key_item = if (first.tag == .pipe) null else binding;
+        self.item_used = null;
         var parameter_probe = self.lex;
         self.explicit_item = if (parameter_probe.next().tag == .pipe) self.text(parameter_probe.next().span) else null;
         defer {
             self.block_param = null;
             self.key_item = outer_item;
             self.explicit_item = outer_explicit;
+            self.item_used = outer_used;
         }
         const body = try self.parseBlock();
         end.* = body.span;
@@ -2776,12 +2800,15 @@ const Parser = struct {
                     var probe = self.lex;
                     const saved_item = self.key_item;
                     const saved_explicit = self.explicit_item;
+                    const saved_used = self.item_used;
                     const explicit = probe.next().tag == .pipe;
                     self.key_item = if (explicit) null else "\x00stage-item";
                     self.explicit_item = if (explicit) self.text(probe.next().span) else null;
+                    self.item_used = null;
                     defer {
                         self.key_item = saved_item;
                         self.explicit_item = saved_explicit;
+                        self.item_used = saved_used;
                     }
                     break :blk try self.parseBlock();
                 };
@@ -3479,12 +3506,14 @@ const Parser = struct {
                     if (self.tok.tag != .ident) return self.expectedExpression();
                     self.advance();
                     if (self.key_item) |binding| {
+                        if (self.item_used) |used| used.* = true;
                         const item = try self.newExpr(t.span, .{ .name = binding });
                         return self.newExpr(t.span.join(name), .{ .field = .{ .target = item, .name = self.text(name), .name_span = name } });
                     }
                     return self.newExpr(t.span.join(name), .{ .variant = self.text(name) });
                 }
                 if (t.tag == .dot and self.key_item != null) {
+                    if (self.item_used) |used| used.* = true;
                     self.advance();
                     return self.newExpr(t.span, .{ .name = self.key_item.? });
                 }

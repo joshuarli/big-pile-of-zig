@@ -4647,6 +4647,16 @@ const Lowerer = struct {
             try self.block(rhs_expr.kind.block);
             break :blk null;
         } else blk: {
+            if (self.facts.fallback_bindings.get(rhs_expr.id)) |ref| {
+                const ty = switch (ref) {
+                    .local => |slot| self.slots.items[slot],
+                    .global => |index| self.facts.globals.items[index],
+                    else => unreachable,
+                };
+                const failure = try self.temp(ty);
+                try self.emit(.{ .op = .result_error_value, .a = failure, .b = lhs, .span = try self.span(lhs_expr.span) });
+                try self.write(ref, failure);
+            }
             const fallback = try self.expr(rhs_expr);
             if (self.slots.items[dst] == .uint and self.slots.items[fallback] == .int) {
                 const message = try self.string("value violates UInt constraint in UInt");
