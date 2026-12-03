@@ -881,6 +881,7 @@ const Binding = struct {
     false_proofs: []Narrowing = &.{},
     exported: bool = false,
     missing_collection_contract: bool = false,
+    empty_set_diagnostic: ?usize = null,
     unproduced_pipeline_list: bool = false,
     nonempty_list: bool = false,
     nonempty_from_mutable: bool = false,
@@ -4980,6 +4981,7 @@ const Checker = struct {
                 }
                 self.list_expected = if (context_value) null else early;
                 if (l.value.kind == .variant or l.value.kind == .variant_payload) self.variant_expected = early;
+                const diagnostics_start = self.diags.items.items.len;
                 var ty = if (l.value.kind == .record and early != null and (self.facts.table.view().isRecord(early.?) or early.? == .erased_record or self.facts.table.desc(early.?) == .map)) blk: {
                     self.list_expected = null;
                     try self.checkArgAs(l.value, early.?);
@@ -5058,10 +5060,15 @@ const Checker = struct {
                         try self.factsOf(l.value, true, &proofs);
                         try self.factsOf(l.value, false, &false_proofs);
                     }
+                    const empty_set_diagnostic = if (l.ty == null and ty == .poison)
+                        self.emptySetDiagnostic(l.value, l.mutable, diagnostics_start)
+                    else
+                        null;
                     const ref = try self.declare(name, ty, l.mutable, stmt.span);
                     try self.facts.bindings.put(self.arena, stmt, ref);
                     const scope = &self.scopes.items[self.scopes.items.len - 1];
                     const binding = &scope.items[scope.items.len - 1];
+                    binding.empty_set_diagnostic = empty_set_diagnostic;
                     binding.unproduced_pipeline_list = unproduced_pipeline_list and l.ty == null;
                     binding.nonempty_list = nonempty_list;
                     if (self.facts.table.desc(ty) == .nonempty and unparen(l.value).kind == .name) {
@@ -9477,6 +9484,9 @@ const Checker = struct {
         }
         try self.redundantParens(m.receiver, .unary);
         var receiver = try self.checkOperand(m.receiver);
+        if (receiver == .poison and (std.mem.eql(u8, m.name, "add") or std.mem.eql(u8, m.name, "remove"))) {
+            self.refuseMutableEmptySetInference(m.receiver);
+        }
         if (m.pipeline_count and !self.isList(receiver)) {
             if (receiver == .poison) return .poison;
             if (self.facts.table.isOpen(receiver) or self.facts.table.desc(receiver) == .stream) return self.unsupportedTypeExpr(e, "pipeline count on this input");
@@ -11344,6 +11354,33 @@ const Checker = struct {
             .typed_result => |result| result.item,
             else => self.unsupportedTypeExpr(lhs, "a loop transfer fallback on a non-Result"),
         };
+    }
+
+    fn emptySetDiagnostic(self: *Checker, expression: *const ast.Expr, mutable: bool, diagnostics_start: usize) ?usize {
+        const source = unparen(expression);
+        if (source.kind == .name) {
+            const binding = self.lookup(source.kind.name) orelse return null;
+            return binding.empty_set_diagnostic;
+        }
+        if (!mutable or self.ctx.func == null or setConstructor(source) != .empty) return null;
+        for (self.diags.items.items[diagnostics_start..], diagnostics_start..) |diagnostic, index| {
+            if (diagnostic.span.start == source.span.start and diagnostic.span.end == source.span.end and
+                std.mem.eql(u8, diagnostic.code, "check.local-inference")) return index;
+        }
+        return null;
+    }
+
+    fn refuseMutableEmptySetInference(self: *Checker, expression: *const ast.Expr) void {
+        const source = unparen(expression);
+        if (source.kind != .name) return;
+        const binding = self.lookup(source.kind.name) orelse return;
+        const index = binding.empty_set_diagnostic orelse return;
+        const diagnostic = &self.diags.items.items[index];
+        // A Set update can supply the absent type. Keep the ordinary missing
+        // context diagnostic for bindings whose uses never supply that type.
+        diagnostic.code = "zxsh.unsupported";
+        diagnostic.message = "inferring the element type of a mutable empty set is not supported by zxsh yet";
+        diagnostic.label = "unsupported";
     }
 
     fn setContext(self: *Checker, expected: ?Type) ?Type {

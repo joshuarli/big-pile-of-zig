@@ -1933,6 +1933,33 @@ test "a binding, parameter, loop variable or function named like a standard modu
     }
 }
 
+test "an empty local set only refuses inference when an update supplies its element type" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const cases = [_]struct { tail: []const u8, code: []const u8, message: []const u8 }{
+        .{ .tail = "", .code = "check.local-inference", .message = "the empty set needs an element type" },
+        .{
+            .tail = "  seen = alias.add(1)\n",
+            .code = "zxsh.unsupported",
+            .message = "inferring the element type of a mutable empty set is not supported by zxsh yet",
+        },
+    };
+    for (cases) |case| {
+        const source = try std.fmt.allocPrint(arena, "proc inspect() -> Unit {{\n  var seen = set.empty()\n  let alias = seen\n{s}}}\n", .{case.tail});
+        switch (try zxsh.prepare(arena, "t.xsh", source, .run)) {
+            .program => return error.TestUnexpectedResult,
+            .rejected => |r| {
+                try testing.expectEqual(@as(usize, 1), r.diagnostics.len);
+                const diagnostic = r.diagnostics[0];
+                try testing.expectEqualStrings(case.code, diagnostic.code);
+                try testing.expectEqualStrings(case.message, diagnostic.message);
+                try testing.expectEqualStrings("set.empty()", source[diagnostic.span.start..diagnostic.span.end]);
+            },
+        }
+    }
+}
+
 test "a rejected literal, sigil or operator is named by its form" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
