@@ -730,6 +730,7 @@ pub const Facts = struct {
     constant_exports: std.AutoHashMapUnmanaged(*const ast.Stmt, ConstantExport) = .empty,
     record_indexes: std.AutoHashMapUnmanaged(u32, u32) = .empty,
     record_gets: std.AutoHashMapUnmanaged(u32, RecordGet) = .empty,
+    optional_str_replaces: std.AutoHashMapUnmanaged(u32, *const ast.Expr) = .empty,
 };
 
 const ResultValueMatch = struct {
@@ -7928,7 +7929,7 @@ const Checker = struct {
     fn methodType(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool, expected: ?Type) error{OutOfMemory}!Type {
         const saved_receiver = self.optional_record_receiver;
         defer self.optional_record_receiver = saved_receiver;
-        if (!propagated and guardedRecordReceiver(m) != null) self.optional_record_receiver = m.receiver.id;
+        if (!propagated and (guardedRecordReceiver(m) != null or guardedStringReceiver(m) != null)) self.optional_record_receiver = m.receiver.id;
         if (m.receiver.kind == .name and std.mem.eql(u8, m.receiver.kind.name, "json") and
             std.mem.eql(u8, m.name, "get") and self.lookup("json") == null)
         {
@@ -8113,7 +8114,9 @@ const Checker = struct {
         };
         if (std.mem.eql(u8, m.name, "replace") and !propagated) {
             const receiver = try self.checkOperand(m.receiver);
-            if (receiver == .str) {
+            const view = self.facts.table.view();
+            const guarded = if (guardedStringReceiver(m)) |candidate| view.isOptional(receiver) and view.present(receiver) == .str and self.facts.types[candidate.id] == receiver else false;
+            if (receiver == .str or guarded) {
                 var from: ?*const ast.Expr = null;
                 var with: ?*const ast.Expr = null;
                 var binding_error = false;
@@ -8154,6 +8157,10 @@ const Checker = struct {
                 }
                 if (binding_error or from == null or with == null) return .poison;
                 self.facts.builtins[e.id] = .str_replace;
+                if (guarded) {
+                    try self.facts.optional_str_replaces.put(self.arena, e.id, guardedStringReceiver(m).?);
+                    return self.facts.table.optional(self.arena, .str);
+                }
                 return .str;
             }
         }
@@ -8740,6 +8747,12 @@ const Checker = struct {
         }
         self.facts.builtins[e.id] = .list_join;
         return .str;
+    }
+
+    fn guardedStringReceiver(method: anytype) ?*const ast.Expr {
+        if (!std.mem.eql(u8, method.name, "replace") or method.receiver.kind != .@"try") return null;
+        if (method.name_span.start <= method.receiver.span.end or method.name_span.start - method.receiver.span.end != 1) return null;
+        return method.receiver.kind.@"try";
     }
 
     fn guardedRecordReceiver(method: anytype) ?*const ast.Expr {
@@ -9495,7 +9508,7 @@ const Checker = struct {
                 const view = self.facts.table.view();
                 if (view.isOptional(ty)) {
                     const item = view.present(ty);
-                    if (item == .erased_record or view.isRecord(item)) return ty;
+                    if (item == .str or item == .erased_record or view.isRecord(item)) return ty;
                 }
             }
             if (ty == .unit and self.facts.main_spreads.contains(inner.id)) return .unit;
