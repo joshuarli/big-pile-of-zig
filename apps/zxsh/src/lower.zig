@@ -640,6 +640,14 @@ const Lowerer = struct {
                 const result = try self.temp(ret);
                 try self.emit(.{ .op = .result_ok, .a = result, .b = ir.none });
                 try self.emit(.{ .op = .ret, .a = result });
+            } else if (stmts.len != 0 and stmts[stmts.len - 1].kind == .command and (ret == .any or return_item == .any)) {
+                const unit = try self.temp(.any);
+                try self.emit(.{ .op = .const_unit, .a = unit });
+                if (return_item == .any) {
+                    const result = try self.temp(ret);
+                    try self.emit(.{ .op = .result_ok, .a = result, .b = unit });
+                    try self.emit(.{ .op = .ret, .a = result });
+                } else try self.emit(.{ .op = .ret, .a = unit });
             }
         }
         if (info.decl.kind == .stream or self.body.items.len == 0 or !ir.isTerminator(self.body.items[self.body.items.len - 1].op)) {
@@ -3242,7 +3250,7 @@ const Lowerer = struct {
                     try self.emit(.{ .op = if (self.facts.builtins[inner.id] == .str_parse_int) .str_parse_int else .str_parse_uint, .a = dst, .b = source, .span = try self.spanPair(inner.span, e.span) });
                     return dst;
                 }
-                if (inner.kind == .call or inner.kind == .name or inner.kind == .aggregate_pipeline or self.facts.builtins[inner.id] == .json_get or
+                if (inner.kind == .call or inner.kind == .name or inner.kind == .index or inner.kind == .aggregate_pipeline or self.facts.builtins[inner.id] == .json_get or
                     self.facts.builtins[inner.id] == .module_call or self.facts.generic_module_calls.contains(inner.id))
                 {
                     const value = try self.expr(inner);
@@ -3804,7 +3812,7 @@ const Lowerer = struct {
             try self.block(i.then);
             break :blk null;
         } else blk: {
-            try self.copyInto(dst, try self.blockValue(i.then));
+            try self.copyIfValue(dst, try self.blockValue(i.then));
             const at = self.here();
             try self.emit(.{ .op = .jump });
             break :blk at;
@@ -3820,10 +3828,19 @@ const Lowerer = struct {
             .block => |b| if (blockReturns(b)) {
                 try self.block(b);
             } else {
-                try self.copyInto(dst, try self.blockValue(b));
+                try self.copyIfValue(dst, try self.blockValue(b));
             },
-            .@"if" => |nested| try self.copyInto(dst, try self.ifValue(nested)),
+            .@"if" => |nested| try self.copyIfValue(dst, try self.ifValue(nested)),
         }
+    }
+
+    fn copyIfValue(self: *Lowerer, dst: u32, source: u32) Error!void {
+        const dest_type = self.slots.items[dst];
+        const source_type = self.slots.items[source];
+        const desc = self.facts.table.desc(dest_type);
+        if (desc == .result and source_type != dest_type and self.facts.table.assignable(source_type, desc.result)) {
+            try self.emit(.{ .op = .result_ok, .a = dst, .b = source });
+        } else try self.copyInto(dst, source);
     }
 
     fn compare(self: *Lowerer, op: ast.BinaryOp, lhs: u32, rhs: u32, lhs_span: Span) Error!u32 {
