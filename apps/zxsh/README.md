@@ -95,8 +95,14 @@ and 8,192 items) and nothing is live at the end.
   `get(key)` returns a Result, with a missing-field error when an optional
   export is absent. A loaded handle can be passed to a fixed `pure` or
   `proc` parameter annotated with the same named value-only contract.
-  Each handle reads from the module version it loaded.
-  First-class callable values, argument spreads and dynamic loads in
+  A directly propagated constant-key lookup such as `let f = api.get("render")?`
+  retains the exported function and its module version. A constant-string
+  index can also select a callable, including a function named `get`.
+  The built-in `get` returns extra public values through `Result[Any]`.
+  Private names produce a missing-field error. An alias can call
+  `f(value)`, use `f.call(value: value)`, or pass `f` to `map`. Its
+  defaults still come from that module after a reload.
+  Argument spreads and dynamic loads in
   pure functions, defaults, recovery or deferred cleanup are unsupported.
 - Native tests: `test NAME [effects] { |ctx| ... }`, run only by
   `zxsht test`; `ctx.name`, `test.skip(message)`, `test.fail(message)`,

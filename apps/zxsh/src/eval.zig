@@ -320,6 +320,7 @@ const Slot = union(enum) {
     regex: Str,
     database: *Database,
     module_handle: *ChildModule,
+    module_callable: struct { child: *ChildModule, ty: ir.Type, export_index: u32 },
     function_ref,
     list: *ListObj,
     set: *ListObj,
@@ -403,7 +404,7 @@ fn slotTypeName(slot: Slot) []const u8 {
         .regex => "Regex", .database => "SqliteDb", .module_handle => "Module", .list => "List", .set => "Set", .map => "Map", .record => "Record",
         .result_ok, .result_fail => "Result",
         .typed_error => "Error",
-        .function_ref => "callable",
+        .function_ref, .module_callable => "callable",
         .stream => "Stream",
     };
 }
@@ -626,6 +627,13 @@ const ChildModule = struct {
     fingerprint: [32]u8,
     machine: *Machine,
     refs: usize = 1,
+
+    fn exportIndex(self: *const ChildModule, name: []const u8) ?u32 {
+        for (self.machine.p.exports, 0..) |entry, index| {
+            if (std.mem.eql(u8, entry.name, name)) return @intCast(index);
+        }
+        return null;
+    }
 };
 
 const module_cache_limit = 16;
@@ -689,6 +697,7 @@ const Machine = struct {
             .record => |r| r.refs += 1,
             .database => |db| db.refs += 1,
             .module_handle => |child| child.refs += 1,
+            .module_callable => |callable| callable.child.refs += 1,
             .result_ok => |result| if (result) |value| { value.refs += 1; },
             .result_fail => |failure| if (failure.refs != 0) { failure.refs += 1; },
             .typed_error => |value| value.refs += 1,
@@ -738,6 +747,7 @@ const Machine = struct {
                     self.heap.destroy(db);
                 }
             },
+            .module_callable => |callable| self.release(.{ .module_handle = callable.child }),
             .module_handle => |child| {
                 child.refs -= 1;
                 if (child.refs == 0) {
@@ -1853,15 +1863,30 @@ const Machine = struct {
         try reasons.append(arena, try std.fmt.allocPrint(arena, "mismatched export `{s}`: expected `{s}`, found `{s}` (the contract declares a value, the module exports a callable)", .{ value.name, declaration, signature }));
     }
 
-    fn readModuleValue(self: *Machine, child: *ChildModule, value: ir.ModuleValue, result: bool, span: u32) (Error || error{Failed})!Slot {
-        const exported = for (child.machine.p.exports) |entry| {
-            if (std.mem.eql(u8, entry.name, value.name)) break entry;
-        } else {
-            if (!result) return self.fail(.{ .missing_field = .{ .name = value.name, .span = span } });
+    fn readModuleValue(
+        self: *Machine,
+        child: *ChildModule,
+        name: []const u8,
+        mode: enum { direct, checked_result, erased_result },
+        span: u32,
+    ) (Error || error{Failed})!Slot {
+        const index = child.exportIndex(name) orelse {
+            if (mode == .direct) return self.fail(.{ .missing_field = .{ .name = name, .span = span } });
             const failure = try self.arena.create(ResultFailure);
-            failure.* = .{ .message = value.name, .kind = .missing_field };
+            failure.* = .{ .message = try std.fmt.allocPrint(self.arena, "missing field `{s}`", .{name}), .kind = .missing_field };
             return .{ .result_fail = failure };
         };
+        const exported = child.machine.p.exports[index];
+        if (mode == .erased_result) {
+            if (exported.kind == .callable) {
+                return self.successValue(share(.{ .module_callable = .{ .child = child, .ty = .any, .export_index = index } }));
+            }
+            const ty = exported.value_type orelse .poison;
+            const view: ir.types.View = .{ .descs = child.machine.p.types };
+            if (ty != .null and !view.supportsModuleValue(ty)) {
+                return self.fail(.{ .dynamic_unsupported = .{ .message = "this dynamic module value type is not supported by zxsh yet", .span = span } });
+            }
+        }
         child.machine.capture_return = true;
         defer child.machine.capture_return = false;
         try child.machine.newFrame(exported.function.?, ir.none, ir.none);
@@ -1876,7 +1901,7 @@ const Machine = struct {
             .path => |path| if (path.obj == null) try self.ownPath(try self.heap.dupe(u8, path.bytes)) else value_slot,
             else => value_slot,
         };
-        return if (result) self.successValue(detached) else detached;
+        return if (mode == .direct) detached else self.successValue(detached);
     }
 
     fn propagatePath(self: *Machine, kind: []const u8, message: []const u8, path: []const u8, span: u32) (Error || error{Failed})!noreturn {
@@ -3023,7 +3048,7 @@ const Machine = struct {
                             const shared = share(.{ .path = value });
                             break :blk .{ .str = shared.path };
                         },
-                        .none, .unit, .result_ok, .result_fail, .typed_error, .bytes, .regex, .tag, .database, .module_handle, .function_ref, .stream, .list, .set, .map, .record => unreachable,
+                        .none, .unit, .result_ok, .result_fail, .typed_error, .bytes, .regex, .tag, .database, .module_handle, .module_callable, .function_ref, .stream, .list, .set, .map, .record => unreachable,
                     };
                     self.store(&s[inst.a], shown);
                 },
@@ -3247,17 +3272,31 @@ const Machine = struct {
                     const slots = self.p.slot_types[function.slots.start..function.slots.end()];
                     const contract = self.p.types[@intFromEnum(slots[inst.b])].module_handle;
                     const value = self.p.module_contracts[contract].values[inst.c];
-                    const result = try self.readModuleValue(s[inst.b].module_handle, value, slots[inst.a] != value.ty, inst.span);
+                    const result = try self.readModuleValue(s[inst.b].module_handle, value.name, if (slots[inst.a] == value.ty) .direct else .checked_result, inst.span);
                     self.store(&s[inst.a], result);
+                },
+                .module_get => {
+                    const result = try self.readModuleValue(s[inst.b].module_handle, self.p.strings[inst.c], .erased_result, inst.span);
+                    self.store(&s[inst.a], result);
+                },
+                .module_callable => {
+                    const ty = self.p.slot_types[self.p.functions[frame.func].slots.start + inst.a];
+                    const method = self.p.types[@intFromEnum(ty)].module_callable;
+                    const name = self.p.module_contracts[method.contract].methods[method.index].name;
+                    const child = s[inst.b].module_handle;
+                    const export_index = child.exportIndex(name).?;
+                    self.store(&s[inst.a], share(.{ .module_callable = .{ .child = child, .ty = ty, .export_index = export_index } }));
                 },
                 .module_call => {
                     const args = self.operands(inst.c);
                     const contract = self.p.module_contracts[args[0]];
                     const method = contract.methods[args[1]];
-                    const child = s[inst.b].module_handle;
-                    const exported = for (child.machine.p.exports) |entry| {
-                        if (std.mem.eql(u8, entry.name, method.name)) break entry;
-                    } else unreachable;
+                    const child, const export_index = switch (s[inst.b]) {
+                        .module_handle => |handle| .{ handle, handle.exportIndex(method.name).? },
+                        .module_callable => |callable| .{ callable.child, callable.export_index },
+                        else => unreachable,
+                    };
+                    const exported = child.machine.p.exports[export_index];
                     const target = exported.function.?;
                     var resolved: [8]Slot = @splat(.none);
                     defer for (&resolved) |*value| self.release(value.*);
@@ -3910,6 +3949,7 @@ const Machine = struct {
             .sqlite_db => v == .database,
             _ => switch (view.desc(t)) {
                 .module_handle => v == .module_handle,
+                .module_callable => v == .module_callable and v.module_callable.ty == t,
                 .function_ref => v == .function_ref,
                 .@"union" => |members| for (members) |m| {
                     if (self.holds(v, m)) break true;
@@ -4692,7 +4732,7 @@ fn writeDebug(w: *std.Io.Writer, v: Slot) std.Io.Writer.Error!void {
         .tag => try w.writeAll("Tag"),
         .none => try w.writeAll("null"),
         .unit => try w.writeAll("()"),
-        .function_ref => try w.writeAll("callable"),
+        .function_ref, .module_callable => try w.writeAll("callable"),
         .int => |n| try w.print("{d}", .{n}),
         .float => |n| if (specialFloat(n)) |text| try w.writeAll(text) else try w.print("{d}", .{n}),
         .duration => |n| {
@@ -4860,6 +4900,7 @@ fn valuesEqual(a: Slot, b: Slot) bool {
         .bytes => |v| std.mem.eql(u8, v.bytes, b.bytes.bytes),
         .database => |db| db == b.database,
         .module_handle => |handle| handle == b.module_handle,
+        .module_callable => |callable| callable.child == b.module_callable.child and callable.export_index == b.module_callable.export_index,
         .stream => |stream| stream == b.stream,
         .path => |v| std.mem.eql(u8, v.bytes, b.path.bytes),
         .regex => |v| std.mem.eql(u8, v.bytes, b.regex.bytes),
