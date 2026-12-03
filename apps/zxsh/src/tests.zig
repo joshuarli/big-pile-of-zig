@@ -2989,6 +2989,24 @@ test "typed error payload ownership survives allocation failures" {
     try testing.checkAllAllocationFailures(testing.allocator, runTypedErrorUnderAllocator, .{p});
 }
 
+test "capturing a typed failure acquires its payload after fallible formatting" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source =
+        \\error Trouble = Bad(text: Str)
+        \\pure value() -> Result[Int, Trouble] { Err(Trouble.Bad("7")) }
+        \\let result: Result[Int, Trouble] = try { value()? }
+        \\match result {
+        \\  Err(Trouble.Bad {text}) => print f"bad={text}"
+        \\  else => print "unexpected"
+        \\}
+        \\
+    ;
+    const p = try zxsh.prepare(arena_state.allocator(), "capture.xsh", source, .run);
+    try testing.expect(p == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runTypedErrorUnderAllocator, .{p});
+}
+
 test "discarded typed errors release their payloads during a loop" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
