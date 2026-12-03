@@ -417,6 +417,9 @@ and 8,192 items) and nothing is live at the end.
   fields against Int, Str or Bool literals. A different variant or field
   value takes the `else` arm. `if let Ok(name) = result` binds the success
   value. `if let Err(name) = result` binds the failure in its branch.
+  A pattern such as `Err(.Failed {message: detail})` binds the original
+  payload field. Context labels decorate the reported error message and
+  survive stream suspension until the producer leaves the block.
   `guard let name = value else { ... }` binds an Optional or Result
   payload for the rest of the block. A Result guard can bind the error
   with `else { |failure| ... }`. The failure branch must exit the block.
