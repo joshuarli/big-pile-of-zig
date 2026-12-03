@@ -1619,7 +1619,7 @@ const Machine = struct {
         return std.fmt.allocPrint(self.arena, "Error code {d}: {s}", .{ code, std.mem.span(sqlite.c.sqlite3_errstr(primary)) });
     }
 
-    fn emptyExtrema(self: *Machine) Error!Slot {
+    fn emptyStreamResult(self: *Machine) Error!Slot {
         const message: Str = .{ .bytes = "stream was empty", .obj = null };
         const failure = try self.heap.create(ResultFailure);
         failure.* = .{ .kind = .empty_stream, .message = message.bytes, .refs = 1, .message_owner = message };
@@ -4212,7 +4212,7 @@ const Machine = struct {
                 .list_min, .list_max => {
                     const items = s[inst.b].list.items.items;
                     if (items.len == 0) {
-                        self.store(&s[inst.a], try self.emptyExtrema());
+                        self.store(&s[inst.a], try self.emptyStreamResult());
                     } else {
                         var selected = items[0];
                         for (items[1..]) |item| selected = selectExtrema(selected, item, inst.op == .list_max);
@@ -4220,7 +4220,7 @@ const Machine = struct {
                     }
                 },
                 .extrema_choose => self.store(&s[inst.a], share(selectExtrema(s[inst.b], s[inst.c], inst.d != 0))),
-                .extrema_empty => self.store(&s[inst.a], try self.emptyExtrema()),
+                .empty_stream => self.store(&s[inst.a], try self.emptyStreamResult()),
                 .set_from_list => {
                     const set = try self.newList(&.{s[inst.b].list.items.items}, 0);
                     const items = set.items.items;

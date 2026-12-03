@@ -2133,7 +2133,7 @@ const Parser = struct {
         if (args.positional.len != 0 or args.named.len > 4) return self.unsupported(pipe, "the `|>` operator");
         var seen: std.EnumSet(ast.ReduceOption) = .empty;
         var configured: [4]ast.ReduceArgument = undefined;
-        var modes: [3]ast.AggregateStage = undefined;
+        var modes: [3]ast.ReduceMode = undefined;
         var mode_count: usize = 0;
         var dynamic_mode = false;
         var jobs: ?*ast.Expr = null;
@@ -2156,7 +2156,7 @@ const Parser = struct {
         const options: ast.ReduceOptions = if (dynamic_mode)
             .{ .configured = .{
                 .arguments = try self.arena.dupe(ast.ReduceArgument, configured[0..args.named.len]),
-                .possible_modes = try self.arena.dupe(ast.AggregateStage, modes[0..mode_count]),
+                .possible_modes = try self.arena.dupe(ast.ReduceMode, modes[0..mode_count]),
             } }
         else if (mode_count == 1)
             .{ .fixed = .{ .mode = modes[0], .jobs = jobs } }
@@ -2520,7 +2520,16 @@ const Parser = struct {
                 if (min_level != 1) return lhs;
                 const operator = self.tok.span;
                 self.advance();
-                const aggregate: ?ast.AggregateStage = if (self.isIdent("sum")) .sum else if (self.isIdent("min")) .min else if (self.isIdent("max")) .max else null;
+                const aggregate: ?ast.AggregateStage = if (self.isIdent("sum"))
+                    .sum
+                else if (self.isIdent("min"))
+                    .min
+                else if (self.isIdent("max"))
+                    .max
+                else if (self.isIdent("first"))
+                    .first
+                else
+                    null;
                 if (self.isIdent("collect") or aggregate != null) {
                     const name = self.tok.span;
                     self.advance();
@@ -2531,6 +2540,7 @@ const Parser = struct {
                                 .sum => "arguments to pipeline sum",
                                 .min => "arguments to pipeline min",
                                 .max => "arguments to pipeline max",
+                                .first => "arguments to pipeline first",
                             } else "arguments to pipeline collect";
                             return self.unsupported(name.join(args.close), description);
                         }

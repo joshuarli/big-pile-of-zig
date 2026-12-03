@@ -254,7 +254,7 @@ pub const Op = enum(u8) {
     list_max,
     set_from_list,
     extrema_choose,
-    extrema_empty,
+    empty_stream,
     failure_message,
     stream_limit,
     stream_propagate,
