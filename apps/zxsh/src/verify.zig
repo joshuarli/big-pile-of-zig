@@ -176,6 +176,14 @@ fn structure(p: ir.Program) error{OutOfMemory}!?Failure {
         }
     };
     if (p.cli) |params| if (next_cli_param != params.len) return .{ .function = 0, .inst = ir.none, .reason = "bad cli parameter range" };
+    for (p.cli_parse_calls) |call| {
+        for (call.params, 0..) |param, i| {
+            if (!table.valid(param.ty) or (param.ty != .str and param.ty != .path and param.ty != .int and param.ty != .uint and param.ty != .bool and param.ty != .duration)) return .{ .function = 0, .inst = ir.none, .reason = "bad cli.parse parameter type" };
+            if (param.form.text()) |form| if (!cli_form.valid(form) or cli_form.duplicateAliases(form)) return .{ .function = 0, .inst = ir.none, .reason = "bad cli.parse parameter form" };
+            if (param.api_optional and param.default_text != null) return .{ .function = 0, .inst = ir.none, .reason = "bad cli.parse optional default" };
+            for (call.params[0..i]) |previous| if (std.mem.eql(u8, previous.name, param.name)) return .{ .function = 0, .inst = ir.none, .reason = "duplicate cli.parse parameter" };
+        }
+    }
     for (p.slot_types) |t| if (!table.valid(t)) return .{ .function = 0, .inst = ir.none, .reason = "a slot type outside the type table" };
     for (p.global_types) |t| if (!table.valid(t)) return .{ .function = 0, .inst = ir.none, .reason = "a global type outside the type table" };
     for (p.functions) |f| if (!table.valid(f.ret)) return .{ .function = 0, .inst = ir.none, .reason = "a return type outside the type table" };
@@ -726,6 +734,26 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             const params = p.cli orelse return "cli instruction without an entry";
             if (f.kind != .entry or inst.b >= params.len or params[inst.b].minimum == null or !s.is(inst.a, params[inst.b].ty)) return "bad cli validation";
         },
+        .cli_parse => {
+            const args = operands(p, inst.c) orelse return "bad cli.parse operands";
+            if (args.len != 2 or args[0] >= p.cli_parse_calls.len or !s.list(inst.b) or s.item(inst.b) != .str) return "bad cli.parse arguments";
+            const ty = s.typeOf(inst.a) orelse return "bad cli.parse destination";
+            if (!s.table().isRecord(ty) or inst.span == ir.none or p.spans.len < 2 or inst.span > p.spans.len - 2) return "bad cli.parse destination";
+            const params = p.cli_parse_calls[args[0]].params;
+            const fields = s.table().desc(ty).record;
+            if (params.len != fields.len) return "bad cli.parse record shape";
+            if (args[1] != ir.none and !s.is(args[1], .str)) return "bad cli.parse command";
+            for (params) |param| {
+                const field = for (fields) |candidate| {
+                    if (std.mem.eql(u8, candidate.name, param.name)) break candidate;
+                } else return "bad cli.parse field name";
+                const actual = if (param.ty == .bool or !param.api_optional) field.ty else switch (s.table().desc(field.ty)) {
+                    .optional => |inner| inner,
+                    else => return "bad cli.parse optional field",
+                };
+                if (actual != param.ty) return "bad cli.parse field type";
+            }
+        },
         .record_new => {
             const t = s.typeOf(inst.a) orelse return "bad record_new";
             if (!s.table().isRecord(t)) return "record_new into a non-record slot";
@@ -833,6 +861,13 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
             buffer[1] = inst.c;
             break :blk buffer[0..2];
         },
+        .cli_parse => blk: {
+            const args = operands(p, inst.c).?;
+            buffer[0] = inst.b;
+            if (args[1] == ir.none) break :blk buffer[0..1];
+            buffer[1] = args[1];
+            break :blk buffer[0..2];
+        },
         .result_ok => blk: {
             if (inst.b == ir.none) break :blk &.{};
             buffer[0] = inst.b;
@@ -930,7 +965,7 @@ fn writes(inst: ir.Inst) ?u32 {
         .record_read, .assert_capture => inst.a,
         .test_temp, .test_script_io, .typed_error_new, .result_error, .result_error_value, .error_field => inst.a,
         .require_uint_record, .list_set, .field_set, .list_place_get => inst.a,
-        .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .result_ok, .result_fail, .result_unwrap, .result_value, .const_int, .const_float, .const_unsigned, .const_unit, .any_require, .bytes_from_text, .str_parse_int, .require_uint, .require_uint_schema, .require_uint_list, .const_str, .regex_matches, .str_replace, .str_split, .str_byte_len, .str_count_lines, .str_lines, .str_byte_at, .str_starts_with, .str_trim, .str_upper, .const_bool, .copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .eq, .ne, .lt, .le, .gt, .ge, .display, .path_interpolate, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .list_len, .map_len, .list_get, .inc, .list_get_try, .list_new, .map_new, .map_get, .list_tail, .main_cast_str, .main_list_str, .cli_value, .cli_present, .cli_selected, .list_join, .list_concat, .env_int, .list_index, .const_null, .is_null, .is_result_fail, .unwrap, .record_new, .record_get, .field_get, .is_type, .contains, .test_script => inst.a,
+        .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .result_ok, .result_fail, .result_unwrap, .result_value, .const_int, .const_float, .const_unsigned, .const_unit, .any_require, .bytes_from_text, .str_parse_int, .require_uint, .require_uint_schema, .require_uint_list, .const_str, .regex_matches, .str_replace, .str_split, .str_byte_len, .str_count_lines, .str_lines, .str_byte_at, .str_starts_with, .str_trim, .str_upper, .const_bool, .copy, .load_global, .add, .sub, .mul, .div, .rem, .neg, .concat, .not, .eq, .ne, .lt, .le, .gt, .ge, .display, .path_interpolate, .path_parent, .path_normalize, .path_name, .path_read_text, .path_exists, .list_len, .map_len, .list_get, .inc, .list_get_try, .list_new, .map_new, .map_get, .list_tail, .main_cast_str, .main_list_str, .cli_value, .cli_present, .cli_selected, .cli_parse, .list_join, .list_concat, .env_int, .list_index, .const_null, .is_null, .is_result_fail, .unwrap, .record_new, .record_get, .field_get, .is_type, .contains, .test_script => inst.a,
         .call => if (inst.a == ir.none) null else inst.a,
         else => null,
     };

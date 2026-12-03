@@ -181,6 +181,7 @@ pub const Op = enum(u8) {
     cli_present,
     cli_selected,
     cli_validate,
+    cli_parse,
     /// a = dst (record), b = extra index (count, one slot per field in the
     /// record type's sorted field order)
     record_new,
@@ -284,7 +285,12 @@ pub const CliParam = struct {
     rest: bool = false,
     form: CliForm = .implicit,
     minimum: ?i64 = null,
+    /// Optional parameters in a `cli.parse` descriptor may have no default.
+    /// Entry CLI parameters continue to use `default_text` for this distinction.
+    api_optional: bool = false,
 };
+
+pub const CliParseCall = struct { params: []const CliParam };
 
 pub const CliEntry = struct {
     path: []const []const u8,
@@ -300,6 +306,7 @@ pub const Program = struct {
     cli_description: []const u8 = "",
     cli_name: ?[]const u8 = null,
     cli_help: ?[]const u8 = null,
+    cli_parse_calls: []const CliParseCall = &.{},
     /// Descriptors by type index; `verify` checks the table is well formed.
     types: []const types.Desc,
     functions: []const Function,

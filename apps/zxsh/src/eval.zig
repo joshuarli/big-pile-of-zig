@@ -1251,6 +1251,51 @@ const Machine = struct {
         }
     }
 
+    fn runCliParse(self: *Machine, slots: []Slot, f: ir.Function, inst: ir.Inst) (Error || error{Failed})!void {
+        const call = self.operands(inst.c);
+        const plan = self.p.cli_parse_calls[call[0]];
+        const argv_values = slots[inst.b].list.items.items;
+        const argv = try self.arena.alloc([]const u8, argv_values.len);
+        for (argv_values, argv) |value, *arg| arg.* = value.str.bytes;
+        const path = if (call[1] == ir.none) self.host.source.path else slots[call[1]].str.bytes;
+        const parsed = try cli.parseModule(self.arena, plan.params, path, argv);
+        switch (parsed) {
+            .failure => |message| return self.propagate("cli.parse", message, inst.span),
+            .values => |values| {
+                const record_type = self.p.slot_types[f.slots.start + inst.a];
+                const fields = (ir.types.View{ .descs = self.p.types }).desc(record_type).record;
+                const owned = try self.heap.alloc(Slot, fields.len);
+                var initialized: usize = 0;
+                errdefer {
+                    for (owned[0..initialized]) |value| self.release(value);
+                    self.heap.free(owned);
+                }
+                for (fields, owned) |field, *out| {
+                    const index = for (plan.params, 0..) |param, i| {
+                        if (std.mem.eql(u8, param.name, field.name)) break i;
+                    } else {
+                        std.debug.assert(false);
+                        unreachable;
+                    };
+                    const value = values[index];
+                    out.* = switch (value) {
+                        .missing => .none,
+                        .text => |text| if (field.ty == .path) try self.ownPath(try self.heap.dupe(u8, text)) else try self.ownStr(try self.heap.dupe(u8, text)),
+                        .int => |number| .{ .int = number },
+                        .duration => |duration| .{ .duration = duration },
+                        .boolean => |boolean| .{ .boolean = boolean },
+                        .list => unreachable,
+                    };
+                    initialized += 1;
+                }
+                const record = try self.heap.create(RecordObj);
+                record.* = .{ .refs = 1, .names = fields, .values = owned };
+                initialized = 0;
+                self.store(&slots[inst.a], .{ .record = record });
+            },
+        }
+    }
+
     fn step(self: *Machine) (Error || error{Failed})!Step {
         while (true) {
             const frame = &self.frames.items[self.frames.items.len - 1];
@@ -1305,6 +1350,7 @@ const Machine = struct {
                     };
                     self.store(&s[inst.a], slot);
                 },
+                .cli_parse => try self.runCliParse(s, f, inst),
                 .const_int => s[inst.a] = .{ .int = self.p.ints[inst.b] },
                 .const_float => s[inst.a] = .{ .float = @bitCast(self.p.ints[inst.b]) },
                 .const_unsigned => {

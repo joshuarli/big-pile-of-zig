@@ -16,6 +16,11 @@ pub const Result = union(enum) {
     status: u8,
 };
 
+pub const ModuleResult = union(enum) {
+    values: []Value,
+    failure: []const u8,
+};
+
 pub const Routing = union(enum) {
     selected: struct { index: u32, values: []Value },
     status: u8,
@@ -226,9 +231,9 @@ fn usage(arena: std.mem.Allocator, params: []const ir.CliParam, description: []c
     const stem = if (std.mem.endsWith(u8, basename, ".xsh")) basename[0 .. basename.len - 4] else basename;
     try w.print("usage: {s}", .{name orelse stem});
     for (params) |param| if (!isOption(param)) {
-        try w.writeAll(if (param.rest) " [..." else if (param.default_text != null) " [" else " ");
+    try w.writeAll(if (param.rest) " [..." else if (param.default_text != null or param.api_optional) " [" else " ");
         try metavar(w, param);
-        if (param.rest or param.default_text != null) try w.writeByte(']');
+        if (param.rest or param.default_text != null or param.api_optional) try w.writeByte(']');
     };
     try w.writeAll(" [OPTIONS]");
     for (params) |param| if (!isOption(param) and param.form.text() == null) {
@@ -407,7 +412,7 @@ pub fn parse(arena: std.mem.Allocator, params: []const ir.CliParam, description:
     }
     for (params, values) |param, *value| {
         if (param.rest and value.* == .missing) value.* = .{ .list = &.{} };
-        if (param.default_text == null and value.* == .missing) {
+        if (param.default_text == null and !param.api_optional and value.* == .missing) {
             var label = param.name;
             if (param.form.text()) |form| {
                 var words = std.mem.tokenizeAny(u8, form, " \t\r\n");
@@ -423,4 +428,35 @@ pub fn parse(arena: std.mem.Allocator, params: []const ir.CliParam, description:
         }
     }
     return .{ .values = values };
+}
+
+/// Parses a library `cli.parse` call without writing diagnostics to the host.
+/// Unlike an entry CLI, descriptor defaults are values in the returned record.
+pub fn parseModule(arena: std.mem.Allocator, params: []const ir.CliParam, path: []const u8, args: []const []const u8) !ModuleResult {
+    var output: std.Io.Writer.Allocating = .init(arena);
+    var errors: std.Io.Writer.Allocating = .init(arena);
+    const result = try parse(arena, params, "", null, null, path, args, &output.writer, &errors.writer);
+    switch (result) {
+        .status => |status| {
+            const message = if (errors.written().len != 0) errors.written() else if (output.written().len != 0) output.written() else try std.fmt.allocPrint(arena, "cli.parse failed with status {d}", .{status});
+            return .{ .failure = message };
+        },
+        .values => |values| {
+            for (params, values) |param, *value| {
+                if (value.* != .missing) continue;
+                if (param.default_text) |text| {
+                    value.* = switch (param.ty) {
+                        .str, .path => .{ .text = text },
+                        .int, .uint => .{ .int = parseNumber(text, param.ty) catch return .{ .failure = try std.fmt.allocPrint(arena, "invalid default for {s}", .{param.name}) } },
+                        .duration => .{ .duration = parseDuration(text) orelse return .{ .failure = try std.fmt.allocPrint(arena, "invalid default for {s}", .{param.name}) } },
+                        .bool => .{ .boolean = parseBoolean(text) orelse return .{ .failure = try std.fmt.allocPrint(arena, "invalid default for {s}", .{param.name}) } },
+                        else => unreachable,
+                    };
+                } else if (param.ty == .bool) {
+                    value.* = .{ .boolean = false };
+                }
+            }
+            return .{ .values = values };
+        },
+    }
 }

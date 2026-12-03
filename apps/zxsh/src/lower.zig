@@ -67,6 +67,7 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
         .cli_description = l.cli_description,
         .cli_name = facts.cli_name,
         .cli_help = facts.cli_help,
+        .cli_parse_calls = l.cli_parse_calls.items,
     };
 }
 
@@ -126,6 +127,7 @@ const Lowerer = struct {
     assertions: std.ArrayList(ir.Assertion) = .empty,
     cli_params: ?[]const ir.CliParam = null,
     cli_entries: std.ArrayList(ir.CliEntry) = .empty,
+    cli_parse_calls: std.ArrayList(ir.CliParseCall) = .empty,
     cli_description: []const u8 = "",
     entry_status_span: Span = .{ .start = 0, .end = 0 },
 
@@ -639,6 +641,25 @@ const Lowerer = struct {
             value.* = converted;
         }
         try self.emit(.{ .op = .record_new, .a = dst, .b = try self.list(values) });
+        return dst;
+    }
+
+    fn cliParse(self: *Lowerer, e: *const ast.Expr, dst: u32, span_index: u32) Error!u32 {
+        const call = e.kind.method;
+        const argv = try self.expr(call.args[0]);
+        const checked = self.facts.cli_parse_calls.get(e.id) orelse return error.Reported;
+        const params = try self.arena.alloc(ir.CliParam, checked.parameters.len);
+        for (checked.parameters, params) |parameter, *out| out.* = .{
+            .name = parameter.name,
+            .ty = irType(parameter.ty),
+            .default_text = parameter.default_text,
+            .form = .{ .option = parameter.form },
+            .api_optional = parameter.optional,
+        };
+        const plan = self.cli_parse_calls.items.len;
+        try self.cli_parse_calls.append(self.arena, .{ .params = params });
+        const command = if (call.args.len == 3) try self.expr(call.args[2]) else ir.none;
+        try self.emit(.{ .op = .cli_parse, .a = dst, .b = argv, .c = try self.list(&.{ @intCast(plan), command }), .span = span_index });
         return dst;
     }
 
@@ -1913,7 +1934,7 @@ const Lowerer = struct {
                     try self.emit(.{ .op = .result_unwrap, .a = dst, .b = result, .span = try self.spanPair(inner.span, e.span) });
                     return dst;
                 }
-                if (inner.kind == .method and switch (self.facts.builtins[inner.id]) { .error_fail, .record_get, .sqlite_open, .sqlite_memory, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => true, else => false }) {
+                if (inner.kind == .method and switch (self.facts.builtins[inner.id]) { .error_fail, .record_get, .sqlite_open, .sqlite_memory, .sqlite_close, .sqlite_execute, .sqlite_begin, .sqlite_commit, .sqlite_rollback, .cli_parse => true, else => false }) {
                     const value = try self.expr(inner);
                     const origin = try self.spanPair(inner.span, e.span);
                     const item = self.typeOf(e);
@@ -2004,6 +2025,7 @@ const Lowerer = struct {
                         const kind: u32 = if (plan.expect) 1 else if (extended and plan.xsh) 2 else 0;
                         try self.emit(.{ .op = if (extended) .test_script_io else .test_script, .a = dst, .b = try self.list(if (extended) &operands else operands[0..7]), .c = kind, .span = spans });
                     },
+                    .cli_parse => return self.cliParse(inner, dst, spans),
                     .test_temp => try self.testTemp(inner, dst, spans),
                     .none, .str_replace, .str_split, .regex_matches, .str_byte_len, .str_count_lines, .str_lines, .str_byte_at, .str_starts_with, .str_trim, .str_upper, .str_parse_int, .any_require, .bytes_from_text, .map_get, .map_len, .record_get, .error_fail, .list_len, .list_join, .list_is_empty, .path_display, .path_parent, .path_normalize, .path_name, .path_write, .path_write_atomic, .path_mkdir, .path_construct, .module_call, .module_member, .construct, .result_ok, .result_error, .typed_error, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => unreachable,
                 }

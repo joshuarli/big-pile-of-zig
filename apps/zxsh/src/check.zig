@@ -21,6 +21,39 @@ fn cliPathEqual(a: []const []const u8, b: []const []const u8) bool {
 
 pub const Type = types.Type;
 
+fn cliParseTypeName(name: []const u8) ?Type {
+    if (std.mem.eql(u8, name, "Str")) return .str;
+    if (std.mem.eql(u8, name, "Int")) return .int;
+    if (std.mem.eql(u8, name, "UInt")) return .uint;
+    if (std.mem.eql(u8, name, "Bool")) return .bool;
+    if (std.mem.eql(u8, name, "Path")) return .path;
+    if (std.mem.eql(u8, name, "Duration")) return .duration;
+    return null;
+}
+
+fn cliParseDefaultFits(value: ConstValue, ty: Type) bool {
+    return switch (value) {
+        .str => ty == .str,
+        .int => |number| ty == .int or (ty == .uint and number >= 0),
+        .uint => ty == .uint,
+        .boolean => ty == .bool,
+        .path => ty == .path,
+        .duration => ty == .duration,
+        else => false,
+    };
+}
+
+fn cliParseDefaultText(arena: std.mem.Allocator, value: ConstValue) error{OutOfMemory}![]const u8 {
+    return switch (value) {
+        .str, .path => |text| text,
+        .int => |number| try std.fmt.allocPrint(arena, "{d}", .{number}),
+        .uint => |number| try std.fmt.allocPrint(arena, "{d}", .{number}),
+        .boolean => |boolean| if (boolean) "true" else "false",
+        .duration => |duration| try std.fmt.allocPrint(arena, "{d}ms", .{duration}),
+        else => unreachable,
+    };
+}
+
 pub const Ref = union(enum) {
     local: u32,
     global: u32,
@@ -150,6 +183,7 @@ pub const Builtin = enum {
     record_get,
     error_fail,
     str_parse_int,
+    cli_parse,
     list_len,
     list_join,
     list_is_empty,
@@ -261,6 +295,16 @@ const EqualityRequirement = struct {
 
 pub const CliParameter = struct { form: ?[]const u8 = null, minimum: ?i64 = null };
 
+pub const CliParseParameter = struct {
+    name: []const u8,
+    ty: Type,
+    default_text: ?[]const u8,
+    optional: bool,
+    form: []const u8,
+};
+
+pub const CliParsePlan = struct { parameters: []const CliParseParameter };
+
 pub const Instance = struct {
     func: u32,
     arguments: []const Type,
@@ -307,6 +351,7 @@ pub const Facts = struct {
     uint_record_inputs: std.AutoHashMapUnmanaged(u32, Type) = .empty,
     cli_constants: std.AutoHashMapUnmanaged(u32, ConstValue) = .empty,
     cli_constant_lists: std.AutoHashMapUnmanaged(u32, void) = .empty,
+    cli_parse_calls: std.AutoHashMapUnmanaged(u32, CliParsePlan) = .empty,
     cli_parameters: []const CliParameter = &.{},
     cli_name: ?[]const u8 = null,
     cli_help: ?[]const u8 = null,
@@ -5501,6 +5546,7 @@ const Checker = struct {
 
     fn moduleCall(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool) error{OutOfMemory}!Type {
         const module = m.receiver.kind.name;
+        if (std.mem.eql(u8, module, "cli") and std.mem.eql(u8, m.name, "parse")) return self.cliParseType(e, m, propagated);
         if (std.mem.eql(u8, module, "error") and std.mem.eql(u8, m.name, "fail")) {
             for (m.named, 0..) |arg, i| {
                 if (!std.mem.eql(u8, arg.name, "message")) {
@@ -5591,6 +5637,108 @@ const Checker = struct {
         const what = try self.diags.fmt("`{s}.{s}`", .{ module, m.name });
         try self.unsupported(e.span, what);
         return .poison;
+    }
+
+    fn cliParseType(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool) error{OutOfMemory}!Type {
+        if (m.named.len != 0 or m.args.len < 2 or m.args.len > 3) {
+            for (m.args) |arg| _ = try self.checkExpr(arg);
+            for (m.named) |arg| _ = try self.checkExpr(arg.value);
+            if (m.args.len < 2 or m.args.len > 3) {
+                const message = try self.diags.fmt("incorrect function arity: expected 2 or 3 arguments, found {d}", .{m.args.len + m.named.len});
+                try self.err("check.arity", message, e.span, message);
+            } else try self.unsupported(e.span, "named arguments to `cli.parse`");
+            return .poison;
+        }
+        const list_str = try self.facts.table.list(self.arena, .str);
+        try self.checkArgAs(m.args[0], list_str);
+        if (self.facts.types[m.args[0].id] == .poison) return .poison;
+        if (!try self.cliMetadataConstant(m.args[1], 0)) {
+            try self.unsupported(m.args[1].span, "a dynamic `cli.parse` descriptor");
+            return .poison;
+        }
+        const descriptor = self.cliMetadataRecord(m.args[1]) orelse {
+            try self.unsupported(m.args[1].span, "this `cli.parse` descriptor shape");
+            return .poison;
+        };
+        if (m.args.len == 3) try self.checkArgAs(m.args[2], .str);
+        var fields: std.ArrayList(types.Field) = .empty;
+        var parameters: std.ArrayList(CliParseParameter) = .empty;
+        for (descriptor, 0..) |field, field_index| {
+            for (descriptor[0..field_index]) |previous| if (std.mem.eql(u8, previous.name, field.name)) {
+                try self.err("check.duplicate-record-field", "duplicate record field", field.span, "duplicate record field");
+                return .poison;
+            };
+            var kind_name: ?[]const u8 = null;
+            var default_value: ?ConstValue = null;
+            var required = false;
+            var form: ?[]const u8 = null;
+            if (field.value.kind == .string) {
+                kind_name = field.value.kind.string;
+            } else if (self.cliMetadataRecord(field.value)) |settings| {
+                for (settings) |setting| {
+                    if (std.mem.eql(u8, setting.name, "kind") or std.mem.eql(u8, setting.name, "type")) {
+                        kind_name = try self.cliMetadataString(setting.value);
+                        if (kind_name == null) {
+                            try self.unsupported(setting.span, "this `cli.parse` kind descriptor");
+                            return .poison;
+                        }
+                    } else if (std.mem.eql(u8, setting.name, "default")) {
+                        const constant = try self.constExpr(setting.value, 0);
+                        if (constant != .value) return self.unsupported(setting.span, "this `cli.parse` default");
+                        default_value = constant.value;
+                    } else if (std.mem.eql(u8, setting.name, "required")) {
+                        const constant = try self.constExpr(setting.value, 0);
+                        if (constant != .value or constant.value != .boolean) return self.unsupported(setting.span, "this `cli.parse` required descriptor");
+                        required = constant.value.boolean;
+                    } else if (std.mem.eql(u8, setting.name, "form")) {
+                        form = try self.cliMetadataString(setting.value) orelse return self.unsupported(setting.span, "this `cli.parse` form");
+                    } else {
+                        return self.unsupported(setting.span, "this `cli.parse` descriptor field");
+                    }
+                }
+            } else {
+                return self.unsupported(field.value.span, "this `cli.parse` descriptor shape");
+            }
+            const ty = if (kind_name) |name| cliParseTypeName(name) orelse return self.unsupported(field.value.span, "this `cli.parse` scalar type") else if (default_value) |value| switch (value) {
+                .int => .int,
+                .uint => .uint,
+                .boolean => .bool,
+                .str => .str,
+                .path => .path,
+                .duration => .duration,
+                else => return self.unsupported(field.value.span, "this `cli.parse` inferred default type"),
+            } else return self.unsupported(field.value.span, "a `cli.parse` descriptor without a kind or default");
+            if (default_value) |value| if (!cliParseDefaultFits(value, ty)) {
+                return self.unsupported(field.value.span, "a `cli.parse` default of another type");
+            };
+            if (ty != .str and ty != .int and ty != .uint and ty != .bool and ty != .path and ty != .duration) {
+                return self.unsupported(field.value.span, "this `cli.parse` scalar type");
+            }
+            const is_flag = ty == .bool;
+            const optional = !required and default_value == null;
+            const field_ty = if (is_flag) ty else if (optional) try self.facts.table.optional(self.arena, ty) else ty;
+            try fields.append(self.arena, .{ .name = field.name, .ty = field_ty });
+            const option_form = if (form) |value| value else if (is_flag)
+                try std.fmt.allocPrint(self.arena, "--{s}", .{field.name})
+            else
+                try std.fmt.allocPrint(self.arena, "--{s} {s}", .{ field.name, field.name });
+            if (!cli_form.valid(option_form)) return self.unsupported(field.value.span, "this `cli.parse` option form");
+            try parameters.append(self.arena, .{
+                .name = field.name,
+                .ty = ty,
+                .default_text = if (default_value) |value| try cliParseDefaultText(self.arena, value) else null,
+                .optional = optional or is_flag,
+                .form = option_form,
+            });
+        }
+        const record = (try self.facts.table.record(self.arena, fields.items)) orelse {
+            try self.err("check.duplicate-record-field", "duplicate record field", m.args[1].span, "duplicate record field");
+            return .poison;
+        };
+        if (!propagated) return self.resultValue(e);
+        self.facts.cli_parse_calls.put(self.arena, e.id, .{ .parameters = try parameters.toOwnedSlice(self.arena) }) catch return error.OutOfMemory;
+        self.facts.builtins[e.id] = .cli_parse;
+        return record;
     }
 
     fn testTempType(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool) error{OutOfMemory}!Type {
