@@ -45,6 +45,8 @@ pub const Op = enum(u8) {
     resource_enter,
     resource_leave,
     stream_open,
+    /// a = parameter slot, b = target when supplied, c = target when omitted.
+    stream_default,
     stream_own,
     stream_next,
     stream_yield,
@@ -326,6 +328,8 @@ pub const Function = struct {
     /// Into `Program.captures`: the globals the function may access, each
     /// of which must be initialized when it is called.
     captures: Range = .{ .start = 0, .len = 0 },
+    /// For streams with defaults, marks which parameter slots may be omitted.
+    stream_defaults: []const bool = &.{},
     /// Into extra: the item slot followed by captured local slots shared with
     /// the caller by index. Only the par-map instruction invokes this function.
     worker_slots: ?Range = null,
