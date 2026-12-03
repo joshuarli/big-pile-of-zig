@@ -1392,6 +1392,8 @@ const Machine = struct {
             if (worker.index != cutoff) continue;
             if (worker.control) |value| {
                 const transferred = try self.transferSlot(value, inst.span);
+                errdefer self.release(transferred);
+                for (workers) |*finished| try self.host.err.writeAll(finished.diagnostics.written());
                 self.release(.{ .list = result });
                 return .{ .returned = .{ .value = transferred, .propagated = worker.propagated } };
             }
@@ -2567,7 +2569,7 @@ const Machine = struct {
             .failure = try WorkerFault.copyFailure(primary, self.arena),
             .item = worker.index,
             .source = self.host.source,
-            .crossed_call = self.crossedFailureCall(),
+            .crossed_call = self.crossedFailureCall() or self.activeAction() != null,
             .call_span = self.frames.items[self.frames.items.len - 1].call_span,
             .identity = identity,
         };
@@ -2914,7 +2916,8 @@ const Machine = struct {
                             self.release(value);
                             owned = false;
                             const function = self.p.functions[frame.func];
-                            if (function.kind == .proc and self.p.types[@intFromEnum(function.ret)] == .result) {
+                            const escaping_worker = function.worker_slots != null and self.parallel_worker.?.transferred;
+                            if (!escaping_worker and function.kind == .proc and self.p.types[@intFromEnum(function.ret)] == .result) {
                                 try self.beginUnwind(.{ .convert = .{ .failure = failure } }, frame.cleanup_base);
                             } else try self.beginFailure(failure);
                         } else {
