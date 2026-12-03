@@ -2036,3 +2036,5 @@ local/try-record-narrow-invalidated	local:cases/try-record-narrow-invalidated.xs
 local/retry-delay-observed-assertion	local:cases/retry-delay-observed-assertion.xsh	[]
 local/retry-postfix-result	local:cases/retry-postfix-result.xsh	[]
 local/retry-postfix-error-trace	local:cases/retry-postfix-error-trace.xsh	[]
+local/result-match-literal-field	local:cases/result-match-literal-field.xsh	[]
+local/result-match-literal-field-mismatch	local:cases/result-match-literal-field-mismatch.xsh	[]
