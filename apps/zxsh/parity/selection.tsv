@@ -2112,3 +2112,6 @@ xsh/docs/snippets/spec/69-validated-widening	xsh:docs/snippets/spec/69-validated
 local/inferred-stream-reassignment	local:cases/inferred-stream-reassignment.xsh	[]
 local/stream-unknown-writer-unused	local:cases/stream-unknown-writer-unused.xsh	[]
 local/stream-unknown-writer-effect	local:cases/stream-unknown-writer-effect.xsh	[]
+local/stream-parse-propagation	local:cases/stream-parse-propagation.xsh	[]
+local/stream-fallible-writer-effect	local:cases/stream-fallible-writer-effect.xsh	[]
+local/stream-declared-writer-effect	local:cases/stream-declared-writer-effect.xsh	[]
