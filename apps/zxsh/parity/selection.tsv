@@ -1914,3 +1914,5 @@ local/value-pipeline-hole-record-discard	local:cases/value-pipeline-hole-record-
 local/error-projection-function-argument	local:cases/error-projection-function-argument.xsh	[]
 local/error-projection-function-record	local:cases/error-projection-function-record.xsh	[]
 local/error-projection-independent	local:cases/error-projection-independent.xsh	[]
+local/pipeline-stage-callback-order	local:cases/pipeline-stage-callback-order.xsh	[]
+local/pipeline-list-callback-order	local:cases/pipeline-list-callback-order.xsh	[]
