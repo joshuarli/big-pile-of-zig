@@ -8,3 +8,5 @@ assert rows |> any .size == 1
 assert rows |> all .size > 0
 assert (rows |> map { if .size < 2 { "small" } else { .name } }) == ["a", "b/c", "small"]
 assert (rows |> map { |outer| [1, 2] |> map . + outer.size }) == [[3, 4], [5, 6], [2, 3]]
+pure twice(value: Int) -> Int { value * 2 }
+assert ([1, 2] |> map twice(.)) == [2, 4]
