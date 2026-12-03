@@ -246,6 +246,8 @@ pub const Op = enum(u8) {
     str_find,
     /// a = slot whose type identifies the callable declaration.
     const_function_ref,
+    const_pure_handle,
+    pure_call,
     list_sort,
     table_print,
     str_ends_with,
@@ -333,6 +335,8 @@ pub const Function = struct {
     /// Into extra: the item slot followed by captured local slots shared with
     /// the caller by index. Only the par-map instruction invokes this function.
     worker_slots: ?Range = null,
+    /// Into extra: call targets for the supported arities in ascending order.
+    pure_entrypoints: ?Range = null,
 };
 
 /// Public entry-module exports used when this verified program is loaded as a
