@@ -2036,3 +2036,4 @@ local/try-record-narrow-invalidated	local:cases/try-record-narrow-invalidated.xs
 local/retry-delay-observed-assertion	local:cases/retry-delay-observed-assertion.xsh	[]
 local/result-match-literal-field	local:cases/result-match-literal-field.xsh	[]
 local/result-match-literal-field-mismatch	local:cases/result-match-literal-field-mismatch.xsh	[]
+local/fold-result-accumulator	local:cases/fold-result-accumulator.xsh	[]
