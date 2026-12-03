@@ -280,7 +280,7 @@ pub const Expr = struct {
         count_pipeline: struct { source: *Expr, stage: Span, key: KeyCallback },
         key_pipeline: struct { source: *Expr, stage: Span, key: KeyCallback, operator: KeyStage },
         shape_pipeline: struct { source: *Expr, stage: Span, operator: ShapeStage },
-        parallel_pipeline: struct { source: *Expr, stage: Span, jobs: *Expr, callback: KeyCallback },
+        parallel_pipeline: struct { source: *Expr, stage: Span, jobs: ?*Expr, callback: KeyCallback },
         fold_pipeline: struct {
             source: *Expr,
             initial: *Expr,

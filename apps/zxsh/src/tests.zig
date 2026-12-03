@@ -149,7 +149,7 @@ test "verified Any requirement cannot synthesize a nested module callable" {
     const arena = arena_state.allocator();
     const callable: ir.Type = @enumFromInt(hand_types.len);
     const record: ir.Type = @enumFromInt(hand_types.len + 1);
-    var program = entryProgram(&.{ .int, .any, record }, &.{
+    var program = try entryProgram(arena, &.{ .int, .any, record }, &.{
         .{ .op = .const_int, .a = 0, .b = 0 },
         .{ .op = .copy, .a = 1, .b = 0 },
         .{ .op = .any_require, .a = 2, .b = 1, .span = 0 },
@@ -1762,10 +1762,12 @@ const list_str: ir.Type = @enumFromInt(ir.Type.builtin_count);
 
 /// A hand-built entry function over the given slots and code, with the
 /// argument global and one span covering the whole source.
-fn entryProgram(slots: []const ir.Type, code: []const ir.Inst, ints: []const i64) ir.Program {
+fn entryProgram(arena: std.mem.Allocator, slots: []const ir.Type, code: []const ir.Inst, ints: []const i64) !ir.Program {
+    const function = try arena.create(ir.Function);
+    function.* = .{ .name = "<script>", .kind = .entry, .params = 0, .ret = .unit, .slots = .{ .start = 0, .len = @intCast(slots.len) }, .code = .{ .start = 0, .len = @intCast(code.len) } };
     return .{
         .types = &hand_types,
-        .functions = &.{.{ .name = "<script>", .kind = .entry, .params = 0, .ret = .unit, .slots = .{ .start = 0, .len = @intCast(slots.len) }, .code = .{ .start = 0, .len = @intCast(code.len) } }},
+        .functions = @as(*[1]ir.Function, @ptrCast(function)),
         .code = code,
         .slot_types = slots,
         .global_types = &.{list_str},
@@ -1802,7 +1804,7 @@ test "a verified list_get with an index outside the list fails when it runs" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     for ([_]i64{ -1, 0, std.math.maxInt(i64) }) |index| {
-        const p = entryProgram(&.{ list_str, .int, .str }, &.{
+        const p = try entryProgram(arena, &.{ list_str, .int, .str }, &.{
             .{ .op = .load_global, .a = 0, .b = 0, .span = 0 },
             .{ .op = .const_int, .a = 1, .b = 0 },
             .{ .op = .list_get, .a = 2, .b = 0, .c = 1, .span = 0 },
@@ -1866,7 +1868,7 @@ test "a verified inc of the largest Int fails with overflow when it runs" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const p = entryProgram(&.{.int}, &.{
+    const p = try entryProgram(arena, &.{.int}, &.{
         .{ .op = .const_int, .a = 0, .b = 0 },
         .{ .op = .inc, .a = 0, .b = 0, .span = 0 },
         .{ .op = .halt, .a = ir.none },
@@ -2383,7 +2385,49 @@ test "the verifier rejects escaping Result unwrapping in a worker" {
     var mutable = try Mutable.init(arena, p);
     const worker = mutable.code[mutable.find(0, .par_map)].d;
     mutable.code[mutable.find(worker, .result_value)].op = .result_unwrap;
-    try expectRejected(arena, mutable.program(), "a worker propagates control out of its callback");
+    try expectRejected(arena, mutable.program(), "typed error cannot propagate to the return type");
+}
+
+test "allocation failures release propagated worker results" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const source =
+        \\error Oops = Bad : InvalidData
+        \\proc check(n: Int) [error] -> Result[Int] { if n == 0 { Err(Oops.Bad("zero")) } else { Ok(n) } }
+        \\proc apply() [error] -> Result[List[Int]] { [0] |> par-map(jobs: 2) { |n| check(n)? } }
+        \\let result = apply()
+        \\assert result is Err(_)
+        \\
+    ;
+    const p = try zxsh.prepare(state.allocator(), "worker-propagation.xsh", source, .run);
+    try testing.expect(p == .program);
+    try testing.checkAllAllocationFailures(testing.allocator, runUnderAllocator, .{ p, 0 });
+}
+
+test "the verifier rejects worker returns with a mismatched enclosing type" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const source =
+        \\proc choose(xs: List[Int]) -> Str {
+        \\  let values = xs |> par-map(jobs: 2) { |x|
+        \\    return "found" when x == 1
+        \\    x
+        \\  }
+        \\  "missing"
+        \\}
+        \\assert choose([1, 2]) == "found"
+        \\
+    ;
+    const p = try prepared(arena, source);
+    var mutable = try Mutable.init(arena, p);
+    const parent: u32 = for (mutable.functions, 0..) |function, i| {
+        if (std.mem.eql(u8, function.name, "choose")) break @intCast(i);
+    } else return error.TestUnexpectedResult;
+    const worker = mutable.code[mutable.find(parent, .par_map)].d;
+    const ret = mutable.find(worker, .ret);
+    mutable.code[ret].a = mutable.program().extra[mutable.program().functions[worker].worker_slots.?.start];
+    try expectRejected(arena, mutable.program(), "return value does not match the return type");
 }
 
 test "a worker refuses external effects reached through a proc" {

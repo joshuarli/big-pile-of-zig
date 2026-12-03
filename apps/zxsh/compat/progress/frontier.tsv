@@ -124,7 +124,7 @@ core/tests/test-depmod.xsh	2	`test.linux_fake`	this TestContext field
 core/tests/test-df.xsh	3	`run`	the `as` operator	this defer expression
 core/tests/test-dhcp-arp.xsh	7	ERR check.unresolved-name	`bytes.from_ints`	`bytes.pack_be`	`bytes.pack_le`	`bytes.unpack_be`	`bytes.zero`	this constant form
 core/tests/test-dhcp-client.xsh	15	`ctx`	`error` declarations	`export enum`	`match`	a block with parameters	a target-typed variant with a payload	an else-if branch of a pattern guard	assignment whose target type could not be checked	callable types	interpolation width specs	statement modifiers	this `for` form	this `if let` pattern	this comprehension	this defer expression
-core/tests/test-dhcp-dns.xsh	13	`error` declarations	`export enum`	`match`	a block with parameters	a target-typed variant with a payload	an else-if branch of a pattern guard	assignment whose target type could not be checked	interpolation width specs	statement modifiers	the `|>` operator	this `for` form	this comprehension	this defer expression
+core/tests/test-dhcp-dns.xsh	12	`error` declarations	`export enum`	`match`	a block with parameters	a target-typed variant with a payload	an else-if branch of a pattern guard	assignment whose target type could not be checked	interpolation width specs	statement modifiers	this `for` form	this comprehension	this defer expression
 core/tests/test-dhcp-frame.xsh	6	`error` declarations	`match`	a target-typed variant with a payload	assignment whose target type could not be checked	this comprehension	this defer expression
 core/tests/test-dhcp-integration.xsh	7	`error` declarations	`export enum`	`match`	a target-typed variant with a payload	assignment whose target type could not be checked	this comprehension	this defer expression
 core/tests/test-dhcp-machine.xsh	7	`error` declarations	`export enum`	`match`	a target-typed variant with a payload	assignment whose target type could not be checked	this `if let` pattern	this comprehension
@@ -757,7 +757,7 @@ tests/xsh/guarded-opaque-records.xsh	0
 tests/xsh/guarded-requirements.xsh	4	test: ERR check.effect-violation	test: `env.get_or`	test: `env`	test: callable types
 tests/xsh/guarded-row-null-input.xsh	1	test: `env`
 tests/xsh/guarded-statements.xsh	3	`run`	assignment whose target type could not be checked	statement modifiers
-tests/xsh/handled-error-tracebacks.xsh	5	test: ERR check.redundant-parens	test: ERR check.type-mismatch	test: Result propagation out of a multi-worker par-map callback	test: `?` on this expression	test: the `as` operator
+tests/xsh/handled-error-tracebacks.xsh	4	test: ERR check.redundant-parens	test: ERR check.type-mismatch	test: `?` on this expression	test: the `as` operator
 tests/xsh/implicit-result-return.xsh	0
 tests/xsh/imported-enum-diagnostics.xsh	2	test: `export enum`	test: this `is` pattern
 tests/xsh/imported-exit.xsh	1	`run`
@@ -838,7 +838,7 @@ tests/xsh/optional-access-diagnostics.xsh	1	test: `cd`
 tests/xsh/optional-binding.xsh	6	ERR lex.invalid-escape	`run`	a guard failure binding	a target-typed variant with a payload	an else-if branch of a pattern guard	this `if let` pattern
 tests/xsh/optional-postfix.xsh	2	a generic schema argument	slicing
 tests/xsh/par-map-claim.xsh	1	`wait`
-tests/xsh/par-map-result.xsh	1	the `|>` operator
+tests/xsh/par-map-result.xsh	0
 tests/xsh/par-map-stop.xsh	5	`cd`	`match`	`run`	`within`	this defer expression
 tests/xsh/par-map-worker-propagation.xsh	3	`env`	a target-typed variant with a payload	this defer expression
 tests/xsh/parametric-records.xsh	0
