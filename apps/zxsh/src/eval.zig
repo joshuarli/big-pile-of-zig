@@ -3254,6 +3254,26 @@ const Machine = struct {
         }
     }
 
+    fn sleepRetry(self: *Machine, millis: u64, span: u32) error{Failed}!void {
+        if (millis == 0) return;
+        const io = self.host.io;
+        const delay: std.Io.Clock.Duration = .{
+            .raw = .fromNanoseconds(@as(i96, millis) * std.time.ns_per_ms),
+            .clock = .awake,
+        };
+        var wake = std.Io.Clock.Timestamp.now(io, .awake).addDuration(delay);
+        if (self.host.scripts) |scripts| if (scripts.clock) |clock| {
+            switch (clock.deadline()) {
+                .deadline => |deadline| if (deadline.compare(.lt, wake)) { wake = deadline; },
+                .none => {},
+                .duration => unreachable,
+            }
+        };
+        wake.wait(io) catch
+            return self.fail(.{ .runtime_error = .{ .kind = "canceled", .message = "retry delay was canceled", .span = span } });
+        try self.checkTestDeadline();
+    }
+
     fn checkTestDeadline(self: *Machine) error{Failed}!void {
         const scripts = self.host.scripts orelse return;
         const clock = scripts.clock orelse return;
@@ -4833,15 +4853,7 @@ const Machine = struct {
                 },
                 .env_int => s[inst.a] = .{ .int = try self.envInt(s[inst.b].str.bytes, s[inst.c].int, inst.span) },
                 .time_now => s[inst.a] = .{ .int = epochMillis(std.Io.Timestamp.now(self.host.io, .real).toNanoseconds()) },
-                .retry_sleep => {
-                    var remaining = s[inst.a].duration;
-                    while (remaining != 0) {
-                        const delay: i64 = @intCast(@min(remaining, std.math.maxInt(i64)));
-                        std.Io.sleep(self.host.io, .fromMilliseconds(delay), .awake) catch
-                            return self.fail(.{ .runtime_error = .{ .kind = "canceled", .message = "retry delay was canceled", .span = inst.span } });
-                        remaining -= @intCast(delay);
-                    }
-                },
+                .retry_sleep => try self.sleepRetry(s[inst.a].duration, inst.span),
                 .main_arity => {
                     const count = s[inst.a].list.items.items.len;
                     if (inst.c & ir.main_call_arity != 0) {
