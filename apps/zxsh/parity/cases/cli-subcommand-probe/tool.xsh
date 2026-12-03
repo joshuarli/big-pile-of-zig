@@ -1,0 +1,1 @@
+use PKGBUILD-x86_64
