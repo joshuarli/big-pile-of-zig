@@ -879,6 +879,8 @@ A proc exported from the entry module requires parameter annotations.
 ## Differences from XSH
 
 - Everything outside the subset above is unsupported.
+- `run` passes the resolved executable path as the child's first argument.
+  Its error report retains the command as written.
 - `run` inherits the script's stdin, stdout and stderr and keeps the child
   in the script's own process group, so a terminal interrupt reaches both;
   capture, timeouts and pipelines are unsupported.

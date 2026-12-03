@@ -6175,6 +6175,7 @@ const Machine = struct {
         if (clock) |active| if (!active.beginChildLaunch()) return self.fail(.{ .test_stop = .{ .skip = false, .message = "test interrupted" } });
         var child = process.Child.spawn(self.host.gpa, self.host.io, .{
             .argv = argv,
+            .argv0 = .resolved_executable,
             .stdin = .inherit,
             .stdout = .inherit,
             .stderr = .inherit,

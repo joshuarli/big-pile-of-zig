@@ -65,6 +65,49 @@ test "spawn resolves a bare program on PATH and honours cwd" {
     try testing.expect(std.mem.eql(u8, trimmed, "/tmp") or std.mem.eql(u8, trimmed, "/private/tmp"));
 }
 
+test "spawn preserves supplied argv zero by default" {
+    const io = testing.io;
+    var env: std.process.Environ.Map = .init(testing.allocator);
+    defer env.deinit();
+    try env.put("PATH", "/bin");
+    var child = try process.Child.spawn(testing.allocator, io, .{
+        .argv = &.{ "sh", "-c", "printf %s \"$0\"" },
+        .environ_map = &env,
+    });
+    defer child.deinit(io);
+    var output = try child.output(testing.allocator, io, .{ .timeout = timeout(2000) });
+    defer output.deinit(testing.allocator);
+    try testing.expectEqual(@as(u32, 0), output.term.exited);
+    try testing.expectEqualStrings("sh", output.stdout);
+}
+
+test "spawn can expose the resolved executable as argv zero" {
+    const io = testing.io;
+    var env: std.process.Environ.Map = .init(testing.allocator);
+    defer env.deinit();
+    const cases = [_]struct { program: []const u8, cwd: []const u8, path: []const u8, expected: []const u8 }{
+        .{ .program = "/bin/sh", .cwd = "/", .path = "/missing", .expected = "/bin/sh" },
+        .{ .program = "./bin/sh", .cwd = "/", .path = "/missing", .expected = "/./bin/sh" },
+        .{ .program = "sh", .cwd = "/", .path = "/missing:/bin", .expected = "/bin/sh" },
+        .{ .program = "sh", .cwd = "/bin", .path = "", .expected = "/bin/sh" },
+        .{ .program = "sh", .cwd = "/bin", .path = ".:/missing", .expected = "/bin/./sh" },
+    };
+    for (cases) |case| {
+        try env.put("PATH", case.path);
+        var child = try process.Child.spawn(testing.allocator, io, .{
+            .argv = &.{ case.program, "-c", "printf %s \"$0\"" },
+            .argv0 = .resolved_executable,
+            .cwd = case.cwd,
+            .environ_map = &env,
+        });
+        defer child.deinit(io);
+        var output = try child.output(testing.allocator, io, .{ .timeout = timeout(2000) });
+        defer output.deinit(testing.allocator);
+        try testing.expectEqual(@as(u32, 0), output.term.exited);
+        try testing.expectEqualStrings(case.expected, output.stdout);
+    }
+}
+
 test "failed spawn returns a typed error and leaves no child" {
     const io = testing.io;
     const result = process.Child.spawn(testing.allocator, io, .{
