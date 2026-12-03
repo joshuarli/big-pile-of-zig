@@ -4,15 +4,15 @@ let callback = choose()
 print ${callback.call(7).require(Int)?}
 
 pure offset(value: Int = 8) -> Int { value + 1 }
-pure apply(handle: Pure) -> Int { handle.call().require(Int)? }
-print ${apply(choose(offset))}
+pure apply(handle: Pure) -> Any { handle.call() }
+print ${apply(choose(offset)).require(Int)?}
 
 pure describe(value: Int) -> Str { f"other {value}" }
 let selected: Pure = choose(describe)
 print ${selected.call(7).require(Str)?}
 
 pure combine(left: Int, right: Int) -> Int { 10 * left + right }
-proc mark(value: Int) [io] -> Int { print value; value }
+proc mark(value: Int) [io] -> Int { print $value; value }
 let both: Pure = combine
 print ${both.call(mark(2), mark(3)).require(Int)?}
 
