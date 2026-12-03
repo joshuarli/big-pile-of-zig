@@ -3139,6 +3139,24 @@ const Parser = struct {
                         if (self.tok.tag == .lbrace and !self.field_before_block) return self.unsupported(self.tok.span, "a block after a field");
                         continue;
                     }
+                    if (std.mem.eql(u8, self.text(name_span), "require")) {
+                        var probe = self.lex;
+                        const first = probe.next();
+                        if (first.tag == .ident and probe.next().tag == .lbracket) {
+                            if (!std.mem.eql(u8, self.text(first.span), "List")) return self.unsupported(first.span, "a generic schema argument");
+                            var depth: usize = 1;
+                            while (depth != 0) {
+                                const token = probe.next();
+                                switch (token.tag) {
+                                    .lbracket => depth += 1,
+                                    .rbracket => depth -= 1,
+                                    .comma => return self.unsupported(first.span, "a generic schema argument"),
+                                    .eof => break,
+                                    else => {},
+                                }
+                            }
+                        }
+                    }
                     const args = try self.parseArgs(name_span);
                     e = try self.newExpr(e.span.join(args.close), .{ .method = .{
                         .receiver = e,
@@ -4272,4 +4290,22 @@ fn isEqualityExpr(e: *ast.Expr) bool {
         .binary => |b| b.op.isEquality(),
         else => false,
     };
+}
+
+test "unsupported generic schema arguments remain unsupported syntax" {
+    var state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const cases = [_][]const u8{
+        "let x = raw.require(Map[Str, Any])\n",
+        "let x = raw.require(Map[Int, Int])\n",
+        "let x = raw.require(List[Map[Str, Int]])\n",
+    };
+    for (cases) |text| {
+        const source = try Source.init(arena, "schema.xsh", text);
+        var diagnostics: diag.List = .{ .arena = arena };
+        _ = try parse(arena, source, &diagnostics);
+        try std.testing.expectEqual(@as(usize, 1), diagnostics.items.items.len);
+        try std.testing.expectEqualStrings("zxsh.unsupported", diagnostics.items.items[0].code);
+    }
 }
