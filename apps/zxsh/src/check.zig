@@ -6619,6 +6619,7 @@ const Checker = struct {
     fn checkExprExpected(self: *Checker, e: *const ast.Expr, result_expected: ?Type) error{OutOfMemory}!Type {
         const eager = switch (e.kind) {
             .call, .@"try", .index, .field, .paren => true,
+            .binary => e.isEmptyListMembership(),
             .method => |method| method.receiver.kind == .name and self.lookup(method.receiver.kind.name) == null and isStandardModule(method.receiver.kind.name),
             else => false,
         };
@@ -11225,6 +11226,11 @@ const Checker = struct {
             if (freshTextErr(b.lhs) and self.isTextFailureResult(ty)) ty else null
         else null;
         var lhs = try self.checkOperandExpected(b.lhs, left_expected);
+        if (e.isEmptyListMembership() and !self.facts.table.isOpen(lhs)) {
+            self.list_expected = try self.facts.table.list(self.arena, .any);
+            _ = try self.checkOperand(b.rhs);
+            return .bool;
+        }
         const declared_lhs = self.projectionDeclared(unparen(b.lhs));
         const proven_fallback = b.op == .fallback and self.facts.table.view().isOptional(declared_lhs) and lhs == self.facts.table.view().present(declared_lhs);
         const before_fallback = if (proven_fallback) try self.saveProofState() else null;

@@ -2761,10 +2761,10 @@ const Lowerer = struct {
         if (operand.kind == .binary) {
             const comparison = operand.kind.binary;
             if (comparison.op.isEquality() or comparison.op.isOrdering() or comparison.op.isMembership()) {
-                const left = try self.expr(comparison.lhs);
+                const left = try self.lowerGivenArgument(comparison.lhs, .normal);
                 const right = try self.expr(comparison.rhs);
                 return .{
-                    .slot = try self.compare(comparison.op, left, right, comparison.lhs.span),
+                    .slot = if (operand.isEmptyListMembership()) try self.emptyMembership(comparison.op) else try self.compare(comparison.op, left, right, comparison.lhs.span),
                     .comparison = .{
                         .operands = .{ .left = left, .right = right },
                         .operator = try self.string(comparison.op.text()),
@@ -4703,6 +4703,12 @@ const Lowerer = struct {
         try self.copyInto(dst, source);
     }
 
+    fn emptyMembership(self: *Lowerer, op: ast.BinaryOp) Error!u32 {
+        const result = try self.temp(.bool);
+        try self.emit(.{ .op = .const_bool, .a = result, .b = @intFromBool(op == .not_in) });
+        return result;
+    }
+
     fn compare(self: *Lowerer, op: ast.BinaryOp, lhs: u32, rhs: u32, lhs_span: Span) Error!u32 {
         const slot = try self.temp(.bool);
         if (op.isMembership()) {
@@ -4813,6 +4819,7 @@ const Lowerer = struct {
         }
         if (b.op == .fallback) return self.lowerFallback(e, b.lhs, b.rhs);
         const left = try self.expr(b.lhs);
+        if (e.isEmptyListMembership()) return self.emptyMembership(b.op);
         const lhs = if (b.op.isMembership()) blk: {
             const snapshot = try self.temp(self.slots.items[left]);
             try self.copyInto(snapshot, left);

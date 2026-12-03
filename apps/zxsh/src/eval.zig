@@ -6030,13 +6030,13 @@ fn durationText(arena: std.mem.Allocator, value: u64) std.mem.Allocator.Error![]
 
 fn writeDebug(w: *std.Io.Writer, v: Slot) std.Io.Writer.Error!void {
     switch (v) {
-        .typed_error, .database, .module_handle, .stream => unreachable,
+        .typed_error, .database, .module_handle, .stream => try w.writeAll(slotTypeName(v)),
         .result_ok, .result_fail => try w.writeAll("Result"),
         .regex => try w.writeAll("Regex"),
         .set => try w.writeAll("Set"),
         .tag => try w.writeAll("Tag"),
         .none => try w.writeAll("null"),
-        .unit => try w.writeAll("()"),
+        .unit => try w.writeAll("Unit"),
         .function_ref, .module_callable => try w.writeAll("callable"),
         .pure_handle => try w.writeAll("Pure"),
         .int => |n| try w.print("{d}", .{n}),

@@ -242,6 +242,12 @@ pub const Expr = struct {
     span: Span,
     kind: Kind,
 
+    pub fn isEmptyListMembership(self: *const Expr) bool {
+        if (self.kind != .binary) return false;
+        const binary = self.kind.binary;
+        return binary.op.isMembership() and binary.rhs.kind == .list and binary.rhs.kind.list.len == 0;
+    }
+
     pub fn eachUsesCallback(self: *const Expr) bool {
         if (self.kind != .pipeline or self.kind.pipeline.stage != .each) return false;
         const pipeline = self.kind.pipeline;

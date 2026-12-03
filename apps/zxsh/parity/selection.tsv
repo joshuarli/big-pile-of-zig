@@ -2116,3 +2116,5 @@ local/projection-test-comparison-order	local:cases/projection-test-comparison-or
 local/test-comparison-statement	local:cases/test-comparison-statement.xsh	[]
 local/recovery-unit-completions	local:cases/recovery-unit-completions.xsh	[]
 local/statement-nominal-unit-failure	local:cases/statement-nominal-unit-failure.xsh	[]
+local/empty-membership-evaluation	local:cases/empty-membership-evaluation.xsh	[]
+local/empty-membership-assertion	local:cases/empty-membership-assertion.xsh	[]

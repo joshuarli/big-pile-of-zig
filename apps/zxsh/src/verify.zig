@@ -1135,9 +1135,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
             if (inst.b >= p.assertions.len) return "bad assert";
             const a = p.assertions[inst.b];
             for (a.detail.operandPairs()) |maybe| if (maybe) |pair| {
-                const left = s.typeOf(pair.left) orelse return "bad assertion operands";
-                const right = s.typeOf(pair.right) orelse return "bad assertion operands";
-                if (left == .unit or right == .unit) return "bad assertion operands";
+                if (!s.valid(pair.left) or !s.valid(pair.right)) return "bad assertion operands";
             };
             for (a.detail.comparisons()) |maybe| if (maybe) |detail| {
                 if (detail.operator >= p.strings.len) return "bad assertion detail";
