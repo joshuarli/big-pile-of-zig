@@ -4202,7 +4202,11 @@ const Machine = struct {
                                 try self.contextualizeResult(failure, recovery.cleanup_base);
                                 try self.contextualizeRetryNominal(failure);
                             }
-                            if (!recovery.preserve_origin) failure.origin = null;
+                            if (!recovery.preserve_origin) {
+                                failure.origin = null;
+                                if (failure.calls.len != 0) self.heap.free(failure.calls);
+                                failure.calls = &.{};
+                            }
                             self.store(&s[recovery.slot], .{ .result_fail = failure });
                             try self.beginUnwind(.retry_failed, recovery.cleanup_base);
                             return .next;
