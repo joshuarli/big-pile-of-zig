@@ -763,6 +763,17 @@ test "entry stream captures are refused" {
     }
 }
 
+test "the verifier checks narrowed record views" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const p = try prepared(arena, "type Visible = {z: Bool}\nlet wide = {a: 1, z: true}\nlet visible: Visible = wide\n");
+    var m = try Mutable.init(arena, p);
+    const view = m.find(0, .record_view);
+    m.code[view].b = m.code[m.find(0, .const_int)].a;
+    try expectRejected(arena, m.program(), "incompatible record view");
+}
+
 test "the verifier rejects an out of range cli parameter" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

@@ -1939,6 +1939,11 @@ const Lowerer = struct {
                         } else try self.emit(.{ .op = .require_uint, .a = converted, .b = value, .span = try self.span(l.value.span) });
                         value = converted;
                     }
+                    if (self.facts.table.view().recordWidthFits(self.slots.items[value], self.facts.table.view().present(wanted))) {
+                        const converted = try self.temp(wanted);
+                        try self.emit(.{ .op = .record_view, .a = converted, .b = value });
+                        value = converted;
+                    }
                     if (self.slots.items[value] != wanted and self.facts.table.view().recordUintConvertible(self.slots.items[value], wanted)) {
                         const name = l.ty.?.name;
                         const message = try self.string(try std.fmt.allocPrint(self.arena, "expected {s}, found Record", .{name}));
