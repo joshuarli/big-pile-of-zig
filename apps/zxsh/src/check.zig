@@ -169,6 +169,7 @@ pub const Builtin = enum {
     any_require,
     pure_call,
     bytes_from_text,
+    bytes_from_ints,
     bytes_utf8,
     bytes_concat,
     set_from,
@@ -10499,6 +10500,14 @@ const Checker = struct {
             try self.checkArgAs(argument.?, try self.facts.table.list(self.arena, .bytes));
             self.facts.builtins[e.id] = .bytes_concat;
             return .bytes;
+        }
+        if (std.mem.eql(u8, module, "bytes") and std.mem.eql(u8, m.name, "from_ints")) {
+            const argument = if (m.args.len == 1 and m.named.len == 0) m.args[0]
+                else if (m.args.len == 0 and m.named.len == 1 and std.mem.eql(u8, m.named[0].name, "values")) m.named[0].value
+                else return self.unsupportedTypeExpr(e, "these arguments to `bytes.from_ints`");
+            try self.checkArgAs(argument, try self.facts.table.list(self.arena, .int));
+            self.facts.builtins[e.id] = .bytes_from_ints;
+            return self.facts.table.result(self.arena, .bytes);
         }
         if (std.mem.eql(u8, module, "bytes") and std.mem.eql(u8, m.name, "from_text") and m.args.len == 1 and m.named.len == 0 and !propagated) {
             try self.checkArgAs(m.args[0], .str);

@@ -81,6 +81,7 @@ pub const Op = enum(u8) {
     const_unit,
     any_require,
     bytes_from_text,
+    bytes_from_ints,
     bytes_utf8,
     map_new,
     map_get,

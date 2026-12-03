@@ -3835,6 +3835,21 @@ const Machine = struct {
                     const shared = share(s[inst.b]);
                     self.store(&s[inst.a], .{ .bytes = shared.str });
                 },
+                .bytes_from_ints => {
+                    const items = s[inst.b].list.items.items;
+                    const value: Slot = conversion: {
+                        const data = try self.heap.alloc(u8, items.len);
+                        for (items, data) |item, *byte| {
+                            byte.* = std.math.cast(u8, item.int) orelse {
+                                self.heap.free(data);
+                                break :conversion try self.failureValue("byte values must be between 0 and 255", "bytes-from-ints", inst.span);
+                            };
+                        }
+                        const buffer = try self.ownStr(data);
+                        break :conversion try self.successValue(.{ .bytes = buffer.str });
+                    };
+                    self.store(&s[inst.a], value);
+                },
                 .bytes_utf8 => {
                     const bytes = s[inst.b].bytes.bytes;
                     if (!std.unicode.utf8ValidateSlice(bytes)) {
