@@ -3744,7 +3744,32 @@ const Checker = struct {
         }
     }
 
+    fn constrainIndexedPathIterations(self: *Checker, info: *FuncInfo) error{OutOfMemory}!void {
+        for (info.callOperators()) |operator| {
+            if (operator != .path_operand) continue;
+            const operand = self.solver.resolve(operator.path_operand.value);
+            if (self.facts.table.desc(operand) != .variable) continue;
+            for (info.callProjections()) |iteration| {
+                if (iteration.selection != .loop_item or self.solver.resolve(iteration.types.field_type) != operand) continue;
+                const receiver = self.solver.resolve(iteration.types.receiver);
+                if (self.facts.table.desc(receiver) != .variable) continue;
+                var indexes: std.ArrayList(struct { item: Type, span: Span }) = .empty;
+                for (info.callProjections()) |index| {
+                    if (index.selection != .list_index or self.solver.resolve(index.types.receiver) != receiver) continue;
+                    const item = try self.solver.substitute(index.types.field_type, &.{}, &.{});
+                    if (item != .str and item != .bytes) continue;
+                    try indexes.append(self.arena, .{ .item = item, .span = index.span });
+                }
+                for (indexes.items) |index| {
+                    const list = try self.facts.table.list(self.arena, index.item);
+                    try self.unifyTypes(receiver, list, index.span);
+                }
+            }
+        }
+    }
+
     fn generalize(self: *Checker, info: *FuncInfo) error{OutOfMemory}!void {
+        try self.constrainIndexedPathIterations(info);
         var projections: std.ArrayList(infer.Solver.Projection) = .empty;
         for (info.callProjections()) |requirement| {
             const field_types = requirement.types;
