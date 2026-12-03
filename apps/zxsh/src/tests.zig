@@ -4588,6 +4588,10 @@ test "result causes and contexts preserve values and evaluation order" {
         \\  Err(Problem.Rejected(message: "outer"), cause: error.failure(cause)).context(label, "detail")
         \\}
         \\proc forwarding() [error] -> Result[Int, Error] { Ok(make("inner", "stage")?) }
+        \\proc reject(value: Int) -> Result[Unit, Problem] {
+        \\  Err(Problem.Rejected(message: f"rejected {value}"), cause: error.failure("inner")).context("stage", "detail")
+        \\}
+        \\proc consume() -> Result[Unit] { [1] |> each(reject) }
         \\test cause_and_context {
         \\  let original: Result[Int, Error] = Err(Problem.Rejected(message: "outer"), cause: error.failure("inner"))
         \\  let alias = original
@@ -4610,10 +4614,13 @@ test "result causes and contexts preserve values and evaluation order" {
         \\  assert events == ["cause", "payload", "detail", "kind"]
         \\  assert ordered == decorated
         \\}
+        \\test observer_context {
+        \\  if let Err(failure) = consume() { assert failure.message == "rejected 1 (stage: detail)" } else { assert false }
+        \\}
         \\
     , root, .fromSeconds(60));
-    try testing.expectEqual(@as(usize, 1), outcomes.len);
-    try testing.expect(outcomes[0] == .passed);
+    try testing.expectEqual(@as(usize, 2), outcomes.len);
+    for (outcomes) |outcome| try testing.expect(outcome == .passed);
 }
 
 test "contextual failure diagnostics show the cause and context" {
