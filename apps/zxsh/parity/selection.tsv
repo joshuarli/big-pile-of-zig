@@ -2109,3 +2109,8 @@ local/context-preserves-error-fields	local:cases/context-preserves-error-fields.
 local/validated-list-widening	local:cases/validated-list-widening.xsh	[]
 local/validated-list-numeric-invariance	local:cases/validated-list-numeric-invariance.xsh	[]
 xsh/docs/snippets/spec/69-validated-widening	xsh:docs/snippets/spec/69-validated-widening.xsh	[]
+local/test-comparison-display-error	local:cases/test-comparison-display-error.xsh	[]
+local/test-comparison-propagation	local:cases/test-comparison-propagation.xsh	[]
+local/test-comparison-results	local:cases/test-comparison-results.xsh	[]
+local/projection-test-comparison-order	local:cases/projection-test-comparison-order.xsh	[]
+local/test-comparison-statement	local:cases/test-comparison-statement.xsh	[]

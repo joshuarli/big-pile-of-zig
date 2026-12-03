@@ -869,6 +869,21 @@ test "the verifier checks test error kind operands" {
     }
 }
 
+test "test comparisons require a typed assertion result and a string message" {
+    var state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer state.deinit();
+    const arena = state.allocator();
+    const p = try prepared(arena, "let result = test.eq(1, 2)\n");
+    var wrong_result = try Mutable.init(arena, p);
+    const comparison = wrong_result.find(0, .test_eq);
+    wrong_result.code[comparison].a = wrong_result.code[comparison].b;
+    try expectRejected(arena, wrong_result.program(), "bad test comparison");
+
+    var wrong_message = try Mutable.init(arena, p);
+    wrong_message.code[comparison].d = wrong_message.code[comparison].b;
+    try expectRejected(arena, wrong_message.program(), "bad test comparison");
+}
+
 test "the verifier rejects an invalid text conversion" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena_state.deinit();

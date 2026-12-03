@@ -1316,6 +1316,33 @@ const Machine = struct {
         return .{ .str = .{ .bytes = bytes, .obj = obj } };
     }
 
+    fn comparisonDisplay(self: *Machine, value: Slot, span: u32) (Error || error{Failed})![]const u8 {
+        return switch (value) {
+            .str => |text| text.bytes,
+            .path => |path| path.bytes,
+            .int => |n| try std.fmt.allocPrint(self.arena, "{d}", .{n}),
+            .float => |n| try floatText(self.arena, n),
+            .duration => |n| try durationText(self.arena, n),
+            .boolean => |b| if (b) "true" else "false",
+            else => self.fail(.{ .runtime_error = .{ .kind = "display-conversion", .message = try std.fmt.allocPrint(self.arena, "cannot display {s}", .{slotTypeName(value)}), .span = span } }),
+        };
+    }
+
+    fn comparisonFailure(self: *Machine, family: ir.Type, message: []const u8) Error!Slot {
+        const text = try self.ownStr(try self.heap.dupe(u8, message));
+        errdefer self.release(text);
+        const fields = try self.heap.dupe(Slot, &.{text});
+        errdefer self.heap.free(fields);
+        const typed = try self.heap.create(TypedError);
+        errdefer self.heap.destroy(typed);
+        typed.* = .{ .refs = 1, .family = family, .variant = 0, .fields = fields };
+        const failure = try self.heap.create(ResultFailure);
+        errdefer self.heap.destroy(failure);
+        failure.* = try self.typedErrorFailure(typed);
+        self.release(.{ .typed_error = typed });
+        return .{ .result_fail = failure };
+    }
+
     fn failureValue(self: *Machine, message: []const u8, kind: ?[]const u8, span: u32) Error!Slot {
         const owned_message = try self.ownStr(try self.heap.dupe(u8, message));
         errdefer self.release(owned_message);
@@ -4320,6 +4347,21 @@ const Machine = struct {
                         return self.fail(.{ .result_failure = failure });
                     } else if (inst.op == .result_unwrap or inst.op == .result_value) {
                         self.store(&s[inst.a], share(result.result_ok.?.value));
+                    }
+                },
+                .test_eq, .test_ne => {
+                    if (self.equal(frame.*, inst.b, inst.c) == (inst.op == .test_eq)) {
+                        self.store(&s[inst.a], .{ .result_ok = null });
+                    } else {
+                        const custom = if (inst.d == ir.none) "" else s[inst.d].str.bytes;
+                        const message = if (custom.len != 0) custom else blk: {
+                            const left = try self.comparisonDisplay(s[inst.b], inst.span);
+                            if (inst.op == .test_ne) break :blk try std.fmt.allocPrint(self.arena, "expected inequality, both={s}", .{left});
+                            const right = try self.comparisonDisplay(s[inst.c], inst.span);
+                            break :blk try std.fmt.allocPrint(self.arena, "expected equality, left={s}, right={s}", .{ left, right });
+                        };
+                        const family = self.p.types[@intFromEnum(self.p.slot_types[f.slots.start + inst.a])].typed_result.failure;
+                        self.store(&s[inst.a], try self.comparisonFailure(family, message));
                     }
                 },
                 .test_error_kind => {

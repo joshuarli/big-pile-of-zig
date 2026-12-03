@@ -73,7 +73,7 @@ pub const Field = struct {
 };
 
 pub const ErrorFamily = struct {
-    module: u32,
+    module: ?u32,
     name: []const u8,
     variants: []const ErrorVariant,
 };
@@ -330,6 +330,10 @@ pub const Table = struct {
 
     pub fn errorValue(self: *Table, arena: std.mem.Allocator) error{OutOfMemory}!Type {
         return self.intern(arena, .failure);
+    }
+
+    pub fn assertionError(self: *Table, arena: std.mem.Allocator) error{OutOfMemory}!Type {
+        return self.errorFamily(arena, .{ .module = null, .name = "AssertionError", .variants = &.{.{ .name = "Failed", .fields = &.{.{ .name = "message", .ty = .str }} }} });
     }
 
     pub fn errorFamily(self: *Table, arena: std.mem.Allocator, family: ErrorFamily) error{OutOfMemory}!Type {
@@ -892,8 +896,8 @@ fn ViewFor(comptime Descriptor: type) type {
                         .function_ref, .module_callable => try w.writeAll("callable"),
                         .enumeration => |e| try w.writeAll(e.name),
                         .error_family => |e| {
-                            if (names) |context| if (e.module != context.current) {
-                                try w.writeAll(context.modules[e.module]);
+                            if (names) |context| if (e.module) |module| if (module != context.current) {
+                                try w.writeAll(context.modules[module]);
                                 try w.writeByte('.');
                             };
                             try w.writeAll(e.name);

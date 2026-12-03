@@ -209,6 +209,8 @@ pub const Builtin = enum {
     test_fail,
     test_timeout,
     test_error_kind,
+    test_eq,
+    test_ne,
     test_temp,
     module_load,
     module_check,
@@ -717,7 +719,7 @@ pub const Facts = struct {
     test_scripts: std.AutoHashMapUnmanaged(u32, TestScript) = .empty,
     test_timeouts: std.AutoHashMapUnmanaged(u32, [2]?*const ast.Expr) = .empty,
     test_temps: std.AutoHashMapUnmanaged(u32, TestTemp) = .empty,
-    test_error_kinds: std.AutoHashMapUnmanaged(u32, [3]?*const ast.Expr) = .empty,
+    test_assertion_args: std.AutoHashMapUnmanaged(u32, [3]?*const ast.Expr) = .empty,
     for_ranges: std.AutoHashMapUnmanaged(*const ast.Stmt, ForRange) = .empty,
     for_streams: std.AutoHashMapUnmanaged(*const ast.Stmt, ForStream) = .empty,
     collected_streams: std.AutoHashMapUnmanaged(u32, ForStream) = .empty,
@@ -3751,6 +3753,7 @@ const Checker = struct {
             return self.resolveDecl(index, t.span);
         }
         if (std.mem.eql(u8, t.name, "TestContext") and t.args.len == 0) return self.testContext();
+        if (std.mem.eql(u8, t.name, "AssertionError") and t.args.len == 0) return self.facts.table.assertionError(self.arena);
         if (std.mem.eql(u8, t.name, "Error") and t.args.len == 0) return self.facts.table.errorValue(self.arena);
         if (std.mem.eql(u8, t.name, "Union") and t.args.len != 0) return self.resolveUnion(t);
         const simple = [_]struct { []const u8, Type }{ .{ "Int", .int }, .{ "UInt", .uint }, .{ "Duration", .duration }, .{ "Regex", .regex }, .{ "Bool", .bool }, .{ "Str", .str }, .{ "Unit", .unit }, .{ "Null", .null }, .{ "Any", .any }, .{ "Pure", .pure_handle }, .{ "Record", .erased_record }, .{ "Bytes", .bytes }, .{ "Path", .path }, .{ "RelPath", .rel_path }, .{ "SqliteDb", .sqlite_db }, .{ "Float", .float } };
@@ -4715,6 +4718,16 @@ const Checker = struct {
     }
 
     fn statementValue(self: *Checker, e: *const ast.Expr, ty: Type) error{OutOfMemory}!void {
+        const builtin = self.facts.builtins[unparen(e).id];
+        if (ty != .poison and (builtin == .test_eq or builtin == .test_ne)) {
+            if (!self.ctx.in_recovery and self.ctx.retry_attempt == null and (self.ctx.in_test or self.facts.table.desc(self.ctx.ret) == .result)) {
+                try self.requireEffect(.@"error", e.span, "statement failure propagation requires the `error` effect");
+            } else if (!self.ctx.in_recovery) {
+                _ = try self.checkPropagationType(ty, e.span);
+            }
+            try self.facts.eager_result_uses.put(self.arena, unparen(e).id, {});
+            return;
+        }
         if (self.ctx.retry_attempt != null and (self.facts.table.desc(ty) == .result or self.facts.table.desc(ty) == .typed_result)) return self.unsupported(e.span, "implicit Result propagation in a retry attempt");
         if (self.ctx.in_recovery and (self.facts.table.desc(ty) == .result or self.facts.table.desc(ty) == .typed_result)) return self.unsupported(e.span, "Result propagation in a try block");
         if ((self.facts.table.desc(ty) == .result and self.facts.table.desc(ty).result == .unit) or
@@ -4772,8 +4785,8 @@ const Checker = struct {
         };
         if (self.ctx.in_recovery) switch (stmt.kind) {
             .let, .assign, .assert, .expr => {},
-            .deferred => if (!self.ctx.in_pipeline) return self.unsupported(stmt.span, "this statement in a try block"),
-            .command => if (!self.ctx.in_pipeline or !self.ctx.in_defer) return self.unsupported(stmt.span, "this statement in a try block"),
+            .deferred => {},
+            .command => if (!self.ctx.in_defer) return self.unsupported(stmt.span, "this statement in a try block"),
             .@"for", .yield => if (self.ctx.collect == null) return self.unsupported(stmt.span, "this statement in a try block"),
             else => return self.unsupported(stmt.span, "this statement in a try block"),
         };
@@ -5445,7 +5458,7 @@ const Checker = struct {
             if (match.error_pattern) |pattern| {
                 if (descriptor != .typed_result) return self.unsupported(stmt.span, "this error match pattern");
                 const family = self.facts.table.desc(descriptor.typed_result.failure).error_family;
-                if (family.module != self.module or !std.mem.eql(u8, family.name, pattern.family)) return self.unsupported(stmt.span, "this error match pattern");
+                if ((family.module != null and family.module != self.module) or !std.mem.eql(u8, family.name, pattern.family)) return self.unsupported(stmt.span, "this error match pattern");
                 const variant_index = errorVariantIndex(family, pattern.variant) orelse return self.unsupported(stmt.span, "this error match pattern");
                 if (family.variants.len != 1) return self.unsupported(stmt.span, "this non-exhaustive error match pattern");
                 const variant = family.variants[variant_index];
@@ -5665,7 +5678,7 @@ const Checker = struct {
             break :blk binding.ref.module;
         } else self.module;
         const variant_index = errorVariantIndex(family, match.variant) orelse return self.unsupportedTypeExpr(expression, "this error match pattern");
-        if (family.module != module or !std.mem.eql(u8, family.name, match.family)) return self.unsupportedTypeExpr(expression, "this error match pattern");
+        if (((family.module != null or match.module != null) and family.module != module) or !std.mem.eql(u8, family.name, match.family)) return self.unsupportedTypeExpr(expression, "this error match pattern");
         const variant = family.variants[variant_index];
         if (match.module != null) {
             const index = self.module_types[module].get(match.family) orelse return self.unsupportedTypeExpr(expression, "this error match pattern");
@@ -6588,8 +6601,12 @@ const Checker = struct {
     }
 
     fn checkExprExpected(self: *Checker, e: *const ast.Expr, result_expected: ?Type) error{OutOfMemory}!Type {
-        const allowed_proc = if (self.ctx.direct_recovery) |expr| e == expr or e == expr.kind.@"try" else false;
-        if (self.ctx.in_recovery and !allowed_proc and self.callsProc(e)) {
+        const eager = switch (e.kind) {
+            .call, .@"try", .index, .field, .paren => true,
+            .method => |method| method.receiver.kind == .name and self.lookup(method.receiver.kind.name) == null and isStandardModule(method.receiver.kind.name),
+            else => false,
+        };
+        if (self.ctx.in_recovery and !eager and self.callsProc(e)) {
             try self.unsupported(e.span, "a proc call in a try block");
             return .poison;
         }
@@ -7508,8 +7525,10 @@ const Checker = struct {
             }
             return .poison;
         }
-        if (propagates and self.ctx.in_recovery) return self.unsupportedTypeExpr(expression, "Result propagation in a try block");
-        const present = if (propagates) try self.checkPropagationType(target, expression.span) else view.present(target);
+        const present = if (propagates and self.ctx.in_recovery) switch (view.desc(target)) {
+            .result => |payload| payload,
+            else => return self.unsupportedTypeExpr(expression, "typed Result propagation in a try block"),
+        } else if (propagates) try self.checkPropagationType(target, expression.span) else view.present(target);
         if (present == .poison) return .poison;
         const selected = switch (expression.kind) {
             .field => |field| blk: {
@@ -10133,7 +10152,11 @@ const Checker = struct {
             self.facts.builtins[e.id] = if (m.args.len == 0) .sqlite_memory else .sqlite_open;
             return self.facts.table.result(self.arena, .sqlite_db);
         }
-        if (std.mem.eql(u8, module, "test") and std.mem.eql(u8, m.name, "error_kind")) return self.testErrorKindType(e, m);
+        if (std.mem.eql(u8, module, "test")) {
+            if (std.mem.eql(u8, m.name, "error_kind")) return self.testAssertionType(e, m, .test_error_kind);
+            if (std.mem.eql(u8, m.name, "eq")) return self.testAssertionType(e, m, .test_eq);
+            if (std.mem.eql(u8, m.name, "ne")) return self.testAssertionType(e, m, .test_ne);
+        }
         if (std.mem.eql(u8, module, "test") and std.mem.eql(u8, m.name, "timeout")) {
             var args: [2]?*const ast.Expr = .{ null, null };
             const names = [_][]const u8{ "ctx", "limit" };
@@ -10237,8 +10260,8 @@ const Checker = struct {
         return .poison;
     }
 
-    fn testErrorKindType(self: *Checker, e: *const ast.Expr, m: anytype) error{OutOfMemory}!Type {
-        const names = [_][]const u8{ "value", "kind", "message" };
+    fn testAssertionType(self: *Checker, e: *const ast.Expr, m: anytype, builtin: Builtin) error{OutOfMemory}!Type {
+        const names: [3][]const u8 = if (builtin == .test_error_kind) .{ "value", "kind", "message" } else .{ "left", "right", "message" };
         var values: [3]?*const ast.Expr = @splat(null);
         var pi: usize = 0;
         var ni: usize = 0;
@@ -10268,7 +10291,7 @@ const Checker = struct {
                 invalid = true;
             } else {
                 values[index] = arg;
-                if (index == 0) _ = try self.checkExpr(arg) else try self.checkArgAs(arg, .str);
+                if (index == 0 or (index == 1 and builtin != .test_error_kind)) _ = try self.checkExpr(arg) else try self.checkArgAs(arg, .str);
             }
             if (positional) pi += 1 else ni += 1;
         }
@@ -10279,8 +10302,9 @@ const Checker = struct {
             try self.err("check.arity", message, at, message);
             return .poison;
         };
-        self.facts.builtins[e.id] = .test_error_kind;
-        try self.facts.test_error_kinds.put(self.arena, e.id, values);
+        self.facts.builtins[e.id] = builtin;
+        try self.facts.test_assertion_args.put(self.arena, e.id, values);
+        if (builtin != .test_error_kind) return self.facts.table.typedResult(self.arena, .unit, try self.facts.table.assertionError(self.arena));
         return self.facts.table.result(self.arena, .unit);
     }
 
@@ -10591,6 +10615,21 @@ const Checker = struct {
         const operand = unparen(inner);
         if (self.ctx.in_default_return and operand.kind != .call and operand.kind != .name) return self.unsupportedTypeExpr(e, "this propagation in a parameter-default return");
         if (self.ctx.retry_attempt == null and (operand.kind == .call or operand.kind == .method)) try self.facts.eager_result_uses.put(self.arena, operand.id, {});
+        if (inner.kind == .method) {
+            const method = inner.kind.method;
+            if (method.receiver.kind == .name and std.mem.eql(u8, method.receiver.kind.name, "test") and self.lookup("test") == null and
+                (std.mem.eql(u8, method.name, "eq") or std.mem.eql(u8, method.name, "ne")))
+            {
+                const ty = try self.checkExpr(inner);
+                if (ty == .poison) return .poison;
+                if (self.ctx.in_recovery) return .unit;
+                if (self.facts.table.desc(self.ctx.ret) == .result or self.ctx.in_test) {
+                    try self.requirePropagation(e.span);
+                    return .unit;
+                }
+                return self.checkPropagationType(ty, e.span);
+            }
+        }
         if (self.ctx.in_recovery) {
             if (inner.kind == .call or inner.kind == .name) {
                 const ty = try self.checkExpr(inner);

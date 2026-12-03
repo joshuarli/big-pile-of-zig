@@ -301,6 +301,8 @@ pub const Op = enum(u8) {
     failure_errno,
     path_bytes,
     path_strip_prefix,
+    test_eq,
+    test_ne,
 };
 
 pub const ReduceOp = enum(u32) { sum, min, max };
