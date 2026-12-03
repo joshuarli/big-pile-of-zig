@@ -296,6 +296,7 @@ pub const Table = struct {
     }
 
     pub fn typedResult(self: *Table, arena: std.mem.Allocator, success: Type, failure: Type) error{OutOfMemory}!Type {
+        if (self.desc(failure) == .failure) return self.result(arena, success);
         return self.intern(arena, .{ .typed_result = .{ .item = success, .failure = failure } });
     }
 
