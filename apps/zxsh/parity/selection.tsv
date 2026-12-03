@@ -2021,3 +2021,4 @@ local/narrowing-loop-inferred-store-valid	local:cases/narrowing-loop-inferred-st
 local/narrowing-loop-local-effect	local:cases/narrowing-loop-local-effect.xsh	[]
 local/result-match-literal-field	local:cases/result-match-literal-field.xsh	[]
 local/result-match-literal-field-mismatch	local:cases/result-match-literal-field-mismatch.xsh	[]
+local/fold-result-accumulator	local:cases/fold-result-accumulator.xsh	[]

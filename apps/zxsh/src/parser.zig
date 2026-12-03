@@ -903,13 +903,24 @@ const Parser = struct {
         if (self.tok.tag != .rbrace) return self.unsupported(self.tok.span, "this match arm");
         const close = self.tok.span;
         self.advance();
-        const value_form = if (failure.pattern == null and success.kind == .expr and failure.body.kind == .expr) blk: {
+        const value_form = if (failure.pattern == null) blk: {
+            const ok_value = (try self.matchArmValue(success)) orelse break :blk null;
+            const err_value = (try self.matchArmValue(failure.body)) orelse break :blk null;
             const arms = try self.arena.alloc(ast.ResultValueArm, 2);
-            arms[0] = .{ .pattern = .ok, .span = success.span, .binding = if (std.mem.eql(u8, self.text(success_name), "_")) null else .{ .name = self.text(success_name), .span = success_name }, .value = success.kind.expr };
-            arms[1] = .{ .pattern = .err, .span = failure.body.span, .binding = failure.binding, .value = failure.body.kind.expr };
+            arms[0] = .{ .pattern = .ok, .span = success.span, .binding = if (std.mem.eql(u8, self.text(success_name), "_")) null else .{ .name = self.text(success_name), .span = success_name }, .value = ok_value };
+            arms[1] = .{ .pattern = .err, .span = failure.body.span, .binding = failure.binding, .value = err_value };
             break :blk try self.newExpr(start.join(close), .{ .result_match_values = .{ .value = value, .arms = arms } });
         } else null;
         return self.newStmt(start.join(close), .{ .result_match = .{ .value = value, .success_name = self.text(success_name), .success_span = success_name, .success = success, .error_pattern = failure.pattern, .error_binding = failure.binding, .failure = failure.body, .value_form = value_form } });
+    }
+
+    fn matchArmValue(self: *Parser, stmt: *ast.Stmt) Error!?*ast.Expr {
+        if (stmt.kind == .expr) return stmt.kind.expr;
+        if (stmt.kind != .@"if") return null;
+        const branch = stmt.kind.@"if";
+        const fallback = branch.otherwise orelse return null;
+        if (fallback != .block) return null;
+        return try self.newExpr(stmt.span, .{ .if_expr = .{ .cond = branch.cond, .then = branch.then, .otherwise = fallback.block } });
     }
 
     fn parseFailureArm(self: *Parser) Error!struct { pattern: ?ast.ErrorFieldPattern, binding: ?ast.ErrorBinding, body: *ast.Stmt } {

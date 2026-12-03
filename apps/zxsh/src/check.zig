@@ -7235,7 +7235,7 @@ const Checker = struct {
                 if (expected != null) self.list_expected = null;
                 try self.condition(i.cond, "check.if-condition");
                 const want = if (result_expected) |ty|
-                    if (ty.isScalar() or self.isList(ty)) ty else self.guardedOptionalExpectation(i.cond, ty)
+                    if (ty.isScalar() or self.isList(ty) or self.facts.table.desc(ty) == .typed_result) ty else self.guardedOptionalExpectation(i.cond, ty)
                 else null;
                 if (expected) |ty| self.expectEmptyMapTail(i.then, ty);
                 const then_expected = want orelse try self.reverseResultExpectation(i.then, i.otherwise);
@@ -7544,7 +7544,10 @@ const Checker = struct {
 
     fn foldPipelineType(self: *Checker, expression: *const ast.Expr, fold: anytype) error{OutOfMemory}!Type {
         const statements = fold.body.stmts;
-        if (statements.len == 0 or statements[statements.len - 1].kind != .expr) return self.unsupportedTypeExpr(expression, "the `|>` operator");
+        if (statements.len == 0) return self.unsupportedTypeExpr(expression, "the `|>` operator");
+        const tail = statements[statements.len - 1];
+        const result_match = tail.kind == .result_match and tail.kind.result_match.value_form != null;
+        if (tail.kind != .expr and !result_match) return self.unsupportedTypeExpr(expression, "the `|>` operator");
         for (statements[0 .. statements.len - 1]) |statement| switch (statement.kind) {
             .let, .assign, .expr, .command => {},
             else => return self.unsupportedTypeExpr(expression, "the `|>` operator"),
@@ -7576,7 +7579,7 @@ const Checker = struct {
         const previous = self.ctx.in_pipeline;
         self.ctx.in_pipeline = true;
         defer self.ctx.in_pipeline = previous;
-        const updated = try self.blockValue(fold.body, .expression);
+        const updated = try self.blockValueExpected(fold.body, .expression, if (result_match) initial else null);
         if (updated == .poison) return .poison;
         if (self.facts.table.isOpen(initial) or self.facts.table.isOpen(updated)) {
             try self.unifyTypes(initial, updated, fold.stage);
