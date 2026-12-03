@@ -5167,6 +5167,9 @@ const Checker = struct {
             .command => |cmd| try self.checkCommand(stmt, cmd),
             .deferred => |block| {
                 if (self.ctx.kind == .pure) return self.unsupported(stmt.span, "defer in a pure function");
+                if (self.ctx.in_recovery and deferredBlockContainsAssertion(block)) {
+                    return self.unsupported(stmt.span, "an assertion in a deferred action inside a try block");
+                }
                 if (block.deferred_call == .implicit) {
                     const call = block.stmts[0].kind.expr.kind.call;
                     const unit_default_call = if (self.ctx.in_default) if (self.callableTarget(call.callee)) |target| blk: {
@@ -15361,6 +15364,11 @@ const Checker = struct {
         });
     }
 };
+
+fn deferredBlockContainsAssertion(block: *const ast.Block) bool {
+    for (block.stmts) |stmt| if (stmt.kind == .assert) return true;
+    return false;
+}
 
 fn simpleCliOptionName(name: []const u8) bool {
     if (name.len == 0 or !std.ascii.isLower(name[0])) return false;

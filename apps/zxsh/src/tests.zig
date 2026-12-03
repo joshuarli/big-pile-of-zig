@@ -5219,6 +5219,25 @@ test "deferred assertions are checked in their callable context" {
     }
 }
 
+test "assertion cleanup inside recovery is refused before lowering" {
+    var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena_state.deinit();
+    const source =
+        \\let condition = false
+        \\let captured = try {
+        \\  defer { assert condition, "cleanup failure" }
+        \\  assert condition, "primary assertion"
+        \\}
+    ;
+    switch (try zxsh.prepare(arena_state.allocator(), "t.xsh", source, .run)) {
+        .program => return error.TestUnexpectedResult,
+        .rejected => |result| {
+            try testing.expectEqualStrings("zxsh.unsupported", result.diagnostics[0].code);
+            try testing.expect(std.mem.indexOf(u8, result.diagnostics[0].message, "an assertion in a deferred action inside a try block") != null);
+        },
+    }
+}
+
 
 test "inferred nested or null optional types are named as unsupported" {
     var arena_state: std.heap.ArenaAllocator = .init(testing.allocator);
