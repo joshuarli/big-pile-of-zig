@@ -1968,3 +1968,5 @@ local/default-evaluated-uint-order-success	local:cases/default-evaluated-uint-or
 local/default-pure-handle-evaluated-order-scalar	local:cases/default-pure-handle-evaluated-order-scalar.xsh	[]
 local/default-pure-handle-evaluated-order-optional	local:cases/default-pure-handle-evaluated-order-optional.xsh	[]
 local/default-pure-handle-evaluated-order-record	local:cases/default-pure-handle-evaluated-order-record.xsh	[]
+local/par-map-default-workers	local:cases/par-map-default-workers.xsh	[]
+local/par-map-default-workers-results	local:cases/par-map-default-workers-results.xsh	[]

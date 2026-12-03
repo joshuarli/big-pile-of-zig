@@ -1342,7 +1342,7 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
         .list_sort_by => if (!s.list(inst.a) or !s.list(inst.b) or !s.table().isSortKey(s.item(inst.b)) or !s.is(inst.c, .bool)) return "bad list_sort_by",
         .worker_count => if (!s.is(inst.a, .int) or inst.span == ir.none) return "bad worker count",
         .par_map => {
-            if (!s.list(inst.a) or !s.list(inst.b) or !s.is(inst.c, .int) or inst.span == ir.none or inst.d >= p.functions.len) return "bad par-map";
+            if (!s.list(inst.a) or !s.list(inst.b) or (inst.c != ir.none and !s.is(inst.c, .int)) or inst.span == ir.none or inst.d >= p.functions.len) return "bad par-map";
             const worker = p.functions[inst.d];
             const inputs = worker.worker_slots orelse return "bad par-map worker";
             const slots = p.extra[inputs.start..inputs.end()];
@@ -1582,7 +1582,10 @@ fn reads(p: ir.Program, inst: ir.Inst, buffer: *[9]u32) []const u32 {
             break :blk buffer[0..3];
         },
         .par_map => blk: {
-            buffer[0] = inst.b; buffer[1] = inst.c; break :blk buffer[0..2];
+            buffer[0] = inst.b;
+            if (inst.c == ir.none) break :blk buffer[0..1];
+            buffer[1] = inst.c;
+            break :blk buffer[0..2];
         },
         .worker_count => blk: {
             buffer[0] = inst.a;

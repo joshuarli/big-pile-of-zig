@@ -267,7 +267,7 @@ pub const Op = enum(u8) {
     list_sort_by,
     group_append,
     worker_count,
-    /// a = output List, b = input List, c = worker count, d = callback function.
+    /// a = output List, b = input List, c = worker count or none for the host default, d = callback function.
     par_map,
     list_take,
     reduce_key,
