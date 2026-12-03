@@ -693,10 +693,13 @@ fixed positional arguments are evaluated before the first pull. A producer
 can infer those parameters and its yielded item separately at each
 aggregate application. A positional producer can supply an inferred
 function that consumes the parameter once with `sum`, `min`, or `max`.
-Supplied producer arguments are evaluated when the cursor is created. An
-omitted default is evaluated on the first pull, once per cursor. The
-`first()` stage pulls one item from a List or stream, closes the source,
-and returns a Result. An empty source produces an empty-stream failure.
+Supplied producer arguments are evaluated when the cursor is created.
+Constant defaults prepared in the function header are validated at that
+call, so an invalid UInt default can fail even if the cursor is unused.
+Other omitted defaults evaluate in parameter order on the first pull,
+once per cursor. The `first()` stage pulls one item from a List or stream,
+closes the source, and returns a Result. An empty source produces an
+empty-stream failure.
 The caller owns the cursor and its cleanup scope. A `take(Int)` stage
 can limit a named producer before it reaches the aggregate. A zero or
 negative limit leaves the producer unstarted.
