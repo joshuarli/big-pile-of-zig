@@ -942,13 +942,15 @@ fn checkInst(p: ir.Program, f: ir.Function, inst: ir.Inst, typed_errors: []const
         },
         .ret => {
             if (f.kind == .entry) return "return from the entry function";
+            if (inst.d != ir.none and (inst.d != 1 or f.worker_return == null)) return "bad worker return";
             if (f.kind == .stream) {
                 if (inst.a != ir.none) return "a stream returns a value";
                 return null;
             }
-            if (f.ret == .unit) {
+            const result_type = if (inst.d == 1) f.worker_return.? else f.ret;
+            if (result_type == .unit) {
                 if (inst.a != ir.none) return "a Unit function returns a value";
-            } else if (!s.flows(inst.a, f.ret)) return "return value does not match the return type";
+            } else if (!s.flows(inst.a, result_type)) return "return value does not match the return type";
         },
         .stream_open => {
             if (pure or inst.b == 0 or inst.b >= p.functions.len or inst.span == ir.none) return "bad stream producer";

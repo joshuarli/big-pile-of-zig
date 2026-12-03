@@ -1005,15 +1005,19 @@ const Lowerer = struct {
     fn lowerParallelCallback(self: *Lowerer, callback: ParallelCallback, globals: *std.ArrayList(u32)) Error!void {
         self.instance = callback.instance;
         defer self.instance = null;
-        self.current_return = .unit;
+        self.current_return = callback.enclosing_return;
         try self.begin(callback.locals);
         var captures: ParallelCaptures = .{ .item = callback.item };
         try captures.locals.append(self.arena, callback.item);
         self.parallel_captures = &captures;
         defer self.parallel_captures = null;
         const value = try self.blockValue(callback.body);
-        for (self.body.items) |inst| {
-            if (inst.op != .ret and !ir.escapesWorker(inst)) continue;
+        for (self.body.items) |*inst| {
+            if (inst.op == .ret) {
+                inst.d = 1;
+                continue;
+            }
+            if (!ir.escapesWorker(inst.*)) continue;
             try self.diags.add(.{ .code = "zxsh.unsupported", .message = "control flow out of a multi-worker par-map callback is not supported by zxsh yet", .span = callback.span, .label = "unsupported" });
             return error.Reported;
         }

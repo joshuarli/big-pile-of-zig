@@ -4239,7 +4239,7 @@ const Checker = struct {
 
     fn checkStmt(self: *Checker, stmt: *const ast.Stmt) error{OutOfMemory}!void {
         if (self.ctx.parallel_worker) switch (stmt.kind) {
-            .@"return", .@"fail", .@"break", .@"continue", .exit => return self.unsupported(stmt.span, "control transfer in a multi-worker par-map callback"),
+            .@"fail", .@"break", .@"continue", .exit => return self.unsupported(stmt.span, "control transfer in a multi-worker par-map callback"),
             else => {},
         };
         if (self.ctx.in_recovery) switch (stmt.kind) {
@@ -7239,7 +7239,7 @@ const Checker = struct {
 
     fn parallelPipelineType(self: *Checker, expression: *const ast.Expr, stage: anytype) error{OutOfMemory}!Type {
         const callback = stage.callback;
-        if (!plainValueCallback(callback.body)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
+        if (!parallelValueCallback(callback.body)) return self.unsupportedTypeExpr(expression, "the `|>` operator");
         const statements = callback.body.stmts;
         const tail = statements[statements.len - 1].kind.expr;
         const identity = statements.len == 1 and tail.kind == .name and std.mem.eql(u8, tail.kind.name, callback.binding);
@@ -13598,6 +13598,16 @@ fn isNonpositiveIntLiteral(expression: *const ast.Expr) bool {
     const value = unparen(expression);
     return (value.kind == .int and value.kind.int <= 0) or
         (value.kind == .unary and value.kind.unary.op == .neg and value.kind.unary.operand.kind == .int);
+}
+
+fn parallelValueCallback(body: *const ast.Block) bool {
+    const stmts = body.stmts;
+    if (stmts.len == 0 or stmts[stmts.len - 1].kind != .expr) return false;
+    for (stmts[0 .. stmts.len - 1]) |stmt| switch (stmt.kind) {
+        .let, .assign, .expr, .command, .@"if", .@"return" => {},
+        else => return false,
+    };
+    return true;
 }
 
 fn plainValueCallback(body: *const ast.Block) bool {
