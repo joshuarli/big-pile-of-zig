@@ -33,6 +33,8 @@ pub const Op = enum(u8) {
     require_uint_record,
     result_ok,
     result_fail,
+    result_cause,
+    result_context,
     typed_error_new,
     result_error,
     result_error_value,

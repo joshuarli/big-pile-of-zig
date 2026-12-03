@@ -243,6 +243,7 @@ pub const Builtin = enum {
     result_ok,
     typed_error,
     result_error,
+    result_context,
     authored_proc_error,
     enum_variant,
     /// `test.run_script(...)?` or `test.expect(...)?`.
@@ -5192,7 +5193,8 @@ const Checker = struct {
                     break :blk (value.kind == .name or value.kind == .field) and
                         self.callableAliasTarget(value) != null and (wanted == .pure_handle or self.facts.table.desc(self.facts.table.view().present(wanted)) == .callable);
                 } else false;
-                const context_value = pure_context or context_call or l.value.kind == .if_expr or unparen(l.value).kind == .if_let_expr or
+                const result_context = unparen(l.value).kind == .method and std.mem.eql(u8, unparen(l.value).kind.method.name, "context");
+                const context_value = pure_context or context_call or result_context or l.value.kind == .if_expr or unparen(l.value).kind == .if_let_expr or
                     unparen(l.value).kind == .result_match_values or unparen(l.value).kind == .scalar_match or unparen(l.value).kind == .@"try" or unparen(l.value).kind == .retry_delays or setExpression(l.value);
                 var early: ?Type = if (l.ty != null and (constructor or context_value or l.value.kind == .list or l.value.kind == .map or l.value.kind == .variant or l.value.kind == .variant_payload or l.value.kind == .record or unparen(l.value).kind == .collect or unparen(l.value).kind == .recovery)) try self.resolveType(l.ty.?) else null;
                 if (self.ctx.sorted_initializer != null and self.ctx.sorted_initializer.?.binding == stmt) {
@@ -9456,6 +9458,37 @@ const Checker = struct {
     }
 
     fn methodType(self: *Checker, e: *const ast.Expr, m: anytype, propagated: bool, expected: ?Type) error{OutOfMemory}!Type {
+        const result_receiver = if (m.receiver.kind == .name) blk: {
+            const binding = self.lookup(m.receiver.kind.name) orelse break :blk false;
+            const desc = self.facts.table.desc(binding.ty);
+            break :blk desc == .result or desc == .typed_result;
+        } else true;
+        if (!propagated and result_receiver and std.mem.eql(u8, m.name, "context")) {
+            if (m.args.len > 2 or m.args.len + m.named.len > 2) return self.unsupportedTypeExpr(e, "these arguments to `Result.context`");
+            const nested = unparen(m.receiver);
+            const needs_context = resultConstructor(m.receiver) or (nested.kind == .method and std.mem.eql(u8, nested.kind.method.name, "context"));
+            const target = if (needs_context) expected orelse self.ctx.ret else null;
+            const receiver = try self.checkExprExpected(m.receiver, target);
+            const descriptor = self.facts.table.desc(receiver);
+            if (descriptor != .result and descriptor != .typed_result) return self.unsupportedTypeExpr(e, "`context` on this receiver");
+            const plan = try self.arena.alloc(ArgSource, 2);
+            plan[0] = .callee_default;
+            plan[1] = .callee_default;
+            for (m.args, 0..) |arg, index| {
+                try self.checkArgAs(arg, .str);
+                plan[index] = .{ .positional = @intCast(index) };
+            }
+            for (m.named, 0..) |arg, index| {
+                const position: usize = if (std.mem.eql(u8, arg.name, "kind")) 0 else if (std.mem.eql(u8, arg.name, "message")) 1 else return self.unsupportedTypeExpr(e, "this named argument to `Result.context`");
+                if (plan[position] != .callee_default) return self.unsupportedTypeExpr(e, "duplicate arguments to `Result.context`");
+                try self.checkArgAs(arg.value, .str);
+                plan[position] = .{ .named = @intCast(index) };
+            }
+            if (plan[0] == .callee_default) return self.unsupportedTypeExpr(e, "`Result.context` without a kind");
+            try self.facts.call_plans.put(self.arena, e.id, plan);
+            self.facts.builtins[e.id] = .result_context;
+            return receiver;
+        }
         const saved_receiver = self.optional_record_receiver;
         defer self.optional_record_receiver = saved_receiver;
         if (!propagated and (guardedRecordReceiver(m) != null or guardedStringReceiver(m) != null)) self.optional_record_receiver = m.receiver.id;
@@ -12730,6 +12763,18 @@ const Checker = struct {
         }
         const wanted = result_expected orelse self.ctx.ret;
         const wanted_desc = self.facts.table.desc(wanted);
+        if (std.mem.eql(u8, call.callee, "Err") and call.args.len == 1 and call.named.len == 1 and std.mem.eql(u8, call.named[0].name, "cause")) {
+            if (wanted_desc != .result and wanted_desc != .typed_result) return self.unsupportedTypeExpr(e, "`Err` with cause without a result type");
+            const failure = try self.checkExpr(call.args[0]);
+            const failure_desc = self.facts.table.desc(failure);
+            if (failure_desc != .failure and failure_desc != .error_family) return self.unsupportedTypeExpr(e, "this error payload");
+            if (wanted_desc == .typed_result and !self.facts.table.assignable(failure, wanted_desc.typed_result.failure)) try self.mismatch(call.args[0].span, wanted_desc.typed_result.failure, failure);
+            const cause = try self.checkExpr(call.named[0].value);
+            const cause_desc = self.facts.table.desc(cause);
+            if (cause_desc != .failure and cause_desc != .error_family) return self.unsupportedTypeExpr(e, "this error cause");
+            self.facts.builtins[e.id] = .result_error;
+            return wanted;
+        }
         if (wanted_desc == .typed_result and
             (wanted_desc.typed_result.failure == .str or self.facts.table.desc(wanted_desc.typed_result.failure) == .error_family) and
             call.named.len == 0 and call.args.len == 1 and resultConstructor(e))

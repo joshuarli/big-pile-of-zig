@@ -3263,11 +3263,18 @@ const Lowerer = struct {
                     return dst;
                 }
                 if (result_constructor == .result_error) {
+                    const early_cause = if (call.named.len == 1 and call.named[0].span.start < call.args[0].span.start) try self.expr(call.named[0].value) else ir.none;
                     const failure = try self.expr(call.args[0]);
                     const result_type = self.typeOf(e);
                     const dst = try self.temp(result_type);
                     const op: ir.Op = if (self.facts.table.desc(result_type) == .result) .result_fail else .result_error;
                     try self.emit(.{ .op = op, .a = dst, .b = failure });
+                    if (call.named.len == 1) {
+                        const cause = if (early_cause != ir.none) early_cause else try self.expr(call.named[0].value);
+                        const attached = try self.temp(result_type);
+                        try self.emit(.{ .op = .result_cause, .a = attached, .b = dst, .c = cause });
+                        return attached;
+                    }
                     return dst;
                 }
                 if (result_constructor == .result_ok) {
@@ -3570,6 +3577,15 @@ const Lowerer = struct {
                     const result = try self.temp(self.typeOf(e));
                     try self.emit(.{ .op = .json_get, .a = result, .b = input, .c = path });
                     return result;
+                }
+                if (self.facts.builtins[e.id] == .result_context) {
+                    const receiver = try self.expr(m.receiver);
+                    const args = try self.arguments(m.args, m.named, self.facts.call_plans.get(e.id));
+                    const kind = args[0];
+                    const message = args[1];
+                    const dst = try self.temp(self.typeOf(e));
+                    try self.emit(.{ .op = .result_context, .a = dst, .b = receiver, .c = kind, .d = message });
+                    return dst;
                 }
                 if (self.facts.builtins[e.id] == .typed_error) {
                     const family_type = self.typeOf(e);
@@ -4103,7 +4119,7 @@ const Lowerer = struct {
                         try self.emit(.{ .op = if (extended) .test_script_io else .test_script, .a = dst, .b = try self.list(if (extended) &operands else operands[0..7]), .c = kind, .span = spans });
                     },
                     .test_temp => try self.testTemp(inner, dst, spans),
-                    .none, .pure_call, .module_load, .module_check, .fs_cwd, .process_script_path, .env_get, .env_get_or, .test_error_kind, .test_eq, .test_ne, .str_replace, .str_split, .str_find, .regex_matches, .str_byte_len, .str_is_empty, .str_count_chars, .str_count_lines, .str_lines, .str_byte_at, .str_byte_slice, .bytes_slice, .bytes_base64, .str_starts_with, .str_ends_with, .str_trim, .str_upper, .str_lower, .str_parse_int, .str_parse_uint, .any_require, .bytes_from_ints, .bytes_from_text, .bytes_utf8, .process_command, .process_run, .process_exit_code, .bytes_concat, .set_from, .set_empty, .time_now, .io_stdin_bytes, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .io_write_stderr, .map_get, .map_len, .map_keys, .record_get, .json_get, .error_fail, .list_len, .list_join, .list_push, .list_extend, .list_is_empty, .path_display, .path_bytes, .path_strip_prefix, .path_parent, .path_normalize, .path_name, .path_basename, .path_write, .path_write_atomic, .path_mkdir, .path_construct, .module_call, .module_member, .construct, .result_ok, .result_error, .authored_proc_error, .typed_error, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => unreachable,
+                    .none, .pure_call, .module_load, .module_check, .fs_cwd, .process_script_path, .env_get, .env_get_or, .test_error_kind, .test_eq, .test_ne, .str_replace, .str_split, .str_find, .regex_matches, .str_byte_len, .str_is_empty, .str_count_chars, .str_count_lines, .str_lines, .str_byte_at, .str_byte_slice, .bytes_slice, .bytes_base64, .str_starts_with, .str_ends_with, .str_trim, .str_upper, .str_lower, .str_parse_int, .str_parse_uint, .any_require, .bytes_from_ints, .bytes_from_text, .bytes_utf8, .process_command, .process_run, .process_exit_code, .bytes_concat, .set_from, .set_empty, .time_now, .io_stdin_bytes, .io_write_stdout, .io_write_stdout_bytes, .io_flush_stdout, .io_write_stderr, .map_get, .map_len, .map_keys, .record_get, .json_get, .error_fail, .list_len, .list_join, .list_push, .list_extend, .list_is_empty, .path_display, .path_bytes, .path_strip_prefix, .path_parent, .path_normalize, .path_name, .path_basename, .path_write, .path_write_atomic, .path_mkdir, .path_construct, .module_call, .module_member, .construct, .result_ok, .result_error, .result_context, .authored_proc_error, .typed_error, .enum_variant, .sqlite_memory, .sqlite_open, .sqlite_close, .sqlite_execute, .sqlite_query, .sqlite_begin, .sqlite_commit, .sqlite_rollback => unreachable,
                 }
                 return dst;
             },
