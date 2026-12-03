@@ -21,17 +21,17 @@ CASES = (
 
 def run(binary, script, output):
     if output == 'closed':
-        result = subprocess.run([binary, script], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, preexec_fn=lambda: os.close(1))
+        result = subprocess.run([binary, script], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, preexec_fn=lambda: os.close(1), timeout=30)
         return result.returncode, b'', result.stderr
     if output == 'pipe':
         read_fd, write_fd = os.pipe()
         os.close(read_fd)
         try:
-            result = subprocess.run([binary, script], stdout=write_fd, stderr=subprocess.PIPE)
+            result = subprocess.run([binary, script], stdout=write_fd, stderr=subprocess.PIPE, timeout=30)
         finally:
             os.close(write_fd)
         return result.returncode, b'', result.stderr
-    result = subprocess.run([binary, script], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    result = subprocess.run([binary, script], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
     return result.returncode, result.stdout, result.stderr
 
 
