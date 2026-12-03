@@ -330,6 +330,7 @@ pub const Expr = struct {
         map: []const MapEntry,
         field: struct { target: *Expr, name: []const u8, name_span: Span, access: SelectorAccess = .direct },
         /// `value is Type`
+        path_conversion: *Expr,
         is_type: struct { value: *Expr, ty: *TypeExpr, error_variant: ?[]const u8 = null },
         is_result: struct { value: *Expr, variant: enum { ok, err }, pattern: Span, binding: ?Span },
     };

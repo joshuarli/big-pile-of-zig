@@ -2787,6 +2787,12 @@ const Lowerer = struct {
                 try self.emit(.{ .op = .not, .a = ok, .b = failed });
                 return ok;
             },
+            .path_conversion => |value| {
+                const source = try self.expr(value);
+                const dst = try self.temp(.path);
+                try self.emit(.{ .op = .path_convert, .a = dst, .b = source, .d = if (self.recovery != null) 1 else ir.none, .span = try self.spanPair(e.span, e.span) });
+                return dst;
+            },
             .is_type => |x| {
                 const value = try self.expr(x.value);
                 const dst = try self.temp(.bool);
