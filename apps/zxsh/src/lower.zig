@@ -43,6 +43,7 @@ pub fn lower(arena: std.mem.Allocator, source: Source, modules: []const check.Mo
         .loaded_module => .loaded_module,
         .module_callable => |method| .{ .module_callable = method },
         .function_ref => |declaration| .{ .function_ref = declaration },
+        .callable => |signature| .{ .callable = signature },
         .list => |t| .{ .list = t },
         .nonempty => |t| .{ .nonempty = t },
         .set => |t| .{ .set = t },
@@ -805,7 +806,18 @@ const Lowerer = struct {
             .@"test" => .@"test",
         };
         try self.finish(info.name, kind, @intCast(instance.params.len), ret);
-        self.functions.items[self.functions.items.len - 1].stream_defaults = stream_defaults;
+        const function = &self.functions.items[self.functions.items.len - 1];
+        function.stream_defaults = stream_defaults;
+        const names = try self.arena.alloc([]const u8, info.decl.params.len);
+        for (info.decl.params, names) |param, *name| name.* = param.name;
+        function.callable_names = names;
+        if (info.decl.kind == .pure or info.decl.effects != null) {
+            var effects: u8 = 0;
+            if (info.decl.effects) |items| for (items) |item| {
+                effects |= @as(u8, 1) << @intFromEnum(item);
+            };
+            function.callable_effects = effects;
+        }
     }
 
     fn lowerStreamDefaults(self: *Lowerer, info: check.FuncInfo, instance: *const check.Instance) Error![]const bool {
@@ -2935,6 +2947,33 @@ const Lowerer = struct {
     /// Lowers an expression and returns the slot holding its value, or
     /// `ir.none` for a Unit call.
     fn expr(self: *Lowerer, e: *const ast.Expr) Error!u32 {
+        if (self.facts.closed_values.get(e.id)) |target| {
+            const slot = try self.temp(self.typeOf(e));
+            try self.emit(.{ .op = .const_closed_callable, .a = slot, .b = self.facts.function_instances[target] + 1 });
+            return slot;
+        }
+        if (self.facts.closed_calls.get(e.id)) |receiver_ref| {
+            const receiver = try self.read(receiver_ref, e.span);
+            const narrowed_type = self.facts.table.view().present(self.slots.items[receiver]);
+            const value = if (narrowed_type != self.slots.items[receiver]) narrowed: {
+                const slot = try self.temp(narrowed_type);
+                try self.emit(.{ .op = .unwrap, .a = slot, .b = receiver, .span = try self.span(e.span) });
+                break :narrowed slot;
+            } else snapshot: {
+                const slot = try self.temp(narrowed_type);
+                try self.copyInto(slot, receiver);
+                break :snapshot slot;
+            };
+            const args = try self.arguments(e.kind.call.args, e.kind.call.named, self.facts.call_plans.get(e.id).?);
+            var operands: std.ArrayList(u32) = .empty;
+            try operands.append(self.arena, value);
+            try operands.appendSlice(self.arena, args);
+            const result_type = self.typeOf(e);
+            const result = if (result_type == .unit) ir.none else try self.temp(result_type);
+            const observes_result = self.facts.table.desc(result_type) == .result and !self.facts.eager_result_uses.contains(e.id);
+            try self.emit(.{ .op = .closed_call, .a = result, .b = try self.list(operands.items), .d = if (observes_result) ir.call_observe_result else ir.none, .span = try self.span(e.span) });
+            return result;
+        }
         if (self.facts.dynamic_projections.get(e.id)) |module| {
             const receiver = try self.read(module, e.span);
             const result = try self.temp(self.typeOf(e));
@@ -3000,18 +3039,13 @@ const Lowerer = struct {
                 const plan = self.facts.result_value_matches.get(e).?;
                 const value = try self.expr(m.value);
                 const dst = if (self.typeOf(e) == .unit) ir.none else try self.temp(self.typeOf(e));
-                const failed = try self.temp(.bool);
-                try self.emit(.{ .op = .is_result_fail, .a = failed, .b = value });
-                const branch = self.here();
-                try self.emit(.{ .op = .branch, .a = failed });
-                self.body.items[branch].b = self.here();
-                const failure = try self.temp(self.facts.table.desc(self.typeOf(m.value)).typed_result.failure);
-                try self.emit(.{ .op = .result_error_value, .a = failure, .b = value, .span = try self.span(e.span) });
                 const matches_variant = try self.temp(.bool);
-                try self.emit(.{ .op = .is_error_variant, .a = matches_variant, .b = failure, .c = plan.variant });
+                try self.emit(.{ .op = .is_result_error_variant, .a = matches_variant, .b = value, .c = @intFromEnum(plan.family), .d = plan.variant });
                 const variant_branch = self.here();
                 try self.emit(.{ .op = .branch, .a = matches_variant });
                 self.body.items[variant_branch].b = self.here();
+                const failure = try self.temp(plan.family);
+                try self.emit(.{ .op = .result_error_value, .a = failure, .b = value, .span = try self.span(e.span) });
                 const literal_branches = try self.arena.alloc(u32, m.literals.len);
                 for (m.literals, plan.literal_indexes, literal_branches) |literal, index, *test_branch| {
                     const expected = try self.expr(literal.value);
@@ -3028,8 +3062,7 @@ const Lowerer = struct {
                 if (dst != ir.none) try self.copyInto(dst, matched);
                 const skip = self.here();
                 try self.emit(.{ .op = .jump });
-                self.body.items[branch].c = self.here();
-                self.body.items[variant_branch].c = self.body.items[branch].c;
+                self.body.items[variant_branch].c = self.here();
                 for (literal_branches) |test_branch| self.body.items[test_branch].c = self.here();
                 const otherwise = try self.expr(m.otherwise);
                 if (dst != ir.none) try self.copyInto(dst, otherwise);

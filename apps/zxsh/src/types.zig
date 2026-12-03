@@ -111,6 +111,13 @@ pub const ErrorFacet = enum {
     }
 };
 
+pub const Callable = struct {
+    params: []const Field,
+    ret: Type,
+    effects: ?u8,
+    pure: bool,
+};
+
 pub const Desc = union(enum) {
     scalar,
     variable: u32,
@@ -119,6 +126,7 @@ pub const Desc = union(enum) {
     loaded_module,
     module_callable: ModuleMethod,
     function_ref: u32,
+    callable: Callable,
     list: Type,
     nonempty: Type,
     stream: Type,
@@ -155,6 +163,7 @@ pub const RuntimeDesc = union(enum) {
     record: []const Field,
     @"union": []const Type,
     function_ref: u32,
+    callable: Callable,
     set: Type,
     failure,
 };
@@ -230,6 +239,14 @@ pub const Table = struct {
             .map => |m| {
                 if (m.key == .poison or m.value == .poison) return .poison;
                 depth = @max(self.depthOf(m.key), self.depthOf(m.value)) + 1;
+            },
+            .callable => |callable| {
+                if (callable.ret == .poison) return .poison;
+                depth = self.depthOf(callable.ret) + 1;
+                for (callable.params) |param| {
+                    if (param.ty == .poison) return .poison;
+                    depth = @max(depth, self.depthOf(param.ty) + 1);
+                }
             },
             .typed_result => |r| {
                 if (r.item == .poison or r.failure == .poison) return .poison;
@@ -318,6 +335,10 @@ pub const Table = struct {
 
     pub fn moduleCallable(self: *Table, arena: std.mem.Allocator, method: ModuleMethod) error{OutOfMemory}!Type {
         return self.intern(arena, .{ .module_callable = method });
+    }
+
+    pub fn closedCallable(self: *Table, arena: std.mem.Allocator, signature: Callable) error{OutOfMemory}!Type {
+        return self.intern(arena, .{ .callable = signature });
     }
 
     pub fn functionRef(self: *Table, arena: std.mem.Allocator, declaration: u32) error{OutOfMemory}!Type {
@@ -438,6 +459,7 @@ fn ViewFor(comptime Descriptor: type) type {
             .loaded_module => .loaded_module,
             .module_callable => |method| .{ .module_callable = method },
             .function_ref => |declaration| .{ .function_ref = declaration },
+            .callable => |value| .{ .callable = value },
             .list => |t| .{ .list = t },
             .nonempty => |t| .{ .nonempty = t },
             .set => |t| .{ .set = t },
@@ -455,7 +477,7 @@ fn ViewFor(comptime Descriptor: type) type {
 
     fn isOpaqueReference(self: Self, ty: Type) bool {
         const descriptor = self.desc(ty);
-        return descriptor == .module_handle or descriptor == .loaded_module or descriptor == .function_ref or descriptor == .failure;
+        return descriptor == .module_handle or descriptor == .loaded_module or descriptor == .function_ref or descriptor == .callable or descriptor == .failure or (descriptor == .optional and self.desc(descriptor.optional) == .callable);
     }
 
     /// Why the descriptors are not a table interning could have built, or
@@ -475,6 +497,15 @@ fn ViewFor(comptime Descriptor: type) type {
                 .scalar => return "a compound type is marked scalar",
                 .variable => return "an unresolved inference type",
                 .module_handle, .loaded_module, .module_callable, .function_ref => {},
+                .callable => |callable| {
+                    if (callable.pure and callable.effects != 0) return "a pure callable with effects";
+                    if (callable.effects) |effects| if (effects & 128 != 0) return "a callable with unknown effects";
+                    if (!earlier(callable.ret, i)) return "a callable result of an invalid type";
+                    for (callable.params, 0..) |param, pi| {
+                        if (param.name.len == 0 or !earlier(param.ty, i)) return "a callable parameter of an invalid type";
+                        for (callable.params[0..pi]) |prior| if (std.mem.eql(u8, prior.name, param.name)) return "a repeated callable parameter";
+                    }
+                },
                 .enumeration => |e| {
                     if (e.variants.len == 0) return "an enum without variants";
                     if (e.wire_values) |values| {
@@ -489,7 +520,7 @@ fn ViewFor(comptime Descriptor: type) type {
                         for (e.variants[0..vi]) |prior| if (std.mem.eql(u8, variant, prior)) return "a repeated enum variant";
                     }
                 },
-                .result => |t| if (!earlier(t, i) or self.descs[@intFromEnum(t)] == .function_ref or self.descs[@intFromEnum(t)] == .failure) return "a result of an invalid type",
+                .result => |t| if (!earlier(t, i) or self.descs[@intFromEnum(t)] == .function_ref or self.descs[@intFromEnum(t)] == .failure or self.descs[@intFromEnum(t)] == .callable or (self.descs[@intFromEnum(t)] == .optional and self.desc(self.descs[@intFromEnum(t)].optional) == .callable)) return "a result of an invalid type",
                 .typed_result => |r| {
                     if (!earlier(r.item, i) or !earlier(r.failure, i) or
                         (r.failure != .str and self.descs[@intFromEnum(r.failure)] != .error_family)) return "a typed result of invalid types";
@@ -743,6 +774,20 @@ fn ViewFor(comptime Descriptor: type) type {
     /// union of members where a union is expected.
     pub fn assignable(self: Self, from: Type, to: Type) bool {
         if (from == to or from == .poison or to == .poison) return true;
+        const source = self.desc(from);
+        const target = self.desc(to);
+        const wanted = if (target == .optional) self.desc(target.optional) else target;
+        if (from == .null and target == .optional) return true;
+        if (source == .callable and wanted == .callable) {
+            const actual = source.callable;
+            const expected = wanted.callable;
+            if (actual.pure != expected.pure or actual.ret != expected.ret or actual.params.len != expected.params.len) return false;
+            if (expected.effects) |allowed| if (actual.effects == null or actual.effects.? & ~allowed != 0) return false;
+            for (actual.params, expected.params) |left, right| {
+                if (left.ty != right.ty or !std.mem.eql(u8, left.name, right.name)) return false;
+            }
+            return true;
+        }
         if (self.desc(from) == .error_family and self.desc(to) == .failure) return true;
         if (self.isOpaqueReference(from) or self.isOpaqueReference(to)) return false;
         if (self.desc(from) == .module_callable or self.desc(to) == .module_callable) return false;
@@ -750,11 +795,11 @@ fn ViewFor(comptime Descriptor: type) type {
         if (to == .erased_record and self.isRecord(from)) return true;
         if (to == .any) return !self.containsTypedError(from);
         if (self.isUnion(to)) return self.within(from, to);
-        const wanted = switch (self.desc(to)) {
+        const optional_item = switch (self.desc(to)) {
             .optional => |inner| inner,
             else => return false,
         };
-        return from == .null or self.within(from, wanted);
+        return from == .null or self.within(from, optional_item);
     }
 
     pub fn supportsTypedErrorEquality(self: Self, ty: Type) bool {
@@ -909,7 +954,7 @@ fn ViewFor(comptime Descriptor: type) type {
                         .failure => try w.writeAll("Error"),
                         .variable => try w.writeAll("<type needs an annotation>"),
                         .module_handle, .loaded_module => try w.writeAll("Module"),
-                        .function_ref, .module_callable => try w.writeAll("callable"),
+                        .function_ref, .module_callable, .callable => try w.writeAll("callable"),
                         .enumeration => |e| try w.writeAll(e.name),
                         .error_family => |e| {
                             if (names) |context| if (e.module) |module| if (module != context.current) {
@@ -1000,6 +1045,9 @@ fn equalDesc(a: Desc, b: Desc) bool {
         .module_handle => |contract| contract == b.module_handle,
         .module_callable => |method| method.contract == b.module_callable.contract and method.index == b.module_callable.index,
         .function_ref => |declaration| declaration == b.function_ref,
+        .callable => |callable| callable.ret == b.callable.ret and callable.pure == b.callable.pure and callable.effects == b.callable.effects and callable.params.len == b.callable.params.len and for (callable.params, b.callable.params) |left, right| {
+            if (left.ty != right.ty or !std.mem.eql(u8, left.name, right.name)) break false;
+        } else true,
         .list => |t| t == b.list,
         .nonempty => |t| t == b.nonempty,
         .set => |t| t == b.set,

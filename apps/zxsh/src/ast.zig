@@ -19,6 +19,14 @@ pub const TypeExpr = struct {
     wire_values: ?[]const []const u8 = null,
     error_variants: []const ErrorVariant = &.{},
     module_contract: ?ModuleContract = null,
+    callable_type: ?CallableType = null,
+};
+
+pub const CallableType = struct {
+    kind: FuncKind,
+    params: []const Param,
+    ret: *TypeExpr,
+    effects: ?[]const Effect,
 };
 
 pub const ErrorVariant = struct {

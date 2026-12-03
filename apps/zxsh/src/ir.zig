@@ -271,6 +271,8 @@ pub const Op = enum(u8) {
     /// a = slot whose type identifies the callable declaration.
     const_function_ref,
     const_pure_handle,
+    const_closed_callable,
+    closed_call,
     pure_call,
     list_sort,
     table_print,
@@ -372,6 +374,8 @@ pub const Function = struct {
     worker_slots: ?Range = null,
     /// Into extra: call targets for the supported arities in ascending order.
     pure_entrypoints: ?Range = null,
+    callable_names: []const []const u8 = &.{},
+    callable_effects: ?u8 = null,
     /// Return type of the enclosing function, for worker propagation.
     worker_return: ?Type = null,
 };
